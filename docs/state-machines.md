@@ -465,8 +465,16 @@ for the active bibliography and current lint setting.
 `src/compiler/tex.rs` resolves the engine before the build starts and owns its
 finite retry budget. On a Biber protocol mismatch, Tectonic can retry once with
 the matching BibLaTeX package from the selected Biber installation. After a
-successful PDF, later requests for the same project and command can reuse the
-matching package. The copy lives in each request's private mirror. An interrupted
-Biber run can retry once with a fresh private extraction cache. Both retries keep
-the engine and original deadline and write to fresh output locations. Activity
-retains the attempt logs.
+successful PDF, the compiler remembers the matching package and any recovered
+extraction cache for the open preview tab. The package copy lives in each
+request's private source mirror. The cache directory lives in the private
+workspace and is owned by the compiler worker.
+
+Debouncing an edit or pausing compilation stops the child and parks the tab's
+verified recovery state. Switching previews can reactivate that state for the
+same tab. The resolved root, entry, command, and Biber executable identify which
+state can be reused. A successful cache reset invalidates the extraction cache.
+If a reused cache fails, the request can try one fresh cache and remember it
+after a successful PDF. Both retries keep Tectonic and the original deadline
+and use fresh output locations. Closing the tab wakes the worker to release the
+cache even when it has no build queued. Activity retains the attempt logs.

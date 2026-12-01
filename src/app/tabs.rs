@@ -11,6 +11,7 @@ pub(super) struct TabRecord {
     pub(super) autosave: Option<Instant>,
     pub(super) workspace: PathBuf,
     pub(super) pdf_output: super::pdf_output::PdfOutput,
+    pub(super) tex_compile_document: Option<Arc<crate::compiler::TexCompileDocument>>,
 }
 
 #[cfg(test)]
@@ -118,6 +119,7 @@ impl Default for Tabs {
                 editor: None,
                 autosave: None,
                 pdf_output: Default::default(),
+                tex_compile_document: None,
                 workspace: PathBuf::new(),
             },
             approved: Vec::new(),
@@ -190,6 +192,7 @@ impl Tabs {
                 editor: None,
                 autosave: None,
                 pdf_output: Default::default(),
+                tex_compile_document: None,
                 workspace,
             },
         );
@@ -260,6 +263,7 @@ impl Tabs {
                 editor: None,
                 autosave: None,
                 pdf_output: Default::default(),
+                tex_compile_document: None,
                 workspace: PathBuf::new(),
             },
             ..Self::default()
@@ -280,6 +284,7 @@ impl Tabs {
                 editor: None,
                 autosave: None,
                 pdf_output: Default::default(),
+                tex_compile_document: None,
                 workspace,
             },
         );
@@ -778,6 +783,7 @@ impl EditorApp {
                 editor: None,
                 autosave: None,
                 pdf_output: Default::default(),
+                tex_compile_document: None,
                 workspace: self.workspace_root.clone(),
             },
         );

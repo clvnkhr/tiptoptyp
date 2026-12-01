@@ -14,8 +14,9 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    rc::Rc,
     sync::Arc,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 const MAX_LOG: u64 = 4 * 1024 * 1024;
@@ -83,8 +84,9 @@ struct Session {
     command: Command,
     execution: Execution,
     previous_log: String,
-    biblatex: Option<MatchedBiblatex>,
-    biber_cache: Option<PathBuf>,
+    bibliography_key: Option<BibliographyKey>,
+    biblatex: Option<biblatex::Package>,
+    biber_cache: BiberCache,
     engine: crate::tex::settings::BuildEngine,
     synctex: bool,
     show_underfull_box_warnings: bool,
@@ -92,7 +94,7 @@ struct Session {
 
 pub(super) struct Backend {
     state: BuildState,
-    biblatex: Option<MatchedBiblatex>,
+    bibliography: Option<RememberedBibliography>,
 }
 
 /// Admission owns the process before its one Started notification is emitted.
@@ -123,12 +125,71 @@ struct BiberRetry {
     biber: Option<SystemProgram>,
 }
 
-#[derive(Clone)]
-struct MatchedBiblatex {
-    package: biblatex::Package,
+#[derive(PartialEq, Eq)]
+struct BibliographyKey {
     root: PathBuf,
+    entry: PathBuf,
     executable: PathBuf,
     command: Arc<crate::tool_command::CommandCustomization>,
+    biber: SystemProgram,
+    biber_binary: PathBuf,
+    biber_file: (u64, SystemTime),
+}
+
+impl BibliographyKey {
+    fn read(
+        root: &Path,
+        entry: &Path,
+        options: &TexOptions,
+        biber: &SystemProgram,
+    ) -> Option<Self> {
+        let biber_binary = biber.program.canonicalize().ok()?;
+        let metadata = biber_binary.metadata().ok()?;
+        Some(Self {
+            root: root.to_owned(),
+            entry: entry.to_owned(),
+            executable: options.executable.clone(),
+            command: options.command.clone(),
+            biber: biber.clone(),
+            biber_binary,
+            biber_file: (metadata.len(), metadata.modified().ok()?),
+        })
+    }
+}
+
+struct RememberedBibliography {
+    key: BibliographyKey,
+    biblatex: Option<biblatex::Package>,
+    cache: Option<PrivateBiberCache>,
+}
+
+#[derive(Clone)]
+struct PrivateBiberCache {
+    directory: Rc<tempfile::TempDir>,
+    generation: u64,
+}
+
+/// A reused cache can fail during a later build. Only the freshly extracted
+/// cache consumes this request's retry budget.
+#[derive(Default)]
+enum BiberCache {
+    #[default]
+    Default,
+    Reused(PrivateBiberCache),
+    Retried(PrivateBiberCache),
+}
+
+impl BiberCache {
+    fn private(&self) -> Option<&PrivateBiberCache> {
+        match self {
+            Self::Default => None,
+            Self::Reused(cache) | Self::Retried(cache) => Some(cache),
+        }
+    }
+
+    fn path(&self) -> Option<&Path> {
+        self.private().map(|cache| cache.directory.path())
+    }
 }
 
 fn biber_interrupted(bibliography: &str) -> bool {
@@ -159,20 +220,28 @@ impl Backend {
     pub(super) fn new() -> Self {
         Self {
             state: BuildState::Idle,
-            biblatex: None,
+            bibliography: None,
         }
     }
     pub(super) fn is_running(&self) -> bool {
         !matches!(self.state, BuildState::Idle)
     }
+    pub(super) fn cancel(&mut self) {
+        self.state = BuildState::Idle;
+    }
+
+    pub(super) fn has_retained_bibliography(&self) -> bool {
+        self.bibliography.is_some()
+    }
+
     pub(super) fn submit(
         &mut self,
         request: &CompileRequest,
         options: &TexOptions,
     ) -> Result<(), String> {
-        self.state = BuildState::Idle;
+        self.cancel();
         self.state = BuildState::Admitted(
-            Session::start(request, options, self.biblatex.as_ref())
+            Session::start(request, options, &mut self.bibliography)
                 .map_err(|e| format!("Could not start TeX build: {e}"))?,
         );
         Ok(())
@@ -245,7 +314,7 @@ impl Backend {
         let mut recovery_failure = None;
         if status.as_ref().is_ok_and(|status| !status.success()) {
             let console = read_limited(&session.log, MAX_LOG).unwrap_or_default();
-            match session.retry_biber(&console) {
+            match session.retry_biber(&console, &mut self.bibliography) {
                 Ok(true) => return Vec::new(),
                 Ok(false) => {}
                 Err(error) => recovery_failure = Some(error.to_string()),
@@ -299,10 +368,7 @@ impl Backend {
             append_raw_log(
                 &mut report.raw,
                 "BibLaTeX",
-                &format!(
-                    "{} from Biber's TeX Live installation",
-                    biblatex.package.version()
-                ),
+                &format!("{} from Biber's TeX Live installation", biblatex.version()),
             );
         }
         report.diagnostics.retain(|diagnostic| {
@@ -335,8 +401,14 @@ impl Backend {
         let event = match status {
             Ok(status) if status.success() => match read_pdf(&session.pdf) {
                 Ok(pdf) => {
-                    if let Some(biblatex) = session.biblatex {
-                        self.biblatex = Some(biblatex);
+                    if let Some(key) = session.bibliography_key {
+                        let cache = session.biber_cache.private().cloned();
+                        self.bibliography = (session.biblatex.is_some() || cache.is_some())
+                            .then_some(RememberedBibliography {
+                                key,
+                                biblatex: session.biblatex,
+                                cache,
+                            });
                     }
                     EngineEvent::Pdf {
                         synctex: session
@@ -418,7 +490,7 @@ impl Session {
     fn start(
         request: &CompileRequest,
         options: &TexOptions,
-        matched_biblatex: Option<&MatchedBiblatex>,
+        remembered: &mut Option<RememberedBibliography>,
     ) -> std::io::Result<Self> {
         let context = options.magic.as_deref();
         let prepared = magic::prepare(request, options).map_err(std::io::Error::other)?;
@@ -453,21 +525,46 @@ impl Session {
                 arguments: context.settings.biber.arguments.clone(),
             })
         });
-        let biblatex = match (matched_biblatex, biber.as_ref()) {
-            (Some(matched), Some(biber))
-                if matched.root == private.project_root()
-                    && matched.executable == options.executable
-                    && matched.command == options.command
-                    && matched
-                        .package
-                        .stage(&biber.program, mirror.path().parent().unwrap())? =>
+        let bibliography_key = biber.as_ref().and_then(|biber| {
+            BibliographyKey::read(private.project_root(), &prepared.entry, options, biber)
+        });
+        if remembered
+            .as_ref()
+            .is_some_and(|previous| Some(&previous.key) != bibliography_key.as_ref())
+        {
+            *remembered = None;
+        }
+        let biblatex = match (
+            remembered.as_ref().and_then(|memo| memo.biblatex.as_ref()),
+            biber.as_ref(),
+        ) {
+            (Some(package), Some(biber))
+                if package.stage(&biber.program, mirror.path().parent().unwrap())? =>
             {
-                Some(matched.clone())
+                Some(package.clone())
             }
             _ => None,
         };
-        let (command, child, execution) =
-            launch(options, mirror.path(), &output, &log, biber.as_ref(), None)?;
+        let mut biber_cache = BiberCache::Default;
+        if let Some(memo) = remembered
+            && let Some(cache) = &memo.cache
+        {
+            if cache.generation == crate::tex::tools::biber_cache_generation()
+                && cache.directory.path().is_dir()
+            {
+                biber_cache = BiberCache::Reused(cache.clone());
+            } else {
+                memo.cache = None;
+            }
+        }
+        let (command, child, execution) = launch(
+            options,
+            mirror.path(),
+            &output,
+            &log,
+            biber.as_ref(),
+            biber_cache.path(),
+        )?;
         Ok(Self {
             entry: prepared.entry,
             redirected: prepared.redirected,
@@ -475,8 +572,9 @@ impl Session {
             command,
             execution,
             previous_log: String::new(),
+            bibliography_key,
             biblatex,
-            biber_cache: None,
+            biber_cache,
             engine: options.engine,
             synctex: options.synctex,
             show_underfull_box_warnings: options.show_underfull_box_warnings,
@@ -491,7 +589,11 @@ impl Session {
         })
     }
 
-    fn retry_biber(&mut self, console: &str) -> std::io::Result<bool> {
+    fn retry_biber(
+        &mut self,
+        console: &str,
+        remembered: &mut Option<RememberedBibliography>,
+    ) -> std::io::Result<bool> {
         if self.started.elapsed() >= BUILD_TIMEOUT {
             return Ok(false);
         }
@@ -508,7 +610,9 @@ impl Session {
                 {
                     package = Some(matching);
                 }
-                if package.is_none() && (self.biber_cache.is_some() || !biber_interrupted(console))
+                if package.is_none()
+                    && (matches!(self.biber_cache, BiberCache::Retried(_))
+                        || !biber_interrupted(console))
                 {
                     return Ok(false);
                 }
@@ -529,44 +633,43 @@ impl Session {
             _ => return Ok(false),
         };
         let session = self.mirror.session_dir();
-        let (output, log, cache) = if package.is_some() {
-            (
-                session.join("biblatex-output"),
-                session.join("biblatex-output.log"),
-                self.biber_cache.clone(),
-            )
+        let recovery_cache = if package.is_some() {
+            None
         } else {
-            (
-                session.join("retry-output"),
-                session.join("retry-output.log"),
-                Some(session.join("retry-biber-cache")),
-            )
+            if let Some(memo) = remembered {
+                memo.cache = None;
+            }
+            Some(PrivateBiberCache {
+                directory: Rc::new(PrivateWorkspace::open(&self.root)?.temp_dir("biber-cache-")?),
+                generation: crate::tex::tools::biber_cache_generation(),
+            })
         };
+        let prefix = if package.is_some() {
+            "biblatex-output"
+        } else {
+            "retry-output"
+        };
+        let output = session.join(prefix);
+        let log = session.join(format!("{prefix}.log"));
         fs::create_dir(&output)?;
-        if let Some(cache) = &cache
-            && self.biber_cache.is_none()
-        {
-            fs::create_dir(cache)?;
-        }
+        let cache_path = recovery_cache
+            .as_ref()
+            .map(|cache| cache.directory.path())
+            .or(self.biber_cache.path());
         let (command, child, execution) = launch(
             &retry.options,
             self.mirror.path(),
             &output,
             &log,
             retry.biber.as_ref(),
-            cache.as_deref(),
+            cache_path,
         )?;
         let reason = if let Some(package) = package {
             let message = format!(
                 "Retrying Tectonic with BibLaTeX {} from Biber's TeX Live installation.",
                 package.version()
             );
-            self.biblatex = Some(MatchedBiblatex {
-                package,
-                root: self.root.clone(),
-                executable: retry.options.executable.clone(),
-                command: retry.options.command.clone(),
-            });
+            self.biblatex = Some(package);
             message
         } else {
             "Biber stopped before writing the bibliography. Retrying with a fresh extraction cache."
@@ -584,7 +687,9 @@ impl Session {
         self.command = command;
         self.child = child;
         self.execution = execution;
-        self.biber_cache = cache;
+        if let Some(cache) = recovery_cache {
+            self.biber_cache = BiberCache::Retried(cache);
+        }
         Ok(true)
     }
 }
@@ -1437,7 +1542,8 @@ printf '%s:1: fixture failure should map to original source\n' "$entry"
     }
     #[cfg(unix)]
     #[test]
-    fn tectonic_reuses_matching_biblatex_without_switching_engines() {
+    fn tectonic_remembers_bibliography_recovery_for_each_open_document() {
+        use crate::compiler::{Backend as ActiveBackend, Backends, TexCompileDocument};
         use crate::tex::{
             settings::{BuildEngine, TexSettings},
             tools::TexTools,
@@ -1461,13 +1567,17 @@ printf '%s:1: fixture failure should map to original source\n' "$entry"
             "tectonic",
             r#"
 if [ -f cold-biber ]; then
+  fail_biber() {
+    printf 'error: the external tool exited with an error code\n'
+    printf "Can't locate PAR.pm in @INC\n"
+    exit 2
+  }
   case "${PAR_GLOBAL_TMPDIR:-}" in
-    */retry-biber-cache) test -d "$PAR_GLOBAL_TMPDIR" || exit 4 ;;
-    *)
-      printf 'error: the external tool exited with an error code\n'
-      printf "Can't locate PAR.pm in @INC\n"
-      exit 2
+    */.tiptoptyp/biber-cache-*)
+      test -d "$PAR_GLOBAL_TMPDIR" || exit 4
+      test ! -f "$PAR_GLOBAL_TMPDIR/broken" || fail_biber
       ;;
+    *) fail_biber ;;
   esac
 fi
 biber
@@ -1510,20 +1620,84 @@ fi
             assert!(report.diagnostics.is_empty(), "{report:?}");
         }
         assert!(!root.path().join("biblatex.sty").exists());
-        let mut cold_backend = Backend::new();
+        let mut backends = Backends::default();
         let cold_biber = root.path().join("cold-biber");
         fs::write(&cold_biber, "require isolated cache").unwrap();
-        cold_backend
-            .submit(&system_request(root.path(), &options, source), &options)
-            .unwrap();
-        let (_, report) = finish(&mut cold_backend);
+        let first = Arc::new(TexCompileDocument {
+            requests: Default::default(),
+        });
+        let second = Arc::new(TexCompileDocument {
+            requests: Default::default(),
+        });
+        let build = |backends: &mut Backends, document: &Arc<TexCompileDocument>, revision| {
+            let mut request = system_request(root.path(), &options, source);
+            request.revision = revision;
+            backends
+                .submit(&request, Some(Arc::downgrade(document)))
+                .unwrap();
+            let Some(ActiveBackend::Tex { compiler, .. }) = &mut backends.active else {
+                panic!("Tectonic compiler should own the request");
+            };
+            let (_, report) = finish(compiler);
+            let cache = compiler
+                .bibliography
+                .as_ref()
+                .unwrap()
+                .cache
+                .as_ref()
+                .unwrap();
+            assert!(report.diagnostics.is_empty(), "{report:?}");
+            (report, cache.directory.path().to_owned())
+        };
+        let (report, first_cache) = build(&mut backends, &first, 1);
         assert!(
             report
                 .raw
                 .contains("Retrying with a fresh extraction cache")
         );
         assert!(report.raw.contains("Retrying Tectonic with BibLaTeX 3.20"));
-        assert!(report.diagnostics.is_empty(), "{report:?}");
+        backends.retire_active();
+        assert!(backends.active.is_none() && first_cache.is_dir());
+        let (report, second_cache) = build(&mut backends, &second, 2);
+        assert!(report.raw.contains("Retrying Tectonic with BibLaTeX 3.20"));
+        assert_ne!(first_cache, second_cache);
+        drop(second);
+        backends.collect_closed_tex();
+        assert!(first_cache.is_dir());
+        assert!(!second_cache.exists());
+
+        let (report, warmed_cache) = build(&mut backends, &first, 3);
+        assert!(!report.raw.contains("Build retry"), "{report:?}");
+        assert_eq!(warmed_cache, first_cache);
+        fs::write(first_cache.join("broken"), "simulate an interrupted cache").unwrap();
+        let (report, repaired_cache) = build(&mut backends, &first, 4);
+        assert!(
+            report
+                .raw
+                .contains("Retrying with a fresh extraction cache")
+        );
+        assert!(!report.raw.contains("Retrying Tectonic with BibLaTeX"));
+        assert_ne!(repaired_cache, first_cache);
+        assert!(!first_cache.exists());
+        let program = options
+            .magic
+            .as_ref()
+            .unwrap()
+            .tools
+            .biber
+            .as_ref()
+            .unwrap();
+        let mut biber = fs::read_to_string(program).unwrap();
+        biber.push_str("\n# replaced while the document is open\n");
+        fs::write(program, biber).unwrap();
+        let (report, replaced_cache) = build(&mut backends, &first, 5);
+        assert!(report.raw.contains("Retrying Tectonic with BibLaTeX 3.20"));
+        assert_ne!(replaced_cache, repaired_cache);
+        assert!(!repaired_cache.exists());
+        backends.retire_active();
+        drop(first);
+        backends.collect_closed_tex();
+        assert!(!replaced_cache.exists());
         fs::remove_file(cold_biber).unwrap();
         let mut custom_bundle = options.clone();
         Arc::make_mut(&mut custom_bundle.command)
@@ -1627,7 +1801,7 @@ for argument in "$@"; do
   case "$argument" in -outdir=*) output=$(printf '%s' "$argument" | cut -c9-) ;; esac
 done
 case "${PAR_GLOBAL_TMPDIR:-}" in
-  */retry-biber-cache)
+  */biber-cache-*)
     test -d "$PAR_GLOBAL_TMPDIR" || exit 3
     printf '%%PDF-1.7\n' > "$output/main.draft.pdf"
     ;;

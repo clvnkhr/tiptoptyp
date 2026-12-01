@@ -37,6 +37,15 @@ pub(crate) fn latest_channel<T>() -> (LatestSender<T>, LatestReceiver<T>) {
 }
 impl<T> LatestSender<T> {
     pub(crate) fn send(&self, request: T) -> Result<(), SendError<T>> {
+        self.enqueue(request, true)
+    }
+
+    /// A wakeup for work that also runs on the next regular command.
+    pub(crate) fn send_if_empty(&self, request: T) -> Result<(), SendError<T>> {
+        self.enqueue(request, false)
+    }
+
+    fn enqueue(&self, request: T, replace: bool) -> Result<(), SendError<T>> {
         let mut state = self
             .0
             .state
@@ -45,8 +54,10 @@ impl<T> LatestSender<T> {
         let State::Open { pending } = &mut *state else {
             return Err(SendError(request));
         };
-        *pending = Some(request);
-        self.0.changed.notify_one();
+        if replace || pending.is_none() {
+            *pending = Some(request);
+            self.0.changed.notify_one();
+        }
         Ok(())
     }
 }

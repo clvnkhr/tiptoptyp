@@ -1,5 +1,20 @@
 # Performance workflow
 
+## Tectonic bibliography edits (1 December 2026)
+
+A native edit replay used the bibliography fixture on an Apple M2 Max with
+macOS 14.6.1, Rust 1.98.1, and the same opt-level 1 development profile,
+Catppuccin Latte theme, 1400 × 885 viewport, and PDFium renderer in both runs.
+The fixture launcher reproduces the Biber startup error on the default cache
+and runs real Tectonic 0.17.0 and Biber 2.20 with the private cache.
+
+After one warmup edit, median edit-to-ready time over three edits fell from
+**28.94 s to 8.05 s**. Each baseline edit started Biber three times and created
+a fresh extraction directory. Each fixed edit started Biber once and reused
+the directory from the initial successful build. The timings include debounce
+and preview readiness. Startup samples and build hashes are in the
+[measurement receipt](performance-results/tectonic-biber-open-document-2026-12-01.json).
+
 ## Tagged TeX blocks and Git hunks (1 December 2026)
 
 The tagged-block probe used Rust 1.98.1 on Apple Silicon macOS 14.6.1

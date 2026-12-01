@@ -65,7 +65,9 @@ pub(crate) fn is_generated_source_path(path: &Path) -> bool {
             && let Some(Component::Normal(next)) = components.next()
             && (next == OsStr::new("documents")
                 || next.to_str().is_some_and(|name| {
-                    name.starts_with("source-") || name.starts_with("undo-history-")
+                    name.starts_with("source-")
+                        || name.starts_with("undo-history-")
+                        || name.starts_with("biber-cache-")
                 }))
         {
             return true;

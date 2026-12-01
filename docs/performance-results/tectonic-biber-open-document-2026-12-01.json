@@ -1,0 +1,139 @@
+{
+  "date": "2026-12-01",
+  "host": "Apple M2 Max, macOS 14.6.1, arm64",
+  "rust": "1.98.1",
+  "profile": "dev opt-level 1, desktop-ui-tests",
+  "tools": {
+    "tectonic": "0.17.0",
+    "biber": "2.20",
+    "bundle_biblatex": "3.17",
+    "installed_biblatex": "3.20"
+  },
+  "preview": {
+    "backend": "PDFium",
+    "theme": "catppuccin-latte",
+    "logical_size": [
+      1400.0,
+      885.0
+    ]
+  },
+  "fixture_sha256": {
+    "tests/fixtures/tex-biber/main.tex": "368d3d9f7aa1dbe5447b310adf9bdf367aad5bde63c24efe4190f2d86e29355b",
+    "tests/fixtures/tex-biber/library.bib": "bd0efa63bc36dc53848fe31ee791211779da5b1dc56a05accfb02d657dfd6051"
+  },
+  "method": {
+    "fixture": "tests/fixtures/tex-biber with writing checks disabled",
+    "workload": "One native paste of a new comment at the beginning of the open document per sample",
+    "failure": "A fixture Biber launcher emits the PAR.pm startup error for the default cache and then runs the real Biber binary with the private cache",
+    "timing": "Elapsed wall time from posting the edit to the new source revision having a ready PDFium preview, including debounce",
+    "warmup_edits_per_run": 1,
+    "measured_edits_per_run": 3,
+    "order": [
+      "before",
+      "after"
+    ],
+    "script": "/private/tmp/ttt-biber-edit-benchmark.py",
+    "script_sha256": "635366f3881c32e4d81f1ce102b57e667b9cb6a444c90218c892bde112dc8b26"
+  },
+  "runs": {
+    "before": {
+      "build": "tiptoptyp Dev 0.1.0 (77e7b02afd3b-dirty.1796124371)",
+      "binary_sha256": "7b7c3882d9a005a3cb499d9c850ae3265e179789dff45e834b0a0c09e795baa6",
+      "median_edit_seconds": 28.94,
+      "samples": [
+        {
+          "phase": "startup",
+          "seconds": 37.439,
+          "biber_cache_ids": [
+            "default",
+            "private-1",
+            "private-1"
+          ]
+        },
+        {
+          "phase": "warmup",
+          "seconds": 29.006,
+          "biber_cache_ids": [
+            "default",
+            "private-2",
+            "private-2"
+          ]
+        },
+        {
+          "phase": "edit",
+          "seconds": 28.94,
+          "biber_cache_ids": [
+            "default",
+            "private-3",
+            "private-3"
+          ]
+        },
+        {
+          "phase": "edit",
+          "seconds": 27.831,
+          "biber_cache_ids": [
+            "default",
+            "private-4",
+            "private-4"
+          ]
+        },
+        {
+          "phase": "edit",
+          "seconds": 29.578,
+          "biber_cache_ids": [
+            "default",
+            "private-5",
+            "private-5"
+          ]
+        }
+      ],
+      "evidence_directory": "/private/tmp/ttt-biber-edits-baseline"
+    },
+    "after": {
+      "build": "tiptoptyp Dev 0.1.0 (c5d3967d3820-dirty.1796130728)",
+      "binary_sha256": "51e7b5d8dca34055082f19c39afd9bd80991e140abee7329ac5593d463456705",
+      "median_edit_seconds": 8.052,
+      "samples": [
+        {
+          "phase": "startup",
+          "seconds": 45.569,
+          "biber_cache_ids": [
+            "default",
+            "private-1",
+            "private-1"
+          ]
+        },
+        {
+          "phase": "warmup",
+          "seconds": 7.76,
+          "biber_cache_ids": [
+            "private-1"
+          ]
+        },
+        {
+          "phase": "edit",
+          "seconds": 8.052,
+          "biber_cache_ids": [
+            "private-1"
+          ]
+        },
+        {
+          "phase": "edit",
+          "seconds": 8.199,
+          "biber_cache_ids": [
+            "private-1"
+          ]
+        },
+        {
+          "phase": "edit",
+          "seconds": 7.692,
+          "biber_cache_ids": [
+            "private-1"
+          ]
+        }
+      ],
+      "evidence_directory": "/private/tmp/ttt-biber-edits-after"
+    }
+  },
+  "limits": "Sequential measurements on one machine with a small document and a deliberately failing default cache. Cold startup is separate from edit latency. Biber still runs once for each edit."
+}

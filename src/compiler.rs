@@ -11,7 +11,7 @@ use crate::{
 use std::{
     path::PathBuf,
     sync::{
-        Arc,
+        Arc, Weak,
         atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError, Sender},
     },
@@ -101,12 +101,27 @@ pub(crate) struct CompileResult {
 }
 
 enum CompilerCommand {
-    Request(u64, CompileRequest),
+    Request(u64, CompileRequest, Option<Weak<TexCompileDocument>>),
     Pause,
+    CollectClosedTex,
+}
+
+/// Held by the open tab. Worker-side references are weak so closing a tab
+/// still retires its cached resources when the preview is otherwise idle.
+pub(crate) struct TexCompileDocument {
+    requests: Weak<LatestSender<CompilerCommand>>,
+}
+
+impl Drop for TexCompileDocument {
+    fn drop(&mut self) {
+        if let Some(requests) = self.requests.upgrade() {
+            let _ = requests.send_if_empty(CompilerCommand::CollectClosedTex);
+        }
+    }
 }
 
 pub(crate) struct Compiler {
-    requests: Option<LatestSender<CompilerCommand>>,
+    requests: Option<Arc<LatestSender<CompilerCommand>>>,
     results: Receiver<CompileResult>,
     disconnected: AtomicBool,
     worker: Option<thread::JoinHandle<()>>,
@@ -132,7 +147,7 @@ impl Compiler {
             .ok();
 
         Self {
-            requests: worker.as_ref().map(|_| request_tx),
+            requests: worker.as_ref().map(|_| Arc::new(request_tx)),
             results: result_rx,
             disconnected: AtomicBool::new(false),
             worker,
@@ -142,6 +157,24 @@ impl Compiler {
     }
 
     pub(crate) fn request(&self, request: CompileRequest) -> Result<(), String> {
+        self.request_with_document(request, None)
+    }
+
+    pub(crate) fn track_tex_document(&self) -> Arc<TexCompileDocument> {
+        Arc::new(TexCompileDocument {
+            requests: self
+                .requests
+                .as_ref()
+                .map(Arc::downgrade)
+                .unwrap_or_default(),
+        })
+    }
+
+    pub(crate) fn request_with_document(
+        &self,
+        request: CompileRequest,
+        document: Option<&Arc<TexCompileDocument>>,
+    ) -> Result<(), String> {
         let generation = self
             .latest_request
             .fetch_add(1, Ordering::AcqRel)
@@ -151,7 +184,11 @@ impl Compiler {
         self.requests
             .as_ref()
             .ok_or_else(|| "The preview worker has stopped".to_owned())?
-            .send(CompilerCommand::Request(generation, request))
+            .send(CompilerCommand::Request(
+                generation,
+                request,
+                document.map(Arc::downgrade),
+            ))
             .map_err(|_| "The preview worker stopped unexpectedly".to_owned())
     }
 
@@ -222,19 +259,23 @@ enum EngineEvent {
 
 enum Backend {
     Typst(Box<typst::Backend>),
-    Tex(Box<tex::Backend>),
+    Tex {
+        compiler: Box<tex::Backend>,
+        document: Option<Weak<TexCompileDocument>>,
+    },
 }
 impl Backend {
-    fn kind(&self) -> BuildEngineKind {
-        match self {
-            Self::Typst(_) => BuildEngineKind::Typst,
-            Self::Tex(_) => BuildEngineKind::Tex,
-        }
-    }
-    fn for_config(config: &EngineConfig) -> Self {
-        match config {
-            EngineConfig::Typst(_) => Self::Typst(Box::new(typst::Backend::new())),
-            EngineConfig::Tex(_) => Self::Tex(Box::new(tex::Backend::new())),
+    fn matches(&self, config: &EngineConfig, owner: Option<&Weak<TexCompileDocument>>) -> bool {
+        match (self, config) {
+            (Self::Typst(_), EngineConfig::Typst(_)) => true,
+            (Self::Tex { document, .. }, EngineConfig::Tex(_)) => {
+                match (document.as_ref(), owner) {
+                    (None, None) => true,
+                    (Some(current), Some(next)) => current.ptr_eq(next),
+                    _ => false,
+                }
+            }
+            _ => false,
         }
     }
     fn submit(&mut self, request: &CompileRequest) -> Result<(), String> {
@@ -242,21 +283,89 @@ impl Backend {
             (Self::Typst(backend), EngineConfig::Typst(options)) => {
                 backend.submit(request, options)
             }
-            (Self::Tex(backend), EngineConfig::Tex(options)) => backend.submit(request, options),
+            (Self::Tex { compiler, .. }, EngineConfig::Tex(options)) => {
+                compiler.submit(request, options)
+            }
             _ => Err("Build engine configuration changed".into()),
         }
     }
     fn poll(&mut self) -> Vec<EngineResult> {
         match self {
             Self::Typst(backend) => backend.poll(),
-            Self::Tex(backend) => backend.poll(),
+            Self::Tex { compiler, .. } => compiler.poll(),
         }
     }
     fn is_running(&self) -> bool {
         match self {
             Self::Typst(backend) => backend.is_running(),
-            Self::Tex(backend) => backend.is_running(),
+            Self::Tex { compiler, .. } => compiler.is_running(),
         }
+    }
+}
+
+#[derive(Default)]
+struct Backends {
+    active: Option<Backend>,
+    parked_tex: Vec<(Weak<TexCompileDocument>, Box<tex::Backend>)>,
+}
+
+impl Backends {
+    fn retire_active(&mut self) {
+        if let Some(Backend::Tex {
+            mut compiler,
+            document: Some(document),
+        }) = self.active.take()
+        {
+            compiler.cancel();
+            if document.strong_count() > 0 && compiler.has_retained_bibliography() {
+                self.parked_tex.push((document, compiler));
+            }
+        }
+    }
+
+    fn collect_closed_tex(&mut self) {
+        if let Some(Backend::Tex {
+            document: Some(document),
+            ..
+        }) = &self.active
+            && document.strong_count() == 0
+        {
+            self.active = None;
+        }
+        self.parked_tex
+            .retain(|(document, _)| document.strong_count() > 0);
+    }
+
+    fn submit(
+        &mut self,
+        request: &CompileRequest,
+        document: Option<Weak<TexCompileDocument>>,
+    ) -> Result<(), String> {
+        if self
+            .active
+            .as_ref()
+            .is_some_and(|backend| !backend.matches(&request.engine, document.as_ref()))
+        {
+            self.retire_active();
+        }
+        self.active
+            .get_or_insert_with(|| match &request.engine {
+                EngineConfig::Typst(_) => Backend::Typst(Box::new(typst::Backend::new())),
+                EngineConfig::Tex(_) => {
+                    let parked = document.as_ref().and_then(|document| {
+                        self.parked_tex
+                            .iter()
+                            .position(|(owner, _)| owner.ptr_eq(document))
+                    });
+                    Backend::Tex {
+                        compiler: parked
+                            .map(|index| self.parked_tex.swap_remove(index).1)
+                            .unwrap_or_else(|| Box::new(tex::Backend::new())),
+                        document,
+                    }
+                }
+            })
+            .submit(request)
     }
 }
 
@@ -297,7 +406,7 @@ fn worker_loop(
         latest: latest_request,
     };
     let mut next_artifact_generation = 1_u64;
-    let mut backend: Option<Backend> = None;
+    let mut backends = Backends::default();
     loop {
         let mut poll = |backend: &mut Option<Backend>| {
             if let Some(backend) = backend {
@@ -311,32 +420,34 @@ fn worker_loop(
                 }
             }
         };
-        poll(&mut backend);
+        poll(&mut backends.active);
         // Paused/idle workers sleep on the queue; only live processes need polling.
-        let command = if backend.as_ref().is_some_and(Backend::is_running) {
+        let command = if backends.active.as_ref().is_some_and(Backend::is_running) {
             requests.recv_timeout(WORKER_POLL_INTERVAL)
         } else {
             requests.recv().map_err(|_| RecvTimeoutError::Disconnected)
         };
+        if command.is_ok() {
+            backends.collect_closed_tex();
+        }
         match command {
-            Ok(CompilerCommand::Pause) => backend = None,
-            Ok(CompilerCommand::Request(generation, request)) => {
-                poll(&mut backend);
+            Ok(CompilerCommand::CollectClosedTex) => {}
+            Ok(CompilerCommand::Pause) => backends.retire_active(),
+            Ok(CompilerCommand::Request(generation, request, document)) => {
+                if document
+                    .as_ref()
+                    .is_some_and(|owner| owner.strong_count() == 0)
+                {
+                    continue;
+                }
+                poll(&mut backends.active);
                 results.generation = generation;
-                let submitted = request.validate().and_then(|()| {
-                    if backend
-                        .as_ref()
-                        .is_some_and(|backend| backend.kind() != request.engine.kind())
-                    {
-                        backend = None;
-                    }
-                    backend
-                        .get_or_insert_with(|| Backend::for_config(&request.engine))
-                        .submit(&request)
-                });
+                let submitted = request
+                    .validate()
+                    .and_then(|()| backends.submit(&request, document));
                 if let Err(error) = submitted {
                     // No old process may continue publishing after a rejected build.
-                    backend = None;
+                    backends.retire_active();
                     send_result(
                         &results,
                         &context,
@@ -511,6 +622,7 @@ mod tests {
                     font_paths: Vec::new(),
                 }),
             },
+            None,
         ))
         .unwrap();
         drop(tx);
@@ -626,10 +738,15 @@ mod tests {
                                 font_paths: Vec::new(),
                             }),
                         },
+                        None,
                     )
                 });
                 request_tx.send(command).unwrap();
             }
+            // Closing a parked tab must not replace a queued build or pause.
+            request_tx
+                .send_if_empty(CompilerCommand::CollectClosedTex)
+                .unwrap();
             drop(request_tx);
             worker_loop(
                 request_rx,
@@ -644,6 +761,23 @@ mod tests {
                 assert!(matches!(results[0].event, CompileEvent::Failed(_)));
             }
         }
+    }
+
+    #[test]
+    fn closing_a_tex_document_wakes_an_idle_compiler_to_release_its_cache() {
+        let (sender, receiver) = latest_channel();
+        let sender = Arc::new(sender);
+        let tab = Arc::new(super::TexCompileDocument {
+            requests: Arc::downgrade(&sender),
+        });
+        let owner = Arc::downgrade(&tab);
+        assert!(receiver.try_recv().is_err());
+        drop(tab);
+        assert_eq!(owner.strong_count(), 0);
+        assert!(matches!(
+            receiver.try_recv(),
+            Ok(CompilerCommand::CollectClosedTex)
+        ));
     }
 
     #[test]

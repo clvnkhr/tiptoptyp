@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         RwLock, RwLockReadGuard,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
 
@@ -103,6 +103,12 @@ fn resolve_system_tool(name: &str, settings: &SystemTool) -> Option<PathBuf> {
 // A cache reset must not remove a PAR runtime while latexmk/Biber is using it,
 // including builds in another editor window. Readers never wait on deletion.
 static BIBER_CACHE: RwLock<()> = RwLock::new(());
+static BIBER_CACHE_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn biber_cache_generation() -> u64 {
+    BIBER_CACHE_GENERATION.load(Ordering::Acquire)
+}
+
 pub(crate) fn acquire_build_cache() -> std::io::Result<RwLockReadGuard<'static, ()>> {
     BIBER_CACHE.try_read().map_err(|_| {
         std::io::Error::other("Biber cache is being cleared; retry the build when it finishes")
@@ -116,14 +122,18 @@ pub(crate) fn clear_biber_cache(
     environment: &str,
     cancel: &AtomicBool,
 ) -> Result<PathBuf, String> {
-    clear_biber_cache_with_gate(
+    let result = clear_biber_cache_with_gate(
         executable,
         project_root,
         environment,
         cancel,
         &std::env::temp_dir(),
         &BIBER_CACHE,
-    )
+    );
+    if result.is_ok() {
+        BIBER_CACHE_GENERATION.fetch_add(1, Ordering::AcqRel);
+    }
+    result
 }
 
 fn clear_biber_cache_with_gate(

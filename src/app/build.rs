@@ -82,7 +82,18 @@ impl EditorApp {
             engine,
         };
 
-        match self.compiler.request(request) {
+        let tab = self.pdf_output_source().tab;
+        let tex_document = if matches!(request.engine, EngineConfig::Tex(_)) && tab.is_some() {
+            let record = self.tabs.pdf_record_mut(tab);
+            Some(
+                &*record
+                    .tex_compile_document
+                    .get_or_insert_with(|| self.compiler.track_tex_document()),
+            )
+        } else {
+            None
+        };
+        match self.compiler.request_with_document(request, tex_document) {
             Ok(()) => {
                 self.activity.build = crate::activity::Activity::Running;
                 self.preview.status = PreviewStatus::Compiling;

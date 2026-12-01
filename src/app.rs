@@ -5043,6 +5043,7 @@ impl EditorApp {
         let preserve_preview =
             self.tabs.len() > 1 && self.tabs.active_id() != self.tabs.preview_id();
         let record = self.tabs.current_record_mut();
+        record.tex_compile_document = None;
         reset_untitled_buffer(&mut record.document, &mut record.autosave, kind);
         if kind.is_typst() && self.settings.mitex_auto_enable {
             self.document_mut().replace_unprojected_untitled("");
@@ -5347,6 +5348,9 @@ impl EditorApp {
             &path,
         );
         let retain_tex = reloading_current_document && self.document().config().is_some();
+        if !reloading_current_document || kind != self.document().kind() {
+            self.tabs.current_record_mut().tex_compile_document = None;
+        }
         self.document_mut().replace_loaded_unprojected(
             source,
             path.clone(),
