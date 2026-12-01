@@ -1,3 +1,4 @@
+use crate::editor_history::History;
 use std::{
     path::PathBuf,
     sync::{Arc, OnceLock},
@@ -128,8 +129,7 @@ pub struct DocumentSession<C> {
     kind: DocumentKind,
     pending_edit: bool,
     pub reset_editor_history: bool,
-    undo: Vec<EditorSnapshot<C>>,
-    redo: Vec<EditorSnapshot<C>>,
+    history: History<C>,
 }
 
 impl<C> DocumentSession<C> {
@@ -149,8 +149,7 @@ impl<C> DocumentSession<C> {
             kind,
             pending_edit: false,
             reset_editor_history: true,
-            undo: Vec::new(),
-            redo: Vec::new(),
+            history: History::default(),
         }
     }
 
@@ -266,10 +265,11 @@ impl<C> DocumentSession<C> {
             self.source_snapshot = Arc::from(self.source.as_str());
             self.clear_history();
             if self.source != saved_source {
-                self.push_undo_snapshot(EditorSnapshot {
-                    source: Arc::from(saved_source.as_str()),
-                    cursor: undo_cursor,
-                });
+                self.history.record(
+                    Arc::from(saved_source.as_str()),
+                    undo_cursor,
+                    self.source_snapshot.clone(),
+                );
             }
         }
         if self.saved_source != saved_source {
@@ -290,6 +290,7 @@ impl<C> DocumentSession<C> {
         if self.source != self.saved_source {
             self.revision = self.revision.wrapping_add(1);
             self.pending_edit = true;
+            self.clear_history();
         }
         self.source.clone_from(&self.saved_source);
         self.source_snapshot = Arc::from(self.source.as_str());
@@ -387,60 +388,64 @@ impl<C> DocumentSession<C> {
 
     pub fn clear_history(&mut self) {
         self.reset_editor_history = true;
-        self.undo.clear();
-        self.redo.clear();
+        self.history = History::default();
     }
 
     pub fn history_availability(&self) -> (bool, bool) {
-        (
-            self.kind.is_editable() && !self.undo.is_empty(),
-            self.kind.is_editable() && !self.redo.is_empty(),
-        )
+        if self.kind.is_editable() {
+            self.history.availability()
+        } else {
+            (false, false)
+        }
+    }
+
+    pub fn has_alternate_redo(&self) -> bool {
+        self.kind.is_editable() && self.history.has_alternate()
+    }
+
+    pub fn history_checkpoint(&self) -> Option<History<C>>
+    where
+        C: Clone,
+    {
+        self.history
+            .applies_to(&self.source)
+            .then(|| self.history.clone())
+    }
+
+    pub fn restore_history(&mut self, history: History<C>) -> bool {
+        if self.is_dirty() || !history.applies_to(&self.source) {
+            return false;
+        }
+        self.history = history;
+        true
     }
 
     pub fn history_step(&mut self, redo: bool, cursor: C) -> Option<EditorSnapshot<C>> {
-        let current = EditorSnapshot {
-            source: self.source_snapshot.clone(),
-            cursor,
-        };
-        let next = if redo {
-            let next = self.redo.pop();
-            if next.is_some() {
-                self.undo.push(current);
-            }
-            next
-        } else {
-            let next = self.undo.pop();
-            if next.is_some() {
-                self.redo.push(current);
-            }
-            next
-        };
-        if let Some(next) = &next
-            && self.source != next.source.as_ref()
-        {
+        self.step_history(redo, false, cursor)
+    }
+
+    pub fn redo_alternate(&mut self, cursor: C) -> Option<EditorSnapshot<C>> {
+        self.step_history(true, true, cursor)
+    }
+
+    fn step_history(
+        &mut self,
+        redo: bool,
+        alternate: bool,
+        cursor: C,
+    ) -> Option<EditorSnapshot<C>> {
+        if !self.kind.is_editable() {
+            return None;
+        }
+        let next = self.history.step(redo, alternate, cursor)?;
+        if self.source != next.source.as_ref() {
             self.source = next.source.to_string();
             self.source_snapshot = next.source.clone();
             self.unsaved_changes.take();
             self.revision = self.revision.wrapping_add(1);
             self.pending_edit = true;
         }
-        next
-    }
-
-    fn push_undo_snapshot(&mut self, snapshot: EditorSnapshot<C>) {
-        if self
-            .undo
-            .last()
-            .is_none_or(|latest| latest.source != snapshot.source)
-        {
-            self.undo.push(snapshot);
-            const MAX_EDITOR_HISTORY: usize = 100;
-            if self.undo.len() > MAX_EDITOR_HISTORY {
-                self.undo.remove(0);
-            }
-        }
-        self.redo.clear();
+        Some(next)
     }
 }
 
@@ -454,13 +459,15 @@ impl<C> Drop for EditTransaction<'_, C> {
         let document = &mut self.document;
         if document.source != document.source_snapshot.as_ref() {
             document.unsaved_changes.take();
-            document.push_undo_snapshot(EditorSnapshot {
-                source: document.source_snapshot.clone(),
-                cursor: self.cursor.take().expect("transaction owns its cursor"),
-            });
+            let next = Arc::from(document.source.as_str());
+            document.history.record(
+                document.source_snapshot.clone(),
+                self.cursor.take().expect("transaction owns its cursor"),
+                Arc::clone(&next),
+            );
             document.revision = document.revision.wrapping_add(1);
             document.pending_edit = true;
-            document.source_snapshot = Arc::from(document.source.as_str());
+            document.source_snapshot = next;
         }
     }
 }
@@ -774,11 +781,8 @@ mod tests {
     #[test]
     fn replacement_advances_identity_and_resets_history_as_one_transition() {
         let mut document =
-            DocumentSession::<usize>::new(WindowSessionId::new(1), "old", DocumentKind::Typst);
-        document.push_undo_snapshot(EditorSnapshot {
-            source: Arc::from("before"),
-            cursor: 0usize,
-        });
+            DocumentSession::<usize>::new(WindowSessionId::new(1), "before", DocumentKind::Typst);
+        document.edit(0, |source| *source = "old".to_owned());
         let previous = document.key();
 
         document.replace_loaded(

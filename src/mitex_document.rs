@@ -214,6 +214,12 @@ impl<C> Document<C> {
     pub fn history_step(&mut self, redo: bool, cursor: C) -> Option<EditorSnapshot<C>> {
         self.editor.history_step(redo, cursor)
     }
+    pub fn redo_alternate(&mut self, cursor: C) -> Option<EditorSnapshot<C>> {
+        self.editor.redo_alternate(cursor)
+    }
+    pub fn restore_history(&mut self, history: tiptoptyp_core::editor_history::History<C>) -> bool {
+        self.editor.restore_history(history)
+    }
     pub fn take_edit(&mut self) -> Option<DocumentSnapshot> {
         self.editor.take_edit()
     }
