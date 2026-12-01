@@ -428,3 +428,43 @@ user scrolling is preserved until the next review.
 The `tex_refactor` desktop observation reports `phase`, `visible`, `current` and
 only comparison fingerprints/counts; source text is never logged. The review
 viewport is `tiptoptyp-tex-refactor`, its framebuffer target is `tex-refactor`.
+
+### Undo history checkpoints
+
+`core/src/editor_history.rs` stores a bounded tree of text and cursor snapshots.
+Each node records its parent and the child preferred by Redo. A new edit adds a
+child to the current node. **Edit → Redo Alternate Branch** walks the other
+children in creation order. Undo remembers the branch it just left.
+
+A successful local save may publish a private checkpoint through
+`src/editor_history.rs`. Publication checks that the same saved bytes still own
+the file. The reader in `src/app/history_restore.rs` advances from Queued to
+Reading to Idle. Admission requires the exact document key, file contents,
+representation and a valid bounded tree. A stale result leaves the active
+buffer and its history intact.
+
+### First PDF preview
+
+`src/app/disk_preview.rs` checks for a same-name PDF when a saved source first
+owns the visible preview. It moves from Idle to Reading to Checked. The result
+can fill an empty preview for that source owner. A compiled artifact always
+replaces the disk preview. The disk bytes carry no current build key or SyncTeX
+map and cannot satisfy a pending export. The read runs alongside compilation.
+
+### Local formatting and BibTeX diagnostics
+
+`src/app/local_formatting.rs` runs queued BibTeX and TeX code-block formatting
+in a finite worker. Completion requires the original document key, request
+token and effective formatter settings. It applies the common protected
+formatting transaction and cursor mapping. `src/app/bibliography.rs` debounces
+syntax diagnostics by document revision. A completed worker can publish only
+for the active bibliography and current lint setting.
+
+### Biber recovery
+
+`src/compiler/tex.rs` owns the attempt and its retry allowance inside one
+compiler session. A control-file version mismatch can switch to compatible
+installed TeX and a detected interrupted Biber extraction can start with a
+private cache. A retry gets new private output paths and shares the original
+deadline. Build status reports the effective compiler and diagnostics while
+Activity retains both attempts' logs.

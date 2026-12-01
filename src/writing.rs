@@ -20,7 +20,7 @@ pub(crate) struct Options<'a> {
 /// Validate the editable dictionary before publishing it to background checks.
 pub(crate) fn validate_dictionary(text: &str) -> Result<(), String> {
     if text.len() > 64 * 1024 {
-        return Err("The Harper dictionary must be 64 KiB or smaller.".into());
+        return Err("The personal dictionary must be 64 KiB or smaller.".into());
     }
     for (index, line) in text.lines().enumerate() {
         let word = line.trim();
@@ -29,13 +29,13 @@ pub(crate) fn validate_dictionary(text: &str) -> Result<(), String> {
         }
         if word.chars().count() > 128 {
             return Err(format!(
-                "Harper dictionary line {} exceeds 128 characters.",
+                "Personal dictionary line {} exceeds 128 characters.",
                 index + 1
             ));
         }
         if word.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
             return Err(format!(
-                "Harper dictionary line {} must contain one word, without spaces or control characters.",
+                "Personal dictionary line {} must contain one word, without spaces or control characters.",
                 index + 1
             ));
         }

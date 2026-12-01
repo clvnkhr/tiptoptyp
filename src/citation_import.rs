@@ -1,6 +1,6 @@
 //! Explicit DOI/arXiv lookup and reviewed BibTeX imports. All network/filesystem
 //! entry points belong on workers; parsing/rekeying is bounded and deterministic.
-mod bibtex;
+pub(crate) mod bibtex;
 mod identifier;
 mod network;
 mod storage;

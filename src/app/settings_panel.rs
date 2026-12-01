@@ -1242,7 +1242,6 @@ impl SettingsPanel<'_> {
                     Some(
                         SettingsTarget::EnglishGrammar
                             | SettingsTarget::HarperRules
-                            | SettingsTarget::HarperDictionary
                             | SettingsTarget::HarperCapitalizedNames
                     )
                 );
@@ -1298,54 +1297,6 @@ impl SettingsPanel<'_> {
                     );
                     settings_target_anchor(
                         ui,
-                        SettingsTarget::HarperDictionary,
-                        &mut settings_scroll_target,
-                    );
-                    let label =
-                        ui.label(RichText::new(SettingsTarget::HarperDictionary.label()).strong());
-                    ui.label(
-                        RichText::new(
-                            "One word per line. Built-in English and mathematics words stay included.",
-                        )
-                        .weak(),
-                    );
-                    let mut dictionary = self
-                        .state
-                        .harper_dictionary_draft
-                        .take()
-                        .filter(|(base, _)| base == &edited.harper_dictionary)
-                        .map(|(_, text)| text)
-                        .unwrap_or_else(|| edited.harper_dictionary.clone());
-                    let dictionary_response = egui::ScrollArea::vertical()
-                        .id_salt("harper-personal-dictionary-scroll")
-                        .max_height(140.0)
-                        .show(ui, |ui| {
-                            ui.add(
-                                egui::TextEdit::multiline(&mut dictionary)
-                                    .id_salt("harper-personal-dictionary")
-                                    .font(egui::TextStyle::Monospace)
-                                    .desired_width(f32::INFINITY)
-                                    .desired_rows(6)
-                                    .char_limit(65_536)
-                                    .hint_text("One word per line"),
-                            )
-                            .labelled_by(label.id)
-                        })
-                        .inner;
-                    #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
-                    crate::desktop_test::observe("settings.harper.dictionary", &dictionary_response);
-                    #[cfg(not(all(feature = "desktop-ui-tests", target_os = "macos")))]
-                    let _ = dictionary_response;
-                    match crate::writing::validate_dictionary(&dictionary) {
-                        Ok(()) => edited.harper_dictionary = dictionary,
-                        Err(error) => {
-                            ui.colored_label(ui.visuals().error_fg_color, error);
-                            self.state.harper_dictionary_draft =
-                                Some((edited.harper_dictionary.clone(), dictionary));
-                        }
-                    }
-                    settings_target_anchor(
-                        ui,
                         SettingsTarget::HarperRules,
                         &mut settings_scroll_target,
                     );
@@ -1369,6 +1320,49 @@ impl SettingsPanel<'_> {
                         == Some(crate::resource_repair::Component::Ltex),
                     self.status.resource_repair_status.as_deref(),
                 );
+                settings_target_anchor(
+                    ui,
+                    SettingsTarget::HarperDictionary,
+                    &mut settings_scroll_target,
+                );
+                let label =
+                    ui.label(RichText::new(SettingsTarget::HarperDictionary.label()).strong());
+                ui.label(RichText::new("One word per line. Used by LTeX+ and Harper.").weak());
+                let mut dictionary = self
+                    .state
+                    .harper_dictionary_draft
+                    .take()
+                    .filter(|(base, _)| base == &edited.harper_dictionary)
+                    .map(|(_, text)| text)
+                    .unwrap_or_else(|| edited.harper_dictionary.clone());
+                let dictionary_response = egui::ScrollArea::vertical()
+                    .id_salt("harper-personal-dictionary-scroll")
+                    .max_height(140.0)
+                    .show(ui, |ui| {
+                        ui.add(
+                            egui::TextEdit::multiline(&mut dictionary)
+                                .id_salt("harper-personal-dictionary")
+                                .font(egui::TextStyle::Monospace)
+                                .desired_width(f32::INFINITY)
+                                .desired_rows(6)
+                                .char_limit(65_536)
+                                .hint_text("One word per line"),
+                        )
+                        .labelled_by(label.id)
+                    })
+                    .inner;
+                #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+                crate::desktop_test::observe("settings.harper.dictionary", &dictionary_response);
+                #[cfg(not(all(feature = "desktop-ui-tests", target_os = "macos")))]
+                let _ = dictionary_response;
+                match crate::writing::validate_dictionary(&dictionary) {
+                    Ok(()) => edited.harper_dictionary = dictionary,
+                    Err(error) => {
+                        ui.colored_label(ui.visuals().error_fg_color, error);
+                        self.state.harper_dictionary_draft =
+                            Some((edited.harper_dictionary.clone(), dictionary));
+                    }
+                }
                 settings_target_anchor(
                     ui,
                     SettingsTarget::TexProseRules,
@@ -1699,6 +1693,24 @@ impl SettingsPanel<'_> {
                 );
                 ui.scope(|ui| {
                     ui.strong("TeX tools");
+                    ui.collapsing("BibTeX editor", |ui| {
+                        ui.checkbox(
+                            &mut edited.bibliography.format_on_manual_save,
+                            "Format BibTeX on manual save",
+                        );
+                        ui.checkbox(
+                            &mut edited.bibliography.lint,
+                            "Check BibTeX syntax and citation keys",
+                        );
+                        ui.checkbox(
+                            &mut edited.bibliography.sort_entries,
+                            "Sort entries by citation key when formatting",
+                        );
+                        ui.checkbox(
+                            &mut edited.bibliography.sort_fields,
+                            "Sort fields by name when formatting",
+                        );
+                    });
                     if show_tex_preferences(ui, &mut edited.tex, self.tex_tools, self.settings) {
                         self.actions.push(SettingsAction::ClearBiberCache);
                     }
@@ -2397,25 +2409,23 @@ const LIQUID_EXAMPLES: [(&str, crate::document::DocumentKind, &str); 2] = [
 ];
 fn tex_autofix_preferences(ui: &mut egui::Ui, edited: &mut AppSettings) {
     ui.strong(SettingsTarget::Autofix.label());
-    ui.label("Enabled rules apply to the current TeX document in one undo step.");
+    ui.checkbox(&mut edited.autofix_ltex, "LTeX+ unambiguous corrections");
     let on_manual_save = ui
         .checkbox(&mut edited.autofix_on_manual_save, "Autofix on manual save")
-        .on_hover_text("Apply the enabled TeX autofix rules before a manual save. Off by default.");
+        .on_hover_text("Apply enabled autofixes before a manual save. Off by default.");
     #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
     crate::desktop_test::observe("settings.autofix.on_manual_save", &on_manual_save);
     #[cfg(not(all(feature = "desktop-ui-tests", target_os = "macos")))]
     let _ = on_manual_save;
     let on_autosave = ui
         .checkbox(&mut edited.autofix_on_autosave, "Autofix on autosave")
-        .on_hover_text(
-            "Apply the enabled TeX autofix rules before an automatic save. Off by default.",
-        );
+        .on_hover_text("Apply enabled autofixes before an automatic save. Off by default.");
     #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
     crate::desktop_test::observe("settings.autofix.on_autosave", &on_autosave);
     #[cfg(not(all(feature = "desktop-ui-tests", target_os = "macos")))]
     let _ = on_autosave;
     ui.horizontal_wrapped(|ui| {
-        ui.label("Autofix TeX document");
+        ui.label("Autofix Document");
         ui.monospace(
             edited
                 .effective_shortcuts()

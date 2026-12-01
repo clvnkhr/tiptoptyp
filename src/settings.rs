@@ -792,6 +792,10 @@ pub(crate) struct AppSettings {
     pub(crate) autofix: crate::tex::autofix::Settings,
     #[serde(default)]
     pub(crate) autofix_on_manual_save: bool,
+    #[serde(default = "default_true")]
+    pub(crate) autofix_ltex: bool,
+    #[serde(default)]
+    pub(crate) bibliography: crate::citation_import::bibtex::EditorSettings,
     #[serde(default)]
     pub(crate) autofix_on_autosave: bool,
     #[serde(default)]
@@ -920,6 +924,8 @@ impl Default for AppSettings {
             comment_controls: Default::default(),
             autofix: Default::default(),
             autofix_on_manual_save: false,
+            autofix_ltex: true,
+            bibliography: Default::default(),
             autofix_on_autosave: false,
             mitex_auto_enable: false,
             mitex_version: default_mitex_version(),
@@ -1049,6 +1055,8 @@ impl AppSettings {
             format_after_math_conversion,
             comment_controls,
             autofix_on_manual_save,
+            autofix_ltex,
+            bibliography,
             autofix_on_autosave,
             mitex_auto_enable,
             mitex_version,
@@ -1898,6 +1906,8 @@ mod tests {
             },
             autofix: Default::default(),
             autofix_on_manual_save: true,
+            autofix_ltex: false,
+            bibliography: Default::default(),
             autofix_on_autosave: true,
             mitex_auto_enable: true,
             mitex_version: "0.2.7".into(),

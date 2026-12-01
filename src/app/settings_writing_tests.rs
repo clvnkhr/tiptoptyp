@@ -145,7 +145,7 @@ fn dictionary_can_be_typed_edited_and_revisited_without_trimming_input() {
     let mut harness = harness();
     open_harper(&mut harness);
     let field = by()
-        .label("Harper dictionary")
+        .label("Personal dictionary")
         .role(egui::accesskit::Role::MultilineTextInput);
     harness.get(field.clone()).focus();
     harness.run();
@@ -212,7 +212,7 @@ fn invalid_dictionary_draft_stays_visible_without_replacing_the_valid_dictionary
     harness.state_mut().settings.harper_dictionary = "qzorthal\n".into();
     harness.run();
     let field = by()
-        .label("Harper dictionary")
+        .label("Personal dictionary")
         .role(egui::accesskit::Role::MultilineTextInput);
     harness.get(field.clone()).focus();
     harness.run();
@@ -222,7 +222,7 @@ fn invalid_dictionary_draft_stays_visible_without_replacing_the_valid_dictionary
     assert_eq!(harness.state().settings.harper_dictionary, "qzorthal\n");
     assert_eq!(harness.state().updates, 0);
     harness.get_by_label(
-        "Harper dictionary line 1 must contain one word, without spaces or control characters.",
+        "Personal dictionary line 1 must contain one word, without spaces or control characters.",
     );
     assert_eq!(
         harness.state().ui.harper_dictionary_draft,
@@ -248,7 +248,7 @@ fn invalid_dictionary_draft_stays_visible_without_replacing_the_valid_dictionary
         .click();
     harness.run();
     harness.get_by_label(
-        "Harper dictionary line 1 must contain one word, without spaces or control characters.",
+        "Personal dictionary line 1 must contain one word, without spaces or control characters.",
     );
     harness.get(field.clone()).focus();
     harness.run();
@@ -606,7 +606,7 @@ fn grammar_providers_are_visible_together_and_enable_independently() {
     harness.get(harper.clone());
     harness.get(ltex.clone());
     assert!(harness.query_by_label("Harper language").is_none());
-    assert!(harness.query_by_label("Harper dictionary").is_none());
+    harness.get_by_label("Personal dictionary");
     assert!(harness.query_by_label("LTeX+ executable").is_none());
     assert!(harness.query_by_label("Redownload LTeX+").is_none());
 
@@ -695,7 +695,7 @@ fn grammar_and_writing_categories_preserve_settings_and_separate_controls() {
 }
 
 #[test]
-fn dictionary_search_opens_harper_configuration_and_consumes_the_jump() {
+fn dictionary_search_jumps_to_the_shared_dictionary() {
     let mut harness = harness();
     let settings = harness.state().settings.clone();
     harness.state_mut().ui.category = SettingsSection::Writing;
@@ -704,11 +704,10 @@ fn dictionary_search_opens_harper_configuration_and_consumes_the_jump() {
     assert_eq!(harness.state().ui.category, SettingsSection::Grammar);
     assert!(harness.state().ui.scroll_target.is_none());
     let dictionary = by()
-        .label("Harper dictionary")
+        .label("Personal dictionary")
         .role(egui::accesskit::Role::MultilineTextInput);
     harness.get(dictionary.clone());
-    harness.get_by_label("Harper language");
-    harness.get_by_label("Harper: ignore capitalized names");
+    assert!(harness.query_by_label("Harper language").is_none());
     harness.run_steps(4);
     harness.get(dictionary);
     assert!(harness.state().ui.scroll_target.is_none());

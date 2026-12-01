@@ -3,7 +3,7 @@
 Settings → Autofixing contains the TeX rule switches and Liquid diagnostic-fix
 model controls. Known fixable diagnostics also offer a rule-specific action in
 Problems; it checks all occurrences of that enabled rule in the current document.
-**Autofix TeX Document** checks the current TeX document in one background
+**Autofix Document** checks the current TeX document in one background
 operation and applies its admitted edits as one undo step. It does not require
 an up-to-date Problems panel. The action is available from the Edit menu; its
 shortcut can be changed in Settings → Keyboard shortcuts.

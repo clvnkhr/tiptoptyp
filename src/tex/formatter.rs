@@ -10,69 +10,52 @@ use std::{
 use tiptoptyp_core::text::{LspRange, LspTextEdit, ScalarOffset, lsp_position_at_scalar};
 const MAX_OUTPUT: u64 = 32 * 1024 * 1024;
 pub(super) struct Job {
-    child: OwnedChild,
-    _directory: tempfile::TempDir,
-    output: std::path::PathBuf,
-    error: std::path::PathBuf,
+    invocation: Invocation,
     source: std::sync::Arc<str>,
     request: Request,
     started: Instant,
 }
+struct Invocation {
+    child: OwnedChild,
+    _directory: tempfile::TempDir,
+    output: std::path::PathBuf,
+    error: std::path::PathBuf,
+}
+
 impl Job {
     pub(super) fn start(snapshot: &Snapshot, request: Request) -> Result<Self, String> {
-        snapshot
-            .tools
-            .tex_fmt
-            .command
-            .validate_for_tool(crate::toolchain::ToolKind::TexFmt)
-            .map_err(|error| format!("Could not start tex-fmt: {error}"))?;
-        let run = || -> std::io::Result<Self> {
-            let directory = PrivateWorkspace::open(&snapshot.root)?.temp_dir("tex-format-")?;
-            let input = directory.path().join("stdin.tex");
-            fs::write(&input, snapshot.source.as_bytes())?;
-            let output = directory.path().join("stdout.tex");
-            let error = directory.path().join("stderr.log");
-            let path = url::Url::parse(&snapshot.uri)
-                .ok()
-                .and_then(|u| u.to_file_path().ok());
-            let cwd = path
-                .as_deref()
-                .and_then(|p| p.parent())
-                .filter(|p| p.is_dir())
-                .unwrap_or(&snapshot.root);
-            let mut command = Command::new(&snapshot.tools.tex_fmt.program);
-            command.current_dir(cwd);
-            snapshot.tools.tex_fmt.command.apply(&mut command)?;
-            command
-                .stdin(File::open(input)?)
-                .stdout(File::create(&output)?)
-                .stderr(Stdio::from(File::create(&error)?));
-            let child = OwnedChild::spawn(&mut command)?;
-            Ok(Self {
-                child,
-                _directory: directory,
-                output,
-                error,
-                source: snapshot.source.clone(),
-                request,
-                started: Instant::now(),
-            })
-        };
-        run().map_err(|e| format!("Could not start tex-fmt: {e}"))
+        let path = url::Url::parse(&snapshot.uri)
+            .ok()
+            .and_then(|u| u.to_file_path().ok());
+        let cwd = path
+            .as_deref()
+            .and_then(|p| p.parent())
+            .filter(|p| p.is_dir())
+            .unwrap_or(&snapshot.root);
+        Ok(Self {
+            invocation: start(
+                &snapshot.source,
+                &snapshot.root,
+                cwd,
+                &snapshot.tools.tex_fmt,
+            )?,
+            source: snapshot.source.clone(),
+            request,
+            started: Instant::now(),
+        })
     }
     pub(super) fn poll(&mut self) -> Option<Event> {
-        let result = match self.child.try_wait() {
+        let invocation = &mut self.invocation;
+        let result = match invocation.child.try_wait() {
             Ok(None)
                 if self.started.elapsed() < Duration::from_secs(30)
-                    && [&self.output, &self.error]
-                        .iter()
-                        .all(|p| fs::metadata(p).is_ok_and(|m| m.len() <= MAX_OUTPUT)) =>
+                    && output_bounded(&invocation.output, &invocation.error) =>
             {
                 return None;
             }
             Ok(None) => Err("tex-fmt exceeded its time or output limit".to_owned()),
             Err(error) => Err(error.to_string()),
-            Ok(Some(status)) if status.success() => read(&self.output).and_then(|text| {
+            Ok(Some(status)) if status.success() => read(&invocation.output).and_then(|text| {
                 if text.trim().is_empty() && !self.source.trim().is_empty() {
                     Err("tex-fmt returned empty output for nonempty source".to_owned())
                 } else {
@@ -81,7 +64,7 @@ impl Job {
             }),
             Ok(Some(status)) => Err(format!(
                 "tex-fmt exited with {status}: {}",
-                read(&self.error).unwrap_or_default()
+                read(&invocation.error).unwrap_or_default()
             )),
         };
         Some(match result {
@@ -94,6 +77,78 @@ impl Job {
                 message,
             },
         })
+    }
+}
+
+fn start(
+    source: &str,
+    root: &std::path::Path,
+    cwd: &std::path::Path,
+    tool: &crate::toolchain::ToolResolution,
+) -> Result<Invocation, String> {
+    tool.command
+        .validate_for_tool(crate::toolchain::ToolKind::TexFmt)
+        .map_err(|error| format!("Could not start tex-fmt: {error}"))?;
+    let run = || -> std::io::Result<Invocation> {
+        let directory = PrivateWorkspace::open(root)?.temp_dir("tex-format-")?;
+        let input = directory.path().join("stdin.tex");
+        fs::write(&input, source.as_bytes())?;
+        let output = directory.path().join("stdout.tex");
+        let error = directory.path().join("stderr.log");
+        let mut command = Command::new(&tool.program);
+        command.current_dir(cwd);
+        tool.command.apply(&mut command)?;
+        command
+            .stdin(File::open(input)?)
+            .stdout(File::create(&output)?)
+            .stderr(Stdio::from(File::create(&error)?));
+        let child = OwnedChild::spawn(&mut command)?;
+        Ok(Invocation {
+            child,
+            _directory: directory,
+            output,
+            error,
+        })
+    };
+    run().map_err(|e| format!("Could not start tex-fmt: {e}"))
+}
+
+fn output_bounded(output: &std::path::Path, error: &std::path::Path) -> bool {
+    [output, error]
+        .into_iter()
+        .all(|p| fs::metadata(p).is_ok_and(|m| m.len() <= MAX_OUTPUT))
+}
+
+pub(crate) fn format_example(
+    source: &str,
+    root: &std::path::Path,
+    tool: &crate::toolchain::ToolResolution,
+) -> Result<String, String> {
+    if source.len() > 256 * 1024 {
+        return Err("TeX code block exceeds the 256 KiB formatting limit.".into());
+    }
+    let Invocation {
+        child,
+        _directory,
+        output,
+        error,
+    } = start(source, root, root, tool)?;
+    let status = child
+        .wait(Duration::from_secs(20), || {
+            if output_bounded(&output, &error) {
+                Ok(())
+            } else {
+                Err(std::io::Error::other("tex-fmt exceeded the output limit"))
+            }
+        })
+        .map_err(|error| error.to_string())?;
+    if status.success() {
+        read(&output)
+    } else {
+        Err(format!(
+            "tex-fmt exited with {status}: {}",
+            read(&error).unwrap_or_default()
+        ))
     }
 }
 fn read(path: &std::path::Path) -> Result<String, String> {
@@ -109,7 +164,7 @@ fn read(path: &std::path::Path) -> Result<String, String> {
 
 /// Preserve the unchanged prefix/suffix instead of moving every caret to EOF
 /// when a CLI formatter returns the whole buffer. Work and allocation are linear.
-pub(super) fn minimal_edits(source: &str, formatted: &str) -> Vec<LspTextEdit> {
+pub(crate) fn minimal_edits(source: &str, formatted: &str) -> Vec<LspTextEdit> {
     if source == formatted {
         return Vec::new();
     }

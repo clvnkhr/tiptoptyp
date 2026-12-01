@@ -75,12 +75,11 @@ impl LtexSettings {
                 || value.as_array().is_some_and(|values| {
                     values
                         .iter()
-                        .all(|v| matches!(v.as_str(), Some("latex" | "typst")))
+                        .all(|v| matches!(v.as_str(), Some("latex" | "typst" | "bibtex")))
                 }))
         {
             return Err(
-                "LTeX+ enabled must be true, false, or an array containing latex and/or typst"
-                    .into(),
+                "LTeX+ enabled must be true, false, or an array of latex, typst, and bibtex".into(),
             );
         }
         for name in [
@@ -217,6 +216,38 @@ impl LtexSettings {
         let mut settings = self.configuration.clone();
         settings["checkFrequency"] = "manual".into();
         settings
+    }
+
+    pub(super) fn configuration_for_snapshot(&self, snapshot: &super::LtexSnapshot) -> Value {
+        let mut configuration = self.effective_configuration();
+        let language = self.language_for_snapshot(snapshot);
+        configuration["language"] = Value::String(language.clone());
+        if !snapshot.personal_dictionary.is_empty() {
+            let languages = if language == "auto" {
+                &SUPPORTED_LANGUAGES[1..]
+            } else {
+                &[language.as_str()]
+            };
+            for &code in languages {
+                let entry = &mut configuration["dictionary"][code];
+                if entry.is_null() {
+                    *entry = Value::Array(Vec::new());
+                }
+                if let Some(entries) = entry.as_array_mut() {
+                    let mut seen = entries
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect::<std::collections::HashSet<_>>();
+                    for word in snapshot.personal_dictionary.lines().map(str::trim) {
+                        if !word.is_empty() && seen.insert(word.to_owned()) {
+                            entries.push(Value::String(word.to_owned()));
+                        }
+                    }
+                }
+            }
+        }
+        configuration
     }
 
     /// Resolve only on the grammar worker, after debounce. The saved JSON stays

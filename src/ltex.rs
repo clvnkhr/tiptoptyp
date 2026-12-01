@@ -49,6 +49,7 @@ pub(crate) struct LtexSnapshot {
     pub(crate) uri: String,
     pub(crate) language_id: String,
     pub(crate) writing_language: crate::settings::WritingLanguage,
+    pub(crate) personal_dictionary: Arc<str>,
     pub(crate) source: Arc<str>,
 }
 impl LtexSnapshot {
@@ -57,6 +58,7 @@ impl LtexSnapshot {
             && self.uri == other.uri
             && self.language_id == other.language_id
             && self.writing_language == other.writing_language
+            && self.personal_dictionary == other.personal_dictionary
     }
 }
 pub(crate) enum LtexEvent {
@@ -559,13 +561,13 @@ fn run_session(
                         "LTeX+ live checking is limited to documents smaller than 2 MiB".into(),
                     );
                 }
-                if !matches!(snapshot.language_id.as_str(), "latex" | "typst") {
-                    return Err("LTeX+ supports LaTeX and Typst documents here".into());
+                if !matches!(snapshot.language_id.as_str(), "latex" | "typst" | "bibtex") {
+                    return Err("LTeX+ supports LaTeX, BibTeX and Typst documents here".into());
                 }
                 // Each explicit check pulls workspace configuration. Change
                 // only that reply: didChangeConfiguration would trigger an
                 // extra unversioned server check, even in manual mode.
-                configuration["language"] = settings.language_for_snapshot(&snapshot).into();
+                configuration = settings.configuration_for_snapshot(&snapshot);
                 let id = next_id;
                 next_id += 1;
                 let prose = (snapshot.language_id == "typst")
@@ -1045,7 +1047,7 @@ fn convert_diagnostics_with_prose(
             }) {
                 return None;
             }
-            if original.contains(if snapshot.language_id == "latex" {
+            if original.contains(if snapshot.language_id != "typst" {
                 &['\\', '{', '}', '$'][..]
             } else {
                 &['#', '[', ']', '$', '*', '_'][..]

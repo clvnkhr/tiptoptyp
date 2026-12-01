@@ -156,20 +156,22 @@ text; **Autofixing → Liquid fix suggestions** targets a diagnostic. Both open 
 applying changes. Writing retains handwriting, punctuation, Unicode and math
 formatting preferences.
 
-Expand **Harper configuration** for **Harper language**, **Harper dictionary**,
+Expand **Harper configuration** for **Harper language**,
 **Harper rule configuration**, and **Harper: ignore capitalized names**. Harper rules
 show the editable academic defaults, with syntax highlighting, validation, Apply and
 Reset. Sentence-length, hedging, filler, discourse-marker, source-spacing, comma-style,
 dash, ellipsis and abbreviation-expansion advice defaults off; spelling, repeated words,
 a/an, agreement and apostrophe checks remain enabled. Unknown rule names and non-boolean
-values cannot be saved. The Harper dictionary and name filter
-affect Harper only. Choose **Auto**, **English (UK)**, or **English (US)**. Auto reads literal,
+values cannot be saved. The capitalized-name filter applies to Harper. Choose **Auto**, **English (UK)**, or **English (US)**. Auto reads literal,
 unconditional top-level Typst `#set text(lang: "en", region: "us")` settings;
 `region: "gb"` selects UK. No language/region setting and TeX documents fall back
 to UK. Explicit UK/US overrides document settings. An explicitly non-English
 Typst language disables English checking in Auto. `lang: "uk"` means Ukrainian,
 not UK English. Computed values, imports and locally scoped language changes are
 not evaluated by this offline detector.
+
+**Personal dictionary** accepts one word per line for LTeX+ and Harper. Use **Add word**
+beside a spelling problem to add it directly.
 
 LTeX+ defaults disable source-whitespace, sentence/paragraph-length, repeated-opening,
 plain-English rewriting, redundancy-style and dash-style advice. Its JSON explicitly
@@ -303,15 +305,12 @@ See the [official manual](https://mirrors.ctan.org/support/latexdiff/doc/latexdi
 
 ## Autofixing
 
-Open **Settings → Autofixing** to choose which deterministic TeX corrections the
-**Autofix TeX document** command may apply. Each rule has its own toggle and
-description. The command works on the current TeX document and groups all accepted
-corrections into one undo step. Its shortcut is configurable under **Shortcuts**;
-the default is **Cmd/Ctrl+Alt+Shift+F**. **Autofix on manual save** and **Autofix on
-autosave** are independent options, both off by default. Enable either in this
-section to apply the same enabled rules before that kind of TeX save. The saved
-JSON preferences are `autofix_on_manual_save` and `autofix_on_autosave`. Typing
-alone does not trigger autofixing; an opted-in autosave follows its normal delay.
+Open **Settings → Autofixing** to choose the TeX rules and LTeX+ corrections
+that **Edit → Autofix Document** can apply. LTeX+ requires a current result with
+one unambiguous replacement. TeX fixes and LTeX+ fixes each form an undo step.
+The default shortcut is **Cmd/Ctrl+Alt+Shift+F**. **Autofix on manual save** and
+**Autofix on autosave** are separate options and default off. An opted-in save
+uses available LTeX+ results and runs the selected TeX rules.
 
 Right-click a recognized Badness finding in Problems for **Autofix all: …**.
 That action fixes all occurrences of its named rule in the current file, provided
@@ -323,6 +322,17 @@ For example, the reference-spacing rule changes the whitespace before `\ref` and
 manual correction or a reviewed suggestion, is in [TeX autofixing](tex-autofix.md).
 Search Settings for “autofix”, “eqref”, “ref”, “tilde” or “fix model” to reach this
 section. Liquid suggestions remain a separate action with a diff review.
+
+## BibTeX editing
+
+Open **Settings → Tools → BibTeX editor** to control syntax checks, formatting
+on manual save and alphabetical ordering of entries or fields. **Edit →
+Format Document** formats a `.bib` file on demand. Ordering preserves the
+position of directives, comments and entries with bibliography dependencies.
+
+Use **Edit → Format TeX Code Block** with the caret in a code example tagged
+TeX or LaTeX. The command uses `tex-fmt` for fenced Typst examples and explicitly
+tagged `minted` and `lstlisting` blocks.
 
 ## Optional Liquid fix suggestions
 

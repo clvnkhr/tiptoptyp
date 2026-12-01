@@ -49,10 +49,16 @@ pub(super) fn automatic_index(correction: &DiagnosticCorrection) -> Option<usize
 /// document. The click handler rechecks both source ownership and exact text.
 pub(super) fn dictionary_word(diagnostic: &Diagnostic) -> Option<&str> {
     let correction = diagnostic.correction.as_ref()?;
-    if diagnostic.provider.as_deref() != Some("Harper")
-        || correction.rule.as_deref() != Some("SpellCheck")
-        || correction.range.is_empty()
-    {
+    let spelling = match (diagnostic.provider.as_deref(), correction.rule.as_deref()) {
+        (Some("Harper"), Some("SpellCheck")) => true,
+        (Some("LTeX+"), Some(rule)) => {
+            rule.starts_with("MORFOLOGIK_RULE")
+                || rule.starts_with("HUNSPELL_RULE")
+                || rule.starts_with("SPELLER_RULE")
+        }
+        _ => false,
+    };
+    if !spelling || correction.range.is_empty() {
         return None;
     }
     let word = correction.original.as_str();
@@ -235,6 +241,39 @@ fn prepare_automatic_fixes(
 }
 
 impl EditorApp {
+    pub(super) fn apply_ltex_autofixes(&mut self, context: &egui::Context) -> usize {
+        if !self.settings.autofix_ltex || !self.ltex.current(self.document().key()) {
+            return 0;
+        }
+        let tab = self.tabs.active_id();
+        let diagnostics: Vec<_> = self
+            .ltex
+            .diagnostics
+            .iter()
+            .filter(|diagnostic| {
+                diagnostic.correction.as_ref().is_some_and(|correction| {
+                    automatic_index(correction).is_some()
+                        && !self
+                            .diagnostic_regions
+                            .suppresses_range(tab, &correction.range)
+                }) && diagnostic_code(diagnostic).is_none_or(|code| {
+                    !self
+                        .settings
+                        .tex
+                        .ignores_diagnostic_code(diagnostic.provider.as_deref(), &code)
+                })
+            })
+            .cloned()
+            .collect();
+        match self.apply_automatic_diagnostic_fixes(&diagnostics, context) {
+            Ok(count) => count,
+            Err(error) => {
+                self.show_file_error(error);
+                0
+            }
+        }
+    }
+
     pub(super) fn add_diagnostic_word(
         &mut self,
         diagnostic: &Diagnostic,
@@ -244,7 +283,7 @@ impl EditorApp {
             return Err("Open the source document and request fresh suggestions.".into());
         }
         let word = dictionary_word(diagnostic)
-            .ok_or("Only a single Harper spelling word can be added to the dictionary.")?;
+            .ok_or("Only a single spelling word can be added to the personal dictionary.")?;
         let correction = diagnostic.correction.as_ref().unwrap();
         let bytes =
             correction.checked_byte_range(self.document().source(), self.document().key())?;
@@ -438,6 +477,23 @@ mod tests {
                 .is_none()
         );
         assert_eq!(app.document().source(), "é 😀 teh result.");
+    }
+
+    #[test]
+    fn ltex_spelling_rules_offer_the_personal_dictionary() {
+        let context = egui::Context::default();
+        let root = tempfile::tempdir().unwrap();
+        let mut app = EditorApp::dormant_for_tests(&context, root.path().into());
+        app.document_mut()
+            .replace_unprojected_untitled("Évariste wrote.");
+        let mut spelling = diagnostic(&app, 0..8, "Evariste");
+        spelling.provider = Some("LTeX+".into());
+        spelling.correction.as_mut().unwrap().rule = Some("MORFOLOGIK_RULE_EN_GB".into());
+        assert_eq!(dictionary_word(&spelling), Some("Évariste"));
+        app.add_diagnostic_word(&spelling, &context).unwrap();
+        assert_eq!(app.settings_snapshot().harper_dictionary, "Évariste");
+        spelling.correction.as_mut().unwrap().rule = Some("STYLE".into());
+        assert_eq!(dictionary_word(&spelling), None);
     }
 
     #[test]

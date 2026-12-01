@@ -1494,7 +1494,7 @@ impl EditorApp {
                 refactor,
                 ..
             } => {
-                let can_format = self.document().kind().typesetting_language().is_some();
+                let can_format = self.can_format_document();
                 // Only TeX keeps the choice flyout; a Typst target sizes as
                 // one direct row on a plain card.
                 let has_flyout = math
@@ -1562,7 +1562,7 @@ impl EditorApp {
         };
         let (can_undo, can_redo) = self.editor_history_availability(context);
         let has_selection = self.selected_editor_chars(context).is_some();
-        let can_format = self.document().kind().typesetting_language().is_some();
+        let can_format = self.can_format_document();
         let can_export_pdf = self.source_preview_available();
         let can_sync_preview = (self.document().kind().is_typst()
             && self.interactive_preview_active())
@@ -1572,8 +1572,9 @@ impl EditorApp {
         let edit_availability = CommandAvailability {
             can_undo,
             can_redo,
+            can_redo_alternate: self.native_command_enabled(AppCommand::RedoAlternate),
             typesetting_document: can_format,
-            tex_document: self.native_command_enabled(AppCommand::Autofix),
+            autofix_document: self.native_command_enabled(AppCommand::Autofix),
             interactive_preview: can_sync_preview,
             new_table: self.native_command_enabled(AppCommand::NewTable),
             edit_table: self.native_command_enabled(AppCommand::EditTable),

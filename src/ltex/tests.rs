@@ -7,8 +7,27 @@ fn snapshot(revision: u64, source: &str) -> LtexSnapshot {
         uri: "file:///tmp/paper.tex".into(),
         language_id: "latex".into(),
         writing_language: crate::settings::WritingLanguage::Auto,
+        personal_dictionary: Arc::from(""),
         source: Arc::from(source),
     }
+}
+
+#[test]
+fn personal_words_extend_the_selected_ltex_dictionary() {
+    let mut settings = LtexSettings::default();
+    settings.configuration["dictionary"] = json!({"en-GB": ["Leray"], "de-DE": ["Duden"]});
+    let mut document = snapshot(0, "A sentence.");
+    document.personal_dictionary = Arc::from(" Leray \nÉvariste\n");
+    let effective = settings.configuration_for_snapshot(&document);
+    assert_eq!(
+        effective["dictionary"]["en-GB"],
+        json!(["Leray", "Évariste"])
+    );
+    assert_eq!(effective["dictionary"]["de-DE"], json!(["Duden"]));
+    assert_eq!(
+        settings.configuration["dictionary"]["en-GB"],
+        json!(["Leray"])
+    );
 }
 fn raw_diagnostic(start: u32, end: u32) -> Value {
     json!({"range":{"start":{"line":0,"character":start},"end":{"line":0,"character":end}},"message":"Use 'is'.","code":"SUBJECT_VERB_AGREEMENT","severity":2})

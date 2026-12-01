@@ -78,6 +78,16 @@ impl State {
         tab.and_then(|tab| self.sources.get(&tab))
             .is_some_and(|s| s.suppresses_char(index))
     }
+    pub(super) fn suppresses_range(&self, tab: Option<u64>, range: &Range<usize>) -> bool {
+        tab.and_then(|tab| self.sources.get(&tab))
+            .is_some_and(|source| {
+                let line_at = |index| source.line_starts.partition_point(|&start| start <= index);
+                source.suppression.intersects_lines(
+                    line_at(range.start),
+                    line_at(range.end.saturating_sub(1).max(range.start)),
+                )
+            })
+    }
     pub(super) fn invalidate_files(&mut self) {
         self.invalidated |= !self.external.is_empty() || self.external_job.is_running();
     }

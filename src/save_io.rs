@@ -34,8 +34,31 @@ impl OperationSummary for SaveResult {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn execute(input: SaveInput) -> SaveResult {
     execute_checked(input, || Ok(()))
+}
+
+pub(crate) fn execute_with_history(
+    input: SaveInput,
+    history: Option<crate::editor_history::Archive>,
+) -> SaveResult {
+    let mut result = execute_checked(input, || Ok(()));
+    if result
+        .completion
+        .result
+        .as_ref()
+        .is_ok_and(|committed| matches!(committed.durability, WriteDurability::Synchronized))
+        && let Some(history) = history
+        && let Err(error) = history.store(&result.path)
+    {
+        let warning = format!("Could not store undo history: {error}");
+        result.backup_warning = Some(match result.backup_warning.take() {
+            Some(previous) => format!("{previous}. {warning}"),
+            None => warning,
+        });
+    }
+    result
 }
 
 // The injected hook runs under the same lease, before revalidation. Tests use

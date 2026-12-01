@@ -29,7 +29,11 @@ impl super::EditorApp {
             .map_err(|error| error.to_string())?;
         let edits = protect(
             snapshot.source(),
-            self.document().kind(),
+            if self.is_bibliography() {
+                DocumentKind::Tex
+            } else {
+                self.document().kind()
+            },
             &self.settings.comment_controls,
             edits,
         )?;

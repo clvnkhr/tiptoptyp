@@ -641,7 +641,7 @@ class TexJourneys(TexEditorFeaturesJourneys):
 
         def dictionary_edit(value, ignore_names, expected):
             self.settings()
-            self.setting_section("Harper dictionary", "Harper dictionary")
+            self.setting_section("Personal dictionary", "Personal dictionary")
             self.click("settings.harper.dictionary")
             self.wait_target("settings.harper.dictionary", focused=True)
             self.key(0)

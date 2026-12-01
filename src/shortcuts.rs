@@ -38,6 +38,7 @@ pub(crate) enum ShortcutAction {
     ExportPdf,
     Undo,
     Redo,
+    RedoAlternate,
     Cut,
     Copy,
     Paste,
@@ -51,6 +52,7 @@ pub(crate) enum ShortcutAction {
     Find,
     FindReplace,
     Format,
+    FormatTexCodeBlock,
     Autofix,
     SyncPreview,
     Panel,
@@ -106,7 +108,7 @@ pub(crate) enum ShortcutAction {
 }
 
 impl ShortcutAction {
-    pub(crate) const ALL: [Self; 90] = [
+    pub(crate) const ALL: [Self; 92] = [
         Self::Settings,
         Self::CommandPalette,
         Self::New,
@@ -132,6 +134,7 @@ impl ShortcutAction {
         Self::ExportPdf,
         Self::Undo,
         Self::Redo,
+        Self::RedoAlternate,
         Self::Cut,
         Self::Copy,
         Self::Paste,
@@ -145,6 +148,7 @@ impl ShortcutAction {
         Self::Find,
         Self::FindReplace,
         Self::Format,
+        Self::FormatTexCodeBlock,
         Self::Autofix,
         Self::SyncPreview,
         Self::Panel,
@@ -226,6 +230,7 @@ impl ShortcutAction {
             Self::ExportPdf => "file.export_pdf",
             Self::Undo => "edit.undo",
             Self::Redo => "edit.redo",
+            Self::RedoAlternate => "edit.redo_alternate",
             Self::Cut => "edit.cut",
             Self::Copy => "edit.copy",
             Self::Paste => "edit.paste",
@@ -239,6 +244,7 @@ impl ShortcutAction {
             Self::Find => "edit.find",
             Self::FindReplace => "edit.find_replace",
             Self::Format => "edit.format",
+            Self::FormatTexCodeBlock => "edit.format_tex_code_block",
             Self::Autofix => "edit.autofix",
             Self::SyncPreview => "edit.sync_preview",
             Self::Panel => "view.panel",
@@ -325,6 +331,7 @@ impl ShortcutAction {
             Self::ExportPdf => "Export PDF",
             Self::Undo => "Undo",
             Self::Redo => "Redo",
+            Self::RedoAlternate => "Redo alternate branch",
             Self::Cut => "Cut",
             Self::Copy => "Copy",
             Self::Paste => "Paste",
@@ -338,7 +345,8 @@ impl ShortcutAction {
             Self::Find => "Find",
             Self::FindReplace => "Find and replace",
             Self::Format => "Format document",
-            Self::Autofix => "Autofix TeX document",
+            Self::FormatTexCodeBlock => "Format TeX code block",
+            Self::Autofix => "Autofix Document",
             Self::SyncPreview => "Reveal in preview",
             Self::Panel => "Panel",
             Self::MaximizePanel => "Maximize/Restore Panel",
@@ -420,6 +428,7 @@ impl ShortcutAction {
             | Self::ImportCitation => "File",
             Self::Undo
             | Self::Redo
+            | Self::RedoAlternate
             | Self::Cut
             | Self::Copy
             | Self::Paste
@@ -431,6 +440,7 @@ impl ShortcutAction {
             | Self::Find
             | Self::FindReplace
             | Self::Format
+            | Self::FormatTexCodeBlock
             | Self::Autofix
             | Self::Complete => "Editor",
             Self::SyncPreview
@@ -1238,6 +1248,7 @@ fn default_binding(action: ShortcutAction, platform: ShortcutPlatform) -> Option
         Action::NextHunk => ShortcutChord::primary(Key::ArrowDown).alt(),
         Action::ExportPdf => ShortcutChord::primary(Key::E).shift(),
         Action::Undo => ShortcutChord::primary(Key::Z),
+        Action::RedoAlternate | Action::FormatTexCodeBlock => return None,
         Action::Redo => ShortcutChord::primary(Key::Z).shift(),
         Action::Cut => ShortcutChord::primary(Key::X),
         Action::Copy => ShortcutChord::primary(Key::C),
@@ -1370,6 +1381,8 @@ mod tests {
                             | ShortcutAction::NewFromTemplate
                             | ShortcutAction::MakeDemoFile
                             | ShortcutAction::ComfyPreview
+                            | ShortcutAction::RedoAlternate
+                            | ShortcutAction::FormatTexCodeBlock
                     )
             ));
         }

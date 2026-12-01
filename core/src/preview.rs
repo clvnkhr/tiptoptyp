@@ -26,6 +26,7 @@ struct Artifact {
 enum Canonical {
     #[default]
     Missing,
+    DiskPreview(Arc<[u8]>),
     Current(Artifact),
     Stale(Artifact),
 }
@@ -55,7 +56,8 @@ impl<T> PreviewContent<T> {
     }
     pub fn pdf(&self) -> Option<&Arc<[u8]>> {
         match &self.canonical {
-            Canonical::Current(Artifact {
+            Canonical::DiskPreview(pdf)
+            | Canonical::Current(Artifact {
                 content: Content::Pdf(pdf),
                 ..
             })
@@ -71,6 +73,16 @@ impl<T> PreviewContent<T> {
     }
     pub fn pages(&self) -> &[T] {
         self.raster.as_ref().map_or(&[], |raster| &raster.pages)
+    }
+    pub fn is_disk_preview(&self) -> bool {
+        matches!(self.canonical, Canonical::DiskPreview(_))
+    }
+    pub fn offer_disk_preview(&mut self, pdf: Arc<[u8]>) -> bool {
+        if !matches!(self.canonical, Canonical::Missing) {
+            return false;
+        }
+        self.canonical = Canonical::DiskPreview(pdf);
+        true
     }
     pub fn accept_artifact(&mut self, key: ArtifactKey, pdf: Arc<[u8]>) {
         self.canonical = Canonical::Current(Artifact {
@@ -97,7 +109,7 @@ impl<T> PreviewContent<T> {
             Canonical::Current(artifact) | Canonical::Stale(artifact) => {
                 artifact.key.revision = revision
             }
-            Canonical::Missing => {}
+            Canonical::Missing | Canonical::DiskPreview(_) => {}
         }
         if let Some(raster) = self.raster.as_mut() {
             raster.key.revision = revision;

@@ -64,9 +64,9 @@ pub(crate) fn is_generated_source_path(path: &Path) -> bool {
         if component == Component::Normal(OsStr::new(PRIVATE_DIRECTORY_NAME))
             && let Some(Component::Normal(next)) = components.next()
             && (next == OsStr::new("documents")
-                || next
-                    .to_str()
-                    .is_some_and(|name| name.starts_with("source-")))
+                || next.to_str().is_some_and(|name| {
+                    name.starts_with("source-") || name.starts_with("undo-history-")
+                }))
         {
             return true;
         }

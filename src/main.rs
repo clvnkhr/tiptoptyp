@@ -28,6 +28,7 @@ mod document_templates;
 mod editor_data;
 mod editor_decoration;
 mod editor_features;
+mod editor_history;
 mod editor_math_guides;
 mod embedded_structure;
 mod embedded_tex;
@@ -102,6 +103,7 @@ mod terminal;
 #[allow(unsafe_code)]
 mod test_allocations;
 mod tex;
+mod tex_code_block;
 mod tex_completion;
 mod text_encoding;
 mod theme;

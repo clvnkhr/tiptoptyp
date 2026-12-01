@@ -1,14 +1,18 @@
 mod activity_panel;
 mod autofix;
+mod bibliography;
 mod build;
 #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
 mod desktop_inspection;
 mod diagnostic_fix;
+mod disk_preview;
 mod encoding_import;
 mod formatting;
+mod history_restore;
 mod icon_sheet;
 pub(crate) mod icons;
 mod liquid;
+mod local_formatting;
 mod ltex;
 mod pdf_actions;
 mod pdf_output;
@@ -1209,7 +1213,7 @@ impl SettingsTarget {
             Self::AsciiPunctuation => "Convert CJK punctuation to ASCII when typing",
             Self::Handwriting => "Handwriting recognition",
             Self::EnglishGrammar => "Harper spelling and grammar",
-            Self::HarperDictionary => "Harper dictionary",
+            Self::HarperDictionary => "Personal dictionary",
             Self::HarperRules => "Harper rule overrides",
             Self::HarperCapitalizedNames => "Harper: ignore capitalized names",
             Self::TexProseRules => "TeX prose rules",
@@ -1375,7 +1379,7 @@ impl SettingsTarget {
                 "writing proofreading spelling grammar english harper offline tex typst language dialect british american UK US auto"
             }
             Self::HarperDictionary => {
-                "harper spelling personal custom dictionary accepted words mathematics names word list"
+                "ltex harper spelling personal custom dictionary accepted words mathematics names word list"
             }
             Self::HarperRules => {
                 "harper grammar spelling rule overrides style quiet profile configuration JSON long sentences hedging comma typography"
@@ -1586,6 +1590,10 @@ pub struct EditorApp {
     tex_service: crate::tex::TexService,
     tex_magic: tex_magic::State,
     tex_diagnostics: [Vec<Diagnostic>; 2],
+    bibliography: bibliography::State,
+    local_formatting: local_formatting::State,
+    disk_preview: disk_preview::State,
+    history_restore: history_restore::State,
     writing: writing::WritingState,
     ltex: ltex::LtexState,
     liquid: liquid::State,
@@ -1920,6 +1928,10 @@ impl EditorApp {
             tex_service: Default::default(),
             tex_magic: Default::default(),
             tex_diagnostics: Default::default(),
+            bibliography: Default::default(),
+            local_formatting: Default::default(),
+            disk_preview: Default::default(),
+            history_restore: Default::default(),
             writing: Default::default(),
             ltex: Default::default(),
             liquid: Default::default(),
@@ -2230,11 +2242,13 @@ impl EditorApp {
             // Undo/redo history is viewport-local egui state. Keep these menu
             // items enabled so the active viewport can make the final choice.
             CommandRequirement::Undo | CommandRequirement::Redo => true,
-            CommandRequirement::TypesettingDocument => {
-                self.document().kind().typesetting_language().is_some()
+            CommandRequirement::RedoAlternate => {
+                self.document().has_alternate_redo() && !self.source_edit_blocked()
             }
-            CommandRequirement::TexDocument => {
-                self.document().kind() == DocumentKind::Tex
+            CommandRequirement::TypesettingDocument => self.can_format_document(),
+            CommandRequirement::AutofixDocument => {
+                (self.document().kind() == DocumentKind::Tex
+                    || (self.settings.autofix_ltex && self.ltex.active()))
                     && !self.source_edit_blocked()
                     && !self.document_flow_busy()
                     && !self.autofix.busy()
@@ -3538,6 +3552,8 @@ impl EditorApp {
                             command,
                             AppCommand::Format
                                 | AppCommand::Autofix
+                                | AppCommand::FormatTexCodeBlock
+                                | AppCommand::RedoAlternate
                                 | AppCommand::ToggleComment
                                 | AppCommand::NewTable
                                 | AppCommand::EditTable
@@ -4013,6 +4029,7 @@ impl EditorApp {
             AppCommand::ExportPdf => self.export_pdf(frame),
             AppCommand::Undo => self.undo_editor(context, false),
             AppCommand::Redo => self.undo_editor(context, true),
+            AppCommand::RedoAlternate => self.step_editor_history(context, true, true),
             AppCommand::Cut => self.cut_editor_selection(context),
             AppCommand::Copy => self.copy_editor_selection(context),
             AppCommand::Paste => self.request_editor_paste(context),
@@ -4042,6 +4059,7 @@ impl EditorApp {
                 }
             }
             AppCommand::Format => self.request_format_document(),
+            AppCommand::FormatTexCodeBlock => self.request_tex_code_block_format(context),
             AppCommand::Autofix => self.begin_autofix(context),
             AppCommand::SyncPreview => {
                 let cursor = self.editor_snapshot(context).cursor.primary.index.0;
@@ -4300,7 +4318,9 @@ impl EditorApp {
             AppCommand::ToggleComment
             | AppCommand::ComfyPreview
             | AppCommand::Format
+            | AppCommand::FormatTexCodeBlock
             | AppCommand::Autofix
+            | AppCommand::RedoAlternate
             | AppCommand::NewTable
             | AppCommand::EditTable => {}
             _ => return false,
@@ -5339,6 +5359,7 @@ impl EditorApp {
         if (retain_tex || self.settings.mitex_auto_enable) && kind.is_typst() {
             self.activate_preferred_tex();
         }
+        self.queue_history_restore();
         let workspace_root = self.workspace_root.clone();
         self.tabs.current_record_mut().workspace = workspace_root.clone();
         self.remember_workspace(&workspace_root);
@@ -7776,6 +7797,10 @@ impl EditorApp {
     }
 
     fn undo_editor(&mut self, context: &egui::Context, redo: bool) {
+        self.step_editor_history(context, redo, false);
+    }
+
+    fn step_editor_history(&mut self, context: &egui::Context, redo: bool, alternate: bool) {
         if self.reject_read_only_edit(context) {
             return;
         }
@@ -7785,14 +7810,21 @@ impl EditorApp {
         }
         let current = self.editor_snapshot(context);
         let previous_key = self.document().key();
-        let next = self.document_mut().history_step(redo, current.cursor);
+        let next = if alternate {
+            self.document_mut().redo_alternate(current.cursor)
+        } else {
+            self.document_mut().history_step(redo, current.cursor)
+        };
         let Some(next) = next else {
             return;
         };
         let changed = previous_key != self.document().key();
         // Restore text and cursor together in both directions. The redo
         // snapshot holds the post-edit caret, including the inserted text.
-        let target_cursor = next.cursor;
+        let mut target_cursor = next.cursor;
+        let length = next.source.chars().count();
+        target_cursor.primary.index.0 = target_cursor.primary.index.0.min(length);
+        target_cursor.secondary.index.0 = target_cursor.secondary.index.0.min(length);
         self.store_editor_cursor(context, target_cursor);
         let range = target_cursor.as_sorted_char_range();
         self.pending_editor_selection = Some(EditorSelection::Focus(range.start.0..range.end.0));
@@ -7975,6 +8007,10 @@ impl EditorApp {
         }
         self.formatting.cancel();
         self.activity.format_error = None;
+        if self.is_bibliography() {
+            self.queue_bibliography_format(intent);
+            return;
+        }
         if self.document().kind() == DocumentKind::Tex
             || (self.document().config().is_some() && self.settings.tex.embedded_formatting)
         {
@@ -8036,12 +8072,15 @@ impl EditorApp {
     }
 
     fn request_format_after_manual_save(&mut self) {
+        if self.is_bibliography() && !self.settings.bibliography.format_on_manual_save {
+            return;
+        }
         if self.document().kind() == DocumentKind::Tex
             && self.settings.tex.formatter == crate::tex::settings::Formatter::Disabled
         {
             return;
         }
-        if self.document().kind().typesetting_language().is_some() {
+        if self.can_format_document() {
             self.request_format_with_intent(formatting::Intent::Save);
         }
     }
@@ -8109,6 +8148,15 @@ impl EditorApp {
             .formatting
             .complete(request_key, request_token)
             .expect("admitted formatting request");
+        self.apply_formatted_document(context, intent, &edits);
+    }
+
+    fn apply_formatted_document(
+        &mut self,
+        context: &egui::Context,
+        intent: formatting::Intent,
+        edits: &[LspTextEdit],
+    ) {
         if self.source_edit_blocked() {
             return;
         }
@@ -8126,7 +8174,7 @@ impl EditorApp {
             self.editor_snapshot(context).cursor
         };
         let applied = match self.prepare_protected_format_edits(
-            &edits,
+            edits,
             ([cursor.primary.index.0, cursor.secondary.index.0]).map(ScalarOffset::new),
         ) {
             Ok(applied) => applied,
@@ -9549,7 +9597,9 @@ impl EditorApp {
             }
         }
         self.hide_webview();
-        if let Some(reason) = self.preview_status_snapshot().failure_reason() {
+        if self.preview.content.is_disk_preview() {
+            self.show_pdfium_view(ui, false);
+        } else if let Some(reason) = self.preview_status_snapshot().failure_reason() {
             show_centered_preview_message(ui, &reason, false);
         } else {
             show_preview_transition(
@@ -9938,6 +9988,7 @@ impl EditorApp {
             || settings.snippet_presets != self.settings.snippet_presets;
         let autosave_changed = settings.auto_save != self.settings.auto_save
             || settings.auto_save_delay_ms != self.settings.auto_save_delay_ms;
+        let dictionary_changed = settings.harper_dictionary != self.settings.harper_dictionary;
         self.settings = settings;
         self.writing.configure(
             &self.settings.harper_dictionary,
@@ -9946,6 +9997,10 @@ impl EditorApp {
             &self.settings.harper_rule_overrides,
         );
         self.ltex.configure(&self.settings.ltex);
+        if dictionary_changed {
+            self.ltex.dictionary_changed();
+            self.update_tex_diagnostics();
+        }
         if snippets_changed {
             self.editor_completion = None;
             self.activity.completion = None;
@@ -10380,6 +10435,8 @@ impl EditorApp {
         self.symbol_drawing.poll();
         self.update_writing_checks(&context);
         self.update_ltex_checks(&context);
+        self.tick_bibliography(&context);
+        self.tick_local_formatting(&context);
         self.prepare_diagnostic_visibility(Some(&context));
         self.update_liquid();
         self.update_diagnostic_fix();
@@ -10426,6 +10483,8 @@ impl EditorApp {
         self.prepare_hidden_preview(&context, frame);
         self.tick_preview_follow(&context);
         self.tick_autosave(&context);
+        self.tick_disk_preview(&context);
+        self.tick_history_restore(&context);
         self.tick_compile(&context);
         // Warming zoom pixels can synchronize WebKit/AppKit on this thread.
         // Keep the accepted screenshot usable and warm its replacement after
@@ -12596,10 +12655,12 @@ fn source_mutating_command(command: AppCommand) -> bool {
         command,
         AppCommand::Undo
             | AppCommand::Redo
+            | AppCommand::RedoAlternate
             | AppCommand::Cut
             | AppCommand::Paste
             | AppCommand::ToggleComment
             | AppCommand::Format
+            | AppCommand::FormatTexCodeBlock
             | AppCommand::Autofix
             | AppCommand::NewTable
             | AppCommand::EditTable
@@ -12817,9 +12878,10 @@ struct CommandAvailability {
     empty_workspace: bool,
     can_undo: bool,
     can_redo: bool,
+    can_redo_alternate: bool,
     saved_document: bool,
     typesetting_document: bool,
-    tex_document: bool,
+    autofix_document: bool,
     source_preview: bool,
     interactive_preview: bool,
     new_table: bool,
@@ -12839,8 +12901,9 @@ impl CommandAvailability {
             }
             CommandRequirement::Undo => self.can_undo,
             CommandRequirement::Redo => self.can_redo,
+            CommandRequirement::RedoAlternate => self.can_redo_alternate,
             CommandRequirement::TypesettingDocument => self.typesetting_document,
-            CommandRequirement::TexDocument => self.tex_document,
+            CommandRequirement::AutofixDocument => self.autofix_document,
             CommandRequirement::SourcePreview => self.source_preview,
             CommandRequirement::InteractivePreview => self.interactive_preview,
         }

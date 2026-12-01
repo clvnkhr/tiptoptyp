@@ -375,6 +375,17 @@ impl Regions {
     pub(crate) fn contains_marker_line(&self, line: usize) -> bool {
         self.marker_lines.binary_search(&line).is_ok()
     }
+    pub(crate) fn intersects_lines(&self, first: usize, last: usize) -> bool {
+        let closed = self.lines.partition_point(|range| range.end <= first);
+        let markers = self.marker_lines.partition_point(|line| *line < first);
+        self.lines
+            .get(closed)
+            .is_some_and(|range| range.start <= last)
+            || self
+                .marker_lines
+                .get(markers)
+                .is_some_and(|line| *line <= last)
+    }
     pub(crate) fn protected_ranges(&self) -> &[Range<usize>] {
         &self.protected
     }

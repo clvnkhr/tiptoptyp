@@ -118,21 +118,31 @@ impl EditorApp {
     ) -> bool {
         let autofix_enabled = self.autofix_enabled_for_save(intent);
         let preserve_draft = !self.is_overleaf_path(&path) && self.overleaf_tab_source_locked(tab);
-        let correct_before_save = autofix_enabled
+        let tex_autofix = autofix_enabled
             // Saving a protected draft (including Save As a local Overleaf
             // recovery copy) must remain possible without editing that source.
             && !preserve_draft
             && self
                 .document_for_tab(tab)
                 .is_some_and(|document| document.kind() == DocumentKind::Tex)
-            && crate::tex::autofix::Rule::ALL
-                .iter()
-                .any(|rule| rule.enabled(&self.settings.autofix));
-        if correct_before_save {
+            && self.has_enabled_tex_autofixes();
+        let ltex_autofix = autofix_enabled
+            && !preserve_draft
+            && self.settings.autofix_ltex
+            && self.tabs.active_id() == Some(tab)
+            && self.ltex.current(self.document().key())
+            && !self.source_edit_locked()
+            && !self.autofix.busy();
+        if tex_autofix || ltex_autofix {
             if !self.autofix_save_admitted(tab, &path, intent) {
                 return false;
             }
-            return self.prepare_autofix_save(tab, path, intent, format_after, context);
+            if ltex_autofix {
+                self.apply_ltex_autofixes(context);
+            }
+            if tex_autofix {
+                return self.prepare_autofix_save(tab, path, intent, format_after, context);
+            }
         }
         self.submit_save_prepared(tab, path, intent, format_after && !preserve_draft, context)
     }
@@ -270,6 +280,7 @@ impl EditorApp {
             .then(|| self.document_workflow.continuation_token())
             .flatten();
         let input = SaveInput::new(request, expected, intent, continuation);
+        let history = crate::editor_history::Archive::checkpoint(document, input.bytes());
         let operation = match self
             .document_workflow
             .begin_save(key, crate::workflow::SaveDomain::Local)
@@ -294,10 +305,9 @@ impl EditorApp {
             format_after: format_after && continuation.is_none(),
             started,
         };
-        if let Err(error) = self
-            .local_save
-            .start(pending, context, move || Ok(crate::save_io::execute(input)))
-        {
+        if let Err(error) = self.local_save.start(pending, context, move || {
+            Ok(crate::save_io::execute_with_history(input, history))
+        }) {
             self.document_workflow.end_save(operation);
             if intent != SaveIntent::Auto {
                 self.document_workflow.cancel_continuation();
@@ -536,12 +546,8 @@ impl EditorApp {
                 kind: NoticeKind::Error,
             });
         }
-        if active
-            && unchanged
-            && pending.format_after
-            && self.document().kind().typesetting_language().is_some()
-        {
-            if pending.path_changed {
+        if active && unchanged && pending.format_after && self.can_format_document() {
+            if pending.path_changed && !self.is_bibliography() {
                 if let Some(key) =
                     save_as_format_handoff(true, self.document().kind(), self.document().key())
                 {

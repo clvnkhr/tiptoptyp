@@ -42,6 +42,10 @@ pub(crate) fn detect_document(path: &Path, bytes: &[u8]) -> Result<DocumentKind,
 pub(crate) fn supports_path(path: &Path) -> bool {
     extension_kind(path).is_some()
 }
+pub(crate) fn is_bib_path(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("bib"))
+}
 pub(crate) fn preview_kind_for_path(path: &Path) -> Option<DocumentKind> {
     extension_kind(path).filter(|kind| kind.preview_only())
 }

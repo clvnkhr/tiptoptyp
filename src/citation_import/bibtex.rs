@@ -108,11 +108,19 @@ pub(super) fn parse_database(source: &str) -> Result<Vec<Entry>, String> {
 }
 
 fn parse(source: &str, standalone: bool) -> Result<Vec<Entry>, String> {
+    parse_traced(source, standalone, None).map_err(|(message, _)| message)
+}
+
+fn parse_traced(
+    source: &str,
+    standalone: bool,
+    layout: Option<&mut Vec<EntryLayout>>,
+) -> Result<Vec<Entry>, (String, usize)> {
     if source.len() > MAX_BIB_BYTES {
-        return Err("The bibliography exceeds the 16 MiB limit.".into());
+        return Err(("The bibliography exceeds the 16 MiB limit.".into(), 0));
     }
-    if source.contains('\0') {
-        return Err("The bibliography contains a null character.".into());
+    if let Some(at) = source.find('\0') {
+        return Err(("The bibliography contains a null character.".into(), at));
     }
     let mut parser = Parser {
         source,
@@ -120,11 +128,29 @@ fn parse(source: &str, standalone: bool) -> Result<Vec<Entry>, String> {
         macros: BTreeMap::new(),
         standalone,
     };
+    parse_entries(&mut parser, layout).map_err(|message| (message, parser.cursor))
+}
+
+fn parse_entries(
+    parser: &mut Parser<'_>,
+    mut layout: Option<&mut Vec<EntryLayout>>,
+) -> Result<Vec<Entry>, String> {
+    let source = parser.source;
+    let standalone = parser.standalone;
     let mut entries = Vec::new();
     while parser.skip() {
         let start = parser.cursor;
+        if layout.is_some() && parser.peek() != Some(b'@') {
+            parser.cursor = source[start..]
+                .find(['@', '\n'])
+                .map_or(source.len(), |end| {
+                    start + end + usize::from(source.as_bytes()[start + end] == b'\n')
+                });
+            continue;
+        }
         parser.require(b'@')?;
         let kind = parser.name()?.to_ascii_lowercase();
+        let kind_end = parser.cursor;
         parser.skip();
         let closing = match parser.next() {
             Some(b'{') => b'}',
@@ -158,7 +184,7 @@ fn parse(source: &str, standalone: bool) -> Result<Vec<Entry>, String> {
             parser.skip();
             parser.require(b'=')?;
             parser.skip();
-            let value = parser.value()?;
+            let (value, _) = parser.value()?;
             parser.skip();
             parser.eat(b',');
             parser.skip();
@@ -182,6 +208,7 @@ fn parse(source: &str, standalone: bool) -> Result<Vec<Entry>, String> {
         }
         let key_offset = source[key_start..key_end].find(key_text).unwrap();
         let mut fields = BTreeMap::new();
+        let mut ordered_fields = Vec::new();
         if !parser.eat(closing) {
             parser.require(b',')?;
             loop {
@@ -189,11 +216,20 @@ fn parse(source: &str, standalone: bool) -> Result<Vec<Entry>, String> {
                 if parser.eat(closing) {
                     break;
                 }
+                let name = parser.cursor;
                 let field = parser.name()?.to_ascii_lowercase();
+                let name = name..parser.cursor;
                 parser.skip();
                 parser.require(b'=')?;
                 parser.skip();
-                let value = parser.value()?;
+                let value_start = parser.cursor;
+                let (value, value_end) = parser.value()?;
+                if layout.is_some() {
+                    ordered_fields.push(FieldLayout {
+                        name,
+                        value: value_start..value_end,
+                    });
+                }
                 if fields.insert(field, value).is_some() {
                     return Err("A BibTeX entry repeats a field name.".into());
                 }
@@ -206,6 +242,14 @@ fn parse(source: &str, standalone: bool) -> Result<Vec<Entry>, String> {
         }
         if parser.cursor - start > MAX_ENTRY_BYTES {
             return Err("A bibliography entry is too large.".into());
+        }
+        if let Some(layout) = &mut layout {
+            layout.push(EntryLayout {
+                bytes: start..parser.cursor,
+                kind_end,
+                closing,
+                fields: ordered_fields,
+            });
         }
         entries.push(Entry {
             key: key_text.to_owned(),
@@ -348,16 +392,205 @@ impl Parser<'_> {
         }
         Ok(None)
     }
-    fn value(&mut self) -> Result<Option<String>, String> {
+    fn value(&mut self) -> Result<(Option<String>, usize), String> {
         let mut value = self.atom()?;
         loop {
+            let end = self.cursor;
             self.skip();
             if !self.eat(b'#') {
-                break;
+                return Ok((value, end));
             }
             self.skip();
             value = value.zip(self.atom()?).map(|(left, right)| left + &right);
         }
-        Ok(value)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct EditorSettings {
+    pub(crate) lint: bool,
+    pub(crate) format_on_manual_save: bool,
+    pub(crate) sort_entries: bool,
+    pub(crate) sort_fields: bool,
+}
+
+impl Default for EditorSettings {
+    fn default() -> Self {
+        Self {
+            lint: true,
+            format_on_manual_save: true,
+            sort_entries: false,
+            sort_fields: false,
+        }
+    }
+}
+
+struct EntryLayout {
+    bytes: Range<usize>,
+    kind_end: usize,
+    closing: u8,
+    fields: Vec<FieldLayout>,
+}
+
+struct FieldLayout {
+    name: Range<usize>,
+    value: Range<usize>,
+}
+
+fn layout(source: &str) -> Result<Vec<(Entry, EntryLayout)>, (String, usize)> {
+    let mut layout = Vec::new();
+    let entries = parse_traced(source, false, Some(&mut layout))?;
+    Ok(entries.into_iter().zip(layout).collect())
+}
+
+fn order_sensitive(entry: &Entry) -> bool {
+    entry.bibtex.contains('%')
+        || ["crossref", "xref", "xdata", "entryset"]
+            .iter()
+            .any(|field| entry.fields.contains_key(*field))
+}
+
+pub(crate) fn format_database(source: &str, settings: EditorSettings) -> Result<String, String> {
+    use std::fmt::Write as _;
+    let mut entries = layout(source).map_err(|(message, _)| message)?;
+    let newline = if source.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let mut formatted = Vec::with_capacity(entries.len());
+    for (entry, layout) in &mut entries {
+        if entry.bibtex.contains('%') {
+            formatted.push(entry.bibtex.clone());
+            continue;
+        }
+        let opening = if layout.closing == b'}' { '{' } else { '(' };
+        let kind = &source[layout.bytes.start..layout.kind_end];
+        let mut text = format!("{kind}{opening}{}", entry.key);
+        if !layout.fields.is_empty() {
+            write!(text, ",{newline}").unwrap();
+        }
+        if settings.sort_fields {
+            layout
+                .fields
+                .sort_by_cached_key(|field| source[field.name.clone()].to_ascii_lowercase());
+        }
+        for field in &layout.fields {
+            let name = &source[field.name.clone()];
+            let value = &source[field.value.clone()];
+            write!(text, "  {name} = {value},{newline}").unwrap();
+        }
+        text.push(char::from(layout.closing));
+        formatted.push(text);
+    }
+    let mut order: Vec<_> = (0..entries.len()).collect();
+    if settings.sort_entries {
+        let sort =
+            |run: &mut [usize]| run.sort_by(|&a, &b| entries[a].0.key.cmp(&entries[b].0.key));
+        let mut start = 0;
+        for at in 0..entries.len() {
+            let (entry, location) = &entries[at];
+            let low = at.checked_sub(1).map_or(0, |i| entries[i].1.bytes.end);
+            let high = entries
+                .get(at + 1)
+                .map_or(source.len(), |(_, next)| next.bytes.start);
+            if order_sensitive(entry)
+                || !source[low..location.bytes.start]
+                    .trim_matches('\u{feff}')
+                    .trim()
+                    .is_empty()
+                || !source[location.bytes.end..high].trim().is_empty()
+            {
+                sort(&mut order[start..at]);
+                start = at + 1;
+            }
+        }
+        sort(&mut order[start..]);
+    }
+    let mut output = String::with_capacity(source.len());
+    let mut at = 0;
+    for ((_, location), index) in entries.iter().zip(order) {
+        output.push_str(&source[at..location.bytes.start]);
+        output.push_str(&formatted[index]);
+        at = location.bytes.end;
+    }
+    output.push_str(&source[at..]);
+    Ok(output)
+}
+
+pub(crate) fn lint_database(source: &str) -> Vec<crate::diagnostics::Diagnostic> {
+    use crate::diagnostics::{
+        Diagnostic, DiagnosticLocation, DiagnosticSeverity, DiagnosticSource,
+    };
+    let mut lines = vec![0];
+    lines.extend(source.match_indices('\n').map(|(at, _)| at + 1));
+    let diagnostic = |byte: usize, code: &str, message: String| {
+        let at = lines.partition_point(|start| *start <= byte);
+        Diagnostic {
+            correction: None,
+            provider: Some("BibTeX".into()),
+            severity: DiagnosticSeverity::Error,
+            source: DiagnosticSource::Main,
+            location: Some(DiagnosticLocation {
+                line: at,
+                column: source[lines[at - 1]..source.floor_char_boundary(byte)]
+                    .chars()
+                    .count()
+                    + 1,
+            }),
+            message,
+            details: vec![format!("Code: {code}")],
+        }
+    };
+    match layout(source) {
+        Err((message, byte)) => vec![diagnostic(byte, "bibtex-syntax", message)],
+        Ok(entries) => {
+            let mut keys = std::collections::HashSet::new();
+            entries
+                .into_iter()
+                .filter_map(|(entry, layout)| {
+                    (!keys.insert(entry.key.to_ascii_lowercase())).then(|| {
+                        diagnostic(
+                            layout.bytes.start + entry.key_range.start,
+                            "bibtex-duplicate-key",
+                            format!("Duplicate citation key “{}”", entry.key),
+                        )
+                    })
+                })
+                .collect()
+        }
+    }
+}
+
+#[cfg(test)]
+mod editor_tests {
+    use super::*;
+
+    #[test]
+    fn bib_format_preserves_macros_values_comments_and_dependency_boundaries() {
+        let source = "@string{j = \"Évariste\"}\n\n@misc{anchor, note=j}\n\n@misc{z, Year=2026,title = {A {Case}}}\n@misc{a, title=j # \" result\"}\n@inbook{child,crossref={z}}\n% File comments stay put.\n@book{other, title={B}, % keep\n publisher={X}}\n";
+        let settings = EditorSettings {
+            sort_entries: true,
+            sort_fields: true,
+            ..EditorSettings::default()
+        };
+        let formatted = format_database(source, settings).unwrap();
+        assert!(formatted.find("@misc{a").unwrap() < formatted.find("@misc{z").unwrap());
+        assert!(formatted.contains("title = {A {Case}},\n  Year = 2026,"));
+        assert!(formatted.contains("title = j # \" result\""));
+        assert!(formatted.ends_with("@book{other, title={B}, % keep\n publisher={X}}\n"));
+        assert_eq!(format_database(&formatted, settings).unwrap(), formatted);
+        assert!(lint_database(&formatted).is_empty());
+    }
+
+    #[test]
+    fn bib_lint_locates_bad_syntax_and_duplicate_keys() {
+        let source = "@misc{Z, title = {A}}\n@misc{z, title = {B}}\n";
+        let duplicate = lint_database(source);
+        assert_eq!(duplicate[0].location.unwrap().line, 2);
+        let incomplete = "@misc{z, title = {É}";
+        assert!(!lint_database(incomplete).is_empty());
+        assert!(format_database(incomplete, EditorSettings::default()).is_err());
     }
 }

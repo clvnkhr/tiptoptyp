@@ -128,7 +128,27 @@ fn map_cursor(
             }
             let added = edit.replacement.chars().count();
             if index < end {
-                return (start as isize + delta) as usize + added;
+                let original = &source[edit.range.clone()];
+                let prefix = original
+                    .chars()
+                    .zip(edit.replacement.chars())
+                    .take_while(|(old, new)| old == new)
+                    .count();
+                let suffix = original
+                    .chars()
+                    .rev()
+                    .zip(edit.replacement.chars().rev())
+                    .take((end - start).min(added) - prefix)
+                    .take_while(|(old, new)| old == new)
+                    .count();
+                let relative = if index <= start + prefix {
+                    index - start
+                } else if index >= end - suffix {
+                    added - (end - index)
+                } else {
+                    (index - start).min(added - suffix)
+                };
+                return (start as isize + delta) as usize + relative;
             }
             delta += added as isize - (end - start) as isize;
             old_byte = edit.range.end;
@@ -161,7 +181,34 @@ impl EditorApp {
         }
     }
     pub(super) fn begin_autofix(&mut self, context: &egui::Context) {
-        self.begin_autofix_selected(None, context);
+        if self.document_flow_busy() || self.autofix.busy() || self.reject_read_only_edit(context) {
+            return;
+        }
+        let corrected = self.apply_ltex_autofixes(context);
+        if self.document().kind() == DocumentKind::Tex
+            && (corrected == 0 || self.has_enabled_tex_autofixes())
+        {
+            self.begin_autofix_selected(None, context);
+        } else {
+            self.notice = Some(Notice {
+                message: if corrected == 0 {
+                    "No unambiguous LTeX+ fixes for the current text".into()
+                } else {
+                    format!("Applied {corrected} LTeX+ fixes")
+                },
+                kind: if corrected == 0 {
+                    NoticeKind::Info
+                } else {
+                    NoticeKind::Success
+                },
+            });
+        }
+    }
+
+    pub(super) fn has_enabled_tex_autofixes(&self) -> bool {
+        crate::tex::autofix::Rule::ALL
+            .iter()
+            .any(|rule| rule.enabled(&self.settings.autofix))
     }
 
     pub(super) fn begin_autofix_rule(
@@ -186,10 +233,7 @@ impl EditorApp {
         {
             return;
         }
-        if !crate::tex::autofix::Rule::ALL
-            .iter()
-            .any(|rule| rule.enabled(&self.settings.autofix))
-        {
+        if !self.has_enabled_tex_autofixes() {
             self.notice = Some(Notice {
                 message: "Enable TeX rules in Settings → Autofixing.".into(),
                 kind: NoticeKind::Info,
@@ -476,14 +520,9 @@ impl EditorApp {
             let cursor = self.editor_snapshot(context).cursor;
             let mapped = map_cursor(self.document().source(), &plan.edits, cursor);
             self.document_mut().edit(cursor, |source| *source = text);
-            let selection = mapped.secondary.index.0..mapped.primary.index.0;
-            self.pending_editor_selection = Some(
-                if context.memory(|memory| memory.has_focus(source_editor_id(context))) {
-                    EditorSelection::Focus(selection)
-                } else {
-                    EditorSelection::Search(selection)
-                },
-            );
+            // An edit maps the existing caret. It is not a navigation
+            // destination and must not recenter the scroll area.
+            self.store_editor_cursor(context, mapped);
             self.find_bar.search.clear();
             self.mark_edited();
         }
@@ -716,10 +755,8 @@ mod focus_tests {
             )
             .unwrap();
             app.apply_autofix_plan(plan, &context);
-            let pending = app.pending_editor_selection.as_ref().unwrap();
-            assert_eq!(pending.takes_focus(), source_focused);
-            let pending = pending.range();
-            let actual = CCursorRange::two(CCursor::new(pending.start), CCursor::new(pending.end));
+            assert!(app.pending_editor_selection.is_none());
+            let actual = app.editor_snapshot(&context).cursor;
             assert_eq!(actual.primary.index.0, 2);
             assert_eq!(actual.secondary.index.0, source.chars().count() - 1);
             assert!(context.memory(|memory| memory.has_focus(field)));

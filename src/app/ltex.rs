@@ -108,6 +108,11 @@ impl LtexState {
             CheckPhase::Inactive
         };
     }
+    pub(super) fn dictionary_changed(&mut self) {
+        self.restart();
+        self.diagnostics_key = None;
+        self.diagnostics.clear();
+    }
     pub(super) fn active(&self) -> bool {
         !matches!(self.check, CheckPhase::Inactive)
     }
@@ -172,7 +177,6 @@ impl LtexState {
             }
         }
     }
-    #[cfg(any(test, feature = "desktop-ui-tests"))]
     pub(super) fn current(&self, key: DocumentKey) -> bool {
         !self.failed() && self.completed() == Some(key)
     }
@@ -233,10 +237,10 @@ impl EditorApp {
             self.ltex.configure(&self.settings.ltex);
         }
         let supported = !self.tabs.is_empty()
-            && matches!(
+            && (matches!(
                 self.document().kind(),
                 DocumentKind::Tex | DocumentKind::Typst
-            );
+            ) || self.is_bibliography());
         let active = self.settings.ltex.enabled && supported && !self.tex_spellcheck_disabled();
         if !active {
             if self.ltex.observed().is_some()
@@ -314,13 +318,16 @@ impl EditorApp {
                 self.ltex.service.process().unwrap().update(LtexSnapshot {
                     key,
                     uri: uri.into(),
-                    language_id: if self.document().kind() == DocumentKind::Tex {
+                    language_id: if self.is_bibliography() {
+                        "bibtex"
+                    } else if self.document().kind() == DocumentKind::Tex {
                         "latex"
                     } else {
                         "typst"
                     }
                     .into(),
                     writing_language: self.settings.writing_language,
+                    personal_dictionary: Arc::from(self.settings.harper_dictionary.as_str()),
                     source: Arc::from(self.document().source().as_str()),
                 });
             }
