@@ -1,5 +1,22 @@
 # Performance workflow
 
+## Tagged TeX blocks and Git hunks (1 December 2026)
+
+The tagged-block probe used Rust 1.98.1 on Apple Silicon macOS 14.6.1
+with the optimized dev profile, dark built-in syntax theme and a 28,350-byte
+TeX payload. Both paths appended the same highlighted sections to an editor
+layout job. After three warmups per path, 21 interleaved samples gave median
+times of **558.8 ms** for Syntect reparsing and **0.40 ms** for reusing the
+payload layout. The probe isolates syntax layout work. Cold highlighting and
+the full editor frame have separate costs. Large fences retain their exact
+text and use the raw style beyond the bounded prefix.
+
+The Git diff probe used the same profile and a 4,000-line file with 24 edits
+and one warmup. The former Git subprocess comparison took **353.8 ms** total.
+The shared in-process alignment and hunk generation took **7.7 ms** total.
+Run the opt-in probes with `cargo test --bin tiptoptyp -- --ignored --nocapture
+--test-threads=1 tagged_tex_payload_measurement document_diff_measurement`.
+
 ## Build invalidation and TeX table lookup (19 November 2026)
 
 The build script no longer watches the Git index or unrelated loose refs, and

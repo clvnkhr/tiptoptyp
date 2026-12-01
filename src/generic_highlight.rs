@@ -29,6 +29,7 @@ pub struct GenericSyntaxHighlighter {
     cached_dark_mode: bool,
     cached_job: LayoutJob,
     has_cache: bool,
+    tagged_payloads: std::cell::RefCell<std::collections::VecDeque<TaggedPayload>>,
     decoration_options: crate::editor_decoration::Options,
     decorations: crate::editor_decoration::Decorations,
     rainbow: crate::rainbow::RainbowBrackets,
@@ -36,6 +37,19 @@ pub struct GenericSyntaxHighlighter {
     cached_theme_revision: u64,
     #[cfg(test)]
     parsed_lines_last: usize,
+}
+
+struct TaggedPayload {
+    token: String,
+    dark: bool,
+    layout: LayoutJob,
+}
+
+impl TaggedPayload {
+    fn bytes(&self) -> usize {
+        self.layout.text.capacity()
+            + self.layout.sections.capacity() * std::mem::size_of::<LayoutSection>()
+    }
 }
 
 struct CachedLine {
@@ -78,6 +92,7 @@ impl GenericSyntaxHighlighter {
             cached_dark_mode: true,
             cached_job: LayoutJob::default(),
             has_cache: false,
+            tagged_payloads: Default::default(),
             decoration_options: Default::default(),
             decorations: Default::default(),
             rainbow: Default::default(),
@@ -111,6 +126,7 @@ impl GenericSyntaxHighlighter {
         self.custom_theme = theme;
         self.has_cache = false;
         self.theme_revision = self.theme_revision.wrapping_add(1);
+        self.tagged_payloads.get_mut().clear();
     }
 
     pub(crate) fn theme_revision(&self) -> u64 {
@@ -277,6 +293,49 @@ impl GenericSyntaxHighlighter {
     ) -> Option<LayoutJob> {
         let syntax = self.syntaxes.find_syntax_by_token(token.trim())?;
         Some(self.highlight_with_syntax(source, syntax, dark_mode))
+    }
+
+    /// Raw fences retain the same payload when the surrounding document changes.
+    /// Keep the syntax result per window and theme with a bounded memory budget.
+    pub(crate) fn with_tagged_payload(
+        &self,
+        source: &str,
+        token: &str,
+        dark: bool,
+        render: impl FnOnce(&LayoutJob),
+    ) -> bool {
+        const MAX_CACHE: usize = 8 * 1024 * 1024;
+        let token = token.trim();
+        let mut payloads = self.tagged_payloads.borrow_mut();
+        if let Some(at) = payloads.iter().position(|entry| {
+            entry.token == token && entry.dark == dark && entry.layout.text == source
+        }) {
+            let entry = payloads.remove(at).expect("cached raw block");
+            render(&entry.layout);
+            payloads.push_front(entry);
+            return true;
+        }
+        let Some(layout) = self.highlight_token(source, token, dark) else {
+            return false;
+        };
+        render(&layout);
+        let entry = TaggedPayload {
+            token: token.to_owned(),
+            dark,
+            layout,
+        };
+        let size = entry.bytes();
+        if size <= MAX_CACHE {
+            let mut cached: usize = payloads.iter().map(TaggedPayload::bytes).sum();
+            while cached + size > MAX_CACHE || payloads.len() >= 16 {
+                cached -= payloads
+                    .pop_back()
+                    .expect("raw block cache has an entry")
+                    .bytes();
+            }
+            payloads.push_front(entry);
+        }
+        true
     }
 
     fn selected_theme(&self, dark_mode: bool) -> &Theme {

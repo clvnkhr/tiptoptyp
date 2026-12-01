@@ -822,15 +822,15 @@ fn append_tagged_raw(
     styles: &ResolvedTypstStyles,
     syntect: &GenericSyntaxHighlighter,
 ) -> bool {
-    let children = node.children().collect::<Vec<_>>();
-    let Some(language) = children
-        .iter()
+    let Some(language) = node
+        .children()
         .find(|child| child.kind() == SyntaxKind::RawLang)
     else {
         return false;
     };
-    let Some(closing) = children
-        .last()
+    let Some(closing) = node
+        .children()
+        .next_back()
         .filter(|child| child.kind() == SyntaxKind::RawDelim)
     else {
         return false;
@@ -845,14 +845,24 @@ fn append_tagged_raw(
     ) else {
         return false;
     };
-    let Some(highlighted) = syntect.highlight_token(content, language.leaf_text(), dark) else {
-        return false;
-    };
-
+    let mut limit = content.len().min(64 * 1024);
+    if limit < content.len() {
+        limit = content.as_bytes()[..limit]
+            .iter()
+            .rposition(|&byte| byte == b'\n')
+            .map_or(0, |line| line + 1);
+    }
     let raw = styles.format(Some(Tag::Raw));
-    job.append(prefix, 0.0, raw.clone());
-    append_layout_job(job, &highlighted);
-    job.append(suffix, 0.0, raw);
+    let highlighted =
+        syntect.with_tagged_payload(&content[..limit], language.leaf_text(), dark, |layout| {
+            job.append(prefix, 0.0, raw.clone());
+            append_layout_job(job, layout);
+            job.append(&content[limit..], 0.0, raw.clone());
+            job.append(suffix, 0.0, raw);
+        });
+    if !highlighted {
+        return false;
+    }
     true
 }
 
@@ -1330,6 +1340,70 @@ mod tests {
         assert_eq!(keyword.color, Color32::from_rgb(3, 97, 211));
         assert_ne!(keyword.color, raw_delimiter.color);
         assert_exact_mapping(&job, source);
+    }
+
+    #[test]
+    fn large_tagged_fences_preserve_the_entire_editable_source() {
+        let content = r"\[\frac{10}{3} + \alpha\]".repeat(4000);
+        let source = format!("\x60\x60\x60tex\n{content}\n\x60\x60\x60");
+        let mut highlighter = SyntaxHighlighter::default();
+        let syntect = GenericSyntaxHighlighter::default();
+        let layout = highlighter.highlight(&source, true, &syntect);
+        assert_exact_mapping(&layout, &source);
+        let tail = source.rfind(r"\alpha").unwrap();
+        assert_eq!(format_at(&layout, tail), &format_for(Some(Tag::Raw), true));
+    }
+
+    #[test]
+    #[ignore = "opt-in paired Syntect tagged-TeX layout measurement"]
+    fn tagged_tex_payload_measurement() {
+        use std::{hint::black_box, time::Instant};
+        let source =
+            "\\begin{align}\n  f(x) &= \\frac{\\alpha}{1 + x^2}. \\\\\n\\end{align}\n".repeat(450);
+        let syntect = GenericSyntaxHighlighter::default();
+        let trial = |cached: bool| {
+            let mut job = LayoutJob::default();
+            if cached {
+                assert!(
+                    syntect.with_tagged_payload(black_box(&source), "tex", true, |layout| {
+                        append_layout_job(&mut job, layout);
+                    })
+                );
+            } else {
+                let layout = syntect
+                    .highlight_token(black_box(&source), "tex", true)
+                    .unwrap();
+                append_layout_job(&mut job, &layout);
+            }
+            assert_eq!(job.text.len(), source.len());
+            black_box(job);
+        };
+        for _ in 0..3 {
+            trial(false);
+            trial(true);
+        }
+        let mut baseline = Vec::new();
+        let mut cached = Vec::new();
+        for iteration in 0..21 {
+            for use_cache in [iteration % 2 == 0, iteration % 2 != 0] {
+                let start = Instant::now();
+                trial(use_cache);
+                (if use_cache {
+                    &mut cached
+                } else {
+                    &mut baseline
+                })
+                .push(start.elapsed().as_secs_f64() * 1000.0);
+            }
+        }
+        baseline.sort_by(f64::total_cmp);
+        cached.sort_by(f64::total_cmp);
+        eprintln!(
+            "Tagged TeX layout, {} bytes, 3 warmups per path, 21 interleaved samples, median milliseconds: reparse {:.3}, cached {:.3}",
+            source.len(),
+            baseline[10],
+            cached[10]
+        );
     }
 
     #[test]
