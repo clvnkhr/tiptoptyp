@@ -53,6 +53,7 @@ impl Requirements {
                 | "DeclareMathOperator"
                 | "overset"
                 | "underset"
+                | "xrightarrow"
                 | "lvert"
                 | "rvert"
                 | "lVert"

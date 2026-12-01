@@ -36,6 +36,20 @@ Existing local names and known standard commands are rejected. `\newcommand`
 also reports any collision supplied by an external package rather than silently
 using an existing, different definition. Inserted lines preserve CRLF files.
 
+## Math notation and labels
+
+Use **Toggle arrow notation** on a math arrow to convert between
+`\to_{below}^{above}` and `\xrightarrow[below]{above}`. The review includes an
+`amsmath` import if the document needs one. Converting an equation to an
+unnumbered form comments its literal labels. Converting it back restores the
+labels marked by that edit.
+
+**Comment out unused labels** and **Unnumber unused equations** use the
+current project's reference index. The second action can star a single
+equation or suppress numbering on individual alignment rows. Referenced labels
+and explicit tags keep their numbering. Both actions present a diff for
+approval and recheck the reference index when accepted.
+
 ## Why expansions are not automatically grouped
 
 Given `\newcommand{\term}{xy}`, `\term_i` expands to `xy_i`: the subscript

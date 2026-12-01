@@ -117,6 +117,43 @@ fn matching_delimiters_paint_background_without_outlines_in_both_languages() {
 }
 
 #[test]
+fn source_selection_highlights_other_visible_occurrences_and_unmatched_brackets() {
+    let mut harness = editor_particles::tests::editor(false);
+    let app = harness.state_mut();
+    app.settings.editor_effects.enabled = false;
+    app.document_mut().replace_untitled_kind(DocumentKind::Tex);
+    app.document_mut().edit(CCursorRange::default(), |text| {
+        *text = "αlpha is αlpha.\n\\( f(x] + y \\)\n".into();
+    });
+    app.pending_editor_selection = Some(EditorSelection::Focus(0..5));
+    harness.run_steps(3);
+    fn count(shape: &egui::Shape, fill: Color32) -> usize {
+        match shape {
+            egui::Shape::Rect(rect) => usize::from(rect.fill == fill),
+            egui::Shape::Vec(shapes) => shapes.iter().map(|shape| count(shape, fill)).sum(),
+            _ => 0,
+        }
+    }
+    let accent = theme::palette(&harness.ctx).accent.gamma_multiply(0.20);
+    let errors = harness
+        .ctx
+        .style_of(harness.ctx.theme())
+        .visuals
+        .error_fg_color
+        .gamma_multiply(0.24);
+    let painted = |fill| {
+        harness
+            .output()
+            .shapes
+            .iter()
+            .map(|shape| count(&shape.shape, fill))
+            .sum::<usize>()
+    };
+    assert_eq!(painted(accent), 1);
+    assert_eq!(painted(errors), 2);
+}
+
+#[test]
 fn source_animation_frames_reuse_row_indexes_and_keep_paragraph_layouts_warm() {
     let mut harness = fixture();
     let before = snapshot(&harness);

@@ -56,10 +56,10 @@ impl Options {
     }
     pub(crate) fn decorate_generic(&self, cache: &mut Decorations, job: &mut LayoutJob, tex: bool) {
         let local_uses = self.local_uses && tex;
-        if !local_uses && !self.rules.iter().any(|r| r.enabled && !r.text.is_empty()) {
+        if !tex && !self.rules.iter().any(|r| r.enabled && !r.text.is_empty()) {
             return;
         }
-        cache.prepare(&job.text, false, local_uses, &self.rules);
+        cache.prepare_with_parse(&job.text, false, tex, local_uses, &self.rules, None);
         cache.apply(job, self.accent);
     }
     pub(crate) fn decorate_typst(
@@ -75,6 +75,7 @@ impl Options {
         cache.prepare_with_parse(
             &job.text,
             true,
+            false,
             self.local_uses,
             &self.rules,
             Some((parsed, source_offset)),
@@ -87,6 +88,7 @@ impl Options {
 pub(crate) struct Decorations {
     source: String,
     typst: bool,
+    tex: bool,
     local_uses: bool,
     rules: Vec<HighlightRule>,
     spans: Vec<(Range<usize>, TypstStyleOverride)>,
@@ -103,12 +105,13 @@ impl Decorations {
         local_uses: bool,
         rules: &[HighlightRule],
     ) {
-        self.prepare_with_parse(source, typst, local_uses, rules, None);
+        self.prepare_with_parse(source, typst, false, local_uses, rules, None);
     }
     fn prepare_with_parse(
         &mut self,
         source: &str,
         typst: bool,
+        tex: bool,
         local_uses: bool,
         rules: &[HighlightRule],
         parsed: Option<(&typst_syntax::Source, usize)>,
@@ -117,6 +120,7 @@ impl Decorations {
         if self.valid
             && self.source == source
             && self.typst == typst
+            && self.tex == tex
             && self.local_uses == local_uses
             && self.rules == rules
             && self.parse_offset == parse_offset
@@ -126,6 +130,7 @@ impl Decorations {
         self.source.clear();
         self.source.push_str(source);
         self.typst = typst;
+        self.tex = tex;
         self.local_uses = local_uses;
         self.rules = rules.to_vec();
         self.parse_offset = parse_offset;
@@ -147,6 +152,35 @@ impl Decorations {
             };
             for range in ranges {
                 self.spans.push((range, style.clone()));
+            }
+        }
+        if tex && source.contains(r"\todo") {
+            let ignored = crate::delimiters::tex_ignored_ranges(source);
+            for (start, text) in source.match_indices(r"\todo") {
+                let end = start + text.len();
+                if !source[end..].trim_start().starts_with(['{', '['])
+                    || source[..start]
+                        .bytes()
+                        .rev()
+                        .take_while(|byte| *byte == b'\\')
+                        .count()
+                        % 2
+                        != 0
+                {
+                    continue;
+                }
+                let at = ignored.partition_point(|span| span.end <= start);
+                if ignored.get(at).is_some_and(|span| span.contains(&start)) {
+                    continue;
+                }
+                self.spans.push((
+                    start..end,
+                    TypstStyleOverride {
+                        weight: Some(700),
+                        underline: Some(true),
+                        ..Default::default()
+                    },
+                ));
             }
         }
         // Later rules win for overlapping matches. Empty text is deliberately inert.

@@ -216,7 +216,7 @@ class AutofixJourneys:
         auto_save = self.snapshot()['document']['auto_save']
         if auto_save:
             self.tex_settings([('"auto_save": true', '"auto_save": false')])
-        source = 'Before \\(α\\), after.\n'
+        source = 'Before \\(α\\)  , after.\n'
         path, before = self.autofix_fixture('math-conversion-native.tex', source)
         fixture_owner = self.snapshot()['document']
         owner_fields = ('path', 'tabs', 'active_tab_id', 'preview_tab_id', 'preview_path', 'document_kind')
@@ -254,7 +254,7 @@ class AutofixJourneys:
                 display = 'Before \\[α,\\] after.\n'
                 source_is_owned(display)
                 menu_choice(r'Inline math \(...\)')
-                source_is_owned('Before \\(α,\\) after.\n')
+                source_is_owned('Before \\(α\\), after.\n')
                 self.key(6)
                 source_is_owned(display)
                 self.key(6)
@@ -262,7 +262,7 @@ class AutofixJourneys:
                 if path.read_text(encoding='utf-8') != source:
                     raise AssertionError('Math conversion bypassed disabled autosave')
                 self.record('tex_math_conversion', dynamic_inline_display=True,
-                            immediate_punctuation_inside=True, one_step_undo=True,
+                            spaced_punctuation_moves_with_mode=True, one_step_undo=True,
                             source_owner_preserved=True, disk_unchanged=True)
         finally:
             self.close_scratch(before['tabs'])

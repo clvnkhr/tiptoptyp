@@ -4,10 +4,13 @@ use crate::git::editor::{document_diff::DocumentDiff, full_view};
 use crate::tex::refactor::{InlineScope, Plan};
 
 pub(super) const SALT: &str = "tiptoptyp-tex-refactor";
-pub(super) const MENU_LABELS: [&str; 3] = [
+pub(super) const MENU_LABELS: [&str; 6] = [
     "Inline command…",
     "Inline all uses in this file…",
     "Extract selection to command…",
+    "Toggle arrow notation…",
+    "Comment out unused labels…",
+    "Unnumber unused equations…",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,14 +18,27 @@ pub(super) enum Operation {
     Inline,
     InlineAll,
     Extract,
+    ToggleArrow,
+    UnusedLabels,
+    UnnumberUnused,
 }
 impl Operation {
-    pub(super) const ALL: [Self; 3] = [Self::Inline, Self::InlineAll, Self::Extract];
+    pub(super) const ALL: [Self; 6] = [
+        Self::Inline,
+        Self::InlineAll,
+        Self::Extract,
+        Self::ToggleArrow,
+        Self::UnusedLabels,
+        Self::UnnumberUnused,
+    ];
     fn title(self) -> &'static str {
         match self {
             Self::Inline => "Inline command",
             Self::InlineAll => "Inline all uses",
             Self::Extract => "Extract command",
+            Self::ToggleArrow => "Toggle arrow notation",
+            Self::UnusedLabels => "Comment out unused labels",
+            Self::UnnumberUnused => "Unnumber equations with unused labels",
         }
     }
     #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
@@ -31,6 +47,9 @@ impl Operation {
             Self::Inline => "tex_refactor.inline",
             Self::InlineAll => "tex_refactor.inline_all",
             Self::Extract => "tex_refactor.extract",
+            Self::ToggleArrow => "tex_refactor.arrow",
+            Self::UnusedLabels => "tex_refactor.labels",
+            Self::UnnumberUnused => "tex_refactor.unnumber",
         }
     }
 }
@@ -134,6 +153,7 @@ pub(super) struct Review {
     /// Display context only; Target and Plan retain both full source documents.
     diff: DocumentDiff,
     presentation: Presentation,
+    label_operation: Option<bool>,
 }
 
 enum Presentation {
@@ -200,6 +220,7 @@ impl State {
                     plan,
                     diff,
                     presentation: Presentation::AwaitingFirstPaint,
+                    label_operation: None,
                 })
             }
             Err(message) => Self::Rejected { target, message },
@@ -251,8 +272,46 @@ impl EditorApp {
                 });
                 State::review(target, result)
             }
+            Operation::ToggleArrow => {
+                let result = target.caret_byte().and_then(|caret| {
+                    crate::tex::refactor::math::arrow(target.snapshot.source(), caret)
+                });
+                State::review(target, result)
+            }
+            Operation::UnusedLabels | Operation::UnnumberUnused => {
+                let unnumber = operation == Operation::UnnumberUnused;
+                let result = self.unused_label_plan(target.snapshot.source(), unnumber);
+                let mut state = State::review(target, result);
+                if let State::Reviewing(review) = &mut state {
+                    review.label_operation = Some(unnumber);
+                }
+                state
+            }
         };
         context.request_repaint();
+    }
+
+    fn unused_label_plan(&self, source: &str, unnumber: bool) -> Result<Plan, String> {
+        if self.project_index_deadline.is_pending() || self.project_index_job.is_running() {
+            return Err("Wait for the project index to finish, then reopen this action.".into());
+        }
+        if self.activity.index_error.is_some()
+            || self.project_index.warning().is_some()
+            || !self
+                .project_index
+                .tags
+                .iter()
+                .any(|tag| Some(&tag.path) == self.document().path().as_ref())
+        {
+            return Err("Preview a project entry that includes this file and has a complete reference index.".into());
+        }
+        let references = self
+            .project_index
+            .references
+            .iter()
+            .map(|entry| entry.label.as_str())
+            .collect();
+        crate::tex::refactor::math::unused_labels(source, &references, unnumber)
     }
 
     pub(super) fn update_tex_refactor(&mut self) {
@@ -303,6 +362,14 @@ impl EditorApp {
         if !review.target.current(self) || self.source_edit_blocked() {
             self.tex_refactor = State::Stale;
             return Err("The document changed. Request the refactoring again.".into());
+        }
+        if let Some(unnumber) = review.label_operation
+            && !self
+                .unused_label_plan(self.document().source(), unnumber)
+                .is_ok_and(|fresh| fresh.preview() == review.plan.preview())
+        {
+            self.tex_refactor = State::Stale;
+            return Err("Project references changed. Request the refactoring again.".into());
         }
         let applied = match review.plan.apply(self.document().source()) {
             Ok(applied) => applied,

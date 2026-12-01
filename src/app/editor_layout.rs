@@ -45,6 +45,13 @@ impl CursorIndex {
         Self { rows }
     }
 
+    pub(super) fn row_start(&self, row: usize) -> usize {
+        row.checked_sub(1).map_or(0, |previous| {
+            let previous = self.rows[previous];
+            previous.chars + usize::from(previous.newline)
+        })
+    }
+
     pub(super) fn layout(&self, galley: &Galley, cursor: CCursor) -> LayoutCursor {
         debug_assert_eq!(self.rows.len(), galley.rows.len());
         let index = cursor.index.0;
@@ -52,10 +59,7 @@ impl CursorIndex {
             end.chars < index || (end.chars == index && cursor.prefer_next_row && !end.newline)
         });
         if let Some(current) = self.rows.get(row) {
-            let start = row.checked_sub(1).map_or(0, |previous| {
-                let previous = self.rows[previous];
-                previous.chars + usize::from(previous.newline)
-            });
+            let start = self.row_start(row);
             debug_assert!(index <= current.chars);
             LayoutCursor {
                 row,

@@ -899,6 +899,7 @@ impl EditorApp {
                 &line_rows,
                 current_line_slot,
             );
+            let mut source_marks = Vec::new();
             if document_kind.typesetting_language().is_some()
                 && editor_has_focus
                 && let Some(range) = output.state.cursor.char_range()
@@ -907,17 +908,98 @@ impl EditorApp {
             {
                 let accent = theme::palette(ui.ctx()).accent;
                 let fill = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 48);
-                let mut backgrounds = Vec::new();
-                let painter = ui
-                    .painter()
-                    .with_clip_rect(output.response.rect.intersect(ui.clip_rect()));
                 for endpoint in pair {
                     for rect in delimiter_rects(&output.galley, &row_index.cursor, endpoint) {
                         let rect = rect.translate(output.galley_pos.to_vec2());
-                        backgrounds.push(egui::Shape::rect_filled(rect, 2, fill));
+                        source_marks.push(egui::Shape::rect_filled(rect, 2, fill));
                     }
                 }
-                painter.set(delimiter_fill_slot, egui::Shape::Vec(backgrounds));
+            }
+            let selected = output.state.cursor.char_range().map(|range| {
+                let sorted = range.as_sorted_char_range();
+                sorted.start.0..sorted.end.0
+            });
+            let source = document.source().as_str();
+            let selection = selected.and_then(|range| {
+                if range.is_empty() || range.len() > 256 {
+                    return None;
+                }
+                let query = &source[self.editor_data.char_range_to_byte(range.clone())];
+                (!query.trim().is_empty()).then_some((range, query))
+            });
+            let has_errors = self.editor_data.has_unmatched_delimiters();
+            if has_errors || selection.is_some() {
+                let clip = visible_viewport.intersect(output.response.rect);
+                let offset = output.galley_pos.to_vec2();
+                let clip = clip.translate(-offset);
+                let accent = theme::palette(ui.ctx()).accent;
+                let error = ui.visuals().error_fg_color;
+                for row in visible_row_indices(
+                    &output.galley.rows,
+                    |row| row.rect(),
+                    clip.top(),
+                    clip.bottom(),
+                ) {
+                    let shaped = &output.galley.rows[row];
+                    let start = row_index.cursor.row_start(row);
+                    let first = shaped
+                        .glyphs
+                        .partition_point(|glyph| shaped.pos.x + glyph.pos.x < clip.left())
+                        .saturating_sub(1);
+                    let end = shaped
+                        .glyphs
+                        .partition_point(|glyph| shaped.pos.x + glyph.pos.x <= clip.right());
+                    let visible = start + first..start + end;
+                    if visible.is_empty() {
+                        continue;
+                    }
+                    if let Some((selected, query)) = &selection {
+                        let matches = selection_occurrences(
+                            source,
+                            &self.editor_data,
+                            visible.clone(),
+                            selected,
+                            query,
+                        );
+                        for range in matches {
+                            for rect in delimiter_rects(&output.galley, &row_index.cursor, range) {
+                                source_marks.push(egui::Shape::rect_filled(
+                                    rect.translate(offset),
+                                    2,
+                                    accent.gamma_multiply(0.20),
+                                ));
+                            }
+                        }
+                    }
+                    if has_errors {
+                        for range in self.editor_data.unmatched_delimiters(visible) {
+                            if !self
+                                .diagnostic_regions
+                                .suppresses_char(diagnostic_tab, range.start)
+                            {
+                                for rect in
+                                    delimiter_rects(&output.galley, &row_index.cursor, range)
+                                {
+                                    let rect = rect.translate(offset);
+                                    source_marks.push(egui::Shape::rect_filled(
+                                        rect,
+                                        2,
+                                        error.gamma_multiply(0.24),
+                                    ));
+                                    source_marks.push(egui::Shape::line_segment(
+                                        [rect.left_bottom(), rect.right_bottom()],
+                                        Stroke::new(1.5, error),
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if !source_marks.is_empty() {
+                ui.painter()
+                    .with_clip_rect(output.response.rect.intersect(ui.clip_rect()))
+                    .set(delimiter_fill_slot, egui::Shape::Vec(source_marks));
             }
             // A keystroke may have changed offsets after the presence snapshot
             // was prepared. Wait for the next source-validated snapshot.
@@ -2027,6 +2109,27 @@ pub(super) fn delimiter_rects(
         }
     }
     rectangles
+}
+
+fn selection_occurrences(
+    source: &str,
+    data: &crate::editor_data::EditorDerivedData,
+    visible: Range<usize>,
+    selected: &Range<usize>,
+    query: &str,
+) -> Vec<Range<usize>> {
+    let overlap = selected.len() - 1;
+    let scan =
+        data.char_range_to_byte(visible.start.saturating_sub(overlap)..visible.end + overlap);
+    source[scan.clone()]
+        .match_indices(query)
+        .filter_map(|(offset, _)| {
+            let start = data.byte_to_char(scan.start + offset);
+            let end = start + selected.len();
+            let clipped = start.max(visible.start)..end.min(visible.end);
+            (!clipped.is_empty() && start != selected.start).then_some(clipped)
+        })
+        .collect()
 }
 
 pub(super) fn apply_search_highlights(

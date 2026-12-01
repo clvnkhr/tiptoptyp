@@ -7,6 +7,7 @@ pub(crate) struct Target {
     pub(crate) range: Range<usize>,
     pub(crate) original: String,
     body: String,
+    outside_punctuation: String,
     kind: DocumentKind,
     display: bool,
     pub(crate) document_key: Option<tiptoptyp_core::document::DocumentKey>,
@@ -54,36 +55,29 @@ impl Target {
         // Bind the punctuation to the exact same source transaction as the
         // formula. A stale context menu must not consume newly edited prose.
         let mut range = block.range;
-        let formula_end = range.end;
-        if kind == DocumentKind::Tex && !display {
-            let punctuation_bytes: usize = source[range.end..]
-                .chars()
-                .take_while(|ch| {
-                    matches!(
-                        ch,
-                        '.' | ','
-                            | ';'
-                            | ':'
-                            | '!'
-                            | '?'
-                            | '…'
-                            | '，'
-                            | '。'
-                            | '；'
-                            | '：'
-                            | '！'
-                            | '？'
-                    )
-                })
-                .map(char::len_utf8)
-                .sum();
-            range.end += punctuation_bytes;
+        let mut body = body.to_owned();
+        let mut outside_punctuation = String::new();
+        if kind == DocumentKind::Tex {
+            let rest = &source[range.end..];
+            let next = rest.trim_start_matches([' ', '\t', '\r', '\n']);
+            let gap = &rest[..rest.len() - next.len()];
+            let punctuation = punctuation_prefix(next);
+            if !punctuation.is_empty() && gap.bytes().filter(|&byte| byte == b'\n').count() <= 1 {
+                if display {
+                    outside_punctuation.push_str(punctuation);
+                } else {
+                    let mut trimmed = trim_tex_body(&body).to_owned();
+                    trimmed.push_str(punctuation);
+                    body = trimmed;
+                }
+                range.end += gap.len() + punctuation.len();
+            }
         }
-        let body = format!("{body}{}", &source[formula_end..range.end]);
         Some(Self {
             original: source[range.clone()].into(),
             range,
             body,
+            outside_punctuation,
             kind,
             document_key: None,
             display,
@@ -148,16 +142,64 @@ impl Target {
                 format!("$\n{body}{}$", if body.ends_with('\n') { "" } else { "\n" })
             }
         } else if choice.starts_with("Inline math") {
-            format!("\\({}\\)", self.body)
-        } else {
-            let body = &self.body;
-            if choice == r"Display math \[...\]" {
-                format!(r"\[{body}\]")
+            let body = trim_tex_body(&self.body);
+            let suffix = if self.display && !body.ends_with('\n') {
+                body.trim_end_matches(punctuation_char).len()
             } else {
-                format!("\\begin{{{choice}}}{body}\\end{{{choice}}}")
+                body.len()
+            };
+            let (body, punctuation) = body.split_at(suffix);
+            let body = crate::tex::refactor::math::comment_labels(trim_tex_body(body));
+            format!(r"\({body}\){punctuation}{}", self.outside_punctuation)
+        } else {
+            use crate::tex::refactor::math::{comment_labels, restore_labels};
+            let unnumbered = choice.ends_with('*') || choice == r"Display math \[...\]";
+            let body = if unnumbered {
+                comment_labels(trim_tex_body(&self.body))
+            } else {
+                restore_labels(trim_tex_body(&self.body))
+            };
+            if choice == r"Display math \[...\]" {
+                format!(r"\[{body}\]{}", self.outside_punctuation)
+            } else {
+                format!(
+                    "\\begin{{{choice}}}{body}\\end{{{choice}}}{}",
+                    self.outside_punctuation
+                )
             }
         })
     }
+}
+
+fn punctuation_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '.' | ',' | ';' | ':' | '!' | '?' | '…' | '，' | '。' | '；' | '：' | '！' | '？'
+    )
+}
+
+fn punctuation_prefix(source: &str) -> &str {
+    let end = source
+        .char_indices()
+        .find_map(|(at, ch)| (!punctuation_char(ch)).then_some(at))
+        .unwrap_or(source.len());
+    &source[..end]
+}
+
+fn trim_tex_body(body: &str) -> &str {
+    let body = body.trim_start();
+    let trimmed = body.trim_end();
+    // A real final comment must end before the next delimiter or punctuation.
+    if let Some(range) = crate::delimiters::tex_ignored_ranges(body).last()
+        && body[range.clone()].starts_with('%')
+        && range.end == trimmed.len()
+    {
+        let tail = &body[range.end..];
+        if let Some(end) = tail.find('\n') {
+            return &body[..range.end + end + 1];
+        }
+    }
+    trimmed
 }
 
 #[cfg(test)]
@@ -194,16 +236,8 @@ mod tests {
     }
 
     #[test]
-    fn punctuation_capture_stops_at_whitespace_quotes_brackets_and_commands() {
-        for suffix in [
-            " after",
-            " , after",
-            "\n, after",
-            "\".",
-            ").",
-            r"\,",
-            "% comment",
-        ] {
+    fn punctuation_capture_stops_at_paragraphs_quotes_brackets_and_commands() {
+        for suffix in [" after", "\n\n, after", "\".", ").", r"\,", "% comment"] {
             let source = format!(r"\(α\){suffix}");
             let target = Target::at(&source, 2, DocumentKind::Tex).unwrap();
             assert_eq!(target.original, r"\(α\)");
@@ -231,15 +265,25 @@ mod tests {
 
     #[test]
     fn display_and_typst_conversions_preserve_punctuation_outside_the_formula() {
-        for (source, kind) in [
-            (r"\[x\].", DocumentKind::Tex),
-            ("$x$.", DocumentKind::Typst),
-        ] {
-            let target = Target::at(source, 2, kind).unwrap();
-            assert_eq!(&source[target.range.end..], ".");
-            assert!(!target.original.ends_with('.'));
-            assert_eq!(target.body, "x");
-        }
+        let target = Target::at(r"\[ x \]  .", 3, DocumentKind::Tex).unwrap();
+        assert_eq!(target.original, r"\[ x \]  .");
+        assert_eq!(target.replacement(target.choices()[0]).unwrap(), r"\(x\).");
+        let target = Target::at("$x$.", 1, DocumentKind::Typst).unwrap();
+        assert_eq!(target.original, "$x$");
+    }
+
+    #[test]
+    fn tex_moves_punctuation_across_one_line_break_in_both_directions() {
+        let input = "\\(   x \\)\n \t. After";
+        let display = Target::at(input, 5, DocumentKind::Tex).unwrap();
+        assert_eq!(
+            display.replacement(display.choices()[0]).unwrap(),
+            r"\[x.\]"
+        );
+        assert_eq!(&input[display.range.end..], " After");
+        let input = "\\[\n x \t .\n\\]";
+        let inline = Target::at(input, 5, DocumentKind::Tex).unwrap();
+        assert_eq!(inline.replacement(inline.choices()[0]).unwrap(), r"\(x\).");
     }
 
     #[test]
@@ -309,12 +353,22 @@ mod tests {
     }
 
     #[test]
+    fn starring_comments_labels_and_numbering_restores_them() {
+        let input = r"\begin{equation}x=1\label{eq:α}\end{equation}";
+        let target = Target::at(input, 20, DocumentKind::Tex).unwrap();
+        let starred = target.replacement("equation*").unwrap();
+        assert!(starred.contains("% ttt:label \\label{eq:α}\n"));
+        let target = Target::at(&starred, 20, DocumentKind::Tex).unwrap();
+        assert_eq!(target.replacement("equation").as_deref(), Some(input));
+    }
+
+    #[test]
     fn tex_conversion_keeps_newlines_that_terminate_comments() {
         let source = "\\[\nx % explanation\n\\]";
         let target = Target::at(source, 4, DocumentKind::Tex).unwrap();
         assert_eq!(
             target.replacement(target.choices()[0]).unwrap(),
-            "\\(\nx % explanation\n\\)"
+            "\\(x % explanation\n\\)"
         );
     }
     #[test]
@@ -341,11 +395,7 @@ mod tests {
             for choice in target.choices() {
                 let replacement = target.replacement(choice).unwrap();
                 let converted = Target::at(&replacement, 1, kind).unwrap();
-                if kind == DocumentKind::Tex {
-                    assert_eq!(converted.body, target.body);
-                } else {
-                    assert_eq!(converted.body.trim(), target.body.trim());
-                }
+                assert_eq!(converted.body.trim(), target.body.trim());
             }
         }
     }

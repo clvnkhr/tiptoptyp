@@ -34,6 +34,7 @@ pub(crate) struct TexDelimiterIndex {
     enclosing: super::EnclosingPairs,
     environment_starts: Vec<usize>,
     environment_closers_needed: Vec<usize>,
+    unmatched: Vec<Range<usize>>,
 }
 
 impl TexDelimiterIndex {
@@ -51,6 +52,7 @@ impl TexDelimiterIndex {
             enclosing: Default::default(),
             environment_starts: Vec::new(),
             environment_closers_needed: Vec::new(),
+            unmatched: Vec::new(),
         };
         for environment in ignored
             .iter()
@@ -64,6 +66,7 @@ impl TexDelimiterIndex {
                     Some(BracketFamily::Curly),
                 );
             } else {
+                index.unmatched.push(environment.open.clone());
                 index
                     .environment_closers_needed
                     .push(environment.open.start);
@@ -101,11 +104,14 @@ impl TexDelimiterIndex {
                 }),
                 '}' => {
                     if let Some(group) = scanner.groups.pop() {
-                        scanner.truncate_visible(group.visible);
+                        scanner.truncate_visible(group.visible, &mut index);
                         for open in scanner.math.drain(group.math..) {
                             index.math_regions.push(open.bytes.end..at);
+                            index.unmatched.push(open.bytes);
                         }
                         index.pair(group.bytes, at..at + 1, Some(BracketFamily::Curly));
+                    } else {
+                        index.unmatched.push(at..at + 1);
                     }
                 }
                 '(' | '[' => scanner.open(
@@ -179,18 +185,27 @@ impl TexDelimiterIndex {
                                 } else {
                                     // A mismatched end cannot make crossing
                                     // pairs from malformed nested environments.
-                                    environments.clear();
+                                    index
+                                        .unmatched
+                                        .extend(environments.drain(..).map(|(_, open, _)| open));
+                                    index.unmatched.push(at..after);
                                     name_heads.clear();
                                 }
                                 if crate::editor_math_guides::math_environment(name) {
                                     if command == "begin" {
-                                        scanner.environments.push((name.to_owned(), after));
+                                        scanner.environments.push((
+                                            name.to_owned(),
+                                            after,
+                                            scanner.visible.len(),
+                                        ));
                                     } else if scanner
                                         .environments
                                         .last()
-                                        .is_some_and(|(old, _)| old == name)
+                                        .is_some_and(|(old, _, _)| old == name)
                                     {
-                                        let (_, start) = scanner.environments.pop().unwrap();
+                                        let (_, start, visible) =
+                                            scanner.environments.pop().unwrap();
+                                        scanner.truncate_visible(visible, &mut index);
                                         index.math_regions.push(start..at);
                                     }
                                 }
@@ -242,17 +257,22 @@ impl TexDelimiterIndex {
             }
             at += ch.len_utf8();
         }
-        index.math_regions.extend(
-            scanner
-                .math
-                .into_iter()
-                .map(|open| open.bytes.end..source.len()),
-        );
+        scanner.truncate_visible(0, &mut index);
+        index
+            .unmatched
+            .extend(scanner.groups.into_iter().map(|group| group.bytes));
+        index
+            .unmatched
+            .extend(environments.into_iter().map(|(_, open, _)| open));
+        for open in scanner.math {
+            index.math_regions.push(open.bytes.end..source.len());
+            index.unmatched.push(open.bytes);
+        }
         index.math_regions.extend(
             scanner
                 .environments
                 .into_iter()
-                .map(|(_, start)| start..source.len()),
+                .map(|(_, start, _)| start..source.len()),
         );
         index
             .math_regions
@@ -283,6 +303,7 @@ impl TexDelimiterIndex {
             }
         }
         index.environment_closers_needed.sort_unstable();
+        index.unmatched.sort_unstable_by_key(|range| range.start);
         index.enclosing = super::EnclosingPairs::new(
             index
                 .endpoints
@@ -306,6 +327,14 @@ impl TexDelimiterIndex {
             }
         }
         index
+    }
+
+    pub(crate) fn unmatched(&self) -> &[Range<usize>] {
+        &self.unmatched
+    }
+
+    pub(crate) fn enclosing_pair_at(&self, byte: usize) -> Option<[Range<usize>; 2]> {
+        self.enclosing.containing(byte)
     }
 
     fn pair(&mut self, left: Range<usize>, right: Range<usize>, family: Option<BracketFamily>) {
@@ -404,6 +433,16 @@ pub(crate) fn tex_ignored_ranges(source: &str) -> Vec<Range<usize>> {
         .into_iter()
         .map(|region| region.bytes)
         .collect()
+}
+
+pub(crate) fn tex_literal_block_at(source: &str, at: usize) -> Option<[Range<usize>; 2]> {
+    ignored_regions(source).into_iter().find_map(|region| {
+        if !region.bytes.contains(&at) {
+            return None;
+        }
+        let environment = region.environment?;
+        Some([environment.open, environment.close?])
+    })
 }
 
 fn ignored_regions(source: &str) -> Vec<Ignored> {
@@ -666,6 +705,7 @@ struct Visible {
     shape: Shape,
     bytes: Range<usize>,
     sized: bool,
+    required: bool,
     interval_separator: bool,
 }
 #[derive(Debug)]
@@ -694,7 +734,7 @@ struct Scanner {
     sized: Vec<usize>,
     groups: Vec<Group>,
     math: Vec<MathOpen>,
-    environments: Vec<(String, usize)>,
+    environments: Vec<(String, usize, usize)>,
 }
 impl Scanner {
     fn in_math(&self) -> bool {
@@ -711,21 +751,29 @@ impl Scanner {
             shape,
             bytes,
             sized,
+            required: sized || self.in_math() && !matches!(shape, Shape::Bar | Shape::DoubleBar),
             interval_separator: false,
         });
     }
-    fn truncate_visible(&mut self, length: usize) {
-        self.visible.truncate(length);
+    fn truncate_visible(&mut self, length: usize, index: &mut TexDelimiterIndex) {
+        if length < self.visible.len() {
+            index.unmatched.extend(
+                self.visible
+                    .drain(length..)
+                    .filter(|open| open.required)
+                    .map(|open| open.bytes),
+            );
+        }
         while self.sized.last().is_some_and(|at| *at >= length) {
             self.sized.pop();
         }
     }
     fn close(&mut self, shape: Shape, bytes: Range<usize>, index: &mut TexDelimiterIndex) {
         let floor = self.floor();
-        if self.visible.len() <= floor {
-            return;
-        }
-        if self.visible.last().is_some_and(|open| open.sized) {
+        if self.visible.len() <= floor || self.visible.last().is_some_and(|open| open.sized) {
+            if self.in_math() {
+                index.unmatched.push(bytes);
+            }
             return;
         }
         if self.visible.last().is_some_and(|open| open.shape == shape) {
@@ -745,7 +793,10 @@ impl Scanner {
                 .last()
                 .filter(|at| **at >= floor)
                 .map_or(floor, |at| at + 1);
-            self.truncate_visible(floor);
+            self.truncate_visible(floor, index);
+            if self.in_math() {
+                index.unmatched.push(bytes);
+            }
         }
     }
     fn neutral(&mut self, shape: Shape, bytes: Range<usize>, index: &mut TexDelimiterIndex) {
@@ -763,7 +814,7 @@ impl Scanner {
     fn close_sized(&mut self, shape: Shape, bytes: Range<usize>, index: &mut TexDelimiterIndex) {
         let floor = self.floor();
         if let Some(at) = self.sized.last().copied().filter(|at| *at >= floor) {
-            self.truncate_visible(at + 1);
+            self.truncate_visible(at + 1, index);
             self.sized.pop();
             let open = self.visible.pop().unwrap();
             let family = if open.shape == shape {
@@ -772,6 +823,8 @@ impl Scanner {
                 BracketFamily::Mixed
             };
             index.pair(open.bytes, bytes, Some(family));
+        } else {
+            index.unmatched.push(bytes);
         }
     }
     fn math_open(&mut self, kind: Math, bytes: Range<usize>) {
@@ -795,7 +848,7 @@ impl Scanner {
             .is_some_and(|open| open.kind == kind && open.groups == self.groups.len())
         {
             let open = self.math.pop().unwrap();
-            self.truncate_visible(open.visible);
+            self.truncate_visible(open.visible, index);
             index.math_regions.push(open.bytes.end..bytes.start);
             let family = match kind {
                 Math::Inline => Some(BracketFamily::Round),
@@ -805,6 +858,8 @@ impl Scanner {
             index.pair(open.bytes, bytes, family);
         } else if toggle && self.math.is_empty() {
             self.math_open(kind, bytes);
+        } else {
+            index.unmatched.push(bytes);
         }
     }
 }
@@ -812,6 +867,21 @@ impl Scanner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unmatched_markers_skip_literals_prose_and_valid_mixed_math_delimiters() {
+        let source = "1) $[0, 1)$ \\verb|\\]| % \\(\n\\[ f(x] + \\left. y \\right| + \\begin{aligned}z\\end{gathered}";
+        let pairs = TexDelimiterIndex::new(source);
+        let marked: Vec<_> = pairs
+            .unmatched()
+            .iter()
+            .map(|span| &source[span.clone()])
+            .collect();
+        assert_eq!(
+            marked,
+            ["\\[", "(", "]", "\\begin{aligned}", "\\end{gathered}"]
+        );
+    }
 
     fn assert_pair(source: &str, left: &str, right: &str) {
         let index = TexDelimiterIndex::new(source);

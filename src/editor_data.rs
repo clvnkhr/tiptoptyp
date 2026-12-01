@@ -599,6 +599,43 @@ impl EditorDerivedData {
         self.char_to_byte(range.start)..self.char_to_byte(range.end)
     }
 
+    pub(crate) fn byte_to_char(&self, byte: usize) -> usize {
+        self.char_starts.partition_point(|&start| start < byte)
+    }
+
+    pub(crate) fn has_unmatched_delimiters(&mut self) -> bool {
+        !self.unmatched_delimiter_bytes().is_empty()
+    }
+
+    fn unmatched_delimiter_bytes(&mut self) -> &[Range<usize>] {
+        match self.source_kind {
+            crate::document::DocumentKind::Tex => {
+                self.prepare_tex_structure();
+                self.tex_structure.unmatched()
+            }
+            crate::document::DocumentKind::Typst => {
+                self.prepare_typst_structure();
+                self.typst_structure.unmatched()
+            }
+            _ => &[],
+        }
+    }
+
+    pub(crate) fn unmatched_delimiters(&mut self, characters: Range<usize>) -> Vec<Range<usize>> {
+        let span = self.char_range_to_byte(characters);
+        let ranges = self.unmatched_delimiter_bytes();
+        let first = ranges.partition_point(|range| range.end <= span.start);
+        let end = ranges.partition_point(|range| range.start < span.end);
+        let visible = ranges[first..end].to_vec();
+        visible
+            .into_iter()
+            .map(|range| {
+                self.byte_to_char(range.start.max(span.start))
+                    ..self.byte_to_char(range.end.min(span.end))
+            })
+            .collect()
+    }
+
     /// Hover at an editor insertion position, using the actual syntax leaf.
     /// In math `_`/`-` separate expressions; in code they can belong to an
     /// identifier. A context-free word scan sends requests for the wrong leaf.

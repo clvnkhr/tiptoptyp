@@ -4,7 +4,7 @@ use std::ops::Range;
 use typst_syntax::{LinkedNode, Side, Source, SyntaxKind};
 
 mod tex;
-pub(crate) use tex::{TexDelimiterIndex, tex_ignored_ranges};
+pub(crate) use tex::{TexDelimiterIndex, tex_ignored_ranges, tex_literal_block_at};
 
 /// Typst's AST identifies valid pairs once per edited revision. Flat markup
 /// can contain many siblings, so warm caret queries use interval/end-point
@@ -13,14 +13,21 @@ pub(crate) use tex::{TexDelimiterIndex, tex_ignored_ranges};
 pub(crate) struct TypstDelimiterIndex {
     endpoints: Vec<[Range<usize>; 2]>,
     enclosing: EnclosingPairs,
+    unmatched: Vec<Range<usize>>,
 }
 impl TypstDelimiterIndex {
     pub(crate) fn new(source: &Source) -> Self {
         let mut pending = vec![LinkedNode::new(source.root())];
         let mut pairs = Vec::new();
+        let mut unmatched = Vec::new();
         while let Some(node) = pending.pop() {
             if let Some(pair) = pair_for_node(&node) {
                 pairs.push(pair);
+            }
+            if node.kind() == SyntaxKind::Error
+                && matches!(node.leaf_text().as_str(), "(" | ")" | "[" | "]" | "{" | "}")
+            {
+                unmatched.push(node.range());
             }
             pending.extend(node.children());
         }
@@ -30,10 +37,16 @@ impl TypstDelimiterIndex {
             endpoints.push([pair[1].clone(), pair[0].clone()]);
         }
         endpoints.sort_unstable_by_key(|pair| pair[0].start);
+        unmatched.sort_unstable_by_key(|range| range.start);
         Self {
             endpoints,
             enclosing: EnclosingPairs::new(pairs),
+            unmatched,
         }
+    }
+
+    pub(crate) fn unmatched(&self) -> &[Range<usize>] {
+        &self.unmatched
     }
 
     fn endpoint_at(&self, byte: usize) -> Option<[Range<usize>; 2]> {

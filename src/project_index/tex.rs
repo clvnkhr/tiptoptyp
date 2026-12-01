@@ -227,8 +227,30 @@ pub(super) fn visit(
                         | "Cref"
                         | "cpageref"
                         | "Cpageref"
+                        | "vref"
+                        | "Vref"
+                        | "vpageref"
+                        | "labelcref"
+                        | "labelcpageref"
+                        | "crefrange"
+                        | "Crefrange"
+                        | "cpagerefrange"
+                        | "Cpagerefrange"
+                        | "hyperref"
                 ) {
-                    if let Some(labels) = scan.group(b'{') {
+                    let group = if name == "hyperref" { b'[' } else { b'{' };
+                    let groups = if matches!(
+                        name,
+                        "crefrange" | "Crefrange" | "cpagerefrange" | "Cpagerefrange"
+                    ) {
+                        2
+                    } else {
+                        1
+                    };
+                    for _ in 0..groups {
+                        let Some(labels) = scan.group(group) else {
+                            break;
+                        };
                         let entries = if name == "label" {
                             &mut index.tags
                         } else {

@@ -245,8 +245,7 @@ impl Rule {
     }
     fn provider_code(self) -> Option<&'static str> {
         Some(match self {
-            Self::ReferenceTies | Self::DisplayMathParagraphs => return None,
-            Self::CitationTies => "missing-nonbreaking-space",
+            Self::ReferenceTies | Self::CitationTies | Self::DisplayMathParagraphs => return None,
             Self::BlankLinesInKeyValues => "blank-line-in-keyval",
             Self::DeprecatedCommands => "deprecated-command",
             Self::PrimitiveScripts => "primitive-command",
@@ -663,14 +662,6 @@ fn provider_candidates(
         {
             continue;
         }
-        if rule == Rule::CitationTies {
-            let Some((_, command, _)) = following_command(context.source, finding.start) else {
-                continue;
-            };
-            if matches!(command, "ref" | "eqref" | "pageref") {
-                continue;
-            }
-        }
         let edits: Option<Vec<_>> = fix
             .edits
             .into_iter()
@@ -727,8 +718,8 @@ fn source_candidates(
 ) -> Result<Vec<Vec<Edit>>, String> {
     let source = context.source;
     let mut candidates = Vec::new();
-    if Rule::ReferenceTies.enabled(settings) {
-        let redefined = redefined_references(context);
+    if Rule::ReferenceTies.enabled(settings) || Rule::CitationTies.enabled(settings) {
+        let redefined = redefined_tie_commands(context);
         let mut at = 0;
         while at < source.len() {
             if at % 4096 == 0 {
@@ -756,22 +747,39 @@ fn source_candidates(
                 at += 1;
             }
             let name = &source[start + 1..at];
+            let command_end = at;
             if let Some(end) = opaque_command_end(context, name, at) {
                 at = end;
-                continue;
-            }
-            if definition_command(name) {
+            } else if definition_command(name) {
                 break;
             }
-            if !matches!(name, "ref" | "eqref" | "pageref")
+            let rule = match name {
+                "ref" | "eqref" | "pageref" => Rule::ReferenceTies,
+                "cite" | "citep" | "parencite" | "autocite" | "footcite" | "footfullcite" => {
+                    Rule::CitationTies
+                }
+                _ => continue,
+            };
+            if !rule.enabled(settings)
                 || redefined.contains(name)
                 || context.delimiters.math_at_caret(start)
             {
                 continue;
             }
-            let after_star = at + usize::from(source.as_bytes().get(at) == Some(&b'*'));
-            let argument =
-                after_star + source[after_star..].len() - source[after_star..].trim_start().len();
+            let after_star =
+                command_end + usize::from(source.as_bytes().get(command_end) == Some(&b'*'));
+            let mut argument = after_star;
+            loop {
+                let rest = &source[argument..];
+                argument += rest.len() - rest.trim_start().len();
+                if rule != Rule::CitationTies || source.as_bytes().get(argument) != Some(&b'[') {
+                    break;
+                }
+                let Some([_, close]) = context.delimiters.pair_at(argument) else {
+                    break;
+                };
+                argument = close.end;
+            }
             if source.as_bytes().get(argument) != Some(&b'{')
                 || context.delimiters.pair_at(argument).is_none()
                 || !context.admits(&(start..argument + 1), false)
@@ -784,6 +792,8 @@ fn source_candidates(
             // Preserve explicit ties/spaces and leading references without a
             // preceding token. The selected rule joins the complete gap.
             if whitespace.is_empty()
+                || (rule == Rule::CitationTies
+                    && whitespace.bytes().filter(|&byte| byte == b'\n').count() > 1)
                 || gap == 0
                 || prefix[..gap].ends_with(['~', '\\', '{', '[', '%'])
             {
@@ -800,7 +810,7 @@ fn source_candidates(
             if context.delimiters.ignored_at(gap.saturating_sub(1)) {
                 continue;
             }
-            if let Some(edit) = context.edit(gap..start, "~", Rule::ReferenceTies) {
+            if let Some(edit) = context.edit(gap..start, "~", rule) {
                 candidates.push(vec![edit]);
             }
         }
@@ -1052,9 +1062,9 @@ fn definition_ranges(context: &Context<'_>) -> Vec<Range<usize>> {
     }
     ranges
 }
-fn redefined_references<'a>(context: &Context<'a>) -> BTreeSet<&'a str> {
+fn redefined_tie_commands<'a>(context: &Context<'a>) -> BTreeSet<&'a str> {
     static DEFINITIONS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"\\(?:def|gdef|edef|xdef|let|newcommand|renewcommand|providecommand|DeclareRobustCommand|NewDocumentCommand|RenewDocumentCommand|ProvideDocumentCommand|DeclareDocumentCommand)(?:\s|%[^\r\n]*(?:\r?\n|$))*\*?(?:\s|%[^\r\n]*(?:\r?\n|$))*(?:\{(?:\s|%[^\r\n]*(?:\r?\n|$))*)?\\(ref|eqref|pageref)\b").unwrap()
+        regex::Regex::new(r"\\(?:def|gdef|edef|xdef|let|newcommand|renewcommand|providecommand|DeclareRobustCommand|NewDocumentCommand|RenewDocumentCommand|ProvideDocumentCommand|DeclareDocumentCommand)(?:\s|%[^\r\n]*(?:\r?\n|$))*\*?(?:\s|%[^\r\n]*(?:\r?\n|$))*(?:\{(?:\s|%[^\r\n]*(?:\r?\n|$))*)?\\(ref|eqref|pageref|cite|citep|parencite|autocite|footcite|footfullcite)\b").unwrap()
     });
     DEFINITIONS
         .captures_iter(context.source)
@@ -1132,6 +1142,17 @@ mod tests {
             0
         );
     }
+    #[test]
+    fn citations_join_across_one_line_and_keep_paragraphs_and_optional_notes() {
+        let input = "See \t\n  \\cite[Chapter 1]{a}; another\n\n\\cite{b}.";
+        let plan = source_plan(input, &[Rule::CitationTies], &Default::default());
+        assert_eq!(plan.fixes, 1);
+        assert_eq!(
+            plan.apply(input).unwrap(),
+            "See~\\cite[Chapter 1]{a}; another\n\n\\cite{b}."
+        );
+    }
+
     #[test]
     fn references_preserve_comments_literals_math_paths_and_definitions() {
         for source in [
