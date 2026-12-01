@@ -1,27 +1,27 @@
 #show "[ ]": box(stroke: 1pt, height: 0.8em, width: 0.8em)
 = To-dos
-+ [ ]  theres an issue with biber + Tectonic that prevents compilation. test it with proper fixtures
-+ [ ] bring editor features (autoformat, lint, etc) to .bib files. allow customisation e.g. automatic ordering
++ [x]  theres an issue with biber + Tectonic that prevents compilation. test it with proper fixtures
++ [x] bring editor features (autoformat, lint, etc) to .bib files. allow customisation e.g. automatic ordering
 + [ ] we need our overleaf integration to make sense over a longer period than just a first interaction. Subsequent reconnections after the passage of time need to be accounted for. Firstly, we should be able to make edits without a connection - these edits should be stored and synced on reconnection. Local edits without online edits? or vice versa? those are easy and can be dealt with automatically. If its a type of edit that git merges without question, thats ok too. Otherwise: we should git diff and deal with it properly with some sort of manual merge. The folder also needs a way to remember that it is an overleaf connected folder. (do this last - it should be a properly thought out feature)
-+ [ ] the diff in the right ribbon of the editor panel is distinct from the diff that we see in the git diff. We should use the same algo to determine both diffs?
-+ [ ] cursor jumps after autofixing. we should keep the cursor in the same place. something like "pointing at the same thing in the syntax tree, or its nearest neighbour".
-+ [ ] file names in the titlebar hover should not be formatted - monospace plaintext is better. Same with error codes in diagnostics
-+ [ ] scrolling in file explorer i cannot click on last file if the scrollbar pops up over it. let me overscroll a little.
-+ [ ] highlighting some text in the editor panel should make search for matches of that highlight in the visible window and also highlight.
-+ [ ] add a routine to toggle between `\to_{}^{}` and `\xrightarrow[]{}`
-+ [ ] if there are local commits not yet pushed, the push button should be colored/styled a lot more prominently
-+ [ ] \todo{} should be highlighted by default in tex docs
-+ [ ] converting to/from inline/display math does not properly find the punctuation if there are whitespace / it somehow left whitespace after conversion. the whitespace must be completely removed.
-+ [ ] implement autofixes for LTeX issues (but allow toggling off)
-+ [ ] make it very easy to add names to a dict for LTeX or other linters or wtv to check to avoid triggering names as typos
-+ [ ] the autofix for adding `~` before a `\cite` doesn't work if the cite is on a new line. fix
-+ [ ] if we convert a math display to a starred variant, it should comment out any labels found. And similarly with going the other way.
-+ [ ] create a routine for removing(commenting out) unused labels, and for adding `\notag` or changing to starred equations (with labels removed) if labels are not referenced
-+ [ ] mismatched brackets should be highlighted like an error diag
-+ [ ] persistent redo/undo trees per file
-+ [ ] use existing pdf file as a auto-first preview while waiting for first compile
-+ [ ] sometimes while editing a tex file i will see 'note: "version 2" Tectonic command-line interface activated', not sure if this is an issue?
-+ [ ] my tex file doesn't compile and i get a very vague 'Rc files read:' in the status line and thats IT. The error cleared after i cleared the biber cache. a part of the tex file is copied below -
++ [x] the diff in the right ribbon of the editor panel is distinct from the diff that we see in the git diff. We should use the same algo to determine both diffs?
++ [x] cursor jumps after autofixing. we should keep the cursor in the same place. something like "pointing at the same thing in the syntax tree, or its nearest neighbour".
++ [x] file names in the titlebar hover should not be formatted - monospace plaintext is better. Same with error codes in diagnostics
++ [x] scrolling in file explorer i cannot click on last file if the scrollbar pops up over it. let me overscroll a little.
++ [x] highlighting some text in the editor panel should make search for matches of that highlight in the visible window and also highlight.
++ [x] add a routine to toggle between `\to_{}^{}` and `\xrightarrow[]{}`
++ [x] if there are local commits not yet pushed, the push button should be colored/styled a lot more prominently
++ [x] \todo{} should be highlighted by default in tex docs
++ [x] converting to/from inline/display math does not properly find the punctuation if there are whitespace / it somehow left whitespace after conversion. the whitespace must be completely removed.
++ [x] implement autofixes for LTeX issues (but allow toggling off)
++ [x] make it very easy to add names to a dict for LTeX or other linters or wtv to check to avoid triggering names as typos
++ [x] the autofix for adding `~` before a `\cite` doesn't work if the cite is on a new line. fix
++ [x] if we convert a math display to a starred variant, it should comment out any labels found. And similarly with going the other way.
++ [x] create a routine for removing(commenting out) unused labels, and for adding `\notag` or changing to starred equations (with labels removed) if labels are not referenced
++ [x] mismatched brackets should be highlighted like an error diag
++ [x] persistent redo/undo trees per file
++ [x] use existing pdf file as a auto-first preview while waiting for first compile
++ [x] sometimes while editing a tex file i will see 'note: "version 2" Tectonic command-line interface activated', not sure if this is an issue?
++ [x] my tex file doesn't compile and i get a very vague 'Rc files read:' in the status line and thats IT. The error cleared after i cleared the biber cache. a part of the tex file is copied below -
 ```tex
 \documentclass[11pt]{article}
 \usepackage[margin=1in]{geometry}
@@ -136,7 +136,7 @@
 
 \end{document}
 ```
-+ [ ] i would copy the whole file but it made ttt very slow! investigate why codeblocks (possibly with named lang?) in typst are slow
-+ [ ] fmt for code blocks in tex too?
-+ [ ] why is it qr.typ is always opened when i open my mytypst/ dir? I closed the workspace last with no files i think
-+ [ ] unmatched brackets/parens/etc must be highlighted very prominently like an error
++ [x] i would copy the whole file but it made ttt very slow! investigate why codeblocks (possibly with named lang?) in typst are slow
++ [x] fmt for code blocks in tex too?
++ [x] why is it qr.typ is always opened when i open my mytypst/ dir? I closed the workspace last with no files i think
++ [x] unmatched brackets/parens/etc must be highlighted very prominently like an error
