@@ -700,7 +700,11 @@ pub(super) fn show_panel(ui: &mut egui::Ui, input: Input<'_>, cache: &mut Cache)
                                     let accent = theme::palette(ui.ctx()).accent;
                                     let visuals = ui.visuals_mut();
                                     visuals.selection.bg_fill = accent;
-                                    visuals.selection.stroke.color = if accent.intensity() > 0.5 { egui::Color32::BLACK } else { egui::Color32::WHITE };
+                                    let foreground = if accent.intensity() > 0.5 { egui::Color32::BLACK } else { egui::Color32::WHITE };
+                                    visuals.selection.stroke.color = foreground;
+                                    visuals.widgets.inactive.fg_stroke.color = foreground;
+                                    visuals.widgets.hovered.fg_stroke.color = foreground;
+                                    visuals.widgets.active.fg_stroke.color = foreground;
                                     action_button_styled(ui, enabled, label, input.toolbar_style, true)
                                 }).inner
                             } else {
