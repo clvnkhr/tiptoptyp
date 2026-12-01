@@ -130,25 +130,36 @@ def refactor_selection_point(snapshot, start, end):
 
 class TexRefactorJourneys:
     def refactor_cursor(self, source, start, end=None):
+        def wait_caret(first, last):
+            self.wait('Native keys reach the expected TeX refactor caret', lambda d:
+                      d['editor_keyboard_focused'] and d['cursor'][0] == d['cursor'][1]
+                      and first <= d['cursor'][0] <= last)
+
         self.click('editor.source')
         self.key(126, 'cmd')
-        prefix = source[:start]
-        line, column = prefix.count('\n'), len(prefix.rsplit('\n', 1)[-1])
-        if line:
-            self.native('key-burst', 125, 'none', line, 12)
-        self.key(123, 'cmd')
-        if column:
-            self.native('key-burst', 124, 'none', column, 12)
-        self.wait('Native keys reach the exact TeX refactor caret', lambda d:
-                  d['cursor'] == [start, start] and d['editor_keyboard_focused'])
-        if end is not None and end != start:
-            remaining = end - start
-            while remaining:
-                count = min(remaining, 60)
-                self.native('key-burst', 124, 'shift', count, 12)
-                remaining -= count
-            self.wait('Native keys select the complete TeX fragment', lambda d:
-                      sorted(d['cursor']) == [start, end] and d['editor_keyboard_focused'])
+        wait_caret(0, 0)
+        # The fixture has short, unwrapped rows. Acknowledge each move before
+        # posting the next one so a dropped event cannot select another command.
+        row_start = 0
+        for row in source.split('\n'):
+            row_end = row_start + len(row)
+            if row_start:
+                self.key(125, 'none')
+                wait_caret(row_start, row_end)
+            if start <= row_end:
+                break
+            row_start = row_end + 1
+        if row_start:
+            self.key(123, 'cmd')
+            wait_caret(row_start, row_start)
+        for offset in range(row_start + 1, start + 1):
+            self.key(124, 'none')
+            wait_caret(offset, offset)
+        if end is not None:
+            for offset in range(start + 1, end + 1):
+                self.key(124, 'shift')
+                self.wait('Native keys extend the TeX fragment selection', lambda d:
+                          d['editor_keyboard_focused'] and sorted(d['cursor']) == [start, offset])
 
     def refactor_menu(self, action, source, start, end=None):
         self.refactor_cursor(source, start, end)

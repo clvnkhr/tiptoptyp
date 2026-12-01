@@ -3,6 +3,8 @@
 AUTOFIX_JOURNEYS = ('tex_autofix', 'tex_math_conversion')
 
 AUTOFIX_SOURCE = (
+    # Keep this fixture focused on the TeX rules and save triggers.
+    '% !TeX spellcheck = none\n'
     'α Figure \t\n  \\ref{fig:a}, equation  \\eqref{eq:a}.\n'
     '% diag: off\nProtected \\ref{protected}.\n% diag: on\n'
     '\\begin{verbatim}\nLiteral \\ref{literal}.\n\\end{verbatim}\n'
