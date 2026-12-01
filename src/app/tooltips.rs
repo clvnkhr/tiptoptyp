@@ -31,7 +31,14 @@ pub(super) struct HoverTooltipOverlay {
     pub(super) anchor: Pos2,
     pub(super) detail: Arc<str>,
     pub(super) opacity: f32,
-    pub(super) git_diff: bool,
+    pub(super) kind: TooltipKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum TooltipKind {
+    Markdown,
+    Monospace,
+    GitDiff,
 }
 
 #[derive(Debug, Clone)]
@@ -611,6 +618,11 @@ pub(crate) fn native_hover_text(
     hover_text_with_id(response, detail, id)
 }
 
+pub(super) fn native_hover_path(response: egui::Response, detail: String) -> egui::Response {
+    let id = native_hover_tooltip_id(&response.ctx);
+    hover_detail(response, detail, id, TooltipKind::Monospace)
+}
+
 pub(super) fn show_recent_workspace_row(
     ui: &mut egui::Ui,
     path: &Path,
@@ -664,22 +676,22 @@ pub(super) fn typst_overrides_hover_text(
 
 pub(crate) fn git_hunk_hover(response: egui::Response, diff: &str) -> egui::Response {
     let id = native_hover_tooltip_id(&response.ctx);
-    let response = hover_text_with_id(response, diff, id);
-    response.ctx.data_mut(|data| {
-        if let Some(mut tooltip) = data.get_temp::<HoverTooltipOverlay>(id)
-            && tooltip.origin == response.rect
-        {
-            tooltip.git_diff = true;
-            data.insert_temp(id, tooltip);
-        }
-    });
-    response
+    hover_detail(response, diff, id, TooltipKind::GitDiff)
 }
 
 pub(super) fn hover_text_with_id(
     response: egui::Response,
     detail: impl Into<String>,
     id: egui::Id,
+) -> egui::Response {
+    hover_detail(response, detail, id, TooltipKind::Markdown)
+}
+
+fn hover_detail(
+    response: egui::Response,
+    detail: impl Into<String>,
+    id: egui::Id,
+    kind: TooltipKind,
 ) -> egui::Response {
     if response.clicked() {
         let native = id == native_hover_tooltip_id(&response.ctx);
@@ -709,7 +721,7 @@ pub(super) fn hover_text_with_id(
             anchor: response.rect.left_bottom() + egui::vec2(0.0, theme::SPACE.small),
             detail: Arc::from(detail.into()),
             opacity,
-            git_diff: false,
+            kind,
         };
         // Keep the currently visible native tooltip while the pointer crosses
         // another hoverable control on its way to that tooltip. Settings and
@@ -1082,7 +1094,7 @@ pub(super) fn show_native_tooltip_card(
     anchor: Pos2,
     origin: Rect,
     detail: Arc<str>,
-    git_diff: bool,
+    kind: TooltipKind,
     placement: TooltipPlacement,
     captures: &CaptureController,
     link_sender: &mpsc::Sender<String>,
@@ -1098,7 +1110,7 @@ pub(super) fn show_native_tooltip_card(
     let preview = &detail[..preview_end];
     let available =
         (window_rect.size() - Vec2::splat(METRICS.popup.viewport_edge * 2.0)).max(Vec2::splat(1.0));
-    let body = if git_diff {
+    let body = if kind == TooltipKind::GitDiff {
         let width = (available.x - frame_margin.x).min(760.0);
         type Cache = (Arc<str>, Arc<egui::Style>, f32, f32, Vec2);
         let cache_id = egui::Id::new("git-hover-size");
@@ -1136,6 +1148,17 @@ pub(super) fn show_native_tooltip_card(
             });
             size
         }
+    } else if kind == TooltipKind::Monospace {
+        context.fonts_mut(|fonts| {
+            fonts
+                .layout(
+                    preview.to_owned(),
+                    egui::TextStyle::Monospace.resolve(&style),
+                    style.visuals.text_color(),
+                    tooltip_body_width(available.x - frame_margin.x),
+                )
+                .size()
+        })
     } else {
         tooltip_document_size(
             context,
@@ -1254,9 +1277,17 @@ pub(super) fn show_native_tooltip_card(
                 tooltip_frame
             };
             let frame_response = frame.show(ui, |ui| {
-                if git_diff {
+                if kind == TooltipKind::GitDiff {
                     egui::ScrollArea::vertical().show(ui, |ui| {
                         crate::git::editor::view::show_hover_diff(ui, &detail);
+                    });
+                } else if kind == TooltipKind::Monospace {
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        ui.add(
+                            egui::Label::new(RichText::new(detail.as_ref()).monospace())
+                                .wrap()
+                                .selectable(true),
+                        );
                     });
                 } else {
                     show_tooltip_document(

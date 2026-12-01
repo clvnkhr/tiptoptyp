@@ -594,7 +594,7 @@ fn seed_problem_hover(harness: &Harness<'_, EditorApp>, origin: Rect, detail: St
                 anchor: origin.left_bottom(),
                 detail: Arc::from(detail),
                 opacity: 1.0,
-                git_diff: false,
+                kind: crate::app::tooltips::TooltipKind::Markdown,
             },
         );
         data.insert_temp(
@@ -844,7 +844,7 @@ fn inline_problem_fix_applies_exact_source_and_dictionary_action_does_not_edit_i
     let mut harness = workspace_harness(app_with_problems());
     let before = harness.state().document().snapshot();
     harness
-        .get_by_label("Add “teh” to Harper dictionary")
+        .get_by_label("Add “teh” to personal dictionary")
         .click();
     harness.run_steps(4);
     assert_eq!(harness.state().document().key(), before.key());
@@ -940,7 +940,7 @@ fn ambiguous_problem_opens_choices_and_read_only_disables_source_fixes() {
     );
     assert!(
         !harness
-            .get_by_label("Add “teh” to Harper dictionary")
+            .get_by_label("Add “teh” to personal dictionary")
             .accesskit_node()
             .is_disabled()
     );

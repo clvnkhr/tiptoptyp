@@ -68,7 +68,7 @@ fn docked_diff_toolbar_hints_paint_in_the_native_tooltip_viewport() {
                 .data(|data| data.get_temp::<HoverTooltipOverlay>(overlay_id))
                 .unwrap_or_else(|| panic!("missing {label} hover (enabled={ready})"));
             assert_eq!(overlay.detail.as_ref(), hint);
-            assert!(!overlay.git_diff);
+            assert_eq!(overlay.kind, TooltipKind::Markdown);
             let child = scoped_child_viewport_id(&harness.ctx, "diagnostic-tooltip-overlay");
             let child_output = &harness.output().viewport_output[&child];
             assert!(

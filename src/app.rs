@@ -2856,7 +2856,10 @@ impl EditorApp {
         let (Some(key), Some(value)) = (root.to_str(), path.to_str()) else {
             return;
         };
-        let key = key.to_owned();
+        self.record_workspace_document(key.to_owned(), value);
+    }
+
+    fn record_workspace_document(&mut self, key: String, value: &str) {
         let value = value.to_owned();
         self.settings
             .last_opened_files
@@ -9002,7 +9005,7 @@ impl EditorApp {
                 anchor: rect.left_bottom() + egui::vec2(0.0, METRICS.editor.tooltip_gap),
                 detail: detail.clone(),
                 opacity,
-                git_diff: false,
+                kind: crate::app::tooltips::TooltipKind::Markdown,
             };
             // Semantic hover results use the same native viewport as toolbar
             // and diagnostic tooltips. Route them through the same handoff
@@ -13743,8 +13746,11 @@ fn resolve_initial_workspace(
 fn remembered_document(settings: &AppSettings, requested_root: &Path) -> Option<PathBuf> {
     let root = canonical_or_absolute(requested_root);
     let key = root.to_str()?;
-    let stored = PathBuf::from(settings.last_opened_files.get(key)?);
-    let path = stored.canonicalize().ok()?;
+    let stored = settings.last_opened_files.get(key)?;
+    if stored.is_empty() {
+        return None;
+    }
+    let path = Path::new(stored).canonicalize().ok()?;
     (path.is_file() && path.starts_with(&root) && crate::document::supports_path(&path))
         .then_some(path)
 }

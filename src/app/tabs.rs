@@ -1070,6 +1070,9 @@ impl EditorApp {
 
     pub(super) fn finish_close_tab(&mut self, context: &egui::Context) {
         if self.tabs.len() <= 1 {
+            if let Some(root) = self.workspace_root.to_str() {
+                self.record_workspace_document(root.to_owned(), "");
+            }
             self.empty_workspace(context);
             return;
         }
@@ -1084,6 +1087,11 @@ impl EditorApp {
         let next = self.tabs.id_at(next_index).unwrap();
         self.activate_tab(next, context);
         self.remove_parked_tab(closing);
+        if let Some(path) = self.document().path().clone() {
+            self.remember_open_document(&path);
+        } else if let Some(root) = self.workspace_root.to_str() {
+            self.record_workspace_document(root.to_owned(), "");
+        }
         if changed_preview {
             self.cancel_pdf_output_if_source_changed();
             self.tabs.preview.pin(self.tabs.preview_id());
@@ -1266,7 +1274,7 @@ impl EditorApp {
                                             pressed_tab = Some((id, response.rect.left()));
                                         }
                                         if response.hovered() {
-                                            native_hover_text(
+                                            tooltips::native_hover_path(
                                                 response.clone(),
                                                 document.path().as_ref().map_or_else(
                                                     || "Unsaved document".into(),

@@ -733,23 +733,26 @@ impl EditorApp {
                                             .selectable(true),
                                         );
                                     }
-                                    let source = match (&diagnostic.provider, &code) {
-                                        (Some(provider), Some(code)) => {
-                                            format!("{provider} · Code: {code}")
-                                        }
-                                        (Some(provider), None) => provider.clone(),
-                                        (None, Some(code)) => format!("Code: {code}"),
-                                        (None, None) => String::new(),
-                                    };
-                                    let provider_width = if source.is_empty() {
+                                    let mut source = egui::text::LayoutJob::default();
+                                    let format = egui::TextFormat::simple(
+                                        theme::supporting_font(), ui.visuals().weak_text_color(),
+                                    );
+                                    if let Some(provider) = &diagnostic.provider {
+                                        source.append(provider, 0.0, format.clone());
+                                    }
+                                    if let Some(code) = &code {
+                                        let label = if source.text.is_empty() { "Code: " } else { " · Code: " };
+                                        source.append(label, 0.0, format.clone());
+                                        source.append(code, 0.0, egui::TextFormat {
+                                            font_id: egui::FontId::monospace(theme::TYPE.supporting),
+                                            ..format
+                                        });
+                                    }
+                                    let provider_width = if source.text.is_empty() {
                                         0.0
                                     } else {
                                         ui.painter()
-                                            .layout_no_wrap(
-                                                source.clone(),
-                                                theme::supporting_font(),
-                                                ui.visuals().weak_text_color(),
-                                            )
+                                            .layout_job(source.clone())
                                             .size()
                                             .x
                                     };
@@ -784,11 +787,7 @@ impl EditorApp {
                                             |ui| {
                                                 ui.set_min_width(provider_width);
                                                 ui.add(
-                                                    egui::Label::new(
-                                                        RichText::new(source)
-                                                            .size(theme::TYPE.supporting)
-                                                            .weak(),
-                                                    )
+                                                    egui::Label::new(source)
                                                     .selectable(true)
                                                     .truncate()
                                                     .show_tooltip_when_elided(false),
@@ -820,7 +819,7 @@ impl EditorApp {
                                     if let Some(word) = dictionary_word {
                                         let add = ui.add_enabled(actionable, egui::Button::new("Add word").small());
                                         add.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, actionable,
-                                            format!("Add “{word}” to Harper dictionary")));
+                                            format!("Add “{word}” to personal dictionary")));
                                         actions_rect |= add.rect;
                                         #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
                                         if ui.is_rect_visible(add.rect) { crate::desktop_test::observe(&format!("problem.{index}.dictionary"), &add); }
@@ -944,7 +943,7 @@ impl EditorApp {
                                     ui.close();
                                 }
                                 if let Some(word) = dictionary_word
-                                    && ui.add_enabled(actionable, egui::Button::new(format!("Add “{word}” to Harper dictionary"))).clicked() {
+                                    && ui.add_enabled(actionable, egui::Button::new(format!("Add “{word}” to personal dictionary"))).clicked() {
                                     dictionary_target = Some(diagnostic.clone());
                                     ui.close();
                                 }

@@ -914,7 +914,7 @@ fn clicking_a_control_retires_its_tooltip_and_suppresses_stationary_reopen() {
                 origin: rect,
                 anchor: rect.left_bottom(),
                 detail: Arc::from("Show controls"),
-                git_diff: false,
+                kind: crate::app::tooltips::TooltipKind::Markdown,
                 opacity: 1.0,
             },
         )
@@ -943,7 +943,7 @@ fn retained_tooltip_survives_lifecycle_cleanup_after_leaving_source_token() {
                 origin: Rect::from_min_size(Pos2::ZERO, Vec2::splat(20.0)),
                 anchor: Pos2::new(0.0, 30.0),
                 detail: Arc::from("Retained documentation"),
-                git_diff: false,
+                kind: crate::app::tooltips::TooltipKind::Markdown,
                 opacity: 1.0,
             },
         )

@@ -1387,18 +1387,21 @@ impl EditorApp {
         {
             return;
         }
-        let git_diff = severity.is_none()
-            && context.data(|data| {
+        let kind = if severity.is_none() {
+            context.data(|data| {
                 data.get_temp::<HoverTooltipOverlay>(native_tooltip_id)
-                    .is_some_and(|tip| tip.git_diff)
-            });
+                    .map_or(tooltips::TooltipKind::Markdown, |tip| tip.kind)
+            })
+        } else {
+            tooltips::TooltipKind::Markdown
+        };
         show_native_tooltip_card(
             context,
             "diagnostic-tooltip-overlay",
             anchor,
             origin,
             detail,
-            git_diff,
+            kind,
             placement,
             &self.captures,
             &self.web_link_sender,

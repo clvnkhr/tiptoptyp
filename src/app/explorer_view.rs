@@ -1571,6 +1571,7 @@ pub(super) fn explorer_section_resizable(
             ui.ctx()
                 .data_mut(|data| data.insert_temp(sticky_id, sticky_search));
             let scroll_output = scroll.show(ui, |ui| {
+                let content_top = ui.cursor().top();
                 if !sticky_search && let Some(query) = spec.search.as_deref_mut() {
                     // Reserve before advancing the cursor: set_min_height is
                     // relative to it. Reserving after the search creates an
@@ -1579,6 +1580,17 @@ pub(super) fn explorer_section_resizable(
                     output.search_focused = explorer_section_search(ui, spec.title, query, false);
                 }
                 add_body(ui);
+                let occupied = ui.cursor().top() - content_top;
+                let hidden_search = if !sticky_search && spec.search.is_some() {
+                    search_height
+                } else {
+                    0.0
+                };
+                if spec.title == "Files" && occupied > scroll_height + hidden_search {
+                    // The horizontal scrollbar floats over the content. Let
+                    // the last file scroll entirely above its hit rectangle.
+                    ui.add_space(ui.spacing().scroll.bar_width + theme::SPACE.content);
+                }
             });
             debug_assert_eq!(scroll_output.id, scroll_id);
             #[cfg(test)]

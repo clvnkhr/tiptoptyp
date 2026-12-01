@@ -902,6 +902,22 @@ fn fixture(context: &egui::Context, root: &Path) -> EditorApp {
 }
 
 #[test]
+fn closing_the_last_file_reopens_an_empty_workspace() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path().canonicalize().unwrap();
+    let path = root.join("first.typ");
+    fs::write(&path, "first").unwrap();
+    let context = egui::Context::default();
+    let mut app = fixture(&context, &root);
+    app.remember_open_document(&path);
+    assert_eq!(remembered_document(&app.settings, &root), Some(path));
+    app.finish_close_tab(&context);
+    assert!(app.tabs.is_empty());
+    assert_eq!(remembered_document(&app.settings, &root), None);
+    assert_eq!(app.settings.last_opened_files[root.to_str().unwrap()], "");
+}
+
+#[test]
 fn save_completion_follows_a_parked_tab_id_after_reorder_not_the_active_slot() {
     for install_new_close in [false, true] {
         let root = tempfile::tempdir().unwrap();
