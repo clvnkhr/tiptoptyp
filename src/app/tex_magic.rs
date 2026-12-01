@@ -71,6 +71,27 @@ impl EditorApp {
             })
     }
 
+    pub(super) fn tex_preview_covers_saved_source(&self, tab: u64) -> bool {
+        if self.preview_document_kind() != DocumentKind::Tex {
+            return false;
+        }
+        match self.preview.status {
+            PreviewStatus::Waiting if self.compile_deadline.is_some() => {
+                self.tex_dependency_documents().any(|(id, _, _)| id == tab)
+            }
+            PreviewStatus::Compiling | PreviewStatus::Ready(_) => {
+                self.tex_magic
+                    .dependencies
+                    .as_ref()
+                    .is_some_and(|dependencies| {
+                        dependencies.sources.iter().any(|source| source.tab == tab)
+                    })
+                    && self.tex_dependencies_current()
+            }
+            _ => false,
+        }
+    }
+
     pub(super) fn invalidate_tex_build_inputs(&mut self) {
         let _ = self.compiler.pause(self.preview_document_revision());
         self.tex_magic.dependencies = None;
@@ -214,6 +235,7 @@ mod tests {
             app.compile_deadline.is_some(),
             "the root overlay needs a fresh build"
         );
+        assert!(app.compile_deadline.unwrap() <= Instant::now());
         assert!(
             app.preview.content.artifact_key().is_none(),
             "old root bytes cannot be exported"
@@ -222,6 +244,11 @@ mod tests {
             app.current_tex_build().is_none(),
             "old resolved root options are stale"
         );
+        app.document_mut()
+            .edit(CCursorRange::default(), |source| source.push_str(" again"));
+        let before_edit = Instant::now();
+        app.mark_edited();
+        assert!(app.compile_deadline.unwrap() >= before_edit + COMPILE_DEBOUNCE);
     }
 
     #[test]

@@ -460,21 +460,45 @@ formatting transaction and cursor mapping. `src/app/bibliography.rs` debounces
 syntax diagnostics by document revision. A completed worker can publish only
 for the active bibliography and current lint setting.
 
-### Biber recovery
+### Tectonic builds and Biber recovery
 
-`src/compiler/tex.rs` resolves the engine before the build starts and owns its
-finite retry budget. On a Biber protocol mismatch, Tectonic can retry once with
-the matching BibLaTeX package from the selected Biber installation. After a
-successful PDF, the compiler remembers the matching package and any recovered
-extraction cache for the open preview tab. The package copy lives in each
-request's private source mirror. The cache directory lives in the private
-workspace and is owned by the compiler worker.
+`src/compiler/tex.rs` admits each finite build as `Admitted` and emits its start
+events on entry to `Running`. A Tectonic request starts in `Converging` or
+`Seeded`. The seeded phase owns its staged auxiliary inputs in the private
+source mirror. Tectonic still decides whether to rerun TeX. A successful seeded
+attempt must regenerate each staged input. On failure or incomplete auxiliary
+output, the phase removes the staged paths and starts one clean attempt in a
+fresh output directory with the original request and deadline. A project-owned
+file at a seed path bypasses staging.
 
-Debouncing an edit or pausing compilation stops the child and parks the tab's
-verified recovery state. Switching previews can reactivate that state for the
-same tab. The resolved root, entry, command, and Biber executable identify which
-state can be reused. A successful cache reset invalidates the extraction cache.
-If a reused cache fails, the request can try one fresh cache and remember it
-after a successful PDF. Both retries keep Tectonic and the original deadline
-and use fresh output locations. Closing the tab wakes the worker to release the
-cache even when it has no build queued. Activity retains the attempt logs.
+When both kinds of retained output exist, `VerifyingBibliography` tries one TeX
+pass. It admits the PDF only after the launcher confirms Biber reuse and the
+complete generated auxiliary state matches the prior build. A changed or
+unverified Biber input sends the request through the normal build before
+starting Biber. The first edit after an idle TeX preview starts immediately.
+Further edits while a preview is pending still debounce and supersede work.
+A same-path TeX autosave keeps a queued build or the live build's matching
+source snapshots. A save without that ownership proof can schedule a rebuild,
+including a saved bibliography file.
+
+`src/compiler/tex/biber.rs` records the control and data files Tectonic hands to
+Biber, along with the resulting bibliography and diagnostics. The Unix launcher
+can report `Reused`, `Completed`, or `Unavailable`. Reuse requires the same
+literal invocation, exact control bytes and every declared local data file's
+bytes, checked inside Tectonic's external-tool directory. The control file
+includes citations, citation order, resource declarations, sorting and source
+maps. Unsupported data sources and Biber configurations run Biber normally.
+Activity records when the bibliography output was reused.
+
+On a Biber protocol mismatch, Tectonic can retry once with the matching BibLaTeX
+package from the selected Biber installation. An interrupted extraction can
+take one fresh runtime-cache attempt, including after failure of a previously
+reused runtime. Each retry retains the engine, request identity and deadline.
+Only a current successful PDF replaces the tab's retained results.
+
+`src/compiler.rs` parks the retained results on pause or preview switch and
+reactivates them for the same live tab. The resolved root, entry, command and
+executable identities scope reuse. A cache reset invalidates the retained
+Biber runtime and output. Superseded results cannot update the preview or the
+retained state. Closing the tab wakes the worker to release its retained
+results even while idle.

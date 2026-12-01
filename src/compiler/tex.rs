@@ -1,5 +1,7 @@
 //! Finite TeX builds; the shared compiler owns publication and PDF inspection.
 use super::{CompileRequest, EngineEvent, EngineResult};
+mod auxiliary;
+mod biber;
 mod biblatex;
 pub(crate) mod magic;
 use crate::{
@@ -84,7 +86,7 @@ struct Session {
     command: Command,
     execution: Execution,
     previous_log: String,
-    bibliography_key: Option<BibliographyKey>,
+    tectonic_key: Option<TectonicKey>,
     biblatex: Option<biblatex::Package>,
     biber_cache: BiberCache,
     engine: crate::tex::settings::BuildEngine,
@@ -94,7 +96,7 @@ struct Session {
 
 pub(super) struct Backend {
     state: BuildState,
-    bibliography: Option<RememberedBibliography>,
+    retained: Option<RetainedTectonic>,
 }
 
 /// Admission owns the process before its one Started notification is emitted.
@@ -115,58 +117,118 @@ enum DirectPass {
 /// Tectonic and latexmk own their dependency graph. A direct engine has an
 /// explicit finite pass budget rather than a counter valid only below three.
 enum Execution {
-    Tectonic(Box<BiberRetry>),
+    Tectonic(Box<TectonicAttempt>),
     Latexmk(Option<Box<BiberRetry>>),
     Direct(DirectPass),
 }
 
 struct BiberRetry {
     options: TexOptions,
-    biber: Option<SystemProgram>,
+    biber: Option<TectonicBiber>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct TectonicBiber {
+    invocation: SystemProgram,
+    automatic: bool,
+}
+
+struct TectonicAttempt {
+    recipe: BiberRetry,
+    pass: TectonicPass,
+    biber_job: Option<biber::Job>,
+}
+
+enum TectonicPass {
+    Converging,
+    Seeded(auxiliary::Staged),
+    VerifyingBibliography {
+        staged: auxiliary::Staged,
+        expected: Rc<auxiliary::Files>,
+    },
 }
 
 #[derive(PartialEq, Eq)]
-struct BibliographyKey {
+struct TectonicKey {
     root: PathBuf,
     entry: PathBuf,
-    executable: PathBuf,
+    executable: ExecutableIdentity,
     command: Arc<crate::tool_command::CommandCustomization>,
-    biber: SystemProgram,
-    biber_binary: PathBuf,
-    biber_file: (u64, SystemTime),
+    biber: Option<(TectonicBiber, ExecutableIdentity)>,
 }
 
-impl BibliographyKey {
-    fn read(
-        root: &Path,
-        entry: &Path,
-        options: &TexOptions,
-        biber: &SystemProgram,
-    ) -> Option<Self> {
-        let biber_binary = biber.program.canonicalize().ok()?;
-        let metadata = biber_binary.metadata().ok()?;
+#[derive(PartialEq, Eq)]
+struct ExecutableIdentity {
+    file: PathBuf,
+    size: u64,
+    modified: SystemTime,
+    #[cfg(unix)]
+    file_id: (u64, u64, i64, i64),
+}
+
+impl ExecutableIdentity {
+    fn read(path: &Path) -> Option<Self> {
+        let file = path.canonicalize().ok()?;
+        let metadata = file.metadata().ok()?;
         Some(Self {
-            root: root.to_owned(),
-            entry: entry.to_owned(),
-            executable: options.executable.clone(),
-            command: options.command.clone(),
-            biber: biber.clone(),
-            biber_binary,
-            biber_file: (metadata.len(), metadata.modified().ok()?),
+            file,
+            size: metadata.len(),
+            modified: metadata.modified().ok()?,
+            #[cfg(unix)]
+            file_id: {
+                use std::os::unix::fs::MetadataExt;
+                (
+                    metadata.dev(),
+                    metadata.ino(),
+                    metadata.ctime(),
+                    metadata.ctime_nsec(),
+                )
+            },
         })
     }
 }
 
-struct RememberedBibliography {
-    key: BibliographyKey,
+impl TectonicKey {
+    fn read(
+        root: &Path,
+        entry: &Path,
+        options: &TexOptions,
+        biber: Option<&TectonicBiber>,
+    ) -> Option<Self> {
+        Some(Self {
+            root: root.to_owned(),
+            entry: entry.to_owned(),
+            executable: ExecutableIdentity::read(&options.executable)?,
+            command: options.command.clone(),
+            biber: match biber {
+                Some(biber) => Some((
+                    biber.clone(),
+                    ExecutableIdentity::read(&biber.invocation.program)?,
+                )),
+                None => None,
+            },
+        })
+    }
+}
+
+struct RetainedTectonic {
+    key: TectonicKey,
     biblatex: Option<biblatex::Package>,
     cache: Option<PrivateBiberCache>,
+    auxiliary: Option<Rc<auxiliary::Files>>,
+    biber_output: Option<Rc<biber::Output>>,
+    cache_generation: u64,
+}
+
+struct BiberLaunch<'a> {
+    program: Option<&'a TectonicBiber>,
+    runtime: Option<&'a Path>,
+    output: Option<&'a Rc<biber::Output>>,
 }
 
 #[derive(Clone)]
 struct PrivateBiberCache {
     directory: Rc<tempfile::TempDir>,
-    generation: u64,
 }
 
 /// A reused cache can fail during a later build. Only the freshly extracted
@@ -220,7 +282,7 @@ impl Backend {
     pub(super) fn new() -> Self {
         Self {
             state: BuildState::Idle,
-            bibliography: None,
+            retained: None,
         }
     }
     pub(super) fn is_running(&self) -> bool {
@@ -230,8 +292,8 @@ impl Backend {
         self.state = BuildState::Idle;
     }
 
-    pub(super) fn has_retained_bibliography(&self) -> bool {
-        self.bibliography.is_some()
+    pub(super) fn has_retained_state(&self) -> bool {
+        self.retained.is_some()
     }
 
     pub(super) fn submit(
@@ -241,12 +303,16 @@ impl Backend {
     ) -> Result<(), String> {
         self.cancel();
         self.state = BuildState::Admitted(
-            Session::start(request, options, &mut self.bibliography)
+            Session::start(request, options, &mut self.retained)
                 .map_err(|e| format!("Could not start TeX build: {e}"))?,
         );
         Ok(())
     }
-    pub(super) fn poll(&mut self) -> Vec<EngineResult> {
+    pub(super) fn poll(&mut self, current: impl Fn() -> bool) -> Vec<EngineResult> {
+        if !current() {
+            self.cancel();
+            return Vec::new();
+        }
         if matches!(self.state, BuildState::Admitted(_)) {
             let BuildState::Admitted(session) =
                 std::mem::replace(&mut self.state, BuildState::Idle)
@@ -311,10 +377,42 @@ impl Backend {
                 }
             }
         }
+        let console = read_limited(&session.log, MAX_LOG).unwrap_or_default();
+        let pdf = status
+            .as_ref()
+            .is_ok_and(|status| status.success())
+            .then(|| read_pdf(&session.pdf));
+        let auxiliary = pdf
+            .as_ref()
+            .is_some_and(Result::is_ok)
+            .then(|| session.read_auxiliary(&console))
+            .flatten();
+        if !current() {
+            self.cancel();
+            return Vec::new();
+        }
+        if status.is_ok() {
+            let bibliography = self
+                .retained
+                .as_ref()
+                .and_then(|memo| memo.biber_output.as_ref());
+            match session.verify_seed(auxiliary.as_ref(), bibliography, &console) {
+                Ok(true) => return Vec::new(),
+                Ok(false) => {}
+                Err(error) => {
+                    let result = EngineResult {
+                        revision: session.revision,
+                        elapsed: session.started.elapsed(),
+                        event: EngineEvent::Failed(DiagnosticReport::error(error.to_string())),
+                    };
+                    self.state = BuildState::Idle;
+                    return vec![result];
+                }
+            }
+        }
         let mut recovery_failure = None;
         if status.as_ref().is_ok_and(|status| !status.success()) {
-            let console = read_limited(&session.log, MAX_LOG).unwrap_or_default();
-            match session.retry_biber(&console, &mut self.bibliography) {
+            match session.retry_biber(&console, &mut self.retained) {
                 Ok(true) => return Vec::new(),
                 Ok(false) => {}
                 Err(error) => recovery_failure = Some(error.to_string()),
@@ -324,7 +422,6 @@ impl Backend {
         else {
             unreachable!()
         };
-        let console = read_limited(&session.log, MAX_LOG).unwrap_or_default();
         let latexmk = matches!(session.execution, Execution::Latexmk(_));
         let tectonic = matches!(session.execution, Execution::Tectonic(_));
         let final_log = latexmk
@@ -335,6 +432,11 @@ impl Backend {
             session.mirror.path(),
             &session.source,
         );
+        let biber_output = if pdf.as_ref().is_some_and(Result::is_ok) {
+            session.biber_outcome()
+        } else {
+            biber::Outcome::Unavailable
+        };
         let bibliography_log = if latexmk || tectonic {
             read_limited(&session.pdf.with_extension("blg"), MAX_LOG).unwrap_or_default()
         } else {
@@ -371,6 +473,18 @@ impl Backend {
                 &format!("{} from Biber's TeX Live installation", biblatex.version()),
             );
         }
+        let biber_output = match biber_output {
+            biber::Outcome::Reused(output) => {
+                append_raw_log(
+                    &mut report.raw,
+                    "Biber",
+                    "Reused output from identical bibliography inputs.",
+                );
+                Some(output)
+            }
+            biber::Outcome::Completed(output) => Some(output),
+            biber::Outcome::Unavailable => None,
+        };
         report.diagnostics.retain(|diagnostic| {
             compiler_diagnostic_visible(diagnostic, session.show_underfull_box_warnings)
         });
@@ -398,48 +512,55 @@ impl Backend {
                 }
             }
         }
-        let event = match status {
-            Ok(status) if status.success() => match read_pdf(&session.pdf) {
-                Ok(pdf) => {
-                    if let Some(key) = session.bibliography_key {
-                        let cache = session.biber_cache.private().cloned();
-                        self.bibliography = (session.biblatex.is_some() || cache.is_some())
-                            .then_some(RememberedBibliography {
-                                key,
-                                biblatex: session.biblatex,
-                                cache,
-                            });
-                    }
-                    EngineEvent::Pdf {
-                        synctex: session
-                            .synctex
-                            .then(|| {
-                                [true, false].into_iter().find_map(|compressed| {
-                                    let path = session.pdf.with_extension(if compressed {
-                                        "synctex.gz"
-                                    } else {
-                                        "synctex"
-                                    });
-                                    let metadata = fs::metadata(&path).ok()?;
-                                    if metadata.len() > 64 * 1024 * 1024 {
-                                        return None;
-                                    }
-                                    Some(Arc::new(crate::synctex::Artifact {
-                                        data: fs::read(path).ok()?.into(),
-                                        compressed,
-                                        root: session.root.clone(),
-                                        mirror: session.mirror.mirror_root().to_owned(),
-                                    }))
-                                })
-                            })
-                            .flatten(),
-                        pdf,
-                        diagnostics: report,
-                    }
+        if !current() {
+            return Vec::new();
+        }
+        let event = match pdf {
+            Some(Ok(pdf)) => {
+                if let Some(key) = session.tectonic_key {
+                    let cache = session.biber_cache.private().cloned();
+                    self.retained = (session.biblatex.is_some()
+                        || cache.is_some()
+                        || auxiliary.is_some()
+                        || biber_output.is_some())
+                    .then_some(RetainedTectonic {
+                        key,
+                        biblatex: session.biblatex,
+                        cache,
+                        auxiliary: auxiliary.map(Rc::new),
+                        biber_output,
+                        cache_generation: crate::tex::tools::biber_cache_generation(),
+                    });
                 }
-                Err(error) => EngineEvent::Failed(DiagnosticReport::error(error)),
-            },
-            status => {
+                EngineEvent::Pdf {
+                    synctex: session
+                        .synctex
+                        .then(|| {
+                            [true, false].into_iter().find_map(|compressed| {
+                                let path = session.pdf.with_extension(if compressed {
+                                    "synctex.gz"
+                                } else {
+                                    "synctex"
+                                });
+                                let metadata = fs::metadata(&path).ok()?;
+                                if metadata.len() > 64 * 1024 * 1024 {
+                                    return None;
+                                }
+                                Some(Arc::new(crate::synctex::Artifact {
+                                    data: fs::read(path).ok()?.into(),
+                                    compressed,
+                                    root: session.root.clone(),
+                                    mirror: session.mirror.mirror_root().to_owned(),
+                                }))
+                            })
+                        })
+                        .flatten(),
+                    pdf,
+                    diagnostics: report,
+                }
+            }
+            Some(Err(error)) => EngineEvent::Failed(DiagnosticReport::error(error)),
+            None => {
                 if let Some(error) = recovery_failure {
                     append_raw_log(&mut report.raw, "Build retry failed", &error);
                 }
@@ -490,7 +611,7 @@ impl Session {
     fn start(
         request: &CompileRequest,
         options: &TexOptions,
-        remembered: &mut Option<RememberedBibliography>,
+        retained: &mut Option<RetainedTectonic>,
     ) -> std::io::Result<Self> {
         let context = options.magic.as_deref();
         let prepared = magic::prepare(request, options).map_err(std::io::Error::other)?;
@@ -520,51 +641,79 @@ impl Session {
             .join(mirror.path().file_name().unwrap())
             .with_extension("pdf");
         let biber = context.filter(|_| !standard_engine).and_then(|context| {
-            context.tools.biber.clone().map(|program| SystemProgram {
-                program,
-                arguments: context.settings.biber.arguments.clone(),
+            context.tools.biber.clone().map(|program| TectonicBiber {
+                invocation: SystemProgram {
+                    program,
+                    arguments: context.settings.biber.arguments.clone(),
+                },
+                automatic: context.settings.biber.executable.trim().is_empty(),
             })
         });
-        let bibliography_key = biber.as_ref().and_then(|biber| {
-            BibliographyKey::read(private.project_root(), &prepared.entry, options, biber)
-        });
-        if remembered
+        let tectonic_key = (!standard_engine)
+            .then(|| {
+                TectonicKey::read(
+                    private.project_root(),
+                    &prepared.entry,
+                    options,
+                    biber.as_ref(),
+                )
+            })
+            .flatten();
+        if retained
             .as_ref()
-            .is_some_and(|previous| Some(&previous.key) != bibliography_key.as_ref())
+            .is_some_and(|previous| Some(&previous.key) != tectonic_key.as_ref())
         {
-            *remembered = None;
+            *retained = None;
         }
         let biblatex = match (
-            remembered.as_ref().and_then(|memo| memo.biblatex.as_ref()),
+            retained.as_ref().and_then(|memo| memo.biblatex.as_ref()),
             biber.as_ref(),
         ) {
             (Some(package), Some(biber))
-                if package.stage(&biber.program, mirror.path().parent().unwrap())? =>
+                if package.stage(&biber.invocation.program, mirror.path().parent().unwrap())? =>
             {
                 Some(package.clone())
             }
             _ => None,
         };
         let mut biber_cache = BiberCache::Default;
-        if let Some(memo) = remembered
-            && let Some(cache) = &memo.cache
-        {
-            if cache.generation == crate::tex::tools::biber_cache_generation()
-                && cache.directory.path().is_dir()
+        if let Some(memo) = retained.as_mut() {
+            if memo.cache_generation != crate::tex::tools::biber_cache_generation()
+                || memo
+                    .cache
+                    .as_ref()
+                    .is_some_and(|cache| !cache.directory.path().is_dir())
             {
-                biber_cache = BiberCache::Reused(cache.clone());
-            } else {
                 memo.cache = None;
+                memo.biber_output = None;
+            }
+            if let Some(cache) = &memo.cache {
+                biber_cache = BiberCache::Reused(cache.clone());
             }
         }
-        let (command, child, execution) = launch(
-            options,
-            mirror.path(),
-            &output,
-            &log,
-            biber.as_ref(),
-            biber_cache.path(),
-        )?;
+        let pass = retained
+            .as_ref()
+            .and_then(|previous| {
+                let files = previous.auxiliary.as_ref()?;
+                let staged = files.stage(mirror.path().parent().unwrap()).ok()?;
+                Some(match previous.biber_output {
+                    Some(_) => TectonicPass::VerifyingBibliography {
+                        staged,
+                        expected: files.clone(),
+                    },
+                    None => TectonicPass::Seeded(staged),
+                })
+            })
+            .unwrap_or(TectonicPass::Converging);
+        let biber_launch = BiberLaunch {
+            program: biber.as_ref(),
+            runtime: biber_cache.path(),
+            output: retained
+                .as_ref()
+                .and_then(|memo| memo.biber_output.as_ref()),
+        };
+        let (command, child, execution) =
+            launch(options, mirror.path(), &output, &log, biber_launch, pass)?;
         Ok(Self {
             entry: prepared.entry,
             redirected: prepared.redirected,
@@ -572,7 +721,7 @@ impl Session {
             command,
             execution,
             previous_log: String::new(),
-            bibliography_key,
+            tectonic_key,
             biblatex,
             biber_cache,
             engine: options.engine,
@@ -589,24 +738,124 @@ impl Session {
         })
     }
 
+    fn read_auxiliary(&self, console: &str) -> Option<auxiliary::Files> {
+        let Execution::Tectonic(attempt) = &self.execution else {
+            return None;
+        };
+        if self.tectonic_key.is_none()
+            || !allows_tectonic_reuse(&attempt.recipe.options.command)
+            || console.contains("TeX rerun seems needed")
+        {
+            return None;
+        }
+        auxiliary::Files::read(&self.pdf, self.mirror.path().parent()?)
+    }
+
+    fn biber_outcome(&self) -> biber::Outcome {
+        match &self.execution {
+            Execution::Tectonic(attempt) if self.tectonic_key.is_some() => attempt
+                .biber_job
+                .as_ref()
+                .map_or(biber::Outcome::Unavailable, biber::Job::finish),
+            _ => biber::Outcome::Unavailable,
+        }
+    }
+
+    // A seeded run still converges using Tectonic's own dependency graph. If
+    // it removed a generated input or failed, discard it and restart clean.
+    // A clean attempt cannot take this transition again.
+    fn verify_seed(
+        &mut self,
+        auxiliary: Option<&auxiliary::Files>,
+        bibliography: Option<&Rc<biber::Output>>,
+        console: &str,
+    ) -> std::io::Result<bool> {
+        let Execution::Tectonic(attempt) = &mut self.execution else {
+            return Ok(false);
+        };
+        let accepted = match &attempt.pass {
+            TectonicPass::Converging => return Ok(false),
+            TectonicPass::Seeded(staged) => {
+                auxiliary.is_some_and(|files| staged.regenerated_in(files))
+            }
+            // The first TeX pass used the previous Biber output. Accept it only
+            // if the job replayed that output and the entire generated state
+            // matched. Tectonic's ordinary passes handle every other case.
+            TectonicPass::VerifyingBibliography { expected, .. } => {
+                attempt.biber_job.as_ref().is_some_and(biber::Job::reused)
+                    && auxiliary == Some(expected.as_ref())
+            }
+        };
+        if accepted {
+            return Ok(false);
+        }
+        if self.started.elapsed() >= BUILD_TIMEOUT {
+            return Err(std::io::Error::other(
+                "TeX build exceeded the build time limit",
+            ));
+        }
+        attempt.pass = TectonicPass::Converging;
+        let output = self.mirror.session_dir().join("converging-output");
+        let log = self.mirror.session_dir().join("converging-output.log");
+        fs::create_dir(&output)?;
+        let launched = launch(
+            &attempt.recipe.options,
+            self.mirror.path(),
+            &output,
+            &log,
+            BiberLaunch {
+                program: attempt.recipe.biber.as_ref(),
+                runtime: self.biber_cache.path(),
+                output: bibliography,
+            },
+            TectonicPass::Converging,
+        )?;
+        append_raw_log(
+            &mut self.previous_log,
+            "Tectonic",
+            "The previous auxiliary files could not be reused. Running a clean build.",
+        );
+        append_raw_log(&mut self.previous_log, "Seeded attempt", console);
+        self.replace_attempt(launched, output, log);
+        Ok(true)
+    }
+
+    fn replace_attempt(
+        &mut self,
+        (command, child, execution): (Command, crate::process::OwnedChild, Execution),
+        output: PathBuf,
+        log: PathBuf,
+    ) {
+        self.pdf = output.join(self.pdf.file_name().unwrap());
+        self.log = log;
+        self.command = command;
+        self.child = child;
+        self.execution = execution;
+    }
+
     fn retry_biber(
         &mut self,
         console: &str,
-        remembered: &mut Option<RememberedBibliography>,
+        retained: &mut Option<RetainedTectonic>,
     ) -> std::io::Result<bool> {
         if self.started.elapsed() >= BUILD_TIMEOUT {
             return Ok(false);
         }
         let (retry, package, bibliography) = match &self.execution {
-            Execution::Tectonic(retry)
+            Execution::Tectonic(attempt)
                 if console.contains("the external tool exited with an error code") =>
             {
+                let retry = &attempt.recipe;
                 let mut package = None;
                 if self.biblatex.is_none()
                     && let Some(biber) = &retry.biber
-                    && let Some(matching) = biblatex::Package::matching(&biber.program, console)
+                    && let Some(matching) =
+                        biblatex::Package::matching(&biber.invocation.program, console)
                     && uses_default_tectonic_packages(&retry.options.command.arguments)
-                    && matching.stage(&biber.program, self.mirror.path().parent().unwrap())?
+                    && matching.stage(
+                        &biber.invocation.program,
+                        self.mirror.path().parent().unwrap(),
+                    )?
                 {
                     package = Some(matching);
                 }
@@ -628,7 +877,7 @@ impl Session {
                 if !biber_interrupted(&bibliography) {
                     return Ok(false);
                 }
-                (retry, None, bibliography)
+                (retry.as_ref(), None, bibliography)
             }
             _ => return Ok(false),
         };
@@ -636,12 +885,12 @@ impl Session {
         let recovery_cache = if package.is_some() {
             None
         } else {
-            if let Some(memo) = remembered {
+            if let Some(memo) = retained {
                 memo.cache = None;
+                memo.biber_output = None;
             }
             Some(PrivateBiberCache {
                 directory: Rc::new(PrivateWorkspace::open(&self.root)?.temp_dir("biber-cache-")?),
-                generation: crate::tex::tools::biber_cache_generation(),
             })
         };
         let prefix = if package.is_some() {
@@ -656,13 +905,17 @@ impl Session {
             .as_ref()
             .map(|cache| cache.directory.path())
             .or(self.biber_cache.path());
-        let (command, child, execution) = launch(
+        let launched = launch(
             &retry.options,
             self.mirror.path(),
             &output,
             &log,
-            retry.biber.as_ref(),
-            cache_path,
+            BiberLaunch {
+                program: retry.biber.as_ref(),
+                runtime: cache_path,
+                output: None,
+            },
+            TectonicPass::Converging,
         )?;
         let reason = if let Some(package) = package {
             let message = format!(
@@ -682,16 +935,36 @@ impl Session {
             "Previous bibliography log",
             &bibliography,
         );
-        self.pdf = output.join(self.pdf.file_name().unwrap());
-        self.log = log;
-        self.command = command;
-        self.child = child;
-        self.execution = execution;
+        self.replace_attempt(launched, output, log);
         if let Some(cache) = recovery_cache {
             self.biber_cache = BiberCache::Retried(cache);
         }
         Ok(true)
     }
+}
+
+fn allows_tectonic_reuse(command: &crate::tool_command::CommandCustomization) -> bool {
+    command.directory.is_empty()
+        && command.environment.trim() == "{}"
+        && shlex::split(&command.arguments).is_some_and(|arguments| {
+            arguments
+                .iter()
+                .any(|argument| matches!(argument.as_str(), "--keep-intermediates" | "-k"))
+                && arguments.iter().all(|argument| {
+                    !matches!(
+                        argument.split('=').next().unwrap_or(argument),
+                        "--reruns"
+                            | "-r"
+                            | "--hide"
+                            | "-Z"
+                            | "--format"
+                            | "-f"
+                            | "--bundle"
+                            | "-b"
+                            | "--makefile-rules"
+                    )
+                })
+        })
 }
 
 fn uses_default_tectonic_packages(arguments: &str) -> bool {
@@ -708,8 +981,8 @@ fn launch(
     entry: &Path,
     output: &Path,
     log: &Path,
-    biber: Option<&SystemProgram>,
-    isolated_cache: Option<&Path>,
+    biber: BiberLaunch<'_>,
+    mut pass: TectonicPass,
 ) -> std::io::Result<(Command, crate::process::OwnedChild, Execution)> {
     let standard_engine = options.engine != crate::tex::settings::BuildEngine::Tectonic;
     let latexmk = standard_engine
@@ -752,9 +1025,45 @@ fn launch(
         options.command.apply(&mut command)?;
         command
     };
-    if let Some(biber) = biber.filter(|_| !standard_engine) {
-        configure_tectonic_biber(&mut command, output, &biber.program, &biber.arguments)?;
+    let mut biber_job = None;
+    if let Some(selection) = biber.program.filter(|_| !standard_engine) {
+        let program = &selection.invocation;
+        if selection.automatic
+            && program.program.is_absolute()
+            && program
+                .program
+                .file_name()
+                .is_some_and(|name| name == "biber")
+            && program.arguments.trim().is_empty()
+            && allows_tectonic_reuse(&options.command)
+        {
+            biber_job = biber::Job::prepare(
+                output,
+                entry,
+                &program.program,
+                biber.output,
+                matches!(pass, TectonicPass::VerifyingBibliography { .. }),
+            )
+            .unwrap_or(None);
+        }
+        configure_tectonic_biber(
+            &mut command,
+            output,
+            &program.program,
+            &program.arguments,
+            biber_job.as_ref().map(biber::Job::bin),
+        )?;
     }
+    pass = match pass {
+        TectonicPass::VerifyingBibliography { staged, .. } if biber_job.is_none() => {
+            TectonicPass::Seeded(staged)
+        }
+        verifying @ TectonicPass::VerifyingBibliography { .. } => {
+            command.args(["--reruns", "0"]);
+            verifying
+        }
+        pass => pass,
+    };
     if standard_engine {
         let paths = options
             .executable
@@ -774,7 +1083,7 @@ fn launch(
             }
         }
     }
-    if let Some(cache) = isolated_cache {
+    if let Some(cache) = biber.runtime {
         command
             .env_remove("PAR_TMPDIR")
             .env("PAR_GLOBAL_TMPDIR", cache);
@@ -791,18 +1100,22 @@ fn launch(
                 magic: None,
                 ..options.clone()
             },
-            biber: biber.cloned(),
+            biber: biber.program.cloned(),
         })
     };
     Ok((
         command,
         child,
         if latexmk {
-            Execution::Latexmk(isolated_cache.is_none().then(retry))
+            Execution::Latexmk(biber.runtime.is_none().then(retry))
         } else if standard_engine {
             Execution::Direct(DirectPass::First)
         } else {
-            Execution::Tectonic(retry())
+            Execution::Tectonic(Box::new(TectonicAttempt {
+                recipe: *retry(),
+                pass,
+                biber_job,
+            }))
         },
     ))
 }
@@ -812,6 +1125,7 @@ fn configure_tectonic_biber(
     output: &Path,
     program: &Path,
     arguments: &str,
+    job_bin: Option<&Path>,
 ) -> std::io::Result<()> {
     let directory = program
         .parent()
@@ -867,7 +1181,11 @@ fn configure_tectonic_biber(
         .find(|(key, _)| *key == "PATH")
         .and_then(|(_, value)| value.map(std::ffi::OsStr::to_owned))
         .or_else(|| std::env::var_os("PATH"));
-    let paths = std::iter::once(bin).chain(path.iter().flat_map(std::env::split_paths));
+    let paths = job_bin
+        .into_iter()
+        .map(Path::to_owned)
+        .chain(std::iter::once(bin))
+        .chain(path.iter().flat_map(std::env::split_paths));
     command.env(
         "PATH",
         std::env::join_paths(paths).map_err(std::io::Error::other)?,
@@ -1203,9 +1521,13 @@ mod tests {
             assert_eq!(execution.next_pass(log), Some(DirectPass::Final));
             for terminal in [
                 Execution::Direct(DirectPass::Final),
-                Execution::Tectonic(Box::new(BiberRetry {
-                    options: tectonic.clone(),
-                    biber: None,
+                Execution::Tectonic(Box::new(TectonicAttempt {
+                    recipe: BiberRetry {
+                        options: tectonic.clone(),
+                        biber: None,
+                    },
+                    pass: TectonicPass::Converging,
+                    biber_job: None,
                 })),
                 Execution::Latexmk(None),
             ] {
@@ -1264,7 +1586,7 @@ printf 'warning: main.draft.tex:1: fixture warning\n'
         let mut backend = Backend::new();
         backend.submit(&request, &options).unwrap();
         assert!(matches!(backend.state, BuildState::Admitted(_)));
-        let admitted = backend.poll();
+        let admitted = backend.poll(|| true);
         assert!(matches!(
             admitted.as_slice(),
             [
@@ -1280,7 +1602,7 @@ printf 'warning: main.draft.tex:1: fixture warning\n'
         ));
         assert!(matches!(backend.state, BuildState::Running(_)));
         assert!(
-            backend.poll().is_empty(),
+            backend.poll(|| true).is_empty(),
             "admission is emitted only once while the child waits"
         );
         let old = backend.session_mut().unwrap();
@@ -1297,7 +1619,7 @@ printf 'warning: main.draft.tex:1: fixture warning\n'
         let deadline = Instant::now() + Duration::from_secs(5);
         let pdf = loop {
             let mut completed = None;
-            for result in backend.poll() {
+            for result in backend.poll(|| true) {
                 assert_eq!(result.revision, 2);
                 match result.event {
                     EngineEvent::Pdf {
@@ -1393,7 +1715,7 @@ printf 'warning: main.draft.tex:1: fixture warning\n'
         let engine = backend.session().unwrap().engine;
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {
-            for result in backend.poll() {
+            for result in backend.poll(|| true) {
                 match result.event {
                     EngineEvent::Pdf {
                         pdf, diagnostics, ..
@@ -1407,6 +1729,105 @@ printf 'warning: main.draft.tex:1: fixture warning\n'
             std::thread::sleep(Duration::from_millis(10));
         }
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn tectonic_reuses_auxiliary_state_and_rejects_superseded_or_incomplete_builds() {
+        use crate::tex::settings::BuildEngine;
+        use std::cell::Cell;
+
+        let root = tempfile::tempdir().unwrap();
+        let tectonic = executable(
+            root.path(),
+            "tectonic",
+            r#"
+previous=''
+for argument in "$@"; do
+    if [ "$previous" = '--outdir' ]; then output="$argument"; fi
+    case "$argument" in *.tex) entry="$argument" ;; esac
+    previous="$argument"
+done
+mode=clean
+if [ -f main.draft.aux ]; then mode=seeded; fi
+contents=$(cat "$entry")
+printf '%%PDF-1.7\n%s %s\n' "$mode" "$contents" > "$output/main.draft.pdf"
+printf '%s\n' "$contents" > "$output/main.draft.aux"
+if [ "$contents" != 'remove table' ]; then
+    printf 'table\n' > "$output/main.draft.toc"
+fi
+"#,
+        );
+        let options = TexOptions {
+            magic: None,
+            engine: BuildEngine::Tectonic,
+            command: crate::tool_command::CommandCustomization::for_tool(
+                crate::toolchain::ToolKind::Tectonic,
+            )
+            .into(),
+            executable: tectonic,
+            only_cached: true,
+            synctex: false,
+            show_underfull_box_warnings: false,
+            system: None,
+        };
+        let submit = |backend: &mut Backend, source| {
+            backend
+                .submit(&system_request(root.path(), &options, source), &options)
+                .unwrap();
+        };
+        let mut backend = Backend::new();
+        submit(&mut backend, "original");
+        assert!(finish(&mut backend).0.ends_with(b"clean original\n"));
+        submit(&mut backend, "edited");
+        assert!(finish(&mut backend).0.ends_with(b"seeded edited\n"));
+
+        submit(&mut backend, "obsolete");
+        assert_eq!(backend.poll(|| true).len(), 2);
+        assert!(
+            backend
+                .session_mut()
+                .unwrap()
+                .child
+                .child_mut()
+                .wait()
+                .unwrap()
+                .success()
+        );
+        let checks = Cell::new(0);
+        assert!(
+            backend
+                .poll(|| {
+                    checks.set(checks.get() + 1);
+                    checks.get() < 3
+                })
+                .is_empty()
+        );
+        assert!(!backend.is_running());
+
+        submit(&mut backend, "remove table");
+        let mirror = backend.session().unwrap().mirror.path().parent().unwrap();
+        assert_eq!(
+            fs::read(mirror.join("main.draft.aux")).unwrap(),
+            b"edited\n"
+        );
+        assert!(mirror.join("main.draft.toc").is_file());
+        let (pdf, report) = finish(&mut backend);
+        assert!(pdf.ends_with(b"clean remove table\n"));
+        assert!(report.raw.contains("Running a clean build"), "{report:?}");
+        assert!(!root.path().join("main.draft.aux").exists());
+
+        // A project-owned relative input wins over a cached file.
+        let local_aux = root.path().join("main.draft.aux");
+        fs::write(&local_aux, "project owned\n").unwrap();
+        submit(&mut backend, "local input");
+        let session = backend.session().unwrap();
+        assert!(
+            matches!(&session.execution, Execution::Tectonic(attempt) if matches!(attempt.pass, TectonicPass::Converging))
+        );
+        finish(&mut backend);
+        assert_eq!(fs::read_to_string(local_aux).unwrap(), "project owned\n");
+    }
+
     #[cfg(unix)]
     #[test]
     fn latexmk_build_is_finite_uses_overlay_and_never_publishes_to_project() {
@@ -1639,13 +2060,7 @@ fi
                 panic!("Tectonic compiler should own the request");
             };
             let (_, report) = finish(compiler);
-            let cache = compiler
-                .bibliography
-                .as_ref()
-                .unwrap()
-                .cache
-                .as_ref()
-                .unwrap();
+            let cache = compiler.retained.as_ref().unwrap().cache.as_ref().unwrap();
             assert!(report.diagnostics.is_empty(), "{report:?}");
             (report, cache.directory.path().to_owned())
         };
@@ -1743,7 +2158,11 @@ fi
         let source = include_str!("../../tests/fixtures/tex-biber/main.tex");
         let bibliography = include_str!("../../tests/fixtures/tex-biber/library.bib");
         fs::write(root.path().join("main.draft.tex"), source).unwrap();
-        fs::write(root.path().join("library.bib"), bibliography).unwrap();
+        let library = root.path().join("library.bib");
+        let entries = format!(
+            "{bibliography}\n@book{{babbage, author={{Charles Babbage}}, title={{Difference Engine}}, year={{1822}}}}\n",
+        );
+        fs::write(&library, &entries).unwrap();
         let settings = TexSettings {
             only_cached: true,
             ..TexSettings::default()
@@ -1756,36 +2175,57 @@ fi
             overlays: Vec::new(),
         }));
         let mut backend = Backend::new();
-        backend
-            .submit(&system_request(root.path(), &options, source), &options)
-            .unwrap();
-        let (pdf, report) = finish(&mut backend);
-        assert!(pdf.starts_with(b"%PDF-"));
-        assert!(report.raw.to_ascii_lowercase().contains("biber"));
         let verification_pdf = root.path().join("verification.pdf");
-        fs::write(&verification_pdf, &pdf).unwrap();
-        let text = Command::new("pdftotext")
-            .arg(verification_pdf)
-            .arg("-")
-            .output()
-            .unwrap();
-        assert!(text.status.success());
-        let text = String::from_utf8(text.stdout).unwrap();
+        let mut build = |source, bibliography_reused| {
+            backend
+                .submit(&system_request(root.path(), &options, source), &options)
+                .unwrap();
+            let (pdf, report) = finish(&mut backend);
+            assert_eq!(
+                report
+                    .raw
+                    .contains("Reused output from identical bibliography inputs"),
+                bibliography_reused,
+                "{report:?}"
+            );
+            assert!(report.raw.to_ascii_lowercase().contains("biber"));
+            assert!(report.diagnostics.is_empty(), "{report:?}");
+            fs::write(&verification_pdf, &pdf).unwrap();
+            let text = Command::new("pdftotext")
+                .arg(&verification_pdf)
+                .arg("-")
+                .output()
+                .unwrap();
+            assert!(text.status.success());
+            String::from_utf8(text.stdout).unwrap()
+        };
+        let references = source.replace(
+            r"\printbibliography",
+            r"\section{Start}\label{sec:anchor} Section~\ref{sec:anchor}. \printbibliography",
+        );
+        let text = build(&references, false);
         assert!(
             text.contains("Ada Lovelace") && text.contains("Analytical Engine"),
             "{text}"
         );
+        assert!(text.contains("Section 1."), "{text}");
+
+        let numbered = references.replace(r"\section{Start}", r"\section{Earlier}\section{Start}");
+        let text = build(&numbered, true);
+        assert!(text.contains("Section 2."), "{text}");
+        assert!(text.contains("Ada Lovelace"), "{text}");
+
+        let updated = entries.replace("Analytical Engine", "A New Bibliography Title");
+        fs::write(&library, &updated).unwrap();
+        let text = build(&numbered, false);
+        assert!(text.contains("A New Bibliography Title"), "{text}");
+        let cited = numbered.replace(r"\cite{lovelace}", r"\cite{babbage}");
+        let text = build(&cited, false);
         assert!(
-            !report
-                .diagnostics
-                .iter()
-                .any(|d| d.severity == DiagnosticSeverity::Error),
-            "{report:?}"
+            text.contains("Charles Babbage") && !text.contains("Ada Lovelace"),
+            "{text}"
         );
-        assert_eq!(
-            fs::read_to_string(root.path().join("library.bib")).unwrap(),
-            bibliography
-        );
+        assert_eq!(fs::read_to_string(&library).unwrap(), updated);
         assert!(!root.path().join("main.draft.bbl").exists());
     }
 
@@ -2181,16 +2621,19 @@ LOG
             backend.submit(&request, &options).unwrap();
             let deadline = Instant::now() + Duration::from_secs(60);
             let (pdf, map) = loop {
-                let result = backend
-                    .poll()
-                    .into_iter()
-                    .find_map(|result| match result.event {
-                        EngineEvent::Pdf { pdf, synctex, .. } => {
-                            Some((pdf, synctex.expect("SyncTeX map")))
-                        }
-                        EngineEvent::Failed(report) => panic!("{}: {}", engine.label(), report.raw),
-                        _ => None,
-                    });
+                let result =
+                    backend
+                        .poll(|| true)
+                        .into_iter()
+                        .find_map(|result| match result.event {
+                            EngineEvent::Pdf { pdf, synctex, .. } => {
+                                Some((pdf, synctex.expect("SyncTeX map")))
+                            }
+                            EngineEvent::Failed(report) => {
+                                panic!("{}: {}", engine.label(), report.raw)
+                            }
+                            _ => None,
+                        });
                 if let Some(result) = result {
                     break result;
                 }
@@ -2314,7 +2757,7 @@ LOG
                 let deadline = Instant::now() + Duration::from_secs(600);
                 let pdf = loop {
                     let mut completed = None;
-                    for result in backend.poll() {
+                    for result in backend.poll(|| true) {
                         match result.event {
                             EngineEvent::Pdf { pdf, .. } => completed = Some(pdf),
                             EngineEvent::Failed(report) => {
@@ -2393,7 +2836,7 @@ LOG
             let start = Instant::now();
             loop {
                 let mut done = false;
-                for event in backend.poll() {
+                for event in backend.poll(|| true) {
                     assert_eq!(event.revision, request.revision);
                     match event.event {
                         EngineEvent::Pdf { pdf, synctex, .. } => {

@@ -41,6 +41,7 @@ tempfile = "3.27.0"
 toml = "1.2.1"
 typst-syntax = "0.15.1"
 pulldown-cmark = { version = "0.13.6", default-features = false }
+quick-xml = "0.42.0"
 ureq = "3.5.1"
 url = "2.5"
 tar = "0.4"

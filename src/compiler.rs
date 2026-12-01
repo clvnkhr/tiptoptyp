@@ -289,10 +289,18 @@ impl Backend {
             _ => Err("Build engine configuration changed".into()),
         }
     }
-    fn poll(&mut self) -> Vec<EngineResult> {
+    fn poll(&mut self, current: impl Fn() -> bool) -> Vec<EngineResult> {
+        if !current() {
+            return Vec::new();
+        }
         match self {
             Self::Typst(backend) => backend.poll(),
-            Self::Tex { compiler, .. } => compiler.poll(),
+            Self::Tex { compiler, document } => compiler.poll(|| {
+                current()
+                    && document
+                        .as_ref()
+                        .is_none_or(|owner| owner.strong_count() > 0)
+            }),
         }
     }
     fn is_running(&self) -> bool {
@@ -317,7 +325,7 @@ impl Backends {
         }) = self.active.take()
         {
             compiler.cancel();
-            if document.strong_count() > 0 && compiler.has_retained_bibliography() {
+            if document.strong_count() > 0 && compiler.has_retained_state() {
                 self.parked_tex.push((document, compiler));
             }
         }
@@ -408,19 +416,11 @@ fn worker_loop(
     let mut next_artifact_generation = 1_u64;
     let mut backends = Backends::default();
     loop {
-        let mut poll = |backend: &mut Option<Backend>| {
-            if let Some(backend) = backend {
-                for result in backend.poll() {
-                    publish_engine_result(
-                        result,
-                        &results,
-                        &context,
-                        &mut next_artifact_generation,
-                    );
-                }
+        if let Some(backend) = &mut backends.active {
+            for result in backend.poll(|| results.is_current()) {
+                publish_engine_result(result, &results, &context, &mut next_artifact_generation);
             }
-        };
-        poll(&mut backends.active);
+        }
         // Paused/idle workers sleep on the queue; only live processes need polling.
         let command = if backends.active.as_ref().is_some_and(Backend::is_running) {
             requests.recv_timeout(WORKER_POLL_INTERVAL)
@@ -434,13 +434,16 @@ fn worker_loop(
             Ok(CompilerCommand::CollectClosedTex) => {}
             Ok(CompilerCommand::Pause) => backends.retire_active(),
             Ok(CompilerCommand::Request(generation, request, document)) => {
+                if generation != results.latest.load(Ordering::Acquire) {
+                    continue;
+                }
                 if document
                     .as_ref()
                     .is_some_and(|owner| owner.strong_count() == 0)
                 {
+                    backends.retire_active();
                     continue;
                 }
-                poll(&mut backends.active);
                 results.generation = generation;
                 let submitted = request
                     .validate()

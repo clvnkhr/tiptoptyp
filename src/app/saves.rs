@@ -497,7 +497,11 @@ impl EditorApp {
         self.refresh_workspace();
         self.git.request_refresh();
         self.git_editor.request_refresh();
-        if self.preview_processing_enabled() {
+        if self.preview_processing_enabled()
+            && (intent != SaveIntent::Auto
+                || pending.path_changed
+                || !self.tex_preview_covers_saved_source(pending.tab))
+        {
             self.schedule_compile_now();
         }
         self.schedule_project_index();
@@ -693,6 +697,42 @@ mod tests {
                 app.notice.as_ref().unwrap().message,
                 "Auto-save paused: no known disk baseline"
             );
+        }
+    }
+
+    #[test]
+    fn tex_autosave_only_requests_a_build_when_the_current_source_is_uncovered() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let path = root.join("main.tex");
+        for covered in [true, false] {
+            fs::write(&path, "old").unwrap();
+            let context = egui::Context::default();
+            let mut app = EditorApp::dormant_for_tests(&context, root.clone());
+            app.lifecycle = DocumentLifecycle::Active;
+            app.snapshot_scene = None;
+            app.view_mode = ViewMode::Split;
+            app.document_mut().replace_loaded_unprojected(
+                "old".into(),
+                path.clone(),
+                DocumentKind::Tex,
+                Some(fingerprint(b"old")),
+            );
+            app.document_mut()
+                .edit(CCursorRange::default(), |source| source.push_str(" edit"));
+            app.capture_tex_dependencies(true);
+            if !covered {
+                app.document_mut()
+                    .edit(CCursorRange::default(), |source| source.push_str(" again"));
+            }
+            app.preview.status = PreviewStatus::Compiling;
+            app.compile_deadline = None;
+            assert!(app.preview_processing_enabled());
+            assert!(app.save_to_with_intent(path.clone(), SaveIntent::Auto, &context));
+            app.finish_save_for_test(&context);
+            assert_eq!(fs::read_to_string(&path).unwrap(), *app.document().source());
+            assert_eq!(app.compile_deadline.is_none(), covered);
+            assert_eq!(app.preview.status == PreviewStatus::Compiling, covered);
         }
     }
 

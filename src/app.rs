@@ -2908,6 +2908,14 @@ impl EditorApp {
         {
             self.pdf_output_record_mut().pdf_output.invalidate();
             let tex_overlay = self.tex_edit_affects_preview();
+            let debounce = if tex_overlay && matches!(self.preview.status, PreviewStatus::Ready(_))
+            {
+                // An edit after a completed TeX preview can start in this frame.
+                // Subsequent edits during the build still coalesce.
+                Duration::ZERO
+            } else {
+                COMPILE_DEBOUNCE
+            };
             if tex_overlay {
                 // Supersede an in-flight build immediately, before debounce:
                 // its preview revision can be unchanged when another TeX tab
@@ -2919,7 +2927,7 @@ impl EditorApp {
             self.compile_deadline = ((self.current_is_preview_document() || tex_overlay)
                 && self.preview_processing_enabled()
                 && self.may_run_compilation())
-            .then(|| Instant::now() + COMPILE_DEBOUNCE);
+            .then(|| Instant::now() + debounce);
             if self.compile_deadline.is_some() {
                 self.preview.status = PreviewStatus::Waiting;
             }

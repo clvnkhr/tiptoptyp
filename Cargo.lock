@@ -7603,6 +7603,7 @@ dependencies = [
  "portable-pty",
  "proc-macro2",
  "pulldown-cmark",
+ "quick-xml 0.42.0",
  "raw-window-handle",
  "regex",
  "regex-automata",
