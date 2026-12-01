@@ -9842,13 +9842,9 @@ impl EditorApp {
                     || "Preview ready".to_owned(),
                     |timing| format!("Preview ready in {timing}"),
                 ),
-            PreviewStatus::Error => self
-                .preview
-                .raw_diagnostics
-                .lines()
-                .find(|line| !line.trim().is_empty())
-                .unwrap_or("Preview build failed")
-                .to_owned(),
+            PreviewStatus::Error => {
+                crate::diagnostics::build_error_summary(&self.preview.diagnostics)
+            }
         }
     }
 

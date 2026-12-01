@@ -240,8 +240,9 @@ fn effective_options<'a>(
     }
     if directives.bibliography == Some(Bibliography::Biber)
         && settings.build_engine == BuildEngine::Tectonic
+        && context.tools.biber.is_none()
     {
-        return Err("Biber needs a system TeX engine with latexmk. Choose pdflatex, xelatex or lualatex for this document.".into());
+        return Err("Biber was requested by this document. Install Biber or select its executable in Settings → Tools.".into());
     }
     if directives.bibliography.is_some() && settings.build_engine != BuildEngine::Tectonic {
         settings.build_driver = BuildDriver::Latexmk;

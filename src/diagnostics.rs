@@ -21,6 +21,26 @@ pub(crate) enum DiagnosticSeverity {
     Unknown,
 }
 
+pub(crate) fn build_error_summary(diagnostics: &[Diagnostic]) -> String {
+    diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.severity == DiagnosticSeverity::Error)
+        .find_map(|diagnostic| {
+            let message = diagnostic
+                .message
+                .lines()
+                .map(str::trim)
+                .find(|line| !line.is_empty())?;
+            Some(match diagnostic.provider.as_deref() {
+                Some(provider) if !message.starts_with(provider) => {
+                    format!("{provider}: {message}")
+                }
+                _ => message.to_owned(),
+            })
+        })
+        .unwrap_or_else(|| "Preview build failed".to_owned())
+}
+
 impl DiagnosticSeverity {
     pub(crate) fn label(self) -> &'static str {
         match self {

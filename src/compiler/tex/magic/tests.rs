@@ -119,10 +119,17 @@ fn bibliography_directives_select_the_actual_cached_tool_and_driver() {
     assert_eq!(system.biber.program, root.path().join("custom biber"));
     context.settings.build_engine = BuildEngine::Tectonic;
     let tectonic = TexOptions::configured(&context.settings, &context.tools);
+    assert_eq!(
+        effective_options(&tectonic, &context, &parsed)
+            .unwrap()
+            .engine,
+        BuildEngine::Tectonic
+    );
+    context.tools.biber = None;
     assert!(
         effective_options(&tectonic, &context, &parsed)
             .unwrap_err()
-            .contains("Biber needs")
+            .contains("Install Biber")
     );
     assert!(
         effective_options(

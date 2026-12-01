@@ -93,7 +93,7 @@ and [TeXShop's program/BIB directives](https://pages.uoregon.edu/koch/texshop/ch
 | --- | --- |
 | `% !TeX root = ../main.tex` | Compile the root document, resolving each relative path from the declaring file. Chains are bounded and cycles/missing files are errors. Root files must stay inside the workspace. |
 | `% !TeX program = xelatex` | Choose `tectonic`, `pdflatex`, `xelatex` or `lualatex` for this build. `TS-program` is supported; known `latexmk` engine names select the corresponding finite driver. |
-| `% !BIB program = biber` | Select BibTeX or Biber for the bibliography build. System engines use latexmk for this request; Tectonic supports BibTeX, while Biber requires a system engine. |
+| `% !BIB program = biber` | Select BibTeX or Biber for the bibliography build. System engines use latexmk. Tectonic can use installed Biber and retry with an installed TeX distribution if the BibLaTeX control-file versions differ. |
 | `% !TeX encoding = UTF-8` | Validate the UTF-8 declaration. Legacy encodings require explicit encoding import and updating the declaration; comments do not silently transcode source or saved files. |
 | `% !TeX spellcheck = en_GB` | Select the local writing language; underscore and hyphen locale forms are accepted. `none` disables Harper and LTeX+ for this TeX document, preserving Unicode and compiler checks. LTeX+'s explicit language override still wins when following document language is disabled. |
 

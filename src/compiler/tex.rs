@@ -80,6 +80,8 @@ struct Session {
     started: Instant,
     command: Command,
     execution: Execution,
+    recovery: Recovery,
+    previous_log: String,
     engine: crate::tex::settings::BuildEngine,
     synctex: bool,
     show_underfull_box_warnings: bool,
@@ -110,6 +112,26 @@ enum Execution {
     Tectonic,
     Latexmk,
     Direct(DirectPass),
+}
+
+enum Recovery {
+    Tectonic { compatible: Option<Box<TexOptions>> },
+    Latexmk(Box<TexOptions>),
+    Exhausted,
+}
+
+fn biber_version_mismatch(log: &str) -> bool {
+    log.lines().any(|line| {
+        line.contains("Found biblatex control file version") && line.contains("expected version")
+    })
+}
+
+fn biber_interrupted(log: &str, bibliography: &str) -> bool {
+    log.lines()
+        .any(|line| line.starts_with("Latexmk: Error return from 'biber "))
+        && bibliography.contains("This is Biber")
+        && !bibliography.contains("ERROR - ")
+        && !bibliography.contains("Output to ")
 }
 
 impl Execution {
@@ -215,6 +237,21 @@ impl Backend {
                 }
             }
         }
+        let mut recovery_failure = None;
+        if status.as_ref().is_ok_and(|status| !status.success()) {
+            let console = read_limited(&session.log, MAX_LOG).unwrap_or_default();
+            match session.recover(&console) {
+                Ok(Some(info)) => {
+                    return vec![EngineResult {
+                        revision: session.revision,
+                        elapsed: session.started.elapsed(),
+                        event: EngineEvent::TexResolved(info),
+                    }];
+                }
+                Ok(None) => {}
+                Err(error) => recovery_failure = Some(error.to_string()),
+            }
+        }
         let BuildState::Running(session) = std::mem::replace(&mut self.state, BuildState::Idle)
         else {
             unreachable!()
@@ -229,7 +266,12 @@ impl Backend {
             session.mirror.path(),
             &session.source,
         );
-        report.raw = console;
+        report.raw = session.previous_log;
+        if report.raw.is_empty() {
+            report.raw = console;
+        } else {
+            append_raw_log(&mut report.raw, "Retry", &console);
+        }
         if let Some(log) = final_log.as_deref() {
             append_raw_log(&mut report.raw, "Final TeX log", log);
         }
@@ -240,6 +282,19 @@ impl Backend {
                 .diagnostics
                 .extend(bibliography_diagnostics(&bibliography));
             append_raw_log(&mut report.raw, "Bibliography log", &bibliography);
+        } else if report.raw.contains("Running external tool biber") {
+            let mut bibliography = bibliography_diagnostics(&report.raw);
+            if biber_version_mismatch(&report.raw)
+                && let Some(error) = bibliography
+                    .iter_mut()
+                    .find(|d| d.severity == DiagnosticSeverity::Error)
+            {
+                error.message.push_str(
+                    " Select a matching Biber executable, or use a system TeX engine with latexmk.",
+                );
+            }
+            bibliography.append(&mut report.diagnostics);
+            report.diagnostics = bibliography;
         }
         report.diagnostics.retain(|diagnostic| {
             compiler_diagnostic_visible(diagnostic, session.show_underfull_box_warnings)
@@ -299,13 +354,22 @@ impl Backend {
                 Err(error) => EngineEvent::Failed(DiagnosticReport::error(error)),
             },
             status => {
+                if let Some(error) = recovery_failure {
+                    append_raw_log(&mut report.raw, "Build retry failed", &error);
+                }
                 if !report
                     .diagnostics
                     .iter()
                     .any(|d| d.severity == DiagnosticSeverity::Error)
                 {
-                    let message =
-                        status.map_or_else(|e| e, |s| format!("TeX build exited with {s}"));
+                    let message = if latexmk
+                        && let Some(line) = report.raw.lines().rev().find(|line| {
+                            line.contains("Command for 'biber ") && line.contains("return code")
+                        }) {
+                        format!("Biber failed: {}", line.trim())
+                    } else {
+                        status.map_or_else(|e| e, |s| format!("TeX build exited with {s}"))
+                    };
                     report
                         .diagnostics
                         .extend(DiagnosticReport::error(message).diagnostics);
@@ -338,6 +402,7 @@ impl Backend {
 }
 impl Session {
     fn start(request: &CompileRequest, options: &TexOptions) -> std::io::Result<Self> {
+        let context = options.magic.as_deref();
         let prepared = magic::prepare(request, options).map_err(std::io::Error::other)?;
         let request = prepared.request.as_ref();
         let options = prepared.options.as_ref();
@@ -348,9 +413,7 @@ impl Session {
                 .validate_for_tool(crate::toolchain::ToolKind::Tectonic)
                 .map_err(std::io::Error::other)?;
         }
-        let cache_lease = standard_engine
-            .then(crate::tex::tools::acquire_build_cache)
-            .transpose()?;
+        let cache_lease = Some(crate::tex::tools::acquire_build_cache()?);
         let private = PrivateWorkspace::open(&request.input.project_root)?;
         let mirror = private.mirrored_source(
             &request.input.source_dir,
@@ -363,86 +426,52 @@ impl Session {
         let output = mirror.session_dir().join("output");
         fs::create_dir(&output)?;
         let log = mirror.session_dir().join("tex-output.log");
-        let logs = File::create(&log)?;
         let pdf = output
             .join(mirror.path().file_name().unwrap())
             .with_extension("pdf");
-        let latexmk = standard_engine
-            && options
-                .system
-                .as_ref()
-                .is_some_and(|system| system.driver == crate::tex::settings::BuildDriver::Latexmk);
-        let mut command = if latexmk {
-            latexmk_command(options, mirror.path(), &output)?
-        } else {
-            let mut command = Command::new(&options.executable);
-            if standard_engine {
-                crate::tex::settings::validate_engine_arguments(&options.command.arguments)
-                    .map_err(std::io::Error::other)?;
-                command
-                    .args([
-                        "-interaction=nonstopmode",
-                        "-halt-on-error",
-                        "-file-line-error",
-                        "-no-shell-escape",
-                    ])
-                    .arg(format!("-output-directory={}", output.display()));
-                if options.synctex {
-                    command.arg("-synctex=1");
-                }
-            } else {
-                command
-                    .args(options.synctex.then_some("--synctex"))
-                    .arg("--outdir")
-                    .arg(&output);
-                if options.only_cached {
-                    command.arg("--only-cached");
-                }
-            }
-            command
-                .arg(mirror.path())
-                .current_dir(mirror.path().parent().unwrap())
-                .env("NO_COLOR", "1")
-                .env("LC_ALL", "C");
-            options.command.apply(&mut command)?;
-            command
+        let biber = context.and_then(|context| {
+            context
+                .tools
+                .biber
+                .as_deref()
+                .map(|program| (program, context.settings.biber.arguments.as_str()))
+        });
+        let (command, child, execution) =
+            launch(options, mirror.path(), &output, &log, biber, None)?;
+        let recovery = match execution {
+            Execution::Tectonic => Recovery::Tectonic {
+                compatible: context.and_then(|context| {
+                    use crate::tex::settings::{BuildDriver, BuildEngine};
+                    let engine = [
+                        BuildEngine::XeLatex,
+                        BuildEngine::LuaLatex,
+                        BuildEngine::PdfLatex,
+                    ]
+                    .into_iter()
+                    .find(|engine| context.tools.distribution(*engine).is_some())?;
+                    context.tools.latexmk.as_ref()?;
+                    context.tools.biber.as_ref()?;
+                    let mut settings = context.settings.clone();
+                    settings.build_engine = engine;
+                    settings.build_driver = BuildDriver::Latexmk;
+                    settings.bibliography_enabled = true;
+                    Some(Box::new(TexOptions::configured(&settings, &context.tools)))
+                }),
+            },
+            Execution::Latexmk => Recovery::Latexmk(Box::new(TexOptions {
+                magic: None,
+                ..options.clone()
+            })),
+            Execution::Direct(_) => Recovery::Exhausted,
         };
-        if standard_engine {
-            let paths = options
-                .executable
-                .parent()
-                .into_iter()
-                .map(Path::to_path_buf)
-                .chain(
-                    std::env::var_os("PATH")
-                        .into_iter()
-                        .flat_map(|path| std::env::split_paths(&path).collect::<Vec<_>>()),
-                );
-            if let Ok(paths) = std::env::join_paths(paths) {
-                // Respect an explicitly customized PATH. Otherwise include the
-                // discovered TeX bin for xdvipdfmx, kpsewhich and makeindex.
-                if !command.get_envs().any(|(name, _)| name == "PATH") {
-                    command.env("PATH", paths);
-                }
-            }
-        }
-        command
-            .stdin(Stdio::null())
-            .stdout(logs.try_clone()?)
-            .stderr(logs);
-        let child = crate::process::OwnedChild::spawn(&mut command)?;
         Ok(Self {
             entry: prepared.entry,
             redirected: prepared.redirected,
             child,
             command,
-            execution: if latexmk {
-                Execution::Latexmk
-            } else if standard_engine {
-                Execution::Direct(DirectPass::First)
-            } else {
-                Execution::Tectonic
-            },
+            execution,
+            recovery,
+            previous_log: String::new(),
             engine: options.engine,
             synctex: options.synctex,
             show_underfull_box_warnings: options.show_underfull_box_warnings,
@@ -456,6 +485,217 @@ impl Session {
             started: Instant::now(),
         })
     }
+
+    fn recover(&mut self, console: &str) -> std::io::Result<Option<super::TexBuildInfo>> {
+        if self.started.elapsed() >= BUILD_TIMEOUT {
+            return Ok(None);
+        }
+        let reason = match &self.recovery {
+            Recovery::Tectonic {
+                compatible: Some(_),
+            } if biber_version_mismatch(console) => {
+                "Tectonic's BibLaTeX and Biber versions differ. Retrying with the installed TeX distribution."
+            }
+            Recovery::Latexmk(_)
+                if biber_interrupted(
+                    console,
+                    &read_limited(&self.pdf.with_extension("blg"), MAX_LOG).unwrap_or_default(),
+                ) =>
+            {
+                "Biber stopped before writing the bibliography. Retrying with a fresh extraction cache."
+            }
+            _ => return Ok(None),
+        };
+        let options = match std::mem::replace(&mut self.recovery, Recovery::Exhausted) {
+            Recovery::Tectonic {
+                compatible: Some(options),
+            }
+            | Recovery::Latexmk(options) => options,
+            _ => unreachable!(),
+        };
+        let session = self.mirror.session_dir();
+        let output = session.join("retry-output");
+        let cache = session.join("retry-biber-cache");
+        fs::create_dir(&output)?;
+        fs::create_dir(&cache)?;
+        let log = session.join("retry-output.log");
+        let (command, child, execution) = launch(
+            &options,
+            self.mirror.path(),
+            &output,
+            &log,
+            None,
+            Some(&cache),
+        )?;
+        self.previous_log = format!("{reason}\n");
+        append_raw_log(&mut self.previous_log, "First attempt", console);
+        let bibliography =
+            read_limited(&self.pdf.with_extension("blg"), MAX_LOG).unwrap_or_default();
+        append_raw_log(
+            &mut self.previous_log,
+            "First bibliography log",
+            &bibliography,
+        );
+        self.pdf = output.join(self.pdf.file_name().unwrap());
+        self.log = log;
+        self.command = command;
+        self.child = child;
+        self.execution = execution;
+        self.engine = options.engine;
+        Ok(Some(super::TexBuildInfo {
+            entry: self.entry.clone(),
+            engine: self.engine,
+        }))
+    }
+}
+
+fn launch(
+    options: &TexOptions,
+    entry: &Path,
+    output: &Path,
+    log: &Path,
+    biber: Option<(&Path, &str)>,
+    isolated_cache: Option<&Path>,
+) -> std::io::Result<(Command, crate::process::OwnedChild, Execution)> {
+    let standard_engine = options.engine != crate::tex::settings::BuildEngine::Tectonic;
+    let latexmk = standard_engine
+        && options
+            .system
+            .as_ref()
+            .is_some_and(|system| system.driver == crate::tex::settings::BuildDriver::Latexmk);
+    let mut command = if latexmk {
+        latexmk_command(options, entry, output)?
+    } else {
+        let mut command = Command::new(&options.executable);
+        if standard_engine {
+            crate::tex::settings::validate_engine_arguments(&options.command.arguments)
+                .map_err(std::io::Error::other)?;
+            command
+                .args([
+                    "-interaction=nonstopmode",
+                    "-halt-on-error",
+                    "-file-line-error",
+                    "-no-shell-escape",
+                ])
+                .arg(format!("-output-directory={}", output.display()));
+            if options.synctex {
+                command.arg("-synctex=1");
+            }
+        } else {
+            command
+                .args(options.synctex.then_some("--synctex"))
+                .arg("--outdir")
+                .arg(output);
+            if options.only_cached {
+                command.arg("--only-cached");
+            }
+        }
+        command
+            .arg(entry)
+            .current_dir(entry.parent().unwrap())
+            .env("NO_COLOR", "1")
+            .env("LC_ALL", "C");
+        options.command.apply(&mut command)?;
+        command
+    };
+    if let Some((program, arguments)) = biber.filter(|_| !standard_engine) {
+        configure_tectonic_biber(&mut command, output, program, arguments)?;
+    }
+    if standard_engine {
+        let paths = options
+            .executable
+            .parent()
+            .into_iter()
+            .map(Path::to_path_buf)
+            .chain(
+                std::env::var_os("PATH")
+                    .into_iter()
+                    .flat_map(|path| std::env::split_paths(&path).collect::<Vec<_>>()),
+            );
+        if let Ok(paths) = std::env::join_paths(paths) {
+            // Respect an explicitly customized PATH. Otherwise include the
+            // discovered TeX bin for xdvipdfmx, kpsewhich and makeindex.
+            if !command.get_envs().any(|(name, _)| name == "PATH") {
+                command.env("PATH", paths);
+            }
+        }
+    }
+    if let Some(cache) = isolated_cache {
+        command
+            .env_remove("PAR_TMPDIR")
+            .env("PAR_GLOBAL_TMPDIR", cache);
+    }
+    let logs = File::create(log)?;
+    command
+        .stdin(Stdio::null())
+        .stdout(logs.try_clone()?)
+        .stderr(logs);
+    let child = crate::process::OwnedChild::spawn(&mut command)?;
+    Ok((
+        command,
+        child,
+        if latexmk {
+            Execution::Latexmk
+        } else if standard_engine {
+            Execution::Direct(DirectPass::First)
+        } else {
+            Execution::Tectonic
+        },
+    ))
+}
+
+fn configure_tectonic_biber(
+    command: &mut Command,
+    output: &Path,
+    program: &Path,
+    arguments: &str,
+) -> std::io::Result<()> {
+    #[cfg(unix)]
+    let bin = {
+        use std::os::unix::fs::PermissionsExt;
+        let invalid = std::io::Error::other;
+        let program = program
+            .to_str()
+            .ok_or_else(|| invalid("Biber path must be Unicode"))?;
+        crate::tex::settings::SystemTool {
+            executable: program.into(),
+            arguments: arguments.into(),
+        }
+        .validate("Biber")
+        .map_err(std::io::Error::other)?;
+        let arguments =
+            shlex::split(arguments).ok_or_else(|| invalid("Invalid Biber arguments"))?;
+        let invocation =
+            shlex::try_join(std::iter::once(program).chain(arguments.iter().map(String::as_str)))
+                .map_err(std::io::Error::other)?;
+        let bin = output.parent().unwrap().join("biber-bin");
+        fs::create_dir(&bin)?;
+        let launcher = bin.join("biber");
+        // Tectonic invokes "biber" by name. This private launcher supplies
+        // only the user's literal tool arguments and the received argv.
+        fs::write(&launcher, format!("#!/bin/sh\nexec {invocation} \"$@\"\n"))?;
+        fs::set_permissions(launcher, fs::Permissions::from_mode(0o700))?;
+        bin
+    };
+    #[cfg(not(unix))]
+    let bin = {
+        let _ = (output, arguments);
+        program
+            .parent()
+            .ok_or_else(|| std::io::Error::other("Biber has no tool directory"))?
+            .to_owned()
+    };
+    let path = command
+        .get_envs()
+        .find(|(key, _)| *key == "PATH")
+        .and_then(|(_, value)| value.map(std::ffi::OsStr::to_owned))
+        .or_else(|| std::env::var_os("PATH"));
+    let paths = std::iter::once(bin).chain(path.iter().flat_map(std::env::split_paths));
+    command.env(
+        "PATH",
+        std::env::join_paths(paths).map_err(std::io::Error::other)?,
+    );
+    Ok(())
 }
 /// latexmk owns only the finite dependency/rerun graph; the editor retains
 /// lifecycle, output locations, source overlays, cancellation and publication.
@@ -548,9 +788,9 @@ fn perl_string(text: &str) -> String {
 }
 
 fn read_limited(path: &Path, limit: u64) -> std::io::Result<String> {
-    let mut text = String::new();
-    File::open(path)?.take(limit).read_to_string(&mut text)?;
-    Ok(text)
+    let mut bytes = Vec::new();
+    File::open(path)?.take(limit).read_to_end(&mut bytes)?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 fn read_pdf(path: &Path) -> Result<Arc<[u8]>, String> {
     let mut bytes = Vec::new();
@@ -1055,6 +1295,86 @@ printf '%s:1: fixture failure should map to original source\n' "$entry"
         );
         assert!(!backend.is_running());
     }
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "requires cached Tectonic and an installed TeX distribution with Biber"]
+    fn installed_tectonic_builds_the_biber_fixture() {
+        use crate::tex::{settings::TexSettings, tools::TexTools};
+        let root = tempfile::tempdir().unwrap();
+        let source = include_str!("../../tests/fixtures/tex-biber/main.tex");
+        let bibliography = include_str!("../../tests/fixtures/tex-biber/library.bib");
+        fs::write(root.path().join("main.draft.tex"), source).unwrap();
+        fs::write(root.path().join("library.bib"), bibliography).unwrap();
+        let settings = TexSettings {
+            only_cached: true,
+            ..TexSettings::default()
+        };
+        let tools = TexTools::resolve(&settings);
+        let mut options = TexOptions::configured(&settings, &tools);
+        options.magic = Some(Arc::new(magic::MagicContext {
+            settings,
+            tools,
+            overlays: Vec::new(),
+        }));
+        let mut backend = Backend::new();
+        backend
+            .submit(&system_request(root.path(), &options, source), &options)
+            .unwrap();
+        let (pdf, report) = finish(&mut backend);
+        assert!(pdf.starts_with(b"%PDF-"));
+        assert!(report.raw.to_ascii_lowercase().contains("biber"));
+        assert!(
+            !report
+                .diagnostics
+                .iter()
+                .any(|d| d.severity == DiagnosticSeverity::Error),
+            "{report:?}"
+        );
+        assert_eq!(
+            fs::read_to_string(root.path().join("library.bib")).unwrap(),
+            bibliography
+        );
+        assert!(!root.path().join("main.draft.bbl").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn latexmk_retries_interrupted_biber_in_a_private_cache() {
+        let root = tempfile::tempdir().unwrap();
+        let driver = executable(
+            root.path(),
+            "fake latexmk",
+            r#"
+for argument in "$@"; do
+  case "$argument" in -outdir=*) output=$(printf '%s' "$argument" | cut -c9-) ;; esac
+done
+case "${PAR_GLOBAL_TMPDIR:-}" in
+  */retry-biber-cache)
+    test -d "$PAR_GLOBAL_TMPDIR" || exit 3
+    printf '%%PDF-1.7\n' > "$output/main.draft.pdf"
+    ;;
+  *)
+    printf "Rc files read:\nLatexmk: Error return from 'biber main.draft'\n"
+    printf 'INFO - This is Biber 2.20\nINFO - Found BibTeX data source\n' > "$output/main.draft.blg"
+    exit 12
+    ;;
+esac
+"#,
+        );
+        let options = system_options(root.path(), driver);
+        let mut backend = Backend::new();
+        backend
+            .submit(&system_request(root.path(), &options, "source"), &options)
+            .unwrap();
+        let (_, report) = finish(&mut backend);
+        assert!(
+            report
+                .raw
+                .contains("Retrying with a fresh extraction cache")
+        );
+        assert!(report.raw.contains("Rc files read:"));
+    }
+
     #[cfg(unix)]
     #[test]
     #[ignore = "requires a local TeX distribution with latexmk, BibTeX and Biber"]
