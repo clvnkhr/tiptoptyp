@@ -1,0 +1,740 @@
+{
+  "date": "2026-12-01",
+  "host": "Apple M2 Max, macOS 14.6.1, arm64",
+  "rust": "1.98.1",
+  "tectonic": "0.17.0 bundled release",
+  "biber": "2.20 with BibLaTeX 3.20",
+  "baseline_source": "59cac95, preserved inspection-enabled build from before that commit was recorded",
+  "updated_source": "ea1fbc3",
+  "fixtures": {
+    "plain": "Article containing one visible line and no bibliography",
+    "biber": "tests/fixtures/tex-biber with the same inserted visible prose line. A launcher simulates a default extraction failure at first open and uses the installed Biber in the private cache."
+  },
+  "method": "Two warmup edits, five measured native digit insertions. Timed from Quartz posting to observing the current PDFium revision with a resident page. Each app process used fresh settings and the normal 750 ms autosave. First-open times use app launch as the start and are reported separately. Baseline and updated app ran sequentially with the same input, window size, theme, renderer, and build profile.",
+  "final_native": {
+    "plain": {
+      "before": {
+        "profile": "dev opt-level 1, desktop-ui-tests",
+        "version": "tiptoptyp Dev 0.1.0 (c5d3967d3820-dirty.1796130728)",
+        "binary_sha256": "51e7b5d8dca34055082f19c39afd9bd80991e140abee7329ac5593d463456705",
+        "theme": "catppuccin-latte",
+        "native_size": [
+          1400.0,
+          885.0
+        ],
+        "backend": "PDFium",
+        "warmup_edits": 2,
+        "measured_edits": 5,
+        "fixture": "plain",
+        "workload": "Native insertion of one digit into visible prose, measured through admission of a new rendered PDFium revision",
+        "first_open_s": 2.275,
+        "median_edit_s": 0.396,
+        "warmup_edit_s": [
+          0.406,
+          0.382
+        ],
+        "measured_edit_s": [
+          0.389,
+          0.396,
+          0.4,
+          0.398,
+          0.389
+        ],
+        "biber_invocations_by_sample": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "local_evidence": "/private/tmp/ttt-tex-timed-verified-before-plain"
+      },
+      "after": {
+        "profile": "dev opt-level 1, desktop-ui-tests",
+        "version": "tiptoptyp Dev 0.1.0 (ea1fbc355228.1796136679)",
+        "binary_sha256": "c46dca9b271b330439507bb1e662c440522480875ae0449d66ac5ce70175fe51",
+        "theme": "catppuccin-latte",
+        "native_size": [
+          1400.0,
+          885.0
+        ],
+        "backend": "PDFium",
+        "warmup_edits": 2,
+        "measured_edits": 5,
+        "fixture": "plain",
+        "workload": "Native insertion of one digit into visible prose, measured through admission of a new rendered PDFium revision",
+        "first_open_s": 4.744,
+        "median_edit_s": 0.281,
+        "warmup_edit_s": [
+          0.341,
+          0.331
+        ],
+        "measured_edit_s": [
+          0.271,
+          0.273,
+          0.281,
+          0.341,
+          0.341
+        ],
+        "biber_invocations_by_sample": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "local_evidence": "/private/tmp/ttt-tex-timed-verified-after-plain"
+      },
+      "reduction_percent": 29.0
+    },
+    "biber": {
+      "before": {
+        "profile": "dev opt-level 1, desktop-ui-tests",
+        "version": "tiptoptyp Dev 0.1.0 (c5d3967d3820-dirty.1796130728)",
+        "binary_sha256": "51e7b5d8dca34055082f19c39afd9bd80991e140abee7329ac5593d463456705",
+        "theme": "catppuccin-latte",
+        "native_size": [
+          1400.0,
+          885.0
+        ],
+        "backend": "PDFium",
+        "warmup_edits": 2,
+        "measured_edits": 5,
+        "fixture": "biber",
+        "workload": "Native insertion of one digit into visible prose, measured through admission of a new rendered PDFium revision",
+        "first_open_s": 18.774,
+        "median_edit_s": 4.053,
+        "warmup_edit_s": [
+          3.999,
+          4.021
+        ],
+        "measured_edit_s": [
+          4.053,
+          3.994,
+          4.032,
+          4.622,
+          5.48
+        ],
+        "biber_invocations_by_sample": [
+          [
+            "default",
+            "isolated",
+            "isolated"
+          ],
+          [
+            "isolated",
+            "isolated"
+          ],
+          [
+            "isolated",
+            "isolated"
+          ],
+          [
+            "isolated",
+            "isolated"
+          ],
+          [
+            "isolated",
+            "isolated"
+          ],
+          [
+            "isolated",
+            "isolated"
+          ],
+          [
+            "isolated",
+            "isolated"
+          ],
+          [
+            "isolated",
+            "isolated"
+          ]
+        ],
+        "local_evidence": "/private/tmp/ttt-tex-timed-verified-before-biber"
+      },
+      "after": {
+        "profile": "dev opt-level 1, desktop-ui-tests",
+        "version": "tiptoptyp Dev 0.1.0 (ea1fbc355228.1796136679)",
+        "binary_sha256": "c46dca9b271b330439507bb1e662c440522480875ae0449d66ac5ce70175fe51",
+        "theme": "catppuccin-latte",
+        "native_size": [
+          1400.0,
+          885.0
+        ],
+        "backend": "PDFium",
+        "warmup_edits": 2,
+        "measured_edits": 5,
+        "fixture": "biber",
+        "workload": "Native insertion of one digit into visible prose, measured through admission of a new rendered PDFium revision",
+        "first_open_s": 17.927,
+        "median_edit_s": 1.015,
+        "warmup_edit_s": [
+          1.026,
+          0.979
+        ],
+        "measured_edit_s": [
+          0.971,
+          0.968,
+          1.015,
+          1.578,
+          1.517
+        ],
+        "biber_invocations_by_sample": [
+          [
+            "default",
+            "isolated",
+            "isolated"
+          ],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "local_evidence": "/private/tmp/ttt-tex-timed-verified-after-biber"
+      },
+      "reduction_percent": 75.0
+    }
+  },
+  "investigation": {
+    "driver_inclusive_first_replay": {
+      "plain": {
+        "before": {
+          "profile": "dev opt-level 1, desktop-ui-tests",
+          "version": "tiptoptyp Dev 0.1.0 (c5d3967d3820-dirty.1796130728)",
+          "binary_sha256": "51e7b5d8dca34055082f19c39afd9bd80991e140abee7329ac5593d463456705",
+          "theme": "catppuccin-latte",
+          "native_size": [
+            1400.0,
+            885.0
+          ],
+          "backend": "PDFium",
+          "warmup_edits": 2,
+          "measured_edits": 5,
+          "fixture": "plain",
+          "workload": "Native insertion of one digit into visible prose, measured through admission of a new rendered PDFium revision",
+          "first_open_s": 4.06,
+          "median_edit_s": 1.163,
+          "warmup_edit_s": [
+            1.74,
+            1.087
+          ],
+          "measured_edit_s": [
+            1.163,
+            2.052,
+            1.841,
+            0.803,
+            0.953
+          ],
+          "biber_invocations_by_sample": [
+            [],
+            [],
+            [],
+            [],
+            [],
+            [],
+            [],
+            []
+          ],
+          "local_evidence": "/private/tmp/ttt-tex-median-before-plain"
+        },
+        "after": {
+          "profile": "dev opt-level 1, desktop-ui-tests",
+          "version": "tiptoptyp Dev 0.1.0 (59cac95ee395-dirty.1796134376)",
+          "binary_sha256": "0a69362b288012d9042ece15b8e7bfb0570e4e1cbe94464f2a91bea32ab75ce5",
+          "theme": "catppuccin-latte",
+          "native_size": [
+            1400.0,
+            885.0
+          ],
+          "backend": "PDFium",
+          "warmup_edits": 2,
+          "measured_edits": 5,
+          "fixture": "plain",
+          "workload": "Native insertion of one digit into visible prose, measured through admission of a new rendered PDFium revision",
+          "first_open_s": 3.455,
+          "median_edit_s": 0.492,
+          "warmup_edit_s": [
+            0.505,
+            0.558
+          ],
+          "measured_edit_s": [
+            0.566,
+            0.492,
+            0.481,
+            0.422,
+            0.509
+          ],
+          "biber_invocations_by_sample": [
+            [],
+            [],
+            [],
+            [],
+            [],
+            [],
+            [],
+            []
+          ],
+          "local_evidence": "/private/tmp/ttt-tex-median-after-plain"
+        },
+        "reduction_percent": 57.7
+      },
+      "biber": {
+        "before": {
+          "profile": "dev opt-level 1, desktop-ui-tests",
+          "version": "tiptoptyp Dev 0.1.0 (c5d3967d3820-dirty.1796130728)",
+          "binary_sha256": "51e7b5d8dca34055082f19c39afd9bd80991e140abee7329ac5593d463456705",
+          "theme": "catppuccin-latte",
+          "native_size": [
+            1400.0,
+            885.0
+          ],
+          "backend": "PDFium",
+          "warmup_edits": 2,
+          "measured_edits": 5,
+          "fixture": "biber",
+          "workload": "Native insertion of one digit into visible prose, measured through admission of a new rendered PDFium revision",
+          "first_open_s": 44.183,
+          "median_edit_s": 7.701,
+          "warmup_edit_s": [
+            8.031,
+            7.678
+          ],
+          "measured_edit_s": [
+            8.071,
+            7.701,
+            7.509,
+            7.686,
+            7.879
+          ],
+          "biber_invocations_by_sample": [
+            [
+              "default",
+              "isolated",
+              "isolated"
+            ],
+            [
+              "isolated"
+            ],
+            [
+              "isolated"
+            ],
+            [
+              "isolated"
+            ],
+            [
+              "isolated"
+            ],
+            [
+              "isolated"
+            ],
+            [
+              "isolated"
+            ],
+            [
+              "isolated"
+            ]
+          ],
+          "local_evidence": "/private/tmp/ttt-tex-median-before-biber"
+        },
+        "after": {
+          "profile": "dev opt-level 1, desktop-ui-tests",
+          "version": "tiptoptyp Dev 0.1.0 (59cac95ee395-dirty.1796134376)",
+          "binary_sha256": "0a69362b288012d9042ece15b8e7bfb0570e4e1cbe94464f2a91bea32ab75ce5",
+          "theme": "catppuccin-latte",
+          "native_size": [
+            1400.0,
+            885.0
+          ],
+          "backend": "PDFium",
+          "warmup_edits": 2,
+          "measured_edits": 5,
+          "fixture": "biber",
+          "workload": "Native insertion of one digit into visible prose, measured through admission of a new rendered PDFium revision",
+          "first_open_s": 32.694,
+          "median_edit_s": 2.651,
+          "warmup_edit_s": [
+            2.606,
+            2.627
+          ],
+          "measured_edit_s": [
+            2.86,
+            2.58,
+            2.653,
+            2.651,
+            2.595
+          ],
+          "biber_invocations_by_sample": [
+            [
+              "default",
+              "isolated",
+              "isolated"
+            ],
+            [],
+            [],
+            [],
+            [],
+            [],
+            [],
+            []
+          ],
+          "local_evidence": "/private/tmp/ttt-tex-median-after-biber"
+        },
+        "reduction_percent": 65.6
+      }
+    },
+    "calibrated_before_autosave_fix": {
+      "plain": {
+        "before": {
+          "profile": "dev opt-level 1, desktop-ui-tests",
+          "version": "tiptoptyp Dev 0.1.0 (c5d3967d3820-dirty.1796130728)",
+          "binary_sha256": "51e7b5d8dca34055082f19c39afd9bd80991e140abee7329ac5593d463456705",
+          "theme": "catppuccin-latte",
+          "native_size": [
+            1400.0,
+            885.0
+          ],
+          "backend": "PDFium",
+          "warmup_edits": 2,
+          "measured_edits": 5,
+          "fixture": "plain",
+          "workload": "Native insertion of one digit into visible prose, measured through admission of a new rendered PDFium revision",
+          "first_open_s": 1.976,
+          "median_edit_s": 0.406,
+          "warmup_edit_s": [
+            0.391,
+            0.385
+          ],
+          "measured_edit_s": [
+            0.39,
+            0.406,
+            0.4,
+            0.427,
+            0.408
+          ],
+          "biber_invocations_by_sample": [
+            [],
+            [],
+            [],
+            [],
+            [],
+            [],
+            [],
+            []
+          ],
+          "local_evidence": "/private/tmp/ttt-tex-timed-before-plain"
+        },
+        "after": {
+          "profile": "dev opt-level 1, desktop-ui-tests",
+          "version": "tiptoptyp Dev 0.1.0 (59cac95ee395-dirty.1796134780)",
+          "binary_sha256": "6f36db4bc3d7884509e835c991ec772c07b657e098db118d4a69f560262c129a",
+          "theme": "catppuccin-latte",
+          "native_size": [
+            1400.0,
+            885.0
+          ],
+          "backend": "PDFium",
+          "warmup_edits": 2,
+          "measured_edits": 5,
+          "fixture": "plain",
+          "workload": "Native insertion of one digit into visible prose, measured through admission of a new rendered PDFium revision",
+          "first_open_s": 2.671,
+          "median_edit_s": 0.386,
+          "warmup_edit_s": [
+            0.408,
+            0.391
+          ],
+          "measured_edit_s": [
+            0.382,
+            0.39,
+            0.383,
+            0.386,
+            0.39
+          ],
+          "biber_invocations_by_sample": [
+            [],
+            [],
+            [],
+            [],
+            [],
+            [],
+            [],
+            []
+          ],
+          "local_evidence": "/private/tmp/ttt-tex-timed-after-plain"
+        },
+        "reduction_percent": 4.9
+      },
+      "biber": {
+        "before": {
+          "profile": "dev opt-level 1, desktop-ui-tests",
+          "version": "tiptoptyp Dev 0.1.0 (c5d3967d3820-dirty.1796130728)",
+          "binary_sha256": "51e7b5d8dca34055082f19c39afd9bd80991e140abee7329ac5593d463456705",
+          "theme": "catppuccin-latte",
+          "native_size": [
+            1400.0,
+            885.0
+          ],
+          "backend": "PDFium",
+          "warmup_edits": 2,
+          "measured_edits": 5,
+          "fixture": "biber",
+          "workload": "Native insertion of one digit into visible prose, measured through admission of a new rendered PDFium revision",
+          "first_open_s": 19.585,
+          "median_edit_s": 4.081,
+          "warmup_edit_s": [
+            4.129,
+            4.039
+          ],
+          "measured_edit_s": [
+            4.027,
+            4.068,
+            4.099,
+            4.081,
+            4.247
+          ],
+          "biber_invocations_by_sample": [
+            [
+              "default",
+              "isolated",
+              "isolated"
+            ],
+            [
+              "isolated",
+              "isolated"
+            ],
+            [
+              "isolated",
+              "isolated"
+            ],
+            [
+              "isolated",
+              "isolated"
+            ],
+            [
+              "isolated",
+              "isolated"
+            ],
+            [
+              "isolated",
+              "isolated"
+            ],
+            [
+              "isolated",
+              "isolated"
+            ],
+            [
+              "isolated",
+              "isolated"
+            ]
+          ],
+          "local_evidence": "/private/tmp/ttt-tex-timed-before-biber"
+        },
+        "after": {
+          "profile": "dev opt-level 1, desktop-ui-tests",
+          "version": "tiptoptyp Dev 0.1.0 (59cac95ee395-dirty.1796134780)",
+          "binary_sha256": "6f36db4bc3d7884509e835c991ec772c07b657e098db118d4a69f560262c129a",
+          "theme": "catppuccin-latte",
+          "native_size": [
+            1400.0,
+            885.0
+          ],
+          "backend": "PDFium",
+          "warmup_edits": 2,
+          "measured_edits": 5,
+          "fixture": "biber",
+          "workload": "Native insertion of one digit into visible prose, measured through admission of a new rendered PDFium revision",
+          "first_open_s": 30.271,
+          "median_edit_s": 2.499,
+          "warmup_edit_s": [
+            2.506,
+            2.699
+          ],
+          "measured_edit_s": [
+            2.499,
+            2.511,
+            2.509,
+            2.476,
+            2.492
+          ],
+          "biber_invocations_by_sample": [
+            [
+              "default",
+              "isolated",
+              "isolated"
+            ],
+            [],
+            [],
+            [],
+            [],
+            [],
+            [],
+            []
+          ],
+          "local_evidence": "/private/tmp/ttt-tex-timed-after-biber"
+        },
+        "reduction_percent": 38.8
+      }
+    },
+    "single_pass_before_autosave_fix": {
+      "plain": {
+        "profile": "dev opt-level 1, desktop-ui-tests",
+        "version": "tiptoptyp Dev 0.1.0 (59cac95ee395-dirty.1796135933)",
+        "binary_sha256": "5b18840fe2435d65b75043a9d54de60f6fc74cee4087067c3be443d235c09fe8",
+        "theme": "catppuccin-latte",
+        "native_size": [
+          1400.0,
+          885.0
+        ],
+        "backend": "PDFium",
+        "warmup_edits": 2,
+        "measured_edits": 5,
+        "fixture": "plain",
+        "workload": "Native insertion of one digit into visible prose, measured through admission of a new rendered PDFium revision",
+        "first_open_s": 3.621,
+        "median_edit_s": 0.339,
+        "warmup_edit_s": [
+          0.34,
+          0.324
+        ],
+        "measured_edit_s": [
+          0.331,
+          0.341,
+          0.3,
+          0.339,
+          0.364
+        ],
+        "biber_invocations_by_sample": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "local_evidence": "/private/tmp/ttt-tex-timed-shipping-plain"
+      },
+      "biber": {
+        "profile": "dev opt-level 1, desktop-ui-tests",
+        "version": "tiptoptyp Dev 0.1.0 (59cac95ee395-dirty.1796135933)",
+        "binary_sha256": "5b18840fe2435d65b75043a9d54de60f6fc74cee4087067c3be443d235c09fe8",
+        "theme": "catppuccin-latte",
+        "native_size": [
+          1400.0,
+          885.0
+        ],
+        "backend": "PDFium",
+        "warmup_edits": 2,
+        "measured_edits": 5,
+        "fixture": "biber",
+        "workload": "Native insertion of one digit into visible prose, measured through admission of a new rendered PDFium revision",
+        "first_open_s": 26.77,
+        "median_edit_s": 2.208,
+        "warmup_edit_s": [
+          2.165,
+          2.171
+        ],
+        "measured_edit_s": [
+          2.208,
+          2.07,
+          2.231,
+          2.203,
+          2.23
+        ],
+        "biber_invocations_by_sample": [
+          [
+            "default",
+            "isolated",
+            "isolated"
+          ],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "local_evidence": "/private/tmp/ttt-tex-timed-shipping-biber"
+      }
+    },
+    "bundled_plain_cli_seconds": {
+      "fresh_auxiliary_median": 0.2477,
+      "seeded_auxiliary_median": 0.2114,
+      "local_trace": "/private/tmp/ttt-tectonic-plain-phases.log"
+    },
+    "fontmap_prototype": {
+      "scope": "Exploratory CLI comparison of paired local release builds with system HarfBuzz. The original and enlarged hash table were tested in alternating order during local test compilation.",
+      "results": {
+        "503": {
+          "elapsed_s": [
+            1.4512,
+            0.5279,
+            0.3315,
+            0.4266,
+            0.4194,
+            0.3674,
+            0.3574,
+            0.4198,
+            0.3617,
+            0.3584,
+            0.3558
+          ],
+          "warmup": 2,
+          "median_s": 0.3617,
+          "sha256": "7761c64ff9079e6885dc96cec63164ff0664a367a9c61889f2f743dce41eb808"
+        },
+        "8191": {
+          "elapsed_s": [
+            0.7929,
+            0.2651,
+            0.3104,
+            0.3235,
+            0.3312,
+            0.3179,
+            0.3772,
+            0.3093,
+            0.3207,
+            0.3013,
+            0.2858
+          ],
+          "warmup": 2,
+          "median_s": 0.3179,
+          "sha256": "40b1a7f4b13f70f1230efe0c3446ee8678413317b27ffd05a54567a89250628d"
+        }
+      },
+      "local_native_samples": [
+        "/private/tmp/ttt-tex-plain-stack-0.log",
+        "/private/tmp/ttt-tex-plain-stack-1.log",
+        "/private/tmp/ttt-tex-plain-stack-2.log",
+        "/private/tmp/ttt-tex-plain-stack-3.log"
+      ]
+    }
+  },
+  "checks": {
+    "local_real_biber": {
+      "passed": true,
+      "local_evidence": "/private/tmp/ttt-tex-verified-real-biber.log",
+      "assertions": "Updated reference numbers, citation key and bibliography title verified via pdftotext. Only changes in Biber inputs started Biber."
+    },
+    "native_tex_magic": {
+      "passed": true,
+      "local_evidence": "/Users/calvinkhor/Documents/GitHub/mytypst/.tiptoptyp/desktop-ui-tests/run-0h2fdiot/result.json"
+    }
+  },
+  "local_replay": {
+    "harness": "/private/tmp/ttt-tex-edit-timed-benchmark.py",
+    "native_clock_driver_source": "/private/tmp/ttt-tex-edit-timed-driver.swift",
+    "harness_sha256": "04c2b1886530c7e9a5cccf86cfd4c9adf26a0d3d79fa3597ca28c814502e439b"
+  }
+}

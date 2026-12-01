@@ -1,5 +1,36 @@
 # Performance workflow
 
+## Tectonic live edit latency (1 December 2026)
+
+The native replay measured from the Quartz keystroke to a fresh, resident
+PDFium page. It used Tectonic 0.17.0, the opt-level 1 development build with
+desktop inspection enabled, and the same Catppuccin Latte theme and
+1400 × 885 viewport on an Apple M2 Max running macOS 14.6.1. Each run opened a
+fresh app process, warmed with two edits, and timed five visible prose edits.
+The Biber fixture ran Biber 2.20 with BibLaTeX 3.20 and a private extraction
+cache.
+
+| Workload | Before median | After median | Reduction |
+| --- | ---: | ---: | ---: |
+| One-line LaTeX article | 0.396 s | 0.281 s | 29% |
+| LaTeX with Biber | 4.053 s | 1.015 s | 75% |
+
+Tectonic renders a fresh PDF for every edit. It reuses eligible auxiliary
+files, and Biber output is reused only when the generated control file and all
+declared local bibliography inputs match. The Biber fixture launched Biber
+once per baseline edit and zero times per updated edit. An autosave of a TeX
+buffer already covered by the compiler no longer restarts that build.
+
+The plain fixture fell short of the 50% target. Its seeded CLI build took
+0.211 s before app and renderer overhead, against a 0.198 s target for the
+whole edit. Native process samples identified eager font-map loading in
+Tectonic's PDF conversion. A separate exploratory build with a larger
+font-map hash table reduced that local CLI measurement by about 12%.
+
+The [measurement receipt](performance-results/tectonic-edit-preview-2026-12-01.json)
+records all samples, first-open times, build hashes, and the real Biber and
+native journey results.
+
 ## Tectonic bibliography edits (1 December 2026)
 
 A native edit replay used the bibliography fixture on an Apple M2 Max with
