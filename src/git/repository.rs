@@ -117,6 +117,22 @@ pub(super) struct Snapshot {
     pub(super) history: String,
     pub(super) initialized: bool,
     pub(super) managed_overleaf: bool,
+    pub(super) untracked_commits: usize,
+}
+
+impl Snapshot {
+    pub(super) fn ahead(&self) -> usize {
+        self.branch
+            .rsplit_once(" [")
+            .and_then(|(_, tracking)| tracking.strip_suffix(']'))
+            .and_then(|tracking| {
+                tracking
+                    .split(", ")
+                    .find_map(|part| part.strip_prefix("ahead "))
+            })
+            .and_then(|count| count.parse().ok())
+            .unwrap_or(self.untracked_commits)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -411,6 +427,19 @@ pub(super) fn snapshot(workspace: &Path) -> Result<Snapshot, String> {
     if snapshot.initialized {
         snapshot.history = text_run(&snapshot.root, &["log", "-10", "--oneline"])
             .unwrap_or_else(|_| "No commits yet".into());
+        if !snapshot.branch.contains("...")
+            && !snapshot.branch.starts_with("HEAD ")
+            && snapshot.history != "No commits yet"
+            && text_run(&snapshot.root, &["remote"]).is_ok_and(|remotes| !remotes.is_empty())
+        {
+            snapshot.untracked_commits = text_run(
+                &snapshot.root,
+                &["rev-list", "--count", "HEAD", "--not", "--remotes"],
+            )
+            .ok()
+            .and_then(|count| count.trim().parse().ok())
+            .unwrap_or_default();
+        }
     }
     Ok(snapshot)
 }
@@ -491,6 +520,7 @@ pub(super) fn status_at_root(root: PathBuf) -> Result<Snapshot, String> {
         history: String::new(),
         initialized: true,
         managed_overleaf: false,
+        untracked_commits: 0,
     })
 }
 

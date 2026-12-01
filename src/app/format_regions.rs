@@ -3,7 +3,7 @@
 use crate::{
     comment_controls::{Feature, Regions, Settings},
     document::DocumentKind,
-    git::editor::document_diff::align_line_slices,
+    git::line_diff::align_line_slices,
 };
 use std::{borrow::Cow, ops::Range};
 use tiptoptyp_core::text::{

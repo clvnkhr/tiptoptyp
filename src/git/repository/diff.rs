@@ -1,11 +1,8 @@
 //! UI-independent unified-diff models and codecs.
-use super::{Snapshot, args, diff_args, private_artifact, run, run_command};
-use std::{
-    ffi::OsString,
-    io::{Read, Write},
-    ops::Range,
-    path::Path,
-};
+use super::{Snapshot, args, private_artifact, run};
+#[cfg(test)]
+use super::{diff_args, run_command};
+use std::{ffi::OsString, io::Read, ops::Range, path::Path};
 
 /// Read a regular Git text path without following a renamed symlink target.
 /// Both the worker and tab admission use this bounded classifier; admission
@@ -168,16 +165,11 @@ pub(in crate::git) fn parse_hunks(diff: &str) -> Result<Vec<Hunk>, String> {
     Ok(hunks)
 }
 
-pub(in crate::git) fn compare_buffer(
-    root: &Path,
-    before: &[u8],
-    buffer: &str,
-) -> Result<Vec<Hunk>, String> {
-    compare_buffer_context(root, before, buffer, 3)
+pub(in crate::git) fn compare_buffer(before: &[u8], buffer: &str) -> Result<Vec<Hunk>, String> {
+    compare_buffer_context(before, buffer, 3)
 }
 
 pub(in crate::git) fn compare_buffer_context(
-    root: &Path,
     before: &[u8],
     buffer: &str,
     context: usize,
@@ -185,6 +177,25 @@ pub(in crate::git) fn compare_buffer_context(
     if before == buffer.as_bytes() || before.contains(&0) {
         return Ok(Vec::new());
     }
+    let Ok(before) = std::str::from_utf8(before) else {
+        return Ok(Vec::new());
+    };
+    use crate::git::line_diff::{align_lines, make_hunks};
+    Ok(make_hunks(
+        before,
+        buffer,
+        &align_lines(before, buffer),
+        context,
+    ))
+}
+
+#[cfg(test)]
+pub(in crate::git) fn compare_git_buffer(
+    root: &Path,
+    before: &[u8],
+    buffer: &str,
+) -> Result<Vec<Hunk>, String> {
+    use std::io::Write as _;
     let mut old = tempfile::NamedTempFile::new().map_err(|e| e.to_string())?;
     let mut new = tempfile::NamedTempFile::new().map_err(|e| e.to_string())?;
     old.write_all(before).map_err(|e| e.to_string())?;
@@ -192,7 +203,7 @@ pub(in crate::git) fn compare_buffer_context(
         .map_err(|e| e.to_string())?;
     let mut command = diff_args();
     command.extend(args(&["--no-index", "--no-renames"]));
-    command.push(format!("--unified={context}").into());
+    command.push("--unified=3".into());
     command.push("--".into());
     command.push(old.path().as_os_str().to_owned());
     command.push(new.path().as_os_str().to_owned());
@@ -230,7 +241,7 @@ pub(in crate::git) fn buffer_hunks(
         Err(_) if entry.is_none() => return Ok(Vec::new()),
         Err(error) => return Err(error),
     };
-    compare_buffer(&snapshot.root, &before, buffer)
+    compare_buffer(&before, buffer)
 }
 
 #[cfg(test)]

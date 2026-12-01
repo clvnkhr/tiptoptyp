@@ -1,5 +1,6 @@
 //! One synchronized scroll surface with a live editable current document.
-use super::document_diff::{DocumentDiff, Pair};
+use super::document_diff::DocumentDiff;
+use crate::git::line_diff::Pair;
 use crate::{
     app::{code_editor, icons},
     settings::AppSettings,

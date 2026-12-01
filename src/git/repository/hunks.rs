@@ -134,15 +134,9 @@ fn overlaps(a: &Range<usize>, b: &Range<usize>) -> bool {
     }
 }
 
-fn selected_index(
-    root: &Path,
-    head: &str,
-    index: &str,
-    selected: Edit,
-    stage: bool,
-) -> Result<String, String> {
+fn selected_index(head: &str, index: &str, selected: Edit, stage: bool) -> Result<String, String> {
     let mut edits = Vec::new();
-    for hunk in compare_buffer_context(root, head.as_bytes(), index, 0)? {
+    for hunk in compare_buffer_context(head.as_bytes(), index, 0)? {
         let existing = edit(&hunk)?;
         if overlaps(&existing.old, &selected.old) {
             if existing.old.start < selected.old.start || existing.old.end > selected.old.end {
@@ -247,23 +241,17 @@ fn change_index_locked(
     let index_source =
         std::str::from_utf8(index.as_deref().unwrap_or_default()).map_err(|e| e.to_string())?;
     // Validate against current HEAD, not just the buffer's line coordinates.
-    if !compare_buffer(&snapshot.root, head.as_bytes(), source)?
+    if !compare_buffer(head.as_bytes(), source)?
         .iter()
         .any(|candidate| candidate.text == hunk.text)
     {
         return Err("The Git baseline changed; reopen the hunk".into());
     }
-    let desired = selected_index(
-        &snapshot.root,
-        head,
-        index_source,
-        edit(hunk)?,
-        action == Action::Stage,
-    )?;
+    let desired = selected_index(head, index_source, edit(hunk)?, action == Action::Stage)?;
     if desired == index_source {
         return Ok("This hunk already has the requested staging state".into());
     }
-    let hunks = compare_buffer(&snapshot.root, index_source.as_bytes(), &desired)?;
+    let hunks = compare_buffer(index_source.as_bytes(), &desired)?;
     let old_path = if index.is_none() {
         "/dev/null".to_owned()
     } else {
@@ -340,10 +328,10 @@ mod tests {
         fs::write(root.join("notes.typ"), "panel change\n").unwrap();
         let first = original.replace("line 2\n", "first window\n");
         let second = original.replace("line 35\n", "second window\n");
-        let first_hunk = compare_buffer(root, original.as_bytes(), &first)
+        let first_hunk = compare_buffer(original.as_bytes(), &first)
             .unwrap()
             .remove(0);
-        let second_hunk = compare_buffer(root, original.as_bytes(), &second)
+        let second_hunk = compare_buffer(original.as_bytes(), &second)
             .unwrap()
             .remove(0);
         let barrier = Barrier::new(4);
@@ -388,7 +376,7 @@ mod tests {
         super::super::tests::initialize(root, original);
         let path = root.join("main.typ");
         let buffer = original.replace("two", "buffer");
-        let hunk = compare_buffer(root, original.as_bytes(), &buffer)
+        let hunk = compare_buffer(original.as_bytes(), &buffer)
             .unwrap()
             .remove(0);
         with_repository_transaction(root, |root| {
@@ -420,9 +408,7 @@ mod tests {
         let root = repository.path();
         super::super::tests::initialize(root, "original\n");
         let path = root.join("main.typ");
-        let hunk = compare_buffer(root, b"original\n", "buffer\n")
-            .unwrap()
-            .remove(0);
+        let hunk = compare_buffer(b"original\n", "buffer\n").unwrap().remove(0);
         let original_index = run(root, &args(&["ls-files", "--stage"])).unwrap();
         for action in [Action::Revert, Action::Next, Action::Previous] {
             assert!(change_index(root, &path, "buffer\n", &hunk, action).is_err());
@@ -468,7 +454,7 @@ mod tests {
         fs::write(&path, &staged).unwrap();
         run(root.path(), &args(&["add", "main.typ"])).unwrap();
         let buffer = staged.replace("staged\nline 3", "buffer\nline 3");
-        let hunks = compare_buffer(root.path(), original.as_bytes(), &buffer).unwrap();
+        let hunks = compare_buffer(original.as_bytes(), &buffer).unwrap();
         assert_eq!(hunks.len(), 2);
         change_index(root.path(), &path, &buffer, &hunks[0], Action::Stage).unwrap();
         assert_eq!(
@@ -489,7 +475,6 @@ mod tests {
 
     #[test]
     fn revert_round_trips_unicode_empty_files_crlf_and_missing_newline() {
-        let root = tempfile::tempdir().unwrap();
         for (before, after) in [
             ("", "α"),
             ("α", ""),
@@ -497,7 +482,7 @@ mod tests {
             ("a\nb", "a\nb\n"),
             ("a\nb\n", "a\nb"),
         ] {
-            let hunks = compare_buffer(root.path(), before.as_bytes(), after).unwrap();
+            let hunks = compare_buffer(before.as_bytes(), after).unwrap();
             assert_eq!(hunks.len(), 1);
             assert_eq!(revert(after, &hunks[0]).unwrap(), before);
             if !after.is_empty() {
@@ -527,7 +512,7 @@ mod tests {
         let path = root.path().join("α \"draft\"\t.typ");
         fs::write(&path, "saved").unwrap();
         let buffer = "unsaved\nα";
-        let hunk = compare_buffer(root.path(), b"", buffer).unwrap().remove(0);
+        let hunk = compare_buffer(b"", buffer).unwrap().remove(0);
         change_index(root.path(), &path, buffer, &hunk, Action::Stage).unwrap();
         let object = format!(":{}", path.file_name().unwrap().to_str().unwrap());
         assert_eq!(
@@ -553,7 +538,7 @@ mod tests {
         let source = "#!/bin/sh\nexit 0\n";
         fs::write(&path, source).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
-        let hunk = compare_buffer(root.path(), b"", source).unwrap().remove(0);
+        let hunk = compare_buffer(b"", source).unwrap().remove(0);
         change_index(root.path(), &path, source, &hunk, Action::Stage).unwrap();
         assert!(
             run(root.path(), &args(&["ls-files", "--stage"]))
@@ -570,7 +555,7 @@ mod tests {
         super::super::tests::initialize(root.path(), before);
         let path = root.path().join("main.typ");
         let buffer = before.replace("two", "changed");
-        let hunk = compare_buffer(root.path(), before.as_bytes(), &buffer)
+        let hunk = compare_buffer(before.as_bytes(), &buffer)
             .unwrap()
             .remove(0);
         let staged = "one\ncombined\nfour\n";
@@ -602,7 +587,6 @@ mod tests {
             document::{DocumentKind, WindowSessionId},
             text::{AppliedTextEdits, ScalarOffset},
         };
-        let root = tempfile::tempdir().unwrap();
         let before = "#import \"@preview/mitex:0.2.7\": mi, mitex\n#mitex(`\\alpha`)\n";
         let mut document = Document::new(
             WindowSessionId::new(4),
@@ -612,9 +596,7 @@ mod tests {
         document.enable(Config::default()).unwrap();
         document.edit(0usize, |source| *source = source.replace("alpha", "beta"));
         let after = document.canonical_snapshot().unwrap().source().to_owned();
-        let hunk = compare_buffer(root.path(), before.as_bytes(), &after)
-            .unwrap()
-            .remove(0);
+        let hunk = compare_buffer(before.as_bytes(), &after).unwrap().remove(0);
         let text = revert(document.canonical_snapshot().unwrap().source(), &hunk).unwrap();
         let edit = document
             .project_canonical_change(

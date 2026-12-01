@@ -693,7 +693,21 @@ pub(super) fn show_panel(ui: &mut egui::Ui, input: Input<'_>, cache: &mut Cache)
                             ),
                         ] {
                             let restores = matches!(operation, Operation::Pull);
-                            if action_button(ui, !input.dirty && (!restores || !input.snapshot.managed_overleaf), label, input.toolbar_style)
+                            let enabled = !input.dirty && (!restores || !input.snapshot.managed_overleaf);
+                            let ahead = matches!(operation, Operation::Push).then(|| input.snapshot.ahead()).unwrap_or(0);
+                            let response = if ahead > 0 && enabled {
+                                ui.scope(|ui| {
+                                    let accent = theme::palette(ui.ctx()).accent;
+                                    let visuals = ui.visuals_mut();
+                                    visuals.selection.bg_fill = accent;
+                                    visuals.selection.stroke.color = if accent.intensity() > 0.5 { egui::Color32::BLACK } else { egui::Color32::WHITE };
+                                    action_button_styled(ui, enabled, label, input.toolbar_style, true)
+                                }).inner
+                            } else {
+                                action_button(ui, enabled, label, input.toolbar_style)
+                            };
+                            let hint = if ahead > 0 { format!("{hint} {ahead} local commit(s) ahead.") } else { hint.into() };
+                            if response
                                 .on_hover_text(hint)
                                 .on_disabled_hover_text(if restores && input.snapshot.managed_overleaf { "Overleaf manages file updates in this workspace. Git can commit and push saved copies." } else { "Save editor changes before running this Git operation." })
                                 .clicked()
@@ -1126,6 +1140,16 @@ fn action_button(
     label: &str,
     style: crate::settings::ToolbarStyle,
 ) -> egui::Response {
+    action_button_styled(ui, enabled, label, style, false)
+}
+
+fn action_button_styled(
+    ui: &mut egui::Ui,
+    enabled: bool,
+    label: &str,
+    style: crate::settings::ToolbarStyle,
+    selected: bool,
+) -> egui::Response {
     use crate::app::icons::{self, UiIcon};
     let icon = match label {
         "Push" => UiIcon::Push,
@@ -1138,7 +1162,7 @@ fn action_button(
         "Diff" | "Staged diff" => UiIcon::Diff,
         _ => UiIcon::Commit,
     };
-    let response = icons::toolbar_button(ui, enabled, false, icon, label, style, false);
+    let response = icons::toolbar_button(ui, enabled, selected, icon, label, style, false);
     #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
     if let Some(id) = match label {
         "Stage all" => Some("git.stage_all"),

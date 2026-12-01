@@ -665,7 +665,7 @@ fn map_canonical_cursors(
             };
             let old_starts = starts(&old);
             let new_starts = starts(&new);
-            let pairs = crate::git::editor::document_diff::align_line_slices(&old, &new, |a, b| {
+            let pairs = crate::git::line_diff::align_line_slices(&old, &new, |a, b| {
                 cursor_line_body(a) == cursor_line_body(b)
             });
             let (mut old_line, mut new_line, mut row) = (0, 0, 0);

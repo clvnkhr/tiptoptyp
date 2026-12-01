@@ -154,7 +154,7 @@ impl Review {
 /// Retain every changed row and everything between the first and last change;
 /// only outside unchanged lines can be omitted. This runs once per proposal.
 fn review_diff(before: &str, after: &str) -> DocumentDiff {
-    let pairs = crate::git::editor::document_diff::align_lines(before, after);
+    let pairs = crate::git::line_diff::align_lines(before, after);
     let Some(first) = pairs.iter().position(|pair| pair.changed) else {
         return DocumentDiff::new(before.into(), after);
     };

@@ -1,6 +1,7 @@
 //! Basic Git operations. Commands run off the UI thread, with literal paths
 //! and no terminal prompts; every result carries its originating workspace.
 pub(crate) mod editor;
+pub(crate) mod line_diff;
 use crate::settings::GitDiffStyle;
 use crate::worker::{ExclusiveJob, LatestJobPoll};
 use eframe::egui;
@@ -666,6 +667,7 @@ impl GitPanel {
                     .into(),
                 initialized: true,
                 managed_overleaf: false,
+                untracked_commits: 0,
             },
             message: "Status refreshed".into(),
             commit_message: "Update the evaluation results".into(),
