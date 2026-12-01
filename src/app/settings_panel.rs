@@ -2710,6 +2710,7 @@ fn show_tex_preferences(
     _app_settings: &AppSettings,
 ) -> bool {
     use crate::tex::settings::{BuildDriver, BuildEngine, Formatter};
+    use crate::tool_reference::ReferenceId;
     let mut clear_cache = false;
     ui.checkbox(&mut settings.build_enabled, "Build TeX documents");
     ui.horizontal_wrapped(|ui| {
@@ -2769,11 +2770,9 @@ fn show_tex_preferences(
                 ui.add(egui::TextEdit::singleline(&mut settings.system_command.environment).desired_width(f32::INFINITY)); ui.end_row();
                 ui.label("Working directory");
                 ui.add(egui::TextEdit::singleline(&mut settings.system_command.directory).desired_width(f32::INFINITY)); ui.end_row();
-                for (name, tool) in [("latexmk", &mut settings.latexmk), ("BibTeX", &mut settings.bibtex), ("Biber", &mut settings.biber)] {
+                for (name, id, tool) in [("latexmk", ReferenceId::Latexmk, &mut settings.latexmk), ("BibTeX", ReferenceId::Bibtex, &mut settings.bibtex)] {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(format!("{name} executable"));
-                        let id = match name { "latexmk" => crate::tool_reference::ReferenceId::Latexmk,
-                            "BibTeX" => crate::tool_reference::ReferenceId::Bibtex, _ => crate::tool_reference::ReferenceId::Biber };
                         super::tool_reference::controls(ui, id, false, _app_settings);
                     });
                     ui.add(egui::TextEdit::singleline(&mut tool.executable).hint_text("Automatic discovery").desired_width(f32::INFINITY)); ui.end_row();
@@ -2784,9 +2783,38 @@ fn show_tex_preferences(
             ui.weak("Arguments use shell-style quotes without evaluating shell commands. Bibliography tools inherit the build environment. The app owns watching and private output paths.");
         });
     }
-    if !system {
-        ui.weak("Tectonic manages its own TeX/BibTeX passes; Biber requires a system engine with latexmk.");
-    }
+    ui.collapsing("Biber options", |ui| {
+        egui::Grid::new("biber-options")
+            .num_columns(2)
+            .show(ui, |ui| {
+                let label = ui
+                    .horizontal_wrapped(|ui| {
+                        let label = ui.label("Biber executable");
+                        super::tool_reference::controls(
+                            ui,
+                            ReferenceId::Biber,
+                            false,
+                            _app_settings,
+                        );
+                        label
+                    })
+                    .inner;
+                ui.add(
+                    egui::TextEdit::singleline(&mut settings.biber.executable)
+                        .hint_text("Automatic discovery")
+                        .desired_width(f32::INFINITY),
+                )
+                .labelled_by(label.id);
+                ui.end_row();
+                let label = ui.label("Biber arguments");
+                ui.add(
+                    egui::TextEdit::singleline(&mut settings.biber.arguments)
+                        .desired_width(f32::INFINITY),
+                )
+                .labelled_by(label.id);
+                ui.end_row();
+            });
+    });
     ui.add_enabled_ui(!system, |ui| {
         ui.checkbox(&mut settings.only_cached, "Use cached TeX packages only");
     });
@@ -3866,7 +3894,7 @@ mod tests {
     #[test]
     fn compiler_engine_driver_and_bibliography_controls_preserve_independent_choices() {
         use crate::tex::settings::{BuildDriver, BuildEngine, TexSettings};
-        use egui_kittest::kittest::NodeT as _;
+        use egui_kittest::kittest::{NodeT as _, by};
         let mut tools = crate::tex::tools::TexTools::resolve(&TexSettings::default());
         tools.latexmk = Some("/test/latexmk".into());
         tools.biber = Some("/test/biber".into());
@@ -3900,6 +3928,12 @@ mod tests {
             initial,
             "Tectonic cannot change system-only choices"
         );
+        harness.get_by_label("Biber options").click();
+        harness.run_steps(6);
+        for label in ["Biber executable", "Biber arguments"] {
+            let field = harness.get(by().label(label).role(egui::accesskit::Role::TextInput));
+            assert!(!field.accesskit_node().is_disabled(), "{label}");
+        }
         harness.get_by_label("pdfLaTeX").click();
         harness.run();
         assert_eq!(harness.state().build_engine, BuildEngine::PdfLatex);

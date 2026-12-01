@@ -462,9 +462,11 @@ for the active bibliography and current lint setting.
 
 ### Biber recovery
 
-`src/compiler/tex.rs` owns the attempt and its retry allowance inside one
-compiler session. A control-file version mismatch can switch to compatible
-installed TeX and a detected interrupted Biber extraction can start with a
-private cache. A retry gets new private output paths and shares the original
-deadline. Build status reports the effective compiler and diagnostics while
-Activity retains both attempts' logs.
+`src/compiler/tex.rs` resolves the engine before the build starts and owns its
+finite retry budget. On a Biber protocol mismatch, Tectonic can retry once with
+the matching BibLaTeX package from the selected Biber installation. After a
+successful PDF, later requests for the same project and command can reuse the
+matching package. The copy lives in each request's private mirror. An interrupted
+Biber run can retry once with a fresh private extraction cache. Both retries keep
+the engine and original deadline and write to fresh output locations. Activity
+retains the attempt logs.

@@ -26,7 +26,21 @@ below the project's `.tiptoptyp`, along with the child process and its logs.
 The entry buffer and dirty open TeX buffers overlay their on-disk sources in the
 private mirror; other included files remain disk-backed. Relative paths retain project layout. Build
 outputs must never overwrite the user's PDF, source or auxiliary files.
-Tectonic manages its own TeX/BibTeX reruns. System pdfLaTeX, XeLaTeX and LuaLaTeX engines default to finite latexmk builds, which choose BibTeX/Biber from the generated auxiliary files and rerun the engine until references settle. Settings beside the compiler choices expose the latexmk/direct driver, bibliography toggle and a background Biber cache reset. Direct mode retains the basic two/three-pass loop without bibliography automation. The editable latexmk default `-bibtex-cond` preserves a supplied `.bbl` when its source `.bib` is unavailable. The app owns watching, cancellation, source overlays and private output paths; latexmk never runs a persistent viewer/watcher. A cache reset and active system builds exclude one another across editor windows; reset removes only the verified Biber PAR cache leaf, never its parent or TeX installation.
+Tectonic drives its own TeX and BibTeX passes and invokes the selected external
+Biber when BibLaTeX requests it. If Biber needs a different control-file version,
+the adapter can use the matching BibLaTeX files from Biber's TeX Live installation.
+It places those files in the private mirror, gives project-local files precedence,
+and honors an explicit Tectonic `--bundle` or `--format` choice. The compiler
+stays Tectonic through every pass. If the adapter cannot find a matching pair,
+Problems reports the versions and the Biber settings location.
+
+System pdfLaTeX, XeLaTeX and LuaLaTeX engines default to finite latexmk builds.
+Latexmk chooses BibTeX or Biber from the generated auxiliary files and reruns the
+selected engine until references settle. Direct mode runs two or three basic TeX
+passes. The editable `-bibtex-cond` default preserves a supplied `.bbl` when its
+source `.bib` is unavailable. The app owns watching, cancellation, source overlays
+and private output paths. Active TeX builds exclude Biber cache reset across editor
+windows. Reset removes only the verified Biber PAR cache leaf.
 Shell escape is disabled. Package downloads are allowed by default, with an
 independent cached-packages-only setting. Private outputs live until the build
 session is retired, and canonical PDF bytes are snapshotted before cleanup.
@@ -93,7 +107,7 @@ and [TeXShop's program/BIB directives](https://pages.uoregon.edu/koch/texshop/ch
 | --- | --- |
 | `% !TeX root = ../main.tex` | Compile the root document, resolving each relative path from the declaring file. Chains are bounded and cycles/missing files are errors. Root files must stay inside the workspace. |
 | `% !TeX program = xelatex` | Choose `tectonic`, `pdflatex`, `xelatex` or `lualatex` for this build. `TS-program` is supported; known `latexmk` engine names select the corresponding finite driver. |
-| `% !BIB program = biber` | Select BibTeX or Biber for the bibliography build. System engines use latexmk. Tectonic can use installed Biber and retry with an installed TeX distribution if the BibLaTeX control-file versions differ. |
+| `% !BIB program = biber` | Select the bibliography tool for system latexmk builds and require Biber availability for Tectonic. Use `backend=biber` in BibLaTeX to request Biber during a Tectonic build. |
 | `% !TeX encoding = UTF-8` | Validate the UTF-8 declaration. Legacy encodings require explicit encoding import and updating the declaration; comments do not silently transcode source or saved files. |
 | `% !TeX spellcheck = en_GB` | Select the local writing language; underscore and hyphen locale forms are accepted. `none` disables Harper and LTeX+ for this TeX document, preserving Unicode and compiler checks. LTeX+'s explicit language override still wins when following document language is disabled. |
 

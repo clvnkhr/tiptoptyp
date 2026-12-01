@@ -128,7 +128,12 @@ Tectonic progress output defaults to minimal, with plain text logs. The root opt
 defaults off; those messages remain in raw build output. Overfull boxes and compiler
 failures remain visible. External latexmk defaults to `-quiet -bibtex-cond` and
 BibTeX to `-terse`; final TeX and bibliography logs still supply Problems diagnostics.
-Biber arguments stay empty. These external tools are discovered from the TeX installation.
+**Tools → TeX tools → Biber options** sets the executable and arguments for
+Tectonic and latexmk. An empty executable uses automatic discovery. Tectonic's
+default bundle supplies BibLaTeX 3.17, which pairs with Biber 2.17. When a newer
+Biber comes from TeX Live, Tectonic can use the matching installed BibLaTeX
+package. For example, Biber 2.20 pairs with BibLaTeX 3.20. Custom Tectonic bundles
+set with `--bundle` use their own package versions.
 
 Under Tinymist, **Tinymist configuration (JSON)** exposes formatter choice,
 width, indentation, prose wrapping, input variables, lint policy and export policy.

@@ -242,7 +242,7 @@ fn effective_options<'a>(
         && settings.build_engine == BuildEngine::Tectonic
         && context.tools.biber.is_none()
     {
-        return Err("Biber was requested by this document. Install Biber or select its executable in Settings → Tools.".into());
+        return Err("This document requests Biber. Install it or select its executable under Settings → Tools → TeX tools → Biber options.".into());
     }
     if directives.bibliography.is_some() && settings.build_engine != BuildEngine::Tectonic {
         settings.build_driver = BuildDriver::Latexmk;

@@ -1,11 +1,13 @@
 //! Finite TeX builds; the shared compiler owns publication and PDF inspection.
 use super::{CompileRequest, EngineEvent, EngineResult};
+mod biblatex;
 pub(crate) mod magic;
 use crate::{
     diagnostics::{
         Diagnostic, DiagnosticLocation, DiagnosticReport, DiagnosticSeverity, DiagnosticSource,
     },
     private_workspace::{PrivateSourceMirror, PrivateWorkspace},
+    tex::tools::SystemProgram,
 };
 use std::{
     fs::{self, File},
@@ -80,8 +82,9 @@ struct Session {
     started: Instant,
     command: Command,
     execution: Execution,
-    recovery: Recovery,
     previous_log: String,
+    biblatex: Option<MatchedBiblatex>,
+    biber_cache: Option<PathBuf>,
     engine: crate::tex::settings::BuildEngine,
     synctex: bool,
     show_underfull_box_warnings: bool,
@@ -89,6 +92,7 @@ struct Session {
 
 pub(super) struct Backend {
     state: BuildState,
+    biblatex: Option<MatchedBiblatex>,
 }
 
 /// Admission owns the process before its one Started notification is emitted.
@@ -109,29 +113,29 @@ enum DirectPass {
 /// Tectonic and latexmk own their dependency graph. A direct engine has an
 /// explicit finite pass budget rather than a counter valid only below three.
 enum Execution {
-    Tectonic,
-    Latexmk,
+    Tectonic(Box<BiberRetry>),
+    Latexmk(Option<Box<BiberRetry>>),
     Direct(DirectPass),
 }
 
-enum Recovery {
-    Tectonic { compatible: Option<Box<TexOptions>> },
-    Latexmk(Box<TexOptions>),
-    Exhausted,
+struct BiberRetry {
+    options: TexOptions,
+    biber: Option<SystemProgram>,
 }
 
-fn biber_version_mismatch(log: &str) -> bool {
-    log.lines().any(|line| {
-        line.contains("Found biblatex control file version") && line.contains("expected version")
-    })
+#[derive(Clone)]
+struct MatchedBiblatex {
+    package: biblatex::Package,
+    root: PathBuf,
+    executable: PathBuf,
+    command: Arc<crate::tool_command::CommandCustomization>,
 }
 
-fn biber_interrupted(log: &str, bibliography: &str) -> bool {
-    log.lines()
-        .any(|line| line.starts_with("Latexmk: Error return from 'biber "))
-        && bibliography.contains("This is Biber")
-        && !bibliography.contains("ERROR - ")
-        && !bibliography.contains("Output to ")
+fn biber_interrupted(bibliography: &str) -> bool {
+    bibliography.contains("Can't locate PAR.pm in @INC")
+        || bibliography.contains("This is Biber")
+            && !bibliography.contains("ERROR - ")
+            && !bibliography.contains("Output to ")
 }
 
 impl Execution {
@@ -155,6 +159,7 @@ impl Backend {
     pub(super) fn new() -> Self {
         Self {
             state: BuildState::Idle,
+            biblatex: None,
         }
     }
     pub(super) fn is_running(&self) -> bool {
@@ -167,7 +172,7 @@ impl Backend {
     ) -> Result<(), String> {
         self.state = BuildState::Idle;
         self.state = BuildState::Admitted(
-            Session::start(request, options)
+            Session::start(request, options, self.biblatex.as_ref())
                 .map_err(|e| format!("Could not start TeX build: {e}"))?,
         );
         Ok(())
@@ -240,15 +245,9 @@ impl Backend {
         let mut recovery_failure = None;
         if status.as_ref().is_ok_and(|status| !status.success()) {
             let console = read_limited(&session.log, MAX_LOG).unwrap_or_default();
-            match session.recover(&console) {
-                Ok(Some(info)) => {
-                    return vec![EngineResult {
-                        revision: session.revision,
-                        elapsed: session.started.elapsed(),
-                        event: EngineEvent::TexResolved(info),
-                    }];
-                }
-                Ok(None) => {}
+            match session.retry_biber(&console) {
+                Ok(true) => return Vec::new(),
+                Ok(false) => {}
                 Err(error) => recovery_failure = Some(error.to_string()),
             }
         }
@@ -257,7 +256,8 @@ impl Backend {
             unreachable!()
         };
         let console = read_limited(&session.log, MAX_LOG).unwrap_or_default();
-        let latexmk = matches!(session.execution, Execution::Latexmk);
+        let latexmk = matches!(session.execution, Execution::Latexmk(_));
+        let tectonic = matches!(session.execution, Execution::Tectonic(_));
         let final_log = latexmk
             .then(|| read_limited(&session.pdf.with_extension("log"), MAX_LOG).ok())
             .flatten();
@@ -266,6 +266,25 @@ impl Backend {
             session.mirror.path(),
             &session.source,
         );
+        let bibliography_log = if latexmk || tectonic {
+            read_limited(&session.pdf.with_extension("blg"), MAX_LOG).unwrap_or_default()
+        } else {
+            String::new()
+        };
+        if latexmk {
+            report
+                .diagnostics
+                .extend(bibliography_diagnostics(&bibliography_log));
+        } else if tectonic {
+            let mut bibliography =
+                tectonic_bibliography_diagnostics(if bibliography_log.is_empty() {
+                    &console
+                } else {
+                    &bibliography_log
+                });
+            bibliography.append(&mut report.diagnostics);
+            report.diagnostics = bibliography;
+        }
         report.raw = session.previous_log;
         if report.raw.is_empty() {
             report.raw = console;
@@ -275,26 +294,16 @@ impl Backend {
         if let Some(log) = final_log.as_deref() {
             append_raw_log(&mut report.raw, "Final TeX log", log);
         }
-        if latexmk {
-            let bibliography =
-                read_limited(&session.pdf.with_extension("blg"), MAX_LOG).unwrap_or_default();
-            report
-                .diagnostics
-                .extend(bibliography_diagnostics(&bibliography));
-            append_raw_log(&mut report.raw, "Bibliography log", &bibliography);
-        } else if report.raw.contains("Running external tool biber") {
-            let mut bibliography = bibliography_diagnostics(&report.raw);
-            if biber_version_mismatch(&report.raw)
-                && let Some(error) = bibliography
-                    .iter_mut()
-                    .find(|d| d.severity == DiagnosticSeverity::Error)
-            {
-                error.message.push_str(
-                    " Select a matching Biber executable, or use a system TeX engine with latexmk.",
-                );
-            }
-            bibliography.append(&mut report.diagnostics);
-            report.diagnostics = bibliography;
+        append_raw_log(&mut report.raw, "Bibliography log", &bibliography_log);
+        if let Some(biblatex) = &session.biblatex {
+            append_raw_log(
+                &mut report.raw,
+                "BibLaTeX",
+                &format!(
+                    "{} from Biber's TeX Live installation",
+                    biblatex.package.version()
+                ),
+            );
         }
         report.diagnostics.retain(|diagnostic| {
             compiler_diagnostic_visible(diagnostic, session.show_underfull_box_warnings)
@@ -325,32 +334,37 @@ impl Backend {
         }
         let event = match status {
             Ok(status) if status.success() => match read_pdf(&session.pdf) {
-                Ok(pdf) => EngineEvent::Pdf {
-                    synctex: session
-                        .synctex
-                        .then(|| {
-                            [true, false].into_iter().find_map(|compressed| {
-                                let path = session.pdf.with_extension(if compressed {
-                                    "synctex.gz"
-                                } else {
-                                    "synctex"
-                                });
-                                let metadata = fs::metadata(&path).ok()?;
-                                if metadata.len() > 64 * 1024 * 1024 {
-                                    return None;
-                                }
-                                Some(Arc::new(crate::synctex::Artifact {
-                                    data: fs::read(path).ok()?.into(),
-                                    compressed,
-                                    root: session.root.clone(),
-                                    mirror: session.mirror.mirror_root().to_owned(),
-                                }))
+                Ok(pdf) => {
+                    if let Some(biblatex) = session.biblatex {
+                        self.biblatex = Some(biblatex);
+                    }
+                    EngineEvent::Pdf {
+                        synctex: session
+                            .synctex
+                            .then(|| {
+                                [true, false].into_iter().find_map(|compressed| {
+                                    let path = session.pdf.with_extension(if compressed {
+                                        "synctex.gz"
+                                    } else {
+                                        "synctex"
+                                    });
+                                    let metadata = fs::metadata(&path).ok()?;
+                                    if metadata.len() > 64 * 1024 * 1024 {
+                                        return None;
+                                    }
+                                    Some(Arc::new(crate::synctex::Artifact {
+                                        data: fs::read(path).ok()?.into(),
+                                        compressed,
+                                        root: session.root.clone(),
+                                        mirror: session.mirror.mirror_root().to_owned(),
+                                    }))
+                                })
                             })
-                        })
-                        .flatten(),
-                    pdf,
-                    diagnostics: report,
-                },
+                            .flatten(),
+                        pdf,
+                        diagnostics: report,
+                    }
+                }
                 Err(error) => EngineEvent::Failed(DiagnosticReport::error(error)),
             },
             status => {
@@ -401,7 +415,11 @@ impl Backend {
     }
 }
 impl Session {
-    fn start(request: &CompileRequest, options: &TexOptions) -> std::io::Result<Self> {
+    fn start(
+        request: &CompileRequest,
+        options: &TexOptions,
+        matched_biblatex: Option<&MatchedBiblatex>,
+    ) -> std::io::Result<Self> {
         let context = options.magic.as_deref();
         let prepared = magic::prepare(request, options).map_err(std::io::Error::other)?;
         let request = prepared.request.as_ref();
@@ -429,49 +447,36 @@ impl Session {
         let pdf = output
             .join(mirror.path().file_name().unwrap())
             .with_extension("pdf");
-        let biber = context.and_then(|context| {
-            context
-                .tools
-                .biber
-                .as_deref()
-                .map(|program| (program, context.settings.biber.arguments.as_str()))
+        let biber = context.filter(|_| !standard_engine).and_then(|context| {
+            context.tools.biber.clone().map(|program| SystemProgram {
+                program,
+                arguments: context.settings.biber.arguments.clone(),
+            })
         });
-        let (command, child, execution) =
-            launch(options, mirror.path(), &output, &log, biber, None)?;
-        let recovery = match execution {
-            Execution::Tectonic => Recovery::Tectonic {
-                compatible: context.and_then(|context| {
-                    use crate::tex::settings::{BuildDriver, BuildEngine};
-                    let engine = [
-                        BuildEngine::XeLatex,
-                        BuildEngine::LuaLatex,
-                        BuildEngine::PdfLatex,
-                    ]
-                    .into_iter()
-                    .find(|engine| context.tools.distribution(*engine).is_some())?;
-                    context.tools.latexmk.as_ref()?;
-                    context.tools.biber.as_ref()?;
-                    let mut settings = context.settings.clone();
-                    settings.build_engine = engine;
-                    settings.build_driver = BuildDriver::Latexmk;
-                    settings.bibliography_enabled = true;
-                    Some(Box::new(TexOptions::configured(&settings, &context.tools)))
-                }),
-            },
-            Execution::Latexmk => Recovery::Latexmk(Box::new(TexOptions {
-                magic: None,
-                ..options.clone()
-            })),
-            Execution::Direct(_) => Recovery::Exhausted,
+        let biblatex = match (matched_biblatex, biber.as_ref()) {
+            (Some(matched), Some(biber))
+                if matched.root == private.project_root()
+                    && matched.executable == options.executable
+                    && matched.command == options.command
+                    && matched
+                        .package
+                        .stage(&biber.program, mirror.path().parent().unwrap())? =>
+            {
+                Some(matched.clone())
+            }
+            _ => None,
         };
+        let (command, child, execution) =
+            launch(options, mirror.path(), &output, &log, biber.as_ref(), None)?;
         Ok(Self {
             entry: prepared.entry,
             redirected: prepared.redirected,
             child,
             command,
             execution,
-            recovery,
             previous_log: String::new(),
+            biblatex,
+            biber_cache: None,
             engine: options.engine,
             synctex: options.synctex,
             show_underfull_box_warnings: options.show_underfull_box_warnings,
@@ -486,54 +491,92 @@ impl Session {
         })
     }
 
-    fn recover(&mut self, console: &str) -> std::io::Result<Option<super::TexBuildInfo>> {
+    fn retry_biber(&mut self, console: &str) -> std::io::Result<bool> {
         if self.started.elapsed() >= BUILD_TIMEOUT {
-            return Ok(None);
+            return Ok(false);
         }
-        let reason = match &self.recovery {
-            Recovery::Tectonic {
-                compatible: Some(_),
-            } if biber_version_mismatch(console) => {
-                "Tectonic's BibLaTeX and Biber versions differ. Retrying with the installed TeX distribution."
-            }
-            Recovery::Latexmk(_)
-                if biber_interrupted(
-                    console,
-                    &read_limited(&self.pdf.with_extension("blg"), MAX_LOG).unwrap_or_default(),
-                ) =>
+        let (retry, package, bibliography) = match &self.execution {
+            Execution::Tectonic(retry)
+                if console.contains("the external tool exited with an error code") =>
             {
-                "Biber stopped before writing the bibliography. Retrying with a fresh extraction cache."
+                let mut package = None;
+                if self.biblatex.is_none()
+                    && let Some(biber) = &retry.biber
+                    && let Some(matching) = biblatex::Package::matching(&biber.program, console)
+                    && uses_default_tectonic_packages(&retry.options.command.arguments)
+                    && matching.stage(&biber.program, self.mirror.path().parent().unwrap())?
+                {
+                    package = Some(matching);
+                }
+                if package.is_none() && (self.biber_cache.is_some() || !biber_interrupted(console))
+                {
+                    return Ok(false);
+                }
+                (retry, package, String::new())
             }
-            _ => return Ok(None),
-        };
-        let options = match std::mem::replace(&mut self.recovery, Recovery::Exhausted) {
-            Recovery::Tectonic {
-                compatible: Some(options),
+            Execution::Latexmk(Some(retry))
+                if console
+                    .lines()
+                    .any(|line| line.starts_with("Latexmk: Error return from 'biber ")) =>
+            {
+                let bibliography =
+                    read_limited(&self.pdf.with_extension("blg"), MAX_LOG).unwrap_or_default();
+                if !biber_interrupted(&bibliography) {
+                    return Ok(false);
+                }
+                (retry, None, bibliography)
             }
-            | Recovery::Latexmk(options) => options,
-            _ => unreachable!(),
+            _ => return Ok(false),
         };
         let session = self.mirror.session_dir();
-        let output = session.join("retry-output");
-        let cache = session.join("retry-biber-cache");
+        let (output, log, cache) = if package.is_some() {
+            (
+                session.join("biblatex-output"),
+                session.join("biblatex-output.log"),
+                self.biber_cache.clone(),
+            )
+        } else {
+            (
+                session.join("retry-output"),
+                session.join("retry-output.log"),
+                Some(session.join("retry-biber-cache")),
+            )
+        };
         fs::create_dir(&output)?;
-        fs::create_dir(&cache)?;
-        let log = session.join("retry-output.log");
+        if let Some(cache) = &cache
+            && self.biber_cache.is_none()
+        {
+            fs::create_dir(cache)?;
+        }
         let (command, child, execution) = launch(
-            &options,
+            &retry.options,
             self.mirror.path(),
             &output,
             &log,
-            None,
-            Some(&cache),
+            retry.biber.as_ref(),
+            cache.as_deref(),
         )?;
-        self.previous_log = format!("{reason}\n");
-        append_raw_log(&mut self.previous_log, "First attempt", console);
-        let bibliography =
-            read_limited(&self.pdf.with_extension("blg"), MAX_LOG).unwrap_or_default();
+        let reason = if let Some(package) = package {
+            let message = format!(
+                "Retrying Tectonic with BibLaTeX {} from Biber's TeX Live installation.",
+                package.version()
+            );
+            self.biblatex = Some(MatchedBiblatex {
+                package,
+                root: self.root.clone(),
+                executable: retry.options.executable.clone(),
+                command: retry.options.command.clone(),
+            });
+            message
+        } else {
+            "Biber stopped before writing the bibliography. Retrying with a fresh extraction cache."
+                .into()
+        };
+        append_raw_log(&mut self.previous_log, "Build retry", &reason);
+        append_raw_log(&mut self.previous_log, "Previous attempt", console);
         append_raw_log(
             &mut self.previous_log,
-            "First bibliography log",
+            "Previous bibliography log",
             &bibliography,
         );
         self.pdf = output.join(self.pdf.file_name().unwrap());
@@ -541,12 +584,18 @@ impl Session {
         self.command = command;
         self.child = child;
         self.execution = execution;
-        self.engine = options.engine;
-        Ok(Some(super::TexBuildInfo {
-            entry: self.entry.clone(),
-            engine: self.engine,
-        }))
+        self.biber_cache = cache;
+        Ok(true)
     }
+}
+
+fn uses_default_tectonic_packages(arguments: &str) -> bool {
+    shlex::split(arguments).is_some_and(|arguments| {
+        !arguments.iter().any(|argument| {
+            let option = argument.split('=').next().unwrap_or(argument);
+            matches!(option, "--bundle" | "-b" | "--format" | "-f")
+        })
+    })
 }
 
 fn launch(
@@ -554,7 +603,7 @@ fn launch(
     entry: &Path,
     output: &Path,
     log: &Path,
-    biber: Option<(&Path, &str)>,
+    biber: Option<&SystemProgram>,
     isolated_cache: Option<&Path>,
 ) -> std::io::Result<(Command, crate::process::OwnedChild, Execution)> {
     let standard_engine = options.engine != crate::tex::settings::BuildEngine::Tectonic;
@@ -598,8 +647,8 @@ fn launch(
         options.command.apply(&mut command)?;
         command
     };
-    if let Some((program, arguments)) = biber.filter(|_| !standard_engine) {
-        configure_tectonic_biber(&mut command, output, program, arguments)?;
+    if let Some(biber) = biber.filter(|_| !standard_engine) {
+        configure_tectonic_biber(&mut command, output, &biber.program, &biber.arguments)?;
     }
     if standard_engine {
         let paths = options
@@ -631,15 +680,24 @@ fn launch(
         .stdout(logs.try_clone()?)
         .stderr(logs);
     let child = crate::process::OwnedChild::spawn(&mut command)?;
+    let retry = || {
+        Box::new(BiberRetry {
+            options: TexOptions {
+                magic: None,
+                ..options.clone()
+            },
+            biber: biber.cloned(),
+        })
+    };
     Ok((
         command,
         child,
         if latexmk {
-            Execution::Latexmk
+            Execution::Latexmk(isolated_cache.is_none().then(retry))
         } else if standard_engine {
             Execution::Direct(DirectPass::First)
         } else {
-            Execution::Tectonic
+            Execution::Tectonic(retry())
         },
     ))
 }
@@ -650,8 +708,18 @@ fn configure_tectonic_biber(
     program: &Path,
     arguments: &str,
 ) -> std::io::Result<()> {
+    let directory = program
+        .parent()
+        .ok_or_else(|| std::io::Error::other("Biber has no tool directory"))?;
     #[cfg(unix)]
-    let bin = {
+    let bin = if program.file_name().is_some_and(|name| name == "biber")
+        && arguments.trim().is_empty()
+        && crate::toolchain::is_executable(program)
+    {
+        // PAR-packaged Biber needs to find its own archive by name during
+        // extraction. Resolve the real executable directly whenever possible.
+        directory.to_owned()
+    } else {
         use std::os::unix::fs::PermissionsExt;
         let invalid = std::io::Error::other;
         let program = program
@@ -668,22 +736,26 @@ fn configure_tectonic_biber(
         let invocation =
             shlex::try_join(std::iter::once(program).chain(arguments.iter().map(String::as_str)))
                 .map_err(std::io::Error::other)?;
-        let bin = output.parent().unwrap().join("biber-bin");
+        let directory = directory
+            .to_str()
+            .ok_or_else(|| invalid("Biber directory must be Unicode"))?;
+        let directory = shlex::try_quote(directory).map_err(std::io::Error::other)?;
+        let bin = output.join("biber-bin");
         fs::create_dir(&bin)?;
         let launcher = bin.join("biber");
         // Tectonic invokes "biber" by name. This private launcher supplies
         // only the user's literal tool arguments and the received argv.
-        fs::write(&launcher, format!("#!/bin/sh\nexec {invocation} \"$@\"\n"))?;
+        fs::write(
+            &launcher,
+            format!("#!/bin/sh\nPATH={directory}:\"$PATH\" exec {invocation} \"$@\"\n"),
+        )?;
         fs::set_permissions(launcher, fs::Permissions::from_mode(0o700))?;
         bin
     };
     #[cfg(not(unix))]
     let bin = {
         let _ = (output, arguments);
-        program
-            .parent()
-            .ok_or_else(|| std::io::Error::other("Biber has no tool directory"))?
-            .to_owned()
+        directory.to_owned()
     };
     let path = command
         .get_envs()
@@ -821,7 +893,11 @@ fn compiler_diagnostic_visible(diagnostic: &Diagnostic, show_underfull: bool) ->
 }
 
 fn bibliography_diagnostics(log: &str) -> Vec<Diagnostic> {
-    let biber = log.contains("This is Biber") || log.lines().any(|line| line.contains(" INFO - "));
+    let biber = log.contains("This is Biber")
+        || log.contains("Running external tool biber")
+        || log
+            .lines()
+            .any(|line| line.contains(" INFO - ") || biblatex::mismatch(line).is_some());
     log.lines()
         .filter_map(|line| {
             let (severity, message) = if let Some((_, message)) = line.split_once("ERROR - ") {
@@ -831,7 +907,7 @@ fn bibliography_diagnostics(log: &str) -> Vec<Diagnostic> {
             } else {
                 (DiagnosticSeverity::Warning, line.strip_prefix("Warning--")?)
             };
-            Some(Diagnostic {
+            let mut diagnostic = Diagnostic {
                 correction: None,
                 provider: Some(if biber { "Biber" } else { "BibTeX" }.into()),
                 severity,
@@ -839,9 +915,60 @@ fn bibliography_diagnostics(log: &str) -> Vec<Diagnostic> {
                 location: None,
                 message: message.trim().into(),
                 details: Vec::new(),
-            })
+            };
+            if biber
+                && severity == DiagnosticSeverity::Error
+                && biblatex::mismatch(message).is_some()
+            {
+                describe_biber_mismatch(&mut diagnostic, log);
+            }
+            Some(diagnostic)
         })
         .collect()
+}
+
+fn tectonic_bibliography_diagnostics(log: &str) -> Vec<Diagnostic> {
+    if let Some(detail) = log
+        .lines()
+        .find(|line| line.contains("Can't locate PAR.pm in @INC"))
+    {
+        return vec![Diagnostic {
+            correction: None,
+            provider: Some("Biber".into()),
+            severity: DiagnosticSeverity::Error,
+            source: DiagnosticSource::Global,
+            location: None,
+            message: "Biber could not load its runtime. Clear Biber cache under Settings → Tools → TeX tools.".into(),
+            details: vec![detail.to_owned()],
+        }];
+    }
+    if log.contains("This is Biber")
+        || log.contains("Running external tool biber")
+        || log.lines().any(|line| biblatex::mismatch(line).is_some())
+    {
+        bibliography_diagnostics(log)
+    } else {
+        Vec::new()
+    }
+}
+
+fn describe_biber_mismatch(error: &mut Diagnostic, log: &str) {
+    let mut executable = "a compatible Biber executable";
+    if let Some((biber, biblatex)) = log.lines().find_map(|line| {
+        let versions = line.trim().strip_prefix("This means that your biber (")?;
+        let (biber, version) = versions.split_once(") and biblatex (")?;
+        let (biblatex, _) = version.split_once(')')?;
+        Some((biber, biblatex))
+    }) {
+        error.details.push(std::mem::take(&mut error.message));
+        error.message = format!("Biber {biber} and BibLaTeX {biblatex} are incompatible.");
+        if biblatex == "3.17" {
+            executable = "Biber 2.17";
+        }
+    }
+    error.message.push_str(&format!(
+        " Choose {executable} under Settings → Tools → TeX tools → Biber options."
+    ));
 }
 
 /// Tectonic's status layer emits `warning: file.tex:line: message`. Preserve
@@ -956,6 +1083,9 @@ mod tests {
 
     #[test]
     fn direct_engine_passes_are_finite_and_driver_owned_graphs_never_rerun() {
+        use crate::tex::{settings::TexSettings, tools::TexTools};
+        let settings = TexSettings::default();
+        let tectonic = TexOptions::configured(&settings, &TexTools::resolve(&settings));
         let mut execution = Execution::Direct(DirectPass::First);
         assert!(execution.needs_rerun_check());
         assert_eq!(execution.next_pass(""), Some(DirectPass::Second));
@@ -968,8 +1098,11 @@ mod tests {
             assert_eq!(execution.next_pass(log), Some(DirectPass::Final));
             for terminal in [
                 Execution::Direct(DirectPass::Final),
-                Execution::Tectonic,
-                Execution::Latexmk,
+                Execution::Tectonic(Box::new(BiberRetry {
+                    options: tectonic.clone(),
+                    biber: None,
+                })),
+                Execution::Latexmk(None),
             ] {
                 assert!(!terminal.needs_rerun_check());
                 assert_eq!(terminal.next_pass(log), None);
@@ -1145,16 +1278,23 @@ printf 'warning: main.draft.tex:1: fixture warning\n'
     }
     #[cfg(unix)]
     fn finish(backend: &mut Backend) -> (Arc<[u8]>, DiagnosticReport) {
+        finish_build(backend)
+            .unwrap_or_else(|report| panic!("{}\n{:?}", report.raw, report.diagnostics))
+    }
+    #[cfg(unix)]
+    fn finish_build(
+        backend: &mut Backend,
+    ) -> Result<(Arc<[u8]>, DiagnosticReport), DiagnosticReport> {
+        let engine = backend.session().unwrap().engine;
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {
             for result in backend.poll() {
                 match result.event {
                     EngineEvent::Pdf {
                         pdf, diagnostics, ..
-                    } => return (pdf, diagnostics),
-                    EngineEvent::Failed(report) => {
-                        panic!("{}\n{:?}", report.raw, report.diagnostics)
-                    }
+                    } => return Ok((pdf, diagnostics)),
+                    EngineEvent::Failed(report) => return Err(report),
+                    EngineEvent::TexResolved(info) => assert_eq!(info.engine, engine),
                     _ => {}
                 }
             }
@@ -1194,7 +1334,7 @@ printf '%s:1: fixture failure should map to original source\n' "$entry"
         backend.submit(&request, &options).unwrap();
         let session = backend.session().unwrap();
         assert!(
-            matches!(session.execution, Execution::Latexmk),
+            matches!(session.execution, Execution::Latexmk(_)),
             "latexmk reruns are not repeated by the adapter"
         );
         let private = session.mirror.session_dir().to_owned();
@@ -1297,7 +1437,132 @@ printf '%s:1: fixture failure should map to original source\n' "$entry"
     }
     #[cfg(unix)]
     #[test]
-    #[ignore = "requires cached Tectonic and an installed TeX distribution with Biber"]
+    fn tectonic_reuses_matching_biblatex_without_switching_engines() {
+        use crate::tex::{
+            settings::{BuildEngine, TexSettings},
+            tools::TexTools,
+        };
+        let root = tempfile::tempdir().unwrap();
+        let texlive = root.path().join("texlive");
+        let bin = texlive.join("bin/test-target");
+        let package = texlive.join("texmf-dist/tex/latex/biblatex");
+        fs::create_dir_all(&bin).unwrap();
+        fs::create_dir_all(package.join("bbx")).unwrap();
+        fs::write(
+            package.join("biblatex.sty"),
+            "\\def\\abx@version{3.20}\n\\def\\blx@bcfversion{3.11}\n",
+        )
+        .unwrap();
+        fs::write(package.join("bbx/standard.bbx"), "installed style").unwrap();
+        fs::write(root.path().join("standard.bbx"), "project style").unwrap();
+        let biber = executable(&bin, "biber", "printf 'INFO - This is Biber 2.20\\n'");
+        let tectonic = executable(
+            root.path(),
+            "tectonic",
+            r#"
+if [ -f cold-biber ]; then
+  case "${PAR_GLOBAL_TMPDIR:-}" in
+    */retry-biber-cache) test -d "$PAR_GLOBAL_TMPDIR" || exit 4 ;;
+    *)
+      printf 'error: the external tool exited with an error code\n'
+      printf "Can't locate PAR.pm in @INC\n"
+      exit 2
+      ;;
+  esac
+fi
+biber
+if [ -f biblatex.sty ] && grep -q '3.20' biblatex.sty; then
+  [ "$(cat standard.bbx)" = 'project style' ] || exit 3
+  while [ "$1" != --outdir ]; do shift; done
+  printf '%%PDF-1.7\n' > "$2/main.draft.pdf"
+else
+  printf 'error: the external tool exited with an error code\n'
+  printf 'ERROR - Error: Found biblatex control file version 3.8, expected version 3.11.\n'
+  printf 'This means that your biber (2.20) and biblatex (3.17) versions are incompatible.\n'
+  exit 2
+fi
+"#,
+        );
+        let latexmk = executable(root.path(), "latexmk", "exit 99");
+        let settings = TexSettings::default();
+        let mut tools = TexTools::resolve(&settings);
+        tools.set_distribution_for_test(BuildEngine::Tectonic, tectonic);
+        tools.set_distribution_for_test(BuildEngine::XeLatex, latexmk.clone());
+        tools.latexmk = Some(latexmk);
+        tools.biber = Some(biber);
+        let mut options = TexOptions::configured(&settings, &tools);
+        options.magic = Some(Arc::new(magic::MagicContext {
+            settings,
+            tools,
+            overlays: Vec::new(),
+        }));
+        let mut backend = Backend::new();
+        let source = "% !BIB program = biber\n";
+        for first_build in [true, false] {
+            backend
+                .submit(&system_request(root.path(), &options, source), &options)
+                .unwrap();
+            let (_, report) = finish(&mut backend);
+            assert_eq!(
+                report.raw.contains("Retrying Tectonic with BibLaTeX 3.20"),
+                first_build
+            );
+            assert!(report.diagnostics.is_empty(), "{report:?}");
+        }
+        assert!(!root.path().join("biblatex.sty").exists());
+        let mut cold_backend = Backend::new();
+        let cold_biber = root.path().join("cold-biber");
+        fs::write(&cold_biber, "require isolated cache").unwrap();
+        cold_backend
+            .submit(&system_request(root.path(), &options, source), &options)
+            .unwrap();
+        let (_, report) = finish(&mut cold_backend);
+        assert!(
+            report
+                .raw
+                .contains("Retrying with a fresh extraction cache")
+        );
+        assert!(report.raw.contains("Retrying Tectonic with BibLaTeX 3.20"));
+        assert!(report.diagnostics.is_empty(), "{report:?}");
+        fs::remove_file(cold_biber).unwrap();
+        let mut custom_bundle = options.clone();
+        Arc::make_mut(&mut custom_bundle.command)
+            .arguments
+            .push_str(" --bundle custom.ttb");
+        backend
+            .submit(
+                &system_request(root.path(), &custom_bundle, source),
+                &custom_bundle,
+            )
+            .unwrap();
+        let report = finish_build(&mut backend).unwrap_err();
+        assert!(
+            report.diagnostics.iter().any(|d| {
+                d.provider.as_deref() == Some("Biber")
+                    && d.message
+                        .contains("Biber 2.20 and BibLaTeX 3.17 are incompatible")
+                    && d.message.contains("Choose Biber 2.17")
+                    && d.details.iter().any(|detail| {
+                        detail.contains("control file version 3.8, expected version 3.11")
+                    })
+            }),
+            "{report:?}"
+        );
+        assert!(!report.raw.contains("Retrying Tectonic"));
+        fs::write(root.path().join("biblatex.sty"), "project's biblatex").unwrap();
+        backend
+            .submit(&system_request(root.path(), &options, source), &options)
+            .unwrap();
+        assert!(finish_build(&mut backend).is_err());
+        assert_eq!(
+            fs::read_to_string(root.path().join("biblatex.sty")).unwrap(),
+            "project's biblatex"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "requires cached Tectonic, TeX Live with Biber and pdftotext"]
     fn installed_tectonic_builds_the_biber_fixture() {
         use crate::tex::{settings::TexSettings, tools::TexTools};
         let root = tempfile::tempdir().unwrap();
@@ -1323,6 +1588,19 @@ printf '%s:1: fixture failure should map to original source\n' "$entry"
         let (pdf, report) = finish(&mut backend);
         assert!(pdf.starts_with(b"%PDF-"));
         assert!(report.raw.to_ascii_lowercase().contains("biber"));
+        let verification_pdf = root.path().join("verification.pdf");
+        fs::write(&verification_pdf, &pdf).unwrap();
+        let text = Command::new("pdftotext")
+            .arg(verification_pdf)
+            .arg("-")
+            .output()
+            .unwrap();
+        assert!(text.status.success());
+        let text = String::from_utf8(text.stdout).unwrap();
+        assert!(
+            text.contains("Ada Lovelace") && text.contains("Analytical Engine"),
+            "{text}"
+        );
         assert!(
             !report
                 .diagnostics
