@@ -54,6 +54,7 @@ pub(crate) enum ShortcutAction {
     Format,
     FormatTexCodeBlock,
     Autofix,
+    TexQuickFix,
     SyncPreview,
     Panel,
     MaximizePanel,
@@ -108,7 +109,7 @@ pub(crate) enum ShortcutAction {
 }
 
 impl ShortcutAction {
-    pub(crate) const ALL: [Self; 92] = [
+    pub(crate) const ALL: [Self; 93] = [
         Self::Settings,
         Self::CommandPalette,
         Self::New,
@@ -150,6 +151,7 @@ impl ShortcutAction {
         Self::Format,
         Self::FormatTexCodeBlock,
         Self::Autofix,
+        Self::TexQuickFix,
         Self::SyncPreview,
         Self::Panel,
         Self::MaximizePanel,
@@ -246,6 +248,7 @@ impl ShortcutAction {
             Self::Format => "edit.format",
             Self::FormatTexCodeBlock => "edit.format_tex_code_block",
             Self::Autofix => "edit.autofix",
+            Self::TexQuickFix => "edit.tex_quick_fix",
             Self::SyncPreview => "edit.sync_preview",
             Self::Panel => "view.panel",
             Self::MaximizePanel => "view.maximize_panel",
@@ -347,6 +350,7 @@ impl ShortcutAction {
             Self::Format => "Format document",
             Self::FormatTexCodeBlock => "Format TeX code block",
             Self::Autofix => "Autofix Document",
+            Self::TexQuickFix => "TeX Quick Fix",
             Self::SyncPreview => "Reveal in preview",
             Self::Panel => "Panel",
             Self::MaximizePanel => "Maximize/Restore Panel",
@@ -442,6 +446,7 @@ impl ShortcutAction {
             | Self::Format
             | Self::FormatTexCodeBlock
             | Self::Autofix
+            | Self::TexQuickFix
             | Self::Complete => "Editor",
             Self::SyncPreview
             | Self::PreviewZoomIn
@@ -1280,6 +1285,7 @@ fn default_binding(action: ShortcutAction, platform: ShortcutPlatform) -> Option
             alt: true,
         },
         Action::Autofix => ShortcutChord::primary(Key::F).alt().shift(),
+        Action::TexQuickFix => ShortcutChord::primary(Key::Period),
         Action::SyncPreview => ShortcutChord::primary(Key::J).shift(),
         Action::Panel => ShortcutChord::primary(Key::Num5),
         Action::MaximizePanel => ShortcutChord::primary(Key::Num5).alt(),

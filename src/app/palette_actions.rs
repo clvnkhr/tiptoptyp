@@ -309,7 +309,7 @@ impl EditorApp {
                         && !self.overleaf_source_locked()
                         && self.editor_history_availability(context).1
                 }
-                A::ToggleComment | A::Format | A::NewTable | A::EditTable => {
+                A::ToggleComment | A::Format | A::TexQuickFix | A::NewTable | A::EditTable => {
                     source_focus && self.native_command_enabled(spec.command)
                 }
                 A::Cut | A::Paste if source_focus && self.overleaf_source_locked() => false,

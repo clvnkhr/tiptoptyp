@@ -243,6 +243,10 @@ impl Rule {
             settings.enabled.remove(&self);
         }
     }
+    pub(crate) fn requires_badness(self) -> bool {
+        self.provider_code().is_some()
+    }
+
     fn provider_code(self) -> Option<&'static str> {
         Some(match self {
             Self::ReferenceTies | Self::CitationTies | Self::DisplayMathParagraphs => return None,

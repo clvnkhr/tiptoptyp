@@ -157,6 +157,7 @@ impl EditorApp {
             })
             .into();
         observation["palette_visible"] = self.command_palette_visible().into();
+        observation["tex_quick_fix_visible"] = self.tex_quick_fix_panel().is_some().into();
         observation["latexdiff"] = self.latexdiff_inspection();
         observation["tex_documentation"] = self.tex_documentation_inspection();
         observation["citation"] = self.citation_inspection();

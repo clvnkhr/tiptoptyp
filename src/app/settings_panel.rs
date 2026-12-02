@@ -2424,15 +2424,17 @@ fn tex_autofix_preferences(ui: &mut egui::Ui, edited: &mut AppSettings) {
     crate::desktop_test::observe("settings.autofix.on_autosave", &on_autosave);
     #[cfg(not(all(feature = "desktop-ui-tests", target_os = "macos")))]
     let _ = on_autosave;
-    ui.horizontal_wrapped(|ui| {
-        ui.label("Autofix Document");
-        ui.monospace(
-            edited
-                .effective_shortcuts()
-                .display(ShortcutAction::Autofix)
-                .unwrap_or_else(|| "Unbound".into()),
-        );
-    });
+    let shortcuts = edited.effective_shortcuts();
+    for action in [ShortcutAction::Autofix, ShortcutAction::TexQuickFix] {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(action.label());
+            ui.monospace(
+                shortcuts
+                    .display(action)
+                    .unwrap_or_else(|| "Unbound".into()),
+            );
+        });
+    }
     for &rule in crate::tex::autofix::Rule::ALL {
         let mut enabled = rule.enabled(&edited.autofix);
         let response = ui

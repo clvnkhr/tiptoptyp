@@ -749,7 +749,8 @@ impl EditorApp {
             | AppCommand::Redo
             | AppCommand::ToggleComment
             | AppCommand::Format
-            | AppCommand::Autofix => {}
+            | AppCommand::Autofix
+            | AppCommand::TexQuickFix => {}
             _ => return false,
         }
         true

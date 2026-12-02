@@ -1416,6 +1416,13 @@ impl EditorApp {
     }
 
     pub(super) fn show_app_popup_window(&mut self, context: &egui::Context) {
+        let quick_fix_panel = self.tex_quick_fix_panel();
+        if let Some(panel) = quick_fix_panel
+            && !self.tex_quick_fix_current(panel)
+        {
+            self.close_tex_quick_fix(panel, context, false);
+            return;
+        }
         if self.liquid.visible()
             || self.diagnostic_fix.visible()
             || self.tex_refactor.visible()
@@ -1468,6 +1475,7 @@ impl EditorApp {
         };
         let (anchor, desired_size) = match &popup {
             AppPopup::CommandPalette { anchor } => (*anchor, Vec2::new(600.0, 260.0)),
+            AppPopup::TexQuickFix { anchor, .. } => (*anchor, tex_quick_fix::SIZE),
             #[cfg(any(target_os = "macos", target_os = "windows", test))]
             AppPopup::PreviewSource { anchor, .. } => {
                 let margin = theme::menu_card_frame(&style).total_margin().sum();
@@ -1582,6 +1590,7 @@ impl EditorApp {
             can_redo_alternate: self.native_command_enabled(AppCommand::RedoAlternate),
             typesetting_document: can_format,
             autofix_document: self.native_command_enabled(AppCommand::Autofix),
+            tex_quick_fix: self.native_command_enabled(AppCommand::TexQuickFix),
             interactive_preview: can_sync_preview,
             new_table: self.native_command_enabled(AppCommand::NewTable),
             edit_table: self.native_command_enabled(AppCommand::EditTable),
@@ -1606,8 +1615,11 @@ impl EditorApp {
         let mut palette_paste_requested = false;
         let mut palette_paste_admitted = false;
         let mut explicit_palette_cancel = false;
+        let mut explicit_quick_fix_cancel = false;
         let popup_title = if is_palette {
             "tiptoptyp Command Palette"
+        } else if quick_fix_panel.is_some() {
+            "tiptoptyp TeX Quick Fix"
         } else if is_git_chunk_popup {
             "tiptoptyp Diff"
         } else {
@@ -1622,8 +1634,10 @@ impl EditorApp {
         );
 
         ChildViewHost::show(context, &captures, spec, theme, &style, |ui, input| {
-            // The palette owns Escape so an IME composition can consume it.
-            close |= input.close_requested || (!is_palette && input.escape_pressed);
+            // The palette and quick-fix panel interpret their own Escape keys.
+            close |= input.close_requested
+                || (!is_palette && quick_fix_panel.is_none() && input.escape_pressed);
+            explicit_quick_fix_cancel |= input.close_requested;
             let now = Instant::now();
             close |= popup_focus.observe(input.focused, now);
             if let Some(started) = popup_focus.blur_started() {
@@ -1689,6 +1703,29 @@ impl EditorApp {
                                             explicit_palette_cancel = true;
                                         }
                                         None => {}
+                                    }
+                                }
+                                AppPopup::TexQuickFix { panel, .. } => {
+                                    let selected = tex_quick_fix::show(
+                                        ui,
+                                        &self.settings.autofix,
+                                        self.tex_tools.badness.is_available(),
+                                        &shortcuts,
+                                    );
+                                    if !close {
+                                        match selected {
+                                            Some(tex_quick_fix::Choice::Apply(rule)) => {
+                                                action = Some(AppPopupAction::TexQuickFix {
+                                                    panel: *panel,
+                                                    rule,
+                                                });
+                                            }
+                                            Some(tex_quick_fix::Choice::Dismiss) => {
+                                                close = true;
+                                                explicit_quick_fix_cancel = true;
+                                            }
+                                            None => {}
+                                        }
                                     }
                                 }
                                 AppPopup::File { .. }
@@ -1832,7 +1869,13 @@ impl EditorApp {
         }
         let action_selected = action.is_some();
         if close || action_selected {
-            if is_palette && !action_selected {
+            if let Some(panel) = quick_fix_panel {
+                self.close_tex_quick_fix(
+                    panel,
+                    context,
+                    action_selected || explicit_quick_fix_cancel,
+                );
+            } else if is_palette && !action_selected {
                 self.dismiss_command_palette(context, explicit_palette_cancel);
             } else {
                 self.close_app_popup();
@@ -1846,7 +1889,7 @@ impl EditorApp {
         // A popup losing focus usually means the user activated another app.
         // Only an in-app menu selection should return keyboard focus to the
         // editor; reclaiming it on blur makes tiptoptyp steal activation.
-        if action_selected && !is_palette {
+        if action_selected && !is_palette && quick_fix_panel.is_none() {
             crate::window_host::return_focus(context);
         }
         if let Some(action) = action {

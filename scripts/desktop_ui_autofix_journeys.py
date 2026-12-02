@@ -109,12 +109,33 @@ class AutofixJourneys:
             on_save_enabled('manual', False)
             on_save_enabled('auto', True)
             reference_enabled(False)
+            self.key(47)  # Cmd+. opens the TeX quick-fix panel.
+            self.wait('TeX Quick Fix is visible', lambda d: d['tex_quick_fix_visible'])
+            self.key(15, 'none')  # R selects the reference spacing rule.
+            self.stable_state(lambda d:
+                      d['tex_quick_fix_visible'] and d['autofix']['phase'] == 'idle'
+                      and d['source_fingerprint'] == fingerprint(AUTOFIX_SOURCE))
+            self.key(53, 'none')
+            self.wait('Escape closes the quick-fix panel without an edit', lambda d:
+                      not d['tex_quick_fix_visible']
+                      and d['source_fingerprint'] == fingerprint(AUTOFIX_SOURCE))
             self.key(3, 'cmd+alt+shift')
             self.wait('Disabled reference rule leaves source and issue unchanged', lambda d:
                       d['source_fingerprint'] == fingerprint(AUTOFIX_SOURCE)
                       and d['autofix']['phase'] == 'idle'
                       and d['status_message'].startswith('No enabled TeX autofixes found.'), timeout=35)
             reference_enabled(True)
+            self.key(47)
+            self.wait('Enabling a rule exposes it in TeX Quick Fix', lambda d: d['tex_quick_fix_visible'])
+            self.wait_target('tex_quick_fix.reference-ties')
+            self.key(15, 'none')
+            self.wait('One key applies the selected quick-fix and restores the source', lambda d:
+                      not d['tex_quick_fix_visible'] and d['autofix']['phase'] == 'idle'
+                      and d['source_fingerprint'] == fingerprint(AUTOFIX_EXPECTED)
+                      and d['status_message']
+                      == 'Applied 2 TeX autofixes · Non-breaking spaces before references', timeout=35)
+            self.key(6)
+            self.source_is(AUTOFIX_SOURCE)
             self.key(3, 'cmd+alt+shift')
             self.wait('One shortcut fixes every enabled reference spacing issue', lambda d:
                       d['source_fingerprint'] == fingerprint(AUTOFIX_EXPECTED)
@@ -194,6 +215,8 @@ class AutofixJourneys:
                 raise AssertionError('Autofix on autosave did not write corrected source')
             global_autosave(False)
             self.record('tex_autofix', native_shortcut=True, settings_toggle=True,
+                        quick_fix_single_key=True, quick_fix_disabled_preserved=True,
+                        quick_fix_escape_preserved=True,
                         all_enabled_references=True, comment_and_raw_protected=True,
                         one_step_undo_redo=True, idempotent=True, manual_disk_unchanged=True,
                         initial_manual_default_off=not original_save['manual'],

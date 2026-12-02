@@ -355,6 +355,14 @@ LTeX+ fix count so the admitted result can report both providers.
 
 ### TeX autofix scan
 
+The TeX Quick Fix popup in `src/app/tex_quick_fix.rs` binds its rule keys
+to the active tab and exact source revision. Escape or the opening shortcut
+dismisses it, and a selection closes the popup and restores the owning
+field's focus. Focus loss dismisses without requesting activation. The rule
+is checked against current preferences, tool availability and its original
+owner before it can start a scan. Modified keys, disabled rules and stale
+selections cannot edit the document.
+
 `src/app/autofix.rs::State` is Idle, Running(Task), Cancelling(Task), or
 Failed(message). The task owns the exact document key and immutable source,
 enabled rules, comment markers, tool resolution, cancellation handle, and one

@@ -21,6 +21,7 @@ mod settings_writing;
 mod templates;
 mod tex;
 mod tex_magic;
+mod tex_quick_fix;
 mod tex_refactor;
 mod writing;
 use icons::{UiIcon, icon_button, paint_ui_icon, square_icon_button, static_icon};
@@ -930,6 +931,10 @@ enum AppPopup {
     CommandPalette {
         anchor: Pos2,
     },
+    TexQuickFix {
+        anchor: Pos2,
+        panel: tex_quick_fix::Panel,
+    },
     #[cfg(any(target_os = "macos", target_os = "windows", test))]
     PreviewSource {
         anchor: Pos2,
@@ -992,6 +997,10 @@ enum AppPopupAction {
     Palette {
         action: ShortcutAction,
         origin: palette_actions::Origin,
+    },
+    TexQuickFix {
+        panel: tex_quick_fix::Panel,
+        rule: crate::tex::autofix::Rule,
     },
     Command(AppCommand),
     Editor(EditorMenuAction),
@@ -1394,7 +1403,7 @@ impl SettingsTarget {
                 "liquid local selected text selection grammar model machine learning native onnx threads cache input filtering placeholder math code links formatted emph strong textbf"
             }
             Self::Autofix => {
-                "autofix automatic fix fixes repair TeX latex document enabled rules diagnostic ref eqref nbsp nonbreaking space tilde shortcut undo on save saving manual autosave auto save"
+                "autofix automatic fix fixes repair TeX latex quick fix document enabled rules diagnostic ref eqref nbsp nonbreaking space tilde shortcut undo on save saving manual autosave auto save"
             }
             Self::LiquidFix => {
                 "liquid foundation model LFM LFM3 local fix fixes suggest suggestion diagnostic error replacement install download review diff threads cache"
@@ -2261,6 +2270,7 @@ impl EditorApp {
                     && !self.document_flow_busy()
                     && !self.autofix.busy()
             }
+            CommandRequirement::TexQuickFix => self.tex_quick_fix_available(),
             CommandRequirement::SourcePreview => self.source_preview_available(),
             CommandRequirement::InteractivePreview => {
                 (self.document().kind().is_typst() && self.interactive_preview_active())
@@ -3390,6 +3400,9 @@ impl EditorApp {
             return;
         }
         let shortcuts = self.settings.effective_shortcuts();
+        if self.handle_tex_quick_fix_shortcuts(context, shortcut_viewport, &shortcuts) {
+            return;
+        }
         if self.handle_palette_shortcuts(context, shortcut_viewport, &shortcuts) {
             return;
         }
@@ -3559,6 +3572,7 @@ impl EditorApp {
                             command,
                             AppCommand::Format
                                 | AppCommand::Autofix
+                                | AppCommand::TexQuickFix
                                 | AppCommand::FormatTexCodeBlock
                                 | AppCommand::RedoAlternate
                                 | AppCommand::ToggleComment
@@ -4068,6 +4082,7 @@ impl EditorApp {
             AppCommand::Format => self.request_format_document(),
             AppCommand::FormatTexCodeBlock => self.request_tex_code_block_format(context),
             AppCommand::Autofix => self.begin_autofix(context),
+            AppCommand::TexQuickFix => self.open_tex_quick_fix(context),
             AppCommand::SyncPreview => {
                 let cursor = self.editor_snapshot(context).cursor.primary.index.0;
                 self.jump_source_to_preview(cursor);
@@ -4113,6 +4128,9 @@ impl EditorApp {
         let focused_viewport = focused_input_viewport(context);
         let mut widget_edit_events = Vec::new();
         while let Some(command) = self.queued_native_menu_commands.pop() {
+            if self.tex_quick_fix_native_command(command, context) {
+                continue;
+            }
             if self.palette_native_command(command, context) {
                 continue;
             }
@@ -4338,6 +4356,7 @@ impl EditorApp {
             | AppCommand::Format
             | AppCommand::FormatTexCodeBlock
             | AppCommand::Autofix
+            | AppCommand::TexQuickFix
             | AppCommand::RedoAlternate
             | AppCommand::NewTable
             | AppCommand::EditTable => {}
@@ -8533,6 +8552,9 @@ impl EditorApp {
             AppPopupAction::RevealPreviewSource(target) => self.reveal_web_preview_source(target),
             AppPopupAction::Palette { action, origin } => {
                 self.execute_palette_action(action, origin, context, frame)
+            }
+            AppPopupAction::TexQuickFix { panel, rule } => {
+                self.run_tex_quick_fix(panel, rule, context);
             }
             AppPopupAction::Command(command) => {
                 let viewport = focused_input_viewport(context);
@@ -13040,6 +13062,7 @@ struct CommandAvailability {
     saved_document: bool,
     typesetting_document: bool,
     autofix_document: bool,
+    tex_quick_fix: bool,
     source_preview: bool,
     interactive_preview: bool,
     new_table: bool,
@@ -13062,6 +13085,7 @@ impl CommandAvailability {
             CommandRequirement::RedoAlternate => self.can_redo_alternate,
             CommandRequirement::TypesettingDocument => self.typesetting_document,
             CommandRequirement::AutofixDocument => self.autofix_document,
+            CommandRequirement::TexQuickFix => self.tex_quick_fix,
             CommandRequirement::SourcePreview => self.source_preview,
             CommandRequirement::InteractivePreview => self.interactive_preview,
         }
