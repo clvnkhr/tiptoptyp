@@ -1,6 +1,6 @@
 //! One source-owned TeX scan; only its unchanged owner may apply the result.
 use super::*;
-use crate::tex::autofix::{Plan, Settings};
+use crate::tex::autofix::{Plan, Rule, Settings};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(test)]
@@ -28,7 +28,10 @@ pub(super) struct Task {
 }
 
 enum Purpose {
-    Edit,
+    Edit {
+        rule: Option<Rule>,
+        ltex_fixes: usize,
+    },
     Save {
         path: PathBuf,
         intent: SaveIntent,
@@ -181,27 +184,28 @@ impl EditorApp {
         }
     }
     pub(super) fn begin_autofix(&mut self, context: &egui::Context) {
-        if self.document_flow_busy() || self.autofix.busy() || self.reject_read_only_edit(context) {
+        if self.document_flow_busy() || self.reject_read_only_edit(context) {
+            return;
+        }
+        if self.autofix.busy() {
+            self.report_action(NoticeKind::Info, "Autofix is already running");
             return;
         }
         let corrected = self.apply_ltex_autofixes(context);
         if self.document().kind() == DocumentKind::Tex
             && (corrected == 0 || self.has_enabled_tex_autofixes())
         {
-            self.begin_autofix_selected(None, context);
+            self.begin_autofix_selected(None, corrected, context);
         } else {
-            self.notice = Some(Notice {
-                message: if corrected == 0 {
-                    "No unambiguous LTeX+ fixes for the current text".into()
-                } else {
-                    format!("Applied {corrected} LTeX+ fixes")
-                },
-                kind: if corrected == 0 {
-                    NoticeKind::Info
-                } else {
-                    NoticeKind::Success
-                },
-            });
+            if corrected == 0 {
+                self.report_action(
+                    NoticeKind::Info,
+                    "No unambiguous LTeX+ fixes for the current text",
+                );
+            } else {
+                let fixes = count_label(corrected, "LTeX+ fix", "LTeX+ fixes");
+                self.report_action(NoticeKind::Success, format!("Applied {fixes}"));
+            }
         }
     }
 
@@ -211,19 +215,16 @@ impl EditorApp {
             .any(|rule| rule.enabled(&self.settings.autofix))
     }
 
-    pub(super) fn begin_autofix_rule(
-        &mut self,
-        rule: crate::tex::autofix::Rule,
-        context: &egui::Context,
-    ) {
+    pub(super) fn begin_autofix_rule(&mut self, rule: Rule, context: &egui::Context) {
         if rule.enabled(&self.settings.autofix) {
-            self.begin_autofix_selected(Some(rule), context);
+            self.begin_autofix_selected(Some(rule), 0, context);
         }
     }
 
     fn begin_autofix_selected(
         &mut self,
-        selected: Option<crate::tex::autofix::Rule>,
+        rule: Option<Rule>,
+        ltex_fixes: usize,
         context: &egui::Context,
     ) {
         if self.reject_read_only_edit(context)
@@ -234,16 +235,16 @@ impl EditorApp {
             return;
         }
         if !self.has_enabled_tex_autofixes() {
-            self.notice = Some(Notice {
-                message: "Enable TeX rules in Settings → Autofixing.".into(),
-                kind: NoticeKind::Info,
-            });
+            self.report_action(
+                NoticeKind::Info,
+                "Enable TeX rules in Settings → Autofixing",
+            );
             return;
         }
         let Some(tab) = self.tabs.active_id() else {
             return;
         };
-        self.start_autofix(tab, Purpose::Edit, selected, context);
+        self.start_autofix(tab, Purpose::Edit { rule, ltex_fixes }, context);
     }
 
     pub(super) fn prepare_autofix_save(
@@ -258,10 +259,10 @@ impl EditorApp {
             if intent == SaveIntent::Auto {
                 self.set_tab_autosave(tab, Some(Instant::now() + AUTOSAVE_RETRY_DELAY));
             } else {
-                self.notice = Some(Notice {
-                    message: "TeX autofixing is still running; save again when it finishes.".into(),
-                    kind: NoticeKind::Info,
-                });
+                self.report_action(
+                    NoticeKind::Info,
+                    "TeX autofix is still running. Save again when it finishes.",
+                );
             }
             return false;
         }
@@ -274,18 +275,11 @@ impl EditorApp {
                 format_after,
                 continuation,
             },
-            None,
             context,
         )
     }
 
-    fn start_autofix(
-        &mut self,
-        tab: u64,
-        purpose: Purpose,
-        selected: Option<crate::tex::autofix::Rule>,
-        context: &egui::Context,
-    ) -> bool {
+    fn start_autofix(&mut self, tab: u64, purpose: Purpose, context: &egui::Context) -> bool {
         let Some(document) = self.document_for_tab(tab) else {
             return false;
         };
@@ -310,7 +304,10 @@ impl EditorApp {
             markers.clone(),
             cancel.clone(),
         );
-        if let Some(rule) = selected {
+        if let Purpose::Edit {
+            rule: Some(rule), ..
+        } = purpose
+        {
             worker_settings
                 .enabled
                 .retain(|candidate| *candidate == rule);
@@ -327,6 +324,18 @@ impl EditorApp {
             )
         }) {
             Ok(()) => {
+                let message = match &purpose {
+                    Purpose::Edit {
+                        rule: Some(rule), ..
+                    } => Some(format!("Checking TeX autofix · {}…", rule.label())),
+                    Purpose::Edit { rule: None, .. } => {
+                        Some("Checking enabled TeX autofixes…".into())
+                    }
+                    Purpose::Save { intent, .. } if *intent != SaveIntent::Auto => {
+                        Some("Checking TeX autofixes before saving…".into())
+                    }
+                    Purpose::Save { .. } => None,
+                };
                 self.autofix = State::Running(Box::new(Task {
                     tab,
                     key,
@@ -338,6 +347,9 @@ impl EditorApp {
                     cancel,
                     job,
                 }));
+                if let Some(message) = message {
+                    self.report_action(NoticeKind::Info, message);
+                }
                 true
             }
             Err(error) => {
@@ -380,10 +392,10 @@ impl EditorApp {
                         if let Purpose::Save { path, intent, .. } = &task.purpose
                             && !self.autofix_save_admitted(task.tab, path, *intent)
                         {
-                            self.autofix_save_cancelled(&task);
+                            self.finish_cancelled_autofix(&task);
                             return;
                         }
-                        if self.apply_autofix_plan_to_tab(task.tab, plan, context)
+                        if self.apply_autofix_plan_to_tab(task.tab, plan, &task.purpose, context)
                             && let Purpose::Save {
                                 path,
                                 intent,
@@ -401,7 +413,7 @@ impl EditorApp {
                         }
                     }
                     State::Running(task) | State::Cancelling(task) => {
-                        self.autofix_save_cancelled(&task)
+                        self.finish_cancelled_autofix(&task)
                     }
                     State::Idle | State::Failed(_) => unreachable!("a completion owns its task"),
                 }
@@ -409,12 +421,14 @@ impl EditorApp {
             LatestJobPoll::Failed(error) => {
                 let phase = std::mem::take(&mut self.autofix);
                 if let State::Running(task) = phase {
-                    self.autofix_save_cancelled(&task);
+                    if matches!(task.purpose, Purpose::Save { .. }) {
+                        self.finish_cancelled_autofix(&task);
+                    }
                     self.autofix = State::Failed(error.clone());
                     self.show_file_error(error);
                 } else {
                     if let State::Cancelling(task) = phase {
-                        self.autofix_save_cancelled(&task);
+                        self.finish_cancelled_autofix(&task);
                     }
                     self.autofix = State::Idle;
                 }
@@ -424,7 +438,7 @@ impl EditorApp {
 
     fn admits_autofix(&self, task: &Task) -> bool {
         let key = match &task.purpose {
-            Purpose::Edit => (!self.source_edit_blocked()
+            Purpose::Edit { .. } => (!self.source_edit_blocked()
                 && self.tabs.active_id() == Some(task.tab))
             .then(|| self.document().key()),
             Purpose::Save {
@@ -455,7 +469,7 @@ impl EditorApp {
         )
     }
 
-    fn autofix_save_cancelled(&mut self, task: &Task) {
+    fn finish_cancelled_autofix(&mut self, task: &Task) {
         if let Purpose::Save {
             intent,
             continuation,
@@ -473,17 +487,39 @@ impl EditorApp {
                 .as_ref()
                 .is_none_or(|notice| !matches!(notice.kind, NoticeKind::Error))
             {
-                self.notice = Some(Notice { message: "Save paused because the document or autofix settings changed. Save again to continue.".into(), kind: NoticeKind::Info });
+                self.report_action(
+                    NoticeKind::Info,
+                    "Save paused because the document or autofix settings changed. Save again to continue.",
+                );
             }
+        } else if self.tabs.active_id() == Some(task.tab) {
+            self.report_action(
+                NoticeKind::Info,
+                "TeX autofix canceled because the document or settings changed",
+            );
         }
     }
 
     #[cfg(test)]
     fn apply_autofix_plan(&mut self, plan: Plan, context: &egui::Context) {
-        self.apply_autofix_plan_to_tab(self.tabs.active_id().unwrap(), plan, context);
+        self.apply_autofix_plan_to_tab(
+            self.tabs.active_id().unwrap(),
+            plan,
+            &Purpose::Edit {
+                rule: None,
+                ltex_fixes: 0,
+            },
+            context,
+        );
     }
 
-    fn apply_autofix_plan_to_tab(&mut self, tab: u64, plan: Plan, context: &egui::Context) -> bool {
+    fn apply_autofix_plan_to_tab(
+        &mut self,
+        tab: u64,
+        plan: Plan,
+        purpose: &Purpose,
+        context: &egui::Context,
+    ) -> bool {
         let Some(document) = self.document_for_tab(tab) else {
             return false;
         };
@@ -526,23 +562,58 @@ impl EditorApp {
             self.find_bar.search.clear();
             self.mark_edited();
         }
-        let message = if plan.fixes == 0 {
-            "No enabled TeX autofixes found.".to_owned()
-        } else {
-            format!(
-                "Applied {} TeX autofix{}.",
-                plan.fixes,
-                if plan.fixes == 1 { "" } else { "es" }
-            )
-        };
-        self.notice = Some(Notice {
-            message: plan
-                .warning
-                .map_or_else(|| message.clone(), |warning| format!("{message} {warning}")),
-            kind: NoticeKind::Info,
-        });
+        self.report_autofix_result(purpose, plan.fixes, plan.warning.as_deref());
         context.request_repaint();
         true
+    }
+
+    fn report_autofix_result(
+        &mut self,
+        purpose: &Purpose,
+        tex_fixes: usize,
+        warning: Option<&str>,
+    ) {
+        let (rule, ltex_fixes) = match *purpose {
+            Purpose::Edit { rule, ltex_fixes } => (rule, ltex_fixes),
+            Purpose::Save {
+                intent: SaveIntent::Auto,
+                ..
+            } => {
+                if let Some(warning) = warning {
+                    self.notice = Some(Notice {
+                        message: warning.to_owned(),
+                        kind: NoticeKind::Info,
+                    });
+                }
+                return;
+            }
+            Purpose::Save { .. } if tex_fixes == 0 && warning.is_none() => return,
+            Purpose::Save { .. } => (None, 0),
+        };
+        let tex = || count_label(tex_fixes, "TeX autofix", "TeX autofixes");
+        let ltex = || count_label(ltex_fixes, "LTeX+ fix", "LTeX+ fixes");
+        let mut message = match (tex_fixes, ltex_fixes) {
+            (0, 0) => "No enabled TeX autofixes found.".to_owned(),
+            (0, _) => format!("Applied {}. No enabled TeX autofixes found.", ltex()),
+            (_, 0) => format!("Applied {}", tex()),
+            _ => format!("Applied {} and {}", tex(), ltex()),
+        };
+        if let Some(rule) = rule {
+            message.push_str(" · ");
+            message.push_str(rule.label());
+        } else if tex_fixes > 0 && matches!(purpose, Purpose::Save { .. }) {
+            message.push_str(" before saving");
+        }
+        if let Some(warning) = warning {
+            message.push(' ');
+            message.push_str(warning);
+        }
+        let kind = if tex_fixes > 0 || ltex_fixes > 0 {
+            NoticeKind::Success
+        } else {
+            NoticeKind::Info
+        };
+        self.report_action(kind, message);
     }
 }
 
@@ -589,7 +660,10 @@ mod tests {
                 .badness
                 .is_available()
                 .then(|| app.tex_tools.badness.clone()),
-            purpose: Purpose::Edit,
+            purpose: Purpose::Edit {
+                rule: None,
+                ltex_fixes: 0,
+            },
             key: app.document().key(),
             source: app.document().source().as_str().into(),
             settings: app.settings.autofix.clone(),
@@ -607,9 +681,15 @@ mod tests {
         app.autofix = State::Running(ready_task(&app));
         app.update_autofix(&context);
         assert_eq!(app.document().source(), "α see~\\eqref{x} and~\\ref{y}.");
+        assert_eq!(
+            app.status_message(Instant::now()).0,
+            "Applied 2 TeX autofixes"
+        );
+        let entries = app.status_log.len();
         let key = app.document().key();
         app.update_autofix(&context);
         assert_eq!(app.document().key(), key);
+        assert_eq!(app.status_log.len(), entries);
         assert!(matches!(app.autofix, State::Idle));
         app.document_mut()
             .history_step(false, CCursorRange::default())
@@ -619,6 +699,25 @@ mod tests {
             app.document_mut()
                 .history_step(false, CCursorRange::default())
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn autofix_status_reports_both_providers_in_one_action() {
+        let root = tempfile::tempdir().unwrap();
+        let context = egui::Context::default();
+        let mut app = fixture(&context, root.path());
+        app.report_autofix_result(
+            &Purpose::Edit {
+                rule: None,
+                ltex_fixes: 1,
+            },
+            2,
+            None,
+        );
+        assert_eq!(
+            app.status_message(Instant::now()).0,
+            "Applied 2 TeX autofixes and 1 LTeX+ fix"
         );
     }
     #[test]

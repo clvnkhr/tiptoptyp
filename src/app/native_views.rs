@@ -406,7 +406,10 @@ impl EditorApp {
             self.request_widget_paste(context, child);
         }
         match requested_action {
-            Some(TableEditorUiAction::Cancel) => self.cancel_table_editor(context),
+            Some(TableEditorUiAction::Cancel) => {
+                self.cancel_table_editor(context);
+                self.report_action(NoticeKind::Info, "Canceled table changes");
+            }
             Some(TableEditorUiAction::Apply) => {
                 if self.overleaf_source_locked() {
                     self.table_editor.as_mut().unwrap().set_error(
@@ -425,6 +428,9 @@ impl EditorApp {
                     &dialog,
                 ) {
                     Ok(edit) => {
+                        let message = dialog.applied_message();
+                        let changed = self.document().source().get(edit.byte_range.clone())
+                            != Some(edit.replacement.as_str());
                         let snapshot = self.editor_snapshot(context);
                         self.document_mut().edit(snapshot.cursor, |source| {
                             source.replace_range(edit.byte_range, &edit.replacement)
@@ -433,10 +439,11 @@ impl EditorApp {
                             Some(EditorSelection::Focus(edit.cursor..edit.cursor));
                         self.find_bar.search.clear();
                         self.mark_edited();
-                        self.notice = Some(Notice {
-                            message: "Updated table".to_owned(),
-                            kind: NoticeKind::Success,
-                        });
+                        if changed {
+                            self.report_action(NoticeKind::Success, message);
+                        } else {
+                            self.report_action(NoticeKind::Info, "No table changes to apply");
+                        }
                         self.table_edit_events.clear();
                         self.table_samples.reset();
                         crate::table_sampling::clear(context, child);

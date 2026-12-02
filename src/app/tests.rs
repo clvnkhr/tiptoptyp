@@ -843,6 +843,57 @@ fn status_bar_shares_one_message_and_preserves_history() {
 }
 
 #[test]
+fn status_bar_keeps_repeated_actions_visible_during_preview_updates() {
+    use egui_kittest::{Harness, kittest::Queryable as _};
+    let root = tempfile::tempdir().unwrap();
+    let context = egui::Context::default();
+    let mut app = EditorApp::dormant_for_tests(&context, root.path().to_owned());
+    let message = "Converted to inline math";
+    app.report_action(NoticeKind::Success, message);
+    app.report_action(NoticeKind::Success, message);
+    let expires = app.recent_action.as_ref().unwrap().expires;
+    app.preview.status = PreviewStatus::Ready(Duration::from_millis(25));
+    app.record_status_transition();
+    app.record_notice_transition();
+    assert_eq!(
+        app.status_log
+            .iter()
+            .filter(|entry| entry.detail == message)
+            .count(),
+        2
+    );
+    assert_eq!(app.status_message(expires).0, "Preview ready in 25 ms");
+
+    let mut harness = Harness::builder()
+        .with_size(Vec2::new(900.0, 80.0))
+        .build_ui_state(|ui, app: &mut EditorApp| app.show_status_bar(ui), app);
+    harness.run();
+    harness.get_by_label(message);
+    assert!(harness.query_by_label("Preview ready in 25 ms").is_none());
+}
+
+#[test]
+fn status_bar_reports_closing_the_last_tab() {
+    use egui_kittest::{Harness, kittest::Queryable as _};
+    let root = tempfile::tempdir().unwrap();
+    let context = egui::Context::default();
+    let mut app = EditorApp::dormant_for_tests(&context, root.path().to_owned());
+    let name = app.document().name();
+    app.finish_close_tab(&context);
+    let expires = app.recent_action.as_ref().unwrap().expires;
+    assert_eq!(
+        app.status_message(expires).0,
+        "Workspace ready · no open tabs"
+    );
+
+    let mut harness = Harness::builder()
+        .with_size(Vec2::new(900.0, 80.0))
+        .build_ui_state(|ui, app: &mut EditorApp| app.show_status_bar(ui), app);
+    harness.run();
+    harness.get_by_label(&format!("Closed {name}"));
+}
+
+#[test]
 fn explicit_source_jump_does_not_reveal_the_previous_caret_fold() {
     let directory = tempfile::tempdir().unwrap();
     let context = egui::Context::default();
@@ -7425,12 +7476,19 @@ fn interface_scale_preserves_native_display_density() {
 fn toggle_line_comments_handles_selected_lines_and_round_trips() {
     let source = "  alpha\n\tbeta\n\n  gamma";
     let selected = 2..source.chars().count();
-    let (commented, mapped) = toggle_line_comments(source, selected.clone(), selected.end, "// ");
+    let CommentChange {
+        source: commented,
+        selection: mapped,
+        ..
+    } = toggle_line_comments(source, selected.clone(), selected.end, "// ").unwrap();
     assert_eq!(commented, "  // alpha\n\t// beta\n\n  // gamma");
     assert_eq!(mapped, 5..commented.chars().count());
 
-    let (restored, restored_range) =
-        toggle_line_comments(&commented, mapped.clone(), mapped.end, "// ");
+    let CommentChange {
+        source: restored,
+        selection: restored_range,
+        ..
+    } = toggle_line_comments(&commented, mapped.clone(), mapped.end, "// ").unwrap();
     assert_eq!(restored, source);
     assert_eq!(restored_range, selected);
 }
@@ -7438,7 +7496,11 @@ fn toggle_line_comments_handles_selected_lines_and_round_trips() {
 #[test]
 fn toggle_line_comments_uses_the_cursor_line_for_an_empty_selection() {
     let source = "one\ntwo\nthree";
-    let (commented, cursor) = toggle_line_comments(source, 5..5, 5, "// ");
+    let CommentChange {
+        source: commented,
+        selection: cursor,
+        ..
+    } = toggle_line_comments(source, 5..5, 5, "// ").unwrap();
     assert_eq!(commented, "one\n// two\nthree");
     assert_eq!(cursor, 8..8);
 }
@@ -7449,10 +7511,17 @@ fn toggle_line_comments_preserves_indent_unicode_cursor_and_tex_prefix() {
         ("  λ + x", "// ", "  // λ + x", 2),
         ("\t\talpha", "% ", "\t\t% alpha", 2),
     ] {
-        let (commented, mapped) = toggle_line_comments(source, cursor..cursor, cursor, prefix);
+        let CommentChange {
+            source: commented,
+            selection: mapped,
+            ..
+        } = toggle_line_comments(source, cursor..cursor, cursor, prefix).unwrap();
         assert_eq!(commented, expected);
-        let (restored, range) =
-            toggle_line_comments(&commented, mapped.clone(), mapped.end, prefix);
+        let CommentChange {
+            source: restored,
+            selection: range,
+            ..
+        } = toggle_line_comments(&commented, mapped.clone(), mapped.end, prefix).unwrap();
         assert_eq!(restored, source);
         assert_eq!(range, cursor..cursor);
     }
@@ -7462,10 +7531,17 @@ fn toggle_line_comments_preserves_indent_unicode_cursor_and_tex_prefix() {
 fn toggle_line_comments_includes_the_active_cursor_line_at_column_zero() {
     for prefix in ["// ", "% "] {
         let source = "one\ntwo\nthree";
-        let (commented, mapped) = toggle_line_comments(source, 0..4, 4, prefix);
+        let CommentChange {
+            source: commented,
+            selection: mapped,
+            ..
+        } = toggle_line_comments(source, 0..4, 4, prefix).unwrap();
         assert_eq!(commented, format!("{prefix}one\n{prefix}two\nthree"));
-        let (restored, restored_range) =
-            toggle_line_comments(&commented, mapped.clone(), mapped.end, prefix);
+        let CommentChange {
+            source: restored,
+            selection: restored_range,
+            ..
+        } = toggle_line_comments(&commented, mapped.clone(), mapped.end, prefix).unwrap();
         assert_eq!(restored, source);
         assert_eq!(restored_range, 0..4);
     }
@@ -7475,14 +7551,22 @@ fn toggle_line_comments_includes_the_active_cursor_line_at_column_zero() {
 fn toggle_line_comments_includes_a_blank_active_endpoint_but_skips_other_blank_lines() {
     for source in ["one\n", "one\n  ", "one\n\ntwo\n"] {
         let end = source.chars().count();
-        let (commented, mapped) = toggle_line_comments(source, 0..end, end, "// ");
+        let CommentChange {
+            source: commented,
+            selection: mapped,
+            ..
+        } = toggle_line_comments(source, 0..end, end, "// ").unwrap();
         let expected = match source {
             "one\n" => "// one\n// ",
             "one\n  " => "// one\n  // ",
             _ => "// one\n\n// two\n// ",
         };
         assert_eq!(commented, expected);
-        let (restored, range) = toggle_line_comments(&commented, mapped.clone(), mapped.end, "// ");
+        let CommentChange {
+            source: restored,
+            selection: range,
+            ..
+        } = toggle_line_comments(&commented, mapped.clone(), mapped.end, "// ").unwrap();
         assert_eq!(restored, source);
         assert_eq!(range, 0..end);
     }
@@ -7490,11 +7574,18 @@ fn toggle_line_comments_includes_a_blank_active_endpoint_but_skips_other_blank_l
 
 #[test]
 fn toggle_line_comments_does_not_include_a_column_zero_anchor_line() {
-    let (commented, mapped) = toggle_line_comments("one\ntwo\nthree", 0..4, 0, "// ");
+    let CommentChange {
+        source: commented,
+        selection: mapped,
+        ..
+    } = toggle_line_comments("one\ntwo\nthree", 0..4, 0, "// ").unwrap();
     assert_eq!(commented, "// one\ntwo\nthree");
     assert_eq!(mapped, 3..7);
-    let (restored, mapped_back) =
-        toggle_line_comments(&commented, mapped.clone(), mapped.start, "// ");
+    let CommentChange {
+        source: restored,
+        selection: mapped_back,
+        ..
+    } = toggle_line_comments(&commented, mapped.clone(), mapped.start, "// ").unwrap();
     assert_eq!(restored, "one\ntwo\nthree");
     assert_eq!(mapped_back, 0..4);
 }

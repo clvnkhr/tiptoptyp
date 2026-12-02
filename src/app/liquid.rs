@@ -793,6 +793,8 @@ impl EditorApp {
         self.pending_editor_selection = Some(EditorSelection::Focus(target.range.start..end));
         self.find_bar.search.clear();
         self.mark_edited();
+        let changes = count_label(edits.len(), "Liquid correction", "Liquid corrections");
+        self.report_action(NoticeKind::Success, format!("Applied {changes}"));
         Ok(())
     }
 

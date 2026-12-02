@@ -42,10 +42,11 @@ impl EditorApp {
                     self.reset_untitled_document();
                 }
                 self.refresh_workspace();
-                self.notice = Some(Notice {
-                    message: format!("Deleted {}", path.display()),
-                    kind: NoticeKind::Success,
-                });
+                let name = path
+                    .file_name()
+                    .unwrap_or(path.as_os_str())
+                    .to_string_lossy();
+                self.report_action(NoticeKind::Success, format!("Deleted {name}"));
             }
             Err(error) => {
                 self.show_file_error(format!("Could not delete {}: {error}", path.display()))

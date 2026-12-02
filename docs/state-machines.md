@@ -339,6 +339,20 @@ establish composed editor geometry. The desktop `partial_cache_edges` journey is
 unavailable while macOS scroll-to-zoom owns global Ctrl-wheel; no zoom input was
 posted and that system preference was preserved.
 
+### Status feedback
+
+`EditorApp::report_action` records an explicit command at its accepted effect
+or completion boundary. A recent action owns the message, severity, and
+expiry. Preview progress and other notices keep their existing bounded
+history. A new action replaces the recent action. At expiry the bar shows
+the latest status. A new error notice releases the previous message.
+Typing and automatic preview navigation leave the action history unchanged.
+
+Formatting requests carry their intent through source-key admission. The
+math-conversion intent preserves the conversion message while its optional
+formatter runs. Autofix edit requests carry the selected rule and prior
+LTeX+ fix count so the admitted result can report both providers.
+
 ### TeX autofix scan
 
 `src/app/autofix.rs::State` is Idle, Running(Task), Cancelling(Task), or

@@ -305,6 +305,14 @@ impl EditorApp {
             format_after: format_after && continuation.is_none(),
             started,
         };
+        let name = (intent != SaveIntent::Auto).then(|| {
+            pending
+                .path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+        });
         if let Err(error) = self.local_save.start(pending, context, move || {
             Ok(crate::save_io::execute_with_history(input, history))
         }) {
@@ -319,10 +327,9 @@ impl EditorApp {
             return false;
         }
         self.set_tab_autosave(tab, None);
-        self.notice = Some(Notice {
-            message: "Saving…".into(),
-            kind: NoticeKind::Info,
-        });
+        if let Some(name) = name {
+            self.report_action(NoticeKind::Info, format!("Saving {name}…"));
+        }
         true
     }
 
@@ -524,22 +531,27 @@ impl EditorApp {
             action.allow_discard = false;
             self.document_workflow.queue_action(action);
         }
-        self.notice = Some(Notice {
-            message: completed_action_label(
-                if intent == SaveIntent::Auto {
-                    "Auto-saved"
-                } else {
-                    "Saved"
-                },
-                &pending
-                    .path
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy(),
-                pending.started.elapsed(),
-            ),
-            kind: NoticeKind::Success,
-        });
+        let message = completed_action_label(
+            if intent == SaveIntent::Auto {
+                "Auto-saved"
+            } else {
+                "Saved"
+            },
+            &pending
+                .path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy(),
+            pending.started.elapsed(),
+        );
+        if intent == SaveIntent::Auto {
+            self.notice = Some(Notice {
+                message,
+                kind: NoticeKind::Success,
+            });
+        } else {
+            self.report_action(NoticeKind::Success, message);
+        }
         if let Some(warning) = backup_warning {
             self.activity.save_error = Some(format!("Local backup unavailable: {warning}"));
             self.notice = Some(Notice {

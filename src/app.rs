@@ -267,6 +267,7 @@ const PROJECT_INDEX_DEBOUNCE: Duration = Duration::from_millis(180);
 const MIN_PREVIEW_ZOOM: f32 = 0.2;
 const MAX_PREVIEW_ZOOM: f32 = 6.0;
 const STATUS_LOG_LIMIT: usize = 100;
+const ACTION_STATUS_DURATION: Duration = Duration::from_secs(4);
 const STATUS_LOG_TIMESTAMP_WIDTH: f32 = 74.0;
 const STATUS_LOG_ROW_HEIGHT: f32 = 24.0;
 const STICKY_CONTEXT_MAX_VIEWPORT_FRACTION: f32 = 0.45;
@@ -577,6 +578,11 @@ struct StatusLogEntry {
     timestamp: String,
     detail: String,
     kind: NoticeKind,
+}
+
+struct RecentAction {
+    notice: Notice,
+    expires: Instant,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1679,6 +1685,7 @@ pub struct EditorApp {
 
     pending_tool_picker: Option<PendingDialog<ToolPickerTarget>>,
     notice: Option<Notice>,
+    recent_action: Option<RecentAction>,
     status_log: VecDeque<StatusLogEntry>,
     recorded_status: Option<PreviewStatus>,
     recorded_notice: Option<Notice>,
@@ -2017,6 +2024,7 @@ impl EditorApp {
             table_edit_events: Vec::new(),
             pending_tool_picker: None,
             notice: None,
+            recent_action: None,
             status_log: VecDeque::new(),
             recorded_status: None,
             recorded_notice: None,
@@ -2479,10 +2487,7 @@ impl EditorApp {
     }
 
     pub(crate) fn show_window_notice(&mut self, message: String) {
-        self.notice = Some(Notice {
-            message,
-            kind: NoticeKind::Info,
-        });
+        self.report_action(NoticeKind::Info, message);
     }
 
     fn is_dirty(&self) -> bool {
@@ -3251,10 +3256,7 @@ impl EditorApp {
                 });
             self.apply_preview_transition(transition, None);
             let (message, kind) = compilation_notice(true);
-            self.notice = Some(Notice {
-                message: message.to_owned(),
-                kind,
-            });
+            self.report_action(kind, message);
         } else {
             let transition = self
                 .preview
@@ -3268,10 +3270,7 @@ impl EditorApp {
                 .transition(PreviewTransitionEvent::RenderRequested);
             self.apply_preview_transition(transition, None);
             let (message, kind) = compilation_notice(false);
-            self.notice = Some(Notice {
-                message: message.to_owned(),
-                kind,
-            });
+            self.report_action(kind, message);
         }
     }
 
@@ -3443,7 +3442,7 @@ impl EditorApp {
                 (active + 1) % count
             };
             let next = self.tabs.id_at(next_index).unwrap();
-            self.activate_tab(next, context);
+            self.switch_to_tab(next, context);
         }
         if shortcut_viewport == context.viewport_id()
             || (shortcut_viewport == scoped_child_viewport_id(context, "tiptoptyp-popup-overlay")
@@ -4078,19 +4077,30 @@ impl EditorApp {
             AppCommand::Terminal => self.toggle_bottom_panel(PanelTab::Terminal, context),
             AppCommand::Explorer => {
                 self.explorer.toggle();
+                self.report_action(
+                    NoticeKind::Info,
+                    if self.explorer.panel_visible() {
+                        "Opened Explorer"
+                    } else {
+                        "Hid Explorer"
+                    },
+                );
                 context.request_repaint();
             }
             AppCommand::Code => {
                 self.view_mode = ViewMode::Code;
                 self.focus_source_editor(context);
+                self.report_action(NoticeKind::Info, "Showing source");
             }
             AppCommand::Split => {
                 self.restore_preview_window(context);
                 self.view_mode = ViewMode::Split;
+                self.report_action(NoticeKind::Info, "Showing source and preview side by side");
             }
             AppCommand::Preview => {
                 self.restore_preview_window(context);
                 self.view_mode = ViewMode::Preview;
+                self.report_action(NoticeKind::Info, "Showing preview");
             }
         }
     }
@@ -4486,8 +4496,17 @@ impl EditorApp {
             );
             let editor = source_editor_id(context);
             context.memory_mut(|memory| memory.request_focus(editor));
+            self.report_action(NoticeKind::Info, "Closed Find");
         } else {
             self.open_find(replace);
+            self.report_action(
+                NoticeKind::Info,
+                if replace || self.find_bar.replace_visible {
+                    "Opened Find and Replace"
+                } else {
+                    "Opened Find"
+                },
+            );
         }
     }
 
@@ -4773,17 +4792,18 @@ impl EditorApp {
                     None => {}
                 }
                 let has_warning = warning.is_some();
-                self.notice = Some(Notice {
-                    message: warning.map_or_else(
-                        || message.clone(),
-                        |warning| format!("{message}\n{warning}"),
-                    ),
-                    kind: if has_warning {
+                let message = warning.map_or_else(
+                    || message.clone(),
+                    |warning| format!("{message}\n{warning}"),
+                );
+                self.report_action(
+                    if has_warning {
                         NoticeKind::Error
                     } else {
                         NoticeKind::Success
                     },
-                });
+                    message,
+                );
                 self.refresh_workspace();
                 context.request_repaint();
             }
@@ -5201,6 +5221,11 @@ impl EditorApp {
         } else {
             self.finish_workspace_without_document(context);
         }
+        let name = root
+            .file_name()
+            .unwrap_or(root.as_os_str())
+            .to_string_lossy();
+        self.report_action(NoticeKind::Success, format!("Switched to workspace {name}"));
     }
 
     fn finish_workspace_without_document(&mut self, context: &egui::Context) {
@@ -5399,10 +5424,8 @@ impl EditorApp {
             self.restart_tinymist();
         }
 
-        self.notice = Some(Notice {
-            message: completed_action_label("Opened", &self.document().name(), started.elapsed()),
-            kind: NoticeKind::Success,
-        });
+        let message = completed_action_label("Opened", &self.document().name(), started.elapsed());
+        self.report_action(NoticeKind::Success, message);
         if kind.preview_only() {
             self.request_asset(path);
         }
@@ -5846,10 +5869,7 @@ impl EditorApp {
             self.complete_pending_export();
             return;
         }
-        self.notice = Some(Notice {
-            message: intent.queued_message().to_owned(),
-            kind: NoticeKind::Info,
-        });
+        self.report_action(NoticeKind::Info, intent.queued_message());
         if self.preview_processing_enabled() {
             let transition = self
                 .preview
@@ -5911,14 +5931,15 @@ impl EditorApp {
             }
             Ok(tiptoptyp::save_transaction::WriteDurability::Synchronized) => {
                 self.pdf_output_record_mut().pdf_output.saved(key, artifact);
-                self.notice = Some(Notice {
-                    message: format!(
-                        "{} {}",
-                        pending.intent.completed_verb(),
-                        pending.path.display()
-                    ),
-                    kind: NoticeKind::Success,
-                });
+                let name = pending
+                    .path
+                    .file_name()
+                    .unwrap_or(pending.path.as_os_str())
+                    .to_string_lossy();
+                self.report_action(
+                    NoticeKind::Success,
+                    format!("{} {name}", pending.intent.completed_verb()),
+                );
             }
         }
         if self.compilation_paused && !self.may_run_compilation() {
@@ -6045,10 +6066,7 @@ impl EditorApp {
         match pending.action {
             DeferredDocumentAction::New => {
                 self.new_tab(context);
-                self.notice = Some(Notice {
-                    message: "Created new document".to_owned(),
-                    kind: NoticeKind::Success,
-                });
+                self.report_action(NoticeKind::Success, "Created new document");
             }
             DeferredDocumentAction::OpenFileDialog => self.start_open_dialog(frame, false),
             DeferredDocumentAction::OpenFolderDialog => self.start_open_folder_dialog(frame),
@@ -6087,10 +6105,7 @@ impl EditorApp {
     }
 
     fn show_file_error(&mut self, message: String) {
-        self.notice = Some(Notice {
-            message: message.clone(),
-            kind: NoticeKind::Error,
-        });
+        self.report_action(NoticeKind::Error, message.clone());
         self.document_workflow.present_error(message);
     }
 
@@ -7343,6 +7358,15 @@ impl EditorApp {
         if self.view_mode == ViewMode::Code {
             self.view_mode = ViewMode::Split;
         }
+        if !automatic {
+            self.report_action(
+                NoticeKind::Info,
+                format!(
+                    "Revealing source line {} in preview",
+                    line.get() as usize + 1
+                ),
+            );
+        }
     }
 
     fn preview_visible(&self) -> bool {
@@ -7828,6 +7852,16 @@ impl EditorApp {
             self.document_mut().history_step(redo, current.cursor)
         };
         let Some(next) = next else {
+            self.report_action(
+                NoticeKind::Info,
+                if alternate {
+                    "No alternate edit to redo"
+                } else if redo {
+                    "Nothing to redo"
+                } else {
+                    "Nothing to undo"
+                },
+            );
             return;
         };
         let changed = previous_key != self.document().key();
@@ -7855,6 +7889,16 @@ impl EditorApp {
                 },
             );
         }
+        self.report_action(
+            NoticeKind::Success,
+            if alternate {
+                "Redid an alternate edit"
+            } else if redo {
+                "Redid the last edit"
+            } else {
+                "Undid the last edit"
+            },
+        );
     }
 
     fn editor_snapshot(&mut self, context: &egui::Context) -> EditorSnapshot {
@@ -7890,12 +7934,16 @@ impl EditorApp {
 
     fn copy_editor_selection(&mut self, context: &egui::Context) {
         let Some(range) = self.selected_editor_chars(context) else {
+            self.report_action(NoticeKind::Info, "Select text to copy");
             return;
         };
+        let count = range.len();
         self.prepare_editor_source_data();
         let bytes = self.editor_data.char_range_to_byte(range);
         context.copy_text(self.document().source()[bytes].to_owned());
         self.queue_editor_particle_action(context, editor_particles::Action::Copy);
+        let characters = count_label(count, "character", "characters");
+        self.report_action(NoticeKind::Success, format!("Copied {characters}"));
     }
 
     fn cut_editor_selection(&mut self, context: &egui::Context) {
@@ -7906,6 +7954,7 @@ impl EditorApp {
             return;
         }
         let Some(range) = self.selected_editor_chars(context) else {
+            self.report_action(NoticeKind::Info, "Select text to cut");
             return;
         };
         let cursor = self.editor_snapshot(context).cursor;
@@ -7924,6 +7973,8 @@ impl EditorApp {
         self.find_bar.search.clear();
         self.mark_edited();
         self.queue_editor_particle_action(context, editor_particles::Action::Cut);
+        let characters = count_label(range.len(), "character", "characters");
+        self.report_action(NoticeKind::Success, format!("Cut {characters}"));
     }
 
     fn request_editor_paste(&mut self, context: &egui::Context) {
@@ -7942,15 +7993,18 @@ impl EditorApp {
         }
     }
 
-    fn select_all_editor(&self, context: &egui::Context) {
+    fn select_all_editor(&mut self, context: &egui::Context) {
         let editor_id = source_editor_id(context);
         if let Some(mut state) = egui::text_edit::TextEditState::load(context, editor_id) {
+            let count = self.document().source().chars().count();
             state.cursor.set_char_range(Some(CCursorRange::two(
                 CCursor::new(0),
-                CCursor::new(self.document().source().chars().count()),
+                CCursor::new(count),
             )));
             state.store(context, editor_id);
             context.memory_mut(|memory| memory.request_focus(editor_id));
+            let characters = count_label(count, "character", "characters");
+            self.report_action(NoticeKind::Info, format!("Selected all {characters}"));
         }
     }
 
@@ -7976,7 +8030,12 @@ impl EditorApp {
                     ..range.end.0.min(self.document().source().chars().count())
             })
             .filter(|range| range.start != range.end);
-        let (source, mapped_range) = toggle_line_comments(
+        let Some(CommentChange {
+            source,
+            selection: mapped_range,
+            lines,
+            uncommented,
+        }) = toggle_line_comments(
             self.document().source(),
             selection.clone().unwrap_or(cursor..cursor),
             cursor,
@@ -7985,10 +8044,11 @@ impl EditorApp {
             } else {
                 "// "
             },
-        );
-        if source == *self.document().source() {
+        )
+        else {
+            self.report_action(NoticeKind::Info, "No lines to comment or uncomment");
             return;
-        }
+        };
         let before_cursor = self.editor_snapshot(context).cursor;
         self.document_mut()
             .edit(before_cursor, |buffer| *buffer = source);
@@ -8007,6 +8067,13 @@ impl EditorApp {
         self.store_editor_cursor(context, cursor);
         context.memory_mut(|memory| memory.request_focus(editor_id));
         self.queue_editor_particle_action(context, editor_particles::Action::Comment);
+        let verb = if uncommented {
+            "Uncommented"
+        } else {
+            "Commented"
+        };
+        let lines = count_label(lines, "line", "lines");
+        self.report_action(NoticeKind::Success, format!("{verb} {lines}"));
     }
 
     fn request_format_document(&mut self) {
@@ -8043,10 +8110,11 @@ impl EditorApp {
             })
             .flatten();
         let Some((generation, uri)) = identity else {
-            self.notice = Some(Notice {
-                message: "Tinymist is still starting; try formatting again in a moment".to_owned(),
-                kind: NoticeKind::Info,
-            });
+            self.report_formatting(
+                intent,
+                NoticeKind::Info,
+                "Tinymist is still starting. Try formatting again in a moment.",
+            );
             return;
         };
         // Formatting is explicit work: synchronize accumulated edits first.
@@ -8067,10 +8135,7 @@ impl EditorApp {
             request_token,
         ) {
             Ok(()) => {
-                self.notice = Some(Notice {
-                    message: "Formatting with Tinymist…".to_owned(),
-                    kind: NoticeKind::Info,
-                });
+                self.report_formatting(intent, NoticeKind::Info, "Formatting with Tinymist…");
             }
             Err(error) => {
                 self.formatting.complete(key, request_token);
@@ -8174,10 +8239,7 @@ impl EditorApp {
         }
         self.activity.format_error = None;
         if edits.is_empty() {
-            self.notice = Some(Notice {
-                message: "No formatting changes".to_owned(),
-                kind: NoticeKind::Success,
-            });
+            self.report_formatting(intent, NoticeKind::Success, "No formatting changes");
             return;
         }
         let cursor = if self.document().reset_editor_history {
@@ -8205,10 +8267,7 @@ impl EditorApp {
         };
         let formatted = applied.text;
         if formatted == *self.document().source() {
-            self.notice = Some(Notice {
-                message: "No formatting changes".to_owned(),
-                kind: NoticeKind::Success,
-            });
+            self.report_formatting(intent, NoticeKind::Success, "No formatting changes");
             return;
         }
         self.pending_editor_selection = None;
@@ -8231,14 +8290,26 @@ impl EditorApp {
         } else {
             false
         };
-        self.notice = Some(Notice {
-            message: if saved_after_format {
-                "Document formatted; saving…".to_owned()
+        self.report_formatting(
+            intent,
+            NoticeKind::Success,
+            if saved_after_format {
+                "Formatted document. Saving…"
             } else {
-                "Document formatted".to_owned()
+                "Formatted document"
             },
-            kind: NoticeKind::Success,
-        });
+        );
+    }
+
+    fn report_formatting(
+        &mut self,
+        intent: formatting::Intent,
+        kind: NoticeKind,
+        message: impl Into<String>,
+    ) {
+        if intent != formatting::Intent::AfterMath || kind == NoticeKind::Error {
+            self.report_action(kind, message);
+        }
     }
 
     fn begin_table_editor(&mut self, table: EditableTable) {
@@ -8430,10 +8501,11 @@ impl EditorApp {
             self.schedule_compile_now();
             self.rebuild_project_index(context);
         }
-        self.notice = Some(Notice {
-            message: format!("Renamed to {}", new_path.display()),
-            kind: NoticeKind::Success,
-        });
+        let name = new_path
+            .file_name()
+            .unwrap_or(new_path.as_os_str())
+            .to_string_lossy();
+        self.report_action(NoticeKind::Success, format!("Renamed file to {name}"));
     }
 
     fn execute_pending_app_popup_action(
@@ -8505,6 +8577,26 @@ impl EditorApp {
                             return;
                         }
                     };
+                    let format = if choice.starts_with("Inline math") {
+                        "inline math".to_owned()
+                    } else if choice.starts_with("Display math") {
+                        "display math".to_owned()
+                    } else {
+                        format!("the {choice} environment")
+                    };
+                    if self.document().source().get(edit.byte_range.clone())
+                        == Some(edit.replacement.as_str())
+                    {
+                        self.report_action(
+                            NoticeKind::Info,
+                            format!("Formula is already in {format}"),
+                        );
+                        return;
+                    }
+                    let mut message = format!("Converted to {format}");
+                    if target.moves_punctuation_inside() {
+                        message.push_str(" and moved punctuation inside");
+                    }
                     self.document_mut().edit(cursor, |source| {
                         source.replace_range(edit.byte_range, &edit.replacement)
                     });
@@ -8513,6 +8605,7 @@ impl EditorApp {
                     self.find_bar.search.clear();
                     self.mark_edited();
                     self.queue_math_conversion_format(context);
+                    self.report_action(NoticeKind::Success, message);
                 }
             }
             AppPopupAction::Editor(EditorMenuAction::SuggestFix(target)) => {
@@ -9483,10 +9576,7 @@ impl EditorApp {
         self.find_bar.search.clear();
         self.editor_completion = None;
         self.mark_edited();
-        self.notice = Some(Notice {
-            message: format!("Completed {}", item.label),
-            kind: NoticeKind::Success,
-        });
+        self.report_action(NoticeKind::Success, format!("Completed {}", item.label));
         let editor_id = source_editor_id(context);
         context.memory_mut(|memory| memory.request_focus(editor_id));
         context.request_repaint();
@@ -9648,8 +9738,48 @@ impl EditorApp {
             return;
         }
         let notice = notice.clone();
+        if notice.kind == NoticeKind::Error {
+            self.recent_action = None;
+        }
         self.push_status_log(notice.message.clone(), notice.kind);
         self.recorded_notice = Some(notice);
+    }
+
+    fn report_action(&mut self, kind: NoticeKind, message: impl Into<String>) {
+        self.record_notice_transition();
+        let notice = Notice {
+            message: message.into(),
+            kind,
+        };
+        self.push_status_log(notice.message.clone(), kind);
+        self.recorded_notice = Some(notice.clone());
+        self.notice = Some(notice.clone());
+        self.recent_action = Some(RecentAction {
+            notice,
+            expires: Instant::now() + ACTION_STATUS_DURATION,
+        });
+        self.browser_repaint.request_repaint();
+    }
+
+    fn status_message(
+        &self,
+        now: Instant,
+    ) -> (std::borrow::Cow<'_, str>, NoticeKind, Option<Duration>) {
+        if let Some(action) = &self.recent_action
+            && action.expires > now
+        {
+            return (
+                action.notice.message.as_str().into(),
+                action.notice.kind,
+                Some(action.expires - now),
+            );
+        }
+        if !self.tabs.is_empty()
+            && let Some(entry) = self.status_log.front()
+        {
+            return (entry.detail.as_str().into(), entry.kind, None);
+        }
+        (self.status_detail().into(), NoticeKind::Info, None)
     }
 
     fn push_status_log(&mut self, detail: String, kind: NoticeKind) {
@@ -9745,12 +9875,12 @@ impl EditorApp {
     }
 
     fn show_status_bar(&mut self, ui: &mut egui::Ui) {
-        if self.tabs.is_empty() {
-            ui.weak("Workspace ready · no open tabs");
-            return;
-        }
         self.record_status_transition();
         self.record_notice_transition();
+        if self.tabs.is_empty() {
+            self.show_status_message(ui, None);
+            return;
+        }
         self.prepare_editor_source_data();
         let source_metrics = self.editor_data.source_metrics();
         let fallbacks = if self.snapshot_scene.is_some() {
@@ -9813,35 +9943,33 @@ impl EditorApp {
             // This is intentionally the last right-to-left item: its child
             // layout claims the remaining space and pins the icon and message
             // to the far left edge, with the icon leading the text.
-            let (icon, color, _) = if !self.may_run_compilation() && self.source_preview_available()
-            {
-                (UiIcon::Waiting, neutral_color(ui.ctx()), None)
+            let icon = if !self.may_run_compilation() && self.source_preview_available() {
+                (UiIcon::Waiting, neutral_color(ui.ctx()))
             } else {
                 match self.status_preview().status {
-                    PreviewStatus::Waiting => (UiIcon::Waiting, neutral_color(ui.ctx()), None),
-                    PreviewStatus::Compiling => (UiIcon::Refresh, info_color(ui.ctx()), None),
-                    PreviewStatus::Ready(elapsed) => (
-                        UiIcon::Check,
-                        success_color(ui.ctx()),
-                        preview_timing_label(self.document().kind(), elapsed),
-                    ),
-                    PreviewStatus::Error => (UiIcon::Warning, error_color(ui.ctx()), None),
+                    PreviewStatus::Waiting => (UiIcon::Waiting, neutral_color(ui.ctx())),
+                    PreviewStatus::Compiling => (UiIcon::Refresh, info_color(ui.ctx())),
+                    PreviewStatus::Ready(_) => (UiIcon::Check, success_color(ui.ctx())),
+                    PreviewStatus::Error => (UiIcon::Warning, error_color(ui.ctx())),
                 }
             };
-            let status_detail = self.status_detail();
-            let (message, kind) = self
-                .status_log
-                .front()
-                .map_or((status_detail.as_str(), NoticeKind::Info), |entry| {
-                    (entry.detail.as_str(), entry.kind)
-                });
-            let message_color = match kind {
-                NoticeKind::Info => info_color(ui.ctx()),
-                NoticeKind::Success => success_color(ui.ctx()),
-                NoticeKind::Error => error_color(ui.ctx()),
-            };
-            let status_response = ui
-                .with_layout(Layout::left_to_right(Align::Center), |ui| {
+            self.show_status_message(ui, Some(icon));
+        });
+    }
+
+    fn show_status_message(&mut self, ui: &mut egui::Ui, preview_icon: Option<(UiIcon, Color32)>) {
+        let (message, kind, remaining) = self.status_message(Instant::now());
+        if let Some(remaining) = remaining {
+            ui.ctx().request_repaint_after(remaining);
+        }
+        let message_color = if self.tabs.is_empty() && remaining.is_none() {
+            ui.visuals().weak_text_color()
+        } else {
+            notice_color(kind, ui.ctx())
+        };
+        let status_response = ui
+            .with_layout(Layout::left_to_right(Align::Center), |ui| {
+                if let Some((icon, color)) = preview_icon {
                     if matches!(self.status_preview().status, PreviewStatus::Ready(_))
                         && let Some(extension) = self.document_extension_label()
                     {
@@ -9854,27 +9982,27 @@ impl EditorApp {
                     } else {
                         static_icon(ui, icon, color);
                     }
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(message)
-                                .size(theme::TYPE.supporting)
-                                .color(message_color),
-                        )
-                        .truncate(),
-                    );
-                })
-                .response
-                .interact(Sense::click());
-            native_hover_text(
-                status_response.clone(),
-                format!("{message}\nDouble-click for recent status"),
-            );
-            if status_response.double_clicked() {
-                self.open_app_popup(AppPopup::StatusLog {
-                    anchor: status_response.rect.left_top(),
-                });
-            }
-        });
+                }
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(message.as_ref())
+                            .size(theme::TYPE.supporting)
+                            .color(message_color),
+                    )
+                    .truncate(),
+                );
+            })
+            .response
+            .interact(Sense::click());
+        native_hover_text(
+            status_response.clone(),
+            format!("{message}\nDouble-click for recent status"),
+        );
+        if status_response.double_clicked() {
+            self.open_app_popup(AppPopup::StatusLog {
+                anchor: status_response.rect.left_top(),
+            });
+        }
     }
 
     fn status_detail(&self) -> String {
@@ -12694,15 +12822,22 @@ struct CommentEdit {
     insert: String,
 }
 
+struct CommentChange {
+    source: String,
+    selection: Range<usize>,
+    lines: usize,
+    uncommented: bool,
+}
+
 fn toggle_line_comments(
     source: &str,
     selected: Range<usize>,
     cursor: usize,
     prefix: &str,
-) -> (String, Range<usize>) {
+) -> Option<CommentChange> {
     let chars = source.chars().collect::<Vec<_>>();
     if chars.is_empty() {
-        return (source.to_owned(), selected);
+        return None;
     }
     let len = chars.len();
     let start = selected.start.min(len);
@@ -12746,11 +12881,11 @@ fn toggle_line_comments(
         }
     }
     if commentable_lines.is_empty() {
-        return (source.to_owned(), selected);
+        return None;
     }
     let marker: Vec<_> = prefix.trim_end().chars().collect();
     if marker.is_empty() {
-        return (source.to_owned(), selected);
+        return None;
     }
     let uncomment = commentable_lines
         .iter()
@@ -12792,7 +12927,12 @@ fn toggle_line_comments(
         }
         (index as isize + delta).max(0) as usize
     };
-    (output.into_iter().collect(), map(start)..map(end))
+    Some(CommentChange {
+        source: output.into_iter().collect(),
+        selection: map(start)..map(end),
+        lines: edits.len(),
+        uncommented: uncomment,
+    })
 }
 
 fn menu_row(ui: &mut egui::Ui, label: &str, right: &str) -> egui::Response {
@@ -13623,6 +13763,11 @@ fn char_range_slice(source: &str, range: Range<usize>) -> Option<&str> {
 fn push_status_log_entry(entries: &mut VecDeque<StatusLogEntry>, entry: StatusLogEntry) {
     entries.push_front(entry);
     entries.truncate(STATUS_LOG_LIMIT);
+}
+
+fn count_label(count: usize, singular: &str, plural: &str) -> String {
+    let noun = if count == 1 { singular } else { plural };
+    format!("{count} {noun}")
 }
 
 fn show_status_log_popup_ui(ui: &mut egui::Ui, entries: &VecDeque<StatusLogEntry>) {

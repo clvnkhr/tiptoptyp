@@ -372,6 +372,7 @@ impl EditorApp {
             .as_ref()
             .map(|notice| notice.message.as_str())
             .into();
+        interaction["status_message"] = self.status_message(Instant::now()).0.as_ref().into();
         interaction["completion_labels"] = self
             .editor_completion
             .as_ref()

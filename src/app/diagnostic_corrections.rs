@@ -406,6 +406,14 @@ impl EditorApp {
         self.find_bar.search.clear();
         self.mark_edited();
         self.focus_source_editor(context);
+        let provider = diagnostic.provider.as_deref().unwrap_or("diagnostic");
+        let location = diagnostic
+            .line()
+            .map_or_else(String::new, |line| format!(" on line {line}"));
+        self.report_action(
+            NoticeKind::Success,
+            format!("Applied {provider} correction{location}"),
+        );
         Ok(())
     }
 }

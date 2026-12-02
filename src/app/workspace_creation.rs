@@ -260,10 +260,7 @@ impl EditorApp {
                 self.workspace_creation.draft = None;
                 self.workspace_creation.edit_events.clear();
                 self.remember_workspace(&created.root);
-                self.notice = Some(Notice {
-                    message: created.completion_summary(),
-                    kind: NoticeKind::Success,
-                });
+                self.report_action(NoticeKind::Success, created.completion_summary());
                 if self.workspace_root != created.origin {
                     return;
                 }

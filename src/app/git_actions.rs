@@ -178,7 +178,13 @@ impl EditorApp {
             } else {
                 self.git_editor.chunk = None;
             }
+            self.report_action(
+                NoticeKind::Info,
+                format!("Moved to Git change on line {}", line + 1),
+            );
             context.request_repaint();
+        } else {
+            self.report_action(NoticeKind::Info, "No other Git changes in this file");
         }
     }
 
@@ -264,10 +270,7 @@ impl EditorApp {
                     self.mark_edited();
                     self.close_app_popup();
                     self.git_editor.chunk = None;
-                    self.notice = Some(Notice {
-                        message: "Reverted hunk in editor · Undo to restore".into(),
-                        kind: NoticeKind::Success,
-                    });
+                    self.report_action(NoticeKind::Success, "Reverted Git hunk in the editor");
                 }
                 Err(error) => self.show_file_error(error),
             }
@@ -294,10 +297,7 @@ impl EditorApp {
             LatestJobPoll::Ready(message) => {
                 self.git.request_refresh();
                 self.git_editor.request_refresh();
-                self.notice = Some(Notice {
-                    message,
-                    kind: NoticeKind::Success,
-                });
+                self.report_action(NoticeKind::Success, message);
             }
             LatestJobPoll::Failed(error) => self.show_file_error(error),
             LatestJobPoll::Idle | LatestJobPoll::Pending => {}

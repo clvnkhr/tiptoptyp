@@ -437,17 +437,33 @@ impl EditorApp {
         let Some(dialog) = &mut self.citation else {
             return;
         };
-        let imported = dialog.poll(context).and_then(|result| {
-            dialog
-                .insert
-                .then(|| dialog.target.clone())
-                .flatten()
-                .map(|target| (target, result.key))
-        });
-        if let Some((target, key)) = imported
-            && let Err(error) = self.insert_imported_citation(&target, &key)
-        {
-            self.citation.as_mut().unwrap().error = Some(error);
+        if let Some(result) = dialog.poll(context) {
+            let insert = dialog.insert.then(|| dialog.target.clone()).flatten();
+            let added = result.added;
+            let key = result.key;
+            match insert.map(|target| self.insert_imported_citation(&target, &key)) {
+                Some(Ok(())) => {
+                    let message = if added {
+                        format!("Imported and inserted citation {key}")
+                    } else {
+                        format!("Inserted existing citation {key}")
+                    };
+                    self.report_action(NoticeKind::Success, message);
+                }
+                Some(Err(error)) => {
+                    self.citation.as_mut().unwrap().error = Some(error.clone());
+                    self.report_action(NoticeKind::Error, error);
+                }
+                None if added => {
+                    self.report_action(NoticeKind::Success, format!("Imported citation {key}"));
+                }
+                None => {
+                    self.report_action(
+                        NoticeKind::Info,
+                        format!("Citation {key} is already in the bibliography"),
+                    );
+                }
+            }
         }
         let Some(owner) = context.input(|input| input.viewport().inner_rect) else {
             return;

@@ -46,6 +46,23 @@ fn assert_current_text(harness: &Harness<'_, EditorApp>) {
 }
 
 #[test]
+fn editor_status_reports_paste_without_ordinary_typing_updates() {
+    let mut harness = fixture();
+    let entries = harness.state().status_log.len();
+    harness.event(egui::Event::Text("hello".into()));
+    harness.run();
+    assert!(harness.state().document().source().contains("hello"));
+    assert_eq!(harness.state().status_log.len(), entries);
+    harness.event(egui::Event::Paste(" pasted".into()));
+    harness.run();
+    assert!(harness.state().document().source().contains("hello pasted"));
+    assert_eq!(
+        harness.state().status_message(Instant::now()).0,
+        "Pasted text"
+    );
+}
+
+#[test]
 fn matching_delimiters_paint_background_without_outlines_in_both_languages() {
     fn rectangles<'a>(shapes: &'a [egui::Shape], out: &mut Vec<&'a egui::epaint::RectShape>) {
         for shape in shapes {

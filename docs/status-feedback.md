@@ -85,3 +85,24 @@ left-aligned, with the leading icon retained; document counts, cursor position,
 fallbacks, and Git counts keep their right-pinned order. The no-tabs message
 uses the same left alignment. A kittest geometry regression pins the message
 left of the metrics and checks both edges.
+
+## Editor command feedback
+
+Explicit commands record their outcome in the status bar and recent status
+history. A repeated command adds a new history entry even when its message
+matches the previous one. The action message stays visible for four seconds
+while preview updates continue to enter history. The preview indicator keeps
+showing the current build state.
+
+Math conversion names the destination and reports when punctuation moves
+inside. Autofix reports its scan, the number of fixes per provider, and
+whether the enabled rules found anything. Formatting that follows a math
+conversion preserves the conversion message. Comments, replacements, and
+table edits use the affected line, match, or table dimensions. Undo, redo,
+clipboard actions, refactoring, review acceptance, and file or workspace
+commands have corresponding feedback.
+
+Ordinary typing leaves action history alone. Explicit preview navigation has
+feedback, while automatic follow-edits navigation uses its existing preview
+state. The status bar schedules one repaint at the action message's expiry
+and adds no idle polling or per-frame file access.

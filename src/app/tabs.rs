@@ -863,7 +863,7 @@ impl EditorApp {
         }
         let existing = self.source_tab_for_path(&path);
         if let Some(id) = existing {
-            self.activate_tab(id, context);
+            self.switch_to_tab(id, context);
             return true;
         }
         let replace_clean_untitled =
@@ -881,6 +881,17 @@ impl EditorApp {
         self.activate_tab(old, context);
         self.remove_parked_tab(failed);
         false
+    }
+
+    pub(super) fn switch_to_tab(&mut self, id: u64, context: &egui::Context) {
+        let previous = self.tabs.active_id();
+        self.activate_tab(id, context);
+        if previous != self.tabs.active_id() && self.tabs.active_id() == Some(id) {
+            self.report_action(
+                NoticeKind::Info,
+                format!("Switched to {}", self.document().name()),
+            );
+        }
     }
 
     pub(super) fn activate_tab(&mut self, id: u64, context: &egui::Context) {
@@ -1075,11 +1086,13 @@ impl EditorApp {
     }
 
     pub(super) fn finish_close_tab(&mut self, context: &egui::Context) {
+        let name = self.document().name();
         if self.tabs.len() <= 1 {
             if let Some(root) = self.workspace_root.to_str() {
                 self.record_workspace_document(root.to_owned(), "");
             }
             self.empty_workspace(context);
+            self.report_action(NoticeKind::Success, format!("Closed {name}"));
             return;
         }
         let closing = self.tabs.active_id().expect("non-empty tab set");
@@ -1109,6 +1122,7 @@ impl EditorApp {
             self.restart_tinymist_for_preview_entry();
             self.schedule_compile_now();
         }
+        self.report_action(NoticeKind::Success, format!("Closed {name}"));
     }
 
     pub(super) fn tabs_close_approved(&self) -> bool {
@@ -1399,6 +1413,14 @@ impl EditorApp {
             self.request_close_tab(id, ui.ctx());
         } else if let Some(id) = preview {
             self.select_preview_tab(id, ui.ctx());
+            if self.tabs.preview_id() == Some(id)
+                && let Some(document) = self.document_for_tab(id)
+            {
+                self.report_action(
+                    NoticeKind::Info,
+                    format!("Pinned preview to {}", document.name()),
+                );
+            }
         } else if let Some(id) = rename {
             self.activate_tab(id, ui.ctx());
             if let Some(path) = self.document().path().clone() {
@@ -1407,7 +1429,7 @@ impl EditorApp {
                 self.save_as(frame);
             }
         } else if let Some(id) = select {
-            self.activate_tab(id, ui.ctx());
+            self.switch_to_tab(id, ui.ctx());
         }
     }
 

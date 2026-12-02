@@ -431,28 +431,27 @@ impl EditorApp {
             .identity()
             .is_none_or(|s| s.key != self.document().key())
         {
-            self.notice = Some(Notice {
-                message: "TeX source is still synchronizing; try formatting again".into(),
-                kind: NoticeKind::Info,
-            });
+            self.report_formatting(
+                intent,
+                NoticeKind::Info,
+                "TeX source is still synchronizing. Try formatting again.",
+            );
             return;
         }
         let key = self.document().key();
         let token = self.formatting.request(key, intent);
         match self.tex_service.request(RequestKind::Format { token }) {
             Ok(()) => {
-                self.notice = Some(Notice {
-                    message: format!("Formatting with {}…", self.settings.tex.formatter.label()),
-                    kind: NoticeKind::Info,
-                });
+                self.report_formatting(
+                    intent,
+                    NoticeKind::Info,
+                    format!("Formatting with {}…", self.settings.tex.formatter.label()),
+                );
             }
             Err(message) => {
                 self.activity.format_error = Some(message.clone());
                 self.formatting.complete(key, token);
-                self.notice = Some(Notice {
-                    message,
-                    kind: NoticeKind::Error,
-                });
+                self.report_formatting(intent, NoticeKind::Error, message);
             }
         }
     }

@@ -5,6 +5,14 @@ impl EditorApp {
         let previous = self.bottom_panel.selected();
         self.bottom_panel.toggle_maximized();
         self.sync_bottom_panel_focus(context, previous);
+        self.report_action(
+            NoticeKind::Info,
+            if self.bottom_panel.is_maximized() {
+                "Maximized bottom panel"
+            } else {
+                "Restored bottom panel size"
+            },
+        );
         context.request_repaint();
     }
 
@@ -88,12 +96,34 @@ impl EditorApp {
         let previous = self.bottom_panel.selected();
         self.bottom_panel.toggle_visibility();
         self.sync_bottom_panel_focus(context, previous);
+        self.report_bottom_panel_visibility(previous);
     }
 
     pub(super) fn toggle_bottom_panel(&mut self, tab: PanelTab, context: &egui::Context) {
         let previous = self.bottom_panel.selected();
         self.bottom_panel.toggle(tab);
         self.sync_bottom_panel_focus(context, previous);
+        self.report_bottom_panel_visibility(previous);
+    }
+
+    fn report_bottom_panel_visibility(&mut self, previous: Option<PanelTab>) {
+        let selected = self.bottom_panel.selected();
+        if selected == previous {
+            return;
+        }
+        let (verb, tab) = if let Some(tab) = selected {
+            ("Opened", tab)
+        } else if let Some(tab) = previous {
+            ("Hid", tab)
+        } else {
+            return;
+        };
+        let name = match tab {
+            PanelTab::Problems => "Problems",
+            PanelTab::Terminal => "Terminal",
+            PanelTab::Activity => "Activity",
+        };
+        self.report_action(NoticeKind::Info, format!("{verb} {name}"));
     }
 
     fn sync_bottom_panel_focus(&mut self, context: &egui::Context, previous: Option<PanelTab>) {

@@ -34,6 +34,25 @@ impl TableEditorDialog {
         }
     }
 
+    pub(super) fn applied_message(&self) -> String {
+        let (inserted, rows, columns) = match self {
+            Self::Typst(dialog) => (
+                dialog.insertion_prefix.is_some(),
+                dialog.table.row_count(),
+                dialog.table.columns,
+            ),
+            Self::Tex(dialog) => (
+                dialog.original.is_empty(),
+                dialog.table.cells.as_ref().map_or(0, Vec::len),
+                dialog.table.columns().unwrap_or_default(),
+            ),
+            Self::Math(dialog) => (false, dialog.table.row_count(), dialog.table.columns),
+        };
+        let action = if inserted { "Inserted" } else { "Updated" };
+        let kind = if self.is_math() { "math grid" } else { "table" };
+        format!("{action} {rows} × {columns} {kind}")
+    }
+
     #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
     pub(super) fn desktop_inspection(&self) -> serde_json::Value {
         let (rows, columns, valid, cells) = match self {

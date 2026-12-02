@@ -11,6 +11,7 @@ static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
 pub(super) enum Intent {
     Edit,
     Save,
+    AfterMath,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

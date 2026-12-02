@@ -46,6 +46,9 @@ impl EditorApp {
             artifact: self.synctex.artifact.clone(),
         });
         self.synctex.error = None;
+        if !automatic {
+            self.report_action(NoticeKind::Info, "Finding the matching SyncTeX location…");
+        }
     }
     pub(super) fn poll_synctex(&mut self, context: &egui::Context) {
         // A setting/layout change also cancels an automatic lookup already
@@ -75,6 +78,12 @@ impl EditorApp {
                         .map(|artifact| artifact.pdf.clone());
                     self.pdfium_preview
                         .reveal_position_for_pdf(page, x, y, !reply.automatic, pdf);
+                    if !reply.automatic {
+                        self.report_action(
+                            NoticeKind::Success,
+                            format!("Revealed source on PDF page {}", page + 1),
+                        );
+                    }
                     if self.view_mode == ViewMode::Code && self.preview_controls.popout.is_none() {
                         self.view_mode = ViewMode::Split;
                     }

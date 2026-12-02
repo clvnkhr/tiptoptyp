@@ -288,6 +288,9 @@ impl EditorApp {
                 state
             }
         };
+        if let State::Rejected { message, .. } = &self.tex_refactor {
+            self.report_action(NoticeKind::Error, message.clone());
+        }
         context.request_repaint();
     }
 
@@ -395,6 +398,11 @@ impl EditorApp {
         self.pending_editor_selection = Some(EditorSelection::Focus(start..end));
         self.find_bar.search.clear();
         self.mark_edited();
+        let occurrences = count_label(review.plan.occurrences(), "occurrence", "occurrences");
+        self.report_action(
+            NoticeKind::Success,
+            format!("Applied {} · {occurrences}", review.plan.label()),
+        );
         Ok(())
     }
 

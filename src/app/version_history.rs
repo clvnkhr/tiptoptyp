@@ -429,7 +429,12 @@ impl EditorApp {
                     self.find_bar.search.clear();
                     self.mark_edited();
                     self.pending_editor_selection = Some(EditorSelection::Focus(0..0));
-                    self.save_to_with_intent(path, SaveIntent::Explicit, context);
+                    if self.save_to_with_intent(path, SaveIntent::Explicit, context) {
+                        self.report_action(
+                            NoticeKind::Success,
+                            "Restored selected version. Saving…",
+                        );
+                    }
                 }
                 Err(error) => {
                     self.version_history.as_mut().unwrap().error = Some(error.to_string())

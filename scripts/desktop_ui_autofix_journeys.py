@@ -113,17 +113,18 @@ class AutofixJourneys:
             self.wait('Disabled reference rule leaves source and issue unchanged', lambda d:
                       d['source_fingerprint'] == fingerprint(AUTOFIX_SOURCE)
                       and d['autofix']['phase'] == 'idle'
-                      and str(d['completion_notice']).startswith('No enabled TeX autofixes found.'), timeout=35)
+                      and d['status_message'].startswith('No enabled TeX autofixes found.'), timeout=35)
             reference_enabled(True)
             self.key(3, 'cmd+alt+shift')
             self.wait('One shortcut fixes every enabled reference spacing issue', lambda d:
                       d['source_fingerprint'] == fingerprint(AUTOFIX_EXPECTED)
-                      and d['autofix']['phase'] == 'idle', timeout=35)
+                      and d['autofix']['phase'] == 'idle'
+                      and d['status_message'].startswith('Applied 2 TeX autofixes'), timeout=35)
             revision = self.snapshot()['document']['revision']
             self.key(3, 'cmd+alt+shift')
             self.wait('Repeated autofix reaches an unchanged idle document', lambda d:
                       d['autofix']['phase'] == 'idle' and d['revision'] == revision
-                      and str(d['completion_notice']).startswith('No enabled TeX autofixes found.'), timeout=35)
+                      and d['status_message'].startswith('No enabled TeX autofixes found.'), timeout=35)
             self.key(6)
             self.source_is(AUTOFIX_SOURCE)
             self.key(6, 'cmd+shift')
@@ -226,10 +227,11 @@ class AutofixJourneys:
         def owns_source(document):
             return all(document[field] == fixture_owner[field] for field in owner_fields)
 
-        def source_is_owned(expected):
+        def source_is_owned(expected, message):
             self.wait('Exact math source and original document owner', lambda d:
                       owns_source(d) and d['source_fingerprint'] == fingerprint(expected)
-                      and d['source_bytes'] == len(expected.encode('utf-8')))
+                      and d['source_bytes'] == len(expected.encode('utf-8'))
+                      and d['status_message'] == message)
 
         try:
             with self.exact_math_conversion():
@@ -254,13 +256,13 @@ class AutofixJourneys:
                     self.click('menu.' + label)
                 menu_choice(r'Display math \[...\]')
                 display = 'Before \\[α,\\] after.\n'
-                source_is_owned(display)
+                source_is_owned(display, 'Converted to display math and moved punctuation inside')
                 menu_choice(r'Inline math \(...\)')
-                source_is_owned('Before \\(α\\), after.\n')
+                source_is_owned('Before \\(α\\), after.\n', 'Converted to inline math')
                 self.key(6)
-                source_is_owned(display)
+                source_is_owned(display, 'Undid the last edit')
                 self.key(6)
-                source_is_owned(source)
+                source_is_owned(source, 'Undid the last edit')
                 if path.read_text(encoding='utf-8') != source:
                     raise AssertionError('Math conversion bypassed disabled autosave')
                 self.record('tex_math_conversion', dynamic_inline_display=True,

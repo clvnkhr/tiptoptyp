@@ -181,7 +181,12 @@ impl EditorApp {
                     .map(|matched| EditorSelection::Search(matched.char_range.clone()));
                 if changed {
                     self.mark_edited();
+                    self.report_action(NoticeKind::Success, "Replaced 1 match");
+                } else {
+                    self.report_action(NoticeKind::Info, "Replacement matches the current text");
                 }
+            } else {
+                self.report_action(NoticeKind::Info, "No match to replace");
             }
         }
         if replace_all {
@@ -203,12 +208,14 @@ impl EditorApp {
                 )
             });
             let changed = document.key() != search_revision;
-            if count > 0 && changed {
-                self.notice = Some(Notice {
-                    message: format!("Replaced {count} matches"),
-                    kind: NoticeKind::Success,
-                });
+            if changed {
                 self.mark_edited();
+                let matches = count_label(count, "match", "matches");
+                self.report_action(NoticeKind::Success, format!("Replaced {matches}"));
+            } else if count == 0 {
+                self.report_action(NoticeKind::Info, "No matches to replace");
+            } else {
+                self.report_action(NoticeKind::Info, "Replacement matches the current text");
             }
         }
     }
@@ -1518,6 +1525,16 @@ impl EditorApp {
             self.mark_edited();
             self.sync_tex(ui.ctx());
             self.refresh_diagnostic_tooltip(ui.ctx());
+            if editor_has_focus
+                && ui.input(|input| {
+                    input
+                        .events
+                        .iter()
+                        .any(|event| matches!(event, egui::Event::Paste(text) if !text.is_empty()))
+                })
+            {
+                self.report_action(NoticeKind::Success, "Pasted text");
+            }
         }
         if document_kind.typesetting_language().is_some()
             && let Some(cursor) = table_cursor

@@ -8,6 +8,7 @@ pub(crate) struct Target {
     pub(crate) original: String,
     body: String,
     outside_punctuation: String,
+    moved_punctuation_inside: bool,
     kind: DocumentKind,
     display: bool,
     pub(crate) document_key: Option<tiptoptyp_core::document::DocumentKey>,
@@ -54,6 +55,7 @@ impl Target {
         };
         // Bind the punctuation to the exact same source transaction as the
         // formula. A stale context menu must not consume newly edited prose.
+        let formula_end = block.range.end;
         let mut range = block.range;
         let mut body = body.to_owned();
         let mut outside_punctuation = String::new();
@@ -75,6 +77,7 @@ impl Target {
         }
         Some(Self {
             original: source[range.clone()].into(),
+            moved_punctuation_inside: !display && range.end != formula_end,
             range,
             body,
             outside_punctuation,
@@ -83,6 +86,10 @@ impl Target {
             display,
         })
     }
+    pub(crate) fn moves_punctuation_inside(&self) -> bool {
+        self.moved_punctuation_inside
+    }
+
     pub(crate) fn bind_document(mut self, key: tiptoptyp_core::document::DocumentKey) -> Self {
         self.document_key = Some(key);
         self

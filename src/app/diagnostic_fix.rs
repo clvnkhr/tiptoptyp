@@ -354,9 +354,21 @@ impl EditorApp {
                 .dialog
                 .as_ref()
                 .and_then(|dialog| dialog.state.error().map(str::to_owned));
+            if let Some(error) = self.diagnostic_fix.last_error.clone() {
+                self.report_action(
+                    NoticeKind::Error,
+                    format!("Fix suggestion unavailable · {error}"),
+                );
+            }
             context.request_repaint();
             return;
         };
+        if let Some(line) = target.diagnostic.line() {
+            self.report_action(
+                NoticeKind::Info,
+                format!("Generating a fix for line {line}…"),
+            );
+        }
         self.diagnostic_fix.last_error = None;
         let cancel = Arc::<AtomicBool>::default();
         self.diagnostic_fix.request = RequestAdmission::Running(AdmittedRequest {
@@ -474,6 +486,14 @@ impl EditorApp {
         self.pending_editor_selection = Some(EditorSelection::Focus(start..end));
         self.find_bar.search.clear();
         self.mark_edited();
+        let location = target
+            .diagnostic
+            .line()
+            .map_or_else(String::new, |line| format!(" on line {line}"));
+        self.report_action(
+            NoticeKind::Success,
+            format!("Applied suggested fix{location}"),
+        );
         Ok(())
     }
 
@@ -522,7 +542,10 @@ impl EditorApp {
             },
         );
         match action {
-            Some(Action::Cancel) => self.close_diagnostic_fix(context),
+            Some(Action::Cancel) => {
+                self.close_diagnostic_fix(context);
+                self.report_action(NoticeKind::Info, "Canceled suggested fix");
+            }
             Some(Action::Accept)
                 if !busy
                     && current

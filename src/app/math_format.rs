@@ -69,7 +69,7 @@ impl EditorApp {
         };
         if ready {
             self.formatting.cancel();
-            self.request_format_document();
+            self.request_format_with_intent(formatting::Intent::AfterMath);
         }
     }
 }
@@ -114,6 +114,25 @@ mod tests {
             assert_eq!(app.formatting.math_document(), Some(app.document().key()));
             assert!(!app.formatting.saves_after_reply());
         }
+    }
+
+    #[test]
+    fn format_noop_reports_manual_requests_and_preserves_math_feedback() {
+        let directory = tempfile::tempdir().unwrap();
+        let context = egui::Context::default();
+        let mut app = EditorApp::dormant_for_tests(&context, directory.path().into());
+        app.report_action(NoticeKind::Success, "Converted to inline math");
+        app.apply_formatted_document(&context, formatting::Intent::AfterMath, &[]);
+        assert_eq!(
+            app.status_message(Instant::now()).0,
+            "Converted to inline math"
+        );
+        app.report_action(NoticeKind::Info, "Formatting with Tinymist…");
+        app.apply_formatted_document(&context, formatting::Intent::Edit, &[]);
+        assert_eq!(
+            app.status_message(Instant::now()).0,
+            "No formatting changes"
+        );
     }
 
     #[test]
