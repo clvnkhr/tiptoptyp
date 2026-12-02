@@ -1,8 +1,9 @@
 #show "[ ]": box(stroke: 1pt, height: 0.8em, width: 0.8em)
 = To-dos
++ [x] improve editor responsiveness, especially when holding Backspace. Profile editing and other sluggish interactions on representative files, then measure the improvements.
 + [x]  theres an issue with biber + Tectonic that prevents compilation. test it with proper fixtures
 + [x] bring editor features (autoformat, lint, etc) to .bib files. allow customisation e.g. automatic ordering
-+ [ ] we need our overleaf integration to make sense over a longer period than just a first interaction. Subsequent reconnections after the passage of time need to be accounted for. Firstly, we should be able to make edits without a connection - these edits should be stored and synced on reconnection. Local edits without online edits? or vice versa? those are easy and can be dealt with automatically. If its a type of edit that git merges without question, thats ok too. Otherwise: we should git diff and deal with it properly with some sort of manual merge. The folder also needs a way to remember that it is an overleaf connected folder. (do this last - it should be a properly thought out feature)
++ [x] we need our overleaf integration to make sense over a longer period than just a first interaction. Subsequent reconnections after the passage of time need to be accounted for. Firstly, we should be able to make edits without a connection - these edits should be stored and synced on reconnection. Local edits without online edits? Or vice versa? Those are easy and can be dealt with automatically. If it's a type of edit that git merges without question, that's OK too. Otherwise: we should get diff and deal with it properly with some sort of manual merge. The folder also requires a way to remember that it is an overleaf connected folder. (do this last - it should be a properly thought out feature)
 + [x] the diff in the right ribbon of the editor panel is distinct from the diff that we see in the git diff. We should use the same algo to determine both diffs?
 + [x] cursor jumps after autofixing. we should keep the cursor in the same place. something like "pointing at the same thing in the syntax tree, or its nearest neighbour".
 + [x] file names in the titlebar hover should not be formatted - monospace plaintext is better. Same with error codes in diagnostics
@@ -140,3 +141,20 @@
 + [x] fmt for code blocks in tex too?
 + [x] why is it qr.typ is always opened when i open my mytypst/ dir? I closed the workspace last with no files i think
 + [x] unmatched brackets/parens/etc must be highlighted very prominently like an error
++ [x] automatic label adding with editable defaults for sections (sec:section-title) subsections (ssec:), theorems, lemmas, defs, corollaries, figs, (thm:, lem:, def: cor:, fig:) and so on, eq: for equations,...
++ [x] automatic reference conversion: convert from "Theorem 3.12" to `Theorem \ref{thm:...}` and (4.1) to \eqref{eq:...}
++ [x] keyboard shortcut to open a 'quickfix panel' for which we can press a single key to do one of our bespoke autofix rules
++ [x] labels should have their assigned number in the labels subpanel
++ [x] the cursor position moves after autoformatting. For example i had
+```tex
+\[
+\int_a^b f(x) dx
+\]
+```
+which was autoformatted to
+```tex
+\[
+    \int_a^b f(x) dx
+\]
+```
+which is great BUT my cursor went all the way to after `\end{document}`. Fix
