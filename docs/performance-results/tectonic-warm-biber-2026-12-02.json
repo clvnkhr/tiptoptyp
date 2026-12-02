@@ -1,0 +1,584 @@
+{
+  "date": "2026-12-02",
+  "hardware": "Apple M2 Max",
+  "os": "macOS 14.6.1",
+  "rust": "1.98.1",
+  "tectonic": "0.17.0",
+  "biblatex": "3.20",
+  "biber": "2.20",
+  "driver": "Quartz native typing to a new resident PDFium page",
+  "baseline": {
+    "plain": {
+      "profile": "dev opt-level 1, desktop-ui-tests",
+      "version": "tiptoptyp Dev 0.1.0 (ea1fbc355228.1796136679)",
+      "binary_sha256": "c46dca9b271b330439507bb1e662c440522480875ae0449d66ac5ce70175fe51",
+      "theme": "catppuccin-latte",
+      "native_size": [
+        1400.0,
+        886.0
+      ],
+      "backend": "PDFium",
+      "warmup_edits": 2,
+      "measured_edits": 5,
+      "fixture": "plain",
+      "workload": "Native insertion of one digit into visible prose, measured through admission of a new rendered PDFium revision",
+      "raw_samples": [
+        {
+          "kind": "startup",
+          "elapsed_s": 2.586,
+          "biber_calls": []
+        },
+        {
+          "kind": "warmup",
+          "elapsed_s": 0.38,
+          "driver_and_edit_elapsed_s": 0.629,
+          "biber_calls": []
+        },
+        {
+          "kind": "warmup",
+          "elapsed_s": 0.353,
+          "driver_and_edit_elapsed_s": 0.557,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.323,
+          "driver_and_edit_elapsed_s": 0.606,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.324,
+          "driver_and_edit_elapsed_s": 0.514,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.257,
+          "driver_and_edit_elapsed_s": 0.432,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.328,
+          "driver_and_edit_elapsed_s": 0.571,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.329,
+          "driver_and_edit_elapsed_s": 0.492,
+          "biber_calls": []
+        }
+      ],
+      "median_edit_s": 0.324
+    },
+    "biber": {
+      "profile": "dev opt-level 1, desktop-ui-tests",
+      "version": "tiptoptyp Dev 0.1.0 (ea1fbc355228.1796136679)",
+      "binary_sha256": "c46dca9b271b330439507bb1e662c440522480875ae0449d66ac5ce70175fe51",
+      "theme": "catppuccin-latte",
+      "native_size": [
+        1400.0,
+        886.0
+      ],
+      "backend": "PDFium",
+      "warmup_edits": 2,
+      "measured_edits": 5,
+      "fixture": "biber",
+      "workload": "Native insertion of one digit into visible prose, measured through admission of a new rendered PDFium revision",
+      "raw_samples": [
+        {
+          "kind": "startup",
+          "elapsed_s": 31.015,
+          "biber_calls": [
+            "default",
+            "private extraction",
+            "private extraction"
+          ]
+        },
+        {
+          "kind": "warmup",
+          "elapsed_s": 1.508,
+          "driver_and_edit_elapsed_s": 1.686,
+          "biber_calls": []
+        },
+        {
+          "kind": "warmup",
+          "elapsed_s": 1.228,
+          "driver_and_edit_elapsed_s": 1.405,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 1.233,
+          "driver_and_edit_elapsed_s": 1.455,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 1.23,
+          "driver_and_edit_elapsed_s": 1.459,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 1.246,
+          "driver_and_edit_elapsed_s": 1.413,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 1.347,
+          "driver_and_edit_elapsed_s": 1.545,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 1.289,
+          "driver_and_edit_elapsed_s": 1.464,
+          "biber_calls": []
+        }
+      ],
+      "median_edit_s": 1.246
+    }
+  },
+  "after": {
+    "plain": {
+      "profile": "dev opt-level 1, desktop-ui-tests",
+      "version": "tiptoptyp Dev 0.1.0 (3496c312ee84-dirty.1796172473)",
+      "binary_sha256": "523e1f9d3983c3da8698f0ea78d84c8955b0ca74fc10fdcfe9fca207ecbb8b4f",
+      "theme": "catppuccin-latte",
+      "native_size": [
+        1400.0,
+        885.0
+      ],
+      "backend": "PDFium",
+      "warmup_edits": 2,
+      "measured_edits": 5,
+      "fixture": "plain",
+      "workload": "Native insertion of one digit into visible prose, measured through admission of a new rendered PDFium revision",
+      "raw_samples": [
+        {
+          "kind": "startup",
+          "elapsed_s": 3.23,
+          "biber_calls": []
+        },
+        {
+          "kind": "warmup",
+          "elapsed_s": 0.429,
+          "driver_and_edit_elapsed_s": 0.67,
+          "biber_calls": []
+        },
+        {
+          "kind": "warmup",
+          "elapsed_s": 0.381,
+          "driver_and_edit_elapsed_s": 0.633,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.405,
+          "driver_and_edit_elapsed_s": 0.65,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.377,
+          "driver_and_edit_elapsed_s": 0.633,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.353,
+          "driver_and_edit_elapsed_s": 0.632,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.372,
+          "driver_and_edit_elapsed_s": 0.619,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.428,
+          "driver_and_edit_elapsed_s": 0.693,
+          "biber_calls": []
+        }
+      ],
+      "median_edit_s": 0.377
+    },
+    "biber": {
+      "profile": "dev opt-level 1, desktop-ui-tests",
+      "version": "tiptoptyp Dev 0.1.0 (3496c312ee84-dirty.1796172473)",
+      "binary_sha256": "523e1f9d3983c3da8698f0ea78d84c8955b0ca74fc10fdcfe9fca207ecbb8b4f",
+      "theme": "catppuccin-latte",
+      "native_size": [
+        1400.0,
+        885.0
+      ],
+      "backend": "PDFium",
+      "warmup_edits": 2,
+      "measured_edits": 5,
+      "fixture": "biber",
+      "workload": "Native insertion of one digit into visible prose, measured through admission of a new rendered PDFium revision",
+      "raw_samples": [
+        {
+          "kind": "startup",
+          "elapsed_s": 38.06,
+          "biber_calls": [
+            "default",
+            "private extraction",
+            "private extraction"
+          ]
+        },
+        {
+          "kind": "warmup",
+          "elapsed_s": 0.943,
+          "driver_and_edit_elapsed_s": 1.206,
+          "biber_calls": []
+        },
+        {
+          "kind": "warmup",
+          "elapsed_s": 0.522,
+          "driver_and_edit_elapsed_s": 0.846,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.527,
+          "driver_and_edit_elapsed_s": 0.784,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.509,
+          "driver_and_edit_elapsed_s": 0.783,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.529,
+          "driver_and_edit_elapsed_s": 0.78,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.561,
+          "driver_and_edit_elapsed_s": 0.821,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.511,
+          "driver_and_edit_elapsed_s": 0.783,
+          "biber_calls": []
+        }
+      ],
+      "median_edit_s": 0.527
+    }
+  },
+  "startup_condition": "A fresh app process and a deliberately interrupted default Biber extraction. Cold startup is reported independently.",
+  "phase_probe": {
+    "uncompiled_prefix_tex_extra_s_approx": 0.43,
+    "new_launcher_external_tool_s_approx": 0.44,
+    "stable_launcher_external_tool_s_range": [
+      0.011,
+      0.029
+    ],
+    "probe_note": "Tectonic phase timestamps used a diagnostic wrapper. They were excluded from the native timings.",
+    "scoped_prefetch_probe": {
+      "ordinary_median_s": 0.5465,
+      "scoped_cache_median_s": 0.5385,
+      "workload": "Alternated cache views for 12 measured native prose edits in one open document."
+    }
+  },
+  "compiler_commit": "4adcbcf",
+  "after_reverse_order": {
+    "biber": {
+      "profile": "dev opt-level 1, desktop-ui-tests",
+      "version": "tiptoptyp Dev 0.1.0 (3496c312ee84-dirty.1796172473)",
+      "binary_sha256": "523e1f9d3983c3da8698f0ea78d84c8955b0ca74fc10fdcfe9fca207ecbb8b4f",
+      "theme": "catppuccin-latte",
+      "native_size": [
+        1400.0,
+        886.0
+      ],
+      "backend": "PDFium",
+      "warmup_edits": 2,
+      "measured_edits": 5,
+      "fixture": "biber",
+      "workload": "Native insertion of one digit into visible prose, measured through admission of a new rendered PDFium revision",
+      "raw_samples": [
+        {
+          "kind": "startup",
+          "elapsed_s": 27.757,
+          "biber_calls": [
+            "default",
+            "private extraction",
+            "private extraction"
+          ]
+        },
+        {
+          "kind": "warmup",
+          "elapsed_s": 0.925,
+          "driver_and_edit_elapsed_s": 1.158,
+          "biber_calls": []
+        },
+        {
+          "kind": "warmup",
+          "elapsed_s": 0.492,
+          "driver_and_edit_elapsed_s": 0.71,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.687,
+          "driver_and_edit_elapsed_s": 0.937,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 1.11,
+          "driver_and_edit_elapsed_s": 1.349,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.642,
+          "driver_and_edit_elapsed_s": 0.88,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.699,
+          "driver_and_edit_elapsed_s": 0.956,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.627,
+          "driver_and_edit_elapsed_s": 0.848,
+          "biber_calls": []
+        }
+      ],
+      "median_edit_s": 0.687
+    },
+    "plain": {
+      "profile": "dev opt-level 1, desktop-ui-tests",
+      "version": "tiptoptyp Dev 0.1.0 (3496c312ee84-dirty.1796172473)",
+      "binary_sha256": "523e1f9d3983c3da8698f0ea78d84c8955b0ca74fc10fdcfe9fca207ecbb8b4f",
+      "theme": "catppuccin-latte",
+      "native_size": [
+        1400.0,
+        886.0
+      ],
+      "backend": "PDFium",
+      "warmup_edits": 2,
+      "measured_edits": 5,
+      "fixture": "plain",
+      "workload": "Native insertion of one digit into visible prose, measured through admission of a new rendered PDFium revision",
+      "raw_samples": [
+        {
+          "kind": "startup",
+          "elapsed_s": 2.793,
+          "biber_calls": []
+        },
+        {
+          "kind": "warmup",
+          "elapsed_s": 0.403,
+          "driver_and_edit_elapsed_s": 0.654,
+          "biber_calls": []
+        },
+        {
+          "kind": "warmup",
+          "elapsed_s": 0.372,
+          "driver_and_edit_elapsed_s": 0.61,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.383,
+          "driver_and_edit_elapsed_s": 0.606,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.362,
+          "driver_and_edit_elapsed_s": 0.594,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.403,
+          "driver_and_edit_elapsed_s": 0.653,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.412,
+          "driver_and_edit_elapsed_s": 0.681,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.462,
+          "driver_and_edit_elapsed_s": 0.721,
+          "biber_calls": []
+        }
+      ],
+      "median_edit_s": 0.403
+    }
+  },
+  "cache_only_probe": {
+    "plain": {
+      "profile": "dev opt-level 1, desktop-ui-tests",
+      "version": "tiptoptyp Dev 0.1.0 (3496c312ee84-dirty.1796169875)",
+      "binary_sha256": "ba28adc124d0dabedb8d544b8999deb1424fe7b21bb9c39a33f27d57f12c7271",
+      "theme": "catppuccin-latte",
+      "native_size": [
+        1400.0,
+        885.0
+      ],
+      "backend": "PDFium",
+      "warmup_edits": 2,
+      "measured_edits": 5,
+      "fixture": "plain",
+      "workload": "Native insertion of one digit into visible prose, measured through admission of a new rendered PDFium revision",
+      "raw_samples": [
+        {
+          "kind": "startup",
+          "elapsed_s": 3.052,
+          "biber_calls": []
+        },
+        {
+          "kind": "warmup",
+          "elapsed_s": 0.339,
+          "driver_and_edit_elapsed_s": 0.511,
+          "biber_calls": []
+        },
+        {
+          "kind": "warmup",
+          "elapsed_s": 0.33,
+          "driver_and_edit_elapsed_s": 0.518,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.315,
+          "driver_and_edit_elapsed_s": 0.494,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.326,
+          "driver_and_edit_elapsed_s": 0.516,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.351,
+          "driver_and_edit_elapsed_s": 0.543,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.337,
+          "driver_and_edit_elapsed_s": 0.52,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.317,
+          "driver_and_edit_elapsed_s": 0.484,
+          "biber_calls": []
+        }
+      ],
+      "median_edit_s": 0.326
+    },
+    "biber": {
+      "profile": "dev opt-level 1, desktop-ui-tests",
+      "version": "tiptoptyp Dev 0.1.0 (3496c312ee84-dirty.1796169875)",
+      "binary_sha256": "ba28adc124d0dabedb8d544b8999deb1424fe7b21bb9c39a33f27d57f12c7271",
+      "theme": "catppuccin-latte",
+      "native_size": [
+        1400.0,
+        885.0
+      ],
+      "backend": "PDFium",
+      "warmup_edits": 2,
+      "measured_edits": 5,
+      "fixture": "biber",
+      "workload": "Native insertion of one digit into visible prose, measured through admission of a new rendered PDFium revision",
+      "raw_samples": [
+        {
+          "kind": "startup",
+          "elapsed_s": 27.974,
+          "biber_calls": [
+            "default",
+            "private extraction",
+            "private extraction"
+          ]
+        },
+        {
+          "kind": "warmup",
+          "elapsed_s": 0.926,
+          "driver_and_edit_elapsed_s": 1.094,
+          "biber_calls": []
+        },
+        {
+          "kind": "warmup",
+          "elapsed_s": 0.409,
+          "driver_and_edit_elapsed_s": 0.652,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.387,
+          "driver_and_edit_elapsed_s": 0.58,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.398,
+          "driver_and_edit_elapsed_s": 0.571,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.401,
+          "driver_and_edit_elapsed_s": 0.574,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.402,
+          "driver_and_edit_elapsed_s": 0.568,
+          "biber_calls": []
+        },
+        {
+          "kind": "edit",
+          "elapsed_s": 0.401,
+          "driver_and_edit_elapsed_s": 0.568,
+          "biber_calls": []
+        }
+      ],
+      "median_edit_s": 0.401
+    }
+  },
+  "verification": {
+    "native_journey": {
+      "name": "tex_magic",
+      "passed": true,
+      "binary_sha256": "523e1f9d3983c3da8698f0ea78d84c8955b0ca74fc10fdcfe9fca207ecbb8b4f"
+    },
+    "installed_engine_fixture": "Preserved PDF word and page geometry, source self-reads and SyncTeX destinations. Bibliography, citation and reference edits generated the expected output.",
+    "local_gates": [
+      "cargo fmt --all -- --check",
+      "cargo clippy --all-targets -- -D warnings",
+      "cargo test --no-fail-fast",
+      "cargo test --manifest-path xtask/Cargo.toml"
+    ]
+  }
+}

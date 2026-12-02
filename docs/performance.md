@@ -1,5 +1,37 @@
 # Performance workflow
 
+## Tectonic warm prose edits (2 December 2026)
+
+The same native replay measured Quartz typing through a new resident PDFium
+page on an Apple M2 Max with macOS 14.6.1. The app used the opt-level 1
+development profile, Catppuccin Latte, and a 1400 × 885–886 viewport. Each fixture
+opened in a fresh process and ran two warmup edits and five measured edits.
+The bibliography fixture used Tectonic 0.17.0, BibLaTeX 3.20 and Biber 2.20.
+
+| Run | Minimal article median | Bibliography article median |
+| --- | ---: | ---: |
+| Baseline | 324 ms | 1,246 ms |
+| Updated, minimal article first | 377 ms | 527 ms |
+| Updated, bibliography article first | 403 ms | 687 ms |
+
+Median bibliography latency fell by 45–58%, with zero Biber launches on
+measured edits. The updated median gaps were 150 ms and 284 ms. The
+compiler trace identified repeated BibLaTeX initialization and repeated
+launch of a newly written replay script. The tab prepares the supported
+preamble after a successful build and keeps a stable launcher. Tectonic
+still generates the control and auxiliary files and renders the current
+document. Package overrides and unsupported preambles use the full build.
+
+An exploratory cache-only run gave medians of 326 ms and 401 ms. The
+shipped build preserves ordinary resource discovery, including optional
+lookup of resources outside the cache. A separate alternating probe that
+isolated bundle prefetch improved the median by 8 ms, with overlapping
+sample ranges.
+
+The [measurement receipt](performance-results/tectonic-warm-biber-2026-12-02.json)
+records individual samples, build hashes, separate startup times, and
+verification results.
+
 ## Tectonic live edit latency (1 December 2026)
 
 The native replay measured from the Quartz keystroke to a fresh, resident
