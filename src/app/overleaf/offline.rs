@@ -90,6 +90,7 @@ pub(super) struct State {
     pub(super) departed: bool,
     restoration: PageRestoration,
     pub(super) saved_sources: BTreeMap<String, String>,
+    pub(super) publish_queue: BTreeSet<String>,
     pub(super) recovery_sources: BTreeMap<String, String>,
     pub(super) checkpoint_waiting: BTreeSet<String>,
     pub(super) checkpoint_failed: BTreeSet<String>,
@@ -224,6 +225,7 @@ impl State {
             PageRestoration::NotRequested
         };
         self.saved_sources.clear();
+        self.publish_queue.clear();
         self.recovery_sources.clear();
         self.checkpoint_waiting.clear();
         self.checkpoint_failed.clear();
@@ -254,6 +256,15 @@ impl State {
 }
 
 impl super::State {
+    pub(in crate::app) fn forwarding_root(&self) -> Option<&Path> {
+        if !matches!(self.save, SavePhase::ForwardingOffline { .. }) {
+            return None;
+        }
+        self.connection
+            .as_ref()
+            .map(|connection| connection.root.as_path())
+    }
+
     pub(super) fn offline_transition_busy(&self) -> bool {
         self.save.pending().is_some()
             || self.save.active()
@@ -268,6 +279,94 @@ impl super::State {
 }
 
 impl EditorApp {
+    /// Fresh, settled working-copy receipts authorize no further changes of
+    /// their own. Only exact drafts queued by a previous offline Save can take
+    /// the existing model's compare-and-publish path.
+    pub(super) fn forward_overleaf_offline_save(&mut self, context: &egui::Context) {
+        if self.overleaf.offline.publish_queue.is_empty()
+            || self.overleaf.offline.active()
+            || self.overleaf.offline.restoring_pages()
+            || self.overleaf.authentication.required()
+            || self.overleaf.save.active()
+            || self.overleaf.io.is_running()
+            || self.overleaf.storage_job.is_running()
+            || !self.overleaf.queued.is_empty()
+            || self.overleaf.tree_pending.is_some()
+            || self.overleaf.downloads.has_pending()
+            || self.overleaf_file_operation_pending()
+            || self.document_flow_busy()
+            || self.process_close_pending()
+        {
+            return;
+        }
+        let Some(connection) = self.overleaf.connection.as_ref() else {
+            return;
+        };
+        if !connection.online()
+            || connection.hydration.pending()
+            || connection.root != self.workspace_root
+            || self.overleaf.mirror_profile() != self.overleaf.browser_profile
+            || !connection
+                .storage
+                .as_ref()
+                .is_some_and(|storage| storage.persistent())
+        {
+            return;
+        }
+        let id = self.overleaf.offline.publish_queue.pop_first().unwrap();
+        if !self.overleaf.offline.publish_queue.is_empty() {
+            context.request_repaint();
+        }
+        if self.overleaf.blocked.contains(&id)
+            || self.overleaf.rebases.contains_key(&id)
+            || self.overleaf.offline.disk_untrusted.contains(&id)
+        {
+            return;
+        }
+        let Some(saved) = connection
+            .model
+            .document(&id)
+            .filter(|saved| saved.offline_save_queued())
+        else {
+            return;
+        };
+        if self
+            .tabs
+            .ids()
+            .filter(|&tab| self.overleaf_tab_matches(tab, &id))
+            .any(|tab| {
+                self.document_for_tab(tab)
+                    .and_then(|document| document.canonical_snapshot().ok())
+                    .is_none_or(|snapshot| snapshot.source() != saved.source())
+            })
+        {
+            // A native edit made after the refresh has never been saved.
+            return;
+        }
+        let connection = self.overleaf.connection.as_mut().unwrap();
+        let Some(command) = connection.model.publish(&id) else {
+            return;
+        };
+        let BrowserCommand::Edit { request, .. } = &command else {
+            unreachable!("model publishes only document edits")
+        };
+        let wire = *request;
+        if let Err(error) = self.overleaf.send(command) {
+            let connection = self.overleaf.connection.as_mut().unwrap();
+            connection.model.reconnect(self.overleaf.epoch);
+            connection.transport = Transport::Offline;
+            connection.status = "Reconnect required".into();
+            self.overleaf.error = Some(error);
+            return;
+        }
+        self.overleaf.save = SavePhase::ForwardingOffline {
+            entity: id,
+            wire,
+            started: Instant::now(),
+        };
+        context.request_repaint_after(SAVE_TIMEOUT);
+    }
+
     pub(in crate::app) fn restoring_overleaf_pages(&self) -> bool {
         self.overleaf.offline.restoring_pages()
             && !self.overleaf.offline.departed

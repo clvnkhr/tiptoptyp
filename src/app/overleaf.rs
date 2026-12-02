@@ -272,6 +272,11 @@ enum SavePhase {
     #[default]
     Idle,
     AwaitingAcknowledgement(RemoteSave),
+    ForwardingOffline {
+        entity: String,
+        wire: u64,
+        started: Instant,
+    },
     WritingMirror {
         entity: String,
         operation: crate::workflow::SaveOperationId,
@@ -288,6 +293,13 @@ impl SavePhase {
             None
         }
     }
+    fn awaiting_since(&self) -> Option<Instant> {
+        match self {
+            Self::AwaitingAcknowledgement(save) => Some(save.started),
+            Self::ForwardingOffline { started, .. } => Some(*started),
+            _ => None,
+        }
+    }
     #[cfg(test)]
     fn pending_mut(&mut self) -> Option<&mut RemoteSave> {
         if let Self::AwaitingAcknowledgement(save) = self {
@@ -299,15 +311,30 @@ impl SavePhase {
     fn entity(&self) -> Option<&str> {
         match self {
             Self::AwaitingAcknowledgement(save) => Some(&save.id),
-            Self::WritingMirror { entity, .. } => Some(entity),
+            Self::WritingMirror { entity, .. } | Self::ForwardingOffline { entity, .. } => {
+                Some(entity)
+            }
             Self::Idle => None,
+        }
+    }
+    fn acknowledge_offline(&mut self, id: &str, request: u64) -> bool {
+        if !matches!(self, Self::ForwardingOffline { entity, wire, .. } if entity == id && *wire == request)
+        {
+            return false;
+        }
+        *self = Self::Idle;
+        true
+    }
+    fn retire_offline_forwarding(&mut self) {
+        if matches!(self, Self::ForwardingOffline { .. }) {
+            *self = Self::Idle;
         }
     }
     fn operation(&self) -> Option<crate::workflow::SaveOperationId> {
         match self {
             Self::AwaitingAcknowledgement(save) => Some(save.operation),
             Self::WritingMirror { operation, .. } => Some(*operation),
-            Self::Idle => None,
+            Self::Idle | Self::ForwardingOffline { .. } => None,
         }
     }
     fn acknowledge(&mut self, entity: &str, wire: u64) -> Option<RemoteSave> {
@@ -338,6 +365,7 @@ impl SavePhase {
         match self {
             Self::Idle => "idle",
             Self::AwaitingAcknowledgement(_) => "awaiting_acknowledgement",
+            Self::ForwardingOffline { .. } => "forwarding_offline",
             Self::WritingMirror { .. } => "writing_mirror",
         }
     }
@@ -758,6 +786,8 @@ impl EditorApp {
     }
     fn prepare_overleaf_browser(&mut self, context: &egui::Context) {
         self.overleaf.authentication.set_required(false);
+        self.overleaf.save.retire_offline_forwarding();
+        self.overleaf.offline.publish_queue.clear();
         if let Some(operation) = self.overleaf.save.operation()
             && self.finish_overleaf_save(operation)
         {
@@ -1236,7 +1266,7 @@ impl EditorApp {
             return self.submit_overleaf_local_save(tab, context);
         }
         let result = (|| -> Result<bool, String> {
-            if self.document_workflow.save_in_flight() || self.overleaf.save.pending().is_some() {
+            if self.document_workflow.save_in_flight() || self.overleaf.save.active() {
                 return Ok(false);
             }
             let entry = self
@@ -1520,6 +1550,13 @@ impl EditorApp {
         };
         let change = connection.model.apply(event)?;
         if let Some((id, saved)) = saved_rebase {
+            if connection
+                .model
+                .document(&id)
+                .is_some_and(|document| document.offline_save_queued())
+            {
+                self.overleaf.offline.publish_queue.insert(id.clone());
+            }
             self.overleaf.offline.saved_sources.insert(id, saved);
         }
         match change {
@@ -1728,6 +1765,16 @@ impl EditorApp {
                 ..
             } => {
                 let save = self.overleaf.save.acknowledge(&id, request);
+                if self.overleaf.save.acknowledge_offline(&id, request) {
+                    self.overleaf.offline.saved_sources.remove(&id);
+                    if let Err(error) = self.stage_overleaf_rebase(&id, &source) {
+                        self.overleaf.error = Some(error);
+                    }
+                    self.report_action(
+                        NoticeKind::Success,
+                        "Synced saved offline changes to Overleaf",
+                    );
+                }
                 let connection = self.overleaf.connection.as_ref().unwrap();
                 if let Some(entry) = connection
                     .model
@@ -1755,6 +1802,21 @@ impl EditorApp {
             ModelChange::Conflict { id } => {
                 self.overleaf.rebases.remove(&id);
                 self.overleaf.blocked.insert(id.clone());
+                if matches!(&self.overleaf.save, SavePhase::ForwardingOffline { entity, .. } if entity == &id)
+                {
+                    self.overleaf.save.retire_offline_forwarding();
+                    let connection = self.overleaf.connection.as_ref().unwrap();
+                    if let Some(entry) = connection.model.tree().and_then(|tree| tree.entry(&id))
+                        && let Some(document) = connection.model.document(&id)
+                    {
+                        self.overleaf.queue(MirrorWork {
+                            checkpoint: false,
+                            entry: entry.clone(),
+                            data: MirrorData::Document(document.baseline.clone()),
+                            save: None,
+                        });
+                    }
+                }
                 if self
                     .overleaf
                     .save
@@ -1867,11 +1929,11 @@ impl EditorApp {
         }
         self.apply_overleaf_events(events, context);
         self.restore_overleaf_pages(context);
-        if let Some(pending) = &self.overleaf.save.pending() {
-            if pending.started.elapsed() >= SAVE_TIMEOUT {
+        if let Some(started) = self.overleaf.save.awaiting_since() {
+            if started.elapsed() >= SAVE_TIMEOUT {
                 self.overleaf.error=Some("Overleaf has not confirmed this save. Your draft is retained; reconnect before retrying.".into());
             } else {
-                context.request_repaint_after(SAVE_TIMEOUT - pending.started.elapsed());
+                context.request_repaint_after(SAVE_TIMEOUT.saturating_sub(started.elapsed()));
             }
         }
         match self.overleaf.io.poll() {
@@ -1882,6 +1944,7 @@ impl EditorApp {
         self.retry_overleaf_downloads(context);
         self.finish_overleaf_hydration(context);
         self.poll_overleaf_session(context);
+        self.forward_overleaf_offline_save(context);
         if self.overleaf.io.is_running() {
             return;
         }
@@ -1952,6 +2015,9 @@ impl EditorApp {
                                 match &work.data {
                                     MirrorData::Document(_) => {
                                         if let Some(document) = documents.get_mut(&work.entry.id) {
+                                            if let Some(save) = work.save.as_ref().filter(|save| save.wire == 0) {
+                                                document.queue_offline_save(save.request.source());
+                                            }
                                             let previous = document.checkpoint;
                                             mirror.prepare_unbased_document(&work.entry, document).and_then(|_| mirror.sync_document(&work.entry, document)).map(|receipt| {
                                                 CheckpointAdvance::record(&mut heads, &work.entry.id, previous, receipt.checkpoint);
@@ -2202,6 +2268,12 @@ impl EditorApp {
                         .offline
                         .saved_sources
                         .insert(work.entry.id.clone(), saved.to_owned());
+                    if save.wire == 0
+                        && document.offline_save_queued()
+                        && let Some(connection) = self.overleaf.connection.as_mut()
+                    {
+                        connection.model.record_offline_save(&work.entry.id, saved);
+                    }
                 } else {
                     self.overleaf.offline.saved_sources.remove(&work.entry.id);
                 }

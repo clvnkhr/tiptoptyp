@@ -1449,11 +1449,20 @@ impl EditorApp {
             return;
         }
         let active = self.tabs.active;
+        let forwarding_root = self.overleaf.forwarding_root();
         let candidate = self.tabs.records.iter_mut().find_map(|(id, tab)| {
             if Some(*id) == active {
                 return None;
             }
             if tab.autosave.is_none_or(|deadline| deadline > now) {
+                return None;
+            }
+            if forwarding_root.is_some_and(|root| {
+                tab.document
+                    .path()
+                    .as_ref()
+                    .is_some_and(|path| path.starts_with(root))
+            }) {
                 return None;
             }
             tab.autosave = None;

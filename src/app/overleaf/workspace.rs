@@ -187,6 +187,8 @@ impl EditorApp {
         self.overleaf.browser.cancel_creation();
         self.overleaf.events = None;
         self.overleaf.sender = None;
+        self.overleaf.save.retire_offline_forwarding();
+        self.overleaf.offline.publish_queue.clear();
         if let Some(connection) = &mut self.overleaf.connection {
             // The chooser's new login view cannot publish through the old
             // project's previously authenticated connection.

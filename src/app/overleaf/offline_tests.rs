@@ -198,6 +198,7 @@ fn offline_save_is_locally_clean_but_retains_an_unpublished_remote_draft() {
     let document = connection.model.document("a").unwrap();
     assert_eq!(document.baseline, "Main old\n");
     assert_eq!(document.draft(), Some("Main saved offline\n"));
+    assert!(document.offline_save_queued());
     assert!(connection.model.has_unsynced());
     assert_eq!(
         fs::read_to_string(fixture.lease.root().join("main.tex")).unwrap(),
@@ -215,10 +216,107 @@ fn offline_save_is_locally_clean_but_retains_an_unpublished_remote_draft() {
         restored.document("a").unwrap().source(),
         "Main saved offline\n"
     );
+    assert!(restored.document("a").unwrap().offline_save_queued());
     assert!(
         restored.publish("a").is_none(),
         "disk is not server verification"
     );
+}
+
+#[test]
+fn reconnect_authorizes_only_the_durable_draft_and_its_conflict_free_merge() {
+    let mut fixture = persistent_fixture();
+    let epoch = fixture.app.overleaf.epoch;
+    let baseline = "Opening base.\nMiddle base.\nClosing base.\n";
+    fixture
+        .app
+        .update_overleaf_event(
+            BrowserEvent::Document {
+                epoch,
+                id: "a".into(),
+                path: "main.tex".into(),
+                source: baseline.into(),
+            },
+            &fixture.context,
+        )
+        .unwrap();
+    settle(&mut fixture.app, &fixture.context);
+    go_offline(&mut fixture);
+    let local = baseline.replace("Opening base.", "Opening local.");
+    save_main(&mut fixture, &local);
+
+    let project = &fixture.app.overleaf.connection.as_ref().unwrap().project;
+    let epoch = fixture.app.overleaf.epoch + 1;
+    let load = || {
+        OfflineStore::load(fixture.lease.root(), project, epoch)
+            .unwrap()
+            .unwrap()
+    };
+    let snapshot = |source: &str| BrowserEvent::Document {
+        epoch,
+        id: "a".into(),
+        path: "main.tex".into(),
+        source: source.into(),
+    };
+
+    let remote = baseline.replace("Closing base.", "Closing remote.");
+    let merged = local.replace("Closing base.", "Closing remote.");
+    let mut clean_merge = load();
+    assert!(clean_merge.publish("a").is_none());
+    clean_merge.apply(snapshot(&remote)).unwrap();
+    assert_eq!(clean_merge.document("a").unwrap().source(), merged);
+    assert!(clean_merge.document("a").unwrap().offline_save_queued());
+    let Some(BrowserCommand::Edit {
+        request,
+        base,
+        source,
+        ..
+    }) = clean_merge.publish("a")
+    else {
+        panic!("fresh remote bytes must verify the offline draft");
+    };
+    assert_eq!(base, remote);
+    assert_eq!(source, merged);
+    clean_merge
+        .apply(BrowserEvent::Ack {
+            epoch,
+            id: "a".into(),
+            request,
+            source: merged.clone(),
+        })
+        .unwrap();
+    assert!(!clean_merge.document("a").unwrap().offline_save_queued());
+    assert!(!clean_merge.has_unsynced());
+
+    let mut conflict = load();
+    conflict
+        .apply(snapshot(
+            &baseline.replace("Opening base.", "Opening remote."),
+        ))
+        .unwrap();
+    assert!(!conflict.document("a").unwrap().offline_save_queued());
+    assert!(conflict.publish("a").is_none());
+    let review = conflict.conflict_review("a").unwrap();
+    conflict.resolve_conflict(&review, local.clone()).unwrap();
+    assert!(!conflict.document("a").unwrap().offline_save_queued());
+
+    let mut unsaved = load();
+    unsaved
+        .set_draft("a", format!("{local}New unsaved text.\n"))
+        .unwrap();
+    unsaved.apply(snapshot(&remote)).unwrap();
+    assert!(!unsaved.document("a").unwrap().offline_save_queued());
+    assert!(unsaved.has_unsynced());
+
+    fs::write(
+        fixture.lease.root().join("main.tex"),
+        format!("{local}External edit.\n"),
+    )
+    .unwrap();
+    let mut external = load();
+    external.apply(snapshot(&remote)).unwrap();
+    assert!(!external.document("a").unwrap().offline_save_queued());
+    assert!(external.has_unsynced());
 }
 
 #[test]

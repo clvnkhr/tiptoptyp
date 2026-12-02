@@ -174,16 +174,15 @@ class OverleafSessionJourneys:
             fixture.replace_remote(remote)
             writes = fixture.save_count
             self.overleaf_session_connect(fixture)
-            self.wait('Fresh remote files merge with durable offline edits without a conflict', lambda d:
-                      d['source_fingerprint'] == _fingerprint(merged) and d['dirty']
+            self.wait('Reconnect merges and syncs a previously saved offline draft', lambda d:
+                      d['source_fingerprint'] == _fingerprint(merged) and not d['dirty']
                       and overleaf_reconcile_state(d)['blocked_count'] == 0
-                      and not overleaf_state(d)['pending'])
-            if fixture.source != remote or fixture.save_count != writes:
-                raise AssertionError('Reopening or refreshing published an unapproved merged draft')
-            self.overleaf_save_fixture(fixture, merged)
+                      and overleaf_session_state(d)['session_saved'])
+            if fixture.source != merged or fixture.save_count != writes + 1:
+                raise AssertionError('Reconnect did not publish exactly one conflict-free saved draft')
             self.record('overleaf.session_offline_merge', workspace_association_restored=True,
                         local_save_survived_workspace_switch=True, fresh_remote_merge=True,
-                        explicit_server_save=True, remote_account=False)
+                        automatic_server_save=True, remote_account=False)
 
             overlapping_local = merged.replace('Middle baseline.', 'Middle local edit.')
             overlapping_remote = merged.replace('Middle baseline.', 'Middle remote edit.')

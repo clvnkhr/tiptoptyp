@@ -40,6 +40,9 @@ pub(crate) struct Document {
     pub(crate) baseline: String,
     local: LocalState,
     authority: DocumentAuthority,
+    /// The exact current draft was saved offline and may be published after
+    /// a fresh, conflict-free Overleaf refresh.
+    offline_save_queued: bool,
     /// Exact sync-journal bytes observed by this model. This guards both the
     /// working source and its remote ancestor across independent app windows.
     pub(crate) checkpoint: Option<[u8; 32]>,
@@ -55,6 +58,7 @@ impl PartialEq for Document {
     fn eq(&self, other: &Self) -> bool {
         self.baseline == other.baseline
             && self.local == other.local
+            && self.offline_save_queued == other.offline_save_queued
             && self.checkpoint == other.checkpoint
     }
 }
@@ -65,6 +69,7 @@ impl Document {
             baseline,
             local: LocalState::Synced,
             authority: DocumentAuthority::Cached,
+            offline_save_queued: false,
             checkpoint: None,
         }
     }
@@ -87,9 +92,22 @@ impl Document {
     pub(crate) fn is_dirty(&self) -> bool {
         self.draft().is_some_and(|draft| draft != self.baseline)
     }
+    pub(crate) fn offline_save_queued(&self) -> bool {
+        self.offline_save_queued
+    }
+    pub(crate) fn queue_offline_save(&mut self, source: &str) -> bool {
+        if self.draft() == Some(source) && self.is_dirty() && self.conflict().is_none() {
+            self.offline_save_queued = true;
+            return true;
+        }
+        false
+    }
     /// An edit during publication keeps explicit undo-to-baseline intent until
     /// the outstanding acknowledgement has retired its exact source snapshot.
     pub(super) fn edit(&mut self, source: String, publishing: bool) {
+        if self.source() != source {
+            self.offline_save_queued = false;
+        }
         let draft = (publishing || source != self.baseline).then_some(source);
         self.local = match std::mem::replace(&mut self.local, LocalState::Synced) {
             LocalState::Conflicted { mut comparison, .. } => {
@@ -100,6 +118,7 @@ impl Document {
         };
     }
     fn resolve(&mut self, source: String) {
+        self.offline_save_queued = false;
         self.local = if source == self.baseline {
             LocalState::Synced
         } else {
@@ -107,15 +126,18 @@ impl Document {
         };
     }
     pub(super) fn mark_conflict(&mut self, comparison: Conflict, preserve_draft: bool) {
+        self.offline_save_queued = false;
         debug_assert_eq!(comparison.remote, self.baseline);
         let draft =
             (preserve_draft || comparison.local != self.baseline).then(|| comparison.local.clone());
         self.local = LocalState::Conflicted { draft, comparison };
     }
     fn clear_local(&mut self) {
+        self.offline_save_queued = false;
         self.local = LocalState::Synced;
     }
     fn acknowledge(&mut self, source: &str) {
+        self.offline_save_queued = false;
         let draft = self
             .draft()
             .filter(|draft| *draft != source)
@@ -139,6 +161,8 @@ struct DocumentRecordRef<'a> {
     baseline: &'a str,
     draft: Option<&'a str>,
     conflict: Option<&'a Conflict>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    offline_save_queued: bool,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -146,6 +170,8 @@ struct DocumentRecord {
     baseline: String,
     draft: Option<String>,
     conflict: Option<Conflict>,
+    #[serde(default)]
+    offline_save_queued: bool,
 }
 impl Serialize for Document {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -153,6 +179,7 @@ impl Serialize for Document {
             baseline: &self.baseline,
             draft: self.draft(),
             conflict: self.conflict(),
+            offline_save_queued: self.offline_save_queued,
         }
         .serialize(serializer)
     }
@@ -189,6 +216,11 @@ impl<'de> Deserialize<'de> for Document {
                 ));
             }
         }
+        if record.offline_save_queued && (record.conflict.is_some() || source == record.baseline) {
+            return Err(serde::de::Error::custom(
+                "The queued Overleaf save has no saved draft.",
+            ));
+        }
         let local = match record.conflict {
             Some(comparison) => LocalState::Conflicted {
                 draft: record.draft,
@@ -200,6 +232,7 @@ impl<'de> Deserialize<'de> for Document {
             baseline: record.baseline,
             local,
             authority: DocumentAuthority::Cached,
+            offline_save_queued: record.offline_save_queued,
             checkpoint: None,
         })
     }
@@ -360,6 +393,11 @@ impl Model {
     }
     pub(crate) fn document(&self, id: &str) -> Option<&Document> {
         self.documents.get(id)
+    }
+    pub(crate) fn record_offline_save(&mut self, id: &str, source: &str) -> bool {
+        self.documents
+            .get_mut(id)
+            .is_some_and(|document| document.queue_offline_save(source))
     }
     #[cfg(test)]
     pub(crate) fn record_checkpoint(&mut self, id: &str, checkpoint: [u8; 32]) -> bool {
@@ -752,7 +790,9 @@ impl Model {
                 let conflicting = merged.is_none();
                 document.baseline.clone_from(&source);
                 if let Some(merged) = merged {
+                    let queued = document.offline_save_queued;
                     document.resolve(merged);
+                    document.offline_save_queued = queued && document.is_dirty();
                 } else {
                     // Even a remote snapshot matching the newer local draft
                     // cannot consume it while an older publish owns the ACK.

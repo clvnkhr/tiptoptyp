@@ -2992,6 +2992,14 @@ impl EditorApp {
             self.set_active_autosave_deadline(None);
             return;
         }
+        if self.overleaf.forwarding_root().is_some_and(|root| {
+            self.document()
+                .path()
+                .as_ref()
+                .is_some_and(|path| path.starts_with(root))
+        }) {
+            return;
+        }
         let now = Instant::now();
         if deadline > now {
             context.request_repaint_after(deadline - now);

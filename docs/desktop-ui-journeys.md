@@ -746,9 +746,11 @@ To check a custom server instead, pass `--ltex-executable /path/to/ltex-ls-plus/
 
 `python3 scripts/test-desktop-ui.py --journey overleaf_session` uses a loopback
 fixture and native input to create two real workspaces, save offline, switch and
-reopen the selected base, refresh and merge nonoverlapping changes, cancel and
+reopen the selected base, confirm reconnect uploads one conflict-free saved
+offline draft after merging nonoverlapping changes, cancel and
 resolve an overlapping diff, and verify distinct synthetic logins in the same
-origin/project. Returning to the first workspace must reuse its original login.
+origin/project. The resolved overlap requires an explicit Save. Returning to
+the first workspace must reuse its original login.
 The fixture observes only synthetic server session ordinals, never cookie values.
 This journey performs no real Overleaf account or project writes.
 
