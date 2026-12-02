@@ -318,6 +318,21 @@ struct Backends {
 }
 
 impl Backends {
+    fn poll_parked_preambles(&mut self) {
+        for (owner, compiler) in &mut self.parked_tex {
+            if owner.strong_count() > 0 && compiler.is_preparing_preamble() {
+                compiler.poll_preamble();
+            }
+        }
+    }
+
+    fn has_work(&self) -> bool {
+        self.active.as_ref().is_some_and(Backend::is_running)
+            || self.parked_tex.iter().any(|(owner, compiler)| {
+                owner.strong_count() > 0 && compiler.is_preparing_preamble()
+            })
+    }
+
     fn retire_active(&mut self) {
         if let Some(Backend::Tex {
             mut compiler,
@@ -416,13 +431,14 @@ fn worker_loop(
     let mut next_artifact_generation = 1_u64;
     let mut backends = Backends::default();
     loop {
+        backends.poll_parked_preambles();
         if let Some(backend) = &mut backends.active {
             for result in backend.poll(|| results.is_current()) {
                 publish_engine_result(result, &results, &context, &mut next_artifact_generation);
             }
         }
         // Paused/idle workers sleep on the queue; only live processes need polling.
-        let command = if backends.active.as_ref().is_some_and(Backend::is_running) {
+        let command = if backends.has_work() {
             requests.recv_timeout(WORKER_POLL_INTERVAL)
         } else {
             requests.recv().map_err(|_| RecvTimeoutError::Disconnected)

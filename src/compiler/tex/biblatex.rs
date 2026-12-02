@@ -1,4 +1,5 @@
 //! A compatible package set from the same TeX Live installation as Biber.
+use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read},
@@ -84,6 +85,54 @@ impl Package {
             return Ok(false);
         }
         let mut remaining_bytes = MAX_PACKAGE_BYTES;
+        for source in self.files()? {
+            // Preserve project-local styles, including those represented by
+            // a symlink in the mirror. The installed package stays read-only.
+            match OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(shadow.join(source.file_name().unwrap()))
+            {
+                Ok(mut output) => {
+                    let written = io::copy(
+                        &mut File::open(&source)?.take(remaining_bytes + 1),
+                        &mut output,
+                    )?;
+                    remaining_bytes = remaining_bytes.checked_sub(written).ok_or_else(|| {
+                        io::Error::other("The installed BibLaTeX package exceeds 16 MiB")
+                    })?;
+                }
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(true)
+    }
+
+    pub(super) fn stamp(&self, shadow: &Path) -> Option<[u8; 32]> {
+        let mut files = self.files().ok()?;
+        files.sort_unstable();
+        let mut digest = Sha256::new();
+        let mut remaining = MAX_PACKAGE_BYTES;
+        for path in files {
+            let name = path.file_name()?.to_str()?;
+            let installed = shadow.join(name);
+            if !installed.symlink_metadata().ok()?.is_file() {
+                return None;
+            }
+            // Hash the exact private copies the engine will read. A concurrent
+            // update of the installation cannot change these bytes.
+            let data = super::auxiliary::read_bounded(&installed, &mut remaining)?;
+            digest.update(name.len().to_le_bytes());
+            digest.update(name);
+            digest.update(data.len().to_le_bytes());
+            digest.update(data);
+        }
+        Some(digest.finalize().into())
+    }
+
+    fn files(&self) -> io::Result<Vec<PathBuf>> {
+        let mut files = Vec::new();
         for directory in ["", "bbx", "cbx", "lbx"] {
             let entries = match fs::read_dir(self.directory.join(directory)) {
                 Ok(entries) => entries,
@@ -104,28 +153,9 @@ impl Package {
                 {
                     continue;
                 }
-                // Preserve project-local styles, including those represented by
-                // a symlink in the mirror. The installed package stays read-only.
-                match OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(shadow.join(entry.file_name()))
-                {
-                    Ok(mut output) => {
-                        let written = io::copy(
-                            &mut File::open(entry.path())?.take(remaining_bytes + 1),
-                            &mut output,
-                        )?;
-                        remaining_bytes =
-                            remaining_bytes.checked_sub(written).ok_or_else(|| {
-                                io::Error::other("The installed BibLaTeX package exceeds 16 MiB")
-                            })?;
-                    }
-                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-                    Err(error) => return Err(error),
-                }
+                files.push(entry.path());
             }
         }
-        Ok(true)
+        Ok(files)
     }
 }

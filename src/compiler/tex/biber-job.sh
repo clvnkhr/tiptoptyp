@@ -28,11 +28,23 @@ if [ -f biber.conf ] || [ -f .biber.conf ] ||
    [ -n "${PERL5OPT:-}${PERL5LIB:-}${PERLLIB:-}${ISBN_RANGE_MESSAGE:-}" ]; then
     run_biber "$@"
 fi
-if command -v kpsewhich >/dev/null 2>&1; then
-    config=$(kpsewhich biber.conf 2>/dev/null)
-    if [ "$?" -ne 1 ] || [ -n "$config" ]; then
-        run_biber "$@"
-    fi
+marker=reused
+if IFS= read -r parent 2>/dev/null < "$state/lookup-parent" &&
+   [ "${PWD%/*}" = "$parent" ]; then
+    # The lookup sibling is empty. With only flat bibliography inputs,
+    # relative searches from either directory have the same result.
+    marker=reused-with-lookup
+    for input in ./* ./.[!.]* ./..?*; do
+        [ -e "$input" ] || [ -L "$input" ] || continue
+        case "$input" in
+            ./*.bib|./*.bcf) [ -f "$input" ] && continue ;;
+        esac
+        marker=reused
+        break
+    done
+fi
+if [ "$marker" = reused ] && ! lookup_absent; then
+    run_biber "$@"
 fi
 
 reuse=false
@@ -49,7 +61,7 @@ fi
 if [ "$reuse" = true ]; then
     if /bin/cp "$state/seed/output.bbl" "./$job.bbl" &&
        /bin/cp "$state/seed/output.blg" "./$job.blg" &&
-       : > "$state/reused"; then
+       : > "$state/$marker"; then
         exit 0
     fi
     /bin/rm -f "./$job.bbl" "./$job.blg"

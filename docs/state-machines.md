@@ -475,7 +475,12 @@ When both kinds of retained output exist, `VerifyingBibliography` tries one TeX
 pass. It admits the PDF only after the launcher confirms Biber reuse and the
 complete generated auxiliary state matches the prior build. A changed or
 unverified Biber input sends the request through the normal build before
-starting Biber. The first edit after an idle TeX preview starts immediately.
+starting Biber. When an eligible preamble has been compiled, this pass uses
+the retained format. The format skips the exact
+original preamble lines, keeping the source intact for named reads and
+SyncTeX. A failed pass, changed bundle, missing resource, or unverified
+bibliography follows the ordinary fallback. The first edit after an idle
+TeX preview starts immediately.
 Further edits while a preview is pending still debounce and supersede work.
 A same-path TeX autosave keeps a queued build or the live build's matching
 source snapshots. A save without that ownership proof can schedule a rebuild,
@@ -490,6 +495,24 @@ includes citations, citation order, resource declarations, sorting and source
 maps. Unsupported data sources and Biber configurations run Biber normally.
 Activity records when the bibliography output was reused.
 
+`src/compiler/tex/preamble.rs` owns a tab's `Preparing`, `Ready`, or
+`Rejected` format. A successful build with verified auxiliary and Biber output
+can prepare a bounded format in the tab's private workspace. Exact prefix
+text, bundle identity, the staged BibLaTeX bytes, and the tab's existing
+compiler key scope reuse. Standard class and package declarations qualify.
+A project-owned preamble override, custom format, or unrecognized prefix
+uses the ordinary build. Activity records when a verified PDF used a compiled
+preamble.
+
+For an eligible fast pass, the Biber job can start Kpathsea's configuration
+lookup in an empty sibling of the external-tool directory. Flat bibliography
+inputs and a matching parent qualify the launcher to use that lookup. The
+current request owns the subprocess and verifies its result before publishing
+a PDF. Other working directories and custom TeX search environments use the
+ordinary lookup at invocation. The compiled format retains one executable
+replay launcher. Each invocation still gets its own seed inputs and proof of
+reuse.
+
 On a Biber protocol mismatch, Tectonic can retry once with the matching BibLaTeX
 package from the selected Biber installation. An interrupted extraction can
 take one fresh runtime-cache attempt, including after failure of a previously
@@ -500,5 +523,6 @@ Only a current successful PDF replaces the tab's retained results.
 reactivates them for the same live tab. The resolved root, entry, command and
 executable identities scope reuse. A cache reset invalidates the retained
 Biber runtime and output. Superseded results cannot update the preview or the
-retained state. Closing the tab wakes the worker to release its retained
+retained state. Format preparation may finish for a parked live tab. Closing
+the tab wakes the worker to terminate its preparation and release its retained
 results even while idle.

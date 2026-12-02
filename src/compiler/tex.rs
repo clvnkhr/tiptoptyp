@@ -4,6 +4,7 @@ mod auxiliary;
 mod biber;
 mod biblatex;
 pub(crate) mod magic;
+mod preamble;
 use crate::{
     diagnostics::{
         Diagnostic, DiagnosticLocation, DiagnosticReport, DiagnosticSeverity, DiagnosticSource,
@@ -92,6 +93,7 @@ struct Session {
     engine: crate::tex::settings::BuildEngine,
     synctex: bool,
     show_underfull_box_warnings: bool,
+    cache_preamble: bool,
 }
 
 pub(super) struct Backend {
@@ -145,6 +147,7 @@ enum TectonicPass {
     VerifyingBibliography {
         staged: auxiliary::Staged,
         expected: Rc<auxiliary::Files>,
+        preamble: Option<preamble::Staged>,
     },
 }
 
@@ -218,12 +221,14 @@ struct RetainedTectonic {
     auxiliary: Option<Rc<auxiliary::Files>>,
     biber_output: Option<Rc<biber::Output>>,
     cache_generation: u64,
+    preamble: Option<preamble::Cache>,
 }
 
 struct BiberLaunch<'a> {
     program: Option<&'a TectonicBiber>,
     runtime: Option<&'a Path>,
     output: Option<&'a Rc<biber::Output>>,
+    preamble: Option<&'a preamble::Cache>,
 }
 
 #[derive(Clone)]
@@ -286,7 +291,24 @@ impl Backend {
         }
     }
     pub(super) fn is_running(&self) -> bool {
-        !matches!(self.state, BuildState::Idle)
+        !matches!(self.state, BuildState::Idle) || self.is_preparing_preamble()
+    }
+
+    pub(super) fn is_preparing_preamble(&self) -> bool {
+        self.retained
+            .as_ref()
+            .and_then(|retained| retained.preamble.as_ref())
+            .is_some_and(preamble::Cache::is_preparing)
+    }
+
+    pub(super) fn poll_preamble(&mut self) {
+        if let Some(cache) = self
+            .retained
+            .as_mut()
+            .and_then(|retained| retained.preamble.as_mut())
+        {
+            cache.poll();
+        }
     }
     pub(super) fn cancel(&mut self) {
         self.state = BuildState::Idle;
@@ -309,6 +331,7 @@ impl Backend {
         Ok(())
     }
     pub(super) fn poll(&mut self, current: impl Fn() -> bool) -> Vec<EngineResult> {
+        self.poll_preamble();
         if !current() {
             self.cancel();
             return Vec::new();
@@ -354,6 +377,16 @@ impl Backend {
             Ok(None) => Err("TeX build exceeded the build time or log limit".to_owned()),
             Err(error) => Err(format!("Could not wait for TeX build: {error}")),
         };
+        if status.as_ref().is_ok_and(|status| status.success())
+            && session.started.elapsed() < BUILD_TIMEOUT
+            && let Execution::Tectonic(attempt) = &mut session.execution
+            && attempt
+                .biber_job
+                .as_mut()
+                .is_some_and(biber::Job::lookup_pending)
+        {
+            return Vec::new();
+        }
         if status.as_ref().is_ok_and(|status| status.success())
             && session.execution.needs_rerun_check()
         {
@@ -418,7 +451,7 @@ impl Backend {
                 Err(error) => recovery_failure = Some(error.to_string()),
             }
         }
-        let BuildState::Running(session) = std::mem::replace(&mut self.state, BuildState::Idle)
+        let BuildState::Running(mut session) = std::mem::replace(&mut self.state, BuildState::Idle)
         else {
             unreachable!()
         };
@@ -456,7 +489,7 @@ impl Backend {
             bibliography.append(&mut report.diagnostics);
             report.diagnostics = bibliography;
         }
-        report.raw = session.previous_log;
+        report.raw = std::mem::take(&mut session.previous_log);
         if report.raw.is_empty() {
             report.raw = console;
         } else {
@@ -515,21 +548,48 @@ impl Backend {
         if !current() {
             return Vec::new();
         }
+        if matches!(
+            &session.execution,
+            Execution::Tectonic(attempt)
+                if matches!(&attempt.pass, TectonicPass::VerifyingBibliography { preamble: Some(_), .. })
+        ) {
+            append_raw_log(
+                &mut report.raw,
+                "Tectonic",
+                "Restored the compiled LaTeX preamble.",
+            );
+        }
         let event = match pdf {
             Some(Ok(pdf)) => {
-                if let Some(key) = session.tectonic_key {
+                if let Some(key) = &session.tectonic_key {
                     let cache = session.biber_cache.private().cloned();
+                    let preamble = if biber_output.is_some() && auxiliary.is_some() {
+                        self.retained
+                            .as_mut()
+                            .filter(|retained| &retained.key == key)
+                            .and_then(|retained| retained.preamble.take())
+                            .or_else(|| {
+                                report
+                                    .diagnostics
+                                    .is_empty()
+                                    .then(|| session.prepare_preamble())
+                                    .flatten()
+                            })
+                    } else {
+                        None
+                    };
                     self.retained = (session.biblatex.is_some()
                         || cache.is_some()
                         || auxiliary.is_some()
                         || biber_output.is_some())
                     .then_some(RetainedTectonic {
-                        key,
+                        key: session.tectonic_key.unwrap(),
                         biblatex: session.biblatex,
                         cache,
                         auxiliary: auxiliary.map(Rc::new),
                         biber_output,
                         cache_generation: crate::tex::tools::biber_cache_generation(),
+                        preamble,
                     });
                 }
                 EngineEvent::Pdf {
@@ -659,6 +719,12 @@ impl Session {
                 )
             })
             .flatten();
+        let cache_preamble = !standard_engine
+            && allows_tectonic_reuse(&options.command)
+            && context.is_some_and(|context| {
+                context.tools.tectonic.origin == crate::toolchain::ToolOrigin::Bundled
+                    && context.tools.tectonic.program == options.executable
+            });
         if retained
             .as_ref()
             .is_some_and(|previous| Some(&previous.key) != tectonic_key.as_ref())
@@ -690,6 +756,22 @@ impl Session {
             if let Some(cache) = &memo.cache {
                 biber_cache = BiberCache::Reused(cache.clone());
             }
+            if let Some(cached) = &mut memo.preamble {
+                let inputs = cache_preamble
+                    .then(|| {
+                        preamble::Inputs::read(
+                            &request.input.source,
+                            &prepared.entry,
+                            biblatex.as_ref().zip(mirror.path().parent()),
+                        )
+                    })
+                    .flatten();
+                if inputs.as_ref().is_some_and(|inputs| cached.matches(inputs)) {
+                    cached.poll();
+                } else {
+                    memo.preamble = None;
+                }
+            }
         }
         let pass = retained
             .as_ref()
@@ -700,6 +782,7 @@ impl Session {
                     Some(_) => TectonicPass::VerifyingBibliography {
                         staged,
                         expected: files.clone(),
+                        preamble: None,
                     },
                     None => TectonicPass::Seeded(staged),
                 })
@@ -711,6 +794,7 @@ impl Session {
             output: retained
                 .as_ref()
                 .and_then(|memo| memo.biber_output.as_ref()),
+            preamble: retained.as_ref().and_then(|memo| memo.preamble.as_ref()),
         };
         let (command, child, execution) =
             launch(options, mirror.path(), &output, &log, biber_launch, pass)?;
@@ -727,6 +811,7 @@ impl Session {
             engine: options.engine,
             synctex: options.synctex,
             show_underfull_box_warnings: options.show_underfull_box_warnings,
+            cache_preamble,
             mirror,
             _cache_lease: cache_lease,
             log,
@@ -736,6 +821,35 @@ impl Session {
             source: request.input.source.clone(),
             started: Instant::now(),
         })
+    }
+
+    fn prepare_preamble(&self) -> Option<preamble::Cache> {
+        let Execution::Tectonic(attempt) = &self.execution else {
+            return None;
+        };
+        if !self.cache_preamble {
+            return None;
+        }
+        let inputs = preamble::Inputs::read(
+            &self.source,
+            &self.entry,
+            self.biblatex.as_ref().zip(self.mirror.path().parent()),
+        )?;
+        let workspace = PrivateWorkspace::open(&self.root).ok()?;
+        let package = self.biblatex.as_ref().zip(
+            attempt
+                .recipe
+                .biber
+                .as_ref()
+                .map(|biber| biber.invocation.program.as_path()),
+        );
+        Some(preamble::Cache::prepare(
+            inputs,
+            &workspace,
+            &self.entry,
+            &attempt.recipe.options.executable,
+            package,
+        ))
     }
 
     fn read_auxiliary(&self, console: &str) -> Option<auxiliary::Files> {
@@ -781,9 +895,12 @@ impl Session {
             // The first TeX pass used the previous Biber output. Accept it only
             // if the job replayed that output and the entire generated state
             // matched. Tectonic's ordinary passes handle every other case.
-            TectonicPass::VerifyingBibliography { expected, .. } => {
+            TectonicPass::VerifyingBibliography {
+                expected, preamble, ..
+            } => {
                 attempt.biber_job.as_ref().is_some_and(biber::Job::reused)
                     && auxiliary == Some(expected.as_ref())
+                    && preamble.as_ref().is_none_or(preamble::Staged::current)
             }
         };
         if accepted {
@@ -807,6 +924,7 @@ impl Session {
                 program: attempt.recipe.biber.as_ref(),
                 runtime: self.biber_cache.path(),
                 output: bibliography,
+                preamble: None,
             },
             TectonicPass::Converging,
         )?;
@@ -914,6 +1032,7 @@ impl Session {
                 program: retry.biber.as_ref(),
                 runtime: cache_path,
                 output: None,
+                preamble: None,
             },
             TectonicPass::Converging,
         )?;
@@ -1058,9 +1177,19 @@ fn launch(
         TectonicPass::VerifyingBibliography { staged, .. } if biber_job.is_none() => {
             TectonicPass::Seeded(staged)
         }
-        verifying @ TectonicPass::VerifyingBibliography { .. } => {
+        TectonicPass::VerifyingBibliography {
+            staged, expected, ..
+        } => {
             command.args(["--reruns", "0"]);
-            verifying
+            let preamble = biber.preamble.and_then(|cache| cache.stage(entry).ok()?);
+            if let Some(replayed) = &preamble {
+                command.arg("--format").arg(replayed.name());
+            }
+            TectonicPass::VerifyingBibliography {
+                staged,
+                expected,
+                preamble,
+            }
         }
         pass => pass,
     };
@@ -1087,6 +1216,15 @@ fn launch(
         command
             .env_remove("PAR_TMPDIR")
             .env("PAR_GLOBAL_TMPDIR", cache);
+    }
+    if let TectonicPass::VerifyingBibliography {
+        preamble: Some(preamble),
+        ..
+    } = &pass
+        && let Some(job) = &mut biber_job
+    {
+        job.start_lookup(&command);
+        let _ = job.use_replay_launcher(&mut command, preamble.launcher());
     }
     let logs = File::create(log)?;
     command
@@ -1712,14 +1850,26 @@ printf 'warning: main.draft.tex:1: fixture warning\n'
     fn finish_build(
         backend: &mut Backend,
     ) -> Result<(Arc<[u8]>, DiagnosticReport), DiagnosticReport> {
+        finish_event(backend).map(|(pdf, report, _)| (pdf, report))
+    }
+    #[cfg(unix)]
+    type FinishedPdf = (
+        Arc<[u8]>,
+        DiagnosticReport,
+        Option<Arc<crate::synctex::Artifact>>,
+    );
+    #[cfg(unix)]
+    fn finish_event(backend: &mut Backend) -> Result<FinishedPdf, DiagnosticReport> {
         let engine = backend.session().unwrap().engine;
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {
             for result in backend.poll(|| true) {
                 match result.event {
                     EngineEvent::Pdf {
-                        pdf, diagnostics, ..
-                    } => return Ok((pdf, diagnostics)),
+                        pdf,
+                        diagnostics,
+                        synctex,
+                    } => return Ok((pdf, diagnostics, synctex)),
                     EngineEvent::Failed(report) => return Err(report),
                     EngineEvent::TexResolved(info) => assert_eq!(info.engine, engine),
                     _ => {}
@@ -2176,11 +2326,12 @@ fi
         }));
         let mut backend = Backend::new();
         let verification_pdf = root.path().join("verification.pdf");
-        let mut build = |source, bibliography_reused| {
+        let build = |backend: &mut Backend, source, bibliography_reused, replayed_preamble| {
             backend
                 .submit(&system_request(root.path(), &options, source), &options)
                 .unwrap();
-            let (pdf, report) = finish(&mut backend);
+            let (pdf, report, synctex) =
+                finish_event(backend).unwrap_or_else(|report| panic!("{report:?}"));
             assert_eq!(
                 report
                     .raw
@@ -2188,39 +2339,102 @@ fi
                 bibliography_reused,
                 "{report:?}"
             );
+            assert_eq!(
+                report.raw.contains("Restored the compiled LaTeX preamble"),
+                replayed_preamble,
+                "{report:?}"
+            );
             assert!(report.raw.to_ascii_lowercase().contains("biber"));
             assert!(report.diagnostics.is_empty(), "{report:?}");
             fs::write(&verification_pdf, &pdf).unwrap();
-            let text = Command::new("pdftotext")
-                .arg(&verification_pdf)
-                .arg("-")
-                .output()
-                .unwrap();
-            assert!(text.status.success());
-            String::from_utf8(text.stdout).unwrap()
+            let extract = |arguments: &[&str]| {
+                let text = Command::new("pdftotext")
+                    .args(arguments)
+                    .arg(&verification_pdf)
+                    .arg("-")
+                    .output()
+                    .unwrap();
+                assert!(text.status.success());
+                String::from_utf8(text.stdout).unwrap()
+            };
+            (
+                extract(&[]),
+                extract(&["-bbox-layout"]),
+                pdf,
+                synctex.unwrap(),
+            )
         };
-        let references = source.replace(
-            r"\printbibliography",
-            r"\section{Start}\label{sec:anchor} Section~\ref{sec:anchor}. \printbibliography",
-        );
-        let text = build(&references, false);
+        let references = source
+            .replace("% !BIB program = biber", "% verified source header")
+            .replace(
+                r"\printbibliography",
+                concat!(
+                    "\\newread\\selfinput\\openin\\selfinput=\\jobname.tex\n",
+                    "\\begingroup\\endlinechar=-1\\global\\readline\\selfinput to \\sourceheader\\endgroup\n",
+                    "\\closein\\selfinput\n",
+                    "\\par\\sourceheader\\par\n",
+                    "\\section{Start}\\label{sec:anchor} Section~\\ref{sec:anchor}. \\printbibliography",
+                ),
+            );
+        let (text, full_layout, full_pdf, full_synctex) =
+            build(&mut backend, &references, false, false);
         assert!(
-            text.contains("Ada Lovelace") && text.contains("Analytical Engine"),
+            text.contains("Ada Lovelace")
+                && text.contains("Analytical Engine")
+                && text.contains("verified source header"),
             "{text}"
         );
         assert!(text.contains("Section 1."), "{text}");
+        assert!(backend.is_preparing_preamble());
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while backend.is_preparing_preamble() {
+            assert!(Instant::now() < deadline, "preamble preparation timed out");
+            std::thread::sleep(Duration::from_millis(10));
+            backend.poll_preamble();
+        }
+
+        let (reused_text, reused_layout, reused_pdf, reused_synctex) =
+            build(&mut backend, &references, true, true);
+        assert_eq!(reused_text, text);
+        // Compare real PDF page and word geometry, excluding document metadata.
+        let (_, full_pages) = full_layout.split_once("<doc>").unwrap();
+        let (_, reused_pages) = reused_layout.split_once("<doc>").unwrap();
+        assert_eq!(reused_pages, full_pages);
+        let sync = |artifact: &crate::synctex::Artifact, pdf: &[u8]| {
+            crate::synctex::query(
+                artifact,
+                pdf,
+                crate::synctex::Query::Source {
+                    path: root.path().join("main.draft.tex"),
+                    line: 6,
+                    column: 1,
+                },
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            sync(&reused_synctex, &reused_pdf),
+            sync(&full_synctex, &full_pdf)
+        );
+
+        let prose = references.replace("Citation~", "Reference~");
+        let (text, _, _, _) = build(&mut backend, &prose, true, true);
+        assert!(
+            text.contains("Reference") && text.contains("Ada Lovelace"),
+            "{text}"
+        );
 
         let numbered = references.replace(r"\section{Start}", r"\section{Earlier}\section{Start}");
-        let text = build(&numbered, true);
+        let (text, _, _, _) = build(&mut backend, &numbered, true, false);
         assert!(text.contains("Section 2."), "{text}");
         assert!(text.contains("Ada Lovelace"), "{text}");
 
         let updated = entries.replace("Analytical Engine", "A New Bibliography Title");
         fs::write(&library, &updated).unwrap();
-        let text = build(&numbered, false);
+        let (text, _, _, _) = build(&mut backend, &numbered, false, false);
         assert!(text.contains("A New Bibliography Title"), "{text}");
         let cited = numbered.replace(r"\cite{lovelace}", r"\cite{babbage}");
-        let text = build(&cited, false);
+        let (text, _, _, _) = build(&mut backend, &cited, false, false);
         assert!(
             text.contains("Charles Babbage") && !text.contains("Ada Lovelace"),
             "{text}"

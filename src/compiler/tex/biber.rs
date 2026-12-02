@@ -1,15 +1,20 @@
 //! Replay successful Biber output only at the boundary where Tectonic supplies
 //! the exact control file and data to its external tool.
 use super::auxiliary::read_bounded;
+use crate::process::OwnedChild;
 use quick_xml::{Reader, events::Event, name::QName};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs, io,
     path::Path,
+    process::{Command, Stdio},
     rc::Rc,
+    time::{Duration, Instant},
 };
 
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
+const LOOKUP_LIMIT: Duration = Duration::from_secs(2);
+const CONFIG_LOOKUP: &str = include_str!("biber-config-probe.sh");
 
 pub(super) struct Output {
     control: Vec<u8>,
@@ -21,12 +26,36 @@ pub(super) struct Output {
 pub(super) struct Job {
     directory: tempfile::TempDir,
     seed: Option<Rc<Output>>,
+    lookup: Option<Lookup>,
+}
+
+enum Lookup {
+    Running {
+        child: OwnedChild,
+        _directory: tempfile::TempDir,
+        started: Instant,
+    },
+    Finished {
+        absent: bool,
+    },
 }
 
 pub(super) enum Outcome {
     Reused(Rc<Output>),
     Completed(Rc<Output>),
     Unavailable,
+}
+
+pub(super) fn install_replay_launcher(bin: &Path) -> io::Result<()> {
+    fs::create_dir(bin)?;
+    let launcher = bin.join("biber");
+    fs::write(&launcher, include_str!("biber-replay.sh"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(launcher, fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
 }
 
 impl Job {
@@ -61,7 +90,7 @@ impl Job {
             return Ok(None);
         };
         let script = format!(
-            "#!/bin/sh\nprogram={program}\nstate={state}\njob={stem}\nreuse_only={reuse_only}\n{}",
+            "#!/bin/sh\nprogram={program}\nstate={state}\njob={stem}\nreuse_only={reuse_only}\n{CONFIG_LOOKUP}\n{}",
             include_str!("biber-job.sh")
         );
         let launcher = directory.path().join("biber");
@@ -77,7 +106,103 @@ impl Job {
         Ok(Some(Self {
             directory,
             seed: seed.cloned(),
+            lookup: None,
         }))
+    }
+
+    pub(super) fn start_lookup(&mut self, command: &Command) {
+        // The bundled CLI creates Biber's working directory in the system
+        // temp directory. Its ordinary lookup can be started in an empty
+        // sibling while XeTeX runs. The launcher checks the actual working
+        // directory before relying on this process.
+        if !cfg!(unix)
+            || std::env::vars_os().any(|(name, _)| {
+                let name = name.to_string_lossy();
+                ["TEX", "KPSE", "KPATHSEA", "SELFAUTO"]
+                    .iter()
+                    .any(|prefix| name.starts_with(prefix))
+            })
+        {
+            return;
+        }
+        self.lookup = self.lookup_in_sibling(command).ok();
+    }
+
+    pub(super) fn use_replay_launcher(&self, command: &mut Command, bin: &Path) -> io::Result<()> {
+        let path = command
+            .get_envs()
+            .find_map(|(name, value)| (name == "PATH").then_some(value).flatten())
+            .ok_or_else(|| io::Error::other("Missing Biber PATH"))?;
+        let paths = std::iter::once(bin.to_owned()).chain(std::env::split_paths(path));
+        let path = std::env::join_paths(paths).map_err(io::Error::other)?;
+        command
+            .env("PATH", path)
+            .env("TIPTOPTYP_BIBER_REPLAY_JOB", self.directory.path());
+        Ok(())
+    }
+
+    fn lookup_in_sibling(&self, command: &Command) -> io::Result<Lookup> {
+        let path = command
+            .get_envs()
+            .find_map(|(name, value)| (name == "PATH").then_some(value).flatten())
+            .ok_or_else(|| io::Error::other("Missing Biber PATH"))?;
+        let mut paths = std::env::split_paths(path);
+        if paths.next().as_deref() != Some(self.bin()) {
+            return Err(io::Error::other("Unexpected Biber launcher PATH"));
+        }
+        let paths: Vec<_> = paths.collect();
+        if paths.iter().any(|path| !path.is_absolute()) {
+            return Err(io::Error::other("Relative Biber PATH"));
+        }
+        let path = std::env::join_paths(paths).map_err(io::Error::other)?;
+        let parent = std::env::temp_dir().canonicalize()?;
+        let directory = tempfile::tempdir_in(&parent)?;
+        let mut probe = Command::new("/bin/sh");
+        probe
+            .arg("-c")
+            .arg(format!("{CONFIG_LOOKUP}\nlookup_absent"))
+            .current_dir(directory.path())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        for (name, value) in command.get_envs() {
+            if let Some(value) = value {
+                probe.env(name, value);
+            } else {
+                probe.env_remove(name);
+            }
+        }
+        probe.env("PATH", path);
+        let child = OwnedChild::spawn(&mut probe)?;
+        let parent = parent
+            .to_str()
+            .filter(|path| !path.contains('\n'))
+            .ok_or_else(|| io::Error::other("Unsupported Biber temporary directory"))?;
+        fs::write(
+            self.directory.path().join("lookup-parent"),
+            format!("{parent}\n"),
+        )?;
+        Ok(Lookup::Running {
+            child,
+            _directory: directory,
+            started: Instant::now(),
+        })
+    }
+
+    pub(super) fn lookup_pending(&mut self) -> bool {
+        if !self.directory.path().join("reused-with-lookup").is_file() {
+            return false;
+        }
+        let Some(Lookup::Running { child, started, .. }) = &mut self.lookup else {
+            return false;
+        };
+        let absent = match child.try_wait() {
+            Ok(None) if started.elapsed() < LOOKUP_LIMIT => return true,
+            Ok(Some(status)) => status.success(),
+            _ => false,
+        };
+        self.lookup = Some(Lookup::Finished { absent });
+        false
     }
 
     pub(super) fn bin(&self) -> &Path {
@@ -100,7 +225,10 @@ impl Job {
     }
 
     pub(super) fn reused(&self) -> bool {
-        self.directory.path().join("reused").is_file()
+        let path = self.directory.path();
+        path.join("reused").is_file()
+            || matches!(self.lookup, Some(Lookup::Finished { absent: true }))
+                && path.join("reused-with-lookup").is_file()
     }
 }
 
@@ -325,6 +453,81 @@ mod tests {
                 Outcome::Unavailable if config => None,
                 _ => panic!("unexpected outcome for Biber invocation {index}"),
             };
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn parallel_biber_lookup_must_validate_before_replay_is_accepted() {
+        use std::{os::unix::fs::PermissionsExt, time::Duration};
+
+        let root = tempfile::tempdir().unwrap();
+        let kpsewhich = root.path().join("kpsewhich");
+        fs::write(
+            &kpsewhich,
+            "#!/bin/sh\nif [ -f \"$LOOKUP_TEST_CONFIG\" ]; then\n    printf '%s\\n' \"$LOOKUP_TEST_CONFIG\"\n    exit 0\nfi\nexit 1\n",
+        )
+        .unwrap();
+        fs::set_permissions(&kpsewhich, fs::Permissions::from_mode(0o700)).unwrap();
+        let control = format!("<bcf:controlfile>{LOCAL}</bcf:controlfile>");
+        let seed = Rc::new(Output {
+            control: control.as_bytes().to_vec(),
+            data: BTreeMap::from([("library.bib".into(), b"fixture".into())]),
+            bibliography: b"bibliography".into(),
+            log: b"Output to main.bbl\n".into(),
+        });
+        let config = root.path().join("global.conf");
+        let bin = root.path().join("reusable launcher");
+        install_replay_launcher(&bin).unwrap();
+
+        for (global_config, local_input) in [(false, false), (true, false), (false, true)] {
+            if global_config {
+                fs::write(&config, "<config/>").unwrap();
+            }
+            let input = tempfile::tempdir().unwrap();
+            fs::write(input.path().join("main.bcf"), &control).unwrap();
+            fs::write(input.path().join("library.bib"), "fixture").unwrap();
+            if local_input {
+                fs::write(input.path().join("texmf.cnf"), "local override").unwrap();
+            }
+            let mut job = Job::prepare(
+                &root.path().join("output"),
+                Path::new("main.tex"),
+                Path::new("/bin/false"),
+                Some(&seed),
+                true,
+            )
+            .unwrap()
+            .unwrap();
+            let mut invocation = Command::new(bin.join("biber"));
+            invocation
+                .arg("main")
+                .current_dir(input.path())
+                .env(
+                    "PATH",
+                    std::env::join_paths([job.bin(), root.path()]).unwrap(),
+                )
+                .env("LOOKUP_TEST_CONFIG", &config);
+            job.lookup = Some(job.lookup_in_sibling(&invocation).unwrap());
+            job.use_replay_launcher(&mut invocation, &bin).unwrap();
+            assert!(invocation.status().unwrap().success());
+            if local_input {
+                assert!(
+                    job.reused(),
+                    "unexpected input should run the actual lookup"
+                );
+            } else {
+                assert!(!job.reused(), "a speculative replay is still unverified");
+            }
+            let deadline = std::time::Instant::now() + Duration::from_secs(3);
+            while job.lookup_pending() {
+                assert!(std::time::Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(job.reused(), !global_config);
+            if global_config {
+                fs::remove_file(&config).unwrap();
+            }
         }
     }
 }

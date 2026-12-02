@@ -68,6 +68,7 @@ pub(crate) fn is_generated_source_path(path: &Path) -> bool {
                     name.starts_with("source-")
                         || name.starts_with("undo-history-")
                         || name.starts_with("biber-cache-")
+                        || name.starts_with("tex-format-")
                 }))
         {
             return true;
