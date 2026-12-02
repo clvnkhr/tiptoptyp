@@ -197,11 +197,13 @@ fn plain_tex_keys_and_typst_markers_both_link_without_eating_tex_at_signs() {
             path: "x.typ".into(),
             line: 1,
             label: "<tag>".into(),
+            tex_kind: None,
         }],
         references: vec![ReferenceEntry {
             path: "x.typ".into(),
             line: 2,
             label: "@tag".into(),
+            tex_kind: None,
         }],
         ..Default::default()
     };

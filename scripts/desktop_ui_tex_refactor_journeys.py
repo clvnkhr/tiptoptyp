@@ -14,6 +14,7 @@ REFACTOR_SOURCE = (
     '\\newcommand{\\sq}[1]{#1^2}\n'
     '\\newcommand{\\term}{\\alpha}\n'
     '\\begin{document}\n'
+    '\\section{Native labels}\n'
     '$\\sq{ab}_i + a^\\sq{xy}$\n'
     '$\\term x_i$\n'
     '$a^{x_i+\\alpha}+z$\n'
@@ -26,6 +27,8 @@ REFACTOR_WORKING = REFACTOR_SOURCE + REFACTOR_SENTINEL
 REFACTOR_INLINE = REFACTOR_WORKING.replace(r'\sq{ab}_i', r'ab^2_i', 1)
 REFACTOR_ALL = REFACTOR_INLINE.replace(r'a^\sq{xy}', 'a^xy^2', 1)
 REFACTOR_BOUNDARY = REFACTOR_WORKING.replace(r'\term x_i', r'\alpha x_i', 1)
+REFACTOR_LABEL = REFACTOR_WORKING.replace(
+    r'\section{Native labels}', r'\section{Native labels}\label{sec:native-labels}', 1)
 REFACTOR_FRAGMENT = r'x_i+\alpha'
 REFACTOR_EXTRACTED = REFACTOR_WORKING.replace(REFACTOR_FRAGMENT, r'\energy', 1).replace(
     r'\begin{document}', '\\newcommand{\\energy}{x_i+\\alpha}%\n\\begin{document}', 1)
@@ -256,6 +259,12 @@ class TexRefactorJourneys:
             review('inline_all', REFACTOR_ALL, caret, 2)
             accept_and_undo(REFACTOR_ALL)
 
+            self.wait('Project index is ready for label generation',
+                      lambda d: d.get('project_index', {}).get('pending') is False)
+            section_caret = REFACTOR_WORKING.index('Native labels') + 1
+            review('add_label', REFACTOR_LABEL, section_caret, 1)
+            accept_and_undo(REFACTOR_LABEL)
+
             boundary_caret = REFACTOR_WORKING.index(r'\term x_i') + 2
             review('inline', REFACTOR_BOUNDARY, boundary_caret, 1)
             accept_and_undo(REFACTOR_BOUNDARY)
@@ -287,6 +296,7 @@ class TexRefactorJourneys:
                         control_word_boundary_preserved=True, all_uses_atomic=True,
                         comment_and_literal_preserved=True, unsafe_literal_rejected=True,
                         extraction_name_and_review=True, cancel_revision_unchanged=True,
+                        generated_section_label_atomic=True,
                         modal_undo_and_close_owned=True, one_step_undo_redo=True,
                         source_owner_preserved=True, disk_unchanged=True)
         finally:

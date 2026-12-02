@@ -171,7 +171,11 @@ impl EditorApp {
                             map,
                             pdf: artifact.pdf.clone(),
                         });
-                    self.preview.accept_artifact(artifact.key, artifact.pdf);
+                    self.preview.accept_compiler_artifact(
+                        artifact.key,
+                        artifact.pdf,
+                        artifact.tex_labels,
+                    );
                     self.set_diagnostics(artifact.diagnostics);
                     self.activity.build = crate::activity::Activity::Idle;
                     self.preview.status = PreviewStatus::Ready(result.elapsed);
@@ -248,6 +252,47 @@ impl EditorApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compiled_tex_labels_are_available_only_with_the_owner_artifact() {
+        use crate::tex::labels::{AuxRecord, CompiledLabels, aux_record};
+        let mut preview = PreviewController::new(false, crate::settings::PreviewPreference::Pdfium);
+        let mut labels = CompiledLabels::default();
+        let Some(AuxRecord::Label(key, label)) = aux_record(r"\newlabel{known}{{3.12}{1}}") else {
+            panic!("fixture should be a label");
+        };
+        labels.record(key, label);
+        let key = ArtifactKey {
+            revision: 3,
+            generation: 5,
+        };
+        preview.accept_compiler_artifact(
+            key,
+            Arc::from(b"tex PDF".as_slice()),
+            Some(Arc::new(labels)),
+        );
+        preview.clear_for_document(4, true); // Switching source tabs preserves the pinned PDF.
+        assert_eq!(
+            preview
+                .compiled_tex_labels()
+                .unwrap()
+                .get("known")
+                .unwrap()
+                .number,
+            "3.12"
+        );
+        preview.content.invalidate();
+        assert!(preview.compiled_tex_labels().is_none());
+        preview.accept_compiler_artifact(
+            ArtifactKey {
+                revision: 4,
+                generation: 6,
+            },
+            Arc::from(b"next PDF".as_slice()),
+            None,
+        );
+        assert!(preview.compiled_tex_labels().is_none());
+    }
 
     fn tex_app(context: &egui::Context, root: &Path) -> EditorApp {
         let mut app = EditorApp::dormant_for_tests(context, root.into());

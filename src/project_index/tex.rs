@@ -1,5 +1,6 @@
 //! Literal TeX structure, without executing macros or searching installed packages.
 use super::*;
+use crate::tex::labels::Kind as LabelKind;
 
 #[derive(Clone, Copy)]
 pub(super) enum LocalDependency {
@@ -24,6 +25,9 @@ pub(super) fn visit(
         aborted: false,
         cancelled,
     };
+    let mut counter = None;
+    let mut environments = Vec::new();
+    let mut theorem_kinds = HashMap::new();
     while scan.at < source.len() && scan.check() {
         match source.as_bytes()[scan.at] {
             b'%' => scan.comment(),
@@ -46,10 +50,10 @@ pub(super) fn visit(
                     scan.group(b'{');
                     continue;
                 }
-                scan.star();
+                let starred = scan.star();
                 if name == "begin" {
-                    if let Some(environment) = scan.group(b'{')
-                        && matches!(
+                    if let Some(environment) = scan.group(b'{') {
+                        if matches!(
                             environment.trim(),
                             "verbatim"
                                 | "verbatim*"
@@ -60,18 +64,67 @@ pub(super) fn visit(
                                 | "comment"
                                 | "filecontents"
                                 | "filecontents*"
-                        )
-                    {
-                        let closing = format!("\\end{{{}}}", environment.trim());
-                        if environment.trim() == "comment" {
-                            scan.comment_environment(&closing);
-                        } else {
-                            scan.at = source[scan.at..]
-                                .find(&closing)
-                                .map_or(source.len(), |n| scan.at + n + closing.len());
+                        ) {
+                            let closing = format!("\\end{{{}}}", environment.trim());
+                            if environment.trim() == "comment" {
+                                scan.comment_environment(&closing);
+                            } else {
+                                scan.at = source[scan.at..]
+                                    .find(&closing)
+                                    .map_or(source.len(), |n| scan.at + n + closing.len());
+                            }
+                            continue;
                         }
+                        let kind = theorem_kinds
+                            .get(environment.trim())
+                            .copied()
+                            .unwrap_or_else(|| LabelKind::environment(environment.trim()));
+                        environments.push((environment, kind, counter));
+                        counter = kind
+                            .filter(|kind| !matches!(kind, LabelKind::Figure | LabelKind::Table));
                     }
                     continue;
+                }
+                if name == "end" {
+                    if let Some(environment) = scan.group(b'{')
+                        && environments
+                            .last()
+                            .is_some_and(|(open, _, _)| open.trim() == environment.trim())
+                        && let Some((_, _, saved_counter)) = environments.pop()
+                    {
+                        counter = saved_counter;
+                    }
+                    continue;
+                }
+                if name == "newtheorem" {
+                    if let Some(environment) = scan.group(b'{') {
+                        scan.group(b'['); // optional shared counter
+                        if let Some(title) = scan.group(b'{') {
+                            let kind = (!starred)
+                                .then(|| {
+                                    LabelKind::named(title.trim())
+                                        .or_else(|| LabelKind::environment(environment.trim()))
+                                })
+                                .flatten();
+                            theorem_kinds.insert(environment.trim().to_owned(), kind);
+                        }
+                        scan.group(b'['); // optional enclosing counter
+                    }
+                    continue;
+                }
+                if matches!(name, "caption" | "captionof") {
+                    if name == "captionof" {
+                        counter = scan
+                            .group(b'{')
+                            .and_then(|kind| LabelKind::environment(kind.trim()));
+                    } else {
+                        counter = environments.iter().rev().find_map(|(_, kind, _)| *kind);
+                    }
+                    counter = counter.filter(|kind| {
+                        !starred && matches!(kind, LabelKind::Figure | LabelKind::Table)
+                    });
+                } else if matches!(name, "item" | "refstepcounter" | "phantomsection") {
+                    counter = None;
                 }
                 if matches!(
                     name,
@@ -153,6 +206,11 @@ pub(super) fn visit(
                     _ => None,
                 };
                 if let Some(level) = level {
+                    counter = if starred {
+                        None
+                    } else {
+                        LabelKind::heading(name)
+                    };
                     scan.group(b'['); // short running title
                     let content = (scan.peek_trivia() == Some(b'{')).then_some(scan.at + 1);
                     if let Some(title) = scan.group(b'{') {
@@ -265,6 +323,7 @@ pub(super) fn visit(
                                 path: path.into(),
                                 line: lines.line_at(start),
                                 label: label.into(),
+                                tex_kind: if name == "label" { counter } else { None },
                             });
                         }
                     }
@@ -407,9 +466,12 @@ impl<'a, C: FnMut() -> bool> Scanner<'a, C> {
         }
         &self.source[start..self.at]
     }
-    fn star(&mut self) {
+    fn star(&mut self) -> bool {
         if self.source.as_bytes().get(self.at) == Some(&b'*') {
             self.at += 1;
+            true
+        } else {
+            false
         }
     }
     fn peek_trivia(&mut self) -> Option<u8> {

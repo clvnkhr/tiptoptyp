@@ -47,6 +47,7 @@ pub struct ReferenceEntry {
     pub path: PathBuf,
     pub line: usize,
     pub label: String,
+    pub(crate) tex_kind: Option<crate::tex::labels::Kind>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -668,6 +669,7 @@ impl<F: FnMut(&str, DependencyKind) -> bool, C: FnMut() -> bool> ProjectVisitor<
             path: self.path.to_owned(),
             line: self.lines.line_at(node.offset()),
             label: self.source[node.range()].to_owned(),
+            tex_kind: None,
         });
     }
 }

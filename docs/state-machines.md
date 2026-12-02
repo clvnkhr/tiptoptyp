@@ -441,6 +441,11 @@ owner departure and a failed ownership check enter Stale, which never revives
 when old text is restored. Window teardown retires the review outright. Cancel
 is absorbing within one native input batch, including a concurrent Accept.
 
+Label generation and numbered-reference conversion use the same review.
+Acceptance rechecks the project input, prefixes and compiler label values and
+compares the newly planned result. Compiler numbers travel with the accepted
+PDF and become unavailable to actions when its artifact is invalidated.
+
 The complete Plan and Target stay intact while the displayed comparison trims
 only unchanged outer lines around the first/last change. Review presentation
 transitions from AwaitingFirstPaint to Presented; its first paint resets both

@@ -1693,6 +1693,23 @@ impl SettingsPanel<'_> {
                 );
                 ui.scope(|ui| {
                     ui.strong("TeX tools");
+                    ui.collapsing("TeX label prefixes", |ui| {
+                        let prefixes = &mut edited.tex_label_prefixes;
+                        if ui.button("Reset label prefixes").clicked() {
+                            *prefixes = Default::default();
+                        }
+                        egui::Grid::new("tex-label-prefixes").show(ui, |ui| {
+                            for &kind in crate::tex::labels::Kind::ALL {
+                                let label = ui.label(kind.title());
+                                ui.add(
+                                    egui::TextEdit::singleline(prefixes.get_mut(kind))
+                                        .desired_width(100.0),
+                                )
+                                .labelled_by(label.id);
+                                ui.end_row();
+                            }
+                        });
+                    });
                     ui.collapsing("BibTeX editor", |ui| {
                         ui.checkbox(
                             &mut edited.bibliography.format_on_manual_save,

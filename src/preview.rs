@@ -229,6 +229,7 @@ pub(crate) struct PreviewController {
     pub(crate) tinymist_diagnostics: Vec<Diagnostic>,
     pub(crate) diagnostics_generation: u64,
     pub(crate) content: tiptoptyp_core::preview::PreviewContent<PreviewTexture>,
+    compiled_tex_labels: Option<Arc<crate::tex::labels::CompiledLabels>>,
     pub(crate) visible_page: usize,
     pub(crate) zoom: f32,
     pub(crate) fit_width: bool,
@@ -507,6 +508,7 @@ impl PreviewController {
             tinymist_diagnostics: Vec::new(),
             diagnostics_generation: 0,
             content: Default::default(),
+            compiled_tex_labels: None,
             visible_page: 0,
             zoom: 1.0,
             fit_width: true,
@@ -527,8 +529,24 @@ impl PreviewController {
         self.mark_diagnostics_changed();
     }
 
-    pub(crate) fn accept_artifact(&mut self, key: ArtifactKey, pdf: Arc<[u8]>) {
+    pub(crate) fn accept_compiler_artifact(
+        &mut self,
+        key: ArtifactKey,
+        pdf: Arc<[u8]>,
+        labels: Option<Arc<crate::tex::labels::CompiledLabels>>,
+    ) {
         self.content.accept_artifact(key, pdf);
+        self.compiled_tex_labels = labels;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn accept_artifact(&mut self, key: ArtifactKey, pdf: Arc<[u8]>) {
+        self.accept_compiler_artifact(key, pdf, None);
+    }
+
+    pub(crate) fn compiled_tex_labels(&self) -> Option<&crate::tex::labels::CompiledLabels> {
+        self.content.artifact_key()?;
+        self.compiled_tex_labels.as_deref()
     }
 
     pub(crate) fn replace_asset(
@@ -538,6 +556,7 @@ impl PreviewController {
         pages: Vec<PreviewTexture>,
     ) {
         self.content.replace_asset(key, pdf, pages);
+        self.compiled_tex_labels = None;
         self.visible_page = self
             .visible_page
             .min(self.content.pages().len().saturating_sub(1));
@@ -573,6 +592,7 @@ impl PreviewController {
         }
 
         self.content.clear();
+        self.compiled_tex_labels = None;
         self.compile_started = None;
         self.visible_page = 0;
         self.raw_diagnostics.clear();

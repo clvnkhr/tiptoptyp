@@ -102,7 +102,7 @@ pub(crate) fn restore_labels(source: &str) -> String {
     apply(source, edits)
 }
 
-fn group<'a>(
+pub(super) fn group<'a>(
     source: &'a str,
     index: &TexDelimiterIndex,
     at: usize,

@@ -55,6 +55,7 @@ pub(super) struct Input<'a> {
     pub status: Option<WorkspaceStatus<'a>>,
     pub snapshot: Option<&'a Arc<WorkspaceSnapshot>>,
     pub index: &'a ProjectIndex,
+    pub tex_labels: Option<&'a crate::tex::labels::CompiledLabels>,
     pub project_kind: crate::document::DocumentKind,
     pub active: Option<&'a Path>,
     pub preview: Option<&'a Path>,
@@ -400,6 +401,7 @@ pub(super) fn show(
                     project_root,
                     project_index,
                     input.project_kind,
+                    input.tex_labels,
                     &normalized_queries[section.index()],
                 );
                 output.packages |= outcome.open_package_manager;
@@ -1657,6 +1659,7 @@ pub(super) fn show_project_index_section(
     root: &Path,
     index: &ProjectIndex,
     project_kind: crate::document::DocumentKind,
+    tex_labels: Option<&crate::tex::labels::CompiledLabels>,
     query: &str,
 ) -> ExplorerProjectSectionOutcome {
     let mut outcome = ExplorerProjectSectionOutcome::default();
@@ -1755,15 +1758,23 @@ pub(super) fn show_project_index_section(
             }
         }
         ExplorerSection::Tags => {
-            for tag in index
-                .tags
-                .iter()
-                .filter(|entry| reference_entry_matches_query(entry, query))
-            {
+            for tag in &index.tags {
+                let number = tex_labels
+                    .and_then(|labels| labels.get(&tag.label))
+                    .map(|label| label.number.as_str());
+                if !reference_entry_matches_query(tag, query)
+                    && !number.is_some_and(|number| explorer_text_matches_query(number, query))
+                {
+                    continue;
+                }
                 shown = true;
                 let key = tag.label.trim_start_matches('<').trim_end_matches('>');
                 let tag_uses = index.reference_indexes_for_tag(key);
-                let location = format!("{}:{}", project_relative_path(root, &tag.path), tag.line);
+                let file = project_relative_path(root, &tag.path);
+                let location = match number {
+                    Some(number) => format!("{file}:{}\nAssigned number {number}", tag.line),
+                    None => format!("{file}:{}", tag.line),
+                };
                 let expansion_id =
                     ui.make_persistent_id(("tag-references", &tag.path, tag.line, &tag.label));
                 let mut expanded = ui
@@ -1793,8 +1804,15 @@ pub(super) fn show_project_index_section(
                     } else {
                         ui.add_space(18.0);
                     }
-                    let response =
-                        explorer_index_row(ui, &tag.label, Some(&tag.line.to_string()), 0.0);
+                    let line;
+                    let detail = match number {
+                        Some(number) => number,
+                        None => {
+                            line = tag.line.to_string();
+                            &line
+                        }
+                    };
+                    let response = explorer_index_row(ui, &tag.label, Some(detail), 0.0);
                     outcome.focused |= response.has_focus();
                     if native_hover_text(response, location).clicked() {
                         outcome.target = Some((tag.path.clone(), tag.line));
@@ -2093,6 +2111,7 @@ mod read_only_tests {
                             }),
                             snapshot: Some(&snapshot),
                             index: &index,
+                            tex_labels: None,
                             project_kind: crate::document::DocumentKind::Tex,
                             active: None,
                             preview: None,
@@ -2318,6 +2337,7 @@ mod workspace_handoff_tests {
                             }),
                             snapshot: Some(&state.snapshot),
                             index: &index,
+                            tex_labels: None,
                             project_kind: crate::document::DocumentKind::Tex,
                             active: state.remote.then(|| state.snapshot.nodes[0].path.as_path()),
                             preview: None,
@@ -2427,3 +2447,60 @@ mod workspace_handoff_tests {
 #[cfg(test)]
 #[path = "explorer_header_tests.rs"]
 mod header_tests;
+
+#[cfg(test)]
+mod label_tests {
+    use super::{ExplorerSection, show_project_index_section};
+    use crate::{
+        document::DocumentKind,
+        project_index::{ProjectIndex, ReferenceEntry},
+        tex::labels::{AuxRecord, CompiledLabels, aux_record},
+    };
+    use eframe::egui::Vec2;
+    use egui_kittest::{Harness, kittest::Queryable as _};
+    use std::path::Path;
+
+    #[test]
+    fn labels_panel_find_matches_compiler_number_and_navigates_to_the_source_line() {
+        let root = Path::new("/workspace");
+        let path = root.join("main.tex");
+        let index = ProjectIndex {
+            tags: vec![ReferenceEntry {
+                path: path.clone(),
+                line: 19,
+                label: "thm:result".into(),
+                tex_kind: None,
+            }],
+            ..Default::default()
+        };
+        let mut labels = CompiledLabels::default();
+        let Some(AuxRecord::Label(key, label)) = aux_record(r"\newlabel{thm:result}{{3.12}{1}}")
+        else {
+            panic!("fixture should be a label");
+        };
+        labels.record(key, label);
+        let mut harness = Harness::builder()
+            .with_size(Vec2::new(300.0, 200.0))
+            .build_ui_state(
+                |ui, destination| {
+                    let outcome = show_project_index_section(
+                        ui,
+                        ExplorerSection::Tags,
+                        root,
+                        &index,
+                        DocumentKind::Tex,
+                        Some(&labels),
+                        "3.12",
+                    );
+                    if outcome.target.is_some() {
+                        *destination = outcome.target;
+                    }
+                },
+                None,
+            );
+        harness.run();
+        harness.get_by_label("thm:result").click();
+        harness.run();
+        assert_eq!(*harness.state(), Some((path, 19)));
+    }
+}

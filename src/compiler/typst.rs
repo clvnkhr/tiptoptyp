@@ -483,6 +483,7 @@ fn finish_settled_completion(session: &mut Option<WatchSession>, results: &mut V
         match fs::read(&current.pdf_path) {
             Ok(pdf) => EngineEvent::Pdf {
                 synctex: None,
+                tex_labels: None,
                 pdf: pdf.into(),
                 diagnostics,
             },

@@ -134,6 +134,7 @@ fn typst_tex_parity_tex_packages_open_documentation_and_typst_keeps_its_catalog(
                         Path::new("/project"),
                         &index,
                         kind,
+                        None,
                         "",
                     );
                     if outcome.open_package_manager || outcome.tex_documentation.is_some() {
@@ -189,6 +190,7 @@ fn typst_tex_parity_full_explorer_keeps_texdoc_action_across_later_sections() {
                         label: "/project",
                         snapshot: None,
                         index: &index,
+                        tex_labels: None,
                         project_kind: DocumentKind::Tex,
                         active: None,
                         preview: None,

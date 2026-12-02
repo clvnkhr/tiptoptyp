@@ -74,6 +74,7 @@ pub(crate) struct CompileArtifact {
     pub(crate) pdf: Arc<[u8]>,
     pub(crate) diagnostics: DiagnosticReport,
     pub(crate) synctex: Option<Arc<crate::synctex::Artifact>>,
+    pub(crate) tex_labels: Option<Arc<crate::tex::labels::CompiledLabels>>,
 }
 
 pub(crate) use tiptoptyp_core::preview::ArtifactKey;
@@ -254,6 +255,7 @@ enum EngineEvent {
         pdf: Arc<[u8]>,
         diagnostics: DiagnosticReport,
         synctex: Option<Arc<crate::synctex::Artifact>>,
+        tex_labels: Option<Arc<crate::tex::labels::CompiledLabels>>,
     },
 }
 
@@ -401,9 +403,9 @@ impl ResultSender {
     fn is_current(&self) -> bool {
         self.generation == self.latest.load(Ordering::Acquire)
     }
-    fn send(&self, mut result: CompileResult) -> Result<(), mpsc::SendError<CompileResult>> {
+    fn send(&self, mut result: CompileResult) -> bool {
         result.request_generation = self.generation;
-        self.sender.send(result)
+        self.sender.send(result).is_ok()
     }
 }
 #[cfg(test)]
@@ -502,6 +504,7 @@ fn publish_engine_result(
             pdf,
             diagnostics,
             synctex,
+            tex_labels,
         } => {
             let key = ArtifactKey {
                 revision: result.revision,
@@ -509,10 +512,13 @@ fn publish_engine_result(
             };
             *next_artifact_generation = (*next_artifact_generation).wrapping_add(1).max(1);
             publish_compiled_artifact(
-                pdf,
-                diagnostics,
-                synctex,
-                key,
+                CompileArtifact {
+                    key,
+                    pdf,
+                    diagnostics,
+                    synctex,
+                    tex_labels,
+                },
                 result.elapsed,
                 results,
                 context,
@@ -533,10 +539,7 @@ fn publish_engine_result(
 }
 
 fn publish_compiled_artifact(
-    pdf: Arc<[u8]>,
-    diagnostics: DiagnosticReport,
-    synctex: Option<Arc<crate::synctex::Artifact>>,
-    key: ArtifactKey,
+    artifact: CompileArtifact,
     elapsed: Duration,
     results: &ResultSender,
     context: &crate::worker::RepaintTarget,
@@ -547,14 +550,9 @@ fn publish_compiled_artifact(
         context,
         CompileResult {
             request_generation: 0,
-            revision: key.revision,
+            revision: artifact.key.revision,
             elapsed,
-            event: CompileEvent::Artifact(CompileArtifact {
-                key,
-                pdf,
-                diagnostics,
-                synctex,
-            }),
+            event: CompileEvent::Artifact(artifact),
         },
     );
 }
@@ -564,7 +562,7 @@ fn send_result(
     context: &crate::worker::RepaintTarget,
     result: CompileResult,
 ) {
-    if results.send(result).is_ok() {
+    if results.send(result) {
         context.request_repaint();
     }
 }
@@ -678,6 +676,7 @@ mod tests {
                     elapsed: Duration::from_millis(4),
                     event: EngineEvent::Pdf {
                         synctex: None,
+                        tex_labels: None,
                         pdf: pdf.clone(),
                         diagnostics: DiagnosticReport::default(),
                     },

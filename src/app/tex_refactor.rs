@@ -4,13 +4,16 @@ use crate::git::editor::{document_diff::DocumentDiff, full_view};
 use crate::tex::refactor::{InlineScope, Plan};
 
 pub(super) const SALT: &str = "tiptoptyp-tex-refactor";
-pub(super) const MENU_LABELS: [&str; 6] = [
+pub(super) const MENU_LABELS: [&str; 9] = [
     "Inline command…",
     "Inline all uses in this file…",
     "Extract selection to command…",
     "Toggle arrow notation…",
     "Comment out unused labels…",
     "Unnumber unused equations…",
+    "Add label at cursor…",
+    "Add missing labels in this file…",
+    "Convert numbered reference…",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,15 +24,21 @@ pub(super) enum Operation {
     ToggleArrow,
     UnusedLabels,
     UnnumberUnused,
+    AddLabel,
+    AddLabels,
+    ConvertReference,
 }
 impl Operation {
-    pub(super) const ALL: [Self; 6] = [
+    pub(super) const ALL: [Self; 9] = [
         Self::Inline,
         Self::InlineAll,
         Self::Extract,
         Self::ToggleArrow,
         Self::UnusedLabels,
         Self::UnnumberUnused,
+        Self::AddLabel,
+        Self::AddLabels,
+        Self::ConvertReference,
     ];
     fn title(self) -> &'static str {
         match self {
@@ -39,6 +48,9 @@ impl Operation {
             Self::ToggleArrow => "Toggle arrow notation",
             Self::UnusedLabels => "Comment out unused labels",
             Self::UnnumberUnused => "Unnumber equations with unused labels",
+            Self::AddLabel => "Add label",
+            Self::AddLabels => "Add missing labels",
+            Self::ConvertReference => "Convert numbered reference",
         }
     }
     #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
@@ -50,6 +62,9 @@ impl Operation {
             Self::ToggleArrow => "tex_refactor.arrow",
             Self::UnusedLabels => "tex_refactor.labels",
             Self::UnnumberUnused => "tex_refactor.unnumber",
+            Self::AddLabel => "tex_refactor.add_label",
+            Self::AddLabels => "tex_refactor.add_labels",
+            Self::ConvertReference => "tex_refactor.convert_reference",
         }
     }
 }
@@ -153,7 +168,7 @@ pub(super) struct Review {
     /// Display context only; Target and Plan retain both full source documents.
     diff: DocumentDiff,
     presentation: Presentation,
-    label_operation: Option<bool>,
+    project_operation: Option<Operation>,
 }
 
 enum Presentation {
@@ -220,7 +235,7 @@ impl State {
                     plan,
                     diff,
                     presentation: Presentation::AwaitingFirstPaint,
-                    label_operation: None,
+                    project_operation: None,
                 })
             }
             Err(message) => Self::Rejected { target, message },
@@ -278,12 +293,15 @@ impl EditorApp {
                 });
                 State::review(target, result)
             }
-            Operation::UnusedLabels | Operation::UnnumberUnused => {
-                let unnumber = operation == Operation::UnnumberUnused;
-                let result = self.unused_label_plan(target.snapshot.source(), unnumber);
+            Operation::UnusedLabels
+            | Operation::UnnumberUnused
+            | Operation::AddLabel
+            | Operation::AddLabels
+            | Operation::ConvertReference => {
+                let result = self.project_refactoring(&target, operation);
                 let mut state = State::review(target, result);
                 if let State::Reviewing(review) = &mut state {
-                    review.label_operation = Some(unnumber);
+                    review.project_operation = Some(operation);
                 }
                 state
             }
@@ -292,6 +310,58 @@ impl EditorApp {
             self.report_action(NoticeKind::Error, message.clone());
         }
         context.request_repaint();
+    }
+
+    fn project_refactoring(&self, target: &Target, operation: Operation) -> Result<Plan, String> {
+        let source = target.snapshot.source();
+        if matches!(
+            operation,
+            Operation::UnusedLabels | Operation::UnnumberUnused
+        ) {
+            return self.unused_label_plan(source, operation == Operation::UnnumberUnused);
+        }
+        if self.project_index_deadline.is_pending() || self.project_index_job.is_running() {
+            return Err("Wait for the project index to finish, then reopen this action.".into());
+        }
+        let preview_covers_document = self.current_is_preview_document()
+            || self.document().path().as_ref().is_some_and(|path| {
+                self.project_index.subfiles.contains(path)
+                    || self
+                        .current_tex_build()
+                        .is_some_and(|build| build.entry == *path)
+            });
+        let compiled = (preview_covers_document
+            && self.preview_document_kind() == DocumentKind::Tex
+            && self.tex_dependencies_current())
+        .then(|| self.preview.compiled_tex_labels())
+        .flatten();
+        let labels = &self.settings.tex_label_prefixes;
+        if operation == Operation::ConvertReference {
+            let compiled = compiled.ok_or("Compile the TeX project to resolve label numbers.")?;
+            return crate::tex::refactor::labels::convert_reference(
+                source,
+                target.caret_byte()?,
+                labels,
+                &self.project_index,
+                compiled,
+            );
+        }
+        if preview_covers_document && self.project_index.warning().is_some() && compiled.is_none() {
+            return Err(
+                "Compile the TeX project to check for duplicate labels in its included files."
+                    .into(),
+            );
+        }
+        let caret = (operation == Operation::AddLabel)
+            .then(|| target.caret_byte())
+            .transpose()?;
+        let empty = ProjectIndex::default();
+        let project = if preview_covers_document {
+            &self.project_index
+        } else {
+            &empty
+        };
+        crate::tex::refactor::labels::add(source, caret, labels, project, compiled)
     }
 
     fn unused_label_plan(&self, source: &str, unnumber: bool) -> Result<Plan, String> {
@@ -366,9 +436,9 @@ impl EditorApp {
             self.tex_refactor = State::Stale;
             return Err("The document changed. Request the refactoring again.".into());
         }
-        if let Some(unnumber) = review.label_operation
+        if let Some(operation) = review.project_operation
             && !self
-                .unused_label_plan(self.document().source(), unnumber)
+                .project_refactoring(&review.target, operation)
                 .is_ok_and(|fresh| fresh.preview() == review.plan.preview())
         {
             self.tex_refactor = State::Stale;

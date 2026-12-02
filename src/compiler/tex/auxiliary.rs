@@ -1,6 +1,6 @@
 //! Bounded, compiler-owned input for the next Tectonic build of an open tab.
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     ffi::OsString,
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
@@ -74,6 +74,81 @@ impl Files {
         }
         Ok(staged)
     }
+
+    pub(super) fn main_aux(&self, pdf: &Path) -> Option<&[u8]> {
+        self.0
+            .get(pdf.with_extension("aux").file_name()?)
+            .map(Vec::as_slice)
+    }
+}
+
+/// Follow literal LaTeX include records within this attempt's output only.
+/// A retained Tectonic root auxiliary has already been read for replay.
+pub(super) fn compiled_labels(
+    pdf: &Path,
+    main: Option<&[u8]>,
+) -> Option<crate::tex::labels::CompiledLabels> {
+    use crate::tex::labels::{AuxRecord, CompiledLabels, aux_record};
+
+    let output = pdf.parent()?;
+    let main_aux = pdf.with_extension("aux");
+    let mut bytes_remaining = MAX_BYTES;
+    let mut seen = HashSet::new();
+    let mut paths = vec![main_aux.clone()];
+    let mut labels = CompiledLabels::default();
+    let mut canonical_output = None;
+    while let Some(path) = paths.pop() {
+        let contents = if path == main_aux {
+            if !seen.insert(path.clone()) {
+                continue;
+            }
+            match main {
+                Some(data) => {
+                    bytes_remaining = bytes_remaining.checked_sub(data.len() as u64)?;
+                    std::borrow::Cow::Borrowed(data)
+                }
+                None => std::borrow::Cow::Owned(read_bounded(&path, &mut bytes_remaining)?),
+            }
+        } else {
+            let canonical_output = canonical_output.get_or_insert_with(|| fs::canonicalize(output));
+            let path = fs::canonicalize(path).ok()?;
+            let canonical_output = canonical_output.as_ref().ok()?;
+            if !path.starts_with(canonical_output) {
+                return None;
+            }
+            if path == canonical_output.join(main_aux.file_name()?) {
+                continue;
+            }
+            if !seen.insert(path.clone()) {
+                continue;
+            }
+            std::borrow::Cow::Owned(read_bounded(&path, &mut bytes_remaining)?)
+        };
+        if seen.len() > MAX_OUTPUTS {
+            return None;
+        }
+        for record in String::from_utf8_lossy(&contents)
+            .lines()
+            .filter_map(aux_record)
+        {
+            match record {
+                AuxRecord::Label(key, label) => labels.record(key, label),
+                AuxRecord::Input(relative) => {
+                    let path = Path::new(relative);
+                    if path.extension().is_none_or(|ext| ext != "aux")
+                        || !path
+                            .components()
+                            .all(|part| matches!(part, std::path::Component::Normal(_)))
+                        || paths.len() >= MAX_OUTPUTS
+                    {
+                        return None;
+                    }
+                    paths.push(output.join(path));
+                }
+            }
+        }
+    }
+    (!labels.is_empty()).then_some(labels)
 }
 
 pub(super) fn read_bounded(path: &Path, remaining: &mut u64) -> Option<Vec<u8>> {
@@ -109,5 +184,34 @@ impl Drop for Staged {
         for path in &self.0 {
             let _ = fs::remove_file(path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compiled_labels_follow_only_the_current_attempts_private_auxiliaries() {
+        let attempt = tempfile::tempdir().unwrap();
+        let output = attempt.path().join("out");
+        fs::create_dir_all(output.join("chapters")).unwrap();
+        let main = br"\newlabel{root}{{A}{2}{}{}{}}
+\@input{chapters/first.aux}";
+        fs::write(
+            output.join("chapters/first.aux"),
+            b"\\@input{main.aux}\n\\newlabel{chapter}{{A.1}{2}{}{}{}}\n",
+        )
+        .unwrap();
+        let pdf = output.join("main.pdf");
+        let labels = compiled_labels(&pdf, Some(main)).unwrap();
+        assert_eq!(labels.get("root").unwrap().number, "A");
+        assert_eq!(labels.get("chapter").unwrap().number, "A.1");
+        fs::write(
+            attempt.path().join("outside.aux"),
+            br"\newlabel{outside}{{1}{1}}",
+        )
+        .unwrap();
+        assert!(compiled_labels(&pdf, Some(br"\@input{../outside.aux}")).is_none());
     }
 }

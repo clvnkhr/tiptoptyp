@@ -561,6 +561,13 @@ impl Backend {
         }
         let event = match pdf {
             Some(Ok(pdf)) => {
+                let tex_labels = auxiliary::compiled_labels(
+                    &session.pdf,
+                    auxiliary
+                        .as_ref()
+                        .and_then(|files| files.main_aux(&session.pdf)),
+                )
+                .map(Arc::new);
                 if let Some(key) = &session.tectonic_key {
                     let cache = session.biber_cache.private().cloned();
                     let preamble = if biber_output.is_some() && auxiliary.is_some() {
@@ -593,6 +600,7 @@ impl Backend {
                     });
                 }
                 EngineEvent::Pdf {
+                    tex_labels,
                     synctex: session
                         .synctex
                         .then(|| {
@@ -1869,6 +1877,7 @@ printf 'warning: main.draft.tex:1: fixture warning\n'
                         pdf,
                         diagnostics,
                         synctex,
+                        ..
                     } => return Ok((pdf, diagnostics, synctex)),
                     EngineEvent::Failed(report) => return Err(report),
                     EngineEvent::TexResolved(info) => assert_eq!(info.engine, engine),

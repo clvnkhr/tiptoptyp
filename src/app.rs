@@ -8866,6 +8866,7 @@ impl EditorApp {
                 snapshot: workspace.map(WorkspaceTree::shared_snapshot),
                 read_only,
                 index: &self.project_index,
+                tex_labels: self.preview.compiled_tex_labels(),
                 project_kind: self.preview_document_kind(),
                 active: self.tabs.current_record().document.path().as_deref(),
                 preview: preview.as_deref(),

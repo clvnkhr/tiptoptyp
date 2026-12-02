@@ -6,6 +6,7 @@ pub(crate) mod documentation;
 mod formatter;
 pub(crate) use formatter::{format_example, minimal_edits};
 pub(crate) mod imports;
+pub(crate) mod labels;
 pub(crate) mod magic;
 pub(crate) mod refactor;
 mod session;

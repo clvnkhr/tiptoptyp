@@ -7,6 +7,7 @@ use std::{collections::BTreeMap, ops::Range};
 
 use crate::delimiters::{TexDelimiterIndex, tex_ignored_ranges};
 
+pub(crate) mod labels;
 pub(crate) mod math;
 
 const MAX_SOURCE_BYTES: usize = 4 * 1024 * 1024;

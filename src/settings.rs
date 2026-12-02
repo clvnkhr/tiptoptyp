@@ -765,6 +765,8 @@ pub(crate) struct AppSettings {
     #[serde(default)]
     pub(crate) tex_prose_rules: crate::writing::prose_rules::TexProseRules,
     #[serde(default)]
+    pub(crate) tex_label_prefixes: crate::tex::labels::Prefixes,
+    #[serde(default)]
     pub(crate) ltex: crate::ltex::LtexSettings,
     #[serde(default)]
     pub(crate) liquid_cache_directory: String,
@@ -910,6 +912,7 @@ impl Default for AppSettings {
             harper_ignore_capitalized_names: false,
             harper_rule_overrides: Default::default(),
             tex_prose_rules: Default::default(),
+            tex_label_prefixes: Default::default(),
             ltex: Default::default(),
             liquid_cache_directory: String::new(),
             liquid_threads: default_liquid_threads(),
@@ -1000,11 +1003,13 @@ impl AppSettings {
                 rule.set_enabled(&mut self.autofix, rule.enabled(&edited.autofix));
             }
         }
+        self.tex_label_prefixes
+            .apply_edits(&base.tex_label_prefixes, &edited.tex_label_prefixes);
         macro_rules! merge {
             ($($field:ident),+ $(,)?) => {
                 // Exhaustive destructuring makes adding a setting without
                 // considering deferred edits a compile error.
-                let Self { overleaf_storage: _, autofix: _, $($field),+ } = edited;
+                let Self { overleaf_storage: _, autofix: _, tex_label_prefixes: _, $($field),+ } = edited;
                 $(if $field != base.$field { self.$field = $field; })+
             };
         }
@@ -1879,6 +1884,7 @@ mod tests {
             harper_ignore_capitalized_names: false,
             harper_rule_overrides: Default::default(),
             tex_prose_rules: Default::default(),
+            tex_label_prefixes: Default::default(),
             ltex: Default::default(),
             liquid_cache_directory: String::new(),
             liquid_threads: default_liquid_threads(),

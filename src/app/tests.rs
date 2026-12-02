@@ -255,6 +255,7 @@ fn explorer_view_returns_navigation_without_effects_and_does_not_paint_hidden_gi
                         read_only: false,
                         snapshot: None,
                         index: &index,
+                        tex_labels: None,
                         project_kind: DocumentKind::Typst,
                         active: Some(&path),
                         preview: Some(&path),
@@ -5289,6 +5290,7 @@ fn hidden_files_skip_query_classification_until_the_section_is_open() {
                         read_only: false,
                         snapshot: Some(&state.1),
                         index: &index,
+                        tex_labels: None,
                         project_kind: DocumentKind::Typst,
                         active: None,
                         preview: None,
@@ -5484,6 +5486,7 @@ fn explorer_project_sections_preserve_empty_and_filtered_messages() {
                     Path::new("."),
                     &index,
                     DocumentKind::Typst,
+                    None,
                     query,
                 );
             });
@@ -5516,6 +5519,7 @@ fn partial_project_index_does_not_add_a_persistent_warning_row() {
                 project.path(),
                 &partial,
                 DocumentKind::Typst,
+                None,
                 "no-match",
             );
         });
@@ -5853,6 +5857,7 @@ fn tag_and_reference_panels_have_independent_search_and_navigation() {
                         root,
                         &index,
                         DocumentKind::Typst,
+                        None,
                         "",
                     );
                     if outcome.target.is_some() {
@@ -5879,12 +5884,14 @@ fn tag_references_expand_to_wrapping_line_links_and_navigate() {
             path: main.clone(),
             line: 1,
             label: "<chapter>".into(),
+            tex_kind: None,
         }],
         references: (2..=13)
             .map(|line| crate::project_index::ReferenceEntry {
                 path: main.clone(),
                 line,
                 label: "@chapter".into(),
+                tex_kind: None,
             })
             .collect(),
         ..ProjectIndex::default()
@@ -5900,6 +5907,7 @@ fn tag_references_expand_to_wrapping_line_links_and_navigate() {
                     root,
                     &index,
                     DocumentKind::Typst,
+                    None,
                     "",
                 );
                 if outcome.target.is_some() {

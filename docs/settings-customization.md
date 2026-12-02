@@ -239,6 +239,19 @@ Type the prefix, open completions (Ctrl+Space by default), choose the snippet an
 
 Completion symbols distinguish language-server, snippet and built-in entries. Fonts show only their name rendered in that font. A walkthrough and examples live in **Settings Help → Snippets**.
 
+## TeX label prefixes
+
+Open **Settings → Tools → TeX tools → TeX label prefixes** to change the
+prefix used for each kind of label. For example, a section titled “Background”
+gets `sec:background` with the default prefix. Leave a prefix blank to use the
+name alone.
+
+The TeX editor context menu can add a label to the item at the cursor or to
+eligible unlabeled items throughout the current file. Compile the project to
+show assigned numbers in **Explorer → Labels** and to convert a written
+reference such as `Theorem 3.12` or `(4.1)`. The review shows the source changes
+before applying them.
+
 ## TeX tools in auto-miTeX documents
 
 `tex.embedded_diagnostics` and `tex.embedded_formatting` default to `true`. They independently enable TeX checking and the selected TeX formatter for projected dollar math. Tinymist continues serving the Typst document. TeX tools receive a private virtual document containing math regions; diagnostics map back into those regions, and formatter output replaces only the math payloads. Unrelated Typst bytes are preserved. A response with missing region boundaries is rejected instead of replacing the source.

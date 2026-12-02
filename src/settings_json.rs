@@ -85,6 +85,7 @@ pub(crate) fn validate(settings: &AppSettings) -> Result<(), String> {
         .tex
         .validate_build_settings()
         .map_err(|error| format!("tex: {error}"))?;
+    settings.tex_label_prefixes.validate()?;
     for (name, valid) in [
         (
             "ui_scale_percent (75–150)",
