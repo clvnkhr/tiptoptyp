@@ -1,0 +1,54 @@
+{
+  "measurement": "Editor frame processing six queued plain Backspace presses",
+  "platform": "Apple Silicon macOS 14.6.1",
+  "rust": "1.98.1",
+  "profile": "Cargo test, opt-level 1, debug assertions, debuginfo",
+  "viewport_points": [
+    850,
+    500
+  ],
+  "theme": "egui test harness defaults with app test fonts",
+  "fixture_bytes": 95492,
+  "fixture_lines": 1601,
+  "warmup_pairs": 2,
+  "measured_pairs": 11,
+  "sequence": "Alternating paired order. Reopen identical fixture and settle three frames before sending six presses to the real source widget.",
+  "difference": "The sequential lane includes an ignored raw mouse delta that selects ordinary per-press layout. Both lanes share the other source and completion optimizations.",
+  "expectation": "Both lanes delete six characters and preserve identical final source, caret and painted layout text.",
+  "scope": "CPU-side headless editor frame. Native input, window compositing, language servers and PDF preview are outside the measurement.",
+  "test": "cargo test --bin tiptoptyp editor_backspace_burst_cost_probe -- --ignored --nocapture --test-threads=1",
+  "baseline_repository_sha": "f5a9d9366a8142ed30e74e38b5d46d03bd6ba735",
+  "test_binary_sha256": "369fdcee48c9233107bcc96b2987582a85c11edc2230755cbd4b521ce335fc2c",
+  "medians_ms": {
+    "sequential": 56.694708000000006,
+    "coalesced": 19.335874999999998
+  },
+  "raw_samples_ms": {
+    "sequential": [
+      114.80525,
+      56.694708000000006,
+      58.328334000000005,
+      56.277667,
+      58.027958,
+      56.224416,
+      59.557542,
+      57.168333000000004,
+      55.072125,
+      54.753,
+      55.049875
+    ],
+    "coalesced": [
+      19.838166,
+      19.596375,
+      18.424583000000002,
+      20.038833999999998,
+      20.396625,
+      18.810208,
+      18.486333000000002,
+      18.856875,
+      18.904375,
+      19.335874999999998,
+      19.525458
+    ]
+  }
+}

@@ -162,37 +162,40 @@ fn read(path: &std::path::Path) -> Result<String, String> {
     Ok(text)
 }
 
-/// Preserve the unchanged prefix/suffix instead of moving every caret to EOF
-/// when a CLI formatter returns the whole buffer. Work and allocation are linear.
+/// Retain only the changed span of a whole-buffer CLI formatter reply.
 pub(crate) fn minimal_edits(source: &str, formatted: &str) -> Vec<LspTextEdit> {
     if source == formatted {
         return Vec::new();
     }
-    let prefix = source
+    let mut prefix: usize = source
         .chars()
         .zip(formatted.chars())
         .take_while(|(a, b)| a == b)
-        .count();
-    let source_len = source.chars().count();
-    let formatted_len = formatted.chars().count();
-    let suffix = source
+        .map(|(ch, _)| ch.len_utf8())
+        .sum();
+    let mut suffix: usize = source[prefix..]
         .chars()
         .rev()
-        .zip(formatted.chars().rev())
-        .take((source_len - prefix).min(formatted_len - prefix))
+        .zip(formatted[prefix..].chars().rev())
         .take_while(|(a, b)| a == b)
-        .count();
-    let new_text = formatted
-        .chars()
-        .skip(prefix)
-        .take(formatted_len - prefix - suffix)
-        .collect();
+        .map(|(ch, _)| ch.len_utf8())
+        .sum();
+    // LSP cannot address the space between CR and LF. Include that shared
+    // byte in the replacement when the compact edit would split a terminator.
+    let splits_crlf = |at: usize| {
+        at.checked_sub(1)
+            .is_some_and(|previous| source.as_bytes().get(previous..=at) == Some(b"\r\n"))
+    };
+    prefix -= usize::from(splits_crlf(prefix));
+    suffix -= usize::from(splits_crlf(source.len() - suffix));
+    let position =
+        |byte| lsp_position_at_scalar(source, ScalarOffset::new(source[..byte].chars().count()));
     vec![LspTextEdit {
         range: LspRange {
-            start: lsp_position_at_scalar(source, ScalarOffset::new(prefix)),
-            end: lsp_position_at_scalar(source, ScalarOffset::new(source_len - suffix)),
+            start: position(prefix),
+            end: position(source.len() - suffix),
         },
-        new_text,
+        new_text: formatted[prefix..formatted.len() - suffix].to_owned(),
     }]
 }
 #[cfg(test)]
@@ -278,6 +281,8 @@ mod tests {
         use tiptoptyp_core::text::apply_text_edits;
         for (source, output) in [
             ("é😀 left   right\nlast", "é😀 left right\nlast"),
+            ("α😀\r\nlast\r\n", "α😀\nlast\n"),
+            ("line\r\n", "line\r"),
             ("", "é😀"),
             ("abc", ""),
             ("same", "same"),

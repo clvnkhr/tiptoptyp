@@ -8242,11 +8242,7 @@ impl EditorApp {
             self.report_formatting(intent, NoticeKind::Success, "No formatting changes");
             return;
         }
-        let cursor = if self.document().reset_editor_history {
-            CCursorRange::one(CCursor::new(0))
-        } else {
-            self.editor_snapshot(context).cursor
-        };
+        let cursor = self.formatting_cursor(context);
         let applied = match self.prepare_protected_format_edits(
             edits,
             ([cursor.primary.index.0, cursor.secondary.index.0]).map(ScalarOffset::new),
@@ -8260,11 +8256,27 @@ impl EditorApp {
                 return;
             }
         };
-        let mapped_cursor = CCursorRange {
-            primary: CCursor::new(applied.mapped_offsets[0].get()),
-            secondary: CCursor::new(applied.mapped_offsets[1].get()),
-            h_pos: cursor.h_pos,
-        };
+        self.commit_formatted_document(context, intent, cursor, applied);
+    }
+
+    fn formatting_cursor(&mut self, context: &egui::Context) -> CCursorRange {
+        if self.document().reset_editor_history {
+            CCursorRange::one(CCursor::new(0))
+        } else {
+            self.editor_snapshot(context).cursor
+        }
+    }
+
+    fn commit_formatted_document(
+        &mut self,
+        context: &egui::Context,
+        intent: formatting::Intent,
+        cursor: CCursorRange,
+        applied: tiptoptyp_core::text::AppliedTextEdits,
+    ) {
+        let mut mapped_cursor = cursor;
+        mapped_cursor.primary.index.0 = applied.mapped_offsets[0].get();
+        mapped_cursor.secondary.index.0 = applied.mapped_offsets[1].get();
         let formatted = applied.text;
         if formatted == *self.document().source() {
             self.report_formatting(intent, NoticeKind::Success, "No formatting changes");
@@ -9238,12 +9250,8 @@ impl EditorApp {
             return;
         }
         if !explicit
-            && self
-                .document()
-                .source()
-                .chars()
-                .nth(cursor.saturating_sub(1))
-                .is_some_and(|c| c.is_whitespace() || c == '"')
+            && self.document().source()[self.editor_data.char_to_byte(cursor.saturating_sub(1))..]
+                .starts_with(|c: char| c.is_whitespace() || c == '"')
         {
             self.editor_completion = None;
             return;
@@ -9275,14 +9283,14 @@ impl EditorApp {
             return;
         }
 
-        let cursor = cursor.min(self.document().source().chars().count());
+        let cursor = cursor.min(self.editor_data.source_metrics().char_count);
         let version = revision_as_i32(self.document().revision());
         let request_token = self.next_editor_completion_token;
         self.next_editor_completion_token =
             self.next_editor_completion_token.wrapping_add(1).max(1);
         let (position, source_cursor, source) = if self.document().config().is_none() {
             (
-                lsp_position_at_scalar(self.document().source(), ScalarOffset::new(cursor)),
+                self.editor_data.lsp_position_at_char(cursor),
                 cursor,
                 self.document().source().clone(),
             )
@@ -12807,12 +12815,10 @@ fn source_mutating_command(command: AppCommand) -> bool {
     )
 }
 
-fn clamp_cursor_range(range: CCursorRange, len: usize) -> CCursorRange {
-    CCursorRange {
-        primary: CCursor::new(range.primary.index.0.min(len)),
-        secondary: CCursor::new(range.secondary.index.0.min(len)),
-        h_pos: range.h_pos,
-    }
+fn clamp_cursor_range(mut range: CCursorRange, len: usize) -> CCursorRange {
+    range.primary.index.0 = range.primary.index.0.min(len);
+    range.secondary.index.0 = range.secondary.index.0.min(len);
+    range
 }
 
 #[derive(Debug, Clone)]

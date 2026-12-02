@@ -87,6 +87,9 @@ impl DocumentSnapshot {
     pub fn source(&self) -> &str {
         &self.source
     }
+    pub fn shared_source(&self) -> Arc<str> {
+        Arc::clone(&self.source)
+    }
     #[cfg(any(test, feature = "test-support"))]
     pub fn fixture(key: DocumentKey, source: &str) -> Self {
         Self {

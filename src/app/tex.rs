@@ -371,12 +371,15 @@ impl EditorApp {
         {
             return;
         }
-        let save_after_format =
-            self.formatting.complete(key, request_token) == Some(formatting::Intent::Save);
+        let intent = self
+            .formatting
+            .complete(key, request_token)
+            .expect("admitted embedded format");
         if self.source_edit_blocked() {
             return;
         }
-        let result = (|| -> Result<(), String> {
+        let cursor = self.formatting_cursor(context);
+        let result = (|| {
             let projection = self.embedded_tex.as_ref().ok_or("Math source changed")?;
             let formatted = tiptoptyp_core::text::apply_text_edits(
                 &projection.source,
@@ -390,33 +393,18 @@ impl EditorApp {
                 &self.settings.comment_controls,
                 &edits,
             )?;
-            let snapshot = self.editor_snapshot(context);
-            let applied = tiptoptyp_core::text::apply_text_edits(
+            tiptoptyp_core::text::apply_formatting_edits(
                 self.document().source(),
                 &edits,
-                [
-                    snapshot.cursor.primary.index.0,
-                    snapshot.cursor.secondary.index.0,
-                ]
-                .map(tiptoptyp_core::text::ScalarOffset::new),
-            )?;
-            if applied.text == *self.document().source() {
-                return Ok(());
-            }
-            self.document_mut()
-                .edit(snapshot.cursor, |source| *source = applied.text);
-            self.pending_editor_selection = Some(EditorSelection::Focus(
-                applied.mapped_offsets[1].get()..applied.mapped_offsets[0].get(),
-            ));
-            self.mark_edited();
-            if save_after_format && let Some(path) = self.document().path().clone() {
-                self.save_to_after_format(path, context);
-            }
-            Ok(())
+                [cursor.primary.index.0, cursor.secondary.index.0].map(ScalarOffset::new),
+            )
         })();
-        if let Err(error) = result {
-            self.activity.format_error = Some(error.clone());
-            self.show_file_error(error);
+        match result {
+            Ok(applied) => self.commit_formatted_document(context, intent, cursor, applied),
+            Err(error) => {
+                self.activity.format_error = Some(error.clone());
+                self.show_file_error(error);
+            }
         }
     }
 

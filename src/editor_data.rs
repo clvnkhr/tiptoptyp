@@ -343,7 +343,7 @@ impl EditorDerivedData {
         }
         longest_line_chars = longest_line_chars.max(current_line_chars);
 
-        self.source_snapshot = Arc::from(source);
+        self.source_snapshot = snapshot.shared_source();
         self.source_metrics = SourceMetrics {
             line_count: line_starts.len(),
             longest_line_chars,
@@ -372,6 +372,19 @@ impl EditorDerivedData {
         #[cfg(test)]
         {
             self.syntax_rebuilds += 1;
+        }
+    }
+
+    /// The source editor has already parsed the text that TextEdit committed.
+    /// Reuse it for document features while keeping the independent path for
+    /// commands that prepare source data before any editor frame.
+    pub(crate) fn use_rendered_syntax(&mut self, parsed: &Source) {
+        if self.source_kind.is_typst()
+            && self.parsed_key != self.source_key
+            && parsed.text() == self.source_snapshot.as_ref()
+        {
+            self.parsed_source = parsed.clone();
+            self.parsed_key = self.source_key;
         }
     }
 
@@ -582,6 +595,20 @@ impl EditorDerivedData {
         self.line_starts
             .partition_point(|&start| start <= character)
             .saturating_sub(1)
+    }
+
+    pub(crate) fn lsp_position_at_char(
+        &self,
+        character: usize,
+    ) -> tiptoptyp_core::text::LspPosition {
+        let line = self.line_index_at_char(character);
+        let start = self.char_to_byte(self.line_starts[line]);
+        let end = self.char_to_byte(character);
+        let column = self.source_snapshot[start..end].encode_utf16().count();
+        tiptoptyp_core::text::LspPosition::new(
+            u32::try_from(line).unwrap_or(u32::MAX),
+            u32::try_from(column).unwrap_or(u32::MAX),
+        )
     }
 
     pub(crate) fn source_snapshot(&self) -> Arc<str> {
@@ -1667,7 +1694,8 @@ mod tests {
     fn unchanged_revision_reuses_source_metrics_offsets_and_snapshot() {
         let mut data = EditorDerivedData::default();
         let source = "short\n🦀 longest\n";
-        data.prepare_source(&DocumentSnapshot::fixture(revision(4), source));
+        let snapshot = DocumentSnapshot::fixture(revision(4), source);
+        data.prepare_source(&snapshot);
         assert_eq!(
             data.source_metrics(),
             SourceMetrics {
@@ -1678,6 +1706,7 @@ mod tests {
         );
         assert_eq!(data.char_range_to_byte(6..7), 6..10);
         let first_snapshot = data.source_snapshot();
+        assert!(Arc::ptr_eq(&first_snapshot, &snapshot.shared_source()));
         data.prepare_source(&DocumentSnapshot::fixture(revision(4), source));
         let second_snapshot = data.source_snapshot();
         assert!(Arc::ptr_eq(&first_snapshot, &second_snapshot));
@@ -1688,6 +1717,30 @@ mod tests {
         assert_eq!(&*first_snapshot, source, "undo snapshot retains old text");
         assert!(!Arc::ptr_eq(&first_snapshot, &data.source_snapshot()));
         assert_eq!(data.rebuild_counts(), (2, 0));
+    }
+
+    #[test]
+    fn indexed_completion_positions_and_rendered_syntax_match_live_source() {
+        use tiptoptyp_core::text::{ScalarOffset, lsp_position_at_scalar};
+        let mut data = EditorDerivedData::default();
+        let mut parsed = Source::detached("text".to_owned());
+        let source = "🦀\r\n#let value = (1)\n";
+        data.prepare_source(&DocumentSnapshot::fixture(revision(1), source));
+        for scalar in 0..=source.chars().count() + 2 {
+            assert_eq!(
+                data.lsp_position_at_char(scalar),
+                lsp_position_at_scalar(source, ScalarOffset::new(scalar)),
+            );
+        }
+        data.use_rendered_syntax(&parsed);
+        assert_eq!(data.parsed_key, None);
+        parsed.replace(source);
+        data.use_rendered_syntax(&parsed);
+        assert!(
+            data.matching_delimiters(source.chars().count() - 3)
+                .is_some()
+        );
+        assert_eq!(data.syntax_rebuilds, 0);
     }
 
     #[test]

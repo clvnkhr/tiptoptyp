@@ -335,6 +335,63 @@ pub(crate) struct PairingBuffer<'a> {
     document_kind: crate::document::DocumentKind,
     surround: bool,
     deleted_selection: Option<String>,
+    backspace: Option<BackspaceRun>,
+}
+
+/// Plain Backspace presses in one focused TextEdit pass can use the same
+/// layout. Pairing and provisional closer handling still sees every press.
+#[derive(Clone, Copy)]
+pub(crate) struct BackspaceRun {
+    count: usize,
+    position: (CharIndex, usize),
+}
+
+fn plain_backspace(event: &egui::Event) -> bool {
+    matches!(
+        event,
+        egui::Event::Key {
+            key: egui::Key::Backspace,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+            ..
+        }
+    )
+}
+
+impl BackspaceRun {
+    pub(crate) fn from_events(events: &[egui::Event], caret: CCursor, byte: usize) -> Option<Self> {
+        let mut count = 0;
+        for event in events {
+            if plain_backspace(event) {
+                // Only autorepeat presses can be folded into the first press.
+                if count > 0 && !matches!(event, egui::Event::Key { repeat: true, .. }) {
+                    return None;
+                }
+                count += 1;
+            } else if !matches!(
+                event,
+                egui::Event::Key {
+                    key: egui::Key::Backspace,
+                    pressed: false,
+                    ..
+                } | egui::Event::PointerMoved(_)
+            ) {
+                return None;
+            }
+        }
+        (count > 0).then_some(Self {
+            count,
+            position: (caret.index, byte),
+        })
+    }
+
+    pub(crate) fn retain_first(self, events: &mut Vec<egui::Event>) {
+        if self.count == 1 {
+            return;
+        }
+        let mut first = true;
+        events.retain(|event| !plain_backspace(event) || std::mem::take(&mut first));
+    }
 }
 
 impl<'a> PairingBuffer<'a> {
@@ -366,6 +423,7 @@ impl<'a> PairingBuffer<'a> {
             document_kind: crate::document::DocumentKind::Typst,
             surround: enabled && !verbatim && has_surround_typing(events),
             deleted_selection: None,
+            backspace: None,
             typed_tab: events.iter().any(|event| matches!(event, egui::Event::Key { key: egui::Key::Tab, pressed: true, modifiers, .. } if !modifiers.shift)) && !verbatim,
         }
     }
@@ -378,6 +436,11 @@ impl Drop for PairingBuffer<'_> {
 }
 
 impl PairingBuffer<'_> {
+    pub(crate) fn with_backspace_run(mut self, run: Option<BackspaceRun>) -> Self {
+        self.backspace = run;
+        self
+    }
+
     pub(crate) fn with_surround(mut self, enabled: bool, events: &[egui::Event]) -> Self {
         self.surround = enabled
             && has_surround_typing(events)
@@ -399,6 +462,61 @@ impl PairingBuffer<'_> {
 }
 
 impl PairingBuffer<'_> {
+    fn delete_before(&mut self, cursor: CCursor, byte: usize) -> (CCursor, usize) {
+        let typed_backspace = self.input_order.before_backspace(self.provisional);
+        let before = self.source[..byte].char_indices().next_back();
+        if typed_backspace
+            && self.enabled
+            && self.document_kind == crate::document::DocumentKind::Tex
+            && let Some(caret) = self
+                .provisional
+                .rewind(self.owner, self.source, cursor.index.0)
+        {
+            // The virtual step moves left through the existing command.
+            return (CCursor::new(caret), before.unwrap().0);
+        }
+        self.provisional.cancel();
+        let Some((before_byte, before)) = before else {
+            return (cursor, byte);
+        };
+        if self.enabled {
+            if self.document_kind == crate::document::DocumentKind::Tex
+                && (self.source[..byte].ends_with("\\[") || self.source[..byte].ends_with("\\("))
+                && (self.source[byte..].starts_with("\\]")
+                    || self.source[byte..].starts_with("\\)"))
+            {
+                self.syntax.prepare_for(self.source, self.document_kind);
+                if self.syntax.1.as_ref().unwrap().empty_command(byte) {
+                    self.source.replace_range(byte - 2..byte + 2, "");
+                    return (cursor - 2, byte - 2);
+                }
+            }
+            let after = self.source[byte..].chars().next();
+            if empty_pair_for(Some(before), after, self.document_kind) {
+                self.syntax.prepare_for(self.source, self.document_kind);
+                if self
+                    .syntax
+                    .empty_at_for(self.source, byte, self.document_kind)
+                {
+                    let end = byte
+                        + after
+                            .expect("empty pair has a closing delimiter")
+                            .len_utf8();
+                    self.source.replace_range(before_byte..end, "");
+                    return (cursor - 1, before_byte);
+                }
+            }
+        }
+        self.source.replace_range(before_byte..byte, "");
+        (
+            CCursor {
+                index: cursor.index - 1,
+                prefer_next_row: true,
+            },
+            before_byte,
+        )
+    }
+
     fn insert_after_receipt(
         &mut self,
         cursor: &mut CCursor,
@@ -724,47 +842,25 @@ impl TextBuffer for PairingBuffer<'_> {
             .delete_char_range(CharIndex(start)..CharIndex(start + count));
         cursor.index = CharIndex(cursor.index.0.saturating_sub(count).max(start));
     }
-    fn delete_previous_char(&mut self, cursor: CCursor) -> CCursor {
-        let typed_backspace = self.input_order.before_backspace(self.provisional);
-        if typed_backspace
-            && self.enabled
-            && self.document_kind == crate::document::DocumentKind::Tex
-            && let Some(caret) = self
-                .provisional
-                .rewind(self.owner, self.source, cursor.index.0)
-        {
-            return CCursor::new(caret);
-        }
-        self.provisional.cancel();
-        if self.enabled && cursor.index.0 > 0 {
-            let byte = self.source.byte_index_from_char_index(cursor.index).0;
-            if self.document_kind == crate::document::DocumentKind::Tex
-                && (self.source[..byte].ends_with("\\[") || self.source[..byte].ends_with("\\("))
-                && (self.source[byte..].starts_with("\\]")
-                    || self.source[byte..].starts_with("\\)"))
-            {
-                self.syntax.prepare_for(self.source, self.document_kind);
-                if self.syntax.1.as_ref().unwrap().empty_command(byte) {
-                    self.source
-                        .delete_char_range(cursor.index - 2..cursor.index + 2);
-                    return cursor - 2;
-                }
+    fn delete_previous_char(&mut self, mut cursor: CCursor) -> CCursor {
+        let run = self.backspace.take();
+        let mut byte = match run.filter(|run| run.position.0 == cursor.index) {
+            Some(run) => run.position.1,
+            None if cursor.index.0 == 0 => 0,
+            None => {
+                let Some((byte, character)) = self.source.char_indices().nth(cursor.index.0 - 1)
+                else {
+                    self.input_order.before_backspace(self.provisional);
+                    self.provisional.cancel();
+                    return self.source.delete_previous_char(cursor);
+                };
+                byte + character.len_utf8()
             }
-            let before = self.source[..byte].chars().next_back();
-            let after = self.source[byte..].chars().next();
-            if empty_pair_for(before, after, self.document_kind) {
-                self.syntax.prepare_for(self.source, self.document_kind);
-                if self
-                    .syntax
-                    .empty_at_for(self.source, byte, self.document_kind)
-                {
-                    self.source
-                        .delete_char_range(cursor.index - 1..cursor.index + 1);
-                    return cursor - 1;
-                }
-            }
+        };
+        for _ in 0..run.map_or(1, |run| run.count) {
+            (cursor, byte) = self.delete_before(cursor, byte);
         }
-        self.source.delete_previous_char(cursor)
+        cursor
     }
 }
 
@@ -802,6 +898,32 @@ mod tests {
             "TeX must not be parsed as Typst"
         );
         (source, cursor.index.0)
+    }
+
+    #[test]
+    fn repeat_coalescing_retains_one_layout_event_and_respects_input_order() {
+        let press = |repeat| egui::Event::Key {
+            key: egui::Key::Backspace,
+            physical_key: None,
+            pressed: true,
+            repeat,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let mut events = vec![press(false), press(true), press(true)];
+        let caret = CCursor::new(1);
+        let run = BackspaceRun::from_events(&events, caret, "é".len()).unwrap();
+        assert_eq!(run.count, 3);
+        run.retain_first(&mut events);
+        assert_eq!(events, [press(false)]);
+        assert!(BackspaceRun::from_events(&[press(false), press(false)], caret, 2).is_none());
+        assert!(
+            BackspaceRun::from_events(
+                &[press(false), egui::Event::Text("x".into()), press(true)],
+                caret,
+                2,
+            )
+            .is_none()
+        );
     }
 
     #[test]

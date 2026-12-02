@@ -55,6 +55,10 @@ impl Default for SyntaxHighlighter {
 }
 
 impl SyntaxHighlighter {
+    pub(crate) fn parsed(&self) -> &Source {
+        &self.parsed_source
+    }
+
     pub(crate) fn set_decorations(
         &mut self,
         local_uses: bool,

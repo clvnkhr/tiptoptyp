@@ -6,6 +6,8 @@
 
 use std::ops::Range;
 
+mod formatting;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ScalarOffset(usize);
 impl ScalarOffset {
@@ -106,10 +108,7 @@ pub struct AppliedTextEdits {
 }
 
 pub fn range_to_scalar_range(source: &str, range: &LspRange) -> ScalarRange {
-    let index = SourceIndex::new(source);
-    let start = index.permissive_char_offset(&range.start);
-    let end = index.permissive_char_offset(&range.end).max(start);
-    ScalarRange(start..end)
+    SourceIndex::new(source).scalar_range(range)
 }
 
 pub fn apply_text_edits(
@@ -117,13 +116,46 @@ pub fn apply_text_edits(
     edits: &[LspTextEdit],
     offsets: [ScalarOffset; 2],
 ) -> Result<AppliedTextEdits, String> {
+    apply_edits(source, edits, offsets, CursorMapping::ReplacementEnd)
+}
+
+/// Formatting can replace the complete document while preserving its text
+/// anchors. The ordinary edit policy still moves inside a replacement to its
+/// end, which callers such as completion rely on.
+pub fn apply_formatting_edits(
+    source: &str,
+    edits: &[LspTextEdit],
+    offsets: [ScalarOffset; 2],
+) -> Result<AppliedTextEdits, String> {
+    apply_edits(source, edits, offsets, CursorMapping::Formatting)
+}
+
+#[derive(Clone, Copy)]
+enum CursorMapping {
+    ReplacementEnd,
+    Formatting,
+}
+
+fn apply_edits(
+    source: &str,
+    edits: &[LspTextEdit],
+    offsets: [ScalarOffset; 2],
+    mapping: CursorMapping,
+) -> Result<AppliedTextEdits, String> {
     let index = SourceIndex::new(source);
     let resolved = resolve_text_edits(&index, edits)?;
-    let mapped_offsets = offsets
-        .map(|offset| ScalarOffset::new(map_char_offset(index.char_len, offset.get(), &resolved)));
+    let map = |offset: ScalarOffset| {
+        ScalarOffset::new(map_char_offset(&index, offset.get(), &resolved, mapping))
+    };
+    let first = map(offsets[0]);
+    let second = if offsets[0] == offsets[1] {
+        first
+    } else {
+        map(offsets[1])
+    };
     Ok(AppliedTextEdits {
         text: apply_resolved_text_edits(source, &resolved),
-        mapped_offsets,
+        mapped_offsets: [first, second],
     })
 }
 
@@ -171,14 +203,14 @@ struct LineStart {
 }
 
 #[derive(Debug)]
-struct SourceIndex<'a> {
+pub struct SourceIndex<'a> {
     source: &'a str,
     lines: Vec<LineStart>,
     char_len: usize,
 }
 
 impl<'a> SourceIndex<'a> {
-    fn new(source: &'a str) -> Self {
+    pub fn new(source: &'a str) -> Self {
         let mut lines = vec![LineStart {
             byte: 0,
             character: 0,
@@ -198,6 +230,39 @@ impl<'a> SourceIndex<'a> {
             lines,
             char_len,
         }
+    }
+
+    pub fn scalar_range(&self, range: &LspRange) -> ScalarRange {
+        let start = self.permissive_char_offset(&range.start);
+        let end = self.permissive_char_offset(&range.end).max(start);
+        ScalarRange(start..end)
+    }
+
+    pub fn position_at_scalar(&self, scalar: ScalarOffset) -> LspPosition {
+        let scalar = scalar.get().min(self.char_len);
+        let line = self
+            .lines
+            .partition_point(|start| start.character <= scalar)
+            - 1;
+        let start = self.lines[line];
+        let utf16 = self.source[start.byte..]
+            .chars()
+            .take(scalar - start.character)
+            .map(char::len_utf16)
+            .sum::<usize>();
+        LspPosition::new(
+            u32::try_from(line).unwrap_or(u32::MAX),
+            u32::try_from(utf16).unwrap_or(u32::MAX),
+        )
+    }
+
+    /// Check the same ranges and ordering as application, without copying
+    /// the source or constructing a replacement document.
+    pub fn validate_edits<'b>(
+        &self,
+        edits: impl IntoIterator<Item = &'b LspTextEdit>,
+    ) -> Result<(), String> {
+        resolve_text_edits(self, edits).map(drop)
     }
 
     fn line(&self, line: LineIndex, strip_carriage_return: bool) -> Option<IndexedLine<'a>> {
@@ -303,9 +368,10 @@ struct ResolvedTextEdit<'a> {
 
 fn resolve_text_edits<'a>(
     index: &SourceIndex<'_>,
-    edits: &'a [LspTextEdit],
+    edits: impl IntoIterator<Item = &'a LspTextEdit>,
 ) -> Result<Vec<ResolvedTextEdit<'a>>, String> {
-    let mut resolved = Vec::with_capacity(edits.len());
+    let edits = edits.into_iter();
+    let mut resolved = Vec::with_capacity(edits.size_hint().0);
     for edit in edits {
         let start = index.strict_offset(&edit.range.start)?;
         let end = index.strict_offset(&edit.range.end)?;
@@ -356,8 +422,13 @@ fn apply_resolved_text_edits(source: &str, edits: &[ResolvedTextEdit<'_>]) -> St
     formatted
 }
 
-fn map_char_offset(source_len: usize, index: usize, edits: &[ResolvedTextEdit<'_>]) -> usize {
-    let index = index.min(source_len);
+fn map_char_offset(
+    source: &SourceIndex<'_>,
+    index: usize,
+    edits: &[ResolvedTextEdit<'_>],
+    mapping: CursorMapping,
+) -> usize {
+    let index = index.min(source.char_len);
     let mut delta = 0_isize;
     for edit in edits {
         if index < edit.start.character {
@@ -367,12 +438,20 @@ fn map_char_offset(source_len: usize, index: usize, edits: &[ResolvedTextEdit<'_
             delta += edit.replacement_chars as isize;
             continue;
         }
-        let shifted_start = (edit.start.character as isize + delta).max(0) as usize;
-        if index == edit.start.character {
-            return shifted_start;
-        }
         if index < edit.end.character {
-            return shifted_start + edit.replacement_chars;
+            let relative = index - edit.start.character;
+            let mapped = match mapping {
+                CursorMapping::ReplacementEnd if relative == 0 => 0,
+                CursorMapping::ReplacementEnd => edit.replacement_chars,
+                CursorMapping::Formatting => formatting::map_replacement_offset(
+                    &source.source[edit.start.byte.get()..edit.end.byte.get()],
+                    edit.replacement,
+                    relative,
+                    edit.end.character - edit.start.character,
+                    edit.replacement_chars,
+                ),
+            };
+            return edit.start.character.saturating_add_signed(delta) + mapped;
         }
         delta +=
             edit.replacement_chars as isize - (edit.end.character - edit.start.character) as isize;
@@ -609,6 +688,57 @@ mod tests {
         .unwrap();
         assert_eq!(applied.text, "xyd");
         assert_eq!(applied.mapped_offsets.map(ScalarOffset::get), [2, 2]);
+    }
+
+    #[test]
+    fn formatting_keeps_unicode_anchors_through_wrapping_and_crlf_normalization() {
+        let source = "a = f(α😀, x);\r\nnext line;\r\n";
+        let formatted = "a = f(\n  α😀,\n  x\n);\nnext line;\n";
+        let offset = |text: &str, needle| {
+            ScalarOffset::new(text[..text.find(needle).unwrap()].chars().count())
+        };
+        let offsets = |text| [offset(text, "x"), offset(text, "😀")];
+        let edits = [LspTextEdit {
+            range: LspRange {
+                start: LspPosition::new(0, 0),
+                end: LspPosition::new(2, 0),
+            },
+            new_text: formatted.into(),
+        }];
+        let applied = apply_formatting_edits(source, &edits, offsets(source)).unwrap();
+        assert_eq!(applied.text, formatted);
+        assert_eq!(applied.mapped_offsets, offsets(formatted));
+    }
+
+    #[test]
+    fn formatting_keeps_selection_endpoints_in_order_when_whitespace_shrinks() {
+        let applied = apply_formatting_edits(
+            "a      b",
+            &[edit(0, 0, 8, "a  b")],
+            [3, 4].map(ScalarOffset::new),
+        )
+        .unwrap();
+        assert_eq!(applied.mapped_offsets.map(ScalarOffset::get), [2, 2]);
+    }
+
+    #[test]
+    fn formatting_keeps_unchanged_lines_when_their_surroundings_change() {
+        let source = "open,\n  keep 😀 here\nend,\n";
+        let formatted = "open revised,\nmore text\n    keep 😀 here\nend revised,\n";
+        let offsets = |text: &str| {
+            ["keep", "😀"]
+                .map(|needle| ScalarOffset::new(text[..text.find(needle).unwrap()].chars().count()))
+        };
+        let edits = [LspTextEdit {
+            range: LspRange {
+                start: LspPosition::new(0, 0),
+                end: LspPosition::new(3, 0),
+            },
+            new_text: formatted.into(),
+        }];
+        let applied = apply_formatting_edits(source, &edits, offsets(source)).unwrap();
+        assert_eq!(applied.text, formatted);
+        assert_eq!(applied.mapped_offsets, offsets(formatted));
     }
 
     #[test]

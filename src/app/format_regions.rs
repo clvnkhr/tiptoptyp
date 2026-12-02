@@ -705,6 +705,56 @@ mod app_tests {
     }
 
     #[test]
+    fn whole_document_formatting_preserves_live_selection_inside_display_math() {
+        let source = "\\begin{document}\n\\[\n\\int_a^b f(x) dx\n\\]\nUnicode α😀 selection\n\\end{document}\n";
+        let formatted = source
+            .replace("\\int", "    \\int")
+            .replace("α😀 selection", "α😀  selection")
+            .replace("\\end{document}\n", "\\end{document}");
+        let selection = |text: &str| {
+            let at = |needle| text[..text.find(needle).unwrap()].chars().count();
+            let mut selected =
+                CCursorRange::two(CCursor::new(at("selection")), CCursor::new(at("f(x)")));
+            selected.primary.prefer_next_row = true;
+            selected
+        };
+        for (intent, make_edits) in [
+            (
+                formatting::Intent::Edit,
+                whole as fn(&str, &str) -> Vec<LspTextEdit>,
+            ),
+            (formatting::Intent::Save, crate::tex::minimal_edits),
+        ] {
+            let (_directory, mut app, context) = fixture(DocumentKind::Tex, source);
+            let (generation, uri, key) = arm(&mut app);
+            let token = app.formatting.request(key, intent);
+            // Moving the caret after requesting a format does not change
+            // the source revision. The reply must map the live selection.
+            app.store_editor_cursor(&context, selection(source));
+            app.receive_formatted_document(
+                &context,
+                generation,
+                &uri,
+                revision_as_i32(key.revision),
+                token,
+                make_edits(source, &formatted),
+            );
+            assert_eq!(app.document().source(), &formatted);
+            let actual = app.editor_snapshot(&context).cursor;
+            assert_eq!(actual, selection(&formatted));
+            assert!(actual.primary.prefer_next_row);
+            if intent == formatting::Intent::Save {
+                app.finish_save_for_test(&context);
+                assert_eq!(app.editor_snapshot(&context).cursor, selection(&formatted));
+                assert_eq!(
+                    fs::read_to_string(app.document().path().as_ref().unwrap()).unwrap(),
+                    formatted
+                );
+            }
+        }
+    }
+
+    #[test]
     fn format_on_save_publishes_only_enabled_changes() {
         let source = "before  x\n//fmt: off\n keep  😀\n//fmt: on\nafter  y\n";
         let expected = source

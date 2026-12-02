@@ -1,7 +1,7 @@
 //! Preflight canonical edits as one transaction, then return displayed text.
 //! Navigation maps alone are insufficient: replacement payloads are canonical.
 use super::{Document, DocumentKey, Error, Projection};
-use tiptoptyp_core::text::{AppliedTextEdits, LspTextEdit, ScalarOffset, apply_text_edits};
+use tiptoptyp_core::text::{AppliedTextEdits, LspTextEdit, ScalarOffset, apply_formatting_edits};
 
 impl<C> Document<C> {
     pub fn prepare_canonical_edits(
@@ -14,7 +14,7 @@ impl<C> Document<C> {
             return Err(Error::StaleSnapshot);
         }
         if self.active.is_none() {
-            return apply_text_edits(self.editor.source(), edits, editor_cursors)
+            return apply_formatting_edits(self.editor.source(), edits, editor_cursors)
                 .map_err(Error::ServiceEdit);
         }
         let snapshot = self.canonical_snapshot()?;
@@ -24,8 +24,8 @@ impl<C> Document<C> {
                 "Editor cursor is outside the document".into(),
             ));
         };
-        let applied =
-            apply_text_edits(snapshot.source(), edits, [start, end]).map_err(Error::ServiceEdit)?;
+        let applied = apply_formatting_edits(snapshot.source(), edits, [start, end])
+            .map_err(Error::ServiceEdit)?;
         self.project_canonical_change(key, applied)
     }
 

@@ -1,5 +1,37 @@
 # Performance workflow
 
+## Held Backspace and completion rebasing (3 December 2026)
+
+The source editor handles queued plain Backspace repeats in one layout pass.
+Each press still passes through the buffer's Unicode and delimiter-pair
+handling. Mixed input, modified shortcuts and selections use the normal event
+path. Editor features share the revision's immutable source and the Typst
+syntax tree already produced by highlighting.
+
+A headless source-editor replay sent six Backspace presses in one frame on a
+95 KB Typst document. In the matched opt-level 1 test profile and 850 × 500
+viewport, the median dropped from **56.69 ms to 19.34 ms**. Both paths produced
+identical source, caret and layout text. The
+[editor frame receipt](performance-results/editor-backspace-2026-12-03.json)
+records the 11 interleaved pairs, settings and workload. This measures the
+editor frame on the CPU, excluding native input and preview rendering.
+
+A matched component probe rebased 128 completion candidates after a deletion
+near EOF. Both versions ran with Rust 1.98.1 at opt-level 3 on Apple Silicon
+macOS 14.6.1, with two warmup samples and 11 interleaved measured pairs.
+
+| Completion fixture | Before median | After median |
+| --- | ---: | ---: |
+| 162 KB ASCII with LF | 114.576 ms | 0.604 ms |
+| 174 KB Unicode with CRLF | 109.254 ms | 0.751 ms |
+
+Rebasing validates candidate edits against one source index and uses one
+destination index to map their coordinates. All 128 candidates matched in
+each fixture. Both versions rejected stale text, invalid positions, split
+surrogates and overlapping edits. These timings isolate editor-side
+completion processing. The [measurement receipt](performance-results/completion-rebase-2026-12-03.json)
+contains the individual samples, fixture details, compiler flags and hashes.
+
 ## Tectonic warm prose edits (2 December 2026)
 
 The same native replay measured Quartz typing through a new resident PDFium

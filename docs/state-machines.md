@@ -470,7 +470,13 @@ map and cannot satisfy a pending export. The read runs alongside compilation.
 `src/app/local_formatting.rs` runs queued BibTeX and TeX code-block formatting
 in a finite worker. Completion requires the original document key, request
 token and effective formatter settings. It applies the common protected
-formatting transaction and cursor mapping. `src/app/bibliography.rs` debounces
+formatting transaction and cursor mapping. On an admitted reply, the
+transaction reads the live caret and selection so navigation during formatting
+survives. Strict LSP edit validation precedes formatting-specific text anchor
+mapping in `core/src/text/formatting.rs`. The mapper follows both scalar
+endpoints through whitespace changes and preserves nearby unchanged lines
+when replacement text changes. It runs once on a reply, including format-on-save
+and embedded TeX, with no per-frame work. `src/app/bibliography.rs` debounces
 syntax diagnostics by document revision. A completed worker can publish only
 for the active bibliography and current lint setting.
 

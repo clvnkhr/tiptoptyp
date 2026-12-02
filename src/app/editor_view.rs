@@ -536,6 +536,23 @@ impl EditorApp {
         let folding = &mut record.folding;
         let generic_highlighter = &mut self.generic_highlighter;
         let pending_selection = self.pending_editor_selection.take();
+        let backspace_run = if !read_only
+            && pending_selection.is_none()
+            && snapshot_before_edit.cursor.is_empty()
+            && ui.memory(|memory| memory.has_focus(editor_id))
+        {
+            let caret = snapshot_before_edit.cursor.primary;
+            let byte = self.editor_data.char_to_byte(caret.index.0);
+            ui.input(|input| {
+                (!input.pointer.any_down())
+                    .then(|| {
+                        crate::auto_pairs::BackspaceRun::from_events(&input.events, caret, byte)
+                    })
+                    .flatten()
+            })
+        } else {
+            None
+        };
         let mut changed = false;
         let mut folds_changed = false;
         let mut preview_jump_char = None;
@@ -652,7 +669,11 @@ impl EditorApp {
                             .with_surround(surround_enabled, &input.events)
                             .with_indentation(indent_spaces)
                             .with_document_kind(document_kind)
+                            .with_backspace_run(backspace_run)
                         });
+                        if let Some(run) = backspace_run {
+                            ui.input_mut(|input| run.retain_first(&mut input.events));
+                        }
                         &mut pairing
                     };
                     let editor = egui::TextEdit::multiline(buffer)
@@ -759,6 +780,9 @@ impl EditorApp {
                 .map(|range| range.primary.index.0);
             if changed {
                 self.editor_data.prepare_source(&document.snapshot());
+                if document_kind.is_typst() {
+                    self.editor_data.use_rendered_syntax(highlighter.parsed());
+                }
             }
             if !changed && let Some(mut range) = output.state.cursor.char_range() {
                 let vertical = ui.input(|input| {

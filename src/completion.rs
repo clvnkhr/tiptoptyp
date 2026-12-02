@@ -1,8 +1,8 @@
 //! Local filtering and safe rebasing of completion edits while typing.
 use crate::{font_catalog::FontCatalog, tinymist::CompletionItem};
 use std::ops::Range;
-use tiptoptyp_core::text::{LspRange, LspTextEdit, ScalarOffset};
-use tiptoptyp_core::text::{lsp_position_at_scalar, range_to_scalar_range};
+use tiptoptyp_core::text::lsp_position_at_scalar;
+use tiptoptyp_core::text::{LspRange, LspTextEdit, ScalarOffset, SourceIndex};
 use typst_syntax::{LinkedNode, Source, SyntaxKind};
 
 /// Case-insensitive subsequence matching. Earlier and consecutive matches rank first.
@@ -32,10 +32,7 @@ pub(crate) struct FontContext {
 }
 
 pub(crate) fn font_context(source: &str, cursor: usize) -> Option<FontContext> {
-    let byte = source
-        .char_indices()
-        .nth(cursor)
-        .map_or(source.len(), |(byte, _)| byte);
+    let byte = byte_at_cursor(source, cursor);
     let prefix = &source[..byte];
     // Complete an unfinished literal before asking the syntax tree to confirm
     // it is the font argument of text(), excluding comments and other calls.
@@ -163,56 +160,76 @@ pub(crate) fn query(source: &str, cursor: usize) -> String {
     if let Some(font) = font_context(source, cursor) {
         return font.query;
     }
-    if let Some(start) = reference_start(source, cursor) {
-        return source
-            .chars()
-            .skip(start + 1)
-            .take(cursor - start - 1)
-            .collect();
+    let prefix = &source[..byte_at_cursor(source, cursor)];
+    if let Some(start) = reference_start_byte(prefix) {
+        return prefix[start + 1..].to_owned();
     }
-    let prefix: String = source.chars().take(cursor).collect();
     prefix
-        .chars()
-        .rev()
-        .take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '-'))
-        .collect::<String>()
-        .chars()
-        .rev()
-        .collect()
+        .rsplit(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '-')))
+        .next()
+        .unwrap_or_default()
+        .to_owned()
 }
 
-fn reference_start(source: &str, cursor: usize) -> Option<usize> {
-    let prefix: Vec<_> = source.chars().take(cursor).collect();
-    let length = prefix
-        .iter()
+fn byte_at_cursor(source: &str, cursor: usize) -> usize {
+    if source.is_ascii() {
+        return cursor.min(source.len());
+    }
+    source
+        .char_indices()
+        .nth(cursor)
+        .map_or(source.len(), |(byte, _)| byte)
+}
+
+fn reference_start_byte(prefix: &str) -> Option<usize> {
+    let (start, delimiter) = prefix
+        .char_indices()
         .rev()
-        .take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | ':' | '.'))
-        .count();
-    let start = cursor.checked_sub(length + 1)?;
-    matches!(source.chars().nth(start), Some('@' | '<')).then_some(start)
+        .find(|(_, c)| !(c.is_alphanumeric() || matches!(c, '_' | '-' | ':' | '.')))?;
+    matches!(delimiter, '@' | '<').then_some(start)
 }
 
-fn reference_code(item: &CompletionItem, source: &str, cursor: usize) -> Option<String> {
-    let start = reference_start(source, cursor)?;
-    let text = item
-        .text_edit
-        .as_ref()
-        .map_or(item.insert_text.as_str(), |edit| edit.new_text.as_str());
-    let edit_start = item.text_edit.as_ref().map_or(start + 1, |edit| {
-        range_to_scalar_range(source, &edit.range)
-            .into_range()
-            .start
-    });
-    let before: String = source
-        .chars()
-        .skip(start)
-        .take(edit_start.saturating_sub(start))
-        .collect();
-    Some(format!("{before}{text}"))
+pub(crate) struct ReferenceContext<'a> {
+    index: SourceIndex<'a>,
+    from_delimiter: &'a str,
+    delimiter: usize,
 }
 
-pub(crate) fn display_label(item: &CompletionItem, source: &str, cursor: usize) -> String {
-    let code = reference_code(item, source, cursor);
+impl<'a> ReferenceContext<'a> {
+    pub(crate) fn at(source: &'a str, cursor: usize) -> Option<Self> {
+        let start = reference_start_byte(&source[..byte_at_cursor(source, cursor)])?;
+        Some(Self {
+            index: SourceIndex::new(source),
+            from_delimiter: &source[start..],
+            delimiter: source[..start].chars().count(),
+        })
+    }
+
+    fn code(&self, item: &CompletionItem) -> String {
+        let (text, edit_start) = item.text_edit.as_ref().map_or(
+            (item.insert_text.as_str(), self.delimiter + 1),
+            |edit| {
+                (
+                    edit.new_text.as_str(),
+                    self.index.scalar_range(&edit.range).start().get(),
+                )
+            },
+        );
+        let mut code: String = self
+            .from_delimiter
+            .chars()
+            .take(edit_start.saturating_sub(self.delimiter))
+            .collect();
+        code.push_str(text);
+        code
+    }
+}
+
+pub(crate) fn display_label(
+    item: &CompletionItem,
+    reference: Option<&ReferenceContext<'_>>,
+) -> String {
+    let code = reference.map(|reference| reference.code(item));
     let primary = code.as_deref().unwrap_or(&item.label);
     let mut parts = vec![primary.to_owned()];
     if code.is_some() && primary != item.label {
@@ -229,18 +246,22 @@ pub(crate) fn filtered_for_source(
     source: &str,
     cursor: usize,
 ) -> Vec<CompletionItem> {
-    if reference_start(source, cursor).is_none() {
-        return filtered(items, &query(source, cursor));
+    if items.is_empty() {
+        return Vec::new();
     }
+    let query = query(source, cursor);
+    let Some(reference) = ReferenceContext::at(source, cursor) else {
+        return filtered(items, &query);
+    };
     let candidates = items
         .iter()
         .map(|item| {
             let mut item = item.clone();
-            item.filter_text = reference_code(&item, source, cursor);
+            item.filter_text = Some(reference.code(&item));
             item
         })
         .collect::<Vec<_>>();
-    filtered(&candidates, &query(source, cursor))
+    filtered(&candidates, &query)
 }
 
 pub(crate) fn filtered(items: &[CompletionItem], query: &str) -> Vec<CompletionItem> {
@@ -295,8 +316,8 @@ pub(crate) fn rebase(
         .zip(&new_chars[..cursor])
         .take_while(|(a, b)| a == b)
         .count();
-    let is_reference =
-        reference_start(old, old_cursor).is_some() && reference_start(new, cursor).is_some();
+    let is_reference = reference_start_byte(&old[..byte_at_cursor(old, old_cursor)]).is_some()
+        && reference_start_byte(&new[..byte_at_cursor(new, cursor)]).is_some();
     if old_chars[common..old_cursor]
         .iter()
         .chain(&new_chars[common..cursor])
@@ -317,43 +338,41 @@ pub(crate) fn rebase(
             cursor
         }
     };
-    let mut result = Vec::new();
+    if items.is_empty() {
+        return Some(Vec::new());
+    }
+    let old_index = SourceIndex::new(old);
+    let new_index = SourceIndex::new(new);
+    let position = |offset| new_index.position_at_scalar(ScalarOffset::new(offset));
+    let mut result = Vec::with_capacity(items.len());
     for item in items {
-        let mut item = item.clone();
-        let mut edits = item.additional_text_edits.clone();
-        edits.extend(item.text_edit.clone());
-        if tiptoptyp_core::text::apply_text_edits(
-            old,
-            &edits,
-            ([old_cursor, old_cursor]).map(ScalarOffset::new),
-        )
-        .is_err()
+        if old_index
+            .validate_edits(item.additional_text_edits.iter().chain(&item.text_edit))
+            .is_err()
         {
             continue;
         }
+        let mut item = item.clone();
         if let Some(edit) = &mut item.text_edit {
-            let range = range_to_scalar_range(old, &edit.range).into_range();
+            let range = old_index.scalar_range(&edit.range).into_range();
             if range.start > common || range.end < old_cursor {
                 continue;
             }
             edit.range = LspRange {
-                start: lsp_position_at_scalar(new, ScalarOffset::new(range.start)),
-                end: lsp_position_at_scalar(
-                    new,
-                    ScalarOffset::new(cursor + range.end - old_cursor),
-                ),
+                start: position(range.start),
+                end: position(cursor + range.end - old_cursor),
             };
         }
         let mut valid = true;
         for edit in &mut item.additional_text_edits {
-            let range = range_to_scalar_range(old, &edit.range).into_range();
+            let range = old_index.scalar_range(&edit.range).into_range();
             if range.start < old_cursor && range.end > common {
                 valid = false;
                 break;
             }
             edit.range = LspRange {
-                start: lsp_position_at_scalar(new, ScalarOffset::new(map(range.start))),
-                end: lsp_position_at_scalar(new, ScalarOffset::new(map(range.end))),
+                start: position(map(range.start)),
+                end: position(map(range.end)),
             };
         }
         if valid {
@@ -406,7 +425,7 @@ mod tests {
         let source = "See @in";
         let item = item(source, 5..7, "intro");
         assert_eq!(
-            display_label(&item, source, 7),
+            display_label(&item, ReferenceContext::at(source, 7).as_ref()),
             "@intro  —  Human-readable title  —  Section 1"
         );
         assert_eq!(filtered_for_source(&[item], source, 7).len(), 1);

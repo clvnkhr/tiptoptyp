@@ -74,6 +74,7 @@ pub(super) fn show(
     if items.is_empty() || !viewport.is_positive() {
         return CompletionPopupOutput::default();
     }
+    let reference = crate::completion::ReferenceContext::at(input.source, input.source_cursor);
     let selected = selected.min(items.len() - 1);
     let popup_width = COMPLETION_POPUP_WIDTH.min((viewport.width() - 8.0).max(1.0));
     let frame = theme::popup_card_frame(&context.style_of(context.theme())).inner_margin(4);
@@ -131,8 +132,7 @@ pub(super) fn show(
                             } else {
                                 Cow::Owned(crate::completion::display_label(
                                     item,
-                                    input.source,
-                                    input.source_cursor,
+                                    reference.as_ref(),
                                 ))
                             };
                             let accessible_label = if font {

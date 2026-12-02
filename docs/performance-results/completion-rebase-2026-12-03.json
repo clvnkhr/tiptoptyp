@@ -1,0 +1,181 @@
+{
+  "measurement": "Completion candidate rebasing after a single Backspace",
+  "date": "2026-12-03T03:13:19.508207+08:00",
+  "measurement_scope": "Isolated CPU-side completion rebasing. Excludes GUI, language-server work, filtering, preview, and native input delivery.",
+  "environment": {
+    "os": "14.6.1",
+    "os_build": "23G93",
+    "architecture": "arm64",
+    "compiler": [
+      "rustc 1.98.1 (48a229cea 2026-09-01)",
+      "binary: rustc",
+      "commit-hash: 48a229ceaefd4985c50990b14116b6d856af0985",
+      "commit-date: 2026-09-01",
+      "host: aarch64-apple-darwin",
+      "release: 1.98.1",
+      "LLVM version: 22.1.8"
+    ],
+    "profile": [
+      "--edition=2024",
+      "-Copt-level=3",
+      "-Cdebuginfo=1"
+    ]
+  },
+  "workload": "1600 lines plus a completed expression near EOF. Backspace removes one ASCII scalar from the end of a partial identifier. Every candidate has a main edit at the caret and some also insert an import or an edit after the caret. Eleven timed pairs per fixture after two warmups per lane, with alternating lane order. Two fixture encodings test ASCII/LF and Unicode with emoji/CRLF.",
+  "correctness": "Compared all 128 resulting candidates field by field against the baseline and separately checked expected rebased UTF-16 columns. Both variants reject invalid/out-of-range LSP positions, overlapping edits, a changed suffix, and a split Unicode surrogate position.",
+  "baseline_git_sha": "f5a9d9366a8142ed30e74e38b5d46d03bd6ba735",
+  "worktree_source_sha256": {
+    "src/completion.rs": "9e9283f72f57b95efee2b0b9df25be6984ebee858d5148b5223652181438e1be",
+    "core/src/text.rs": "a13403e78c2275cff5226cfe13c3d1b1832fcd77ac4c776769077a63bac8b398",
+    "core/src/text/formatting.rs": "213e6750eff22238b2a9bfc8ad2a3df139bacc88563fe98e3292cb8c8d4b20a2",
+    "src/lsp/protocol.rs": "cb4fdd7e93fe92b0bd7822db62b3de2e26f1332173efdeb61dcc2fca517b2a95"
+  },
+  "method": "Production rebase and reference helpers with exact LSP edit/coordinate implementation. Only imports, module paths, and Serde attributes adapted for standalone rustc.",
+  "generated_source_sha256": {
+    "baseline/mod.rs": "8aa73b463b00265f167df120e1f22a75d58b953d6f88da33b1df978876a6bf64",
+    "baseline/text.rs": "ae19db54a20d4b01219d1ef2c5661b3b5cfc3c6381b6adcb62ad22f9a2c0c859",
+    "main.rs": "4bbbb0bf6e0298f94a8b868c05a768872b6f3f67d394610d9aa3c74a5d1b5326",
+    "updated/mod.rs": "81d4263a6c56f74fc7a5891bca28c9f95bbce6b79589d2563b6b68dde385e10f",
+    "updated/text/formatting.rs": "213e6750eff22238b2a9bfc8ad2a3df139bacc88563fe98e3292cb8c8d4b20a2",
+    "updated/text.rs": "bf4f3e4d9bae0232f93574887856d5b95ef704a60d2c83c2bfa7aab250814fb4"
+  },
+  "binary_sha256": "c64d8b5749ff2b1470da213032494aad5867d87ca8504b8d4bc214d3a2cc0729",
+  "fixtures": [
+    {
+      "fixture": "ascii",
+      "old_bytes": 161657,
+      "new_bytes": 161656,
+      "valid_candidates": 128,
+      "warmups_per_lane": 2,
+      "baseline_median_ns": 114576417,
+      "updated_median_ns": 603541,
+      "all_candidates_equal": true,
+      "invalid_ranges_rejected": true,
+      "samples": [
+        {
+          "order": "before/after",
+          "baseline_ns": 117568791,
+          "updated_ns": 603541
+        },
+        {
+          "order": "after/before",
+          "baseline_ns": 113941042,
+          "updated_ns": 625334
+        },
+        {
+          "order": "before/after",
+          "baseline_ns": 115820000,
+          "updated_ns": 597583
+        },
+        {
+          "order": "after/before",
+          "baseline_ns": 114767959,
+          "updated_ns": 686875
+        },
+        {
+          "order": "before/after",
+          "baseline_ns": 114172291,
+          "updated_ns": 583750
+        },
+        {
+          "order": "after/before",
+          "baseline_ns": 114576417,
+          "updated_ns": 538083
+        },
+        {
+          "order": "before/after",
+          "baseline_ns": 114938416,
+          "updated_ns": 637041
+        },
+        {
+          "order": "after/before",
+          "baseline_ns": 114456958,
+          "updated_ns": 571083
+        },
+        {
+          "order": "before/after",
+          "baseline_ns": 114049000,
+          "updated_ns": 636208
+        },
+        {
+          "order": "after/before",
+          "baseline_ns": 113805292,
+          "updated_ns": 557000
+        },
+        {
+          "order": "before/after",
+          "baseline_ns": 114782750,
+          "updated_ns": 612541
+        }
+      ]
+    },
+    {
+      "fixture": "unicode_crlf",
+      "old_bytes": 174464,
+      "new_bytes": 174463,
+      "valid_candidates": 128,
+      "warmups_per_lane": 2,
+      "baseline_median_ns": 109254167,
+      "updated_median_ns": 750875,
+      "all_candidates_equal": true,
+      "invalid_ranges_rejected": true,
+      "samples": [
+        {
+          "order": "before/after",
+          "baseline_ns": 108482750,
+          "updated_ns": 768792
+        },
+        {
+          "order": "after/before",
+          "baseline_ns": 109357000,
+          "updated_ns": 786708
+        },
+        {
+          "order": "before/after",
+          "baseline_ns": 109068083,
+          "updated_ns": 731208
+        },
+        {
+          "order": "after/before",
+          "baseline_ns": 109896125,
+          "updated_ns": 764000
+        },
+        {
+          "order": "before/after",
+          "baseline_ns": 109649750,
+          "updated_ns": 728208
+        },
+        {
+          "order": "after/before",
+          "baseline_ns": 109600834,
+          "updated_ns": 730542
+        },
+        {
+          "order": "before/after",
+          "baseline_ns": 108959750,
+          "updated_ns": 751166
+        },
+        {
+          "order": "after/before",
+          "baseline_ns": 109308583,
+          "updated_ns": 706708
+        },
+        {
+          "order": "before/after",
+          "baseline_ns": 109254167,
+          "updated_ns": 732042
+        },
+        {
+          "order": "after/before",
+          "baseline_ns": 108994666,
+          "updated_ns": 752292
+        },
+        {
+          "order": "before/after",
+          "baseline_ns": 107649167,
+          "updated_ns": 750875
+        }
+      ]
+    }
+  ]
+}

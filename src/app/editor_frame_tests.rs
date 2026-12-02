@@ -63,6 +63,93 @@ fn editor_status_reports_paste_without_ordinary_typing_updates() {
 }
 
 #[test]
+fn held_backspace_burst_keeps_unicode_and_tex_pairing_in_one_edit() {
+    let mut harness = fixture();
+    let app = harness.state_mut();
+    app.settings.auto_pair_delimiters = true;
+    app.document_mut().replace_untitled_kind(DocumentKind::Tex);
+    let source = "xé\\(\\) following text";
+    app.document_mut()
+        .edit(CCursorRange::default(), |text| *text = source.into());
+    app.pending_editor_selection = Some(EditorSelection::Focus(4..4));
+    harness.run_steps(3);
+    let revision = harness.state().document().revision();
+
+    // Both held key presses arrive in the same frame. The first removes the
+    // empty TeX pair and the second removes the preceding Unicode scalar.
+    for _ in 0..2 {
+        harness
+            .input_mut()
+            .events
+            .push(mutation_key(egui::Key::Backspace, egui::Modifiers::NONE));
+    }
+    harness.step();
+
+    assert_eq!(harness.state().document().source(), "x following text");
+    assert_eq!(harness.state().document().revision(), revision + 1);
+    assert_eq!(source_selection(&harness).primary.index.0, 1);
+    assert_current_text(&harness);
+}
+
+#[test]
+#[ignore = "opt-in editor Backspace burst timing"]
+fn editor_backspace_burst_cost_probe() {
+    let body = (0..1600)
+        .map(|row| format!("Prose on line {row} with *emphasis* and $x_{row}$ inline math.\n"))
+        .collect::<String>();
+    let tail = "editable text ".repeat(8);
+    let source = format!("{body}{tail}");
+    let source_len = source.chars().count();
+    let remaining = &source[..source.len() - 6];
+    let mut results = [Vec::new(), Vec::new()];
+    let mut harness = fixture();
+    harness.state_mut().settings.editor_effects.enabled = false;
+
+    for sample in 0..13 {
+        // Alternate to counterbalance warm font and parser state.
+        for lane in [sample % 2, 1 - sample % 2] {
+            let app = harness.state_mut();
+            app.document_mut().replace_unprojected_untitled(&source);
+            app.pending_editor_selection = Some(EditorSelection::Focus(source_len..source_len));
+            harness.run_steps(3);
+            assert_eq!(source_selection(&harness).primary.index.0, source_len);
+            let events = &mut harness.input_mut().events;
+            events
+                .extend((0..6).map(|_| mutation_key(egui::Key::Backspace, egui::Modifiers::NONE)));
+            if lane == 0 {
+                // A raw mouse delta has no TextEdit action. Its presence
+                // exercises the fallback that lays out each key sequentially.
+                events.push(egui::Event::MouseMoved(Vec2::ZERO));
+            }
+            let start = Instant::now();
+            harness.step();
+            let elapsed = start.elapsed().as_secs_f64() * 1000.0;
+            assert_eq!(harness.state().document().source(), remaining);
+            assert_eq!(source_selection(&harness).primary.index.0, source_len - 6);
+            assert_current_text(&harness);
+            // Release the key outside the timed frame.
+            harness.event(egui::Event::Key {
+                key: egui::Key::Backspace,
+                physical_key: None,
+                pressed: false,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.step();
+            if sample >= 2 {
+                results[lane].push(elapsed);
+            }
+        }
+    }
+    println!(
+        "fixture_bytes={} six_deletions_ms sequential={:?} coalesced={:?}",
+        source.len(),
+        results[0],
+        results[1],
+    );
+}
+
+#[test]
 fn matching_delimiters_paint_background_without_outlines_in_both_languages() {
     fn rectangles<'a>(shapes: &'a [egui::Shape], out: &mut Vec<&'a egui::epaint::RectShape>) {
         for shape in shapes {
