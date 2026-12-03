@@ -66,7 +66,7 @@ JOURNEY_NAMES = (
     "all", *AUTOFIX_JOURNEYS, *TEX_REFACTOR_JOURNEYS, *EXPLORER_JOURNEYS, *OVERLEAF_JOURNEYS, *OVERLEAF_SESSION_JOURNEYS, *GIT_SETUP_JOURNEYS, *GITHUB_JOURNEYS, *ACTIVITY_JOURNEYS, *INDENTATION_JOURNEYS, *TOOL_DEFAULTS_JOURNEYS, *SETTINGS_LINK_JOURNEYS, *LTEX_JOURNEYS, *LIQUID_JOURNEYS, *LATEXDIFF_JOURNEYS, *TEXDOC_JOURNEYS, *CITATION_JOURNEYS, *ASSET_LAYOUT_JOURNEYS, *INACTIVE_PREVIEW_JOURNEYS, "file_versions", "command_palette", "preview_jump", "tex", *TEX_JOURNEYS, *TEX_MAGIC_JOURNEYS, *IMAGE_JOURNEYS,
     *NEWEST_JOURNEYS, "drawing", "snippets", "ime", "panels", "terminal_find",
     "terminal_load", "terminal_theme", "find", "rectangle", "empty", "workspace_switch", "focus", "preview",
-    "pdf_output", "editing", "search", "tabs", "tab_drag", "dialogs", "startup_preview",
+    "pdf_output", "editing", "undo_history", "search", "tabs", "tab_drag", "dialogs", "startup_preview",
     "diagnostics", "completion", "layout", "explorer_toggle", "explorer_scroll", "folding",
     "selection_wrap", "git_hunks", "preview_keyboard", "pdfium_resize", "closing",
     "partial_preview", "partial_zoom_stress", "partial_cache_edges", "partial_dividers", "controls",
@@ -79,7 +79,7 @@ JOURNEY_NAMES = (
 def selected_journeys(name, start_at=None, only=None):
     # Optional local ML must never become a hidden prerequisite of "all".
     if name == 'all':
-        journeys = [*EXPLORER_JOURNEYS, *OVERLEAF_JOURNEYS, *ACTIVITY_JOURNEYS, *INDENTATION_JOURNEYS, *NEWEST_JOURNEYS, "file_versions", "command_palette", "preview_jump", "terminal_theme", "panels", "terminal_find", "terminal_load", "find", "editing", "search", "tabs", "tab_drag", "dialogs", "diagnostics", "completion", "layout", "pdf_layout", "explorer_toggle", "explorer_scroll", "folding", "selection_wrap", "git_hunks", "preview_keyboard", "pdfium_resize", "closing", "focus", "settings_search", *TOOL_DEFAULTS_JOURNEYS, "editor_preferences", "background", "background_fades", "context_menu", "pdf_output", "preview", "partial_preview", "controls", "empty", "snippets", "ime", "drawing", *IMAGE_JOURNEYS, *AUTOFIX_JOURNEYS, *TEX_REFACTOR_JOURNEYS, *TEX_JOURNEYS]
+        journeys = [*EXPLORER_JOURNEYS, *OVERLEAF_JOURNEYS, *ACTIVITY_JOURNEYS, *INDENTATION_JOURNEYS, *NEWEST_JOURNEYS, "file_versions", "command_palette", "preview_jump", "terminal_theme", "panels", "terminal_find", "terminal_load", "find", "editing", "undo_history", "search", "tabs", "tab_drag", "dialogs", "diagnostics", "completion", "layout", "pdf_layout", "explorer_toggle", "explorer_scroll", "folding", "selection_wrap", "git_hunks", "preview_keyboard", "pdfium_resize", "closing", "focus", "settings_search", *TOOL_DEFAULTS_JOURNEYS, "editor_preferences", "background", "background_fades", "context_menu", "pdf_output", "preview", "partial_preview", "controls", "empty", "snippets", "ime", "drawing", *IMAGE_JOURNEYS, *AUTOFIX_JOURNEYS, *TEX_REFACTOR_JOURNEYS, *TEX_JOURNEYS]
     else:
         journeys = list(TEX_JOURNEYS) if name == 'tex' else [name]
     if only is not None:

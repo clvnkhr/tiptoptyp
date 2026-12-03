@@ -256,6 +256,7 @@ fn explorer_view_returns_navigation_without_effects_and_does_not_paint_hidden_gi
                         snapshot: None,
                         index: &index,
                         tex_labels: None,
+                        history: None,
                         project_kind: DocumentKind::Typst,
                         active: Some(&path),
                         preview: Some(&path),
@@ -5209,7 +5210,12 @@ fn explorer_sections_split_the_body_budget_without_hiding_headers() {
 
 #[test]
 fn explorer_section_resize_moves_only_the_adjacent_open_split() {
-    let open = [true, false, true, true, false, false, false, false, false];
+    let open = ExplorerSection::ALL.map(|section| {
+        matches!(
+            section,
+            ExplorerSection::Files | ExplorerSection::Contents | ExplorerSection::Subfiles
+        )
+    });
     let mut layout = ExplorerSectionLayout::default();
     let before = layout.body_heights(open, 300.0);
     assert!((before[0] - 100.0).abs() < 0.01);
@@ -5294,6 +5300,7 @@ fn hidden_files_skip_query_classification_until_the_section_is_open() {
                         snapshot: Some(&state.1),
                         index: &index,
                         tex_labels: None,
+                        history: None,
                         project_kind: DocumentKind::Typst,
                         active: None,
                         preview: None,
@@ -5533,7 +5540,8 @@ fn partial_project_index_does_not_add_a_persistent_warning_row() {
 
 #[test]
 fn explorer_section_resize_clamps_to_a_usable_minimum() {
-    let open = [true, true, false, false, false, false, false, false, false];
+    let open = ExplorerSection::ALL
+        .map(|section| matches!(section, ExplorerSection::Files | ExplorerSection::Git));
     let mut layout = ExplorerSectionLayout::default();
     assert!(layout.resize_after(
         open,
@@ -5547,7 +5555,7 @@ fn explorer_section_resize_clamps_to_a_usable_minimum() {
     assert!((heights[1] - EXPLORER_SECTION_MIN_BODY_HEIGHT).abs() < 0.01);
 
     let tiny = layout.body_heights(open, 40.0);
-    assert_eq!(tiny, [20.0, 20.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    assert_eq!(tiny, open.map(|visible| if visible { 20.0 } else { 0.0 }));
     assert!(!layout.resize_after(
         open,
         40.0,
@@ -5559,7 +5567,8 @@ fn explorer_section_resize_clamps_to_a_usable_minimum() {
 
 #[test]
 fn explorer_divider_collapses_only_after_deliberate_overshoot() {
-    let open = [true, false, true, false, false, false, false, false, false];
+    let open = ExplorerSection::ALL
+        .map(|section| matches!(section, ExplorerSection::Files | ExplorerSection::Contents));
     let mut layout = ExplorerSectionLayout::default();
     let order = ExplorerOrder::default();
     let (resized, collapsed) = layout.drag_after(open, 200.0, order, ExplorerSection::Files, -55.0);
@@ -5753,7 +5762,8 @@ fn explorer_maximize_hides_siblings_and_restores_collapsed_states_and_sizes() {
         bounds: [Option<Rect>; ExplorerSection::ALL.len()],
     }
     let mut initial = State::default();
-    initial.layout.weights = [2.0, 1.0, 3.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0];
+    initial.layout.weights[ExplorerSection::Files.index()] = 2.0;
+    initial.layout.weights[ExplorerSection::Contents.index()] = 3.0;
     let weights = initial.layout.weights;
     let mut harness = Harness::builder()
         .with_size(Vec2::new(360.0, 800.0))

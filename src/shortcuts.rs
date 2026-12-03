@@ -63,6 +63,7 @@ pub(crate) enum ShortcutAction {
     MaximizePanel,
     Terminal,
     Explorer,
+    UndoHistory,
     Code,
     Split,
     Preview,
@@ -112,7 +113,7 @@ pub(crate) enum ShortcutAction {
 }
 
 impl ShortcutAction {
-    pub(crate) const ALL: [Self; 96] = [
+    pub(crate) const ALL: [Self; 97] = [
         Self::Settings,
         Self::CommandPalette,
         Self::New,
@@ -163,6 +164,7 @@ impl ShortcutAction {
         Self::MaximizePanel,
         Self::Terminal,
         Self::Explorer,
+        Self::UndoHistory,
         Self::Code,
         Self::Split,
         Self::Preview,
@@ -263,6 +265,7 @@ impl ShortcutAction {
             Self::MaximizePanel => "view.maximize_panel",
             Self::Terminal => "view.terminal",
             Self::Explorer => "view.explorer",
+            Self::UndoHistory => "view.undo_history",
             Self::Code => "view.code",
             Self::Split => "view.split",
             Self::Preview => "view.preview",
@@ -368,6 +371,7 @@ impl ShortcutAction {
             Self::MaximizePanel => "Maximize/Restore Panel",
             Self::Terminal => "Terminal",
             Self::Explorer => "Explorer",
+            Self::UndoHistory => "Undo History",
             Self::Code => "Code view",
             Self::Split => "Split view",
             Self::Preview => "Preview view",
@@ -474,6 +478,7 @@ impl ShortcutAction {
             | Self::MaximizePanel
             | Self::Terminal
             | Self::Explorer
+            | Self::UndoHistory
             | Self::Code
             | Self::Split
             | Self::Preview
@@ -1287,7 +1292,8 @@ fn default_binding(action: ShortcutAction, platform: ShortcutPlatform) -> Option
         | Action::RevertTo
         | Action::NewFromTemplate
         | Action::MakeDemoFile
-        | Action::ComfyPreview => {
+        | Action::ComfyPreview
+        | Action::UndoHistory => {
             return None;
         }
         Action::Find => ShortcutChord::primary(Key::F),
@@ -1404,6 +1410,7 @@ mod tests {
                             | ShortcutAction::UnnumberUnusedTexEquations
                             | ShortcutAction::AddMissingTexLabels
                             | ShortcutAction::Overleaf
+                            | ShortcutAction::UndoHistory
                             | ShortcutAction::EditTable
                             | ShortcutAction::NewFromTemplate
                             | ShortcutAction::MakeDemoFile

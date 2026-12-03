@@ -935,6 +935,66 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         self.source_is("one\n")
         self.close_scratch(count)
 
+    def undo_history(self):
+        initial = self.snapshot()["document"]
+        count = self.scratch()
+        owner = self.snapshot()["document"]
+        header = "explorer.section.Undo History"
+        first = "alpha"
+        earlier = first + " earlier branch"
+        newer = first + " newer branch"
+
+        def at_edit(source, index):
+            self.wait(f"native undo history selects edit {index}", lambda d:
+                      d["active_tab_id"] == owner["active_tab_id"] and d["tabs"] == owner["tabs"]
+                      and d["path"] == owner["path"] and d["undo_history_current"] == index
+                      and d["source_fingerprint"] == fingerprint(source)
+                      and d["source_bytes"] == len(source.encode("utf-8"))
+                      and d["dirty"] is (index != 0))
+
+        self.paste_source(first, check=lambda: at_edit(first, 1))
+        self.paste_source(" earlier branch", check=lambda: at_edit(earlier, 2))
+        self.key(6)
+        at_edit(first, 1)
+        self.paste_source(" newer branch", check=lambda: at_edit(newer, 3))
+
+        if not initial["explorer_visible"]:
+            self.key(18)
+            self.wait("Explorer opens for Undo History", lambda d: d["explorer_visible"])
+        self.wait_target(header)
+        self.click(header)
+        for index in range(4):
+            self.wait_target(f"explorer.undo_history.{index}")
+        if self.capture_review:
+            self.capture_viewport("main")
+        self.click("explorer.undo_history.2")
+        at_edit(earlier, 2)
+        self.wait("restored edit focuses its original caret", lambda d:
+                  d["editor_keyboard_focused"] and d["cursor"] == [len(earlier), len(earlier)]
+                  and d["status_message"] == "Restored edit 2")
+
+        # Keep the burst within a normal key-repeat cadence for native menu equivalents.
+        self.native("key-burst", 6, "cmd", 2, 40)
+        at_edit("", 0)
+        self.native("key-burst", 6, "cmd+shift", 2, 40)
+        at_edit(earlier, 2)
+        self.click("explorer.undo_history.3")
+        at_edit(newer, 3)
+        self.key(6)
+        at_edit(first, 1)
+        self.key(6, "cmd+shift")
+        at_edit(newer, 3)
+
+        self.click("explorer.undo_history.0")
+        at_edit("", 0)
+        self.click(header)
+        if not initial["explorer_visible"]:
+            self.key(18)
+            self.wait("restores Explorer visibility", lambda d: not d["explorer_visible"])
+        self.close_scratch(count)
+        self.record("undo_history", earlier_branch_restored=True, newer_branch_preserved=True,
+                    repeated_undo_redo=True, original_tab_and_caret=True)
+
     def search(self):
         text = "alpha beta alpha ALPHA"
         count = self.scratch(text)

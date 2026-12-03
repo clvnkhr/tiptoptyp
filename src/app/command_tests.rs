@@ -988,6 +988,70 @@ fn parent_passes_do_not_replay_already_painted_child_edit_chords() {
 }
 
 #[test]
+fn held_editor_undo_and_redo_apply_all_steps_in_one_revision() {
+    for native in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let context = egui::Context::default();
+        let mut app = fixture(&context, root.path(), egui::ViewportId::ROOT);
+        let original = app.document().source().to_owned();
+        for (index, suffix) in ['1', '2', '3'].into_iter().enumerate() {
+            let cursor = CCursorRange::one(CCursor::new(original.len() + index));
+            app.document_mut()
+                .edit(cursor, |source| source.push(suffix));
+        }
+        let start = app.document().revision();
+        for (command, expected) in [
+            (AppCommand::Undo, original.clone()),
+            (AppCommand::Redo, format!("{original}123")),
+        ] {
+            let mut events = Vec::new();
+            if native {
+                for _ in 0..3 {
+                    app.queued_native_menu_commands.push(command);
+                }
+            } else {
+                let shortcut = app
+                    .settings
+                    .effective_shortcuts()
+                    .egui(command_spec(command).shortcut_action)
+                    .unwrap();
+                events.extend((0..3).map(|index| egui::Event::Key {
+                    key: shortcut.logical_key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: index != 0,
+                    modifiers: shortcut.modifiers,
+                }));
+            }
+            context
+                .run_ui(
+                    egui::RawInput {
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let editor_id = source_editor_id(ui.ctx());
+                        ui.memory_mut(|memory| memory.request_focus(editor_id));
+                        if native {
+                            app.process_native_menu_commands(ui.ctx(), None);
+                        } else {
+                            app.handle_shortcuts(ui.ctx(), None);
+                        }
+                    },
+                )
+                .drop_without_applying_deltas();
+            assert_eq!(
+                app.document().source().as_str(),
+                expected,
+                "{command:?}, native={native}"
+            );
+            let revisions = if command == AppCommand::Undo { 1 } else { 2 };
+            assert_eq!(app.document().revision(), start + revisions);
+        }
+    }
+}
+
+#[test]
 fn command_completion_and_capture_consume_keys_before_global_actions() {
     let root = tempfile::tempdir().unwrap();
     let context = egui::Context::default();

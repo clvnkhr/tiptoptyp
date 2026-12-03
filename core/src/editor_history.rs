@@ -20,6 +20,13 @@ struct Node<C> {
     cursor: Option<C>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HistoryEntry {
+    pub index: usize,
+    pub parent: Option<usize>,
+    pub current: bool,
+}
+
 impl<C> Default for History<C> {
     fn default() -> Self {
         Self {
@@ -122,23 +129,93 @@ impl<C> History<C> {
         alternate: bool,
         cursor: C,
     ) -> Option<EditorSnapshot<C>> {
-        let destination = if redo {
-            self.redo_target(alternate)?
-        } else {
-            self.nodes.get(self.current)?.parent?
-        };
-        let target = self.nodes[destination].cursor.take()?;
-        self.nodes[self.current].cursor = Some(cursor);
+        self.steps(redo, alternate, cursor, 1).map(|(next, _)| next)
+    }
+
+    fn step_target(&self, redo: bool, alternate: bool) -> Option<usize> {
         if redo {
-            self.nodes[self.current].preferred = Some(destination);
+            self.redo_target(alternate)
         } else {
-            self.nodes[destination].preferred = Some(self.current);
+            self.nodes.get(self.current)?.parent
+        }
+    }
+
+    pub(crate) fn steps(
+        &mut self,
+        redo: bool,
+        alternate: bool,
+        mut cursor: C,
+        count: usize,
+    ) -> Option<(EditorSnapshot<C>, usize)> {
+        let mut moved = 0;
+        while moved < count {
+            let Some(destination) = self.step_target(redo, alternate && moved == 0) else {
+                break;
+            };
+            let Some(target) = self.nodes[destination].cursor.take() else {
+                break;
+            };
+            self.nodes[self.current].cursor = Some(cursor);
+            if redo {
+                self.nodes[self.current].preferred = Some(destination);
+            } else {
+                self.nodes[destination].preferred = Some(self.current);
+            }
+            self.current = destination;
+            cursor = target;
+            moved += 1;
+        }
+        (moved != 0).then(|| (self.snapshot(cursor), moved))
+    }
+
+    pub(crate) fn entries(&self) -> impl Iterator<Item = HistoryEntry> + '_ {
+        self.nodes
+            .iter()
+            .enumerate()
+            .map(|(index, node)| HistoryEntry {
+                index,
+                parent: node.parent,
+                current: index == self.current,
+            })
+    }
+
+    pub(crate) fn jump(&mut self, destination: usize, cursor: C) -> Option<EditorSnapshot<C>> {
+        if destination == self.current {
+            return None;
+        }
+        let target = self.nodes.get_mut(destination)?.cursor.take()?;
+        self.nodes[self.current].cursor = Some(cursor);
+
+        // Parent indices precede children. Walk the two paths to their common
+        // ancestor and choose the preferred edge exactly as Undo/Redo would.
+        let mut from = self.current;
+        let mut to = destination;
+        let mut destination_branch = None;
+        while from != to {
+            if from > to {
+                let parent = self.nodes[from].parent.expect("earlier history ancestor");
+                self.nodes[parent].preferred = Some(from);
+                from = parent;
+            } else {
+                let parent = self.nodes[to].parent.expect("earlier history ancestor");
+                self.nodes[parent].preferred = Some(to);
+                destination_branch = Some(to);
+                to = parent;
+            }
+        }
+        // At the fork the path down to the destination takes precedence.
+        if let Some(child) = destination_branch {
+            self.nodes[to].preferred = Some(child);
         }
         self.current = destination;
-        Some(EditorSnapshot {
-            source: self.nodes[destination].source.clone(),
-            cursor: target,
-        })
+        Some(self.snapshot(target))
+    }
+
+    fn snapshot(&self, cursor: C) -> EditorSnapshot<C> {
+        EditorSnapshot {
+            source: self.nodes[self.current].source.clone(),
+            cursor,
+        }
     }
 
     /// Validate the archive before it can enter the document's history.

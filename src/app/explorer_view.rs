@@ -7,6 +7,7 @@ use super::{
 };
 use crate::workspace::{WorkspaceNode, WorkspaceSnapshot};
 use crate::{
+    document::{DocumentKey, DocumentSession},
     explorer::{ExplorerOrder, ExplorerPanelState, ExplorerSection, WorkspaceMatches},
     project_index::ProjectIndex,
     theme,
@@ -56,6 +57,7 @@ pub(super) struct Input<'a> {
     pub snapshot: Option<&'a Arc<WorkspaceSnapshot>>,
     pub index: &'a ProjectIndex,
     pub tex_labels: Option<&'a crate::tex::labels::CompiledLabels>,
+    pub history: Option<&'a DocumentSession>,
     pub project_kind: crate::document::DocumentKind,
     pub active: Option<&'a Path>,
     pub preview: Option<&'a Path>,
@@ -85,6 +87,7 @@ pub(super) struct Output {
     pub tex_documentation: Option<String>,
     pub open: Option<PathBuf>,
     pub index_target: Option<(PathBuf, usize)>,
+    pub history_target: Option<(DocumentKey, usize)>,
     pub context_menu: Option<ContextMenu>,
     pub git: Option<crate::git::view::Output>,
 }
@@ -393,6 +396,13 @@ pub(super) fn show(
             }
             ExplorerSection::Git => {
                 output.git = Some(show_git(ui));
+            }
+            ExplorerSection::UndoHistory => {
+                let (target, focused) = show_undo_history(ui, input.history);
+                output.history_target = target;
+                if focused {
+                    state.set_focused_section(Some(section));
+                }
             }
             _ => {
                 let outcome = show_project_index_section(
@@ -1065,9 +1075,9 @@ pub(super) fn explorer_section(
 pub(super) struct ExplorerSectionsSpec {
     pub(super) files_scroll_owner: egui::Id,
     pub(super) order: ExplorerOrder,
-    pub(super) defaults: [bool; 9],
-    pub(super) heights: [f32; 9],
-    pub(super) open: [bool; 9],
+    pub(super) defaults: [bool; ExplorerSection::ALL.len()],
+    pub(super) heights: [f32; ExplorerSection::ALL.len()],
+    pub(super) open: [bool; ExplorerSection::ALL.len()],
     pub(super) git_visible: bool,
     pub(super) maximized: Option<ExplorerSection>,
     pub(super) searches: Option<[String; ExplorerSection::ALL.len()]>,
@@ -1488,6 +1498,13 @@ pub(super) fn explorer_section_resizable(
                 egui::Button::new((RichText::new(spec.title), egui::Atom::grow())).frame(false),
             );
             title_clicked = response.clicked();
+            #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+            if ui.is_rect_visible(response.rect) {
+                crate::desktop_test::observe(
+                    &format!("explorer.section.{}", spec.title),
+                    &response,
+                );
+            }
             output.section_clicked |= response.has_focus();
             let (icon, verb) = if spec.maximized {
                 (UiIcon::Restore, "Restore")
@@ -1667,19 +1684,33 @@ pub(super) fn show_project_index_section(
     let mut shown = false;
     match section {
         ExplorerSection::Contents => {
-            let entries = index
-                .outline
-                .iter()
-                .filter(|entry| outline_entry_matches_query(entry, query));
-            for entry in entries {
+            let mut ancestors: Vec<(usize, ExplorerBranchRow)> = Vec::new();
+            let mut path = None;
+            let indent_step = ui.spacing().indent;
+            for entry in &index.outline {
+                if path != Some(&entry.path) {
+                    ancestors.clear();
+                    path = Some(&entry.path);
+                }
+                while ancestors
+                    .last()
+                    .is_some_and(|(level, _)| *level >= entry.level)
+                {
+                    ancestors.pop();
+                }
+                if !outline_entry_matches_query(entry, query) {
+                    continue;
+                }
                 shown = true;
-                let indent = entry
-                    .level
-                    .saturating_sub(1)
-                    .min(METRICS.explorer.outline_max_depth) as f32
-                    * METRICS.explorer.outline_indent;
+                let indent =
+                    explorer_branch_indent(ui.available_width(), indent_step, ancestors.len());
                 let response =
                     explorer_index_row(ui, &entry.title, Some(&entry.line.to_string()), indent);
+                let row = ExplorerBranchRow::new(response.rect, indent);
+                if let Some((_, parent)) = ancestors.last_mut() {
+                    parent.connect(ui, row);
+                }
+                ancestors.push((entry.level, row));
                 outcome.focused |= response.has_focus();
                 if response.clicked() {
                     outcome.target = Some((entry.path.clone(), entry.line));
@@ -1783,79 +1814,124 @@ pub(super) fn show_project_index_section(
                     .ctx()
                     .data_mut(|data| data.get_persisted::<bool>(expansion_id))
                     .unwrap_or(false);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    if !tag_uses.is_empty() {
-                        let arrow = if expanded { "▾" } else { "▸" };
-                        let disclosure = ui
-                            .add_sized(
-                                [18.0, METRICS.explorer.row_height],
-                                egui::Button::new(arrow).frame(false),
-                            )
-                            .on_hover_text(if expanded {
-                                "Hide references"
-                            } else {
-                                "Show references"
-                            });
-                        outcome.focused |= disclosure.has_focus();
-                        if disclosure.clicked() {
-                            expanded = !expanded;
-                            ui.ctx()
-                                .data_mut(|data| data.insert_persisted(expansion_id, expanded));
-                        }
-                    } else {
-                        ui.add_space(18.0);
-                    }
-                    let line;
-                    let detail = match number {
-                        Some(number) => Some(number),
-                        None if project_kind == crate::document::DocumentKind::Tex => None,
-                        None => {
-                            line = tag.line.to_string();
-                            Some(line.as_str())
-                        }
-                    };
-                    let response = explorer_index_row(ui, &tag.label, detail, 0.0);
-                    #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
-                    crate::desktop_test::observe(
-                        &format!(
-                            "explorer.labels.{}",
-                            crate::desktop_test::fingerprint(&tag.label)
-                        ),
-                        &response,
-                    );
-                    outcome.focused |= response.has_focus();
-                    if native_hover_text(response, location).clicked() {
-                        outcome.target = Some((tag.path.clone(), tag.line));
-                    }
-                });
-                if expanded {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing.x = 2.0;
-                        ui.add_space(18.0);
-                        for (position, reference_index) in tag_uses.iter().enumerate() {
-                            if position > 0 {
-                                ui.label(",");
-                            }
-                            let reference = &index.references[*reference_index];
-                            let tooltip = format!(
-                                "{}:{}",
-                                project_relative_path(root, &reference.path),
-                                reference.line
-                            );
-                            let button = ui
-                                .add(
-                                    egui::Button::new(reference.line.to_string())
-                                        .small()
-                                        .frame(false),
+                let header = ui
+                    .horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        if !tag_uses.is_empty() {
+                            let arrow = if expanded { "▾" } else { "▸" };
+                            let disclosure = ui
+                                .add_sized(
+                                    [18.0, METRICS.explorer.row_height],
+                                    egui::Button::new(arrow).frame(false),
                                 )
-                                .on_hover_text(tooltip);
-                            outcome.focused |= button.has_focus();
-                            if button.clicked() {
-                                outcome.target = Some((reference.path.clone(), reference.line));
+                                .on_hover_text(if expanded {
+                                    "Hide references"
+                                } else {
+                                    "Show references"
+                                });
+                            #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+                            if ui.is_rect_visible(disclosure.rect) {
+                                crate::desktop_test::observe(
+                                    &format!(
+                                        "explorer.labels.disclosure.{}",
+                                        crate::desktop_test::fingerprint(&tag.label)
+                                    ),
+                                    &disclosure,
+                                );
                             }
+                            outcome.focused |= disclosure.has_focus();
+                            if disclosure.clicked() {
+                                expanded = !expanded;
+                                ui.ctx()
+                                    .data_mut(|data| data.insert_persisted(expansion_id, expanded));
+                            }
+                        } else {
+                            ui.add_space(18.0);
                         }
-                    });
+                        let line;
+                        let detail = match number {
+                            Some(number) => Some(number),
+                            None if project_kind == crate::document::DocumentKind::Tex => None,
+                            None => {
+                                line = tag.line.to_string();
+                                Some(line.as_str())
+                            }
+                        };
+                        let response = explorer_index_row(ui, &tag.label, detail, 0.0);
+                        #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+                        crate::desktop_test::observe(
+                            &format!(
+                                "explorer.labels.{}",
+                                crate::desktop_test::fingerprint(&tag.label)
+                            ),
+                            &response,
+                        );
+                        outcome.focused |= response.has_focus();
+                        let response = native_hover_text(response, location);
+                        if response.clicked() {
+                            outcome.target = Some((tag.path.clone(), tag.line));
+                        }
+                        response.rect
+                    })
+                    .inner;
+                if expanded && !tag_uses.is_empty() {
+                    let references = ui
+                        .horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            ui.add_space(explorer_branch_indent(
+                                ui.available_width(),
+                                ui.spacing().indent,
+                                2,
+                            ));
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing.x = 2.0;
+                                for (position, reference_index) in tag_uses.iter().enumerate() {
+                                    if position > 0 {
+                                        ui.label(",");
+                                    }
+                                    let reference = &index.references[*reference_index];
+                                    let tooltip = format!(
+                                        "{}:{}",
+                                        project_relative_path(root, &reference.path),
+                                        reference.line
+                                    );
+                                    let button = ui
+                                        .add(
+                                            egui::Button::new(reference.line.to_string())
+                                                .small()
+                                                .frame(false),
+                                        )
+                                        .on_hover_text(tooltip);
+                                    #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+                                    if ui.is_rect_visible(button.rect) {
+                                        crate::desktop_test::observe(
+                                            &format!(
+                                                "explorer.labels.reference.{}.{position}",
+                                                crate::desktop_test::fingerprint(&tag.label)
+                                            ),
+                                            &button,
+                                        );
+                                    }
+                                    outcome.focused |= button.has_focus();
+                                    if button.clicked() {
+                                        outcome.target =
+                                            Some((reference.path.clone(), reference.line));
+                                    }
+                                }
+                            })
+                            .response
+                            .rect
+                        })
+                        .inner;
+                    let first_line = Rect::from_min_size(
+                        references.min,
+                        Vec2::new(
+                            references.width(),
+                            METRICS.explorer.row_height.min(references.height()),
+                        ),
+                    );
+                    ExplorerBranchRow::new(header, 0.0)
+                        .connect(ui, ExplorerBranchRow::new(first_line, 0.0));
                 }
             }
         }
@@ -1883,7 +1959,10 @@ pub(super) fn show_project_index_section(
                 }
             }
         }
-        ExplorerSection::Files | ExplorerSection::Git | ExplorerSection::DrawSymbol => {
+        ExplorerSection::Files
+        | ExplorerSection::Git
+        | ExplorerSection::DrawSymbol
+        | ExplorerSection::UndoHistory => {
             unreachable!("not a project index panel")
         }
     }
@@ -1898,7 +1977,10 @@ pub(super) fn show_project_index_section(
                 ExplorerSection::Packages => "No packages",
                 ExplorerSection::Tags => "No labels",
                 ExplorerSection::References => "No references",
-                ExplorerSection::Files | ExplorerSection::Git | ExplorerSection::DrawSymbol => {
+                ExplorerSection::Files
+                | ExplorerSection::Git
+                | ExplorerSection::DrawSymbol
+                | ExplorerSection::UndoHistory => {
                     unreachable!("not a project index panel")
                 }
             }
@@ -1913,6 +1995,121 @@ pub(super) fn project_relative_path(root: &Path, path: &Path) -> String {
         .unwrap_or(path)
         .display()
         .to_string()
+}
+
+fn show_undo_history(
+    ui: &mut egui::Ui,
+    document: Option<&DocumentSession>,
+) -> (Option<(DocumentKey, usize)>, bool) {
+    let Some(document) = document.filter(|document| document.history_entries().next().is_some())
+    else {
+        ui.label(
+            RichText::new("No edits yet")
+                .size(theme::TYPE.supporting)
+                .weak(),
+        );
+        return (None, false);
+    };
+    let entries: Vec<_> = document.history_entries().collect();
+    let mut children = vec![Vec::new(); entries.len()];
+    for entry in &entries {
+        if let Some(parent) = entry.parent {
+            children[parent].push(entry.index);
+        }
+    }
+    let mut pending = vec![(0, 0)];
+    let mut rows = vec![None::<ExplorerBranchRow>; entries.len()];
+    let indent_step = ui.spacing().indent;
+    let mut target = None;
+    let mut focused = false;
+    let key = document.key();
+    while let Some((index, branch_depth)) = pending.pop() {
+        let entry = entries[index];
+        let label = if index == 0 {
+            "Earliest edit".to_owned()
+        } else {
+            format!("Edit {index}")
+        };
+        let indent = explorer_branch_indent(ui.available_width(), indent_step, branch_depth);
+        let row = ui
+            .horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                ui.add_space(indent + theme::SPACE.small);
+                let response = ui
+                    .push_id((key.owner, key.epoch, index), |ui| {
+                        ui.selectable_label(entry.current, label)
+                    })
+                    .inner;
+                #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+                if ui.is_rect_visible(response.rect) {
+                    crate::desktop_test::observe(
+                        &format!("explorer.undo_history.{index}"),
+                        &response,
+                    );
+                }
+                focused |= response.has_focus();
+                if response.clicked() && !entry.current {
+                    target = Some((key, index));
+                }
+                ExplorerBranchRow::new(
+                    response.rect.translate(Vec2::new(-theme::SPACE.small, 0.0)),
+                    0.0,
+                )
+            })
+            .inner;
+        if let Some(parent) = entry.parent.and_then(|index| rows[index].as_mut()) {
+            parent.connect(ui, row);
+        }
+        rows[index] = Some(row);
+        let branches = &children[index];
+        let child_depth = branch_depth + usize::from(branches.len() > 1);
+        pending.extend(branches.iter().rev().map(|&child| (child, child_depth)));
+    }
+    (target, focused)
+}
+
+fn explorer_branch_indent(width: f32, step: f32, depth: usize) -> f32 {
+    (depth.min(METRICS.explorer.outline_max_depth) as f32 * step).min(width.max(0.0) * 0.4)
+}
+
+#[derive(Clone, Copy)]
+struct ExplorerBranchRow {
+    anchor: Pos2,
+    next_branch_y: f32,
+}
+
+impl ExplorerBranchRow {
+    fn new(rect: Rect, indent: f32) -> Self {
+        Self {
+            anchor: Pos2::new(rect.left() + theme::SPACE.small + indent, rect.center().y),
+            next_branch_y: rect.bottom(),
+        }
+    }
+
+    fn connect(&mut self, ui: &egui::Ui, child: Self) {
+        let segments = self.segments(child, ui.spacing().icon_width * 0.5);
+        let clip = ui.clip_rect();
+        let stroke = ui.visuals().widgets.noninteractive.bg_stroke;
+        for segment in segments {
+            // The painter clips crossing segments. Avoid submitting guides
+            // that cannot intersect the visible part of the panel.
+            let bounds = Rect::from_two_pos(segment[0], segment[1]);
+            if bounds.intersects(clip) {
+                ui.painter().line_segment(segment, stroke);
+            }
+        }
+        self.next_branch_y = child.anchor.y;
+    }
+
+    fn segments(&self, child: Self, guide_offset: f32) -> [[Pos2; 2]; 2] {
+        let end = child.anchor - Vec2::new(theme::SPACE.tight, 0.0);
+        let x = (self.anchor.x + guide_offset).min(end.x - theme::SPACE.tight);
+        let elbow = Pos2::new(x, end.y);
+        [
+            [Pos2::new(x, self.next_branch_y.min(end.y)), elbow],
+            [elbow, end],
+        ]
+    }
 }
 
 pub(super) fn explorer_index_row(
@@ -1934,8 +2131,15 @@ pub(super) fn explorer_index_row(
 
     let painter = ui.painter().with_clip_rect(rect);
     let font = theme::supporting_font();
-    let left = rect.left() + theme::SPACE.small + indent;
-    let show_detail = detail.is_some() && rect.width() >= METRICS.explorer.detail_breakpoint;
+    let left = (rect.left() + theme::SPACE.small + indent).min(rect.right());
+    let scroll = ui.spacing().scroll;
+    let floating_scrollbar = if scroll.floating {
+        (scroll.bar_width + scroll.bar_outer_margin - scroll.allocated_width()).max(0.0)
+    } else {
+        0.0
+    };
+    let right = (rect.right() - theme::SPACE.small - floating_scrollbar).max(left);
+    let show_detail = detail.is_some() && right - left >= METRICS.explorer.detail_breakpoint;
     let detail_width = if show_detail {
         painter
             .layout_no_wrap(
@@ -1949,10 +2153,15 @@ pub(super) fn explorer_index_row(
     } else {
         0.0
     };
+    let show_detail = show_detail && detail_width <= (right - left) * 0.45;
     let label_clip = Rect::from_min_max(
         Pos2::new(left, rect.top()),
         Pos2::new(
-            (rect.right() - detail_width - theme::SPACE.small).max(left),
+            if show_detail {
+                right - detail_width
+            } else {
+                right
+            },
             rect.bottom(),
         ),
     );
@@ -1961,11 +2170,11 @@ pub(super) fn explorer_index_row(
         egui::Align2::LEFT_CENTER,
         label,
         font.clone(),
-        visuals.fg_stroke.color,
+        ui.visuals().text_color(),
     );
     if show_detail {
         painter.text(
-            Pos2::new(rect.right() - theme::SPACE.small, rect.center().y),
+            Pos2::new(right, rect.center().y),
             egui::Align2::RIGHT_CENTER,
             detail.unwrap_or_default(),
             font,
@@ -2123,6 +2332,7 @@ mod read_only_tests {
                             snapshot: Some(&snapshot),
                             index: &index,
                             tex_labels: None,
+                            history: None,
                             project_kind: crate::document::DocumentKind::Tex,
                             active: None,
                             preview: None,
@@ -2349,6 +2559,7 @@ mod workspace_handoff_tests {
                             snapshot: Some(&state.snapshot),
                             index: &index,
                             tex_labels: None,
+                            history: None,
                             project_kind: crate::document::DocumentKind::Tex,
                             active: state.remote.then(|| state.snapshot.nodes[0].path.as_path()),
                             preview: None,
@@ -2458,6 +2669,155 @@ mod workspace_handoff_tests {
 #[cfg(test)]
 #[path = "explorer_header_tests.rs"]
 mod header_tests;
+
+#[cfg(test)]
+mod branch_tests {
+    use super::{explorer_branch_indent, explorer_index_row, show_project_index_section};
+    use crate::{
+        document::DocumentKind,
+        explorer::ExplorerSection,
+        project_index::{OutlineEntry, ProjectIndex},
+    };
+    use eframe::egui::{self, Color32, Rect, Stroke, Vec2};
+    use egui_kittest::{Harness, kittest::Queryable as _};
+    use std::path::Path;
+
+    #[test]
+    fn explorer_contents_guides_connect_siblings_and_keep_another_file_separate() {
+        let root = Path::new("/workspace");
+        let index = ProjectIndex {
+            outline: [
+                ("Parent", "first.tex", 1),
+                ("One", "first.tex", 3),
+                ("Two", "first.tex", 3),
+                ("Other file", "second.tex", 4),
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(line, (title, file, level))| OutlineEntry {
+                title: title.into(),
+                path: root.join(file),
+                line: line + 1,
+                level,
+            })
+            .collect(),
+            ..Default::default()
+        };
+        let guide = Stroke::new(1.0, Color32::MAGENTA);
+        let primary = Color32::from_rgb(18, 38, 44);
+        let mut harness = Harness::builder()
+            .with_size(Vec2::new(280.0, 240.0))
+            .build_ui_state(
+                |ui, destination| {
+                    let visuals = ui.visuals_mut();
+                    visuals.override_text_color = Some(primary);
+                    visuals.widgets.noninteractive.bg_stroke = guide;
+                    let outcome = show_project_index_section(
+                        ui,
+                        ExplorerSection::Contents,
+                        root,
+                        &index,
+                        DocumentKind::Tex,
+                        None,
+                        "",
+                    );
+                    if outcome.target.is_some() {
+                        *destination = outcome.target;
+                    }
+                },
+                None,
+            );
+        harness.run();
+        let segments: Vec<_> = harness
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|shape| match shape.shape {
+                egui::Shape::LineSegment { points, stroke } if stroke == guide => Some(points),
+                _ => None,
+            })
+            .collect();
+        let [trunk, one, extension, two] = segments.as_slice() else {
+            panic!("two heading hooks must share a trunk: {segments:?}");
+        };
+        assert_eq!(trunk[1], extension[0]);
+        assert_eq!(trunk[1], one[0]);
+        assert_eq!(extension[1], two[0]);
+        assert!(one[1].x > one[0].x && two[1].x > two[0].x);
+        assert!(harness.output().shapes.iter().any(|shape| matches!(
+            &shape.shape,
+            egui::Shape::Text(text) if text.galley.job.text == "Parent"
+                && text.galley.job.sections[0].format.color == primary
+        )));
+        harness.get_by_label("Two").click();
+        harness.run();
+        assert_eq!(*harness.state(), Some((root.join("first.tex"), 3)));
+    }
+
+    #[test]
+    fn explorer_branch_indent_preserves_text_room_in_a_deep_narrow_tree() {
+        assert_eq!(explorer_branch_indent(40.0, 16.0, 100), 16.0);
+        let mut harness = Harness::builder()
+            .with_size(Vec2::new(88.0, 60.0))
+            .build_ui(|ui| {
+                explorer_index_row(
+                    ui,
+                    "Long important heading",
+                    Some("1234567890"),
+                    explorer_branch_indent(ui.available_width(), 16.0, 100),
+                );
+            });
+        harness.run();
+        let heading = harness
+            .output()
+            .shapes
+            .iter()
+            .find(|shape| {
+                matches!(&shape.shape,
+                    egui::Shape::Text(text) if text.galley.job.text == "Long important heading"
+                )
+            })
+            .expect("primary label still paints in a narrow tree");
+        assert!(heading.clip_rect.width() > 12.0);
+        assert!(
+            !harness
+                .output()
+                .shapes
+                .iter()
+                .any(|shape| matches!(&shape.shape,
+                    egui::Shape::Text(text) if text.galley.job.text == "1234567890"
+                ))
+        );
+    }
+
+    #[test]
+    fn explorer_index_details_fit_before_a_floating_scrollbar() {
+        let mut harness = Harness::builder()
+            .with_size(Vec2::new(240.0, 100.0))
+            .build_ui_state(
+                |ui, row: &mut Rect| {
+                    ui.spacing_mut().scroll = egui::style::ScrollStyle::floating();
+                    *row = explorer_index_row(ui, "Heading", Some("42"), 0.0).rect;
+                },
+                Rect::NOTHING,
+            );
+        harness.run();
+        let detail = harness
+            .output()
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.job.text == "42" => {
+                    Some(text.visual_bounding_rect())
+                }
+                _ => None,
+            })
+            .expect("wide row shows its detail");
+        let scrollbar_left =
+            harness.state().right() - egui::style::ScrollStyle::floating().bar_width;
+        assert!(detail.right() <= scrollbar_left);
+    }
+}
 
 #[cfg(test)]
 mod label_tests {

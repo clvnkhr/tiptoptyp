@@ -116,6 +116,7 @@ commands! {
     MaximizePanel => ("Maximize/Restore Panel", View, 0, Always, 308),
     Terminal => ("Terminal", View, 0, Always, 307),
     Explorer => ("Explorer", View, 0, Always, 301),
+    UndoHistory => ("Undo History", View, 0, Always, 310),
     Code => ("Code", View, 1, SourcePreview, 302),
     Split => ("Split", View, 1, SourcePreview, 303),
     Preview => ("Preview", View, 1, SourcePreview, 304),
@@ -135,16 +136,25 @@ pub(crate) fn consume_shortcut(
     bindings: &ShortcutBindings,
     accepts: impl Fn(AppCommand) -> bool,
 ) -> Option<AppCommand> {
+    consume_shortcut_count(input, bindings, accepts).map(|(command, _)| command)
+}
+
+pub(crate) fn consume_shortcut_count(
+    input: &mut egui::InputState,
+    bindings: &ShortcutBindings,
+    accepts: impl Fn(AppCommand) -> bool,
+) -> Option<(AppCommand, usize)> {
     for specificity in (0..=4).rev() {
         for spec in COMMAND_SPECS {
             let Some(chord) = bindings.binding(spec.shortcut_action) else {
                 continue;
             };
-            if chord.specificity() == specificity
-                && accepts(spec.command)
-                && input.consume_shortcut(&chord.egui())
-            {
-                return Some(spec.command);
+            if chord.specificity() == specificity && accepts(spec.command) {
+                let shortcut = chord.egui();
+                let count = input.count_and_consume_key(shortcut.modifiers, shortcut.logical_key);
+                if count != 0 {
+                    return Some((spec.command, count));
+                }
             }
         }
     }
@@ -163,6 +173,15 @@ impl NativeMenuCommandQueue {
 
     pub(crate) fn pop(&mut self) -> Option<AppCommand> {
         self.pending.pop_front()
+    }
+
+    pub(crate) fn take_repetitions(&mut self, command: AppCommand) -> usize {
+        let mut count = 0;
+        while self.pending.front() == Some(&command) {
+            self.pending.pop_front();
+            count += 1;
+        }
+        count
     }
 }
 

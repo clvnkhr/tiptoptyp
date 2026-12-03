@@ -214,6 +214,22 @@ impl<C> Document<C> {
     pub fn history_step(&mut self, redo: bool, cursor: C) -> Option<EditorSnapshot<C>> {
         self.editor.history_step(redo, cursor)
     }
+    pub fn history_steps(
+        &mut self,
+        redo: bool,
+        cursor: C,
+        count: usize,
+    ) -> Option<(EditorSnapshot<C>, usize)> {
+        self.editor.history_steps(redo, cursor, count)
+    }
+    pub fn jump_history(
+        &mut self,
+        key: DocumentKey,
+        destination: usize,
+        cursor: C,
+    ) -> Option<EditorSnapshot<C>> {
+        self.editor.jump_history(key, destination, cursor)
+    }
     pub fn redo_alternate(&mut self, cursor: C) -> Option<EditorSnapshot<C>> {
         self.editor.redo_alternate(cursor)
     }

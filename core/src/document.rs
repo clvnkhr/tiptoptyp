@@ -425,31 +425,59 @@ impl<C> DocumentSession<C> {
     }
 
     pub fn history_step(&mut self, redo: bool, cursor: C) -> Option<EditorSnapshot<C>> {
-        self.step_history(redo, false, cursor)
+        self.history_steps(redo, cursor, 1).map(|(next, _)| next)
     }
 
     pub fn redo_alternate(&mut self, cursor: C) -> Option<EditorSnapshot<C>> {
-        self.step_history(true, true, cursor)
-    }
-
-    fn step_history(
-        &mut self,
-        redo: bool,
-        alternate: bool,
-        cursor: C,
-    ) -> Option<EditorSnapshot<C>> {
         if !self.kind.is_editable() {
             return None;
         }
-        let next = self.history.step(redo, alternate, cursor)?;
+        let next = self.history.step(true, true, cursor)?;
+        Some(self.install_history_snapshot(next))
+    }
+
+    pub fn history_steps(
+        &mut self,
+        redo: bool,
+        cursor: C,
+        count: usize,
+    ) -> Option<(EditorSnapshot<C>, usize)> {
+        if !self.kind.is_editable() {
+            return None;
+        }
+        let (next, moved) = self.history.steps(redo, false, cursor, count)?;
+        Some((self.install_history_snapshot(next), moved))
+    }
+
+    pub fn history_entries(
+        &self,
+    ) -> impl Iterator<Item = crate::editor_history::HistoryEntry> + '_ {
+        self.history.entries()
+    }
+
+    pub fn jump_history(
+        &mut self,
+        key: DocumentKey,
+        destination: usize,
+        cursor: C,
+    ) -> Option<EditorSnapshot<C>> {
+        if !self.kind.is_editable() || key != self.key() {
+            return None;
+        }
+        let next = self.history.jump(destination, cursor)?;
+        Some(self.install_history_snapshot(next))
+    }
+
+    fn install_history_snapshot(&mut self, next: EditorSnapshot<C>) -> EditorSnapshot<C> {
         if self.source != next.source.as_ref() {
-            self.source = next.source.to_string();
+            self.source.clear();
+            self.source.push_str(&next.source);
             self.source_snapshot = next.source.clone();
             self.unsaved_changes.take();
             self.revision = self.revision.wrapping_add(1);
             self.pending_edit = true;
         }
-        Some(next)
+        next
     }
 }
 
@@ -637,6 +665,67 @@ mod tests {
         document.history_step(true, 0).unwrap();
         assert_eq!(document.source(), "文稿🦀");
         assert_eq!(document.revision(), revision + 2);
+    }
+
+    #[test]
+    fn held_history_steps_publish_only_the_destination_and_restore_its_cursor() {
+        let mut document = DocumentSession::new(WindowSessionId::new(1), "", DocumentKind::Tex);
+        for (index, part) in ['a', 'β', '🦀'].into_iter().enumerate() {
+            document.edit(index, |text| text.push(part));
+        }
+        let revision = document.revision();
+        let (initial, moved) = document.history_steps(false, 3, 12).unwrap();
+        assert_eq!(moved, 3);
+        assert_eq!((&*initial.source, initial.cursor), ("", 0));
+        assert_eq!(document.revision(), revision + 1);
+        assert_eq!(document.take_edit().unwrap().source(), "");
+        assert!(document.take_edit().is_none());
+        assert!(document.history_steps(false, 0, 12).is_none());
+
+        let (latest, moved) = document.history_steps(true, 0, 3).unwrap();
+        assert_eq!(moved, 3);
+        assert_eq!((&*latest.source, latest.cursor), ("aβ🦀", 3));
+        assert_eq!(document.revision(), revision + 2);
+        assert_eq!(document.take_edit().unwrap().source(), "aβ🦀");
+    }
+
+    #[test]
+    fn history_explorer_jumps_between_branches_and_selects_the_redo_path() {
+        let mut document = DocumentSession::new(WindowSessionId::new(1), "a", DocumentKind::Tex);
+        document.edit(1, |text| text.push('b'));
+        document.edit(2, |text| text.push('c'));
+        document.history_step(false, 3).unwrap();
+        let stale_key = document.key();
+        document.edit(2, |text| text.push('x'));
+        assert!(document.jump_history(stale_key, 2, 3).is_none());
+        let key = document.key();
+        assert!(document.jump_history(key, usize::MAX, 3).is_none());
+        assert!(document.jump_history(key, 3, 3).is_none());
+        let entries: Vec<_> = document
+            .history_entries()
+            .map(|entry| (entry.index, entry.parent, entry.current))
+            .collect();
+        assert_eq!(
+            entries,
+            [
+                (0, None, false),
+                (1, Some(0), false),
+                (2, Some(1), false),
+                (3, Some(1), true),
+            ]
+        );
+        let target = document.jump_history(key, 2, 1).unwrap();
+        assert_eq!((&*target.source, target.cursor), ("abc", 3));
+        assert_eq!(document.revision(), key.revision + 1);
+
+        let key = document.key();
+        assert_eq!(&*document.jump_history(key, 0, 3).unwrap().source, "a");
+        let (target, moved) = document.history_steps(true, 1, 2).unwrap();
+        assert_eq!(moved, 2);
+        assert_eq!((&*target.source, target.cursor), ("abc", 3));
+        assert_eq!(&*document.history_step(false, 3).unwrap().source, "ab");
+        let other = document.redo_alternate(2).unwrap();
+        assert_eq!((&*other.source, other.cursor), ("abx", 1));
     }
 
     #[test]

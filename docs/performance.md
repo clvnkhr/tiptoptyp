@@ -1,5 +1,19 @@
 # Performance workflow
 
+## Held Undo and Redo (4 December 2026)
+
+The editor consumes every repeated key press and walks the existing history
+tree in order. Each batch publishes one source snapshot and caret, with one
+set of editor and preview updates.
+
+An optimized core replay on Apple Silicon macOS 14.6.1 used a 99 KB UTF-8 TeX
+buffer with 80 edits. It alternated eight Undo steps and eight Redo steps.
+The median per eight-step batch fell from **15.27 µs to 1.90 µs**. The final
+buffer length and caret matched. This measures history traversal and buffer
+updates, excluding UI input, editor layout and PDF compilation. The
+[history receipt](performance-results/history-repeat-2026-12-04.json) records
+the samples and workload.
+
 ## Iterative TeX and PDFium (3 December 2026)
 
 Tectonic can reuse the compiled preamble for documents with literal

@@ -446,10 +446,11 @@ pub(crate) enum ExplorerSection {
     Tags,
     References,
     DrawSymbol,
+    UndoHistory,
 }
 
 impl ExplorerSection {
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 10] = [
         Self::Files,
         Self::Git,
         Self::Contents,
@@ -459,6 +460,7 @@ impl ExplorerSection {
         Self::Tags,
         Self::References,
         Self::DrawSymbol,
+        Self::UndoHistory,
     ];
 
     pub(crate) const fn index(self) -> usize {
@@ -476,6 +478,7 @@ impl ExplorerSection {
             Self::Tags => "Labels",
             Self::References => "References",
             Self::DrawSymbol => "Draw symbol",
+            Self::UndoHistory => "Undo History",
         }
     }
 
@@ -490,6 +493,7 @@ impl ExplorerSection {
             Self::Tags => "workspace-tags",
             Self::References => "workspace-references",
             Self::DrawSymbol => "workspace-draw-symbol",
+            Self::UndoHistory => "workspace-undo-history",
         }
     }
 
@@ -498,15 +502,18 @@ impl ExplorerSection {
     }
 
     pub(crate) const fn searchable(self) -> bool {
-        !matches!(self, Self::Git | Self::DrawSymbol)
+        !matches!(self, Self::Git | Self::DrawSymbol | Self::UndoHistory)
     }
 }
 
 /// Every section occurs exactly once. Neither settings nor a reorder operation
 /// can create duplicate panels or omit one; UI state remains keyed by identity.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "[ExplorerSection; 9]", into = "[ExplorerSection; 9]")]
-pub(crate) struct ExplorerOrder([ExplorerSection; 9]);
+#[serde(
+    try_from = "Vec<ExplorerSection>",
+    into = "[ExplorerSection; ExplorerSection::ALL.len()]"
+)]
+pub(crate) struct ExplorerOrder([ExplorerSection; ExplorerSection::ALL.len()]);
 
 impl Default for ExplorerOrder {
     fn default() -> Self {
@@ -514,11 +521,27 @@ impl Default for ExplorerOrder {
     }
 }
 
-impl TryFrom<[ExplorerSection; 9]> for ExplorerOrder {
+impl TryFrom<Vec<ExplorerSection>> for ExplorerOrder {
     type Error = &'static str;
 
-    fn try_from(sections: [ExplorerSection; 9]) -> Result<Self, Self::Error> {
-        let mut seen = [false; 9];
+    fn try_from(mut sections: Vec<ExplorerSection>) -> Result<Self, Self::Error> {
+        if sections.len() + 1 == ExplorerSection::ALL.len() {
+            sections.push(ExplorerSection::UndoHistory);
+        }
+        let sections: [_; ExplorerSection::ALL.len()] = sections
+            .try_into()
+            .map_err(|_| "Explorer order must contain each panel exactly once")?;
+        Self::try_from(sections)
+    }
+}
+
+impl TryFrom<[ExplorerSection; ExplorerSection::ALL.len()]> for ExplorerOrder {
+    type Error = &'static str;
+
+    fn try_from(
+        sections: [ExplorerSection; ExplorerSection::ALL.len()],
+    ) -> Result<Self, Self::Error> {
+        let mut seen = [false; ExplorerSection::ALL.len()];
         for section in sections {
             if std::mem::replace(&mut seen[section.index()], true) {
                 return Err("Explorer order must contain each panel exactly once");
@@ -528,14 +551,14 @@ impl TryFrom<[ExplorerSection; 9]> for ExplorerOrder {
     }
 }
 
-impl From<ExplorerOrder> for [ExplorerSection; 9] {
+impl From<ExplorerOrder> for [ExplorerSection; ExplorerSection::ALL.len()] {
     fn from(order: ExplorerOrder) -> Self {
         order.0
     }
 }
 
 impl ExplorerOrder {
-    pub(crate) fn sections(self) -> [ExplorerSection; 9] {
+    pub(crate) fn sections(self) -> [ExplorerSection; ExplorerSection::ALL.len()] {
         self.0
     }
 
@@ -554,7 +577,7 @@ impl ExplorerOrder {
 
     pub(crate) fn next_open(
         self,
-        open: [bool; 9],
+        open: [bool; ExplorerSection::ALL.len()],
         after: ExplorerSection,
     ) -> Option<ExplorerSection> {
         self.0
@@ -584,7 +607,7 @@ mod tests {
     #[test]
     fn every_move_preserves_each_panel_once_and_roundtrips() {
         for section in ExplorerSection::ALL {
-            for destination in 0..8 {
+            for destination in 0..ExplorerSection::ALL.len() {
                 let mut order = ExplorerOrder::default();
                 order.move_to(section, destination);
                 assert_eq!(order.sections()[destination], section);
@@ -612,11 +635,25 @@ mod tests {
     }
 
     #[test]
+    fn adding_undo_history_keeps_the_saved_order_of_existing_panels() {
+        let mut sections = ExplorerSection::ALL.to_vec();
+        assert_eq!(sections.pop(), Some(ExplorerSection::UndoHistory));
+        sections.rotate_left(3);
+        let encoded = serde_json::to_string(&sections).unwrap();
+        let order = serde_json::from_str::<ExplorerOrder>(&encoded).unwrap();
+        sections.push(ExplorerSection::UndoHistory);
+        assert_eq!(order.sections().as_slice(), sections);
+        sections.pop();
+        sections[0] = ExplorerSection::UndoHistory;
+        assert!(ExplorerOrder::try_from(sections).is_err());
+    }
+
+    #[test]
     fn resize_neighbor_follows_display_order_and_skips_closed_panels() {
         let mut order = ExplorerOrder::default();
         order.move_to(ExplorerSection::References, 0);
         order.move_to(ExplorerSection::Tags, 2);
-        let mut open = [false; 9];
+        let mut open = [false; ExplorerSection::ALL.len()];
         for section in [
             ExplorerSection::References,
             ExplorerSection::Tags,

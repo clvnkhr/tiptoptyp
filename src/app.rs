@@ -215,7 +215,7 @@ use crate::{
     language_support::{LanguageServiceKind, LanguageSupport},
     native_menu::{
         AppCommand, CommandMenu, CommandRequirement, NativeMenuCommandQueue, command_spec,
-        command_specs, consume_shortcut,
+        command_specs, consume_shortcut, consume_shortcut_count,
     },
     package_catalog::{PackageCatalogLoad, PackageRoots},
     pdf::PreviewPage,
@@ -3683,7 +3683,7 @@ impl EditorApp {
             if root_widget_focused || child_widget_focused {
                 return None;
             }
-            consume_shortcut(input, &shortcuts, |command| {
+            consume_shortcut_count(input, &shortcuts, |command| {
                 matches!(
                     command,
                     AppCommand::Undo
@@ -3783,11 +3783,11 @@ impl EditorApp {
             self.request_widget_paste(context, shortcut_viewport);
         }
 
-        if let Some(command) = edit_command {
+        if let Some((command, count)) = edit_command {
             if other_text_input_focused {
                 self.route_edit_command_to_focused_widget(command, context, shortcut_viewport);
             } else if source_focused || !context.egui_wants_keyboard_input() {
-                self.execute_app_command(command, context, frame);
+                self.execute_app_command_counted(command, context, frame, count);
             }
         }
     }
@@ -3914,6 +3914,16 @@ impl EditorApp {
         command: AppCommand,
         context: &egui::Context,
         frame: Option<&eframe::Frame>,
+    ) {
+        self.execute_app_command_counted(command, context, frame, 1);
+    }
+
+    fn execute_app_command_counted(
+        &mut self,
+        command: AppCommand,
+        context: &egui::Context,
+        frame: Option<&eframe::Frame>,
+        count: usize,
     ) {
         self.auto_pair_input.cancel();
         if self.route_overleaf_command(command, context) {
@@ -4150,9 +4160,10 @@ impl EditorApp {
                 }
             }
             AppCommand::ExportPdf => self.export_pdf(frame),
-            AppCommand::Undo => self.undo_editor(context, false),
-            AppCommand::Redo => self.undo_editor(context, true),
-            AppCommand::RedoAlternate => self.step_editor_history(context, true, true),
+            AppCommand::Undo | AppCommand::Redo => {
+                self.step_editor_history(context, command == AppCommand::Redo, false, count);
+            }
+            AppCommand::RedoAlternate => self.step_editor_history(context, true, true, 1),
             AppCommand::Cut => self.cut_editor_selection(context),
             AppCommand::Copy => self.copy_editor_selection(context),
             AppCommand::Paste => self.request_editor_paste(context),
@@ -4208,6 +4219,15 @@ impl EditorApp {
                         "Hid Explorer"
                     },
                 );
+                context.request_repaint();
+            }
+            AppCommand::UndoHistory => {
+                let section = crate::explorer::ExplorerSection::UndoHistory;
+                self.explorer.open();
+                if self.explorer.maximized_section(self.git.visible) != Some(section) {
+                    self.explorer.toggle_section_maximized(section);
+                }
+                self.report_action(NoticeKind::Info, "Opened Undo History");
                 context.request_repaint();
             }
             AppCommand::Code => {
@@ -4298,7 +4318,13 @@ impl EditorApp {
             {
                 self.restore_preview_window(context);
             } else {
-                self.execute_app_command(command, context, frame);
+                let count = match command {
+                    AppCommand::Undo | AppCommand::Redo => {
+                        1 + self.queued_native_menu_commands.take_repetitions(command)
+                    }
+                    _ => 1,
+                };
+                self.execute_app_command_counted(command, context, frame, count);
             }
         }
         // Native requests are FIFO and precede this pass's physical input.
@@ -7975,11 +8001,18 @@ impl EditorApp {
         );
     }
 
+    #[cfg(test)]
     fn undo_editor(&mut self, context: &egui::Context, redo: bool) {
-        self.step_editor_history(context, redo, false);
+        self.step_editor_history(context, redo, false, 1);
     }
 
-    fn step_editor_history(&mut self, context: &egui::Context, redo: bool, alternate: bool) {
+    fn step_editor_history(
+        &mut self,
+        context: &egui::Context,
+        redo: bool,
+        alternate: bool,
+        count: usize,
+    ) {
         if self.reject_read_only_edit(context) {
             return;
         }
@@ -7987,14 +8020,16 @@ impl EditorApp {
         if !self.document().kind().is_editable() {
             return;
         }
-        let current = self.editor_snapshot(context);
+        let cursor = self.history_cursor(context);
         let previous_key = self.document().key();
         let next = if alternate {
-            self.document_mut().redo_alternate(current.cursor)
+            self.document_mut()
+                .redo_alternate(cursor)
+                .map(|next| (next, 1))
         } else {
-            self.document_mut().history_step(redo, current.cursor)
+            self.document_mut().history_steps(redo, cursor, count)
         };
-        let Some(next) = next else {
+        let Some((next, moved)) = next else {
             self.report_action(
                 NoticeKind::Info,
                 if alternate {
@@ -8007,20 +8042,69 @@ impl EditorApp {
             );
             return;
         };
-        let changed = previous_key != self.document().key();
+        self.finish_history_move(context, previous_key, next, redo);
+        self.report_action(
+            NoticeKind::Success,
+            if alternate {
+                "Redid an alternate edit".to_owned()
+            } else if moved > 1 {
+                let verb = if redo { "Redid" } else { "Undid" };
+                format!("{verb} {moved} edits")
+            } else if redo {
+                "Redid the last edit".to_owned()
+            } else {
+                "Undid the last edit".to_owned()
+            },
+        );
+    }
+
+    fn history_cursor(&self, context: &egui::Context) -> CCursorRange {
+        let length = self.document().source().chars().count();
+        egui::text_edit::TextEditState::load(context, source_editor_id(context))
+            .and_then(|state| state.cursor.char_range())
+            .map_or_else(
+                || CCursorRange::one(CCursor::new(length)),
+                |cursor| clamp_cursor_range(cursor, length),
+            )
+    }
+
+    fn jump_editor_history(&mut self, context: &egui::Context, key: DocumentKey, index: usize) {
+        if self.document().key() != key || self.reject_read_only_edit(context) {
+            return;
+        }
+        let cursor = self.history_cursor(context);
+        if let Some(next) = self.document_mut().jump_history(key, index, cursor) {
+            self.auto_pair_input.cancel();
+            self.snippet_session = None;
+            self.finish_history_move(context, key, next, index != 0);
+            self.report_action(
+                NoticeKind::Success,
+                if index == 0 {
+                    "Restored the earliest history entry".to_owned()
+                } else {
+                    format!("Restored edit {index}")
+                },
+            );
+        }
+    }
+
+    fn finish_history_move(
+        &mut self,
+        context: &egui::Context,
+        previous_key: DocumentKey,
+        next: EditorSnapshot,
+        redo: bool,
+    ) {
         // Restore text and cursor together in both directions. The redo
         // snapshot holds the post-edit caret, including the inserted text.
-        let mut target_cursor = next.cursor;
-        let length = next.source.chars().count();
-        target_cursor.primary.index.0 = target_cursor.primary.index.0.min(length);
-        target_cursor.secondary.index.0 = target_cursor.secondary.index.0.min(length);
-        self.store_editor_cursor(context, target_cursor);
+        let target_cursor = clamp_cursor_range(next.cursor, next.source.chars().count());
+        self.store_clamped_editor_cursor(context, target_cursor);
         let range = target_cursor.as_sorted_char_range();
         self.pending_editor_selection = Some(EditorSelection::Focus(range.start.0..range.end.0));
         self.document_mut().set_history_reset(false);
         let editor_id = source_editor_id(context);
         context.memory_mut(|memory| memory.request_focus(editor_id));
-        if changed {
+        if previous_key != self.document().key() {
             self.find_bar.search.clear();
             self.mark_edited();
             self.queue_editor_particle_action(
@@ -8032,16 +8116,6 @@ impl EditorApp {
                 },
             );
         }
-        self.report_action(
-            NoticeKind::Success,
-            if alternate {
-                "Redid an alternate edit"
-            } else if redo {
-                "Redid the last edit"
-            } else {
-                "Undid the last edit"
-            },
-        );
     }
 
     fn editor_snapshot(&mut self, context: &egui::Context) -> EditorSnapshot {
@@ -8057,13 +8131,17 @@ impl EditorApp {
     }
 
     fn store_editor_cursor(&self, context: &egui::Context, cursor: CCursorRange) {
+        self.store_clamped_editor_cursor(
+            context,
+            clamp_cursor_range(cursor, self.document().source().chars().count()),
+        );
+    }
+
+    fn store_clamped_editor_cursor(&self, context: &egui::Context, cursor: CCursorRange) {
         let mut state = egui::text_edit::TextEditState::load(context, source_editor_id(context))
             .unwrap_or_default();
         state.clear_undoer();
-        state.cursor.set_char_range(Some(clamp_cursor_range(
-            cursor,
-            self.document().source().chars().count(),
-        )));
+        state.cursor.set_char_range(Some(cursor));
         state.store(context, source_editor_id(context));
     }
 
@@ -9034,6 +9112,8 @@ impl EditorApp {
                 read_only,
                 index: &self.project_index,
                 tex_labels: self.preview.compiled_tex_labels(),
+                history: (!read_only && self.document().kind().is_editable())
+                    .then_some(&self.tabs.current_record().document),
                 project_kind: self.preview_document_kind(),
                 active: self.tabs.current_record().document.path().as_deref(),
                 preview: preview.as_deref(),
@@ -9058,6 +9138,9 @@ impl EditorApp {
         );
         if let Some(symbol) = output.insert_symbol {
             self.insert_generated_symbol(ui.ctx(), &symbol);
+        }
+        if let Some((key, index)) = output.history_target {
+            self.jump_editor_history(ui.ctx(), key, index);
         }
         if output.change_root {
             if read_only {

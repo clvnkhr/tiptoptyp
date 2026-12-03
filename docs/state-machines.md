@@ -481,6 +481,13 @@ Each node records its parent and the child preferred by Redo. A new edit adds a
 child to the current node. **Edit → Redo Alternate Branch** walks the other
 children in creation order. Undo remembers the branch it just left.
 
+Repeated Undo or Redo traverses the same edges and transfers the caret at
+each step. The editor publishes the final source and caret once per input
+batch. Native requests batch adjacent moves in the same direction, after
+other input owners have had their turn. Explorer's Undo History targets a
+node by document key and index. A jump chooses the destination branch for
+future Redo, with one document update. A stale target leaves history intact.
+
 A successful local save may publish a private checkpoint through
 `src/editor_history.rs`. Publication checks that the same saved bytes still own
 the file. The reader in `src/app/history_restore.rs` advances from Queued to

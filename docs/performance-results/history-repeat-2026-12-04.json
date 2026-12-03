@@ -1,0 +1,18 @@
+{
+  "date": "2026-12-04",
+  "system": "Apple Silicon arm64, macOS 14.6.1",
+  "profile": "Cargo release, Rust 1.98.1",
+  "baseline_commit": "13ec7b7",
+  "source": "\\begin{equation} \\alpha = β \\end{equation}\n",
+  "source_repetitions": 2250,
+  "source_bytes": 99000,
+  "history_edits": 80,
+  "edit": "append one x",
+  "steps_per_batch": 8,
+  "batches_per_sample": 2048,
+  "warmup_samples": 3,
+  "workload": "Alternate eight Undo steps and eight Redo steps. Read source and key after each batch. Check the final length and cursor.",
+  "baseline_ns_per_batch": [14108.99, 14126.04, 14160.10, 14738.38, 15274.21, 15337.16, 15422.59, 15478.09, 15504.21],
+  "batched_ns_per_batch": [1844.12, 1848.37, 1868.53, 1882.47, 1895.81, 1897.05, 1928.75, 1934.08, 2089.05],
+  "scope": "Core history traversal and buffer updates"
+}

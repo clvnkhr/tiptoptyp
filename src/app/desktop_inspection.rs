@@ -96,6 +96,12 @@ impl EditorApp {
             "settings_query_fingerprint": settings_query_fingerprint,
             "settings_text_input_focused": settings_text_input_focused,
         });
+        observation["undo_history_current"] = serde_json::json!(
+            self.document()
+                .history_entries()
+                .find(|entry| entry.current)
+                .map(|entry| entry.index)
+        );
         observation["comfy_background"] = self.settings.comfy_background.into();
         observation["comfy_text"] = self.settings.comfy_text.into();
         observation["read_only_rejection"] = serde_json::json!({

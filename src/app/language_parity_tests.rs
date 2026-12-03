@@ -191,6 +191,7 @@ fn typst_tex_parity_full_explorer_keeps_texdoc_action_across_later_sections() {
                         snapshot: None,
                         index: &index,
                         tex_labels: None,
+                        history: None,
                         project_kind: DocumentKind::Tex,
                         active: None,
                         preview: None,

@@ -1168,6 +1168,7 @@ class TexJourneys(TexEditorFeaturesJourneys):
 \begin{document}
 \section{Numbers}
 \label{sec:numbers}
+\subsection{Equations}
 $\Gamma$.
 \eqref{eq:visible}.
 \ref{eq:hidden}.
@@ -1204,11 +1205,39 @@ $\Gamma$.
         previous = self.snapshot()["document"]["explorer_maximized"]
         if previous not in (None, "Labels"):
             self.click("explorer.maximize." + previous)
+        if self.capture_review and previous != "Labels":
+            self.click("explorer.maximize.Contents")
+            self.wait("Contents opens for heading tree capture", lambda d: d["explorer_maximized"] == "Contents")
+            self.capture_viewport("main")
+            self.click("explorer.maximize.Contents")
         if previous != "Labels":
             self.click("explorer.maximize.Labels")
         self.wait("Labels panel contains the compiled equations", lambda d: d["explorer_maximized"] == "Labels")
         for key in ("eq:visible", "eq:hidden"):
             self.wait_target("explorer.labels." + fingerprint(key))
+        label = fingerprint("eq:visible")
+        disclosure = "explorer.labels.disclosure." + label
+        reference = "explorer.labels.reference." + label + ".0"
+        self.click(disclosure)
+        self.wait_target(reference)
+        targets = self.snapshot()["targets"]
+        if targets[reference]["y"] <= targets[disclosure]["y"] or targets[reference]["x"] <= targets[disclosure]["x"]:
+            raise AssertionError("The expanded reference must be below and indented from its label disclosure")
+        if self.capture_review and previous == "Labels":
+            self.capture_viewport("main")
+        expanded_frame = targets[reference]["frame"]
+        self.click(disclosure)
+
+        def reference_collapsed(_):
+            current = self.snapshot()
+            targets = current["targets"]
+            frame = current["document"]["frame"]
+            # The inspector retains the most recent target after it stops being drawn.
+            return (current["document"]["explorer_maximized"] == "Labels" and frame > expanded_frame
+                    and targets.get(disclosure, {}).get("frame") == frame
+                    and targets.get(reference, {}).get("frame") != frame)
+
+        self.wait("Closing the label disclosure hides its reference", reference_collapsed)
         self.click("explorer.maximize.Labels")
         self.key(19)
         self.wait("Source is visible for native pointer hovers", lambda d: d["view_mode"] == "Code")
@@ -1244,7 +1273,7 @@ $\Gamma$.
                       d["native_hover_window"] and d["hover_tooltip_kind"] == "Markdown"
                       and d["hover_tooltip_fingerprint"] == fingerprint(payload), timeout=15)
         self.record("tex.reference_hover", compact_symbol=True, included_source=True,
-                    hidden_equation_number=True)
+                    hidden_equation_number=True, expanded_label_reference=True)
         self.restore_partial_fixture_tabs(before, [fixture["active_tab_id"]])
         if before["explorer_visible"]:
             if previous:
