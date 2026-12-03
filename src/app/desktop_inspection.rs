@@ -104,6 +104,16 @@ impl EditorApp {
         );
         observation["comfy_background"] = self.settings.comfy_background.into();
         observation["comfy_text"] = self.settings.comfy_text.into();
+        observation["tex_number_hint_placement"] =
+            format!("{:?}", self.settings.tex_number_hint_placement).into();
+        observation["tex_number_hints"] = if self.settings.tex_number_hint_placement
+            == crate::settings::TexNumberHintPlacement::Inline
+            && self.view_mode != ViewMode::Preview
+        {
+            tex_number_hints::inspection(context).into()
+        } else {
+            serde_json::json!([])
+        };
         observation["read_only_rejection"] = serde_json::json!({
             "visible": editor_read_only::visible(context, source_editor_id(context), self.document().key())
         });

@@ -1154,27 +1154,27 @@ class TexJourneys(TexEditorFeaturesJourneys):
                            ('"build_enabled": false', '"build_enabled": true')])
 
     def tex_reference_hover(self):
-        """Exercise actual Mathtools numbering and native TeX tooltip placement."""
+        """Exercise Mathtools numbering, native inline hints and TeX tooltip placement."""
+        from math import isfinite
         from desktop_ui_journeys import fingerprint
 
         before = self.snapshot()["document"]
         main = self.directory / "reference-hover.tex"
         child = self.directory / "reference-target.tex"
-        source = r"""% !TEX program = pdflatex
-\documentclass{article}
-\usepackage{mathtools,hyperref}
-\mathtoolsset{showonlyrefs}
-\numberwithin{equation}{section}
+        section_excerpt = r"""\numberwithin{equation}{section}
 \begin{document}
 \section{Numbers}
 \label{sec:numbers}
 \subsection{Equations}
 $\Gamma$.
-\eqref{eq:visible}.
+\eqref{eq:visible}. Compare~\ref{eq:visible}.
 \ref{eq:hidden}.
-\input{reference-target}
-\end{document}
-"""
+\input{reference-target}"""
+        source = (r"""% !TEX program = pdflatex
+\documentclass{article}
+\usepackage{mathtools,hyperref}
+\mathtoolsset{showonlyrefs}
+""" + section_excerpt + "\n\\end{document}\n")
         visible = r"""\begin{equation}
   \label{eq:visible}
   a = 42
@@ -1242,6 +1242,45 @@ $\Gamma$.
         self.key(19)
         self.wait("Source is visible for native pointer hovers", lambda d: d["view_mode"] == "Code")
 
+        def choose_number_hints(mode):
+            self.settings()
+            self.setting_section("label numbers", "TeX reference and label numbers")
+            self.click("settings.tex_number_hints." + mode.lower())
+            self.wait(f"TeX label numbers use {mode}", lambda d: d["tex_number_hint_placement"] == mode)
+            self.close_settings()
+
+        initial_number_hints = before["tex_number_hint_placement"]
+        if initial_number_hints != "Inline":
+            choose_number_hints("Inline")
+
+        label_call = r"\label{sec:numbers}"
+        equation_call = r"\eqref{eq:visible}"
+        reference_call = r"\ref{eq:visible}"
+        hidden_call = r"\ref{eq:hidden}"
+        expected_inline = {source.index(call) + len(call): fingerprint(number) for call, number in (
+            (label_call, "1"), (equation_call, "1.1"), (reference_call, "1.1"),
+        )}
+
+        def visible_number_hints(document):
+            hints = document["tex_number_hints"]
+            return (document["tex_number_hint_placement"] == "Inline"
+                    and document["view_mode"] == "Code" and not document["dirty"]
+                    and document["source_fingerprint"] == fingerprint(source)
+                    and len(hints) == len(expected_inline)
+                    and {hint["end"]: hint["number"] for hint in hints} == expected_inline)
+
+        inline = self.wait("Inline number hints show the three compiled numbers", visible_number_hints)
+        rectangles = {hint["end"]: hint["rect"] for hint in inline["document"]["tex_number_hints"]}
+        for rect in rectangles.values():
+            if len(rect) != 4 or not all(isfinite(value) for value in rect) or min(rect[2:]) <= 0:
+                raise AssertionError("Inline number hints must have visible bounds")
+        eq_rect = rectangles[source.index(equation_call) + len(equation_call)]
+        ref_rect = rectangles[source.index(reference_call) + len(reference_call)]
+        if abs(eq_rect[1] - ref_rect[1]) > 1 or eq_rect[0] + eq_rect[2] > ref_rect[0]:
+            raise AssertionError("Adjacent TeX references must have separate inline hints")
+        if self.capture_review:
+            self.capture_viewport("main")
+
         def hover_at(token):
             self.tex_editor_caret(source, source.index(token) + 2)
             self.wait_target("editor.caret")
@@ -1266,14 +1305,27 @@ $\Gamma$.
             self.capture_viewport("diagnostic")
             self.focus_document_window()
 
-        for command, excerpt, line in [(r"\eqref", visible, 2), (r"\ref", hidden, 6)]:
-            payload = f"`{child.name}:{line}`\n\n```tex\n{excerpt}\n```"
-            hover_at(command)
-            self.wait("TeX reference opens the matching included source in a native tooltip", lambda d:
+        choose_number_hints("Hover")
+        self.wait("Hover mode replaces the inline number hints", lambda d:
+                  d["tex_number_hint_placement"] == "Hover" and d["tex_number_hints"] == [])
+        for call, path, excerpt, line, number in (
+                (equation_call, child, visible, 2, "1.1"),
+                (reference_call, child, visible, 2, "1.1"),
+                (hidden_call, child, hidden, 6, None),
+                (label_call, main, section_excerpt, 8, "1")):
+            prefix = f"**{number}**\n\n" if number else ""
+            payload = f"{prefix}`{path.name}:{line}`\n\n```tex\n{excerpt}\n```"
+            hover_at(call)
+            self.wait(f"{call} shows its matching source and available number on hover", lambda d:
                       d["native_hover_window"] and d["hover_tooltip_kind"] == "Markdown"
-                      and d["hover_tooltip_fingerprint"] == fingerprint(payload), timeout=15)
+                      and d["hover_tooltip_fingerprint"] == fingerprint(payload)
+                      and d["source_fingerprint"] == fingerprint(source), timeout=15)
+        if initial_number_hints != "Hover":
+            choose_number_hints(initial_number_hints)
+            self.wait("Restoring Inline redraws the number hints", visible_number_hints)
         self.record("tex.reference_hover", compact_symbol=True, included_source=True,
-                    hidden_equation_number=True, expanded_label_reference=True)
+                    hidden_equation_number=True, expanded_label_reference=True,
+                    inline_number_hints=True, hover_number_hints=True)
         self.restore_partial_fixture_tabs(before, [fixture["active_tab_id"]])
         if before["explorer_visible"]:
             if previous:

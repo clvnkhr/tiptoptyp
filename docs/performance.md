@@ -1,5 +1,18 @@
 # Performance workflow
 
+## TeX number hints (4 December 2026)
+
+The editor reuses measured TeX numbers for the same document, compiled
+artifact, index and font. It paints hints only in visible source rows and
+uses the normal text layout cache for their spacing.
+
+Cloning and laying out a warm 71 KB TeX input took a median of 461 µs without
+spacing and 578 µs with 100 reserved hints. The paired median difference was
+115 µs on Apple Silicon macOS. The
+[number hint receipt](performance-results/tex-number-hints-2026-12-04.json)
+records the matched layout workload. The measurement covers the warmed layout
+path and excludes drawing, compilation and cold shaping.
+
 ## Held Undo and Redo (4 December 2026)
 
 The editor consumes every repeated key press and walks the existing history

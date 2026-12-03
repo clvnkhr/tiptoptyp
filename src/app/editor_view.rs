@@ -325,6 +325,7 @@ impl EditorApp {
             self.document_mut().set_history_reset(false);
         }
         self.prepare_editor_data();
+        let inline_number_hints = self.prepare_tex_number_hints(ui);
         self.refresh_diagnostic_tooltip(ui.ctx());
         let diagnostic_source = self.diagnostic_presentation();
         let diagnostic_tab = self.tabs.active_id();
@@ -639,7 +640,15 @@ impl EditorApp {
                 } else {
                     f32::INFINITY
                 };
-                folding.layout(ui.fonts_mut(|fonts| fonts.layout_job(job)))
+                let hints = inline_number_hints
+                    .as_ref()
+                    .filter(|hints| hints.reserve(&mut job));
+                let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+                if let Some(hints) = hints {
+                    folding.layout(hints.keep_wrapped_tails(ui.ctx(), galley))
+                } else {
+                    folding.layout(galley)
+                }
             };
             let document_before_edit = document.key();
             if self
@@ -1036,6 +1045,9 @@ impl EditorApp {
             // was prepared. Wait for the next source-validated snapshot.
             if !changed {
                 overleaf_presence::paint(ui, &output, visible_viewport, &overleaf_cursors);
+                if let Some(hints) = &inline_number_hints {
+                    hints.paint(ui, &output, &row_index.cursor, visible_viewport);
+                }
             }
             for &index in self.writing.markers(document.key()) {
                 if self
@@ -1255,7 +1267,7 @@ impl EditorApp {
                         .flatten();
                     let range = reference
                         .as_ref()
-                        .map(|(range, _)| range.clone())
+                        .map(|reference| reference.range.clone())
                         .or_else(|| {
                             if document_kind == DocumentKind::Tex {
                                 tex_hover_range(document.source(), char_index)
@@ -1289,8 +1301,18 @@ impl EditorApp {
                         if requested_caret.is_some()
                             || token_rect.expand(theme::SPACE.tight).contains(pointer)
                         {
-                            if let Some((_, key)) = reference {
-                                hovered_tex_reference = Some((key, range.clone(), token_rect));
+                            if let Some(reference) = reference {
+                                let include_number = changed
+                                    || inline_number_hints.as_ref().is_none_or(|hints| {
+                                        !hints.visible_at(
+                                            reference.range.end,
+                                            &output,
+                                            &row_index.cursor,
+                                            visible_viewport,
+                                        )
+                                    });
+                                hovered_tex_reference =
+                                    Some((reference, include_number, token_rect));
                             }
                             hovered_semantic_token = Some((range, token_rect));
                         }
@@ -1508,9 +1530,10 @@ impl EditorApp {
             self.diagnostic_tooltip = None;
             self.clear_editor_hover();
         } else if self.diagnostic_tooltip.is_none() {
-            let shown_reference = hovered_tex_reference.is_some_and(|(key, range, rect)| {
-                self.update_tex_reference_hover(ui, &key, range, rect)
-            });
+            let shown_reference =
+                hovered_tex_reference.is_some_and(|(reference, include_number, rect)| {
+                    self.update_tex_reference_hover(ui, &reference, include_number, rect)
+                });
             if !shown_reference {
                 self.update_editor_hover(ui, hovered_semantic_token);
             }

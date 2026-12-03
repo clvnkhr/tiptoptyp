@@ -618,6 +618,14 @@ impl Default for HandwritingSettings {
     }
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum TexNumberHintPlacement {
+    #[default]
+    Inline,
+    Hover,
+}
+
 /// Persisted user choices for the current settings schema.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum ToolbarStyle {
@@ -767,6 +775,8 @@ pub(crate) struct AppSettings {
     #[serde(default)]
     pub(crate) tex_label_prefixes: crate::tex::labels::Prefixes,
     #[serde(default)]
+    pub(crate) tex_number_hint_placement: TexNumberHintPlacement,
+    #[serde(default)]
     pub(crate) ltex: crate::ltex::LtexSettings,
     #[serde(default)]
     pub(crate) liquid_cache_directory: String,
@@ -915,6 +925,7 @@ impl Default for AppSettings {
             harper_rule_overrides: Default::default(),
             tex_prose_rules: Default::default(),
             tex_label_prefixes: Default::default(),
+            tex_number_hint_placement: TexNumberHintPlacement::default(),
             ltex: Default::default(),
             liquid_cache_directory: String::new(),
             liquid_threads: default_liquid_threads(),
@@ -1054,6 +1065,7 @@ impl AppSettings {
             harper_ignore_capitalized_names,
             harper_rule_overrides,
             tex_prose_rules,
+            tex_number_hint_placement,
             ltex,
             liquid_cache_directory,
             liquid_threads,
@@ -1916,6 +1928,7 @@ mod tests {
             harper_rule_overrides: Default::default(),
             tex_prose_rules: Default::default(),
             tex_label_prefixes: Default::default(),
+            tex_number_hint_placement: TexNumberHintPlacement::Inline,
             ltex: Default::default(),
             liquid_cache_directory: String::new(),
             liquid_threads: default_liquid_threads(),

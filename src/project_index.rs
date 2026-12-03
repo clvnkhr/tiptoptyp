@@ -51,6 +51,12 @@ pub struct ReferenceEntry {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TexLabelDefinition {
+    Unique(Option<crate::tex::labels::Kind>),
+    Duplicate,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DependencyKind {
     Import,
     Include,
@@ -88,6 +94,7 @@ pub struct ProjectIndex {
     pub tags: Vec<ReferenceEntry>,
     pub references: Vec<ReferenceEntry>,
     pub(crate) tex_mathtools: crate::tex::labels::MathtoolsOptions,
+    pub(crate) tex_label_definitions: Arc<HashMap<String, TexLabelDefinition>>,
     pub(crate) tex_label_previews: BTreeMap<String, Option<Arc<str>>>,
     pub(crate) tag_references: Option<Arc<HashMap<String, Vec<usize>>>>,
     /// Import/include expressions which require Typst evaluation. The indexer
@@ -97,6 +104,32 @@ pub struct ProjectIndex {
 }
 
 impl ProjectIndex {
+    pub(crate) fn tex_label_number<'a>(
+        &self,
+        labels: &'a crate::tex::labels::CompiledLabels,
+        key: &str,
+    ) -> Option<&'a str> {
+        let kind = match self.tex_label_definitions.get(key) {
+            Some(TexLabelDefinition::Unique(kind)) => *kind,
+            Some(TexLabelDefinition::Duplicate) => return None,
+            None => None,
+        };
+        labels
+            .displayed(key, kind, self.tex_mathtools)
+            .map(|label| label.number.as_str())
+    }
+
+    fn rebuild_tex_label_definitions(&mut self) {
+        let mut definitions = HashMap::new();
+        for tag in &self.tags {
+            definitions
+                .entry(tag.label.clone())
+                .and_modify(|value| *value = TexLabelDefinition::Duplicate)
+                .or_insert(TexLabelDefinition::Unique(tag.tex_kind));
+        }
+        self.tex_label_definitions = Arc::new(definitions);
+    }
+
     pub(crate) fn tex_label_preview(&self, key: &str) -> Option<&Arc<str>> {
         self.tex_label_previews.get(key)?.as_ref()
     }
@@ -429,6 +462,9 @@ pub(crate) fn analyze_project_cancellable(
     }
     index.subfiles.sort();
     index.packages = packages.into_iter().collect();
+    if tex {
+        index.rebuild_tex_label_definitions();
+    }
     index.rebuild_tag_references();
     Some(index)
 }

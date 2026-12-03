@@ -271,6 +271,17 @@ show assigned numbers in **Explorer → Labels** and to convert a written
 reference such as `Theorem 3.12` or `(4.1)`. The review shows the source changes
 before applying them.
 
+## TeX reference and label numbers
+
+Open **Settings → Tools → TeX tools → TeX reference and label numbers**.
+Choose **Inline** (the default) to show known numbers beside `\eqref`,
+`\ref`, and `\label`, or **On hover** to show the number when you hover over
+the command. The JSON setting is `tex_number_hint_placement` with values
+`"inline"` and `"hover"`.
+Numbers come from the compiled TeX preview and follow the same numbering
+as Explorer's Labels panel. If wrapping leaves too little room beside a
+command, its number is available on hover.
+
 ## TeX tools in auto-miTeX documents
 
 `tex.embedded_diagnostics` and `tex.embedded_formatting` default to `true`. They independently enable TeX checking and the selected TeX formatter for projected dollar math. Tinymist continues serving the Typst document. TeX tools receive a private virtual document containing math regions; diagnostics map back into those regions, and formatter output replaces only the math payloads. Unrelated Typst bytes are preserved. A response with missing region boundaries is rejected instead of replacing the source.

@@ -1,6 +1,6 @@
-//! Literal TeX links and preview assets, indexed once per source revision.
+//! Literal TeX links, preview assets, and reference targets by source revision.
 use std::{
-    ops::Range,
+    ops::{Range, RangeInclusive},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -23,6 +23,31 @@ struct Link {
 pub(crate) struct Reference {
     pub(crate) bytes: Range<usize>,
     pub(crate) key: Arc<str>,
+    pub(crate) kind: ReferenceKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReferenceKind {
+    Ref,
+    Eqref,
+    Label,
+    Other,
+}
+
+impl ReferenceKind {
+    fn from_command(name: &str) -> Option<Self> {
+        match name {
+            "ref" => Some(Self::Ref),
+            "eqref" => Some(Self::Eqref),
+            "label" => Some(Self::Label),
+            "refeq" | "autoref" | "pageref" | "nameref" => Some(Self::Other),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn shows_number(self) -> bool {
+        matches!(self, Self::Ref | Self::Eqref | Self::Label)
+    }
 }
 
 pub(crate) struct Asset {
@@ -51,11 +76,10 @@ impl Index {
                 continue;
             }
             let name = &source[name_start..at];
-            let reference = matches!(
-                name,
-                "ref" | "eqref" | "refeq" | "autoref" | "pageref" | "nameref"
-            );
-            if !reference && !matches!(name, "url" | "href" | "includegraphics" | "includepdf") {
+            let reference = ReferenceKind::from_command(name);
+            if reference.is_none()
+                && !matches!(name, "url" | "href" | "includegraphics" | "includepdf")
+            {
                 continue;
             }
             let mut next = at;
@@ -63,7 +87,7 @@ impl Index {
                 next += 1;
             }
             next = trivia(source, next, syntax);
-            if !reference && source.as_bytes().get(next) == Some(&b'[') {
+            if reference.is_none() && source.as_bytes().get(next) == Some(&b'[') {
                 let Some((_, end)) = group(source, next, b'[', syntax) else {
                     continue;
                 };
@@ -72,12 +96,13 @@ impl Index {
             let Some((value_bytes, end)) = group(source, next, b'{', syntax) else {
                 continue;
             };
-            if reference {
+            if let Some(kind) = reference {
                 let key = source[value_bytes].trim();
                 if crate::tex::labels::literal_key(key) {
                     result.references.push(Reference {
                         bytes: start..end,
                         key: key.into(),
+                        kind,
                     });
                 }
                 continue;
@@ -141,6 +166,20 @@ impl Index {
                 .checked_sub(1)?,
         )?;
         reference.bytes.contains(&byte).then_some(reference)
+    }
+
+    pub(crate) fn references_ending_in(&self, bytes: RangeInclusive<usize>) -> &[Reference] {
+        if bytes.is_empty() {
+            return &[];
+        }
+        // A literal key contains no commands, so these spans cannot nest.
+        // Both their start and end positions are in source order.
+        let first = self
+            .references
+            .partition_point(|reference| reference.bytes.end < *bytes.start());
+        let count = self.references[first..]
+            .partition_point(|reference| reference.bytes.end <= *bytes.end());
+        &self.references[first..first + count]
     }
 }
 
@@ -259,18 +298,21 @@ mod tests {
 
     #[test]
     fn references_cover_the_literal_command_and_key_across_trivia() {
-        let source = "α \\eqref{eq:energy}; \\ref* % gap\n {sec:result}\n% \\ref{ignored}\n\\verb|\\ref{verbatim}|\n\\ref{\\built}";
+        let source = "α \\eqref{eq:energy}; \\ref* % gap\n {sec:result}\n\\label{def:result} \\pageref{p:page}\n% \\ref{ignored}\n\\verb|\\label{verbatim}|\n\\ref{\\built}";
         let index = Index::new(source, &TexDelimiterIndex::new(source));
         let reference = index.reference_at(source.find("eqref").unwrap()).unwrap();
         assert_eq!(&source[reference.bytes.clone()], "\\eqref{eq:energy}");
         assert_eq!(&*reference.key, "eq:energy");
-        assert_eq!(
-            &*index
-                .reference_at(source.find("sec:result").unwrap())
-                .unwrap()
-                .key,
-            "sec:result"
-        );
+        assert_eq!(reference.kind, ReferenceKind::Eqref);
+        for (key, kind) in [
+            ("sec:result", ReferenceKind::Ref),
+            ("def:result", ReferenceKind::Label),
+            ("p:page", ReferenceKind::Other),
+        ] {
+            let reference = index.reference_at(source.find(key).unwrap()).unwrap();
+            assert_eq!(&*reference.key, key);
+            assert_eq!(reference.kind, kind);
+        }
         for ignored in ["ignored", "verbatim", "built"] {
             assert!(index.reference_at(source.find(ignored).unwrap()).is_none());
         }

@@ -1,0 +1,20 @@
+{
+  "date": "2026-12-04",
+  "system": "Apple M2 Max arm64, macOS 14.6.1",
+  "profile": "Cargo dev opt-level 1, Rust 1.98.1, egui 0.36.2",
+  "fixture": "100 synthetic TeX sections with a label, prose and align math in each section",
+  "source_bytes": 71057,
+  "style_sections": 6220,
+  "hints": 100,
+  "hint_spacing_points": 35,
+  "wrap_width_points": 688,
+  "pixels_per_point": 1,
+  "font": "14 pt monospace",
+  "warmup_iterations_per_mode": 96,
+  "operations_per_sample": 144,
+  "sampling": "15 paired samples with alternating order",
+  "baseline_us_per_operation": [675.196, 446.851, 493.043, 480.385, 390.530, 463.188, 456.393, 420.698, 380.100, 513.132, 491.488, 440.499, 409.444, 461.310, 568.831],
+  "with_hints_us_per_operation": [588.220, 853.293, 556.614, 813.766, 501.364, 577.848, 412.024, 416.764, 528.252, 679.064, 1393.765, 828.347, 643.855, 538.374, 554.483],
+  "paired_median_delta_us": 114.660,
+  "scope": "Clone a styled layout job, reserve space in the hint lane, and use the warmed egui layout cache. The app build also ran during sampling."
+}

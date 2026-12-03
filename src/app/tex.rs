@@ -6,33 +6,25 @@ impl EditorApp {
     pub(super) fn update_tex_reference_hover(
         &mut self,
         ui: &mut egui::Ui,
-        label: &str,
-        range: Range<usize>,
+        reference: &crate::editor_data::TexReferenceTarget,
+        include_number: bool,
         rect: Rect,
     ) -> bool {
-        let indexed_file = self.current_is_preview_document()
-            || self.document().path().as_ref().is_some_and(|path| {
-                self.project_index.subfiles.contains(path)
-                    || self
-                        .current_tex_build()
-                        .is_some_and(|build| build.entry == *path)
-            });
-        if !indexed_file
-            || self.preview_document_kind() != DocumentKind::Tex
-            || self.project_index_deadline.is_pending()
-            || self.project_index_job.is_running()
-            || self.activity.index_error.is_some()
-        {
+        if !self.tex_reference_index_is_current() {
             return false;
         }
-        let Some(detail) = self.project_index.tex_label_preview(label).cloned() else {
+        let source = self.project_index.tex_label_preview(&reference.key);
+        let number = (include_number && reference.kind.shows_number())
+            .then(|| self.preview.compiled_tex_labels())
+            .flatten()
+            .and_then(|labels| self.project_index.tex_label_number(labels, &reference.key));
+        if source.is_none() && number.is_none() {
             return false;
-        };
+        }
         let origin = rect.expand(theme::SPACE.tight);
         if native_tooltip_handoff_blocks(ui.ctx(), origin) {
             return true;
         }
-        self.clear_editor_hover();
         let key = self.document().key();
         let response = ui.interact(
             origin,
@@ -41,8 +33,8 @@ impl EditorApp {
                 key.owner,
                 key.epoch,
                 key.revision,
-                range.start,
-                range.end,
+                reference.range.start,
+                reference.range.end,
             )),
             Sense::hover(),
         );
@@ -53,6 +45,25 @@ impl EditorApp {
             hover_opacity(&response, overlay_id.with("semantic-hover-timing"))
         };
         if let Some(opacity) = opacity {
+            let detail = match (number, source) {
+                (Some(number), source) => {
+                    let mut detail = String::from("**");
+                    for ch in number.chars() {
+                        if "*_[]`<>&!".contains(ch) {
+                            detail.push('\\');
+                        }
+                        detail.push(ch);
+                    }
+                    detail.push_str("**");
+                    if let Some(source) = source {
+                        detail.push_str("\n\n");
+                        detail.push_str(source);
+                    }
+                    Arc::from(detail)
+                }
+                (None, Some(source)) => source.clone(),
+                (None, None) => unreachable!("reference has tooltip content"),
+            };
             ui.ctx().data_mut(|data| {
                 data.insert_temp(
                     overlay_id,
@@ -66,6 +77,7 @@ impl EditorApp {
                 )
             });
         }
+        self.clear_editor_hover();
         true
     }
 

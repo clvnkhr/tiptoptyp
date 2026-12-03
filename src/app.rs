@@ -21,6 +21,7 @@ mod settings_writing;
 mod templates;
 mod tex;
 mod tex_magic;
+mod tex_number_hints;
 mod tex_quick_fix;
 mod tex_refactor;
 mod writing;
@@ -1137,6 +1138,7 @@ enum SettingsTarget {
     MarkdownPreamble,
     TinymistLanguageServer,
     TexServices,
+    TexNumberHints,
     RefreshBinaryStatus,
     BrowseTypstPackages,
     PreviewBackend,
@@ -1149,7 +1151,7 @@ enum SettingsTarget {
 }
 
 impl SettingsTarget {
-    const ALL: [Self; 68] = [
+    const ALL: [Self; 69] = [
         Self::Appearance,
         Self::TypstSyntax,
         Self::LightTheme,
@@ -1209,6 +1211,7 @@ impl SettingsTarget {
         Self::MarkdownPreamble,
         Self::TinymistLanguageServer,
         Self::TexServices,
+        Self::TexNumberHints,
         Self::RefreshBinaryStatus,
         Self::BrowseTypstPackages,
         Self::PreviewBackend,
@@ -1280,6 +1283,7 @@ impl SettingsTarget {
             Self::TypstCompiler => "Typst compiler",
             Self::MarkdownPreamble => "Markdown preamble",
             Self::TexServices => "TeX tools",
+            Self::TexNumberHints => "TeX reference and label numbers",
             Self::TinymistLanguageServer => "Tinymist (Typst language server)",
             Self::RefreshBinaryStatus => "Refresh binary status",
             Self::BrowseTypstPackages => "Browse Typst packages…",
@@ -1352,6 +1356,7 @@ impl SettingsTarget {
             | Self::MarkdownPreamble
             | Self::TinymistLanguageServer
             | Self::TexServices
+            | Self::TexNumberHints
             | Self::RefreshBinaryStatus
             | Self::BrowseTypstPackages
             | Self::ToolchainStatus
@@ -1490,6 +1495,9 @@ impl SettingsTarget {
             Self::MarkdownPreamble => "tools .md commonmark compile pdf typst style cmarker",
             Self::TexServices => {
                 "TeX tools: Tectonic, pdfLaTeX, XeLaTeX, LuaLaTeX, MacTeX, SyncTeX, TexLab, Badness, tex-fmt, LaTeXdiff, latexmk, bibliography, BibTeX, Biber, cache, driver; compare revisions, diff markup, build, completion, hover, diagnostics, formatting, linting, ignored codes, suppress warnings, underfull box warnings cosmetic, configuration JSON"
+            }
+            Self::TexNumberHints => {
+                r"latex ref eqref refs eqrefs labels \ref \eqref \label numbering hints inlay inline on hover"
             }
             Self::TinymistLanguageServer => {
                 "tools binary lsp custom bundled path configuration JSON formatter width indent inputs lint export"

@@ -1,6 +1,6 @@
 use std::{
     collections::{BTreeMap, HashMap},
-    ops::Range,
+    ops::{Range, RangeInclusive},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -9,7 +9,7 @@ use typst_syntax::{LinkedNode, Source, SyntaxKind, ast};
 
 use crate::{
     diagnostics::{Diagnostic, DiagnosticSeverity, DiagnosticSource},
-    editor_features::{ContextRegion, StickyContextQuery, context_regions},
+    editor_features::{ContextRegion, StickyContextQuery, context_regions, tex_targets},
 };
 
 use crate::document::{DocumentKey, DocumentSnapshot};
@@ -61,6 +61,14 @@ impl Default for SourceMetrics {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FontArgumentTarget {
     pub(crate) value_range: Range<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TexReferenceTarget {
+    pub(crate) range: Range<usize>,
+    pub(crate) byte_end: usize,
+    pub(crate) key: Arc<str>,
+    pub(crate) kind: tex_targets::ReferenceKind,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -663,22 +671,51 @@ impl EditorDerivedData {
             .collect()
     }
 
-    /// Hover at an editor insertion position, using the actual syntax leaf.
-    /// In math `_`/`-` separate expressions; in code they can belong to an
-    /// identifier. A context-free word scan sends requests for the wrong leaf.
-    pub(crate) fn tex_reference_at(
-        &mut self,
-        character: usize,
-    ) -> Option<(Range<usize>, Arc<str>)> {
+    pub(crate) fn tex_reference_at(&mut self, character: usize) -> Option<TexReferenceTarget> {
+        if self.source_kind != crate::document::DocumentKind::Tex {
+            return None;
+        }
         self.prepare_tex_targets();
         let reference = self
             .tex_targets
             .reference_at(self.char_to_byte(character))?;
-        let range =
-            self.byte_to_char(reference.bytes.start)..self.byte_to_char(reference.bytes.end);
-        Some((range, reference.key.clone()))
+        Some(self.tex_reference_target(reference))
     }
 
+    /// Endpoints are source insertion positions, including the end of the file.
+    pub(crate) fn tex_number_hint_targets(
+        &mut self,
+        endpoints: RangeInclusive<usize>,
+    ) -> impl Iterator<Item = TexReferenceTarget> + '_ {
+        let references = if self.source_kind == crate::document::DocumentKind::Tex
+            && !endpoints.is_empty()
+            && *endpoints.start() <= self.source_metrics.char_count
+        {
+            self.prepare_tex_targets();
+            self.tex_targets.references_ending_in(
+                self.char_to_byte(*endpoints.start())..=self.char_to_byte(*endpoints.end()),
+            )
+        } else {
+            &[]
+        };
+        references
+            .iter()
+            .filter(|reference| reference.kind.shows_number())
+            .map(|reference| self.tex_reference_target(reference))
+    }
+
+    fn tex_reference_target(&self, reference: &tex_targets::Reference) -> TexReferenceTarget {
+        TexReferenceTarget {
+            range: self.byte_to_char(reference.bytes.start)..self.byte_to_char(reference.bytes.end),
+            byte_end: reference.bytes.end,
+            key: reference.key.clone(),
+            kind: reference.kind,
+        }
+    }
+
+    /// Hover at an editor insertion position, using the actual syntax leaf.
+    /// In math `_`/`-` separate expressions; in code they can belong to an
+    /// identifier. A context-free word scan sends requests for the wrong leaf.
     pub(crate) fn hover_token_range(&mut self, character: usize) -> Option<Range<usize>> {
         let key = self.source_key?;
         if self.hover_query == Some((key, character)) {
@@ -1199,6 +1236,64 @@ mod tests {
         ));
         assert_eq!(data.matching_delimiters(8), None);
         assert_eq!(data.tex_structure_rebuilds, 2);
+    }
+
+    #[test]
+    fn tex_number_hints_query_visible_unicode_endpoints_from_the_revision_cache() {
+        use crate::document::DocumentKind;
+        use tex_targets::ReferenceKind;
+
+        let source = "α \\label{sec:α}\n\\pageref{sec:α}\n\\ref % note\n {sec:α} \\eqref{eq:β}";
+        let chars = |byte| source[..byte].chars().count();
+        let visible = chars(source.find(" {sec:α}").unwrap())..=source.chars().count();
+        let mut data = EditorDerivedData::default();
+        data.set_document_kind(DocumentKind::Tex);
+        data.prepare_source(&DocumentSnapshot::fixture(revision(1), source));
+
+        let targets: Vec<_> = data.tex_number_hint_targets(visible.clone()).collect();
+        let [reference, equation] = targets.as_slice() else {
+            panic!("unexpected visible number targets: {targets:?}");
+        };
+        assert_eq!(reference.kind, ReferenceKind::Ref);
+        assert_eq!(&*reference.key, "sec:α");
+        assert_eq!(reference.range.start, chars(source.find("\\ref ").unwrap()));
+        assert_eq!(equation.kind, ReferenceKind::Eqref);
+        assert_eq!(equation.range.end, source.chars().count());
+        assert_eq!(equation.byte_end, source.len());
+        let same = data
+            .tex_number_hint_targets(equation.range.end..=equation.range.end)
+            .next()
+            .unwrap();
+        assert!(Arc::ptr_eq(&equation.key, &same.key));
+
+        {
+            let mut early = data.tex_number_hint_targets(0..=*visible.start());
+            assert_eq!(early.next().unwrap().kind, ReferenceKind::Label);
+            assert!(early.next().is_none());
+        }
+        let page_ref = data
+            .tex_reference_at(chars(source.find("\\pageref").unwrap()))
+            .unwrap();
+        assert_eq!(page_ref.kind, ReferenceKind::Other);
+
+        data.set_document_kind(DocumentKind::Text);
+        assert!(
+            data.tex_number_hint_targets(visible.clone())
+                .next()
+                .is_none()
+        );
+        data.set_document_kind(DocumentKind::Tex);
+        let revised = "\\label{new}";
+        data.prepare_source(&DocumentSnapshot::fixture(revision(2), revised));
+        assert!(data.tex_number_hint_targets(visible).next().is_none());
+        assert_eq!(
+            &*data
+                .tex_number_hint_targets(0..=revised.chars().count())
+                .next()
+                .unwrap()
+                .key,
+            "new"
+        );
     }
 
     #[test]

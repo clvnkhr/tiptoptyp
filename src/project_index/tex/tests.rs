@@ -88,6 +88,38 @@ After the equation.",
 }
 
 #[test]
+fn editor_label_numbers_use_indexed_equation_kinds_and_reject_duplicate_definitions() {
+    use crate::tex::labels::{AuxRecord, CompiledLabels, aux_record};
+    let (_, index) = virtual_index(
+        r"\mathtoolsset{showonlyrefs}
+\section{A section}\label{sec:a}
+\begin{equation}\label{used} x=1\end{equation}
+\begin{equation}\label{hidden} y=2\end{equation}
+\label{ambiguous}\label{ambiguous}
+\eqref{used}\ref{hidden}",
+        &[],
+    );
+    let mut labels = CompiledLabels::default();
+    for row in [
+        r"\newlabel{sec:a}{{1}{1}{}{section.1}{}}",
+        r"\newlabel{used}{{1.1}{1}{}{equation.1.1}{}}",
+        r"\newlabel{hidden}{{1}{1}{}{section.1}{}}",
+        r"\newlabel{ambiguous}{{1}{1}{}{section.1}{}}",
+        r"\MT@newlabel{used}",
+    ] {
+        match aux_record(row).unwrap() {
+            AuxRecord::Label(key, label) => labels.record(key, label),
+            AuxRecord::MathtoolsReference(key) => labels.record_mathtools_reference(key),
+            AuxRecord::Input(_) => unreachable!(),
+        }
+    }
+    assert_eq!(index.tex_label_number(&labels, "sec:a"), Some("1"));
+    assert_eq!(index.tex_label_number(&labels, "used"), Some("1.1"));
+    assert_eq!(index.tex_label_number(&labels, "hidden"), None);
+    assert_eq!(index.tex_label_number(&labels, "ambiguous"), None);
+}
+
+#[test]
 fn comments_escaped_commands_literal_text_and_macro_bodies_do_not_execute() {
     let (_, index) = virtual_index(
         r"% \section{Comment}\input{absent}

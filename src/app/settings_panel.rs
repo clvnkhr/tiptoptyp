@@ -20,6 +20,7 @@ use crate::{
         ActionEffectSettings, AppSettings, ColorThemeChoice, DocumentTheme, EditorAction,
         EditorEffectSettings, GitDiffStyle, InterfaceTheme, LingeringStyle, ParticleDensity,
         ParticleStyle, PreviewPreference, RevealAnimation, RevealStyle, SourcePreviewTrigger,
+        TexNumberHintPlacement,
     },
     shortcuts::ShortcutAction,
     theme::{self, METRICS},
@@ -1706,6 +1707,12 @@ impl SettingsPanel<'_> {
                 );
                 ui.scope(|ui| {
                     ui.strong("TeX tools");
+                    settings_target_anchor(
+                        ui,
+                        SettingsTarget::TexNumberHints,
+                        &mut settings_scroll_target,
+                    );
+                    show_tex_number_hint_placement(ui, &mut edited.tex_number_hint_placement);
                     ui.collapsing("TeX label prefixes", |ui| {
                         let prefixes = &mut edited.tex_label_prefixes;
                         if ui.button("Reset label prefixes").clicked() {
@@ -2880,6 +2887,20 @@ fn show_tex_preferences(
     clear_cache
 }
 
+fn show_tex_number_hint_placement(ui: &mut egui::Ui, placement: &mut TexNumberHintPlacement) {
+    settings_control_row(ui, SettingsTarget::TexNumberHints.label(), |ui| {
+        ui.horizontal_wrapped(|ui| {
+            let _inline = ui.selectable_value(placement, TexNumberHintPlacement::Inline, "Inline");
+            let _hover = ui.selectable_value(placement, TexNumberHintPlacement::Hover, "On hover");
+            #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+            {
+                crate::desktop_test::observe("settings.tex_number_hints.inline", &_inline);
+                crate::desktop_test::observe("settings.tex_number_hints.hover", &_hover);
+            }
+        });
+    });
+}
+
 fn image_appearance_preference(ui: &mut egui::Ui, settings: &mut AppSettings) {
     let _images = ui.checkbox(&mut settings.dark_images, SettingsTarget::DarkImages.label())
         .on_hover_text("Invert image colors when pages are dark. Light pages keep the original colors; image files are unchanged.");
@@ -3781,6 +3802,61 @@ mod tests {
             .click();
         harness.run();
         assert!(harness.state().dark_images);
+    }
+
+    #[test]
+    fn tex_number_hint_placement_is_searchable_and_persists_the_chosen_mode() {
+        let target = SettingsTarget::TexNumberHints;
+        assert_eq!(target.section(), SettingsSection::Tools);
+        for query in ["label numbers", "inlay hints", r"\eqref hover"] {
+            assert!(settings_search_results(query).contains(&target), "{query}");
+        }
+
+        let base = AppSettings::default();
+        assert_eq!(
+            base.tex_number_hint_placement,
+            TexNumberHintPlacement::Inline
+        );
+        let mut harness = Harness::builder().build_ui_state(
+            show_tex_number_hint_placement,
+            base.tex_number_hint_placement,
+        );
+        harness.run();
+        harness.get_by_label("On hover").click();
+        harness.run();
+
+        let mut active = base.clone();
+        active.apply_edits(
+            &base,
+            AppSettings {
+                tex_number_hint_placement: *harness.state(),
+                ..base.clone()
+            },
+        );
+        assert_eq!(
+            active.tex_number_hint_placement,
+            TexNumberHintPlacement::Hover
+        );
+        assert_eq!(active.tex, base.tex);
+        let mut json = serde_json::to_value(&active).unwrap();
+        assert_eq!(json["tex_number_hint_placement"], "hover");
+        assert_eq!(
+            serde_json::from_value::<AppSettings>(json.clone()).unwrap(),
+            active
+        );
+        json.as_object_mut()
+            .unwrap()
+            .remove("tex_number_hint_placement");
+        assert_eq!(
+            serde_json::from_value::<AppSettings>(json)
+                .unwrap()
+                .tex_number_hint_placement,
+            TexNumberHintPlacement::Inline
+        );
+
+        harness.get_by_label("Inline").click();
+        harness.run();
+        assert_eq!(*harness.state(), TexNumberHintPlacement::Inline);
     }
 
     #[test]
