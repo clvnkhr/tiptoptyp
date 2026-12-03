@@ -3,6 +3,7 @@
 use eframe::egui;
 use pdfium_render::prelude::*;
 use std::{
+    collections::BTreeSet,
     ffi::OsStr,
     path::{Path, PathBuf},
     sync::{
@@ -157,6 +158,59 @@ fn render_pixels(
     })
 }
 
+fn display_config(size: [usize; 2]) -> PdfRenderConfig {
+    // raster_size already chose exact device dimensions. The destination
+    // starts white, matching PDFium's default clear, without a second fill.
+    PdfRenderConfig::new()
+        .set_fixed_size(size[0] as i32, size[1] as i32)
+        .set_format(PdfBitmapFormat::BGRA)
+        .set_reverse_byte_order(true)
+        .clear_before_rendering(false)
+}
+
+fn render_display_pixels(
+    page: &PdfPage<'_>,
+    size: [usize; 2],
+    config: &PdfRenderConfig,
+) -> Result<egui::ColorImage, String> {
+    let mut image = egui::ColorImage::filled(size, egui::Color32::WHITE);
+    {
+        // The four-channel PDFium stride is exactly the egui row stride.
+        // The checked wrapper borrows the pixels until rendering finishes.
+        let mut bitmap = PdfBitmap::from_bytes(
+            size[0] as i32,
+            size[1] as i32,
+            PdfBitmapFormat::BGRA,
+            image.as_raw_mut(),
+        )
+        .map_err(|error| error.to_string())?;
+        page.render_into_bitmap_with_config(&mut bitmap, config)
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(image)
+}
+
+fn display_rect(
+    page: &PdfPage<'_>,
+    config: &PdfRenderConfig,
+    size: [usize; 2],
+    rect: PdfRect,
+) -> Option<egui::Rect> {
+    // PageToDevice applies axis scaling and quarter-turn rotations. Two
+    // opposing corners give the same bounds, with PDFium's exact rounding.
+    let convert = |x, y| {
+        let (x, y) = page.points_to_pixels(x, y, config).ok()?;
+        Some(egui::pos2(
+            x as f32 / size[0] as f32,
+            y as f32 / size[1] as f32,
+        ))
+    };
+    Some(egui::Rect::from_two_pos(
+        convert(rect.left(), rect.top())?,
+        convert(rect.right(), rect.bottom())?,
+    ))
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct RequestKey {
     pub revision: u64,
@@ -214,6 +268,8 @@ impl SearchRequest {
 pub(crate) struct Request {
     pub key: RequestKey,
     pub bytes: Arc<[u8]>,
+    // Exact revision, scale and palette matches owned by the receiving view.
+    pub resident_pages: Vec<usize>,
 }
 
 #[derive(Debug)]
@@ -228,34 +284,59 @@ pub(crate) struct Character {
     pub rect: egui::Rect, // normalized display coordinates, including page rotation
 }
 
-/// Prepare display pixels on the raster worker. The UI receives a movable,
-/// shared image and never clones, recolors or converts a full page on resize.
+struct DisplayPalette(Option<[[u8; 256]; 3]>);
+
+impl DisplayPalette {
+    fn new(palette: (egui::Color32, egui::Color32)) -> Self {
+        if palette == (egui::Color32::WHITE, egui::Color32::BLACK) {
+            return Self(None);
+        }
+        let (background, foreground) = palette;
+        Self(Some(std::array::from_fn(|channel| {
+            std::array::from_fn(|value| {
+                let value = value as u32;
+                ((u32::from(foreground[channel]) * (255 - value)
+                    + u32::from(background[channel]) * value
+                    + 127)
+                    / 255) as u8
+            })
+        })))
+    }
+
+    fn apply(&self, image: &mut egui::ColorImage) {
+        if let Some(channels) = &self.0 {
+            for pixel in &mut image.pixels {
+                let [r, g, b, a] = pixel.to_array();
+                *pixel = egui::Color32::from_rgba_unmultiplied(
+                    channels[0][usize::from(r)],
+                    channels[1][usize::from(g)],
+                    channels[2][usize::from(b)],
+                    a,
+                );
+            }
+        } else {
+            // Typical white-backed PDF pixels are already opaque. Preserve
+            // the exact former premultiplication for any other alpha value.
+            for pixel in &mut image.pixels {
+                let [r, g, b, a] = pixel.to_array();
+                if a != 255 {
+                    *pixel = egui::Color32::from_rgba_unmultiplied(r, g, b, a);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
 pub(crate) fn prepared_image(
     size: [usize; 2],
     rgba: Vec<u8>,
     palette: (egui::Color32, egui::Color32),
 ) -> Arc<egui::ColorImage> {
-    if palette == (egui::Color32::WHITE, egui::Color32::BLACK) {
-        return Arc::new(egui::ColorImage::from_rgba_unmultiplied(size, &rgba));
-    }
-    assert_eq!(size[0] * size[1] * 4, rgba.len());
-    let (background, foreground) = palette;
-    let pixels = rgba
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|pixel| {
-            let channels: [u8; 3] = std::array::from_fn(|channel| {
-                let value = u32::from(pixel[channel]);
-                ((u32::from(foreground[channel]) * (255 - value)
-                    + u32::from(background[channel]) * value
-                    + 127)
-                    / 255) as u8
-            });
-            egui::Color32::from_rgba_unmultiplied(channels[0], channels[1], channels[2], pixel[3])
-        })
-        .collect();
-    Arc::new(egui::ColorImage::new(size, pixels))
+    let mut image = egui::ColorImage::filled(size, egui::Color32::WHITE);
+    image.as_raw_mut().copy_from_slice(&rgba);
+    DisplayPalette::new(palette).apply(&mut image);
+    Arc::new(image)
 }
 
 #[derive(Debug, Clone)]
@@ -300,6 +381,15 @@ pub(crate) struct Worker {
 }
 
 impl Worker {
+    #[cfg(test)]
+    pub(crate) fn queued_raster_for_test(&self) -> Option<(RequestKey, Vec<usize>)> {
+        let state = self.mailbox.0.lock().unwrap();
+        state
+            .request
+            .as_ref()
+            .map(|(_, request)| (request.key.clone(), request.resident_pages.clone()))
+    }
+
     #[cfg(test)]
     pub(crate) fn search_requests_for_test(&self) -> u64 {
         self.search_serial.load(Ordering::Acquire)
@@ -482,12 +572,14 @@ impl Worker {
                     let (_, doc, catalog) = retained.as_ref().unwrap();
                     let mut pages = Vec::new();
                     let mut pixels = 0;
+                    let mut seen = BTreeSet::new();
+                    let palette = DisplayPalette::new(request.key.palette);
                     for &index in &request.key.pages {
                         if !current() {
                             return Err("Superseded".into());
                         }
                         let index = index.min(catalog.sizes.len() - 1);
-                        if pages.iter().any(|p: &Page| p.index == index) {
+                        if !seen.insert(index) {
                             continue;
                         }
                         let size = raster_size(catalog.sizes[index], request.key.scale)?;
@@ -495,29 +587,16 @@ impl Worker {
                         if pixels > MAX_PIXELS {
                             return Err("Visible PDF region exceeds the 24 megapixel budget; zoom in to view fewer pages".into());
                         }
+                        if request.resident_pages.contains(&index) {
+                            continue;
+                        }
                         let page = doc.pages().get(index as i32).map_err(|e| e.to_string())?;
-                        let config =
-                            PdfRenderConfig::new().set_target_size(size[0] as i32, size[1] as i32);
-                        let crate::pdf::PreviewPage { size, rgba } = render_pixels(&page, &config)?;
+                        let config = display_config(size);
+                        let mut image = render_display_pixels(&page, size, &config)?;
                         if !current() {
                             return Err("Superseded".into());
                         }
-                        let transform = |rect: PdfRect| -> Option<egui::Rect> {
-                            let mut out = egui::Rect::NOTHING;
-                            for (x, y) in [
-                                (rect.left(), rect.top()),
-                                (rect.right(), rect.top()),
-                                (rect.left(), rect.bottom()),
-                                (rect.right(), rect.bottom()),
-                            ] {
-                                let (x, y) = page.points_to_pixels(x, y, &config).ok()?;
-                                out.extend_with(egui::pos2(
-                                    x as f32 / size[0] as f32,
-                                    y as f32 / size[1] as f32,
-                                ));
-                            }
-                            Some(out)
-                        };
+                        let transform = |rect| display_rect(&page, &config, size, rect);
                         let text = page.text().map_err(|e| e.to_string())?;
                         let mut characters = Vec::new();
                         if text.chars().len() > 100_000 {
@@ -561,13 +640,13 @@ impl Worker {
                         if !current() {
                             return Err("Superseded".into());
                         }
-                        let image = prepared_image(size, rgba, request.key.palette);
+                        palette.apply(&mut image);
                         if !current() {
                             return Err("Superseded".into());
                         }
                         pages.push(Page {
                             index,
-                            image,
+                            image: Arc::new(image),
                             characters,
                             links,
                         });
@@ -579,13 +658,17 @@ impl Worker {
                         parsed_new_document: changed,
                     })
                 })();
-                if current() {
-                    mailbox.0.lock().unwrap().reply = Some(Reply {
-                        key: request.key.clone(),
+                {
+                    let mut state = mailbox.0.lock().unwrap();
+                    if !current() {
+                        continue;
+                    }
+                    state.reply = Some(Reply {
+                        key: request.key,
                         result,
                     });
-                    repaint.request_repaint();
                 }
+                repaint.request_repaint();
             }
         });
         worker
@@ -599,6 +682,13 @@ impl Worker {
         state.request = Some((id, request));
         state.reply = None;
         self.mailbox.1.notify_one();
+    }
+
+    pub fn cancel_render(&self) {
+        let mut state = self.mailbox.0.lock().unwrap();
+        self.serial.fetch_add(1, Ordering::AcqRel);
+        state.request = None;
+        state.reply = None;
     }
 
     pub fn search(&self, key: SearchKey) {
@@ -751,6 +841,52 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires cargo run --manifest-path xtask/Cargo.toml -- fetch-pdfium"]
+    fn direct_display_raster_preserves_pixels_and_geometry_for_rotated_crop_boxes() {
+        for rotation in [0, 90, 180, 270] {
+            let bytes = crate::pdf::test_pdf_page(
+                &format!("/Rotate {rotation} /CropBox [13.5 7.25 172.1 92.3]"),
+                "1 0 0 rg 22.25 14.5 65.75 23.5 re f 0 0.25 1 rg 60 40 75 48 re f",
+            );
+            let document = engine()
+                .unwrap()
+                .load_pdf_from_byte_slice(&bytes, None)
+                .unwrap();
+            let page = document.pages().get(0).unwrap();
+            let size = raster_size([page.width().value, page.height().value], 239).unwrap();
+            let original_config =
+                PdfRenderConfig::new().set_target_size(size[0] as i32, size[1] as i32);
+            let original = render_pixels(&page, &original_config).unwrap();
+            let config = display_config(size);
+            let mut image = render_display_pixels(&page, size, &config).unwrap();
+            assert_eq!(image.size, original.size);
+            assert_eq!(image.as_raw(), original.rgba, "rotation={rotation}");
+            let palette = (
+                egui::Color32::from_rgb(27, 38, 44),
+                egui::Color32::from_rgb(224, 214, 182),
+            );
+            DisplayPalette::new(palette).apply(&mut image);
+            assert_eq!(image, *prepared_image(size, original.rgba, palette));
+
+            let rect = page.links().iter().next().unwrap().rect().unwrap();
+            let mut original = egui::Rect::NOTHING;
+            for (x, y) in [
+                (rect.left(), rect.top()),
+                (rect.right(), rect.top()),
+                (rect.left(), rect.bottom()),
+                (rect.right(), rect.bottom()),
+            ] {
+                let (x, y) = page.points_to_pixels(x, y, &original_config).unwrap();
+                original.extend_with(egui::pos2(
+                    x as f32 / size[0] as f32,
+                    y as f32 / size[1] as f32,
+                ));
+            }
+            assert_eq!(display_rect(&page, &config, size, rect), Some(original));
+        }
+    }
+
+    #[test]
     fn palette_changes_are_part_of_render_request_identity() {
         let key = RequestKey {
             revision: 1,
@@ -877,6 +1013,7 @@ mod tests {
                     a.clone()
                 };
                 worker.request(Request {
+                    resident_pages: Vec::new(),
                     key: RequestKey {
                         revision: iteration + 1,
                         pages: vec![page_index],
@@ -974,6 +1111,7 @@ mod tests {
             palette: (egui::Color32::WHITE, egui::Color32::BLACK),
         };
         worker.request(Request {
+            resident_pages: Vec::new(),
             key: key.clone(),
             bytes: Arc::from(&b"PDF placeholder"[..]),
         });
@@ -1006,6 +1144,7 @@ mod tests {
         worker.mailbox.0.lock().unwrap().search = Some((search.clone(), vec![0]));
         let search_serial = worker.search_serial.load(Ordering::Acquire);
         worker.request(Request {
+            resident_pages: Vec::new(),
             key: RequestKey {
                 pages: vec![1],
                 scale: 200,
@@ -1024,6 +1163,7 @@ mod tests {
             "new viewport pixels must not discard completed search hits"
         );
         worker.request(Request {
+            resident_pages: Vec::new(),
             key: RequestKey { revision: 2, ..key },
             bytes: Arc::from(&b"new PDF placeholder"[..]),
         });
@@ -1092,6 +1232,7 @@ mod tests {
         };
         let cold = std::time::Instant::now();
         worker.request(Request {
+            resident_pages: Vec::new(),
             key: initial.clone(),
             bytes: bytes.clone(),
         });
@@ -1169,6 +1310,7 @@ mod tests {
             palette: (egui::Color32::WHITE, egui::Color32::BLACK),
         };
         worker.request(Request {
+            resident_pages: Vec::new(),
             key: key.clone(),
             bytes: bytes.clone(),
         });
@@ -1186,6 +1328,7 @@ mod tests {
             ..key.clone()
         };
         worker.request(Request {
+            resident_pages: Vec::new(),
             key: recolored_key.clone(),
             bytes: bytes.clone(),
         });
@@ -1199,6 +1342,7 @@ mod tests {
         );
         for scale in 110..=160 {
             worker.request(Request {
+                resident_pages: Vec::new(),
                 key: RequestKey {
                     scale,
                     ..key.clone()
@@ -1210,6 +1354,7 @@ mod tests {
         assert_eq!(reply.key.scale, 160);
         assert!(!reply.result.unwrap().parsed_new_document);
         worker.request(Request {
+            resident_pages: Vec::new(),
             key: RequestKey {
                 revision: 2,
                 ..key.clone()
@@ -1218,6 +1363,7 @@ mod tests {
         });
         assert!(receive(&worker).result.is_err());
         worker.request(Request {
+            resident_pages: Vec::new(),
             key: key.clone(),
             bytes: bytes.clone(),
         });
@@ -1228,6 +1374,7 @@ mod tests {
             .into_bytes()
             .into();
         worker.request(Request {
+            resident_pages: Vec::new(),
             key: RequestKey { revision: 3, ..key },
             bytes: green,
         });

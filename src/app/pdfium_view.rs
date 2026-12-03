@@ -350,10 +350,39 @@ impl PdfiumView {
         self.active_revision == key.revision
             && self.palette == key.palette
             && !self.residents.is_empty()
-            && key.pages.iter().all(|p| {
-                self.residents.contains_key(p)
-                    || self.catalog.as_ref().is_some_and(|c| *p >= c.sizes.len())
+            && self.catalog.as_ref().is_some_and(|catalog| {
+                key.pages.iter().all(|page| {
+                    self.residents
+                        .contains_key(&(*page).min(catalog.sizes.len() - 1))
+                })
             })
+    }
+
+    fn missing_page_request(&self, key: &RequestKey) -> Request {
+        let mut resident_pages = Vec::new();
+        if self.active_revision == key.revision
+            && self.active_scale == key.scale
+            && self.palette == key.palette
+            && let Some(catalog) = &self.catalog
+        {
+            resident_pages.extend(key.pages.iter().filter_map(|page| {
+                let page = (*page).min(catalog.sizes.len() - 1);
+                self.residents.contains_key(&page).then_some(page)
+            }));
+        }
+        Request {
+            key: key.clone(),
+            bytes: self.bytes.as_ref().unwrap().clone(),
+            resident_pages,
+        }
+    }
+
+    fn retain_demand(&mut self, key: &RequestKey, last_page: usize) {
+        self.residents.retain(|index, _| {
+            key.pages
+                .iter()
+                .any(|page| (*page).min(last_page) == *index)
+        });
     }
 
     #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
@@ -502,7 +531,7 @@ impl PdfiumView {
 
     fn accept(&mut self, batch: Batch, key: &RequestKey, ui: &egui::Ui) {
         let changed = self.active_revision != key.revision;
-        if changed || self.active_scale != key.scale {
+        if changed || self.active_scale != key.scale || self.palette != key.palette {
             self.residents.clear();
         }
         if changed {
@@ -526,12 +555,9 @@ impl PdfiumView {
                 },
             );
         }
-        // A batch is the entire demanded region; this bounds retained GPU memory.
-        self.residents.retain(|index, _| {
-            key.pages.contains(index)
-                || *index == batch.catalog.sizes.len() - 1
-                    && key.pages.iter().any(|p| *p >= batch.catalog.sizes.len())
-        });
+        // A batch completes the entire demanded region. Retaining exactly that
+        // region bounds GPU memory, including pages reused from the last batch.
+        self.retain_demand(key, batch.catalog.sizes.len() - 1);
         self.catalog = Some(batch.catalog);
         self.active_revision = key.revision;
         self.active_scale = key.scale;
@@ -1030,6 +1056,15 @@ impl PdfiumView {
             if let Some(delay) = self.settle.wake_after(now) {
                 ui.ctx().request_repaint_after(delay);
             }
+        } else if self.rendering.requested() != Some(&key)
+            && self.active_scale == key.scale
+            && self.reusable(&key)
+        {
+            if self.rendering.settle_from_residents(&key) {
+                self.worker.as_ref().unwrap().cancel_render();
+            }
+            self.retain_demand(&key, self.catalog.as_ref().unwrap().sizes.len() - 1);
+            self.error = None;
         } else if let Some(reply) = self.rendering.take_reply()
             && reply.key == key
         {
@@ -1045,10 +1080,10 @@ impl PdfiumView {
             }
         }
         if !deferred && self.rendering.request(&key) {
-            self.worker.as_ref().unwrap().request(Request {
-                key: key.clone(),
-                bytes: self.bytes.as_ref().unwrap().clone(),
-            });
+            self.worker
+                .as_ref()
+                .unwrap()
+                .request(self.missing_page_request(&key));
             #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
             {
                 self.render_requests += 1;

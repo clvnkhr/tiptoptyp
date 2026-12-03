@@ -102,6 +102,84 @@ fn seeded() -> (egui::Context, PdfiumView, RequestKey) {
 }
 
 #[test]
+fn overlapping_visible_pages_keep_the_existing_gpu_texture_and_upload_only_new_pages() {
+    let (context, mut view, initial) = seeded();
+    let texture = view.residents[&0].texture.id();
+    let overlap = RequestKey {
+        pages: vec![0, 1],
+        ..initial.clone()
+    };
+    assert_eq!(frame(&context, &mut view, &overlap, 1000.0, false, 0.01), 0);
+    assert_eq!(
+        view.worker.as_ref().unwrap().queued_raster_for_test(),
+        Some((overlap.clone(), vec![0])),
+    );
+
+    let second = RequestKey {
+        pages: vec![1],
+        ..initial
+    };
+    assert!(view.rendering.receive(Reply {
+        key: overlap.clone(),
+        result: Ok(batch(&second)),
+    }));
+    assert_eq!(frame(&context, &mut view, &overlap, 1000.0, false, 0.02), 1);
+    assert!(view.ready());
+    assert_eq!(view.residents[&0].texture.id(), texture);
+    let second_texture = view.residents[&1].texture.id();
+
+    assert_eq!(frame(&context, &mut view, &second, 1000.0, false, 0.03), 0);
+    assert!(view.ready());
+    assert_eq!(view.residents.len(), 1);
+    assert_eq!(view.residents[&1].texture.id(), second_texture);
+    assert_eq!(view.rendering.requested(), Some(&second));
+}
+
+#[test]
+fn moving_back_to_resident_pages_retires_stale_raster_without_restarting_search() {
+    let (context, mut view, initial) = seeded();
+    let other = RequestKey {
+        pages: vec![1],
+        ..initial.clone()
+    };
+    frame(&context, &mut view, &other, 1000.0, false, 0.01);
+    let worker = view.worker.as_ref().unwrap();
+    assert_eq!(
+        worker.queued_raster_for_test(),
+        Some((other.clone(), vec![]))
+    );
+    let search_requests = worker.search_requests_for_test();
+
+    assert_eq!(frame(&context, &mut view, &initial, 1000.0, false, 0.02), 0);
+    assert!(view.ready());
+    assert!(!view.rendering.receive(reply(&other)));
+    let worker = view.worker.as_ref().unwrap();
+    assert!(worker.queued_raster_for_test().is_none());
+    assert_eq!(worker.search_requests_for_test(), search_requests);
+}
+
+#[test]
+fn another_pdf_revision_scale_or_palette_cannot_reuse_old_textures() {
+    for change in 0..3 {
+        let (context, mut view, initial) = seeded();
+        let mut next = RequestKey {
+            pages: vec![0, 1],
+            ..initial
+        };
+        match change {
+            0 => next.revision += 1,
+            1 => next.scale += 1,
+            _ => next.palette = DARK,
+        }
+        frame(&context, &mut view, &next, 1000.0, false, 0.01);
+        assert_eq!(
+            view.worker.as_ref().unwrap().queued_raster_for_test(),
+            Some((next, vec![]))
+        );
+    }
+}
+
+#[test]
 fn a_hundred_held_widths_keep_the_same_texture_and_dispatch_only_on_release() {
     let (context, mut view, initial) = seeded();
     let texture = view.residents[&0].texture.id();

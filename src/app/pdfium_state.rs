@@ -61,6 +61,19 @@ impl Rendering {
             None
         }
     }
+    /// An exact resident subset is already settled. Report an obsolete
+    /// native request or reply so the caller can cancel its raster work.
+    pub(super) fn settle_from_residents(&mut self, key: &RequestKey) -> bool {
+        if matches!(&self.phase, RenderPhase::Settled(current) if current == key) {
+            return false;
+        }
+        let cancel = matches!(
+            self.phase,
+            RenderPhase::Requested(_) | RenderPhase::Received(_)
+        );
+        self.phase = RenderPhase::Settled(key.clone());
+        cancel
+    }
     #[cfg(test)]
     pub(super) fn fixture(key: RequestKey) -> Self {
         Self {
