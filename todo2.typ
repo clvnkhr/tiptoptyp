@@ -158,3 +158,23 @@ which was autoformatted to
 \]
 ```
 which is great BUT my cursor went all the way to after `\end{document}`. Fix
+
+= Recent work
++ [x] Speed up iterative Tectonic builds and reuse Biber output when citation inputs have not changed. Reduce editor repaint work and reuse overlapping PDFium renders.
++ [x] Add Markdown compilation and live PDF preview with an editable Typst preamble in Settings.
++ [x] Expose TeX refactors, individual autofixes, and workspace actions in the command palette. Share context checks across the palette, Quick Fix, and the editor menu.
++ [x] Generate numeric TeX label keys using configurable prefixes and reserve existing project keys before allocating new ones.
++ [x] Fix stale Typst build results, preview tab handoff, and PDF export requests that could remain queued after failure.
++ [x] Reopen saved document windows after Cmd+Q, including tabs, active files, and preview sources.
+
+= TeX and Explorer follow-ups
++ [x] Leave the Labels panel number blank for equations that `mathtools` leaves unnumbered with `showonlyrefs`.
++ [x] Anchor short TeX hovers close to their source and make single-symbol cards compact.
++ [x] Show the labelled source on hover over `\ref` and `\eqref`, including labels in included files.
++ [x] Move Comment out unused labels, Unnumber unused equations, and Add missing labels in this file into the File menu.
++ [x] Give each applicable TeX Quick Fix row a visible single-key shortcut.
++ [x] Offer arrow conversion, a math conversion submenu, and command inlining and extraction in TeX Quick Fix.
++ [x] Extract a selection such as `B^s_{p,1}` into an editable `\newcommand`, allow selected parts to become arguments, and review matching replacements throughout the file in a diff.
++ [x] Measure and improve repeated Undo and Redo when their shortcuts are held, keeping history and caret restoration correct.
++ [x] Show the branching undo history in Explorer and allow jumping to an earlier or alternate edit.
++ [x] Use consistent branch guides across Explorer trees and normal text color for primary row labels.
