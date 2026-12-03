@@ -560,6 +560,7 @@ impl EditorApp {
         let mut clicked_web_link = None;
         let tooltip_request = self.tooltip_request;
         let mut hovered_semantic_token = None;
+        let mut hovered_tex_reference = None;
         let mut hovered_asset_literal = false;
         let mut popup_request = None;
         let mut completion_cursor: Option<usize> = None;
@@ -1248,27 +1249,51 @@ impl EditorApp {
                         }
                         hovered_asset_literal = true;
                     }
-                } else if let Some(range) = if document_kind == DocumentKind::Tex {
-                    tex_hover_range(document.source(), char_index)
                 } else {
-                    self.editor_data.hover_token_range(char_index)
-                } {
-                    let start = row_index
-                        .cursor
-                        .rect(&output.galley, CCursor::new(range.start))
-                        .translate(output.galley_pos.to_vec2());
-                    let end = row_index
-                        .cursor
-                        .rect(&output.galley, CCursor::new(range.end))
-                        .translate(output.galley_pos.to_vec2());
-                    let token_rect = Rect::from_min_max(
-                        start.left_top(),
-                        Pos2::new(end.left().max(start.left() + 1.0), start.bottom()),
-                    );
-                    if requested_caret.is_some()
-                        || token_rect.expand(theme::SPACE.tight).contains(pointer)
-                    {
-                        hovered_semantic_token = Some((range, token_rect));
+                    let reference = (document_kind == DocumentKind::Tex)
+                        .then(|| self.editor_data.tex_reference_at(char_index))
+                        .flatten();
+                    let range = reference
+                        .as_ref()
+                        .map(|(range, _)| range.clone())
+                        .or_else(|| {
+                            if document_kind == DocumentKind::Tex {
+                                tex_hover_range(document.source(), char_index)
+                            } else {
+                                self.editor_data.hover_token_range(char_index)
+                            }
+                        });
+                    if let Some(range) = range {
+                        let mut start = row_index
+                            .cursor
+                            .rect(&output.galley, CCursor::new(range.start))
+                            .translate(output.galley_pos.to_vec2());
+                        let mut end = row_index
+                            .cursor
+                            .rect(&output.galley, CCursor::new(range.end))
+                            .translate(output.galley_pos.to_vec2());
+                        if reference.is_some() && start.top() != end.top() {
+                            let location = |character| {
+                                row_index
+                                    .cursor
+                                    .rect(&output.galley, CCursor::new(character))
+                                    .translate(output.galley_pos.to_vec2())
+                            };
+                            start = location(char_index);
+                            end = location((char_index + 1).min(range.end));
+                        }
+                        let token_rect = Rect::from_min_max(
+                            start.left_top(),
+                            Pos2::new(end.left().max(start.left() + 1.0), start.bottom()),
+                        );
+                        if requested_caret.is_some()
+                            || token_rect.expand(theme::SPACE.tight).contains(pointer)
+                        {
+                            if let Some((_, key)) = reference {
+                                hovered_tex_reference = Some((key, range.clone(), token_rect));
+                            }
+                            hovered_semantic_token = Some((range, token_rect));
+                        }
                     }
                 }
             }
@@ -1465,6 +1490,7 @@ impl EditorApp {
         if source_scroll_changed(ui.ctx(), scroll_output.state.offset) || folds_changed {
             self.dismiss_hover_on_scroll(ui.ctx());
             hovered_semantic_token = None;
+            hovered_tex_reference = None;
         }
         let surface_rect = editor_surface_rect(editor_rect, scroll_output.inner_rect);
         ui.painter().set(
@@ -1482,7 +1508,12 @@ impl EditorApp {
             self.diagnostic_tooltip = None;
             self.clear_editor_hover();
         } else if self.diagnostic_tooltip.is_none() {
-            self.update_editor_hover(ui, hovered_semantic_token);
+            let shown_reference = hovered_tex_reference.is_some_and(|(key, range, rect)| {
+                self.update_tex_reference_hover(ui, &key, range, rect)
+            });
+            if !shown_reference {
+                self.update_editor_hover(ui, hovered_semantic_token);
+            }
         } else {
             self.clear_editor_hover();
         }

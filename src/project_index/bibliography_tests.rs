@@ -393,6 +393,7 @@ fn bibliography_collection_checks_cancellation_before_enumerating_long_lists() {
         let complete = if tex {
             super::tex::visit(
                 Path::new("main.tex"),
+                Path::new("."),
                 &source,
                 &mut index,
                 &mut packages,

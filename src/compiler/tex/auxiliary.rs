@@ -133,6 +133,7 @@ pub(super) fn compiled_labels(
         {
             match record {
                 AuxRecord::Label(key, label) => labels.record(key, label),
+                AuxRecord::MathtoolsReference(key) => labels.record_mathtools_reference(key),
                 AuxRecord::Input(relative) => {
                     let path = Path::new(relative);
                     if path.extension().is_none_or(|ext| ext != "aux")
@@ -193,6 +194,8 @@ mod tests {
 
     #[test]
     fn compiled_labels_follow_only_the_current_attempts_private_auxiliaries() {
+        use crate::tex::labels::{Kind, MathtoolsOptions};
+
         let attempt = tempfile::tempdir().unwrap();
         let output = attempt.path().join("out");
         fs::create_dir_all(output.join("chapters")).unwrap();
@@ -200,13 +203,31 @@ mod tests {
 \@input{chapters/first.aux}";
         fs::write(
             output.join("chapters/first.aux"),
-            b"\\@input{main.aux}\n\\newlabel{chapter}{{A.1}{2}{}{}{}}\n",
+            br"\@input{main.aux}
+\newlabel{chapter}{{A.1}{2}{}{}{}}
+\newlabel{equation:used}{{A.2}{2}{}{equation.A.2}{}}
+\newlabel{equation:hidden}{{A.2}{2}{}{equation.A.2}{}}
+\MT@newlabel{equation:used}",
         )
         .unwrap();
         let pdf = output.join("main.pdf");
         let labels = compiled_labels(&pdf, Some(main)).unwrap();
         assert_eq!(labels.get("root").unwrap().number, "A");
         assert_eq!(labels.get("chapter").unwrap().number, "A.1");
+        let mut options = MathtoolsOptions::default();
+        options.observe("showonlyrefs");
+        assert_eq!(
+            labels
+                .displayed("equation:used", Some(Kind::Equation), options)
+                .unwrap()
+                .number,
+            "A.2"
+        );
+        assert!(
+            labels
+                .displayed("equation:hidden", Some(Kind::Equation), options)
+                .is_none()
+        );
         fs::write(
             attempt.path().join("outside.aux"),
             br"\newlabel{outside}{{1}{1}}",

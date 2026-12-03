@@ -188,12 +188,29 @@ impl EditorApp {
             "name":crate::desktop_test::fingerprint(&row.label), "path":path_id(&row.path), "line":row.line
         })).collect::<Vec<_>>()
         };
+        let compiled_labels = self.preview.compiled_tex_labels();
+        let label_rows = index
+            .tags
+            .iter()
+            .take(64)
+            .map(|row| {
+                let number = compiled_labels
+                    .and_then(|labels| {
+                        labels.displayed(&row.label, row.tex_kind, index.tex_mathtools)
+                    })
+                    .map(|label| crate::desktop_test::fingerprint(&label.number));
+                serde_json::json!({
+                    "name":crate::desktop_test::fingerprint(&row.label), "path":path_id(&row.path),
+                    "line":row.line, "number":number
+                })
+            })
+            .collect::<Vec<_>>();
         observation["project_index"] = serde_json::json!({
             "pending":self.project_index_job.is_running() || self.project_index_deadline.is_pending(),
             "outline":index.outline.iter().take(64).map(|row| serde_json::json!({"name":crate::desktop_test::fingerprint(&row.title),"path":path_id(&row.path),"line":row.line,"level":row.level})).collect::<Vec<_>>(),
             "symbols":index.symbols.iter().take(64).map(|row| serde_json::json!({"name":crate::desktop_test::fingerprint(&row.name),"path":path_id(&row.path),"line":row.line})).collect::<Vec<_>>(),
             "packages":index.packages.iter().take(64).map(|name|crate::desktop_test::fingerprint(name)).collect::<Vec<_>>(),
-            "labels":reference_rows(&index.tags),"references":reference_rows(&index.references),
+            "labels":label_rows,"references":reference_rows(&index.references),
             "subfiles":index.subfiles.iter().take(64).map(|path|path_id(path)).collect::<Vec<_>>(),
             "warning":index.warning().map(crate::desktop_test::fingerprint)
         });
@@ -572,16 +589,26 @@ impl EditorApp {
         interaction["native_hover_window"] =
             serde_json::json!(eframe::window_host::window(context, hover_viewport).is_some());
         let hover_geometry_id = tooltip_geometry_id(context);
-        interaction["hover_tooltip_rect"] = context
-            .data(|data| data.get_temp::<TooltipGeometry>(hover_geometry_id))
-            .map_or(serde_json::Value::Null, |geometry| {
-                serde_json::json!([
-                    geometry.card.min.x,
-                    geometry.card.min.y,
-                    geometry.card.width(),
-                    geometry.card.height()
-                ])
-            });
+        let hover_geometry =
+            context.data(|data| data.get_temp::<TooltipGeometry>(hover_geometry_id));
+        let rect_json =
+            |rect: Rect| serde_json::json!([rect.min.x, rect.min.y, rect.width(), rect.height()]);
+        interaction["hover_tooltip_rect"] = hover_geometry
+            .map(|geometry| rect_json(geometry.card))
+            .into();
+        interaction["hover_tooltip_origin"] = hover_geometry
+            .map(|geometry| rect_json(geometry.origin))
+            .into();
+        let hover_tooltip =
+            context.data(|data| data.get_temp::<HoverTooltipOverlay>(hover_tooltip_id));
+        interaction["hover_tooltip_kind"] = hover_tooltip
+            .as_ref()
+            .map(|tooltip| format!("{:?}", tooltip.kind))
+            .into();
+        interaction["hover_tooltip_fingerprint"] = hover_tooltip
+            .as_ref()
+            .map(|tooltip| crate::desktop_test::fingerprint(&tooltip.detail))
+            .into();
 
         interaction["source_reveal"] = reveal::editor_observation(context)
             .map(|state| serde_json::json!({

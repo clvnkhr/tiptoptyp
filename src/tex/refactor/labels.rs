@@ -511,10 +511,10 @@ pub(crate) fn convert_reference(
             .or_insert((tag.tex_kind, true));
     }
     let mut candidates = compiled.keys().filter(|&key| {
-        let Some(label) = compiled.get(key) else {
+        let (source_kind, unique) = source_kinds.get(key).copied().unwrap_or((None, true));
+        let Some(label) = compiled.displayed(key, source_kind, project.tex_mathtools) else {
             return false;
         };
-        let (source_kind, unique) = source_kinds.get(key).copied().unwrap_or((None, true));
         unique
             && literal_key(key)
             && label.number == number

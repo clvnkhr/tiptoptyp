@@ -1,7 +1,7 @@
 """Native TeX journeys; fixtures are real files and tools are never mocked."""
 from desktop_ui_tex_editor_features import TexEditorFeaturesJourneys
 
-TEX_JOURNEYS = ("tex_editing", "tex_backslash_closers", "tex_intelligence", "tex_save", "tex_preview_scroll", "harper_math_prose", "harper_settings")
+TEX_JOURNEYS = ("tex_editing", "tex_backslash_closers", "tex_intelligence", "tex_reference_hover", "tex_save", "tex_preview_scroll", "harper_math_prose", "harper_settings")
 TEX_SOURCE = "\\documentclass{article}\n\\begin{document}\nA sample with $\\alpha + \\alpha$.\n\\end{document}\n"
 
 
@@ -1152,6 +1152,108 @@ class TexJourneys(TexEditorFeaturesJourneys):
         self.tex_settings([('"english_grammar": true', '"english_grammar": false'),
                            ('"auto_save": false', '"auto_save": true'),
                            ('"build_enabled": false', '"build_enabled": true')])
+
+    def tex_reference_hover(self):
+        """Exercise actual Mathtools numbering and native TeX tooltip placement."""
+        from desktop_ui_journeys import fingerprint
+
+        before = self.snapshot()["document"]
+        main = self.directory / "reference-hover.tex"
+        child = self.directory / "reference-target.tex"
+        source = r"""% !TEX program = pdflatex
+\documentclass{article}
+\usepackage{mathtools,hyperref}
+\mathtoolsset{showonlyrefs}
+\numberwithin{equation}{section}
+\begin{document}
+\section{Numbers}
+\label{sec:numbers}
+$\Gamma$.
+\eqref{eq:visible}.
+\ref{eq:hidden}.
+\input{reference-target}
+\end{document}
+"""
+        visible = r"""\begin{equation}
+  \label{eq:visible}
+  a = 42
+\end{equation}"""
+        hidden = r"""\begin{equation}
+  \label{eq:hidden}
+  b = 20
+\end{equation}"""
+        main.write_text(source)
+        child.write_text(visible + "\n" + hidden + "\n")
+        self.open_native_file(main)
+        self.key(35, "cmd+alt")
+        self.key(20)
+        numbers = {fingerprint(key): value for key, value in (
+            ("eq:visible", fingerprint("1.1")), ("eq:hidden", None),
+            ("sec:numbers", fingerprint("1")),
+        )}
+        fixture = self.wait("numbered and hidden TeX labels follow a real pdfLaTeX build", lambda d:
+                  d["path"] == str(main) and d["preview_path"] == str(main)
+                  and (d["tex_magic"] or {}).get("engine") == "pdfLaTeX"
+                  and d["preview_backend"] == "PDFium" and d["preview_pdfium_ready"]
+                  and not d["compile_indicator_spinning"] and not d["project_index"]["pending"]
+                  and {row["name"]: row["number"] for row in d["project_index"]["labels"]} == numbers,
+                  timeout=60)["document"]
+        if not self.snapshot()["document"]["explorer_visible"]:
+            self.key(18)
+            self.wait("Explorer opens for the Labels panel", lambda d: d["explorer_visible"])
+        previous = self.snapshot()["document"]["explorer_maximized"]
+        if previous not in (None, "Labels"):
+            self.click("explorer.maximize." + previous)
+        if previous != "Labels":
+            self.click("explorer.maximize.Labels")
+        self.wait("Labels panel contains the compiled equations", lambda d: d["explorer_maximized"] == "Labels")
+        for key in ("eq:visible", "eq:hidden"):
+            self.wait_target("explorer.labels." + fingerprint(key))
+        self.click("explorer.maximize.Labels")
+        self.key(19)
+        self.wait("Source is visible for native pointer hovers", lambda d: d["view_mode"] == "Code")
+
+        def hover_at(token):
+            self.tex_editor_caret(source, source.index(token) + 2)
+            self.wait_target("editor.caret")
+            point = self.snapshot()["targets"]["editor.caret"]
+            self.native("move", point["x"], point["y"])
+            return point
+
+        self.wait("TexLab serves its symbol tooltip", lambda d: d["texlab_ready"], timeout=30)
+        point = hover_at(r"\Gamma")
+        compact = self.wait("Gamma opens a native compact symbol tooltip", lambda d:
+                            d["native_hover_window"] and d["hover_tooltip_kind"] == "CompactSymbol"
+                            and d["hover_tooltip_rect"] and d["hover_tooltip_origin"], timeout=15)["document"]
+        _, y, _, height = compact["hover_tooltip_rect"]
+        _, origin_y, _, origin_height = compact["hover_tooltip_origin"]
+        if not (0 < height < 32 and abs(y - (origin_y + origin_height)) <= 4):
+            raise AssertionError("The symbol card is tall or separated from the hovered token")
+        if self.capture_review:
+            x, y, width, height = compact["hover_tooltip_rect"]
+            pointer_x, pointer_y = compact["pointer"]
+            self.native("click", x + width / 2 + point["x"] - pointer_x,
+                        y + height / 2 + point["y"] - pointer_y)
+            self.capture_viewport("diagnostic")
+            self.focus_document_window()
+
+        for command, excerpt, line in [(r"\eqref", visible, 2), (r"\ref", hidden, 6)]:
+            payload = f"`{child.name}:{line}`\n\n```tex\n{excerpt}\n```"
+            hover_at(command)
+            self.wait("TeX reference opens the matching included source in a native tooltip", lambda d:
+                      d["native_hover_window"] and d["hover_tooltip_kind"] == "Markdown"
+                      and d["hover_tooltip_fingerprint"] == fingerprint(payload), timeout=15)
+        self.record("tex.reference_hover", compact_symbol=True, included_source=True,
+                    hidden_equation_number=True)
+        self.restore_partial_fixture_tabs(before, [fixture["active_tab_id"]])
+        if before["explorer_visible"]:
+            if previous:
+                self.click("explorer.maximize." + previous)
+        else:
+            self.key(18)
+            self.wait("Reference hover journey restores Explorer visibility", lambda d: not d["explorer_visible"])
+        self.key({"Code": 19, "Split": 20, "Preview": 21}[before["view_mode"]])
+        self.wait("Reference hover journey restores the original layout", lambda d: d["view_mode"] == before["view_mode"])
 
     def save_to_fixture(self, destination):
         """Native Save panels choose their own directory; never assume the cwd."""

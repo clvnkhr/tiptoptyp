@@ -666,6 +666,19 @@ impl EditorDerivedData {
     /// Hover at an editor insertion position, using the actual syntax leaf.
     /// In math `_`/`-` separate expressions; in code they can belong to an
     /// identifier. A context-free word scan sends requests for the wrong leaf.
+    pub(crate) fn tex_reference_at(
+        &mut self,
+        character: usize,
+    ) -> Option<(Range<usize>, Arc<str>)> {
+        self.prepare_tex_targets();
+        let reference = self
+            .tex_targets
+            .reference_at(self.char_to_byte(character))?;
+        let range =
+            self.byte_to_char(reference.bytes.start)..self.byte_to_char(reference.bytes.end);
+        Some((range, reference.key.clone()))
+    }
+
     pub(crate) fn hover_token_range(&mut self, character: usize) -> Option<Range<usize>> {
         let key = self.source_key?;
         if self.hover_query == Some((key, character)) {

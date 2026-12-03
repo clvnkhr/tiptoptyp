@@ -11,6 +11,7 @@ pub(super) enum LocalDependency {
 
 pub(super) fn visit(
     path: &Path,
+    root: &Path,
     source: &str,
     index: &mut ProjectIndex,
     packages: &mut BTreeSet<String>,
@@ -51,6 +52,12 @@ pub(super) fn visit(
                     continue;
                 }
                 let starred = scan.star();
+                if name == "mathtoolsset" {
+                    if let Some(options) = scan.group(b'{') {
+                        index.tex_mathtools.observe(&options);
+                    }
+                    continue;
+                }
                 if name == "begin" {
                     if let Some(environment) = scan.group(b'{') {
                         if matches!(
@@ -78,8 +85,14 @@ pub(super) fn visit(
                         let kind = theorem_kinds
                             .get(environment.trim())
                             .copied()
-                            .unwrap_or_else(|| LabelKind::environment(environment.trim()));
-                        environments.push((environment, kind, counter));
+                            .unwrap_or_else(|| {
+                                let name = environment.trim();
+                                LabelKind::environment(name).or_else(|| {
+                                    LabelKind::environment(name.strip_suffix('*')?)
+                                        .filter(|kind| *kind == LabelKind::Equation)
+                                })
+                            });
+                        environments.push((environment, kind, counter, start));
                         counter = kind
                             .filter(|kind| !matches!(kind, LabelKind::Figure | LabelKind::Table));
                     }
@@ -89,8 +102,8 @@ pub(super) fn visit(
                     if let Some(environment) = scan.group(b'{')
                         && environments
                             .last()
-                            .is_some_and(|(open, _, _)| open.trim() == environment.trim())
-                        && let Some((_, _, saved_counter)) = environments.pop()
+                            .is_some_and(|(open, _, _, _)| open.trim() == environment.trim())
+                        && let Some((_, _, saved_counter, _)) = environments.pop()
                     {
                         counter = saved_counter;
                     }
@@ -118,7 +131,7 @@ pub(super) fn visit(
                             .group(b'{')
                             .and_then(|kind| LabelKind::environment(kind.trim()));
                     } else {
-                        counter = environments.iter().rev().find_map(|(_, kind, _)| *kind);
+                        counter = environments.iter().rev().find_map(|(_, kind, _, _)| *kind);
                     }
                     counter = counter.filter(|kind| {
                         !starred && matches!(kind, LabelKind::Figure | LabelKind::Table)
@@ -325,6 +338,22 @@ pub(super) fn visit(
                                 label: label.into(),
                                 tex_kind: if name == "label" { counter } else { None },
                             });
+                            if name == "label" {
+                                let container = environments
+                                    .iter()
+                                    .rev()
+                                    .find(|(_, kind, _, _)| kind.is_some())
+                                    .map(|(name, _, _, start)| (name.trim(), *start));
+                                record_label_preview(
+                                    &mut index.tex_label_previews,
+                                    label,
+                                    path.strip_prefix(root).unwrap_or(path),
+                                    &lines,
+                                    source,
+                                    start,
+                                    container,
+                                );
+                            }
                         }
                     }
                 } else if matches!(name, "input" | "include" | "subfile" | "subfileinclude") {
@@ -362,6 +391,57 @@ pub(super) fn visit(
         }
     }
     !scan.aborted
+}
+
+fn record_label_preview(
+    previews: &mut BTreeMap<String, Option<Arc<str>>>,
+    key: &str,
+    path: &Path,
+    lines: &LineIndex,
+    source: &str,
+    at: usize,
+    environment: Option<(&str, usize)>,
+) {
+    const MAX_PREVIEWS: usize = 4096;
+    const MAX_EXCERPT_BYTES: usize = 2048;
+    if let Some(previous) = previews.get_mut(key) {
+        // Multiple definitions are ambiguous. Never attach one arbitrarily.
+        *previous = None;
+        return;
+    }
+    if previews.len() >= MAX_PREVIEWS || !crate::tex::labels::literal_key(key) {
+        return;
+    }
+    let line = lines.line_at(at);
+    let above = lines.starts[line.saturating_sub(4)];
+    let start = environment.map_or(above, |(_, start)| start.max(above));
+    let start = source.floor_char_boundary(start.max(at.saturating_sub(MAX_EXCERPT_BYTES / 2)));
+    let below = lines.starts.get(line + 5).copied().unwrap_or(source.len());
+    let end_limit = source.floor_char_boundary(below.min(start + MAX_EXCERPT_BYTES));
+    let end = environment.map_or(end_limit, |(name, _)| {
+        let closing = format!("\\end{{{name}}}");
+        source[at..end_limit]
+            .find(&closing)
+            .map_or(end_limit, |found| at + found + closing.len())
+    });
+    let excerpt = source[start..end].trim();
+    // A source excerpt may itself contain Markdown fences. Choose a longer
+    // one so its contents remain TeX code, including any apparent links.
+    let delimiter = "`".repeat(
+        excerpt
+            .split(|ch| ch != '`')
+            .map(str::len)
+            .max()
+            .unwrap_or(0)
+            .max(2)
+            + 1,
+    );
+    let path = path
+        .to_string_lossy()
+        .replace('`', "ˋ")
+        .replace(char::is_control, " ");
+    let detail = format!("`{path}:{line}`\n\n{delimiter}tex\n{excerpt}\n{delimiter}");
+    previews.insert(key.into(), Some(detail.into()));
 }
 
 fn literal_name(value: &str) -> bool {

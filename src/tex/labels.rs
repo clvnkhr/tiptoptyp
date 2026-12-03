@@ -1,5 +1,5 @@
 //! Literal LaTeX label kinds, editable prefixes, and compiler-assigned values.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -157,18 +157,21 @@ impl Prefixes {
 pub(crate) struct AuxLabel<'a> {
     number: Option<&'a str>,
     kind: Option<Kind>,
+    manual_tag: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CompiledLabel {
     pub(crate) number: String,
     pub(crate) kind: Option<Kind>,
+    manual_tag: bool,
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct CompiledLabels {
     // A repeated key is ambiguous even when a compiler proceeded with one value.
     values: BTreeMap<String, Option<CompiledLabel>>,
+    mathtools_references: BTreeSet<String>,
 }
 
 impl CompiledLabels {
@@ -180,12 +183,35 @@ impl CompiledLabels {
                 label.number.map(|number| CompiledLabel {
                     number: number.into(),
                     kind: label.kind,
+                    manual_tag: label.manual_tag,
                 })
             });
     }
 
+    pub(crate) fn record_mathtools_reference(&mut self, key: &str) {
+        self.mathtools_references.insert(key.into());
+    }
+
     pub(crate) fn get(&self, key: &str) -> Option<&CompiledLabel> {
         self.values.get(key)?.as_ref()
+    }
+
+    pub(crate) fn displayed(
+        &self,
+        key: &str,
+        source_kind: Option<Kind>,
+        mathtools: MathtoolsOptions,
+    ) -> Option<&CompiledLabel> {
+        let label = self.get(key)?;
+        // An equation that mathtools hides can still write a newlabel record
+        // containing an inherited section or equation number. The package's
+        // own reference marker proves that the label was selected for display.
+        let hidden = mathtools.only_references == Switch::On
+            && source_kind.or(label.kind) == Some(Kind::Equation)
+            && !self.mathtools_references.contains(key)
+            && !(label.manual_tag
+                && matches!(mathtools.manual_tags, Switch::On | Switch::Ambiguous));
+        (!hidden).then_some(label)
     }
 
     pub(crate) fn keys(&self) -> impl Iterator<Item = &str> {
@@ -199,7 +225,50 @@ impl CompiledLabels {
 
 pub(crate) enum AuxRecord<'a> {
     Label(&'a str, AuxLabel<'a>),
+    MathtoolsReference(&'a str),
     Input(&'a str),
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+enum Switch {
+    #[default]
+    Unspecified,
+    On,
+    Off,
+    Ambiguous,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct MathtoolsOptions {
+    only_references: Switch,
+    manual_tags: Switch,
+}
+
+impl MathtoolsOptions {
+    pub(crate) fn observe(&mut self, options: &str) {
+        for option in options.split(',') {
+            let (name, value) = option.split_once('=').unwrap_or((option, "true"));
+            let switch = match name.trim() {
+                "showonlyrefs" => &mut self.only_references,
+                "showmanualtags" => &mut self.manual_tags,
+                _ => continue,
+            };
+            let value = value.trim();
+            let value = group(value)
+                .filter(|(_, rest)| rest.trim().is_empty())
+                .map_or(value, |(body, _)| body.trim());
+            let value = match value {
+                "true" => Switch::On,
+                "false" => Switch::Off,
+                _ => Switch::Ambiguous,
+            };
+            *switch = match *switch {
+                Switch::Unspecified => value,
+                known if known == value => known,
+                _ => Switch::Ambiguous,
+            };
+        }
+    }
 }
 
 fn group(source: &str) -> Option<(&str, &str)> {
@@ -239,6 +308,11 @@ pub(crate) fn aux_record(line: &str) -> Option<AuxRecord<'_>> {
         let (path, _) = group(rest)?;
         return Some(AuxRecord::Input(path));
     }
+    if let Some(rest) = line.strip_prefix(r"\MT@newlabel") {
+        let (key, rest) = group(rest)?;
+        return (literal_key(key) && rest.trim().is_empty())
+            .then_some(AuxRecord::MathtoolsReference(key));
+    }
     let (key, fields) = group(line.strip_prefix(r"\newlabel")?)?;
     if !literal_key(key) || key.ends_with("@cref") {
         return None;
@@ -246,6 +320,9 @@ pub(crate) fn aux_record(line: &str) -> Option<AuxRecord<'_>> {
     let (fields, _) = group(fields)?;
     let (number, rest) = group(fields)?;
     let number = number.trim().trim_end_matches(r"\relax").trim_end();
+    // AMS writes a literal manual tag as a nested group (for example {{P}}).
+    let manual = group(number).filter(|(_, rest)| rest.trim().is_empty());
+    let number = manual.map_or(number, |(number, _)| number.trim());
     let number = (!number.is_empty()
         && number.len() <= 128
         && !number
@@ -257,7 +334,14 @@ pub(crate) fn aux_record(line: &str) -> Option<AuxRecord<'_>> {
         .and_then(|(_, rest)| group(rest))
         .and_then(|(anchor, _)| anchor.split_once('.'))
         .and_then(|(name, _)| Kind::heading(name).or_else(|| Kind::environment(name)));
-    Some(AuxRecord::Label(key, AuxLabel { number, kind }))
+    Some(AuxRecord::Label(
+        key,
+        AuxLabel {
+            number,
+            kind,
+            manual_tag: manual.is_some(),
+        },
+    ))
 }
 
 #[cfg(test)]
@@ -286,9 +370,66 @@ mod tests {
         assert!(labels.get("macro").is_none());
         let (key, label) = match aux_record(r"\newlabel{thm:point}{{4}{3}}").unwrap() {
             AuxRecord::Label(key, label) => (key, label),
-            AuxRecord::Input(_) => panic!("expected a label"),
+            _ => panic!("expected a label"),
         };
         labels.record(key, label);
         assert!(labels.get("thm:point").is_none());
+    }
+
+    #[test]
+    fn showonlyrefs_excludes_inherited_values_without_claiming_non_equation_labels() {
+        let mut labels = CompiledLabels::default();
+        for line in [
+            r"\newlabel{custom-unused}{{1}{1}{Reference test}{section.1}{}}",
+            r"\newlabel{plain-ref}{{1}{1}{Reference test}{equation.1.1}{}}",
+            r"\newlabel{equation-used}{{1.1}{1}{Reference test}{equation.1.1}{}}",
+            r"\newlabel{theorem-unused}{{1.1}{1}{}{theorem.1.1}{}}",
+            r"\newlabel{manual-unused}{{{P}}{1}{}{equation.1.1}{}}",
+            r"\MT@newlabel{equation-used}",
+        ] {
+            match aux_record(line).unwrap() {
+                AuxRecord::Label(key, label) => labels.record(key, label),
+                AuxRecord::MathtoolsReference(key) => labels.record_mathtools_reference(key),
+                AuxRecord::Input(_) => unreachable!(),
+            }
+        }
+        let mut options = MathtoolsOptions::default();
+        assert!(
+            labels
+                .displayed("custom-unused", Some(Kind::Equation), options)
+                .is_some()
+        );
+        options.observe("showonlyrefs = {true}");
+        for key in ["custom-unused", "plain-ref", "manual-unused"] {
+            assert!(
+                labels
+                    .displayed(key, Some(Kind::Equation), options)
+                    .is_none()
+            );
+        }
+        assert_eq!(
+            labels
+                .displayed("equation-used", Some(Kind::Equation), options)
+                .unwrap()
+                .number,
+            "1.1"
+        );
+        assert!(
+            labels
+                .displayed("theorem-unused", Some(Kind::Theorem), options)
+                .is_some()
+        );
+        options.observe("showmanualtags");
+        assert_eq!(
+            labels
+                .displayed("manual-unused", Some(Kind::Equation), options)
+                .unwrap()
+                .number,
+            "P"
+        );
+        assert!(
+            labels.keys().any(|key| key == "custom-unused"),
+            "hidden keys remain reserved"
+        );
     }
 }

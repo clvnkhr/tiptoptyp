@@ -6193,6 +6193,21 @@ fn tooltip_bridge_ends_at_the_bottom_edge_of_a_lower_card() {
 }
 
 #[test]
+fn tex_glyph_hover_uses_a_close_anchor_and_single_line_padding() {
+    let origin = Rect::from_min_size(Pos2::new(200.0, 100.0), Vec2::new(32.0, 20.0));
+    let kind = tooltips::tex_hover_kind("Γ\n");
+    assert_eq!(kind, TooltipKind::CompactSymbol);
+    assert_eq!(
+        tooltips::tex_hover_kind("Greek capital letter Gamma"),
+        TooltipKind::Markdown
+    );
+    let frame = tooltips::tooltip_frame_for(&egui::Style::default(), kind);
+    assert!(frame.total_margin().sum().y <= 8.0);
+    let anchor = tooltips::semantic_hover_anchor(origin, kind);
+    assert_eq!(anchor, origin.left_bottom() + Vec2::new(0.0, 2.0));
+}
+
+#[test]
 fn tooltip_bridge_converts_child_position_to_root_coordinates() {
     let root = Rect::from_min_size(Pos2::new(100.0, 50.0), Vec2::new(800.0, 600.0));
     let origin = Rect::from_min_size(Pos2::new(320.0, 130.0), Vec2::new(40.0, 14.0));

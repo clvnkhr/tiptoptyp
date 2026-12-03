@@ -87,6 +87,8 @@ pub struct ProjectIndex {
     pub packages: Vec<String>,
     pub tags: Vec<ReferenceEntry>,
     pub references: Vec<ReferenceEntry>,
+    pub(crate) tex_mathtools: crate::tex::labels::MathtoolsOptions,
+    pub(crate) tex_label_previews: BTreeMap<String, Option<Arc<str>>>,
     pub(crate) tag_references: Option<Arc<HashMap<String, Vec<usize>>>>,
     /// Import/include expressions which require Typst evaluation. The indexer
     /// deliberately reports rather than follows them.
@@ -95,6 +97,10 @@ pub struct ProjectIndex {
 }
 
 impl ProjectIndex {
+    pub(crate) fn tex_label_preview(&self, key: &str) -> Option<&Arc<str>> {
+        self.tex_label_previews.get(key)?.as_ref()
+    }
+
     pub(crate) fn reference_indexes_for_tag(&self, tag: &str) -> &[usize] {
         self.tag_references
             .as_ref()
@@ -295,6 +301,7 @@ pub(crate) fn analyze_project_cancellable(
                 .unwrap_or_else(|| tex_base.clone());
             tex::visit(
                 &path,
+                &root,
                 &source,
                 &mut index,
                 &mut packages,

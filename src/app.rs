@@ -9336,12 +9336,18 @@ impl EditorApp {
                 .and_then(EditorHoverState::detail),
         ) {
             let tooltip_id = native_hover_tooltip_id(ui.ctx());
+            let origin = rect.expand(theme::SPACE.tight);
+            let kind = if self.document().kind() == DocumentKind::Tex {
+                tooltips::tex_hover_kind(detail)
+            } else {
+                tooltips::TooltipKind::Markdown
+            };
             let tooltip = HoverTooltipOverlay {
-                origin: rect.expand(theme::SPACE.tight),
-                anchor: rect.left_bottom() + egui::vec2(0.0, METRICS.editor.tooltip_gap),
+                origin,
+                anchor: tooltips::semantic_hover_anchor(origin, kind),
                 detail: detail.clone(),
                 opacity,
-                kind: crate::app::tooltips::TooltipKind::Markdown,
+                kind,
             };
             // Semantic hover results use the same native viewport as toolbar
             // and diagnostic tooltips. Route them through the same handoff

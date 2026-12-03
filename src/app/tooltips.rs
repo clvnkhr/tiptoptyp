@@ -39,6 +39,36 @@ pub(super) enum TooltipKind {
     Markdown,
     Monospace,
     GitDiff,
+    CompactSymbol,
+}
+
+pub(super) fn tex_hover_kind(detail: &str) -> TooltipKind {
+    let mut glyphs = detail.trim().chars();
+    if glyphs.next().is_some_and(|glyph| !glyph.is_control()) && glyphs.next().is_none() {
+        TooltipKind::CompactSymbol
+    } else {
+        TooltipKind::Markdown
+    }
+}
+
+pub(super) fn semantic_hover_anchor(origin: Rect, kind: TooltipKind) -> Pos2 {
+    let gap = if kind == TooltipKind::CompactSymbol {
+        theme::SPACE.tight
+    } else {
+        METRICS.editor.tooltip_gap - theme::SPACE.tight
+    };
+    origin.left_bottom() + egui::vec2(0.0, gap)
+}
+
+pub(super) fn tooltip_frame_for(style: &egui::Style, kind: TooltipKind) -> egui::Frame {
+    if kind == TooltipKind::CompactSymbol {
+        theme::popup_card_frame(style)
+            .inner_margin(egui::Margin::symmetric(6, 3))
+            .outer_margin(egui::Margin::ZERO)
+            .corner_radius(theme::RADIUS.row)
+    } else {
+        theme::tooltip_card_frame(style)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -1104,7 +1134,7 @@ pub(super) fn show_native_tooltip_card(
     };
     let theme = context.theme();
     let style = context.style_of(theme);
-    let tooltip_frame = theme::tooltip_card_frame(&style);
+    let tooltip_frame = tooltip_frame_for(&style, kind);
     let frame_margin = tooltip_frame.total_margin().sum();
     let preview_end = tooltip_preview_end(&detail);
     let preview = &detail[..preview_end];
@@ -1148,6 +1178,16 @@ pub(super) fn show_native_tooltip_card(
             });
             size
         }
+    } else if kind == TooltipKind::CompactSymbol {
+        context.fonts_mut(|fonts| {
+            fonts
+                .layout_no_wrap(
+                    detail.trim().to_owned(),
+                    egui::TextStyle::Body.resolve(&style),
+                    style.visuals.text_color(),
+                )
+                .size()
+        })
     } else if kind == TooltipKind::Monospace {
         context.fonts_mut(|fonts| {
             fonts
@@ -1281,6 +1321,8 @@ pub(super) fn show_native_tooltip_card(
                     egui::ScrollArea::vertical().show(ui, |ui| {
                         crate::git::editor::view::show_hover_diff(ui, &detail);
                     });
+                } else if kind == TooltipKind::CompactSymbol {
+                    ui.add(egui::Label::new(detail.trim()).selectable(true));
                 } else if kind == TooltipKind::Monospace {
                     egui::ScrollArea::vertical().show(ui, |ui| {
                         ui.add(

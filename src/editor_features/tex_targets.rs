@@ -2,6 +2,7 @@
 use std::{
     ops::Range,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use super::{AssetCallKind, PreviewAssetKind};
@@ -11,11 +12,17 @@ use crate::delimiters::TexDelimiterIndex;
 pub(crate) struct Index {
     links: Vec<Link>,
     assets: Vec<Asset>,
+    references: Vec<Reference>,
 }
 
 struct Link {
     bytes: Range<usize>,
     target: String,
+}
+
+pub(crate) struct Reference {
+    pub(crate) bytes: Range<usize>,
+    pub(crate) key: Arc<str>,
 }
 
 pub(crate) struct Asset {
@@ -44,7 +51,11 @@ impl Index {
                 continue;
             }
             let name = &source[name_start..at];
-            if !matches!(name, "url" | "href" | "includegraphics" | "includepdf") {
+            let reference = matches!(
+                name,
+                "ref" | "eqref" | "refeq" | "autoref" | "pageref" | "nameref"
+            );
+            if !reference && !matches!(name, "url" | "href" | "includegraphics" | "includepdf") {
                 continue;
             }
             let mut next = at;
@@ -52,7 +63,7 @@ impl Index {
                 next += 1;
             }
             next = trivia(source, next, syntax);
-            if source.as_bytes().get(next) == Some(&b'[') {
+            if !reference && source.as_bytes().get(next) == Some(&b'[') {
                 let Some((_, end)) = group(source, next, b'[', syntax) else {
                     continue;
                 };
@@ -61,6 +72,16 @@ impl Index {
             let Some((value_bytes, end)) = group(source, next, b'{', syntax) else {
                 continue;
             };
+            if reference {
+                let key = source[value_bytes].trim();
+                if crate::tex::labels::literal_key(key) {
+                    result.references.push(Reference {
+                        bytes: start..end,
+                        key: key.into(),
+                    });
+                }
+                continue;
+            }
             let Some(value) = literal(&source[value_bytes.clone()], name) else {
                 continue;
             };
@@ -111,6 +132,15 @@ impl Index {
                 .checked_sub(1)?,
         )?;
         row.call_bytes.contains(&byte).then_some(row)
+    }
+
+    pub(crate) fn reference_at(&self, byte: usize) -> Option<&Reference> {
+        let reference = self.references.get(
+            self.references
+                .partition_point(|reference| reference.bytes.start <= byte)
+                .checked_sub(1)?,
+        )?;
+        reference.bytes.contains(&byte).then_some(reference)
     }
 }
 
@@ -226,6 +256,26 @@ fn literal(source: &str, command: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn references_cover_the_literal_command_and_key_across_trivia() {
+        let source = "α \\eqref{eq:energy}; \\ref* % gap\n {sec:result}\n% \\ref{ignored}\n\\verb|\\ref{verbatim}|\n\\ref{\\built}";
+        let index = Index::new(source, &TexDelimiterIndex::new(source));
+        let reference = index.reference_at(source.find("eqref").unwrap()).unwrap();
+        assert_eq!(&source[reference.bytes.clone()], "\\eqref{eq:energy}");
+        assert_eq!(&*reference.key, "eq:energy");
+        assert_eq!(
+            &*index
+                .reference_at(source.find("sec:result").unwrap())
+                .unwrap()
+                .key,
+            "sec:result"
+        );
+        for ignored in ["ignored", "verbatim", "built"] {
+            assert!(index.reference_at(source.find(ignored).unwrap()).is_none());
+        }
+        assert!(index.reference_at(source.find(';').unwrap()).is_none());
+    }
 
     #[test]
     fn tex_links_resolve_literal_targets_and_ignore_comments_macros_and_verbatim() {

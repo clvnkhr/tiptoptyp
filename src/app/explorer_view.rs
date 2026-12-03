@@ -1760,7 +1760,9 @@ pub(super) fn show_project_index_section(
         ExplorerSection::Tags => {
             for tag in &index.tags {
                 let number = tex_labels
-                    .and_then(|labels| labels.get(&tag.label))
+                    .and_then(|labels| {
+                        labels.displayed(&tag.label, tag.tex_kind, index.tex_mathtools)
+                    })
                     .map(|label| label.number.as_str());
                 if !reference_entry_matches_query(tag, query)
                     && !number.is_some_and(|number| explorer_text_matches_query(number, query))
@@ -1806,13 +1808,22 @@ pub(super) fn show_project_index_section(
                     }
                     let line;
                     let detail = match number {
-                        Some(number) => number,
+                        Some(number) => Some(number),
+                        None if project_kind == crate::document::DocumentKind::Tex => None,
                         None => {
                             line = tag.line.to_string();
-                            &line
+                            Some(line.as_str())
                         }
                     };
-                    let response = explorer_index_row(ui, &tag.label, Some(detail), 0.0);
+                    let response = explorer_index_row(ui, &tag.label, detail, 0.0);
+                    #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+                    crate::desktop_test::observe(
+                        &format!(
+                            "explorer.labels.{}",
+                            crate::desktop_test::fingerprint(&tag.label)
+                        ),
+                        &response,
+                    );
                     outcome.focused |= response.has_focus();
                     if native_hover_text(response, location).clicked() {
                         outcome.target = Some((tag.path.clone(), tag.line));
@@ -2454,7 +2465,7 @@ mod label_tests {
     use crate::{
         document::DocumentKind,
         project_index::{ProjectIndex, ReferenceEntry},
-        tex::labels::{AuxRecord, CompiledLabels, aux_record},
+        tex::labels::{AuxRecord, CompiledLabels, Kind, aux_record},
     };
     use eframe::egui::Vec2;
     use egui_kittest::{Harness, kittest::Queryable as _};
@@ -2502,5 +2513,47 @@ mod label_tests {
         harness.get_by_label("thm:result").click();
         harness.run();
         assert_eq!(*harness.state(), Some((path, 19)));
+    }
+
+    #[test]
+    fn labels_panel_number_search_skips_mathtools_hidden_equations() {
+        let root = Path::new("/workspace");
+        let mut index = ProjectIndex {
+            tags: ["eq:referenced", "eq:hidden"]
+                .into_iter()
+                .enumerate()
+                .map(|(line, key)| ReferenceEntry {
+                    path: root.join("main.tex"),
+                    line: line + 1,
+                    label: key.into(),
+                    tex_kind: Some(Kind::Equation),
+                })
+                .collect(),
+            ..Default::default()
+        };
+        index.tex_mathtools.observe("showonlyrefs");
+        let mut labels = CompiledLabels::default();
+        for key in ["eq:referenced", "eq:hidden"] {
+            let record = format!(r"\newlabel{{{key}}}{{{{2.1}}{{1}}{{}}{{equation.2.1}}{{}}}}");
+            let Some(AuxRecord::Label(key, label)) = aux_record(&record) else {
+                panic!("fixture should be a label");
+            };
+            labels.record(key, label);
+        }
+        labels.record_mathtools_reference("eq:referenced");
+        let mut harness = Harness::builder().build_ui(|ui| {
+            show_project_index_section(
+                ui,
+                ExplorerSection::Tags,
+                root,
+                &index,
+                DocumentKind::Tex,
+                Some(&labels),
+                "2.1",
+            );
+        });
+        harness.run();
+        assert!(harness.query_by_label("eq:referenced").is_some());
+        assert!(harness.query_by_label("eq:hidden").is_none());
     }
 }

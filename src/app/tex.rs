@@ -3,6 +3,72 @@ use super::*;
 use crate::tex::{Event, Identity, Provider, RequestKind, Snapshot};
 
 impl EditorApp {
+    pub(super) fn update_tex_reference_hover(
+        &mut self,
+        ui: &mut egui::Ui,
+        label: &str,
+        range: Range<usize>,
+        rect: Rect,
+    ) -> bool {
+        let indexed_file = self.current_is_preview_document()
+            || self.document().path().as_ref().is_some_and(|path| {
+                self.project_index.subfiles.contains(path)
+                    || self
+                        .current_tex_build()
+                        .is_some_and(|build| build.entry == *path)
+            });
+        if !indexed_file
+            || self.preview_document_kind() != DocumentKind::Tex
+            || self.project_index_deadline.is_pending()
+            || self.project_index_job.is_running()
+            || self.activity.index_error.is_some()
+        {
+            return false;
+        }
+        let Some(detail) = self.project_index.tex_label_preview(label).cloned() else {
+            return false;
+        };
+        let origin = rect.expand(theme::SPACE.tight);
+        if native_tooltip_handoff_blocks(ui.ctx(), origin) {
+            return true;
+        }
+        self.clear_editor_hover();
+        let key = self.document().key();
+        let response = ui.interact(
+            origin,
+            source_editor_id(ui.ctx()).with((
+                "tex-reference-hover",
+                key.owner,
+                key.epoch,
+                key.revision,
+                range.start,
+                range.end,
+            )),
+            Sense::hover(),
+        );
+        let overlay_id = native_hover_tooltip_id(ui.ctx());
+        let opacity = if self.tooltip_request.is_some() {
+            Some(1.0)
+        } else {
+            hover_opacity(&response, overlay_id.with("semantic-hover-timing"))
+        };
+        if let Some(opacity) = opacity {
+            ui.ctx().data_mut(|data| {
+                data.insert_temp(
+                    overlay_id,
+                    HoverTooltipOverlay {
+                        origin,
+                        anchor: rect.left_bottom(),
+                        detail,
+                        opacity,
+                        kind: crate::app::tooltips::TooltipKind::Markdown,
+                    },
+                )
+            });
+        }
+        true
+    }
+
     pub(crate) fn begin_tex_shutdown(&mut self) {
         self.tex_service.begin_shutdown();
     }

@@ -59,6 +59,35 @@ fn headings_macros_packages_labels_and_reference_lists_are_indexed() {
 }
 
 #[test]
+fn reference_previews_use_the_unique_indexed_definition_and_its_current_source() {
+    let (_, index) = virtual_index(
+        r"\mathtoolsset{showonlyrefs}
+\input{sections/first}
+\input{sections/second}
+\ref{eq:energy}",
+        &[
+            (
+                "sections/first.tex",
+                r"Before the equation.
+\begin{equation}
+  \label{eq:energy}
+  \Gamma = 42
+\end{equation}
+\label{duplicate}
+After the equation.",
+            ),
+            ("sections/second.tex", "\\label{duplicate}\n"),
+        ],
+    );
+    assert_eq!(
+        index.tex_label_preview("eq:energy").unwrap().as_ref(),
+        "`sections/first.tex:3`\n\n```tex\n\\begin{equation}\n  \\label{eq:energy}\n  \\Gamma = 42\n\\end{equation}\n```"
+    );
+    assert!(index.tex_label_preview("duplicate").is_none());
+    assert!(index.tex_label_preview("not-defined").is_none());
+}
+
+#[test]
 fn comments_escaped_commands_literal_text_and_macro_bodies_do_not_execute() {
     let (_, index) = virtual_index(
         r"% \section{Comment}\input{absent}
@@ -245,6 +274,7 @@ fn cancellation_interrupts_large_plain_text_and_balanced_macro_bodies() {
         let mut packages = BTreeSet::new();
         assert!(!visit(
             Path::new("main.tex"),
+            Path::new("."),
             &source,
             &mut index,
             &mut packages,
