@@ -150,7 +150,7 @@ impl EditorApp {
                         auto_pair,
                         auto_pair_input,
                         pair_owner,
-                        settings.auto_pair_delimiters && kind.typesetting_language().is_some(),
+                        settings.auto_pair_delimiters && kind.is_typst_or_tex(),
                         &input.events,
                     )
                     .with_surround(settings.auto_pair_delimiters, &input.events)

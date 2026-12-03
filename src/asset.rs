@@ -375,7 +375,7 @@ fn load_thumbnail(
     match kind {
         DocumentKind::Image => load_image_thumbnail(path, max_dimension, cancelled),
         DocumentKind::Pdf => load_pdf_thumbnail(path, max_dimension, cancelled),
-        DocumentKind::Typst | DocumentKind::Tex | DocumentKind::Text => {
+        DocumentKind::Typst | DocumentKind::Tex | DocumentKind::Markdown | DocumentKind::Text => {
             Err("Only image and PDF files have hover thumbnails".to_owned())
         }
     }
@@ -621,7 +621,10 @@ fn worker_loop(
         let output = match request.kind {
             DocumentKind::Image => image_cache.load(&request.path, request.dark, &cancelled),
             DocumentKind::Pdf => load_pdf(&request.path, cancelled),
-            DocumentKind::Typst | DocumentKind::Tex | DocumentKind::Text => {
+            DocumentKind::Typst
+            | DocumentKind::Tex
+            | DocumentKind::Markdown
+            | DocumentKind::Text => {
                 Err("Only binary preview assets use the asset loader".to_owned())
             }
         };

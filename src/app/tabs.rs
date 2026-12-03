@@ -314,6 +314,13 @@ impl Tabs {
             None => &mut self.empty_record,
         }
     }
+    pub(super) fn invalidate_markdown_pdf_outputs(&mut self) {
+        for record in self.records.values_mut() {
+            if record.document.kind() == DocumentKind::Markdown {
+                record.pdf_output.invalidate();
+            }
+        }
+    }
     pub(super) fn document_mut(&mut self, id: u64) -> Option<&mut DocumentSession> {
         self.index_of(id)?;
         self.records.get_mut(&id).map(|tab| &mut tab.document)
@@ -456,7 +463,7 @@ impl EditorApp {
     ) -> Result<(), ()> {
         for id in self.tabs.ids() {
             let document = self.document_for_tab(id).unwrap();
-            if document.kind().typesetting_language().is_none() {
+            if !document.kind().is_typst_or_tex() {
                 continue;
             }
             let path = document.path().clone().unwrap_or_else(|| {

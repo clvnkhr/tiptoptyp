@@ -5,6 +5,7 @@ use tiptoptyp_core::document::{DocumentKind, TypesettingLanguage};
 pub(crate) enum BuildEngineKind {
     Typst,
     Tex,
+    Markdown,
 }
 
 impl BuildEngineKind {
@@ -12,6 +13,7 @@ impl BuildEngineKind {
         match self {
             Self::Typst => TypesettingLanguage::Typst,
             Self::Tex => TypesettingLanguage::Tex,
+            Self::Markdown => TypesettingLanguage::Markdown,
         }
     }
 }
@@ -30,6 +32,11 @@ pub(crate) struct LanguageSupport {
 }
 
 impl LanguageSupport {
+    pub(crate) fn path_can_build(path: &std::path::Path) -> bool {
+        crate::document::extension_kind(path)
+            .is_some_and(|kind| Self::for_document(kind).build.is_some())
+    }
+
     pub(crate) fn for_document(kind: DocumentKind) -> Self {
         match kind.typesetting_language() {
             Some(TypesettingLanguage::Typst) => Self {
@@ -40,6 +47,11 @@ impl LanguageSupport {
             Some(TypesettingLanguage::Tex) => Self {
                 build: Some(BuildEngineKind::Tex),
                 language_service: Some(LanguageServiceKind::Texlab),
+                interactive_preview: false,
+            },
+            Some(TypesettingLanguage::Markdown) => Self {
+                build: Some(BuildEngineKind::Markdown),
+                language_service: None,
                 interactive_preview: false,
             },
             None => Self {
@@ -96,5 +108,20 @@ mod tests {
         assert_eq!(typst.build, Some(BuildEngineKind::Typst));
         assert_eq!(typst.language_service, Some(LanguageServiceKind::Tinymist));
         assert!(typst.interactive_preview);
+    }
+
+    #[test]
+    fn markdown_builds_pdf_with_no_typesetting_editor_service() {
+        let kind = DocumentKind::Markdown;
+        let support = LanguageSupport::for_document(kind);
+        assert!(kind.is_editable());
+        assert!(!kind.is_typst_or_tex());
+        assert_eq!(
+            kind.typesetting_language(),
+            Some(TypesettingLanguage::Markdown)
+        );
+        assert_eq!(support.build, Some(BuildEngineKind::Markdown));
+        assert_eq!(support.language_service, None);
+        assert!(!support.interactive_preview);
     }
 }

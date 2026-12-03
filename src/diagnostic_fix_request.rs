@@ -70,6 +70,7 @@ impl<'source> Request<'source> {
         let language = match kind {
             DocumentKind::Typst => "Typst",
             DocumentKind::Tex => "LaTeX",
+            DocumentKind::Markdown => "Markdown",
             DocumentKind::Text => "text",
             _ => return Err("This file cannot be edited.".into()),
         };

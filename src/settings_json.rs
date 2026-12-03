@@ -60,6 +60,16 @@ pub(crate) fn validate(settings: &AppSettings) -> Result<(), String> {
     crate::snippets::validate(&settings.snippets).map_err(|error| format!("snippets: {error}"))?;
     crate::tinymist::validate_server_configuration(&settings.tinymist_configuration)
         .map_err(|error| format!("tinymist_configuration: {error}"))?;
+    let preamble = &settings.markdown_preamble;
+    if preamble.trim().is_empty() {
+        return Err("markdown_preamble: define render-markdown(body) in Typst".into());
+    }
+    let syntax = typst_syntax::parse(preamble);
+    if syntax.diagnosis().errors
+        && let Some(error) = syntax.errors_and_warnings().0.first()
+    {
+        return Err(format!("markdown_preamble: {}", error.message));
+    }
     if settings.indentation_guide_character.chars().count() != 1
         || settings
             .indentation_guide_character

@@ -357,7 +357,7 @@ impl EditorApp {
         let gutter_width = editor_gutter_width(line_number_width, git_gutter);
         let dark_mode = ui.visuals().dark_mode;
         let document_kind = self.document().kind();
-        let contexts = if document_kind.typesetting_language().is_some() {
+        let contexts = if document_kind.is_typst_or_tex() {
             self.editor_data.context_regions()
         } else {
             Arc::from([])
@@ -384,8 +384,7 @@ impl EditorApp {
                 (document_kind == DocumentKind::Tex).then(|| PathBuf::from("Untitled.tex"))
             });
         let asset_source_path = document_kind
-            .typesetting_language()
-            .is_some()
+            .is_typst_or_tex()
             .then(|| self.document().path().clone())
             .flatten();
         let asset_workspace_root = asset_source_path
@@ -394,7 +393,7 @@ impl EditorApp {
         let source_preview_trigger = self.settings.source_preview_trigger;
         let preview_jump_enabled = (document_kind.is_typst() && self.interactive_preview_active())
             || (document_kind == DocumentKind::Tex && self.synctex.artifact.is_some());
-        let sticky_context_enabled = document_kind.typesetting_language().is_some()
+        let sticky_context_enabled = document_kind.is_typst_or_tex()
             && (sticky_context_snapshot || self.settings.sticky_context_rows);
         let snapshot_scroll_offset = source_editor_snapshot_scroll_offset(self.snapshot_scene);
         let (search_highlight_matches, selected_search_match) = if self.find_bar.visible {
@@ -422,7 +421,7 @@ impl EditorApp {
         } else {
             (Vec::new(), None)
         };
-        let completion_edit_triggered = document_kind.typesetting_language().is_some()
+        let completion_edit_triggered = document_kind.is_typst_or_tex()
             && ui.input(|input| completion_requested_after_events(&input.events));
         let overleaf_reveal = self.take_overleaf_reveal(ui);
         if let Some(at) = overleaf_reveal {
@@ -489,7 +488,7 @@ impl EditorApp {
             .set_rainbow_brackets(self.settings.rainbow_brackets);
         let indent_spaces = self.settings.indent_spaces;
         let surround_enabled = self.settings.auto_pair_delimiters;
-        let auto_pair_enabled = surround_enabled && document_kind.typesetting_language().is_some();
+        let auto_pair_enabled = surround_enabled && document_kind.is_typst_or_tex();
         let auto_pair_syntax = &mut self.auto_pair_syntax;
         let highlight_local_uses = self.settings.highlight_local_uses
             && matches!(document_kind, DocumentKind::Typst | DocumentKind::Tex);
@@ -931,7 +930,7 @@ impl EditorApp {
                 current_line_slot,
             );
             let mut source_marks = Vec::new();
-            if document_kind.typesetting_language().is_some()
+            if document_kind.is_typst_or_tex()
                 && editor_has_focus
                 && let Some(range) = output.state.cursor.char_range()
                 && range.is_empty()
@@ -1192,7 +1191,7 @@ impl EditorApp {
                             )
                         })
                 });
-            if document_kind.typesetting_language().is_some()
+            if document_kind.is_typst_or_tex()
                 && let Some((char_index, pointer)) = hover_position
             {
                 let asset_target = asset_source_path.as_deref().and_then(|source_path| {
@@ -1274,7 +1273,7 @@ impl EditorApp {
                 }
             }
 
-            if document_kind.typesetting_language().is_some()
+            if document_kind.is_typst_or_tex()
                 && output.response.hovered()
                 && ui.input(|input| input.modifiers.command)
                 && let Some(pointer) = ui.ctx().pointer_hover_pos()
@@ -1312,7 +1311,7 @@ impl EditorApp {
                 );
             }
 
-            let clicked_link = if document_kind.typesetting_language().is_some() {
+            let clicked_link = if document_kind.is_typst_or_tex() {
                 output.response.interact_pointer_pos().and_then(|pointer| {
                     let char_index = output
                         .galley
@@ -1566,7 +1565,7 @@ impl EditorApp {
                 self.report_action(NoticeKind::Success, "Pasted text");
             }
         }
-        if document_kind.typesetting_language().is_some()
+        if document_kind.is_typst_or_tex()
             && let Some(cursor) = table_cursor
         {
             self.editor_data
@@ -2104,10 +2103,10 @@ pub(super) fn editor_context_popup(
     AppPopup::Editor {
         anchor,
         source: character
-            .filter(|_| kind.typesetting_language().is_some())
+            .filter(|_| kind.is_typst_or_tex())
             .map(|char_index| preview_jump::SourceLocation { key, char_index }),
         link: character
-            .filter(|_| kind.typesetting_language().is_some())
+            .filter(|_| kind.is_typst_or_tex())
             .and_then(|character| editor_web_link_at(data, character)),
         table: character
             .and_then(|character| TableTarget::at(source, character, kind))

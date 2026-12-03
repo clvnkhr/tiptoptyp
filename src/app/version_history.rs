@@ -342,15 +342,11 @@ impl EditorApp {
                 return;
             }
         };
-        let engine = match self.document().kind() {
-            DocumentKind::Typst => {
-                Some(self.configured_build_engine(crate::language_support::BuildEngineKind::Typst))
-            }
-            DocumentKind::Tex if self.settings.tex.build_enabled => {
-                Some(self.configured_build_engine(crate::language_support::BuildEngineKind::Tex))
-            }
-            _ => None,
-        };
+        let kind = self.document().kind();
+        let engine = crate::language_support::LanguageSupport::for_document(kind)
+            .build
+            .filter(|_| kind != DocumentKind::Tex || self.settings.tex.build_enabled)
+            .map(|engine| self.configured_build_engine(engine));
         let mut dialog = Dialog::new(
             self.document().key(),
             path,

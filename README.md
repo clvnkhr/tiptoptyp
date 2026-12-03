@@ -12,7 +12,7 @@ platform.
   highlights. Edit snippets as Typst or TeX with linked fields such as
   `{{1:x}}`; each snippet can use its own placeholder delimiters.
 - **Preview:** buffered Tinymist partial rendering for Typst, with full Tinymist
-  and PDFium available in Settings. TeX output and opened PDFs use PDFium.
+  and PDFium available in Settings. TeX, Markdown and opened PDFs use PDFium.
   Navigate between source and preview, search PDFs and choose the previewed
   document independently of the active editor tab.
 - **Check prose:** optional Harper and LTeX+ spelling and grammar checks, with
@@ -122,6 +122,7 @@ for PDF viewing; Poppler is not required.
 | Typst + Tinymist | Buffered partial renderer by default; full renderer selectable | **PDF** button or Compile PDF shortcut |
 | Typst + PDFium | Compiled PDF | Compiler button or Compile PDF shortcut |
 | TeX + PDFium | Compiled PDF | Compiler button or Compile PDF shortcut |
+| Markdown + PDFium | Compiled PDF using Typst | **Markdown** button or Compile PDF shortcut |
 
 Automatic preview updates use private build files. They do **not** mean a PDF
 has been saved beside the source. Explicit compilation saves it there; unsaved
@@ -129,9 +130,13 @@ documents ask for a destination. **Export PDF** chooses another output path.
 The separate PDF button appears only for Typst with Tinymist.
 
 **Settings → Preview** selects the Typst viewer, navigation gestures and smooth
-Tinymist zoom. TeX and opened PDFs always use PDFium. A Tinymist failure does
+Tinymist zoom. TeX, Markdown and opened PDFs always use PDFium. A Tinymist failure does
 not silently switch renderers. macOS and Windows have native Tinymist webviews;
 Linux currently requires the PDFium choice for Typst.
+
+For `.md` and `.markdown` files, edit the page layout, typography and rendering
+under **Settings → Tools → Markdown preamble**.
+[Markdown preamble settings](docs/settings-customization.md#markdown-preamble)
 
 For TeX, **Settings → Tools → TeX tools** groups the compiler, build driver,
 bibliography options, Biber cache clearing and formatter settings:

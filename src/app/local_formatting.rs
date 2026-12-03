@@ -36,7 +36,7 @@ impl EditorApp {
     }
 
     pub(super) fn request_tex_code_block_format(&mut self, context: &egui::Context) {
-        if self.source_edit_blocked() || self.document().kind().typesetting_language().is_none() {
+        if self.source_edit_blocked() || !self.document().kind().is_typst_or_tex() {
             return;
         }
         if !self.tex_tools.tex_fmt.is_available() {

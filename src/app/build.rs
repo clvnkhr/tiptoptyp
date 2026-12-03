@@ -10,11 +10,21 @@ use crate::{
 impl EditorApp {
     pub(super) fn configured_build_engine(&self, engine: BuildEngineKind) -> EngineConfig {
         match engine {
-            BuildEngineKind::Typst => EngineConfig::Typst(TypstOptions {
-                command: self.typst_tool.command.clone().into(),
-                executable: self.typst_tool.program.clone(),
-                font_paths: self.font_catalog.workspace_directories().to_vec(),
-            }),
+            BuildEngineKind::Typst | BuildEngineKind::Markdown => {
+                let typst = TypstOptions {
+                    command: self.typst_tool.command.clone().into(),
+                    executable: self.typst_tool.program.clone(),
+                    font_paths: self.font_catalog.workspace_directories().to_vec(),
+                };
+                if engine == BuildEngineKind::Markdown {
+                    EngineConfig::Markdown {
+                        typst,
+                        preamble: Arc::from(self.settings.markdown_preamble.as_str()),
+                    }
+                } else {
+                    EngineConfig::Typst(typst)
+                }
+            }
             BuildEngineKind::Tex => {
                 let mut options = TexOptions::configured(&self.settings.tex, &self.tex_tools);
                 options.magic = Some(Arc::new(crate::compiler::TexMagicContext {

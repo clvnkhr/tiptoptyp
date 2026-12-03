@@ -196,6 +196,7 @@ impl<C> DocumentSession<C> {
                 match self.kind {
                     DocumentKind::Typst => "Untitled.typ",
                     DocumentKind::Tex => "Untitled.tex",
+                    DocumentKind::Markdown => "Untitled.md",
                     DocumentKind::Text => "Untitled.txt",
                     DocumentKind::Pdf => "Untitled.pdf",
                     DocumentKind::Image => "Untitled image",
@@ -479,16 +480,21 @@ impl<C> Drop for EditTransaction<'_, C> {
 pub enum DocumentKind {
     Typst,
     Tex,
+    Markdown,
     Text,
     Image,
     Pdf,
 }
 impl DocumentKind {
     pub fn is_editable(self) -> bool {
-        matches!(self, Self::Typst | Self::Tex | Self::Text)
+        matches!(self, Self::Typst | Self::Tex | Self::Markdown | Self::Text)
     }
     pub fn is_typst(self) -> bool {
         self == Self::Typst
+    }
+    /// Editor features implemented against the Typst or TeX syntax tree.
+    pub fn is_typst_or_tex(self) -> bool {
+        matches!(self, Self::Typst | Self::Tex)
     }
     pub fn preview_only(self) -> bool {
         !self.is_editable()
@@ -498,6 +504,7 @@ impl DocumentKind {
         match self {
             Self::Typst => Some(TypesettingLanguage::Typst),
             Self::Tex => Some(TypesettingLanguage::Tex),
+            Self::Markdown => Some(TypesettingLanguage::Markdown),
             Self::Text | Self::Image | Self::Pdf => None,
         }
     }
@@ -507,6 +514,7 @@ impl DocumentKind {
 pub enum TypesettingLanguage {
     Typst,
     Tex,
+    Markdown,
 }
 
 impl TypesettingLanguage {
@@ -514,6 +522,7 @@ impl TypesettingLanguage {
         match self {
             Self::Typst => "typ",
             Self::Tex => "tex",
+            Self::Markdown => "md",
         }
     }
 }

@@ -124,7 +124,9 @@ pub(crate) fn build_requirement(
     use crate::tex::settings::{BuildDriver, BuildEngine};
     let available = || ServiceState::Ready("Compiler available".into());
     match document {
-        DocumentKind::Typst => require_tool(typst, "PDF generation", available()),
+        DocumentKind::Typst | DocumentKind::Markdown => {
+            require_tool(typst, "PDF generation", available())
+        }
         DocumentKind::Tex if !tex.build_enabled => {
             ServiceState::Disabled("TeX builds are disabled".into())
         }

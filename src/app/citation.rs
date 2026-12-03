@@ -329,13 +329,12 @@ impl EditorApp {
         if self.source_edit_locked() || self.document_flow_busy() {
             return;
         }
-        let target = (!self.tabs.is_empty()
-            && self.document().kind().typesetting_language().is_some())
-        .then(|| Target {
-            key: self.document().key(),
-            cursor: self.editor_snapshot(context).cursor,
-            kind: self.document().kind(),
-        });
+        let target =
+            (!self.tabs.is_empty() && self.document().kind().is_typst_or_tex()).then(|| Target {
+                key: self.document().key(),
+                cursor: self.editor_snapshot(context).cursor,
+                kind: self.document().kind(),
+            });
         let directory = self
             .document()
             .path()
@@ -405,7 +404,7 @@ impl EditorApp {
         if self.tabs.is_empty()
             || self.document().key() != target.key
             || self.document().kind() != target.kind
-            || self.document().kind().typesetting_language().is_none()
+            || !self.document().kind().is_typst_or_tex()
         {
             return Err(
                 "Citation saved; the document changed, so no citation was inserted.".into(),

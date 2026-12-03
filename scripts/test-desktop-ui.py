@@ -57,6 +57,7 @@ from desktop_ui_texdoc_journeys import TEXDOC_JOURNEYS, texdoc_program
 from desktop_ui_citation_journeys import CITATION_JOURNEYS, CITATION_METADATA, CITATION_EXISTING, CITATION_SOURCE
 from desktop_ui_asset_layout_journeys import ASSET_LAYOUT_JOURNEYS
 from desktop_ui_inactive_preview_journeys import INACTIVE_PREVIEW_JOURNEYS
+from desktop_ui_markdown_journeys import MARKDOWN_JOURNEYS, MarkdownJourneys, prepare_markdown_fixture
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -70,6 +71,7 @@ JOURNEY_NAMES = (
     "partial_preview", "partial_zoom_stress", "partial_cache_edges", "partial_dividers", "controls",
     "settings_search", "editor_preferences", *COMMENT_CONTROLS_JOURNEYS, "typing_particles", "effects_pacing", "background",
     "background_fades", "context_menu", *DIAGNOSTIC_FIX_JOURNEYS, *DIAGNOSTIC_FIX_SETUP_JOURNEYS,
+    *MARKDOWN_JOURNEYS,
 )
 
 
@@ -181,7 +183,7 @@ def observe_failed_interaction(journey, result):
             result.setdefault("failure_observation_errors", {})[command] = str(error)
 
 
-class Journey(EditorJourneys, OverleafFileJourneys, OverleafSessionJourneys, GitSetupJourneys, GitHubJourneys, TexMagicJourneys):
+class Journey(EditorJourneys, OverleafFileJourneys, OverleafSessionJourneys, GitSetupJourneys, GitHubJourneys, TexMagicJourneys, MarkdownJourneys):
     terminal_theme = terminal_theme
 
     def __init__(self, process, driver, directory, evidence):
@@ -1192,14 +1194,17 @@ def main():
                 "CFBundleExecutable": "tiptoptyp", "CFBundleIdentifier": "dev.tiptoptyp.journey." + directory.name,
                 "CFBundleName": "tiptoptyp UI Journey", "CFBundlePackageType": "APPL", "NSHighResolutionCapable": True,
             }))
-            fixture = directory / ("journey.tex" if args.journey == "tex" or args.journey in (*TEX_JOURNEYS, *AUTOFIX_JOURNEYS, *TEX_REFACTOR_JOURNEYS, *LTEX_JOURNEYS) else "journey.typ" if args.journey in ("all", *OVERLEAF_JOURNEYS, *LIQUID_JOURNEYS, *DIAGNOSTIC_FIX_JOURNEYS, *TEXDOC_JOURNEYS, *CITATION_JOURNEYS, *INACTIVE_PREVIEW_JOURNEYS, *IMAGE_JOURNEYS, *NEWEST_JOURNEYS, "partial_preview", "partial_zoom_stress", "partial_cache_edges", "partial_dividers", "preview", "pdf_output", "preview_keyboard", "pdfium_resize", "controls", "file_versions", "tabs", "tab_drag", "dialogs", "startup_preview", "diagnostics", "completion", "layout", "pdf_layout", "explorer_toggle", "explorer_scroll", "background", "background_fades") else "journey.txt")
-            fixture.write_text(
-                TEX_SOURCE
-                if fixture.suffix == ".tex"
-                else PREVIEW_SOURCE
-                if fixture.suffix == ".typ"
-                else "Desktop journey fixture.\n"
-            )
+            if args.journey in MARKDOWN_JOURNEYS:
+                fixture = prepare_markdown_fixture(directory)
+            else:
+                fixture = directory / ("journey.tex" if args.journey == "tex" or args.journey in (*TEX_JOURNEYS, *AUTOFIX_JOURNEYS, *TEX_REFACTOR_JOURNEYS, *LTEX_JOURNEYS) else "journey.typ" if args.journey in ("all", *OVERLEAF_JOURNEYS, *LIQUID_JOURNEYS, *DIAGNOSTIC_FIX_JOURNEYS, *TEXDOC_JOURNEYS, *CITATION_JOURNEYS, *INACTIVE_PREVIEW_JOURNEYS, *IMAGE_JOURNEYS, *NEWEST_JOURNEYS, "partial_preview", "partial_zoom_stress", "partial_cache_edges", "partial_dividers", "preview", "pdf_output", "preview_keyboard", "pdfium_resize", "controls", "file_versions", "tabs", "tab_drag", "dialogs", "startup_preview", "diagnostics", "completion", "layout", "pdf_layout", "explorer_toggle", "explorer_scroll", "background", "background_fades") else "journey.txt")
+                fixture.write_text(
+                    TEX_SOURCE
+                    if fixture.suffix == ".tex"
+                    else PREVIEW_SOURCE
+                    if fixture.suffix == ".typ"
+                    else "Desktop journey fixture.\n"
+                )
             if args.journey in ("all", *EXPLORER_JOURNEYS):
                 prepare_explorer_files(directory)
             if args.journey in CITATION_JOURNEYS:

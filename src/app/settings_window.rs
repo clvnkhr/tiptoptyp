@@ -768,7 +768,7 @@ mod tests {
             "Typst with Tinymist: the engine gear refreshes the live preview.",
         );
         harness.get_by_label_contains(
-            "TeX or Typst with PDFium: the engine gear compiles and saves the PDF directly;",
+            "In PDFium, the compiler button saves the PDF beside the source.",
         );
         harness.get_by_label_contains(
             "the same click gesture for Typst navigation and TeX SyncTeX navigation",

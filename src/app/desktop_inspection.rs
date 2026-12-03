@@ -124,6 +124,8 @@ impl EditorApp {
             .map(|pair| pair.each_ref().map(|range| [range.start, range.end]))
             .into();
         observation["auto_save"] = serde_json::json!(self.settings.auto_save);
+        observation["markdown_preamble_fingerprint"] =
+            crate::desktop_test::fingerprint(&self.settings.markdown_preamble).into();
         observation["indent_spaces"] = serde_json::json!(self.settings.indent_spaces);
         observation["harper_enabled"] = serde_json::json!(self.settings.english_grammar);
         observation["diagnostic_detail"] = crate::tool_profiles::selected_all(&self.settings)

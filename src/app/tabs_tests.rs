@@ -99,7 +99,7 @@ fn a_pdf_receipt_and_queued_write_survive_switching_editor_tabs() {
 
 #[test]
 fn first_source_after_pdf_becomes_preview_and_later_sources_preserve_it() {
-    for extension in ["typ", "tex"] {
+    for extension in ["typ", "tex", "md"] {
         let context = egui::Context::default();
         let root = tempfile::tempdir().unwrap();
         let mut app = fixture(&context, root.path());
@@ -127,6 +127,62 @@ fn first_source_after_pdf_becomes_preview_and_later_sources_preserve_it() {
         app.activate_tab(entry, &context);
         assert_eq!(app.tabs.preview_id(), Some(entry));
     }
+}
+
+#[test]
+fn markdown_preamble_changes_invalidate_the_pinned_build_without_rewriting_source() {
+    let context = egui::Context::default();
+    let root = tempfile::tempdir().unwrap();
+    let mut app = fixture(&context, root.path());
+    app.lifecycle = DocumentLifecycle::Active;
+    app.preview = PreviewController::new(false, PreviewPreference::Interactive);
+    let markdown = root.path().join("notes.markdown");
+    let source = "# Notes\n\nInitial text\n";
+    fs::write(&markdown, source).unwrap();
+    assert!(app.open_tab_path(markdown.clone(), &context));
+    let markdown_tab = app.tabs.active_id().unwrap();
+    app.select_preview_tab(markdown_tab, &context);
+    assert_eq!(app.document().kind(), DocumentKind::Markdown);
+    assert_eq!(app.compile_button_label(), "Markdown");
+    assert!(app.pdfium_preview_requested());
+    assert!(!app.can_format_document());
+    assert_eq!(app.preview_language_support().language_service, None);
+    app.document_mut().edit(CCursorRange::default(), |text| {
+        text.push_str("Unsaved edit")
+    });
+    app.mark_edited();
+    assert_eq!(
+        app.preview_document_source().unwrap().as_ref(),
+        "# Notes\n\nInitial text\nUnsaved edit"
+    );
+    assert!(app.compile_deadline.is_some());
+
+    let key = app.document().key();
+    let artifact = ArtifactKey::unversioned(key.revision);
+    app.preview
+        .accept_artifact(artifact, crate::pdf::test_pdf().into());
+    app.pdf_output_record_mut().pdf_output.saved(key, artifact);
+    app.preview.status = PreviewStatus::Ready(Duration::ZERO);
+    app.compile_deadline = None;
+    let mut updated = app.settings.clone();
+    updated.markdown_preamble = "#let render-markdown(body) = [Custom #body]".to_owned();
+    app.apply_shared_settings(updated.clone(), &context);
+    assert!(app.compile_deadline.is_some());
+    assert!(app.preview.content.artifact_key().is_none());
+    assert!(app.preview.content.pdf().is_some());
+    assert_eq!(
+        app.pdf_output_status(),
+        super::super::pdf_output::PdfOutputStatus::Stale
+    );
+    assert_eq!(app.pdf_output_key(), key);
+    assert_eq!(fs::read_to_string(markdown).unwrap(), source);
+    let build = app.preview_language_support().build.unwrap();
+    let crate::compiler::EngineConfig::Markdown { preamble, .. } =
+        app.configured_build_engine(build)
+    else {
+        panic!("expected the Markdown engine");
+    };
+    assert_eq!(preamble.as_ref(), updated.markdown_preamble);
 }
 
 #[test]

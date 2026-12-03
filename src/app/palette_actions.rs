@@ -359,16 +359,14 @@ impl EditorApp {
             }
             A::ToggleFold | A::CollapseAll | A::ExpandAll => {
                 source_focus
-                    && self.document().kind().typesetting_language().is_some()
+                    && self.document().kind().is_typst_or_tex()
                     && self.settings.line_numbers
             }
             A::FindNext | A::FindPrevious => source_focus || origin.terminal,
             A::ReplaceOne | A::ReplaceAll => source_focus && !self.overleaf_source_locked(),
             A::ToggleFindCase | A::ToggleFindRegex => source_focus,
             A::ToggleLineWrap | A::ToggleLineNumbers => has_source,
-            A::ToggleStickyContext => {
-                has_source && self.document().kind().typesetting_language().is_some()
-            }
+            A::ToggleStickyContext => has_source && self.document().kind().is_typst_or_tex(),
             A::PreviewZoomIn | A::PreviewZoomOut | A::PreviewZoomReset => {
                 !self.tabs.is_empty() && self.preview_visible()
             }

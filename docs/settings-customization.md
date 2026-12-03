@@ -150,6 +150,20 @@ belong in `badness.toml`; `--config` and `--no-config` do not affect this mode.
 `Badness · Code: "redundant-script-braces"` describes the diagnostic; it is not
 an argument to pass to the binary. Search Settings for “ignored codes” to find it.
 
+## Markdown preamble
+
+Open a `.md` or `.markdown` file for a live PDF preview. Use the **Markdown**
+toolbar button or **Cmd+R** to save the PDF beside it. Images with relative paths are
+resolved from the Markdown file’s directory. On the first build, Typst may need
+to fetch the packages used by the preamble.
+
+Search Settings for **Markdown preamble** or open **Settings → Tools → Markdown
+preamble**. Edit the default Typst `#set page` and `#set text` rules to change
+paper size, margins, or typography. Keep the `render-markdown(body)` function,
+which receives the Markdown source as text. The default function renders
+Markdown with cmarker and LaTeX-style math with miTeX. Use **Reset preamble**
+to restore the bundled preamble.
+
 ## Grammar & spelling
 
 Settings → **Grammar & spelling** keeps **Harper spelling and grammar**,

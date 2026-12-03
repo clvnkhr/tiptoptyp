@@ -62,7 +62,7 @@ fn render_with_timeout(
     }
     let language = crate::document::detect_document(&original, request.source.as_bytes())?
         .typesetting_language()
-        .ok_or("Only Typst and TeX versions can be rendered to PDF")?;
+        .ok_or("This file type has no PDF build engine")?;
     let display_name = original
         .file_name()
         .and_then(|name| name.to_str())

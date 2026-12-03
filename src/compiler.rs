@@ -1,5 +1,6 @@
 //! Shared build service. Engine adapters own processes and translate output;
 //! this owner schedules requests and publishes canonical PDF artifacts.
+mod markdown;
 mod tex;
 mod typst;
 
@@ -21,6 +22,7 @@ use std::{
 use tiptoptyp_core::document::TypesettingLanguage;
 
 const WORKER_POLL_INTERVAL: Duration = Duration::from_millis(15);
+pub(crate) use markdown::DEFAULT_PREAMBLE as DEFAULT_MARKDOWN_PREAMBLE;
 pub(crate) use tex::TexOptions;
 pub(crate) use tex::magic::MagicContext as TexMagicContext;
 pub(crate) use typst::TypstOptions;
@@ -29,12 +31,17 @@ pub(crate) use typst::TypstOptions;
 pub(crate) enum EngineConfig {
     Typst(TypstOptions),
     Tex(TexOptions),
+    Markdown {
+        typst: TypstOptions,
+        preamble: Arc<str>,
+    },
 }
 impl EngineConfig {
     pub(crate) fn kind(&self) -> BuildEngineKind {
         match self {
             Self::Typst(_) => BuildEngineKind::Typst,
             Self::Tex(_) => BuildEngineKind::Tex,
+            Self::Markdown { .. } => BuildEngineKind::Markdown,
         }
     }
 }
@@ -269,7 +276,7 @@ enum Backend {
 impl Backend {
     fn matches(&self, config: &EngineConfig, owner: Option<&Weak<TexCompileDocument>>) -> bool {
         match (self, config) {
-            (Self::Typst(_), EngineConfig::Typst(_)) => true,
+            (Self::Typst(_), EngineConfig::Typst(_) | EngineConfig::Markdown { .. }) => true,
             (Self::Tex { document, .. }, EngineConfig::Tex(_)) => {
                 match (document.as_ref(), owner) {
                     (None, None) => true,
@@ -282,9 +289,10 @@ impl Backend {
     }
     fn submit(&mut self, request: &CompileRequest) -> Result<(), String> {
         match (self, &request.engine) {
-            (Self::Typst(backend), EngineConfig::Typst(options)) => {
-                backend.submit(request, options)
-            }
+            (
+                Self::Typst(backend),
+                EngineConfig::Typst(options) | EngineConfig::Markdown { typst: options, .. },
+            ) => backend.submit(request, options),
             (Self::Tex { compiler, .. }, EngineConfig::Tex(options)) => {
                 compiler.submit(request, options)
             }
@@ -375,7 +383,9 @@ impl Backends {
         }
         self.active
             .get_or_insert_with(|| match &request.engine {
-                EngineConfig::Typst(_) => Backend::Typst(Box::new(typst::Backend::new())),
+                EngineConfig::Typst(_) | EngineConfig::Markdown { .. } => {
+                    Backend::Typst(Box::new(typst::Backend::new()))
+                }
                 EngineConfig::Tex(_) => {
                     let parked = document.as_ref().and_then(|document| {
                         self.parked_tex

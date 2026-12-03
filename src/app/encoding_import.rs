@@ -70,16 +70,9 @@ impl EditorApp {
 }
 
 fn imported_kind(path: &Path) -> DocumentKind {
-    if crate::document::is_tex_path(path) {
-        DocumentKind::Tex
-    } else if path
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("typ"))
-    {
-        DocumentKind::Typst
-    } else {
-        DocumentKind::Text
-    }
+    crate::document::extension_kind(path)
+        .filter(|kind| kind.is_editable())
+        .unwrap_or(DocumentKind::Text)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

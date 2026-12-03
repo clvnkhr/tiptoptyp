@@ -198,7 +198,7 @@ impl EditorApp {
     }
 
     fn fold_shortcut(&mut self, action: ShortcutAction, context: &egui::Context) {
-        if self.document().kind().typesetting_language().is_none() || !self.settings.line_numbers {
+        if !self.document().kind().is_typst_or_tex() || !self.settings.line_numbers {
             return;
         }
         if context.egui_wants_keyboard_input()

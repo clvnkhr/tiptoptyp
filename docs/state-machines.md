@@ -479,6 +479,17 @@ can fill an empty preview for that source owner. A compiled artifact always
 replaces the disk preview. The disk bytes carry no current build key or SyncTeX
 map and cannot satisfy a pending export. The read runs alongside compilation.
 
+### Markdown builds
+
+Markdown uses the Typst watcher in `src/compiler/typst.rs`. Its watch identity
+includes the preamble and the source path. Each request passes the Markdown as
+a string to `render-markdown(body)` in a private project mirror. Applying a
+preamble change retires the active Markdown request, marks saved Markdown PDFs
+stale, and schedules a new build when preview updates are enabled. The previous
+PDF can remain on screen while the new build runs. It cannot satisfy an export.
+Generated Typst diagnostics appear in Problems without pointing into the Markdown
+source.
+
 ### Local formatting and BibTeX diagnostics
 
 `src/app/local_formatting.rs` runs queued BibTeX and TeX code-block formatting

@@ -1535,7 +1535,7 @@ impl SettingsPanel<'_> {
                         .on_hover_text(match preference {
                             PreviewPreference::Interactive => "Tinymist provides interactive Typst preview and source navigation. TeX and opened PDFs always use PDFium. Errors do not switch renderers.",
                             PreviewPreference::InteractivePartial => "Default Typst viewer: render the visible area and a nearby buffer, refilling as you scroll. The complete Tinymist renderer remains a separate option. TeX and opened PDFs always use PDFium.",
-                            PreviewPreference::Pdfium => "PDFium displays compiled Typst and TeX output and opened PDFs, retaining the previous page while an update renders.",
+                            PreviewPreference::Pdfium => "PDFium displays compiled documents and opened PDFs, retaining the previous page while an update renders.",
                         });
                         #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
                         if ui.is_rect_visible(_response.rect) {
@@ -1685,6 +1685,19 @@ impl SettingsPanel<'_> {
                     &mut edited.tinymist_configuration,
                     self.settings,
                     None,
+                );
+                let reveal_markdown =
+                    settings_scroll_target == Some(SettingsTarget::MarkdownPreamble);
+                settings_target_anchor(
+                    ui,
+                    SettingsTarget::MarkdownPreamble,
+                    &mut settings_scroll_target,
+                );
+                show_markdown_preamble(
+                    ui,
+                    &mut edited.markdown_preamble,
+                    self.settings,
+                    reveal_markdown,
                 );
                 settings_target_anchor(
                     ui,
@@ -2903,6 +2916,48 @@ fn ignored_codes_editor(ui: &mut egui::Ui, ignored_codes: &mut Vec<String>) {
     ui.weak("Comma-separated codes, for this provider only. Empty means no exclusions.");
 }
 
+fn show_markdown_preamble(
+    ui: &mut egui::Ui,
+    preamble: &mut String,
+    settings: &AppSettings,
+    reveal: bool,
+) {
+    egui::CollapsingHeader::new(SettingsTarget::MarkdownPreamble.label())
+        .open(reveal.then_some(true))
+        .show(ui, |ui| {
+            let (label, reset) = ui
+                .horizontal_wrapped(|ui| {
+                    (ui.strong("Typst source"), ui.small_button("Reset preamble"))
+                })
+                .inner;
+            if reset.clicked() {
+                *preamble = crate::compiler::DEFAULT_MARKDOWN_PREAMBLE.into();
+            }
+            ui.weak("Define render-markdown(body), where body is the Markdown source.");
+            let _editor = egui::ScrollArea::vertical()
+                .id_salt("markdown-preamble-scroll")
+                .max_height(ui.text_style_height(&egui::TextStyle::Monospace) * 10.0)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    super::code_editor::editor(
+                        ui,
+                        "markdown-preamble",
+                        preamble,
+                        "typ",
+                        settings,
+                        6,
+                    )
+                })
+                .inner
+                .labelled_by(label.id);
+            #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+            {
+                crate::desktop_test::observe("settings.markdown.preamble", &_editor);
+                crate::desktop_test::observe("settings.markdown.reset", &reset);
+            }
+        });
+}
+
 fn configuration_editor(
     ui: &mut egui::Ui,
     kind: crate::toolchain::ToolKind,
@@ -3726,6 +3781,28 @@ mod tests {
             .click();
         harness.run();
         assert!(harness.state().dark_images);
+    }
+
+    #[test]
+    fn markdown_preamble_is_searchable_and_reset_restores_defaults() {
+        let target = SettingsTarget::MarkdownPreamble;
+        assert_eq!(target.section(), SettingsSection::Tools);
+        assert!(settings_search_results("markdown preamble").contains(&target));
+
+        let settings = AppSettings::default();
+        let mut harness = Harness::builder()
+            .with_size(Vec2::new(1000.0, 900.0))
+            .build_ui_state(
+                |ui, preamble: &mut String| show_markdown_preamble(ui, preamble, &settings, false),
+                "#let render-markdown(body) = [Custom #body]".into(),
+            );
+        theme::configure_test_fonts(&harness.ctx);
+        harness.run();
+        harness.get_by_label("Markdown preamble").click();
+        harness.run();
+        harness.get_by_label("Reset preamble").click();
+        harness.run();
+        assert_eq!(harness.state(), &settings.markdown_preamble);
     }
 
     #[test]

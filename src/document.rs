@@ -57,12 +57,14 @@ fn utf8_document(bytes: &[u8], kind: DocumentKind, path: &Path) -> Result<Docume
 fn looks_like_text(bytes: &[u8]) -> bool {
     !bytes.contains(&0) && std::str::from_utf8(bytes).is_ok()
 }
-fn extension_kind(path: &Path) -> Option<DocumentKind> {
+pub(crate) fn extension_kind(path: &Path) -> Option<DocumentKind> {
     let extension = path.extension()?.to_str()?;
     if extension.eq_ignore_ascii_case("typ") {
         Some(DocumentKind::Typst)
     } else if is_tex_path(path) {
         Some(DocumentKind::Tex)
+    } else if extension.eq_ignore_ascii_case("md") || extension.eq_ignore_ascii_case("markdown") {
+        Some(DocumentKind::Markdown)
     } else if extension.eq_ignore_ascii_case("pdf") {
         Some(DocumentKind::Pdf)
     } else if IMAGE_EXTENSIONS
@@ -85,9 +87,9 @@ const IMAGE_EXTENSIONS: &[&str] = &[
 ];
 
 const TEXT_EXTENSIONS: &[&str] = &[
-    "txt", "md", "markdown", "rs", "toml", "json", "jsonc", "yaml", "yml", "xml", "html", "htm",
-    "css", "scss", "js", "jsx", "ts", "tsx", "py", "rb", "go", "java", "c", "h", "cc", "cpp",
-    "hpp", "sh", "bash", "zsh", "fish", "sql", "csv", "tsv", "ini", "cfg", "conf", "log", "bib",
+    "txt", "rs", "toml", "json", "jsonc", "yaml", "yml", "xml", "html", "htm", "css", "scss", "js",
+    "jsx", "ts", "tsx", "py", "rb", "go", "java", "c", "h", "cc", "cpp", "hpp", "sh", "bash",
+    "zsh", "fish", "sql", "csv", "tsv", "ini", "cfg", "conf", "log", "bib",
 ];
 
 #[cfg(test)]
@@ -103,7 +105,7 @@ mod tests {
         );
         assert_eq!(
             detect_document(Path::new("notes.MD"), b"# Hello").unwrap(),
-            DocumentKind::Text
+            DocumentKind::Markdown
         );
         assert_eq!(
             detect_document(Path::new("paper.PDF"), b"%PDF-1.7").unwrap(),
@@ -146,6 +148,7 @@ mod tests {
         for (path, expected) in [
             ("main.TyP", DocumentKind::Typst),
             ("paper.TeX", DocumentKind::Tex),
+            ("notes.Markdown", DocumentKind::Markdown),
             ("references.BIB", DocumentKind::Text),
             ("notes.JsOnC", DocumentKind::Text),
             ("photo.WeBp", DocumentKind::Image),

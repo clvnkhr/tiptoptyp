@@ -446,7 +446,7 @@ const fn compilation_toggle_copy(paused: bool) -> (&'static str, &'static str) {
 }
 
 /// Pause stops the compiler worker feed that drives the preview, so it exists
-/// only for CLI builds (Typst binary or TeX). Tinymist's interactive preview
+/// only for CLI builds. Tinymist's interactive preview
 /// has no pause path and keeps its own refresh button.
 const fn compilation_pause_button_visible(
     build: Option<crate::language_support::BuildEngineKind>,
@@ -469,6 +469,7 @@ fn compile_button_label(
             }
         }
         Some(crate::language_support::BuildEngineKind::Tex) => tex_engine.label(),
+        Some(crate::language_support::BuildEngineKind::Markdown) => "Markdown",
         None => "Compile",
     }
 }
@@ -1117,6 +1118,7 @@ enum SettingsTarget {
     PreviewJump,
     HoverDelay,
     TypstCompiler,
+    MarkdownPreamble,
     TinymistLanguageServer,
     TexServices,
     RefreshBinaryStatus,
@@ -1131,7 +1133,7 @@ enum SettingsTarget {
 }
 
 impl SettingsTarget {
-    const ALL: [Self; 67] = [
+    const ALL: [Self; 68] = [
         Self::Appearance,
         Self::TypstSyntax,
         Self::LightTheme,
@@ -1188,6 +1190,7 @@ impl SettingsTarget {
         Self::PreviewJump,
         Self::HoverDelay,
         Self::TypstCompiler,
+        Self::MarkdownPreamble,
         Self::TinymistLanguageServer,
         Self::TexServices,
         Self::RefreshBinaryStatus,
@@ -1259,6 +1262,7 @@ impl SettingsTarget {
             Self::PreviewJump => "Source → preview gesture",
             Self::HoverDelay => "Hover delay",
             Self::TypstCompiler => "Typst compiler",
+            Self::MarkdownPreamble => "Markdown preamble",
             Self::TexServices => "TeX tools",
             Self::TinymistLanguageServer => "Tinymist (Typst language server)",
             Self::RefreshBinaryStatus => "Refresh binary status",
@@ -1329,6 +1333,7 @@ impl SettingsTarget {
             Self::Templates => SettingsSection::Templates,
             Self::KeyboardShortcuts => SettingsSection::Shortcuts,
             Self::TypstCompiler
+            | Self::MarkdownPreamble
             | Self::TinymistLanguageServer
             | Self::TexServices
             | Self::RefreshBinaryStatus
@@ -1466,6 +1471,7 @@ impl SettingsTarget {
             Self::PreviewJump => "editor source sync tex synctex click double modifier",
             Self::HoverDelay => "editor tooltip wait milliseconds timing",
             Self::TypstCompiler => "tools binary custom bundled path",
+            Self::MarkdownPreamble => "tools .md commonmark compile pdf typst style cmarker",
             Self::TexServices => {
                 "TeX tools: Tectonic, pdfLaTeX, XeLaTeX, LuaLaTeX, MacTeX, SyncTeX, TexLab, Badness, tex-fmt, LaTeXdiff, latexmk, bibliography, BibTeX, Biber, cache, driver; compare revisions, diff markup, build, completion, hover, diagnostics, formatting, linting, ignored codes, suppress warnings, underfull box warnings cosmetic, configuration JSON"
             }
@@ -2236,8 +2242,7 @@ impl EditorApp {
         match command_spec(command).requirement {
             CommandRequirement::Always => true,
             CommandRequirement::NewTable => {
-                self.document().kind().typesetting_language().is_some()
-                    && self.table_editor.is_none()
+                self.document().kind().is_typst_or_tex() && self.table_editor.is_none()
             }
             CommandRequirement::EditTable => {
                 self.table_editor.is_none()
@@ -2846,16 +2851,11 @@ impl EditorApp {
     fn toggle_file_for_preview(&mut self, path: PathBuf, context: &egui::Context) {
         let root = canonical_or_absolute(&self.workspace_root);
         let path = canonical_or_absolute(&path);
-        if !path.starts_with(&root)
-            || !path.is_file()
-            || !(crate::document::is_tex_path(&path)
-                || path
-                    .extension()
-                    .is_some_and(|extension| extension.eq_ignore_ascii_case("typ")))
-        {
+        if !path.starts_with(&root) || !path.is_file() || !LanguageSupport::path_can_build(&path) {
             self.notice = Some(Notice {
-                message: "Choose a Typst or LaTeX file inside the current project for preview"
-                    .to_owned(),
+                message:
+                    "Choose a Typst, LaTeX or Markdown file inside the current project for preview"
+                        .to_owned(),
                 kind: NoticeKind::Error,
             });
             return;
@@ -2963,7 +2963,7 @@ impl EditorApp {
                 self.preview.tinymist_state = ServiceState::Degraded(error);
             }
         }
-        if self.document().kind().typesetting_language().is_some() {
+        if self.document().kind().is_typst_or_tex() {
             self.schedule_project_index();
         }
         self.schedule_autosave_if_needed();
@@ -5302,13 +5302,15 @@ impl EditorApp {
             .add_filter(
                 "Supported documents",
                 &[
-                    "typ", "tex", "sty", "cls", "ltx", "latex", "bib", "pdf", "txt", "md", "rs",
-                    "toml", "json", "yaml", "yml", "xml", "html", "css", "js", "ts", "py", "c",
-                    "cpp", "h", "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "tif", "tiff",
+                    "typ", "tex", "sty", "cls", "ltx", "latex", "bib", "pdf", "txt", "md",
+                    "markdown", "rs", "toml", "json", "yaml", "yml", "xml", "html", "css", "js",
+                    "ts", "py", "c", "cpp", "h", "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico",
+                    "tif", "tiff",
                 ],
             )
             .add_filter("Typst documents", &["typ"])
             .add_filter("LaTeX source", crate::document::TEX_SOURCE_EXTENSIONS)
+            .add_filter("Markdown documents", &["md", "markdown"])
             .add_filter("PDF documents", &["pdf"]);
         let target = if new_window {
             let title = if cfg!(target_os = "macos") {
@@ -5536,7 +5538,7 @@ impl EditorApp {
         if !self.source_preview_available() && self.document().kind() != DocumentKind::Pdf {
             self.notice = Some(Notice {
                 message: format!(
-                    "{} needs a Typst or LaTeX preview source, or a PDF document",
+                    "{} needs a preview source or an open PDF",
                     intent.dialog_title()
                 ),
                 kind: NoticeKind::Info,
@@ -9851,6 +9853,7 @@ impl EditorApp {
                 Some(
                     match self.document().kind() {
                         DocumentKind::Tex => ".tex",
+                        DocumentKind::Markdown => ".md",
                         DocumentKind::Text => ".txt",
                         DocumentKind::Pdf => ".pdf",
                         DocumentKind::Image => ".img",
@@ -10172,7 +10175,17 @@ impl EditorApp {
         let autosave_changed = settings.auto_save != self.settings.auto_save
             || settings.auto_save_delay_ms != self.settings.auto_save_delay_ms;
         let dictionary_changed = settings.harper_dictionary != self.settings.harper_dictionary;
+        let markdown_preamble_changed =
+            settings.markdown_preamble != self.settings.markdown_preamble;
         self.settings = settings;
+        if markdown_preamble_changed {
+            self.tabs.invalidate_markdown_pdf_outputs();
+            if self.preview_document_kind() == DocumentKind::Markdown {
+                let _ = self.compiler.pause(self.preview_document_revision());
+                self.preview.content.invalidate();
+                self.schedule_compile_now();
+            }
+        }
         self.writing.configure(
             &self.settings.harper_dictionary,
             self.settings.harper_ignore_capitalized_names,
@@ -13203,17 +13216,13 @@ fn show_workspace_popup_ui(
             WorkspaceMenuAction::OpenInNewWindow(path.to_path_buf()),
         ));
     }
-    let is_typesetting = is_file
-        && (crate::document::is_tex_path(path)
-            || path
-                .extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("typ")));
+    let can_preview = is_file && LanguageSupport::path_can_build(path);
     let preview_label = if preview_selected {
         "Preview source"
     } else {
         "Use for preview"
     };
-    let preview = menu_item_enabled(ui, is_typesetting && !preview_selected, preview_label, None);
+    let preview = menu_item_enabled(ui, can_preview && !preview_selected, preview_label, None);
     #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
     crate::desktop_test::observe("menu.workspace.preview", &preview);
     if preview.clicked() {
@@ -13967,7 +13976,7 @@ fn save_as_format_handoff(
     destination_kind: DocumentKind,
     key: DocumentKey,
 ) -> Option<DocumentKey> {
-    (saved && destination_kind.typesetting_language().is_some()).then_some(key)
+    (saved && destination_kind.is_typst_or_tex()).then_some(key)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

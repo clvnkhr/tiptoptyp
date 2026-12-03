@@ -1769,7 +1769,7 @@ impl EditorApp {
                                 AppPopup::View { .. } => {
                                     show_view_popup_ui(
                                         ui,
-                                        self.document().kind().typesetting_language().is_some(),
+                                        self.document().kind().is_typst_or_tex(),
                                         &shortcuts,
                                         &mut action,
                                     );

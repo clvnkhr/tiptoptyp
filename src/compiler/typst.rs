@@ -1,6 +1,6 @@
 //! Typst watch adapter. No UI, scheduling policy, or PDF rendering ownership.
 mod diagnostics;
-use super::{CompileInput, CompileRequest, EngineEvent, EngineResult};
+use super::{CompileInput, CompileRequest, EngineConfig, EngineEvent, EngineResult};
 use crate::{
     diagnostics::DiagnosticReport,
     private_workspace::{PrivateSourceMirror, PrivateWorkspace},
@@ -14,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
-        LazyLock,
+        Arc, LazyLock,
         mpsc::{self, Receiver, Sender},
     },
     thread,
@@ -44,10 +44,15 @@ struct WatchContext {
     typst_executable: PathBuf,
     font_paths: Vec<PathBuf>,
     display_name: String,
+    markdown_preamble: Option<Arc<str>>,
 }
 
 impl WatchContext {
-    fn resolve(request: &CompileInput, options: &TypstOptions) -> Result<Self, String> {
+    fn resolve(
+        request: &CompileInput,
+        options: &TypstOptions,
+        markdown_preamble: Option<Arc<str>>,
+    ) -> Result<Self, String> {
         let source_dir = request.source_dir.canonicalize().map_err(|error| {
             format!(
                 "Could not use source directory {}: {error}",
@@ -95,6 +100,7 @@ impl WatchContext {
             typst_executable: options.executable.clone(),
             font_paths,
             display_name: request.display_name.clone(),
+            markdown_preamble,
         })
     }
 }
@@ -166,6 +172,7 @@ impl WatchSession {
     fn start(
         id: u64,
         request: &CompileRequest,
+        source: &str,
         context: WatchContext,
         watch_logs: Sender<WatchLog>,
     ) -> Result<Self, String> {
@@ -176,11 +183,7 @@ impl WatchSession {
             )
         })?;
         let shadow = private
-            .mirrored_source(
-                &context.source_dir,
-                &context.display_name,
-                &request.input.source,
-            )
+            .mirrored_source(&context.source_dir, &context.display_name, source)
             .map_err(|error| {
                 format!(
                     "Could not create a private live-preview document in {}: {error}. Ensure the project is writable.",
@@ -267,8 +270,8 @@ impl WatchSession {
         })
     }
 
-    fn update(&mut self, request: &CompileRequest) -> Result<(), String> {
-        self.shadow.update(&request.input.source).map_err(|error| {
+    fn update(&mut self, request: &CompileRequest, source: &str) -> Result<(), String> {
+        self.shadow.update(source).map_err(|error| {
             format!("Could not update the private live-preview document: {error}")
         })?;
         self.pending_revision = request.revision;
@@ -288,26 +291,37 @@ impl WatchSession {
         let main = self.context.source_dir.join(&self.active_display_name);
         let cwd = &self.context.working_directory;
         for diagnostic in &mut report.diagnostics {
-            let DiagnosticSource::File(path) = &diagnostic.source else {
-                continue;
-            };
             // Typst prints paths relative to its effective working directory,
             // even though watch received an absolute shadow path. A wrapper
             // may instead report root-relative or absolute paths.
-            let original = [cwd.join(path), self.context.project_root.join(path)]
-                .iter()
-                .find_map(|candidate| {
-                    crate::private_workspace::original_mirrored_source(
-                        &self.context.project_root,
-                        candidate,
-                    )
-                });
-            if let Some(original) = original {
+            if let DiagnosticSource::File(path) = &diagnostic.source
+                && let Some(original) = [cwd.join(path), self.context.project_root.join(path)]
+                    .iter()
+                    .find_map(|candidate| {
+                        crate::private_workspace::original_mirrored_source(
+                            &self.context.project_root,
+                            candidate,
+                        )
+                    })
+            {
                 diagnostic.source = if original == main {
                     DiagnosticSource::Main
                 } else {
                     DiagnosticSource::File(original)
                 };
+            }
+            if self.context.markdown_preamble.is_some()
+                && diagnostic.source == DiagnosticSource::Main
+            {
+                // These coordinates refer to generated Typst, not editable
+                // Markdown. Imported project files still get their own locations.
+                diagnostic.source = DiagnosticSource::Global;
+                if let Some(location) = diagnostic.location.take() {
+                    diagnostic.details.push(format!(
+                        "Generated Typst at line {}, column {}",
+                        location.line, location.column
+                    ));
+                }
             }
         }
         normalize_diagnostics(&mut report.diagnostics);
@@ -356,7 +370,18 @@ impl Backend {
         if *TRACE_WATCH {
             eprintln!("tiptoptyp watcher request revision {}", request.revision);
         }
-        let context = WatchContext::resolve(&request.input, options)?;
+        let preamble = match &request.engine {
+            EngineConfig::Markdown { preamble, .. } => Some(Arc::clone(preamble)),
+            _ => None,
+        };
+        // Preamble changes can arrive without a document revision. The watch
+        // identity owns those bytes so an old build cannot report that change.
+        let context = WatchContext::resolve(&request.input, options, preamble)?;
+        let generated = context
+            .markdown_preamble
+            .as_deref()
+            .map(|preamble| super::markdown::typst_source(preamble, &request.input.source));
+        let source = generated.as_deref().unwrap_or(&request.input.source);
         // macOS suppresses updates below dot-directories. Its fresh watcher
         // initial build is deterministic; other platforms retain watch reuse.
         let reuse = !cfg!(target_os = "macos")
@@ -365,7 +390,7 @@ impl Backend {
                 .as_ref()
                 .is_some_and(|current| current.matches_context(&context));
         if let (true, Some(current)) = (reuse, self.session.as_mut()) {
-            current.update(request)
+            current.update(request, source)
         } else {
             self.session = None;
             let id = self.next_session_id;
@@ -373,6 +398,7 @@ impl Backend {
             self.session = Some(WatchSession::start(
                 id,
                 request,
+                source,
                 context,
                 self.logs_tx.clone(),
             )?);
@@ -688,6 +714,101 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn markdown_watch_restarts_for_preamble_changes_and_keeps_diagnostics_out_of_source() {
+        use crate::diagnostics::{DiagnosticLocation, DiagnosticSource};
+        use std::os::unix::fs::PermissionsExt;
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().canonicalize().unwrap();
+        let source_dir = root.join("notes");
+        fs::create_dir(&source_dir).unwrap();
+        let document = source_dir.join("work.md");
+        fs::write(&document, "Disk copy").unwrap();
+        let script = root.join("fake-typst");
+        fs::write(
+            &script,
+            concat!(
+                "#!/bin/sh\n",
+                "previous=''; for arg do source=$previous; previous=$arg; done\n",
+                "printf 'compiling ...\n%s:2:5: error: renderer fixture\n%s:4:7: warning: imported fixture\ncompiled with errors\n' \"$source\" \"${source%/*}/style.typ\" >&2\n",
+                "exec sleep 60\n",
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+        let options = TypstOptions {
+            command: Arc::new(crate::tool_command::CommandCustomization::for_tool(
+                crate::toolchain::ToolKind::Typst,
+            )),
+            executable: script,
+            font_paths: Vec::new(),
+        };
+        let mut request = CompileRequest {
+            revision: 7,
+            input: CompileInput {
+                language: TypesettingLanguage::Markdown,
+                source: "# Unsaved copy".into(),
+                source_dir: source_dir.clone(),
+                project_root: root,
+                display_name: "work.md".into(),
+            },
+            engine: EngineConfig::Markdown {
+                typst: options.clone(),
+                preamble: "#let render-markdown(body) = []".into(),
+            },
+        };
+        let mut backend = Backend::new();
+        backend.submit(&request, &options).unwrap();
+        let old_id = backend.session.as_ref().unwrap().id;
+
+        let preamble = "#let render-markdown(body) = [#body]";
+        request.engine = EngineConfig::Markdown {
+            typst: options.clone(),
+            preamble: preamble.into(),
+        };
+        backend.submit(&request, &options).unwrap();
+        let current = backend.session.as_ref().unwrap();
+        assert_ne!(current.id, old_id);
+        assert_eq!(
+            fs::read_to_string(current.shadow.path()).unwrap(),
+            format!("{preamble}\n#render-markdown(\"# Unsaved copy\")\n")
+        );
+        assert_eq!(fs::read_to_string(document).unwrap(), "Disk copy");
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let report = loop {
+            if let Some(report) = backend.poll().into_iter().find_map(|result| {
+                assert_eq!(result.revision, 7);
+                match result.event {
+                    EngineEvent::Failed(report) => Some(report),
+                    _ => None,
+                }
+            }) {
+                break report;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "fixture did not publish diagnostics"
+            );
+            thread::sleep(Duration::from_millis(10));
+        };
+        let [generated, imported] = report.diagnostics.as_slice() else {
+            panic!("expected generated and imported diagnostics");
+        };
+        assert_eq!(generated.source, DiagnosticSource::Global);
+        assert!(generated.location.is_none());
+        assert_eq!(generated.details, ["Generated Typst at line 2, column 5"]);
+        assert_eq!(
+            imported.source,
+            DiagnosticSource::File(source_dir.join("style.typ"))
+        );
+        assert_eq!(
+            imported.location,
+            Some(DiagnosticLocation { line: 4, column: 7 })
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn output_survives_session_cleanup_and_late_watcher_messages_are_ignored() {
         use std::os::unix::fs::PermissionsExt;
         let root = tempfile::tempdir().unwrap();
@@ -807,10 +928,16 @@ mod tests {
             executable: PathBuf::from("/tools/typst-bundled"),
             font_paths: Vec::new(),
         };
-        let context = WatchContext::resolve(&request, &options).unwrap();
-        assert_eq!(WatchContext::resolve(&request, &options).unwrap(), context);
+        let context = WatchContext::resolve(&request, &options, None).unwrap();
+        assert_eq!(
+            WatchContext::resolve(&request, &options, None).unwrap(),
+            context
+        );
         options.executable = PathBuf::from("/tools/typst-custom");
-        assert_ne!(WatchContext::resolve(&request, &options).unwrap(), context);
+        assert_ne!(
+            WatchContext::resolve(&request, &options, None).unwrap(),
+            context
+        );
     }
 
     #[test]
@@ -836,7 +963,7 @@ mod tests {
                 project.path().join("missing"),
             ],
         };
-        let context = WatchContext::resolve(&request, &options).unwrap();
+        let context = WatchContext::resolve(&request, &options, None).unwrap();
         assert_eq!(context.font_paths, vec![fonts.canonicalize().unwrap()]);
     }
 
@@ -866,7 +993,7 @@ mod tests {
             executable: "typst".into(),
             font_paths: Vec::new(),
         };
-        let context = WatchContext::resolve(&request, &options).unwrap();
+        let context = WatchContext::resolve(&request, &options, None).unwrap();
         assert_eq!(context.working_directory, source.canonicalize().unwrap());
         assert_eq!(
             context.command.directory,
@@ -875,7 +1002,7 @@ mod tests {
         );
         std::sync::Arc::make_mut(&mut options.command).directory =
             outside.path().join("missing").display().to_string();
-        assert!(WatchContext::resolve(&request, &options).is_err());
+        assert!(WatchContext::resolve(&request, &options, None).is_err());
     }
 
     #[cfg(unix)]
@@ -900,11 +1027,14 @@ mod tests {
             executable: PathBuf::from("/tools/typst"),
             font_paths: Vec::new(),
         };
-        let context = WatchContext::resolve(&request, &options).unwrap();
+        let context = WatchContext::resolve(&request, &options, None).unwrap();
         request.source_dir = alias;
         request.project_root = project.path().to_path_buf();
-        assert_eq!(WatchContext::resolve(&request, &options).unwrap(), context);
+        assert_eq!(
+            WatchContext::resolve(&request, &options, None).unwrap(),
+            context
+        );
         request.source_dir = project.path().join("missing");
-        assert!(WatchContext::resolve(&request, &options).is_err());
+        assert!(WatchContext::resolve(&request, &options, None).is_err());
     }
 }

@@ -865,6 +865,8 @@ pub(crate) struct AppSettings {
     pub(crate) last_opened_files: BTreeMap<String, String>,
     #[serde(deserialize_with = "deserialize_typst_preference")]
     pub(crate) typst: ToolPreference,
+    #[serde(default = "default_markdown_preamble")]
+    pub(crate) markdown_preamble: String,
     #[serde(deserialize_with = "deserialize_tinymist_preference")]
     pub(crate) tinymist: ToolPreference,
     #[serde(default = "crate::tinymist::default_server_configuration")]
@@ -961,6 +963,7 @@ impl Default for AppSettings {
             recent_workspaces: Vec::new(),
             last_opened_files: BTreeMap::new(),
             typst: ToolPreference::for_tool(crate::toolchain::ToolKind::Typst),
+            markdown_preamble: default_markdown_preamble(),
             tinymist: ToolPreference::for_tool(crate::toolchain::ToolKind::Tinymist),
             tinymist_configuration: crate::tinymist::default_server_configuration(),
             tex: crate::tex::settings::TexSettings::default(),
@@ -975,6 +978,10 @@ const fn default_true() -> bool {
 
 fn default_mitex_version() -> String {
     "0.2.7".into()
+}
+
+fn default_markdown_preamble() -> String {
+    crate::compiler::DEFAULT_MARKDOWN_PREAMBLE.into()
 }
 
 impl AppSettings {
@@ -1093,6 +1100,7 @@ impl AppSettings {
             recent_workspaces,
             last_opened_files,
             typst,
+            markdown_preamble,
             tinymist,
             tinymist_configuration,
             tex,
@@ -1490,6 +1498,29 @@ mod tests {
         let mut storage = MemoryStorage::default();
         defaults.save(&mut storage).unwrap();
         assert_eq!(AppSettings::load(Some(&storage)).unwrap(), defaults);
+    }
+
+    #[test]
+    fn markdown_preamble_has_a_default_and_rejects_incomplete_typst() {
+        let defaults = AppSettings::default();
+        assert_eq!(
+            defaults.markdown_preamble,
+            crate::compiler::DEFAULT_MARKDOWN_PREAMBLE
+        );
+        let mut value = serde_json::to_value(&defaults).unwrap();
+        value.as_object_mut().unwrap().remove("markdown_preamble");
+        assert_eq!(
+            crate::settings_json::parse(&value.to_string()).unwrap(),
+            defaults
+        );
+        for invalid in [
+            serde_json::json!(false),
+            serde_json::json!(" \n"),
+            serde_json::json!("#let render-markdown(body) = ["),
+        ] {
+            value["markdown_preamble"] = invalid;
+            assert_saved_settings_rejected(value.clone(), "markdown_preamble");
+        }
     }
 
     #[test]
@@ -1970,6 +2001,7 @@ mod tests {
                 mode: ToolMode::Custom,
                 custom_path: "/opt/typst".to_owned(),
             },
+            markdown_preamble: "#let render-markdown(body) = [Custom — #body]\n".into(),
             tinymist: ToolPreference {
                 command: crate::tool_command::CommandCustomization::for_tool(
                     crate::toolchain::ToolKind::Tinymist,

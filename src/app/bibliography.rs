@@ -33,7 +33,7 @@ impl EditorApp {
     }
 
     pub(super) fn can_format_document(&self) -> bool {
-        self.document().kind().typesetting_language().is_some() || self.is_bibliography()
+        self.document().kind().is_typst_or_tex() || self.is_bibliography()
     }
 
     pub(super) fn tick_bibliography(&mut self, context: &egui::Context) {

@@ -131,7 +131,7 @@ impl EditorApp {
                 DocumentKind::Pdf => "PDFium",
                 DocumentKind::Image => "Image",
                 DocumentKind::Tex | DocumentKind::Text => "Text editor",
-                DocumentKind::Typst => preview_status.backend_label(),
+                DocumentKind::Typst | DocumentKind::Markdown => preview_status.backend_label(),
             }
         };
         let preview_failure = preview_status.failure_reason();
