@@ -119,41 +119,67 @@ struct WatchSession {
     pdf_path: PathBuf,
     child: Child,
     reader: Option<thread::JoinHandle<()>>,
-    pending_revision: u64,
-    pending_display_name: String,
+    input_revision: u64,
     phase: WatchPhase,
-    active_display_name: String,
-    active_started: Instant,
-    diagnostics: Vec<String>,
 }
 
-/// A compile cannot be active and waiting for its terminal output to settle at
-/// the same time. New starts discard the former terminal result atomically.
+/// Only a start grants a terminal record ownership of a source revision.
+/// Settled watchers may reuse their private source on platforms that observe it.
 enum WatchPhase {
-    Awaiting,
-    Compiling(u64),
+    AwaitingStart,
+    Compiling {
+        revision: u64,
+        started: Instant,
+        diagnostics: Vec<String>,
+    },
     Settling(PendingCompletion),
+    Idle,
 }
 
 struct PendingCompletion {
     revision: u64,
     elapsed: Duration,
     succeeded: bool,
+    diagnostics: Vec<String>,
     quiet_since: Instant,
 }
 
 impl WatchPhase {
-    fn finish(&mut self, fallback_revision: u64, elapsed: Duration, succeeded: bool, now: Instant) {
-        let revision = match self {
-            Self::Compiling(revision) => *revision,
-            Self::Awaiting | Self::Settling(_) => fallback_revision,
+    fn start(&mut self, revision: u64, started: Instant) {
+        *self = Self::Compiling {
+            revision,
+            started,
+            diagnostics: Vec::new(),
+        };
+    }
+
+    fn finish(&mut self, succeeded: bool, now: Instant) {
+        let Self::Compiling {
+            revision,
+            started,
+            diagnostics,
+        } = self
+        else {
+            return;
         };
         *self = Self::Settling(PendingCompletion {
-            revision,
-            elapsed,
+            revision: *revision,
+            elapsed: now.saturating_duration_since(*started),
             succeeded,
+            diagnostics: std::mem::take(diagnostics),
             quiet_since: now,
         });
+    }
+
+    fn diagnostic(&mut self, line: String, now: Instant) {
+        match self {
+            Self::Compiling { diagnostics, .. } => diagnostics.push(line),
+            Self::Settling(completion) => {
+                completion.diagnostics.push(line);
+                completion.quiet_since = now;
+            }
+            Self::AwaitingStart | Self::Idle => {}
+        }
     }
 
     fn take_settled(&mut self, now: Instant) -> Option<PendingCompletion> {
@@ -161,7 +187,7 @@ impl WatchPhase {
         {
             return None;
         }
-        let Self::Settling(completion) = std::mem::replace(self, Self::Awaiting) else {
+        let Self::Settling(completion) = std::mem::replace(self, Self::Idle) else {
             unreachable!()
         };
         Some(completion)
@@ -261,12 +287,8 @@ impl WatchSession {
             pdf_path,
             child,
             reader: Some(reader),
-            pending_revision: request.revision,
-            pending_display_name: request.input.display_name.clone(),
-            phase: WatchPhase::Awaiting,
-            active_display_name: request.input.display_name.clone(),
-            active_started: Instant::now(),
-            diagnostics: Vec::new(),
+            input_revision: request.revision,
+            phase: WatchPhase::AwaitingStart,
         })
     }
 
@@ -274,21 +296,24 @@ impl WatchSession {
         self.shadow.update(source).map_err(|error| {
             format!("Could not update the private live-preview document: {error}")
         })?;
-        self.pending_revision = request.revision;
-        self.pending_display_name
-            .clone_from(&request.input.display_name);
+        self.input_revision = request.revision;
+        self.phase = WatchPhase::AwaitingStart;
         Ok(())
     }
 
-    fn matches_context(&self, context: &WatchContext) -> bool {
-        self.context == *context
+    fn can_reuse(&self, context: &WatchContext, revision: u64) -> bool {
+        // Retire the old process when it may still return output, and give
+        // same-revision rebuilds their own process and output path.
+        matches!(self.phase, WatchPhase::Idle)
+            && revision > self.input_revision
+            && self.context == *context
             && self.shadow.path().file_name() == Some(OsStr::new(&context.display_name))
     }
 
     fn diagnostic_report(&self, raw: String) -> DiagnosticReport {
         use crate::diagnostics::{DiagnosticSource, normalize_diagnostics};
-        let mut report = report(raw, Some(Path::new(&self.active_display_name)));
-        let main = self.context.source_dir.join(&self.active_display_name);
+        let mut report = report(raw, Some(Path::new(&self.context.display_name)));
+        let main = self.context.source_dir.join(&self.context.display_name);
         let cwd = &self.context.working_directory;
         for diagnostic in &mut report.diagnostics {
             // Typst prints paths relative to its effective working directory,
@@ -388,7 +413,7 @@ impl Backend {
             && self
                 .session
                 .as_ref()
-                .is_some_and(|current| current.matches_context(&context));
+                .is_some_and(|current| current.can_reuse(&context, request.revision));
         if let (true, Some(current)) = (reuse, self.session.as_mut()) {
             current.update(request, source)
         } else {
@@ -415,7 +440,7 @@ impl Backend {
                 .try_wait()
                 .ok()
                 .flatten()
-                .map(|status| (current.pending_revision, status))
+                .map(|status| (current.input_revision, status))
         });
         if let Some((revision, status)) = exited {
             results.push(EngineResult {
@@ -450,45 +475,27 @@ fn drain_watch_logs(
             continue;
         }
 
-        if let WatchPhase::Settling(completion) = &mut current.phase {
-            completion.quiet_since = Instant::now();
-        }
-
+        let now = Instant::now();
         match classify_watch_line(&log.line) {
             WatchLine::CompileStarted => {
                 // If Typst starts again before a terminal result has settled,
                 // that result no longer represents the live output path.
-                current.phase = WatchPhase::Compiling(current.pending_revision);
-                current
-                    .active_display_name
-                    .clone_from(&current.pending_display_name);
-                current.active_started = Instant::now();
-                current.diagnostics.clear();
+                current.phase.start(current.input_revision, now);
                 results.push(EngineResult {
-                    revision: current.pending_revision,
+                    revision: current.input_revision,
                     elapsed: Duration::ZERO,
                     event: EngineEvent::Started,
                 });
             }
             WatchLine::CompileSucceeded => {
-                current.phase.finish(
-                    current.pending_revision,
-                    current.active_started.elapsed(),
-                    true,
-                    Instant::now(),
-                );
+                current.phase.finish(true, now);
             }
             WatchLine::CompileFailed => {
-                current.phase.finish(
-                    current.pending_revision,
-                    current.active_started.elapsed(),
-                    false,
-                    Instant::now(),
-                );
+                current.phase.finish(false, now);
             }
             WatchLine::Ignore => {}
             WatchLine::Diagnostic => {
-                current.diagnostics.push(log.line);
+                current.phase.diagnostic(log.line, now);
             }
         }
     }
@@ -501,7 +508,7 @@ fn finish_settled_completion(session: &mut Option<WatchSession>, results: &mut V
     let Some(completion) = current.phase.take_settled(Instant::now()) else {
         return;
     };
-    let raw = current.diagnostics.join("\n");
+    let raw = completion.diagnostics.join("\n");
     let diagnostics = current.diagnostic_report(raw);
     let event = if completion.succeeded {
         // Snapshot while this session still owns its output. An update/drop may
@@ -582,10 +589,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn watch_terminal_without_a_new_start_cannot_complete_the_next_revision() {
+        let now = Instant::now();
+        let mut phase = WatchPhase::AwaitingStart;
+        phase.start(3, now - Duration::from_millis(12));
+        phase.finish(true, now);
+        phase.finish(false, now);
+
+        let completion = phase.take_settled(now + WATCH_LOG_QUIET_PERIOD).unwrap();
+        assert_eq!(completion.revision, 3);
+        assert!(completion.succeeded);
+
+        phase.finish(true, now);
+        assert!(phase.take_settled(now + WATCH_LOG_QUIET_PERIOD).is_none());
+    }
+
+    #[test]
     fn watch_completion_owns_one_revision_until_quiet_or_restarted() {
         let now = Instant::now();
-        let mut phase = WatchPhase::Compiling(3);
-        phase.finish(4, Duration::from_millis(12), true, now);
+        let mut phase = WatchPhase::AwaitingStart;
+        phase.start(3, now - Duration::from_millis(12));
+        phase.finish(true, now);
         assert!(
             phase
                 .take_settled(now + WATCH_LOG_QUIET_PERIOD - Duration::from_nanos(1))
@@ -600,17 +624,16 @@ mod tests {
         assert_eq!(completion.elapsed, Duration::from_millis(12));
         assert!(phase.take_settled(now + WATCH_LOG_QUIET_PERIOD).is_none());
 
-        phase.finish(4, Duration::from_millis(1), false, now);
-        phase = WatchPhase::Compiling(5);
+        phase.start(4, now);
+        phase.diagnostic("discarded diagnosis".into(), now);
+        phase.finish(false, now);
+        phase.start(5, now - Duration::from_millis(2));
         assert!(
             phase.take_settled(now + WATCH_LOG_QUIET_PERIOD).is_none(),
             "a restart discards the former terminal output"
         );
-        phase.finish(6, Duration::from_millis(2), false, now);
-        let WatchPhase::Settling(completion) = &mut phase else {
-            unreachable!()
-        };
-        completion.quiet_since = now + WATCH_LOG_QUIET_PERIOD;
+        phase.finish(false, now);
+        phase.diagnostic("current diagnosis".into(), now + WATCH_LOG_QUIET_PERIOD);
         assert!(
             phase.take_settled(now + WATCH_LOG_QUIET_PERIOD).is_none(),
             "late diagnostic output extends the quiet period"
@@ -620,6 +643,7 @@ mod tests {
             .unwrap();
         assert_eq!(completion.revision, 5);
         assert!(!completion.succeeded);
+        assert_eq!(completion.diagnostics, ["current diagnosis"]);
     }
     use tiptoptyp_core::document::TypesettingLanguage;
 
@@ -843,6 +867,7 @@ mod tests {
         let private_dir = session.shadow.session_dir().to_owned();
         let pdf_path = session.pdf_path.clone();
         let id = session.id;
+        assert!(!session.can_reuse(&session.context, request.revision + 1));
         let deadline = Instant::now() + Duration::from_secs(5);
         let pdf = loop {
             let mut ready = None;
@@ -869,6 +894,9 @@ mod tests {
             assert!(Instant::now() < deadline, "fixture did not compile");
             thread::sleep(Duration::from_millis(10));
         };
+        let session = backend.session.as_ref().unwrap();
+        assert!(!session.can_reuse(&session.context, request.revision));
+        assert!(session.can_reuse(&session.context, request.revision + 1));
         for line in ["compiling ...", "error: stale", "compiled with errors"] {
             backend
                 .logs_tx
