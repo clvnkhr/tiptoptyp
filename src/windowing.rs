@@ -28,6 +28,15 @@ use crate::{
 
 const FIRST_SECONDARY_SESSION_ID: u64 = 1;
 
+pub(crate) fn queue_process_quit(context: &egui::Context) {
+    context.data_mut(|data| data.insert_temp(process_quit_slot(), true));
+    context.request_repaint_of(egui::ViewportId::ROOT);
+}
+
+fn process_quit_slot() -> egui::Id {
+    egui::Id::new("tiptoptyp-quit-process")
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ActiveSession {
     Primary,
@@ -217,6 +226,14 @@ impl AppShell {
     }
 
     fn dispatch_process_requests(&mut self, context: &egui::Context) {
+        let quit = context.data_mut(|data| {
+            let quit = data.get_temp::<bool>(process_quit_slot()).unwrap_or(false);
+            data.remove::<bool>(process_quit_slot());
+            quit
+        });
+        if quit {
+            self.request_quit(context);
+        }
         while let Ok(request) = self.native_menu_commands.try_recv() {
             match process_request_action(request) {
                 ProcessRequestAction::Editor(command) => {
@@ -250,11 +267,7 @@ impl AppShell {
                     context.request_repaint_of(self.active_viewport());
                 }
                 ProcessRequestAction::Reopen => self.reopen_document_window(context),
-                ProcessRequestAction::CloseProcess => {
-                    self.quit_requested = true;
-                    context
-                        .send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
-                }
+                ProcessRequestAction::CloseProcess => self.request_quit(context),
             }
         }
 
@@ -281,6 +294,11 @@ impl AppShell {
                 });
             }
         }
+    }
+
+    fn request_quit(&mut self, context: &egui::Context) {
+        self.quit_requested = true;
+        context.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
     }
 
     fn collect_window_request_from(

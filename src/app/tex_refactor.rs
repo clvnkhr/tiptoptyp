@@ -4,18 +4,6 @@ use crate::git::editor::{document_diff::DocumentDiff, full_view};
 use crate::tex::refactor::{InlineScope, Plan};
 
 pub(super) const SALT: &str = "tiptoptyp-tex-refactor";
-pub(super) const MENU_LABELS: [&str; 9] = [
-    "Inline command…",
-    "Inline all uses in this file…",
-    "Extract selection to command…",
-    "Toggle arrow notation…",
-    "Comment out unused labels…",
-    "Unnumber unused equations…",
-    "Add label at cursor…",
-    "Add missing labels in this file…",
-    "Convert numbered reference…",
-];
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Operation {
     Inline,
@@ -40,6 +28,19 @@ impl Operation {
         Self::AddLabels,
         Self::ConvertReference,
     ];
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Inline => "Inline command…",
+            Self::InlineAll => "Inline all uses in this file…",
+            Self::Extract => "Extract selection to command…",
+            Self::ToggleArrow => "Toggle arrow notation…",
+            Self::UnusedLabels => "Comment out unused labels…",
+            Self::UnnumberUnused => "Unnumber unused equations…",
+            Self::AddLabel => "Add label at cursor…",
+            Self::AddLabels => "Add missing labels in this file…",
+            Self::ConvertReference => "Convert numbered reference…",
+        }
+    }
     fn title(self) -> &'static str {
         match self {
             Self::Inline => "Inline command",
@@ -53,8 +54,7 @@ impl Operation {
             Self::ConvertReference => "Convert numbered reference",
         }
     }
-    #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
-    pub(super) fn target(self) -> &'static str {
+    pub(super) const fn target(self) -> &'static str {
         match self {
             Self::Inline => "tex_refactor.inline",
             Self::InlineAll => "tex_refactor.inline_all",
@@ -77,6 +77,19 @@ pub(super) struct Target {
     selection_characters: Range<usize>,
     cursor: CCursorRange,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct MenuTarget {
+    pub(super) target: Target,
+    pub(super) actions: Vec<Operation>,
+}
+
+impl MenuTarget {
+    pub(super) fn capture(app: &EditorApp, target: Target) -> Option<Box<Self>> {
+        let actions = app.tex_refactor_actions(&target);
+        (!actions.is_empty()).then(|| Box::new(Self { target, actions }))
+    }
+}
 impl PartialEq for Target {
     fn eq(&self, other: &Self) -> bool {
         self.tab == other.tab
@@ -93,27 +106,35 @@ impl Target {
         location: preview_jump::SourceLocation,
         selection: Option<&liquid::BoundSelection>,
     ) -> Option<Self> {
-        if app.tabs.is_empty()
-            || app.document().kind() != DocumentKind::Tex
-            || app.source_edit_blocked()
-            || location.key != app.document().key()
-        {
+        if location.key != app.document().key() {
             return None;
         }
         let cursor = selection
             .and_then(|selection| selection.selection_cursor(location.key))
             .unwrap_or_else(|| CCursorRange::one(CCursor::new(location.char_index)));
+        Self::at_cursor(app, location.char_index, cursor)
+    }
+    fn at_cursor(app: &EditorApp, caret_character: usize, cursor: CCursorRange) -> Option<Self> {
+        if app.document().kind() != DocumentKind::Tex || app.source_edit_blocked() {
+            return None;
+        }
         let selected = cursor.as_sorted_char_range();
         Some(Self {
             tab: app.tabs.active_id()?,
             snapshot: app.document().snapshot(),
-            caret_character: location.char_index,
+            caret_character,
             selection_characters: selected.start.0..selected.end.0,
             cursor,
         })
     }
     pub(super) fn has_selection(&self) -> bool {
         !self.selection_characters.is_empty()
+    }
+    fn can_extract(&self) -> bool {
+        self.has_selection()
+            && self.selection_bytes().is_ok_and(|selection| {
+                crate::tex::refactor::can_extract(self.snapshot.source(), selection)
+            })
     }
     fn caret_byte(&self) -> Result<usize, String> {
         byte_offset(self.snapshot.source(), self.caret_character)
@@ -254,6 +275,54 @@ impl State {
 }
 
 impl EditorApp {
+    pub(super) fn tex_refactor_target_at_cursor(&self, context: &egui::Context) -> Option<Target> {
+        let cursor = egui::text_edit::TextEditState::load(context, source_editor_id(context))?
+            .cursor
+            .char_range()?;
+        Target::at_cursor(self, cursor.primary.index.0, cursor)
+    }
+
+    pub(super) fn tex_refactor_actions(&self, target: &Target) -> Vec<Operation> {
+        use crate::tex::refactor::{self, labels, math};
+        if !target.current(self) || self.source_edit_blocked() || self.document_flow_busy() {
+            return Vec::new();
+        }
+        let Ok(caret) = target.caret_byte() else {
+            return Vec::new();
+        };
+        let source = target.snapshot.source();
+        let (inline, inline_all) = refactor::inline_actions(source, caret);
+        let (label_here, labels_in_file) = self
+            .label_context()
+            .ok()
+            .filter(|(covers, compiled)| {
+                !covers || self.project_index.warning().is_none() || compiled.is_some()
+            })
+            .map_or((false, false), |_| labels::missing_labels(source, caret));
+
+        Operation::ALL
+            .into_iter()
+            .filter(|operation| match operation {
+                Operation::Inline => inline,
+                Operation::InlineAll => inline_all,
+                Operation::Extract => target.can_extract(),
+                Operation::ToggleArrow => {
+                    (source.contains(r"\to") || source.contains(r"\xrightarrow"))
+                        && math::arrow(source, caret).is_ok()
+                }
+                Operation::UnusedLabels => {
+                    source.contains(r"\label") && self.unused_label_plan(source, false).is_ok()
+                }
+                Operation::UnnumberUnused => {
+                    source.contains(r"\label") && self.unused_label_plan(source, true).is_ok()
+                }
+                Operation::AddLabel => label_here,
+                Operation::AddLabels => labels_in_file,
+                Operation::ConvertReference => self.project_refactoring(target, *operation).is_ok(),
+            })
+            .collect()
+    }
+
     pub(super) fn begin_tex_refactor(
         &mut self,
         target: Target,
@@ -270,12 +339,16 @@ impl EditorApp {
         self.find_bar.close();
         ChildViewHost::close(context, find_bar::VIEWPORT_SALT);
         self.tex_refactor = match operation {
-            Operation::Extract => State::Naming(Draft {
+            Operation::Extract if target.can_extract() => State::Naming(Draft {
                 target,
                 name: String::new(),
                 error: None,
                 focus_name: true,
             }),
+            Operation::Extract => State::Rejected {
+                target,
+                message: "Select a complete TeX expression to extract.".into(),
+            },
             Operation::Inline | Operation::InlineAll => {
                 let scope = if operation == Operation::InlineAll {
                     InlineScope::AllOccurrences
@@ -320,21 +393,7 @@ impl EditorApp {
         ) {
             return self.unused_label_plan(source, operation == Operation::UnnumberUnused);
         }
-        if self.project_index_deadline.is_pending() || self.project_index_job.is_running() {
-            return Err("Wait for the project index to finish, then reopen this action.".into());
-        }
-        let preview_covers_document = self.current_is_preview_document()
-            || self.document().path().as_ref().is_some_and(|path| {
-                self.project_index.subfiles.contains(path)
-                    || self
-                        .current_tex_build()
-                        .is_some_and(|build| build.entry == *path)
-            });
-        let compiled = (preview_covers_document
-            && self.preview_document_kind() == DocumentKind::Tex
-            && self.tex_dependencies_current())
-        .then(|| self.preview.compiled_tex_labels())
-        .flatten();
+        let (preview_covers_document, compiled) = self.label_context()?;
         let labels = &self.settings.tex_label_prefixes;
         if operation == Operation::ConvertReference {
             let compiled = compiled.ok_or("Compile the TeX project to resolve label numbers.")?;
@@ -362,6 +421,31 @@ impl EditorApp {
             &empty
         };
         crate::tex::refactor::labels::add(source, caret, labels, project, compiled)
+    }
+
+    fn label_context(&self) -> Result<(bool, Option<&crate::tex::labels::CompiledLabels>), String> {
+        if self.project_index_deadline.is_pending() || self.project_index_job.is_running() {
+            return Err("Wait for the project index to finish, then reopen this action.".into());
+        }
+        let preview_covers_document = self.current_is_preview_document()
+            || self.document().path().as_ref().is_some_and(|path| {
+                self.project_index.subfiles.contains(path)
+                    || self
+                        .current_tex_build()
+                        .is_some_and(|build| build.entry == *path)
+            });
+        let compiled = (preview_covers_document
+            && self.preview_document_kind() == DocumentKind::Tex
+            && matches!(self.preview.status, PreviewStatus::Ready(_))
+            && self
+                .preview
+                .content
+                .artifact_key()
+                .is_some_and(|key| key.revision == self.preview_document_revision())
+            && self.tex_dependencies_current())
+        .then(|| self.preview.compiled_tex_labels())
+        .flatten();
+        Ok((preview_covers_document, compiled))
     }
 
     fn unused_label_plan(&self, source: &str, unnumber: bool) -> Result<Plan, String> {
@@ -741,6 +825,14 @@ mod tests {
         (app, target)
     }
 
+    fn extraction_target(mut target: Target) -> Target {
+        let begin = SOURCE.find("_i").unwrap() + 1;
+        let start = SOURCE[..begin].chars().count();
+        target.selection_characters = start..start + 1;
+        target.cursor = CCursorRange::two(CCursor::new(start + 1), CCursor::new(start));
+        target
+    }
+
     #[test]
     fn review_acceptance_is_one_unicode_aware_undo_transaction_and_cannot_reapply() {
         let root = tempfile::tempdir().unwrap();
@@ -819,7 +911,7 @@ mod tests {
         app.preview_tex_extraction();
         assert_eq!(app.tex_refactor.phase(), "reviewing");
         app.close_tex_refactor(&context);
-        app.begin_tex_refactor(target, Operation::Extract, &context);
+        app.begin_tex_refactor(extraction_target(target), Operation::Extract, &context);
         app.accept_tex_refactor().unwrap();
         assert_eq!(app.tex_refactor.phase(), "naming");
         app.close_tex_refactor(&context);
@@ -832,11 +924,8 @@ mod tests {
     fn failed_extraction_keeps_its_draft_for_correction_without_editing_source() {
         let root = tempfile::tempdir().unwrap();
         let context = egui::Context::default();
-        let (mut app, mut target) = fixture(&context, root.path());
-        let begin = SOURCE.find("x}_i").unwrap();
-        let start = SOURCE[..begin].chars().count();
-        target.selection_characters = start..start + 1;
-        app.begin_tex_refactor(target, Operation::Extract, &context);
+        let (mut app, target) = fixture(&context, root.path());
+        app.begin_tex_refactor(extraction_target(target), Operation::Extract, &context);
         let State::Naming(draft) = &mut app.tex_refactor else {
             panic!()
         };
@@ -855,7 +944,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let context = egui::Context::default();
         let (mut app, target) = fixture(&context, root.path());
-        app.begin_tex_refactor(target, Operation::Extract, &context);
+        app.begin_tex_refactor(extraction_target(target), Operation::Extract, &context);
         app.document_mut()
             .edit(CCursorRange::default(), |source| source.push('%'));
         app.preview_tex_extraction();
@@ -894,24 +983,23 @@ mod tests {
     }
 
     #[test]
-    fn context_actions_share_geometry_and_extraction_requires_a_selection() {
-        use egui_kittest::{
-            Harness,
-            kittest::{NodeT as _, Queryable as _},
-        };
+    fn context_actions_only_render_applicable_rows_and_share_geometry() {
+        use egui_kittest::{Harness, kittest::Queryable as _};
         let root = tempfile::tempdir().unwrap();
         let context = egui::Context::default();
-        let (_, target) = fixture(&context, root.path());
+        let (app, target) = fixture(&context, root.path());
+        let menu = MenuTarget::capture(&app, target.clone()).unwrap();
+        assert_eq!(menu.actions, [Operation::Inline, Operation::InlineAll]);
         let mut harness = Harness::builder()
             .with_size(Vec2::new(800.0, 850.0))
             .build_ui_state(
-                |ui, state: &mut (Target, Option<EditorMenuAction>)| {
+                |ui, state: &mut (Box<MenuTarget>, Option<EditorMenuAction>)| {
                     show_editor_context_menu_ui(
                         ui,
                         EditorContextMenuOptions {
                             can_undo: false,
                             can_redo: false,
-                            has_selection: state.0.has_selection(),
+                            has_selection: state.0.target.has_selection(),
                             can_format: true,
                             can_sync_preview: false,
                             link: None,
@@ -925,31 +1013,139 @@ mod tests {
                         &mut state.1,
                     );
                 },
-                (target.clone(), None),
+                (menu, None),
             );
         harness.run_steps(3);
         assert!(
             harness
-                .get_by_label_contains(MENU_LABELS[2])
-                .accesskit_node()
-                .is_disabled()
+                .query_by_label_contains(Operation::Extract.label())
+                .is_none()
+        );
+        assert!(
+            harness
+                .query_by_label_contains(Operation::AddLabel.label())
+                .is_none()
         );
         let bindings = AppSettings::default().effective_shortcuts();
-        let ordinary = editor_menu_row_specs(false, false, None, true, false, &bindings, &|_| {
+        let ordinary =
+            editor_menu_row_specs(false, false, None, true, &[], &bindings, &|_| String::new());
+        let actions = &harness.state().0.actions;
+        let extended = editor_menu_row_specs(false, false, None, true, actions, &bindings, &|_| {
             String::new()
         });
-        let extended = editor_menu_row_specs(false, false, None, true, true, &bindings, &|_| {
-            String::new()
-        });
-        assert_eq!(extended.len(), ordinary.len() + MENU_LABELS.len());
-        for label in MENU_LABELS {
-            assert!(extended.iter().any(|row| row.label == label));
+        assert_eq!(extended.len(), ordinary.len() + actions.len());
+        for operation in actions {
+            assert!(extended.iter().any(|row| row.label == operation.label()));
         }
-        harness.get_by_label_contains(MENU_LABELS[1]).click();
+        harness
+            .get_by_label_contains(Operation::InlineAll.label())
+            .click();
         harness.run_steps(2);
         assert_eq!(
             harness.state().1,
             Some(EditorMenuAction::Refactor(target, Operation::InlineAll))
+        );
+    }
+
+    #[test]
+    fn label_actions_distinguish_theorem_prose_and_already_labelled_targets() {
+        let root = tempfile::tempdir().unwrap();
+        let context = egui::Context::default();
+        let (mut app, _) = fixture(&context, root.path());
+        let source = r"\documentclass{article}
+\newtheorem{result}{Theorem}
+\begin{document}
+Ordinary prose.
+\begin{result}
+An unlabeled theorem.
+% A protected comment inside the theorem.
+\end{result}
+\begin{result}\label{thm:already-labelled}
+An already labeled theorem.
+\end{result}
+\end{document}";
+        app.document_mut().replace_loaded_unprojected(
+            source.into(),
+            root.path().join("main.tex"),
+            DocumentKind::Tex,
+            None,
+        );
+        for (fragment, label_here) in [
+            ("Ordinary prose", false),
+            ("An unlabeled theorem", true),
+            ("A protected comment", false),
+            ("An already labeled theorem", false),
+        ] {
+            let caret = source.find(fragment).unwrap();
+            app.store_editor_cursor(&context, CCursorRange::one(CCursor::new(caret)));
+            let target = app.tex_refactor_target_at_cursor(&context).unwrap();
+            let actions = app.tex_refactor_actions(&target);
+            assert_eq!(
+                actions.contains(&Operation::AddLabel),
+                label_here,
+                "{fragment}"
+            );
+            assert!(actions.contains(&Operation::AddLabels));
+        }
+    }
+
+    #[test]
+    fn numbered_reference_requires_a_completed_current_artifact() {
+        use crate::tex::labels::{AuxRecord, CompiledLabels, aux_record};
+
+        let root = tempfile::tempdir().unwrap();
+        let context = egui::Context::default();
+        let (mut app, _) = fixture(&context, root.path());
+        let source = "\\begin{document}\nSee Theorem 3.12.\n\\end{document}";
+        app.document_mut().replace_loaded_unprojected(
+            source.into(),
+            root.path().join("main.tex"),
+            DocumentKind::Tex,
+            None,
+        );
+        app.tabs.adopt_active_preview();
+        let caret = source.find("3.12").unwrap();
+        app.store_editor_cursor(&context, CCursorRange::one(CCursor::new(caret)));
+        let target = app.tex_refactor_target_at_cursor(&context).unwrap();
+        let revision = app.preview_document_revision();
+        let Some(AuxRecord::Label(key, label)) = aux_record(r"\newlabel{thm:current}{{3.12}{1}}")
+        else {
+            panic!("fixture should be a label");
+        };
+        let mut labels = CompiledLabels::default();
+        labels.record(key, label);
+        let labels = Arc::new(labels);
+        let pdf = Arc::from(b"tex PDF".as_slice());
+
+        app.preview.accept_compiler_artifact(
+            ArtifactKey::unversioned(revision.wrapping_sub(1)),
+            Arc::clone(&pdf),
+            Some(Arc::clone(&labels)),
+        );
+        app.preview.status = PreviewStatus::Ready(Duration::ZERO);
+        assert!(
+            !app.tex_refactor_actions(&target)
+                .contains(&Operation::ConvertReference)
+        );
+
+        app.preview
+            .accept_compiler_artifact(ArtifactKey::unversioned(revision), pdf, Some(labels));
+        app.preview.status = PreviewStatus::Compiling;
+        assert!(
+            !app.tex_refactor_actions(&target)
+                .contains(&Operation::ConvertReference)
+        );
+
+        app.preview.status = PreviewStatus::Ready(Duration::ZERO);
+        assert!(
+            app.tex_refactor_actions(&target)
+                .contains(&Operation::ConvertReference)
+        );
+        assert!(
+            app.project_refactoring(&target, Operation::ConvertReference)
+                .unwrap()
+                .preview()
+                .contains(r"Theorem \ref{thm:current}")
         );
     }
 
@@ -1012,6 +1208,9 @@ mod tests {
             let mut requested = target.clone();
             if reject {
                 requested.caret_character = 0;
+            }
+            if operation == Operation::Extract {
+                requested = extraction_target(requested);
             }
             app.begin_tex_refactor(requested, operation, &context);
             assert_eq!(app.tex_refactor.phase(), expected);

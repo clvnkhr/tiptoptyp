@@ -15,6 +15,7 @@ REFACTOR_SOURCE = (
     '\\newcommand{\\term}{\\alpha}\n'
     '\\begin{document}\n'
     '\\section{Native labels}\n'
+    'Ordinary prose.\n'
     '$\\sq{ab}_i + a^\\sq{xy}$\n'
     '$\\term x_i$\n'
     '$a^{x_i+\\alpha}+z$\n'
@@ -28,7 +29,12 @@ REFACTOR_INLINE = REFACTOR_WORKING.replace(r'\sq{ab}_i', r'ab^2_i', 1)
 REFACTOR_ALL = REFACTOR_INLINE.replace(r'a^\sq{xy}', 'a^xy^2', 1)
 REFACTOR_BOUNDARY = REFACTOR_WORKING.replace(r'\term x_i', r'\alpha x_i', 1)
 REFACTOR_LABEL = REFACTOR_WORKING.replace(
-    r'\section{Native labels}', r'\section{Native labels}\label{sec:native-labels}', 1)
+    r'\section{Native labels}', r'\section{Native labels}\label{sec:1}', 1)
+REFACTOR_THEOREM = REFACTOR_WORKING.replace(
+    r'\begin{document}', '\\newtheorem{result}{Theorem}\n\\begin{document}', 1).replace(
+    'Ordinary prose.', 'Ordinary prose.\n\\begin{result}\nThe result has no label.\n\\end{result}', 1)
+REFACTOR_THEOREM_LABEL = REFACTOR_THEOREM.replace(
+    r'\begin{result}', r'\begin{result}\label{thm:1}', 1)
 REFACTOR_FRAGMENT = r'x_i+\alpha'
 REFACTOR_EXTRACTED = REFACTOR_WORKING.replace(REFACTOR_FRAGMENT, r'\energy', 1).replace(
     r'\begin{document}', '\\newcommand{\\energy}{x_i+\\alpha}%\n\\begin{document}', 1)
@@ -164,7 +170,7 @@ class TexRefactorJourneys:
                 self.wait('Native keys extend the TeX fragment selection', lambda d:
                           d['editor_keyboard_focused'] and sorted(d['cursor']) == [start, offset])
 
-    def refactor_menu(self, action, source, start, end=None):
+    def open_refactor_menu(self, source, start, end=None):
         self.refactor_cursor(source, start, end)
         owner = self.snapshot()['document']
         self.wait_target('editor.ime_cursor' if end is not None else 'editor.caret')
@@ -172,11 +178,27 @@ class TexRefactorJourneys:
             self.right_click('editor.caret')
         else:
             self.right_click_at(*refactor_selection_point(self.snapshot(), start, end))
+        return owner
+
+    def refactor_menu(self, action, source, start, end=None):
+        owner = self.open_refactor_menu(source, start, end)
         self.wait_target('tex_refactor.' + action)
         if self.capture_review and action == 'inline_all':
             self.capture_viewport('popup')
         self.click('tex_refactor.' + action)
         return owner
+
+    def refactor_action_absent(self, action, source, caret):
+        owner = self.open_refactor_menu(source, caret)
+        self.wait_target('menu.Undo')
+        targets = self.snapshot()['targets']
+        menu = targets['menu.Undo']
+        candidate = targets.get('tex_refactor.' + action)
+        if candidate and candidate['viewport'] == menu['viewport'] and candidate['frame'] == menu['frame']:
+            raise AssertionError(f'TeX menu offered an unavailable {action} action')
+        self.key(53, 'none')
+        self.wait('Closing the context menu leaves the refactoring review closed and source unchanged', lambda d:
+                  refactor_state(d)['phase'] == 'closed' and d['revision'] == owner['revision'])
 
     def wait_refactor_controls(self, *, accepted):
         deadline = time.monotonic() + 6
@@ -215,23 +237,27 @@ class TexRefactorJourneys:
         def closed(document, source=REFACTOR_WORKING):
             return current(document, source) and refactor_state(document)['phase'] == 'closed'
 
-        def review(action, after, caret, occurrences):
-            admitted = self.refactor_menu(action, REFACTOR_WORKING, caret)
+        def expect_review(admitted, source, after, occurrences):
             self.wait('TeX refactor displays the exact unchanged source and proposed full diff', lambda d:
-                      refactor_review(d, admitted, REFACTOR_WORKING, after, occurrences))
+                      refactor_review(d, admitted, source, after, occurrences))
             self.wait_refactor_controls(accepted=True)
+
+        def review(action, after, caret, occurrences, source=REFACTOR_WORKING):
+            admitted = self.refactor_menu(action, source, caret)
+            expect_review(admitted, source, after, occurrences)
             return admitted
 
-        def accept_and_undo(after):
+        def accept_and_undo(after, source=REFACTOR_WORKING):
             self.click('tex_refactor.accept')
             self.wait('Accept applies one TeX source transaction to the original owner', lambda d:
                       closed(d, after) and d['editor_keyboard_focused'] and d['dirty'])
             self.key(6)
-            self.wait('One Undo restores the full original TeX source including the earlier edit', closed)
+            self.wait('One Undo restores the full original TeX source including the earlier edit',
+                      lambda d: closed(d, source))
             self.key(6, 'cmd+shift')
             self.wait('One Redo restores the complete TeX refactoring', lambda d: closed(d, after))
             self.key(6)
-            self.wait('Final Undo preserves the independent sentinel edit', closed)
+            self.wait('Final Undo preserves the independent sentinel edit', lambda d: closed(d, source))
             if path.read_text(encoding='utf-8') != REFACTOR_SOURCE:
                 raise AssertionError('TeX refactoring bypassed disabled autosave')
 
@@ -261,6 +287,8 @@ class TexRefactorJourneys:
 
             self.wait('Project index is ready for label generation',
                       lambda d: d.get('project_index', {}).get('pending') is False)
+            prose_caret = REFACTOR_WORKING.index('Ordinary prose') + 1
+            self.refactor_action_absent('add_label', REFACTOR_WORKING, prose_caret)
             section_caret = REFACTOR_WORKING.index('Native labels') + 1
             review('add_label', REFACTOR_LABEL, section_caret, 1)
             accept_and_undo(REFACTOR_LABEL)
@@ -270,13 +298,7 @@ class TexRefactorJourneys:
             accept_and_undo(REFACTOR_BOUNDARY)
 
             protected_caret = REFACTOR_WORKING.index(r'\sq{raw}') + 2
-            rejected_owner = self.refactor_menu('inline', REFACTOR_WORKING, protected_caret)
-            self.wait('Literal TeX code refuses an unsafe inline request', lambda d:
-                      current(d) and refactor_state(d)['phase'] == 'rejected'
-                      and d['revision'] == rejected_owner['revision'])
-            self.wait_refactor_controls(accepted=False)
-            self.click('tex_refactor.cancel')
-            self.wait('Rejecting a protected refactor leaves its source unchanged', closed)
+            self.refactor_action_absent('inline', REFACTOR_WORKING, protected_caret)
 
             start = REFACTOR_WORKING.index(REFACTOR_FRAGMENT)
             admitted = self.refactor_menu('extract', REFACTOR_WORKING, start, start + len(REFACTOR_FRAGMENT))
@@ -292,11 +314,47 @@ class TexRefactorJourneys:
             if getattr(self, 'capture_review', False):
                 self.capture_viewport('tex-refactor')
             accept_and_undo(REFACTOR_EXTRACTED)
+
+            self.click('editor.source')
+            self.key(0)
+            self.paste_source(REFACTOR_THEOREM)
+            self.wait('Project index is ready for theorem label generation',
+                      lambda d: d.get('project_index', {}).get('pending') is False)
+            theorem_caret = REFACTOR_THEOREM.index('The result has no label') + 1
+            review('add_label', REFACTOR_THEOREM_LABEL, theorem_caret, 1, REFACTOR_THEOREM)
+            accept_and_undo(REFACTOR_THEOREM_LABEL, REFACTOR_THEOREM)
+
+            self.wait('Project index is ready after undoing the theorem label',
+                      lambda d: d.get('project_index', {}).get('pending') is False)
+            self.refactor_cursor(REFACTOR_THEOREM, theorem_caret)
+            admitted = self.snapshot()['document']
+            self.palette_open()
+            self.palette_query('label')
+            target = 'palette.command.tex_refactor.add_label'
+            self.wait_target(target)
+            self.click(target)
+            expect_review(admitted, REFACTOR_THEOREM, REFACTOR_THEOREM_LABEL, 1)
+            self.click('tex_refactor.cancel')
+            self.wait('Cancel from the palette leaves the theorem and caret unchanged', lambda d:
+                      closed(d, REFACTOR_THEOREM) and d['editor_keyboard_focused']
+                      and d['cursor'] == [theorem_caret, theorem_caret])
+
+            self.key(47)  # Cmd+.
+            target = 'tex_quick_fix.tex_refactor.add_label'
+            self.wait_target(target)
+            self.click(target)
+            expect_review(admitted, REFACTOR_THEOREM, REFACTOR_THEOREM_LABEL, 1)
+            self.click('tex_refactor.cancel')
+            self.wait('Cancel from Quick Fix leaves the theorem unchanged', lambda d:
+                      closed(d, REFACTOR_THEOREM) and d['editor_keyboard_focused'])
+            self.key(6)
+            self.wait('The theorem test edit is independently undoable', closed)
             self.record('tex_refactor', inline_parameter=True, script_attachment_preserved=True,
                         control_word_boundary_preserved=True, all_uses_atomic=True,
-                        comment_and_literal_preserved=True, unsafe_literal_rejected=True,
+                        comment_and_literal_preserved=True, unsafe_literal_action_absent=True,
                         extraction_name_and_review=True, cancel_revision_unchanged=True,
-                        generated_section_label_atomic=True,
+                        generated_section_label_atomic=True, generated_theorem_label_atomic=True,
+                        prose_label_action_absent=True, palette_and_quick_fix_label_review=True,
                         modal_undo_and_close_owned=True, one_step_undo_redo=True,
                         source_owner_preserved=True, disk_unchanged=True)
         finally:

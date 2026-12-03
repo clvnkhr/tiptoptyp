@@ -239,7 +239,7 @@ impl EditorApp {
     pub(in crate::app) fn overleaf_file_operation_pending(&self) -> bool {
         self.overleaf.files.pending().is_some()
     }
-    fn overleaf_files_writable(&self) -> bool {
+    pub(in crate::app) fn overleaf_files_writable(&self) -> bool {
         matches!(self.overleaf.files.access, FileAccess::Writable { epoch } if epoch == self.overleaf.epoch)
             && self
                 .overleaf

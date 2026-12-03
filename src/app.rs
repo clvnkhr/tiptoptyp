@@ -33,6 +33,7 @@ mod completion_popup;
 mod diagnostic_corrections;
 mod navigation;
 mod palette_actions;
+mod palette_workspace;
 mod settings_controls;
 mod tool_drafts;
 mod tool_reference;
@@ -925,14 +926,16 @@ impl EditorWindowHost {
     }
 }
 
-#[derive(Debug, Clone)]
 enum AppPopup {
     CommandPalette {
         anchor: Pos2,
+        editor: Option<Box<palette_actions::EditorContext>>,
+        workspace: Box<palette_workspace::Origin>,
     },
     TexQuickFix {
         anchor: Pos2,
         panel: tex_quick_fix::Panel,
+        model: tex_quick_fix::Model,
     },
     #[cfg(any(target_os = "macos", target_os = "windows", test))]
     PreviewSource {
@@ -964,7 +967,7 @@ enum AppPopup {
         table: Option<BoundTableTarget>,
         math: Option<Box<crate::math_conversion::Target>>,
         liquid_selection: Option<liquid::BoundSelection>,
-        refactor: Option<Box<tex_refactor::Target>>,
+        refactor: Option<Box<tex_refactor::MenuTarget>>,
     },
     FontSelector {
         anchor: Pos2,
@@ -997,9 +1000,24 @@ enum AppPopupAction {
         action: ShortcutAction,
         origin: palette_actions::Origin,
     },
+    PaletteEditor {
+        tab: u64,
+        document: DocumentKey,
+        action: EditorMenuAction,
+    },
+    PaletteQuit,
+    PaletteWorkspace {
+        origin: palette_workspace::Origin,
+        command: palette_workspace::Command,
+    },
+    PaletteAutofix {
+        tab: u64,
+        document: DocumentKey,
+        rule: crate::tex::autofix::Rule,
+    },
     TexQuickFix {
         panel: tex_quick_fix::Panel,
-        rule: crate::tex::autofix::Rule,
+        action: tex_quick_fix::Action,
     },
     Command(AppCommand),
     Editor(EditorMenuAction),
@@ -3520,29 +3538,8 @@ impl EditorApp {
                     context
                         .input_mut_for(shortcut_viewport, |input| input.consume_shortcut(&shortcut))
                 });
-        if completion_requested && !self.reject_read_only_edit(context) {
-            let snapshot = self.editor_snapshot(context);
-            if snapshot.cursor.primary.index == snapshot.cursor.secondary.index {
-                let cursor = snapshot.cursor.primary.index.0;
-                let key = self.document().key();
-                let anchor = self
-                    .last_editor_caret
-                    .filter(|caret| caret.key == key && caret.char_index == cursor)
-                    .map(|caret| caret.rect)
-                    .unwrap_or_else(|| {
-                        context
-                            .input(|input| input.viewport().inner_rect)
-                            .map(|rect| Rect::from_center_size(rect.center(), Vec2::splat(1.0)))
-                            .unwrap_or_else(|| Rect::from_min_size(Pos2::ZERO, Vec2::splat(1.0)))
-                    });
-                self.request_editor_completion(cursor, anchor, true);
-            } else {
-                self.editor_completion = None;
-                self.notice = Some(Notice {
-                    message: "Place the caret at one position to request completions".to_owned(),
-                    kind: NoticeKind::Info,
-                });
-            }
+        if completion_requested {
+            self.request_completions_at_caret(context);
         }
         let other_text_input_focused = shortcut_viewport
             == scoped_child_viewport_id(context, find_bar::VIEWPORT_SALT)
@@ -3649,35 +3646,7 @@ impl EditorApp {
             if shortcuts.egui(action).is_some_and(|shortcut| {
                 context.input_mut_for(shortcut_viewport, |input| input.consume_shortcut(&shortcut))
             }) {
-                let interaction_id = tooltip_interaction_id(context);
-                let focused = context
-                    .data(|data| data.get_temp::<TooltipInteractionState>(interaction_id))
-                    .is_some_and(|state| state.engaged());
-                if focused || self.tooltip_request.is_some() {
-                    self.dismiss_keyboard_tooltip(context);
-                } else {
-                    self.clear_asset_hover();
-                    self.diagnostic_tooltip = None;
-                    clear_native_hover_overlay(context);
-                    let dismissed_id = viewport_scoped_id(context, "dismissed-tooltip-origin");
-                    let geometry_id = tooltip_geometry_id(context);
-                    context.data_mut(|data| {
-                        data.remove::<Rect>(dismissed_id);
-                        data.remove::<TooltipGeometry>(geometry_id);
-                        data.remove::<TooltipInteractionState>(interaction_id);
-                    });
-                    self.tooltip_request = match action {
-                        ShortcutAction::CaretTooltip => {
-                            let cursor = self.editor_snapshot(context).cursor.primary.index.0;
-                            Some(TooltipRequest::Caret {
-                                key: self.document().key(),
-                                cursor,
-                            })
-                        }
-                        _ => context.pointer_latest_pos().map(TooltipRequest::Pointer),
-                    };
-                    context.request_repaint();
-                }
+                self.toggle_keyboard_tooltip(action, context);
             }
         }
         if self.tooltip_request.is_some()
@@ -3756,6 +3725,66 @@ impl EditorApp {
             } else if source_focused || !context.egui_wants_keyboard_input() {
                 self.execute_app_command(command, context, frame);
             }
+        }
+    }
+
+    fn request_completions_at_caret(&mut self, context: &egui::Context) {
+        if self.reject_read_only_edit(context) {
+            return;
+        }
+        let snapshot = self.editor_snapshot(context);
+        if snapshot.cursor.primary.index == snapshot.cursor.secondary.index {
+            let cursor = snapshot.cursor.primary.index.0;
+            let key = self.document().key();
+            let anchor = self
+                .last_editor_caret
+                .filter(|caret| caret.key == key && caret.char_index == cursor)
+                .map(|caret| caret.rect)
+                .unwrap_or_else(|| {
+                    context
+                        .input(|input| input.viewport().inner_rect)
+                        .map(|rect| Rect::from_center_size(rect.center(), Vec2::splat(1.0)))
+                        .unwrap_or_else(|| Rect::from_min_size(Pos2::ZERO, Vec2::splat(1.0)))
+                });
+            self.request_editor_completion(cursor, anchor, true);
+        } else {
+            self.editor_completion = None;
+            self.notice = Some(Notice {
+                message: "Place the caret at one position to request completions".to_owned(),
+                kind: NoticeKind::Info,
+            });
+        }
+    }
+
+    fn toggle_keyboard_tooltip(&mut self, action: ShortcutAction, context: &egui::Context) {
+        let interaction_id = tooltip_interaction_id(context);
+        let focused = context
+            .data(|data| data.get_temp::<TooltipInteractionState>(interaction_id))
+            .is_some_and(|state| state.engaged());
+        if focused || self.tooltip_request.is_some() {
+            self.dismiss_keyboard_tooltip(context);
+        } else {
+            self.clear_asset_hover();
+            self.diagnostic_tooltip = None;
+            clear_native_hover_overlay(context);
+            let dismissed_id = viewport_scoped_id(context, "dismissed-tooltip-origin");
+            let geometry_id = tooltip_geometry_id(context);
+            context.data_mut(|data| {
+                data.remove::<Rect>(dismissed_id);
+                data.remove::<TooltipGeometry>(geometry_id);
+                data.remove::<TooltipInteractionState>(interaction_id);
+            });
+            self.tooltip_request = match action {
+                ShortcutAction::CaretTooltip => {
+                    let cursor = self.editor_snapshot(context).cursor.primary.index.0;
+                    Some(TooltipRequest::Caret {
+                        key: self.document().key(),
+                        cursor,
+                    })
+                }
+                _ => context.pointer_latest_pos().map(TooltipRequest::Pointer),
+            };
+            context.request_repaint();
         }
     }
 
@@ -4461,7 +4490,7 @@ impl EditorApp {
                 .and_then(|location| {
                     tex_refactor::Target::capture(self, location, liquid_selection.as_ref())
                 })
-                .map(Box::new);
+                .and_then(|target| tex_refactor::MenuTarget::capture(self, target));
         }
         if let AppPopup::GitChunk { chunk, .. } = &popup
             && let Err(error) = self.prepare_document_diff(chunk)
@@ -8562,14 +8591,55 @@ impl EditorApp {
         let Some(action) = self.pending_app_popup_action.take() else {
             return;
         };
+        let action = match action {
+            AppPopupAction::PaletteQuit => {
+                crate::windowing::queue_process_quit(context);
+                return;
+            }
+            AppPopupAction::PaletteWorkspace { origin, command } => {
+                let Some(action) = origin.execute(self, command, context) else {
+                    return;
+                };
+                crate::window_host::return_focus(context);
+                AppPopupAction::Workspace(action)
+            }
+            AppPopupAction::PaletteEditor {
+                tab,
+                document,
+                action,
+            } => {
+                if !self.palette_source_owner_current(tab, document) {
+                    return;
+                }
+                if matches!(
+                    action,
+                    EditorMenuAction::OpenLink(_) | EditorMenuAction::ConvertMath(..)
+                ) {
+                    crate::window_host::return_focus(context);
+                }
+                AppPopupAction::Editor(action)
+            }
+            action => action,
+        };
         match action {
+            AppPopupAction::PaletteQuit
+            | AppPopupAction::PaletteWorkspace { .. }
+            | AppPopupAction::PaletteEditor { .. } => unreachable!(),
             #[cfg(any(target_os = "macos", target_os = "windows", test))]
             AppPopupAction::RevealPreviewSource(target) => self.reveal_web_preview_source(target),
             AppPopupAction::Palette { action, origin } => {
                 self.execute_palette_action(action, origin, context, frame)
             }
-            AppPopupAction::TexQuickFix { panel, rule } => {
-                self.run_tex_quick_fix(panel, rule, context);
+            AppPopupAction::PaletteAutofix {
+                tab,
+                document,
+                rule,
+            } => {
+                self.execute_palette_autofix(tab, document, rule, context);
+            }
+
+            AppPopupAction::TexQuickFix { panel, action } => {
+                self.run_tex_quick_fix(panel, action, context);
             }
             AppPopupAction::Command(command) => {
                 let viewport = focused_input_viewport(context);
@@ -13483,7 +13553,7 @@ struct EditorContextMenuOptions<'a> {
     math: Option<&'a crate::math_conversion::Target>,
     liquid_selection: Option<&'a liquid::BoundSelection>,
     diagnostic_fix: Option<&'a diagnostic_fix::BoundDiagnostic>,
-    refactor: Option<&'a tex_refactor::Target>,
+    refactor: Option<&'a tex_refactor::MenuTarget>,
 }
 
 /// Hover-opened side menu for math conversion choices. The popup reserves a
@@ -13572,7 +13642,9 @@ fn show_editor_context_menu_ui(
         options.table.is_some(),
         options.math,
         options.can_format,
-        options.refactor.is_some(),
+        options
+            .refactor
+            .map_or(&[], |target| target.actions.as_slice()),
         shortcuts,
         &|chord| ui.ctx().format_shortcut(&chord),
     );
@@ -13629,14 +13701,13 @@ fn editor_menu_rows(
         ));
         ui.close();
     }
-    if let Some(target) = options.refactor {
-        for (index, operation) in tex_refactor::Operation::ALL.into_iter().enumerate() {
-            let enabled = operation != tex_refactor::Operation::Extract || target.has_selection();
-            let response = menu_item_enabled(ui, enabled, tex_refactor::MENU_LABELS[index], None);
+    if let Some(menu) = options.refactor {
+        for &operation in &menu.actions {
+            let response = menu_item(ui, operation.label(), None);
             #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
             crate::desktop_test::observe(operation.target(), &response);
             if response.clicked() {
-                *action = Some(EditorMenuAction::Refactor(target.clone(), operation));
+                *action = Some(EditorMenuAction::Refactor(menu.target.clone(), operation));
                 ui.close();
             }
         }

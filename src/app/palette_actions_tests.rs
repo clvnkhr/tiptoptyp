@@ -34,6 +34,133 @@ fn palette_offers_folding_and_sticky_context_for_both_typesetting_languages() {
     assert!(app.palette_action_enabled(ShortcutAction::ToggleStickyContext, origin, &context));
 }
 
+#[test]
+fn palette_catalog_lists_each_shortcut_refactor_and_autofix_once() {
+    let directory = tempfile::tempdir().unwrap();
+    let context = egui::Context::default();
+    let app = EditorApp::dormant_for_tests(&context, directory.path().into());
+    let mut entries = Vec::new();
+    context
+        .run_ui(input(None, Vec::new()), |ui| {
+            entries = app.command_palette_entries(ui.ctx());
+        })
+        .drop_without_applying_deltas();
+    let ids = entries
+        .iter()
+        .map(|entry| entry.action.id())
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(ids.len(), entries.len());
+
+    for command in ShortcutAction::ALL
+        .into_iter()
+        .filter(|action| *action != ShortcutAction::CommandPalette)
+        .map(Command::Shortcut)
+        .chain(
+            tex_refactor::Operation::ALL
+                .into_iter()
+                .map(Command::TexRefactor),
+        )
+        .chain(Rule::ALL.iter().copied().map(Command::TexAutofix))
+        .chain(
+            palette_workspace::Command::ALL
+                .into_iter()
+                .map(Command::Workspace),
+        )
+        .chain(std::iter::once(Command::Quit))
+    {
+        assert!(ids.contains(&command.id()), "missing {command:?}");
+    }
+    for entry in entries.iter().filter(|entry| {
+        matches!(
+            entry.action,
+            Command::TexRefactor(_) | Command::TexAutofix(_)
+        )
+    }) {
+        assert!(!entry.enabled);
+        assert!(entry.unavailable_reason.is_some());
+    }
+}
+
+#[test]
+fn palette_tex_refactor_uses_captured_caret_and_refuses_a_superseded_revision() {
+    use tex_refactor::Operation;
+    let directory = tempfile::tempdir().unwrap();
+    let context = egui::Context::default();
+    let mut app = EditorApp::dormant_for_tests(&context, directory.path().into());
+    let source = "\\documentclass{article}\n\\newcommand{\\sq}[1]{#1^2}\n\\begin{document}\n$\\sq{x}_i + \\sq{y}$\n\\end{document}\n";
+    app.document_mut().replace_loaded_unprojected(
+        source.into(),
+        directory.path().join("paper.tex"),
+        DocumentKind::Tex,
+        None,
+    );
+    let caret = source.find(r"$\sq").unwrap() + 2;
+    for changed in [true, false] {
+        context
+            .run_ui(input(None, Vec::new()), |ui| {
+                app.store_editor_cursor(ui.ctx(), CCursorRange::one(CCursor::new(caret)));
+                let editor_id = source_editor_id(ui.ctx());
+                ui.ctx()
+                    .memory_mut(|memory| memory.request_focus(editor_id));
+                app.toggle_command_palette(ui.ctx());
+                let entries = app.command_palette_entries(ui.ctx());
+                let entry = entries
+                    .iter()
+                    .find(|entry| entry.action == Command::TexRefactor(Operation::Inline))
+                    .unwrap();
+                assert!(
+                    entry.enabled,
+                    "{}",
+                    entry.unavailable_reason.unwrap_or_default()
+                );
+                let Some(AppPopup::CommandPalette {
+                    editor: Some(editor),
+                    ..
+                }) = &app.app_popup
+                else {
+                    panic!("palette did not capture the document");
+                };
+                let queued = editor.action(Command::TexRefactor(Operation::Inline));
+                app.close_app_popup();
+                app.store_editor_cursor(ui.ctx(), CCursorRange::one(CCursor::new(0)));
+                if changed {
+                    app.document_mut()
+                        .edit(CCursorRange::default(), |text| text.push('%'));
+                }
+                app.pending_app_popup_action = queued;
+                app.execute_pending_app_popup_action(ui.ctx(), None);
+                assert_eq!(app.tex_refactor.visible(), !changed);
+            })
+            .drop_without_applying_deltas();
+    }
+}
+
+#[test]
+fn palette_label_search_includes_the_disabled_numbered_reference_action() {
+    let directory = tempfile::tempdir().unwrap();
+    let context = egui::Context::default();
+    let mut app = EditorApp::dormant_for_tests(&context, directory.path().into());
+    let command = Command::TexRefactor(tex_refactor::Operation::ConvertReference);
+    context
+        .run_ui(input(None, Vec::new()), |ui| {
+            app.toggle_command_palette(ui.ctx());
+            app.command_palette.query = "label numbered".into();
+            let entries = app.command_palette_entries(ui.ctx());
+            assert!(app.command_palette.show(ui, &entries).is_none());
+            assert!(
+                app.command_palette
+                    .result_actions()
+                    .any(|result| result == command)
+            );
+            assert!(
+                !app.command_palette
+                    .enabled_actions()
+                    .any(|result| result == command)
+            );
+        })
+        .drop_without_applying_deltas();
+}
+
 fn fixture(context: &egui::Context, root: &Path) -> EditorApp {
     let mut app = EditorApp::dormant_for_tests(context, root.into());
     app.document_mut()
@@ -389,7 +516,10 @@ fn empty_workspace_palette_allows_new_but_disables_source_and_save_actions() {
                 (ShortcutAction::Save, false),
                 (ShortcutAction::SelectAll, false),
             ] {
-                let entry = entries.iter().find(|entry| entry.action == action).unwrap();
+                let entry = entries
+                    .iter()
+                    .find(|entry| entry.action == command_palette::Command::Shortcut(action))
+                    .unwrap();
                 assert_eq!(entry.enabled, enabled, "{action:?}");
             }
         })
@@ -543,7 +673,7 @@ fn palette_catalog_exposes_preview_page_navigation_and_fit_width() {
         assert_eq!(
             entries
                 .iter()
-                .filter(|entry| entry.action == action)
+                .filter(|entry| entry.action == command_palette::Command::Shortcut(action))
                 .count(),
             1,
             "preview command missing or duplicated: {action:?}"
@@ -594,7 +724,8 @@ fn palette_page_actions_use_current_page_bounds_and_an_idempotent_fit() {
     assert_eq!(
         entries
             .iter()
-            .find(|entry| entry.action == ShortcutAction::PreviewFitWidth)
+            .find(|entry| entry.action
+                == command_palette::Command::Shortcut(ShortcutAction::PreviewFitWidth))
             .unwrap()
             .label,
         "Fit preview to width"
@@ -756,16 +887,18 @@ fn latex_diff_palette_search_and_enter_work_without_a_tex_document() {
                     let entries = app.command_palette_entries(ui.ctx());
                     let entry = entries
                         .iter()
-                        .find(|entry| entry.action == ShortcutAction::LatexDiff)
+                        .find(|entry| {
+                            entry.action
+                                == command_palette::Command::Shortcut(ShortcutAction::LatexDiff)
+                        })
                         .unwrap();
                     assert_eq!(entry.label, "Create LaTeX Diff…");
                     assert_eq!(entry.category, "File");
                     assert!(entry.enabled, "standalone diff disabled (empty={empty})");
                     let _ = app.command_palette.show(ui, &entries);
                     assert!(
-                        app.command_palette
-                            .enabled_actions()
-                            .any(|action| action == ShortcutAction::LatexDiff),
+                        app.command_palette.enabled_actions().any(|action| action
+                            == command_palette::Command::Shortcut(ShortcutAction::LatexDiff)),
                         "query={query}"
                     );
                 })
@@ -777,7 +910,9 @@ fn latex_diff_palette_search_and_enter_work_without_a_tex_document() {
                 let entries = app.command_palette_entries(ui.ctx());
                 assert_eq!(
                     app.command_palette.show(ui, &entries),
-                    Some(command_palette::Action::Execute(ShortcutAction::LatexDiff))
+                    Some(command_palette::Action::Execute(
+                        command_palette::Command::Shortcut(ShortcutAction::LatexDiff)
+                    ))
                 );
                 let origin = app.command_palette_origin.unwrap();
                 app.close_app_popup();
@@ -817,14 +952,14 @@ fn documentation_and_citation_import_are_searchable_without_open_tabs() {
                 let entries = app.command_palette_entries(ui.ctx());
                 let entry = entries
                     .iter()
-                    .find(|entry| entry.action == action)
+                    .find(|entry| entry.action == command_palette::Command::Shortcut(action))
                     .expect("command in palette");
                 assert!(entry.enabled);
                 let _ = app.command_palette.show(ui, &entries);
                 assert!(
                     app.command_palette
                         .enabled_actions()
-                        .any(|candidate| candidate == action)
+                        .any(|candidate| candidate == command_palette::Command::Shortcut(action))
                 );
             })
             .drop_without_applying_deltas();
@@ -841,7 +976,9 @@ fn documentation_and_citation_import_are_searchable_without_open_tabs() {
                     let entries = app.command_palette_entries(ui.ctx());
                     assert_eq!(
                         app.command_palette.show(ui, &entries),
-                        Some(command_palette::Action::Execute(action))
+                        Some(command_palette::Action::Execute(
+                            command_palette::Command::Shortcut(action)
+                        ))
                     );
                     let origin = app.command_palette_origin.unwrap();
                     app.close_app_popup();

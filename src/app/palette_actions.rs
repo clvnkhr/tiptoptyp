@@ -1,5 +1,7 @@
 //! Command-palette admission and execution reuse the ordinary command paths.
 use super::*;
+use crate::tex::autofix::Rule;
+use command_palette::{Command, MathConversion};
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Origin {
@@ -8,6 +10,200 @@ pub(super) struct Origin {
     terminal: bool,
     preview: Option<preview_controls::Target>,
     tex_mode: bool,
+}
+
+/// A palette editor command owns the exact source context that opened it.
+#[derive(Clone, Debug)]
+pub(super) struct EditorContext {
+    tab: u64,
+    document: DocumentKey,
+    refactor: Option<tex_refactor::Target>,
+    available: Vec<tex_refactor::Operation>,
+    link: Option<String>,
+    selection: Option<liquid::BoundSelection>,
+    diagnostic: Option<Arc<diagnostic_fix::BoundDiagnostic>>,
+    math: Option<crate::math_conversion::Target>,
+}
+
+impl EditorContext {
+    fn capture(app: &mut EditorApp, context: &egui::Context) -> Option<Self> {
+        let tab = app.tabs.active_id()?;
+        app.prepare_editor_source_data();
+        let kind = app.document().kind();
+        let snapshot = app.document().snapshot();
+        let document = snapshot.key();
+        let cursor = egui::text_edit::TextEditState::load(context, source_editor_id(context))
+            .and_then(|state| state.cursor.char_range());
+        let character = cursor.map(|cursor| cursor.primary.index.0);
+        let refactor = app.tex_refactor_target_at_cursor(context);
+        let available = refactor
+            .as_ref()
+            .map_or_else(Vec::new, |target| app.tex_refactor_actions(target));
+        let link = character
+            .filter(|_| kind.is_typst_or_tex())
+            .and_then(|character| editor_web_link_at(&mut app.editor_data, character));
+        let can_edit = !app.source_edit_blocked();
+        let diagnostic = character.filter(|_| can_edit).and_then(|char_index| {
+            app.diagnostic_fix_at_source(preview_jump::SourceLocation {
+                key: document,
+                char_index,
+            })
+        });
+        let selection = cursor
+            .filter(|_| can_edit && !app.liquid.busy())
+            .and_then(|cursor| liquid::BoundSelection::new(snapshot.clone(), kind, cursor));
+        let math = character
+            .filter(|_| can_edit)
+            .and_then(|character| {
+                crate::math_conversion::Target::at(snapshot.source(), character, kind)
+            })
+            .map(|target| target.bind_document(document));
+        Some(Self {
+            tab,
+            document,
+            refactor,
+            available,
+            link,
+            selection,
+            diagnostic,
+            math,
+        })
+    }
+
+    fn refactor_unavailable(
+        captured: Option<&Self>,
+        operation: tex_refactor::Operation,
+    ) -> Option<&'static str> {
+        use tex_refactor::Operation as Op;
+        let Some(captured) = captured.filter(|captured| captured.refactor.is_some()) else {
+            return Some("Open an editable TeX document and place the cursor in the source.");
+        };
+        if captured.available.contains(&operation) {
+            return None;
+        }
+        Some(match operation {
+            Op::Inline | Op::InlineAll => "Place the cursor on a command that can be inlined.",
+            Op::Extract => "Select TeX source to extract into a command.",
+            Op::ToggleArrow => "Place the cursor on supported arrow notation.",
+            Op::UnusedLabels => "No unused labels can be commented out.",
+            Op::UnnumberUnused => "No unused labels can be unnumbered safely.",
+            Op::AddLabel => "Place the cursor on an unlabeled numbered item.",
+            Op::AddLabels => "Check the project index and look for unlabeled numbered items.",
+            Op::ConvertReference => {
+                "Compile the TeX project and place the cursor on a resolvable numbered reference."
+            }
+        })
+    }
+
+    fn editor_unavailable(captured: Option<&Self>, command: Command) -> Option<&'static str> {
+        match command {
+            Command::TexRefactor(operation) => Self::refactor_unavailable(captured, operation),
+            Command::OpenLink if !captured.is_some_and(|target| target.link.is_some()) => {
+                Some("Place the cursor on a source link.")
+            }
+            Command::CheckSelection
+                if !captured.is_some_and(|target| target.selection.is_some()) =>
+            {
+                Some("Select text in an editable Typst or TeX document.")
+            }
+            Command::SuggestFix if !captured.is_some_and(|target| target.diagnostic.is_some()) => {
+                Some("Place the cursor on a diagnostic that supports suggested fixes.")
+            }
+            Command::ConvertMath(conversion)
+                if captured
+                    .and_then(|target| target.math.as_ref())
+                    .and_then(|target| conversion.choice(target))
+                    .is_none() =>
+            {
+                Some("Place the cursor in a formula that can use this format.")
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn action(&self, command: Command) -> Option<AppPopupAction> {
+        let action = match command {
+            Command::TexRefactor(operation) if self.available.contains(&operation) => {
+                EditorMenuAction::Refactor(self.refactor.clone()?, operation)
+            }
+            Command::OpenLink => EditorMenuAction::OpenLink(self.link.clone()?),
+            Command::CheckSelection => EditorMenuAction::Liquid(self.selection.clone()?),
+            Command::SuggestFix => {
+                EditorMenuAction::SuggestFix(Box::new((**self.diagnostic.as_ref()?).clone()))
+            }
+            Command::ConvertMath(conversion) => {
+                let math = self.math.as_ref()?;
+                EditorMenuAction::ConvertMath(math.clone(), conversion.choice(math)?.into())
+            }
+            _ => return None,
+        };
+        Some(AppPopupAction::PaletteEditor {
+            tab: self.tab,
+            document: self.document,
+            action,
+        })
+    }
+
+    pub(super) fn autofix(&self, rule: Rule) -> AppPopupAction {
+        AppPopupAction::PaletteAutofix {
+            tab: self.tab,
+            document: self.document,
+            rule,
+        }
+    }
+}
+
+fn refactor_aliases(operation: tex_refactor::Operation) -> &'static str {
+    use tex_refactor::Operation as Op;
+    match operation {
+        Op::Inline => "macro expand definition refactor",
+        Op::InlineAll => "macro expand occurrences usages refactor",
+        Op::Extract => "selection newcommand macro define refactor",
+        Op::ToggleArrow => "vector arrow notation overrightarrow vec refactor",
+        Op::UnusedLabels => "label unused unreferenced comment remove cleanup",
+        Op::UnnumberUnused => "label unused unreferenced equation number cleanup",
+        Op::AddLabel => "label insert equation heading figure table cross reference",
+        Op::AddLabels => "label insert all missing equation heading figure table cross reference",
+        Op::ConvertReference => {
+            "label numbered reference convert hardcoded ref eqref cross reference"
+        }
+    }
+}
+
+fn editor_commands() -> impl Iterator<Item = (Command, &'static str, &'static str, &'static str)> {
+    [
+        (
+            Command::OpenLink,
+            "Open link in browser",
+            "Editor",
+            "url hyperlink",
+        ),
+        (
+            Command::CheckSelection,
+            liquid::MENU_LABEL,
+            "Editor",
+            "grammar spelling proofread",
+        ),
+        (
+            Command::SuggestFix,
+            diagnostic_fix::MENU_LABEL,
+            "Editor",
+            "diagnostic language model",
+        ),
+    ]
+    .into_iter()
+    .chain(tex_refactor::Operation::ALL.into_iter().map(|operation| {
+        (
+            Command::TexRefactor(operation),
+            operation.label(),
+            "TeX refactor",
+            refactor_aliases(operation),
+        )
+    }))
+    .chain(MathConversion::ALL.into_iter().map(|conversion| {
+        let (label, choice, _) = conversion.labels();
+        (Command::ConvertMath(conversion), label, "Math", choice)
+    }))
 }
 
 const EXTRA: &[ShortcutAction] = &[
@@ -46,6 +242,18 @@ const EXTRA: &[ShortcutAction] = &[
     ShortcutAction::NextHunk,
     ShortcutAction::Minimize,
     ShortcutAction::ToggleFullscreen,
+    ShortcutAction::CaptureUi,
+    ShortcutAction::CaretTooltip,
+    ShortcutAction::CloseWindow,
+    ShortcutAction::Complete,
+    ShortcutAction::EditMenu,
+    ShortcutAction::FileMenu,
+    ShortcutAction::PointerTooltip,
+    ShortcutAction::RevertHunk,
+    ShortcutAction::StageHunk,
+    ShortcutAction::UnstageHunk,
+    ShortcutAction::ViewMenu,
+    ShortcutAction::WindowColor,
 ];
 
 impl EditorApp {
@@ -116,7 +324,17 @@ impl EditorApp {
         self.clear_asset_hover();
         self.command_palette.open();
         self.command_palette_edit_events.clear();
-        self.open_app_popup(AppPopup::CommandPalette { anchor });
+        let editor = if self.palette_source_focus(origin, context) {
+            EditorContext::capture(self, context).map(Box::new)
+        } else {
+            None
+        };
+        let workspace = Box::new(palette_workspace::Origin::capture(self));
+        self.open_app_popup(AppPopup::CommandPalette {
+            anchor,
+            editor,
+            workspace,
+        });
         self.command_palette_origin = Some(origin);
         context.request_repaint();
     }
@@ -129,7 +347,7 @@ impl EditorApp {
         }
     }
 
-    fn restore_palette_origin_field(&self, context: &egui::Context, origin: Origin) {
+    pub(super) fn restore_palette_origin_field(&self, context: &egui::Context, origin: Origin) {
         if origin.viewport == context.viewport_id()
             && let Some(focus) = origin.focus
         {
@@ -234,6 +452,17 @@ impl EditorApp {
         let origin = self
             .command_palette_origin
             .unwrap_or_else(|| self.palette_origin(context));
+        let (editor, workspace) = match &self.app_popup {
+            Some(AppPopup::CommandPalette {
+                editor, workspace, ..
+            }) => (
+                editor.as_deref().filter(|editor| {
+                    self.palette_source_owner_current(editor.tab, editor.document)
+                }),
+                Some(workspace.as_ref()),
+            ),
+            _ => (None, None),
+        };
         let bindings = self.settings.effective_shortcuts();
         crate::native_menu::COMMAND_SPECS
             .iter()
@@ -241,19 +470,125 @@ impl EditorApp {
             .map(|spec| spec.shortcut_action)
             .chain(EXTRA.iter().copied())
             .map(|action| command_palette::Entry {
-                action,
+                action: command_palette::Command::Shortcut(action),
                 label: if action == ShortcutAction::PreviewFitWidth {
                     "Fit preview to width"
                 } else {
                     action.label()
                 },
                 category: action.group(),
+                aliases: "",
+                unavailable_reason: None,
                 shortcut: bindings
                     .egui(action)
                     .map(|chord| context.format_shortcut(&chord)),
                 enabled: self.palette_action_enabled(action, origin, context),
             })
+            .chain(std::iter::once(command_palette::Entry {
+                action: Command::Quit,
+                label: "Quit tiptoptyp",
+                category: "Application",
+                aliases: "quit exit close all windows",
+                unavailable_reason: None,
+                shortcut: cfg!(target_os = "macos").then(|| {
+                    context
+                        .format_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, egui::Key::Q))
+                }),
+                enabled: !self.document_flow_busy() && !self.process_close_pending(),
+            }))
+            .chain(palette_workspace::Command::ALL.into_iter().map(|command| {
+                let (_, label, aliases) = command.metadata();
+                let unavailable_reason = match workspace {
+                    Some(workspace) => workspace.unavailable(self, command),
+                    None => Some("Open the palette from a workspace."),
+                };
+                command_palette::Entry {
+                    action: Command::Workspace(command),
+                    label,
+                    category: "Workspace",
+                    aliases,
+                    unavailable_reason,
+                    shortcut: None,
+                    enabled: unavailable_reason.is_none(),
+                }
+            }))
+            .chain(
+                editor_commands().map(|(command, label, category, aliases)| {
+                    let unavailable_reason = EditorContext::editor_unavailable(editor, command);
+                    command_palette::Entry {
+                        action: command,
+                        label,
+                        category,
+                        aliases,
+                        unavailable_reason,
+                        shortcut: None,
+                        enabled: unavailable_reason.is_none(),
+                    }
+                }),
+            )
+            .chain(Rule::ALL.iter().copied().map(|rule| {
+                let unavailable_reason = match editor {
+                    Some(editor) => {
+                        self.palette_autofix_unavailable(editor.tab, editor.document, rule)
+                    }
+                    None => Some("Focus the source of an editable TeX document."),
+                };
+                command_palette::Entry {
+                    action: command_palette::Command::TexAutofix(rule),
+                    label: rule.label(),
+                    category: "TeX autofix",
+                    aliases: rule.id(),
+                    unavailable_reason,
+                    shortcut: None,
+                    enabled: unavailable_reason.is_none(),
+                }
+            }))
             .collect()
+    }
+
+    pub(super) fn palette_source_owner_current(&self, tab: u64, document: DocumentKey) -> bool {
+        self.tabs.active_id() == Some(tab)
+            && self.document().key() == document
+            && !self.document_flow_busy()
+            && !self.process_close_pending()
+    }
+
+    fn palette_autofix_unavailable(
+        &self,
+        tab: u64,
+        document: DocumentKey,
+        rule: Rule,
+    ) -> Option<&'static str> {
+        if !self.palette_source_owner_current(tab, document)
+            || self.document().kind() != DocumentKind::Tex
+            || self.source_edit_blocked()
+        {
+            Some("Focus the source of an editable TeX document.")
+        } else if self.autofix.busy() {
+            Some("Wait for the current autofix to finish.")
+        } else if !rule.enabled(&self.settings.autofix) {
+            Some("Enable this rule in Settings → Autofixing.")
+        } else if rule.requires_badness() && !self.tex_tools.badness.is_available() {
+            Some("This rule requires Badness.")
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn execute_palette_autofix(
+        &mut self,
+        tab: u64,
+        document: DocumentKey,
+        rule: Rule,
+        context: &egui::Context,
+    ) {
+        if self
+            .palette_autofix_unavailable(tab, document, rule)
+            .is_none()
+        {
+            crate::window_host::return_focus(context);
+            self.begin_autofix_rule(rule, context);
+        }
     }
 
     fn palette_preview_target(&self, origin: Origin) -> Option<preview_controls::Target> {
@@ -276,6 +611,17 @@ impl EditorApp {
         }
     }
 
+    fn palette_source_focus(&self, origin: Origin, context: &egui::Context) -> bool {
+        !self.tabs.is_empty()
+            && self.document().kind().is_editable()
+            && !origin.terminal
+            && origin.preview.is_none()
+            && origin.viewport == context.viewport_id()
+            && origin
+                .focus
+                .is_none_or(|id| id == source_editor_id(context))
+    }
+
     fn palette_action_enabled(
         &self,
         action: ShortcutAction,
@@ -287,13 +633,7 @@ impl EditorApp {
             return false;
         }
         let has_source = !self.tabs.is_empty() && self.document().kind().is_editable();
-        let source_focus = has_source
-            && !origin.terminal
-            && origin.preview.is_none()
-            && origin.viewport == context.viewport_id()
-            && origin
-                .focus
-                .is_none_or(|id| id == source_editor_id(context));
+        let source_focus = self.palette_source_focus(origin, context);
         if let Some(spec) = crate::native_menu::COMMAND_SPECS
             .iter()
             .find(|spec| spec.shortcut_action == action)
@@ -351,7 +691,22 @@ impl EditorApp {
             | A::UiScaleOut
             | A::UiScaleReset
             | A::Minimize
-            | A::ToggleFullscreen => true,
+            | A::ToggleFullscreen
+            | A::CloseWindow
+            | A::CaptureUi
+            | A::EditMenu
+            | A::FileMenu
+            | A::ViewMenu
+            | A::WindowColor => true,
+            A::Complete => source_focus && !self.source_edit_blocked(),
+            A::CaretTooltip => source_focus,
+            A::PointerTooltip => source_focus && context.pointer_latest_pos().is_some(),
+            A::StageHunk | A::UnstageHunk | A::RevertHunk => {
+                source_focus
+                    && !self.git_hunk_job.is_running()
+                    && (action != A::RevertHunk || !self.source_edit_blocked())
+                    && self.git_hunk_at_caret(context).is_some()
+            }
             A::NextTab | A::PreviousTab => self.tabs.len() > 1,
             A::ToggleTexMode => source_focus && !self.overleaf_source_locked() && origin.tex_mode,
             A::UseTabForPreview => {
@@ -506,6 +861,32 @@ impl EditorApp {
                         action == A::PreviousHunk,
                         git_actions::HunkNavigation::Editor,
                     );
+                }
+            }
+            A::CaptureUi => {
+                self.captures.queue_for_viewport(origin.viewport);
+            }
+            A::CloseWindow => {
+                let target = crate::window_host::management_target(context, origin.viewport);
+                if target == context.viewport_id() && self.is_dirty_for_close() {
+                    self.request_document_replacement(
+                        DeferredDocumentAction::CloseWindow,
+                        "closing this window",
+                    );
+                } else {
+                    context.send_viewport_cmd_to(target, egui::ViewportCommand::Close);
+                }
+            }
+            A::Complete => self.request_completions_at_caret(context),
+            A::CaretTooltip | A::PointerTooltip => self.toggle_keyboard_tooltip(action, context),
+            A::StageHunk | A::UnstageHunk | A::RevertHunk => {
+                use crate::git::repository::hunks::Action as HunkAction;
+                if let Some(chunk) = self.git_hunk_at_caret(context)
+                    && let Some(action) = HunkAction::ALL
+                        .into_iter()
+                        .find(|hunk| hunk.shortcut() == action)
+                {
+                    self.perform_hunk_action(context, action, self.document().key(), chunk);
                 }
             }
             A::Minimize => context.send_viewport_cmd_to(

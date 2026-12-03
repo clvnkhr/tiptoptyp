@@ -1447,9 +1447,15 @@ impl EditorApp {
         if matches!(self.app_popup, Some(AppPopup::GitChunk { .. })) {
             return;
         }
-        let Some(popup) = self.app_popup.take() else {
+        let palette_entries = self
+            .command_palette_visible()
+            .then(|| self.command_palette_entries(context));
+        let Some(mut popup) = self.app_popup.take() else {
             return;
         };
+        if let AppPopup::TexQuickFix { model, .. } = &mut popup {
+            model.poll();
+        }
         let popup_owner = popup
             .preview_source_window()
             .unwrap_or_else(|| context.viewport_id());
@@ -1474,7 +1480,7 @@ impl EditorApp {
             None
         };
         let (anchor, desired_size) = match &popup {
-            AppPopup::CommandPalette { anchor } => (*anchor, Vec2::new(600.0, 260.0)),
+            AppPopup::CommandPalette { anchor, .. } => (*anchor, Vec2::new(600.0, 260.0)),
             AppPopup::TexQuickFix { anchor, .. } => (*anchor, tex_quick_fix::SIZE),
             #[cfg(any(target_os = "macos", target_os = "windows", test))]
             AppPopup::PreviewSource { anchor, .. } => {
@@ -1520,7 +1526,9 @@ impl EditorApp {
                     table.is_some(),
                     math.as_deref(),
                     can_format,
-                    refactor.is_some(),
+                    refactor
+                        .as_ref()
+                        .map_or(&[], |target| target.actions.as_slice()),
                     &shortcuts,
                     &|chord| context.format_shortcut(&chord),
                 );
@@ -1605,7 +1613,6 @@ impl EditorApp {
         let captures = self.captures.clone();
         let is_git_chunk_popup = matches!(&popup, AppPopup::GitChunk { .. });
         let is_palette = matches!(&popup, AppPopup::CommandPalette { .. });
-        let palette_entries = is_palette.then(|| self.command_palette_entries(context));
         let palette_origin = self.command_palette_origin;
         let palette_viewport = scoped_child_viewport_id(context, "tiptoptyp-popup-overlay");
         let owner_frame = context.cumulative_frame_nr();
@@ -1672,7 +1679,9 @@ impl EditorApp {
                                         ));
                                     }
                                 }
-                                AppPopup::CommandPalette { .. } => {
+                                AppPopup::CommandPalette {
+                                    editor, workspace, ..
+                                } => {
                                     let edits = prepare_child_widget_edit_events(
                                         ui.ctx(),
                                         &shortcuts,
@@ -1690,12 +1699,36 @@ impl EditorApp {
                                         .command_palette
                                         .show(ui, palette_entries.as_deref().unwrap_or_default())
                                     {
-                                        Some(command_palette::Action::Execute(selected)) => {
-                                            if let Some(origin) = palette_origin {
-                                                action = Some(AppPopupAction::Palette {
-                                                    action: selected,
-                                                    origin,
-                                                });
+                                        Some(command_palette::Action::Execute(command)) => {
+                                            match command {
+                                                command_palette::Command::Shortcut(selected) => {
+                                                    if let Some(origin) = palette_origin {
+                                                        action = Some(AppPopupAction::Palette {
+                                                            action: selected,
+                                                            origin,
+                                                        });
+                                                    }
+                                                }
+                                                command_palette::Command::Quit => {
+                                                    action = Some(AppPopupAction::PaletteQuit);
+                                                }
+                                                command_palette::Command::Workspace(command) => {
+                                                    action =
+                                                        Some(AppPopupAction::PaletteWorkspace {
+                                                            origin: (**workspace).clone(),
+                                                            command,
+                                                        });
+                                                }
+                                                command_palette::Command::TexAutofix(rule) => {
+                                                    action = editor
+                                                        .as_deref()
+                                                        .map(|editor| editor.autofix(rule));
+                                                }
+                                                command => {
+                                                    action = editor
+                                                        .as_deref()
+                                                        .and_then(|editor| editor.action(command));
+                                                }
                                             }
                                         }
                                         Some(command_palette::Action::Dismiss) => {
@@ -1705,24 +1738,21 @@ impl EditorApp {
                                         None => {}
                                     }
                                 }
-                                AppPopup::TexQuickFix { panel, .. } => {
-                                    let selected = tex_quick_fix::show(
-                                        ui,
-                                        &self.settings.autofix,
-                                        self.tex_tools.badness.is_available(),
-                                        &shortcuts,
-                                    );
+                                AppPopup::TexQuickFix { panel, model, .. } => {
+                                    let selected = tex_quick_fix::show(ui, model, &shortcuts);
                                     if !close {
                                         match selected {
-                                            Some(tex_quick_fix::Choice::Apply(rule)) => {
-                                                action = Some(AppPopupAction::TexQuickFix {
-                                                    panel: *panel,
-                                                    rule,
-                                                });
-                                            }
                                             Some(tex_quick_fix::Choice::Dismiss) => {
                                                 close = true;
                                                 explicit_quick_fix_cancel = true;
+                                            }
+                                            Some(choice) => {
+                                                action = model.admit(choice).map(|action| {
+                                                    AppPopupAction::TexQuickFix {
+                                                        panel: *panel,
+                                                        action,
+                                                    }
+                                                });
                                             }
                                             None => {}
                                         }
@@ -1891,6 +1921,15 @@ impl EditorApp {
         // editor; reclaiming it on blur makes tiptoptyp steal activation.
         if action_selected && !is_palette && quick_fix_panel.is_none() {
             crate::window_host::return_focus(context);
+        }
+        if is_palette
+            && matches!(
+                action,
+                Some(AppPopupAction::PaletteEditor { .. } | AppPopupAction::PaletteAutofix { .. })
+            )
+            && let Some(origin) = palette_origin
+        {
+            self.restore_palette_origin_field(context, origin);
         }
         if let Some(action) = action {
             self.pending_app_popup_action = Some(action);

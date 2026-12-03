@@ -1128,10 +1128,39 @@ fn expansion(
 }
 
 pub(crate) fn inline(source: &str, caret_byte: usize, scope: InlineScope) -> Result<Plan, String> {
+    let analysis = Analysis::new(source)?;
+    inline_with_analysis(source, &analysis, caret_byte, scope)
+}
+
+pub(crate) fn inline_actions(source: &str, caret: usize) -> (bool, bool) {
+    // No analysis is needed if the cursor cannot touch a control word.
+    let bytes = source.as_bytes();
+    if caret > bytes.len()
+        || (bytes.get(caret) != Some(&b'\\')
+            && bytes[..caret]
+                .iter()
+                .rfind(|byte| !byte.is_ascii_alphabetic())
+                != Some(&b'\\'))
+    {
+        return (false, false);
+    }
+    let Ok(analysis) = Analysis::new(source) else {
+        return (false, false);
+    };
+    let single = inline_with_analysis(source, &analysis, caret, InlineScope::Occurrence).is_ok();
+    let all = inline_with_analysis(source, &analysis, caret, InlineScope::AllOccurrences).is_ok();
+    (single, all)
+}
+
+fn inline_with_analysis(
+    source: &str,
+    analysis: &Analysis,
+    caret_byte: usize,
+    scope: InlineScope,
+) -> Result<Plan, String> {
     if caret_byte > source.len() || !source.is_char_boundary(caret_byte) {
         return Err("The cursor is not at a valid TeX token boundary.".into());
     }
-    let analysis = Analysis::new(source)?;
     let selected = analysis
         .tokens
         .iter()
@@ -1188,7 +1217,7 @@ pub(crate) fn inline(source: &str, caret_byte: usize, scope: InlineScope) -> Res
     // Build once in source order and release each candidate after moving its
     // tokens into verification. Do not retain one allocated body per call.
     for at in positions {
-        let expansion = expansion(&analysis, definition, at, &mut work)?;
+        let expansion = expansion(analysis, definition, at, &mut work)?;
         if expansion.tokens.start < token_at || expansion.bytes.start < source_at {
             return Err("Nested uses overlap. Inline the inner use first.".into());
         }
@@ -1274,29 +1303,21 @@ pub(crate) fn inline(source: &str, caret_byte: usize, scope: InlineScope) -> Res
     })
 }
 
-pub(crate) fn extract(
+pub(crate) fn can_extract(source: &str, selection: Range<usize>) -> bool {
+    Analysis::new(source)
+        .is_ok_and(|analysis| extraction_tokens(source, &analysis, selection).is_ok())
+}
+
+fn extraction_tokens(
     source: &str,
+    analysis: &Analysis,
     selection_bytes: Range<usize>,
-    name: &str,
-) -> Result<Plan, String> {
-    let name = name.strip_prefix('\\').unwrap_or(name);
-    if name.is_empty() || !name.bytes().all(|byte| byte.is_ascii_alphabetic()) {
-        return Err("Use a command name containing ASCII letters only.".into());
-    }
+) -> Result<Range<usize>, String> {
     if selection_bytes.is_empty() || source.get(selection_bytes.clone()).is_none() {
         return Err("Select a complete expression to extract.".into());
     }
-    let analysis = Analysis::new(source)?;
     if analysis.contains_comment(&selection_bytes) {
         return Err("Extraction would move or remove a comment or suppression marker. Select the expression without comments.".into());
-    }
-    if signature(name).is_some()
-        || analysis
-            .tokens
-            .iter()
-            .any(|token| token.kind.word() == Some(name))
-    {
-        return Err("That command name is already used. Choose a new name.".into());
     }
     let document = analysis.document.as_ref().ok_or(
         "Extraction requires a complete literal \\begin{document} ... \\end{document} file.",
@@ -1304,7 +1325,7 @@ pub(crate) fn extract(
     let start = analysis
         .tokens
         .partition_point(|token| token.bytes.end <= selection_bytes.start);
-    let mut end = analysis
+    let end = analysis
         .tokens
         .partition_point(|token| token.bytes.start < selection_bytes.end);
     if start == end
@@ -1336,7 +1357,44 @@ pub(crate) fn extract(
         {
             return Err("Environment boundaries cannot be extracted into a command.".into());
         }
+        if matches!(analysis.tokens[at].kind, Kind::Opaque | Kind::Paragraph) {
+            return Err(
+                "Select an expression without paragraph breaks or literal contents.".into(),
+            );
+        }
     }
+    let index = TexDelimiterIndex::new(source);
+    if index.math_at_caret(selection_bytes.start)
+        != index.math_at_caret(selection_bytes.end.saturating_sub(1))
+    {
+        return Err("The selection crosses a math boundary.".into());
+    }
+    Ok(start..end)
+}
+
+pub(crate) fn extract(
+    source: &str,
+    selection_bytes: Range<usize>,
+    name: &str,
+) -> Result<Plan, String> {
+    let name = name.strip_prefix('\\').unwrap_or(name);
+    if name.is_empty() || !name.bytes().all(|byte| byte.is_ascii_alphabetic()) {
+        return Err("Use a command name containing ASCII letters only.".into());
+    }
+    let analysis = Analysis::new(source)?;
+    if signature(name).is_some()
+        || analysis
+            .tokens
+            .iter()
+            .any(|token| token.kind.word() == Some(name))
+    {
+        return Err("That command name is already used. Choose a new name.".into());
+    }
+    let Range { start, mut end } = extraction_tokens(source, &analysis, selection_bytes.clone())?;
+    let document = analysis
+        .document
+        .as_ref()
+        .expect("an admitted selection is in the document body");
     // A newly inserted control word would swallow a following real space.
     // Move that token into its body rather than inserting an empty group.
     let mut replaced = selection_bytes.clone();
@@ -1384,14 +1442,6 @@ pub(crate) fn extract(
     expected.insert_str(insertion, &declaration);
     if kinds(&lex(roundtrip.preview())?) != kinds(&lex(&expected)?) {
         return Err("Extraction would change the document's TeX tokens.".into());
-    }
-    // Build the lexical index only on this explicit action, never each frame.
-    // It additionally catches selections crossing an inline/display boundary.
-    let index = TexDelimiterIndex::new(source);
-    if index.math_at_caret(selection_bytes.start)
-        != index.math_at_caret(selection_bytes.end.saturating_sub(1))
-    {
-        return Err("The selection crosses a math boundary.".into());
     }
     Ok(plan)
 }

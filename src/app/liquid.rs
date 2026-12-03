@@ -26,7 +26,7 @@ impl PartialEq for BoundSelection {
 }
 impl Eq for BoundSelection {}
 impl BoundSelection {
-    fn new(
+    pub(super) fn new(
         snapshot: crate::document::DocumentSnapshot,
         kind: DocumentKind,
         cursor: CCursorRange,

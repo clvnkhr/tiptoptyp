@@ -356,13 +356,15 @@ LTeX+ fix count so the admitted result can report both providers.
 
 ### TeX autofix scan
 
-The TeX Quick Fix popup in `src/app/tex_quick_fix.rs` binds its rule keys
-to the active tab and exact source revision. Escape or the opening shortcut
-dismisses it, and a selection closes the popup and restores the owning
-field's focus. Focus loss dismisses without requesting activation. The rule
-is checked against current preferences, tool availability and its original
-owner before it can start a scan. Modified keys, disabled rules and stale
-selections cannot edit the document.
+The TeX Quick Fix popup in `src/app/tex_quick_fix.rs` owns a popup generation,
+tab and exact source revision. Refactor choices share the token-aware caret
+checks from the editor menu. A Checking scan owns its cancellation signal and
+worker until it publishes Ready findings. The panel displays enabled rules
+that have edits on its snapshot. Closing the popup cancels the scan. A chosen
+rule runs through ordinary autofix admission against the current preferences,
+tool and source. A refactor opens the same guarded review as the editor menu.
+Escape or the opening shortcut dismisses the panel. An in-app selection returns
+focus to the editor. Focus loss dismisses without requesting activation.
 
 `src/app/autofix.rs::State` is Idle, Running(Task), Cancelling(Task), or
 Failed(message). The task owns the exact document key and immutable source,
@@ -427,10 +429,11 @@ This lifecycle adds no worker, timer, repaint loop or idle source scan.
 `src/app/tex_refactor.rs` owns the local transformation lifecycle as
 `Closed | Naming(Draft) | Reviewing(Review) | Rejected { target, message } | Stale`.
 Each live draft/review owns its stable tab, exact `DocumentKey`, immutable source
-snapshot and original scalar cursor/selection. Byte positions are validated only
-on an explicit transform request, so opening a menu does not rescan the source.
-The engine in `src/tex/refactor.rs` builds a validated token-aware plan only on an explicit
-command or Preview action; it does no idle analysis or background polling.
+snapshot and original scalar cursor/selection. Opening a menu captures the
+applicable operations for that target. The popup geometry and rows use that
+same list while it is open. Invoking an action rechecks the owner and computes
+its token-aware plan against current project inputs. The engine does no idle
+analysis or background polling.
 
 Inline-one and inline-all requests enter Reviewing or Rejected. Extraction starts
 in Naming; a rejected name/selection retains its draft for correction. Preview
@@ -442,10 +445,14 @@ owner departure and a failed ownership check enter Stale, which never revives
 when old text is restored. Window teardown retires the review outright. Cancel
 is absorbing within one native input batch, including a concurrent Accept.
 
+Label generation reserves current source, project index and compiled label
+keys before assigning the first available positive integer for each prefix.
 Label generation and numbered-reference conversion use the same review.
 Acceptance rechecks the project input, prefixes and compiler label values and
 compares the newly planned result. Compiler numbers travel with the accepted
-PDF and become unavailable to actions when its artifact is invalidated.
+PDF. Actions can use those numbers only from a completed artifact at the
+current preview revision with current TeX inputs, even if an older page remains
+visible during a rebuild.
 
 The complete Plan and Target stay intact while the displayed comparison trims
 only unchanged outer lines around the first/last change. Review presentation
@@ -594,3 +601,20 @@ Biber runtime and output. Superseded results cannot update the preview or the
 retained state. Format preparation may finish for a parked live tab. Closing
 the tab wakes the worker to terminate its preparation and release its retained
 results even while idle.
+
+### Command Palette selection
+
+The palette popup captures its input origin and the active source tab and
+revision when it opens. Contextual editor entries derive their target and
+availability from that snapshot once. Search can still return names of
+unavailable commands and explain how to enable them. Dismissal drops captured
+targets. Selection transfers the exact target to the pending popup action, where
+the tab and revision must still match before the ordinary editor dispatcher
+can run it. TeX autofix selection also rechecks the specific rule, tool
+availability and worker state before it starts.
+
+Workspace selections also retain the exact Explorer row and workspace identity.
+Execution checks the current selection and resolves it again against the
+workspace tree before forwarding to the existing Explorer action. Selecting
+Quit forwards a request to the same process-level close flow as the native
+Quit menu.

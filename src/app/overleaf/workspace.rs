@@ -271,6 +271,12 @@ impl EditorApp {
             Err(error) => self.overleaf.error = Some(error),
         }
     }
+    pub(in crate::app) fn overleaf_explorer_epoch(&self) -> Option<u64> {
+        let connection = self.overleaf.connection.as_ref()?;
+        (self.workspace_root == connection.root && self.overleaf.workspace.is_some())
+            .then_some(self.overleaf.epoch)
+    }
+
     pub(in crate::app) fn overleaf_workspace_matches(&self, root: &Path, epoch: u64) -> bool {
         self.overleaf.epoch == epoch
             && self

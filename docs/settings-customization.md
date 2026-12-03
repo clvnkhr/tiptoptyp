@@ -256,12 +256,15 @@ Completion symbols distinguish language-server, snippet and built-in entries. Fo
 ## TeX label prefixes
 
 Open **Settings → Tools → TeX tools → TeX label prefixes** to change the
-prefix used for each kind of label. For example, a section titled “Background”
-gets `sec:background` with the default prefix. Leave a prefix blank to use the
-name alone.
+prefix used for each kind of label. For example, the first free section key is
+`sec:1` with the default prefix. Leave a prefix blank to use the number alone.
+Label generation skips keys already used in the source or project, including
+labels from the current compiler output. It leaves existing keys untouched.
 
-The TeX editor context menu can add a label to the item at the cursor or to
-eligible unlabeled items throughout the current file. Compile the project to
+Use the editor context menu, **TeX Quick Fix**, or the command palette.
+**Add label at cursor** appears on an eligible unlabeled item, such as a theorem
+or a numbered equation. **Add missing labels in this file** appears when the
+file contains eligible items. Compile the project to
 show assigned numbers in **Explorer → Labels** and to convert a written
 reference such as `Theorem 3.12` or `(4.1)`. The review shows the source changes
 before applying them.

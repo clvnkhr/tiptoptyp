@@ -2,6 +2,7 @@
 use super::*;
 use crate::tex::autofix::Rule;
 use egui::Key;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const OVERLAY: &str = "tiptoptyp-popup-overlay";
 pub(super) const SIZE: Vec2 = egui::vec2(880.0, 358.0);
@@ -34,13 +35,140 @@ const RULE_KEYS: &[(Key, Rule)] = &[
 pub(super) struct Panel {
     tab: u64,
     document: DocumentKey,
+    generation: u64,
     focus: Option<egui::Id>,
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum Action {
+    Autofix(Rule),
+    Refactor(tex_refactor::Target, tex_refactor::Operation),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Choice {
-    Apply(Rule),
+    Autofix(Rule),
+    Refactor(tex_refactor::Operation),
     Dismiss,
+}
+
+pub(super) struct Model {
+    refactors: Option<(tex_refactor::Target, Vec<tex_refactor::Operation>)>,
+    availability: Availability,
+}
+
+enum Availability {
+    Checking(Scan),
+    Ready(Findings),
+}
+
+struct Scan {
+    cancel: Arc<AtomicBool>,
+    job: LatestJob<Findings>,
+}
+
+#[derive(Default)]
+struct Findings {
+    rules: std::collections::BTreeSet<Rule>,
+    warning: Option<String>,
+}
+
+impl Drop for Scan {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Release);
+    }
+}
+
+impl Model {
+    fn new(app: &EditorApp, context: &egui::Context, tab: u64) -> Self {
+        let refactors = app.tex_refactor_target_at_cursor(context).map(|target| {
+            let operations = app.tex_refactor_actions(&target);
+            (target, operations)
+        });
+        let tool = app
+            .tex_tools
+            .badness
+            .is_available()
+            .then(|| app.tex_tools.badness.clone());
+        let mut settings = app.settings.autofix.clone();
+        settings
+            .enabled
+            .retain(|rule| !rule.requires_badness() || tool.is_some());
+        if settings.enabled.is_empty() {
+            return Self {
+                refactors,
+                availability: Availability::Ready(Findings::default()),
+            };
+        }
+        let markers = app.settings.comment_controls.clone();
+        let source = app.document().snapshot().shared_source();
+        let root = app
+            .tab_workspace(tab)
+            .unwrap_or(&app.workspace_root)
+            .to_owned();
+        let cancel = Arc::<AtomicBool>::default();
+        let cancelled = cancel.clone();
+        let mut job = LatestJob::default();
+        let availability = match job.start_and_repaint("TeX Quick Fix", context, move || {
+            let plan = crate::tex::autofix::compute(
+                &source,
+                &settings,
+                &markers,
+                &root,
+                tool.as_ref(),
+                &cancelled,
+            )?;
+            Ok(Findings {
+                rules: plan.edits.iter().map(|edit| edit.rule).collect(),
+                warning: plan.warning,
+            })
+        }) {
+            Ok(()) => Availability::Checking(Scan { cancel, job }),
+            Err(warning) => Availability::Ready(Findings {
+                warning: Some(warning),
+                ..Findings::default()
+            }),
+        };
+        Self {
+            refactors,
+            availability,
+        }
+    }
+
+    pub(super) fn poll(&mut self) {
+        if let Availability::Checking(scan) = &mut self.availability {
+            self.availability = match scan.job.poll() {
+                LatestJobPoll::Ready(findings) => Availability::Ready(findings),
+                LatestJobPoll::Failed(warning) => Availability::Ready(Findings {
+                    warning: Some(warning),
+                    ..Findings::default()
+                }),
+                LatestJobPoll::Idle | LatestJobPoll::Pending => return,
+            };
+        }
+    }
+
+    #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+    pub(super) fn checking(&self) -> bool {
+        matches!(self.availability, Availability::Checking(_))
+    }
+
+    fn applicable(&self, rule: Rule) -> bool {
+        matches!(&self.availability, Availability::Ready(findings) if findings.rules.contains(&rule))
+    }
+
+    pub(super) fn admit(&self, choice: Choice) -> Option<Action> {
+        match choice {
+            Choice::Autofix(rule) if self.applicable(rule) => Some(Action::Autofix(rule)),
+            Choice::Refactor(operation) => {
+                let (target, operations) = self.refactors.as_ref()?;
+                operations
+                    .contains(&operation)
+                    .then(|| Action::Refactor(target.clone(), operation))
+            }
+            _ => None,
+        }
+    }
 }
 
 fn keyboard_choice(events: &[egui::Event], shortcuts: &ShortcutBindings) -> Option<Choice> {
@@ -65,74 +193,61 @@ fn keyboard_choice(events: &[egui::Event], shortcuts: &ShortcutBindings) -> Opti
         }
         RULE_KEYS
             .iter()
-            .find_map(|(shortcut, rule)| (shortcut == key).then_some(Choice::Apply(*rule)))
+            .find_map(|(shortcut, rule)| (shortcut == key).then_some(Choice::Autofix(*rule)))
     })
-}
-
-fn disabled_reason(
-    rule: Rule,
-    settings: &crate::tex::autofix::Settings,
-    badness: bool,
-) -> Option<&'static str> {
-    if !rule.enabled(settings) {
-        Some("Enable this rule in Settings → Autofixing")
-    } else if rule.requires_badness() && !badness {
-        Some("Enable or install Badness in Settings → Tools")
-    } else {
-        None
-    }
 }
 
 pub(super) fn show(
     ui: &mut egui::Ui,
-    settings: &crate::tex::autofix::Settings,
-    badness: bool,
+    model: &Model,
     shortcuts: &ShortcutBindings,
 ) -> Option<Choice> {
     ui.heading("TeX Quick Fix");
-    let mut choice = ui.input(|input| keyboard_choice(&input.events, shortcuts));
-    if choice.is_some_and(|choice| {
-        matches!(choice, Choice::Apply(rule)
-        if disabled_reason(rule, settings, badness).is_some())
-    }) {
-        choice = None;
+    let mut choice = ui
+        .input(|input| keyboard_choice(&input.events, shortcuts))
+        .filter(|choice| !matches!(choice, Choice::Autofix(rule) if !model.applicable(*rule)));
+    ui.spacing_mut().item_spacing.y = theme::SPACE.small;
+    let refactors: &[_] = model.refactors.as_ref().map_or(&[], |(_, actions)| actions);
+    for &operation in refactors {
+        let response = ui.add(row(ui, operation.label()));
+        #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+        crate::desktop_test::observe(&format!("tex_quick_fix.{}", operation.target()), &response);
+        if response.clicked() && choice.is_none() {
+            choice = Some(Choice::Refactor(operation));
+        }
     }
-
-    let wide = ui.available_width() >= 780.0;
-    let mut paint_rules = |ui: &mut egui::Ui, rows: &[(Key, Rule)]| {
-        ui.spacing_mut().item_spacing.y = theme::SPACE.small;
-        for &(key, rule) in rows {
-            let reason = disabled_reason(rule, settings, badness);
-            let button = egui::Button::new(rule.label())
-                .shortcut_text(key.name())
-                .frame_when_inactive(false)
-                .wrap()
-                .min_size(egui::vec2(ui.available_width(), METRICS.menu.row_height));
-            let response = ui.add_enabled(reason.is_none(), button);
-            #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
-            if ui.is_rect_visible(response.rect) {
-                crate::desktop_test::observe(&format!("tex_quick_fix.{}", rule.id()), &response);
+    match &model.availability {
+        Availability::Checking(_) => {
+            ui.label("Checking TeX autofixes…");
+        }
+        Availability::Ready(findings) => {
+            if findings.rules.is_empty() && refactors.is_empty() && findings.warning.is_none() {
+                ui.label("No applicable TeX fixes");
             }
-            if response.clicked() && choice.is_none() {
-                choice = Some(Choice::Apply(rule));
-            }
-            if let Some(reason) = reason {
-                response.on_disabled_hover_text(reason);
-            } else {
-                response.on_hover_text(rule.description());
+            if let Some(warning) = &findings.warning {
+                ui.weak(warning);
             }
         }
-    };
-    if wide {
-        let (left, right) = RULE_KEYS.split_at(RULE_KEYS.len().div_ceil(2));
-        ui.columns(2, |columns| {
-            paint_rules(&mut columns[0], left);
-            paint_rules(&mut columns[1], right);
-        });
-    } else {
-        paint_rules(ui, RULE_KEYS);
+    }
+    for &(key, rule) in RULE_KEYS.iter().filter(|(_, rule)| model.applicable(*rule)) {
+        let response = ui.add(row(ui, rule.label()).shortcut_text(key.name()));
+        #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+        if ui.is_rect_visible(response.rect) {
+            crate::desktop_test::observe(&format!("tex_quick_fix.{}", rule.id()), &response);
+        }
+        if response.clicked() && choice.is_none() {
+            choice = Some(Choice::Autofix(rule));
+        }
+        response.on_hover_text(rule.description());
     }
     choice
+}
+
+fn row(ui: &egui::Ui, label: &'static str) -> egui::Button<'static> {
+    egui::Button::new(label)
+        .frame_when_inactive(false)
+        .wrap()
+        .min_size(egui::vec2(ui.available_width(), METRICS.menu.row_height))
 }
 
 impl EditorApp {
@@ -152,7 +267,8 @@ impl EditorApp {
     }
 
     pub(super) fn tex_quick_fix_current(&self, panel: Panel) -> bool {
-        self.tabs.active_id() == Some(panel.tab)
+        self.app_popup_generation == panel.generation
+            && self.tabs.active_id() == Some(panel.tab)
             && self.document().key() == panel.document
             && self.tex_quick_fix_available()
     }
@@ -170,8 +286,10 @@ impl EditorApp {
         let panel = Panel {
             tab,
             document: self.document().key(),
+            generation: self.app_popup_generation.wrapping_add(1),
             focus: context.memory(|memory| memory.focused()),
         };
+        let model = Model::new(self, context, tab);
         let anchor = egui::pos2(
             (context.content_rect().width() - SIZE.x) * 0.5,
             METRICS.chrome.toolbar_height + 16.0,
@@ -179,7 +297,11 @@ impl EditorApp {
         self.editor_completion = None;
         self.clear_editor_hover();
         self.clear_asset_hover();
-        self.open_app_popup(AppPopup::TexQuickFix { anchor, panel });
+        self.open_app_popup(AppPopup::TexQuickFix {
+            anchor,
+            panel,
+            model,
+        });
         ChildViewHost::request_focus_on_show(context, OVERLAY);
     }
 
@@ -198,16 +320,25 @@ impl EditorApp {
         }
     }
 
-    pub(super) fn run_tex_quick_fix(&mut self, panel: Panel, rule: Rule, context: &egui::Context) {
-        if self.tex_quick_fix_current(panel)
-            && disabled_reason(
-                rule,
-                &self.settings.autofix,
-                self.tex_tools.badness.is_available(),
-            )
-            .is_none()
-        {
-            self.begin_autofix_rule(rule, context);
+    pub(super) fn run_tex_quick_fix(
+        &mut self,
+        panel: Panel,
+        action: Action,
+        context: &egui::Context,
+    ) {
+        if !self.tex_quick_fix_current(panel) {
+            return;
+        }
+        match action {
+            Action::Autofix(rule)
+                if !rule.requires_badness() || self.tex_tools.badness.is_available() =>
+            {
+                self.begin_autofix_rule(rule, context)
+            }
+            Action::Autofix(_) => {}
+            Action::Refactor(target, operation) => {
+                self.begin_tex_refactor(target, operation, context)
+            }
         }
     }
 
@@ -250,20 +381,16 @@ impl EditorApp {
             });
             choice
         });
-        match choice {
-            Some(Choice::Dismiss) => self.close_tex_quick_fix(panel, context, true),
-            Some(Choice::Apply(rule))
-                if disabled_reason(
-                    rule,
-                    &self.settings.autofix,
-                    self.tex_tools.badness.is_available(),
-                )
-                .is_none() =>
-            {
+        if choice == Some(Choice::Dismiss) {
+            self.close_tex_quick_fix(panel, context, true);
+        } else if let Some(choice) = choice
+            && let Some(AppPopup::TexQuickFix { model, .. }) = &mut self.app_popup
+        {
+            model.poll();
+            if let Some(action) = model.admit(choice) {
                 self.close_tex_quick_fix(panel, context, true);
-                self.run_tex_quick_fix(panel, rule, context);
+                self.run_tex_quick_fix(panel, action, context);
             }
-            _ => {}
         }
         true
     }
@@ -291,10 +418,7 @@ impl EditorApp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui_kittest::{
-        Harness,
-        kittest::{NodeT as _, Queryable as _},
-    };
+    use egui_kittest::{Harness, kittest::Queryable as _};
 
     fn key(key: Key, modifiers: Modifiers) -> egui::Event {
         egui::Event::Key {
@@ -328,14 +452,18 @@ mod tests {
     }
 
     #[test]
-    fn panel_exposes_enabled_rules_and_rejects_disabled_keys() {
+    fn panel_shows_only_proven_fixes_and_rejects_unavailable_keys() {
         let shortcuts = ShortcutBindings::defaults(ShortcutPlatform::Other);
-        let settings = crate::tex::autofix::Settings {
-            enabled: [Rule::ReferenceTies, Rule::DeprecatedCommands].into(),
+        let model = Model {
+            refactors: None,
+            availability: Availability::Ready(Findings {
+                rules: [Rule::ReferenceTies].into(),
+                warning: None,
+            }),
         };
         let mut harness = Harness::builder().with_size(SIZE).build_ui_state(
             move |ui, choices: &mut Vec<Choice>| {
-                if let Some(choice) = show(ui, &settings, false, &shortcuts) {
+                if let Some(choice) = show(ui, &model, &shortcuts) {
                     choices.push(choice);
                 }
             },
@@ -344,24 +472,8 @@ mod tests {
         let reference = format!("{} R", Rule::ReferenceTies.label());
         let citation = format!("{} C", Rule::CitationTies.label());
         let deprecated = format!("{} F", Rule::DeprecatedCommands.label());
-        assert!(
-            !harness
-                .get_by_label(&reference)
-                .accesskit_node()
-                .is_disabled()
-        );
-        assert!(
-            harness
-                .get_by_label(&citation)
-                .accesskit_node()
-                .is_disabled()
-        );
-        assert!(
-            harness
-                .get_by_label(&deprecated)
-                .accesskit_node()
-                .is_disabled()
-        );
+        assert!(harness.query_by_label(&citation).is_none());
+        assert!(harness.query_by_label(&deprecated).is_none());
         for unavailable in [Key::C, Key::F] {
             harness.key_press(unavailable);
             harness.run();
@@ -369,7 +481,7 @@ mod tests {
         assert!(harness.state().is_empty());
         harness.key_press(Key::R);
         harness.run();
-        assert_eq!(harness.state(), &[Choice::Apply(Rule::ReferenceTies)]);
+        assert_eq!(harness.state(), &[Choice::Autofix(Rule::ReferenceTies)]);
         harness.get_by_label(&reference).click();
         harness.run();
         harness.key_press(Key::Escape);
@@ -377,11 +489,52 @@ mod tests {
         assert_eq!(
             harness.state(),
             &[
-                Choice::Apply(Rule::ReferenceTies),
-                Choice::Apply(Rule::ReferenceTies),
+                Choice::Autofix(Rule::ReferenceTies),
+                Choice::Autofix(Rule::ReferenceTies),
                 Choice::Dismiss
             ],
         );
+    }
+
+    #[test]
+    fn quick_fix_offers_a_label_at_an_unlabelled_theorem_and_reviews_before_writing() {
+        use tex_refactor::Operation;
+
+        let root = tempfile::tempdir().unwrap();
+        let context = egui::Context::default();
+        let mut app = EditorApp::dormant_for_tests(&context, root.path().into());
+        let source = "\\newtheorem{thm}{Theorem}\n\\begin{document}\nOrdinary prose.\n\\begin{thm}\nA result.\n\\end{thm}\n\\end{document}\n";
+        app.document_mut().replace_loaded_unprojected(
+            source.into(),
+            root.path().join("labels.tex"),
+            DocumentKind::Tex,
+            None,
+        );
+        app.settings.autofix.enabled.clear();
+        for (text, available) in [("Ordinary prose", false), ("A result", true)] {
+            app.store_editor_cursor(
+                &context,
+                CCursorRange::one(CCursor::new(source.find(text).unwrap())),
+            );
+            app.open_tex_quick_fix(&context);
+            let Some(AppPopup::TexQuickFix { panel, model, .. }) = &app.app_popup else {
+                panic!("expected Quick Fix");
+            };
+            assert!(
+                model
+                    .admit(Choice::Refactor(Operation::AddLabels))
+                    .is_some()
+            );
+            let action = model.admit(Choice::Refactor(Operation::AddLabel));
+            assert_eq!(action.is_some(), available);
+            let panel = *panel;
+            app.close_tex_quick_fix(panel, &context, true);
+            if let Some(action) = action {
+                app.run_tex_quick_fix(panel, action, &context);
+                assert!(app.tex_refactor.visible());
+                assert_eq!(app.document().source(), source);
+            }
+        }
     }
 
     #[test]
@@ -418,7 +571,24 @@ mod tests {
                 .drop_without_applying_deltas();
         };
         route(&mut app, vec![key(chord.logical_key, chord.modifiers)]);
-        let panel = app.tex_quick_fix_panel().unwrap();
+        let old_panel = app.tex_quick_fix_panel().unwrap();
+        app.close_tex_quick_fix(old_panel, &context, true);
+        route(&mut app, vec![key(chord.logical_key, chord.modifiers)]);
+        app.run_tex_quick_fix(old_panel, Action::Autofix(Rule::ReferenceTies), &context);
+        assert!(
+            !app.autofix.busy(),
+            "an old popup cannot submit an action to the reopened popup"
+        );
+        let Some(AppPopup::TexQuickFix { model, .. }) = &mut app.app_popup else {
+            panic!("expected reopened Quick Fix");
+        };
+        let Availability::Checking(scan) = &mut model.availability else {
+            panic!("expected a source scan");
+        };
+        scan.job.wait_until_ready_for_test().unwrap();
+        model.poll();
+        assert!(model.applicable(Rule::ReferenceTies));
+        assert!(model.applicable(Rule::DisplayMathParagraphs));
         let ordinary_text = egui::Event::Text("r".into());
         route(&mut app, vec![key(Key::R, Modifiers::NONE), ordinary_text]);
         assert!(app.tex_quick_fix_panel().is_none());
@@ -429,7 +599,11 @@ mod tests {
             app.status_message(Instant::now()).0,
             "Applied 1 TeX autofix · Non-breaking spaces before references"
         );
-        app.run_tex_quick_fix(panel, Rule::DisplayMathParagraphs, &context);
+        app.run_tex_quick_fix(
+            old_panel,
+            Action::Autofix(Rule::DisplayMathParagraphs),
+            &context,
+        );
         assert!(!app.autofix.busy());
         app.document_mut()
             .history_step(false, CCursorRange::default())

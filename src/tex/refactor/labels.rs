@@ -11,7 +11,6 @@ use crate::{
     project_index::ProjectIndex,
     tex::labels::{CompiledLabels, Kind, Prefixes, literal_key},
 };
-use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 struct Syntax<'a> {
     source: &'a str,
@@ -134,30 +133,28 @@ impl<'a> Syntax<'a> {
     }
 }
 
-struct Anchor<'a> {
+struct Anchor {
     kind: Kind,
     region: Range<usize>,
     insert_at: usize,
-    name: &'a str,
     existing: bool,
 }
 
-fn title_anchor<'a>(
-    syntax: &Syntax<'a>,
+fn title_anchor(
+    syntax: &Syntax<'_>,
     token: &Token,
     kind: Kind,
     start: usize,
     enclosing: Option<Range<usize>>,
-) -> Option<Anchor<'a>> {
+) -> Option<Anchor> {
     let start = syntax.optional(start).ok()?.map_or(start, |(_, end)| end);
-    let (title, end) = syntax.required(start)?;
+    let (_, end) = syntax.required(start)?;
     let region = enclosing.unwrap_or(token.bytes.start..end);
     let existing = syntax.has_label(region.clone()) || syntax.has_following_label(end);
     Some(Anchor {
         kind,
         region,
         insert_at: end,
-        name: title,
         existing,
     })
 }
@@ -185,12 +182,12 @@ fn labels_in(source: &str, syntax: &Syntax<'_>) -> HashSet<String> {
         .collect()
 }
 
-fn equation_rows<'a>(
-    syntax: &Syntax<'a>,
+fn equation_rows(
+    syntax: &Syntax<'_>,
     open: Range<usize>,
     close: Range<usize>,
     name: &str,
-) -> Vec<Anchor<'a>> {
+) -> Vec<Anchor> {
     let start = if name == "alignat" {
         let Some((_, end)) = syntax.required(open.end) else {
             return Vec::new();
@@ -231,7 +228,6 @@ fn equation_rows<'a>(
                 kind: Kind::Equation,
                 region: start_byte..end_byte,
                 insert_at: last.bytes.end,
-                name: "equation",
                 existing: row.iter().any(|token| token.kind.word() == Some("label")),
             });
         }
@@ -258,7 +254,7 @@ fn equation_rows<'a>(
     rows
 }
 
-fn anchors<'a>(syntax: &Syntax<'a>) -> Vec<Anchor<'a>> {
+fn anchors(syntax: &Syntax<'_>) -> Vec<Anchor> {
     let mut kinds = HashMap::new();
     let mut floats = HashSet::new();
     let mut result = Vec::new();
@@ -340,12 +336,11 @@ fn anchors<'a>(syntax: &Syntax<'a>) -> Vec<Anchor<'a>> {
                     let Ok(optional) = syntax.optional(open.end) else {
                         continue;
                     };
-                    let (title, end) = optional.unwrap_or((kind.title(), open.end));
+                    let end = optional.map_or(open.end, |(_, end)| end);
                     result.push(Anchor {
                         kind,
                         region: open.start..close.end,
                         insert_at: end,
-                        name: title,
                         existing: syntax.has_label(open.end..close.start),
                     });
                 }
@@ -397,37 +392,23 @@ fn heading_level(kind: Kind) -> i8 {
     }
 }
 
-fn slug(title: &str, kind: Kind) -> String {
-    let mut slug = String::new();
-    let mut dash = false;
-    let mut command = false;
-    for ch in title.nfkd() {
-        if is_combining_mark(ch) {
-            continue;
-        }
-        if std::mem::take(&mut command) && ch.is_ascii_alphabetic() {
-            command = true;
-            continue;
-        }
-        if ch.is_ascii_alphanumeric() {
-            if dash && !slug.is_empty() {
-                slug.push('-');
-            }
-            slug.push(ch.to_ascii_lowercase());
-            if slug.len() >= 72 {
-                break;
-            }
-            dash = false;
-        } else {
-            dash = true;
-            command = ch == '\\';
-        }
-    }
-    if slug.is_empty() {
-        kind.title().to_ascii_lowercase()
-    } else {
-        slug
-    }
+fn anchor_at(anchors: &[Anchor], caret: usize) -> Option<usize> {
+    anchors
+        .iter()
+        .enumerate()
+        .filter(|(_, anchor)| anchor.region.contains(&caret) || anchor.region.end == caret)
+        .min_by_key(|(_, anchor)| anchor.region.len())
+        .map(|(index, _)| index)
+}
+
+pub(crate) fn missing_labels(source: &str, caret: usize) -> (bool, bool) {
+    let Ok(syntax) = Syntax::new(source) else {
+        return (false, false);
+    };
+    let anchors = anchors(&syntax);
+    let here = !syntax.delimiters.ignored_at_caret(caret)
+        && anchor_at(&anchors, caret).is_some_and(|index| !anchors[index].existing);
+    (here, anchors.iter().any(|anchor| !anchor.existing))
 }
 
 pub(crate) fn add(
@@ -446,11 +427,11 @@ pub(crate) fn add(
     }
     let mut anchors = anchors(&syntax);
     if let Some(caret) = caret {
-        let anchor = anchors
-            .into_iter()
-            .filter(|anchor| anchor.region.contains(&caret) || anchor.region.end == caret)
-            .min_by_key(|anchor| anchor.region.len())
+        let index = (!syntax.delimiters.ignored_at_caret(caret))
+            .then(|| anchor_at(&anchors, caret))
+            .flatten()
             .ok_or("Place the caret at a numbered section, theorem, caption or equation.")?;
+        let anchor = anchors.swap_remove(index);
         if anchor.existing {
             return Err("This item already has a label or needs manual labeling.".into());
         }
@@ -462,22 +443,15 @@ pub(crate) fn add(
     let mut edits = Vec::new();
     let mut next = HashMap::new();
     for anchor in anchors {
-        let base = format!(
-            "{}{}",
-            prefixes.get(anchor.kind),
-            slug(anchor.name, anchor.kind)
-        );
-        let suffix = next.entry(base.clone()).or_insert(1);
-        let mut key = if *suffix == 1 {
-            base.clone()
-        } else {
-            format!("{base}-{suffix}")
+        let prefix = prefixes.get(anchor.kind);
+        let serial = next.entry(prefix).or_insert(1_usize);
+        let key = loop {
+            let key = format!("{prefix}{serial}");
+            *serial += 1;
+            if seen.insert(key.clone()) {
+                break key;
+            }
         };
-        while !seen.insert(key.clone()) {
-            *suffix += 1;
-            key = format!("{base}-{suffix}");
-        }
-        *suffix += 1;
         edits.push((
             anchor.insert_at..anchor.insert_at,
             format!(r"\label{{{key}}}"),
@@ -657,7 +631,7 @@ f &= g \label{eq:current}
 ";
         let mut prefixes = Prefixes::default();
         *prefixes.get_mut(Kind::Section) = "heading:".into();
-        let labels = compiled(r"\newlabel{heading:a-cafe}{{1}{2}}");
+        let labels = compiled(r"\newlabel{heading:1}{{1}{2}}");
         let plan = add(
             source,
             None,
@@ -669,18 +643,18 @@ f &= g \label{eq:current}
         let expected = source
             .replace(
                 r"\chapter{Background}",
-                r"\chapter{Background}\label{chap:background}",
+                r"\chapter{Background}\label{chap:1}",
             )
             .replace(
                 r"\section[Short]{A \emph{café}}",
-                r"\section[Short]{A \emph{café}}\label{heading:a-cafe-2}",
+                r"\section[Short]{A \emph{café}}\label{heading:2}",
             )
-            .replace("[Important]", r"[Important]\label{thm:important}")
+            .replace("[Important]", r"[Important]\label{thm:1}")
             .replace(
                 r"\caption[Short]{A picture}",
-                r"\caption[Short]{A picture}\label{fig:a-picture}",
+                r"\caption[Short]{A picture}\label{fig:1}",
             )
-            .replace(r"a &= b \iff c", r"a &= b \iff c\label{eq:equation}");
+            .replace(r"a &= b \iff c", r"a &= b \iff c\label{eq:1}");
         assert_eq!(plan.preview(), expected);
         assert_eq!(plan.occurrences(), 5);
         assert!(
@@ -702,6 +676,49 @@ f &= g \label{eq:current}
                 Some(&labels)
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn numeric_keys_reserve_current_included_compiled_and_reversible_labels() {
+        let root = tempfile::tempdir().unwrap();
+        let main = root.path().join("main.tex");
+        let source = r"\documentclass{article}
+\begin{document}
+\section{Existing}\label{sec:1}
+\input{included}
+% ttt:label \label{sec:4}
+\section{First new heading}
+\section{Second new heading}
+\end{document}";
+        fs::write(&main, source).unwrap();
+        fs::write(
+            root.path().join("included.tex"),
+            r"\section{Included}\label{sec:3}",
+        )
+        .unwrap();
+        let project = crate::project_index::analyze_project(root.path(), &main, &BTreeMap::new());
+        let compiled = compiled(r"\newlabel{sec:2}{{7.2}{1}}");
+        let prefixes = Prefixes::default();
+        let plan = add(source, None, &prefixes, &project, Some(&compiled)).unwrap();
+        assert_eq!(plan.occurrences(), 2);
+        assert_eq!(
+            plan.preview(),
+            source
+                .replace("{First new heading}", r"{First new heading}\label{sec:5}")
+                .replace("{Second new heading}", r"{Second new heading}\label{sec:6}")
+        );
+        let second = add(
+            source,
+            source.find("Second new heading"),
+            &prefixes,
+            &project,
+            Some(&compiled),
+        )
+        .unwrap();
+        assert_eq!(
+            second.preview(),
+            source.replace("{Second new heading}", r"{Second new heading}\label{sec:5}")
         );
     }
 

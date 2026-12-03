@@ -118,28 +118,36 @@ impl EditorApp {
             .filter(|_| self.document_diff.is_none())
         {
             self.perform_hunk_action(context, action, self.document().key(), chunk);
-        } else {
-            // Action shortcuts select the hunk under the caret, never an
-            // arbitrary first change elsewhere in the document.
-            let cursor = self.editor_snapshot(context).cursor.primary.index.0;
-            let line = self
-                .document()
-                .source()
-                .chars()
-                .take(cursor)
-                .filter(|c| *c == '\n')
-                .count();
-            if let Some(index) = self.git_editor.hunks.iter().position(|h| {
-                h.changes.iter().any(|c| {
-                    c.lines.contains(&line) || (c.lines.is_empty() && c.lines.start == line)
-                })
-            }) && let Some(path) = self.document().path().clone()
-            {
-                self.git_editor.open_chunk(index, &path);
-                let chunk = self.git_editor.chunk.clone().unwrap();
-                self.perform_hunk_action(context, action, self.document().key(), chunk);
-            }
+        } else if let Some(chunk) = self.git_hunk_at_caret(context) {
+            self.perform_hunk_action(context, action, self.document().key(), chunk);
         }
+    }
+
+    pub(super) fn git_hunk_at_caret(&self, context: &egui::Context) -> Option<ChunkDiff> {
+        // A cursor command cannot pick an arbitrary hunk elsewhere in the file.
+        let path = self.document().path().as_ref()?;
+        let hunks = self.git_editor.current_hunks(self.document().key(), path)?;
+        let cursor = egui::text_edit::TextEditState::load(context, source_editor_id(context))
+            .and_then(|state| state.cursor.char_range())
+            .map(|cursor| cursor.primary.index.0)
+            .unwrap_or(usize::MAX);
+        let line = self
+            .document()
+            .source()
+            .chars()
+            .take(cursor)
+            .filter(|c| *c == '\n')
+            .count();
+        let hunk = hunks.iter().find(|hunk| {
+            hunk.changes.iter().any(|change| {
+                change.lines.contains(&line)
+                    || (change.lines.is_empty() && change.lines.start == line)
+            })
+        })?;
+        Some(ChunkDiff {
+            path: path.clone(),
+            hunk: hunk.clone(),
+        })
     }
 
     pub(super) fn navigate_hunk(

@@ -160,6 +160,11 @@ impl EditorApp {
             .into();
         observation["palette_visible"] = self.command_palette_visible().into();
         observation["tex_quick_fix_visible"] = self.tex_quick_fix_panel().is_some().into();
+        observation["tex_quick_fix_checking"] = matches!(
+            &self.app_popup,
+            Some(AppPopup::TexQuickFix { model, .. }) if model.checking()
+        )
+        .into();
         observation["latexdiff"] = self.latexdiff_inspection();
         observation["tex_documentation"] = self.tex_documentation_inspection();
         observation["citation"] = self.citation_inspection();
@@ -195,18 +200,18 @@ impl EditorApp {
         observation["palette_selected"] = self
             .command_palette
             .selected_action()
-            .map(ShortcutAction::id)
+            .map(command_palette::Command::id)
             .into();
         observation["palette_results"] = self
             .command_palette
             .result_actions()
-            .map(ShortcutAction::id)
+            .map(command_palette::Command::id)
             .collect::<Vec<_>>()
             .into();
         observation["palette_enabled"] = self
             .command_palette
             .enabled_actions()
-            .map(ShortcutAction::id)
+            .map(command_palette::Command::id)
             .collect::<Vec<_>>()
             .into();
         observation["interface_theme"] =

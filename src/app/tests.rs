@@ -3568,7 +3568,7 @@ fn sized_editor_menu(
         has_table,
         math,
         can_format,
-        false,
+        &[],
         &bindings,
         &|chord| ui.ctx().format_shortcut(&chord),
     );
@@ -3654,7 +3654,7 @@ fn menu_columns_fit_their_longest_labels_with_room_for_larger_fonts() {
             let tex = crate::math_conversion::Target::at("\\[x\\]", 2, DocumentKind::Tex)
                 .expect("display TeX math");
             let rows =
-                editor_menu_row_specs(true, true, Some(&tex), true, false, &bindings, &|chord| {
+                editor_menu_row_specs(true, true, Some(&tex), true, &[], &bindings, &|chord| {
                     ui.ctx().format_shortcut(&chord)
                 });
             let geometry =
@@ -3981,7 +3981,7 @@ fn rendered_menu_geometry_matches_sized_geometry_exactly() {
                     false,
                     Some(&target),
                     true,
-                    false,
+                    &[],
                     &bindings,
                     &|chord| ui.ctx().format_shortcut(&chord),
                 );

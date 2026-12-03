@@ -1,22 +1,114 @@
 //! Compact searchable commands; the popup owner executes the returned action.
-use crate::shortcuts::ShortcutAction;
+use super::{palette_workspace, tex_refactor};
+use crate::{shortcuts::ShortcutAction, tex::autofix::Rule};
 use eframe::egui::{self, Pos2, Rect, Vec2};
 
 const ROW_HEIGHT: f32 = 22.0;
 const VISIBLE_ROWS: usize = 8;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Command {
+    Shortcut(ShortcutAction),
+    Quit,
+    Workspace(palette_workspace::Command),
+    TexRefactor(tex_refactor::Operation),
+    TexAutofix(Rule),
+    OpenLink,
+    CheckSelection,
+    SuggestFix,
+    ConvertMath(MathConversion),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MathConversion {
+    Inline,
+    Display,
+    Align,
+    AlignStar,
+    Gather,
+    GatherStar,
+    Equation,
+    EquationStar,
+}
+
+impl MathConversion {
+    pub const ALL: [Self; 8] = [
+        Self::Inline,
+        Self::Display,
+        Self::Align,
+        Self::AlignStar,
+        Self::Gather,
+        Self::GatherStar,
+        Self::Equation,
+        Self::EquationStar,
+    ];
+
+    pub fn labels(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Self::Inline => ("Convert to inline math", r"Inline math \(...\)", "inline"),
+            Self::Display => (
+                "Convert to display math",
+                r"Display math \[...\]",
+                "display",
+            ),
+            Self::Align => ("Convert to align", "align", "align"),
+            Self::AlignStar => ("Convert to align*", "align*", "align_star"),
+            Self::Gather => ("Convert to gather", "gather", "gather"),
+            Self::GatherStar => ("Convert to gather*", "gather*", "gather_star"),
+            Self::Equation => ("Convert to equation", "equation", "equation"),
+            Self::EquationStar => ("Convert to equation*", "equation*", "equation_star"),
+        }
+    }
+
+    pub fn choice(self, target: &crate::math_conversion::Target) -> Option<&'static str> {
+        let (label, choice, _) = self.labels();
+        if let Some((alternative_label, alternative_choice)) = target.single_alternative() {
+            return (label == alternative_label).then_some(alternative_choice);
+        }
+        target.choices().contains(&choice).then_some(choice)
+    }
+}
+
+impl Command {
+    fn identity(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Shortcut(action) => ("", action.id()),
+            Self::Quit => ("application", "quit"),
+            Self::Workspace(command) => ("workspace", command.metadata().0),
+            Self::TexRefactor(operation) => ("", operation.target()),
+            Self::TexAutofix(rule) => ("tex_autofix", rule.id()),
+            Self::OpenLink => ("", "editor.open_link"),
+            Self::CheckSelection => ("", "editor.check_selection"),
+            Self::SuggestFix => ("", "editor.suggest_fix"),
+            Self::ConvertMath(conversion) => ("editor.convert_math", conversion.labels().2),
+        }
+    }
+
+    #[cfg(any(test, all(feature = "desktop-ui-tests", target_os = "macos")))]
+    pub fn id(self) -> std::borrow::Cow<'static, str> {
+        let (namespace, name) = self.identity();
+        if namespace.is_empty() {
+            name.into()
+        } else {
+            format!("{namespace}.{name}").into()
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Entry {
-    pub action: ShortcutAction,
+    pub action: Command,
     pub label: &'static str,
     pub category: &'static str,
+    pub aliases: &'static str,
+    pub unavailable_reason: Option<&'static str>,
     pub shortcut: Option<String>,
     pub enabled: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Action {
-    Execute(ShortcutAction),
+    Execute(Command),
     Dismiss,
 }
 
@@ -24,6 +116,7 @@ pub(super) enum Action {
 struct SearchText {
     label: String,
     category: String,
+    aliases: String,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -84,7 +177,7 @@ impl State {
     }
 
     #[cfg(any(test, all(feature = "desktop-ui-tests", target_os = "macos")))]
-    pub fn result_actions(&self) -> impl Iterator<Item = ShortcutAction> + '_ {
+    pub fn result_actions(&self) -> impl Iterator<Item = Command> + '_ {
         self.results
             .matched
             .iter()
@@ -92,14 +185,14 @@ impl State {
     }
 
     #[cfg(any(test, all(feature = "desktop-ui-tests", target_os = "macos")))]
-    pub fn enabled_actions(&self) -> impl Iterator<Item = ShortcutAction> + '_ {
+    pub fn enabled_actions(&self) -> impl Iterator<Item = Command> + '_ {
         self.results.matched.iter().filter_map(|matched| {
             let entry = &self.results.catalog[matched.entry];
             entry.enabled.then_some(entry.action)
         })
     }
 
-    pub fn selected_action(&self) -> Option<ShortcutAction> {
+    pub fn selected_action(&self) -> Option<Command> {
         self.results
             .matched
             .get(self.selected)
@@ -130,6 +223,7 @@ impl State {
                 .map(|entry| SearchText {
                     label: entry.label.to_lowercase(),
                     category: entry.category.to_lowercase(),
+                    aliases: entry.aliases.to_lowercase(),
                 })
                 .collect();
         }
@@ -303,7 +397,7 @@ impl State {
                 for result in visible {
                     let entry = &self.results.catalog[self.results.matched[result].entry];
                     let response = ui
-                        .push_id(entry.action, |ui| {
+                        .push_id(entry.action.identity(), |ui| {
                             ui.add_enabled_ui(entry.enabled, |ui| {
                                 command_row(ui, entry, result == selected, row_height)
                             })
@@ -360,13 +454,17 @@ fn step_selection(selected: usize, count: usize, down: bool) -> usize {
 fn search_rank(text: &SearchText, terms: &[&str]) -> Option<usize> {
     let mut total = 0;
     for term in terms {
-        let label = term_rank(&text.label, term);
-        let category = term_rank(&text.category, term).map(|rank| rank + 80);
-        total += match (label, category) {
-            (Some(a), Some(b)) => a.min(b),
-            (Some(rank), None) | (None, Some(rank)) => rank,
-            (None, None) => return None,
-        };
+        let rank = [
+            term_rank(&text.label, term),
+            term_rank(&text.category, term).map(|rank| rank + 80),
+            (!text.aliases.is_empty())
+                .then(|| term_rank(&text.aliases, term).map(|rank| rank + 60))
+                .flatten(),
+        ]
+        .into_iter()
+        .flatten()
+        .min()?;
+        total += rank;
     }
     Some(total)
 }
@@ -494,7 +592,13 @@ fn command_row(ui: &mut egui::Ui, entry: &Entry, selected: bool, height: f32) ->
             entry.label,
         )
     });
-    response
+    if let Some(reason) = entry.unavailable_reason {
+        ui.ctx()
+            .accesskit_node_builder(response.id, |node| node.set_description(reason));
+        response.on_disabled_hover_text(reason)
+    } else {
+        response
+    }
 }
 
 #[cfg(test)]
@@ -508,30 +612,38 @@ mod tests {
     fn entries() -> Vec<Entry> {
         vec![
             Entry {
-                action: ShortcutAction::Save,
+                action: Command::Shortcut(ShortcutAction::Save),
                 label: "Save",
                 category: "File",
+                aliases: "",
+                unavailable_reason: None,
                 shortcut: Some("⌘S".into()),
                 enabled: true,
             },
             Entry {
-                action: ShortcutAction::SaveAs,
+                action: Command::Shortcut(ShortcutAction::SaveAs),
                 label: "Save As",
                 category: "File",
+                aliases: "",
+                unavailable_reason: None,
                 shortcut: Some("⇧⌘S".into()),
                 enabled: true,
             },
             Entry {
-                action: ShortcutAction::PreviewZoomIn,
+                action: Command::Shortcut(ShortcutAction::PreviewZoomIn),
                 label: "Zoom Preview In",
                 category: "Preview",
+                aliases: "",
+                unavailable_reason: None,
                 shortcut: None,
                 enabled: true,
             },
             Entry {
-                action: ShortcutAction::CloseTab,
+                action: Command::Shortcut(ShortcutAction::CloseTab),
                 label: "Close Tab",
                 category: "File",
+                aliases: "",
+                unavailable_reason: None,
                 shortcut: Some("⌘W".into()),
                 enabled: false,
             },
@@ -569,15 +681,21 @@ mod tests {
         };
         state.refresh(&entries);
         assert_eq!(state.result_count(), 2);
-        assert_eq!(state.selected_action(), Some(ShortcutAction::Save));
+        assert_eq!(
+            state.selected_action(),
+            Some(Command::Shortcut(ShortcutAction::Save))
+        );
         assert_eq!(
             state.results.catalog[state.results.matched[1].entry].action,
-            ShortcutAction::SaveAs
+            Command::Shortcut(ShortcutAction::SaveAs)
         );
         state.query = "prvw zm".into();
         state.refresh(&entries);
         assert_eq!(state.result_count(), 1);
-        assert_eq!(state.selected_action(), Some(ShortcutAction::PreviewZoomIn));
+        assert_eq!(
+            state.selected_action(),
+            Some(Command::Shortcut(ShortcutAction::PreviewZoomIn))
+        );
         state.query = "file nonexistent".into();
         state.refresh(&entries);
         assert_eq!(state.result_count(), 0);
@@ -603,11 +721,17 @@ mod tests {
         );
         entries[0].enabled = false;
         state.refresh(&entries);
-        assert_eq!(state.selected_action(), Some(ShortcutAction::SaveAs));
+        assert_eq!(
+            state.selected_action(),
+            Some(Command::Shortcut(ShortcutAction::SaveAs))
+        );
         assert_eq!(state.results.rebuilds, 2);
         state.query = "save".into();
         state.refresh(&entries);
-        assert_eq!(state.selected_action(), Some(ShortcutAction::SaveAs));
+        assert_eq!(
+            state.selected_action(),
+            Some(Command::Shortcut(ShortcutAction::SaveAs))
+        );
         assert_eq!(state.results.rebuilds, 3);
         state.open();
         assert!(state.query.is_empty());
@@ -652,11 +776,14 @@ mod tests {
         harness.run();
         assert_eq!(
             harness.state().0.selected_action(),
-            Some(ShortcutAction::SaveAs)
+            Some(Command::Shortcut(ShortcutAction::SaveAs))
         );
         harness.key_press(egui::Key::Enter);
         harness.run();
-        assert_eq!(harness.state().1, [Action::Execute(ShortcutAction::SaveAs)]);
+        assert_eq!(
+            harness.state().1,
+            [Action::Execute(Command::Shortcut(ShortcutAction::SaveAs))]
+        );
         harness.key_press(egui::Key::Escape);
         harness.run();
         assert_eq!(harness.state().1.last(), Some(&Action::Dismiss));
@@ -671,15 +798,21 @@ mod tests {
         let mut state = State::default();
         state.refresh(&entries);
         assert_eq!(state.result_count(), 4);
-        assert_eq!(state.result_actions().next(), Some(ShortcutAction::Save));
-        assert_eq!(state.selected_action(), Some(ShortcutAction::SaveAs));
+        assert_eq!(
+            state.result_actions().next(),
+            Some(Command::Shortcut(ShortcutAction::Save))
+        );
+        assert_eq!(
+            state.selected_action(),
+            Some(Command::Shortcut(ShortcutAction::SaveAs))
+        );
         for (down, expected) in [
             (true, ShortcutAction::CloseTab),
             (true, ShortcutAction::SaveAs),
             (false, ShortcutAction::CloseTab),
         ] {
             state.move_selection(down);
-            assert_eq!(state.selected_action(), Some(expected));
+            assert_eq!(state.selected_action(), Some(Command::Shortcut(expected)));
         }
         state.query = "save".into();
         state.refresh(&entries);
@@ -712,7 +845,10 @@ mod tests {
         harness.run_steps(3);
         harness.get_by_label("Save As").click();
         harness.run();
-        assert_eq!(harness.state().1, [Action::Execute(ShortcutAction::SaveAs)]);
+        assert_eq!(
+            harness.state().1,
+            [Action::Execute(Command::Shortcut(ShortcutAction::SaveAs))]
+        );
     }
 
     #[test]
@@ -769,9 +905,11 @@ mod tests {
         let entries: Vec<_> = ShortcutAction::ALL
             .into_iter()
             .map(|action| Entry {
-                action,
+                action: Command::Shortcut(action),
                 label: action.id(),
                 category: "Commands",
+                aliases: "",
+                unavailable_reason: None,
                 shortcut: None,
                 enabled: true,
             })
