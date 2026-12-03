@@ -1074,9 +1074,16 @@ impl EditorApp {
             }
             if line_numbers {
                 paint_line_numbers(ui, &output, &line_rows, theme::editor_font());
-                let gutter_clicked = paint_fold_controls(ui, &output, folding, git_gutter);
-                let marker_clicked =
-                    paint_fold_markers(ui, &output, folding, &fold_marker, fold_marker_width);
+                let gutter_clicked =
+                    paint_fold_controls(ui, &output, &row_index.cursor, folding, git_gutter);
+                let marker_clicked = paint_fold_markers(
+                    ui,
+                    &output,
+                    &row_index.cursor,
+                    folding,
+                    &fold_marker,
+                    fold_marker_width,
+                );
                 if let Some(region) = gutter_clicked.or(marker_clicked) {
                     output.response.request_focus();
                     folding.toggle(region.line);
@@ -1099,20 +1106,18 @@ impl EditorApp {
                 }
             }
             if git_gutter {
-                let logical_rows = line_rows
-                    .iter()
-                    .filter_map(|rows| {
-                        let first = output.galley.rows.get(rows.start)?.rect();
-                        let last = output.galley.rows.get(rows.end.checked_sub(1)?)?.rect();
-                        Some(first.union(last).translate(output.galley_pos.to_vec2()))
-                    })
-                    .collect::<Vec<_>>();
+                let row_rect = |line| {
+                    let rows: &Range<usize> = line_rows.get(line)?;
+                    let first = output.galley.rows.get(rows.start)?.rect();
+                    let last = output.galley.rows.get(rows.end.checked_sub(1)?)?.rect();
+                    Some(first.union(last).translate(output.galley_pos.to_vec2()))
+                };
                 let content_top = ui.max_rect().top();
                 git_overview_markers = crate::git::editor::overview::markers(
                     &self.git_editor.hunks,
-                    logical_rows.len(),
+                    line_rows.len(),
                     |line| {
-                        logical_rows.get(line).map(|rect| {
+                        row_rect(line).map(|rect| {
                             egui::Rangef::new(rect.top() - content_top, rect.bottom() - content_top)
                         })
                     },
@@ -1120,7 +1125,8 @@ impl EditorApp {
                 let marker_action = crate::git::editor::view::show_markers(
                     ui,
                     &self.git_editor.hunks,
-                    &logical_rows,
+                    line_rows.len(),
+                    row_rect,
                     output.response.rect.left(),
                 );
                 // The markers may be stale in the frame that accepted an

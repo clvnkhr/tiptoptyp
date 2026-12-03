@@ -165,6 +165,10 @@ impl Folding {
         self.collapsed.contains(&line)
     }
 
+    pub(crate) fn has_collapsed_regions(&self) -> bool {
+        !self.collapsed.is_empty()
+    }
+
     pub(crate) fn expand_all(&mut self) {
         self.collapsed.clear();
         self.cached = None;

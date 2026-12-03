@@ -11544,36 +11544,43 @@ pub(crate) fn line_number_position(
     Pos2::new(right - number.size().x, top + baseline - number_baseline)
 }
 
-/// Map monotonically ordered source positions to visual rows in one galley
-/// scan. Calling `Galley::layout_from_cursor` for every fold would rescan the
-/// document from row zero for each control in a large file.
-fn fold_row_indices(
-    galley: &egui::Galley,
-    regions: &[crate::folding::FoldRegion],
-    position: impl Fn(&crate::folding::FoldRegion) -> usize,
-) -> Vec<usize> {
-    let mut result = Vec::with_capacity(regions.len());
-    let mut row_index = 0;
-    let mut row_start = 0usize;
-    for region in regions {
-        let target = position(region);
-        while let Some(row) = galley.rows.get(row_index) {
-            if target <= row_start + row.char_count_excluding_newline().0
-                || row_index + 1 == galley.rows.len()
-            {
-                break;
-            }
-            row_start += row.char_count_including_newline().0;
-            row_index += 1;
-        }
-        result.push(row_index);
-    }
-    result
+/// Fold regions follow source order. Query their visible projection through
+/// the resident caret index, including when the body contains zero-height rows.
+fn visible_fold_rows<'a>(
+    output: &'a egui::text_edit::TextEditOutput,
+    cursors: &'a editor_layout::CursorIndex,
+    regions: &'a [crate::folding::FoldRegion],
+    clip: Rect,
+    position: impl Fn(&crate::folding::FoldRegion) -> usize + Copy + 'a,
+) -> impl Iterator<Item = (&'a crate::folding::FoldRegion, Rect)> {
+    let origin = output.galley_pos.to_vec2();
+    let bounds = move |region: &crate::folding::FoldRegion| {
+        let row = cursors
+            .layout(&output.galley, CCursor::new(position(region)))
+            .row;
+        output
+            .galley
+            .rows
+            .get(row)
+            .map_or(Rect::NOTHING, |row| row.rect())
+    };
+    visible_row_indices(
+        regions,
+        bounds,
+        clip.top() - origin.y,
+        clip.bottom() - origin.y,
+    )
+    .filter_map(move |index| {
+        let region = &regions[index];
+        let rect = bounds(region).translate(origin);
+        clip.intersects(rect).then_some((region, rect))
+    })
 }
 
 fn paint_fold_controls(
     ui: &mut egui::Ui,
     output: &egui::text_edit::TextEditOutput,
+    cursors: &editor_layout::CursorIndex,
     folding: &crate::folding::Folding,
     git_gutter: bool,
 ) -> Option<crate::folding::FoldRegion> {
@@ -11583,18 +11590,13 @@ fn paint_fold_controls(
         } else {
             0.0
         };
-    let row_indices = fold_row_indices(&output.galley, &folding.regions, |region| region.header);
-    for (region, row_index) in folding.regions.iter().zip(row_indices) {
-        // Anchor controls to the syntax region's source character, rather than
-        // assuming the galley's visual-row/newline accounting matches the
-        // structural line index after wrapping or folded-row projection.
-        let Some(row) = output.galley.rows.get(row_index) else {
-            continue;
-        };
-        let rect = row.rect().translate(output.galley_pos.to_vec2());
-        if row.size.y == 0.0 || !ui.clip_rect().intersects(rect) {
-            continue;
-        }
+    for (region, rect) in visible_fold_rows(
+        output,
+        cursors,
+        &folding.regions,
+        ui.clip_rect(),
+        |region| region.header,
+    ) {
         let hit = Rect::from_min_max(
             Pos2::new(left, rect.top()),
             Pos2::new(output.galley_pos.x - 1.0, rect.bottom()),
@@ -11649,22 +11651,23 @@ fn paint_fold_controls(
 fn paint_fold_markers(
     ui: &mut egui::Ui,
     output: &egui::text_edit::TextEditOutput,
+    cursors: &editor_layout::CursorIndex,
     folding: &crate::folding::Folding,
     marker: &Arc<egui::Galley>,
     marker_width: f32,
 ) -> Option<crate::folding::FoldRegion> {
-    let row_indices = fold_row_indices(&output.galley, &folding.regions, |region| {
-        region.hidden_chars.start.saturating_sub(1)
-    });
-    for (region, row_index) in folding.regions.iter().zip(row_indices) {
+    if !folding.has_collapsed_regions() {
+        return None;
+    }
+    let visible = visible_fold_rows(
+        output,
+        cursors,
+        &folding.regions,
+        ui.clip_rect(),
+        |region| region.hidden_chars.start.saturating_sub(1),
+    );
+    for (region, rect) in visible {
         if !folding.is_collapsed(region.line) {
-            continue;
-        }
-        let Some(row) = output.galley.rows.get(row_index) else {
-            continue;
-        };
-        let rect = row.rect().translate(output.galley_pos.to_vec2());
-        if row.size.y == 0.0 || !ui.clip_rect().intersects(rect) {
             continue;
         }
         let hit = Rect::from_min_max(

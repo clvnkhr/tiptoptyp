@@ -6009,7 +6009,8 @@ fn gutter_marker_receives_clicks_beside_the_actual_text_editor() {
                         crate::git::editor::view::show_markers(
                             ui,
                             std::slice::from_ref(&hunk),
-                            &rows,
+                            rows.len(),
+                            |line| rows.get(line).copied(),
                             output.response.rect.left(),
                         )
                     {
@@ -8263,9 +8264,10 @@ fn folding_gutter_toggles_from_number_and_arrow_without_overlapping_git() {
                     .show(ui);
                 let rows = logical_line_row_ranges(&output.galley.rows);
                 paint_line_numbers(ui, &output, &rows, egui::FontId::monospace(14.0));
-                let gutter_clicked = paint_fold_controls(ui, &output, folding, true);
+                let cursors = editor_layout::CursorIndex::new(&output.galley);
+                let gutter_clicked = paint_fold_controls(ui, &output, &cursors, folding, true);
                 let marker_clicked =
-                    paint_fold_markers(ui, &output, folding, &marker, marker_width);
+                    paint_fold_markers(ui, &output, &cursors, folding, &marker, marker_width);
                 if let Some(region) = gutter_clicked.or(marker_clicked) {
                     output.response.request_focus();
                     folding.toggle(region.line);
@@ -10722,41 +10724,153 @@ fn folding_nested_typst_controls_stay_on_headers_after_click() {
 }
 
 #[test]
-fn fold_row_lookup_matches_source_cursors_across_wraps_and_blank_lines() {
-    let source = "\n\n#let α = {\n  a very long wrapped line with 🙂 and more words than fit\n  [body]\n}\n\n#let β = {\n  [body]\n}\n";
-    let parsed = typst_syntax::Source::detached(source);
+fn visible_fold_controls_match_source_cursors_across_wraps_and_collapsed_rows() {
+    let mut source = "\n\n#let α = {\n  a very long wrapped line with 🙂 and more words than fit\n  [body]\n}\n\n#let β = {\n  [body]\n}\n".repeat(8);
+    let parsed = typst_syntax::Source::detached(source.clone());
     let mut folding = crate::folding::Folding::default();
     folding.prepare(
         DocumentKey::new(tiptoptyp_core::document::WindowSessionId::new(1), 0, 0),
-        Arc::from(source),
-        &crate::editor_features::context_regions(&parsed, source),
+        Arc::from(source.as_str()),
+        &crate::editor_features::context_regions(&parsed, &source),
     );
     let context = egui::Context::default();
     context
         .run_ui(Default::default(), |ui| {
-            let galley = ui.painter().layout(
-                source.into(),
-                egui::FontId::monospace(14.0),
-                Color32::WHITE,
-                100.0,
-            );
-            for position in [
-                |region: &crate::folding::FoldRegion| region.header,
-                |region: &crate::folding::FoldRegion| region.hidden_chars.start - 1,
-            ] {
-                let rows = fold_row_indices(&galley, &folding.regions, position);
-                for (region, row) in folding.regions.iter().zip(rows) {
-                    assert_eq!(
-                        row,
-                        galley
-                            .layout_from_cursor(CCursor::new(position(region)))
-                            .row
-                    );
+            let mut output = egui::TextEdit::multiline(&mut source)
+                .desired_width(100.0)
+                .show(ui);
+            let unfolded = Arc::clone(&output.galley);
+            output.galley_pos = egui::pos2(40.0, -17.0);
+            for fold_all in [false, true] {
+                if fold_all {
+                    folding.collapse_all();
+                }
+                output.galley = folding.layout(Arc::clone(&unfolded));
+                let cursors = editor_layout::CursorIndex::new(&output.galley);
+                for top in [0.0, 160.0, 435.0] {
+                    let clip = Rect::from_min_size(egui::pos2(0.0, top), egui::vec2(300.0, 90.0));
+                    for position in [
+                        (|region: &crate::folding::FoldRegion| region.header) as fn(&_) -> _,
+                        |region| region.hidden_chars.start - 1,
+                    ] {
+                        let expected = folding
+                            .regions
+                            .iter()
+                            .filter_map(|region| {
+                                let row = output
+                                    .galley
+                                    .layout_from_cursor(CCursor::new(position(region)))
+                                    .row;
+                                let rect = output.galley.rows[row]
+                                    .rect()
+                                    .translate(output.galley_pos.to_vec2());
+                                (rect.height() > 0.0 && clip.intersects(rect))
+                                    .then_some((region, rect))
+                            })
+                            .collect::<Vec<_>>();
+                        let actual =
+                            visible_fold_rows(&output, &cursors, &folding.regions, clip, position)
+                                .collect::<Vec<_>>();
+                        assert_eq!(actual, expected, "collapsed={fold_all}, top={top}");
+                    }
                 }
             }
         })
         .drop_without_applying_deltas();
 }
+
+#[test]
+#[ignore = "opt-in source decoration frame measurement"]
+fn source_decoration_frame_probe() {
+    use std::{hint::black_box, time::Instant};
+
+    let mut source = (0..5_000)
+        .map(|n| format!("#let f{n} = {{\n  [text]\n}}\n"))
+        .collect::<String>();
+    let parsed = typst_syntax::Source::detached(source.clone());
+    let mut folding = crate::folding::Folding::default();
+    folding.prepare(
+        DocumentKey::new(tiptoptyp_core::document::WindowSessionId::new(1), 0, 0),
+        Arc::from(source.as_str()),
+        &crate::editor_features::context_regions(&parsed, &source),
+    );
+    assert_eq!(folding.regions.len(), 5_000);
+    let context = egui::Context::default();
+    context
+        .run_ui(Default::default(), |ui| {
+            let output = egui::TextEdit::multiline(&mut source)
+                .desired_width(850.0)
+                .show(ui);
+            let galley = &output.galley;
+            let cursors = editor_layout::CursorIndex::new(galley);
+            let mut samples = [Vec::new(), Vec::new()];
+            for n in 0..13 {
+                let clip = Rect::from_min_size(
+                    egui::pos2(
+                        0.0,
+                        output.galley_pos.y + galley.size().y * (n as f32 + 1.0) / 16.0,
+                    ),
+                    egui::vec2(850.0, 500.0),
+                );
+                let mut results = [Vec::new(), Vec::new()];
+                for lane in [n % 2, 1 - n % 2] {
+                    let started = Instant::now();
+                    for _ in 0..48 {
+                        results[lane] = if lane == 0 {
+                            // Previous paint path derived every header's row before culling.
+                            let mut row = 0;
+                            let mut start = 0;
+                            let mut indices = Vec::with_capacity(folding.regions.len());
+                            for region in &folding.regions {
+                                while row + 1 < galley.rows.len()
+                                    && region.header
+                                        > start + galley.rows[row].char_count_excluding_newline().0
+                                {
+                                    start += galley.rows[row].char_count_including_newline().0;
+                                    row += 1;
+                                }
+                                indices.push(row);
+                            }
+                            folding
+                                .regions
+                                .iter()
+                                .zip(indices)
+                                .filter_map(|(region, row)| {
+                                    let rect = galley.rows[row]
+                                        .rect()
+                                        .translate(output.galley_pos.to_vec2());
+                                    (rect.height() > 0.0 && clip.intersects(rect))
+                                        .then_some((region.line, rect))
+                                })
+                                .collect()
+                        } else {
+                            visible_fold_rows(&output, &cursors, &folding.regions, clip, |region| {
+                                region.header
+                            })
+                            .map(|(region, rect)| (region.line, rect))
+                            .collect()
+                        };
+                        black_box(&results[lane]);
+                    }
+                    let elapsed = started.elapsed().as_secs_f64() * 1_000_000.0 / 48.0;
+                    if n >= 2 {
+                        samples[lane].push(elapsed);
+                    }
+                }
+                assert_eq!(results[0], results[1], "visible fold targets differ");
+            }
+            println!(
+                "fixture_bytes={} regions={} rows={} fold_us sequential={:?} visible={:?}",
+                source.len(),
+                folding.regions.len(),
+                galley.rows.len(),
+                samples[0],
+                samples[1],
+            );
+        })
+        .drop_without_applying_deltas();
+}
+
 #[test]
 fn preview_source_search_wraps_and_preserves_unicode_scalar_positions() {
     let source = "Été and été";

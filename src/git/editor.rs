@@ -487,11 +487,13 @@ pub(crate) struct MarkerGeometry {
 /// a boundary and remain clickable at the beginning/end of an empty document.
 pub(crate) fn marker_geometry(
     change: &LineChange,
-    rows: &[egui::Rect],
+    lines: usize,
+    mut row: impl FnMut(usize) -> Option<egui::Rect>,
     gutter_left: f32,
     clip: egui::Rect,
 ) -> Option<MarkerGeometry> {
-    let first = rows.get(change.lines.start.min(rows.len().checked_sub(1)?))?;
+    let final_line = lines.checked_sub(1)?;
+    let first = row(change.lines.start.min(final_line))?;
     // Keep the hit target inside the Git lane: the adjacent space now owns
     // fold controls and clickable line numbers.
     let gutter_right = gutter_left + f32::from(GUTTER_WIDTH);
@@ -500,7 +502,7 @@ pub(crate) fn marker_geometry(
         if first.height() == 0.0 {
             return None;
         }
-        let y = if change.lines.start >= rows.len() {
+        let y = if change.lines.start >= lines {
             first.bottom()
         } else {
             first.top()
@@ -516,7 +518,7 @@ pub(crate) fn marker_geometry(
             ),
         )
     } else {
-        let last = rows.get(change.lines.end.saturating_sub(1).min(rows.len() - 1))?;
+        let last = row(change.lines.end.saturating_sub(1).min(final_line))?;
         (
             egui::Rect::from_min_max(
                 egui::pos2(gutter_left, first.top()),
@@ -1156,6 +1158,7 @@ mod tests {
             egui::Rect::from_min_max(egui::pos2(40.0, 80.0), egui::pos2(400.0, 100.0)),
         ];
         let clip = egui::Rect::from_min_max(egui::pos2(0.0, 10.0), egui::pos2(500.0, 90.0));
+        let mut requested = Vec::new();
         let modified = marker_geometry(
             &LineChange {
                 lines: 1..2,
@@ -1163,11 +1166,16 @@ mod tests {
                 old_line_count: 1,
                 new_line_count: 1,
             },
-            &rows,
+            rows.len(),
+            |line| {
+                requested.push(line);
+                rows.get(line).copied()
+            },
             0.0,
             clip,
         )
         .unwrap();
+        assert_eq!(requested, [1, 1], "only changed endpoints need geometry");
         assert_eq!(modified.paint.y_range(), egui::Rangef::new(20.0, 80.0));
         assert!(modified.hit.right() < rows[0].left());
         for boundary in [0, 3] {
@@ -1179,7 +1187,8 @@ mod tests {
                         old_line_count: 1,
                         new_line_count: 0,
                     },
-                    &rows,
+                    rows.len(),
+                    |line| rows.get(line).copied(),
                     0.0,
                     clip
                 )
@@ -1195,7 +1204,8 @@ mod tests {
                     old_line_count: 1,
                     new_line_count: 0,
                 },
-                &rows,
+                rows.len(),
+                |line| rows.get(line).copied(),
                 0.0,
                 full,
             )
@@ -1230,7 +1240,14 @@ mod tests {
                 new_line_count: 0,
             },
         ] {
-            let geometry = marker_geometry(&change, &rows, gutter_left, clip).unwrap();
+            let geometry = marker_geometry(
+                &change,
+                rows.len(),
+                |line| rows.get(line).copied(),
+                gutter_left,
+                clip,
+            )
+            .unwrap();
             assert_eq!(geometry.paint.min.x, gutter_left);
             assert_eq!(geometry.paint.max.x, gutter_right);
             assert_eq!(geometry.hit.min.x, gutter_left);
@@ -1256,7 +1273,8 @@ mod tests {
                             )
                         })
                         .collect::<Vec<_>>();
-                    if let Some(ViewAction::OpenChunk(index)) = show_markers(ui, &hunks, &rows, 8.0)
+                    if let Some(ViewAction::OpenChunk(index)) =
+                        show_markers(ui, &hunks, rows.len(), |line| rows.get(line).copied(), 8.0)
                     {
                         *selected = Some(index);
                     }

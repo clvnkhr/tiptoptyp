@@ -15,13 +15,16 @@ pub(crate) enum Action {
 pub(crate) fn show_markers(
     ui: &mut egui::Ui,
     hunks: &[Hunk],
-    rows: &[egui::Rect],
+    lines: usize,
+    mut row: impl FnMut(usize) -> Option<egui::Rect>,
     gutter_left: f32,
 ) -> Option<Action> {
     let mut selected = None;
     for (index, hunk) in hunks.iter().enumerate() {
         for (part, change) in hunk.changes.iter().enumerate() {
-            let Some(geometry) = marker_geometry(change, rows, gutter_left, ui.clip_rect()) else {
+            let Some(geometry) =
+                marker_geometry(change, lines, &mut row, gutter_left, ui.clip_rect())
+            else {
                 continue;
             };
             let response = ui.interact(
