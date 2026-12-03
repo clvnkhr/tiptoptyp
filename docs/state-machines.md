@@ -486,6 +486,21 @@ can fill an empty preview for that source owner. A compiled artifact always
 replaces the disk preview. The disk bytes carry no current build key or SyncTeX
 map and cannot satisfy a pending export. The read runs alongside compilation.
 
+### Quit and reopen document windows
+
+`src/windowing/session_restore.rs` tracks Idle, Confirming, and Committed.
+Quit from the menu or command palette enters the same process-close flow.
+Confirming remembers the open window owners and their active tabs before any
+dirty-file prompts change focus. Cancel returns to Idle and leaves the last
+saved window layout intact. The shell consumes the native close receipt when
+it admits Quit, so canceling preserves every open document window. Committed
+captures each workspace and its on-disk
+tabs after close confirmation and required background operations finish.
+The shell writes only that committed layout to its existing persistence store.
+Normal launch with no document or folder argument restores the windows, tab
+order, selected file, and preview source. Managed Overleaf workspaces reopen
+through their own persisted project sessions.
+
 ### Markdown builds
 
 Markdown uses the Typst watcher in `src/compiler/typst.rs`. Its watch identity

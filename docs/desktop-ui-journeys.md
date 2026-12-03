@@ -744,6 +744,15 @@ Both modes also check a mathematical Typst template containing code, author stri
 
 To check a custom server instead, pass `--ltex-executable /path/to/ltex-ls-plus/bin/ltex-ls-plus`. The journey selects Custom path through the real Settings controls; it preserves the inherited environment for that explicit override. A missing custom executable fails preflight. Resource cancellation and repeated-click suppression have deterministic Settings UI coverage. The custom-server journey skips the bundled resource redownload. `--capture-review` captures fresh expanded Grammar & spelling settings before and after resource recovery; inspect those PNGs separately from interaction results.
 
+### Restore document windows after Quit
+
+`python3 scripts/test-desktop-ui.py --journey window_restore` opens two native
+document windows and edits a disposable file with autosave off. Cmd+Q and
+Cancel preserve both windows and the draft. A second Cmd+Q and Discard complete the
+quit. The runner relaunches the same test binary with its private settings
+store and no file argument. It checks that both windows return, the selected
+files and preview source are restored, and the discarded edit is absent.
+
 ### Overleaf workspace sessions
 
 `python3 scripts/test-desktop-ui.py --journey overleaf_session` uses a loopback

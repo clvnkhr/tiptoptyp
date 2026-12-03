@@ -58,6 +58,7 @@ from desktop_ui_citation_journeys import CITATION_JOURNEYS, CITATION_METADATA, C
 from desktop_ui_asset_layout_journeys import ASSET_LAYOUT_JOURNEYS
 from desktop_ui_inactive_preview_journeys import INACTIVE_PREVIEW_JOURNEYS
 from desktop_ui_markdown_journeys import MARKDOWN_JOURNEYS, MarkdownJourneys, prepare_markdown_fixture
+from desktop_ui_window_restore_journey import WindowRestoreJourney
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -71,7 +72,7 @@ JOURNEY_NAMES = (
     "partial_preview", "partial_zoom_stress", "partial_cache_edges", "partial_dividers", "controls",
     "settings_search", "editor_preferences", *COMMENT_CONTROLS_JOURNEYS, "typing_particles", "effects_pacing", "background",
     "background_fades", "context_menu", *DIAGNOSTIC_FIX_JOURNEYS, *DIAGNOSTIC_FIX_SETUP_JOURNEYS,
-    *MARKDOWN_JOURNEYS,
+    *MARKDOWN_JOURNEYS, "window_restore",
 )
 
 
@@ -183,7 +184,7 @@ def observe_failed_interaction(journey, result):
             result.setdefault("failure_observation_errors", {})[command] = str(error)
 
 
-class Journey(EditorJourneys, OverleafFileJourneys, OverleafSessionJourneys, GitSetupJourneys, GitHubJourneys, TexMagicJourneys, MarkdownJourneys):
+class Journey(EditorJourneys, OverleafFileJourneys, OverleafSessionJourneys, GitSetupJourneys, GitHubJourneys, TexMagicJourneys, MarkdownJourneys, WindowRestoreJourney):
     terminal_theme = terminal_theme
 
     def __init__(self, process, driver, directory, evidence):
@@ -1196,6 +1197,10 @@ def main():
             }))
             if args.journey in MARKDOWN_JOURNEYS:
                 fixture = prepare_markdown_fixture(directory)
+            elif args.journey == "window_restore":
+                fixture = directory / "restore-notes.txt"
+                fixture.write_text("Window one, selected notes.\n")
+                (directory / "restore-preview.typ").write_text("= First window preview\n")
             else:
                 fixture = directory / ("journey.tex" if args.journey == "tex" or args.journey in (*TEX_JOURNEYS, *AUTOFIX_JOURNEYS, *TEX_REFACTOR_JOURNEYS, *LTEX_JOURNEYS) else "journey.typ" if args.journey in ("all", *OVERLEAF_JOURNEYS, *LIQUID_JOURNEYS, *DIAGNOSTIC_FIX_JOURNEYS, *TEXDOC_JOURNEYS, *CITATION_JOURNEYS, *INACTIVE_PREVIEW_JOURNEYS, *IMAGE_JOURNEYS, *NEWEST_JOURNEYS, "partial_preview", "partial_zoom_stress", "partial_cache_edges", "partial_dividers", "preview", "pdf_output", "preview_keyboard", "pdfium_resize", "controls", "file_versions", "tabs", "tab_drag", "dialogs", "startup_preview", "diagnostics", "completion", "layout", "pdf_layout", "explorer_toggle", "explorer_scroll", "background", "background_fades") else "journey.txt")
                 fixture.write_text(
@@ -1282,6 +1287,36 @@ def main():
                             raise RuntimeError("editor did not start; see app.log")
                         time.sleep(0.05)
                     journey = Journey(process, driver, directory, evidence)
+                    if args.journey == "window_restore":
+                        def relaunch_after_quit():
+                            nonlocal process
+                            if process.wait(timeout=15) != 0:
+                                raise RuntimeError("Quit did not exit successfully")
+                            (directory / "inspect.sock").unlink()
+                            process = subprocess.Popen([str(binary)], cwd=directory,
+                                                       env={**environment, "TIPTOPTYP_DESKTOP_TEST_RELAUNCH": "1"},
+                                                       stdout=log, stderr=subprocess.STDOUT,
+                                                       start_new_session=True)
+                            journey.process, journey.sequence, journey.viewport = process, 0, None
+                            deadline = time.monotonic() + 15
+                            while not (directory / "inspect.sock").exists():
+                                if process.poll() is not None or time.monotonic() > deadline:
+                                    raise RuntimeError("editor did not relaunch; see app.log")
+                                time.sleep(0.05)
+                            while True:
+                                try:
+                                    journey.snapshot()
+                                    journey.native("windows")
+                                    break
+                                except (RuntimeError, TimeoutError) as error:
+                                    starting = isinstance(error, TimeoutError) or str(error).strip() in (
+                                        "UI not initialized", "UI did not publish a fresh frame",
+                                        "target process is not running",
+                                    )
+                                    if process.poll() is not None or not starting or time.monotonic() >= deadline:
+                                        raise
+                                    time.sleep(0.05)
+                        journey.relaunch_after_quit = relaunch_after_quit
                     journey.review_preview = args.review_preview
                     journey.capture_review = args.capture_review
                     journey.liquid_model_dir = args.liquid_model_dir

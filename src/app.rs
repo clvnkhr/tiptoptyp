@@ -2317,6 +2317,69 @@ impl EditorApp {
         self.title()
     }
 
+    pub(crate) fn active_tab_for_window_restore(&self) -> Option<u64> {
+        self.tabs.active_id()
+    }
+
+    pub(crate) fn window_layout(
+        &self,
+        active: Option<u64>,
+    ) -> Option<crate::windowing::session_restore::WindowLayout> {
+        let workspace = self.workspace_root.clone();
+        if !workspace.is_dir()
+            || workspace.to_str().is_none()
+            || overleaf::reopen::temporary_root(&workspace).is_some()
+        {
+            return None;
+        }
+        let saved_path = |id| {
+            let path = self.document_for_tab(id)?.path().as_ref()?;
+            (path.to_str().is_some()
+                && path.is_file()
+                && overleaf::reopen::temporary_root(path).is_none())
+            .then(|| path.clone())
+        };
+        Some(crate::windowing::session_restore::WindowLayout {
+            workspace,
+            documents: self.tabs.ids().filter_map(saved_path).collect(),
+            active_file: active.and_then(saved_path),
+            preview_file: self
+                .tabs
+                .preview_id()
+                .filter(|_| self.tabs.uses_designated_preview())
+                .and_then(saved_path),
+        })
+    }
+
+    pub(crate) fn restore_window_layout(
+        &mut self,
+        layout: crate::windowing::session_restore::WindowLayout,
+        context: &egui::Context,
+    ) {
+        // Managed workspaces restore their own ordered root-bound pages after
+        // the authoritative project session has been reopened.
+        if self.restores_managed_workspace() {
+            return;
+        }
+        for path in layout.documents {
+            if path.is_absolute() && path.is_file() {
+                self.open_tab_path(path, context);
+            }
+        }
+        if let Some(id) = layout
+            .preview_file
+            .and_then(|path| self.source_tab_for_path(&path))
+        {
+            self.select_preview_tab(id, context);
+        }
+        if let Some(id) = layout
+            .active_file
+            .and_then(|path| self.source_tab_for_path(&path))
+        {
+            self.activate_tab(id, context);
+        }
+    }
+
     pub(crate) fn document_key(&self) -> DocumentKey {
         self.process_close.unwrap_or_else(|| self.document().key())
     }

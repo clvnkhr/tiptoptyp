@@ -12,7 +12,9 @@ use std::{
 };
 
 mod document_host;
+pub(crate) mod session_restore;
 use document_host::DocumentHost;
+use session_restore::{QuitSnapshot, WindowLayout};
 
 use eframe::egui;
 
@@ -58,6 +60,7 @@ impl SecondaryWindow {
 struct PendingWindow {
     request: EditorWindowRequest,
     settings: AppSettings,
+    layout: Option<WindowLayout>,
 }
 
 struct CaptureBatch {
@@ -95,6 +98,7 @@ pub(crate) struct AppShell {
     launch_mode: LaunchMode,
     primary_visible: bool,
     quit_requested: bool,
+    quit_snapshot: QuitSnapshot,
 }
 
 impl AppShell {
@@ -121,23 +125,43 @@ impl AppShell {
             remaining,
             close_when_finished: captures.closes_after_captures(),
         });
-        let primary = EditorApp::new(
+        let mut restored =
+            session_restore::restore(context.storage, launch_mode, initial_path.is_some())
+                .into_iter();
+        let primary_layout = restored.next();
+        let initial_path = primary_layout
+            .as_ref()
+            .map(|layout| layout.workspace.clone())
+            .or(initial_path);
+        let mut primary = EditorApp::new(
             context,
             initial_path,
             captures.clone(),
             theme_override,
             snapshot_scene,
         )?;
+        if let Some(layout) = primary_layout {
+            primary.restore_window_layout(layout, &context.egui_ctx);
+        }
         let shared_settings = primary.settings_snapshot();
         let pending_windows = if crate::performance::take_multi_window_request() {
             (0..3)
                 .map(|_| PendingWindow {
                     request: EditorWindowRequest::Open(primary.document_path_for_profile()),
                     settings: primary.settings_snapshot(),
+                    layout: None,
                 })
                 .collect()
         } else {
-            VecDeque::new()
+            restored
+                .map(|layout| PendingWindow {
+                    request: EditorWindowRequest::New {
+                        workspace_root: layout.workspace.clone(),
+                    },
+                    settings: shared_settings.clone(),
+                    layout: Some(layout),
+                })
+                .collect()
         };
         open_requests.set_repaint_context(context.egui_ctx.clone());
         Ok(Self {
@@ -156,6 +180,7 @@ impl AppShell {
             launch_mode,
             primary_visible: true,
             quit_requested: false,
+            quit_snapshot: QuitSnapshot::default(),
         })
     }
 
@@ -291,6 +316,7 @@ impl AppShell {
                 self.pending_windows.push_back(PendingWindow {
                     request: EditorWindowRequest::Open(path),
                     settings,
+                    layout: None,
                 });
             }
         }
@@ -309,30 +335,42 @@ impl AppShell {
             pending_windows.push_back(PendingWindow {
                 request,
                 settings: editor.settings_snapshot(),
+                layout: None,
             });
         }
     }
 
     fn open_pending_windows(&mut self, context: &egui::Context) {
-        while let Some(PendingWindow { request, settings }) = self.pending_windows.pop_front() {
+        while let Some(PendingWindow {
+            request,
+            settings,
+            layout,
+        }) = self.pending_windows.pop_front()
+        {
             let id = self.next_session_id;
             self.next_session_id = self
                 .next_session_id
                 .wrapping_add(1)
                 .max(FIRST_SECONDARY_SESSION_ID);
-            let editor = EditorApp::new_secondary(
+            let mut editor = EditorApp::new_secondary(
                 context,
                 document_viewport_id(id),
                 request,
                 settings,
                 self.captures.clone(),
             );
+            let activate_once = layout.is_none();
+            if let Some(layout) = layout {
+                editor.restore_window_layout(layout, context);
+            }
             self.secondary.push(SecondaryWindow {
                 id,
                 editor: DocumentHost::new(editor),
-                activate_once: true,
+                activate_once,
             });
-            self.active = ActiveSession::Secondary(id);
+            if activate_once {
+                self.active = ActiveSession::Secondary(id);
+            }
         }
     }
 
@@ -429,9 +467,62 @@ impl AppShell {
             )
             .collect()
     }
+
+    fn begin_quit_snapshot(&mut self) {
+        if !matches!(self.quit_snapshot, QuitSnapshot::Idle) {
+            return;
+        }
+        let mut owners = Vec::new();
+        if self.primary_visible {
+            owners.push((
+                ActiveSession::Primary,
+                self.primary.borrow().active_tab_for_window_restore(),
+            ));
+        }
+        owners.extend(
+            self.secondary
+                .iter()
+                .filter(|window| !window.editor.closed())
+                .map(|window| {
+                    (
+                        ActiveSession::Secondary(window.id),
+                        window.editor.borrow().active_tab_for_window_restore(),
+                    )
+                }),
+        );
+        if let Some(index) = owners
+            .iter()
+            .position(|(session, _)| *session == self.active)
+        {
+            let focused = owners.remove(index);
+            owners.insert(0, focused);
+        }
+        self.quit_snapshot = QuitSnapshot::Confirming(owners);
+    }
+
+    fn commit_quit_snapshot(&mut self) {
+        self.begin_quit_snapshot();
+        let QuitSnapshot::Confirming(owners) = &self.quit_snapshot else {
+            return;
+        };
+        let windows = owners
+            .iter()
+            .filter_map(|&(session, active_tab)| match session {
+                ActiveSession::Primary => self.primary.borrow().window_layout(active_tab),
+                ActiveSession::Secondary(id) => self
+                    .secondary
+                    .iter()
+                    .find(|window| window.id == id && !window.editor.closed())
+                    .and_then(|window| window.editor.borrow().window_layout(active_tab)),
+            })
+            .collect();
+        self.quit_snapshot = QuitSnapshot::Committed(windows);
+    }
+
     fn cancel_process_close(&mut self) {
         self.closing.cancel();
         self.quit_requested = false;
+        self.quit_snapshot = QuitSnapshot::Idle;
         self.primary.borrow_mut().finish_process_close(false);
         for window in &mut self.secondary {
             window.editor.borrow_mut().finish_process_close(false);
@@ -472,7 +563,7 @@ impl AppShell {
         }
         context.request_repaint();
     }
-    fn guard_process_close(&mut self, context: &egui::Context) {
+    fn guard_process_close(&mut self, context: &egui::Context, operations_pending: bool) {
         if !context.input(|input| input.viewport().close_requested())
             && !crate::window_host::close_requested(context, context.viewport_id())
         {
@@ -492,8 +583,16 @@ impl AppShell {
         if !self.launch_mode.persists_settings() {
             return;
         }
+        // The process close owns this receipt. An ordinary window close must
+        // not see it later if any editor cancels the quit.
+        crate::window_host::acknowledge_close(context, egui::ViewportId::ROOT);
+        if matches!(self.quit_snapshot, QuitSnapshot::Committed(_)) {
+            return;
+        }
+        self.begin_quit_snapshot();
         if self.closing.ready(&self.document_keys()) {
-            if self.prepare_overleaf_exit(context) || crate::worker::has_active_operations() {
+            self.commit_process_close(context, operations_pending);
+            if !matches!(self.quit_snapshot, QuitSnapshot::Committed(_)) {
                 context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             }
             return;
@@ -507,7 +606,7 @@ impl AppShell {
             return;
         }
         if !self.closing.is_active()
-            && !crate::worker::has_active_operations()
+            && !operations_pending
             && !self.primary.borrow().is_dirty_for_close()
             && !self
                 .secondary
@@ -515,6 +614,7 @@ impl AppShell {
                 .any(|window| window.editor.borrow().is_dirty_for_close())
             && !self.prepare_overleaf_exit(context)
         {
+            self.commit_quit_snapshot();
             return;
         }
         context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -672,7 +772,7 @@ impl AppShell {
     fn poll_process_close(&mut self, context: &egui::Context) {
         let Some(requested) = self.closing.current() else {
             if self.closing.is_active() {
-                self.commit_process_close(context);
+                self.commit_process_close(context, crate::worker::has_active_operations());
             }
             return;
         };
@@ -697,10 +797,13 @@ impl AppShell {
         } else if self.closing.current().is_some() {
             self.request_next_close(context);
         } else {
-            self.commit_process_close(context);
+            self.commit_process_close(context, crate::worker::has_active_operations());
         }
     }
-    fn commit_process_close(&mut self, context: &egui::Context) {
+    fn commit_process_close(&mut self, context: &egui::Context, operations_pending: bool) {
+        if matches!(self.quit_snapshot, QuitSnapshot::Committed(_)) {
+            return;
+        }
         let keys = self.document_keys();
         let approved = self.closing.ready(&keys)
             && self.pending_windows.is_empty()
@@ -717,8 +820,9 @@ impl AppShell {
             );
         } else if self
             .closing
-            .can_exit(&keys, sync_busy || crate::worker::has_active_operations())
+            .can_exit(&keys, sync_busy || operations_pending)
         {
+            self.commit_quit_snapshot();
             self.primary.borrow_mut().finish_process_close(true);
             context.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
         } else {
@@ -810,7 +914,7 @@ impl eframe::App for AppShell {
         self.collect_settings_requests(context);
         self.refresh_active_window(context);
         self.dispatch_process_requests(context);
-        self.guard_process_close(context);
+        self.guard_process_close(context, crate::worker::has_active_operations());
         let completions = crate::worker::take_detached_completions(context);
         if !completions.is_empty() {
             self.active_editor_mut()
@@ -833,9 +937,12 @@ impl eframe::App for AppShell {
             // A file dialog or Settings shortcut can finish after the last
             // document closes. Reuse the dormant root; creating an immediate
             // secondary here would require a UI pass that cannot yet run.
-            self.primary
-                .borrow_mut()
-                .reuse_dormant_window(pending.request);
+            let mut editor = self.primary.borrow_mut();
+            editor.reuse_dormant_window(pending.request);
+            if let Some(layout) = pending.layout {
+                editor.restore_window_layout(layout, context);
+            }
+            drop(editor);
             self.show_primary(context);
         }
         if self.primary.borrow().needs_visible_window() {
@@ -851,8 +958,8 @@ impl eframe::App for AppShell {
         let context = ui.ctx().clone();
         let profile_close_requested = crate::performance::take_no_window_request();
         let capture_close_requested = self.advance_capture_batch(&context);
-        let primary_close_requested = context.input(|input| input.viewport().close_requested())
-            || crate::window_host::close_requested(&context, egui::ViewportId::ROOT);
+        let primary_close_requested =
+            crate::window_host::close_requested(&context, egui::ViewportId::ROOT);
         if self.primary_visible {
             self.primary.paint_primary(ui, Some(frame));
         } else {
@@ -904,7 +1011,9 @@ impl eframe::App for AppShell {
         let mut settings = self.shared_settings.clone();
         let active_settings = self.active_editor().settings_snapshot();
         self.merge_all_session_history(&mut settings, &active_settings);
-        if let Err(error) = persist_shell_settings(self.launch_mode, storage, &settings) {
+        if let Err(error) = persist_shell_settings(self.launch_mode, storage, &settings)
+            .and_then(|()| self.quit_snapshot.write(storage))
+        {
             self.active_editor_mut()
                 .report_settings_persistence_error(error);
         }
@@ -1130,6 +1239,7 @@ mod tests {
             launch_mode: LaunchMode::Interactive,
             primary_visible: true,
             quit_requested: false,
+            quit_snapshot: QuitSnapshot::default(),
         };
         let mut raw = egui::RawInput::default();
         raw.viewports
@@ -1260,6 +1370,7 @@ mod tests {
             launch_mode: LaunchMode::Interactive,
             primary_visible: true,
             quit_requested: false,
+            quit_snapshot: QuitSnapshot::default(),
         };
         let secondary = EditorApp::dormant_window_for_tests(
             &context,
@@ -1365,6 +1476,7 @@ mod tests {
             launch_mode: LaunchMode::Interactive,
             primary_visible: false,
             quit_requested: false,
+            quit_snapshot: QuitSnapshot::default(),
         };
         let mut frame = eframe::Frame::_new_kittest();
         let raw = egui::RawInput::default();
@@ -1505,6 +1617,7 @@ mod tests {
             launch_mode: LaunchMode::Interactive,
             primary_visible: false,
             quit_requested: false,
+            quit_snapshot: QuitSnapshot::default(),
         };
         let child =
             crate::child_view::child_viewport_id(egui::ViewportId::ROOT, "tiptoptyp-snippets");
@@ -1648,6 +1761,195 @@ mod tests {
     }
 
     #[test]
+    fn completed_quit_restores_each_workspace_and_excludes_closed_windows() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let other = root.join("other");
+        std::fs::create_dir(&other).unwrap();
+        let primary_path = root.join("primary.txt");
+        let preview = other.join("preview.typ");
+        let original = other.join("source.txt");
+        let selected_at_quit = other.join("selected.custom");
+        for path in [&primary_path, &preview, &original, &selected_at_quit] {
+            std::fs::write(path, "Ready\n").unwrap();
+        }
+        let context = egui::Context::default();
+        let settings = AppSettings::default();
+        let make_editor = |viewport, root: PathBuf| {
+            EditorApp::new_secondary(
+                &context,
+                viewport,
+                EditorWindowRequest::New {
+                    workspace_root: root,
+                },
+                settings.clone(),
+                CaptureController::disabled_for_tests(),
+            )
+        };
+        let layout = |workspace: PathBuf, documents, active_file, preview_file| WindowLayout {
+            workspace,
+            documents,
+            active_file,
+            preview_file,
+        };
+        let mut primary = make_editor(egui::ViewportId::ROOT, root.clone());
+        primary.restore_window_layout(
+            layout(
+                root.clone(),
+                vec![primary_path.clone()],
+                Some(primary_path),
+                None,
+            ),
+            &context,
+        );
+        let mut second = make_editor(document_viewport_id(1), other.clone());
+        let documents = vec![original, preview.clone(), selected_at_quit.clone()];
+        second.restore_window_layout(
+            layout(
+                other.clone(),
+                documents.clone(),
+                Some(selected_at_quit.clone()),
+                Some(preview.clone()),
+            ),
+            &context,
+        );
+        let (_, open_requests) = crate::open_requests::channel();
+        let (_, native_menu_commands) = crate::native_menu::channel();
+        let mut shell = AppShell {
+            particle_renderer: crate::app::ParticleRenderer::for_context(&context),
+            primary: DocumentHost::new(primary),
+            shared_settings: settings,
+            open_requests,
+            native_menu_commands,
+            closing: Default::default(),
+            secondary: vec![SecondaryWindow {
+                id: 1,
+                editor: DocumentHost::new(second),
+                activate_once: false,
+            }],
+            active: ActiveSession::Secondary(1),
+            next_session_id: 2,
+            pending_windows: VecDeque::new(),
+            captures: CaptureController::disabled_for_tests(),
+            capture_batch: None,
+            launch_mode: LaunchMode::Interactive,
+            primary_visible: true,
+            quit_requested: false,
+            quit_snapshot: QuitSnapshot::Idle,
+        };
+        let mut storage = MemoryStorage::default();
+        let output = context.run_ui(Default::default(), |ui| {
+            queue_process_quit(ui.ctx());
+            shell.dispatch_process_requests(ui.ctx());
+        });
+        assert!(shell.quit_requested);
+        assert!(
+            output.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .contains(&egui::ViewportCommand::Close)
+        );
+        output.drop_without_applying_deltas();
+
+        assert!(crate::window_host::observe_close(
+            &context,
+            egui::ViewportId::ROOT,
+            egui::ViewportId::ROOT
+        ));
+        let _ = context.run_logic(&egui::RawInput::default(), |context| {
+            shell.guard_process_close(context, true);
+            shell.primary.borrow_mut().hidden_host_logic(context, None);
+        });
+        assert!(matches!(shell.quit_snapshot, QuitSnapshot::Confirming(_)));
+        shell.save(&mut storage);
+        assert!(
+            session_restore::restore(Some(&storage), LaunchMode::Interactive, false).is_empty()
+        );
+        shell.cancel_process_close();
+        let window_close = crate::window_host::close_requested(&context, egui::ViewportId::ROOT);
+        assert!(
+            !window_close,
+            "canceling Quit cannot leave a window-close receipt"
+        );
+        shell.finish_primary_window_close(&context, window_close);
+        assert!(shell.primary_visible);
+        shell.save(&mut storage);
+        assert!(
+            session_restore::restore(Some(&storage), LaunchMode::Interactive, false).is_empty()
+        );
+
+        shell.active = ActiveSession::Secondary(1);
+        shell.begin_quit_snapshot();
+        // A confirmation dialog can activate another tab after Quit starts.
+        let confirmation_file = documents[0].clone();
+        shell.secondary[0]
+            .editor
+            .borrow_mut()
+            .restore_window_layout(
+                layout(other.clone(), Vec::new(), Some(confirmation_file), None),
+                &context,
+            );
+        assert!(shell.closing.begin(shell.document_keys()));
+        for window in [&shell.primary, &shell.secondary[0].editor] {
+            let key = window.borrow().document_key();
+            assert!(window.borrow_mut().begin_process_close());
+            let _ = context.run_logic(&egui::RawInput::default(), |context| {
+                window.borrow_mut().hidden_host_logic(context, None);
+            });
+            assert_eq!(window.borrow().process_close_answer(), Some(true));
+            assert!(shell.closing.accept(key, window.borrow().document_key()));
+        }
+        shell.quit_requested = true;
+        let mut close = egui::RawInput::default();
+        close
+            .viewports
+            .get_mut(&egui::ViewportId::ROOT)
+            .unwrap()
+            .events
+            .push(egui::ViewportEvent::Close);
+        let waiting = context.run_ui(close.clone(), |ui| {
+            shell.guard_process_close(ui.ctx(), true);
+        });
+        assert!(shell.primary.borrow().process_close_pending());
+        assert!(
+            waiting.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .contains(&egui::ViewportCommand::CancelClose)
+        );
+        waiting.drop_without_applying_deltas();
+        let finished = context.run_ui(close, |ui| {
+            shell.guard_process_close(ui.ctx(), false);
+        });
+        assert!(!shell.primary.borrow().process_close_pending());
+        assert!(
+            finished.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .contains(&egui::ViewportCommand::Close)
+        );
+        finished.drop_without_applying_deltas();
+        shell.save(&mut storage);
+        let restored = session_restore::restore(Some(&storage), LaunchMode::Interactive, false);
+        assert_eq!(restored.len(), 2);
+        assert_eq!(
+            restored[0],
+            layout(other, documents, Some(selected_at_quit), Some(preview)),
+        );
+        assert_eq!(restored[1].workspace, root);
+        assert!(session_restore::restore(Some(&storage), LaunchMode::Interactive, true).is_empty());
+        assert!(
+            session_restore::restore(Some(&storage), LaunchMode::DeterministicCapture, false)
+                .is_empty()
+        );
+
+        shell.quit_snapshot = QuitSnapshot::Idle;
+        shell.primary_visible = false;
+        shell.commit_quit_snapshot();
+        shell.save(&mut storage);
+        let restored = session_restore::restore(Some(&storage), LaunchMode::Interactive, false);
+        assert_eq!(restored.len(), 1);
+        assert_eq!(restored[0].documents.len(), 3);
+    }
+
+    #[test]
     fn capture_batch_terminal_result_waits_until_the_end_of_the_root_pass() {
         for (failed, close_when_finished) in [(false, true), (true, true), (false, false)] {
             let directory = tempfile::tempdir().unwrap();
@@ -1713,6 +2015,7 @@ mod tests {
                 launch_mode: LaunchMode::DeterministicCapture,
                 primary_visible: true,
                 quit_requested: false,
+                quit_snapshot: QuitSnapshot::default(),
             };
             let mut close_requested = false;
             let mut output = context.run_ui(Default::default(), |ui| {

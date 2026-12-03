@@ -64,7 +64,7 @@ pub(in crate::app) fn known_project_for_path(
         })
 }
 
-fn temporary_root(path: &Path) -> Option<&Path> {
+pub(in crate::app) fn temporary_root(path: &Path) -> Option<&Path> {
     path.ancestors().find(|root| {
         root.file_name()
             .and_then(|name| name.to_str())
@@ -86,6 +86,10 @@ fn descriptor_hint(path: &Path) -> bool {
 }
 
 impl EditorApp {
+    pub(in crate::app) fn restores_managed_workspace(&self) -> bool {
+        self.overleaf.reopen.pending.is_some() || self.is_overleaf_path(&self.workspace_root)
+    }
+
     pub(in crate::app) fn is_overleaf_path(&self, path: &Path) -> bool {
         self.overleaf
             .connection

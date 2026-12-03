@@ -279,8 +279,13 @@ pub(crate) fn start() -> Result<Option<PathBuf>, String> {
         );
     }
     let persistence = directory.join("settings.ron");
-    if persistence.symlink_metadata().is_ok() {
-        return Err("desktop journeys require a fresh settings store".into());
+    let relaunch =
+        std::env::var_os("TIPTOPTYP_DESKTOP_TEST_RELAUNCH").is_some_and(|value| value == "1");
+    match (persistence.symlink_metadata(), relaunch) {
+        (Ok(metadata), true) if metadata.is_file() => {}
+        (Err(error), false) if error.kind() == std::io::ErrorKind::NotFound => {}
+        (_, true) => return Err("desktop relaunch requires a saved private settings file".into()),
+        (_, false) => return Err("desktop journeys require a fresh settings store".into()),
     }
     let socket = directory.join("inspect.sock");
     let listener = UnixListener::bind(&socket).map_err(|e| e.to_string())?;
