@@ -625,7 +625,7 @@ fn vector_tab_controls_remain_named_and_do_not_select_a_different_tab() {
     let context = egui::Context::default();
     let mut app = fixture(&context, root.path());
     app.append_tab(&context);
-    app.tabs.preview.replace_target(app.tabs.id_at(1));
+    app.tabs.adopt_active_preview();
     let mut harness = Harness::builder()
         .with_size(Vec2::new(700.0, 200.0))
         .build_ui_state(|ui, app: &mut EditorApp| app.show_tabs(ui, None), app);
@@ -1071,7 +1071,7 @@ fn parked_save_as_rebinds_its_workspace_and_tinymist_path() {
     ready.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(app.save_to(path.clone(), &context));
     app.append_tab(&context);
-    app.tabs.preview.replace_target(app.tabs.active_id());
+    app.tabs.adopt_active_preview();
     let active_workspace = app.workspace_root.clone();
     release.send(()).unwrap();
     holder.join().unwrap();
@@ -1364,6 +1364,50 @@ fn closing_preview_tab_reselects_first_survivor_and_preserves_dirty_sibling() {
     assert_eq!(app.document().source(), "second!");
     assert!(app.is_dirty());
     assert_eq!(app.preview_document_source().unwrap().as_ref(), "second!");
+}
+
+#[test]
+fn retiring_the_preview_skips_non_buildable_surviving_tabs() {
+    for batch_close in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let context = egui::Context::default();
+        let mut app = fixture(&context, root.path());
+        app.snapshot_scene = None;
+        let closing = app.tabs.active_id().unwrap();
+        app.select_preview_tab(closing, &context);
+        app.append_tab(&context);
+        let text = app.tabs.active_id().unwrap();
+        app.document_mut().replace_loaded_unprojected(
+            "notes".into(),
+            root.path().join("notes.txt"),
+            DocumentKind::Text,
+            None,
+        );
+        app.append_tab(&context);
+        let fallback = app.tabs.active_id().unwrap();
+        app.document_mut().replace_loaded_unprojected(
+            "# Preview".into(),
+            root.path().join("fallback.md"),
+            DocumentKind::Markdown,
+            None,
+        );
+        app.activate_tab(closing, &context);
+
+        if batch_close {
+            app.close_workspace_tabs(&[closing], &context);
+        } else {
+            app.finish_close_tab(&context);
+        }
+
+        assert_eq!(app.tabs.active_id(), Some(text));
+        assert_eq!(app.tabs.preview_id(), Some(fallback));
+        assert_eq!(app.preview_document_kind(), DocumentKind::Markdown);
+        assert!(app.source_preview_available());
+        app.activate_tab(fallback, &context);
+        app.finish_close_tab(&context);
+        assert_eq!(app.tabs.preview_id(), None);
+        assert!(!app.source_preview_available());
+    }
 }
 
 #[test]

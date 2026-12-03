@@ -77,7 +77,7 @@ also requires the matching live operation and durable synchronization.
 | Owner | Explicit model and contract |
 |---|---|
 | `compiler/tex` | Idle/Admitted/Running build ownership and bounded direct-pass execution. Start is announced once; repeated engine passes preserve request identity. |
-| `compiler/typst` | Awaiting/Compiling/Settling owns revision and terminal publication; quiet-period admission cannot reuse an earlier source completion. |
+| `compiler/typst` | AwaitingStart/Compiling/Settling/Idle owns revision and terminal publication. A matching start admits a terminal record, and settled output can be published only once. |
 | `core/connection`, `core/recovery` | Offline/Starting/Ready connection and bounded running/waiting/exhausted/permanent recovery. Generations belong to live phases; displayed endpoint is independent retained data. |
 | `preview`, `core/preview` | Backend/service/content/recovery compose explicitly; canonical Empty/Pending/Ready and resident raster are independent. PreviewTransitionEvent/Effect owns backend handoffs. |
 | `tex/session` | Initializing/Ready owns negotiated synchronization and optional OpenDocument(identity+source). No opened source can precede readiness. |
@@ -137,7 +137,7 @@ also requires the matching live operation and durable synchronization.
 | `app/table_editor` | Closed/Selected/Editing boundary draft owns its target, text and validation. A previous edge error cannot attach to another selection. Width-drag Option owns a complete gesture; write-ratios is an independent preference. |
 | `editor_data`, `editor_features/tex_table` | A TeX table index owns one immutable source and its exact document key. Unqueried/Selected(None or table ID) distinguishes an unqueried caret from a valid negative lookup. Same-target queries retain their model; rejected inner tables never fall back to an outer table. Source/owner changes drop the index; returning from another language resets selection before querying. Package metadata is an independent revision-owned cached result. |
 | `handwriting` | Settled/Drawing/Queued demand and Idle/Running/Failed worker own generations separately; ink remains editable while older work drains. Stale success/failure cannot publish, and Undo to empty retires obsolete failure. |
-| `app/tabs`, `tabs/motion` | Unassigned/Automatic/Pinned/Closed preview ownership preserves the automatic anchor and single-tab fallback. Idle/Held drag and Settled/Sliding/Grabbed/Landing motion own gestures; editor and preview identity remain separate. |
+| `app/tabs`, `tabs/motion` | Unassigned/Automatic/Pinned/Closed preview ownership preserves the automatic anchor and single-tab fallback. Closing the preview owner retires its render and selects the first surviving buildable tab, or leaves the source preview closed. Idle/Held drag and Settled/Sliding/Grabbed/Landing motion own gestures; editor and preview identity remain separate. |
 | `app/workspace_switch` | Optional Pending owns destination, approved document keys and bounded departure continuation. Old-owned pages retire only after every approval/checkpoint completes. |
 | `app/pdfium_state` | Render Idle/Requested/Received/Settled, search Unrequested/Queued/Requested/Ready and owned pending navigation compose independently. Exact resident coverage can settle a new viewport demand and cancel its obsolete raster without retiring search. A partial raster reply fills only missing pages and belongs to the complete demand key, including revision, scale and palette. Returning from search A to B to A cannot strand a request; reflow of a retained PDF cannot consume a new source's jump. |
 | `app/version_history` | Independent inventory/comparison/backup/PDF workers own different tasks. Typed Choice and requested pair guard stale publication while old results remain visible. |
@@ -489,6 +489,26 @@ stale, and schedules a new build when preview updates are enabled. The previous
 PDF can remain on screen while the new build runs. It cannot satisfy an export.
 Generated Typst diagnostics appear in Problems without pointing into the Markdown
 source.
+
+### Typst watcher and PDF output
+
+The Typst watch adapter moves from AwaitingStart through Compiling and Settling
+to Idle. A start owns the revision, timer, and diagnostics. A duplicate terminal
+record cannot settle a second request or overwrite a completed result. A new
+start discards the earlier settling result. Where the filesystem supports
+watching the private mirror, only a settled process can reuse it for a later
+revision. Same-revision requests and superseded in-flight builds get a fresh
+process and output path.
+
+PDF publication in `src/app/pdf_actions.rs` and `src/app/build.rs` waits for its
+source's compiler or opened-PDF asset. An opened PDF export joins the active
+read or starts a new read, including a retry after an earlier read failed.
+Only a successful read for the active asset can satisfy that wait. A read
+failure or disabling TeX builds retires the matching request and records the
+failure for its source, allowing a retry. Changing the Typst command retires
+its worker before polling results while retaining the previous preview pixels.
+When live builds are paused, a failed manual build releases the compiler the
+same way as a successful write.
 
 ### Local formatting and BibTeX diagnostics
 

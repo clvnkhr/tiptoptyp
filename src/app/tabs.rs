@@ -62,14 +62,6 @@ impl PreviewOwnership {
     fn pin(&mut self, id: Option<u64>) {
         *self = id.map_or(Self::Closed, Self::Pinned);
     }
-
-    fn replace_target(&mut self, id: Option<u64>) {
-        *self = if self.is_explicit() {
-            id.map_or(Self::Closed, Self::Pinned)
-        } else {
-            id.map_or(Self::Unassigned, Self::Automatic)
-        };
-    }
 }
 
 #[derive(Default)]
@@ -356,6 +348,15 @@ impl Tabs {
         self.preview = self
             .active
             .map_or(PreviewOwnership::Unassigned, PreviewOwnership::Automatic);
+    }
+
+    fn replace_closed_preview(&mut self) {
+        let replacement = self.ids().find(|id| {
+            LanguageSupport::for_document(self.records[id].document.kind())
+                .build
+                .is_some()
+        });
+        self.preview.pin(replacement);
     }
     pub(super) fn id_at(&self, index: usize) -> Option<u64> {
         self.order.get(index).copied()
@@ -986,9 +987,7 @@ impl EditorApp {
         self.tabs.records.remove(&id);
         self.tabs.approved.retain(|(approved, _)| *approved != id);
         if self.tabs.preview_id() == Some(id) {
-            self.tabs
-                .preview
-                .replace_target(self.tabs.order.first().copied());
+            self.tabs.replace_closed_preview();
         }
         self.tabs.refresh_autosave();
     }
@@ -1068,15 +1067,8 @@ impl EditorApp {
             .retain(|id, _| !closing.contains(id));
         self.tabs.approved.retain(|(id, _)| !closing.contains(id));
         if changed_preview {
-            self.tabs.preview.pin(self.tabs.order.first().copied());
-            self.cancel_pdf_output_if_source_changed();
-            self.web_search_query.clear();
-            self.web_search_offset = 0;
-            self.preview.content.clear();
-            self.pdfium_preview = Default::default();
-            let _ = self.compiler.pause(self.preview_document_revision());
-            self.restart_tinymist_for_preview_entry();
-            self.schedule_compile_now();
+            self.tabs.replace_closed_preview();
+            self.restart_retired_preview();
         }
         self.tabs.refresh_autosave();
     }
@@ -1119,17 +1111,21 @@ impl EditorApp {
             self.record_workspace_document(root.to_owned(), "");
         }
         if changed_preview {
-            self.cancel_pdf_output_if_source_changed();
-            self.tabs.preview.pin(self.tabs.preview_id());
-            self.web_search_query.clear();
-            self.web_search_offset = 0;
-            self.preview.content.clear();
-            self.pdfium_preview = Default::default();
-            let _ = self.compiler.pause(self.preview_document_revision());
-            self.restart_tinymist_for_preview_entry();
-            self.schedule_compile_now();
+            self.restart_retired_preview();
         }
         self.report_action(NoticeKind::Success, format!("Closed {name}"));
+    }
+
+    fn restart_retired_preview(&mut self) {
+        self.cancel_pdf_output_if_source_changed();
+        self.web_search_query.clear();
+        self.web_search_offset = 0;
+        let revision = self.preview_document_revision();
+        self.preview.clear_compiled_artifact();
+        self.pdfium_preview = Default::default();
+        let _ = self.compiler.pause(revision);
+        self.restart_tinymist_for_preview_entry();
+        self.schedule_compile_now();
     }
 
     pub(super) fn tabs_close_approved(&self) -> bool {

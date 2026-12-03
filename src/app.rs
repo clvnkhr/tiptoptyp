@@ -398,15 +398,13 @@ fn tinymist_language_features_ready(
 }
 
 fn pdf_output_requires_new_artifact(
-    typst_output: bool,
+    from_compiler: bool,
     automatic_preview_paused: bool,
     compile_scheduled: bool,
     status: PreviewStatus,
 ) -> bool {
-    typst_output
-        && (automatic_preview_paused
-            || compile_scheduled
-            || !matches!(status, PreviewStatus::Ready(_)))
+    !matches!(status, PreviewStatus::Ready(_))
+        || (from_compiler && (automatic_preview_paused || compile_scheduled))
 }
 
 fn pdf_artifact_reusable_for_output(
@@ -3104,18 +3102,11 @@ impl EditorApp {
                 if let Some(page) = self.pending_asset_page.take() {
                     self.pdfium_asset.go_to_page(page);
                 }
-                self.complete_pending_export();
-            }
-            Err(error) => {
                 if !self.source_preview_available() {
-                    self.document_workflow.pending_export = None;
+                    self.complete_pending_export();
                 }
-                self.asset_preview.status = PreviewStatus::Error;
-                self.notice = Some(Notice {
-                    message: error,
-                    kind: NoticeKind::Error,
-                });
             }
+            Err(error) => self.fail_preview_asset_load(error),
         }
     }
 
@@ -4695,9 +4686,20 @@ impl EditorApp {
         let refresh_tools = std::mem::take(&mut self.tool_refresh_requested);
         if refresh_tools || changes.typst {
             let next_typst = resolve_tool(ToolKind::Typst, &request.typst);
-            let typst_program_changed = next_typst != self.typst_tool;
+            let typst_tool_changed = next_typst != self.typst_tool;
             self.typst_tool = next_typst;
-            if refresh_tools || typst_program_changed {
+            if typst_tool_changed
+                && matches!(
+                    self.preview_document_kind(),
+                    DocumentKind::Typst | DocumentKind::Markdown
+                )
+            {
+                // This settings phase precedes receiving worker completions.
+                let _ = self.compiler.pause(self.preview_document_revision());
+                self.preview.content.invalidate();
+                self.pdf_output_record_mut().pdf_output.invalidate();
+            }
+            if refresh_tools || typst_tool_changed {
                 self.schedule_compile_now();
             }
         }
@@ -4719,8 +4721,10 @@ impl EditorApp {
                     .synchronize(snapshot, crate::worker::RepaintTarget::current(context));
             }
             if self.preview_document_kind() == DocumentKind::Tex {
-                let _ = self.compiler.pause(self.document().revision());
-                self.preview.content.invalidate();
+                self.invalidate_tex_build_inputs();
+                if !self.settings.tex.build_enabled {
+                    self.fail_pending_pdf_output("TeX builds are disabled in Settings");
+                }
                 self.schedule_compile_now();
             }
         }
@@ -5852,14 +5856,14 @@ impl EditorApp {
             path.set_extension("pdf");
         }
 
-        let typst_output = self.source_preview_available();
-        let output_preview = if typst_output {
+        let from_compiler = self.source_preview_available();
+        let output_preview = if from_compiler {
             &self.preview
         } else {
             &self.asset_preview
         };
         let requires_new_artifact = pdf_output_requires_new_artifact(
-            typst_output,
+            from_compiler,
             self.compilation_paused,
             self.compile_deadline.is_some(),
             output_preview.status,
@@ -5867,14 +5871,15 @@ impl EditorApp {
         let reusable = pdf_artifact_reusable_for_output(
             output_preview.content.artifact_key(),
             output_preview.content.pdf().is_some(),
-            if typst_output {
+            if from_compiler {
                 self.preview_document_revision()
             } else {
                 self.document().revision()
             },
             requires_new_artifact,
         );
-        if !reusable
+        if from_compiler
+            && !reusable
             && self.preview_document_kind() == DocumentKind::Tex
             && !self.settings.tex.build_enabled
         {
@@ -5889,7 +5894,7 @@ impl EditorApp {
             path,
             source: self.pdf_output_source(),
             intent,
-            after_artifact_generation: if typst_output && !reusable {
+            after_artifact_generation: if from_compiler && !reusable {
                 self.preview
                     .content
                     .artifact_key()
@@ -5902,12 +5907,11 @@ impl EditorApp {
             self.complete_pending_export();
             return;
         }
-        self.report_action(NoticeKind::Info, intent.queued_message());
-        if self.preview_processing_enabled() {
-            let transition = self
-                .preview
-                .transition(PreviewTransitionEvent::RenderRequested);
-            self.apply_preview_transition(transition, None);
+        if from_compiler {
+            self.report_action(NoticeKind::Info, intent.queued_message());
+            self.schedule_compile_now();
+        } else {
+            self.await_open_pdf_for_export();
         }
     }
 
@@ -5975,10 +5979,7 @@ impl EditorApp {
                 );
             }
         }
-        if self.compilation_paused && !self.may_run_compilation() {
-            self.compile_deadline = None;
-            let _ = self.compiler.pause(self.document().revision());
-        }
+        self.return_to_paused_compilation();
     }
 
     fn document_action_preserves_source(&self, action: &DeferredDocumentAction) -> bool {

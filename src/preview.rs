@@ -591,14 +591,18 @@ impl PreviewController {
             return;
         }
 
+        self.editor_diagnostics.clear();
+        self.tinymist_diagnostics.clear();
+        self.clear_compiled_artifact();
+    }
+
+    pub(crate) fn clear_compiled_artifact(&mut self) {
         self.content.clear();
         self.compiled_tex_labels = None;
         self.compile_started = None;
         self.visible_page = 0;
         self.raw_diagnostics.clear();
         self.diagnostics.clear();
-        self.editor_diagnostics.clear();
-        self.tinymist_diagnostics.clear();
         self.mark_diagnostics_changed();
     }
 

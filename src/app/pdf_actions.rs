@@ -47,6 +47,63 @@ impl EditorApp {
         }
     }
 
+    pub(super) fn fail_pending_pdf_output(&mut self, error: &str) -> bool {
+        let source = self.pdf_output_source();
+        let Some(pending) = self
+            .document_workflow
+            .pending_export
+            .as_ref()
+            .filter(|pending| pending.source == source)
+        else {
+            return false;
+        };
+        let action = match pending.intent {
+            PdfWriteIntent::Compile | PdfWriteIntent::CompileNew => "Could not compile the PDF",
+            PdfWriteIntent::Export => "Could not export the PDF",
+        };
+        self.document_workflow.pending_export = None;
+        let key = self.pdf_output_key();
+        self.pdf_output_record_mut()
+            .pdf_output
+            .failed(key, error.to_owned());
+        self.report_action(NoticeKind::Error, format!("{action}. {error}"));
+        true
+    }
+
+    pub(super) fn fail_preview_asset_load(&mut self, error: String) {
+        self.asset_preview.status = PreviewStatus::Error;
+        self.asset_preview.content.invalidate();
+        if self.source_preview_available()
+            || self.document().kind() != DocumentKind::Pdf
+            || !self.fail_pending_pdf_output(&error)
+        {
+            self.notice = Some(Notice {
+                message: error,
+                kind: NoticeKind::Error,
+            });
+        }
+    }
+
+    pub(super) fn await_open_pdf_for_export(&mut self) {
+        self.report_action(NoticeKind::Info, "Export queued while the PDF opens");
+        if self.asset_preview.status == PreviewStatus::Compiling {
+            return;
+        }
+        if let Some(path) = self.document().path().clone() {
+            self.asset_token.advance();
+            self.request_asset(path);
+        } else {
+            self.fail_pending_pdf_output("The open PDF has no file path");
+        }
+    }
+
+    pub(super) fn return_to_paused_compilation(&mut self) {
+        if self.compilation_paused && !self.may_run_compilation() {
+            self.compile_deadline = None;
+            let _ = self.compiler.pause(self.preview_document_revision());
+        }
+    }
+
     pub(super) fn pdf_output_status(&self) -> PdfOutputStatus {
         let artifact = if self.source_preview_available() {
             &self.preview
@@ -431,5 +488,123 @@ mod tests {
         app.finish_pdf_output(destination.clone(), PdfWriteIntent::Compile);
         assert_eq!(app.pdf_output_status(), PdfOutputStatus::Saved);
         assert!(destination.exists());
+    }
+
+    #[test]
+    fn disabling_tex_builds_settles_the_queued_pdf_output() {
+        let root = tempfile::tempdir().unwrap();
+        let context = egui::Context::default();
+        let mut app = EditorApp::dormant_for_tests(&context, root.path().into());
+        let destination = root.path().join("paper.pdf");
+        app.document_mut().replace_loaded_unprojected(
+            "Hello".into(),
+            root.path().join("paper.tex"),
+            DocumentKind::Tex,
+            None,
+        );
+        app.finish_pdf_output(destination.clone(), PdfWriteIntent::Compile);
+        assert_eq!(app.pdf_output_status(), PdfOutputStatus::Building);
+
+        let mut settings = app.settings.clone();
+        settings.tex.build_enabled = false;
+        app.apply_shared_settings(settings, &context);
+        app.sync_runtime_settings(&context);
+
+        assert_eq!(app.pdf_output_status(), PdfOutputStatus::Failed);
+        assert!(app.document_workflow.pending_export.is_none());
+        assert!(
+            app.pdf_output_record()
+                .pdf_output
+                .error(app.pdf_output_key())
+                .unwrap()
+                .contains("TeX builds are disabled")
+        );
+        assert!(!destination.exists());
+    }
+
+    #[test]
+    fn a_new_typst_command_retires_previous_pdf_output_before_rebuilding() {
+        let root = tempfile::tempdir().unwrap();
+        let context = egui::Context::default();
+        let mut app = EditorApp::dormant_for_tests(&context, root.path().into());
+        app.document_mut().replace_loaded_unprojected(
+            "Hello".into(),
+            root.path().join("paper.typ"),
+            DocumentKind::Typst,
+            None,
+        );
+        let key = app.pdf_output_key();
+        let artifact = ArtifactKey::unversioned(key.revision);
+        app.preview
+            .accept_artifact(artifact, crate::pdf::test_pdf().into());
+        app.preview.status = PreviewStatus::Ready(Duration::ZERO);
+        app.compilation_paused = true;
+        app.pdf_output_record_mut().pdf_output.saved(key, artifact);
+        assert_eq!(app.pdf_output_status(), PdfOutputStatus::Saved);
+
+        let mut settings = app.settings.clone();
+        settings
+            .typst
+            .command
+            .arguments
+            .push_str(" --ignore-system-fonts");
+        app.apply_shared_settings(settings, &context);
+        app.sync_runtime_settings(&context);
+
+        assert_eq!(app.pdf_output_status(), PdfOutputStatus::Stale);
+        assert!(app.preview.content.artifact_key().is_none());
+        assert!(app.preview.content.pdf().is_some());
+    }
+
+    #[test]
+    fn a_failed_open_pdf_can_retry_export_without_leaving_a_queued_request() {
+        let root = tempfile::tempdir().unwrap();
+        let context = egui::Context::default();
+        let mut app = EditorApp::dormant_for_tests(&context, root.path().into());
+        let path = root.path().join("report.pdf");
+        let destination = root.path().join("copy.pdf");
+        app.document_mut().replace_loaded_unprojected(
+            String::new(),
+            path.clone(),
+            DocumentKind::Pdf,
+            None,
+        );
+        let resolve = |app: &mut EditorApp, output| {
+            app.accept_asset_result(
+                &context,
+                crate::asset::AssetResult {
+                    token: app.asset_token,
+                    output,
+                },
+            );
+        };
+        resolve(&mut app, Err("Could not read report.pdf".into()));
+
+        let previous = app.asset_token;
+        app.finish_pdf_output(destination.clone(), PdfWriteIntent::Export);
+        assert_eq!(app.pdf_output_status(), PdfOutputStatus::Building);
+        assert_eq!(app.asset_preview.status, PreviewStatus::Compiling);
+        app.accept_asset_result(
+            &context,
+            crate::asset::AssetResult {
+                token: previous,
+                output: Err("late error from the previous read".into()),
+            },
+        );
+        assert_eq!(app.pdf_output_status(), PdfOutputStatus::Building);
+        resolve(&mut app, Err("report.pdf is still unavailable".into()));
+        assert_eq!(app.pdf_output_status(), PdfOutputStatus::Failed);
+        assert!(app.document_workflow.pending_export.is_none());
+        assert!(!destination.exists());
+
+        let pdf = crate::pdf::test_pdf();
+        std::fs::write(path, &pdf).unwrap();
+        app.finish_pdf_output(destination.clone(), PdfWriteIntent::Export);
+        resolve(
+            &mut app,
+            Ok(crate::asset::LoadedAsset::Pdf { bytes: pdf.clone() }),
+        );
+        assert_eq!(app.pdf_output_status(), PdfOutputStatus::Saved);
+        assert_eq!(std::fs::read(destination).unwrap(), pdf);
     }
 }

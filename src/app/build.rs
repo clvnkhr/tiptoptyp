@@ -215,15 +215,8 @@ impl EditorApp {
 
     pub(super) fn set_compile_failure(&mut self, report: DiagnosticReport) {
         let summary = crate::diagnostics::build_error_summary(&report.diagnostics);
-        if self.document_workflow.pending_export.take().is_some() {
-            let key = self.pdf_output_key();
-            self.pdf_output_record_mut()
-                .pdf_output
-                .failed(key, summary.clone());
-            self.notice = Some(Notice {
-                message: format!("PDF creation failed: {summary}"),
-                kind: NoticeKind::Error,
-            });
+        if self.fail_pending_pdf_output(&summary) {
+            self.return_to_paused_compilation();
         }
         self.activity.build = crate::activity::Activity::Failed(summary);
         self.preview.content.invalidate();

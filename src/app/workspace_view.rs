@@ -162,11 +162,7 @@ impl EditorApp {
             self.document().kind(),
             self.asset_preview.dark,
         ) {
-            self.asset_preview.status = PreviewStatus::Error;
-            self.notice = Some(Notice {
-                message: error,
-                kind: NoticeKind::Error,
-            });
+            self.fail_preview_asset_load(error);
         }
     }
 

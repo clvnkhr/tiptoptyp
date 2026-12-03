@@ -63,6 +63,27 @@ class WorkspaceSwitchJourneys:
     def workspace_switch(self):
         from desktop_ui_journeys import empty_workspace_ready
         old_root = self.directory.resolve()
+        plain = old_root / 'journey.txt'
+        primary = old_root / 'primary.typ'
+        fallback = old_root / 'fallback.typ'
+        primary.write_text('= First preview\n', encoding='utf-8')
+        fallback.write_text('= Remaining preview\n', encoding='utf-8')
+        self.open_native_file(primary)
+        pinned = self.wait('First Typst file owns the preview', lambda d:
+                           d['path'] == d['preview_path'] == str(primary))['document']['active_tab_id']
+        self.open_native_file(fallback)
+        remaining = self.wait('Second Typst file stays available without replacing the preview', lambda d:
+                              d['path'] == str(fallback) and d['preview_tab_id'] == pinned)['document']['active_tab_id']
+        self.click(f'tab.{pinned}')
+        self.wait('Original preview tab is active before closing', lambda d: d['active_tab_id'] == pinned)
+        self.close_scratch(2)
+        self.wait('Closing preview skips the first surviving plain-text tab', lambda d:
+                  d['path'] == str(plain) and d['preview_path'] == str(fallback)
+                  and d['preview_tab_id'] == remaining)
+        self.click(f'tab.{remaining}')
+        self.close_scratch(1)
+        self.record('workspace.preview_reselection', skips_plain_text=True, retains_active_text=True)
+
         destination = old_root / 'workspace-destination'
         destination.mkdir()
         first = old_root / 'workspace-first.txt'
