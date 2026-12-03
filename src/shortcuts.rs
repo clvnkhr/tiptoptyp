@@ -49,6 +49,9 @@ pub(crate) enum ShortcutAction {
     LatexDiff,
     TexDocumentation,
     ImportCitation,
+    CommentUnusedTexLabels,
+    UnnumberUnusedTexEquations,
+    AddMissingTexLabels,
     Find,
     FindReplace,
     Format,
@@ -109,7 +112,7 @@ pub(crate) enum ShortcutAction {
 }
 
 impl ShortcutAction {
-    pub(crate) const ALL: [Self; 93] = [
+    pub(crate) const ALL: [Self; 96] = [
         Self::Settings,
         Self::CommandPalette,
         Self::New,
@@ -146,6 +149,9 @@ impl ShortcutAction {
         Self::LatexDiff,
         Self::TexDocumentation,
         Self::ImportCitation,
+        Self::CommentUnusedTexLabels,
+        Self::UnnumberUnusedTexEquations,
+        Self::AddMissingTexLabels,
         Self::Find,
         Self::FindReplace,
         Self::Format,
@@ -243,6 +249,9 @@ impl ShortcutAction {
             Self::LatexDiff => "file.latexdiff",
             Self::TexDocumentation => "file.texdoc",
             Self::ImportCitation => "file.import_citation",
+            Self::CommentUnusedTexLabels => "file.comment_unused_tex_labels",
+            Self::UnnumberUnusedTexEquations => "file.unnumber_unused_tex_equations",
+            Self::AddMissingTexLabels => "file.add_missing_tex_labels",
             Self::Find => "edit.find",
             Self::FindReplace => "edit.find_replace",
             Self::Format => "edit.format",
@@ -345,6 +354,9 @@ impl ShortcutAction {
             Self::LatexDiff => "Create LaTeX Diff…",
             Self::TexDocumentation => "TeXdoc · Package documentation…",
             Self::ImportCitation => "Import citation…",
+            Self::CommentUnusedTexLabels => "Comment out unused labels…",
+            Self::UnnumberUnusedTexEquations => "Unnumber unused equations…",
+            Self::AddMissingTexLabels => "Add missing labels in this file…",
             Self::Find => "Find",
             Self::FindReplace => "Find and replace",
             Self::Format => "Format document",
@@ -429,7 +441,10 @@ impl ShortcutAction {
             | Self::ExportPdf
             | Self::LatexDiff
             | Self::TexDocumentation
-            | Self::ImportCitation => "File",
+            | Self::ImportCitation
+            | Self::CommentUnusedTexLabels
+            | Self::UnnumberUnusedTexEquations
+            | Self::AddMissingTexLabels => "File",
             Self::Undo
             | Self::Redo
             | Self::RedoAlternate
@@ -1265,6 +1280,9 @@ fn default_binding(action: ShortcutAction, platform: ShortcutPlatform) -> Option
         | Action::LatexDiff
         | Action::TexDocumentation
         | Action::ImportCitation
+        | Action::CommentUnusedTexLabels
+        | Action::UnnumberUnusedTexEquations
+        | Action::AddMissingTexLabels
         | Action::Overleaf
         | Action::RevertTo
         | Action::NewFromTemplate
@@ -1382,6 +1400,9 @@ mod tests {
                             | ShortcutAction::LatexDiff
                             | ShortcutAction::TexDocumentation
                             | ShortcutAction::ImportCitation
+                            | ShortcutAction::CommentUnusedTexLabels
+                            | ShortcutAction::UnnumberUnusedTexEquations
+                            | ShortcutAction::AddMissingTexLabels
                             | ShortcutAction::Overleaf
                             | ShortcutAction::EditTable
                             | ShortcutAction::NewFromTemplate

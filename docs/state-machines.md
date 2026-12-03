@@ -363,8 +363,12 @@ worker until it publishes Ready findings. The panel displays enabled rules
 that have edits on its snapshot. Closing the popup cancels the scan. A chosen
 rule runs through ordinary autofix admission against the current preferences,
 tool and source. A refactor opens the same guarded review as the editor menu.
-Escape or the opening shortcut dismisses the panel. An in-app selection returns
-focus to the editor. Focus loss dismisses without requesting activation.
+Applicable refactors and rules show their number or letter shortcuts. The math
+conversion page owns the same source-bound formula target used by the editor
+menu and accepts only the conversion choices it displays. Escape returns from
+that page to the main choices. Escape on the main page or the opening shortcut
+dismisses the panel. An in-app selection returns focus to the editor. Focus
+loss dismisses without requesting activation.
 
 `src/app/autofix.rs::State` is Idle, Running(Task), Cancelling(Task), or
 Failed(message). The task owns the exact document key and immutable source,
@@ -436,7 +440,12 @@ its token-aware plan against current project inputs. The engine does no idle
 analysis or background polling.
 
 Inline-one and inline-all requests enter Reviewing or Rejected. Extraction starts
-in Naming; a rejected name/selection retains its draft for correction. Preview
+in Naming, where the draft owns an editable command definition and any validation
+message. Select All, clipboard commands and Undo/Redo target the draft in its
+focused child viewport. Its queued edit events retire with the draft. Make
+argument edits only the draft. Preview expands every proposed call
+and verifies that the TeX tokens match the original before admitting the diff.
+A rejected definition retains the draft for correction. Preview
 is admitted only in Naming and Accept only in Reviewing, so repeated or late UI
 actions cannot retire another phase. Accept rechecks the exact owner, writable
 source and full plan snapshot before one document edit/Undo transaction. Cancel
@@ -461,8 +470,9 @@ comparison scroll styles using the same bounded cache identities. Subsequent
 user scrolling is preserved until the next review.
 
 The `tex_refactor` desktop observation reports `phase`, `visible`, `current` and
-only comparison fingerprints/counts; source text is never logged. The review
-viewport is `tiptoptyp-tex-refactor`, its framebuffer target is `tex-refactor`.
+only a draft fingerprint, validation-error presence and comparison
+fingerprints/counts. The definition field's target reports its selection. The
+review viewport is `tiptoptyp-tex-refactor` with framebuffer target `tex-refactor`.
 
 ### Undo history checkpoints
 

@@ -7,8 +7,10 @@ use std::{collections::BTreeMap, ops::Range};
 
 use crate::delimiters::{TexDelimiterIndex, tex_ignored_ranges};
 
+mod extraction;
 pub(crate) mod labels;
 pub(crate) mod math;
+pub(crate) use extraction::{can_extract, draft_declaration, extract, make_argument};
 
 const MAX_SOURCE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_TOKENS: usize = 500_000;
@@ -337,21 +339,23 @@ struct Analysis {
     document: Option<Range<usize>>,
     environment_boundaries: Vec<usize>,
     comments: Vec<Range<usize>>,
+    preamble_metadata: Vec<Range<usize>>,
 }
 
 impl Analysis {
     fn new(source: &str) -> Result<Self, String> {
+        Self::analyze(source, false)
+    }
+
+    fn lexical(source: &str) -> Result<Self, String> {
         let tokens = lex(source)?;
-        let lexical_index = TexDelimiterIndex::new(source);
         let comments = tex_ignored_ranges(source)
             .into_iter()
             .filter(|range| source.as_bytes().get(range.start) == Some(&b'%'))
             .collect();
         let mut mates = vec![None; tokens.len()];
         let mut stack = Vec::new();
-        let mut depths = Vec::with_capacity(tokens.len());
         for (index, token) in tokens.iter().enumerate() {
-            depths.push(stack.len());
             match token.kind {
                 Kind::Open => stack.push(index),
                 Kind::Close => {
@@ -379,7 +383,7 @@ impl Analysis {
                 _ => optional_closes[at + 1],
             };
         }
-        let mut result = Self {
+        Ok(Self {
             tokens,
             mates,
             optional_closes,
@@ -389,15 +393,44 @@ impl Analysis {
             document: None,
             environment_boundaries: Vec::new(),
             comments,
-        };
+            preamble_metadata: Vec::new(),
+        })
+    }
+
+    fn analyze(source: &str, extraction: bool) -> Result<Self, String> {
+        let mut result = Self::lexical(source)?;
+        let lexical_index = TexDelimiterIndex::new(source);
+        let mut depths = Vec::with_capacity(result.tokens.len());
+        let mut depth = 0;
+        for token in &result.tokens {
+            depths.push(depth);
+            match token.kind {
+                Kind::Open => depth += 1,
+                Kind::Close => depth -= 1,
+                _ => {}
+            }
+        }
         let mut at = 0;
         let mut environments: Vec<String> = Vec::new();
+        let mut theorems = std::collections::HashSet::new();
         let mut document_start = None;
         while at < result.tokens.len() {
             let Some(name) = result.tokens[at].kind.word() else {
                 at += 1;
                 continue;
             };
+            if extraction
+                && document_start.is_none()
+                && depths[at] == 0
+                && let Some(metadata) = extraction::preamble_metadata(&result, at, name)?
+            {
+                if let Some(theorem) = metadata.theorem {
+                    theorems.insert(theorem);
+                }
+                result.preamble_metadata.push(at..metadata.end);
+                at = metadata.end;
+                continue;
+            }
             if matches!(
                 name,
                 "newcommand" | "renewcommand" | "providecommand" | "DeclareRobustCommand" | "def"
@@ -436,7 +469,7 @@ impl Analysis {
                 result.environment_boundaries.push(at);
                 let argument = result.argument(at + 1)?;
                 let environment = result.literal(&argument.inner)?;
-                if !known_environment(&environment) {
+                if !known_environment(&environment) && !theorems.contains(&environment) {
                     return Err(format!(
                         "The execution behavior of the {environment} environment is unknown."
                     ));
@@ -465,7 +498,7 @@ impl Analysis {
         if !environments.is_empty() {
             return Err("Balance the document's environments before refactoring.".into());
         }
-        result.contexts()?;
+        result.contexts(extraction)?;
         result.blocked.sort_by_key(|range| range.start);
         let mut blocked: Vec<Range<usize>> = Vec::new();
         for range in result.blocked.drain(..) {
@@ -639,7 +672,7 @@ impl Analysis {
             .filter(|definition| definition.tokens.contains(&at))
     }
 
-    fn contexts(&mut self) -> Result<(), String> {
+    fn contexts(&mut self, extraction: bool) -> Result<(), String> {
         let mut names = std::collections::BTreeSet::new();
         for definition in &self.definitions {
             if !definition.global
@@ -681,7 +714,17 @@ impl Analysis {
             }
         }
         let mut at = 0;
+        let mut metadata = 0;
         while at < self.tokens.len() {
+            if let Some(range) = self
+                .preamble_metadata
+                .get(metadata)
+                .filter(|range| range.start == at)
+            {
+                at = range.end;
+                metadata += 1;
+                continue;
+            }
             if let Some(definition) = self.definition_containing(at) {
                 at = definition.tokens.end;
                 continue;
@@ -702,7 +745,11 @@ impl Analysis {
                 signatures.get(&name)
             {
                 (*count, *optional, false)
-            } else if let Some(signature) = signature(&name) {
+            } else if let Some(signature) = signature(&name).or_else(|| {
+                extraction
+                    .then_some(())
+                    .and_then(|()| extraction::document_command(&name))
+            }) {
                 signature
             } else {
                 return Err(format!(
@@ -1301,149 +1348,6 @@ fn inline_with_analysis(
         label: format!("Inline \\{name}"),
         occurrences,
     })
-}
-
-pub(crate) fn can_extract(source: &str, selection: Range<usize>) -> bool {
-    Analysis::new(source)
-        .is_ok_and(|analysis| extraction_tokens(source, &analysis, selection).is_ok())
-}
-
-fn extraction_tokens(
-    source: &str,
-    analysis: &Analysis,
-    selection_bytes: Range<usize>,
-) -> Result<Range<usize>, String> {
-    if selection_bytes.is_empty() || source.get(selection_bytes.clone()).is_none() {
-        return Err("Select a complete expression to extract.".into());
-    }
-    if analysis.contains_comment(&selection_bytes) {
-        return Err("Extraction would move or remove a comment or suppression marker. Select the expression without comments.".into());
-    }
-    let document = analysis.document.as_ref().ok_or(
-        "Extraction requires a complete literal \\begin{document} ... \\end{document} file.",
-    )?;
-    let start = analysis
-        .tokens
-        .partition_point(|token| token.bytes.end <= selection_bytes.start);
-    let end = analysis
-        .tokens
-        .partition_point(|token| token.bytes.start < selection_bytes.end);
-    if start == end
-        || analysis.tokens[start].bytes.start < selection_bytes.start
-        || analysis.tokens[end - 1].bytes.end > selection_bytes.end
-    {
-        return Err("The selection splits a TeX command or token.".into());
-    }
-    if start <= document.start || end >= document.end {
-        return Err("Select an expression inside the document body.".into());
-    }
-    analysis.admits(&(start..end))?;
-    for at in start..end {
-        if let Some(mate) = analysis.mates[at]
-            && !(start..end).contains(&mate)
-        {
-            return Err("The selection crosses a brace group boundary.".into());
-        }
-        if matches!(
-            analysis.tokens[at].kind,
-            Kind::Character('$' | '#') | Kind::Symbol('(' | ')' | '[' | ']')
-        ) {
-            return Err(
-                "Select the expression inside its math delimiters, without parameter markers."
-                    .into(),
-            );
-        }
-        if matches!(&analysis.tokens[at].kind, Kind::Word(name) if matches!(name.as_str(), "begin" | "end"))
-        {
-            return Err("Environment boundaries cannot be extracted into a command.".into());
-        }
-        if matches!(analysis.tokens[at].kind, Kind::Opaque | Kind::Paragraph) {
-            return Err(
-                "Select an expression without paragraph breaks or literal contents.".into(),
-            );
-        }
-    }
-    let index = TexDelimiterIndex::new(source);
-    if index.math_at_caret(selection_bytes.start)
-        != index.math_at_caret(selection_bytes.end.saturating_sub(1))
-    {
-        return Err("The selection crosses a math boundary.".into());
-    }
-    Ok(start..end)
-}
-
-pub(crate) fn extract(
-    source: &str,
-    selection_bytes: Range<usize>,
-    name: &str,
-) -> Result<Plan, String> {
-    let name = name.strip_prefix('\\').unwrap_or(name);
-    if name.is_empty() || !name.bytes().all(|byte| byte.is_ascii_alphabetic()) {
-        return Err("Use a command name containing ASCII letters only.".into());
-    }
-    let analysis = Analysis::new(source)?;
-    if signature(name).is_some()
-        || analysis
-            .tokens
-            .iter()
-            .any(|token| token.kind.word() == Some(name))
-    {
-        return Err("That command name is already used. Choose a new name.".into());
-    }
-    let Range { start, mut end } = extraction_tokens(source, &analysis, selection_bytes.clone())?;
-    let document = analysis
-        .document
-        .as_ref()
-        .expect("an admitted selection is in the document body");
-    // A newly inserted control word would swallow a following real space.
-    // Move that token into its body rather than inserting an empty group.
-    let mut replaced = selection_bytes.clone();
-    if analysis
-        .tokens
-        .get(end)
-        .is_some_and(|token| token.kind == Kind::Space && token.bytes.start == replaced.end)
-    {
-        replaced.end = analysis.tokens[end].bytes.end;
-        end += 1;
-    }
-    let body = kinds(&analysis.tokens[start..end]);
-    let rendered = render(&body)?;
-    let mut invocation = format!("\\{name}");
-    if analysis
-        .tokens
-        .get(end)
-        .is_some_and(|token| token.kind.letter())
-    {
-        invocation.push(' ');
-    }
-    let mut replacement = source.to_owned();
-    replacement.replace_range(replaced.clone(), &invocation);
-    let insertion = analysis.tokens[document.start].bytes.start;
-    let newline = if source.contains("\r\n") {
-        "\r\n"
-    } else {
-        "\n"
-    };
-    let declaration = format!("\\newcommand{{\\{name}}}{{{rendered}}}%{newline}");
-    replacement.insert_str(insertion, &declaration);
-    let selection_start = replaced.start + declaration.len();
-    let plan = Plan {
-        original: source.into(),
-        replacement,
-        selection: selection_start..selection_start + invocation.len(),
-        label: format!("Extract \\{name}"),
-        occurrences: 1,
-    };
-    // Round-trip the new command in the generated document. Comparing tokens
-    // ignores harmless preamble declaration layout, but proves the original
-    // body token stream returns exactly, without added grouping or lost spaces.
-    let roundtrip = inline(plan.preview(), selection_start, InlineScope::Occurrence)?;
-    let mut expected = source.to_owned();
-    expected.insert_str(insertion, &declaration);
-    if kinds(&lex(roundtrip.preview())?) != kinds(&lex(&expected)?) {
-        return Err("Extraction would change the document's TeX tokens.".into());
-    }
-    Ok(plan)
 }
 
 #[cfg(test)]

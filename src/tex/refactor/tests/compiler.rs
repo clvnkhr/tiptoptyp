@@ -76,12 +76,31 @@ fn pinned_tex_expansion_metrics_and_pixels_survive_refactoring() {
     let before = document("", "$a^{x_i+\\alpha}+z$");
     let start = before.find("x_i+").unwrap();
     let end = before.find("}+z").unwrap();
-    let after = extract(&before, start..end, "tttEnergy").unwrap();
+    let after = extract_named(&before, start..end, "tttEnergy").unwrap();
     compare(
         &engine,
         &rasterizer,
         workspace.path(),
         3,
+        &before,
+        after.preview(),
+        true,
+    );
+    let expression = "B^s_{p,1}";
+    let before = document("", r"$a^{B^s_{p,1}}_i+B^{t+1}_{2q,1}+B^u_{v,2}$");
+    let start = before.find(expression).unwrap();
+    let after = extract(
+        &before,
+        start..start + expression.len(),
+        r"\newcommand{\tttBesov}[2]{B^#1_{#2,1}}",
+    )
+    .unwrap();
+    assert_eq!(after.occurrences(), 2);
+    compare(
+        &engine,
+        &rasterizer,
+        workspace.path(),
+        4,
         &before,
         after.preview(),
         true,

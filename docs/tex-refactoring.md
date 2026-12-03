@@ -2,8 +2,12 @@
 
 Right-click a TeX command and choose **Inline command…** or **Inline all uses in
 this file…**. For extraction, select an expression and choose **Extract selection
-to command…**, then enter a new command name. Every action opens a source diff.
-Accepting applies the complete proposal as one Undo step; Cancel changes nothing.
+to command…**. Edit the proposed `\newcommand` directly. For example, select
+`B^s_{p,1}`, give the command a name such as `\besov`, then select `s` or `p` in
+the draft and click **Make argument**. You can also enter a definition such as
+`\newcommand{\besov}[2]{B^#1_{#2,1}}` directly. **Preview** opens a source diff
+with the new definition and each matching call in the current file.
+Accept applies the complete proposal as one Undo step. Cancel closes the review.
 The original macro definition remains in place after inlining.
 
 The review owns the source document, stable tab, revision and exact source
@@ -35,6 +39,11 @@ one math/prose context. Names use ASCII letters, optionally preceded by `\`.
 Existing local names and known standard commands are rejected. `\newcommand`
 also reports any collision supplied by an external package rather than silently
 using an existing, different definition. Inserted lines preserve CRLF files.
+The literal parts of the command body match TeX tokens. Each argument captures
+balanced tokens, with script arguments matching one token or group and repeated
+parameters requiring the same tokens. Changes skip comments, literal text and
+stored definitions. The review requires the proposed calls to expand to the
+original tokens.
 
 ## Math notation and labels
 

@@ -271,7 +271,7 @@ class AutofixJourneys:
 
         try:
             with self.exact_math_conversion():
-                def menu_choice(label):
+                def menu_choice(label, *, quick_fix=False):
                     self.click('editor.source')
                     self.wait('TeX source owns the keyboard after Settings', lambda d:
                               owns_source(d) and d['editor_keyboard_focused'])
@@ -282,6 +282,13 @@ class AutofixJourneys:
                     self.wait('Caret enters the selected formula', lambda d:
                               owns_source(d) and d['editor_keyboard_focused']
                               and d['cursor'] == [10, 10])
+                    if quick_fix:
+                        self.key(47)  # Cmd+.
+                        self.wait_target('tex_quick_fix.convert_math')
+                        self.key(29, 'none')  # 0 opens the conversion submenu.
+                        self.wait_target('tex_quick_fix.math.1')
+                        self.key(18, 'none')  # 1 selects the other math form.
+                        return
                     self.wait_target('editor.caret')
                     caret = self.snapshot()['targets']['editor.caret']
                     self.right_click_at(caret['x'], caret['y'])
@@ -293,7 +300,7 @@ class AutofixJourneys:
                 menu_choice(r'Display math \[...\]')
                 display = 'Before \\[α,\\] after.\n'
                 source_is_owned(display, 'Converted to display math and moved punctuation inside')
-                menu_choice(r'Inline math \(...\)')
+                menu_choice(r'Inline math \(...\)', quick_fix=True)
                 source_is_owned('Before \\(α\\), after.\n', 'Converted to inline math')
                 self.key(6)
                 source_is_owned(display, 'Undid the last edit')
@@ -302,6 +309,7 @@ class AutofixJourneys:
                 if path.read_text(encoding='utf-8') != source:
                     raise AssertionError('Math conversion bypassed disabled autosave')
                 self.record('tex_math_conversion', dynamic_inline_display=True,
+                            quick_fix_numbered_submenu=True,
                             spaced_punctuation_moves_with_mode=True, one_step_undo=True,
                             source_owner_preserved=True, disk_unchanged=True)
         finally:

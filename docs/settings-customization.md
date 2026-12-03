@@ -263,8 +263,10 @@ labels from the current compiler output. It leaves existing keys untouched.
 
 Use the editor context menu, **TeX Quick Fix**, or the command palette.
 **Add label at cursor** appears on an eligible unlabeled item, such as a theorem
-or a numbered equation. **Add missing labels in this file** appears when the
-file contains eligible items. Compile the project to
+or a numbered equation. The **File** menu offers **Add missing labels in this
+file**, **Comment out unused labels**, and **Unnumber unused equations** for TeX
+documents. The command palette and TeX Quick Fix offer those file-wide actions
+when they apply. Compile the project to
 show assigned numbers in **Explorer → Labels** and to convert a written
 reference such as `Theorem 3.12` or `(4.1)`. The review shows the source changes
 before applying them.

@@ -155,8 +155,8 @@ class TexRefactorObservationContracts(unittest.TestCase):
             self.assertIn('% Protected \\sq{comment}', expected)
             self.assertIn('\\verb|\\sq{raw}|', expected)
             self.assertTrue(expected.endswith('% native refactor undo sentinel\n'))
-        self.assertIn('\\newcommand{\\energy}{x_i+\\alpha}%\n\\begin{document}', REFACTOR_EXTRACTED)
-        self.assertIn('$a^{\\energy}+z$', REFACTOR_EXTRACTED)
+        self.assertIn('\\newcommand{\\besov}[2]{B^#1_{#2,1}}%\n\\begin{document}', REFACTOR_EXTRACTED)
+        self.assertIn('$\\besov{s}{p}+\\besov{t}{q}$', REFACTOR_EXTRACTED)
         self.assertNotEqual(REFACTOR_SOURCE, REFACTOR_WORKING)
 
 

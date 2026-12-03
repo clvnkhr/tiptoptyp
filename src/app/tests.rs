@@ -1271,6 +1271,7 @@ fn shared_menu_geometry_contains_all_rows_and_frame_margins() {
                                 typesetting_document: true,
                                 autofix_document: true,
                                 tex_quick_fix: true,
+                                tex_file_refactor: true,
                                 source_preview: true,
                                 interactive_preview: true,
                                 new_table: true,
@@ -1333,6 +1334,7 @@ fn reused_menu_area_grows_from_file_to_edit_without_retaining_scroll_clipping() 
                                                     typesetting_document: true,
                                                     autofix_document: true,
                                                     tex_quick_fix: true,
+                                                    tex_file_refactor: true,
                                                     source_preview: true,
                                                     interactive_preview: true,
                                                     new_table: true,
@@ -1589,6 +1591,7 @@ fn every_shared_menu_command_is_present_and_routes_from_the_popup() {
                                 typesetting_document: true,
                                 autofix_document: true,
                                 tex_quick_fix: true,
+                                tex_file_refactor: true,
                                 source_preview: true,
                                 interactive_preview: true,
                                 empty_workspace: false,
@@ -3297,7 +3300,7 @@ fn title_bar_file_and_view_popups_expose_their_dynamic_actions() {
         .with_size(Vec2::new(320.0, 360.0))
         .build_ui_state(
             move |ui, action| {
-                show_file_popup_ui(ui, true, Some(&path), &file_shortcuts, action);
+                show_file_popup_ui(ui, true, Some(&path), false, &file_shortcuts, action);
             },
             None::<AppPopupAction>,
         );

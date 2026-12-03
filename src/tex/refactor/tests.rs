@@ -8,6 +8,11 @@ fn document(definitions: &str, body: &str) -> String {
     )
 }
 
+fn extract_named(source: &str, selection: Range<usize>, name: &str) -> Result<Plan, String> {
+    let draft = draft_declaration(source, selection.clone(), name)?;
+    extract(source, selection, &draft)
+}
+
 fn inline_body(definitions: &str, before: &str, after: &str) {
     let source = document(definitions, before);
     let caret = source.find("\\begin{document}").unwrap() + "\\begin{document}".len();
@@ -164,7 +169,7 @@ fn extraction_inserts_a_preamble_definition_and_preserves_scripts() {
     let source = document("", "$a^{x_i+\\alpha}+z$");
     let start = source.find("x_i+").unwrap();
     let end = source.find("}+z").unwrap();
-    let plan = extract(&source, start..end, "energy").unwrap();
+    let plan = extract_named(&source, start..end, "energy").unwrap();
     assert_eq!(
         plan.preview(),
         source
@@ -182,9 +187,105 @@ fn extraction_inserts_a_preamble_definition_and_preserves_scripts() {
 fn extraction_preserves_a_following_prose_space_and_word_boundary() {
     let source = document("", "Some words here.");
     let start = source.find("Some").unwrap();
-    let plan = extract(&source, start..start + 4, "sample").unwrap();
+    let plan = extract_named(&source, start..start + 4, "sample").unwrap();
     assert!(plan.preview().contains("\\newcommand{\\sample}{Some }%"));
     assert!(plan.preview().contains("\\sample words here."));
+}
+
+#[test]
+fn extraction_turns_selected_parts_into_arguments_and_reviews_matching_expressions() {
+    let source = document(
+        r"\usepackage{mathtools,amsthm,tikz,biblatex}
+\usetikzlibrary{arrows.meta}
+\mathtoolsset{showonlyrefs}
+\newcounter{none}
+\numberwithin{equation}{section}
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\DeclareFieldFormat[article]{title}{\mkbibemph{#1}}
+\renewbibmacro{in:}{}
+\newcommand{\stored}{B^s_{p,1}}",
+        r"$B^s_{p,1}+B^{t+1}_{2q,1}+B^t_{q,2}$
+\begin{lemma}
+\(B^u_{v,1}\)
+\end{lemma}
+% $B^s_{p,1}$
+\verb|B^s_{p,1}|",
+    );
+    let example = "B^s_{p,1}";
+    let at = source.find(&format!("${example}")).unwrap() + 1;
+    let selection = at..at + example.len();
+    let draft = draft_declaration(&source, selection.clone(), "besov").unwrap();
+    assert_eq!(draft, r"\newcommand{\besov}{B^s_{p,1}}");
+    let power = draft.find("^s").unwrap() + 1;
+    let draft = make_argument(&draft, power..power + 1).unwrap();
+    let subscript = draft.find("p,1").unwrap();
+    let draft = make_argument(&draft, subscript..subscript + 1).unwrap();
+    assert_eq!(draft, r"\newcommand{\besov}[2]{B^#1_{#2,1}}");
+
+    let plan = extract(&source, selection, &draft).unwrap();
+    assert_eq!(plan.occurrences(), 3);
+    assert!(
+        plan.preview()
+            .contains(r"$\besov{s}{p}+\besov{{t+1}}{2q}+B^t_{q,2}$")
+    );
+    assert!(plan.preview().contains(r"\(\besov{u}{v}\)"));
+    assert!(plan.preview().contains(r"\newcommand{\stored}{B^s_{p,1}}"));
+    assert!(plan.preview().contains("% $B^s_{p,1}$\n\\verb|B^s_{p,1}|"));
+    let applied = plan.apply(&source).unwrap();
+    assert_eq!(&applied.source[applied.selection], r"\besov{s}{p}");
+    assert!(plan.apply(&(source + "%")).is_err());
+}
+
+#[test]
+fn extraction_checks_names_created_by_literal_preamble_declarations() {
+    let source = document(r"\newtheorem{result}{Result}\newcounter{attempt}", "$x_i$");
+    let at = source.find("x_i").unwrap();
+    for name in ["result", "endresult", "theattempt"] {
+        let error = extract_named(&source, at..at + 3, name).unwrap_err();
+        assert!(error.contains("already used"), "{error}");
+    }
+}
+
+#[test]
+fn extraction_rejects_hidden_execution_in_recognized_preamble_declarations() {
+    for declaration in [
+        r"\newtheorem{result}{\global\def\target{x}Result}",
+        r"\DeclareFieldFormat[article]{title}{\input{macros}#1}",
+        r"\newcommand{\stored}{x}\mathtoolsset{showonlyrefs=\stored}",
+    ] {
+        let source = document(declaration, "$x_i$");
+        let at = source.find("x_i").unwrap();
+        let error = extract_named(&source, at..at + 3, "target").unwrap_err();
+        assert!(error.contains("unknown"), "{error}");
+    }
+}
+
+#[test]
+fn extraction_checks_the_edited_body_and_repeated_argument_equality() {
+    let source = document("", r"\(a^s_s + a^t_t + a^t_s\)");
+    let at = source.find("a^s_s").unwrap();
+    let selection = at..at + 5;
+    for draft in [
+        r"\newcommand{\atom}[1]{a^#1_#2}",
+        r"\newcommand{\atom}[2]{a^#1_#1}",
+        r"\newcommand{\atom}[1]{b^#1_#1}",
+        r"\newcommand{\atom}[2]{a^#1#2}",
+        r"\newcommand{\atom}[1][s]{a^#1_#1}",
+        r"\newcommand{\atom}[1]{a^#1_#1}\relax",
+    ] {
+        assert!(
+            extract(&source, selection.clone(), draft).is_err(),
+            "{draft}"
+        );
+    }
+    let draft = r"\newcommand{\atom}[1]{a^#1_#1}";
+    let plan = extract(&source, selection, draft).unwrap();
+    assert_eq!(plan.occurrences(), 2);
+    assert!(plan.preview().contains(r"\(\atom{s} + \atom{t} + a^t_s\)"));
+    let placeholder = draft.find("#1").unwrap();
+    assert!(make_argument(draft, placeholder + 1..placeholder + 2).is_err());
 }
 
 #[test]
@@ -202,7 +303,7 @@ fn extraction_rejects_split_tokens_groups_math_delimiters_and_collisions() {
             "energy",
         ),
     ] {
-        assert!(extract(&source, range, name).is_err());
+        assert!(extract_named(&source, range, name).is_err());
     }
 }
 
@@ -216,7 +317,7 @@ fn comments_discard_the_endline_and_indentation_in_bodies_and_extraction() {
     let source = document("", "A% comment\n  B tail");
     let start = source.find("A% comment").unwrap();
     let end = source.find(" tail").unwrap();
-    assert!(extract(&source, start..end, "sample").is_err());
+    assert!(extract_named(&source, start..end, "sample").is_err());
 }
 
 #[test]
@@ -305,13 +406,13 @@ fn accents_and_optional_readers_cannot_change_argument_consumption() {
         let source = document("", &format!("$\\{accent}{{x_i}}$"));
         let start = source.find("x_i").unwrap();
         assert!(
-            extract(&source, start..start + 3, "energy").is_err(),
+            extract_named(&source, start..start + 3, "energy").is_err(),
             "{source}"
         );
     }
     let source = document("", "\\'{ab}");
     let start = source.rfind("ab").unwrap();
-    assert!(extract(&source, start..start + 2, "energy").is_err());
+    assert!(extract_named(&source, start..start + 2, "energy").is_err());
 }
 
 #[test]
@@ -352,7 +453,7 @@ fn other_macro_redefinitions_cannot_change_an_outer_argument_signature() {
 fn extraction_preserves_crlf_declarations_and_existing_source() {
     let source = document("", "$x_i+y$").replace('\n', "\r\n");
     let start = source.find("x_i+y").unwrap();
-    let plan = extract(&source, start..start + 5, "energy").unwrap();
+    let plan = extract_named(&source, start..start + 5, "energy").unwrap();
     assert!(
         plan.preview()
             .contains("\\newcommand{\\energy}{x_i+y}%\r\n\\begin{document}")

@@ -19,6 +19,7 @@ REFACTOR_SOURCE = (
     '$\\sq{ab}_i + a^\\sq{xy}$\n'
     '$\\term x_i$\n'
     '$a^{x_i+\\alpha}+z$\n'
+    '$B^s_{p,1}+B^t_{q,1}$\n'
     '% Protected \\sq{comment}\n'
     '\\verb|\\sq{raw}|\n'
     '\\end{document}\n'
@@ -35,9 +36,14 @@ REFACTOR_THEOREM = REFACTOR_WORKING.replace(
     'Ordinary prose.', 'Ordinary prose.\n\\begin{result}\nThe result has no label.\n\\end{result}', 1)
 REFACTOR_THEOREM_LABEL = REFACTOR_THEOREM.replace(
     r'\begin{result}', r'\begin{result}\label{thm:1}', 1)
-REFACTOR_FRAGMENT = r'x_i+\alpha'
-REFACTOR_EXTRACTED = REFACTOR_WORKING.replace(REFACTOR_FRAGMENT, r'\energy', 1).replace(
-    r'\begin{document}', '\\newcommand{\\energy}{x_i+\\alpha}%\n\\begin{document}', 1)
+REFACTOR_FRAGMENT = 'B^s_{p,1}'
+REFACTOR_DEFAULT_DEFINITION = r'\newcommand{\newmacro}{B^s_{p,1}}'
+REFACTOR_NAMED_DEFINITION = r'\newcommand{\besov}{B^s_{p,1}}'
+REFACTOR_ONE_ARGUMENT = r'\newcommand{\besov}[1]{B^#1_{p,1}}'
+REFACTOR_DEFINITION = r'\newcommand{\besov}[2]{B^#1_{#2,1}}'
+REFACTOR_EXTRACTED = (REFACTOR_WORKING.replace(REFACTOR_FRAGMENT, r'\besov{s}{p}', 1)
+                      .replace('B^t_{q,1}', r'\besov{t}{q}', 1)
+                      .replace(r'\begin{document}', REFACTOR_DEFINITION + '%\n\\begin{document}', 1))
 
 
 def refactor_state(document):
@@ -87,6 +93,18 @@ def refactor_review(document, owner, before, after, occurrences):
             and state['comparison']['before'] == fingerprint(before)
             and state['comparison']['after'] == fingerprint(after)
             and state['comparison']['occurrences'] == occurrences)
+
+
+def refactor_draft(document, definition, has_error=False):
+    from desktop_ui_journeys import fingerprint
+    state = refactor_state(document)
+    if state['phase'] != 'naming':
+        return False
+    draft = state.get('draft')
+    if (not isinstance(draft, dict) or not isinstance(draft.get('definition'), str)
+            or type(draft.get('has_error')) is not bool):
+        raise AssertionError('TeX command definition inspection is unavailable')
+    return draft['definition'] == fingerprint(definition) and draft['has_error'] is has_error
 
 
 def refactor_controls(snapshot, *, accepted):
@@ -302,14 +320,30 @@ class TexRefactorJourneys:
 
             start = REFACTOR_WORKING.index(REFACTOR_FRAGMENT)
             admitted = self.refactor_menu('extract', REFACTOR_WORKING, start, start + len(REFACTOR_FRAGMENT))
-            self.wait('Extract requests a name before proposing any source edit', lambda d:
-                      current(d) and refactor_state(d)['phase'] == 'naming'
+            self.wait('Extract opens an editable definition before changing source', lambda d:
+                      current(d) and refactor_draft(d, REFACTOR_DEFAULT_DEFINITION)
                       and d['revision'] == admitted['revision'])
-            self.wait_target('tex_refactor.name', focused=True)
-            self.native('text', 'energy')
+            self.wait_target('tex_refactor.definition', focused=True)
+            self.key(0)
+            self.paste_source(REFACTOR_NAMED_DEFINITION, check=lambda: self.wait(
+                'Select All and Paste replace the complete command definition', lambda d:
+                refactor_draft(d, REFACTOR_NAMED_DEFINITION) and d['revision'] == admitted['revision']))
+            for definition, position, expected in (
+                    (REFACTOR_NAMED_DEFINITION, REFACTOR_NAMED_DEFINITION.index('^s') + 1,
+                     REFACTOR_ONE_ARGUMENT),
+                    (REFACTOR_ONE_ARGUMENT, REFACTOR_ONE_ARGUMENT.index('_{p') + 2,
+                     REFACTOR_DEFINITION)):
+                self.wait_target('tex_refactor.definition', focused=True)
+                self.key(124)  # Cmd+Right moves to the end of the definition.
+                self.native('key-burst', 123, 'none', len(definition) - position - 1, 40)
+                self.key(123, 'shift')
+                self.wait_target('tex_refactor.argument')
+                self.click('tex_refactor.argument')
+                self.wait('Make argument updates the definition and argument count', lambda d:
+                          refactor_draft(d, expected) and d['revision'] == admitted['revision'])
             self.click('tex_refactor.preview')
-            self.wait('Named extraction reviews the declaration and complete script-safe use', lambda d:
-                      refactor_review(d, admitted, REFACTOR_WORKING, REFACTOR_EXTRACTED, 1))
+            self.wait('Extraction reviews the definition and both script-safe uses', lambda d:
+                      refactor_review(d, admitted, REFACTOR_WORKING, REFACTOR_EXTRACTED, 2))
             self.wait_refactor_controls(accepted=True)
             if getattr(self, 'capture_review', False):
                 self.capture_viewport('tex-refactor')
@@ -342,10 +376,23 @@ class TexRefactorJourneys:
             self.key(47)  # Cmd+.
             target = 'tex_quick_fix.tex_refactor.add_label'
             self.wait_target(target)
-            self.click(target)
+            self.key(23, 'none')  # 5 chooses Add label at cursor.
             expect_review(admitted, REFACTOR_THEOREM, REFACTOR_THEOREM_LABEL, 1)
             self.click('tex_refactor.cancel')
             self.wait('Cancel from Quick Fix leaves the theorem unchanged', lambda d:
+                      closed(d, REFACTOR_THEOREM) and d['editor_keyboard_focused'])
+
+            self.refactor_action_absent('add_labels', REFACTOR_THEOREM, theorem_caret)
+            admitted = self.snapshot()['document']
+            self.focus_document_window()
+            self.key(122, 'cmd+alt')  # The app's File-menu shortcut.
+            self.wait_target('menu.Add missing labels in this file…')
+            self.click('menu.Add missing labels in this file…')
+            both_labels = REFACTOR_THEOREM_LABEL.replace(
+                r'\section{Native labels}', r'\section{Native labels}\label{sec:1}', 1)
+            expect_review(admitted, REFACTOR_THEOREM, both_labels, 2)
+            self.click('tex_refactor.cancel')
+            self.wait('Cancel from File leaves both prospective labels unapplied', lambda d:
                       closed(d, REFACTOR_THEOREM) and d['editor_keyboard_focused'])
             self.key(6)
             self.wait('The theorem test edit is independently undoable', closed)
@@ -355,6 +402,7 @@ class TexRefactorJourneys:
                         extraction_name_and_review=True, cancel_revision_unchanged=True,
                         generated_section_label_atomic=True, generated_theorem_label_atomic=True,
                         prose_label_action_absent=True, palette_and_quick_fix_label_review=True,
+                        file_menu_label_review=True, quick_fix_numbered_label_action=True,
                         modal_undo_and_close_owned=True, one_step_undo_redo=True,
                         source_owner_preserved=True, disk_unchanged=True)
         finally:

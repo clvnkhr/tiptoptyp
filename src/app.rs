@@ -2292,6 +2292,7 @@ impl EditorApp {
                     && !self.autofix.busy()
             }
             CommandRequirement::TexQuickFix => self.tex_quick_fix_available(),
+            CommandRequirement::TexFileRefactor => self.tex_file_refactor_available(),
             CommandRequirement::SourcePreview => self.source_preview_available(),
             CommandRequirement::InteractivePreview => {
                 (self.document().kind().is_typst() && self.interactive_preview_active())
@@ -3984,6 +3985,12 @@ impl EditorApp {
         if self.tex_refactor.visible() {
             if command == AppCommand::CloseTab {
                 self.close_tex_refactor(context);
+            } else {
+                self.route_tex_refactor_edit_command(
+                    command,
+                    context,
+                    focused_input_viewport(context),
+                );
             }
             return;
         }
@@ -4178,6 +4185,12 @@ impl EditorApp {
             AppCommand::FormatTexCodeBlock => self.request_tex_code_block_format(context),
             AppCommand::Autofix => self.begin_autofix(context),
             AppCommand::TexQuickFix => self.open_tex_quick_fix(context),
+            AppCommand::CommentUnusedTexLabels
+            | AppCommand::UnnumberUnusedTexEquations
+            | AppCommand::AddMissingTexLabels => self.begin_tex_file_refactor(
+                tex_refactor::Operation::for_file_command(command).expect("TeX file command"),
+                context,
+            ),
             AppCommand::SyncPreview => {
                 let cursor = self.editor_snapshot(context).cursor.primary.index.0;
                 self.jump_source_to_preview(cursor);
@@ -4318,6 +4331,10 @@ impl EditorApp {
         viewport: egui::ViewportId,
         events: &mut Vec<egui::Event>,
     ) -> bool {
+        if self.tex_refactor.visible() && settings_window::is_widget_edit_command(command) {
+            self.route_tex_refactor_edit_command(command, context, viewport);
+            return true;
+        }
         if self.route_terminal_edit_command(command, context, viewport) {
             return true;
         }
@@ -8646,6 +8663,76 @@ impl EditorApp {
         self.report_action(NoticeKind::Success, format!("Renamed file to {name}"));
     }
 
+    fn convert_math_from_menu(
+        &mut self,
+        target: crate::math_conversion::Target,
+        choice: &str,
+        context: &egui::Context,
+    ) {
+        if self.reject_read_only_edit(context) {
+            return;
+        }
+        if target.document_key != Some(self.document().key())
+            || self.document().source().get(target.range.clone()) != Some(target.original.as_str())
+        {
+            self.show_file_error("The formula changed; reopen its menu before converting".into());
+        } else if let Some(replacement) = target.replacement(choice) {
+            let cursor = self.editor_snapshot(context).cursor;
+            let caret = self.document().source()[..target.range.start]
+                .chars()
+                .count()
+                + replacement.chars().count();
+            let edit = if self.document().kind() == DocumentKind::Tex {
+                crate::tex::imports::prepare_edit(
+                    self.document().source(),
+                    target.range.clone(),
+                    &replacement,
+                    caret,
+                    &crate::tex::imports::Requirements::fragment(&replacement),
+                )
+            } else {
+                Ok(crate::tex::imports::PreparedEdit {
+                    byte_range: target.range.clone(),
+                    replacement,
+                    cursor: caret,
+                    added: vec![],
+                })
+            };
+            let edit = match edit {
+                Ok(edit) => edit,
+                Err(error) => {
+                    self.show_file_error(error);
+                    return;
+                }
+            };
+            let format = if choice.starts_with("Inline math") {
+                "inline math".to_owned()
+            } else if choice.starts_with("Display math") {
+                "display math".to_owned()
+            } else {
+                format!("the {choice} environment")
+            };
+            if self.document().source().get(edit.byte_range.clone())
+                == Some(edit.replacement.as_str())
+            {
+                self.report_action(NoticeKind::Info, format!("Formula is already in {format}"));
+                return;
+            }
+            let mut message = format!("Converted to {format}");
+            if target.moves_punctuation_inside() {
+                message.push_str(" and moved punctuation inside");
+            }
+            self.document_mut().edit(cursor, |source| {
+                source.replace_range(edit.byte_range, &edit.replacement)
+            });
+            self.pending_editor_selection = Some(EditorSelection::Focus(edit.cursor..edit.cursor));
+            self.find_bar.search.clear();
+            self.mark_edited();
+            self.queue_math_conversion_format(context);
+            self.report_action(NoticeKind::Success, message);
+        }
+    }
+
     fn execute_pending_app_popup_action(
         &mut self,
         context: &egui::Context,
@@ -8720,75 +8807,7 @@ impl EditorApp {
                 self.follow_preview_link(&target)
             }
             AppPopupAction::Editor(EditorMenuAction::ConvertMath(target, choice)) => {
-                if self.reject_read_only_edit(context) {
-                    return;
-                }
-                if target.document_key != Some(self.document().key())
-                    || self.document().source().get(target.range.clone())
-                        != Some(target.original.as_str())
-                {
-                    self.show_file_error(
-                        "The formula changed; reopen its menu before converting".into(),
-                    );
-                } else if let Some(replacement) = target.replacement(&choice) {
-                    let cursor = self.editor_snapshot(context).cursor;
-                    let caret = self.document().source()[..target.range.start]
-                        .chars()
-                        .count()
-                        + replacement.chars().count();
-                    let edit = if self.document().kind() == DocumentKind::Tex {
-                        crate::tex::imports::prepare_edit(
-                            self.document().source(),
-                            target.range.clone(),
-                            &replacement,
-                            caret,
-                            &crate::tex::imports::Requirements::fragment(&replacement),
-                        )
-                    } else {
-                        Ok(crate::tex::imports::PreparedEdit {
-                            byte_range: target.range.clone(),
-                            replacement,
-                            cursor: caret,
-                            added: vec![],
-                        })
-                    };
-                    let edit = match edit {
-                        Ok(edit) => edit,
-                        Err(error) => {
-                            self.show_file_error(error);
-                            return;
-                        }
-                    };
-                    let format = if choice.starts_with("Inline math") {
-                        "inline math".to_owned()
-                    } else if choice.starts_with("Display math") {
-                        "display math".to_owned()
-                    } else {
-                        format!("the {choice} environment")
-                    };
-                    if self.document().source().get(edit.byte_range.clone())
-                        == Some(edit.replacement.as_str())
-                    {
-                        self.report_action(
-                            NoticeKind::Info,
-                            format!("Formula is already in {format}"),
-                        );
-                        return;
-                    }
-                    let mut message = format!("Converted to {format}");
-                    if target.moves_punctuation_inside() {
-                        message.push_str(" and moved punctuation inside");
-                    }
-                    self.document_mut().edit(cursor, |source| {
-                        source.replace_range(edit.byte_range, &edit.replacement)
-                    });
-                    self.pending_editor_selection =
-                        Some(EditorSelection::Focus(edit.cursor..edit.cursor));
-                    self.find_bar.search.clear();
-                    self.mark_edited();
-                    self.queue_math_conversion_format(context);
-                    self.report_action(NoticeKind::Success, message);
-                }
+                self.convert_math_from_menu(target, &choice, context);
             }
             AppPopupAction::Editor(EditorMenuAction::SuggestFix(target)) => {
                 self.begin_diagnostic_fix(*target, context);
@@ -12868,6 +12887,7 @@ fn is_child_widget_viewport(context: &egui::Context, viewport: egui::ViewportId)
             || viewport == scoped_child_viewport_id(context, "tiptoptyp-rename-overlay")
             || viewport == scoped_child_viewport_id(context, latexdiff::SALT)
             || viewport == scoped_child_viewport_id(context, tex_documentation::SALT)
+            || viewport == scoped_child_viewport_id(context, tex_refactor::SALT)
             || viewport == scoped_child_viewport_id(context, citation::SALT)
             || viewport == scoped_child_viewport_id(context, git_setup::SALT)
             || viewport == scoped_child_viewport_id(context, overleaf::SALT)
@@ -13003,6 +13023,9 @@ fn source_mutating_command(command: AppCommand) -> bool {
             | AppCommand::Format
             | AppCommand::FormatTexCodeBlock
             | AppCommand::Autofix
+            | AppCommand::CommentUnusedTexLabels
+            | AppCommand::UnnumberUnusedTexEquations
+            | AppCommand::AddMissingTexLabels
             | AppCommand::NewTable
             | AppCommand::EditTable
     )
@@ -13234,6 +13257,7 @@ struct CommandAvailability {
     typesetting_document: bool,
     autofix_document: bool,
     tex_quick_fix: bool,
+    tex_file_refactor: bool,
     source_preview: bool,
     interactive_preview: bool,
     new_table: bool,
@@ -13257,6 +13281,7 @@ impl CommandAvailability {
             CommandRequirement::TypesettingDocument => self.typesetting_document,
             CommandRequirement::AutofixDocument => self.autofix_document,
             CommandRequirement::TexQuickFix => self.tex_quick_fix,
+            CommandRequirement::TexFileRefactor => self.tex_file_refactor,
             CommandRequirement::SourcePreview => self.source_preview,
             CommandRequirement::InteractivePreview => self.interactive_preview,
         }
@@ -13294,6 +13319,7 @@ fn show_file_popup_ui(
     ui: &mut egui::Ui,
     source_preview: bool,
     rename_path: Option<&Path>,
+    tex_file_refactor: bool,
     shortcuts: &ShortcutBindings,
     action: &mut Option<AppPopupAction>,
 ) {
@@ -13303,6 +13329,7 @@ fn show_file_popup_ui(
         CommandAvailability {
             saved_document: rename_path.is_some(),
             source_preview,
+            tex_file_refactor,
             ..Default::default()
         },
         shortcuts,

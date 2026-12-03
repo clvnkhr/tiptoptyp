@@ -53,7 +53,13 @@ fn palette_catalog_lists_each_shortcut_refactor_and_autofix_once() {
 
     for command in ShortcutAction::ALL
         .into_iter()
-        .filter(|action| *action != ShortcutAction::CommandPalette)
+        .filter(|action| {
+            *action != ShortcutAction::CommandPalette
+                && !tex_refactor::Operation::ALL
+                    .into_iter()
+                    .filter_map(tex_refactor::Operation::file_command)
+                    .any(|command| command_spec(command).shortcut_action == *action)
+        })
         .map(Command::Shortcut)
         .chain(
             tex_refactor::Operation::ALL

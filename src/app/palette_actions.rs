@@ -466,7 +466,10 @@ impl EditorApp {
         let bindings = self.settings.effective_shortcuts();
         crate::native_menu::COMMAND_SPECS
             .iter()
-            .filter(|spec| spec.command != AppCommand::CommandPalette)
+            .filter(|spec| {
+                spec.command != AppCommand::CommandPalette
+                    && tex_refactor::Operation::for_file_command(spec.command).is_none()
+            })
             .map(|spec| spec.shortcut_action)
             .chain(EXTRA.iter().copied())
             .map(|action| command_palette::Entry {
@@ -515,13 +518,23 @@ impl EditorApp {
             .chain(
                 editor_commands().map(|(command, label, category, aliases)| {
                     let unavailable_reason = EditorContext::editor_unavailable(editor, command);
+                    let shortcut = if let Command::TexRefactor(operation) = command {
+                        operation
+                            .file_command()
+                            .and_then(|command| {
+                                bindings.egui(command_spec(command).shortcut_action)
+                            })
+                            .map(|chord| context.format_shortcut(&chord))
+                    } else {
+                        None
+                    };
                     command_palette::Entry {
                         action: command,
                         label,
                         category,
                         aliases,
                         unavailable_reason,
-                        shortcut: None,
+                        shortcut,
                         enabled: unavailable_reason.is_none(),
                     }
                 }),

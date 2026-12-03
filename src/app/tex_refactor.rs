@@ -4,6 +4,7 @@ use crate::git::editor::{document_diff::DocumentDiff, full_view};
 use crate::tex::refactor::{InlineScope, Plan};
 
 pub(super) const SALT: &str = "tiptoptyp-tex-refactor";
+const EXTRACTION_NAME: &str = "newmacro";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Operation {
     Inline,
@@ -17,6 +18,24 @@ pub(super) enum Operation {
     ConvertReference,
 }
 impl Operation {
+    const FILE_COMMANDS: [(AppCommand, Self); 3] = [
+        (AppCommand::CommentUnusedTexLabels, Self::UnusedLabels),
+        (AppCommand::UnnumberUnusedTexEquations, Self::UnnumberUnused),
+        (AppCommand::AddMissingTexLabels, Self::AddLabels),
+    ];
+
+    pub(super) fn file_command(self) -> Option<AppCommand> {
+        Self::FILE_COMMANDS
+            .iter()
+            .find_map(|&(command, operation)| (operation == self).then_some(command))
+    }
+
+    pub(super) fn for_file_command(command: AppCommand) -> Option<Self> {
+        Self::FILE_COMMANDS
+            .iter()
+            .find_map(|&(candidate, operation)| (candidate == command).then_some(operation))
+    }
+
     pub(super) const ALL: [Self; 9] = [
         Self::Inline,
         Self::InlineAll,
@@ -86,7 +105,8 @@ pub(super) struct MenuTarget {
 
 impl MenuTarget {
     pub(super) fn capture(app: &EditorApp, target: Target) -> Option<Box<Self>> {
-        let actions = app.tex_refactor_actions(&target);
+        let mut actions = app.tex_refactor_actions(&target);
+        actions.retain(|operation| operation.file_command().is_none());
         (!actions.is_empty()).then(|| Box::new(Self { target, actions }))
     }
 }
@@ -179,9 +199,10 @@ pub(super) enum State {
 }
 pub(super) struct Draft {
     target: Target,
-    name: String,
+    declaration: String,
     error: Option<String>,
-    focus_name: bool,
+    initial_name: Option<Range<usize>>,
+    edit_events: Vec<egui::Event>,
 }
 pub(super) struct Review {
     target: Target,
@@ -275,6 +296,29 @@ impl State {
 }
 
 impl EditorApp {
+    pub(super) fn tex_file_refactor_available(&self) -> bool {
+        self.document().kind() == DocumentKind::Tex
+            && !self.tabs.is_empty()
+            && !self.source_edit_blocked()
+            && !self.document_flow_busy()
+            && !self.process_close_pending()
+    }
+
+    pub(super) fn tex_file_refactor_target(&self, context: &egui::Context) -> Option<Target> {
+        self.tex_refactor_target_at_cursor(context)
+            .or_else(|| Target::at_cursor(self, 0, CCursorRange::default()))
+    }
+
+    pub(super) fn begin_tex_file_refactor(
+        &mut self,
+        operation: Operation,
+        context: &egui::Context,
+    ) {
+        if let Some(target) = self.tex_file_refactor_target(context) {
+            self.begin_tex_refactor(target, operation, context);
+        }
+    }
+
     pub(super) fn tex_refactor_target_at_cursor(&self, context: &egui::Context) -> Option<Target> {
         let cursor = egui::text_edit::TextEditState::load(context, source_editor_id(context))?
             .cursor
@@ -339,16 +383,30 @@ impl EditorApp {
         self.find_bar.close();
         ChildViewHost::close(context, find_bar::VIEWPORT_SALT);
         self.tex_refactor = match operation {
-            Operation::Extract if target.can_extract() => State::Naming(Draft {
-                target,
-                name: String::new(),
-                error: None,
-                focus_name: true,
-            }),
-            Operation::Extract => State::Rejected {
-                target,
-                message: "Select a complete TeX expression to extract.".into(),
-            },
+            Operation::Extract => {
+                let result = target.selection_bytes().and_then(|selection| {
+                    crate::tex::refactor::draft_declaration(
+                        target.snapshot.source(),
+                        selection,
+                        EXTRACTION_NAME,
+                    )
+                });
+                match result {
+                    Ok(declaration) => {
+                        let start = declaration
+                            .find(EXTRACTION_NAME)
+                            .expect("fresh command name");
+                        State::Naming(Draft {
+                            target,
+                            declaration,
+                            error: None,
+                            edit_events: Vec::new(),
+                            initial_name: Some(start..start + EXTRACTION_NAME.len()),
+                        })
+                    }
+                    Err(message) => State::Rejected { target, message },
+                }
+            }
             Operation::Inline | Operation::InlineAll => {
                 let scope = if operation == Operation::InlineAll {
                     InlineScope::AllOccurrences
@@ -483,8 +541,55 @@ impl EditorApp {
 
     pub(super) fn close_tex_refactor(&mut self, context: &egui::Context) {
         self.tex_refactor = State::Closed;
+        self.retire_tex_refactor_paste(context);
         ChildViewHost::close(context, SALT);
         crate::window_host::return_focus(context);
+    }
+
+    fn retire_tex_refactor_paste(&mut self, context: &egui::Context) {
+        let child = scoped_child_viewport_id(context, SALT);
+        if self
+            .pending_widget_paste
+            .is_some_and(|paste| paste.viewport == child)
+        {
+            self.pending_widget_paste = None;
+        }
+    }
+
+    pub(super) fn route_tex_refactor_edit_command(
+        &mut self,
+        command: AppCommand,
+        context: &egui::Context,
+        viewport: egui::ViewportId,
+    ) {
+        if viewport != scoped_child_viewport_id(context, SALT) {
+            return;
+        }
+        let State::Naming(draft) = &mut self.tex_refactor else {
+            return;
+        };
+        let event = match command {
+            AppCommand::Paste => {
+                self.request_widget_paste(context, viewport);
+                return;
+            }
+            AppCommand::Cut => egui::Event::Cut,
+            AppCommand::Copy => egui::Event::Copy,
+            _ => {
+                let Some(shortcut) = standard_text_edit_shortcut(command) else {
+                    return;
+                };
+                egui::Event::Key {
+                    key: shortcut.logical_key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: shortcut.modifiers,
+                }
+            }
+        };
+        draft.edit_events.push(event);
+        context.request_repaint_of(viewport);
     }
 
     fn preview_tex_extraction(&mut self) {
@@ -499,7 +604,11 @@ impl EditorApp {
             return;
         }
         match draft.target.selection_bytes().and_then(|selection| {
-            crate::tex::refactor::extract(draft.target.snapshot.source(), selection, &draft.name)
+            crate::tex::refactor::extract(
+                draft.target.snapshot.source(),
+                selection,
+                &draft.declaration,
+            )
         }) {
             Ok(plan) => self.tex_refactor = State::review(draft.target, Ok(plan)),
             Err(error) => {
@@ -569,6 +678,12 @@ impl EditorApp {
         };
         let style = context.style_of(context.theme());
         let shortcuts = self.settings.effective_shortcuts();
+        let child = scoped_child_viewport_id(context, SALT);
+        let admit_paste = self
+            .pending_widget_paste
+            .is_some_and(|pending| pending.admits(child, context.cumulative_frame_nr()));
+        let mut paste_requested = false;
+        let mut paste_admitted = false;
         let mut action = None;
         ChildViewHost::show(
             context,
@@ -592,6 +707,18 @@ impl EditorApp {
                 }
                 ui.painter()
                     .rect_filled(ui.max_rect(), 0.0, Color32::from_black_alpha(64));
+                let _editing = if let State::Naming(draft) = &mut self.tex_refactor {
+                    let edits = prepare_child_widget_edit_events(ui.ctx(), &shortcuts, admit_paste);
+                    paste_requested |= edits.paste_requested;
+                    paste_admitted |= edits.requested_paste_admitted;
+                    let queued = crate::child_view::begin_queued_edit_events(
+                        ui.ctx(),
+                        &mut draft.edit_events,
+                    );
+                    Some((queued, edits))
+                } else {
+                    None
+                };
                 if let Some(clicked) = review_card(
                     ui.ctx(),
                     &mut self.tex_refactor,
@@ -602,15 +729,24 @@ impl EditorApp {
                 }
             },
         );
+        if !matches!(self.tex_refactor, State::Naming(_)) || paste_admitted {
+            self.retire_tex_refactor_paste(context);
+        }
         match action {
             Some(Action::Cancel) => self.close_tex_refactor(context),
-            Some(Action::Preview) => self.preview_tex_extraction(),
+            Some(Action::Preview) => {
+                self.preview_tex_extraction();
+                if !matches!(self.tex_refactor, State::Naming(_)) {
+                    self.retire_tex_refactor_paste(context);
+                }
+            }
             Some(Action::Accept)
                 if self.accept_tex_refactor().is_ok() && !self.tex_refactor.visible() =>
             {
                 self.close_tex_refactor(context);
                 self.focus_source_editor(context);
             }
+            None if paste_requested => self.request_widget_paste(context, child),
             Some(Action::Accept) | None => {}
         }
     }
@@ -621,6 +757,13 @@ impl EditorApp {
             "visible": self.tex_refactor.visible(),
             "phase": self.tex_refactor.phase(),
             "current": self.tex_refactor.owner().is_some_and(|owner| owner.current(self)),
+            "draft": match &self.tex_refactor {
+                State::Naming(draft) => Some(serde_json::json!({
+                    "definition": crate::desktop_test::fingerprint(&draft.declaration),
+                    "has_error": draft.error.is_some(),
+                })),
+                _ => None,
+            },
             "comparison": match &self.tex_refactor {
                 State::Reviewing(review) => Some(serde_json::json!({
                     "before": crate::desktop_test::fingerprint(review.target.snapshot.source()),
@@ -701,19 +844,61 @@ fn review_ui(
         State::Closed => return None,
         State::Naming(draft) => {
             ui.strong(Operation::Extract.title());
-            ui.horizontal(|ui| {
-                let label = ui.label("Command");
-                let name = ui
-                    .add(egui::TextEdit::singleline(&mut draft.name).hint_text("\\mycommand"))
-                    .labelled_by(label.id);
-                #[cfg(test)]
-                record_review_hit("name", &name);
-                if draft.focus_name {
-                    name.request_focus();
-                    draft.focus_name = false;
-                }
+            let label = ui.label("Command definition");
+            let mut output = egui::TextEdit::multiline(&mut draft.declaration)
+                .id_salt("tex-refactor-definition")
+                .code_editor()
+                .desired_width(f32::INFINITY)
+                .desired_rows(3)
+                .show(ui);
+            let definition = output.response.response.labelled_by(label.id);
+            #[cfg(test)]
+            record_review_hit("definition", &definition);
+            #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+            crate::desktop_test::observe("tex_refactor.definition", &definition);
+            if let Some(name) = draft.initial_name.take() {
+                output.state.cursor.set_char_range(Some(CCursorRange::two(
+                    CCursor::new(name.start),
+                    CCursor::new(name.end),
+                )));
+                output.state.clone().store(ui.ctx(), definition.id);
+                definition.request_focus();
+            }
+            if definition.changed() {
+                draft.error = None;
+            }
+            let selection = output
+                .state
+                .cursor
+                .range(&output.galley)
+                .filter(|range| !range.is_empty())
+                .and_then(|range| {
+                    let range = range.as_sorted_char_range();
+                    Some(
+                        byte_offset(&draft.declaration, range.start.0)?
+                            ..byte_offset(&draft.declaration, range.end.0)?,
+                    )
+                });
+            ui.horizontal_wrapped(|ui| {
+                let button =
+                    ui.add_enabled(selection.is_some(), egui::Button::new("Make argument"));
                 #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
-                crate::desktop_test::observe("tex_refactor.name", &name);
+                crate::desktop_test::observe("tex_refactor.argument", &button);
+                if button.clicked()
+                    && let Some(selection) = selection
+                {
+                    match crate::tex::refactor::make_argument(&draft.declaration, selection) {
+                        Ok(declaration) => {
+                            draft.declaration = declaration;
+                            draft.error = None;
+                            output.state.cursor.set_char_range(None);
+                            output.state.store(ui.ctx(), definition.id);
+                            definition.request_focus();
+                        }
+                        Err(error) => draft.error = Some(error),
+                    }
+                }
+                ui.weak("Select text in the command body to make it an argument.");
             });
             if let Some(error) = &draft.error {
                 ui.colored_label(ui.visuals().error_fg_color, error);
@@ -929,13 +1114,13 @@ mod tests {
         let State::Naming(draft) = &mut app.tex_refactor else {
             panic!()
         };
-        draft.name = "bad_name".into();
+        draft.declaration = draft.declaration.replace(EXTRACTION_NAME, "bad_name");
         app.preview_tex_extraction();
         let State::Naming(draft) = &mut app.tex_refactor else {
             panic!()
         };
         assert!(draft.error.is_some());
-        assert_eq!(draft.name, "bad_name");
+        assert!(draft.declaration.contains(r"\bad_name"));
         assert_eq!(app.document().source(), SOURCE);
     }
 
@@ -979,6 +1164,43 @@ mod tests {
         }
         app.execute_app_command(AppCommand::CloseTab, &context, None);
         assert_eq!(app.tex_refactor.phase(), "closed");
+        assert_eq!(app.document().source(), SOURCE);
+    }
+
+    #[test]
+    fn native_edit_commands_target_the_declaration_and_retire_with_it() {
+        let root = tempfile::tempdir().unwrap();
+        let context = egui::Context::default();
+        let (mut app, target) = fixture(&context, root.path());
+        app.begin_tex_refactor(extraction_target(target), Operation::Extract, &context);
+        let child = scoped_child_viewport_id(&context, SALT);
+        app.route_tex_refactor_edit_command(AppCommand::Cut, &context, context.viewport_id());
+        app.route_tex_refactor_edit_command(AppCommand::SelectAll, &context, child);
+        app.route_tex_refactor_edit_command(AppCommand::Undo, &context, child);
+        app.route_tex_refactor_edit_command(AppCommand::Paste, &context, child);
+        let State::Naming(draft) = &app.tex_refactor else {
+            panic!()
+        };
+        assert!(matches!(
+            draft.edit_events.as_slice(),
+            [
+                egui::Event::Key {
+                    key: egui::Key::A,
+                    ..
+                },
+                egui::Event::Key {
+                    key: egui::Key::Z,
+                    ..
+                }
+            ]
+        ));
+        assert_eq!(app.pending_widget_paste.unwrap().viewport, child);
+        assert_eq!(app.document().source(), SOURCE);
+
+        app.close_tex_refactor(&context);
+        assert!(app.pending_widget_paste.is_none());
+        app.route_tex_refactor_edit_command(AppCommand::Paste, &context, child);
+        assert!(app.pending_widget_paste.is_none());
         assert_eq!(app.document().source(), SOURCE);
     }
 
@@ -1532,7 +1754,7 @@ An already labeled theorem.
                         let State::Naming(draft) = &mut harness.state_mut().0.tex_refactor else {
                             panic!()
                         };
-                        draft.name = "energy".into();
+                        draft.declaration = draft.declaration.replace(EXTRACTION_NAME, "energy");
                         harness.get_by_label("Preview").click();
                         harness.run_steps(3);
                     }

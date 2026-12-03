@@ -1587,6 +1587,8 @@ impl EditorApp {
         let has_selection = self.selected_editor_chars(context).is_some();
         let can_format = self.can_format_document();
         let can_export_pdf = self.source_preview_available();
+        let can_refactor_tex_file =
+            matches!(popup, AppPopup::File { .. }) && self.tex_file_refactor_available();
         let can_sync_preview = (self.document().kind().is_typst()
             && self.interactive_preview_active())
             || (self.document().kind() == DocumentKind::Tex
@@ -1623,6 +1625,7 @@ impl EditorApp {
         let mut palette_paste_admitted = false;
         let mut explicit_palette_cancel = false;
         let mut explicit_quick_fix_cancel = false;
+        let mut quick_fix_choice = None;
         let popup_title = if is_palette {
             "tiptoptyp Command Palette"
         } else if quick_fix_panel.is_some() {
@@ -1738,25 +1741,8 @@ impl EditorApp {
                                         None => {}
                                     }
                                 }
-                                AppPopup::TexQuickFix { panel, model, .. } => {
-                                    let selected = tex_quick_fix::show(ui, model, &shortcuts);
-                                    if !close {
-                                        match selected {
-                                            Some(tex_quick_fix::Choice::Dismiss) => {
-                                                close = true;
-                                                explicit_quick_fix_cancel = true;
-                                            }
-                                            Some(choice) => {
-                                                action = model.admit(choice).map(|action| {
-                                                    AppPopupAction::TexQuickFix {
-                                                        panel: *panel,
-                                                        action,
-                                                    }
-                                                });
-                                            }
-                                            None => {}
-                                        }
-                                    }
+                                AppPopup::TexQuickFix { model, .. } => {
+                                    quick_fix_choice = tex_quick_fix::show(ui, model, &shortcuts);
                                 }
                                 AppPopup::File { .. }
                                 | AppPopup::Edit { .. }
@@ -1784,6 +1770,7 @@ impl EditorApp {
                                         ui,
                                         can_export_pdf,
                                         rename_path.as_deref(),
+                                        can_refactor_tex_file,
                                         &shortcuts,
                                         &mut action,
                                     );
@@ -1891,11 +1878,38 @@ impl EditorApp {
         });
         self.app_popup_focus = popup_focus;
 
+        if !close
+            && let Some(choice) = quick_fix_choice
+            && let AppPopup::TexQuickFix { panel, model, .. } = &mut popup
+        {
+            match model.choose(choice) {
+                tex_quick_fix::Outcome::Dismiss => {
+                    close = true;
+                    explicit_quick_fix_cancel = true;
+                }
+                tex_quick_fix::Outcome::Apply(choice) => {
+                    action = Some(AppPopupAction::TexQuickFix {
+                        panel: *panel,
+                        action: choice,
+                    });
+                }
+                tex_quick_fix::Outcome::PageChanged => context.request_repaint_of(palette_viewport),
+                tex_quick_fix::Outcome::Stay => {}
+            }
+        }
+
         if palette_paste_admitted {
             self.pending_widget_paste = None;
         }
         if palette_paste_requested && !close && action.is_none() {
             self.request_widget_paste(context, palette_viewport);
+        }
+        if let Some(AppPopupAction::Command(command)) = action.as_ref()
+            && let Some(operation) = tex_refactor::Operation::for_file_command(*command)
+        {
+            action = self.tex_file_refactor_target(context).map(|target| {
+                AppPopupAction::Editor(EditorMenuAction::Refactor(target, operation))
+            });
         }
         let action_selected = action.is_some();
         if close || action_selected {
