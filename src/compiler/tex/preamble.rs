@@ -129,7 +129,11 @@ fn prefix(source: &str) -> Option<&str> {
                     .is_none_or(|options| options.split(',').all(bibliography_option))
                     .then_some(&source[..end]);
             }
-            if options.is_some()
+            if name == "geometry" {
+                if !options.is_none_or(|options| options.split(',').all(absolute_margin)) {
+                    return None;
+                }
+            } else if options.is_some()
                 || !name
                     .split(',')
                     .all(|name| matches!(name.trim(), "amsmath" | "amssymb" | "amsthm"))
@@ -139,6 +143,24 @@ fn prefix(source: &str) -> Option<&str> {
         }
     }
     None
+}
+
+fn absolute_margin(option: &str) -> bool {
+    let Some((key, length)) = option.split_once('=') else {
+        return false;
+    };
+    // Physical lengths are independent of the temporary classic font used
+    // while creating the format. Relative lengths and computed values have
+    // to be evaluated in the normal document context.
+    matches!(key.trim(), "margin" | "left" | "right" | "top" | "bottom")
+        && ["mm", "cm", "in", "pt", "bp"]
+            .into_iter()
+            .find_map(|unit| length.trim().strip_suffix(unit))
+            .is_some_and(|value| {
+                value.len() <= 12
+                    && value.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+                    && value.parse::<f64>().is_ok()
+            })
 }
 
 fn declaration<'a>(line: &'a str, command: &str) -> Option<(Option<&'a str>, &'a str)> {
@@ -499,6 +521,7 @@ mod tests {
             "% !BIB program = biber\r\n",
             "\r\n",
             "\\documentclass[11pt,oneside]{article}% explanation\r\n",
+            "\\usepackage[margin=1in,left=3.2cm]{geometry}\r\n",
             "\\usepackage{amsmath,amssymb}\r\n",
             "\\usepackage[backend=biber,style=alphabetic]{biblatex}\r\n",
         );
@@ -508,6 +531,9 @@ mod tests {
             source.replace("{article}", "{local}"),
             source.replace("style=alphabetic", "style=my-style"),
             source.replace("{amsmath,amssymb}", "{amsmath,fontspec}"),
+            source.replace("margin=1in", "margin=2em"),
+            source.replace("margin=1in", "margin=\\textwidth"),
+            source.replace("margin=1in", "driver=xetex"),
             source.replace(
                 "\\usepackage[backend",
                 "\\input{config}\n\\usepackage[backend",
@@ -533,6 +559,7 @@ mod tests {
             "article.cls",
             "logreq.def",
             "biblatex.bbx",
+            "geometry.cfg",
         ] {
             let override_path = root.path().join(filename);
             fs::write(&override_path, "project-owned input").unwrap();

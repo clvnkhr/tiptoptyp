@@ -156,7 +156,7 @@ fn new_unsaved_source_after_a_non_buildable_launch_becomes_the_preview() {
         assert_ne!(source, original);
         assert_eq!(
             app.preview_document_source(),
-            Ok(String::new()),
+            Ok("".into()),
             "{extension}: an unsaved preview must use its in-memory buffer"
         );
         assert_eq!(app.tabs.preview_id(), Some(source));
@@ -166,7 +166,10 @@ fn new_unsaved_source_after_a_non_buildable_launch_becomes_the_preview() {
             text.push_str("= Unsaved source\n")
         });
         app.mark_edited();
-        assert_eq!(app.preview_document_source().unwrap(), "= Unsaved source\n");
+        assert_eq!(
+            app.preview_document_source().unwrap().as_ref(),
+            "= Unsaved source\n"
+        );
         assert!(app.source_preview_available());
         assert!(app.compile_deadline.is_some());
         assert_eq!(
@@ -252,7 +255,7 @@ fn a_tex_tab_can_be_edited_beside_a_designated_typst_preview() {
     );
     assert_eq!(app.preview_document_kind(), DocumentKind::Typst);
     assert_eq!(app.compile_button_label(), "Typst");
-    assert_eq!(app.preview_document_source().unwrap(), "first");
+    assert_eq!(app.preview_document_source().unwrap().as_ref(), "first");
     assert!(app.source_preview_available());
     app.document_mut()
         .edit(CCursorRange::default(), |text| text.push('!'));
@@ -261,7 +264,7 @@ fn a_tex_tab_can_be_edited_beside_a_designated_typst_preview() {
         app.compile_deadline.is_none(),
         "editing TeX must not rebuild an unrelated Typst entry"
     );
-    assert_eq!(app.preview_document_source().unwrap(), "first");
+    assert_eq!(app.preview_document_source().unwrap().as_ref(), "first");
     assert!(crate::tinymist_sync::collect(app.document(), &root.path().join("paper.tex")).is_err());
     app.select_preview_tab(tex, &context);
     assert_eq!(app.tabs.preview_id(), Some(tex));
@@ -481,7 +484,7 @@ fn new_tabs_preserve_the_designated_preview_identity() {
         "tab order or identity changed"
     );
     assert_eq!(app.document_for_tab(second).unwrap().source(), "second");
-    assert_eq!(app.preview_document_source().unwrap(), "second");
+    assert_eq!(app.preview_document_source().unwrap().as_ref(), "second");
     assert_ne!(app.tabs.active_id(), app.tabs.preview_id());
 }
 
@@ -552,7 +555,7 @@ fn new_tab_does_not_restart_or_schedule_the_pinned_preview() {
         PreviewStatus::Ready(Duration::from_millis(123))
     );
     assert!(app.compile_deadline.is_none());
-    assert_eq!(app.preview_document_source().unwrap(), "first");
+    assert_eq!(app.preview_document_source().unwrap().as_ref(), "first");
     assert!(
         app.tinymist_document_path().is_file(),
         "new unsaved tab retains a real LSP backing"
@@ -1122,7 +1125,10 @@ fn tabs_preserve_unsaved_sources_undo_cursor_and_first_preview() {
         None,
     );
     assert_eq!(app.tabs.len(), 2);
-    assert_eq!(app.preview_document_source().unwrap(), "first edited");
+    assert_eq!(
+        app.preview_document_source().unwrap().as_ref(),
+        "first edited"
+    );
     let second = app.tabs.active_id().unwrap();
     app.activate_tab(first, &context);
     assert_eq!(app.document().source(), "first edited");
@@ -1145,7 +1151,7 @@ fn tabs_preserve_unsaved_sources_undo_cursor_and_first_preview() {
     assert_eq!(app.document().source(), "second");
     app.select_preview_tab(second, &context);
     app.activate_tab(first, &context);
-    assert_eq!(app.preview_document_source().unwrap(), "second");
+    assert_eq!(app.preview_document_source().unwrap().as_ref(), "second");
     assert!(!app.current_is_preview_document());
 }
 
@@ -1301,7 +1307,7 @@ fn closing_preview_tab_reselects_first_survivor_and_preserves_dirty_sibling() {
     assert_eq!(app.tabs.preview_id(), app.tabs.active_id());
     assert_eq!(app.document().source(), "second!");
     assert!(app.is_dirty());
-    assert_eq!(app.preview_document_source().unwrap(), "second!");
+    assert_eq!(app.preview_document_source().unwrap().as_ref(), "second!");
 }
 
 #[test]

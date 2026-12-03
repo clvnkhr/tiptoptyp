@@ -5,7 +5,8 @@ use crate::process::OwnedChild;
 use quick_xml::{Reader, events::Event, name::QName};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs, io,
+    fs::{self, File},
+    io::{self, Read},
     path::Path,
     process::{Command, Stdio},
     rc::Rc,
@@ -13,6 +14,8 @@ use std::{
 };
 
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_PROBE_BYTES: usize = 16 * 1024;
+const MAX_PROBE_PER_FILE: usize = 4 * 1024;
 const LOOKUP_LIMIT: Duration = Duration::from_secs(2);
 const CONFIG_LOOKUP: &str = include_str!("biber-config-probe.sh");
 
@@ -233,6 +236,37 @@ impl Job {
 }
 
 impl Output {
+    /// Reject a speculative pass when a known local input already differs.
+    /// An unseen file is inconclusive: Tectonic can resolve input elsewhere.
+    /// Only the launcher can admit reuse using the generated control file and
+    /// the files Tectonic actually handed to Biber.
+    pub(super) fn has_changed_source(&self, source_dir: &Path) -> bool {
+        let mut remaining = MAX_PROBE_BYTES;
+        let mut scratch = [0; MAX_PROBE_PER_FILE];
+        self.data.iter().any(|(name, previous)| {
+            let path = source_dir.join(name);
+            let Ok(metadata) = path.metadata() else {
+                return false;
+            };
+            if !metadata.is_file() {
+                return false;
+            }
+            if metadata.len() != previous.len() as u64 {
+                return true;
+            }
+            let size = previous.len().min(scratch.len()).min(remaining);
+            if size == 0 {
+                return false;
+            }
+            remaining -= size;
+            let current = &mut scratch[..size];
+            File::open(path)
+                .and_then(|mut file| file.read_exact(current))
+                .is_ok()
+                && current != &previous[..size]
+        })
+    }
+
     fn read(path: &Path) -> Option<Self> {
         let mut remaining = MAX_BYTES;
         let control = read_bounded(&path.join("control"), &mut remaining)?;
@@ -352,6 +386,58 @@ mod tests {
     use super::*;
 
     const LOCAL: &str = r#"<bcf:datasource type="file" datatype="bibtex" glob="false">library.bib</bcf:datasource>"#;
+
+    #[test]
+    fn known_local_bibliography_edits_reject_speculation_without_certifying_reuse() {
+        let root = tempfile::tempdir().unwrap();
+        let library = root.path().join("library.bib");
+        let output = Output {
+            control: LOCAL.as_bytes().to_vec(),
+            data: BTreeMap::from([("library.bib".to_owned(), b"a title\n".to_vec())]),
+            bibliography: Vec::new(),
+            log: Vec::new(),
+        };
+        assert!(!output.has_changed_source(root.path()));
+        fs::write(&library, "a title\n").unwrap();
+        fs::write(root.path().join("unrelated.bib"), "ignored").unwrap();
+        assert!(!output.has_changed_source(root.path()));
+        for change in ["a Title\n", "a different title\n"] {
+            fs::write(&library, change).unwrap();
+            assert!(output.has_changed_source(root.path()));
+        }
+        fs::remove_file(&library).unwrap();
+        fs::create_dir(&library).unwrap();
+        assert!(!output.has_changed_source(root.path()));
+    }
+
+    #[test]
+    fn bibliography_admission_probe_has_a_per_file_and_aggregate_byte_budget() {
+        let root = tempfile::tempdir().unwrap();
+        let previous = vec![b'a'; MAX_PROBE_PER_FILE + 1];
+        let mut output = Output {
+            control: Vec::new(),
+            data: BTreeMap::new(),
+            bibliography: Vec::new(),
+            log: Vec::new(),
+        };
+        for index in 0..MAX_PROBE_BYTES / MAX_PROBE_PER_FILE {
+            let name = format!("{index}.bib");
+            let mut changed_tail = previous.clone();
+            changed_tail[MAX_PROBE_PER_FILE] = b'b';
+            fs::write(root.path().join(&name), changed_tail).unwrap();
+            output.data.insert(name, previous.clone());
+        }
+        let last = root.path().join("z.bib");
+        let mut changed_prefix = previous.clone();
+        changed_prefix[0] = b'b';
+        fs::write(&last, &changed_prefix).unwrap();
+        output.data.insert("z.bib".to_owned(), previous.clone());
+        // The replay launcher will still see all the bytes in these files.
+        assert!(!output.has_changed_source(root.path()));
+        changed_prefix.push(b'c');
+        fs::write(last, changed_prefix).unwrap();
+        assert!(output.has_changed_source(root.path()));
+    }
 
     #[test]
     fn bibliography_replay_requires_literal_local_bibtex_data() {

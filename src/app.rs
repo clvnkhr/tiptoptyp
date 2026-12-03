@@ -2744,7 +2744,16 @@ impl EditorApp {
         }
     }
 
-    fn preview_document_source(&self) -> Result<String, String> {
+    fn preview_document_source(&self) -> Result<Arc<str>, String> {
+        let capture = |document: &DocumentSession| {
+            if document.config().is_none() {
+                return Ok(document.snapshot().shared_source());
+            }
+            document
+                .canonical_snapshot()
+                .map(|snapshot| Arc::from(snapshot.source()))
+                .map_err(|error| error.to_string())
+        };
         if self.tabs.uses_designated_preview()
             && let Some(document) = self.tab_preview_document().filter(|document| {
                 LanguageSupport::for_document(document.kind())
@@ -2752,19 +2761,14 @@ impl EditorApp {
                     .is_some()
             })
         {
-            if document.config().is_none() {
-                return Ok(document.source().clone());
-            }
-            return document
-                .canonical_snapshot()
-                .map(|snapshot| snapshot.source().to_owned())
-                .map_err(|e| e.to_string());
+            return capture(document);
         }
         let path = self.preview_document_path();
         if self.current_is_preview_document() {
-            return self.canonical_document_source();
+            return capture(self.document());
         }
         fs::read_to_string(&path)
+            .map(Arc::from)
             .map_err(|error| format!("Could not read preview entry {}: {error}", path.display()))
     }
 
@@ -6597,7 +6601,7 @@ impl EditorApp {
                 } else {
                     self.preview_document_source().and_then(|source| {
                         let path = self.preview_document_path();
-                        TextDocument::from_path(&path, version, source)
+                        TextDocument::from_path(&path, version, source.as_ref())
                             .map_err(|error| error.to_string())
                     })
                 };
@@ -6618,7 +6622,7 @@ impl EditorApp {
                 } else {
                     let path = self.preview_document_path();
                     match self.preview_document_source().and_then(|source| {
-                        TextDocument::from_path(&path, version, source)
+                        TextDocument::from_path(&path, version, source.as_ref())
                             .map_err(|error| error.to_string())
                     }) {
                         Ok(document) => document,
@@ -12007,7 +12011,9 @@ fn show_centered_preview_message(ui: &mut egui::Ui, message: &str, spinning: boo
     );
     let (spinner_rect, text_rect) = preview_message_rects(rect, text.size(), spinner_size, gap);
     if spinning {
-        ui.put(spinner_rect, egui::Spinner::new().size(spinner_size));
+        ui.put(spinner_rect, |ui: &mut egui::Ui| {
+            icons::compile_spinner(ui, spinner_size)
+        });
     }
     ui.put(text_rect, egui::Label::new(text));
 }

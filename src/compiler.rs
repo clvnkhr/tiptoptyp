@@ -42,7 +42,7 @@ impl EngineConfig {
 #[derive(Debug, Clone)]
 pub(crate) struct CompileInput {
     pub(crate) language: TypesettingLanguage,
-    pub(crate) source: String,
+    pub(crate) source: Arc<str>,
     pub(crate) source_dir: PathBuf,
     pub(crate) project_root: PathBuf,
     pub(crate) display_name: String,
@@ -625,7 +625,7 @@ mod tests {
                 revision: 19,
                 input: CompileInput {
                     language: TypesettingLanguage::Tex,
-                    source: "\\documentclass{article}".to_owned(),
+                    source: "\\documentclass{article}".into(),
                     source_dir: project.path().join("missing"),
                     project_root: project.path().to_owned(),
                     display_name: "paper.tex".to_owned(),
@@ -740,7 +740,7 @@ mod tests {
                             input: CompileInput {
                                 language: TypesettingLanguage::Typst,
 
-                                source: String::new(),
+                                source: "".into(),
                                 // Resolve fails deterministically before starting a process.
                                 source_dir: project.path().join("missing"),
                                 project_root: project.path().to_path_buf(),
@@ -811,7 +811,7 @@ mod tests {
             input: CompileInput {
                 language: TypesettingLanguage::Typst,
 
-                source: source.to_owned(),
+                source: source.into(),
                 source_dir: root.path().to_path_buf(),
                 project_root: root.path().to_path_buf(),
                 display_name: "integration.typ".to_owned(),

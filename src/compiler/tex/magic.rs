@@ -14,6 +14,7 @@ use std::{
     fs,
     io::Read,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use directives::{MAX_ROOT_SOURCE_BYTES, MAX_ROOT_TOTAL_BYTES};
@@ -23,7 +24,7 @@ const MAX_OVERLAYS: usize = 128;
 pub(crate) struct MagicContext {
     pub(crate) settings: TexSettings,
     pub(crate) tools: TexTools,
-    pub(crate) overlays: Vec<(PathBuf, String)>,
+    pub(crate) overlays: Vec<(PathBuf, Arc<str>)>,
 }
 
 pub(super) struct Prepared<'a> {
@@ -147,8 +148,8 @@ pub(super) fn prepare<'a>(
             );
         }
         if overlays
-            .insert(path, source)
-            .is_some_and(|previous| previous != source)
+            .insert(path, source.as_ref())
+            .is_some_and(|previous| previous != source.as_ref())
         {
             return Err("Two open TeX buffers disagree about the same file. Keep one version before building.".into());
         }
@@ -184,12 +185,12 @@ pub(super) fn prepare<'a>(
         }
     }
     if redirected {
-        mirrored.push((initial.clone(), request.input.source.as_str()));
+        mirrored.push((initial.clone(), request.input.source.as_ref()));
     }
     mirrored.sort_by(|left, right| left.0.cmp(&right.0));
     let prepared_request = if redirected {
         let mut next = request.clone();
-        next.input.source = resolved.source.into_owned();
+        next.input.source = Arc::from(resolved.source);
         next.input.source_dir = entry
             .parent()
             .ok_or("The TeX root has no parent folder")?

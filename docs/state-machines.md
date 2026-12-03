@@ -506,7 +506,10 @@ fresh output directory with the original request and deadline. A project-owned
 file at a seed path bypasses staging.
 
 When both kinds of retained output exist, `VerifyingBibliography` tries one TeX
-pass. It admits the PDF only after the launcher confirms Biber reuse and the
+pass. A bounded probe that finds changed local bibliography bytes sends the
+request directly to `Converging`. The replay launcher still owns the exact
+generated control file and resolved data check. `VerifyingBibliography` admits
+the PDF only after the launcher confirms Biber reuse and the
 complete generated auxiliary state matches the prior build. A changed or
 unverified Biber input sends the request through the normal build before
 starting Biber. When an eligible preamble has been compiled, this pass uses

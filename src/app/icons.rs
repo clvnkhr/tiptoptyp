@@ -2,6 +2,9 @@
 use super::tooltips::native_hover_text;
 use crate::theme::METRICS;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
+use std::time::Duration;
+
+const COMPILE_ANIMATION_INTERVAL: Duration = Duration::from_millis(33);
 
 // One registry drives both the exhaustive painter and the visual audit sheet.
 macro_rules! ui_icons {
@@ -219,8 +222,7 @@ pub(crate) fn toolbar_button(
         };
         paint_compile_icon(ui.painter(), rect, color, angle, compiling);
         if compiling && ui.is_rect_visible(response.rect) {
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(33));
+            ui.ctx().request_repaint_after(COMPILE_ANIMATION_INTERVAL);
         }
     } else {
         paint_ui_icon(ui.painter(), rect, icon, color);
@@ -236,6 +238,77 @@ pub(crate) fn toolbar_button(
         );
     }
     response
+}
+
+pub(crate) fn compile_spinner(ui: &mut egui::Ui, size: f32) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::new(egui::WidgetType::ProgressIndicator));
+    if ui.is_rect_visible(rect) {
+        // The centered spinner and toolbar gear share one repaint cadence.
+        // Compiler completions still wake the viewport as soon as they arrive.
+        ui.ctx().request_repaint_after(COMPILE_ANIMATION_INTERVAL);
+        let radius = rect.height().min(rect.width()) * 0.5 - 2.0;
+        let segments = (radius.round() as u32).clamp(8, 128);
+        let time = ui.input(|input| input.time);
+        let start = time * std::f64::consts::TAU;
+        let end = start + 240.0_f64.to_radians() * time.sin();
+        let points = (0..segments)
+            .map(|index| {
+                let angle = egui::lerp(start..=end, f64::from(index) / f64::from(segments));
+                let (sin, cos) = angle.sin_cos();
+                rect.center() + radius * egui::vec2(cos as f32, sin as f32)
+            })
+            .collect();
+        let stroke = Stroke::new(3.0, ui.visuals().strong_text_color());
+        ui.painter().add(egui::Shape::line(points, stroke));
+    }
+    response
+}
+
+#[cfg(test)]
+#[test]
+fn compile_spinner_retains_its_paint_and_bounds_repaints_to_visible_progress() {
+    let before = egui::Context::default();
+    let after = egui::Context::default();
+    let frame = |context: &egui::Context, previous: bool, visible: bool| {
+        let output = context.run_ui(
+            egui::RawInput {
+                time: Some(1.25),
+                predicted_dt: 0.0,
+                ..Default::default()
+            },
+            |ui| {
+                if !visible {
+                    ui.set_clip_rect(Rect::NOTHING);
+                }
+                if previous {
+                    ui.add(egui::Spinner::new().size(20.0));
+                } else {
+                    compile_spinner(ui, 20.0);
+                }
+            },
+        );
+        let delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+        let path = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Path(path) => Some(path.clone()),
+            _ => None,
+        });
+        output.drop_without_applying_deltas();
+        (delay, path)
+    };
+    for _ in 0..3 {
+        frame(&before, true, true);
+        frame(&after, false, true);
+    }
+    let (before_delay, before_path) = frame(&before, true, true);
+    let (after_delay, after_path) = frame(&after, false, true);
+    assert_eq!(before_delay, Duration::ZERO);
+    assert_eq!(after_delay, COMPILE_ANIMATION_INTERVAL);
+    assert!(after_path.is_some());
+    assert_eq!(after_path, before_path);
+    let (hidden_delay, hidden_path) = frame(&after, false, false);
+    assert_eq!(hidden_delay, Duration::MAX);
+    assert!(hidden_path.is_none());
 }
 
 /// Round a contour as one path, so joins never depend on independently

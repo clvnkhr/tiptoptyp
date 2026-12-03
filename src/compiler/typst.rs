@@ -709,7 +709,7 @@ mod tests {
             revision: 7,
             input: CompileInput {
                 language: TypesettingLanguage::Typst,
-                source: "= Test".to_owned(),
+                source: "= Test".into(),
                 source_dir: root.path().to_owned(),
                 project_root: root.path().to_owned(),
                 display_name: "paper.typ".to_owned(),
@@ -797,7 +797,7 @@ mod tests {
         std::fs::create_dir(&source).unwrap();
         let request = CompileInput {
             language: TypesettingLanguage::Typst,
-            source: String::new(),
+            source: "".into(),
             source_dir: source,
             project_root: root.path().to_path_buf(),
             display_name: "main.typ".to_owned(),
@@ -821,7 +821,7 @@ mod tests {
         let outside = tempfile::tempdir().unwrap();
         let request = CompileInput {
             language: TypesettingLanguage::Typst,
-            source: String::new(),
+            source: "".into(),
             source_dir: project.path().to_path_buf(),
             project_root: project.path().to_path_buf(),
             display_name: "main.typ".to_owned(),
@@ -851,7 +851,7 @@ mod tests {
         std::os::unix::fs::symlink(&source, &alias).unwrap();
         let request = CompileInput {
             language: TypesettingLanguage::Typst,
-            source: String::new(),
+            source: "".into(),
             source_dir: source.clone(),
             project_root: project.path().into(),
             display_name: "main.typ".into(),
@@ -890,7 +890,7 @@ mod tests {
         symlink(&source, &alias).unwrap();
         let mut request = CompileInput {
             language: TypesettingLanguage::Typst,
-            source: String::new(),
+            source: "".into(),
             source_dir: source.canonicalize().unwrap(),
             project_root: project.path().canonicalize().unwrap(),
             display_name: "main.typ".to_owned(),

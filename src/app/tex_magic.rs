@@ -141,12 +141,17 @@ impl EditorApp {
             && self.tex_magic.local == Some((self.document().key(), true))
     }
 
-    pub(super) fn tex_magic_overlays(&self) -> Vec<(PathBuf, String)> {
+    pub(super) fn tex_magic_overlays(&self) -> Vec<(PathBuf, Arc<str>)> {
         (0..self.tabs.len())
             .filter_map(|index| self.tabs.id_at(index))
             .filter_map(|id| self.document_for_tab(id))
             .filter(|document| document.kind() == DocumentKind::Tex && document.is_dirty())
-            .filter_map(|document| Some((document.path().clone()?, document.source().clone())))
+            .filter_map(|document| {
+                Some((
+                    document.path().clone()?,
+                    document.snapshot().shared_source(),
+                ))
+            })
             .collect()
     }
 
@@ -274,6 +279,33 @@ mod tests {
         assert!(app.reject_stale_tex_dependencies());
         assert!(app.preview.content.artifact_key().is_none());
         assert!(app.compile_deadline.is_some());
+    }
+
+    #[test]
+    fn compiler_handoff_borrows_exact_immutable_entry_and_overlay_snapshots() {
+        let context = egui::Context::default();
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = root_and_pinned_chapter(&context, directory.path());
+        let pinned = app
+            .tab_preview_document()
+            .unwrap()
+            .snapshot()
+            .shared_source();
+        let entry = app.preview_document_source().unwrap();
+        assert!(Arc::ptr_eq(&entry, &pinned));
+
+        app.document_mut()
+            .edit(CCursorRange::default(), |text| text.push('!'));
+        let root_source = app.document().snapshot().shared_source();
+        let overlays = app.tex_magic_overlays();
+        assert_eq!(overlays.len(), 1);
+        assert!(Arc::ptr_eq(&overlays[0].1, &root_source));
+
+        app.document_mut()
+            .edit(CCursorRange::default(), |text| text.push('?'));
+        assert_eq!(overlays[0].1.as_ref(), "Root document!");
+        assert_eq!(app.tex_magic_overlays()[0].1.as_ref(), "Root document!?");
+        assert_eq!(entry.as_ref(), "% !TeX root = main.tex\nChapter");
     }
 
     #[test]

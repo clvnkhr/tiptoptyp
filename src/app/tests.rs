@@ -9176,7 +9176,7 @@ fn projected_application_save_autosave_and_backing_source_use_canonical_bytes() 
     assert!(displayed.contains("$\\alpha+😀$"));
     assert!(canonical.contains("#mi(`\\alpha+😀`)"));
     assert!(canonical.contains("#mi(\"\\\\beta\")"));
-    assert_eq!(app.preview_document_source().unwrap(), canonical);
+    assert_eq!(app.preview_document_source().unwrap().as_ref(), canonical);
     let path = directory.path().join("saved.typ");
     assert!(app.save_to(path.clone(), &context));
     app.finish_save_for_test(&context);

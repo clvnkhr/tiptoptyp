@@ -82,7 +82,7 @@ struct Session {
     pdf: PathBuf,
     revision: u64,
     root: PathBuf,
-    source: String,
+    source: Arc<str>,
     started: Instant,
     command: Command,
     execution: Execution,
@@ -781,12 +781,22 @@ impl Session {
                 }
             }
         }
+        let source_dir = mirror.path().parent().unwrap();
+        let previous_bibliography = retained
+            .as_ref()
+            .and_then(|previous| previous.biber_output.as_ref());
         let pass = retained
             .as_ref()
             .and_then(|previous| {
                 let files = previous.auxiliary.as_ref()?;
-                let staged = files.stage(mirror.path().parent().unwrap()).ok()?;
-                Some(match previous.biber_output {
+                // A known change rules out the speculative pass. The
+                // converging build still checks its exact fresh inputs.
+                if previous_bibliography.is_some_and(|output| output.has_changed_source(source_dir))
+                {
+                    return None;
+                }
+                let staged = files.stage(source_dir).ok()?;
+                Some(match previous_bibliography {
                     Some(_) => TectonicPass::VerifyingBibliography {
                         staged,
                         expected: files.clone(),
@@ -799,9 +809,7 @@ impl Session {
         let biber_launch = BiberLaunch {
             program: biber.as_ref(),
             runtime: biber_cache.path(),
-            output: retained
-                .as_ref()
-                .and_then(|memo| memo.biber_output.as_ref()),
+            output: previous_bibliography,
             preamble: retained.as_ref().and_then(|memo| memo.preamble.as_ref()),
         };
         let (command, child, execution) =
@@ -2335,46 +2343,59 @@ fi
         }));
         let mut backend = Backend::new();
         let verification_pdf = root.path().join("verification.pdf");
-        let build = |backend: &mut Backend, source, bibliography_reused, replayed_preamble| {
-            backend
-                .submit(&system_request(root.path(), &options, source), &options)
-                .unwrap();
-            let (pdf, report, synctex) =
-                finish_event(backend).unwrap_or_else(|report| panic!("{report:?}"));
-            assert_eq!(
-                report
-                    .raw
-                    .contains("Reused output from identical bibliography inputs"),
-                bibliography_reused,
-                "{report:?}"
-            );
-            assert_eq!(
-                report.raw.contains("Restored the compiled LaTeX preamble"),
-                replayed_preamble,
-                "{report:?}"
-            );
-            assert!(report.raw.to_ascii_lowercase().contains("biber"));
-            assert!(report.diagnostics.is_empty(), "{report:?}");
-            fs::write(&verification_pdf, &pdf).unwrap();
-            let extract = |arguments: &[&str]| {
-                let text = Command::new("pdftotext")
-                    .args(arguments)
-                    .arg(&verification_pdf)
-                    .arg("-")
-                    .output()
+        let build =
+            |backend: &mut Backend, source, speculative, bibliography_reused, replayed_preamble| {
+                backend
+                    .submit(&system_request(root.path(), &options, source), &options)
                     .unwrap();
-                assert!(text.status.success());
-                String::from_utf8(text.stdout).unwrap()
+                assert_eq!(
+                    matches!(
+                        &backend.session().unwrap().execution,
+                        Execution::Tectonic(attempt)
+                            if matches!(attempt.pass, TectonicPass::VerifyingBibliography { .. })
+                    ),
+                    speculative
+                );
+                let (pdf, report, synctex) =
+                    finish_event(backend).unwrap_or_else(|report| panic!("{report:?}"));
+                assert_eq!(
+                    report
+                        .raw
+                        .contains("Reused output from identical bibliography inputs"),
+                    bibliography_reused,
+                    "{report:?}"
+                );
+                assert_eq!(
+                    report.raw.contains("Restored the compiled LaTeX preamble"),
+                    replayed_preamble,
+                    "{report:?}"
+                );
+                assert!(report.raw.to_ascii_lowercase().contains("biber"));
+                assert!(report.diagnostics.is_empty(), "{report:?}");
+                fs::write(&verification_pdf, &pdf).unwrap();
+                let extract = |arguments: &[&str]| {
+                    let text = Command::new("pdftotext")
+                        .args(arguments)
+                        .arg(&verification_pdf)
+                        .arg("-")
+                        .output()
+                        .unwrap();
+                    assert!(text.status.success());
+                    String::from_utf8(text.stdout).unwrap()
+                };
+                (
+                    extract(&[]),
+                    extract(&["-bbox-layout"]),
+                    pdf,
+                    synctex.unwrap(),
+                )
             };
-            (
-                extract(&[]),
-                extract(&["-bbox-layout"]),
-                pdf,
-                synctex.unwrap(),
-            )
-        };
         let references = source
             .replace("% !BIB program = biber", "% verified source header")
+            .replace(
+                "\\usepackage[backend",
+                "\\usepackage[margin=1in]{geometry}\n\\usepackage[backend",
+            )
             .replace(
                 r"\printbibliography",
                 concat!(
@@ -2386,7 +2407,7 @@ fi
                 ),
             );
         let (text, full_layout, full_pdf, full_synctex) =
-            build(&mut backend, &references, false, false);
+            build(&mut backend, &references, false, false, false);
         assert!(
             text.contains("Ada Lovelace")
                 && text.contains("Analytical Engine")
@@ -2403,19 +2424,23 @@ fi
         }
 
         let (reused_text, reused_layout, reused_pdf, reused_synctex) =
-            build(&mut backend, &references, true, true);
+            build(&mut backend, &references, true, true, true);
         assert_eq!(reused_text, text);
         // Compare real PDF page and word geometry, excluding document metadata.
         let (_, full_pages) = full_layout.split_once("<doc>").unwrap();
         let (_, reused_pages) = reused_layout.split_once("<doc>").unwrap();
         assert_eq!(reused_pages, full_pages);
+        let citation_line = references[..references.find("Citation~").unwrap()]
+            .lines()
+            .count()
+            + 1;
         let sync = |artifact: &crate::synctex::Artifact, pdf: &[u8]| {
             crate::synctex::query(
                 artifact,
                 pdf,
                 crate::synctex::Query::Source {
                     path: root.path().join("main.draft.tex"),
-                    line: 6,
+                    line: citation_line,
                     column: 1,
                 },
             )
@@ -2427,23 +2452,24 @@ fi
         );
 
         let prose = references.replace("Citation~", "Reference~");
-        let (text, _, _, _) = build(&mut backend, &prose, true, true);
+        let (text, _, _, _) = build(&mut backend, &prose, true, true, true);
         assert!(
             text.contains("Reference") && text.contains("Ada Lovelace"),
             "{text}"
         );
 
         let numbered = references.replace(r"\section{Start}", r"\section{Earlier}\section{Start}");
-        let (text, _, _, _) = build(&mut backend, &numbered, true, false);
+        let (text, _, _, _) = build(&mut backend, &numbered, true, true, false);
         assert!(text.contains("Section 2."), "{text}");
         assert!(text.contains("Ada Lovelace"), "{text}");
 
-        let updated = entries.replace("Analytical Engine", "A New Bibliography Title");
+        let updated = entries.replace("Analytical Engine", "Numerical Formula");
+        assert_eq!(updated.len(), entries.len());
         fs::write(&library, &updated).unwrap();
-        let (text, _, _, _) = build(&mut backend, &numbered, false, false);
-        assert!(text.contains("A New Bibliography Title"), "{text}");
+        let (text, _, _, _) = build(&mut backend, &numbered, false, false, false);
+        assert!(text.contains("Numerical Formula"), "{text}");
         let cited = numbered.replace(r"\cite{lovelace}", r"\cite{babbage}");
-        let (text, _, _, _) = build(&mut backend, &cited, false, false);
+        let (text, _, _, _) = build(&mut backend, &cited, true, false, false);
         assert!(
             text.contains("Charles Babbage") && !text.contains("Ada Lovelace"),
             "{text}"
@@ -2945,7 +2971,7 @@ LOG
             let project = tempfile::tempdir().unwrap();
             copy_dir(&fixtures.join(name), project.path());
             let entry = entry_point(project.path());
-            let source = fs::read_to_string(&entry).unwrap();
+            let source: Arc<str> = fs::read_to_string(&entry).unwrap().into();
             for (engine, executable) in &engines {
                 let options = TexOptions {
                     magic: None,

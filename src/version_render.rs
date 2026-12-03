@@ -81,7 +81,7 @@ fn render_with_timeout(
         revision: 0,
         input: CompileInput {
             language,
-            source: request.source,
+            source: request.source.into(),
             source_dir,
             project_root: private.project_root().to_owned(),
             display_name,
