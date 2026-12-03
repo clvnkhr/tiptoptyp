@@ -1,5 +1,68 @@
 # Performance workflow
 
+## Iterative TeX and PDFium (3 December 2026)
+
+Tectonic can reuse the compiled preamble for documents with literal
+`geometry` margins before BibLaTeX. A bounded early check skips the
+speculative pass when it finds a known local bibliography change. The
+launcher still checks the generated BCF and actual bibliography inputs before
+reusing any Biber output.
+
+| Tectonic CLI workload | Before median | After median |
+| --- | ---: | ---: |
+| Warm prose edit with Geometry and BibLaTeX | 1,153 ms | 278 ms |
+| Bibliography data changed | 3,373 ms | 3,219 ms |
+
+The warm-prose comparison ran 12 interleaved measured triples after two
+warmups, with a minimal article control at 205 ms. The two bibliography lanes
+replayed Biber output and produced identical word and page geometry, auxiliary
+files and control data. The changed-data comparison ran real Biber and
+confirmed the new bibliography text in the PDF. Both used Tectonic 0.17.0,
+BibLaTeX 3.20 and Biber 2.20. The
+[warm-prose receipt](performance-results/tectonic-geometry-2026-12-03.json) and
+[changed-data receipt](performance-results/tectonic-changed-bibliography-2026-12-03.json)
+retain individual samples and the timing boundaries.
+
+The native replay measured the time from a Quartz keystroke to a resident
+PDFium page for the edited revision. Both builds used the opt-level 1
+development profile, Catppuccin Latte, and a 1400 × 884 viewport on the same
+M2 Max. Each run had two warmup edits and five measured edits.
+
+| Native edit-to-PDF workload | Before median | After median |
+| --- | ---: | ---: |
+| Minimal article | 336 ms | 327 ms |
+| Geometry and BibLaTeX | 1,288 ms | 423 ms |
+
+The bibliography replay launched Biber zero times during the measured edits.
+The [native receipt](performance-results/tectonic-native-iterative-2026-12-03.json)
+includes startup separately, with binary hashes, raw edit samples and the
+inspection boundary.
+
+An open TeX preview submits the immutable revision snapshots already held by
+the editor. The entry and unsaved overlays can share their bytes with the
+compiler without copying each buffer into a new request. The centered compile
+spinner uses the toolbar gear's 33 ms repaint interval while visible. Its
+painted geometry is unchanged, and compiler completion still wakes the view
+immediately.
+
+The PDFium worker renders into the final display image and applies the comfy
+palette in place. Scrolling retains matching page textures when adjacent
+viewports overlap. Pages are eligible for reuse only at the same artifact
+revision, scale and palette.
+
+| PDFium worker workload | Before median | After median |
+| --- | ---: | ---: |
+| Changed dense page, white, 2.50 physical px/pt | 8.07 ms | 6.60 ms |
+| Changed dense page, comfy, 4.29 physical px/pt | 26.04 ms | 20.34 ms |
+| Two visible pages with one resident, 2.50 physical px/pt | 18.77 ms | 7.65 ms |
+| Two visible pages with one resident, 4.29 physical px/pt | 47.95 ms | 18.54 ms |
+
+The optimized worker comparison used real Tectonic PDFs, PDFium 7881 and
+matched output on Apple Silicon macOS 14.6.1. Each workload had four warmups
+and 13 interleaved pairs. The compared output matched pixels, text, links and
+page geometry. The [PDFium receipt](performance-results/pdfium-edit-scroll-2026-12-03.json)
+records the raw samples. Worker timings exclude compilation and GPU presentation.
+
 ## Held Backspace and completion rebasing (3 December 2026)
 
 The source editor handles queued plain Backspace repeats in one layout pass.
@@ -479,6 +542,30 @@ existing `ready` or `summary.json` files are rejected. A non-profiling binary
 rejects the profiling directory instead of silently producing no data.
 An existing `app-state/` directory is also rejected, so earlier preferences
 cannot leak into a new profiling session.
+
+## Fold and Git decoration repaints (3 December 2026)
+
+Fold controls use the resident caret index to find visible headers and
+collapsed markers. An expanded document skips collapsed-marker lookup.
+The Git gutter and scrollbar marks fetch changed line endpoints directly
+from the logical row index, removing the full-document rectangle allocation
+on each frame. Both paths use the laid-out rows for wrapped and folded text.
+
+Matched fold-header projection measured **53.39 µs → 0.93 µs** per query on
+5,000 regions and 15,001 visual rows. The 850 × 500 point clip moved through a
+128,890-byte Typst fixture. Both lanes returned identical source lines and
+rectangles. The standalone probe used the production projection helpers and
+the same cached egui galley on Apple Silicon macOS 14.6.1, with Rust 1.98.1
+at opt-level 1. It measures CPU geometry lookup before painting, input or preview
+rendering. The [measurement receipt](performance-results/visible-fold-controls-2026-12-03.json)
+records the three interleaved rounds and exact build information.
+
+The app-level component replay uses its own parsed fixture with the same
+workload:
+
+```sh
+cargo test --bin tiptoptyp source_decoration_frame_probe -- --ignored --nocapture --test-threads=1
+```
 
 ## Editor action effects CPU probe
 

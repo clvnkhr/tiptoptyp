@@ -1,0 +1,197 @@
+{
+  "baseline_ref": "0b8b312",
+  "tool": "Tectonic 0.17.0",
+  "tool_sha256": "b52b5a730e2b0b33087304f7720f649603953f270a6b1c88bb031e1ae01f7f9c",
+  "os": "14.6.1",
+  "machine": "arm64",
+  "fixture_sha256": {
+    "plain": "1bea073aa0dfb413b3797da4d429220ba0537a379810fa3355655c9674ba11b1",
+    "geometry": "f8f9f68a9db26742ec60e78db941ed2b86ea96a7cad9b1b619c6dac236e18947",
+    "bibliography": "bd0efa63bc36dc53848fe31ee791211779da5b1dc56a05accfb02d657dfd6051",
+    "format": "dac34014777abc19e09a3f78ba23f77db71ff880b72a5f00cee00ab83eb4afc5"
+  },
+  "partitions": {
+    "plain": "Independent minimal article with a seeded auxiliary. Measures Tectonic CLI only.",
+    "normal": "Warm geometry and BibLaTeX prose. Stock preamble and exact Biber replay.",
+    "cached": "Same geometry and BibLaTeX fixture. Hard-linked compiled prefix and same Biber replay through the stable launcher."
+  },
+  "scope": "CLI and bibliography replay setup. Fresh isolated output per sample. All runs use the same bundled engine, local bundle, and only-cached mode. Excludes project mirror creation, package staging, extraction and renderer output.",
+  "correctness": "All prose edits appear in their expected PDF. Both bibliography lanes replay, return identical BCF, BBL, aux and run.xml, and render identical PDF word and page bounds.",
+  "warmups": [
+    {
+      "order": [
+        "cached",
+        "plain",
+        "normal"
+      ],
+      "ms": {
+        "cached": 518.317584,
+        "plain": 210.890084,
+        "normal": 1122.15525
+      }
+    },
+    {
+      "order": [
+        "cached",
+        "normal",
+        "plain"
+      ],
+      "ms": {
+        "cached": 279.522042,
+        "normal": 1150.507583,
+        "plain": 205.840625
+      }
+    }
+  ],
+  "samples": [
+    {
+      "order": [
+        "plain",
+        "normal",
+        "cached"
+      ],
+      "ms": {
+        "plain": 205.506542,
+        "normal": 1152.178917,
+        "cached": 269.835541
+      }
+    },
+    {
+      "order": [
+        "plain",
+        "cached",
+        "normal"
+      ],
+      "ms": {
+        "plain": 200.426792,
+        "cached": 265.102,
+        "normal": 1127.782
+      }
+    },
+    {
+      "order": [
+        "normal",
+        "plain",
+        "cached"
+      ],
+      "ms": {
+        "normal": 1123.4355,
+        "plain": 197.4075,
+        "cached": 270.793792
+      }
+    },
+    {
+      "order": [
+        "normal",
+        "cached",
+        "plain"
+      ],
+      "ms": {
+        "normal": 1174.008417,
+        "cached": 309.827875,
+        "plain": 199.602875
+      }
+    },
+    {
+      "order": [
+        "cached",
+        "plain",
+        "normal"
+      ],
+      "ms": {
+        "cached": 279.488917,
+        "plain": 205.563292,
+        "normal": 1185.459459
+      }
+    },
+    {
+      "order": [
+        "cached",
+        "normal",
+        "plain"
+      ],
+      "ms": {
+        "cached": 291.196,
+        "normal": 1171.825833,
+        "plain": 207.37225
+      }
+    },
+    {
+      "order": [
+        "plain",
+        "normal",
+        "cached"
+      ],
+      "ms": {
+        "plain": 205.445541,
+        "normal": 1145.181709,
+        "cached": 275.455084
+      }
+    },
+    {
+      "order": [
+        "plain",
+        "cached",
+        "normal"
+      ],
+      "ms": {
+        "plain": 209.818917,
+        "cached": 280.731958,
+        "normal": 1183.950083
+      }
+    },
+    {
+      "order": [
+        "normal",
+        "plain",
+        "cached"
+      ],
+      "ms": {
+        "normal": 1128.417917,
+        "plain": 200.417708,
+        "cached": 276.610834
+      }
+    },
+    {
+      "order": [
+        "normal",
+        "cached",
+        "plain"
+      ],
+      "ms": {
+        "normal": 1136.833583,
+        "cached": 276.189042,
+        "plain": 203.488583
+      }
+    },
+    {
+      "order": [
+        "cached",
+        "plain",
+        "normal"
+      ],
+      "ms": {
+        "cached": 281.580916,
+        "plain": 205.543209,
+        "normal": 1153.354333
+      }
+    },
+    {
+      "order": [
+        "cached",
+        "normal",
+        "plain"
+      ],
+      "ms": {
+        "cached": 281.982167,
+        "normal": 1231.551792,
+        "plain": 204.084375
+      }
+    }
+  ],
+  "medians_ms": {
+    "plain": 204.76495799999998,
+    "normal": 1152.766625,
+    "cached": 278.0498755
+  }
+}

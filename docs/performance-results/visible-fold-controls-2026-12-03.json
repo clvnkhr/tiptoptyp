@@ -1,0 +1,135 @@
+{
+  "measurement": "Fold control projection on animation frames",
+  "scope": "CPU projection of source fold headers to a visible rectangle. Excludes font shaping, paint submission, widget layout, native input, GPU rendering and preview updates.",
+  "environment": {
+    "platform": "Apple Silicon macOS 14.6.1",
+    "architecture": "arm64",
+    "compiler": [
+      "rustc 1.98.1 (48a229cea 2026-09-01)",
+      "binary: rustc",
+      "commit-hash: 48a229ceaefd4985c50990b14116b6d856af0985",
+      "commit-date: 2026-09-01",
+      "host: aarch64-apple-darwin",
+      "release: 1.98.1",
+      "LLVM version: 22.1.8"
+    ],
+    "profile": [
+      "--edition=2024",
+      "-Copt-level=1",
+      "-Cdebug-assertions=yes",
+      "-Cdebuginfo=2"
+    ],
+    "dependency": "egui 0.36.2 from the current Cargo optimized dev build",
+    "theme": "egui default test visuals and monospace fonts",
+    "clip_points": [
+      850,
+      500
+    ]
+  },
+  "fixture": {
+    "bytes": 128890,
+    "visual_rows": 15001,
+    "regions": 5000,
+    "source_recipe": "5,000 sibling #let fN = {, content, } groups, with one newline after each row"
+  },
+  "workload": "Three fresh-process rounds; two warmup viewport pairs and eleven timed pairs at varied document offsets per round. Lane order alternates. Each sample contains 48 repeated queries of the same viewport.",
+  "method": "Standalone rustc harness using the exact fold iteration and visual row index plus real egui TextEdit/Galley. Offset fixture contains the same source and has its equivalent fold offsets supplied directly. Baseline runs the former document-wide mapping, then culls its results. Both lanes use the same already-built galley.",
+  "baseline_git_sha": "0b8b3120a07e4a02ea7d01d15cd838eb96b0f369",
+  "artifact_metadata": {
+    "source_sha256": "8224e507b850baa83d25046fbe9f7a5089dbc2e71dac78a23fd5b5b536cf5d38",
+    "binary_sha256": "2779b79552d0f24bdf49076eca56255d89090dccbf52689dd43b0595ef4c12cc",
+    "raw_directory": "/private/tmp/ttt-fold-frame",
+    "in_repo_replay": "cargo test --bin tiptoptyp source_decoration_frame_probe -- --ignored --nocapture --test-threads=1"
+  },
+  "correctness": "Every pair gave identical ordered source line and rectangle results. The measurement checks visible open fold headers. Wrapping, clipping and collapsed rows also have independent deterministic regressions.",
+  "medians_us": {
+    "sequential": 53.392374999999994,
+    "visible": 0.9322916666666666
+  },
+  "rounds": [
+    {
+      "sequential_us": [
+        57.36025,
+        53.205729166666664,
+        51.880208333333336,
+        51.70225,
+        57.174479166666664,
+        53.392374999999994,
+        52.0225625,
+        55.587687499999994,
+        54.908854166666664,
+        55.269958333333335,
+        50.637166666666666
+      ],
+      "visible_us": [
+        0.9852500000000001,
+        0.9513958333333333,
+        0.9088541666666666,
+        0.9322916666666666,
+        0.9288125000000002,
+        0.9322916666666666,
+        0.9114583333333334,
+        0.9418541666666668,
+        0.90625,
+        1.0494791666666667,
+        0.8880208333333334
+      ]
+    },
+    {
+      "sequential_us": [
+        54.854166666666664,
+        54.893229166666664,
+        55.520833333333336,
+        54.638020833333336,
+        54.2890625,
+        53.21875,
+        53.2578125,
+        56.64670833333333,
+        52.75085416666667,
+        53.7430625,
+        55.06685416666667
+      ],
+      "visible_us": [
+        0.9539999999999998,
+        0.96875,
+        0.9262291666666668,
+        0.9348958333333334,
+        0.9296875,
+        0.9626666666666668,
+        0.9973958333333334,
+        0.9340208333333334,
+        0.9322916666666666,
+        0.9348958333333334,
+        0.9322916666666666
+      ]
+    },
+    {
+      "sequential_us": [
+        58.20225,
+        53.25608333333333,
+        51.7578125,
+        55.8515625,
+        52.317708333333336,
+        51.839416666666665,
+        51.34460416666667,
+        54.269083333333334,
+        54.1953125,
+        52.25868750000001,
+        50.60589583333333
+      ],
+      "visible_us": [
+        0.9166666666666666,
+        0.9947916666666666,
+        0.9053750000000002,
+        0.8949583333333333,
+        0.8489583333333334,
+        0.9322916666666666,
+        0.8767291666666667,
+        0.8810833333333333,
+        0.9591875000000001,
+        0.9565833333333332,
+        0.8949583333333333
+      ]
+    }
+  ]
+}

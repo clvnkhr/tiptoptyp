@@ -1,0 +1,49 @@
+{
+  "engine_sha256": "b52b5a730e2b0b33087304f7720f649603953f270a6b1c88bb031e1ae01f7f9c",
+  "engine": "Tectonic 0.17.0",
+  "biber": "biber version: 2.20",
+  "biblatex_metadata": [
+    "\\def\\abx@version{3.20}"
+  ],
+  "changed_bibliography_ms": [
+    {
+      "before": 3318.0745,
+      "after": 3367.653583
+    },
+    {
+      "after": 3195.055042,
+      "before": 3445.665834
+    },
+    {
+      "before": 3415.948292,
+      "after": 3243.024708
+    },
+    {
+      "after": 3128.93325,
+      "before": 3509.275083
+    },
+    {
+      "before": 3305.375,
+      "after": 3155.026542
+    },
+    {
+      "after": 3264.663834,
+      "before": 3329.277209
+    }
+  ],
+  "seed_control_checks": true,
+  "word_layout_checks": {
+    "standard": {
+      "replay_ms": 268.954083,
+      "exact_word_and_page_layout": true
+    },
+    "geometry": {
+      "replay_ms": 284.845459,
+      "exact_word_and_page_layout": true
+    }
+  },
+  "warmup_pairs": 2,
+  "sample_pairs": 6,
+  "scope": "CLI elapsed time from private job construction to PDF. Before runs the production replay launcher with a staged preamble and auxiliary files before cleaned convergence. After checks the current bibliography bytes and converges directly. Both run real Biber and output exact current bibliography titles. Project mirror/package setup and PDF display are excluded.",
+  "before_ref": "0b8b312"
+}
