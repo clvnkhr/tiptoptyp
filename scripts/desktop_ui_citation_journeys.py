@@ -8,10 +8,17 @@ CITATION_SEARCH = 'Tiptoptyp paper discovery fixture'
 CITATION_METADATA = ('@article{Desktop2026,\n  title = {A deterministic metadata fixture},\n'
                      '  author = {Example, Alice},\n  year = {2026},\n'
                      '  doi = {10.5555/tiptoptyp-desktop-test}\n}\n')
-CITATION_EDITED = CITATION_METADATA.replace('A deterministic metadata fixture', 'The reviewed title')
+CITATION_RIS = ('TY  - JOUR\nTI  - A downloaded citation fixture\nAU  - Example, Alice\n'
+                'PY  - 2026\nJO  - Fixture Journal\nDO  - 10.5555/tiptoptyp-desktop-test\nER  -\n')
+CITATION_RIS_KEY = 'paperbf3f7e85f7'
+CITATION_RIS_BIBTEX = (f'@article{{{CITATION_RIS_KEY},\n  title = {{A downloaded citation fixture}},\n'
+                       '  author = {Example, Alice},\n  year = {2026},\n  journal = {Fixture Journal},\n'
+                       '  doi = {10.5555/tiptoptyp-desktop-test}\n}')
+CITATION_EDITED = CITATION_RIS_BIBTEX.replace('A downloaded citation fixture', 'The reviewed title')
 CITATION_EXISTING = '@article{Existing2020, title={Existing entry}, year={2020}}\n'
 CITATION_SOURCE = 'See CITATION here.\n#bibliography("references.bib")\n'
 CITATION_KEY = 'Reviewed2026+'
+CITATION_IMPORTED = CITATION_EDITED.replace(CITATION_RIS_KEY, CITATION_KEY, 1)
 CITATION_APPLIED = CITATION_SOURCE.replace('CITATION', '#cite(label("Reviewed2026+"))')
 
 
@@ -71,8 +78,7 @@ def citation_artifact(path, original):
         raise AssertionError('Citation import did not produce a bounded bibliography')
     content = path.read_text(encoding='utf-8')
     if (not content.startswith(original) or content.count('@article{') != 2
-            or '@article{' + CITATION_KEY + ',' not in content
-            or 'The reviewed title' not in content or CITATION_DOI not in content):
+            or CITATION_IMPORTED not in content):
         raise AssertionError('Citation import failed to preserve the bibliography or reviewed fields')
     return content
 
@@ -105,6 +111,17 @@ class CitationJourneys:
             self.native('text', value)
             received()
 
+    def open_citation_file(self, path):
+        self.click('citation.open_file')
+        self.wait_native_button('Open', require_enabled=False)
+        self.key(5, 'cmd+shift')
+        self.wait_native_path_entry()
+        self.key(0)
+        self.native('text', str(path))
+        self.key(36, 'none')
+        self.wait_native_button('Open')
+        self.native('ax-press-title', 'Open')
+
     def citation_import(self):
         from desktop_ui_journeys import fingerprint
         self.focus_document_window()
@@ -114,12 +131,24 @@ class CitationJourneys:
         path = self.directory / 'references.bib'
         if path.read_text(encoding='utf-8') != CITATION_EXISTING:
             raise AssertionError('Citation fixture bibliography was not prepared exactly')
+        bibtex_file = self.directory / 'citation-metadata.bib'
+        ris_file = self.directory / 'downloaded-citation.ris'
+        ris_file.write_text(CITATION_RIS, encoding='utf-8')
         unchanged = lambda d: citation_owner_unchanged(d, before)
         self.open_citation_import()
         self.citation_type('citation.query', CITATION_DOI, 'query_fingerprint', focused=True)
         self.key(36, 'none')
         self.wait('A DOI goes directly to reviewed metadata', lambda d:
-                  citation_review(d) and citation_state(d)['provider'] == 'DOI registry'
+                  citation_review(d) and citation_state(d)['provider'] == 'Crossref BibTeX'
+                  and citation_state(d)['bibtex_fingerprint'] == fingerprint(CITATION_METADATA.strip())
+                  and unchanged(d))
+        self.click('citation.back')
+        self.wait('Back returns to the original DOI query', lambda d:
+                  citation_state(d)['visible'] and citation_state(d)['phase'] == 'query'
+                  and citation_state(d)['query_fingerprint'] == fingerprint(CITATION_DOI))
+        self.open_citation_file(bibtex_file)
+        self.wait('The native file picker loads the selected BibTeX for review', lambda d:
+                  citation_review(d) and citation_state(d)['provider'] == 'BibTeX file'
                   and citation_state(d)['bibtex_fingerprint'] == fingerprint(CITATION_METADATA.strip())
                   and unchanged(d))
         self.key(13)
@@ -161,10 +190,19 @@ class CitationJourneys:
         if citation_state(reviewed)['bibtex_fingerprint'] != fingerprint(CITATION_METADATA.strip()):
             raise AssertionError('Citation review differs from the parsed metadata fixture')
         self.record('citation.paper_search', results=2, selected_index=1, sources=['Publisher', 'zbMATH'])
+        self.click('citation.back')
+        self.wait('The selected search results remain available for file import', lambda d:
+                  citation_results(d, CITATION_SEARCH, 'zbMATH', 2) and unchanged(d))
+        self.open_citation_file(ris_file)
+        self.wait('The selected RIS becomes the expected editable BibTeX entry', lambda d:
+                  citation_review(d) and citation_state(d)['provider'] == 'RIS file'
+                  and citation_state(d)['key_fingerprint'] == fingerprint(CITATION_RIS_KEY)
+                  and citation_state(d)['bibtex_fingerprint'] == fingerprint(CITATION_RIS_BIBTEX)
+                  and unchanged(d), timeout=15)
+        self.record('citation.file_import_review', formats=['BibTeX', 'RIS'])
         self.citation_type('citation.key', CITATION_KEY, 'key_fingerprint')
         self.citation_type('citation.bibtex', CITATION_EDITED, 'bibtex_fingerprint')
-        self.copy_with_receipt(CITATION_EDITED.strip().replace('Desktop2026', CITATION_KEY, 1),
-                               lambda: self.click('citation.copy'))
+        self.copy_with_receipt(CITATION_IMPORTED, lambda: self.click('citation.copy'))
         if path.read_text(encoding='utf-8') != CITATION_EXISTING:
             raise AssertionError('Copy BibTeX modified the bibliography')
         self.click('citation.import')
@@ -183,4 +221,7 @@ class CitationJourneys:
         self.wait('One native Undo restores the complete original selection and source', lambda d:
                   unchanged(d) and not citation_state(d)['visible'])
         citation_artifact(path, CITATION_EXISTING)
+        if (bibtex_file.read_text(encoding='utf-8') != CITATION_METADATA
+                or ris_file.read_text(encoding='utf-8') != CITATION_RIS):
+            raise AssertionError('Citation import changed a publisher export file')
         self.record('citation.complete', source_fingerprint=before['source_fingerprint'])

@@ -8,7 +8,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from desktop_ui_journeys import fingerprint
 from desktop_ui_citation_journeys import (
-    CITATION_DOI, CITATION_EDITED, CITATION_EXISTING, CITATION_KEY, CITATION_SEARCH,
+    CITATION_DOI, CITATION_EDITED, CITATION_EXISTING, CITATION_IMPORTED, CITATION_KEY, CITATION_SEARCH,
     CitationJourneys, citation_artifact, citation_owner_unchanged, citation_results, citation_review,
     citation_state,
 )
@@ -56,13 +56,14 @@ class CitationJourneyContracts(unittest.TestCase):
             citation_results(self.document(**expected, error='Service failed'), CITATION_SEARCH, 'Publisher', 2)
 
     def test_bibliography_proof_requires_both_preservation_and_reviewed_fields(self):
-        good = CITATION_EXISTING + '\n' + CITATION_EDITED.replace('Desktop2026', CITATION_KEY)
+        good = CITATION_EXISTING + '\n' + CITATION_IMPORTED + '\n'
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'references.bib'
             with self.assertRaises(AssertionError): citation_artifact(path, CITATION_EXISTING)
             path.write_text(good, encoding='utf-8')
             self.assertEqual(citation_artifact(path, CITATION_EXISTING), good)
             for bad in (CITATION_EXISTING, good.replace('The reviewed title', 'Original title'),
+                        good.replace('Fixture Journal', 'Wrong journal'),
                         good.replace(CITATION_KEY, 'DifferentKey'), good.replace(CITATION_EXISTING, ''),
                         good + good):
                 path.write_text(bad, encoding='utf-8')

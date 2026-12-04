@@ -18,6 +18,21 @@ struct Loaded {
 }
 type PaperResults = Arc<[SearchHit]>;
 
+enum LookupInput {
+    Online(Identifier),
+    File(PathBuf),
+}
+
+enum PickerPurpose {
+    Bibliography,
+    CitationFile(Option<PaperResults>),
+}
+
+enum Completion {
+    CitationFile(PathBuf),
+    Imported(ImportResult),
+}
+
 pub(super) struct Dialog {
     query: String,
     source: Source,
@@ -35,7 +50,10 @@ pub(super) struct Dialog {
 enum Phase {
     #[default]
     Query,
-    Picking(PendingDialog<()>),
+    Picking {
+        purpose: PickerPurpose,
+        picker: PendingDialog<()>,
+    },
     Searching(Task<Vec<SearchHit>>),
     Results(PaperResults),
     LookingUp {
@@ -76,7 +94,8 @@ enum Action {
     Import,
     Copy,
     Back,
-    Pick,
+    PickBibliography,
+    PickCitationFile,
     Open,
     Close,
 }
@@ -87,7 +106,7 @@ impl Dialog {
             Phase::Searching(_) | Phase::LookingUp { .. } | Phase::Importing { .. } => {
                 Activity::Running
             }
-            Phase::Picking(_) => Activity::Pending("Choose a file"),
+            Phase::Picking { .. } => Activity::Pending("Choose a file"),
             _ => self
                 .error
                 .as_ref()
@@ -100,7 +119,7 @@ impl Dialog {
             Phase::Searching(_)
                 | Phase::LookingUp { .. }
                 | Phase::Importing { .. }
-                | Phase::Picking(_)
+                | Phase::Picking { .. }
         )
     }
     fn snapshot(&self) -> Option<&Arc<BibliographySnapshot>> {
@@ -130,7 +149,9 @@ impl Dialog {
             return;
         }
         match classify_query(&self.query) {
-            Ok(Some(identifier)) => self.start_lookup(context, dirty, identifier, None),
+            Ok(Some(identifier)) => {
+                self.start_lookup(context, dirty, LookupInput::Online(identifier), None);
+            }
             Ok(None) => self.start_search(context),
             Err(error) => self.error = Some(error),
         }
@@ -156,15 +177,29 @@ impl Dialog {
             return;
         };
         if let Some(hit) = papers.get(index) {
-            self.start_lookup(context, dirty, hit.identifier.clone(), Some(papers.clone()));
+            self.start_lookup(
+                context,
+                dirty,
+                LookupInput::Online(hit.identifier.clone()),
+                Some(papers.clone()),
+            );
         }
+    }
+
+    fn read_citation_file(&mut self, context: &egui::Context, dirty: Vec<PathBuf>, path: PathBuf) {
+        let papers = match &self.phase {
+            Phase::Query => None,
+            Phase::Results(papers) => Some(papers.clone()),
+            _ => return,
+        };
+        self.start_lookup(context, dirty, LookupInput::File(path), papers);
     }
 
     fn start_lookup(
         &mut self,
         context: &egui::Context,
         dirty: Vec<PathBuf>,
-        identifier: Identifier,
+        input: LookupInput,
         papers: Option<PaperResults>,
     ) {
         self.error = None;
@@ -173,8 +208,11 @@ impl Dialog {
         let cancel = Arc::<AtomicBool>::default();
         let token = cancel.clone();
         let mut job = LatestJob::default();
-        match job.start_and_repaint("Find citation", context, move || {
-            let result = lookup_metadata(&identifier, source, &token)?;
+        match job.start_and_repaint("Load citation", context, move || {
+            let result = match input {
+                LookupInput::Online(identifier) => lookup_metadata(&identifier, source, &token),
+                LookupInput::File(path) => citation_import::read_export(&path, &token),
+            }?;
             let snapshot = if path.as_os_str().is_empty() {
                 Ok(None)
             } else {
@@ -241,21 +279,30 @@ impl Dialog {
             Err(error) => self.error = Some(error),
         }
     }
-    fn poll(&mut self, context: &egui::Context) -> Option<ImportResult> {
-        if matches!(self.phase, Phase::Picking(_)) {
-            let Phase::Picking(picker) = std::mem::take(&mut self.phase) else {
+    fn poll(&mut self, context: &egui::Context) -> Option<Completion> {
+        if matches!(self.phase, Phase::Picking { .. }) {
+            let Phase::Picking { purpose, picker } = std::mem::take(&mut self.phase) else {
                 unreachable!()
             };
             let mut picker = Some(picker);
-            if let DialogPoll::Ready {
-                selection: Some(file),
-                ..
-            } = crate::workflow::poll_dialog(&mut picker, context)
+            if let DialogPoll::Ready { selection, .. } =
+                crate::workflow::poll_dialog(&mut picker, context)
             {
-                self.destination = file.path().to_string_lossy().into_owned();
-            }
-            if let Some(picker) = picker {
-                self.phase = Phase::Picking(picker);
+                match purpose {
+                    PickerPurpose::Bibliography => {
+                        if let Some(file) = selection {
+                            self.destination = file.path().to_string_lossy().into_owned();
+                        }
+                    }
+                    PickerPurpose::CitationFile(papers) => {
+                        self.phase = papers.map_or(Phase::Query, Phase::Results);
+                        self.focus = matches!(self.phase, Phase::Query);
+                        return selection
+                            .map(|file| Completion::CitationFile(file.path().to_owned()));
+                    }
+                }
+            } else if let Some(picker) = picker {
+                self.phase = Phase::Picking { purpose, picker };
             }
         }
         match &mut self.phase {
@@ -272,8 +319,8 @@ impl Dialog {
             },
             Phase::LookingUp { task, papers } => match task.job.poll() {
                 LatestJobPoll::Ready(loaded) => {
-                    self.key = loaded.result.citation.key;
-                    self.bibtex = loaded.result.citation.bibtex;
+                    self.key = loaded.result.key;
+                    self.bibtex = loaded.result.bibtex;
                     let snapshot = match loaded.snapshot {
                         Ok(snapshot) => {
                             self.error = None;
@@ -311,7 +358,7 @@ impl Dialog {
                         key: result.key.clone(),
                         added: result.added,
                     };
-                    return Some(result);
+                    return Some(Completion::Imported(result));
                 }
                 LatestJobPoll::Failed(error) => {
                     let Phase::Importing {
@@ -340,7 +387,7 @@ impl Dialog {
     fn phase(&self) -> &'static str {
         match self.phase {
             Phase::Query => "query",
-            Phase::Picking(_) => "picking",
+            Phase::Picking { .. } => "picking",
             Phase::Searching(_) => "searching",
             Phase::Results(_) => "results",
             Phase::LookingUp { .. } => "looking_up",
@@ -442,13 +489,10 @@ fn lookup_metadata(
             return Err("The native-test citation fixture has the wrong DOI.".into());
         }
         return Ok(LookupResult {
-            citation: citation_import::Citation {
-                identifier: identifier.clone(),
-                key: entry.key,
-                bibtex: entry.bibtex,
-            },
+            key: entry.key,
+            bibtex: entry.bibtex,
             provider: match source {
-                Source::Automatic => "DOI registry",
+                Source::Automatic => "Crossref BibTeX",
                 Source::Publisher => "Publisher BibTeX",
                 Source::ZbMath => "zbMATH BibTeX",
             },
@@ -651,7 +695,8 @@ impl EditorApp {
             return;
         };
         let was_searching = matches!(dialog.phase, Phase::Searching(_));
-        if let Some(result) = dialog.poll(context) {
+        let completion = dialog.poll(context);
+        if let Some(Completion::Imported(result)) = completion {
             let insert = dialog.insert.then(|| dialog.target.clone()).flatten();
             let added = result.added;
             let key = result.key;
@@ -680,6 +725,13 @@ impl EditorApp {
                         format!("Citation {key} is already in the bibliography"),
                     );
                 }
+            }
+        } else if let Some(Completion::CitationFile(path)) = completion {
+            let dirty = self.dirty_bibliographies();
+            let dialog = self.citation.as_mut().unwrap();
+            dialog.read_citation_file(context, dirty, path);
+            if matches!(dialog.phase, Phase::LookingUp { .. }) {
+                self.report_action(NoticeKind::Info, "Reading citation file");
             }
         } else if was_searching && let Phase::Results(papers) = &dialog.phase {
             let message = match papers.len() {
@@ -810,34 +862,71 @@ impl EditorApp {
                     self.open_tab_path(path, context);
                 }
             }
-            Some(Action::Pick) => {
-                if self.citation.as_ref().unwrap().busy() {
-                    return;
-                }
-                if let Some(mut picker) = self.native_file_dialog(frame) {
-                    #[cfg(any(target_os = "macos", target_os = "windows"))]
-                    if let Some(parent) = crate::native_window::for_viewport(context, child) {
-                        picker = picker.set_parent(&parent);
-                    }
-                    let dialog = self.citation.as_mut().unwrap();
-                    if let Some(parent) = Path::new(&dialog.destination)
-                        .parent()
-                        .filter(|path| path.is_absolute())
-                    {
-                        picker = picker.set_directory(parent);
-                    }
-                    dialog.phase = Phase::Picking(PendingDialog::new(
-                        (),
-                        picker
-                            .set_title("Choose bibliography")
-                            .add_filter("BibTeX bibliography", &["bib"])
-                            .set_file_name("references.bib")
-                            .save_file(),
-                    ));
-                }
+            Some(Action::PickBibliography) => {
+                self.pick_citation_file(context, frame, child, PickerPurpose::Bibliography)
+            }
+            Some(Action::PickCitationFile) => {
+                let papers = match &self.citation.as_ref().unwrap().phase {
+                    Phase::Query => None,
+                    Phase::Results(papers) => Some(papers.clone()),
+                    _ => return,
+                };
+                self.pick_citation_file(context, frame, child, PickerPurpose::CitationFile(papers));
             }
             None => {}
         }
+    }
+
+    fn pick_citation_file(
+        &mut self,
+        _context: &egui::Context,
+        frame: Option<&eframe::Frame>,
+        _child: egui::ViewportId,
+        purpose: PickerPurpose,
+    ) {
+        let phase = &self.citation.as_ref().unwrap().phase;
+        if !matches!(phase, Phase::Query)
+            && !matches!(
+                (phase, &purpose),
+                (Phase::Results(_), PickerPurpose::CitationFile(_))
+            )
+        {
+            return;
+        }
+        let Some(mut picker) = self.native_file_dialog(frame) else {
+            return;
+        };
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        if let Some(parent) = crate::native_window::for_viewport(_context, _child) {
+            picker = picker.set_parent(&parent);
+        }
+        let dialog = self.citation.as_mut().unwrap();
+        let picker = match &purpose {
+            PickerPurpose::Bibliography => {
+                if let Some(parent) = Path::new(&dialog.destination)
+                    .parent()
+                    .filter(|path| path.is_absolute())
+                {
+                    picker = picker.set_directory(parent);
+                }
+                PendingDialog::new(
+                    (),
+                    picker
+                        .set_title("Choose bibliography")
+                        .add_filter("BibTeX bibliography", &["bib"])
+                        .set_file_name("references.bib")
+                        .save_file(),
+                )
+            }
+            PickerPurpose::CitationFile(_) => PendingDialog::new(
+                (),
+                picker
+                    .set_title("Open citation file")
+                    .add_filter("BibTeX and RIS files", &["bib", "bibtex", "ris"])
+                    .pick_file(),
+            ),
+        };
+        dialog.phase = Phase::Picking { purpose, picker };
     }
     #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
     pub(super) fn citation_inspection(&self) -> serde_json::Value {
@@ -944,6 +1033,10 @@ fn show(ui: &mut egui::Ui, dialog: &mut Dialog) -> Option<Action> {
     let review = provider.is_some();
     let papers = match &dialog.phase {
         Phase::Results(papers)
+        | Phase::Picking {
+            purpose: PickerPurpose::CitationFile(Some(papers)),
+            ..
+        }
         | Phase::LookingUp {
             papers: Some(papers),
             ..
@@ -1018,7 +1111,7 @@ fn show(ui: &mut egui::Ui, dialog: &mut Dialog) -> Option<Action> {
                                 let choose = ui.button("Choose…");
                                 observe("choose", &choose);
                                 if choose.clicked() {
-                                    action = Some(Action::Pick);
+                                    action = Some(Action::PickBibliography);
                                 }
                             });
                         } else if let Some(provider) = provider {
@@ -1119,6 +1212,13 @@ fn show(ui: &mut egui::Ui, dialog: &mut Dialog) -> Option<Action> {
                             action = Some(Action::Copy);
                         }
                     }
+                    if matches!(dialog.phase, Phase::Query | Phase::Results(_)) {
+                        let open_file = ui.button("Open citation file…");
+                        observe("open_file", &open_file);
+                        if open_file.clicked() {
+                            action = Some(Action::PickCitationFile);
+                        }
+                    }
                     if papers.is_none() {
                         let button = ui
                             .push_id(if review { "import" } else { "lookup" }, |ui| {
@@ -1150,7 +1250,7 @@ fn show(ui: &mut egui::Ui, dialog: &mut Dialog) -> Option<Action> {
                         ui.spinner();
                         ui.weak(match dialog.phase {
                             Phase::Searching(_) => "Searching papers…",
-                            Phase::Picking(_) => "Choosing bibliography…",
+                            Phase::Picking { .. } => "Choosing a file…",
                             Phase::Importing { .. } => "Saving…",
                             _ => "Looking up…",
                         });
@@ -1197,13 +1297,16 @@ mod tests {
             dialog.activity(),
             Activity::Failed("The bibliography changed".into())
         );
-        dialog.phase = Phase::Picking(PendingDialog::new(
-            (),
-            std::future::poll_fn(|_| panic!("Activity must not poll file dialogs")),
-        ));
+        dialog.phase = Phase::Picking {
+            purpose: PickerPurpose::Bibliography,
+            picker: PendingDialog::new(
+                (),
+                std::future::poll_fn(|_| panic!("Activity must not poll file dialogs")),
+            ),
+        };
         assert_eq!(dialog.activity(), Activity::Pending("Choose a file"));
         assert_eq!(dialog.activity(), Activity::Pending("Choose a file"));
-        assert!(matches!(dialog.phase, Phase::Picking(_)));
+        assert!(matches!(dialog.phase, Phase::Picking { .. }));
         assert!(!matches!(
             dialog.phase,
             Phase::Searching(_) | Phase::LookingUp { .. } | Phase::Importing { .. }
@@ -1244,6 +1347,12 @@ mod tests {
         assert!(
             harness
                 .get_by_label("Find citation")
+                .accesskit_node()
+                .is_disabled()
+        );
+        assert!(
+            !harness
+                .get_by_label("Open citation file…")
                 .accesskit_node()
                 .is_disabled()
         );
@@ -1318,6 +1427,20 @@ mod tests {
             .into();
         dialog.phase = Phase::Results(papers.clone());
         let mut harness = harness(dialog);
+        harness.run();
+        harness.get_by_label("Open citation file…").click();
+        harness.run();
+        assert_eq!(harness.state().1, Some(Action::PickCitationFile));
+
+        let dialog = &mut harness.state_mut().0;
+        let destination = dialog.destination.clone();
+        dialog.phase = Phase::Picking {
+            purpose: PickerPurpose::CitationFile(Some(papers.clone())),
+            picker: PendingDialog::new((), std::future::ready(None)),
+        };
+        assert!(dialog.poll(&egui::Context::default()).is_none());
+        assert!(matches!(&dialog.phase, Phase::Results(found) if Arc::ptr_eq(found, &papers)));
+        assert_eq!(dialog.destination, destination);
         harness.run();
         harness.get_by_label("Second matched paper").click();
         harness.run();

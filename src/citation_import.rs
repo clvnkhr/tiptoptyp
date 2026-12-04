@@ -1,9 +1,12 @@
 //! Citation lookup and reviewed BibTeX imports. All network/filesystem
 //! entry points belong on workers; parsing/rekeying is bounded and deterministic.
+mod aps;
 pub(crate) mod bibtex;
+mod export_file;
 mod identifier;
 mod network;
 mod publisher;
+mod publisher_identity;
 mod search;
 mod storage;
 mod zbmath;
@@ -11,6 +14,7 @@ mod zbmath;
 #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
 pub(crate) use bibtex::parse_entry;
 pub(crate) use bibtex::{rekey, validate_key};
+pub(crate) use export_file::read_export;
 pub(crate) use identifier::Identifier;
 pub(crate) use search::{SearchHit, search};
 pub(crate) use storage::BibliographySnapshot;
@@ -46,9 +50,21 @@ impl Source {
     }
 }
 
+#[derive(Debug)]
 pub(crate) struct LookupResult {
-    pub(crate) citation: Citation,
+    pub(crate) key: String,
+    pub(crate) bibtex: String,
     pub(crate) provider: &'static str,
+}
+
+impl LookupResult {
+    fn from_citation(citation: Citation, provider: &'static str) -> Self {
+        Self {
+            key: citation.key,
+            bibtex: citation.bibtex,
+            provider,
+        }
+    }
 }
 
 pub(crate) fn lookup(
@@ -74,25 +90,7 @@ pub(crate) fn lookup(
             lookup_publisher(&Identifier::Doi(doi), cancel)
         }
         (Source::Publisher, _) => lookup_publisher(identifier, cancel),
-        (Source::Automatic, _) => match lookup_publisher(identifier, cancel) {
-            Ok(result) => Ok(result),
-            Err(publisher_error) => {
-                check_cancel(cancel)?;
-                if matches!(identifier, Identifier::PublicationUrl(_)) {
-                    return Err(publisher_error);
-                }
-                network::lookup_registry(identifier, cancel)
-                    .map(|citation| LookupResult {
-                        citation,
-                        provider: if matches!(identifier, Identifier::Arxiv(_)) {
-                            "arXiv metadata"
-                        } else {
-                            "DOI registry"
-                        },
-                    })
-                    .map_err(|registry_error| format!("{publisher_error}\n{registry_error}"))
-            }
-        },
+        (Source::Automatic, _) => lookup_automatic(identifier, cancel),
     }
 }
 
@@ -113,15 +111,46 @@ pub(crate) fn record_link(identifier: &Identifier) -> (&'static str, String) {
 }
 
 fn lookup_publisher(identifier: &Identifier, cancel: &AtomicBool) -> Result<LookupResult, String> {
-    let (citation, provider) = publisher::lookup(identifier, cancel)?;
-    Ok(LookupResult { citation, provider })
+    let (citation, provider) =
+        publisher::lookup(identifier, cancel).map_err(|error| error.message)?;
+    Ok(LookupResult::from_citation(citation, provider))
+}
+
+fn lookup_automatic(identifier: &Identifier, cancel: &AtomicBool) -> Result<LookupResult, String> {
+    let failure = match publisher::lookup(identifier, cancel) {
+        Ok((citation, provider)) => return Ok(LookupResult::from_citation(citation, provider)),
+        Err(error) => error,
+    };
+    check_cancel(cancel)?;
+    let with_publisher_error = |error| format!("{}\n{error}", failure.message);
+    let identifier = if let Identifier::PublicationUrl(url) = identifier {
+        let doi = if let Some(doi) = failure.doi {
+            doi
+        } else {
+            let url = url::Url::parse(url).map_err(|_| failure.message.clone())?;
+            publisher::registry_doi(&url, cancel)
+                .map_err(with_publisher_error)?
+                .ok_or_else(|| {
+                    format!(
+                        "{}\nSearch by title, paste the DOI, or open a citation file.",
+                        failure.message
+                    )
+                })?
+        };
+        Identifier::Doi(doi)
+    } else {
+        identifier.clone()
+    };
+    let (citation, provider) =
+        network::lookup_registry(&identifier, cancel).map_err(with_publisher_error)?;
+    Ok(LookupResult::from_citation(citation, provider))
 }
 
 fn lookup_zbmath(identifier: &Identifier, cancel: &AtomicBool) -> Result<LookupResult, String> {
-    Ok(LookupResult {
-        citation: zbmath::lookup(identifier, cancel)?,
-        provider: "zbMATH BibTeX",
-    })
+    Ok(LookupResult::from_citation(
+        zbmath::lookup(identifier, cancel)?,
+        "zbMATH BibTeX",
+    ))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

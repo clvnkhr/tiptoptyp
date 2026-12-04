@@ -97,6 +97,53 @@ pub(crate) fn parse_entry(source: &str) -> Result<Entry, String> {
     Ok(entry)
 }
 
+pub(super) fn parse_export_entry(source: &str) -> Result<Entry, String> {
+    let error = match parse_entry(source) {
+        Ok(entry) => return Ok(entry),
+        Err(error) => error,
+    };
+    if source.len() > MAX_ENTRY_BYTES {
+        return Err(error);
+    }
+    // Some exports use a bare full month name, which BibTeX treats as an
+    // undefined macro. Turn that field into a literal and revalidate the entry.
+    let Ok(entries) = layout(source) else {
+        return Err(error);
+    };
+    let [(_, layout)] = entries.as_slice() else {
+        return Err(error);
+    };
+    let Some(month) = layout
+        .fields
+        .iter()
+        .find(|field| source[field.name.clone()].eq_ignore_ascii_case("month"))
+    else {
+        return Err(error);
+    };
+    let value = &source[month.value.clone()];
+    let normalized = value.to_ascii_lowercase();
+    if !matches!(
+        normalized.as_str(),
+        "january"
+            | "february"
+            | "march"
+            | "april"
+            | "may"
+            | "june"
+            | "july"
+            | "august"
+            | "september"
+            | "october"
+            | "november"
+            | "december"
+    ) {
+        return Err(error);
+    }
+    let mut literal = source.to_owned();
+    literal.replace_range(month.value.clone(), &format!("{{{value}}}"));
+    parse_entry(&literal)
+}
+
 pub(crate) fn rekey(source: &str, key: &str) -> Result<String, String> {
     validate_key(key)?;
     let entry = parse_entry(source)?;

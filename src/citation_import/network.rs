@@ -20,17 +20,19 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 pub(super) fn lookup_registry(
     identifier: &Identifier,
     cancel: &AtomicBool,
-) -> Result<Citation, String> {
+) -> Result<(Citation, &'static str), String> {
     check_cancel(cancel)?;
     let (url, accept) = match identifier {
         Identifier::Doi(_) | Identifier::Arxiv(_) => request(identifier),
         _ => return Err("This lookup requires a DOI or arXiv identifier.".into()),
     };
-    let body = fetch_official(url, accept, allowed_url, cancel)?;
+    let response = LookupHttp::new(cancel).fetch(url, accept, allowed_url, RESPONSE_LIMIT)?;
+    let provider = registry_provider(&response.url);
+    let body = response.into_body()?;
     check_cancel(cancel)?;
     let bibtex = match identifier {
         Identifier::Doi(doi) => {
-            let entry = bibtex::parse_entry(body.trim())?;
+            let entry = bibtex::parse_export_entry(body.trim())?;
             if entry.doi().as_deref() != Some(doi) {
                 return Err("The DOI service returned a different or missing DOI.".into());
             }
@@ -39,7 +41,21 @@ pub(super) fn lookup_registry(
         Identifier::Arxiv(id) => arxiv_bibtex(&body, id)?,
         _ => unreachable!("lookup_registry only sends DOI or arXiv requests"),
     };
-    citation(identifier.clone(), &bibtex)
+    Ok((citation(identifier.clone(), &bibtex)?, provider))
+}
+
+fn registry_provider(url: &url::Url) -> &'static str {
+    match url.host_str() {
+        Some("api.crossref.org" | "data.crossref.org") => "Crossref BibTeX",
+        Some(
+            "api.datacite.org"
+            | "data.datacite.org"
+            | "data.crosscite.org"
+            | "citation.crosscite.org",
+        ) => "DataCite BibTeX",
+        Some("export.arxiv.org") => "arXiv metadata",
+        _ => "DOI registry",
+    }
 }
 
 pub(super) fn citation(identifier: Identifier, source: &str) -> Result<Citation, String> {
@@ -519,6 +535,21 @@ fn xml_text(source: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn registry_provenance_uses_the_actual_response_host() {
+        for (url, provider) in [
+            (
+                "https://api.crossref.org/v1/works/example/transform",
+                "Crossref BibTeX",
+            ),
+            ("https://citation.crosscite.org/format", "DataCite BibTeX"),
+            ("https://export.arxiv.org/api/query", "arXiv metadata"),
+            ("https://doi.org/10.1000/example", "DOI registry"),
+        ] {
+            assert_eq!(registry_provider(&url::Url::parse(url).unwrap()), provider);
+        }
+    }
     #[test]
     fn connection_candidates_exclude_private_and_embedded_addresses() {
         for address in [

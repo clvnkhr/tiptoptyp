@@ -1,17 +1,44 @@
 use super::{
-    Citation, Identifier, bibtex, check_cancel,
+    Citation, Identifier, aps, bibtex, check_cancel,
     identifier::{arxiv, arxiv_identity, doi, percent_decode, public_web_url},
     network::{LookupHttp, citation, doi_url},
+    publisher_identity,
 };
 use std::sync::atomic::AtomicBool;
 use url::Url;
 
-mod metadata;
+pub(super) mod metadata;
 
 const ARTICLE_ACCEPT: &str = "text/html,application/xhtml+xml,application/x-bibtex;q=0.8,application/x-research-info-systems;q=0.7,text/plain;q=0.5";
 const EXPORT_LIMIT: usize = 512 * 1024;
 const PAGE_LIMIT: usize = 2 * 1024 * 1024;
 const MAX_EXPORTS: usize = 4;
+
+#[derive(Debug)]
+pub(super) struct LookupFailure {
+    pub(super) message: String,
+    pub(super) doi: Option<String>,
+}
+
+impl From<String> for LookupFailure {
+    fn from(message: String) -> Self {
+        Self { message, doi: None }
+    }
+}
+
+impl From<&str> for LookupFailure {
+    fn from(message: &str) -> Self {
+        message.to_owned().into()
+    }
+}
+
+pub(super) fn registry_doi(url: &Url, cancel: &AtomicBool) -> Result<Option<String>, String> {
+    check_cancel(cancel)?;
+    if let Some(doi) = doi_in_article_path(url) {
+        return Ok(Some(doi));
+    }
+    publisher_identity::lookup_doi(url, cancel)
+}
 
 pub(super) fn lookup_doi(identifier: &Identifier, cancel: &AtomicBool) -> Result<String, String> {
     check_cancel(cancel)?;
@@ -22,42 +49,56 @@ pub(super) fn lookup_doi(identifier: &Identifier, cancel: &AtomicBool) -> Result
     if let Some(doi) = doi_in_article_path(&url) {
         return Ok(doi);
     }
-    let page = LookupHttp::new(cancel).fetch(url, ARTICLE_ACCEPT, public_web_url, PAGE_LIMIT)?;
+    let page =
+        LookupHttp::new(cancel).fetch(url.clone(), ARTICLE_ACCEPT, public_web_url, PAGE_LIMIT);
     check_cancel(cancel)?;
-    if let Some(doi) = doi_in_article_path(&page.url) {
-        return Ok(doi);
+    let error = match page {
+        Ok(page) => {
+            if let Some(doi) = doi_in_article_path(&page.url) {
+                return Ok(doi);
+            }
+            if page.status == 200 {
+                if let Ok((found, _)) = export_citation(identifier, &page.url, None, &page.body)
+                    && let Identifier::Doi(doi) = found.identifier
+                {
+                    return Ok(doi);
+                }
+                if let Some(doi) = metadata::ArticlePage::parse(&page.body, &page.links).doi()? {
+                    return Ok(doi);
+                }
+                "The publication page did not provide a DOI for zbMATH lookup.".into()
+            } else {
+                page.into_body().unwrap_err()
+            }
+        }
+        Err(error) => error,
+    };
+    match publisher_identity::lookup_doi(&url, cancel) {
+        Ok(Some(doi)) => Ok(doi),
+        Ok(None) => Err(error),
+        Err(registry_error) => Err(format!("{error}\n{registry_error}")),
     }
-    if page.status != 200 {
-        return Err(page.into_body().unwrap_err());
-    }
-    if let Ok((found, _)) = export_citation(identifier, &page.url, None, &page.body)
-        && let Identifier::Doi(doi) = found.identifier
-    {
-        return Ok(doi);
-    }
-    metadata::ArticlePage::parse(&page.body, &page.links)
-        .doi()?
-        .ok_or_else(|| "The publication page did not provide a DOI for zbMATH lookup.".into())
 }
 
 pub(super) fn lookup(
     identifier: &Identifier,
     cancel: &AtomicBool,
-) -> Result<(Citation, &'static str), String> {
+) -> Result<(Citation, &'static str), LookupFailure> {
     check_cancel(cancel)?;
     let http = LookupHttp::new(cancel);
     let (url, expected_doi) = match identifier {
-        Identifier::Arxiv(id) => return arxiv_lookup(&http, id),
+        Identifier::Arxiv(id) => return arxiv_lookup(&http, id).map_err(Into::into),
         Identifier::Doi(doi) => {
             if let Some(id) = doi.strip_prefix("10.48550/arxiv.") {
-                return arxiv_lookup(&http, &arxiv(id)?);
+                return arxiv_lookup(&http, &arxiv(id)?).map_err(Into::into);
             }
             (doi_url(doi), Some(doi.clone()))
         }
         Identifier::PublicationUrl(url) => {
             let url = Url::parse(url).map_err(|_| "The publication URL is invalid.")?;
             if url.host_str() == Some("hexagonmath.org") {
-                return hexagon_lookup(&http, url.path().trim_start_matches('/'));
+                return hexagon_lookup(&http, url.path().trim_start_matches('/'))
+                    .map_err(Into::into);
             }
             let expected = doi_in_article_path(&url);
             (url, expected)
@@ -124,14 +165,30 @@ pub(super) fn lookup(
         return Ok((citation(source, &imported)?, "Publisher page metadata"));
     }
 
-    match landing {
-        Ok(landing) if landing.status == 200 => Err(
+    let mut message = match landing {
+        Ok(landing) if landing.status == 200 => {
             "The publication page did not expose a matching citation export or article metadata."
-                .into(),
-        ),
-        Ok(landing) => Err(landing.into_body().unwrap_err()),
-        Err(error) => Err(error),
+                .to_owned()
+        }
+        Ok(landing) => landing.into_body().unwrap_err(),
+        Err(error) => error,
+    };
+    if let Some(doi) = expected_doi
+        .as_deref()
+        .filter(|doi| doi.starts_with("10.1103/"))
+    {
+        match aps::lookup(&http, doi, cancel) {
+            Ok(citation) => return Ok((citation, "APS article metadata")),
+            Err(error) => {
+                check_cancel(cancel)?;
+                message.push_str(&format!("\n{error}"));
+            }
+        }
     }
+    Err(LookupFailure {
+        message,
+        doi: expected_doi,
+    })
 }
 
 fn arxiv_lookup(http: &LookupHttp<'_>, id: &str) -> Result<(Citation, &'static str), String> {
@@ -237,7 +294,7 @@ fn export_citation(
 ) -> Result<(Citation, &'static str), String> {
     let body = body.trim().trim_start_matches('\u{feff}');
     if body.starts_with("TY  -") {
-        let record = metadata::Record::from_ris(body, page, expected_doi)?;
+        let record = metadata::Record::from_ris(body, Some(page), expected_doi)?;
         let found = citation(
             record
                 .doi
@@ -248,7 +305,7 @@ fn export_citation(
         return Ok((found, "Publisher RIS export"));
     }
 
-    let entry = bibtex::parse_entry(body)?;
+    let entry = bibtex::parse_export_entry(body)?;
     if !entry
         .fields
         .get("title")
@@ -299,6 +356,7 @@ fn doi_in_article_path(url: &Url) -> Option<String> {
         "journals.aps.org" => ["/abstract/", "/fulltext/", "/pdf/"]
             .iter()
             .any(|segment| path.contains(segment)),
+        "link.aps.org" => path.starts_with("/doi/10.1103/"),
         "dl.acm.org"
         | "pubs.acs.org"
         | "onlinelibrary.wiley.com"
@@ -379,8 +437,7 @@ fn publisher_exports(page: &Url, expected_doi: Option<&str>) -> Vec<Export> {
                 }
             }
         }
-        host if host == "pubs.acs.org"
-            || host.ends_with(".onlinelibrary.wiley.com")
+        host if host.ends_with(".onlinelibrary.wiley.com")
             || host == "onlinelibrary.wiley.com"
             || host == "tandfonline.com" =>
         {
@@ -428,6 +485,39 @@ mod tests {
             &url,
             &Url::parse("https://citation-needed.springer.com.example/export").unwrap()
         ));
+    }
+
+    #[test]
+    fn registry_fallback_can_get_exact_dois_from_common_blocked_article_links() {
+        let cancel = AtomicBool::new(false);
+        for (url, doi) in [
+            (
+                "https://journals.aps.org/prx/abstract/10.1103/PhysRevX.5.021001",
+                "10.1103/physrevx.5.021001",
+            ),
+            (
+                "https://link.aps.org/doi/10.1103/PhysRevX.5.021001",
+                "10.1103/physrevx.5.021001",
+            ),
+            (
+                "https://onlinelibrary.wiley.com/doi/abs/10.1002/cpa.21981",
+                "10.1002/cpa.21981",
+            ),
+            (
+                "https://pubs.acs.org/doi/10.1021/acscentsci.6c00933",
+                "10.1021/acscentsci.6c00933",
+            ),
+        ] {
+            assert_eq!(
+                registry_doi(&Url::parse(url).unwrap(), &cancel)
+                    .unwrap()
+                    .as_deref(),
+                Some(doi)
+            );
+        }
+        let unrelated =
+            Url::parse("https://onlinelibrary.wiley.com.example/doi/10.1002/cpa.21981").unwrap();
+        assert_eq!(registry_doi(&unrelated, &cancel).unwrap(), None);
     }
 
     #[test]

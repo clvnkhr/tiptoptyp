@@ -1,5 +1,5 @@
 use super::{Export, Format};
-use crate::citation_import::{Identifier, bibtex, identifier};
+use crate::citation_import::{Identifier, bibtex, identifier, publisher_identity};
 use regex::Regex;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -66,7 +66,8 @@ impl ArticlePage {
                 }
             } else if page.links.len() < 32
                 && let Some(href) = attrs.get("href")
-                && (attrs.contains_key("download")
+                && (acs_download_link(href)
+                    || attrs.contains_key("download")
                     || attrs.get("rel").is_some_and(|rel| describes_metadata(rel))
                     || attrs.get("type").is_some_and(|mime| {
                         mime.to_ascii_lowercase().contains("bibtex")
@@ -85,6 +86,9 @@ impl ArticlePage {
             .iter()
             .filter_map(|(href, mime)| {
                 let url = page.join(href).ok()?;
+                if acs_download_link(href) {
+                    return acs_ris_export(page, &url);
+                }
                 let format = Format::detect(&url, mime)?;
                 Some(Export { url, format })
             })
@@ -237,7 +241,7 @@ impl ArticlePage {
         } else {
             "misc"
         };
-        let mut record = Record::new(kind, title, date, authors, doi, page)?;
+        let mut record = Record::new(kind, title, date, authors, doi, Some(page))?;
         for (output, value) in [
             ("journal", journal),
             ("booktitle", conference.or(book)),
@@ -273,6 +277,40 @@ impl ArticlePage {
     }
 }
 
+fn acs_download_link(href: &str) -> bool {
+    let path = href.split('?').next().unwrap_or(href);
+    path.strip_prefix("https://pubs.acs.org")
+        .unwrap_or(path)
+        .eq_ignore_ascii_case("/Citation/Download")
+}
+
+fn acs_ris_export(page: &Url, link: &Url) -> Option<Export> {
+    let record = publisher_identity::acs_article_id(page)?;
+    if link.host_str() != page.host_str() || !identifier::public_web_url(link) {
+        return None;
+    }
+    let mut resource = None;
+    let mut kind = None;
+    for (field, value) in link.query_pairs() {
+        match field.as_ref() {
+            "resourceId" if resource.is_none() && value == record => resource = Some(value),
+            "resourceType" if kind.is_none() && value.parse::<u8>().is_ok() => kind = Some(value),
+            "citationFormat" if value == "0" => {}
+            _ => return None,
+        }
+    }
+    // An ACS article advertises its own Silverchair citation form. RIS is format 0.
+    let mut url = page.join("/Citation/Download").ok()?;
+    url.query_pairs_mut()
+        .append_pair("resourceId", &resource?)
+        .append_pair("resourceType", &kind?)
+        .append_pair("citationFormat", "0");
+    Some(Export {
+        url,
+        format: Format::Ris,
+    })
+}
+
 fn describes_metadata(rel: &str) -> bool {
     rel.split_ascii_whitespace().any(|relation| {
         matches!(
@@ -301,7 +339,7 @@ fn attributes(source: &str) -> BTreeMap<String, String> {
         .collect()
 }
 
-fn decode_entities(source: &str) -> String {
+pub(in crate::citation_import) fn decode_entities(source: &str) -> String {
     static ENTITY: OnceLock<Regex> = OnceLock::new();
     let entities = ENTITY.get_or_init(|| Regex::new(r"&([a-zA-Z]+|#[a-zA-Z0-9]+);").unwrap());
     entities
@@ -350,21 +388,21 @@ fn decode_entities(source: &str) -> String {
         .into_owned()
 }
 
-pub(super) struct Record {
+pub(in crate::citation_import) struct Record {
     kind: &'static str,
     pub(super) doi: Option<String>,
-    url: String,
+    url: Option<String>,
     fields: Vec<(&'static str, String)>,
 }
 
 impl Record {
-    fn new(
+    pub(in crate::citation_import) fn new(
         kind: &'static str,
         title: Option<&str>,
         date: Option<&str>,
         authors: &[String],
         doi: Option<&str>,
-        url: &Url,
+        url: Option<&Url>,
     ) -> Result<Self, String> {
         let title = title.ok_or("The citation metadata has no article title.")?;
         let year = date
@@ -377,7 +415,7 @@ impl Record {
         let mut record = Self {
             kind,
             doi: doi.map(str::to_owned),
-            url: url.as_str().to_owned(),
+            url: url.map(|url| url.as_str().to_owned()),
             fields: Vec::new(),
         };
         record.add("title", Some(title));
@@ -403,15 +441,15 @@ impl Record {
         Ok(record)
     }
 
-    fn add(&mut self, key: &'static str, value: Option<&str>) {
+    pub(in crate::citation_import) fn add(&mut self, key: &'static str, value: Option<&str>) {
         if let Some(value) = value {
             self.fields.push((key, text(value)));
         }
     }
 
-    pub(super) fn from_ris(
+    pub(in crate::citation_import) fn from_ris(
         source: &str,
-        page: &Url,
+        page: Option<&Url>,
         expected_doi: Option<&str>,
     ) -> Result<Self, String> {
         let fields = ris_fields(source)?;
@@ -441,7 +479,7 @@ impl Record {
             first(&fields, &["PY", "Y1", "DA"]),
             all(&fields, &["AU", "A1"]),
             doi.as_deref(),
-            url.as_ref().unwrap_or(page),
+            url.as_ref().or(page),
         )?;
         let container = match kind {
             "article" => ("journal", first(&fields, &["JF", "JO", "T2", "JA"])),
@@ -467,9 +505,20 @@ impl Record {
         Ok(record)
     }
 
-    pub(super) fn into_bibtex(self) -> Result<String, String> {
-        let identity = self.doi.as_deref().unwrap_or(&self.url);
-        let digest = Sha256::digest(identity.as_bytes());
+    pub(in crate::citation_import) fn into_bibtex(self) -> Result<String, String> {
+        let digest = if let Some(identity) = self.doi.as_ref().or(self.url.as_ref()) {
+            Sha256::digest(identity.as_bytes())
+        } else {
+            let mut digest = Sha256::new();
+            digest.update(self.kind);
+            for (field, value) in &self.fields {
+                digest.update([0]);
+                digest.update(field);
+                digest.update([0]);
+                digest.update(value);
+            }
+            digest.finalize()
+        };
         let key = format!(
             "paper{:02x}{:02x}{:02x}{:02x}{:02x}",
             digest[0], digest[1], digest[2], digest[3], digest[4]
@@ -481,10 +530,13 @@ impl Record {
         if let Some(doi) = self.doi {
             result.push_str(&format!(",\n  doi = {{{}}}", text(&doi)));
         }
-        result.push_str(&format!(
-            ",\n  url = {{{}}}\n}}",
-            self.url.replace('{', "%7B").replace('}', "%7D")
-        ));
+        if let Some(url) = self.url {
+            result.push_str(&format!(
+                ",\n  url = {{{}}}",
+                url.replace('{', "%7B").replace('}', "%7D")
+            ));
+        }
+        result.push_str("\n}");
         Ok(bibtex::parse_entry(&result)?.bibtex)
     }
 }
@@ -588,6 +640,30 @@ fn text(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn acs_silverchair_only_uses_the_advertised_ris_form_for_the_current_article() {
+        let source = r#"
+            <a href="/Citation/Download?resourceId=5445325&amp;resourceType=3">Other citation</a>
+            <a href="/Citation/Download?resourceId=5445324&amp;resourceType=3">Download citation</a>
+            <a href="/Citation/Download?resourceId=5445324&amp;resourceType=3&amp;citationFormat=9">Other format</a>
+        "#;
+        let page = ArticlePage::parse(source, &[]);
+        let url =
+            Url::parse("https://pubs.acs.org/acscii/article/12/10/1672/5445324/Example-paper")
+                .unwrap();
+        let exports = page.exports(&url);
+        assert_eq!(exports.len(), 1);
+        assert_eq!(exports[0].format, Format::Ris);
+        assert_eq!(
+            exports[0].url.as_str(),
+            "https://pubs.acs.org/Citation/Download?resourceId=5445324&resourceType=3&citationFormat=0"
+        );
+        assert!(
+            page.exports(&Url::parse("https://example.org/article").unwrap())
+                .is_empty()
+        );
+    }
 
     #[test]
     fn extracts_typed_downloads_and_highwire_fields_without_following_scripts_or_comments() {

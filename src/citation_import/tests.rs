@@ -131,6 +131,23 @@ fn parser_handles_nested_and_quoted_braces_comments_and_strings_without_rewritin
 }
 
 #[test]
+fn downloaded_entries_quote_only_a_known_bare_month() {
+    let source =
+        "@article{Paper, title={A title containing month=June}, DOI={10.1000/example}, MONTH=June}";
+    let entry = bibtex::parse_export_entry(source).unwrap();
+    assert_eq!(entry.bibtex, source.replace("MONTH=June", "MONTH={June}"));
+    assert_eq!(entry.doi().as_deref(), Some("10.1000/example"));
+    assert!(parse_entry(source).is_err());
+    for invalid in [
+        "@article{Paper, title=June}",
+        "@article{Paper, month=undefined}",
+        "@article{Paper, title=June, month=June}",
+    ] {
+        assert!(bibtex::parse_export_entry(invalid).is_err());
+    }
+}
+
+#[test]
 fn parser_rejects_html_plain_text_incomplete_duplicates_and_unresolved_import_macros() {
     for source in [
         "<html>error</html>",

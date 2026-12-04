@@ -739,15 +739,17 @@ is separate from framebuffer or composed-window visual verification.
 a BibTeX file in the runner’s private directory. The `desktop-ui-tests` build
 recognizes the exact fixture query and DOI. The entry passes through the regular
 BibTeX parser and DOI verification on the lookup worker. The journey opens the
-palette, verifies a direct DOI lookup and checks Cmd+W ownership. It then selects
-real source text, submits a paper search and picks the second ranked result. Back
-preserves the results and query. The journey switches from Publisher to zbMATH
-and checks the selected paper and provenance in each review. It edits the key
-and BibTeX, confirms Copy preserves the bibliography, then appends the entry and
-inserts the citation. One Undo restores the selected source. The journey checks
-the actual clipboard, bibliography bytes and preview ownership using offline
-fixtures. This focused journey is excluded from `all` and uses a private
-temporary workspace.
+palette, verifies a direct DOI lookup, opens a local BibTeX export in the native
+file picker and checks Cmd+W ownership. It then selects real source text, submits
+a paper search and picks the second ranked result. Back preserves the results
+and query. The journey switches from Publisher to zbMATH and checks the selected
+paper and provenance in each review. From the results, it chooses a local RIS
+file and verifies the converted BibTeX. It edits the key and BibTeX, confirms
+Copy preserves the bibliography, then appends the entry and inserts the
+citation. One Undo restores the selected source. The journey checks the actual
+clipboard, unchanged export files, bibliography bytes and preview ownership
+using offline fixtures. This focused journey is excluded from `all` and uses a
+private temporary workspace.
 
 ### Bundled local LTeX+
 
