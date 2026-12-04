@@ -2,13 +2,14 @@
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
+    ops::Range,
     path::{Path, PathBuf},
     sync::Arc,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TexPathHint {
-    pub(crate) byte_end: usize,
+    pub(crate) bytes: Range<usize>,
     pub(crate) text: Arc<str>,
 }
 
@@ -50,7 +51,7 @@ impl FileHints {
         root: &Path,
         target: &str,
         resolved: &Path,
-        byte_end: usize,
+        bytes: Range<usize>,
         graphic: bool,
     ) {
         let Some(relative) = resolved
@@ -67,7 +68,7 @@ impl FileHints {
         }
         self.hints.push((
             TexPathHint {
-                byte_end,
+                bytes,
                 text: text.into(),
             },
             graphic,
@@ -125,7 +126,7 @@ impl IndexBuilder {
                         (!graphic || !self.custom_graphics_search).then_some(hint)
                     })
                     .collect();
-                hints.sort_unstable_by_key(|hint| hint.byte_end);
+                hints.sort_unstable_by_key(|hint| hint.bytes.end);
                 (!hints.is_empty()).then_some((
                     path,
                     TexPathHints {

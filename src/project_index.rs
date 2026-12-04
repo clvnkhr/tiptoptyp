@@ -366,12 +366,12 @@ pub(crate) fn analyze_project_cancellable(
                 &source,
                 &mut index,
                 &mut packages,
-                |target, dependency, byte_end| {
+                |target, dependency, command| {
                     if matches!(dependency, tex::LocalDependency::Graphics) {
                         if let Some(resolved) =
                             tex::resolve_graphic(&root, &context, target, &mut paths)
                         {
-                            file_hints.record(&root, target, &resolved, byte_end, true);
+                            file_hints.record(&root, target, &resolved, command, true);
                         }
                         // Graphics are hints only; the source project's index
                         // completeness still describes source and bibliography files.
@@ -394,7 +394,7 @@ pub(crate) fn analyze_project_cancellable(
                         return false;
                     };
                     if overrides.contains_key(&resolved) || resolved.is_file() {
-                        file_hints.record(&root, target, &resolved, byte_end, false);
+                        file_hints.record(&root, target, &resolved, command, false);
                     }
                     // subfiles uses subimport: nested inputs inherit the new
                     // directory until that subfile returns to its caller.

@@ -463,6 +463,16 @@ PDF. Actions can use those numbers only from a completed artifact at the
 current preview revision with current TeX inputs, even if an older page remains
 visible during a rebuild.
 
+The editor retains admitted inline hints in `src/app/tex_inline_hints.rs`.
+Project details advance with a completed source index and numbers advance with
+an accepted compiler artifact. Pending or failed refreshes retain the last
+values for unchanged commands. Source edits discard affected command anchors
+and update surviving positions. Bounded line alignment also preserves exact
+command bytes across disjoint formatting edits. Settings can retire individual
+hint kinds immediately. Replacing the source or its preview owner discards the
+retained hints. The desktop inspector reports visible numbers and details
+under `tex_number_hints` and `tex_inline_hints` as fingerprints.
+
 The complete Plan and Target stay intact while the displayed comparison trims
 only unchanged outer lines around the first/last change. Review presentation
 transitions from AwaitingFirstPaint to Presented; its first paint resets both

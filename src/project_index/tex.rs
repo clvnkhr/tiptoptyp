@@ -21,7 +21,7 @@ pub(super) fn visit(
     source: &str,
     index: &mut ProjectIndex,
     packages: &mut BTreeSet<String>,
-    mut local_file: impl FnMut(&str, LocalDependency, usize) -> bool,
+    mut local_file: impl FnMut(&str, LocalDependency, std::ops::Range<usize>) -> bool,
     cancelled: &mut impl FnMut() -> bool,
 ) -> Visit {
     let lines = LineIndex::new(source);
@@ -276,7 +276,11 @@ pub(super) fn visit(
                         let mut record = |target: &str| {
                             let target = target.trim();
                             literal_path(target)
-                                && local_file(target, LocalDependency::Bibliography, byte_end)
+                                && local_file(
+                                    target,
+                                    LocalDependency::Bibliography,
+                                    start..byte_end,
+                                )
                         };
                         if name == "bibliography" {
                             let mut complete = true;
@@ -376,7 +380,7 @@ pub(super) fn visit(
                     if let Some(target) = scan.group(b'{')
                         && literal_path(target.trim())
                     {
-                        local_file(target.trim(), LocalDependency::Graphics, scan.at);
+                        local_file(target.trim(), LocalDependency::Graphics, start..scan.at);
                     }
                     // Graphic options can themselves contain reference commands.
                     scan.at = arguments;
@@ -400,7 +404,7 @@ pub(super) fn visit(
                                 } else {
                                     LocalDependency::Input
                                 },
-                                scan.at,
+                                start..scan.at,
                             )
                     }) {
                         index.unresolved_dependencies.push(UnresolvedDependency {

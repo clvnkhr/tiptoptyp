@@ -66,6 +66,7 @@ pub(crate) struct FontArgumentTarget {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TexReferenceTarget {
     pub(crate) range: Range<usize>,
+    pub(crate) byte_start: usize,
     pub(crate) byte_end: usize,
     pub(crate) key: Arc<str>,
     pub(crate) kind: tex_targets::ReferenceKind,
@@ -73,6 +74,7 @@ pub(crate) struct TexReferenceTarget {
 
 pub(crate) struct TexCitationTarget<'a> {
     pub(crate) end: usize,
+    pub(crate) byte_start: usize,
     pub(crate) byte_end: usize,
     pub(crate) keys: &'a [String],
 }
@@ -713,6 +715,7 @@ impl EditorDerivedData {
     fn tex_reference_target(&self, reference: &tex_targets::Reference) -> TexReferenceTarget {
         TexReferenceTarget {
             range: self.byte_to_char(reference.bytes.start)..self.byte_to_char(reference.bytes.end),
+            byte_start: reference.bytes.start,
             byte_end: reference.bytes.end,
             key: reference.key.clone(),
             kind: reference.kind,
@@ -730,9 +733,20 @@ impl EditorDerivedData {
         };
         citations.iter().map(|citation| TexCitationTarget {
             end: self.byte_to_char(citation.byte_end),
+            byte_start: citation.byte_start,
             byte_end: citation.byte_end,
             keys: &citation.keys,
         })
+    }
+
+    pub(crate) fn tex_hint_command_is_active(&mut self, start: usize) -> bool {
+        self.prepare_tex_structure();
+        let preceding_slashes = self.source_snapshot.as_bytes()[..start]
+            .iter()
+            .rev()
+            .take_while(|&&byte| byte == b'\\')
+            .count();
+        preceding_slashes.is_multiple_of(2) && !self.tex_structure.ignored_at(start)
     }
 
     /// Hover at an editor insertion position, using the actual syntax leaf.

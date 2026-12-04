@@ -28,6 +28,7 @@ pub(crate) struct Reference {
 }
 
 pub(crate) struct Citation {
+    pub(crate) byte_start: usize,
     pub(crate) byte_end: usize,
     pub(crate) keys: Vec<String>,
 }
@@ -102,7 +103,7 @@ impl Index {
                 continue;
             }
             if let Some(citation) = CitationCommand::from_name(name) {
-                if let Some(citation) = citation.parse(source, at, syntax) {
+                if let Some(citation) = citation.parse(source, start, at, syntax) {
                     result.citations.push(citation);
                 }
                 continue;
@@ -243,7 +244,13 @@ impl CitationCommand {
         }
     }
 
-    fn parse(self, source: &str, at: usize, syntax: &TexDelimiterIndex) -> Option<Citation> {
+    fn parse(
+        self,
+        source: &str,
+        byte_start: usize,
+        at: usize,
+        syntax: &TexDelimiterIndex,
+    ) -> Option<Citation> {
         let mut at = at + usize::from(source.as_bytes().get(at) == Some(&b'*'));
         if matches!(self, Self::SeveralGroups) {
             at = citation_notes(source, at, b'(', syntax)?;
@@ -260,7 +267,11 @@ impl CitationCommand {
                 break;
             }
         }
-        (!keys.is_empty()).then_some(Citation { byte_end: at, keys })
+        (!keys.is_empty()).then_some(Citation {
+            byte_start,
+            byte_end: at,
+            keys,
+        })
     }
 }
 

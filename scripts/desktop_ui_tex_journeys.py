@@ -1294,10 +1294,29 @@ $\Gamma$.
                 (r"\input{reference-target}", "path", "reference-target.tex"),
             )
         }
-        self.wait("Citations, references and resolved paths draw beside their source calls", lambda d:
-                  visible_number_hints(d) and
-                  {hint["end"]: (hint["detail"]["kind"], hint["detail"]["text"])
-                   for hint in d["tex_inline_hints"]} == expected_details)
+        def visible_hints(document):
+            return (visible_number_hints(document)
+                    and {hint["end"]: (hint["detail"]["kind"], hint["detail"]["text"])
+                         for hint in document["tex_inline_hints"]} == expected_details)
+
+        self.wait("Citations, references and resolved paths draw beside their source calls", visible_hints)
+        formatter = self.snapshot()["document"]["tex_formatter"]
+        if formatter != "disabled":
+            self.tex_settings([(f'"formatter": "{formatter}"', '"formatter": "disabled"')])
+        self.key(1)
+
+        def save_keeps_hints(document):
+            if not visible_hints(document):
+                raise AssertionError("Inline hints changed while Save refreshed the TeX project")
+            return ((document["completion_notice"] or "").startswith(f"Saved {main.name}")
+                    and not document["project_index"]["pending"]
+                    and not document["compile_indicator_spinning"])
+
+        self.wait("Saving refreshes the TeX project with all inline hints still visible",
+                  save_keeps_hints, timeout=30)
+        if formatter != "disabled":
+            self.tex_settings([('"formatter": "disabled"', f'"formatter": "{formatter}"')])
+
         count_end = source.index(label_call) + len(label_call)
         self.click(f"editor.tex_label_refs.{count_end}")
         self.wait("Clicking a count opens that label’s exact references", lambda d:

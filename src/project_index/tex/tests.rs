@@ -490,9 +490,9 @@ fn resolved_file_hints_use_source_offsets_and_the_real_subfile_directory() {
     let hints = main.for_source(source);
     assert_eq!(hints.len(), 2);
     assert_eq!(hints[0].text.as_ref(), "summary.tex");
-    assert!(source[..hints[0].byte_end].ends_with(r#"\input "summary""#));
+    assert_eq!(&source[hints[0].bytes.clone()], r#"\input "summary""#);
     assert_eq!(hints[1].text.as_ref(), "chapters/a.tex");
-    assert!(source[..hints[1].byte_end].ends_with(r"\subfile{chapters/a}"));
+    assert_eq!(&source[hints[1].bytes.clone()], r"\subfile{chapters/a}");
     assert!(main.for_source(&source.replace('α', "β")).is_empty());
     assert_eq!(
         index.tex_resolved_path_hints[&root.join("chapters/a.tex")]
@@ -524,7 +524,7 @@ fn graphics_hints_require_a_unique_local_default_resolution() {
     let paths = index.tex_resolved_path_hints[&main].for_source(source);
     assert_eq!(paths.len(), 2);
     assert_eq!(paths[0].text.as_ref(), "figures/plot.pdf");
-    assert!(source[..paths[0].byte_end].ends_with("{figures/plot}"));
+    assert!(source[paths[0].bytes.clone()].ends_with("{figures/plot}"));
     assert_eq!(paths[1].text.as_ref(), "setup.tex");
     assert_eq!(index.references[0].label, "fig:source");
     assert!(!index.completeness.file_limit_reached);

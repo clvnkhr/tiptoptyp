@@ -13,22 +13,27 @@ use eframe::egui::{
 };
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
+    ops::Range,
+    path::PathBuf,
     sync::Arc,
 };
 
 struct Hint {
     end: usize,
+    byte_start: usize,
     byte_end: usize,
     text: Arc<Galley>,
     number: Option<String>,
     detail: Option<Detail>,
 }
 
+#[derive(Clone)]
 struct Detail {
     kind: DetailKind,
     text: String,
 }
 
+#[derive(Clone)]
 enum DetailKind {
     Citation,
     LabelCount { key: Arc<str>, count: usize },
@@ -38,6 +43,7 @@ enum DetailKind {
 #[derive(Default)]
 struct Draft {
     end: usize,
+    byte_start: usize,
     number: Option<String>,
     detail: Option<Detail>,
 }
@@ -61,10 +67,15 @@ impl Hint {
 
 pub(super) struct InlineHints {
     document: DocumentKey,
+    document_path: Option<PathBuf>,
+    preview_owner: DocumentKey,
+    preview_path: Option<PathBuf>,
+    // Missing candidates during a refresh leave these admitted identities
+    // untouched. Project details and compiled numbers refresh independently.
     artifact: Option<ArtifactKey>,
     // Each accepted TeX project index builds a fresh definitions Arc, even
     // when it has no labels. This identifies the full index used by the hints.
-    index_identity: Arc<HashMap<String, TexLabelDefinition>>,
+    index_identity: Option<Arc<HashMap<String, TexLabelDefinition>>>,
     settings: TexInlineHintSettings,
     source: Arc<str>,
     font: FontId,
@@ -76,73 +87,156 @@ pub(super) struct InlineHints {
 impl EditorApp {
     pub(super) fn tex_reference_index_is_current(&self) -> bool {
         self.preview_document_kind() == crate::document::DocumentKind::Tex
-            && !self.project_index_deadline.is_pending()
+            && self.tex_reference_index_is_settled()
+            && self.tex_reference_index_applies()
+    }
+
+    fn tex_reference_index_is_settled(&self) -> bool {
+        !self.project_index_deadline.is_pending()
             && !self.project_index_job.is_running()
             && self.activity.index_error.is_none()
-            && (self.current_is_preview_document()
-                || self.document().path().as_ref().is_some_and(|path| {
-                    self.project_index.subfiles.contains(path)
-                        || self
-                            .current_tex_build()
-                            .is_some_and(|build| build.entry == *path)
-                }))
+    }
+
+    fn tex_reference_index_applies(&self) -> bool {
+        self.current_is_preview_document()
+            || self.document().path().as_ref().is_some_and(|path| {
+                self.project_index.subfiles.contains(path)
+                    || self
+                        .current_tex_build()
+                        .is_some_and(|build| build.entry == *path)
+            })
     }
 
     pub(super) fn prepare_tex_inline_hints(&mut self, ui: &egui::Ui) -> Option<Arc<InlineHints>> {
+        let cache = source_editor_id(ui.ctx()).with("tex-inline-hints");
         if self.document().kind() != crate::document::DocumentKind::Tex
-            || !self.tex_reference_index_is_current()
+            || self.preview_document_kind() != crate::document::DocumentKind::Tex
         {
+            ui.ctx()
+                .data_mut(|data| data.remove::<Arc<InlineHints>>(cache));
+            return None;
+        }
+        let index_ready = self.tex_reference_index_is_settled();
+        if index_ready && !self.tex_reference_index_applies() {
+            ui.ctx()
+                .data_mut(|data| data.remove::<Arc<InlineHints>>(cache));
             return None;
         }
         let settings = self.settings.tex_inline_hints;
-        let labels = (self.settings.tex_number_hint_placement == TexNumberHintPlacement::Inline)
-            .then(|| self.preview.compiled_tex_labels())
-            .flatten()
-            .filter(|labels| !labels.is_empty());
-        let artifact = labels.and_then(|_| self.preview.content.artifact_key());
-        if artifact.is_none()
-            && !settings.citation_summaries
-            && !settings.label_counts
-            && !settings.resolved_paths
-        {
+        let inline_numbers =
+            self.settings.tex_number_hint_placement == TexNumberHintPlacement::Inline;
+        let document = self.document().key();
+        let document_path = self.document().path();
+        let preview_document = self
+            .tab_preview_document()
+            .filter(|_| self.tabs.uses_designated_preview())
+            .unwrap_or_else(|| self.document());
+        let preview_owner = DocumentKey {
+            revision: 0,
+            ..preview_document.key()
+        };
+        let preview_path = preview_document.path();
+        let cached = ui
+            .ctx()
+            .data(|data| data.get_temp::<Arc<InlineHints>>(cache))
+            .filter(|cached| {
+                cached.document.owner == document.owner
+                    && cached.document.epoch == document.epoch
+                    && cached.document_path == *document_path
+                    && cached.preview_owner == preview_owner
+                    && cached.preview_path == *preview_path
+            });
+        if cached.is_none() && !index_ready {
+            ui.ctx()
+                .data_mut(|data| data.remove::<Arc<InlineHints>>(cache));
             return None;
         }
-        let document = self.document().key();
-        let cache = source_editor_id(ui.ctx()).with("tex-inline-hints");
+
+        let index = &self.project_index;
+        let live_index = index_ready.then_some(&index.tex_label_definitions);
+        let live_artifact = (index_ready && inline_numbers)
+            .then(|| self.preview.content.artifact_key())
+            .flatten();
+        let artifact =
+            live_artifact.or_else(|| inline_numbers.then(|| cached.as_ref()?.artifact).flatten());
+        let index_identity = live_index
+            .cloned()
+            .or_else(|| cached.as_ref()?.index_identity.clone());
         let font = theme::annotation_font();
         let color = ui.visuals().weak_text_color();
         let pixels_per_point = ui.ctx().pixels_per_point();
-        let index = &self.project_index;
-        if let Some(cached) = ui
-            .ctx()
-            .data(|data| data.get_temp::<Arc<InlineHints>>(cache))
+        let project_changed = match (
+            &index_identity,
+            cached
+                .as_ref()
+                .and_then(|hint| hint.index_identity.as_ref()),
+        ) {
+            (Some(next), Some(previous)) => !Arc::ptr_eq(next, previous),
+            (None, None) => false,
+            _ => true,
+        };
+        if let Some(cached) = &cached
             && cached.document == document
             && cached.artifact == artifact
-            && Arc::ptr_eq(&cached.index_identity, &index.tex_label_definitions)
+            && !project_changed
             && cached.settings == settings
             && cached.font == font
             && cached.color == color
             && cached.pixels_per_point == pixels_per_point
         {
-            return (!cached.hints.is_empty()).then_some(cached);
+            return (!cached.hints.is_empty()).then(|| cached.clone());
         }
+        let refresh_details = index_ready
+            && (project_changed
+                || cached
+                    .as_ref()
+                    .is_none_or(|hints| hints.document != document || hints.settings != settings));
+        let refresh_numbers = live_artifact.is_some()
+            && (project_changed
+                || cached
+                    .as_ref()
+                    .is_none_or(|hints| hints.document != document || hints.artifact != artifact));
+        let document_path = document_path.clone();
+        let preview_path = preview_path.clone();
         let source = self.editor_data.source_snapshot();
-        let indexed_paths = self
-            .tabs
-            .current_record()
-            .document
-            .path()
-            .as_ref()
-            .and_then(|path| index.tex_resolved_path_hints.get(path));
-        let drafts = collect_hints(
+        let mut drafts = retain_hints(
+            cached.as_deref(),
+            &source,
             &mut self.editor_data,
-            index,
-            labels.filter(|_| artifact.is_some()),
-            indexed_paths
-                .map(|paths| paths.for_source(&source))
-                .unwrap_or_default(),
-            settings,
+            inline_numbers && !refresh_numbers,
+            if refresh_details {
+                no_project_hints()
+            } else {
+                settings
+            },
         );
+        let indexed_paths = document_path
+            .as_ref()
+            .filter(|_| refresh_details && settings.resolved_paths)
+            .and_then(|path| index.tex_resolved_path_hints.get(path))
+            .map_or(&[][..], |paths| paths.for_source(&source));
+        if refresh_details || refresh_numbers {
+            let fresh = collect_hints(
+                &mut self.editor_data,
+                index,
+                refresh_numbers
+                    .then(|| self.preview.compiled_tex_labels())
+                    .flatten(),
+                indexed_paths,
+                if refresh_details {
+                    settings
+                } else {
+                    no_project_hints()
+                },
+            );
+            for (byte_end, mut draft) in fresh {
+                if let Some(retained) = drafts.remove(&byte_end) {
+                    draft.number = draft.number.or(retained.number);
+                    draft.detail = draft.detail.or(retained.detail);
+                }
+                drafts.insert(byte_end, draft);
+            }
+        }
         let mut layouts = HashMap::new();
         let hints = drafts
             .into_iter()
@@ -154,6 +248,7 @@ impl EditorApp {
                     .clone();
                 Hint {
                     end: draft.end,
+                    byte_start: draft.byte_start,
                     byte_end,
                     text,
                     number: draft.number,
@@ -163,8 +258,11 @@ impl EditorApp {
             .collect();
         let prepared = Arc::new(InlineHints {
             document,
+            document_path,
+            preview_owner,
+            preview_path,
             artifact,
-            index_identity: index.tex_label_definitions.clone(),
+            index_identity,
             settings,
             source,
             font,
@@ -176,6 +274,199 @@ impl EditorApp {
             .data_mut(|data| data.insert_temp(cache, prepared.clone()));
         (!prepared.hints.is_empty()).then_some(prepared)
     }
+}
+
+fn no_project_hints() -> TexInlineHintSettings {
+    TexInlineHintSettings {
+        citation_summaries: false,
+        label_counts: false,
+        resolved_paths: false,
+    }
+}
+
+fn retain_hints(
+    cached: Option<&InlineHints>,
+    source: &Arc<str>,
+    data: &mut crate::editor_data::EditorDerivedData,
+    numbers: bool,
+    settings: TexInlineHintSettings,
+) -> BTreeMap<usize, Draft> {
+    let Some(cached) = cached.filter(|hints| !hints.hints.is_empty()) else {
+        return BTreeMap::new();
+    };
+    let before = &cached.source;
+    // Each revision keeps one snapshot. The common edges cover ordinary
+    // edits; formatting can leave unchanged anchors between disjoint edits.
+    let changed = !Arc::ptr_eq(before, source);
+    let (prefix, suffix) = if changed {
+        let prefix = before
+            .bytes()
+            .zip(source.bytes())
+            .take_while(|(old, new)| old == new)
+            .count();
+        let suffix = before.as_bytes()[prefix..]
+            .iter()
+            .rev()
+            .zip(source.as_bytes()[prefix..].iter().rev())
+            .take_while(|(old, new)| old == new)
+            .count();
+        (prefix, suffix)
+    } else {
+        (before.len(), 0)
+    };
+    let old_suffix = before.len() - suffix;
+    let new_suffix = source.len() - suffix;
+    let middle = if cached
+        .hints
+        .iter()
+        .any(|hint| hint.byte_start < old_suffix && hint.byte_end > prefix)
+    {
+        unchanged_middle(before, source, prefix, old_suffix, new_suffix)
+    } else {
+        Vec::new()
+    };
+    cached
+        .hints
+        .iter()
+        .filter_map(|hint| {
+            let number = hint.number.as_ref().filter(|_| numbers);
+            let detail = hint.detail.as_ref().filter(|detail| match detail.kind {
+                DetailKind::Citation => settings.citation_summaries,
+                DetailKind::LabelCount { .. } => settings.label_counts,
+                DetailKind::Path => settings.resolved_paths,
+            });
+            if number.is_none() && detail.is_none() {
+                return None;
+            }
+            let (start, end) = if hint.byte_end <= prefix {
+                (hint.byte_start, hint.byte_end)
+            } else if hint.byte_start >= old_suffix {
+                (
+                    new_suffix + hint.byte_start - old_suffix,
+                    new_suffix + hint.byte_end - old_suffix,
+                )
+            } else {
+                let index = middle.partition_point(|span| span.before.end < hint.byte_end);
+                let span = middle
+                    .get(index)
+                    .filter(|span| span.before.start <= hint.byte_start)?;
+                (
+                    span.after_start + hint.byte_start - span.before.start,
+                    span.after_start + hint.byte_end - span.before.start,
+                )
+            };
+            if changed {
+                if !data.tex_hint_command_is_active(start) {
+                    return None;
+                }
+                // Bare \input ends at a delimiter. An insertion at its old
+                // end must not keep displaying a path to the old file.
+                if matches!(detail.map(|value| &value.kind), Some(DetailKind::Path))
+                    && !matches!(source.as_bytes()[end - 1], b'}' | b'"')
+                    && source.as_bytes().get(end).is_some_and(|byte| {
+                        !byte.is_ascii_whitespace() && !matches!(byte, b'%' | b'\\' | b'{' | b'}')
+                    })
+                {
+                    return None;
+                }
+            }
+            Some((
+                end,
+                Draft {
+                    end: data.byte_to_char(end),
+                    byte_start: start,
+                    number: number.cloned(),
+                    detail: detail.cloned(),
+                },
+            ))
+        })
+        .collect()
+}
+
+struct UnchangedSpan {
+    before: Range<usize>,
+    after_start: usize,
+}
+
+fn unchanged_middle(
+    before: &str,
+    after: &str,
+    prefix: usize,
+    before_suffix: usize,
+    after_suffix: usize,
+) -> Vec<UnchangedSpan> {
+    const MAX_ALIGNMENT_BYTES: usize = 512 * 1024;
+    const MAX_ALIGNMENT_LINES: usize = 4096;
+    // The byte common edges can land inside a Unicode character. Extend to
+    // physical line boundaries before taking a source slice.
+    let before_middle = &before.as_bytes()[prefix..before_suffix];
+    let after_middle = &after.as_bytes()[prefix..after_suffix];
+    if before_middle.len().max(after_middle.len()) > MAX_ALIGNMENT_BYTES
+        || !before_middle.contains(&b'\n')
+        || !after_middle.contains(&b'\n')
+    {
+        return Vec::new();
+    }
+    let complete_lines = |source: &str, suffix: usize| {
+        let bytes = source.as_bytes();
+        let start = bytes[..prefix]
+            .iter()
+            .rposition(|&byte| byte == b'\n')
+            .map_or(0, |newline| newline + 1);
+        let end = bytes[suffix..]
+            .iter()
+            .position(|&byte| byte == b'\n')
+            .map_or(bytes.len(), |newline| suffix + newline + 1);
+        start..end
+    };
+    let old = complete_lines(before, before_suffix);
+    let new = complete_lines(after, after_suffix);
+    if old.len().max(new.len()) > MAX_ALIGNMENT_BYTES {
+        return Vec::new();
+    }
+    let lines = |source| {
+        str::split_inclusive(source, '\n')
+            .take(MAX_ALIGNMENT_LINES + 1)
+            .collect::<Vec<_>>()
+    };
+    let old_lines = lines(&before[old.clone()]);
+    let new_lines = lines(&after[new.clone()]);
+    if old_lines.len().max(new_lines.len()) > MAX_ALIGNMENT_LINES {
+        return Vec::new();
+    }
+    let old_keys: Vec<_> = old_lines.iter().map(|line| line.trim()).collect();
+    let new_keys: Vec<_> = new_lines.iter().map(|line| line.trim()).collect();
+    let pairs = crate::git::line_diff::align_line_slices(&old_keys, &new_keys, |a, b| a == b);
+    let mut spans: Vec<UnchangedSpan> = Vec::new();
+    let (mut old_at, mut new_at) = (old.start, new.start);
+    for pair in pairs {
+        let old_line = pair.old.map_or("", |index| old_lines[index]);
+        let new_line = pair.new.map_or("", |index| new_lines[index]);
+        if !pair.changed {
+            let (start, end, after_start) = if old_line == new_line {
+                (old_at, old_at + old_line.len(), new_at)
+            } else {
+                let trimmed = old_keys[pair.old.expect("unchanged line has an old index")];
+                let start = old_at + old_line.len() - old_line.trim_start().len();
+                let after_start = new_at + new_line.len() - new_line.trim_start().len();
+                (start, start + trimmed.len(), after_start)
+            };
+            if let Some(previous) = spans.last_mut().filter(|previous| {
+                previous.before.end == start
+                    && previous.after_start + previous.before.len() == after_start
+            }) {
+                previous.before.end = end;
+            } else if start < end {
+                spans.push(UnchangedSpan {
+                    before: start..end,
+                    after_start,
+                });
+            }
+        }
+        old_at += old_line.len();
+        new_at += new_line.len();
+    }
+    spans
 }
 
 fn collect_hints(
@@ -216,6 +507,7 @@ fn collect_hints(
                     target.byte_end,
                     Draft {
                         end: target.range.end,
+                        byte_start: target.byte_start,
                         number: number.map(str::to_owned),
                         detail,
                     },
@@ -230,6 +522,7 @@ fn collect_hints(
                     target.byte_end,
                     Draft {
                         end: target.end,
+                        byte_start: target.byte_start,
                         number: None,
                         detail: Some(Detail {
                             kind: DetailKind::Citation,
@@ -243,9 +536,10 @@ fn collect_hints(
     if settings.resolved_paths {
         for hint in paths {
             hints.insert(
-                hint.byte_end,
+                hint.bytes.end,
                 Draft {
-                    end: data.byte_to_char(hint.byte_end),
+                    end: data.byte_to_char(hint.bytes.end),
+                    byte_start: hint.bytes.start,
                     number: None,
                     detail: Some(Detail {
                         kind: DetailKind::Path,
@@ -558,6 +852,144 @@ mod tests {
     use egui::text::TextFormat;
 
     #[test]
+    fn a_save_refresh_retains_hints_until_each_replacement_is_admitted() {
+        use crate::{
+            app::{CCursor, CCursorRange},
+            document::DocumentKind,
+            project_index::analyze_project,
+            tex::labels::{AuxRecord, CompiledLabels, aux_record},
+        };
+
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let main = root.join("paper.tex");
+        let source = concat!(
+            "\\label{sec:a}\n\\ref{sec:a}\n",
+            "\\addbibresource{refs.bib}\n\\cite{evans}\n\\input proof\n"
+        );
+        std::fs::write(&main, source).unwrap();
+        std::fs::write(root.join("proof.tex"), "").unwrap();
+        std::fs::write(
+            root.join("refs.bib"),
+            "@book{evans, author = {Evans, Lawrence C.}, year = {2010}, title = {PDE}}",
+        )
+        .unwrap();
+        let context = egui::Context::default();
+        let mut app = EditorApp::dormant_for_tests(&context, root.clone());
+        app.document_mut().replace_loaded_unprojected(
+            source.into(),
+            main.clone(),
+            DocumentKind::Tex,
+            None,
+        );
+        app.tabs.adopt_active_preview();
+        app.project_index = analyze_project(&root, &main, &BTreeMap::new());
+        let Some(AuxRecord::Label(key, label)) = aux_record(r"\newlabel{sec:a}{{1}{1}}") else {
+            panic!("fixture should be a label");
+        };
+        let mut labels = CompiledLabels::default();
+        labels.record(key, label);
+        app.preview.accept_compiler_artifact(
+            ArtifactKey::unversioned(app.document().revision()),
+            Arc::from(b"fixture PDF".as_slice()),
+            Some(Arc::new(labels)),
+        );
+        let prepare = |app: &mut EditorApp| {
+            app.prepare_editor_source_data();
+            let mut hints = None;
+            context
+                .run_ui(Default::default(), |ui| {
+                    hints = app.prepare_tex_inline_hints(ui);
+                })
+                .drop_without_applying_deltas();
+            hints
+        };
+        let initial = prepare(&mut app).unwrap();
+        assert_eq!(initial.hints.len(), 4);
+        assert_eq!(initial.hints[0].number.as_deref(), Some("1"));
+        assert_eq!(initial.hints[0].detail.as_ref().unwrap().text, "1 ref");
+
+        app.project_index_deadline
+            .schedule(std::time::Instant::now());
+        app.preview.content.invalidate();
+        let pending = prepare(&mut app).unwrap();
+        assert!(Arc::ptr_eq(&initial, &pending));
+
+        let cursor = CCursorRange::one(CCursor::new(0));
+        app.document_mut()
+            .edit(cursor, |text| text.insert_str(0, "α\n"));
+        let shifted = prepare(&mut app).unwrap();
+        assert_eq!(shifted.hints.len(), initial.hints.len());
+        for (before, after) in initial.hints.iter().zip(&shifted.hints) {
+            assert_eq!(after.end, before.end + 2);
+            assert_eq!(after.byte_end, before.byte_end + "α\n".len());
+        }
+
+        app.document_mut().edit(cursor, |text| {
+            *text = text
+                .replace("α\n", "α formatted\n")
+                .replace(r"\ref{sec:a}", r"  \ref{sec:a}")
+                .replace(r"\input proof", r"  \input proof");
+        });
+        let formatted = prepare(&mut app).unwrap();
+        assert_eq!(formatted.hints.len(), shifted.hints.len());
+        for (before, after) in shifted.hints.iter().zip(&formatted.hints) {
+            assert_eq!(
+                shifted.source[before.byte_start..before.byte_end],
+                formatted.source[after.byte_start..after.byte_end]
+            );
+            assert_eq!(before.text.text(), after.text.text());
+        }
+
+        app.document_mut().edit(cursor, |text| {
+            *text = text.replace(r"\ref{sec:a}", r"\ref{sec:b}");
+        });
+        let retained = prepare(&mut app).unwrap();
+        assert_eq!(retained.hints.len(), 3);
+        assert_eq!(retained.hints[0].number.as_deref(), Some("1"));
+        assert_eq!(retained.hints[0].detail.as_ref().unwrap().text, "1 ref");
+
+        std::fs::write(&main, app.document().source()).unwrap();
+        app.project_index_deadline.clear();
+        app.project_index = analyze_project(&root, &main, &BTreeMap::new());
+        let reindexed = prepare(&mut app).unwrap();
+        assert_eq!(reindexed.hints[0].number.as_deref(), Some("1"));
+        assert_eq!(reindexed.hints[0].detail.as_ref().unwrap().text, "0 refs");
+
+        app.preview.accept_compiler_artifact(
+            ArtifactKey::unversioned(app.document().revision()),
+            Arc::from(b"new fixture PDF".as_slice()),
+            Some(Arc::new(CompiledLabels::default())),
+        );
+        let rebuilt = prepare(&mut app).unwrap();
+        assert_eq!(rebuilt.hints.len(), 3);
+        assert!(rebuilt.hints.iter().all(|hint| hint.number.is_none()));
+
+        app.project_index_deadline
+            .schedule(std::time::Instant::now());
+        app.settings.tex_inline_hints.citation_summaries = false;
+        let filtered = prepare(&mut app).unwrap();
+        assert_eq!(filtered.hints.len(), 2);
+        assert!(matches!(
+            filtered.hints[1].detail.as_ref().unwrap().kind,
+            DetailKind::Path
+        ));
+        app.document_mut().edit(cursor, |text| {
+            *text = text.replace(r"\input proof", r"\input proof-other");
+        });
+        let retained = prepare(&mut app).unwrap();
+        assert_eq!(retained.hints.len(), 1);
+
+        app.document_mut().replace_loaded_unprojected(
+            source.into(),
+            root.join("different.tex"),
+            DocumentKind::Tex,
+            None,
+        );
+        assert!(prepare(&mut app).is_none());
+    }
+
+    #[test]
     fn project_hints_resolve_without_a_pdf_and_keep_exact_source_anchors() {
         use crate::document::{DocumentKind, DocumentSnapshot};
         let directory = tempfile::tempdir().unwrap();
@@ -683,6 +1115,7 @@ mod tests {
                 );
                 let hint = Hint {
                     end,
+                    byte_start: 0,
                     byte_end: end,
                     text,
                     number: None,
