@@ -626,6 +626,24 @@ pub(crate) enum TexNumberHintPlacement {
     Hover,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct TexInlineHintSettings {
+    pub(crate) citation_summaries: bool,
+    pub(crate) label_counts: bool,
+    pub(crate) resolved_paths: bool,
+}
+
+impl Default for TexInlineHintSettings {
+    fn default() -> Self {
+        Self {
+            citation_summaries: true,
+            label_counts: true,
+            resolved_paths: true,
+        }
+    }
+}
+
 /// Persisted user choices for the current settings schema.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum ToolbarStyle {
@@ -777,6 +795,8 @@ pub(crate) struct AppSettings {
     #[serde(default)]
     pub(crate) tex_number_hint_placement: TexNumberHintPlacement,
     #[serde(default)]
+    pub(crate) tex_inline_hints: TexInlineHintSettings,
+    #[serde(default)]
     pub(crate) ltex: crate::ltex::LtexSettings,
     #[serde(default)]
     pub(crate) liquid_cache_directory: String,
@@ -926,6 +946,7 @@ impl Default for AppSettings {
             tex_prose_rules: Default::default(),
             tex_label_prefixes: Default::default(),
             tex_number_hint_placement: TexNumberHintPlacement::default(),
+            tex_inline_hints: TexInlineHintSettings::default(),
             ltex: Default::default(),
             liquid_cache_directory: String::new(),
             liquid_threads: default_liquid_threads(),
@@ -1066,6 +1087,7 @@ impl AppSettings {
             harper_rule_overrides,
             tex_prose_rules,
             tex_number_hint_placement,
+            tex_inline_hints,
             ltex,
             liquid_cache_directory,
             liquid_threads,
@@ -1929,6 +1951,7 @@ mod tests {
             tex_prose_rules: Default::default(),
             tex_label_prefixes: Default::default(),
             tex_number_hint_placement: TexNumberHintPlacement::Inline,
+            tex_inline_hints: TexInlineHintSettings::default(),
             ltex: Default::default(),
             liquid_cache_directory: String::new(),
             liquid_threads: default_liquid_threads(),

@@ -1749,6 +1749,23 @@ impl SettingsPanel<'_> {
                         &mut settings_scroll_target,
                     );
                     show_tex_number_hint_placement(ui, &mut edited.tex_number_hint_placement);
+                    for (target, preference) in [
+                        (
+                            SettingsTarget::TexCitationSummaries,
+                            &mut edited.tex_inline_hints.citation_summaries,
+                        ),
+                        (
+                            SettingsTarget::TexLabelCounts,
+                            &mut edited.tex_inline_hints.label_counts,
+                        ),
+                        (
+                            SettingsTarget::TexResolvedPaths,
+                            &mut edited.tex_inline_hints.resolved_paths,
+                        ),
+                    ] {
+                        settings_target_anchor(ui, target, &mut settings_scroll_target);
+                        ui.checkbox(preference, target.label());
+                    }
                     settings_disclosure(
                         ui,
                         SettingsTarget::TexLabelPrefixes,

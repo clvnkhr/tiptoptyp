@@ -325,7 +325,7 @@ impl EditorApp {
             self.document_mut().set_history_reset(false);
         }
         self.prepare_editor_data();
-        let inline_number_hints = self.prepare_tex_number_hints(ui);
+        let inline_hints = self.prepare_tex_inline_hints(ui);
         self.refresh_diagnostic_tooltip(ui.ctx());
         let diagnostic_source = self.diagnostic_presentation();
         let diagnostic_tab = self.tabs.active_id();
@@ -559,6 +559,7 @@ impl EditorApp {
         let mut git_chunk_clicked = None;
         let mut git_overview_markers = Vec::new();
         let mut clicked_web_link = None;
+        let mut clicked_label_count = None;
         let tooltip_request = self.tooltip_request;
         let mut hovered_semantic_token = None;
         let mut hovered_tex_reference = None;
@@ -640,7 +641,7 @@ impl EditorApp {
                 } else {
                     f32::INFINITY
                 };
-                let hints = inline_number_hints
+                let hints = inline_hints
                     .as_ref()
                     .filter(|hints| hints.reserve(&mut job));
                 let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
@@ -1045,8 +1046,9 @@ impl EditorApp {
             // was prepared. Wait for the next source-validated snapshot.
             if !changed {
                 overleaf_presence::paint(ui, &output, visible_viewport, &overleaf_cursors);
-                if let Some(hints) = &inline_number_hints {
-                    hints.paint(ui, &output, &row_index.cursor, visible_viewport);
+                if let Some(hints) = &inline_hints {
+                    clicked_label_count =
+                        hints.paint(ui, &output, &row_index.cursor, visible_viewport);
                 }
             }
             for &index in self.writing.markers(document.key()) {
@@ -1303,8 +1305,8 @@ impl EditorApp {
                         {
                             if let Some(reference) = reference {
                                 let include_number = changed
-                                    || inline_number_hints.as_ref().is_none_or(|hints| {
-                                        !hints.visible_at(
+                                    || inline_hints.as_ref().is_none_or(|hints| {
+                                        !hints.number_visible_at(
                                             reference.range.end,
                                             &output,
                                             &row_index.cursor,
@@ -1582,6 +1584,11 @@ impl EditorApp {
         );
         if let Some(popup) = popup_request {
             self.open_app_popup(popup);
+        }
+        if let Some(key) = clicked_label_count {
+            self.explorer.reveal_label_references(&key);
+            self.report_action(NoticeKind::Info, format!("Showing references to {key}"));
+            ui.ctx().request_repaint();
         }
 
         if let Some(crate::git::editor::view::Action::OpenChunk(index)) = git_chunk_clicked

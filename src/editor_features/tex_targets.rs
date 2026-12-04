@@ -13,6 +13,7 @@ pub(crate) struct Index {
     links: Vec<Link>,
     assets: Vec<Asset>,
     references: Vec<Reference>,
+    citations: Vec<Citation>,
 }
 
 struct Link {
@@ -24,6 +25,11 @@ pub(crate) struct Reference {
     pub(crate) bytes: Range<usize>,
     pub(crate) key: Arc<str>,
     pub(crate) kind: ReferenceKind,
+}
+
+pub(crate) struct Citation {
+    pub(crate) byte_end: usize,
+    pub(crate) keys: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,9 +71,7 @@ impl Index {
         while let Some(relative) = source[at..].find('\\') {
             let start = at + relative;
             let name_start = start + 1;
-            at = source[name_start..]
-                .find(|c: char| !c.is_ascii_alphabetic())
-                .map_or(source.len(), |offset| name_start + offset);
+            at = control_word_end(source, name_start);
             if at == name_start {
                 at += source[at..].chars().next().map_or(0, char::len_utf8);
                 continue;
@@ -76,6 +80,33 @@ impl Index {
                 continue;
             }
             let name = &source[name_start..at];
+            if matches!(name, "string" | "meaning") {
+                let token = trivia(source, at, syntax);
+                let end = token + source[token..].chars().next().map_or(0, char::len_utf8);
+                at = if source[token..].starts_with('\\') {
+                    let command_end = control_word_end(source, end);
+                    if command_end == end {
+                        end + source[end..].chars().next().map_or(0, char::len_utf8)
+                    } else {
+                        command_end
+                    }
+                } else {
+                    end
+                };
+                continue;
+            }
+            if name == "detokenize"
+                && let Some((_, end)) = group(source, trivia(source, at, syntax), b'{', syntax)
+            {
+                at = end;
+                continue;
+            }
+            if let Some(citation) = CitationCommand::from_name(name) {
+                if let Some(citation) = citation.parse(source, at, syntax) {
+                    result.citations.push(citation);
+                }
+                continue;
+            }
             let reference = ReferenceKind::from_command(name);
             if reference.is_none()
                 && !matches!(name, "url" | "href" | "includegraphics" | "includepdf")
@@ -139,6 +170,9 @@ impl Index {
             }
         }
         result
+            .citations
+            .sort_unstable_by_key(|citation| citation.byte_end);
+        result
     }
 
     pub(crate) fn link_at(&self, byte: usize) -> Option<&str> {
@@ -181,6 +215,108 @@ impl Index {
             .partition_point(|reference| reference.bytes.end <= *bytes.end());
         &self.references[first..first + count]
     }
+
+    pub(crate) fn citations(&self) -> &[Citation] {
+        &self.citations
+    }
+}
+
+enum CitationCommand {
+    OneGroup,
+    SeveralGroups,
+}
+
+impl CitationCommand {
+    fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "cite" | "Cite" | "citet" | "Citet" | "citep" | "Citep" | "citealt" | "Citealt"
+            | "citealp" | "Citealp" | "citeauthor" | "Citeauthor" | "citeyear" | "citeyearpar"
+            | "parencite" | "Parencite" | "textcite" | "Textcite" | "autocite" | "Autocite"
+            | "footcite" | "Footcite" | "footcitetext" | "smartcite" | "Smartcite"
+            | "supercite" | "fullcite" | "footfullcite" | "citenum" | "citefullauthor" => {
+                Some(Self::OneGroup)
+            }
+            "cites" | "Cites" | "parencites" | "Parencites" | "textcites" | "Textcites"
+            | "autocites" | "Autocites" | "footcites" | "Footcites" | "footcitetexts"
+            | "smartcites" | "Smartcites" | "supercites" => Some(Self::SeveralGroups),
+            _ => None,
+        }
+    }
+
+    fn parse(self, source: &str, at: usize, syntax: &TexDelimiterIndex) -> Option<Citation> {
+        let mut at = at + usize::from(source.as_bytes().get(at) == Some(&b'*'));
+        if matches!(self, Self::SeveralGroups) {
+            at = citation_notes(source, at, b'(', syntax)?;
+        }
+        let mut keys = Vec::new();
+        loop {
+            let content = citation_notes(source, at, b'[', syntax)?;
+            let Some((range, end)) = group(source, content, b'{', syntax) else {
+                break;
+            };
+            keys.extend(citation_keys(source, range, syntax)?);
+            at = end;
+            if matches!(self, Self::OneGroup) {
+                break;
+            }
+        }
+        (!keys.is_empty()).then_some(Citation { byte_end: at, keys })
+    }
+}
+
+fn control_word_end(source: &str, start: usize) -> usize {
+    source[start..]
+        .find(|c: char| !c.is_ascii_alphabetic() && c != '@')
+        .map_or(source.len(), |offset| start + offset)
+}
+
+fn citation_notes(
+    source: &str,
+    mut at: usize,
+    open: u8,
+    syntax: &TexDelimiterIndex,
+) -> Option<usize> {
+    at = trivia(source, at, syntax);
+    for _ in 0..2 {
+        if source.as_bytes().get(at) != Some(&open) {
+            break;
+        }
+        let (_, end) = group(source, at, open, syntax)?;
+        at = trivia(source, end, syntax);
+    }
+    Some(at)
+}
+
+fn citation_keys(
+    source: &str,
+    range: Range<usize>,
+    syntax: &TexDelimiterIndex,
+) -> Option<Vec<String>> {
+    use std::borrow::Cow;
+
+    let raw = &source[range.clone()];
+    let mut key_list = Cow::Borrowed(raw);
+    if raw.contains('%') {
+        let mut cleaned = String::with_capacity(raw.len());
+        let mut start = range.start;
+        while let Some(offset) = source[start..range.end].find('%') {
+            let comment = start + offset;
+            if !syntax.ignored_at(comment) {
+                return None;
+            }
+            cleaned.push_str(&source[start..comment]);
+            start = source[comment..range.end]
+                .find(['\r', '\n'])
+                .map_or(range.end, |end| comment + end);
+        }
+        cleaned.push_str(&source[start..range.end]);
+        key_list = Cow::Owned(cleaned);
+    }
+    key_list
+        .split(',')
+        .map(str::trim)
+        .map(|key| (key != "*" && crate::tex::labels::literal_key(key)).then(|| key.to_owned()))
+        .collect()
 }
 
 impl Asset {
@@ -295,6 +431,31 @@ fn literal(source: &str, command: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn citation_calls_keep_literal_keys_notes_and_final_byte_endpoints() {
+        let source = r"α \citep*[see][p. 3]{evans,% comment
+ cartan} \textcites(pre)(post){a}[p. 4]{b}
+% \cite{comment}
+\verb|\cite{literal}| \\cite{escaped} \string\cite{string}
+\detokenize{\cite{detokenized}} \nocite{hidden} \cite{\generated} \citeauthor{末}";
+        let index = Index::new(source, &TexDelimiterIndex::new(source));
+        let collected: Vec<_> = index
+            .citations()
+            .iter()
+            .map(|call| (&source[..call.byte_end], call.keys.as_slice()))
+            .collect();
+        let [(first, first_keys), (multi, multi_keys), (last, last_keys)] = collected.as_slice()
+        else {
+            panic!("unexpected citation calls: {collected:?}");
+        };
+        assert!(first.ends_with("cartan}"));
+        assert_eq!(*first_keys, ["evans", "cartan"]);
+        assert!(multi.ends_with("[p. 4]{b}"));
+        assert_eq!(*multi_keys, ["a", "b"]);
+        assert_eq!(*last, source);
+        assert_eq!(*last_keys, ["末"]);
+    }
 
     #[test]
     fn references_cover_the_literal_command_and_key_across_trivia() {

@@ -1,5 +1,7 @@
 use super::{MAX_BIB_BYTES, MAX_ENTRY_BYTES, identifier};
-use std::{collections::BTreeMap, ops::Range};
+use std::{collections::BTreeMap, ops::Range, sync::Arc};
+
+mod summary;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Entry {
@@ -107,6 +109,15 @@ pub(super) fn parse_database(source: &str) -> Result<Vec<Entry>, String> {
     parse(source, false)
 }
 
+pub(crate) fn citation_summaries(
+    source: &str,
+) -> Result<impl Iterator<Item = (String, Option<Arc<str>>)>, String> {
+    Ok(parse_database(source)?.into_iter().map(|entry| {
+        let summary = summary::of(&entry);
+        (entry.key, summary)
+    }))
+}
+
 fn parse(source: &str, standalone: bool) -> Result<Vec<Entry>, String> {
     parse_traced(source, standalone, None).map_err(|(message, _)| message)
 }
@@ -126,6 +137,7 @@ fn parse_traced(
         source,
         cursor: usize::from(source.starts_with('\u{feff}')) * 3,
         macros: BTreeMap::new(),
+        expanded_bytes_remaining: 2 * MAX_BIB_BYTES,
         standalone,
     };
     parse_entries(&mut parser, layout).map_err(|message| (message, parser.cursor))
@@ -266,6 +278,7 @@ struct Parser<'a> {
     source: &'a str,
     cursor: usize,
     macros: BTreeMap<String, Option<String>>,
+    expanded_bytes_remaining: usize,
     standalone: bool,
 }
 impl Parser<'_> {
@@ -378,6 +391,13 @@ impl Parser<'_> {
         }
         let normalized = name.to_ascii_lowercase();
         if let Some(value) = self.macros.get(&normalized) {
+            let length = value.as_ref().map_or(0, String::len);
+            self.expanded_bytes_remaining = self
+                .expanded_bytes_remaining
+                .checked_sub(length)
+                .ok_or_else(|| {
+                    "Bibliography strings exceed the expansion size limit.".to_owned()
+                })?;
             return Ok(value.clone());
         }
         if [
@@ -401,7 +421,13 @@ impl Parser<'_> {
                 return Ok((value, end));
             }
             self.skip();
-            value = value.zip(self.atom()?).map(|(left, right)| left + &right);
+            value = match value.zip(self.atom()?) {
+                Some((left, right)) if left.len() + right.len() > MAX_ENTRY_BYTES => {
+                    return Err("A bibliography field exceeds the entry size limit.".into());
+                }
+                Some((left, right)) => Some(left + &right),
+                None => None,
+            };
         }
     }
 }

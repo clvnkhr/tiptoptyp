@@ -440,6 +440,9 @@ impl EditorApp {
             let insert = dialog.insert.then(|| dialog.target.clone()).flatten();
             let added = result.added;
             let key = result.key;
+            if added {
+                self.schedule_project_index();
+            }
             match insert.map(|target| self.insert_imported_citation(&target, &key)) {
                 Some(Ok(())) => {
                     let message = if added {

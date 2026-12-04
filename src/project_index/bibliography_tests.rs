@@ -1,5 +1,55 @@
 use super::*;
 
+#[test]
+fn tex_citation_metadata_uses_reachable_databases_overlays_and_unique_keys() {
+    let (directory, indexed) = index(
+        "main.tex",
+        &[
+            ("main.tex", r"\input{chapter}\addbibresource{main.bib}"),
+            ("chapter.tex", r"\bibliography{chapter}"),
+            (
+                "main.bib",
+                "@article{evans,author={Lawrence C. Evans},year=2010}\n@article{duplicate,author={Jane Doe},year=2011}",
+            ),
+            (
+                "chapter.bib",
+                "@article{chapter,author={Élie Cartan},date={1920-12}}\n@article{duplicate,title={No year}}",
+            ),
+            (
+                "unreachable.bib",
+                "@article{evans,author={An Unseen Duplicate},year=2026}\n@article{unreachable,author={One Person},year=2020}",
+            ),
+        ],
+    );
+    assert_eq!(
+        indexed.tex_citation_summaries["evans"].as_ref(),
+        "Evans, 2010"
+    );
+    assert_eq!(
+        indexed.tex_citation_summaries["chapter"].as_ref(),
+        "Cartan, 1920"
+    );
+    assert!(!indexed.tex_citation_summaries.contains_key("duplicate"));
+    assert!(!indexed.tex_citation_summaries.contains_key("unreachable"));
+
+    let root = directory.path();
+    std::fs::write(root.join("main.tex"), r"\addbibresource{main.bib}").unwrap();
+    std::fs::write(
+        root.join("main.bib"),
+        "@book{evans,author={Lawrence C. Evans},year=2010}",
+    )
+    .unwrap();
+    let overlays = BTreeMap::from([(
+        root.join("main.bib"),
+        "@book{evans,author={Lawrence C. Evans},year=2019}".into(),
+    )]);
+    let indexed = analyze_project(root, &root.join("main.tex"), &overlays);
+    assert_eq!(
+        indexed.tex_citation_summaries["evans"].as_ref(),
+        "Evans, 2019"
+    );
+}
+
 fn index(source_name: &str, files: &[(&str, &str)]) -> (tempfile::TempDir, ProjectIndex) {
     let directory = tempfile::tempdir().unwrap();
     let overrides = files
@@ -397,12 +447,13 @@ fn bibliography_collection_checks_cancellation_before_enumerating_long_lists() {
                 &source,
                 &mut index,
                 &mut packages,
-                |_, _| {
+                |_, _, _| {
                     requests.set(requests.get() + 1);
                     true
                 },
                 &mut cancelled,
             )
+            .complete
         } else {
             visit_source_cancellable(
                 Path::new("main.typ"),

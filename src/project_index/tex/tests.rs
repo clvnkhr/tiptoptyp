@@ -268,7 +268,7 @@ fn plain_tex_keys_and_typst_markers_both_link_without_eating_tex_at_signs() {
         }],
         ..Default::default()
     };
-    typst.rebuild_tag_references();
+    typst.rebuild_tag_references(false);
     assert_eq!(typst.reference_indexes_for_tag("tag"), [0]);
     assert_eq!(typst.reference_indexes_for_tag("<tag>"), [0]);
 }
@@ -304,18 +304,21 @@ fn cancellation_interrupts_large_plain_text_and_balanced_macro_bodies() {
         let mut calls = 0;
         let mut index = ProjectIndex::default();
         let mut packages = BTreeSet::new();
-        assert!(!visit(
-            Path::new("main.tex"),
-            Path::new("."),
-            &source,
-            &mut index,
-            &mut packages,
-            |_, _| true,
-            &mut || {
-                calls += 1;
-                calls >= 3
-            }
-        ));
+        assert!(
+            !visit(
+                Path::new("main.tex"),
+                Path::new("."),
+                &source,
+                &mut index,
+                &mut packages,
+                |_, _, _| true,
+                &mut || {
+                    calls += 1;
+                    calls >= 3
+                }
+            )
+            .complete
+        );
         assert_eq!(calls, 3);
     }
 }
@@ -467,13 +470,82 @@ fn subfiles_change_nested_input_context_without_changing_the_master_context() {
 }
 
 #[test]
+fn resolved_file_hints_use_source_offsets_and_the_real_subfile_directory() {
+    let source = r#"α \input "summary" \include{summary.tex} \subfile{chapters/a}
+\input{missing} \input{\computed} % \input{summary}
+\verb|\input{summary}|
+\newcommand{\saved}{\input{summary}}"#;
+    let chapter = r"\input{detail} \input{../summary}";
+    let (directory, index) = virtual_index(
+        source,
+        &[
+            ("summary.tex", ""),
+            ("chapters/a.tex", chapter),
+            ("chapters/detail.tex", ""),
+            ("detail.tex", "Different master-relative file"),
+        ],
+    );
+    let root = directory.path().canonicalize().unwrap();
+    let main = &index.tex_resolved_path_hints[&root.join("main.tex")];
+    let hints = main.for_source(source);
+    assert_eq!(hints.len(), 2);
+    assert_eq!(hints[0].text.as_ref(), "summary.tex");
+    assert!(source[..hints[0].byte_end].ends_with(r#"\input "summary""#));
+    assert_eq!(hints[1].text.as_ref(), "chapters/a.tex");
+    assert!(source[..hints[1].byte_end].ends_with(r"\subfile{chapters/a}"));
+    assert!(main.for_source(&source.replace('α', "β")).is_empty());
+    assert_eq!(
+        index.tex_resolved_path_hints[&root.join("chapters/a.tex")]
+            .for_source(chapter)
+            .iter()
+            .map(|hint| hint.text.as_ref())
+            .collect::<Vec<_>>(),
+        ["chapters/detail.tex", "summary.tex"]
+    );
+}
+
+#[test]
+fn graphics_hints_require_a_unique_local_default_resolution() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+    fs::create_dir(root.join("figures")).unwrap();
+    for image in ["figures/plot.pdf", "ambiguous.pdf", "ambiguous.png"] {
+        fs::write(root.join(image), "").unwrap();
+    }
+    let main = root.join("main.tex");
+    let source = r"\includegraphics*[width=.5\textwidth,alt={See \ref{fig:source}}]{figures/plot}
+\includegraphics{figures/plot.pdf} \includegraphics{ambiguous}
+\includegraphics{missing} \includegraphics{../outside}
+\includegraphics{\computed} % \includegraphics{figures/plot}
+\input{setup}";
+    let setup = root.join("setup.tex");
+    let mut overrides = BTreeMap::from([(main.clone(), source.into()), (setup.clone(), "".into())]);
+    let index = analyze_project(&root, &main, &overrides);
+    let paths = index.tex_resolved_path_hints[&main].for_source(source);
+    assert_eq!(paths.len(), 2);
+    assert_eq!(paths[0].text.as_ref(), "figures/plot.pdf");
+    assert!(source[..paths[0].byte_end].ends_with("{figures/plot}"));
+    assert_eq!(paths[1].text.as_ref(), "setup.tex");
+    assert_eq!(index.references[0].label, "fig:source");
+    assert!(!index.completeness.file_limit_reached);
+
+    overrides.insert(setup, r"\graphicspath{{images/}}".into());
+    let index = analyze_project(&root, &main, &overrides);
+    let paths = index.tex_resolved_path_hints[&main].for_source(source);
+    assert_eq!(paths.len(), 1);
+    assert_eq!(paths[0].text.as_ref(), "setup.tex");
+}
+
+#[test]
 fn reusing_one_source_under_conflicting_import_contexts_is_explicitly_partial() {
-    let (_, index) = virtual_index(
-        r"\input{chapters/a}\subfile{chapters/a}",
+    let source = r"\input{chapters/a}\subfile{chapters/a}";
+    let (directory, index) = virtual_index(
+        source,
         &[
             ("chapters/a.tex", r"\input{detail}"),
             ("chapters/detail.tex", r"\label{chapter}"),
-            ("detail.tex", r"\label{master}"),
+            ("detail.tex", r"\label{master}\input{leaf}"),
+            ("leaf.tex", ""),
         ],
     );
     assert_eq!(index.unresolved_dependencies.len(), 1);
@@ -486,6 +558,14 @@ fn reusing_one_source_under_conflicting_import_contexts_is_explicitly_partial() 
     // A bounded index visits a source once, and reports the alternate context
     // rather than silently merging two different meanings of its input path.
     assert_eq!(index.tags.len(), 1);
+    let root = directory.path().canonicalize().unwrap();
+    assert_eq!(index.tex_resolved_path_hints.len(), 1);
+    assert_eq!(
+        index.tex_resolved_path_hints[&root.join("main.tex")]
+            .for_source(source)
+            .len(),
+        2
+    );
 }
 
 #[test]

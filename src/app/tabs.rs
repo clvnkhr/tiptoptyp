@@ -465,6 +465,14 @@ impl EditorApp {
         for id in self.tabs.ids() {
             let document = self.document_for_tab(id).unwrap();
             if !document.kind().is_typst_or_tex() {
+                if document.is_dirty()
+                    && let Some(path) = document
+                        .path()
+                        .as_ref()
+                        .filter(|path| crate::document::is_bib_path(path))
+                {
+                    overrides.insert(path.clone(), document.source().clone());
+                }
                 continue;
             }
             let path = document.path().clone().unwrap_or_else(|| {

@@ -106,14 +106,27 @@ impl EditorApp {
         observation["comfy_text"] = self.settings.comfy_text.into();
         observation["tex_number_hint_placement"] =
             format!("{:?}", self.settings.tex_number_hint_placement).into();
-        observation["tex_number_hints"] = if self.settings.tex_number_hint_placement
-            == crate::settings::TexNumberHintPlacement::Inline
-            && self.view_mode != ViewMode::Preview
-        {
-            tex_number_hints::inspection(context).into()
+        let hints = if self.view_mode != ViewMode::Preview {
+            tex_inline_hints::inspection(context)
         } else {
-            serde_json::json!([])
+            Vec::new()
         };
+        observation["tex_number_hints"] = hints
+            .iter()
+            .filter(|hint| hint["number"].is_string())
+            .cloned()
+            .collect::<Vec<_>>()
+            .into();
+        observation["tex_inline_hints"] = hints
+            .into_iter()
+            .filter(|hint| hint["detail"].is_object())
+            .collect::<Vec<_>>()
+            .into();
+        observation["references_query"] = crate::desktop_test::fingerprint(
+            self.explorer
+                .query(crate::explorer::ExplorerSection::References),
+        )
+        .into();
         observation["read_only_rejection"] = serde_json::json!({
             "visible": editor_read_only::visible(context, source_editor_id(context), self.document().key())
         });

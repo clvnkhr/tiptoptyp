@@ -7,6 +7,12 @@ pub(super) enum LocalDependency {
     Input,
     Subfile,
     Bibliography,
+    Graphics,
+}
+
+pub(super) struct Visit {
+    pub(super) complete: bool,
+    pub(super) custom_graphics_search: bool,
 }
 
 pub(super) fn visit(
@@ -15,9 +21,9 @@ pub(super) fn visit(
     source: &str,
     index: &mut ProjectIndex,
     packages: &mut BTreeSet<String>,
-    mut local_file: impl FnMut(&str, LocalDependency) -> bool,
+    mut local_file: impl FnMut(&str, LocalDependency, usize) -> bool,
     cancelled: &mut impl FnMut() -> bool,
-) -> bool {
+) -> Visit {
     let lines = LineIndex::new(source);
     let mut scan = Scanner {
         source,
@@ -29,6 +35,7 @@ pub(super) fn visit(
     let mut counter = None;
     let mut environments = Vec::new();
     let mut theorem_kinds = HashMap::new();
+    let mut custom_graphics_search = false;
     while scan.at < source.len() && scan.check() {
         match source.as_bytes()[scan.at] {
             b'%' => scan.comment(),
@@ -52,6 +59,12 @@ pub(super) fn visit(
                     continue;
                 }
                 let starred = scan.star();
+                if matches!(
+                    name,
+                    "graphicspath" | "DeclareGraphicsExtensions" | "DeclareGraphicsRule"
+                ) {
+                    custom_graphics_search = true;
+                }
                 if name == "mathtoolsset" {
                     if let Some(options) = scan.group(b'{') {
                         index.tex_mathtools.observe(&options);
@@ -259,10 +272,11 @@ pub(super) fn visit(
                         scan.group(b'[');
                     }
                     let complete = scan.group(b'{').is_some_and(|names| {
+                        let byte_end = scan.at;
                         let mut record = |target: &str| {
                             let target = target.trim();
                             literal_path(target)
-                                && local_file(target, LocalDependency::Bibliography)
+                                && local_file(target, LocalDependency::Bibliography, byte_end)
                         };
                         if name == "bibliography" {
                             let mut complete = true;
@@ -356,6 +370,16 @@ pub(super) fn visit(
                             }
                         }
                     }
+                } else if name == "includegraphics" {
+                    let arguments = scan.at;
+                    scan.group(b'[');
+                    if let Some(target) = scan.group(b'{')
+                        && literal_path(target.trim())
+                    {
+                        local_file(target.trim(), LocalDependency::Graphics, scan.at);
+                    }
+                    // Graphic options can themselves contain reference commands.
+                    scan.at = arguments;
                 } else if matches!(name, "input" | "include" | "subfile" | "subfileinclude") {
                     if matches!(name, "subfile" | "subfileinclude") {
                         scan.group(b'[');
@@ -376,6 +400,7 @@ pub(super) fn visit(
                                 } else {
                                     LocalDependency::Input
                                 },
+                                scan.at,
                             )
                     }) {
                         index.unresolved_dependencies.push(UnresolvedDependency {
@@ -390,7 +415,10 @@ pub(super) fn visit(
             _ => scan.character(),
         }
     }
-    !scan.aborted
+    Visit {
+        complete: !scan.aborted,
+        custom_graphics_search,
+    }
 }
 
 fn record_label_preview(
@@ -461,12 +489,57 @@ pub(super) fn resolve(
     paths: &mut PathNormalizer,
 ) -> Option<PathBuf> {
     let mut target = PathBuf::from(target.trim().trim_matches('"'));
-    if target.is_absolute() {
-        return None;
-    }
     if target.extension().is_none() {
         target.set_extension("tex");
     }
+    resolve_relative_path(root, context, &target, paths)
+}
+
+const GRAPHIC_EXTENSIONS: &[&str] = &["pdf", "png", "jpg", "jpeg", "eps", "mps", "jbig2", "jb2"];
+
+pub(super) fn is_graphic_path(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| {
+        GRAPHIC_EXTENSIONS
+            .iter()
+            .any(|candidate| extension.eq_ignore_ascii_case(candidate))
+    })
+}
+
+pub(super) fn resolve_graphic(
+    root: &Path,
+    context: &Path,
+    target: &str,
+    paths: &mut PathNormalizer,
+) -> Option<PathBuf> {
+    let mut target = PathBuf::from(target.trim().trim_matches('"'));
+    if target.extension().is_some() {
+        if !is_graphic_path(&target) {
+            return None;
+        }
+        return resolve_relative_path(root, context, &target, paths).filter(|path| path.is_file());
+    }
+    let mut unique = None;
+    for extension in GRAPHIC_EXTENSIONS {
+        target.set_extension(extension);
+        let Some(candidate) =
+            resolve_relative_path(root, context, &target, paths).filter(|path| path.is_file())
+        else {
+            continue;
+        };
+        if unique.as_ref().is_some_and(|first| *first != candidate) {
+            return None;
+        }
+        unique = Some(candidate);
+    }
+    unique
+}
+
+fn resolve_relative_path(
+    root: &Path,
+    context: &Path,
+    target: &Path,
+    paths: &mut PathNormalizer,
+) -> Option<PathBuf> {
     // Reject lexical escapes even when a missing path cannot be canonicalized.
     let mut relative = context.strip_prefix(root).ok()?.to_owned();
     for component in target.components() {

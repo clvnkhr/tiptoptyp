@@ -20,8 +20,8 @@ mod problems;
 mod settings_writing;
 mod templates;
 mod tex;
+mod tex_inline_hints;
 mod tex_magic;
-mod tex_number_hints;
 mod tex_quick_fix;
 mod tex_refactor;
 mod writing;
@@ -1162,6 +1162,9 @@ settings_targets! {
     TinymistConfiguration => "tinymist_configuration",
     TexServices => "tex_services",
     TexNumberHints => "tex_number_hints",
+    TexCitationSummaries => "tex_citation_summaries",
+    TexLabelCounts => "tex_label_counts",
+    TexResolvedPaths => "tex_resolved_paths",
     TexLabelPrefixes => "tex_label_prefixes",
     TexBuildEngine => "tex_build_engine",
     TexFormatter => "tex_formatter",
@@ -1246,6 +1249,9 @@ impl SettingsTarget {
             Self::MarkdownPreamble => "Markdown preamble",
             Self::TexServices => "TeX tools",
             Self::TexNumberHints => "TeX reference and label numbers",
+            Self::TexCitationSummaries => "TeX citation summaries",
+            Self::TexLabelCounts => "TeX label usage counts",
+            Self::TexResolvedPaths => "TeX resolved file paths",
             Self::TexLabelPrefixes => "TeX label prefixes",
             Self::TexBuildEngine => "TeX build engine",
             Self::TexFormatter => "TeX formatter",
@@ -1331,6 +1337,9 @@ impl SettingsTarget {
             | Self::TinymistLanguageServer
             | Self::TexServices
             | Self::TexNumberHints
+            | Self::TexCitationSummaries
+            | Self::TexLabelCounts
+            | Self::TexResolvedPaths
             | Self::TexLabelPrefixes
             | Self::TexBuildEngine
             | Self::TexFormatter
@@ -1484,6 +1493,13 @@ impl SettingsTarget {
             Self::TexServices => "latex toolchain binaries executables paths dependencies",
             Self::TexNumberHints => {
                 r"latex ref eqref refs eqrefs labels \ref \eqref \label numbering numbers hints inlay inline on hover equation reference"
+            }
+            Self::TexCitationSummaries => {
+                "latex bibliography bibtex biblatex cite author year inline inlay hints"
+            }
+            Self::TexLabelCounts => "latex labels references usage count unused inline inlay hints",
+            Self::TexResolvedPaths => {
+                "latex input include subfile includegraphics imported files inline inlay hints"
             }
             Self::TexLabelPrefixes => {
                 "latex automatic generated add label prefixes counter keys naming theorem lemma section figure tab eq thm sec"
@@ -3050,7 +3066,9 @@ impl EditorApp {
                 self.preview.tinymist_state = ServiceState::Degraded(error);
             }
         }
-        if self.document().kind().is_typst_or_tex() {
+        if self.document().kind().is_typst_or_tex()
+            || (self.is_bibliography() && self.preview_document_kind() == DocumentKind::Tex)
+        {
             self.schedule_project_index();
         }
         self.schedule_autosave_if_needed();
@@ -6398,6 +6416,13 @@ impl EditorApp {
                 WorkspaceEvent::PathsChanged(paths) => {
                     self.editor_data.invalidate_asset_targets();
                     self.diagnostic_regions.invalidate_files();
+                    if self.preview_document_kind() == DocumentKind::Tex
+                        && paths
+                            .iter()
+                            .any(|path| self.project_index.tex_depends_on_changed_path(path))
+                    {
+                        self.schedule_project_index();
+                    }
                     if self
                         .document()
                         .path()
@@ -6421,6 +6446,9 @@ impl EditorApp {
     fn refresh_workspace(&mut self) {
         self.git.request_refresh();
         self.refresh_workspace_tree();
+        if self.preview_document_kind() == DocumentKind::Tex {
+            self.schedule_project_index();
+        }
     }
 
     fn refresh_workspace_tree(&mut self) {

@@ -1,5 +1,7 @@
+mod bibliography_summaries;
 mod magic;
 mod tex;
+mod tex_paths;
 use std::{
     borrow::Cow,
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -7,6 +9,7 @@ use std::{
     path::{Component, Path, PathBuf},
     sync::Arc,
 };
+pub(crate) use tex_paths::{TexPathHint, TexPathHints};
 use typst_syntax::{LinkedNode, Source, SyntaxKind, ast};
 
 const MAX_PROJECT_FILES: usize = 256;
@@ -94,8 +97,10 @@ pub struct ProjectIndex {
     pub tags: Vec<ReferenceEntry>,
     pub references: Vec<ReferenceEntry>,
     pub(crate) tex_mathtools: crate::tex::labels::MathtoolsOptions,
+    pub(crate) tex_resolved_path_hints: Arc<HashMap<PathBuf, TexPathHints>>,
     pub(crate) tex_label_definitions: Arc<HashMap<String, TexLabelDefinition>>,
     pub(crate) tex_label_previews: BTreeMap<String, Option<Arc<str>>>,
+    pub(crate) tex_citation_summaries: Arc<HashMap<String, Arc<str>>>,
     pub(crate) tag_references: Option<Arc<HashMap<String, Vec<usize>>>>,
     /// Import/include expressions which require Typst evaluation. The indexer
     /// deliberately reports rather than follows them.
@@ -104,6 +109,23 @@ pub struct ProjectIndex {
 }
 
 impl ProjectIndex {
+    pub(crate) fn tex_depends_on_changed_path(&self, path: &Path) -> bool {
+        crate::document::is_tex_path(path)
+            || path
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("bib"))
+            || tex::is_graphic_path(path)
+            || self
+                .subfiles
+                .binary_search_by(|entry| entry.as_path().cmp(path))
+                .is_ok()
+            || self
+                .completeness
+                .unreadable_files
+                .iter()
+                .any(|entry| entry.path == path)
+    }
+
     pub(crate) fn tex_label_number<'a>(
         &self,
         labels: &'a crate::tex::labels::CompiledLabels,
@@ -135,19 +157,23 @@ impl ProjectIndex {
     }
 
     pub(crate) fn reference_indexes_for_tag(&self, tag: &str) -> &[usize] {
+        self.reference_indexes_for_label(tag_key(tag))
+    }
+
+    pub(crate) fn reference_indexes_for_label(&self, label: &str) -> &[usize] {
         self.tag_references
             .as_ref()
-            .and_then(|uses| uses.get(tag_key(tag)))
+            .and_then(|uses| uses.get(label))
             .map(Vec::as_slice)
             .unwrap_or(&[])
     }
 
-    pub(crate) fn rebuild_tag_references(&mut self) {
+    pub(crate) fn rebuild_tag_references(&mut self, tex: bool) {
         let mut uses = HashMap::<String, Vec<usize>>::new();
         let tags: HashSet<_> = self.tags.iter().map(|tag| tag_key(&tag.label)).collect();
         for (index, reference) in self.references.iter().enumerate() {
             let label = reference.label.as_str();
-            let key = if tags.contains(label) {
+            let key = if tex || tags.contains(label) {
                 label
             } else {
                 label.strip_prefix('@').unwrap_or(label)
@@ -294,6 +320,7 @@ pub(crate) fn analyze_project_cancellable(
         root.clone()
     };
     let mut tex_contexts = HashMap::from([(main.clone(), tex_base.clone())]);
+    let mut tex_path_hints = tex_paths::IndexBuilder::default();
     let mut tex_limit_reached = false;
     let mut bibliography_paths = BTreeSet::new();
     let mut bibliography_limit_reached = false;
@@ -332,13 +359,24 @@ pub(crate) fn analyze_project_cancellable(
                 .get(&path)
                 .cloned()
                 .unwrap_or_else(|| tex_base.clone());
-            tex::visit(
+            let mut file_hints = tex_paths::FileHints::default();
+            let visit = tex::visit(
                 &path,
                 &root,
                 &source,
                 &mut index,
                 &mut packages,
-                |target, dependency| {
+                |target, dependency, byte_end| {
+                    if matches!(dependency, tex::LocalDependency::Graphics) {
+                        if let Some(resolved) =
+                            tex::resolve_graphic(&root, &context, target, &mut paths)
+                        {
+                            file_hints.record(&root, target, &resolved, byte_end, true);
+                        }
+                        // Graphics are hints only; the source project's index
+                        // completeness still describes source and bibliography files.
+                        return true;
+                    }
                     if matches!(dependency, tex::LocalDependency::Bibliography) {
                         let Some(resolved) =
                             tex::resolve_bibliography(&root, &context, target, &mut paths)
@@ -355,6 +393,9 @@ pub(crate) fn analyze_project_cancellable(
                     let Some(resolved) = tex::resolve(&root, &context, target, &mut paths) else {
                         return false;
                     };
+                    if overrides.contains_key(&resolved) || resolved.is_file() {
+                        file_hints.record(&root, target, &resolved, byte_end, false);
+                    }
                     // subfiles uses subimport: nested inputs inherit the new
                     // directory until that subfile returns to its caller.
                     let next_context = if matches!(dependency, tex::LocalDependency::Subfile) {
@@ -363,20 +404,28 @@ pub(crate) fn analyze_project_cancellable(
                         context.clone()
                     };
                     if let Some(previous) = tex_contexts.get(&resolved) {
+                        file_hints.follow(&resolved);
                         // The same source executed under two import directories
                         // may resolve different inputs. Do not guess the second.
-                        return *previous == next_context;
+                        if *previous != next_context {
+                            tex_path_hints.conflicting_context(resolved);
+                            return false;
+                        }
+                        return true;
                     }
                     if tex_contexts.len() >= MAX_PROJECT_FILES {
                         tex_limit_reached = true;
                     } else {
+                        file_hints.follow(&resolved);
                         tex_contexts.insert(resolved.clone(), next_context);
                         pending.push(resolved);
                     }
                     true
                 },
                 &mut cancelled,
-            )
+            );
+            tex_path_hints.insert(path, &source, file_hints, visit.custom_graphics_search);
+            visit.complete
         } else {
             visit_source_cancellable(
                 &path,
@@ -408,9 +457,9 @@ pub(crate) fn analyze_project_cancellable(
         }
     }
 
-    // Bibliographies are leaf dependencies, not source programs. Do not load
-    // potentially large databases or interpret their text as headings/macros.
-    // Sources take priority and both kinds share the same traversal budget.
+    // Treat bibliographies as leaves. Load bounded TeX citation metadata
+    // separately from source analysis.
+    let mut citation_catalog = bibliography_summaries::Catalog::default();
     for path in bibliography_paths {
         if cancelled() {
             return None;
@@ -438,7 +487,12 @@ pub(crate) fn analyze_project_cancellable(
             })
         };
         match readable {
-            Ok(()) => index.subfiles.push(path),
+            Ok(()) => {
+                if tex {
+                    citation_catalog.record(&path, overrides.get(&path).copied());
+                }
+                index.subfiles.push(path);
+            }
             Err(error) => index.completeness.unreadable_files.push(IndexReadFailure {
                 path,
                 kind: error.kind(),
@@ -463,9 +517,17 @@ pub(crate) fn analyze_project_cancellable(
     index.subfiles.sort();
     index.packages = packages.into_iter().collect();
     if tex {
+        if cancelled() {
+            return None;
+        }
         index.rebuild_tex_label_definitions();
+        index.tex_resolved_path_hints = Arc::new(tex_path_hints.finish());
+        if !index.completeness.file_limit_reached && index.completeness.unreadable_files.is_empty()
+        {
+            index.tex_citation_summaries = Arc::new(citation_catalog.finish());
+        }
     }
-    index.rebuild_tag_references();
+    index.rebuild_tag_references(tex);
     Some(index)
 }
 

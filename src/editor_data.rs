@@ -71,6 +71,12 @@ pub(crate) struct TexReferenceTarget {
     pub(crate) kind: tex_targets::ReferenceKind,
 }
 
+pub(crate) struct TexCitationTarget<'a> {
+    pub(crate) end: usize,
+    pub(crate) byte_end: usize,
+    pub(crate) keys: &'a [String],
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LineDiagnostic {
     pub(crate) line: usize,
@@ -711,6 +717,22 @@ impl EditorDerivedData {
             key: reference.key.clone(),
             kind: reference.kind,
         }
+    }
+
+    pub(crate) fn tex_citation_hint_targets(
+        &mut self,
+    ) -> impl Iterator<Item = TexCitationTarget<'_>> {
+        let citations = if self.source_kind == crate::document::DocumentKind::Tex {
+            self.prepare_tex_targets();
+            self.tex_targets.citations()
+        } else {
+            &[]
+        };
+        citations.iter().map(|citation| TexCitationTarget {
+            end: self.byte_to_char(citation.byte_end),
+            byte_end: citation.byte_end,
+            keys: &citation.keys,
+        })
     }
 
     /// Hover at an editor insertion position, using the actual syntax leaf.

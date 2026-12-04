@@ -1169,6 +1169,7 @@ class TexJourneys(TexEditorFeaturesJourneys):
 $\Gamma$.
 \eqref{eq:visible}. Compare~\ref{eq:visible}.
 \ref{eq:hidden}.
+\pageref{sec:numbers}. See~\cite{evans-pde}.
 \input{reference-target}"""
         source = (r"""% !TEX program = pdflatex
 \documentclass{article}
@@ -1184,7 +1185,11 @@ $\Gamma$.
   b = 20
 \end{equation}"""
         main.write_text(source)
-        child.write_text(visible + "\n" + hidden + "\n")
+        child.write_text(visible + "\n" + hidden + "\n\\bibliographystyle{plain}\n\\bibliography{reference-hover}\n")
+        (self.directory / "reference-hover.bib").write_text(
+            '@book{evans-pde, author = {Evans, Lawrence C.}, year = {2010}, '
+            'title = {Partial Differential Equations}, publisher = {AMS}}\n'
+        )
         self.open_native_file(main)
         self.key(35, "cmd+alt")
         self.key(20)
@@ -1281,6 +1286,32 @@ $\Gamma$.
         if self.capture_review:
             self.capture_viewport("main")
 
+        expected_details = {
+            source.index(call) + len(call): (kind, fingerprint(text))
+            for call, kind, text in (
+                (label_call, "label_count", "1 ref"),
+                (r"\cite{evans-pde}", "citation", "Evans, 2010"),
+                (r"\input{reference-target}", "path", "reference-target.tex"),
+            )
+        }
+        self.wait("Citations, references and resolved paths draw beside their source calls", lambda d:
+                  visible_number_hints(d) and
+                  {hint["end"]: (hint["detail"]["kind"], hint["detail"]["text"])
+                   for hint in d["tex_inline_hints"]} == expected_details)
+        count_end = source.index(label_call) + len(label_call)
+        self.click(f"editor.tex_label_refs.{count_end}")
+        self.wait("Clicking a count opens that label’s exact references", lambda d:
+                  d["explorer_maximized"] == "References"
+                  and d["references_query"] == fingerprint("=sec:numbers")
+                  and d["source_fingerprint"] == fingerprint(source))
+        self.click("explorer.maximize.References")
+        self.wait("Return the Explorer panels to their stacked layout", lambda d: d["explorer_maximized"] is None)
+
+        # Use line navigation for hover placement. The layout checks above
+        # already exercise the incoming wrapping preference.
+        if before["line_wrap"]:
+            self.tex_editor_preferences({"line_wrap": False})
+
         def hover_at(token):
             self.tex_editor_caret(source, source.index(token) + 2)
             self.wait_target("editor.caret")
@@ -1308,11 +1339,13 @@ $\Gamma$.
         choose_number_hints("Hover")
         self.wait("Hover mode replaces the inline number hints", lambda d:
                   d["tex_number_hint_placement"] == "Hover" and d["tex_number_hints"] == [])
+        # The final input line is below the bounded label-source excerpt.
+        section_hover_excerpt = section_excerpt.rsplit("\n", 1)[0]
         for call, path, excerpt, line, number in (
                 (equation_call, child, visible, 2, "1.1"),
                 (reference_call, child, visible, 2, "1.1"),
                 (hidden_call, child, hidden, 6, None),
-                (label_call, main, section_excerpt, 8, "1")):
+                (label_call, main, section_hover_excerpt, 8, "1")):
             prefix = f"**{number}**\n\n" if number else ""
             payload = f"{prefix}`{path.name}:{line}`\n\n```tex\n{excerpt}\n```"
             hover_at(call)
@@ -1323,6 +1356,8 @@ $\Gamma$.
         if initial_number_hints != "Hover":
             choose_number_hints(initial_number_hints)
             self.wait("Restoring Inline redraws the number hints", visible_number_hints)
+        if before["line_wrap"]:
+            self.tex_editor_preferences({"line_wrap": True})
         self.record("tex.reference_hover", compact_symbol=True, included_source=True,
                     hidden_equation_number=True, expanded_label_reference=True,
                     inline_number_hints=True, hover_number_hints=True)

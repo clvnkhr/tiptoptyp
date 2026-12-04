@@ -50,6 +50,7 @@ pub(super) fn show(
         });
         topic(ui, &query, "TeX labels and refactoring", r"\ref \eqref \label references numbers numbering inlay hints inline hover equation showonlyrefs extract newcommand arrow math convert Quick Fix", |ui| {
             ui.label("Compile to assign reference numbers. Settings → Tools → TeX reference and label numbers switches between inline numbers and hover cards.");
+            ui.label("TeX tools also controls citation summaries, label usage counts and resolved file paths. Click a label's usage count to open its references in Explorer.");
             ui.label("Use Edit → TeX Quick Fix for applicable fixes, or right-click a formula, command, or selection to convert or refactor it. The review diff shows the edits before you apply them.");
             ui.label("File has the document-wide actions for generating labels, commenting out unused labels and unnumbering unused equations.");
         });

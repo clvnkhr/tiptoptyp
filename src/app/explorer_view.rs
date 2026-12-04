@@ -219,7 +219,13 @@ pub(super) fn show(
         .or(preview_path);
     let context = ui.ctx().clone();
     let normalized_queries: [String; ExplorerSection::ALL.len()] = std::array::from_fn(|index| {
-        normalize_explorer_query(state.query(ExplorerSection::ALL[index]))
+        let section = ExplorerSection::ALL[index];
+        let query = state.query(section).trim();
+        if section == ExplorerSection::References && exact_reference_query(query).is_some() {
+            query.to_owned()
+        } else {
+            normalize_explorer_query(query)
+        }
     });
     let explorer_query = &normalized_queries[ExplorerSection::Files.index()];
     let filter_active = !explorer_query.is_empty();
@@ -768,6 +774,10 @@ pub(super) fn reference_entry_matches_query(
     explorer_text_matches_query(&entry.label, normalized_query)
         || explorer_path_matches_query(&entry.path, normalized_query)
         || explorer_text_matches_query(&entry.line.to_string(), normalized_query)
+}
+
+fn exact_reference_query(query: &str) -> Option<&str> {
+    query.strip_prefix('=').filter(|key| !key.is_empty())
 }
 
 pub(super) fn workspace_entry_label(text: RichText, is_active: bool) -> egui::Label {
@@ -1811,8 +1821,11 @@ pub(super) fn show_project_index_section(
                     continue;
                 }
                 shown = true;
-                let key = tag.label.trim_start_matches('<').trim_end_matches('>');
-                let tag_uses = index.reference_indexes_for_tag(key);
+                let tag_uses = if project_kind == crate::document::DocumentKind::Tex {
+                    index.reference_indexes_for_label(&tag.label)
+                } else {
+                    index.reference_indexes_for_tag(&tag.label)
+                };
                 let file = project_relative_path(root, &tag.path);
                 let location = match number {
                     Some(number) => format!("{file}:{}\nAssigned number {number}", tag.line),
@@ -1946,11 +1959,13 @@ pub(super) fn show_project_index_section(
             }
         }
         ExplorerSection::References => {
-            for reference in index
-                .references
-                .iter()
-                .filter(|entry| reference_entry_matches_query(entry, query))
-            {
+            let exact = exact_reference_query(query);
+            for reference in index.references.iter().filter(|entry| {
+                exact.map_or_else(
+                    || reference_entry_matches_query(entry, query),
+                    |key| entry.label == key,
+                )
+            }) {
                 shown = true;
                 let location = format!(
                     "{}:{}",

@@ -5909,7 +5909,7 @@ fn tag_references_expand_to_wrapping_line_links_and_navigate() {
             .collect(),
         ..ProjectIndex::default()
     };
-    index.rebuild_tag_references();
+    index.rebuild_tag_references(false);
     let mut harness = Harness::builder()
         .with_size(Vec2::new(100.0, 200.0))
         .build_ui_state(
