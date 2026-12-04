@@ -90,6 +90,17 @@ if command == "preflight" {
 }
 guard args.count >= 2, let pid = Int32(args[1]),
       let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else { fail("target process is not running") }
+func requireForeground(_ operation: String) {
+    let foreground = NSWorkspace.shared.frontmostApplication
+    let actual = foreground?.processIdentifier ?? -1
+    guard actual != pid else { return }
+    let bundle = foreground?.bundleIdentifier ?? ""
+    emit(["pid": actual, "bundle": bundle])
+    let message = "refusing \(operation): target app is not foreground (actual: \(bundle) pid \(actual), target \(pid))\n"
+    FileHandle.standardError.write(Data(message.utf8))
+    // Reserved for a refusal before any native action was attempted.
+    exit(3)
+}
 if command == "input-sources" {
     emit(["selected": currentInputSourceID(), "sources": inputSourceRows()]); exit(0)
 }
@@ -131,9 +142,7 @@ func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
 }
 if command == "fullscreen" {
     guard args.count == 4, ["true", "false"].contains(args[3]) else { fail("fullscreen requires exact title and true/false") }
-    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
-        fail("refusing fullscreen request: target app is not foreground")
-    }
+    requireForeground("fullscreen request")
     let matches = nativeWindows().filter { attribute($0, kAXTitleAttribute) as? String == args[2] }
     guard matches.count == 1 else { fail("fullscreen window title is missing or ambiguous") }
     let window = matches[0]
@@ -378,7 +387,7 @@ if command == "ax-button-title" || command == "ax-press-title" || command == "ax
     }
     emit(["pressed": args[2]]); exit(0)
 }
-guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { fail("refusing input: target app is not foreground (actual: \(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "unknown") pid \(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1), target \(pid))") }
+requireForeground("input")
 let source = CGEventSource(stateID: .hidSystemState)
 var wheelObservation: [String: Any]? = nil
 if command == "watch-copy" {
@@ -471,7 +480,12 @@ if command == "watch-copy" {
         default: fail("unknown modifier")
         }
     }
-    for _ in 0..<count {
+    for index in 0..<count {
+        if index > 0 && NSWorkspace.shared.frontmostApplication?.processIdentifier != pid {
+            // A partial burst may already have posted actions. Report a
+            // failure rather than making it eligible for foreground recovery.
+            fail("target app left the foreground during the key burst")
+        }
         for down in [true, false] {
             guard let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else { fail("cannot create keyboard event") }
             event.flags = flags

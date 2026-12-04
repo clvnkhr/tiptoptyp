@@ -1,5 +1,5 @@
 """Native TeX journeys; fixtures are real files and tools are never mocked."""
-from desktop_ui_tex_editor_features import TexEditorFeaturesJourneys
+from desktop_ui_tex_editor_features import TexEditorFeaturesJourneys, tex_editor_disk_receipt
 
 TEX_JOURNEYS = ("tex_editing", "tex_backslash_closers", "tex_intelligence", "tex_reference_hover", "tex_save", "tex_preview_scroll", "harper_math_prose", "harper_settings")
 TEX_SOURCE = "\\documentclass{article}\n\\begin{document}\nA sample with $\\alpha + \\alpha$.\n\\end{document}\n"
@@ -357,7 +357,7 @@ class TexJourneys(TexEditorFeaturesJourneys):
             self.click("editor.source")
         return Path(path)
 
-    def tex_settings(self, replacements):
+    def tex_settings(self, replacements, *, leave_open=False):
         """Edit the complete settings schema through its real JSON editor."""
         self.settings()
         if not self.snapshot()["document"]["settings_json"]["visible"]:
@@ -382,8 +382,9 @@ class TexJourneys(TexEditorFeaturesJourneys):
             self.paste_source(new, lambda: self.wait("TeX settings edit validates", lambda d: d["settings_json"]["fingerprint"] != before and d["settings_json"]["valid"]))
         self.click("settings.json.save")
         self.wait("TeX settings saved", lambda d: d["settings_json"]["saved"])
-        self.close_settings()
-        self.click("editor.source")
+        if not leave_open:
+            self.close_settings()
+            self.click("editor.source")
 
     def wait_native_button(self, title, require_enabled=True):
         import time
@@ -1190,9 +1191,39 @@ $\Gamma$.
             '@book{evans-pde, author = {Evans, Lawrence C.}, year = {2010}, '
             'title = {Partial Differential Equations}, publisher = {AMS}}\n'
         )
-        self.open_native_file(main)
+
+        def choose_number_hints(mode, edits=(), *, reuse_section=False):
+            if edits:
+                self.tex_settings(edits, leave_open=True)
+            else:
+                self.settings()
+            control = "settings.tex_number_hints." + mode.lower()
+            state = self.snapshot()
+            target = state["targets"].get(control)
+            if (not reuse_section or state["document"]["settings_json"]["visible"]
+                    or not target or not target["enabled"] or target["age_ms"] > 500):
+                self.setting_section("label numbers", "TeX reference and label numbers")
+            self.click(control)
+            self.wait(f"TeX label numbers use {mode}", lambda d: d["tex_number_hint_placement"] == mode)
+            self.close_settings()
+
+        initial_number_hints = before["tex_number_hint_placement"]
+        formatter = before["tex_formatter"]
+        disable_formatter = []
+        restore_formatter = []
+        if formatter != "disabled":
+            disable_formatter = [(f'"formatter": "{formatter}"', '"formatter": "disabled"')]
+            restore_formatter = [('"formatter": "disabled"', f'"formatter": "{formatter}"')]
+
+        self.open_native_file(main, focus_source=False)
         self.key(35, "cmd+alt")
         self.key(20)
+        # Prepare the unchanged-source Save while the PDF and project index build.
+        if initial_number_hints != "Inline":
+            choose_number_hints("Inline", disable_formatter)
+        elif disable_formatter:
+            self.tex_settings(disable_formatter)
+
         numbers = {fingerprint(key): value for key, value in (
             ("eq:visible", fingerprint("1.1")), ("eq:hidden", None),
             ("sec:numbers", fingerprint("1")),
@@ -1200,14 +1231,15 @@ $\Gamma$.
         fixture = self.wait("numbered and hidden TeX labels follow a real pdfLaTeX build", lambda d:
                   d["path"] == str(main) and d["preview_path"] == str(main)
                   and (d["tex_magic"] or {}).get("engine") == "pdfLaTeX"
+                  and d["tex_formatter"] == "disabled"
                   and d["preview_backend"] == "PDFium" and d["preview_pdfium_ready"]
                   and not d["compile_indicator_spinning"] and not d["project_index"]["pending"]
                   and {row["name"]: row["number"] for row in d["project_index"]["labels"]} == numbers,
                   timeout=60)["document"]
-        if not self.snapshot()["document"]["explorer_visible"]:
+        if not fixture["explorer_visible"]:
             self.key(18)
-            self.wait("Explorer opens for the Labels panel", lambda d: d["explorer_visible"])
-        previous = self.snapshot()["document"]["explorer_maximized"]
+            fixture = self.wait("Explorer opens for the Labels panel", lambda d: d["explorer_visible"])["document"]
+        previous = fixture["explorer_maximized"]
         if previous not in (None, "Labels"):
             self.click("explorer.maximize." + previous)
         if self.capture_review and previous != "Labels":
@@ -1246,17 +1278,6 @@ $\Gamma$.
         self.click("explorer.maximize.Labels")
         self.key(19)
         self.wait("Source is visible for native pointer hovers", lambda d: d["view_mode"] == "Code")
-
-        def choose_number_hints(mode):
-            self.settings()
-            self.setting_section("label numbers", "TeX reference and label numbers")
-            self.click("settings.tex_number_hints." + mode.lower())
-            self.wait(f"TeX label numbers use {mode}", lambda d: d["tex_number_hint_placement"] == mode)
-            self.close_settings()
-
-        initial_number_hints = before["tex_number_hint_placement"]
-        if initial_number_hints != "Inline":
-            choose_number_hints("Inline")
 
         label_call = r"\label{sec:numbers}"
         equation_call = r"\eqref{eq:visible}"
@@ -1300,22 +1321,19 @@ $\Gamma$.
                          for hint in document["tex_inline_hints"]} == expected_details)
 
         self.wait("Citations, references and resolved paths draw beside their source calls", visible_hints)
-        formatter = self.snapshot()["document"]["tex_formatter"]
-        if formatter != "disabled":
-            self.tex_settings([(f'"formatter": "{formatter}"', '"formatter": "disabled"')])
+        disk_before_save = tex_editor_disk_receipt(main)
         self.key(1)
 
         def save_keeps_hints(document):
             if not visible_hints(document):
                 raise AssertionError("Inline hints changed while Save refreshed the TeX project")
             return ((document["completion_notice"] or "").startswith(f"Saved {main.name}")
+                    and tex_editor_disk_receipt(main) != disk_before_save
                     and not document["project_index"]["pending"]
                     and not document["compile_indicator_spinning"])
 
         self.wait("Saving refreshes the TeX project with all inline hints still visible",
                   save_keeps_hints, timeout=30)
-        if formatter != "disabled":
-            self.tex_settings([('"formatter": "disabled"', f'"formatter": "{formatter}"')])
 
         count_end = source.index(label_call) + len(label_call)
         self.click(f"editor.tex_label_refs.{count_end}")
@@ -1328,13 +1346,21 @@ $\Gamma$.
 
         # Use line navigation for hover placement. The layout checks above
         # already exercise the incoming wrapping preference.
+        def toggle_wrapping(expected):
+            self.key(6, "cmd+alt")
+            self.wait("TeX line wrapping changed", lambda d: d["line_wrap"] is expected)
+
         if before["line_wrap"]:
-            self.tex_editor_preferences({"line_wrap": False})
+            toggle_wrapping(False)
 
         def hover_at(token):
-            self.tex_editor_caret(source, source.index(token) + 2)
-            self.wait_target("editor.caret")
-            point = self.snapshot()["targets"]["editor.caret"]
+            state = self.tex_editor_caret(source, source.index(token) + 2)
+            point = state["targets"].get("editor.caret")
+            if (not point or not point["enabled"] or point["age_ms"] > 500
+                    or point["frame"] != state["document"]["frame"]
+                    or point["viewport"] != state["document"]["viewport"]):
+                self.wait_target("editor.caret")
+                point = self.snapshot()["targets"]["editor.caret"]
             self.native("move", point["x"], point["y"])
             return point
 
@@ -1355,9 +1381,10 @@ $\Gamma$.
             self.capture_viewport("diagnostic")
             self.focus_document_window()
 
-        choose_number_hints("Hover")
+        choose_number_hints("Hover", restore_formatter)
         self.wait("Hover mode replaces the inline number hints", lambda d:
-                  d["tex_number_hint_placement"] == "Hover" and d["tex_number_hints"] == [])
+                  d["tex_number_hint_placement"] == "Hover" and d["tex_number_hints"] == []
+                  and d["tex_formatter"] == formatter)
         # The final input line is below the bounded label-source excerpt.
         section_hover_excerpt = section_excerpt.rsplit("\n", 1)[0]
         for call, path, excerpt, line, number in (
@@ -1373,10 +1400,10 @@ $\Gamma$.
                       and d["hover_tooltip_fingerprint"] == fingerprint(payload)
                       and d["source_fingerprint"] == fingerprint(source), timeout=15)
         if initial_number_hints != "Hover":
-            choose_number_hints(initial_number_hints)
+            choose_number_hints(initial_number_hints, reuse_section=True)
             self.wait("Restoring Inline redraws the number hints", visible_number_hints)
         if before["line_wrap"]:
-            self.tex_editor_preferences({"line_wrap": True})
+            toggle_wrapping(True)
         self.record("tex.reference_hover", compact_symbol=True, included_source=True,
                     hidden_equation_number=True, expanded_label_reference=True,
                     inline_number_hints=True, hover_number_hints=True)

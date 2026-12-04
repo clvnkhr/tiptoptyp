@@ -72,7 +72,7 @@ class UiWorkflowContract(unittest.TestCase):
 
         for name, suffix, source, explorer, only in (
                 ('all', '.typ', runner.PREVIEW_SOURCE, True, None),
-                ('all', '.typ', runner.PREVIEW_SOURCE, True, ['images', 'dialogs']),
+                ('all', '.typ', runner.PREVIEW_SOURCE, False, ['images', 'dialogs']),
                 ('explorer_files', '.txt', 'Desktop journey fixture.\n', True, None),
                 ('diagnostic_fix_setup', '.txt', 'Desktop journey fixture.\n', False, None),
                 ('overleaf', '.typ', runner.PREVIEW_SOURCE, False, None),
@@ -85,16 +85,22 @@ class UiWorkflowContract(unittest.TestCase):
                 executable.write_bytes(b'not executable app code')
                 executable.chmod(0o700)
                 launches = []
+                preparation = []
 
                 def prepare_only(command, **kwargs):
-                    if command[0] == 'swiftc' or command[0] == 'git':
+                    if command[0] == 'git':
+                        self.assertNotIn('preflight', preparation)
+                        preparation.append(command[0])
                         return subprocess.CompletedProcess(command, 0)
                     if command[-1] == 'preflight':
+                        self.assertIn('--version', preparation)
+                        preparation.append('preflight')
                         return subprocess.CompletedProcess(command, 0, '{"desktop":true}')
                     self.fail('unexpected external preparation: ' + repr(command))
 
                 def read_metadata(command, **kwargs):
                     if command[-1] == '--version':
+                        preparation.append('--version')
                         return 'tiptoptyp fixture-build\n'
                     if command == ['git', 'rev-parse', 'HEAD']:
                         return '0' * 40 + '\n'
@@ -103,6 +109,7 @@ class UiWorkflowContract(unittest.TestCase):
                     self.fail('unexpected metadata command: ' + repr(command))
 
                 def launch(command, **kwargs):
+                    self.assertEqual(preparation[-1], 'preflight')
                     launches.append(command)
                     directory = Path(kwargs['cwd'])
                     if name == 'startup_preview':
@@ -118,6 +125,8 @@ class UiWorkflowContract(unittest.TestCase):
                     if explorer:
                         self.assertEqual((seed / 'seed.txt').read_bytes(), EXPLORER_SEED)
                         self.assertEqual((seed / 'nested/payload.bin').read_bytes(), EXPLORER_NESTED)
+                    self.assertEqual((directory / 'hunks.typ').exists(), name == 'all' and only is None)
+                    self.assertEqual((directory / 'file-079.typ').exists(), name in ('all', 'overleaf') and only is None)
                     self.assertEqual(kwargs['env']['TIPTOPTYP_DESKTOP_TEST_DIR'], str(directory))
                     self.assertNotEqual(directory, ROOT)
                     raise LaunchObserved()
@@ -129,6 +138,7 @@ class UiWorkflowContract(unittest.TestCase):
                         patch.object(runner.sys, 'platform', 'darwin'), \
                         patch.object(runner.platform, 'platform', return_value='fixture platform'), \
                         patch.dict(os.environ, {'SHELL': '/bin/zsh'}), \
+                        patch.object(runner, 'prepare_native_driver', return_value=root / 'driver'), \
                         patch.object(runner.subprocess, 'run', side_effect=prepare_only), \
                         patch.object(runner.subprocess, 'check_output', side_effect=read_metadata), \
                         patch.object(runner.subprocess, 'Popen', side_effect=launch), \
@@ -142,6 +152,73 @@ class UiWorkflowContract(unittest.TestCase):
                 self.assertEqual(receipt['journeys'], [])
                 self.assertEqual(receipt['selection']['only'], only)
                 self.assertEqual(receipt['selection']['planned'], runner.selected_journeys(name, only=only))
+                self.assertIsNone(receipt['timing']['app_session_seconds'])
+                self.assertGreaterEqual(receipt['timing']['preparation_seconds'], 0)
+
+    def test_prepare_only_prints_the_exact_executable_without_touching_the_desktop(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            executable = root / 'preserved-test-binary'
+            executable.write_bytes(b'not executable app code')
+            executable.chmod(0o700)
+            output = StringIO()
+            argv = ['test-desktop-ui.py', '--prepare-only', '--executable', str(executable)]
+            with patch.object(runner, 'ROOT', root), patch.object(runner.sys, 'argv', argv), \
+                    patch.object(runner.sys, 'platform', 'darwin'), \
+                    patch.object(runner.platform, 'platform', return_value='fixture platform'), \
+                    patch.object(runner, 'prepare_native_driver', return_value=root / 'driver') as prepare, \
+                    patch.object(runner.subprocess, 'run') as run, \
+                    patch.object(runner.subprocess, 'check_output', side_effect=['fixture', 'head', '']), \
+                    patch.object(runner.subprocess, 'Popen') as launch, redirect_stdout(output):
+                runner.main()
+            prepare.assert_called_once()
+            run.assert_not_called()
+            launch.assert_not_called()
+            self.assertIn(f'Prepared executable: {executable}', output.getvalue())
+            path, = (root / '.tiptoptyp/desktop-ui-tests').glob('run-*/result.json')
+            receipt = json.loads(path.read_text())
+            self.assertEqual(receipt['prepared_executable'], str(executable))
+            self.assertFalse(receipt['passed'])
+            self.assertIsNone(receipt['timing']['app_session_seconds'])
+
+    def test_native_driver_cache_reuses_exact_build_and_keeps_it_on_compile_failure(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'scripts').mkdir()
+            source = root / 'scripts/desktop-ui-driver.swift'
+            source.write_text('original driver')
+            evidence = root / 'evidence'
+            evidence.mkdir()
+            driver = evidence / 'desktop-ui-driver'
+            swift_version = 'Swift version 6\nTarget: arm64-apple-macosx\n'
+
+            def compile_driver(command, **kwargs):
+                staged = Path(command[-1])
+                self.assertNotEqual(staged, driver)
+                staged.write_text(swift_version + Path(command[1]).read_text())
+                staged.chmod(0o700)
+
+            with patch.object(runner, 'ROOT', root), \
+                    patch.object(runner.subprocess, 'check_output', side_effect=lambda *a, **k: swift_version), \
+                    patch.object(runner.subprocess, 'run', side_effect=compile_driver) as compile:
+                self.assertEqual(runner.prepare_native_driver(evidence), driver)
+                self.assertEqual(runner.prepare_native_driver(evidence), driver)
+                self.assertEqual(compile.call_count, 1)
+                swift_version = 'Swift version 7\nTarget: arm64-apple-macosx\n'
+                runner.prepare_native_driver(evidence)
+                self.assertEqual(compile.call_count, 2)
+                driver.write_text('external replacement')
+                runner.prepare_native_driver(evidence)
+                self.assertEqual(compile.call_count, 3)
+                original = driver.read_bytes()
+                source.write_text('new driver')
+                compile.side_effect = subprocess.CalledProcessError(1, 'swiftc')
+                with self.assertRaises(subprocess.CalledProcessError):
+                    runner.prepare_native_driver(evidence)
+                self.assertEqual(driver.read_bytes(), original)
+                source.write_text('original driver')
+                runner.prepare_native_driver(evidence)
+                self.assertEqual(compile.call_count, 4)
 
     def test_native_dropdown_exposes_every_registered_choice_exactly_once(self):
         workflow = (ROOT / ".github/workflows/desktop-ui.yml").read_text()

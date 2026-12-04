@@ -62,6 +62,16 @@ from desktop_ui_window_restore_journey import WindowRestoreJourney
 
 ROOT = Path(__file__).resolve().parent.parent
 
+# The driver exits 3 only when it refuses input before posting any event.
+FOREGROUND_REFUSED = 3
+FOREGROUND_RECOVERY_COMMANDS = {
+    "click", "double-click", "triple-click", "drag", "drag-start", "drag-move",
+    "drag-end", "key", "key-burst", "move", "wheel", "pdfium-zoom-wheel",
+    "text", "paste", "right-click", "fullscreen",
+}
+TERMINAL_JOURNEYS = {"panels", "terminal_find", "terminal_load", "terminal_theme",
+                     "problems_focus", "command_palette"}
+
 JOURNEY_NAMES = (
     "all", *AUTOFIX_JOURNEYS, *TEX_REFACTOR_JOURNEYS, *EXPLORER_JOURNEYS, *OVERLEAF_JOURNEYS, *OVERLEAF_SESSION_JOURNEYS, *GIT_SETUP_JOURNEYS, *GITHUB_JOURNEYS, *ACTIVITY_JOURNEYS, *INDENTATION_JOURNEYS, *TOOL_DEFAULTS_JOURNEYS, *SETTINGS_LINK_JOURNEYS, *LTEX_JOURNEYS, *LIQUID_JOURNEYS, *LATEXDIFF_JOURNEYS, *TEXDOC_JOURNEYS, *CITATION_JOURNEYS, *ASSET_LAYOUT_JOURNEYS, *INACTIVE_PREVIEW_JOURNEYS, "file_versions", "command_palette", "preview_jump", "tex", *TEX_JOURNEYS, *TEX_MAGIC_JOURNEYS, *IMAGE_JOURNEYS,
     *NEWEST_JOURNEYS, "drawing", "snippets", "ime", "panels", "terminal_find",
@@ -99,6 +109,46 @@ def selected_journeys(name, start_at=None, only=None):
             raise ValueError('--start-at must name a journey in the all selection')
         journeys = journeys[journeys.index(start_at):]
     return journeys
+
+
+def prepare_native_driver(evidence_root):
+    import fcntl
+
+    source = ROOT / "scripts/desktop-ui-driver.swift"
+    source_bytes = source.read_bytes()
+    compiler = shutil.which("swiftc") or "swiftc"
+    inputs = {
+        "source_sha256": hashlib.sha256(source_bytes).hexdigest(),
+        "compiler": compiler,
+        "version": subprocess.check_output([compiler, "--version"], stderr=subprocess.STDOUT,
+                                           text=True, timeout=10),
+        "toolchain_overrides": {key: os.environ.get(key) for key in
+                                ("DEVELOPER_DIR", "SDKROOT", "TOOLCHAINS", "MACOSX_DEPLOYMENT_TARGET")},
+    }
+    driver = evidence_root / "desktop-ui-driver"
+    stamp = driver.with_suffix(".json")
+    with driver.with_suffix(".lock").open("ab") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            cached = json.loads(stamp.read_text())
+            if os.access(driver, os.X_OK) and cached == {
+                    "inputs": inputs, "binary_sha256": hashlib.sha256(driver.read_bytes()).hexdigest()}:
+                return driver
+        except (OSError, ValueError):
+            pass
+        with tempfile.TemporaryDirectory(prefix="driver-", dir=evidence_root) as temporary:
+            directory = Path(temporary)
+            staged_source = directory / source.name
+            staged_source.write_bytes(source_bytes)
+            staged_driver = directory / driver.name
+            subprocess.run([compiler, str(staged_source), "-o", str(staged_driver)], check=True, timeout=90)
+            staged_stamp = directory / stamp.name
+            staged_stamp.write_text(json.dumps({
+                "inputs": inputs, "binary_sha256": hashlib.sha256(staged_driver.read_bytes()).hexdigest(),
+            }))
+            staged_driver.replace(driver)
+            staged_stamp.replace(stamp)
+    return driver
 
 
 def height(document):
@@ -204,18 +254,14 @@ class Journey(EditorJourneys, OverleafFileJourneys, OverleafSessionJourneys, Git
             self.log.flush()
 
     def native(self, command, *args):
-        if command in {"click", "double-click", "triple-click", "drag", "drag-start", "drag-move", "drag-end", "key", "key-burst", "move", "wheel", "pdfium-zoom-wheel", "text", "paste", "right-click", "fullscreen"}:
-            foreground = subprocess.run(
-                [str(self.driver), "foreground", str(self.process.pid)],
-                capture_output=True,
-                text=True,
-                timeout=6,
-            )
-            if foreground.returncode == 0 and json.loads(foreground.stdout)["pid"] != self.process.pid:
-                self.record("foreground.recovered", observed=json.loads(foreground.stdout))
-                subprocess.run([str(self.driver), "activate", str(self.process.pid)], check=True, timeout=6)
-        result = subprocess.run([str(self.driver), command, str(self.process.pid), *map(str, args)],
-                                capture_output=True, text=True, timeout=6)
+        driver, pid = str(self.driver), str(self.process.pid)
+        invocation = [driver, command, pid, *map(str, args)]
+        result = subprocess.run(invocation, capture_output=True, text=True, timeout=6)
+        if result.returncode == FOREGROUND_REFUSED and command in FOREGROUND_RECOVERY_COMMANDS:
+            observed = json.loads(result.stdout)
+            subprocess.run([driver, "activate", pid], check=True, timeout=6)
+            self.record("foreground.recovered", observed=observed)
+            result = subprocess.run(invocation, capture_output=True, text=True, timeout=6)
         self.record(command, arguments=({"fixture_text_bytes": len(args[0].encode("utf-8"))} if command == "text" else args), stdout=result.stdout, stderr=result.stderr, exit=result.returncode)
         if result.returncode:
             raise RuntimeError(result.stderr or result.stdout)
@@ -262,6 +308,11 @@ class Journey(EditorJourneys, OverleafFileJourneys, OverleafSessionJourneys, Git
 
     def key(self, code, flags="cmd"):
         self.native("key", code, flags)
+
+    def repeat_key(self, code, count, flags="none"):
+        # The driver caps one burst at 60 strokes and at three seconds.
+        for first in range(0, count, 60):
+            self.native("key-burst", code, flags, min(60, count - first), 40)
 
     def click(self, name, *, require_hover=False):
         def target_in(state, require_fresh=True):
@@ -1075,6 +1126,7 @@ stop.write_text(json.dumps({"pid": os.getpid(), "rate": rate, "frames": frames, 
 
 
 def main():
+    started = time.monotonic()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--journey", choices=JOURNEY_NAMES, default="all")
     parser.add_argument("--start-at", choices=selected_journeys('all'),
@@ -1100,6 +1152,7 @@ def main():
         planned_journeys = selected_journeys(args.journey, args.start_at, args.only)
     except ValueError as error:
         parser.error(str(error))
+    selection = set(planned_journeys)
     if args.journey in LTEX_JOURNEYS:
         try:
             args.ltex_executable = ltex_program(args.ltex_executable)
@@ -1133,29 +1186,23 @@ def main():
     evidence_root = ROOT / ".tiptoptyp/desktop-ui-tests"
     evidence_root.mkdir(parents=True, exist_ok=True)
     evidence = Path(tempfile.mkdtemp(prefix="run-", dir=evidence_root))
-    driver = evidence_root / "desktop-ui-driver"
     result = {"passed": False, "journeys": [], "platform": platform.platform(),
               "selection": {"requested": args.journey, "start_at": args.start_at, "only": args.only,
                             "planned": planned_journeys},
               "evidence": "native input and read-only state; no visual composition verification"}
+    timing = {"preparation_seconds": None, "app_session_seconds": None, "journey_seconds": {}}
+    result["timing"] = timing
     if args.journey == "effects_pacing":
         result["effects_preview_snapshots_requested"] = args.effects_preview_snapshots == "on"
     process = None
     journey = None
     try:
-        subprocess.run(["swiftc", str(ROOT / "scripts/desktop-ui-driver.swift"), "-o", str(driver)], check=True, timeout=90)
-        if not args.prepare_only and not args.observe_only:
+        driver = prepare_native_driver(evidence_root)
+        if not args.prepare_only and not args.observe_only and selection.intersection(TERMINAL_JOURNEYS):
             import pwd
             shell = os.environ.get("SHELL") or pwd.getpwuid(os.getuid()).pw_shell
-            if args.journey in ("all", "panels", "terminal_find", "terminal_load", "terminal_theme", "problems_focus", "command_palette") and Path(shell).resolve() != Path("/bin/zsh"):
+            if Path(shell).resolve() != Path("/bin/zsh"):
                 raise RuntimeError("terminal journey currently requires /bin/zsh so startup files can be isolated with ZDOTDIR")
-            preflight = subprocess.run([str(driver), "preflight"], capture_output=True, text=True, timeout=6)
-            result["preflight"] = preflight.stdout.strip()
-            if preflight.returncode:
-                state = json.loads(preflight.stdout)
-                if state.get("locked") or not state.get("desktop"):
-                    raise RuntimeError("desktop is locked or unavailable; unlock it before native interaction checks. " + preflight.stdout)
-                raise RuntimeError("desktop driver lacks Accessibility/input permission; enable it for the launching host in macOS Privacy & Security. " + preflight.stdout)
         result["build_profile"] = "release" if args.release else "debug"
         if args.executable:
             executable = str(args.executable.resolve(strict=True))
@@ -1183,6 +1230,8 @@ def main():
         result["git_diff"] = subprocess.check_output(["git", "diff", "--stat"], cwd=ROOT, text=True)
         if args.prepare_only:
             result["prepared_only"] = True
+            result["prepared_executable"] = str(Path(executable).resolve())
+            print(f"Prepared executable: {result['prepared_executable']}", flush=True)
             return
         # Short socket path (Darwin limit), private permissions, no real documents/settings.
         with tempfile.TemporaryDirectory(prefix="ttt-ui-", dir="/tmp") as temporary:
@@ -1210,7 +1259,7 @@ def main():
                     if fixture.suffix == ".typ"
                     else "Desktop journey fixture.\n"
                 )
-            if args.journey in ("all", *EXPLORER_JOURNEYS):
+            if selection.intersection(EXPLORER_JOURNEYS):
                 prepare_explorer_files(directory)
             if args.journey in CITATION_JOURNEYS:
                 fixture.write_text(CITATION_SOURCE, encoding="utf-8")
@@ -1224,12 +1273,12 @@ def main():
                 # Large wrapped source, with the same small three-page preview.
                 with fixture.open("a") as stream:
                     stream.write("".join(f"// Long source row {index:04}: " + "layout transition coverage " * 6 + "\n" for index in range(1800)))
-            if args.journey in ("all", "explorer_scroll", *OVERLEAF_JOURNEYS):
+            if selection.intersection(("explorer_scroll", *OVERLEAF_JOURNEYS)):
                 for index in range(80):
                     (directory / f"file-{index:03}.typ").write_text(f"= File {index:03}\n")
             if args.journey == "explorer_scroll":
                 fixture.write_text("\n".join(f"= Section {index:03}" for index in range(80)) + "\n")
-            if args.journey in ("all", "git_hunks"):
+            if "git_hunks" in selection:
                 subprocess.run(["git", "init", "-q", str(directory)], check=True)
                 original = "".join("= Git overview coverage\n" if index == 0 else
                                    f"Line {index:03} original text."
@@ -1276,8 +1325,20 @@ def main():
             (directory / "empty-shell-rc").write_text("")
             environment["ENV"] = str(directory / "empty-shell-rc")
             environment["BASH_ENV"] = str(directory / "empty-shell-rc")
+            # Build and prepare the fixture before checking interactive access.
+            # A locked desktop can then use the completed build on the next run.
+            if not args.observe_only:
+                preflight = subprocess.run([str(driver), "preflight"], capture_output=True, text=True, timeout=6)
+                result["preflight"] = preflight.stdout.strip()
+                if preflight.returncode:
+                    state = json.loads(preflight.stdout)
+                    if state.get("locked") or not state.get("desktop"):
+                        raise RuntimeError("desktop is locked or unavailable; unlock it before native interaction checks. " + preflight.stdout)
+                    raise RuntimeError("desktop driver lacks Accessibility/input permission; enable it for the launching host in macOS Privacy & Security. " + preflight.stdout)
             with (evidence / "app.log").open("w") as log:
                 launch_arguments = [] if args.journey == "startup_preview" else [str(fixture)]
+                launch_started = time.monotonic()
+                timing["preparation_seconds"] = launch_started - started
                 process = subprocess.Popen([str(binary), *launch_arguments], cwd=directory, env=environment,
                                            stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
                 try:
@@ -1366,14 +1427,13 @@ def main():
                         else:
                             journey.native("raise", fixture.name + " — tiptoptyp")
                             journey.wait("document window focused", lambda d: d["focused"])
-                    journey.wait(
+                    state = journey.wait(
                         "fixture document loaded",
                         empty_workspace_ready
                         if args.journey == "startup_preview"
                         else (lambda d: d["tabs"] == 1 and d["path"] == str(fixture)),
                         timeout=15,
                     )
-                    state = journey.snapshot()
                     if state["build"] != result["version"]:
                         raise AssertionError("running build differs from tested binary")
                     result["initial_state"] = state
@@ -1398,7 +1458,11 @@ def main():
                         journey.capture_initial_review()
                     for name in planned_journeys:
                         journey.record("journey.start", name=name)
-                        getattr(journey, name)()
+                        journey_started = time.monotonic()
+                        try:
+                            getattr(journey, name)()
+                        finally:
+                            timing["journey_seconds"][name] = time.monotonic() - journey_started
                         result["journeys"].append(name)
                         journey.record("journey.passed", name=name)
                     result["native_windows"] = journey.native("windows")
@@ -1422,6 +1486,7 @@ def main():
                         except subprocess.TimeoutExpired:
                             os.killpg(process.pid, signal.SIGKILL)
                             process.wait(timeout=5)
+                    timing["app_session_seconds"] = time.monotonic() - launch_started
                     if (directory / "settings.ron").exists():
                         shutil.copy2(directory / "settings.ron", evidence / "settings.ron")
     except Exception as error:
@@ -1430,6 +1495,8 @@ def main():
     finally:
         if journey:
             journey.log.close()
+        if timing["preparation_seconds"] is None:
+            timing["preparation_seconds"] = time.monotonic() - started
         (evidence / "result.json").write_text(json.dumps(result, indent=2) + "\n")
         print(f"Desktop journey evidence: {evidence}", flush=True)
 

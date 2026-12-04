@@ -1,0 +1,93 @@
+{
+  "date": "2026-12-04",
+  "method": "Elapsed time from journey.start to journey.passed in real macOS input runs using the same optimized development application binary. Preparation, compilation, and app startup are outside this repeated interval.",
+  "environment": {
+    "os": "macOS 14.6.1",
+    "architecture": "arm64",
+    "display_points": [
+      1512,
+      982
+    ],
+    "display_scale": 2,
+    "rust_toolchain": "1.98.1",
+    "build_profile": "development, optimized, debug info disabled, desktop-ui-tests"
+  },
+  "runs": {
+    "citation_import": {
+      "before": {
+        "evidence": ".tiptoptyp/desktop-ui-tests/run-mc8pz5cw",
+        "journey_seconds": 23.312,
+        "session_seconds": null,
+        "application_sha256": "5f7f77e115d3c7b2c6d08e9d5e8b0347b0d4b40e30e1046ab71aa0c924bbb51a",
+        "application_version": "tiptoptyp Dev 0.1.0 (0dbaa6b4bbe4-dirty.1796372929)",
+        "viewport_points": [
+          1400.0,
+          888.0
+        ],
+        "theme": "light",
+        "journey_log_events": 175
+      },
+      "after": {
+        "evidence": ".tiptoptyp/desktop-ui-tests/run-c58edx6j",
+        "journey_seconds": 16.389,
+        "session_seconds": 18.837549416814,
+        "application_sha256": "5f7f77e115d3c7b2c6d08e9d5e8b0347b0d4b40e30e1046ab71aa0c924bbb51a",
+        "application_version": "tiptoptyp Dev 0.1.0 (0dbaa6b4bbe4-dirty.1796372929)",
+        "viewport_points": [
+          1400.0,
+          883.0
+        ],
+        "theme": "light",
+        "journey_log_events": 165
+      }
+    },
+    "tex_reference_hover": {
+      "before": {
+        "evidence": ".tiptoptyp/desktop-ui-tests/run-3cea2ysa",
+        "journey_seconds": 73.578,
+        "session_seconds": null,
+        "application_sha256": "5f7f77e115d3c7b2c6d08e9d5e8b0347b0d4b40e30e1046ab71aa0c924bbb51a",
+        "application_version": "tiptoptyp Dev 0.1.0 (0dbaa6b4bbe4-dirty.1796372929)",
+        "viewport_points": [
+          1400.0,
+          888.0
+        ],
+        "theme": "light",
+        "journey_log_events": 577
+      },
+      "after": {
+        "evidence": ".tiptoptyp/desktop-ui-tests/run-3o2tczoj",
+        "journey_seconds": 35.006,
+        "session_seconds": 37.33299200003967,
+        "application_sha256": "5f7f77e115d3c7b2c6d08e9d5e8b0347b0d4b40e30e1046ab71aa0c924bbb51a",
+        "application_version": "tiptoptyp Dev 0.1.0 (0dbaa6b4bbe4-dirty.1796372929)",
+        "viewport_points": [
+          1400.0,
+          883.0
+        ],
+        "theme": "light",
+        "journey_log_events": 355
+      }
+    }
+  },
+  "additional_native_verification": {
+    "print_pdf": {
+      "evidence": ".tiptoptyp/desktop-ui-tests/run-iocd_bs1",
+      "journey_seconds": 13.128,
+      "session_seconds": 16.59977912530303,
+      "application_sha256": "69d4ef2424d7dec87a390ff6ebd43096286d2b7e1fa335312094d7a3a828d2b0",
+      "application_version": "tiptoptyp Dev 0.1.0 (0dbaa6b4bbe4-dirty.1796373239)",
+      "viewport_points": [
+        1400.0,
+        883.0
+      ],
+      "theme": "light",
+      "journey_log_events": 104
+    }
+  },
+  "limitations": [
+    "One passing run per condition, with an uncontrolled local background workload.",
+    "The TeX fixture contents and semantic checks match. The optimized setup uses fewer Settings visits and a batched caret motion, and its measured viewport was five points shorter.",
+    "The print journey verifies the native dialog and cancellation. It has no comparable passing baseline."
+  ]
+}

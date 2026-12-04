@@ -507,20 +507,16 @@ class TexEditorFeaturesJourneys:
         if self.snapshot()['document']['line_wrap']:
             forward = position <= len(source) // 2
             self.key(126 if forward else 125, 'cmd')
-            for _ in range(position if forward else len(source) - position):
-                self.key(124 if forward else 123, 'none')
-            self.wait('Wrapped TeX fixture caret has exact scalar ownership', lambda d:
-                      d['cursor'] == [position, position] and d['editor_keyboard_focused'])
-            return
+            self.repeat_key(124 if forward else 123, position if forward else len(source) - position)
+            return self.wait('Wrapped TeX fixture caret has exact scalar ownership', lambda d:
+                             d['cursor'] == [position, position] and d['editor_keyboard_focused'])
         self.key(126, 'cmd')
         prefix = source[:position]
-        for _ in range(prefix.count('\n')):
-            self.key(125, 'none')
+        self.repeat_key(125, prefix.count('\n'))
         self.key(123, 'cmd')
-        for _ in range(len(prefix.rsplit('\n', 1)[-1])):
-            self.key(124, 'none')
-        self.wait('TeX fixture caret has exact scalar ownership', lambda d:
-                  d['cursor'] == [position, position] and d['editor_keyboard_focused'])
+        self.repeat_key(124, len(prefix.rsplit('\n', 1)[-1]))
+        return self.wait('TeX fixture caret has exact scalar ownership', lambda d:
+                         d['cursor'] == [position, position] and d['editor_keyboard_focused'])
 
     def tex_editor_features(self):
         from desktop_ui_journeys import fingerprint

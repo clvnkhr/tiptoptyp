@@ -60,6 +60,48 @@ use their individual `--journey` entry point. `--executable` reuses an explicitl
 preserved inspection-enabled binary and records its actual hash/version; it
 does not establish source provenance or freshness on its own.
 
+Prepare the inspection build before taking over the desktop. The first command
+prints the executable path and records it in its preparation receipt. Use that
+path for the focused native run when the Mac is available.
+
+```sh
+python3 scripts/test-desktop-ui.py --prepare-only --journey tex_reference_hover
+editor_binary='/absolute/path/printed/as/Prepared executable'
+python3 scripts/test-desktop-ui.py --journey tex_reference_hover --executable "$editor_binary"
+```
+
+The native runner checks desktop access after build and fixture preparation.
+The runner reuses the Swift driver when its source, compiler identity and
+target inputs match its build receipt. It publishes a replacement after a
+successful Swift build.
+`result.json` records preparation, the app session and each attempted journey
+separately. The app session includes launch and teardown. `--only` still uses
+the shared session but prepares Explorer, Git and large file-list fixtures only
+for the selected journeys that require them.
+
+The native driver checks foreground ownership before posting input. On the
+common path, a guarded input requires one driver launch. The runner may recover
+once from an explicit refusal before posting. Failed actions and partially
+delivered key bursts still fail. TeX caret placement groups consecutive arrow
+strokes in bounded native bursts and verifies the same exact focused caret at
+the end.
+
+On macOS 14.6.1, paired runs with the same debug binary measured from
+`journey.start` to `journey.passed` showed citation import at 23.31 s before and
+16.39 s after, with identical input counts. The TeX reference journey took
+73.58 s before and 35.01 s after batching caret moves and consolidating Settings
+interactions. The source event logs are `run-mc8pz5cw` and `run-c58edx6j` for
+citation import and `run-3cea2ysa` and `run-3o2tczoj` for TeX reference hover,
+under the local journey evidence directory. A separate driver-only check took
+1.23 s to build and 0.13 s to verify and reuse the cached executable on the
+same toolchain. These are individual paired runs.
+
+On the same development binary, the citation journey went from 23.3 to 16.4
+seconds and the TeX reference journey from 73.6 to 35.0 seconds. These are
+single local pairs measured from the start of each journey to its passing
+assertion. The receipt records the window sizes and raw evidence locations.
+[Native journey timing receipt](performance-results/native-journey-handover-2026-12-04.json)
+
 Run the complete [required checks](../AGENTS.md#required-checks-before-handoff)
 before handoff. Focused commands accelerate iteration; they do not replace that
 gate. Automatic macOS Cargo cache cleanup remains enabled and lock-safe.

@@ -1339,14 +1339,44 @@ class PdfiumFindAndPointerContract(unittest.TestCase):
         journey = object.__new__(runner.Journey)
         journey.driver = Path("/private/tmp/native-driver")
         journey.process = SimpleNamespace(pid=42)
-        journey.record = lambda *args, **kwargs: None
-        results = [SimpleNamespace(returncode=0, stdout='{"pid":99}'),
+        records = []
+        journey.record = lambda name, **data: records.append((name, data))
+        results = [SimpleNamespace(returncode=runner.FOREGROUND_REFUSED, stdout='{"pid":99}'),
                    SimpleNamespace(returncode=0),
                    SimpleNamespace(returncode=0, stdout='{}', stderr='')]
         with patch.object(runner.subprocess, "run", side_effect=results) as run:
             journey.native("pdfium-zoom-wheel", 410, 500, 2)
         self.assertEqual([call.args[0][1] for call in run.call_args_list],
-                         ["foreground", "activate", "pdfium-zoom-wheel"])
+                         ["pdfium-zoom-wheel", "activate", "pdfium-zoom-wheel"])
+        self.assertEqual(records[0], ("foreground.recovered", {"observed": {"pid": 99}}))
+
+    def test_normal_input_uses_one_driver_call_and_post_errors_are_never_retried(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        journey = object.__new__(runner.Journey)
+        journey.driver = Path("/private/tmp/native-driver")
+        journey.process = SimpleNamespace(pid=42)
+        journey.record = lambda *args, **kwargs: None
+        for code in (0, 2):
+            receipt = SimpleNamespace(returncode=code, stdout='{}', stderr='interrupted' if code else '')
+            with self.subTest(code=code), patch.object(runner.subprocess, "run", return_value=receipt) as run:
+                if code:
+                    with self.assertRaisesRegex(RuntimeError, 'interrupted'):
+                        journey.native("key-burst", 124, "none", 5, 40)
+                else:
+                    journey.native("key-burst", 124, "none", 5, 40)
+                run.assert_called_once_with([str(journey.driver), 'key-burst', '42', '124', 'none', '5', '40'],
+                                            capture_output=True, text=True, timeout=6)
+
+    def test_repeat_key_respects_native_burst_limits(self):
+        journey = object.__new__(runner.Journey)
+        calls = []
+        journey.native = lambda *args: calls.append(args)
+        journey.repeat_key(124, 0)
+        journey.repeat_key(124, 132, 'shift')
+        self.assertEqual(calls, [('key-burst', 124, 'shift', 60, 40),
+                                 ('key-burst', 124, 'shift', 60, 40),
+                                 ('key-burst', 124, 'shift', 12, 40)])
 
 
 class BackgroundFadesContract(unittest.TestCase):
