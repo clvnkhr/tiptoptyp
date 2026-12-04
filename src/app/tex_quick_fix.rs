@@ -70,7 +70,7 @@ impl ActionRow {
                 let ShortcutAction::QuickFixMathOption(slot) = self.shortcut else {
                     unreachable!("math choices have math shortcuts");
                 };
-                let index = QuickFixSlot::ALL
+                let index = QuickFixSlot::MATH
                     .iter()
                     .position(|candidate| *candidate == slot)
                     .expect("the math slot belongs to the shortcut registry");
@@ -303,7 +303,7 @@ impl Model {
                     shortcut: ShortcutAction::BackDialog,
                     choice: Choice::Back,
                 });
-                rows.extend(QuickFixSlot::ALL.into_iter().zip(&math.choices).map(
+                rows.extend(QuickFixSlot::MATH.into_iter().zip(&math.choices).map(
                     |(slot, &label)| ActionRow {
                         label,
                         shortcut: ShortcutAction::QuickFixMathOption(slot),

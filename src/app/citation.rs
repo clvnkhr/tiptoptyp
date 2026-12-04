@@ -1757,7 +1757,12 @@ mod tests {
         harness.step();
         assert_eq!(harness.state().1, None);
 
-        harness.event(egui::Event::Ime(egui::ImeEvent::Commit("日本".into())));
+        // The harness advances one frame per queued event. Put the IME
+        // commit in raw input so it shares the Enter key-down frame.
+        harness
+            .input_mut()
+            .events
+            .push(egui::Event::Ime(egui::ImeEvent::Commit("日本".into())));
         harness.key_press(egui::Key::Enter);
         harness.step();
         assert_eq!(harness.state().1, None);

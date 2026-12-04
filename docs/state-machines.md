@@ -370,17 +370,6 @@ returns from that page to the main choices. Cancel on the main page or the
 opening shortcut dismisses the panel. An in-app selection returns focus to
 the editor. Focus loss dismisses without requesting activation.
 
-### Dialog keyboard ownership
-
-`src/shortcuts.rs` resolves application, dialog, and both Quick Fix pages as
-separate shortcut scopes. The Quick Fix pages can share keys because only one
-page is active. Dialog and Quick Fix keys are routed by the active window and
-leave editor input alone. A held dialog key cannot accept a later phase.
-In Citation Import, Back returns from a result or proposal to its previous
-step when no text field is focused. Accept uses the current enabled submit or
-import action. Shift+Enter inserts a newline in the BibTeX editor. Text
-composition owns its keystrokes until the IME commits them.
-
 `src/app/autofix.rs::State` is Idle, Running(Task), Cancelling(Task), or
 Failed(message). The task owns the exact document key and immutable source,
 enabled rules, comment markers, tool resolution, cancellation handle, and one
@@ -406,6 +395,17 @@ lifecycle is unchanged.
 Activity exposes TeX autofix; desktop inspection reports idle/running/cancelling/
 failed without source contents. Completion wakes only its owning viewport;
 there is no polling repaint loop or idle disk work.
+
+### Dialog keyboard ownership
+
+`src/shortcuts.rs` resolves application, dialog, and both Quick Fix pages as
+separate shortcut scopes. The Quick Fix pages can share keys because only one
+page is active. Dialog and Quick Fix keys are routed by the active window and
+leave editor input alone. A held dialog key cannot accept a later phase.
+In Citation Import, Back returns from a result or proposal to its previous
+step when no text field is focused. Accept uses the current enabled submit or
+import action. Shift+Enter inserts a newline in the BibTeX editor. Text
+composition owns its keystrokes until the IME commits them.
 
 ### TeX closer prefix input
 

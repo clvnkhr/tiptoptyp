@@ -37,6 +37,15 @@ impl QuickFixSlot {
         Self::Eight,
         Self::Nine,
     ];
+    pub(crate) const MATH: [Self; 7] = [
+        Self::One,
+        Self::Two,
+        Self::Three,
+        Self::Four,
+        Self::Five,
+        Self::Six,
+        Self::Seven,
+    ];
 
     const KEYS: [egui::Key; 9] = [
         egui::Key::Num1,
@@ -325,7 +334,8 @@ impl ShortcutAction {
     const COUNT: usize = Self::APPLICATION.len()
         + Self::DIALOG.len()
         + Rule::ALL.len()
-        + QuickFixSlot::ALL.len() * 2
+        + QuickFixSlot::ALL.len()
+        + QuickFixSlot::MATH.len()
         + 1;
 
     pub(crate) const ALL: [Self; Self::COUNT] = {
@@ -352,9 +362,14 @@ impl ShortcutAction {
         let mut slot = 0;
         while slot < QuickFixSlot::ALL.len() {
             actions[index] = Self::QuickFixOption(QuickFixSlot::ALL[slot]);
-            actions[index + 1] = Self::QuickFixMathOption(QuickFixSlot::ALL[slot]);
             slot += 1;
-            index += 2;
+            index += 1;
+        }
+        let mut slot = 0;
+        while slot < QuickFixSlot::MATH.len() {
+            actions[index] = Self::QuickFixMathOption(QuickFixSlot::MATH[slot]);
+            slot += 1;
+            index += 1;
         }
         actions
     };
