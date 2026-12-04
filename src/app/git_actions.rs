@@ -29,7 +29,7 @@ impl EditorApp {
     pub(super) fn tick_git_file_diff(&mut self, context: &egui::Context) {
         // A worker completion must not compete with a newer input owner.
         let relinquished_focus = self.settings_visible
-            || self.settings_open_requested
+            || self.settings_open_request.is_some()
             || context.input(|input| input.viewport().focused == Some(false))
             || self.terminal_focused(context, context.viewport_id())
             || self.pdfium_preview.has_focus(context)

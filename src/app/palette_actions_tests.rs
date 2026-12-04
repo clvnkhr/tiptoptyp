@@ -35,7 +35,7 @@ fn palette_offers_folding_and_sticky_context_for_both_typesetting_languages() {
 }
 
 #[test]
-fn palette_catalog_lists_each_shortcut_refactor_and_autofix_once() {
+fn palette_catalog_lists_each_shortcut_refactor_autofix_and_setting_once() {
     let directory = tempfile::tempdir().unwrap();
     let context = egui::Context::default();
     let app = EditorApp::dormant_for_tests(&context, directory.path().into());
@@ -72,6 +72,12 @@ fn palette_catalog_lists_each_shortcut_refactor_and_autofix_once() {
                 .into_iter()
                 .map(Command::Workspace),
         )
+        .chain(
+            ViewCommand::ACTIONS
+                .into_iter()
+                .chain(SettingsTarget::ALL.into_iter().map(ViewCommand::Setting))
+                .map(Command::View),
+        )
         .chain(std::iter::once(Command::Quit))
     {
         assert!(ids.contains(&command.id()), "missing {command:?}");
@@ -85,6 +91,91 @@ fn palette_catalog_lists_each_shortcut_refactor_and_autofix_once() {
         assert!(!entry.enabled);
         assert!(entry.unavailable_reason.is_some());
     }
+}
+
+#[test]
+fn palette_search_finds_feature_aliases_and_keeps_preference_links_searchable() {
+    let directory = tempfile::tempdir().unwrap();
+    let context = egui::Context::default();
+    let mut app = fixture(&context, directory.path());
+    app.view_mode = ViewMode::Split;
+    app.toggle_command_palette(&context);
+    let target = SettingsTarget::TexNumberHints;
+    let setting = Command::View(ViewCommand::Setting(target));
+    let exact_selections = [
+        (
+            "line wrapping",
+            Command::Shortcut(ShortcutAction::ToggleLineWrap),
+        ),
+        (target.label(), setting),
+        ("latexdiff", Command::Shortcut(ShortcutAction::LatexDiff)),
+        (
+            SettingsTarget::LatexdiffSettings.label(),
+            Command::View(ViewCommand::Setting(SettingsTarget::LatexdiffSettings)),
+        ),
+        ("Show Problems", Command::View(ViewCommand::Problems)),
+        ("Show Activity", Command::View(ViewCommand::Activity)),
+    ];
+    let other_matches = [
+        (
+            "offline-overleaf",
+            Command::Shortcut(ShortcutAction::Overleaf),
+        ),
+        (
+            "bibtex doi",
+            Command::Shortcut(ShortcutAction::ImportCitation),
+        ),
+        ("synctex", Command::Shortcut(ShortcutAction::SyncPreview)),
+        (
+            r"\begin{align*}",
+            Command::ConvertMath(command_palette::MathConversion::AlignStar),
+        ),
+        ("label-number hints", setting),
+        ("tools settings eqref numbers", setting),
+        ("eqref whitespace", Command::TexAutofix(Rule::ReferenceTies)),
+    ];
+    context
+        .run_ui(input(None, Vec::new()), |ui| {
+            let entries = app.command_palette_entries(ui.ctx());
+            assert!(app.command_palette.show(ui, &entries).is_none());
+            assert!(
+                !app.command_palette
+                    .result_actions()
+                    .any(|command| command == setting)
+            );
+            for (query, expected) in exact_selections {
+                app.command_palette.query = query.into();
+                ui.push_id(query, |ui| {
+                    assert!(app.command_palette.show(ui, &entries).is_none())
+                });
+                assert_eq!(
+                    app.command_palette.selected_action(),
+                    Some(expected),
+                    "{query}"
+                );
+            }
+            for (query, expected) in other_matches {
+                app.command_palette.query = query.into();
+                ui.push_id(query, |ui| {
+                    assert!(app.command_palette.show(ui, &entries).is_none())
+                });
+                assert!(
+                    app.command_palette
+                        .result_actions()
+                        .any(|command| command == expected),
+                    "{query} did not find {expected:?}"
+                );
+            }
+        })
+        .drop_without_applying_deltas();
+
+    let origin = app.command_palette_origin.unwrap();
+    app.dismiss_command_palette(&context, false);
+    app.execute_palette_view(ViewCommand::Setting(target), origin, &context);
+    assert!(matches!(
+        app.take_settings_open_request(),
+        Some(SettingsDestination::Target(actual)) if actual == target
+    ));
 }
 
 #[test]
@@ -518,6 +609,7 @@ fn empty_workspace_palette_allows_new_but_disables_source_and_save_actions() {
             for (action, enabled) in [
                 (ShortcutAction::New, true),
                 (ShortcutAction::Open, true),
+                (ShortcutAction::Help, true),
                 (ShortcutAction::Format, false),
                 (ShortcutAction::Save, false),
                 (ShortcutAction::SelectAll, false),
@@ -685,6 +777,78 @@ fn palette_catalog_exposes_preview_page_navigation_and_fit_width() {
             "preview command missing or duplicated: {action:?}"
         );
     }
+}
+
+#[test]
+fn palette_preview_commands_open_controls_and_round_trip_a_detached_preview() {
+    let directory = tempfile::tempdir().unwrap();
+    let context = egui::Context::default();
+    let mut app = fixture(&context, directory.path());
+    app.document_mut()
+        .replace_untitled_kind(DocumentKind::Typst);
+    app.view_mode = ViewMode::Code;
+    context
+        .run_ui(input(None, Vec::new()), |ui| {
+            let origin = app.palette_origin(ui.ctx());
+            assert!(
+                app.palette_view_unavailable(ViewCommand::DetachPreview, origin)
+                    .is_some()
+            );
+            app.execute_palette_view(ViewCommand::DetachPreview, origin, ui.ctx());
+            assert!(app.preview_controls.popout.is_none());
+
+            app.view_mode = ViewMode::Split;
+            app.execute_palette_view(ViewCommand::PreviewControls, origin, ui.ctx());
+            assert!(app.preview_controls.open);
+            app.execute_palette_view(ViewCommand::PreviewFind, origin, ui.ctx());
+            assert!(app.preview_controls.focus_find);
+            app.execute_palette_view(ViewCommand::PreviewOutline, origin, ui.ctx());
+            assert!(app.preview_controls.outline);
+            app.execute_palette_view(ViewCommand::DetachPreview, origin, ui.ctx());
+            assert_eq!(app.preview_controls.popout, Some(ViewMode::Split));
+            assert_eq!(app.view_mode, ViewMode::Code);
+            assert!(
+                app.palette_view_unavailable(ViewCommand::DetachPreview, origin)
+                    .is_some()
+            );
+
+            app.execute_palette_view(ViewCommand::PreviewFind, origin, ui.ctx());
+            assert!(app.preview_controls_in_popout());
+            assert!(app.preview_controls.focus_find);
+            app.execute_palette_view(ViewCommand::RestorePreview, origin, ui.ctx());
+            assert_eq!(app.view_mode, ViewMode::Split);
+            assert!(app.preview_controls.popout.is_none());
+            assert!(!app.preview_controls.open);
+            assert!(
+                app.palette_view_unavailable(ViewCommand::RestorePreview, origin)
+                    .is_some()
+            );
+        })
+        .drop_without_applying_deltas();
+}
+
+#[test]
+fn palette_show_panel_is_idempotent_and_releases_the_previous_panel() {
+    let directory = tempfile::tempdir().unwrap();
+    let context = egui::Context::default();
+    let mut app = fixture(&context, directory.path());
+    context
+        .run_ui(input(None, Vec::new()), |ui| {
+            let origin = app.palette_origin(ui.ctx());
+            app.execute_palette_view(ViewCommand::Problems, origin, ui.ctx());
+            app.focus_problems_search(ui.ctx());
+            app.execute_palette_view(ViewCommand::Problems, origin, ui.ctx());
+            assert_eq!(app.bottom_panel.selected(), Some(PanelTab::Problems));
+            assert!(app.problems.focus_search);
+
+            app.execute_palette_view(ViewCommand::Activity, origin, ui.ctx());
+            assert_eq!(app.bottom_panel.selected(), Some(PanelTab::Activity));
+            assert!(!app.problems.focus_search);
+            assert!(app.activity_focused(ui.ctx(), ui.ctx().viewport_id()));
+            app.execute_palette_view(ViewCommand::Activity, origin, ui.ctx());
+            assert_eq!(app.bottom_panel.selected(), Some(PanelTab::Activity));
+        })
+        .drop_without_applying_deltas();
 }
 
 #[test]

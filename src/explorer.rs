@@ -748,6 +748,13 @@ impl ExplorerPanelState {
         };
     }
 
+    pub(crate) fn reveal_section(&mut self, section: ExplorerSection) {
+        self.open();
+        self.maximized = Some(section);
+        self.focused_section = Some(section);
+        self.focus_search = None;
+    }
+
     pub(crate) fn focus_search(&mut self) {
         self.focus_section_search(ExplorerSection::Files);
     }

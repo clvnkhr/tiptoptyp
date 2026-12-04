@@ -43,9 +43,9 @@ platform.
   previews and optional editor effects. macOS also supports background
   transparency and directional blur; fullscreen disables both.
 
-The built-in **Settings → Help** covers shortcuts, preview controls, snippets,
-tool configuration and suppression comments. Shortcuts in that help reflect
-custom bindings.
+Open **Commands** in the title bar to find actions and jump to settings. Use
+**Help → Help & Tips** to search feature guides and look up your current keyboard
+shortcuts.
 
 ## Run from source
 

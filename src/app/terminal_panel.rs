@@ -106,6 +106,13 @@ impl EditorApp {
         self.report_bottom_panel_visibility(previous);
     }
 
+    pub(super) fn reveal_bottom_panel_tab(&mut self, tab: PanelTab, context: &egui::Context) {
+        let previous = self.bottom_panel.selected();
+        self.bottom_panel.select(tab);
+        self.sync_bottom_panel_focus(context, previous);
+        self.report_bottom_panel_visibility(previous);
+    }
+
     fn report_bottom_panel_visibility(&mut self, previous: Option<PanelTab>) {
         let selected = self.bottom_panel.selected();
         if selected == previous {

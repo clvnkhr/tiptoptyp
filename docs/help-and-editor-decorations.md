@@ -1,11 +1,13 @@
 # Help and editor decorations
 
-Open **Settings → ?** for a compact help page. It shows ten useful application
-shortcuts and the preview shortcuts using the effective platform bindings,
-including custom overrides and unbound actions. It includes tool-specific
-formatter/lint directives, links to upstream instructions, and practical tips.
-The help page belongs to Settings: closing Settings closes Help, and Find returns
-to the settings search. The JSON button returns to the JSON editor.
+Open **Help → Help & Tips** or **Settings → Help** to browse help topics. Use
+**Search help** to open matching topics. Shortcut tables show the effective
+platform bindings including custom overrides. Closing Settings closes Help, and
+Find returns to settings search. The JSON button returns to the JSON editor.
+
+**Commands** in the title bar searches actions and settings together. Choose a
+setting result to open its category and reveal the control. Choose a document
+action to run it in the current editor context.
 
 Under **Settings → Editor**:
 

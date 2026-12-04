@@ -1001,6 +1001,10 @@ enum AppPopupAction {
         action: ShortcutAction,
         origin: palette_actions::Origin,
     },
+    PaletteView {
+        view: command_palette::ViewCommand,
+        origin: palette_actions::Origin,
+    },
     PaletteEditor {
         tab: u64,
         document: DocumentKey,
@@ -1077,152 +1081,110 @@ impl SettingsSection {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SettingsTarget {
-    Appearance,
-    TypstSyntax,
-    LightTheme,
-    DarkTheme,
-    InvertColors,
-    HueShift,
-    ThemeColors,
-    PageTheme,
-    DarkImages,
-    SourceRevealAnimation,
-    PreviewRevealAnimation,
-    EditorEffects,
-    WrapLines,
-    IndependentDividers,
-    IndentationGuides,
-    LocalUseHighlights,
-    TextHighlights,
-    LineNumbers,
-    StickyContextRows,
-    AutoPairDelimiters,
-    Indentation,
-    CommentControls,
-    AsciiPunctuation,
-    EnglishGrammar,
-    HarperDictionary,
-    HarperRules,
-    HarperCapitalizedNames,
-    TexProseRules,
-    Ltex,
-    LiquidGrammar,
-    LiquidFix,
-    Autofix,
-    Handwriting,
-    UnicodeWarnings,
-    MitexDollars,
-    AutoFormatMath,
-    Snippets,
-    Templates,
-    GitDiffStyle,
-    RainbowBrackets,
-    AutoSave,
-    AutoSaveDelay,
-    KeyboardShortcuts,
-    ExplorerOrder,
-    InterfaceScale,
-    TitleBarMenus,
-    ToolbarStyle,
-    CompactLayoutControls,
-    FixedTabWidth,
-    UiFont,
-    UiFontWeight,
-    CodeFont,
-    CodeFontWeight,
-    PreviewJump,
-    HoverDelay,
-    TypstCompiler,
-    MarkdownPreamble,
-    TinymistLanguageServer,
-    TexServices,
-    TexNumberHints,
-    RefreshBinaryStatus,
-    BrowseTypstPackages,
-    PreviewBackend,
-    PreviewZoomSnapshot,
-    PreviewFollowEdits,
-    TexPreviewFollowEdits,
-    ToolchainStatus,
-    ProjectRoot,
-    UiScreenshots,
+macro_rules! settings_targets {
+    ($($target:ident => $id:literal),+ $(,)?) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub(crate) enum SettingsTarget {
+            $($target),+
+        }
+
+        impl SettingsTarget {
+            const ALL: [Self; [$(stringify!($target)),+].len()] = [$(Self::$target),+];
+
+            const fn id(self) -> &'static str {
+                match self {
+                    $(Self::$target => $id),+
+                }
+            }
+        }
+    };
+}
+
+settings_targets! {
+    Appearance => "appearance",
+    TypstSyntax => "typst_syntax",
+    LightTheme => "light_theme",
+    DarkTheme => "dark_theme",
+    InvertColors => "invert_colors",
+    HueShift => "hue_shift",
+    ThemeColors => "theme_colors",
+    PageTheme => "page_theme",
+    DarkImages => "dark_images",
+    SourceRevealAnimation => "source_reveal_animation",
+    PreviewRevealAnimation => "preview_reveal_animation",
+    EditorEffects => "editor_effects",
+    WrapLines => "wrap_lines",
+    IndependentDividers => "independent_dividers",
+    IndentationGuides => "indentation_guides",
+    LocalUseHighlights => "local_use_highlights",
+    TextHighlights => "text_highlights",
+    LineNumbers => "line_numbers",
+    StickyContextRows => "sticky_context_rows",
+    AutoPairDelimiters => "auto_pair_delimiters",
+    Indentation => "indentation",
+    CommentControls => "comment_controls",
+    AsciiPunctuation => "ascii_punctuation",
+    EnglishGrammar => "english_grammar",
+    HarperDictionary => "harper_dictionary",
+    HarperRules => "harper_rules",
+    HarperCapitalizedNames => "harper_capitalized_names",
+    TexProseRules => "tex_prose_rules",
+    Ltex => "ltex",
+    LiquidGrammar => "liquid_grammar",
+    LiquidFix => "liquid_fix",
+    Autofix => "autofix",
+    Handwriting => "handwriting",
+    UnicodeWarnings => "unicode_warnings",
+    MitexDollars => "mitex_dollars",
+    AutoFormatMath => "auto_format_math",
+    Snippets => "snippets",
+    Templates => "templates",
+    GitDiffStyle => "git_diff_style",
+    RainbowBrackets => "rainbow_brackets",
+    AutoSave => "auto_save",
+    AutoSaveDelay => "auto_save_delay",
+    KeyboardShortcuts => "keyboard_shortcuts",
+    ExplorerOrder => "explorer_order",
+    InterfaceScale => "interface_scale",
+    TitleBarMenus => "title_bar_menus",
+    ToolbarStyle => "toolbar_style",
+    CompactLayoutControls => "compact_layout_controls",
+    FixedTabWidth => "fixed_tab_width",
+    UiFont => "ui_font",
+    UiFontWeight => "ui_font_weight",
+    CodeFont => "code_font",
+    CodeFontWeight => "code_font_weight",
+    PreviewJump => "preview_jump",
+    HoverDelay => "hover_delay",
+    TypstCompiler => "typst_compiler",
+    MarkdownPreamble => "markdown_preamble",
+    TinymistLanguageServer => "tinymist_language_server",
+    TinymistConfiguration => "tinymist_configuration",
+    TexServices => "tex_services",
+    TexNumberHints => "tex_number_hints",
+    TexLabelPrefixes => "tex_label_prefixes",
+    TexBuildEngine => "tex_build_engine",
+    TexFormatter => "tex_formatter",
+    TexDiagnostics => "tex_diagnostics",
+    EmbeddedTexTools => "embedded_tex_tools",
+    BibtexEditor => "bibtex_editor",
+    BiberOptions => "biber_options",
+    BiberCache => "biber_cache",
+    LatexdiffSettings => "latexdiff_settings",
+    TexlabConfiguration => "texlab_configuration",
+    BadnessConfiguration => "badness_configuration",
+    RefreshBinaryStatus => "refresh_binary_status",
+    BrowseTypstPackages => "browse_typst_packages",
+    PreviewBackend => "preview_backend",
+    PreviewZoomSnapshot => "preview_zoom_snapshot",
+    PreviewFollowEdits => "preview_follow_edits",
+    TexPreviewFollowEdits => "tex_preview_follow_edits",
+    ToolchainStatus => "toolchain_status",
+    ProjectRoot => "project_root",
+    UiScreenshots => "ui_screenshots",
 }
 
 impl SettingsTarget {
-    const ALL: [Self; 69] = [
-        Self::Appearance,
-        Self::TypstSyntax,
-        Self::LightTheme,
-        Self::DarkTheme,
-        Self::InvertColors,
-        Self::HueShift,
-        Self::ThemeColors,
-        Self::PageTheme,
-        Self::DarkImages,
-        Self::SourceRevealAnimation,
-        Self::PreviewRevealAnimation,
-        Self::EditorEffects,
-        Self::WrapLines,
-        Self::IndependentDividers,
-        Self::IndentationGuides,
-        Self::LocalUseHighlights,
-        Self::TextHighlights,
-        Self::LineNumbers,
-        Self::StickyContextRows,
-        Self::AutoPairDelimiters,
-        Self::Indentation,
-        Self::CommentControls,
-        Self::AsciiPunctuation,
-        Self::EnglishGrammar,
-        Self::HarperDictionary,
-        Self::HarperRules,
-        Self::HarperCapitalizedNames,
-        Self::TexProseRules,
-        Self::Ltex,
-        Self::LiquidGrammar,
-        Self::LiquidFix,
-        Self::Autofix,
-        Self::Handwriting,
-        Self::UnicodeWarnings,
-        Self::MitexDollars,
-        Self::AutoFormatMath,
-        Self::Snippets,
-        Self::Templates,
-        Self::GitDiffStyle,
-        Self::RainbowBrackets,
-        Self::AutoSave,
-        Self::AutoSaveDelay,
-        Self::KeyboardShortcuts,
-        Self::ExplorerOrder,
-        Self::InterfaceScale,
-        Self::TitleBarMenus,
-        Self::ToolbarStyle,
-        Self::CompactLayoutControls,
-        Self::FixedTabWidth,
-        Self::UiFont,
-        Self::UiFontWeight,
-        Self::CodeFont,
-        Self::CodeFontWeight,
-        Self::PreviewJump,
-        Self::HoverDelay,
-        Self::TypstCompiler,
-        Self::MarkdownPreamble,
-        Self::TinymistLanguageServer,
-        Self::TexServices,
-        Self::TexNumberHints,
-        Self::RefreshBinaryStatus,
-        Self::BrowseTypstPackages,
-        Self::PreviewBackend,
-        Self::PreviewZoomSnapshot,
-        Self::PreviewFollowEdits,
-        Self::TexPreviewFollowEdits,
-        Self::ToolchainStatus,
-        Self::ProjectRoot,
-        Self::UiScreenshots,
-    ];
-
     const fn label(self) -> &'static str {
         match self {
             Self::Appearance => "Appearance",
@@ -1284,6 +1246,18 @@ impl SettingsTarget {
             Self::MarkdownPreamble => "Markdown preamble",
             Self::TexServices => "TeX tools",
             Self::TexNumberHints => "TeX reference and label numbers",
+            Self::TexLabelPrefixes => "TeX label prefixes",
+            Self::TexBuildEngine => "TeX build engine",
+            Self::TexFormatter => "TeX formatter",
+            Self::TexDiagnostics => "TeX diagnostics",
+            Self::EmbeddedTexTools => "TeX tools in auto-miTeX",
+            Self::BibtexEditor => "BibTeX editor",
+            Self::BiberOptions => "Biber options",
+            Self::BiberCache => "Clear Biber cache",
+            Self::LatexdiffSettings => "LaTeXdiff settings",
+            Self::TexlabConfiguration => "TexLab configuration (JSON)",
+            Self::BadnessConfiguration => "Badness configuration (JSON)",
+            Self::TinymistConfiguration => "Tinymist configuration (JSON)",
             Self::TinymistLanguageServer => "Tinymist (Typst language server)",
             Self::RefreshBinaryStatus => "Refresh binary status",
             Self::BrowseTypstPackages => "Browse Typst packages…",
@@ -1357,6 +1331,18 @@ impl SettingsTarget {
             | Self::TinymistLanguageServer
             | Self::TexServices
             | Self::TexNumberHints
+            | Self::TexLabelPrefixes
+            | Self::TexBuildEngine
+            | Self::TexFormatter
+            | Self::TexDiagnostics
+            | Self::EmbeddedTexTools
+            | Self::BibtexEditor
+            | Self::BiberOptions
+            | Self::BiberCache
+            | Self::LatexdiffSettings
+            | Self::TexlabConfiguration
+            | Self::BadnessConfiguration
+            | Self::TinymistConfiguration
             | Self::RefreshBinaryStatus
             | Self::BrowseTypstPackages
             | Self::ToolchainStatus
@@ -1420,7 +1406,7 @@ impl SettingsTarget {
                 "writing proofreading spelling grammar english harper offline tex typst language dialect british american UK US auto"
             }
             Self::HarperDictionary => {
-                "ltex harper spelling personal custom dictionary accepted words mathematics names word list"
+                "ltex harper spelling personal custom dictionary accepted words mathematics names word list add word ignore typo whitelist vocabulary"
             }
             Self::HarperRules => {
                 "harper grammar spelling rule overrides style quiet profile configuration JSON long sentences hedging comma typography"
@@ -1432,7 +1418,7 @@ impl SettingsTarget {
                 "autofix automatic fix fixes repair TeX latex quick fix document enabled rules diagnostic ref eqref nbsp nonbreaking space tilde shortcut undo on save saving manual autosave auto save"
             }
             Self::LiquidFix => {
-                "liquid foundation model LFM LFM3 local fix fixes suggest suggestion diagnostic error replacement install download review diff threads cache"
+                "liquid foundation model LFM LFM3 local AI fix fixes suggest suggestion diagnostic error replacement install download review diff threads cache"
             }
             Self::TexProseRules => {
                 "tex prose arguments command macro environment grammar harper liquid footnote identifier filename"
@@ -1448,7 +1434,7 @@ impl SettingsTarget {
             }
             Self::Indentation => "editor indent tab spaces width",
             Self::CommentControls => {
-                "editor comments both shared formatting format fmt diagnostics diagnostic diag suppress exclusion disable enable off on ttt custom markers region TeX Typst"
+                "editor comments both shared formatting format formatter fmt diagnostics diagnostic diag suppress exclusion disable enable silence pause resume ignore off on ttt custom markers region block TeX Typst"
             }
             Self::AsciiPunctuation => {
                 "editor cjk chinese japanese full width punctuation period keyboard input ascii conversion"
@@ -1467,7 +1453,7 @@ impl SettingsTarget {
                 "automatic formatting format fmt math inline display conversion formula typst tex"
             }
             Self::GitDiffStyle => {
-                "git diff changes hunk unified single column side by side double column"
+                "git diff changes hunk unified single column side by side double column compare revisions layout"
             }
             Self::RainbowBrackets => {
                 "editor typst tex latex color colour palettes cycles nesting parentheses square braces mixed math"
@@ -1476,7 +1462,7 @@ impl SettingsTarget {
             Self::AutoSaveDelay => "editor autosave automatic save milliseconds timing",
             Self::KeyboardShortcuts => "editor keys bindings configurable commands",
             Self::ExplorerOrder => {
-                "explorer panels reorder files git contents subfiles symbols packages tags references"
+                "explorer panels reorder move arrange sidebar files git contents outline subfiles symbols packages tags labels references undo history draw symbol"
             }
             Self::InterfaceScale => "editor ui zoom percent size",
             Self::TitleBarMenus => "editor titlebar file edit view chrome",
@@ -1492,20 +1478,56 @@ impl SettingsTarget {
             Self::PreviewJump => "editor source sync tex synctex click double modifier",
             Self::HoverDelay => "editor tooltip wait milliseconds timing",
             Self::TypstCompiler => "tools binary custom bundled path",
-            Self::MarkdownPreamble => "tools .md commonmark compile pdf typst style cmarker",
-            Self::TexServices => {
-                "TeX tools: Tectonic, pdfLaTeX, XeLaTeX, LuaLaTeX, MacTeX, SyncTeX, TexLab, Badness, tex-fmt, LaTeXdiff, latexmk, bibliography, BibTeX, Biber, cache, driver; compare revisions, diff markup, build, completion, hover, diagnostics, formatting, linting, ignored codes, suppress warnings, underfull box warnings cosmetic, configuration JSON"
+            Self::MarkdownPreamble => {
+                "tools .md commonmark compile compiler pdf export typst style typography header template cmarker"
             }
+            Self::TexServices => "latex toolchain binaries executables paths dependencies",
             Self::TexNumberHints => {
-                r"latex ref eqref refs eqrefs labels \ref \eqref \label numbering hints inlay inline on hover"
+                r"latex ref eqref refs eqrefs labels \ref \eqref \label numbering numbers hints inlay inline on hover equation reference"
+            }
+            Self::TexLabelPrefixes => {
+                "latex automatic generated add label prefixes counter keys naming theorem lemma section figure tab eq thm sec"
+            }
+            Self::TexBuildEngine => {
+                "latex build compile compiler renderer Tectonic pdfLaTeX XeLaTeX LuaLaTeX MacTeX texlive latexmk direct driver bibliography bin cached packages"
+            }
+            Self::TexFormatter => {
+                "latex tex-fmt texfmt Badness formatting format indentation beautify pretty print disable"
+            }
+            Self::TexDiagnostics => {
+                "latex warnings errors lint linting TexLab language server LSP Badness checks underfull box cosmetic suppress diagnostics completion hover SyncTeX"
+            }
+            Self::EmbeddedTexTools => {
+                "latex typst miTeX mixed embedded math dollars check diagnostics formatting formatter disable embedded tex"
+            }
+            Self::BibtexEditor => {
+                ".bib latex bibliography references citation keys formatter formatting format manual save syntax checks lint sort entries fields order"
+            }
+            Self::BiberOptions => {
+                "latex biblatex bibliography version compatibility biber binary executable arguments path"
+            }
+            Self::BiberCache => {
+                "latex biblatex bibliography biber reset remove invalid incompatible cache"
+            }
+            Self::LatexdiffSettings => {
+                "latex comparison diff markup additions deletions revision highlighting"
+            }
+            Self::TexlabConfiguration => {
+                "latex texlab language server diagnostics texlab ignored codes suppress diagnostics configuration override JSON"
+            }
+            Self::BadnessConfiguration => {
+                "latex badness lint diagnostics linting ignored codes suppress diagnostics line width indent configuration override JSON"
             }
             Self::TinymistLanguageServer => {
-                "tools binary lsp custom bundled path configuration JSON formatter width indent inputs lint export"
+                "tools typst binary lsp custom bundled path completion hover diagnostics"
+            }
+            Self::TinymistConfiguration => {
+                "tools typst lsp configuration JSON formatter print width formatterProseWrap indent wrapping inputs typstExtraArgs lint export server overrides"
             }
             Self::RefreshBinaryStatus => "tools rescan reload",
             Self::BrowseTypstPackages => "tools package manager registry installed published",
             Self::PreviewBackend => {
-                "pdf pdfium tinymist partial experimental buffered preview retry"
+                "pdf pdfium tinymist partial experimental buffered preview retry render renderer pdf viewer live"
             }
             Self::PreviewZoomSnapshot => {
                 "cached viewport screenshot bitmap image scale zoom sharp render"
@@ -1519,43 +1541,11 @@ impl SettingsTarget {
             Self::UiScreenshots => "capture png main settings both output directory",
         }
     }
-
-    fn matches_terms(self, terms: &[String]) -> bool {
-        let mut haystack = format!(
-            "{} {} {}",
-            self.label(),
-            self.section().title(),
-            self.search_text()
-        )
-        .to_lowercase();
-        if self == Self::Autofix {
-            for &rule in crate::tex::autofix::Rule::ALL {
-                for text in [rule.id(), rule.label(), rule.description()] {
-                    haystack.push(' ');
-                    haystack.push_str(&text.to_lowercase());
-                }
-            }
-        }
-        terms.iter().all(|term| haystack.contains(term))
-    }
 }
 
+#[cfg(test)]
 fn settings_search_results(query: &str) -> Vec<SettingsTarget> {
-    if query.trim().is_empty() {
-        return Vec::new();
-    }
-    let terms = query
-        .split(|character: char| character.is_whitespace() || matches!(character, '%' | '/' | ':'))
-        .filter(|term| !term.is_empty())
-        .map(str::to_lowercase)
-        .collect::<Vec<_>>();
-    if terms.is_empty() {
-        return Vec::new();
-    }
-    SettingsTarget::ALL
-        .into_iter()
-        .filter(|target| target.matches_terms(&terms))
-        .collect()
+    settings_navigation::search(query)
 }
 
 fn take_settings_scroll_target(
@@ -1567,6 +1557,13 @@ fn take_settings_scroll_target(
     }
     *pending = None;
     true
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SettingsDestination {
+    Current,
+    Help,
+    Target(SettingsTarget),
 }
 
 pub struct EditorApp {
@@ -1603,7 +1600,7 @@ pub struct EditorApp {
     overleaf: overleaf::State,
     terminal: TerminalTabs,
     settings_visible: bool,
-    settings_open_requested: bool,
+    settings_open_request: Option<SettingsDestination>,
     settings_window: Arc<std::sync::Mutex<SettingsWindow>>,
     snippet_window: Arc<std::sync::Mutex<snippet_window::SnippetWindow>>,
     snippets_visible: bool,
@@ -1942,7 +1939,7 @@ impl EditorApp {
             overleaf: Default::default(),
             terminal: TerminalTabs::default(),
             settings_visible: false,
-            settings_open_requested: false,
+            settings_open_request: None,
             settings_window: Arc::default(),
             snippet_window: Arc::default(),
             snippets_visible: false,
@@ -2534,8 +2531,10 @@ impl EditorApp {
         self.consume_settings_actions(context, frame);
         let was_visible = self.settings_visible;
         self.process_native_menu_commands(context, frame);
-        if self.window_host.is_root() && self.take_settings_open_request() {
-            self.open_global_settings(context);
+        if self.window_host.is_root()
+            && let Some(destination) = self.take_settings_open_request()
+        {
+            self.open_global_settings(context, destination);
         }
         if was_visible != self.settings_visible {
             let child = scoped_child_viewport_id(context, "tiptoptyp-settings");
@@ -3635,7 +3634,10 @@ impl EditorApp {
             consume_shortcut(input, &shortcuts, |command| {
                 matches!(
                     command_spec(command).menu,
-                    CommandMenu::Application | CommandMenu::File | CommandMenu::View
+                    CommandMenu::Application
+                        | CommandMenu::File
+                        | CommandMenu::View
+                        | CommandMenu::Help
                 ) || (shortcut_viewport != find_viewport
                     && matches!(command, AppCommand::Find | AppCommand::FindReplace))
                     || (can_sync_preview && command == AppCommand::SyncPreview)
@@ -4119,7 +4121,8 @@ impl EditorApp {
                     self.begin_table_target(table);
                 }
             }
-            AppCommand::Settings => self.toggle_settings(),
+            AppCommand::Settings => self.request_settings(SettingsDestination::Current),
+            AppCommand::Help => self.request_settings(SettingsDestination::Help),
             AppCommand::CloseTab => {
                 if let Some(id) = self.tabs.active_id() {
                     self.request_close_tab(id, context);
@@ -4230,11 +4233,8 @@ impl EditorApp {
                 context.request_repaint();
             }
             AppCommand::UndoHistory => {
-                let section = crate::explorer::ExplorerSection::UndoHistory;
-                self.explorer.open();
-                if self.explorer.maximized_section(self.git.visible) != Some(section) {
-                    self.explorer.toggle_section_maximized(section);
-                }
+                self.explorer
+                    .reveal_section(crate::explorer::ExplorerSection::UndoHistory);
                 self.report_action(NoticeKind::Info, "Opened Undo History");
                 context.request_repaint();
             }
@@ -4571,20 +4571,34 @@ impl EditorApp {
         }
     }
 
-    fn toggle_settings(&mut self) {
-        self.settings_open_requested = true;
+    pub(super) fn request_settings(&mut self, destination: SettingsDestination) {
+        self.settings_open_request = Some(destination);
         self.close_app_popup();
     }
 
-    pub(crate) fn take_settings_open_request(&mut self) -> bool {
-        std::mem::take(&mut self.settings_open_requested)
+    pub(crate) fn take_settings_open_request(&mut self) -> Option<SettingsDestination> {
+        self.settings_open_request.take()
     }
 
-    pub(crate) fn open_global_settings(&mut self, context: &egui::Context) {
+    pub(crate) fn open_global_settings(
+        &mut self,
+        context: &egui::Context,
+        destination: SettingsDestination,
+    ) {
         self.retain_settings_viewport = true;
         self.set_settings_visible(true);
         let child =
             crate::child_view::child_viewport_id(egui::ViewportId::ROOT, "tiptoptyp-settings");
+        {
+            let mut settings = self.settings_window.lock().unwrap();
+            match destination {
+                SettingsDestination::Current => {}
+                SettingsDestination::Help => settings.ui.open_help(),
+                SettingsDestination::Target(target) => {
+                    settings.ui.reveal_target(target, context, child)
+                }
+            }
+        }
         context.send_viewport_cmd_to(child, egui::ViewportCommand::Visible(true));
         context.send_viewport_cmd_to(child, egui::ViewportCommand::Minimized(false));
         crate::window_host::focus(context, child, crate::window_host::FocusCause::UserAction);
@@ -7805,6 +7819,36 @@ impl EditorApp {
                 self.show_titlebar_menus(ui);
                 ui.separator();
             }
+            let command_style = if compact {
+                crate::settings::ToolbarStyle::Icons
+            } else if self.settings.toolbar_style == crate::settings::ToolbarStyle::Text {
+                crate::settings::ToolbarStyle::Text
+            } else {
+                crate::settings::ToolbarStyle::TextAndIcons
+            };
+            let commands = icons::toolbar_button(
+                ui,
+                true,
+                self.command_palette_visible(),
+                UiIcon::Search,
+                "Commands",
+                command_style,
+                false,
+            );
+            #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+            crate::desktop_test::observe("toolbar.commands", &commands);
+            if native_hover_text(
+                commands,
+                shortcut_tooltip(
+                    "Command Palette",
+                    &shortcuts,
+                    ShortcutAction::CommandPalette,
+                ),
+            )
+            .clicked()
+            {
+                self.execute_app_command(AppCommand::CommandPalette, ui.ctx(), frame);
+            }
 
             let tex_available = self.tex_mode_available();
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -7971,9 +8015,14 @@ impl EditorApp {
                     CommandMenu::File => AppPopup::File { anchor },
                     CommandMenu::Edit => AppPopup::Edit { anchor },
                     CommandMenu::View => AppPopup::View { anchor },
-                    CommandMenu::Application => unreachable!("not a title-bar menu"),
+                    CommandMenu::Application | CommandMenu::Help => {
+                        unreachable!("not a title-bar popup")
+                    }
                 });
             }
+        }
+        if ui.button("Help").clicked() {
+            self.execute_app_command(AppCommand::Help, ui.ctx(), None);
         }
     }
 
@@ -8865,6 +8914,9 @@ impl EditorApp {
             AppPopupAction::RevealPreviewSource(target) => self.reveal_web_preview_source(target),
             AppPopupAction::Palette { action, origin } => {
                 self.execute_palette_action(action, origin, context, frame)
+            }
+            AppPopupAction::PaletteView { view, origin } => {
+                self.execute_palette_view(view, origin, context)
             }
             AppPopupAction::PaletteAutofix {
                 tab,
@@ -10377,7 +10429,7 @@ impl EditorApp {
 
     pub(crate) fn has_shell_work(&self) -> bool {
         self.has_settings_update()
-            || self.settings_open_requested
+            || self.settings_open_request.is_some()
             || !self.pending_window_requests.is_empty()
             || !self.workspace_history_removals.is_empty()
             || self.process_close_answer().is_some()

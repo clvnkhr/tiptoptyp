@@ -14,9 +14,10 @@ struct ToolHelp {
     links: &'static [(&'static str, &'static str)],
 }
 
-pub(super) fn show(ui: &mut egui::Ui, settings: &AppSettings) {
+pub(super) fn show(ui: &mut egui::Ui, settings: &AppSettings, searching: bool) {
     let section = egui::CollapsingHeader::new("Tool options")
-        .id_salt("help-tool-options")
+        .id_salt(("help-tool-options", searching))
+        .default_open(searching)
         .show(ui, |ui| {
             ui.label("Reference opens a local summary with its reviewed version. A warning marks a bundled version bump that still needs review. Online sources remain optional. Normal keeps the current diagnostic filters; Verbose shows more warnings and pedantic advice in Problems. The Problems filter controls can switch all providers together; individual tools can also be set separately. Presets change the visible diagnostic settings and preserve command arguments, executables, environment, dictionaries and language. Manual diagnostic changes are kept until you choose a preset.");
             ui.label("Ten useful choices for each bundled tool. These are project preferences, not ten options everyone should enable. Arguments shows real defaults: append optional flags there; the app supplies document paths and runtime options separately.");
@@ -496,7 +497,7 @@ mod tests {
         let mut harness = Harness::builder()
             .with_size(egui::Vec2::new(800.0, 3000.0))
             .build_ui_state(
-                |ui, settings: &mut AppSettings| show(ui, settings),
+                |ui, settings: &mut AppSettings| show(ui, settings, false),
                 settings,
             );
         harness.run();

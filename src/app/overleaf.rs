@@ -32,6 +32,13 @@ const STORAGE_CHANGE_OPEN_TABS: &str = "Close this project's tabs before applyin
 const CONFLICT_ERROR: &str =
     "Overleaf and your local draft differ. Review them in the Overleaf window.";
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum ProjectAction {
+    Refresh,
+    WorkOffline,
+    Reconnect,
+}
+
 #[derive(Default)]
 pub(super) struct State {
     pub(super) visible: bool,
@@ -450,6 +457,67 @@ impl OperationSummary for Mirrored {
     }
 }
 impl State {
+    fn reconnect_unavailable(&self) -> Option<&'static str> {
+        if !self.offline.disk_untrusted.is_empty() {
+            Some(
+                "Close this project's pages and reopen the workspace to refresh its local copy. Save As keeps a separate copy of unsaved edits.",
+            )
+        } else if self.io.is_running()
+            || self.queued.iter().any(|work| work.checkpoint)
+            || !self.offline.checkpoint_waiting.is_empty()
+        {
+            Some("Wait for local changes to finish saving before reconnecting.")
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn project_action_unavailable(&self, action: ProjectAction) -> Option<&'static str> {
+        let Some(connection) = &self.connection else {
+            return Some("Open an Overleaf project first.");
+        };
+        match action {
+            ProjectAction::Refresh
+                if self.save.pending().is_some()
+                    || self.save.active()
+                    || self.storage_job.is_running()
+                    || self.io.is_running()
+                    || self.queued.iter().any(|work| work.checkpoint) =>
+            {
+                Some("Wait for the current Overleaf operation to finish before refreshing.")
+            }
+            ProjectAction::Refresh if self.offline.active() || self.browser.is_none() => {
+                Some("Reconnect to Overleaf to refresh the project.")
+            }
+            ProjectAction::WorkOffline if self.offline.active() => {
+                Some("This Overleaf project is already offline.")
+            }
+            ProjectAction::WorkOffline
+                if !connection
+                    .storage
+                    .as_ref()
+                    .is_some_and(|storage| storage.persistent())
+                    || connection.model.tree().is_none() =>
+            {
+                Some("Keep a local copy of this project before working offline.")
+            }
+            ProjectAction::WorkOffline if self.offline_transition_busy() => {
+                Some("Wait for the current file operation before going offline.")
+            }
+            ProjectAction::Reconnect
+                if connection.storage.is_none()
+                    || self.browser.creating()
+                    || self.storage_job.is_running()
+                    || self.save.pending().is_some()
+                    || self.save.active() =>
+            {
+                Some("Wait for the current Overleaf operation to finish before reconnecting.")
+            }
+            ProjectAction::Reconnect => self.reconnect_unavailable(),
+            _ => None,
+        }
+    }
+
     fn send(&self, command: BrowserCommand) -> Result<(), String> {
         let browser = self
             .browser
@@ -521,6 +589,39 @@ pub(super) fn is_mirror_path(path: &Path) -> bool {
 }
 
 impl EditorApp {
+    pub(super) fn run_overleaf_project_action(
+        &mut self,
+        action: ProjectAction,
+        context: &egui::Context,
+    ) {
+        if self.overleaf_explorer_epoch().is_none()
+            || self.overleaf.project_action_unavailable(action).is_some()
+        {
+            return;
+        }
+        let result = match action {
+            ProjectAction::Refresh => {
+                self.refresh_overleaf();
+                context.request_repaint();
+                return;
+            }
+            ProjectAction::WorkOffline => self.overleaf_work_offline(context).map(|()| {
+                self.report_action(NoticeKind::Info, "Working offline in Overleaf");
+            }),
+            ProjectAction::Reconnect => {
+                self.overleaf.authentication.allow_return();
+                self.resume_overleaf(context).map(|()| {
+                    self.report_action(NoticeKind::Info, "Reconnecting to Overleaf");
+                    ChildViewHost::request_focus_on_show(context, SALT);
+                })
+            }
+        };
+        if let Err(error) = result {
+            self.report_action(NoticeKind::Error, error);
+        }
+        context.request_repaint();
+    }
+
     pub(in crate::app) fn overleaf_local_copy_pending(&self) -> bool {
         self.overleaf.connection.as_ref().is_some_and(|connection| {
             connection.root == self.workspace_root
@@ -577,14 +678,8 @@ impl EditorApp {
         Ok(())
     }
     fn resume_overleaf(&mut self, context: &egui::Context) -> Result<(), String> {
-        if !self.overleaf.offline.disk_untrusted.is_empty() {
-            return Err("Close this project's pages and reopen the workspace to refresh its local copy. Save As keeps a separate copy of unsaved edits.".into());
-        }
-        if self.overleaf.io.is_running()
-            || self.overleaf.queued.iter().any(|work| work.checkpoint)
-            || !self.overleaf.offline.checkpoint_waiting.is_empty()
-        {
-            return Err("Wait for local changes to finish saving before reconnecting.".into());
+        if let Some(reason) = self.overleaf.reconnect_unavailable() {
+            return Err(reason.into());
         }
         let epoch = self
             .overleaf
@@ -1407,14 +1502,11 @@ impl EditorApp {
         true
     }
     pub(super) fn refresh_overleaf(&mut self) {
-        if self.overleaf.save.pending().is_some()
-            || self.overleaf.save.active()
-            || self.overleaf.storage_job.is_running()
-            || self.overleaf.io.is_running()
-            || self.overleaf.queued.iter().any(|work| work.checkpoint)
+        if let Some(reason) = self
+            .overleaf
+            .project_action_unavailable(ProjectAction::Refresh)
         {
-            self.overleaf.error =
-                Some("Wait for the current Overleaf save to finish before refreshing.".into());
+            self.overleaf.error = Some(reason.into());
             return;
         }
         if let Err(error) = self.overleaf.send(BrowserCommand::Refresh {
@@ -1433,6 +1525,7 @@ impl EditorApp {
             .queued
             .retain(|work| work.save.is_some() || work.checkpoint);
         self.overleaf.browser_status = activity::BrowserStatus::Connecting;
+        self.report_action(NoticeKind::Info, "Refreshing Overleaf project");
     }
     fn update_overleaf_event(
         &mut self,
@@ -2723,22 +2816,21 @@ impl EditorApp {
                     }
                     if let Some(connection) = &state.connection {
                         ui.label(&connection.status);
-                        let reload = ui.add_enabled(
-                            state.save.pending().is_none()
-                                && !state.save.active()
-                                && !state.storage_job.is_running()
-                                && !state.offline.active(),
-                            egui::Button::new("Refresh"),
-                        );
+                        let refresh_reason =
+                            state.project_action_unavailable(ProjectAction::Refresh);
+                        let reload = ui
+                            .add_enabled(refresh_reason.is_none(), egui::Button::new("Refresh"))
+                            .on_disabled_hover_text(refresh_reason.unwrap_or(""));
                         observe("refresh", &reload);
                         refresh |= reload.clicked();
-                        let offline = ui.add_enabled(
-                            !state.offline.active()
-                                && connection.storage.as_ref().is_some_and(|s| s.persistent())
-                                && connection.model.tree().is_some()
-                                && !state.offline_transition_busy(),
-                            egui::Button::new("Work offline"),
-                        );
+                        let offline_reason =
+                            state.project_action_unavailable(ProjectAction::WorkOffline);
+                        let offline = ui
+                            .add_enabled(
+                                offline_reason.is_none(),
+                                egui::Button::new("Work offline"),
+                            )
+                            .on_disabled_hover_text(offline_reason.unwrap_or(""));
                         observe("work_offline", &offline);
                         work_offline |= offline.clicked();
                         let stop = ui.button("Disconnect");

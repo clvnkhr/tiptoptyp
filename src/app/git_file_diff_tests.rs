@@ -331,7 +331,7 @@ fn pending_file_diff_cannot_take_focus_from_settings_or_an_inactive_document() {
             let tabs = app.tabs.len();
             match owner {
                 "settings" => app.settings_visible = true,
-                "opening-settings" => app.settings_open_requested = true,
+                "opening-settings" => app.request_settings(SettingsDestination::Current),
                 "inactive-document" => {}
                 _ => unreachable!(),
             }

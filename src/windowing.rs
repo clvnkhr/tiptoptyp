@@ -19,7 +19,7 @@ use session_restore::{QuitSnapshot, WindowLayout};
 use eframe::egui;
 
 use crate::{
-    app::{EditorApp, EditorWindowRequest},
+    app::{EditorApp, EditorWindowRequest, SettingsDestination},
     launch::LaunchMode,
     native_menu::{AppCommand, NativeMenuReceiver, NativeMenuRequest},
     open_requests::OpenRequestReceiver,
@@ -265,8 +265,15 @@ impl AppShell {
                     if !self.command_available(context, command) {
                         continue;
                     }
-                    if command == AppCommand::Settings {
-                        self.primary.borrow_mut().open_global_settings(context);
+                    let settings = match command {
+                        AppCommand::Settings => Some(SettingsDestination::Current),
+                        AppCommand::Help => Some(SettingsDestination::Help),
+                        _ => None,
+                    };
+                    if let Some(destination) = settings {
+                        self.primary
+                            .borrow_mut()
+                            .open_global_settings(context, destination);
                         continue;
                     }
                     // An open-file panel needs a visible parent. New-window
@@ -451,10 +458,16 @@ impl AppShell {
     fn collect_settings_requests(&mut self, context: &egui::Context) {
         let mut requested = self.primary.borrow_mut().take_settings_open_request();
         for window in &self.secondary {
-            requested |= window.editor.borrow_mut().take_settings_open_request();
+            requested = window
+                .editor
+                .borrow_mut()
+                .take_settings_open_request()
+                .or(requested);
         }
-        if requested {
-            self.primary.borrow_mut().open_global_settings(context);
+        if let Some(destination) = requested {
+            self.primary
+                .borrow_mut()
+                .open_global_settings(context, destination);
         }
     }
 
@@ -1111,7 +1124,10 @@ const fn keeps_running_after_root_close(
 const fn command_reveals_primary(command: AppCommand) -> bool {
     !matches!(
         command,
-        AppCommand::Settings | AppCommand::NewWindow | AppCommand::OpenInNewWindow
+        AppCommand::Settings
+            | AppCommand::Help
+            | AppCommand::NewWindow
+            | AppCommand::OpenInNewWindow
     )
 }
 
@@ -1119,6 +1135,7 @@ const fn command_available_without_document(command: AppCommand) -> bool {
     matches!(
         command,
         AppCommand::Settings
+            | AppCommand::Help
             | AppCommand::NewWindow
             | AppCommand::OpenInNewWindow
             | AppCommand::MakeDemoFile
@@ -1668,6 +1685,7 @@ mod tests {
             AppCommand::NewWindow,
             AppCommand::OpenInNewWindow,
             AppCommand::Settings,
+            AppCommand::Help,
             AppCommand::MakeDemoFile,
         ] {
             assert!(command_available_without_document(command));
@@ -2138,6 +2156,7 @@ mod tests {
         assert!(command_reveals_primary(AppCommand::New));
         assert!(command_reveals_primary(AppCommand::Open));
         assert!(!command_reveals_primary(AppCommand::Settings));
+        assert!(!command_reveals_primary(AppCommand::Help));
         assert!(!command_reveals_primary(AppCommand::NewWindow));
         assert!(!command_reveals_primary(AppCommand::OpenInNewWindow));
     }

@@ -762,8 +762,10 @@ mod tests {
             .click();
         harness.run();
         assert!(harness.state().ui.shows_help());
-        harness.get(by().label("10 useful shortcuts"));
-        harness.get(by().label("Preview shortcuts"));
+        harness.get_by_label("Editor shortcuts");
+        harness.get_by_label("Leave part of your code untouched");
+        harness.get_by_label("Preview shortcuts").click();
+        harness.run();
         harness.get_by_label_contains(
             "Typst with Tinymist: the engine gear refreshes the live preview.",
         );
@@ -773,7 +775,6 @@ mod tests {
         harness.get_by_label_contains(
             "the same click gesture for Typst navigation and TeX SyncTeX navigation",
         );
-        harness.get(by().label("Leave part of your code untouched"));
         harness
             .get(
                 by().label("Help & tips")
@@ -810,8 +811,14 @@ mod tests {
                 .query_by_label("Typst sticky context rows")
                 .is_none()
         );
-        harness.get(by().label("Custom text highlights")).click();
-        harness.run();
+        assert!(harness.query_by_label("Text to match").is_none());
+        let context = harness.ctx.clone();
+        harness.state_mut().ui.reveal_target(
+            SettingsTarget::TextHighlights,
+            &context,
+            context.viewport_id(),
+        );
+        harness.run_steps(6);
         let first = harness
             .get(by().role(egui::accesskit::Role::TextInput).value("TODO:"))
             .rect();
@@ -1877,15 +1884,18 @@ impl SettingsWindow {
                                 ));
                             }
                         }
-                        let help = ui.add(egui::Button::new("?").selected(self.ui.shows_help()));
+                        let help = ui.add(egui::Button::new("Help").selected(self.ui.shows_help()));
                         help.widget_info(|| {
                             egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Help & tips")
                         });
                         #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
                         crate::desktop_test::observe("settings.help", &help);
                         if help.clicked() {
-                            self.ui
-                                .toggle_mode(super::settings_panel::SettingsMode::Help);
+                            if self.ui.shows_help() {
+                                self.ui.hide_help();
+                            } else {
+                                self.ui.open_help();
+                            }
                         }
                         let label = if self.ui.shows_json() {
                             "Show settings form"

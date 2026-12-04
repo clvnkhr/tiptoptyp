@@ -404,6 +404,10 @@ source without changing preview colors. `--capture-review` captures the PDFium
 focus outline and badge once; the root framebuffer cannot display the embedded
 Tinymist WebView, whose focus and keyboard behavior are checked separately.
 
+`command_palette` opens from the title-bar Commands button as well as its shortcut.
+It opens the Labels section repeatedly, searches Help and jumps to the TeX number
+display control through a settings result, preserving the source in each case.
+
 `editor_preferences` opens Settings Help, expands each of the six bundled-tool
 references with native clicks and scrolling, requires the first and last option
 text and unchanged source,

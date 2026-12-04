@@ -14,6 +14,7 @@ pub(super) fn empty_workspace_command(command: AppCommand) -> bool {
             | AppCommand::ChangeWorkspaceRoot
             | AppCommand::Overleaf
             | AppCommand::Settings
+            | AppCommand::Help
             | AppCommand::Terminal
             | AppCommand::Panel
             | AppCommand::MaximizePanel

@@ -1,6 +1,111 @@
 //! Transient Settings navigation; categories never alter saved preferences.
 use super::{SettingsSection, SettingsTarget};
 use eframe::egui;
+use std::sync::LazyLock;
+
+struct SearchEntry {
+    target: SettingsTarget,
+    label: Vec<String>,
+    aliases: Vec<String>,
+}
+
+impl SearchEntry {
+    fn new(target: SettingsTarget) -> Self {
+        let mut aliases = search_words(target.search_text()).collect::<Vec<_>>();
+        aliases.extend(search_words(target.section().title()));
+        if target == SettingsTarget::Autofix {
+            for &rule in crate::tex::autofix::Rule::ALL {
+                for text in [rule.id(), rule.label(), rule.description()] {
+                    aliases.extend(search_words(text));
+                }
+            }
+        }
+        Self {
+            target,
+            label: search_words(target.label()).collect(),
+            aliases,
+        }
+    }
+
+    fn rank(&self, terms: &[String]) -> Option<(u8, usize, usize)> {
+        let mut missing_from_label = 0;
+        let mut partial_matches = 0;
+        for term in terms {
+            if let Some(quality) = word_match(&self.label, term) {
+                partial_matches += quality;
+            } else {
+                missing_from_label += 1;
+                partial_matches += word_match(&self.aliases, term)?;
+            }
+        }
+        let label_rank = if self.label == terms {
+            0
+        } else if self.label.starts_with(terms) {
+            1
+        } else if self.label.windows(terms.len()).any(|words| words == terms) {
+            2
+        } else if missing_from_label == 0 {
+            3
+        } else {
+            4
+        };
+        Some((label_rank, missing_from_label, partial_matches))
+    }
+}
+
+fn search_words(text: &str) -> impl Iterator<Item = String> + '_ {
+    text.split(|character: char| !character.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+}
+
+fn word_match(words: &[String], term: &str) -> Option<usize> {
+    if words.iter().any(|word| word == term) {
+        Some(0)
+    } else if words.iter().any(|word| word.starts_with(term)) {
+        Some(1)
+    } else if words.iter().any(|word| word.contains(term)) {
+        Some(2)
+    } else {
+        None
+    }
+}
+
+pub(super) fn search(query: &str) -> Vec<SettingsTarget> {
+    let terms: Vec<_> = search_words(query).collect();
+    if terms.is_empty() {
+        return Vec::new();
+    }
+    static CATALOG: LazyLock<Vec<SearchEntry>> = LazyLock::new(|| {
+        SettingsTarget::ALL
+            .into_iter()
+            .map(SearchEntry::new)
+            .collect()
+    });
+    let mut matches = CATALOG
+        .iter()
+        .filter_map(|entry| entry.rank(&terms).map(|rank| (rank, entry.target)))
+        .collect::<Vec<_>>();
+    matches.sort_by_key(|(rank, _)| *rank);
+    matches.into_iter().map(|(_, target)| target).collect()
+}
+
+#[derive(Default)]
+pub(super) struct SearchResults {
+    query: String,
+    matches: Vec<SettingsTarget>,
+}
+
+impl SearchResults {
+    pub(super) fn matches(&mut self, query: &str) -> &[SettingsTarget] {
+        if self.query != query {
+            self.query.clear();
+            self.query.push_str(query);
+            self.matches = search(query);
+        }
+        &self.matches
+    }
+}
 
 /// Measure what the real buttons draw, including their actual frame margins.
 /// This keeps category labels intact when the interface font or scale changes.
@@ -110,6 +215,25 @@ mod tests {
                 .any(|section| section.title() == "Autofixing")
         );
         assert_eq!(SettingsTarget::LiquidFix.section().title(), "Autofixing");
+    }
+
+    #[test]
+    fn common_searches_rank_the_specific_control_first() {
+        use SettingsTarget::*;
+        for (query, target) in [
+            ("tex-fmt", TexFormatter),
+            ("LaTeX formatter", TexFormatter),
+            ("Tectonic", TexBuildEngine),
+            ("formatterProseWrap", TinymistConfiguration),
+            ("sort BibTeX entries", BibtexEditor),
+            ("clear Biber cache", BiberCache),
+            ("label prefix", TexLabelPrefixes),
+            ("label number hints", TexNumberHints),
+            ("%ttt: off", CommentControls),
+            ("Markdown PDF", MarkdownPreamble),
+        ] {
+            assert_eq!(search(query).first(), Some(&target), "{query:?}");
+        }
     }
 
     #[test]

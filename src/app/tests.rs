@@ -9939,11 +9939,14 @@ fn settings_is_root_owned_and_secondary_requests_never_create_a_viewport() {
         let owner = egui::ViewportId::from_hash_of(id);
         let mut secondary =
             EditorApp::dormant_window_for_tests(&context, directory.path().into(), owner);
-        secondary.toggle_settings();
+        secondary.request_settings(SettingsDestination::Current);
         assert!(!secondary.settings_visible);
-        assert!(secondary.take_settings_open_request());
+        assert_eq!(
+            secondary.take_settings_open_request(),
+            Some(SettingsDestination::Current)
+        );
         assert!(
-            !secondary.take_settings_open_request(),
+            secondary.take_settings_open_request().is_none(),
             "request is drained once"
         );
         let mut raw = egui::RawInput {
@@ -9962,7 +9965,7 @@ fn settings_is_root_owned_and_secondary_requests_never_create_a_viewport() {
         );
         output.drop_without_applying_deltas();
         let output = context.run_ui(egui::RawInput::default(), |ui| {
-            root.open_global_settings(ui.ctx());
+            root.open_global_settings(ui.ctx(), SettingsDestination::Current);
             root.show_settings_window(ui.ctx(), None);
         });
         assert!(
@@ -11546,7 +11549,7 @@ fn opening_and_closing_a_menu_keeps_the_docked_document_diff() {
     assert!(app.document_diff.is_some());
     app.close_app_popup();
     assert!(app.document_diff.is_some());
-    app.toggle_settings();
+    app.request_settings(SettingsDestination::Current);
     assert!(app.document_diff.is_some());
     app.set_settings_visible(true);
     assert!(app.document_diff.is_some());

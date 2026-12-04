@@ -2,8 +2,11 @@
 
 Settings uses compact categories: Appearance, Editor, Comment controls, Grammar & spelling, Autofixing, Writing,
 Preview, Tools, Shortcuts, Snippets and Templates. Wide windows show the categories beside the
-form; narrow windows use a selector next to search. Search spans every category.
-Choose a result to switch to its category and briefly highlight its control.
+form; narrow windows use a selector next to search. Search spans every category
+and accepts names, tool names, and terms such as `tex-fmt`, `%ttt: off`, and
+`label number hints`. Press Return to open the first result or select another
+result. Settings switches to its category, opens any collapsed options, and
+briefly highlights the control.
 Switching categories retains the query, scroll positions and unfinished drafts. The Snippets category gives its saved library the available height, with per-row enable, Edit and Delete controls; Edit opens that entry in the separate source editor.
 It does not resize the window or apply unsaved JSON/tool configuration.
 

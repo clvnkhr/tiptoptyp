@@ -1712,6 +1712,15 @@ impl EditorApp {
                                                         });
                                                     }
                                                 }
+                                                command_palette::Command::View(view) => {
+                                                    if let Some(origin) = palette_origin {
+                                                        action =
+                                                            Some(AppPopupAction::PaletteView {
+                                                                view,
+                                                                origin,
+                                                            });
+                                                    }
+                                                }
                                                 command_palette::Command::Quit => {
                                                     action = Some(AppPopupAction::PaletteQuit);
                                                 }

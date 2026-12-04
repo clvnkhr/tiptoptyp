@@ -556,15 +556,19 @@ impl EditorApp {
         let Some(target) = self.focused_preview_target(context) else {
             return false;
         };
+        self.reveal_preview_controls(target, context);
+        self.preview_controls.focus_find = true;
+        true
+    }
+
+    pub(super) fn reveal_preview_controls(&mut self, target: Target, context: &egui::Context) {
         self.preview_controls.select(target);
         self.preview_controls.open = true;
-        self.preview_controls.focus_find = true;
         context.request_repaint_of(if self.preview_controls_in_popout() {
             scoped_child_viewport_id(context, "preview-window")
         } else {
             context.viewport_id()
         });
-        true
     }
 
     pub(super) fn route_preview_zoom(

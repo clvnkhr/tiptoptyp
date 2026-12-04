@@ -410,7 +410,10 @@ fn command_toolbar_menu_and_shortcut_effects_agree_once_per_owner() {
                         command != AppCommand::Explorer,
                         "{owner:?} {route:?} {command:?}"
                     );
-                    assert_eq!(app.settings_open_requested, command == AppCommand::Settings);
+                    assert_eq!(
+                        app.settings_open_request,
+                        (command == AppCommand::Settings).then_some(SettingsDestination::Current)
+                    );
                     assert_eq!(app.view_mode, view);
                     assert_eq!(app.document().key(), key);
                     assert!(app.compile_deadline.is_none());
@@ -418,9 +421,9 @@ fn command_toolbar_menu_and_shortcut_effects_agree_once_per_owner() {
                 }
                 assert_eq!(
                     harness.state_mut().take_settings_open_request(),
-                    command == AppCommand::Settings
+                    (command == AppCommand::Settings).then_some(SettingsDestination::Current)
                 );
-                assert!(!harness.state_mut().take_settings_open_request());
+                assert!(harness.state_mut().take_settings_open_request().is_none());
             }
         }
     }

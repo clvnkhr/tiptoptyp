@@ -158,7 +158,12 @@ pub(super) fn show(
     let mut output = Output::default();
     theme::panel_header(ui, "workspace-header", |ui| {
         let response = workspace_header_label(ui, input.label, input.status);
-        let mut hover = input.root.display().to_string();
+        let hint = if input.read_only {
+            "Double-click to open the Overleaf manager"
+        } else {
+            "Double-click to choose a workspace folder"
+        };
+        let mut hover = format!("{}\n{hint}", input.root.display());
         if let Some(warning) = input.index.warning() {
             hover.push_str("\nSome Explorer entries could not be discovered.\n");
             hover.push_str(warning);
@@ -176,7 +181,12 @@ pub(super) fn show(
                 is_file: false,
             });
         }
-        if icon_button(ui, UiIcon::Refresh, "Refresh filesystem").clicked() {
+        let refresh_label = if input.read_only {
+            "Refresh Overleaf project"
+        } else {
+            "Refresh workspace files"
+        };
+        if icon_button(ui, UiIcon::Refresh, refresh_label).clicked() {
             output.refresh = true;
         }
     });

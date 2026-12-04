@@ -15,6 +15,7 @@ pub(crate) enum CommandMenu {
     File,
     Edit,
     View,
+    Help,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -122,6 +123,7 @@ commands! {
     Preview => ("Preview", View, 1, SourcePreview, 304),
     Packages => ("Typst Packages…", View, 2, Always, 305),
     Git => ("Git…", View, 2, Always, 306),
+    Help => ("Help & Tips", Help, 0, Always, 400),
 }
 
 pub(crate) fn command_specs(menu: CommandMenu) -> impl Iterator<Item = &'static CommandSpec> {
@@ -447,6 +449,7 @@ mod macos {
         add_top_level_menu(mtm, &main_menu, "File", CommandMenu::File, states, target);
         add_top_level_menu(mtm, &main_menu, "Edit", CommandMenu::Edit, states, target);
         add_top_level_menu(mtm, &main_menu, "View", CommandMenu::View, states, target);
+        add_top_level_menu(mtm, &main_menu, "Help", CommandMenu::Help, states, target);
         Ok(())
     }
 
@@ -501,6 +504,9 @@ mod macos {
         root.setTitle(&title);
         root.setSubmenu(Some(&submenu));
         main_menu.addItem(&root);
+        if menu == CommandMenu::Help {
+            NSApplication::sharedApplication(mtm).setHelpMenu(Some(&submenu));
+        }
     }
 
     fn make_item(

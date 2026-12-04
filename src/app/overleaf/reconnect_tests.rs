@@ -139,6 +139,51 @@ fn cancel_workspace_prompt(app: &mut EditorApp, context: &egui::Context) {
 }
 
 #[test]
+fn palette_reconnect_owns_the_captured_project_even_with_another_url_in_the_manager() {
+    use crate::app::palette_workspace::{Command, Origin};
+
+    let PersistentFixture {
+        _directory,
+        context,
+        mut app,
+        lease,
+        unused_folder,
+    } = persistent_fixture();
+    let connection = app.overleaf.connection.as_mut().unwrap();
+    connection.transport = Transport::Offline;
+    let current_project = connection.project.url().to_owned();
+    app.overleaf.query = "https://www.overleaf.com/project/abcdef012345abcdef012345".into();
+    app.overleaf.address_draft = true;
+    let original_tabs = native_tabs(&app);
+    let origin = Origin::capture(&app);
+    let command = Command::Overleaf(ProjectAction::Reconnect);
+    assert_eq!(origin.unavailable(&app, command), None);
+
+    app.workspace_root.clone_from(&unused_folder);
+    assert!(
+        origin
+            .clone()
+            .execute(&mut app, command, &context)
+            .is_none()
+    );
+    assert_eq!(app.overleaf.epoch, EPOCH);
+
+    app.workspace_root = lease.root().into();
+    assert!(
+        origin
+            .clone()
+            .execute(&mut app, command, &context)
+            .is_none()
+    );
+    assert_eq!(app.overleaf.epoch, EPOCH + 1);
+    assert_eq!(app.overleaf.browser_url, current_project);
+    assert!(app.overleaf.browser.creating());
+    assert_lease(&app, &lease);
+    assert_draft_pages(&app, &original_tabs, lease.root());
+    assert!(origin.unavailable(&app, command).is_some());
+}
+
+#[test]
 fn same_project_reconnect_resumes_its_lease_despite_unapplied_storage_choices() {
     for choice in [
         "new folder",

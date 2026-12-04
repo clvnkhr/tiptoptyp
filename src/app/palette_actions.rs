@@ -1,7 +1,7 @@
 //! Command-palette admission and execution reuse the ordinary command paths.
 use super::*;
 use crate::tex::autofix::Rule;
-use command_palette::{Command, MathConversion};
+use command_palette::{Command, MathConversion, ViewCommand};
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Origin {
@@ -159,7 +159,9 @@ fn refactor_aliases(operation: tex_refactor::Operation) -> &'static str {
         Op::Inline => "macro expand definition refactor",
         Op::InlineAll => "macro expand occurrences usages refactor",
         Op::Extract => "selection newcommand macro define refactor",
-        Op::ToggleArrow => "vector arrow notation overrightarrow vec refactor",
+        Op::ToggleArrow => {
+            "vector arrow notation xrightarrow xleftarrow overrightarrow vec refactor"
+        }
         Op::UnusedLabels => "label unused unreferenced comment remove cleanup",
         Op::UnnumberUnused => "label unused unreferenced equation number cleanup",
         Op::AddLabel => "label insert equation heading figure table cross reference",
@@ -167,6 +169,64 @@ fn refactor_aliases(operation: tex_refactor::Operation) -> &'static str {
         Op::ConvertReference => {
             "label numbered reference convert hardcoded ref eqref cross reference"
         }
+    }
+}
+
+fn shortcut_aliases(action: ShortcutAction) -> &'static str {
+    use ShortcutAction as A;
+    match action {
+        A::Settings => "preferences configure options customize",
+        A::Help => "guide manual features getting started documentation learn tips",
+        A::New => "create blank empty untitled document file",
+        A::NewFromTemplate => "template starter document boilerplate",
+        A::MakeDemoFile => "sample example demo document",
+        A::Open => "browse open document file typst tex latex markdown",
+        A::ChangeWorkspaceRoot => "switch workspace open project folder root",
+        A::Overleaf => "connect sync remote project workspace latex offline",
+        A::RevertTo => "file versions version history backup restore previous saved revisions",
+        A::ExportPdf => "print save output pdf typeset render download",
+        A::LatexDiff => "compare revisions versions files documents changes redline latex diff",
+        A::TexDocumentation => "texdoc latex manual package reference help",
+        A::ImportCitation => "bibliography bibtex biblatex doi isbn arxiv references",
+        A::UndoHistory | A::RedoAlternate => "history edit undo redo tree branch",
+        A::ToggleComment => "comment uncomment selection percent slash",
+        A::Find => "search document text source terminal",
+        A::FindReplace => "search substitution replace regex",
+        A::Format => "format reformat clean indent tex fmt latex typstyle pretty print",
+        A::FormatTexCodeBlock => "format listing minted verbatim embedded code",
+        A::Autofix | A::TexQuickFix => "lint quick fixes diagnostic corrections resolve problems",
+        A::SyncPreview => "synctex reveal in preview forward search jump to pdf from source",
+        A::NewTable | A::EditTable => "spreadsheet grid tabular cells rows columns",
+        A::Panel | A::MaximizePanel => "bottom panel terminal problems activity maximize restore",
+        A::Terminal => "shell command line console bash zsh",
+        A::Explorer | A::ExplorerSearch => "sidebar files folders project tree navigation",
+        A::Code => "source editor hide preview",
+        A::Split => "side by side source editor preview",
+        A::Preview => "pdf preview only hide editor",
+        A::Packages => "typst packages registry universe dependencies",
+        A::Git => "version control repository commit branch staged diff github source control",
+        A::Compile => "build render typeset pdf latex typst markdown tectonic pdflatex tinymist",
+        A::ToggleCompilation => "pause resume live compile build preview",
+        A::Complete => "completion autocomplete suggestions language server intellisense",
+        A::PointerTooltip | A::CaretTooltip => "hover tooltip documentation symbol inspect",
+        A::UiScaleIn | A::UiScaleOut | A::UiScaleReset => "interface zoom scale magnification",
+        A::PreviewZoomIn | A::PreviewZoomOut | A::PreviewZoomReset | A::PreviewFitWidth => {
+            "pdf magnification zoom fit width actual size"
+        }
+        A::KeyboardShortcuts => "keys keymap keybindings commands remap bindings keyboard",
+        A::ToggleTexMode => "auto-mitex mix embed latex math in typst",
+        A::UseTabForPreview => "pin build entry main root document",
+        A::ToggleFold | A::ExpandAll | A::CollapseAll => "fold unfold collapse expand regions code",
+        A::ToggleFindCase => "case sensitive match case search",
+        A::ToggleFindRegex => "regular expression regexp search",
+        A::RefreshWorkspace => "reload update rescan project files",
+        A::StatusHistory => "status bar activity recent actions log",
+        A::ToggleLineWrap => "line wrapping word wrap soft wrapping",
+        A::ToggleLineNumbers => "line numbering gutter editor",
+        A::ToggleStickyContext => "sticky scroll context headings",
+        A::WindowColor => "theme accent appearance window color",
+        A::ComfyPreview => "pdf dark paper background cozy invert reading mode",
+        _ => "",
     }
 }
 
@@ -201,8 +261,13 @@ fn editor_commands() -> impl Iterator<Item = (Command, &'static str, &'static st
         )
     }))
     .chain(MathConversion::ALL.into_iter().map(|conversion| {
-        let (label, choice, _) = conversion.labels();
-        (Command::ConvertMath(conversion), label, "Math", choice)
+        let (label, _, _) = conversion.labels();
+        (
+            Command::ConvertMath(conversion),
+            label,
+            "Math",
+            conversion.search_text(),
+        )
     }))
 }
 
@@ -472,20 +537,24 @@ impl EditorApp {
             })
             .map(|spec| spec.shortcut_action)
             .chain(EXTRA.iter().copied())
-            .map(|action| command_palette::Entry {
-                action: command_palette::Command::Shortcut(action),
-                label: if action == ShortcutAction::PreviewFitWidth {
-                    "Fit preview to width"
-                } else {
-                    action.label()
-                },
-                category: action.group(),
-                aliases: "",
-                unavailable_reason: None,
-                shortcut: bindings
-                    .egui(action)
-                    .map(|chord| context.format_shortcut(&chord)),
-                enabled: self.palette_action_enabled(action, origin, context),
+            .map(|action| {
+                let enabled = self.palette_action_enabled(action, origin, context);
+                command_palette::Entry {
+                    action: command_palette::Command::Shortcut(action),
+                    label: if action == ShortcutAction::PreviewFitWidth {
+                        "Fit preview to width"
+                    } else {
+                        action.label()
+                    },
+                    category: action.group(),
+                    aliases: shortcut_aliases(action),
+                    unavailable_reason: (!enabled)
+                        .then(|| self.palette_shortcut_unavailable(action)),
+                    shortcut: bindings
+                        .egui(action)
+                        .map(|chord| context.format_shortcut(&chord)),
+                    enabled,
+                }
             })
             .chain(std::iter::once(command_palette::Entry {
                 action: Command::Quit,
@@ -550,12 +619,34 @@ impl EditorApp {
                     action: command_palette::Command::TexAutofix(rule),
                     label: rule.label(),
                     category: "TeX autofix",
-                    aliases: rule.id(),
+                    aliases: rule.description(),
                     unavailable_reason,
                     shortcut: None,
                     enabled: unavailable_reason.is_none(),
                 }
             }))
+            .chain(
+                ViewCommand::ACTIONS
+                    .into_iter()
+                    .chain(SettingsTarget::ALL.into_iter().map(ViewCommand::Setting))
+                    .map(|view| {
+                        let (_, _, label, aliases) = view.metadata();
+                        let unavailable_reason = self.palette_view_unavailable(view, origin);
+                        command_palette::Entry {
+                            action: Command::View(view),
+                            label,
+                            category: match view {
+                                ViewCommand::Setting(target) => target.section().title(),
+                                ViewCommand::Problems | ViewCommand::Activity => "Panel",
+                                _ => "Preview",
+                            },
+                            aliases,
+                            unavailable_reason,
+                            shortcut: None,
+                            enabled: unavailable_reason.is_none(),
+                        }
+                    }),
+            )
             .collect()
     }
 
@@ -621,6 +712,126 @@ impl EditorApp {
                 Some(target)
             }
             _ => None,
+        }
+    }
+
+    fn palette_view_unavailable(&self, view: ViewCommand, origin: Origin) -> Option<&'static str> {
+        if self.document_flow_busy() || self.process_close_pending() {
+            return Some("Finish the current document operation.");
+        }
+        match view {
+            ViewCommand::Setting(_) | ViewCommand::Problems | ViewCommand::Activity => None,
+            ViewCommand::RestorePreview if self.preview_controls.popout.is_none() => {
+                Some("Detach a preview first.")
+            }
+            ViewCommand::RestorePreview => None,
+            ViewCommand::DetachPreview if self.preview_controls.popout.is_some() => {
+                Some("Return the detached preview to its document first.")
+            }
+            _ if self.palette_preview_target(origin).is_none() => Some("Show a document preview."),
+            _ => None,
+        }
+    }
+
+    pub(super) fn execute_palette_view(
+        &mut self,
+        view: ViewCommand,
+        origin: Origin,
+        context: &egui::Context,
+    ) {
+        if self.palette_view_unavailable(view, origin).is_some() {
+            return;
+        }
+        match view {
+            ViewCommand::Setting(target) => {
+                self.request_settings(SettingsDestination::Target(target));
+            }
+            ViewCommand::Problems | ViewCommand::Activity => {
+                let tab = if view == ViewCommand::Problems {
+                    PanelTab::Problems
+                } else {
+                    PanelTab::Activity
+                };
+                crate::window_host::return_focus(context);
+                self.reveal_bottom_panel_tab(tab, context);
+            }
+            ViewCommand::RestorePreview => {
+                self.restore_preview_window(context);
+                crate::window_host::return_focus(context);
+                self.report_action(NoticeKind::Info, "Returned preview to document");
+            }
+            _ => {
+                let Some(target) = self.palette_preview_target(origin) else {
+                    return;
+                };
+                self.restore_palette_origin(context, origin);
+                if view == ViewCommand::DetachPreview {
+                    self.preview_controls.select(target);
+                    self.preview_control_action(preview_controls::Action::PopOut);
+                    self.report_action(NoticeKind::Info, "Opened preview in a separate window");
+                } else {
+                    self.reveal_preview_controls(target, context);
+                    let message = match view {
+                        ViewCommand::PreviewFind => {
+                            self.preview_controls.focus_find = true;
+                            "Opened Find in preview"
+                        }
+                        ViewCommand::PreviewOutline => {
+                            self.preview_controls.outline = true;
+                            "Opened preview outline"
+                        }
+                        _ => "Opened preview controls",
+                    };
+                    self.report_action(NoticeKind::Info, message);
+                }
+            }
+        }
+        context.request_repaint();
+    }
+
+    fn palette_shortcut_unavailable(&self, action: ShortcutAction) -> &'static str {
+        use ShortcutAction as A;
+        if self.document_flow_busy() || self.process_close_pending() {
+            return "Finish the current document operation.";
+        }
+        match action {
+            A::Undo => "Make an edit with the source editor focused.",
+            A::Redo => "Undo an edit first.",
+            A::RedoAlternate => "Choose a history entry with more than one child edit.",
+            A::Save | A::SaveAs => "Open a document first.",
+            A::Rename | A::RevertTo => "Open a saved local document.",
+            A::FindReplace => "Focus editable source or the terminal.",
+            A::EditTable => "Place the cursor in an editable table.",
+            A::NewTable => "Focus an editable Typst or TeX document.",
+            A::TexQuickFix => "Focus an editable TeX document.",
+            A::Autofix => "Focus editable source with autofix rules available.",
+            A::Format | A::FormatTexCodeBlock => "Open an editable document with a formatter.",
+            A::SyncPreview => "Open a preview with source navigation available.",
+            A::PreviewZoomIn
+            | A::PreviewZoomOut
+            | A::PreviewZoomReset
+            | A::PreviewPreviousPage
+            | A::PreviewNextPage
+            | A::PreviewFitWidth => "Show a document preview.",
+            A::Code
+            | A::Split
+            | A::Preview
+            | A::Compile
+            | A::ToggleCompilation
+            | A::ExportPdf
+            | A::UseTabForPreview => "Open a typesetting document first.",
+            A::NextTab | A::PreviousTab => "Open at least two tabs.",
+            A::ToggleTexMode => "Focus Typst source that supports auto-miTeX.",
+            A::ToggleFold | A::CollapseAll | A::ExpandAll => {
+                "Focus Typst or TeX source with line numbers enabled."
+            }
+            A::ToggleStickyContext => "Open a Typst or TeX document.",
+            A::PreviousHunk | A::NextHunk => "Open a file with Git changes or a review diff.",
+            A::StageHunk | A::UnstageHunk | A::RevertHunk => "Place the cursor in a Git change.",
+            A::CaretTooltip | A::PointerTooltip | A::Complete | A::ToggleComment => {
+                "Focus the source editor."
+            }
+            _ => "Requires a document or a compatible focused control.",
         }
     }
 
@@ -775,10 +986,8 @@ impl EditorApp {
         if let Some(target) = origin.preview
             && action == ShortcutAction::Find
         {
-            self.preview_controls.select(target);
-            self.preview_controls.open = true;
+            self.reveal_preview_controls(target, context);
             self.preview_controls.focus_find = true;
-            context.request_repaint();
             return;
         }
         // A View command must not be consumed by the text-field router's

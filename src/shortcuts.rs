@@ -14,6 +14,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum ShortcutAction {
     Settings,
+    Help,
     CommandPalette,
     New,
     NewWindow,
@@ -113,8 +114,9 @@ pub(crate) enum ShortcutAction {
 }
 
 impl ShortcutAction {
-    pub(crate) const ALL: [Self; 97] = [
+    pub(crate) const ALL: [Self; 98] = [
         Self::Settings,
+        Self::Help,
         Self::CommandPalette,
         Self::New,
         Self::NewWindow,
@@ -216,6 +218,7 @@ impl ShortcutAction {
     pub(crate) const fn id(self) -> &'static str {
         match self {
             Self::Settings => "application.settings",
+            Self::Help => "application.help",
             Self::CommandPalette => "application.command_palette",
             Self::New => "file.new",
             Self::NewWindow => "file.new_window",
@@ -322,6 +325,7 @@ impl ShortcutAction {
     pub(crate) const fn label(self) -> &'static str {
         match self {
             Self::Settings => "Settings",
+            Self::Help => "Help & Tips",
             Self::CommandPalette => "Command palette",
             Self::New => "New document",
             Self::NewWindow => "New window",
@@ -423,7 +427,7 @@ impl ShortcutAction {
 
     pub(crate) const fn group(self) -> &'static str {
         match self {
-            Self::Settings | Self::CommandPalette => "Application",
+            Self::Settings | Self::Help | Self::CommandPalette => "Application",
             Self::CloseTab | Self::NextTab | Self::PreviousTab => "Tabs",
             Self::StageHunk
             | Self::UnstageHunk
@@ -1255,6 +1259,7 @@ fn default_binding(action: ShortcutAction, platform: ShortcutPlatform) -> Option
 
     Some(match action {
         Action::Settings => ShortcutChord::primary(Key::Comma),
+        Action::Help => return None,
         Action::CommandPalette => ShortcutChord::primary(Key::P).shift(),
         Action::New => ShortcutChord::primary(Key::N),
         Action::NewWindow => ShortcutChord::primary(Key::N).shift(),
@@ -1411,6 +1416,7 @@ mod tests {
                             | ShortcutAction::AddMissingTexLabels
                             | ShortcutAction::Overleaf
                             | ShortcutAction::UndoHistory
+                            | ShortcutAction::Help
                             | ShortcutAction::EditTable
                             | ShortcutAction::NewFromTemplate
                             | ShortcutAction::MakeDemoFile

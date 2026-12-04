@@ -104,7 +104,11 @@ class PaletteJourneys:
         wrap = before["line_wrap"]
         explorer = before["explorer_visible"]
 
-        self.palette_open()
+        if getattr(self, "capture_review", False):
+            self.capture_viewport("main")
+        self.click("toolbar.commands")
+        self.wait("Commands button opens the palette", lambda d: d["palette_visible"] and unchanged(d))
+        self.wait_target("palette.search", focused=True)
         if getattr(self, "capture_review", False):
             self.capture_viewport("popup")
         empty = self.palette_query("unmatched-palette-zzzz")
@@ -157,6 +161,7 @@ class PaletteJourneys:
             self.stable_state(lambda d: not d["palette_visible"] and d["explorer_visible"] == explorer and unchanged(d))
 
         self.palette_find_origin(before)
+        self.palette_discovery(unchanged)
         self.palette_terminal(before)
         self.settings()
         self.key(35, "cmd+shift")
@@ -172,6 +177,48 @@ class PaletteJourneys:
         if getattr(self, "command_palette_check_empty", False):
             self.palette_empty_document()
 
+    def palette_discovery(self, unchanged):
+        initial = self.snapshot()["document"]
+        for _ in range(2):
+            self.palette_open()
+            self.palette_query("Show document labels")
+            self.click("palette.command.workspace.show_labels")
+            self.wait("Show document labels reveals the same Explorer section", lambda d:
+                      d["explorer_maximized"] == "Labels" and not d["palette_visible"] and unchanged(d))
+        previous = initial["explorer_maximized"]
+        if previous != "Labels":
+            self.click("explorer.maximize.Labels")
+            self.wait("Explorer resumes its stacked sections", lambda d: d["explorer_maximized"] is None)
+            if previous is not None:
+                self.click("explorer.maximize." + previous)
+                self.wait("Explorer returns to the previous section", lambda d: d["explorer_maximized"] == previous)
+        if not initial["explorer_visible"]:
+            self.palette_open()
+            self.palette_query("Explorer")
+            self.click("palette.command.view.explorer")
+            self.wait("Explorer returns to its initial visibility", lambda d: not d["explorer_visible"])
+
+        self.palette_open()
+        self.palette_query("Help & Tips")
+        self.key(36, "none")
+        self.wait("Help command opens Settings Help", lambda d:
+                  d["settings_visible"] and d["settings_help_visible"] and not d["palette_visible"] and unchanged(d))
+        self.wait_target("settings.help.search", focused=True)
+        self.key(0)
+        self.native("text", "label numbers")
+        self.wait_target("settings.help.topic.TeX labels and refactoring")
+        if getattr(self, "capture_review", False):
+            self.capture_viewport("settings")
+        self.close_settings()
+
+        self.palette_open()
+        self.palette_query("label number hints")
+        self.click("palette.command.settings.tex_number_hints")
+        self.wait("Settings result opens its own control", lambda d:
+                  d["settings_visible"] and not d["settings_help_visible"] and not d["palette_visible"] and unchanged(d))
+        self.wait_target("settings.tex_number_hints.inline")
+        self.close_settings()
+
     def palette_terminal(self, before):
         unchanged = lambda d: self.palette_source_unchanged(d, before) and not d["find_visible"]
         state = self.snapshot()["document"]
@@ -179,8 +226,10 @@ class PaletteJourneys:
         terminal_count = state["terminal_count"]
         terminal_active = state["terminal_active"]
         if panel is None:
-            self.key(23)
-            self.wait("bottom panel opens for palette focus check", lambda d: d["panel"] is not None)
+            self.palette_open()
+            self.palette_query("Terminal")
+            self.click("palette.command.view.terminal")
+            self.wait("Terminal command opens the bottom panel", lambda d: d["panel"] == "Terminal")
         if self.snapshot()["document"]["panel"] != "Terminal":
             self.click("panel.terminal")
         self.wait_target("terminal.new")

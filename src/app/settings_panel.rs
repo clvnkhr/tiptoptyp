@@ -6,9 +6,11 @@ use super::settings_controls::{
     show_page_appearance_sample, show_service_status_chip, show_status_chip,
     tool_preference_editor,
 };
+#[cfg(test)]
+use super::settings_search_results;
 use super::{
     SettingsSection, SettingsTarget, ToolPickerTarget, settings_heading, settings_hover_text,
-    settings_search_results, settings_target_anchor, success_color,
+    settings_target_anchor, success_color,
 };
 use crate::{
     builtin_themes,
@@ -47,6 +49,8 @@ pub(super) struct SettingsUiState {
     pub(super) json_match: Option<usize>,
     pub(super) json_draft: Option<crate::settings_json::Draft>,
     pub(super) query: String,
+    pub(super) help_query: String,
+    search_results: super::settings_navigation::SearchResults,
     /// The owner sets this when a shortcut should return focus to the search
     /// field. The flag is consumed after the widget is built for this frame.
     pub(super) focus_search: bool,
@@ -61,11 +65,31 @@ pub(super) struct SettingsUiState {
 }
 
 impl SettingsUiState {
+    pub(super) fn reveal_target(
+        &mut self,
+        target: SettingsTarget,
+        context: &egui::Context,
+        viewport: egui::ViewportId,
+    ) {
+        self.mode = SettingsMode::Form;
+        self.scroll_target = Some(target);
+        let duration = std::time::Duration::from_secs(3);
+        let id = super::settings_highlight_id(viewport);
+        context
+            .data_mut(|data| data.insert_temp(id, (target, std::time::Instant::now() + duration)));
+        context.request_repaint_of(viewport);
+        context.request_repaint_after_for(duration, viewport);
+    }
+
     pub(super) fn shows_json(&self) -> bool {
         self.mode == SettingsMode::Json
     }
     pub(super) fn shows_help(&self) -> bool {
         self.mode == SettingsMode::Help
+    }
+    pub(super) fn open_help(&mut self) {
+        self.mode = SettingsMode::Help;
+        self.focus_search = true;
     }
     pub(super) fn toggle_mode(&mut self, mode: SettingsMode) {
         self.mode = if self.mode == mode {
@@ -425,7 +449,12 @@ impl SettingsPanel<'_> {
         }
         ui.set_min_width(ui.available_width());
         if self.state.shows_help() {
-            super::help::show(ui, self.settings);
+            super::help::show(
+                ui,
+                self.settings,
+                &mut self.state.help_query,
+                std::mem::take(&mut self.state.focus_search),
+            );
             return;
         }
         if self.state.shows_json() {
@@ -434,28 +463,35 @@ impl SettingsPanel<'_> {
         }
 
         let wide = super::settings_navigation::uses_rail(ui.available_width());
-        ui.horizontal(|ui| {
-            if !wide {
-                super::settings_navigation::selector(ui, &mut self.state.category);
-            }
-            let search = ui.add(
-                egui::TextEdit::singleline(&mut self.state.query)
-                    .id_salt("settings-search")
-                    .hint_text("Search settings")
-                    .desired_width(f32::INFINITY),
-            );
-            search.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Search settings")
-            });
-            if self.state.focus_search {
-                self.state.focus_search = false;
-                search.request_focus();
-            }
-            #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
-            crate::desktop_test::observe("settings.search", &search);
-        });
+        let submit_search = ui
+            .horizontal(|ui| {
+                if !wide {
+                    super::settings_navigation::selector(ui, &mut self.state.category);
+                }
+                let search = ui.add(
+                    egui::TextEdit::singleline(&mut self.state.query)
+                        .id_salt("settings-search")
+                        .hint_text("Search settings")
+                        .desired_width(f32::INFINITY),
+                );
+                search.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Search settings")
+                });
+                if self.state.focus_search {
+                    self.state.focus_search = false;
+                    search.request_focus();
+                }
+                #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+                crate::desktop_test::observe("settings.search", &search);
+                search.lost_focus()
+                    && ui.input(|input| {
+                        input.key_pressed(egui::Key::Enter) && !input.modifiers.any()
+                    })
+            })
+            .inner;
+        let matches = self.state.search_results.matches(&self.state.query);
         if !self.state.query.trim().is_empty() {
-            let matches = settings_search_results(&self.state.query);
+            let mut destination = submit_search.then(|| matches.first().copied()).flatten();
             egui::ScrollArea::vertical()
                 .id_salt("settings-search-results")
                 .max_height(96.0)
@@ -464,7 +500,7 @@ impl SettingsPanel<'_> {
                         if matches.is_empty() {
                             ui.weak("No settings found");
                         }
-                        for target in matches {
+                        for &target in matches {
                             let response = ui.button(target.label());
                             #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
                             crate::desktop_test::observe(
@@ -472,20 +508,15 @@ impl SettingsPanel<'_> {
                                 &response,
                             );
                             if response.clicked() {
-                                self.state.scroll_target = Some(target);
-                                let duration = std::time::Duration::from_secs(3);
-                                let id = super::settings_highlight_id(ui.ctx().viewport_id());
-                                ui.ctx().data_mut(|data| {
-                                    data.insert_temp(
-                                        id,
-                                        (target, std::time::Instant::now() + duration),
-                                    )
-                                });
-                                ui.ctx().request_repaint_after(duration);
+                                destination = Some(target);
                             }
                         }
                     });
                 });
+            if let Some(target) = destination {
+                self.state
+                    .reveal_target(target, ui.ctx(), ui.ctx().viewport_id());
+            }
         }
         // Keep the fixed search area distinct from category navigation and forms.
         ui.separator();
@@ -1094,15 +1125,15 @@ impl SettingsPanel<'_> {
                     .on_hover_text("Emphasize uses of names defined or changed in this document, including Typst bindings and TeX macros or environments. Declaration sites stay unchanged.");
                 #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
                 crate::desktop_test::observe("settings.editor.local-uses", &_local_uses);
-                settings_target_anchor(
+                settings_disclosure(
                     ui,
                     SettingsTarget::TextHighlights,
                     &mut settings_scroll_target,
+                    |ui| {
+                        ui.weak("Literal, case-sensitive matches in source. Later rows win on overlap. Unset colors follow the theme accent.");
+                        super::settings_controls::show_text_highlight_editor(ui, &mut edited.highlight_rules, &self.font_configuration.editor_weight_support);
+                    },
                 );
-                egui::CollapsingHeader::new("Custom text highlights").open(self.state.query.to_lowercase().contains("highlight").then_some(true)).show(ui, |ui| {
-                    ui.weak("Literal, case-sensitive matches in source. Later rows win on overlap. Unset colors follow the theme accent.");
-                    super::settings_controls::show_text_highlight_editor(ui, &mut edited.highlight_rules, &self.font_configuration.editor_weight_support);
-                });
                 settings_target_anchor(
                     ui,
                     SettingsTarget::AutoPairDelimiters,
@@ -1686,6 +1717,7 @@ impl SettingsPanel<'_> {
                     &mut edited.tinymist_configuration,
                     self.settings,
                     None,
+                    &mut settings_scroll_target,
                 );
                 let reveal_markdown =
                     settings_scroll_target == Some(SettingsTarget::MarkdownPreamble);
@@ -1713,42 +1745,58 @@ impl SettingsPanel<'_> {
                         &mut settings_scroll_target,
                     );
                     show_tex_number_hint_placement(ui, &mut edited.tex_number_hint_placement);
-                    ui.collapsing("TeX label prefixes", |ui| {
-                        let prefixes = &mut edited.tex_label_prefixes;
-                        if ui.button("Reset label prefixes").clicked() {
-                            *prefixes = Default::default();
-                        }
-                        egui::Grid::new("tex-label-prefixes").show(ui, |ui| {
-                            for &kind in crate::tex::labels::Kind::ALL {
-                                let label = ui.label(kind.title());
-                                ui.add(
-                                    egui::TextEdit::singleline(prefixes.get_mut(kind))
-                                        .desired_width(100.0),
-                                )
-                                .labelled_by(label.id);
-                                ui.end_row();
+                    settings_disclosure(
+                        ui,
+                        SettingsTarget::TexLabelPrefixes,
+                        &mut settings_scroll_target,
+                        |ui| {
+                            let prefixes = &mut edited.tex_label_prefixes;
+                            if ui.button("Reset label prefixes").clicked() {
+                                *prefixes = Default::default();
                             }
-                        });
-                    });
-                    ui.collapsing("BibTeX editor", |ui| {
-                        ui.checkbox(
-                            &mut edited.bibliography.format_on_manual_save,
-                            "Format BibTeX on manual save",
-                        );
-                        ui.checkbox(
-                            &mut edited.bibliography.lint,
-                            "Check BibTeX syntax and citation keys",
-                        );
-                        ui.checkbox(
-                            &mut edited.bibliography.sort_entries,
-                            "Sort entries by citation key when formatting",
-                        );
-                        ui.checkbox(
-                            &mut edited.bibliography.sort_fields,
-                            "Sort fields by name when formatting",
-                        );
-                    });
-                    if show_tex_preferences(ui, &mut edited.tex, self.tex_tools, self.settings) {
+                            egui::Grid::new("tex-label-prefixes").show(ui, |ui| {
+                                for &kind in crate::tex::labels::Kind::ALL {
+                                    let label = ui.label(kind.title());
+                                    ui.add(
+                                        egui::TextEdit::singleline(prefixes.get_mut(kind))
+                                            .desired_width(100.0),
+                                    )
+                                    .labelled_by(label.id);
+                                    ui.end_row();
+                                }
+                            });
+                        },
+                    );
+                    settings_disclosure(
+                        ui,
+                        SettingsTarget::BibtexEditor,
+                        &mut settings_scroll_target,
+                        |ui| {
+                            ui.checkbox(
+                                &mut edited.bibliography.format_on_manual_save,
+                                "Format BibTeX on manual save",
+                            );
+                            ui.checkbox(
+                                &mut edited.bibliography.lint,
+                                "Check BibTeX syntax and citation keys",
+                            );
+                            ui.checkbox(
+                                &mut edited.bibliography.sort_entries,
+                                "Sort entries by citation key when formatting",
+                            );
+                            ui.checkbox(
+                                &mut edited.bibliography.sort_fields,
+                                "Sort fields by name when formatting",
+                            );
+                        },
+                    );
+                    if show_tex_preferences(
+                        ui,
+                        &mut edited.tex,
+                        self.tex_tools,
+                        self.settings,
+                        &mut settings_scroll_target,
+                    ) {
                         self.actions.push(SettingsAction::ClearBiberCache);
                     }
                     for (kind, preference, resolution) in [
@@ -1789,6 +1837,11 @@ impl SettingsPanel<'_> {
                             fallback_notice(ui, kind.label(), reason);
                         }
                     }
+                    settings_target_anchor(
+                        ui,
+                        SettingsTarget::LatexdiffSettings,
+                        &mut settings_scroll_target,
+                    );
                     ui.horizontal_wrapped(|ui| {
                         super::tool_reference::controls(
                             ui,
@@ -1811,6 +1864,7 @@ impl SettingsPanel<'_> {
                         &mut edited.tex.texlab_configuration,
                         self.settings,
                         Some(&mut edited.tex.texlab_ignored_codes),
+                        &mut settings_scroll_target,
                     );
                     configuration_editor(
                         ui,
@@ -1818,6 +1872,7 @@ impl SettingsPanel<'_> {
                         &mut edited.tex.badness_configuration,
                         self.settings,
                         Some(&mut edited.tex.badness_ignored_codes),
+                        &mut settings_scroll_target,
                     );
                 });
                 settings_target_anchor(
@@ -2747,10 +2802,12 @@ fn show_tex_preferences(
     settings: &mut crate::tex::settings::TexSettings,
     tools: &crate::tex::tools::TexTools,
     _app_settings: &AppSettings,
+    target: &mut Option<SettingsTarget>,
 ) -> bool {
     use crate::tex::settings::{BuildDriver, BuildEngine, Formatter};
     use crate::tool_reference::ReferenceId;
     let mut clear_cache = false;
+    settings_target_anchor(ui, SettingsTarget::TexBuildEngine, target);
     ui.checkbox(&mut settings.build_enabled, "Build TeX documents");
     ui.horizontal_wrapped(|ui| {
         ui.label("Build engine:");
@@ -2765,6 +2822,7 @@ fn show_tex_preferences(
         );
     });
     let system = settings.build_engine != BuildEngine::Tectonic;
+    settings_target_anchor(ui, SettingsTarget::BiberCache, target);
     ui.horizontal_wrapped(|ui| {
         ui.add_enabled_ui(system, |ui| {
             ui.label("Driver:");
@@ -2822,7 +2880,7 @@ fn show_tex_preferences(
             ui.weak("Arguments use shell-style quotes without evaluating shell commands. Bibliography tools inherit the build environment. The app owns watching and private output paths.");
         });
     }
-    ui.collapsing("Biber options", |ui| {
+    settings_disclosure(ui, SettingsTarget::BiberOptions, target, |ui| {
         egui::Grid::new("biber-options")
             .num_columns(2)
             .show(ui, |ui| {
@@ -2858,6 +2916,7 @@ fn show_tex_preferences(
         ui.checkbox(&mut settings.only_cached, "Use cached TeX packages only");
     });
     ui.checkbox(&mut settings.synctex, "SyncTeX source/preview navigation");
+    settings_target_anchor(ui, SettingsTarget::TexDiagnostics, target);
     ui.checkbox(
         &mut settings.show_underfull_box_warnings,
         "Show underfull box warnings",
@@ -2868,6 +2927,7 @@ fn show_tex_preferences(
         ui.checkbox(&mut settings.hover, "TeX hover documentation");
         ui.checkbox(&mut settings.diagnostics, "TexLab diagnostics");
     });
+    settings_target_anchor(ui, SettingsTarget::TexFormatter, target);
     ui.horizontal_wrapped(|ui| {
         ui.label("TeX formatter:");
         for choice in [Formatter::Badness, Formatter::TexFmt, Formatter::Disabled] {
@@ -2875,6 +2935,7 @@ fn show_tex_preferences(
         }
     });
     ui.checkbox(&mut settings.lint, "Badness linting");
+    settings_target_anchor(ui, SettingsTarget::EmbeddedTexTools, target);
     ui.checkbox(
         &mut settings.embedded_diagnostics,
         "Check TeX math in auto-miTeX documents",
@@ -2885,6 +2946,20 @@ fn show_tex_preferences(
     );
     ui.weak("The main buffer is built from the editor; included files are read from disk.");
     clear_cache
+}
+
+fn settings_disclosure(
+    ui: &mut egui::Ui,
+    target: SettingsTarget,
+    pending: &mut Option<SettingsTarget>,
+    add_contents: impl FnOnce(&mut egui::Ui),
+) -> egui::Response {
+    let reveal = *pending == Some(target);
+    settings_target_anchor(ui, target, pending);
+    egui::CollapsingHeader::new(target.label())
+        .open(reveal.then_some(true))
+        .show(ui, add_contents)
+        .header_response
 }
 
 fn show_tex_number_hint_placement(ui: &mut egui::Ui, placement: &mut TexNumberHintPlacement) {
@@ -2985,26 +3060,29 @@ fn configuration_editor(
     value: &mut serde_json::Value,
     app_settings: &AppSettings,
     ignored_codes: Option<&mut Vec<String>>,
+    pending: &mut Option<SettingsTarget>,
 ) {
     use crate::toolchain::ToolKind;
     let mut ignored_codes = ignored_codes;
-    let (example, docs) = match kind {
+    let (target, example, docs) = match kind {
         ToolKind::Tinymist => (
+            SettingsTarget::TinymistConfiguration,
             r#"{"formatterPrintWidth":100,"typstExtraArgs":["--input=mode=draft"]}"#,
             "https://github.com/Myriad-Dreamin/tinymist/blob/v0.15.12/crates/tinymist/src/config.rs",
         ),
         ToolKind::Texlab => (
+            SettingsTarget::TexlabConfiguration,
             r#"{"texlab":{"diagnosticsDelay":500}}"#,
             "https://github.com/latex-lsp/texlab/wiki/Configuration#texlabdiagnosticsdelay",
         ),
         ToolKind::Badness => (
+            SettingsTarget::BadnessConfiguration,
             r#"{"lineWidth":100,"indentWidth":4}"#,
             "https://github.com/jolars/badness/blob/v0.29.0/docs/src/guide/editor-setup.md",
         ),
         _ => unreachable!("only language servers have JSON configuration"),
     };
-    let label = format!("{} configuration (JSON)", kind.label());
-    let header = egui::CollapsingHeader::new(label).show(ui, |ui| {
+    let header = settings_disclosure(ui, target, pending, |ui| {
         super::settings_controls::documentation_link(ui, "Configuration options", docs);
         ui.weak("Example override:");
         ui.monospace(example);
@@ -3029,16 +3107,16 @@ fn configuration_editor(
         } else {
             serde_json::from_str::<serde_json::Value>(&text).map_err(|e| e.to_string())
         }
-            .and_then(|v| {
-                if v.is_object() {
-                    if kind == ToolKind::Tinymist {
-                        crate::tinymist::validate_server_configuration(&v)?;
-                    }
-                    Ok(v)
-                } else {
-                    Err("Configuration must be a JSON object".into())
+        .and_then(|v| {
+            if v.is_object() {
+                if kind == ToolKind::Tinymist {
+                    crate::tinymist::validate_server_configuration(&v)?;
                 }
-            });
+                Ok(v)
+            } else {
+                Err("Configuration must be a JSON object".into())
+            }
+        });
         if ui
             .add_enabled(parsed.is_ok(), egui::Button::new("Apply configuration"))
             .clicked()
@@ -3072,7 +3150,7 @@ fn configuration_editor(
         ui.ctx()
             .data_mut(|data| data.insert_temp(id, (value.clone(), text)));
     });
-    header.header_response.on_hover_ui(|ui| {
+    header.on_hover_ui(|ui| {
         ui.label("Override this language server’s settings; the defaults are shown in the editor.");
         ui.monospace(example);
         super::settings_controls::documentation_link(ui, "Configuration options", docs);
@@ -3895,6 +3973,7 @@ mod tests {
                         &mut settings.tinymist_configuration,
                         &original,
                         None,
+                        &mut None,
                     );
                 },
                 AppSettings::default(),
@@ -3980,7 +4059,14 @@ mod tests {
                             ),
                             _ => unreachable!(),
                         };
-                        configuration_editor(ui, kind, configuration, &original, Some(codes));
+                        configuration_editor(
+                            ui,
+                            kind,
+                            configuration,
+                            &original,
+                            Some(codes),
+                            &mut None,
+                        );
                     },
                     initial,
                 );
@@ -4038,7 +4124,7 @@ mod tests {
             .with_size(Vec2::new(900.0, 1400.0))
             .build_ui_state(
                 move |ui, settings: &mut TexSettings| {
-                    show_tex_preferences(ui, settings, &tools, &AppSettings::default());
+                    show_tex_preferences(ui, settings, &tools, &AppSettings::default(), &mut None);
                 },
                 TexSettings::default(),
             );
@@ -4078,7 +4164,8 @@ mod tests {
                         ui,
                         settings,
                         &tools,
-                        &AppSettings::default()
+                        &AppSettings::default(),
+                        &mut None,
                     ));
                 },
                 TexSettings::default(),
@@ -4191,6 +4278,27 @@ mod tests {
     }
 
     #[test]
+    fn revealing_a_tool_option_opens_its_disclosure_without_editing_preferences() {
+        use crate::tex::settings::TexSettings;
+        let original = TexSettings::default();
+        let tools = crate::tex::tools::TexTools::resolve(&original);
+        let mut harness = Harness::builder()
+            .with_size(Vec2::new(900.0, 900.0))
+            .build_ui_state(
+                move |ui, (settings, pending): &mut (TexSettings, Option<SettingsTarget>)| {
+                    show_tex_preferences(ui, settings, &tools, &AppSettings::default(), pending);
+                },
+                (original.clone(), None),
+            );
+        harness.run();
+        assert!(harness.query_by_label("Biber executable").is_none());
+        harness.state_mut().1 = Some(SettingsTarget::BiberOptions);
+        harness.run_steps(6);
+        harness.get_by_role_and_label(egui::accesskit::Role::TextInput, "Biber executable");
+        assert_eq!(harness.state(), &(original, None));
+    }
+
+    #[test]
     fn compiler_cache_reset_requires_a_click_and_an_available_biber() {
         use crate::tex::settings::TexSettings;
         use egui_kittest::kittest::NodeT as _;
@@ -4200,7 +4308,13 @@ mod tests {
             .with_size(Vec2::new(900.0, 800.0))
             .build_ui_state(
                 |ui, state: &mut (TexSettings, crate::tex::tools::TexTools, usize)| {
-                    if show_tex_preferences(ui, &mut state.0, &state.1, &AppSettings::default()) {
+                    if show_tex_preferences(
+                        ui,
+                        &mut state.0,
+                        &state.1,
+                        &AppSettings::default(),
+                        &mut None,
+                    ) {
                         state.2 += 1;
                     }
                 },
@@ -4308,7 +4422,8 @@ mod tests {
                             ui,
                             &mut settings,
                             &tools,
-                            &AppSettings::default()
+                            &AppSettings::default(),
+                            &mut None,
                         ));
                     },
                 );
@@ -4326,7 +4441,7 @@ mod tests {
             .with_size(Vec2::new(700.0, 600.0))
             .build_ui_state(
                 |ui, settings: &mut TexSettings| {
-                    show_tex_preferences(ui, settings, &tools, &AppSettings::default());
+                    show_tex_preferences(ui, settings, &tools, &AppSettings::default(), &mut None);
                 },
                 TexSettings::default(),
             );

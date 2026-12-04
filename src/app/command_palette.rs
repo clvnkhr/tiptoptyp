@@ -1,5 +1,5 @@
 //! Compact searchable commands; the popup owner executes the returned action.
-use super::{palette_workspace, tex_refactor};
+use super::{SettingsTarget, palette_workspace, tex_refactor};
 use crate::{shortcuts::ShortcutAction, tex::autofix::Rule};
 use eframe::egui::{self, Pos2, Rect, Vec2};
 
@@ -11,12 +11,90 @@ pub(super) enum Command {
     Shortcut(ShortcutAction),
     Quit,
     Workspace(palette_workspace::Command),
+    View(ViewCommand),
     TexRefactor(tex_refactor::Operation),
     TexAutofix(Rule),
     OpenLink,
     CheckSelection,
     SuggestFix,
     ConvertMath(MathConversion),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ViewCommand {
+    Setting(SettingsTarget),
+    Problems,
+    Activity,
+    PreviewControls,
+    PreviewFind,
+    PreviewOutline,
+    DetachPreview,
+    RestorePreview,
+}
+
+impl ViewCommand {
+    pub(super) const ACTIONS: [Self; 7] = [
+        Self::Problems,
+        Self::Activity,
+        Self::PreviewControls,
+        Self::PreviewFind,
+        Self::PreviewOutline,
+        Self::DetachPreview,
+        Self::RestorePreview,
+    ];
+
+    pub(super) fn metadata(self) -> (&'static str, &'static str, &'static str, &'static str) {
+        match self {
+            Self::Setting(target) => (
+                "settings",
+                target.id(),
+                target.label(),
+                target.search_text(),
+            ),
+            Self::Problems => (
+                "panel",
+                "problems",
+                "Show Problems",
+                "diagnostics compiler errors warnings lint language server bottom panel",
+            ),
+            Self::Activity => (
+                "panel",
+                "activity",
+                "Show Activity",
+                "background tasks build progress language server processes bottom panel",
+            ),
+            Self::PreviewControls => (
+                "preview",
+                "controls",
+                "Show preview controls",
+                "pdf toolbar navigation pages zoom popover floating",
+            ),
+            Self::PreviewFind => (
+                "preview",
+                "find",
+                "Find in preview",
+                "pdf search find text rendered document",
+            ),
+            Self::PreviewOutline => (
+                "preview",
+                "outline",
+                "Show preview outline",
+                "pdf table of contents toc bookmarks headings navigation",
+            ),
+            Self::DetachPreview => (
+                "preview",
+                "detach",
+                "Detach preview",
+                "pdf pop out show preview in separate new window",
+            ),
+            Self::RestorePreview => (
+                "preview",
+                "restore",
+                "Return preview to document",
+                "pdf reattach dock restore close detached pop out window",
+            ),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +138,19 @@ impl MathConversion {
         }
     }
 
+    pub(super) fn search_text(self) -> &'static str {
+        match self {
+            Self::Inline => "formula inline math",
+            Self::Display => "formula display math",
+            Self::Align => "begin align environment amsmath numbered",
+            Self::AlignStar => "begin align* environment amsmath unnumbered",
+            Self::Gather => "begin gather environment amsmath numbered",
+            Self::GatherStar => "begin gather* environment amsmath unnumbered",
+            Self::Equation => "begin equation environment numbered",
+            Self::EquationStar => "begin equation* environment unnumbered",
+        }
+    }
+
     pub fn choice(self, target: &crate::math_conversion::Target) -> Option<&'static str> {
         let (label, choice, _) = self.labels();
         if let Some((alternative_label, alternative_choice)) = target.single_alternative() {
@@ -75,6 +166,10 @@ impl Command {
             Self::Shortcut(action) => ("", action.id()),
             Self::Quit => ("application", "quit"),
             Self::Workspace(command) => ("workspace", command.metadata().0),
+            Self::View(view) => {
+                let (namespace, id, _, _) = view.metadata();
+                (namespace, id)
+            }
             Self::TexRefactor(operation) => ("", operation.target()),
             Self::TexAutofix(rule) => ("tex_autofix", rule.id()),
             Self::OpenLink => ("", "editor.open_link"),
@@ -123,6 +218,14 @@ struct SearchText {
 struct Matched {
     entry: usize,
     rank: usize,
+    relevance: Relevance,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Relevance {
+    ExactTitle,
+    Words,
+    Fuzzy,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -208,9 +311,9 @@ impl State {
                 .results
                 .matched
                 .get(self.selected)
-                .is_some_and(|matched| !self.results.catalog[matched.entry].enabled)
+                .is_some_and(|matched| !self.selectable(matched))
             {
-                self.selected = self.first_enabled().unwrap_or(0);
+                self.selected = self.first_selectable().unwrap_or(0);
             }
             return;
         }
@@ -220,37 +323,72 @@ impl State {
             self.results.catalog.extend_from_slice(entries);
             self.results.text = entries
                 .iter()
-                .map(|entry| SearchText {
-                    label: entry.label.to_lowercase(),
-                    category: entry.category.to_lowercase(),
-                    aliases: entry.aliases.to_lowercase(),
+                .map(|entry| {
+                    let mut category = normalize(entry.category);
+                    if matches!(entry.action, Command::View(ViewCommand::Setting(_))) {
+                        category.insert_str(0, "settings ");
+                    }
+                    let mut aliases = normalize(entry.aliases);
+                    if let Command::TexAutofix(rule) = entry.action {
+                        aliases.push(' ');
+                        aliases.push_str(&normalize(rule.id()));
+                    }
+                    SearchText {
+                        label: normalize(entry.label),
+                        category,
+                        aliases,
+                    }
                 })
                 .collect();
         }
-        let normalized = self.query.to_lowercase();
+        let normalized = normalize(&self.query);
         let terms: Vec<_> = normalized.split_whitespace().collect();
+        let browsing = self.query.trim().is_empty();
         self.results.matched.clear();
         for (entry, text) in self.results.text.iter().enumerate() {
-            if let Some(rank) = search_rank(text, &terms) {
-                self.results.matched.push(Matched { entry, rank });
+            let command = self.results.catalog[entry].action;
+            if browsing {
+                if !matches!(command, Command::View(ViewCommand::Setting(_))) {
+                    self.results.matched.push(Matched {
+                        entry,
+                        rank: browse_rank(command),
+                        relevance: Relevance::Words,
+                    });
+                }
+            } else if !terms.is_empty()
+                && let Some((relevance, rank)) = search_rank(command, text, &normalized, &terms)
+            {
+                self.results.matched.push(Matched {
+                    entry,
+                    rank,
+                    relevance,
+                });
             }
         }
-        self.results
-            .matched
-            .sort_by_key(|matched| (matched.rank, matched.entry));
+        self.results.matched.sort_by_key(|matched| {
+            let entry = &self.results.catalog[matched.entry];
+            (
+                matched.relevance,
+                !entry.enabled,
+                matched.relevance == Relevance::ExactTitle
+                    && matches!(entry.action, Command::View(ViewCommand::Setting(_))),
+                matched.rank,
+                matched.entry,
+            )
+        });
         self.results.query = Some(self.query.clone());
         let old_selected = self.selected;
         self.selected = if query_changed {
-            self.first_enabled().unwrap_or(0)
+            self.first_selectable().unwrap_or(0)
         } else {
             selected_action
                 .and_then(|action| {
                     self.results.matched.iter().position(|matched| {
                         let entry = &self.results.catalog[matched.entry];
-                        entry.action == action && entry.enabled
+                        entry.action == action && self.selectable(matched)
                     })
                 })
-                .or_else(|| self.first_enabled())
+                .or_else(|| self.first_selectable())
                 .unwrap_or(0)
         };
         self.scroll_selection |= query_changed || old_selected != self.selected;
@@ -260,11 +398,15 @@ impl State {
         }
     }
 
-    fn first_enabled(&self) -> Option<usize> {
+    fn selectable(&self, matched: &Matched) -> bool {
+        self.results.catalog[matched.entry].enabled || matched.relevance == Relevance::ExactTitle
+    }
+
+    fn first_selectable(&self) -> Option<usize> {
         self.results
             .matched
             .iter()
-            .position(|matched| self.results.catalog[matched.entry].enabled)
+            .position(|matched| self.selectable(matched))
     }
 
     fn move_selection(&mut self, down: bool) {
@@ -272,7 +414,7 @@ impl State {
         let mut next = self.selected.min(count.saturating_sub(1));
         for _ in 0..count {
             next = step_selection(next, count, down);
-            if self.results.catalog[self.results.matched[next].entry].enabled {
+            if self.selectable(&self.results.matched[next]) {
                 self.selected = next;
                 return;
             }
@@ -319,7 +461,7 @@ impl State {
             egui::TextEdit::singleline(&mut self.query)
                 .id_salt("command-palette-search")
                 .return_key(None)
-                .hint_text("Search commands")
+                .hint_text("Search commands and settings")
                 .char_limit(256)
                 .desired_width(ui.available_width()),
         );
@@ -341,6 +483,14 @@ impl State {
         if up != down {
             self.move_selection(down);
             self.scroll_selection = true;
+        }
+        if let Some(reason) = self
+            .results
+            .matched
+            .get(self.selected)
+            .and_then(|matched| self.results.catalog[matched.entry].unavailable_reason)
+        {
+            ui.weak(reason);
         }
         let mut action = if dismiss {
             Some(Action::Dismiss)
@@ -451,41 +601,100 @@ fn step_selection(selected: usize, count: usize, down: bool) -> usize {
     }
 }
 
-fn search_rank(text: &SearchText, terms: &[&str]) -> Option<usize> {
+fn browse_rank(command: Command) -> usize {
+    use Command::{Shortcut, View, Workspace};
+    const STARTERS: &[Command] = &[
+        Shortcut(ShortcutAction::Settings),
+        Shortcut(ShortcutAction::Help),
+        Shortcut(ShortcutAction::Compile),
+        Shortcut(ShortcutAction::Explorer),
+        View(ViewCommand::PreviewControls),
+        Shortcut(ShortcutAction::Overleaf),
+        Workspace(palette_workspace::Command::SetUpGit),
+        Shortcut(ShortcutAction::TexQuickFix),
+        Shortcut(ShortcutAction::UndoHistory),
+        Shortcut(ShortcutAction::KeyboardShortcuts),
+    ];
+    STARTERS
+        .iter()
+        .position(|entry| *entry == command)
+        .unwrap_or(STARTERS.len())
+}
+
+fn normalize(text: &str) -> String {
+    let mut result = String::with_capacity(text.len());
+    let mut gap = false;
+    for character in text.chars() {
+        if character.is_alphanumeric() {
+            if gap {
+                result.push(' ');
+                gap = false;
+            }
+            result.extend(character.to_lowercase());
+        } else if character == '*' && !gap && !result.is_empty() {
+            result.push(character);
+        } else {
+            gap = !result.is_empty();
+        }
+    }
+    result
+}
+
+fn search_rank(
+    command: Command,
+    text: &SearchText,
+    query: &str,
+    terms: &[&str],
+) -> Option<(Relevance, usize)> {
+    if text.label == query {
+        return Some((Relevance::ExactTitle, 0));
+    }
+    if text.label.strip_prefix("toggle ") == Some(query)
+        || matches!(command, Command::Shortcut(action) if action.id().rsplit('.').next() == Some(query))
+    {
+        return Some((Relevance::ExactTitle, 1));
+    }
+    let mut relevance = Relevance::Words;
     let mut total = 0;
     for term in terms {
-        let rank = [
+        let (fuzzy, rank) = [
             term_rank(&text.label, term),
-            term_rank(&text.category, term).map(|rank| rank + 80),
-            (!text.aliases.is_empty())
-                .then(|| term_rank(&text.aliases, term).map(|rank| rank + 60))
-                .flatten(),
+            term_rank(&text.category, term).map(|(fuzzy, rank)| (fuzzy, rank + 80)),
+            term_rank(&text.aliases, term).map(|(fuzzy, rank)| (fuzzy, rank + 60)),
         ]
         .into_iter()
         .flatten()
         .min()?;
+        if fuzzy {
+            relevance = Relevance::Fuzzy;
+        }
         total += rank;
     }
-    Some(total)
+    Some((relevance, total))
 }
 
-fn term_rank(text: &str, term: &str) -> Option<usize> {
+fn term_rank(text: &str, term: &str) -> Option<(bool, usize)> {
     if text == term {
-        return Some(0);
+        return Some((false, 0));
     }
-    if text.starts_with(term) {
-        return Some(10 + text.len().saturating_sub(term.len()));
-    }
-    if let Some((at, _)) = text.match_indices(term).find(|(at, _)| {
-        text[..*at]
-            .chars()
-            .next_back()
-            .is_some_and(|c| !c.is_alphanumeric())
-    }) {
-        return Some(40 + at);
+    if let Some(rank) = text
+        .split(' ')
+        .enumerate()
+        .filter_map(|(index, word)| {
+            let remainder = word.strip_prefix(term)?;
+            let prefix_penalty = if remainder.is_empty() {
+                0
+            } else {
+                remainder.len() + 10
+            };
+            Some(prefix_penalty + index.min(10) * 2)
+        })
+        .min()
+    {
+        return Some((false, rank));
     }
     if let Some(at) = text.find(term) {
-        return Some(80 + at);
+        return Some((false, 80 + at));
     }
     let mut wanted = term.chars();
     let mut next = wanted.next()?;
@@ -500,7 +709,10 @@ fn term_rank(text: &str, term: &str) -> Option<usize> {
         if let Some(character) = wanted.next() {
             next = character;
         } else {
-            return Some(200 + first.unwrap() * 2 + (at + 1 - first.unwrap() - matched) * 3);
+            return Some((
+                true,
+                200 + first.unwrap() * 2 + (at + 1 - first.unwrap() - matched) * 3,
+            ));
         }
     }
     None
@@ -549,9 +761,12 @@ fn command_row(ui: &mut egui::Ui, entry: &Entry, selected: bool, height: f32) ->
         ui.visuals().weak_text_color()
     };
     let font = egui::TextStyle::Body.resolve(ui.style());
-    let shortcut = entry.shortcut.as_ref().map(|text| {
+    let descriptor = entry.shortcut.as_deref().or_else(|| {
+        matches!(entry.action, Command::View(ViewCommand::Setting(_))).then_some("Settings")
+    });
+    let shortcut = descriptor.map(|text| {
         ui.painter().layout_no_wrap(
-            text.clone(),
+            text.to_owned(),
             egui::TextStyle::Small.resolve(ui.style()),
             color,
         )
@@ -700,7 +915,7 @@ mod tests {
         state.refresh(&entries);
         assert_eq!(state.result_count(), 0);
         assert_eq!(state.selected_action(), None);
-        assert_eq!(term_rank("überblick", "über"), Some(15));
+        assert_eq!(term_rank("überblick", "über"), Some((false, 15)));
     }
 
     #[test]
@@ -730,7 +945,7 @@ mod tests {
         state.refresh(&entries);
         assert_eq!(
             state.selected_action(),
-            Some(Command::Shortcut(ShortcutAction::SaveAs))
+            Some(Command::Shortcut(ShortcutAction::Save))
         );
         assert_eq!(state.results.rebuilds, 3);
         state.open();
@@ -740,25 +955,32 @@ mod tests {
 
     #[test]
     fn empty_and_disabled_results_never_fall_through_to_another_command() {
-        let mut harness = harness(entries(), Vec2::new(420.0, 260.0));
+        let mut entries = entries();
+        entries[0].enabled = false;
+        entries[0].unavailable_reason = Some("Open a document first.");
+        let mut harness = harness(entries, Vec2::new(420.0, 260.0));
         harness.run_steps(3);
-        harness.state_mut().0.query = "Close".into();
+        harness.state_mut().0.query = "Save".into();
         harness.run();
+        assert!(harness.get_by_label("Save").accesskit_node().is_disabled());
         assert!(
-            harness
-                .get_by_label("Close Tab")
+            !harness
+                .get_by_label("Save As")
                 .accesskit_node()
                 .is_disabled()
         );
+        harness.get_by_label("Open a document first.");
         harness.key_press(egui::Key::Enter);
         harness.run();
         assert!(harness.state().1.is_empty());
-        harness.state_mut().0.query = "no matching command".into();
-        harness.run();
-        harness.get_by_label("No matching commands");
-        harness.key_press(egui::Key::Enter);
-        harness.run();
-        assert!(harness.state().1.is_empty());
+        for query in ["no matching command", r"\?"] {
+            harness.state_mut().0.query = query.into();
+            harness.run();
+            harness.get_by_label("No matching commands");
+            harness.key_press(egui::Key::Enter);
+            harness.run();
+            assert!(harness.state().1.is_empty());
+        }
         assert_eq!(step_selection(usize::MAX, 0, false), 0);
     }
 
@@ -790,7 +1012,7 @@ mod tests {
     }
 
     #[test]
-    fn initial_query_and_arrow_navigation_skip_disabled_rows_without_reordering_them() {
+    fn browse_prioritizes_available_rows_and_exact_search_keeps_the_disabled_command() {
         let mut entries = entries();
         entries[0].enabled = false;
         entries[2].enabled = false;
@@ -800,10 +1022,6 @@ mod tests {
         assert_eq!(state.result_count(), 4);
         assert_eq!(
             state.result_actions().next(),
-            Some(Command::Shortcut(ShortcutAction::Save))
-        );
-        assert_eq!(
-            state.selected_action(),
             Some(Command::Shortcut(ShortcutAction::SaveAs))
         );
         for (down, expected) in [
@@ -817,8 +1035,9 @@ mod tests {
         state.query = "save".into();
         state.refresh(&entries);
         assert_eq!(
-            state.selected, 1,
-            "the exact but disabled Save remains visible above Save As"
+            state.selected_action(),
+            Some(Command::Shortcut(ShortcutAction::Save)),
+            "the exact but unavailable Save remains selected above Save As"
         );
         state.move_selection(true);
         assert_eq!(state.selected, 1);

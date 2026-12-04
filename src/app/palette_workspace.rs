@@ -1,11 +1,14 @@
 //! Named Explorer commands resolve against the workspace and row that opened the palette.
+use super::overleaf::ProjectAction;
 use super::*;
-use crate::{overleaf::EntryKind, workspace::WorkspaceNodeKind};
+use crate::{explorer::ExplorerSection, overleaf::EntryKind, workspace::WorkspaceNodeKind};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Command {
     NewWorkspace,
     SetUpGit,
+    ShowExplorer(ExplorerSection),
+    Overleaf(ProjectAction),
     NewFile,
     Open,
     OpenInNewWindow,
@@ -23,9 +26,20 @@ pub(super) enum Command {
 }
 
 impl Command {
-    pub(super) const ALL: [Self; 16] = [
+    pub(super) const ALL: [Self; 27] = [
         Self::NewWorkspace,
         Self::SetUpGit,
+        Self::ShowExplorer(ExplorerSection::Files),
+        Self::ShowExplorer(ExplorerSection::Contents),
+        Self::ShowExplorer(ExplorerSection::Subfiles),
+        Self::ShowExplorer(ExplorerSection::Symbols),
+        Self::ShowExplorer(ExplorerSection::Packages),
+        Self::ShowExplorer(ExplorerSection::Tags),
+        Self::ShowExplorer(ExplorerSection::References),
+        Self::ShowExplorer(ExplorerSection::DrawSymbol),
+        Self::Overleaf(ProjectAction::Refresh),
+        Self::Overleaf(ProjectAction::WorkOffline),
+        Self::Overleaf(ProjectAction::Reconnect),
         Self::NewFile,
         Self::Open,
         Self::OpenInNewWindow,
@@ -48,7 +62,68 @@ impl Command {
             Self::SetUpGit => (
                 "setup_git",
                 "Set up Git…",
-                "git repository github configure initialize",
+                "git repository github configure initialize local backup publish remote overleaf",
+            ),
+            Self::ShowExplorer(section) => match section {
+                ExplorerSection::Files => (
+                    "show_files",
+                    "Show workspace files",
+                    "explorer file tree folders project navigate",
+                ),
+                ExplorerSection::Contents => (
+                    "show_outline",
+                    "Show document outline",
+                    "explorer contents table of contents toc headings sections chapters navigate",
+                ),
+                ExplorerSection::Subfiles => (
+                    "show_subfiles",
+                    "Show included files",
+                    "explorer subfiles inputs imports dependencies latex typst",
+                ),
+                ExplorerSection::Symbols => (
+                    "show_symbols",
+                    "Show document symbols",
+                    "explorer definitions functions macros commands navigate",
+                ),
+                ExplorerSection::Packages => (
+                    "show_packages",
+                    "Show packages used in this project",
+                    "explorer imported libraries dependencies used packages",
+                ),
+                ExplorerSection::Tags => (
+                    "show_labels",
+                    "Show document labels",
+                    "explorer tags equation theorem counters label numbering latex typst cross references",
+                ),
+                ExplorerSection::References => (
+                    "show_references",
+                    "Show document references",
+                    r"explorer uses usages xref cross references ref eqref \ref \eqref",
+                ),
+                ExplorerSection::DrawSymbol => (
+                    "draw_symbol",
+                    "Draw a symbol",
+                    "explorer handwriting handwritten math notation recognize detypify detexify insert",
+                ),
+                // Git and Undo History have their own menu and palette commands.
+                ExplorerSection::Git | ExplorerSection::UndoHistory => {
+                    unreachable!("section has a dedicated command")
+                }
+            },
+            Self::Overleaf(ProjectAction::Refresh) => (
+                "overleaf_refresh",
+                "Refresh Overleaf project",
+                "reload sync update remote online synchronize cloud files",
+            ),
+            Self::Overleaf(ProjectAction::WorkOffline) => (
+                "overleaf_offline",
+                "Work offline in Overleaf",
+                "local copy disconnected store edit without internet",
+            ),
+            Self::Overleaf(ProjectAction::Reconnect) => (
+                "overleaf_reconnect",
+                "Reconnect to Overleaf project",
+                "resume sync login sign in online restore connection local copy",
             ),
             Self::NewFile => ("new_file", "New workspace file…", "create file folder"),
             Self::Open => (
@@ -203,6 +278,17 @@ impl Origin {
                 .then_some("Finish the current Git or Overleaf operation.");
             }
             C::NewFile => return self.mutation_unavailable(app),
+            C::ShowExplorer(section) => {
+                return (section == ExplorerSection::DrawSymbol && app.source_edit_blocked())
+                    .then_some("Open an editable document to insert a symbol.");
+            }
+            C::Overleaf(action) => {
+                return if self.remote_epoch.is_some() {
+                    app.overleaf.project_action_unavailable(action)
+                } else {
+                    Some("Open an Overleaf project in this workspace.")
+                };
+            }
             _ => {}
         }
         let Some(selected) = self
@@ -290,6 +376,19 @@ impl Origin {
                     tex: false,
                 });
             }
+            C::ShowExplorer(section) => {
+                app.explorer.reveal_section(section);
+                app.report_action(
+                    NoticeKind::Info,
+                    format!("Opened {} in Explorer", section.title()),
+                );
+                context.request_repaint();
+                return None;
+            }
+            C::Overleaf(action) => {
+                app.run_overleaf_project_action(action, context);
+                return None;
+            }
             _ => {}
         }
         let selected = self.selection?;
@@ -334,6 +433,29 @@ impl Origin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reveal_labels_opens_a_hidden_explorer_without_a_file_selection() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let context = egui::Context::default();
+        let mut app = EditorApp::dormant_for_tests(&context, root);
+        app.explorer.hide();
+        assert!(app.explorer.selected_path().is_none());
+
+        let command = Command::ShowExplorer(ExplorerSection::Tags);
+        for _ in 0..2 {
+            let origin = Origin::capture(&app);
+            assert_eq!(origin.unavailable(&app, command), None);
+            assert!(origin.execute(&mut app, command, &context).is_none());
+            assert!(app.explorer.panel_visible());
+            assert_eq!(
+                app.explorer.maximized_section(false),
+                Some(ExplorerSection::Tags)
+            );
+            assert_eq!(app.explorer.focused_section(), Some(ExplorerSection::Tags));
+        }
+    }
 
     #[test]
     fn selected_workspace_file_cannot_be_retargeted_after_opening_the_palette() {

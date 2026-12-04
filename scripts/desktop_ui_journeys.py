@@ -2444,12 +2444,13 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
             self.wait("preference restores: " + field, lambda d: d[field] == before)
         self.setting_section("highlights", "Custom text highlights")
         self.wait_target("settings.highlight.1")
-        self.click("settings.highlight.1")
+        if self.capture_review:
+            self.capture_viewport("settings")
+        self.click("settings.highlight.1", require_hover=True)
+        self.wait_target("settings.highlight.1", focused=True)
         self.key(0)
         self.native("text", "FIXME:")
         self.wait("rule typing belongs to Settings", lambda d: d["settings_text_input_focused"] and d["source_fingerprint"] == original)
-        if self.capture_review:
-            self.capture_viewport("settings")
         self.close_settings()
         self.wait("preferences do not edit source", lambda d: d["source_fingerprint"] == original)
         self.typing_particles()
@@ -2952,12 +2953,23 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
             self.stable_state(lambda d: d["line_wrap"] != wrap, frames=3)
         self.click("settings.editor.wrap")
         self.wait("form edit restores after category navigation", lambda d: d["line_wrap"] == wrap)
+        self.click("settings.search")
+        self.wait_target("settings.search", focused=True)
+        self.key(0)
+        self.native("text", "tex-fmt")
+        self.wait_target("settings.result.TeX formatter")
+        self.key(36, "none")
+        self.wait("Return opens the top Settings result", lambda d:
+                  d["settings_highlight"] == "TeX formatter"
+                  and settings_navigation_matches(d, "Tools", "tex-fmt", source))
         for query, label, category in (
             ("backend", "Typst preview backend", "Preview"),
             ("Harper", "Harper spelling and grammar", "Grammar & spelling"),
             ("LTeX", "LTeX+ spelling and grammar", "Grammar & spelling"),
             ("Liquid", "Liquid selection grammar", "Grammar & spelling"),
             ("compiler", "Typst compiler", "Tools"),
+            ("label prefixes", "TeX label prefixes", "Tools"),
+            ("formatterProseWrap", "Tinymist configuration (JSON)", "Tools"),
             ("appearance", "Appearance", "Appearance"),
         ):
             self.setting_section(query, label)
