@@ -8,8 +8,9 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from desktop_ui_journeys import fingerprint
 from desktop_ui_citation_journeys import (
-    CITATION_DOI, CITATION_EDITED, CITATION_EXISTING, CITATION_KEY,
-    CitationJourneys, citation_artifact, citation_owner_unchanged, citation_review, citation_state,
+    CITATION_DOI, CITATION_EDITED, CITATION_EXISTING, CITATION_KEY, CITATION_SEARCH,
+    CitationJourneys, citation_artifact, citation_owner_unchanged, citation_results, citation_review,
+    citation_state,
 )
 
 
@@ -40,6 +41,19 @@ class CitationJourneyContracts(unittest.TestCase):
         self.assertFalse(citation_review(self.document(completed=True, added=True)))
         with self.assertRaisesRegex(AssertionError, 'lookup failed'):
             citation_review(self.document(error='Service failed'))
+
+    def test_paper_search_requires_exact_idle_results_query_and_export_source(self):
+        expected = dict(phase='results', results_count=2, source='Publisher', review=False,
+                        query_fingerprint=fingerprint(CITATION_SEARCH))
+        self.assertTrue(citation_results(self.document(**expected), CITATION_SEARCH, 'Publisher', 2))
+        for change in (dict(phase='query'), dict(results_count=True), dict(results_count=1),
+                       dict(source='zbMATH'), dict(review=True), dict(busy=True),
+                       dict(query_fingerprint=fingerprint('Previous search'))):
+            with self.subTest(change=change):
+                self.assertFalse(citation_results(self.document(**(expected | change)),
+                                                  CITATION_SEARCH, 'Publisher', 2))
+        with self.assertRaisesRegex(AssertionError, 'Paper search failed'):
+            citation_results(self.document(**expected, error='Service failed'), CITATION_SEARCH, 'Publisher', 2)
 
     def test_bibliography_proof_requires_both_preservation_and_reviewed_fields(self):
         good = CITATION_EXISTING + '\n' + CITATION_EDITED.replace('Desktop2026', CITATION_KEY)

@@ -4,6 +4,7 @@ import re
 
 CITATION_JOURNEYS = ('citation_import',)
 CITATION_DOI = '10.5555/tiptoptyp-desktop-test'
+CITATION_SEARCH = 'Tiptoptyp paper discovery fixture'
 CITATION_METADATA = ('@article{Desktop2026,\n  title = {A deterministic metadata fixture},\n'
                      '  author = {Example, Alice},\n  year = {2026},\n'
                      '  doi = {10.5555/tiptoptyp-desktop-test}\n}\n')
@@ -47,6 +48,17 @@ def citation_review(document):
     return state['visible'] and not state['busy'] and state['review'] and not state['completed']
 
 
+def citation_results(document, query, source, count):
+    from desktop_ui_journeys import fingerprint
+    state = citation_state(document)
+    if state['visible'] and not state['busy'] and state['error']:
+        raise AssertionError('Paper search failed: ' + state['error'])
+    return (state['visible'] and not state['busy'] and not state['review']
+            and state.get('phase') == 'results' and state.get('source') == source
+            and type(state.get('results_count')) is int and state['results_count'] == count
+            and state['query_fingerprint'] == fingerprint(query))
+
+
 def citation_owner_unchanged(document, before):
     return all(document[key] == before[key] for key in
                ('path', 'source_fingerprint', 'source_bytes', 'tabs', 'active_tab_id',
@@ -78,10 +90,11 @@ class CitationJourneys:
                   not d['palette_visible'] and citation_state(d)['visible'])
         self.wait_target('citation.query', focused=True)
 
-    def citation_type(self, target, value, field):
+    def citation_type(self, target, value, field, *, focused=False):
         from desktop_ui_journeys import fingerprint
-        self.click(target)
-        self.wait_target(target, focused=True)
+        if not focused:
+            self.click(target)
+            self.wait_target(target, focused=True)
         self.key(0)
         def received():
             self.wait('Citation field receives the exact native input', lambda d:
@@ -103,7 +116,12 @@ class CitationJourneys:
             raise AssertionError('Citation fixture bibliography was not prepared exactly')
         unchanged = lambda d: citation_owner_unchanged(d, before)
         self.open_citation_import()
-        self.citation_type('citation.query', CITATION_DOI, 'query_fingerprint')
+        self.citation_type('citation.query', CITATION_DOI, 'query_fingerprint', focused=True)
+        self.key(36, 'none')
+        self.wait('A DOI goes directly to reviewed metadata', lambda d:
+                  citation_review(d) and citation_state(d)['provider'] == 'DOI registry'
+                  and citation_state(d)['bibtex_fingerprint'] == fingerprint(CITATION_METADATA.strip())
+                  and unchanged(d))
         self.key(13)
         self.wait('Cmd+W closes only citation import without editing source', lambda d:
                   not citation_state(d)['visible'] and unchanged(d))
@@ -113,36 +131,36 @@ class CitationJourneys:
 
         self.click('editor.source')
         self.key(126)  # Cmd+Up, then select only the placeholder in the first line.
-        for _ in range(4): self.key(124, 'none')
-        for _ in range(8): self.key(124, 'shift')
+        self.repeat_key(124, 4)
+        self.repeat_key(124, 8, 'shift')
         self.wait('The original citation placeholder is selected', lambda d:
                   sorted(d['cursor']) == [4, 12] and unchanged(d))
         self.open_citation_import()
-        self.citation_type('citation.query', CITATION_DOI, 'query_fingerprint')
+        self.citation_type('citation.query', CITATION_SEARCH, 'query_fingerprint', focused=True)
         self.click('citation.source')
         self.click('citation.source_publisher')
-        self.wait('Publisher is the selected citation source', lambda d:
-                  citation_state(d)['source'] == 'Publisher')
         self.click('citation.lookup')
-        self.wait('Publisher review reports the resolved source', lambda d:
+        self.wait('Paper search shows two ranked results with Publisher selected', lambda d:
+                  citation_results(d, CITATION_SEARCH, 'Publisher', 2) and unchanged(d), timeout=15)
+        self.click('citation.paper.1')
+        self.wait('The second paper opens its exact Publisher review', lambda d:
                   citation_review(d) and citation_state(d)['provider'] == 'Publisher BibTeX'
+                  and citation_state(d)['bibtex_fingerprint'] == fingerprint(CITATION_METADATA.strip())
                   and unchanged(d))
         self.click('citation.back')
-        self.wait('Back retains the query and source choice', lambda d:
-                  citation_state(d)['phase'] == 'query'
-                  and citation_state(d)['source'] == 'Publisher'
-                  and citation_state(d)['query_fingerprint'] == fingerprint(CITATION_DOI))
+        self.wait('Back preserves the ranked results, query and source choice', lambda d:
+                  citation_results(d, CITATION_SEARCH, 'Publisher', 2) and unchanged(d))
         self.click('citation.source')
         self.click('citation.source_zbmath')
-        self.wait('zbMATH is the selected citation source', lambda d:
-                  citation_state(d)['source'] == 'zbMATH')
-        self.click('citation.query')
-        self.key(36, 'none')
-        reviewed = self.wait('The background metadata lookup reaches editable review', lambda d:
+        self.wait('Changing the export source preserves the ranked results', lambda d:
+                  citation_results(d, CITATION_SEARCH, 'zbMATH', 2) and unchanged(d))
+        self.click('citation.paper.1')
+        reviewed = self.wait('The chosen paper opens its editable zbMATH review', lambda d:
                              citation_review(d) and citation_state(d)['provider'] == 'zbMATH BibTeX'
                              and unchanged(d), timeout=15)['document']
         if citation_state(reviewed)['bibtex_fingerprint'] != fingerprint(CITATION_METADATA.strip()):
             raise AssertionError('Citation review differs from the parsed metadata fixture')
+        self.record('citation.paper_search', results=2, selected_index=1, sources=['Publisher', 'zbMATH'])
         self.citation_type('citation.key', CITATION_KEY, 'key_fingerprint')
         self.citation_type('citation.bibtex', CITATION_EDITED, 'bibtex_fingerprint')
         self.copy_with_receipt(CITATION_EDITED.strip().replace('Desktop2026', CITATION_KEY, 1),

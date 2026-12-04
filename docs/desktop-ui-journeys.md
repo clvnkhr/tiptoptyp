@@ -735,17 +735,19 @@ is separate from framebuffer or composed-window visual verification.
 
 ## Citation import review
 
-`--journey citation_import` uses a synthetic DOI and a bounded metadata fixture
-in the runner’s private directory. Only the `desktop-ui-tests` build recognizes
-that exact DOI and explicit fixture path. The fixture passes through the regular
+`--journey citation_import` uses a synthetic DOI, a two-paper search fixture and
+a BibTeX file in the runner’s private directory. The `desktop-ui-tests` build
+recognizes the exact fixture query and DOI. The entry passes through the regular
 BibTeX parser and DOI verification on the lookup worker. The journey opens the
-palette, checks Cmd+W ownership, and selects real source text. It switches from
-Publisher to zbMATH and checks the provenance in each review. It edits the key
+palette, verifies a direct DOI lookup and checks Cmd+W ownership. It then selects
+real source text, submits a paper search and picks the second ranked result. Back
+preserves the results and query. The journey switches from Publisher to zbMATH
+and checks the selected paper and provenance in each review. It edits the key
 and BibTeX, confirms Copy preserves the bibliography, then appends the entry and
-inserts the citation. One Undo restores the selected source. The journey
-checks the actual clipboard, bibliography bytes, and preview ownership using
-an offline fixture. This focused journey is excluded from `all` and uses a
-private temporary workspace.
+inserts the citation. One Undo restores the selected source. The journey checks
+the actual clipboard, bibliography bytes and preview ownership using offline
+fixtures. This focused journey is excluded from `all` and uses a private
+temporary workspace.
 
 ### Bundled local LTeX+
 

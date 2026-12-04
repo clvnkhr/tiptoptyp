@@ -273,7 +273,14 @@ fn invalid_bibliographies_nonbib_paths_symlinks_and_cancellation_have_no_side_ef
     assert!(snapshot.import(FIRST, &AtomicBool::new(true)).is_err());
     assert!(!path.exists());
     for source in Source::ALL {
-        assert!(lookup("10.1000/first", source, &AtomicBool::new(true)).is_err());
+        assert!(
+            lookup(
+                &Identifier::Doi("10.1000/first".into()),
+                source,
+                &AtomicBool::new(true)
+            )
+            .is_err()
+        );
     }
     #[cfg(unix)]
     {
