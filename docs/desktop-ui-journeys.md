@@ -732,15 +732,15 @@ is separate from framebuffer or composed-window visual verification.
 
 `--journey citation_import` uses a synthetic DOI and a bounded metadata fixture
 in the runner’s private directory. Only the `desktop-ui-tests` build recognizes
-that exact DOI and explicit fixture path; production builds always use the normal
-DOI/arXiv metadata services. The fixture passes through the real BibTeX parser and
-DOI verification on the lookup worker. The native journey opens the palette, checks
-Cmd+W ownership, selects real source text, reviews and edits the citation key and
-BibTeX, appends to a pre-existing bibliography, inserts the citation, and verifies
-that one Undo restores the selected source. It verifies the actual bibliography
-bytes and preview ownership. It is an offline UI/storage test, not evidence that
-the live metadata services were reachable. This focused journey is excluded from
-`all`; no user bibliography or document is touched.
+that exact DOI and explicit fixture path. The fixture passes through the regular
+BibTeX parser and DOI verification on the lookup worker. The journey opens the
+palette, checks Cmd+W ownership, and selects real source text. It switches from
+Publisher to zbMATH and checks the provenance in each review. It edits the key
+and BibTeX, confirms Copy preserves the bibliography, then appends the entry and
+inserts the citation. One Undo restores the selected source. The journey
+checks the actual clipboard, bibliography bytes, and preview ownership using
+an offline fixture. This focused journey is excluded from `all` and uses a
+private temporary workspace.
 
 ### Bundled local LTeX+
 

@@ -119,13 +119,36 @@ class CitationJourneys:
                   sorted(d['cursor']) == [4, 12] and unchanged(d))
         self.open_citation_import()
         self.citation_type('citation.query', CITATION_DOI, 'query_fingerprint')
+        self.click('citation.source')
+        self.click('citation.source_publisher')
+        self.wait('Publisher is the selected citation source', lambda d:
+                  citation_state(d)['source'] == 'Publisher')
+        self.click('citation.lookup')
+        self.wait('Publisher review reports the resolved source', lambda d:
+                  citation_review(d) and citation_state(d)['provider'] == 'Publisher BibTeX'
+                  and unchanged(d))
+        self.click('citation.back')
+        self.wait('Back retains the query and source choice', lambda d:
+                  citation_state(d)['phase'] == 'query'
+                  and citation_state(d)['source'] == 'Publisher'
+                  and citation_state(d)['query_fingerprint'] == fingerprint(CITATION_DOI))
+        self.click('citation.source')
+        self.click('citation.source_zbmath')
+        self.wait('zbMATH is the selected citation source', lambda d:
+                  citation_state(d)['source'] == 'zbMATH')
+        self.click('citation.query')
         self.key(36, 'none')
         reviewed = self.wait('The background metadata lookup reaches editable review', lambda d:
-                             citation_review(d) and unchanged(d), timeout=15)['document']
+                             citation_review(d) and citation_state(d)['provider'] == 'zbMATH BibTeX'
+                             and unchanged(d), timeout=15)['document']
         if citation_state(reviewed)['bibtex_fingerprint'] != fingerprint(CITATION_METADATA.strip()):
             raise AssertionError('Citation review differs from the parsed metadata fixture')
         self.citation_type('citation.key', CITATION_KEY, 'key_fingerprint')
         self.citation_type('citation.bibtex', CITATION_EDITED, 'bibtex_fingerprint')
+        self.copy_with_receipt(CITATION_EDITED.strip().replace('Desktop2026', CITATION_KEY, 1),
+                               lambda: self.click('citation.copy'))
+        if path.read_text(encoding='utf-8') != CITATION_EXISTING:
+            raise AssertionError('Copy BibTeX modified the bibliography')
         self.click('citation.import')
         self.wait('Import appends the reviewed citation and replaces only selected text', lambda d:
                   citation_state(d)['completed'] and citation_state(d)['added'] is True

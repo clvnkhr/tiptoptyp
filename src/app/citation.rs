@@ -1,6 +1,6 @@
 //! Review metadata before appending it to a bibliography or inserting a citation.
 use super::*;
-use crate::citation_import::{self, BibliographySnapshot, Citation, ImportResult};
+use crate::citation_import::{self, BibliographySnapshot, ImportResult, LookupResult, Source};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(super) const SALT: &str = "tiptoptyp-citation-import";
@@ -11,11 +11,12 @@ struct Target {
     kind: DocumentKind,
 }
 struct Loaded {
-    citation: Citation,
-    snapshot: Arc<BibliographySnapshot>,
+    result: LookupResult,
+    snapshot: Result<Option<Arc<BibliographySnapshot>>, String>,
 }
 pub(super) struct Dialog {
     query: String,
+    source: Source,
     destination: String,
     key: String,
     bibtex: String,
@@ -32,13 +33,18 @@ enum Phase {
     Query,
     Picking(PendingDialog<()>),
     LookingUp(Task<Loaded>),
-    Review(Arc<BibliographySnapshot>),
+    Review {
+        snapshot: Option<Arc<BibliographySnapshot>>,
+        provider: &'static str,
+    },
     Importing {
         snapshot: Arc<BibliographySnapshot>,
+        provider: &'static str,
         task: Task<ImportResult>,
     },
     Imported {
         snapshot: Arc<BibliographySnapshot>,
+        provider: &'static str,
         key: String,
         added: bool,
     },
@@ -56,6 +62,7 @@ impl<T> Drop for Task<T> {
 enum Action {
     Lookup,
     Import,
+    Copy,
     Back,
     Pick,
     Open,
@@ -81,9 +88,16 @@ impl Dialog {
     }
     fn snapshot(&self) -> Option<&Arc<BibliographySnapshot>> {
         match &self.phase {
-            Phase::Review(snapshot)
-            | Phase::Importing { snapshot, .. }
-            | Phase::Imported { snapshot, .. } => Some(snapshot),
+            Phase::Review { snapshot, .. } => snapshot.as_ref(),
+            Phase::Importing { snapshot, .. } | Phase::Imported { snapshot, .. } => Some(snapshot),
+            _ => None,
+        }
+    }
+    fn provider(&self) -> Option<&'static str> {
+        match self.phase {
+            Phase::Review { provider, .. }
+            | Phase::Importing { provider, .. }
+            | Phase::Imported { provider, .. } => Some(provider),
             _ => None,
         }
     }
@@ -95,30 +109,41 @@ impl Dialog {
         }
     }
     fn lookup(&mut self, context: &egui::Context, dirty: Vec<PathBuf>) {
-        if self.busy() || self.completed().is_some() {
+        if !matches!(self.phase, Phase::Query) || self.query.trim().is_empty() {
             return;
         }
         self.error = None;
         let identifier = self.query.clone();
+        let source = self.source;
         let path = PathBuf::from(self.destination.trim());
         let cancel = Arc::<AtomicBool>::default();
         let token = cancel.clone();
         let mut job = LatestJob::default();
         match job.start_and_repaint("Find citation", context, move || {
-            reject_dirty_bibliography(&path, &dirty)?;
-            let snapshot = Arc::new(BibliographySnapshot::read(&path)?);
-            let citation = lookup_metadata(&identifier, &token)?;
-            Ok(Loaded { citation, snapshot })
+            let result = lookup_metadata(&identifier, source, &token)?;
+            let snapshot = if path.as_os_str().is_empty() {
+                Ok(None)
+            } else {
+                reject_dirty_bibliography(&path, &dirty)
+                    .and_then(|()| BibliographySnapshot::read(&path))
+                    .map(|snapshot| Some(Arc::new(snapshot)))
+            };
+            Ok(Loaded { result, snapshot })
         }) {
             Ok(()) => self.phase = Phase::LookingUp(Task { job, cancel }),
             Err(error) => self.error = Some(error),
         }
     }
     fn import(&mut self, context: &egui::Context, dirty: Vec<PathBuf>) {
-        let Phase::Review(snapshot) = &self.phase else {
+        let Phase::Review {
+            snapshot: Some(snapshot),
+            provider,
+        } = &self.phase
+        else {
             return;
         };
         let snapshot = snapshot.clone();
+        let provider = *provider;
         let target = snapshot.clone();
         let key = self.key.clone();
         let bibtex = self.bibtex.clone();
@@ -134,6 +159,7 @@ impl Dialog {
             Ok(()) => {
                 self.phase = Phase::Importing {
                     snapshot,
+                    provider,
                     task: Task { job, cancel },
                 }
             }
@@ -160,11 +186,22 @@ impl Dialog {
         match &mut self.phase {
             Phase::LookingUp(task) => match task.job.poll() {
                 LatestJobPoll::Ready(loaded) => {
-                    self.query = loaded.citation.identifier.value().into();
-                    self.key = loaded.citation.key;
-                    self.bibtex = loaded.citation.bibtex;
-                    self.phase = Phase::Review(loaded.snapshot);
-                    self.error = None;
+                    self.key = loaded.result.citation.key;
+                    self.bibtex = loaded.result.citation.bibtex;
+                    let snapshot = match loaded.snapshot {
+                        Ok(snapshot) => {
+                            self.error = None;
+                            snapshot
+                        }
+                        Err(error) => {
+                            self.error = Some(error);
+                            None
+                        }
+                    };
+                    self.phase = Phase::Review {
+                        snapshot,
+                        provider: loaded.result.provider,
+                    };
                 }
                 LatestJobPoll::Failed(error) => {
                     self.phase = Phase::Query;
@@ -174,21 +211,31 @@ impl Dialog {
             },
             Phase::Importing { task, .. } => match task.job.poll() {
                 LatestJobPoll::Ready(result) => {
-                    let Phase::Importing { snapshot, .. } = std::mem::take(&mut self.phase) else {
+                    let Phase::Importing {
+                        snapshot, provider, ..
+                    } = std::mem::take(&mut self.phase)
+                    else {
                         unreachable!()
                     };
                     self.phase = Phase::Imported {
                         snapshot,
+                        provider,
                         key: result.key.clone(),
                         added: result.added,
                     };
                     return Some(result);
                 }
                 LatestJobPoll::Failed(error) => {
-                    let Phase::Importing { snapshot, .. } = std::mem::take(&mut self.phase) else {
+                    let Phase::Importing {
+                        snapshot, provider, ..
+                    } = std::mem::take(&mut self.phase)
+                    else {
                         unreachable!()
                     };
-                    self.phase = Phase::Review(snapshot);
+                    self.phase = Phase::Review {
+                        snapshot: Some(snapshot),
+                        provider,
+                    };
                     self.error = Some(error);
                 }
                 _ => {}
@@ -203,45 +250,56 @@ impl Dialog {
             Phase::Query => "query",
             Phase::Picking(_) => "picking",
             Phase::LookingUp(_) => "looking_up",
-            Phase::Review(_) => "reviewing",
+            Phase::Review { .. } => "reviewing",
             Phase::Importing { .. } => "importing",
             Phase::Imported { .. } => "imported",
         }
     }
 }
 
-fn lookup_metadata(identifier: &str, cancel: &AtomicBool) -> Result<Citation, String> {
+fn lookup_metadata(
+    identifier: &str,
+    source: Source,
+    cancel: &AtomicBool,
+) -> Result<LookupResult, String> {
     #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
     if identifier.trim() == "10.5555/tiptoptyp-desktop-test"
         && crate::desktop_test::enabled()
         && let Some(path) = std::env::var_os("TIPTOPTYP_UI_TEST_CITATION_METADATA")
     {
         use std::io::Read;
-        let mut source = String::new();
+        let mut bibtex = String::new();
         std::fs::File::open(path)
             .map_err(|e| e.to_string())?
             .take(256 * 1024 + 1)
-            .read_to_string(&mut source)
+            .read_to_string(&mut bibtex)
             .map_err(|e| e.to_string())?;
-        if source.len() > 256 * 1024 {
+        if bibtex.len() > 256 * 1024 {
             return Err("The citation entry is too large.".into());
         }
         if cancel.load(Ordering::Acquire) {
             return Err("Citation import cancelled.".into());
         }
-        let entry = citation_import::parse_entry(&source)?;
+        let entry = citation_import::parse_entry(&bibtex)?;
         let parsed = citation_import::Identifier::parse(identifier)?;
         // Validate the actual parsed DOI field, never inject UI state.
         if entry.doi().as_deref() != Some("10.5555/tiptoptyp-desktop-test") {
             return Err("The native-test citation fixture has the wrong DOI.".into());
         }
-        return Ok(Citation {
-            identifier: parsed,
-            key: entry.key,
-            bibtex: entry.bibtex,
+        return Ok(LookupResult {
+            citation: citation_import::Citation {
+                identifier: parsed,
+                key: entry.key,
+                bibtex: entry.bibtex,
+            },
+            provider: match source {
+                Source::Automatic => "DOI registry",
+                Source::Publisher => "Publisher BibTeX",
+                Source::ZbMath => "zbMATH BibTeX",
+            },
         });
     }
-    citation_import::lookup(identifier, cancel)
+    citation_import::lookup(identifier, source, cancel)
 }
 
 // Canonical alias checks belong to the job, never the frame path.
@@ -363,6 +421,7 @@ impl EditorApp {
             .into_owned();
         self.citation = Some(Dialog {
             query: String::new(),
+            source: Source::Automatic,
             destination,
             key: String::new(),
             bibtex: String::new(),
@@ -552,6 +611,18 @@ impl EditorApp {
                 let dirty = self.dirty_bibliographies();
                 self.citation.as_mut().unwrap().import(context, dirty);
             }
+            Some(Action::Copy) => {
+                let dialog = self.citation.as_mut().unwrap();
+                if matches!(dialog.phase, Phase::Review { .. }) {
+                    match citation_import::rekey(&dialog.bibtex, &dialog.key) {
+                        Ok(entry) => {
+                            context.copy_text(entry);
+                            self.report_action(NoticeKind::Success, "Copied BibTeX entry");
+                        }
+                        Err(error) => dialog.error = Some(error),
+                    }
+                }
+            }
             Some(Action::Back) => {
                 let dialog = self.citation.as_mut().unwrap();
                 dialog.phase = Phase::Query;
@@ -606,7 +677,8 @@ impl EditorApp {
                 "query_fingerprint":null,"destination_fingerprint":null,"key_fingerprint":null,
                 "bibtex_fingerprint":null,"insert":false,"added":null,"error":null});
         };
-        serde_json::json!({"visible":true,"busy":dialog.busy(),"phase":dialog.phase(),"review":dialog.snapshot().is_some(),
+        serde_json::json!({"visible":true,"busy":dialog.busy(),"phase":dialog.phase(),"review":dialog.provider().is_some(),
+            "source":dialog.source.label(),"provider":dialog.provider(),
             "completed":dialog.completed().is_some(),"query_fingerprint":crate::desktop_test::fingerprint(&dialog.query),
             "destination_fingerprint":crate::desktop_test::fingerprint(&dialog.destination),
             "key_fingerprint":crate::desktop_test::fingerprint(&dialog.key),
@@ -633,7 +705,8 @@ fn show(ui: &mut egui::Ui, dialog: &mut Dialog) -> Option<Action> {
     });
     ui.separator();
     let busy = dialog.busy();
-    let review = dialog.snapshot().is_some();
+    let provider = dialog.provider();
+    let review = provider.is_some();
     let complete = dialog.completed().is_some();
     let bounds = ui.available_rect_before_wrap();
     let footer_height = ui.spacing().interact_size.y * 2.0 + ui.spacing().item_spacing.y;
@@ -651,12 +724,14 @@ fn show(ui: &mut egui::Ui, dialog: &mut Dialog) -> Option<Action> {
                 .show(ui, |ui| {
                     ui.add_enabled_ui(!busy && !complete, |ui| {
                         if !review {
-                            let label = ui.label("DOI or arXiv ID / URL");
+                            let label = ui.label("DOI, article URL, or arXiv ID");
                             let response = ui.add(
                                 egui::TextEdit::singleline(&mut dialog.query)
                                     .id_salt("citation-query")
                                     .desired_width(f32::INFINITY)
-                                    .hint_text("10.1000/example · arXiv:2401.01234"),
+                                    .hint_text(
+                                        "Accepts publisher, zbMATH, arXiv, and Hexagon Math links",
+                                    ),
                             );
                             let response = response.labelled_by(label.id);
                             observe("query", &response);
@@ -669,6 +744,29 @@ fn show(ui: &mut egui::Ui, dialog: &mut Dialog) -> Option<Action> {
                             {
                                 action = Some(Action::Lookup);
                             }
+                            ui.horizontal(|ui| {
+                                let label = ui.label("Citation source");
+                                let source = egui::ComboBox::from_id_salt("citation-source")
+                                    .selected_text(dialog.source.label())
+                                    .show_ui(ui, |ui| {
+                                        for source in Source::ALL {
+                                            let choice = ui.selectable_value(
+                                                &mut dialog.source,
+                                                source,
+                                                source.label(),
+                                            );
+                                            observe(
+                                                match source {
+                                                    Source::Automatic => "source_automatic",
+                                                    Source::Publisher => "source_publisher",
+                                                    Source::ZbMath => "source_zbmath",
+                                                },
+                                                &choice,
+                                            );
+                                        }
+                                    });
+                                observe("source", &source.response.labelled_by(label.id));
+                            });
                             ui.label("Bibliography");
                             ui.horizontal(|ui| {
                                 let width = (ui.available_width() - 76.0).max(1.0);
@@ -691,17 +789,16 @@ fn show(ui: &mut egui::Ui, dialog: &mut Dialog) -> Option<Action> {
                                     action = Some(Action::Pick);
                                 }
                             });
-                        } else {
-                            ui.weak(format!(
-                                "{} · {}",
-                                dialog.query,
-                                if dialog.snapshot().is_some_and(|snapshot| snapshot.exists) {
-                                    "Append to bibliography"
+                        } else if let Some(provider) = provider {
+                            ui.label(provider);
+                            if let Some(snapshot) = dialog.snapshot() {
+                                let operation = if snapshot.exists {
+                                    "Append to"
                                 } else {
-                                    "Create bibliography"
-                                }
-                            ));
-                            ui.weak(&dialog.destination);
+                                    "Create"
+                                };
+                                ui.weak(format!("{operation} {}", snapshot.path.display()));
+                            }
                             ui.horizontal(|ui| {
                                 let label = ui.label("Citation key");
                                 let response = ui.add(
@@ -784,14 +881,21 @@ fn show(ui: &mut egui::Ui, dialog: &mut Dialog) -> Option<Action> {
                         if back.clicked() {
                             action = Some(Action::Back);
                         }
+                        let copy = ui.add_enabled(!busy, egui::Button::new("Copy BibTeX"));
+                        observe("copy", &copy);
+                        if copy.clicked() {
+                            action = Some(Action::Copy);
+                        }
                     }
                     let button = ui
                         .push_id(if review { "import" } else { "lookup" }, |ui| {
                             ui.add_enabled(
                                 !busy
-                                    && (review
-                                        || (!dialog.query.trim().is_empty()
-                                            && !dialog.destination.trim().is_empty())),
+                                    && if review {
+                                        dialog.snapshot().is_some()
+                                    } else {
+                                        !dialog.query.trim().is_empty()
+                                    },
                                 egui::Button::new(if review { "Import" } else { "Find citation" }),
                             )
                         })
@@ -823,7 +927,7 @@ mod tests {
     };
 
     fn fixture() -> Dialog {
-        Dialog { query: "10.5555/tiptoptyp-desktop-test".into(), destination: "/tmp/references.bib".into(),
+        Dialog { query: "10.5555/tiptoptyp-desktop-test".into(), source: Source::Automatic, destination: "/tmp/references.bib".into(),
             key: "Fixture2026".into(), bibtex: "@article{Fixture2026, title={A reviewed title}, doi={10.5555/tiptoptyp-desktop-test}}".into(),
             phase: Phase::Query, target: None, insert: false, error: None,
             focus: true, edit_events: Vec::new() }
@@ -835,6 +939,7 @@ mod tests {
         });
         dialog.phase = Phase::Imported {
             snapshot,
+            provider: "Publisher BibTeX",
             key: key.into(),
             added,
         };
@@ -887,7 +992,7 @@ mod tests {
     }
 
     #[test]
-    fn lookup_requires_a_query_and_destination_and_enter_submits_the_field() {
+    fn lookup_requires_a_query_and_enter_submits_even_without_a_bibliography() {
         let mut dialog = fixture();
         dialog.query.clear();
         let mut harness = harness(dialog);
@@ -898,17 +1003,23 @@ mod tests {
                 .accesskit_node()
                 .is_disabled()
         );
-        harness.get_by_label("DOI or arXiv ID / URL").focus();
-        harness.step();
-        assert!(harness.get_by_label("DOI or arXiv ID / URL").is_focused());
         harness
-            .get_by_label("DOI or arXiv ID / URL")
+            .get_by_label("DOI, article URL, or arXiv ID")
+            .focus();
+        harness.step();
+        assert!(
+            harness
+                .get_by_label("DOI, article URL, or arXiv ID")
+                .is_focused()
+        );
+        harness
+            .get_by_label("DOI, article URL, or arXiv ID")
             .type_text("10.1111/old-query");
         harness.run();
         harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
         harness.step();
         harness
-            .get_by_label("DOI or arXiv ID / URL")
+            .get_by_label("DOI, article URL, or arXiv ID")
             .type_text("10.5555/tiptoptyp-desktop-test");
         harness.run();
         assert_eq!(harness.state().0.query, "10.5555/tiptoptyp-desktop-test");
@@ -918,28 +1029,49 @@ mod tests {
                 .accesskit_node()
                 .is_disabled()
         );
-        assert!(harness.get_by_label("DOI or arXiv ID / URL").is_focused());
+        assert!(
+            harness
+                .get_by_label("DOI, article URL, or arXiv ID")
+                .is_focused()
+        );
+        harness.state_mut().0.destination.clear();
         harness.state_mut().1 = None;
         harness.key_press(egui::Key::Enter);
         harness.step();
         assert_eq!(harness.state().1, Some(Action::Lookup));
-        harness.state_mut().0.destination.clear();
+    }
+
+    #[test]
+    fn review_without_a_bibliography_can_copy_but_cannot_import() {
+        let mut dialog = fixture();
+        dialog.destination.clear();
+        dialog.phase = Phase::Review {
+            snapshot: None,
+            provider: "zbMATH BibTeX",
+        };
+        let mut harness = harness(dialog);
         harness.run();
         assert!(
             harness
-                .get_by_label("Find citation")
+                .get_by_label("Import")
                 .accesskit_node()
                 .is_disabled()
         );
+        harness.get_by_label("Copy BibTeX").click();
+        harness.run();
+        assert_eq!(harness.state().1, Some(Action::Copy));
     }
 
     #[test]
     fn reviewed_key_and_source_are_editable_while_footer_remains_visible() {
         let directory = tempfile::tempdir().unwrap();
         let mut dialog = fixture();
-        dialog.phase = Phase::Review(Arc::new(
-            BibliographySnapshot::read(&directory.path().join("references.bib")).unwrap(),
-        ));
+        dialog.phase = Phase::Review {
+            snapshot: Some(Arc::new(
+                BibliographySnapshot::read(&directory.path().join("references.bib")).unwrap(),
+            )),
+            provider: "Publisher BibTeX",
+        };
         let mut harness = harness(dialog);
         harness.run();
         harness.get_by_label("Citation key").focus();
@@ -1292,10 +1424,13 @@ mod tests {
                 });
                 dialog.insert = true;
                 if scene != "citation-lookup" {
-                    dialog.phase = Phase::Review(Arc::new(
-                        BibliographySnapshot::read(&directory.path().join("references.bib"))
-                            .unwrap(),
-                    ));
+                    dialog.phase = Phase::Review {
+                        snapshot: Some(Arc::new(
+                            BibliographySnapshot::read(&directory.path().join("references.bib"))
+                                .unwrap(),
+                        )),
+                        provider: "Publisher BibTeX",
+                    };
                 }
                 if scene == "citation-success" {
                     complete_fixture(&mut dialog, "Fixture2026", true);

@@ -52,11 +52,13 @@ fn identifiers_accept_official_urls_encoded_punctuation_and_both_arxiv_schemes()
 }
 
 #[test]
-fn identifiers_reject_arbitrary_urls_credentials_queries_and_invalid_months() {
+fn identifiers_reject_private_urls_credentials_doi_queries_and_invalid_months() {
     for input in [
         "",
         "https://localhost/10.1000/x",
-        "https://doi.org.evil/10.1000/x",
+        "https://127.0.0.1/10.1000/x",
+        "https://[::1]/10.1000/x",
+        "https://papers.internal/10.1000/x",
         "file:///tmp/x",
         "https://u@doi.org/10.1000/x",
         "https://doi.org:8080/10.1000/x",
@@ -73,6 +75,38 @@ fn identifiers_reject_arbitrary_urls_credentials_queries_and_invalid_months() {
         "https://doi.org/10.1000/%Q1",
     ] {
         assert!(Identifier::parse(input).is_err(), "accepted {input}");
+    }
+}
+
+#[test]
+fn identifiers_accept_publication_hexagon_and_zbmath_links() {
+    assert_eq!(
+        Identifier::parse("https://journals.example/papers/123?latest=true#abstract").unwrap(),
+        Identifier::PublicationUrl("https://journals.example/papers/123?latest=true".into())
+    );
+    for input in [
+        "hexagon:2611.01238v2",
+        "https://hexagonmath.org/2611.01238v2",
+        "https://hexagonmath.org/pdf/2611.01238v2#page=3",
+    ] {
+        assert_eq!(
+            Identifier::parse(input).unwrap(),
+            Identifier::PublicationUrl("https://hexagonmath.org/2611.01238v2".into())
+        );
+    }
+    assert_eq!(
+        Identifier::parse("https://zbmath.org/6383667").unwrap(),
+        Identifier::ZbMath("6383667".into())
+    );
+    for input in [
+        "zbl:1234.12345",
+        "https://zbmath.org/?q=an%3A1234.12345",
+        "https://zbmath.org/document/1234.12345",
+    ] {
+        assert_eq!(
+            Identifier::parse(input).unwrap(),
+            Identifier::ZbMath("1234.12345".into())
+        );
     }
 }
 
@@ -238,7 +272,9 @@ fn invalid_bibliographies_nonbib_paths_symlinks_and_cancellation_have_no_side_ef
     let snapshot = BibliographySnapshot::read(&path).unwrap();
     assert!(snapshot.import(FIRST, &AtomicBool::new(true)).is_err());
     assert!(!path.exists());
-    assert!(lookup("10.1000/first", &AtomicBool::new(true)).is_err());
+    for source in Source::ALL {
+        assert!(lookup("10.1000/first", source, &AtomicBool::new(true)).is_err());
+    }
     #[cfg(unix)]
     {
         let target = directory.path().join("target.bib");

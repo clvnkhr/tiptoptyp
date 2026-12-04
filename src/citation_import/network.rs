@@ -1,32 +1,49 @@
-use super::{Citation, Identifier, MAX_ENTRY_BYTES, bibtex, check_cancel};
+use super::{
+    Citation, Identifier, MAX_ENTRY_BYTES, bibtex, check_cancel, identifier::public_web_url,
+};
 use std::{
     collections::BTreeMap,
     io::Read,
+    net::IpAddr,
     sync::atomic::AtomicBool,
     time::{Duration, Instant},
+};
+use ureq::unversioned::{
+    resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver},
+    transport::{DefaultConnector, NextTimeout},
 };
 
 const RESPONSE_LIMIT: usize = 512 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// Call only from a worker after the user explicitly requests a lookup.
-pub(crate) fn lookup(query: &str, cancel: &AtomicBool) -> Result<Citation, String> {
-    let identifier = Identifier::parse(query)?;
+/// Existing DOI registration-agency content negotiation and arXiv Atom lookup.
+pub(super) fn lookup_registry(
+    identifier: &Identifier,
+    cancel: &AtomicBool,
+) -> Result<Citation, String> {
     check_cancel(cancel)?;
-    let (url, accept) = request(&identifier);
-    let body = fetch(url, accept, cancel)?;
+    let (url, accept) = match identifier {
+        Identifier::Doi(_) | Identifier::Arxiv(_) => request(identifier),
+        _ => return Err("This lookup requires a DOI or arXiv identifier.".into()),
+    };
+    let body = fetch_official(url, accept, allowed_url, cancel)?;
     check_cancel(cancel)?;
-    let bibtex = match &identifier {
+    let bibtex = match identifier {
         Identifier::Doi(doi) => {
             let entry = bibtex::parse_entry(body.trim())?;
             if entry.doi().as_deref() != Some(doi) {
-                return Err("The DOI service returned a different or missing DOI. No citation was imported.".into());
+                return Err("The DOI service returned a different or missing DOI.".into());
             }
             entry.bibtex
         }
         Identifier::Arxiv(id) => arxiv_bibtex(&body, id)?,
+        _ => unreachable!("lookup_registry only sends DOI or arXiv requests"),
     };
-    let entry = bibtex::parse_entry(&bibtex)?;
+    citation(identifier.clone(), &bibtex)
+}
+
+pub(super) fn citation(identifier: Identifier, source: &str) -> Result<Citation, String> {
+    let entry = bibtex::parse_entry(source.trim())?;
     Ok(Citation {
         identifier,
         key: entry.key,
@@ -34,13 +51,15 @@ pub(crate) fn lookup(query: &str, cancel: &AtomicBool) -> Result<Citation, Strin
     })
 }
 
+pub(super) fn doi_url(doi: &str) -> url::Url {
+    let mut url = url::Url::parse("https://doi.org/").unwrap();
+    url.path_segments_mut().unwrap().extend(doi.split('/'));
+    url
+}
+
 fn request(identifier: &Identifier) -> (url::Url, &'static str) {
     match identifier {
-        Identifier::Doi(doi) => {
-            let mut url = url::Url::parse("https://doi.org/").unwrap();
-            url.path_segments_mut().unwrap().extend(doi.split('/'));
-            (url, "application/x-bibtex")
-        }
+        Identifier::Doi(doi) => (doi_url(doi), "application/x-bibtex"),
         Identifier::Arxiv(id) => {
             let mut url = url::Url::parse("https://export.arxiv.org/api/query").unwrap();
             url.query_pairs_mut()
@@ -48,15 +67,12 @@ fn request(identifier: &Identifier) -> (url::Url, &'static str) {
                 .append_pair("max_results", "1");
             (url, "application/atom+xml")
         }
+        _ => unreachable!("request only handles DOI and arXiv"),
     }
 }
 
 fn allowed_url(url: &url::Url) -> bool {
-    url.scheme() == "https"
-        && url.username().is_empty()
-        && url.password().is_none()
-        && url.port().is_none()
-        && url.fragment().is_none()
+    public_web_url(url)
         && matches!(
             url.host_str(),
             Some(
@@ -73,64 +89,128 @@ fn allowed_url(url: &url::Url) -> bool {
         )
 }
 
-fn fetch(mut url: url::Url, accept: &str, cancel: &AtomicBool) -> Result<String, String> {
-    let deadline = Instant::now() + REQUEST_TIMEOUT;
-    for _ in 0..=4 {
-        check_cancel(cancel)?;
-        if !allowed_url(&url) {
-            return Err(
-                "The citation service redirected outside the supported metadata services.".into(),
-            );
+pub(super) fn fetch_official(
+    url: url::Url,
+    accept: &str,
+    allowed: fn(&url::Url) -> bool,
+    cancel: &AtomicBool,
+) -> Result<String, String> {
+    LookupHttp::new(cancel)
+        .fetch(url, accept, allowed, RESPONSE_LIMIT)?
+        .into_body()
+}
+
+#[derive(Debug)]
+pub(super) struct LookupHttp<'a> {
+    cancel: &'a AtomicBool,
+    deadline: Instant,
+}
+
+pub(super) struct HttpResponse {
+    pub(super) url: url::Url,
+    pub(super) status: u16,
+    pub(super) body: String,
+    pub(super) links: Vec<String>,
+}
+
+impl HttpResponse {
+    pub(super) fn into_body(self) -> Result<String, String> {
+        match self.status {
+            200 => Ok(self.body),
+            404 => Err("No citation was found for that identifier.".into()),
+            429 => Err("The citation service is busy. Wait a moment and try again.".into()),
+            status => Err(format!("The citation service returned HTTP {status}.")),
         }
-        let remaining = deadline
-            .checked_duration_since(Instant::now())
-            .ok_or("Citation lookup timed out.")?;
-        let config = ureq::Agent::config_builder()
-            .timeout_global(Some(remaining))
-            .timeout_connect(Some(remaining.min(Duration::from_secs(5))))
-            .timeout_recv_body(Some(remaining.min(Duration::from_secs(3))))
-            .max_redirects(0)
-            .max_redirects_will_error(false)
-            .http_status_as_error(false)
-            .build();
-        let agent = ureq::Agent::new_with_config(config);
-        let response = agent.get(url.as_str()).header("Accept", accept)
-            .header("User-Agent", "tiptoptyp citation import (https://github.com/calvinkhor/mytypst)")
-            .call().map_err(|_| "The citation service could not be reached. Check your connection and try again.")?;
-        check_cancel(cancel)?;
-        let status = response.status().as_u16();
-        if matches!(status, 301 | 302 | 303 | 307 | 308) {
-            let location = response
+    }
+}
+
+impl<'a> LookupHttp<'a> {
+    pub(super) fn new(cancel: &'a AtomicBool) -> Self {
+        Self {
+            cancel,
+            deadline: Instant::now() + REQUEST_TIMEOUT,
+        }
+    }
+
+    pub(super) fn fetch(
+        &self,
+        mut url: url::Url,
+        accept: &str,
+        allowed: impl Fn(&url::Url) -> bool,
+        limit: usize,
+    ) -> Result<HttpResponse, String> {
+        for _ in 0..=4 {
+            check_cancel(self.cancel)?;
+            if !public_web_url(&url) || !allowed(&url) {
+                return Err(
+                    "The citation service redirected outside the supported public sites.".into(),
+                );
+            }
+            let remaining = self
+                .deadline
+                .checked_duration_since(Instant::now())
+                .ok_or("Citation lookup timed out.")?;
+            let config = ureq::Agent::config_builder()
+                .timeout_global(Some(remaining.min(Duration::from_secs(8))))
+                .timeout_connect(Some(remaining.min(Duration::from_secs(5))))
+                .timeout_recv_body(Some(remaining.min(Duration::from_secs(4))))
+                .proxy(None)
+                .max_redirects(0)
+                .max_redirects_will_error(false)
+                .http_status_as_error(false)
+                .build();
+            // Filter the resolver's actual connection candidates. Checking the
+            // hostname or doing a separate DNS lookup would allow DNS rebinding.
+            let agent =
+                ureq::Agent::with_parts(config, DefaultConnector::default(), PublicResolver);
+            let response = agent
+                .get(url.as_str())
+                .header("Accept", accept)
+                .header("User-Agent", "tiptoptyp citation import (https://github.com/calvinkhor/mytypst)")
+                .call()
+                .map_err(|_| "The citation service could not be reached. Check your connection and try again.")?;
+            check_cancel(self.cancel)?;
+            let status = response.status().as_u16();
+            if matches!(status, 301 | 302 | 303 | 307 | 308) {
+                let location = response
+                    .headers()
+                    .get("location")
+                    .and_then(|value| value.to_str().ok())
+                    .ok_or("The citation service returned an invalid redirect.")?;
+                url = url
+                    .join(location)
+                    .map_err(|_| "The citation service returned an invalid redirect.")?;
+                url.set_fragment(None);
+                continue;
+            }
+            let links = response
                 .headers()
-                .get("location")
-                .and_then(|value| value.to_str().ok())
-                .ok_or("The citation service returned an invalid redirect.")?;
-            url = url
-                .join(location)
-                .map_err(|_| "The citation service returned an invalid redirect.")?;
-            continue;
+                .get_all("link")
+                .iter()
+                .filter_map(|value| value.to_str().ok().map(str::to_owned))
+                .collect();
+            let body = if status == 200 {
+                self.read_body(response.into_body(), limit)?
+            } else {
+                String::new()
+            };
+            return Ok(HttpResponse {
+                url,
+                status,
+                body,
+                links,
+            });
         }
-        if status == 404 {
-            return Err("No citation was found for that identifier.".into());
-        }
-        if status == 429 {
-            return Err("The citation service is busy. Wait a moment and try again.".into());
-        }
-        if status != 200 {
-            return Err(format!(
-                "The citation service returned HTTP {status}. Try again later."
-            ));
-        }
-        let mut reader = response
-            .into_body()
-            .into_with_config()
-            .limit((RESPONSE_LIMIT + 1) as u64)
-            .reader();
+        Err("The citation service returned too many redirects.".into())
+    }
+
+    fn read_body(&self, body: ureq::Body, limit: usize) -> Result<String, String> {
+        let mut reader = body.into_with_config().limit((limit + 1) as u64).reader();
         let mut bytes = Vec::new();
         let mut chunk = [0; 8192];
         loop {
-            check_cancel(cancel)?;
-            if Instant::now() >= deadline {
+            check_cancel(self.cancel)?;
+            if Instant::now() >= self.deadline {
                 return Err("Citation lookup timed out.".into());
             }
             let count = reader
@@ -139,15 +219,64 @@ fn fetch(mut url: url::Url, accept: &str, cancel: &AtomicBool) -> Result<String,
             if count == 0 {
                 break;
             }
-            if bytes.len() + count > RESPONSE_LIMIT {
-                return Err("The citation response exceeds the 512 KiB limit.".into());
+            if bytes.len() + count > limit {
+                return Err("The citation response exceeds the size limit.".into());
             }
             bytes.extend_from_slice(&chunk[..count]);
         }
-        return String::from_utf8(bytes)
-            .map_err(|_| "The citation service returned text that is not UTF-8.".into());
+        String::from_utf8(bytes)
+            .map_err(|_| "The citation service returned text that is not UTF-8.".into())
     }
-    Err("The citation service returned too many redirects.".into())
+}
+
+#[derive(Debug)]
+struct PublicResolver;
+
+impl Resolver for PublicResolver {
+    fn resolve(
+        &self,
+        uri: &ureq::http::Uri,
+        config: &ureq::config::Config,
+        timeout: NextTimeout,
+    ) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        let resolved = DefaultResolver::default().resolve(uri, config, timeout)?;
+        let mut result = self.empty();
+        for address in &resolved {
+            if public_ip(address.ip()) {
+                result.push(*address);
+            }
+        }
+        if result.is_empty() {
+            Err(ureq::Error::HostNotFound)
+        } else {
+            Ok(result)
+        }
+    }
+}
+
+fn public_ip(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(address) => !matches!(
+            address.octets(),
+            [0 | 10 | 127 | 224..=255, ..]
+                | [100, 64..=127, ..]
+                | [169, 254, ..]
+                | [172, 16..=31, ..]
+                | [192, 0, 0 | 2, _]
+                | [192, 88, 99, _]
+                | [192, 168, ..]
+                | [198, 18 | 19, ..]
+                | [198, 51, 100, _]
+                | [203, 0, 113, _]
+        ),
+        IpAddr::V6(address) => {
+            matches!(address.segments()[0], 0x2000..=0x3fff)
+                && !matches!(
+                    address.segments(),
+                    [0x2001, 0..=0x1ff | 0xdb8, ..] | [0x2002 | 0x3fff, ..]
+                )
+        }
+    }
 }
 
 fn arxiv_bibtex(source: &str, requested: &str) -> Result<String, String> {
@@ -390,6 +519,32 @@ fn xml_text(source: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn connection_candidates_exclude_private_and_embedded_addresses() {
+        for address in [
+            "0.0.0.0",
+            "127.1.1.1",
+            "10.1.2.3",
+            "172.16.0.1",
+            "192.168.0.1",
+            "169.254.169.254",
+            "100.64.0.1",
+            "198.18.1.2",
+            "192.0.2.1",
+            "::1",
+            "::ffff:127.0.0.1",
+            "fc00::1",
+            "fe80::1",
+            "2001:db8::1",
+            "2002:7f00:1::1",
+        ] {
+            assert!(!public_ip(address.parse().unwrap()), "{address}");
+        }
+        for address in ["1.1.1.1", "8.8.8.8", "2606:4700:4700::1111"] {
+            assert!(public_ip(address.parse().unwrap()), "{address}");
+        }
+    }
+
     #[test]
     fn requests_are_encoded_and_redirects_cannot_reach_other_hosts() {
         let (url, accept) = request(&Identifier::parse("10.1000/a?b#c").unwrap());
