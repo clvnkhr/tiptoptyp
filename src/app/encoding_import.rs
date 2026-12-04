@@ -39,7 +39,7 @@ impl EditorApp {
             appearance,
             &context.style_of(appearance),
             |ui, input| {
-                close |= input.close_requested || input.escape_pressed;
+                close |= input.close_requested || input.cancel_pressed;
                 match show_import(ui, dialog, &self.settings) {
                     Some(ImportAction::Open) => import = true,
                     Some(ImportAction::Cancel) => close = true,

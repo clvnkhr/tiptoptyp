@@ -21,7 +21,7 @@ use std::{
     time::Duration,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum Rule {
     ReferenceTies,
@@ -95,7 +95,7 @@ impl Rule {
             Self::DeprecatedSuppressions => "deprecated-suppressions",
         }
     }
-    pub(crate) fn label(self) -> &'static str {
+    pub(crate) const fn label(self) -> &'static str {
         match self {
             Self::ReferenceTies => "Non-breaking spaces before references",
             Self::CitationTies => "Non-breaking spaces before bracketed citations",

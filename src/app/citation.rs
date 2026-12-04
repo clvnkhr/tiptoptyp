@@ -6,6 +6,18 @@ use crate::citation_import::{
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(super) const SALT: &str = "tiptoptyp-citation-import";
+const QUERY_FIELD: &str = "citation-query";
+const DESTINATION_FIELD: &str = "citation-path";
+const KEY_FIELD: &str = "citation-key";
+const BIBTEX_FIELD: &str = "citation-bibtex";
+const TEXT_INPUT: egui::EventFilter = egui::EventFilter {
+    tab: false,
+    horizontal_arrows: true,
+    vertical_arrows: true,
+    // Let the dialog decide whether Escape belongs to composition or Cancel.
+    escape: true,
+};
+
 #[derive(Clone)]
 struct Target {
     key: DocumentKey,
@@ -44,6 +56,7 @@ pub(super) struct Dialog {
     insert: bool,
     error: Option<String>,
     focus: bool,
+    composing: Option<egui::Id>,
     pub(super) edit_events: Vec<egui::Event>,
 }
 #[derive(Default)]
@@ -144,6 +157,90 @@ impl Dialog {
             None
         }
     }
+
+    fn primary_action(&self) -> Option<Action> {
+        match self.phase {
+            Phase::Query if !self.query.trim().is_empty() => Some(Action::Submit),
+            Phase::Review {
+                snapshot: Some(_), ..
+            } => Some(Action::Import),
+            Phase::Imported { .. } => Some(Action::Close),
+            _ => None,
+        }
+    }
+
+    fn can_go_back(&self) -> bool {
+        matches!(
+            self.phase,
+            Phase::Searching(_)
+                | Phase::Results(_)
+                | Phase::LookingUp { .. }
+                | Phase::Review { .. }
+        )
+    }
+
+    fn focused_field(&self, context: &egui::Context) -> Option<egui::Id> {
+        let text_fields = match self.phase {
+            Phase::Query => [QUERY_FIELD, DESTINATION_FIELD],
+            Phase::Review { .. } => [KEY_FIELD, BIBTEX_FIELD],
+            _ => return None,
+        };
+        let focused = context.memory(|memory| memory.focused())?;
+        text_fields
+            .into_iter()
+            .any(|field| viewport_scoped_id(context, field) == focused)
+            .then_some(focused)
+    }
+
+    fn keyboard_action(
+        &mut self,
+        context: &egui::Context,
+        shortcuts: &ShortcutBindings,
+    ) -> Option<Action> {
+        let field = self.focused_field(context);
+        let primary = if matches!(self.phase, Phase::Query) {
+            // The input batch may contain new query text before Enter. Check
+            // the final query after the text widget has handled those edits.
+            Some(Action::Submit)
+        } else {
+            self.primary_action()
+        };
+        let can_go_back = field.is_none() && self.can_go_back();
+        context.input_mut(|input| {
+            self.composing = self.composing.filter(|owner| field == Some(*owner));
+            let mut composing = self.composing.is_some();
+            if let Some(field) = field {
+                for event in &input.events {
+                    match event {
+                        egui::Event::Ime(egui::ImeEvent::Preedit { text, .. }) => {
+                            self.composing = (!text.is_empty()).then_some(field);
+                            composing |= self.composing.is_some();
+                        }
+                        egui::Event::Ime(egui::ImeEvent::Commit(_)) => {
+                            self.composing = None;
+                            composing = true;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            if !input.focused || composing {
+                return None;
+            }
+            match crate::shortcuts::consume_dialog_action(input, shortcuts, |action| match action {
+                ShortcutAction::AcceptDialog => primary.is_some(),
+                ShortcutAction::CancelDialog => true,
+                ShortcutAction::BackDialog => can_go_back,
+                _ => false,
+            }) {
+                Some(ShortcutAction::AcceptDialog) => primary,
+                Some(ShortcutAction::CancelDialog) => Some(Action::Close),
+                Some(ShortcutAction::BackDialog) => Some(Action::Back),
+                _ => None,
+            }
+        })
+    }
+
     fn submit(&mut self, context: &egui::Context, dirty: Vec<PathBuf>) {
         if !matches!(self.phase, Phase::Query) || self.query.trim().is_empty() {
             return;
@@ -629,6 +726,7 @@ impl EditorApp {
             target,
             error: None,
             focus: true,
+            composing: None,
             edit_events: Vec::new(),
         });
         self.formatting.cancel();
@@ -763,7 +861,6 @@ impl EditorApp {
             |ui, input| {
                 handle_window_management_shortcuts(ui.ctx(), ui.ctx().viewport_id(), &shortcuts);
                 if input.close_requested
-                    || input.escape_pressed
                     || [ShortcutAction::CloseTab, ShortcutAction::CloseWindow]
                         .into_iter()
                         .any(|action| {
@@ -788,7 +885,7 @@ impl EditorApp {
                         theme::dialog_card_frame(&style).show(ui, |ui| {
                             ui.set_width((owner.width() - 48.0).clamp(1.0, 700.0));
                             ui.set_height((owner.height() - 48.0).clamp(1.0, 430.0));
-                            if let Some(clicked) = show(ui, dialog)
+                            if let Some(clicked) = show(ui, dialog, &shortcuts)
                                 && action != Some(Action::Close)
                             {
                                 action = Some(clicked);
@@ -1011,8 +1108,9 @@ fn show_papers(ui: &mut egui::Ui, papers: &[SearchHit]) -> Option<Action> {
     action
 }
 
-fn show(ui: &mut egui::Ui, dialog: &mut Dialog) -> Option<Action> {
+fn show(ui: &mut egui::Ui, dialog: &mut Dialog, shortcuts: &ShortcutBindings) -> Option<Action> {
     theme::apply_compact_tool_spacing(ui);
+    let keyboard = dialog.keyboard_action(ui.ctx(), shortcuts);
     let mut action = None;
     ui.horizontal(|ui| {
         ui.strong("Import Citation");
@@ -1077,7 +1175,9 @@ fn show(ui: &mut egui::Ui, dialog: &mut Dialog) -> Option<Action> {
                             let label = ui.label("Title, author, keywords, DOI, or paper link");
                             let response = ui.add(
                                 egui::TextEdit::singleline(&mut dialog.query)
-                                    .id_salt("citation-query")
+                                    .id(viewport_scoped_id(ui.ctx(), QUERY_FIELD))
+                                    .event_filter(TEXT_INPUT)
+                                    .return_key(None)
                                     .desired_width(f32::INFINITY),
                             );
                             let response = response.labelled_by(label.id);
@@ -1086,18 +1186,14 @@ fn show(ui: &mut egui::Ui, dialog: &mut Dialog) -> Option<Action> {
                                 response.request_focus();
                                 dialog.focus = false;
                             }
-                            if response.lost_focus()
-                                && ui.input(|input| input.key_pressed(egui::Key::Enter))
-                            {
-                                action = Some(Action::Submit);
-                            }
                             show_source(ui, &mut dialog.source);
                             ui.label("Bibliography");
                             ui.horizontal(|ui| {
                                 let width = (ui.available_width() - 76.0).max(1.0);
                                 let field = ui.add(
                                     egui::TextEdit::singleline(&mut dialog.destination)
-                                        .id_salt("citation-path")
+                                        .id(viewport_scoped_id(ui.ctx(), DESTINATION_FIELD))
+                                        .event_filter(TEXT_INPUT)
                                         .desired_width(width),
                                 );
                                 field.widget_info(|| {
@@ -1128,7 +1224,8 @@ fn show(ui: &mut egui::Ui, dialog: &mut Dialog) -> Option<Action> {
                                 let label = ui.label("Citation key");
                                 let response = ui.add(
                                     egui::TextEdit::singleline(&mut dialog.key)
-                                        .id_salt("citation-key")
+                                        .id(viewport_scoped_id(ui.ctx(), KEY_FIELD))
+                                        .event_filter(TEXT_INPUT)
                                         .desired_width(240.0),
                                 );
                                 let response = response.labelled_by(label.id);
@@ -1136,7 +1233,8 @@ fn show(ui: &mut egui::Ui, dialog: &mut Dialog) -> Option<Action> {
                             });
                             let field = ui.add(
                                 egui::TextEdit::multiline(&mut dialog.bibtex)
-                                    .id_salt("citation-bibtex")
+                                    .id(viewport_scoped_id(ui.ctx(), BIBTEX_FIELD))
+                                    .event_filter(TEXT_INPUT)
                                     .code_editor()
                                     .desired_width(f32::INFINITY)
                                     .desired_rows(9),
@@ -1197,7 +1295,7 @@ fn show(ui: &mut egui::Ui, dialog: &mut Dialog) -> Option<Action> {
                         let back = ui
                             .push_id("back", |ui| {
                                 let label = if can_cancel { "Cancel" } else { "Back" };
-                                ui.add_enabled(!busy || can_cancel, egui::Button::new(label))
+                                ui.add_enabled(dialog.can_go_back(), egui::Button::new(label))
                             })
                             .inner;
                         observe("back", &back);
@@ -1220,15 +1318,11 @@ fn show(ui: &mut egui::Ui, dialog: &mut Dialog) -> Option<Action> {
                         }
                     }
                     if papers.is_none() {
+                        let primary = dialog.primary_action();
                         let button = ui
                             .push_id(if review { "import" } else { "lookup" }, |ui| {
                                 ui.add_enabled(
-                                    !busy
-                                        && if review {
-                                            dialog.snapshot().is_some()
-                                        } else {
-                                            !dialog.query.trim().is_empty()
-                                        },
+                                    primary.is_some(),
                                     egui::Button::new(if review {
                                         "Import"
                                     } else {
@@ -1239,11 +1333,7 @@ fn show(ui: &mut egui::Ui, dialog: &mut Dialog) -> Option<Action> {
                             .inner;
                         observe(if review { "import" } else { "lookup" }, &button);
                         if button.clicked() {
-                            action = Some(if review {
-                                Action::Import
-                            } else {
-                                Action::Submit
-                            });
+                            action = primary;
                         }
                     }
                     if busy {
@@ -1259,7 +1349,11 @@ fn show(ui: &mut egui::Ui, dialog: &mut Dialog) -> Option<Action> {
             });
         },
     );
-    action
+    match (keyboard, action) {
+        (_, Some(Action::Close)) => Some(Action::Close),
+        (Some(Action::Submit), _) => dialog.primary_action().or(action),
+        _ => keyboard.or(action),
+    }
 }
 #[cfg(test)]
 mod tests {
@@ -1270,10 +1364,20 @@ mod tests {
     };
 
     fn fixture() -> Dialog {
-        Dialog { query: "10.5555/tiptoptyp-desktop-test".into(), source: Source::Automatic, destination: "/tmp/references.bib".into(),
-            key: "Fixture2026".into(), bibtex: "@article{Fixture2026, title={A reviewed title}, doi={10.5555/tiptoptyp-desktop-test}}".into(),
-            phase: Phase::Query, target: None, insert: false, error: None,
-            focus: true, edit_events: Vec::new() }
+        Dialog {
+            query: "10.5555/tiptoptyp-desktop-test".into(),
+            source: Source::Automatic,
+            destination: "/tmp/references.bib".into(),
+            key: "Fixture2026".into(),
+            bibtex: "@article{Fixture2026, title={A reviewed title}, doi={10.5555/tiptoptyp-desktop-test}}".into(),
+            phase: Phase::Query,
+            target: None,
+            insert: false,
+            error: None,
+            focus: true,
+            composing: None,
+            edit_events: Vec::new(),
+        }
     }
     fn complete_fixture(dialog: &mut Dialog, key: &str, added: bool) {
         let snapshot = dialog.snapshot().cloned().unwrap_or_else(|| {
@@ -1318,6 +1422,13 @@ mod tests {
     }
 
     fn harness(dialog: Dialog) -> Harness<'static, (Dialog, Option<Action>)> {
+        harness_with_shortcuts(dialog, AppSettings::default().effective_shortcuts())
+    }
+
+    fn harness_with_shortcuts(
+        dialog: Dialog,
+        shortcuts: ShortcutBindings,
+    ) -> Harness<'static, (Dialog, Option<Action>)> {
         let mut fonts_ready = false;
         Harness::builder()
             .with_size(Vec2::new(480.0, 330.0))
@@ -1328,8 +1439,9 @@ mod tests {
                         fonts_ready = true;
                         return;
                     }
+                    let _edits = prepare_child_widget_edit_events(ui.ctx(), &shortcuts, false);
                     // Key press and release are separate frames in egui_kittest.
-                    if let Some(action) = show(ui, &mut state.0) {
+                    if let Some(action) = show(ui, &mut state.0, &shortcuts) {
                         state.1 = Some(action);
                     }
                 },
@@ -1464,11 +1576,19 @@ mod tests {
             provider: "Publisher BibTeX",
             papers: Some(papers.clone()),
         };
-        dialog.back();
-        assert!(matches!(&dialog.phase, Phase::Results(found) if Arc::ptr_eq(found, &papers)));
-        dialog.back();
-        assert!(matches!(dialog.phase, Phase::Query));
-        assert_eq!(dialog.query, "Author title keywords");
+        for _ in 0..2 {
+            harness.state_mut().1 = None;
+            harness.run();
+            harness.key_press(egui::Key::Backspace);
+            harness.step();
+            assert_eq!(harness.state().1, Some(Action::Back));
+            harness.state_mut().0.back();
+            if let Phase::Results(found) = &harness.state().0.phase {
+                assert!(Arc::ptr_eq(found, &papers));
+            }
+        }
+        assert!(matches!(harness.state().0.phase, Phase::Query));
+        assert_eq!(harness.state().0.query, "Author title keywords");
     }
 
     #[test]
@@ -1488,6 +1608,9 @@ mod tests {
                 .accesskit_node()
                 .is_disabled()
         );
+        harness.key_press(egui::Key::Enter);
+        harness.step();
+        assert_eq!(harness.state().1, None);
         harness.get_by_label("Copy BibTeX").click();
         harness.run();
         assert_eq!(harness.state().1, Some(Action::Copy));
@@ -1542,6 +1665,105 @@ mod tests {
         harness.step();
         assert_eq!(harness.state().1, Some(Action::Open));
         assert!(harness.get_by_label("Done").rect().bottom() <= 330.0);
+    }
+
+    #[test]
+    fn review_keys_leave_text_deletion_and_shift_enter_with_the_focused_fields() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut dialog = fixture();
+        dialog.phase = Phase::Review {
+            snapshot: Some(Arc::new(
+                BibliographySnapshot::read(&directory.path().join("references.bib")).unwrap(),
+            )),
+            provider: "Publisher BibTeX",
+            papers: None,
+        };
+        dialog.key = "Key".into();
+        let mut harness = harness(dialog);
+        harness.run();
+        harness.get_by_label("Citation key").focus();
+        harness.step();
+        harness.key_press(egui::Key::Backspace);
+        harness.step();
+        assert_eq!(harness.state().0.key, "Ke");
+        assert_eq!(harness.state().1, None);
+
+        harness.get_by_label("BibTeX entry").focus();
+        harness.step();
+        let mut edited = harness.state().0.bibtex.clone();
+        edited.push('\n');
+        harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::Enter);
+        harness.step();
+        assert_eq!(harness.state().0.bibtex, edited);
+        assert_eq!(harness.state().1, None);
+
+        harness.key_press(egui::Key::Enter);
+        harness.step();
+        assert_eq!(harness.state().0.bibtex, edited);
+        assert_eq!(harness.state().1, Some(Action::Import));
+    }
+
+    #[test]
+    fn citation_respects_rebound_actions_and_does_not_use_unbound_defaults() {
+        let mut settings = AppSettings::default();
+        for (action, chord) in [
+            (ShortcutAction::AcceptDialog, "Primary+Enter"),
+            (ShortcutAction::CancelDialog, "Primary+Escape"),
+            (ShortcutAction::BackDialog, "Alt+Backspace"),
+        ] {
+            settings
+                .shortcut_overrides
+                .set(action, Some(ShortcutChord::parse(chord).unwrap()));
+        }
+        let mut harness = harness_with_shortcuts(fixture(), settings.effective_shortcuts());
+        harness.run();
+        for key in [egui::Key::Enter, egui::Key::Escape] {
+            harness.key_press(key);
+            harness.step();
+            assert_eq!(harness.state().1, None);
+        }
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
+        harness.step();
+        assert_eq!(harness.state().1, Some(Action::Submit));
+
+        harness.state_mut().0.phase = Phase::Results(Vec::new().into());
+        harness.state_mut().1 = None;
+        harness.run();
+        harness.key_press(egui::Key::Backspace);
+        harness.step();
+        assert_eq!(harness.state().1, None);
+        harness.key_press_modifiers(egui::Modifiers::ALT, egui::Key::Backspace);
+        harness.step();
+        assert_eq!(harness.state().1, Some(Action::Back));
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Escape);
+        harness.step();
+        assert_eq!(harness.state().1, Some(Action::Close));
+    }
+
+    #[test]
+    fn accepting_composed_search_text_does_not_submit_the_citation() {
+        let mut harness = harness(fixture());
+        harness.run();
+        harness
+            .get_by_label("Title, author, keywords, DOI, or paper link")
+            .focus();
+        harness.run();
+        harness.event(egui::Event::Ime(egui::ImeEvent::Preedit {
+            text: "日本".into(),
+            active_range_chars: None,
+        }));
+        harness.step();
+        harness.key_press(egui::Key::Enter);
+        harness.step();
+        assert_eq!(harness.state().1, None);
+
+        harness.event(egui::Event::Ime(egui::ImeEvent::Commit("日本".into())));
+        harness.key_press(egui::Key::Enter);
+        harness.step();
+        assert_eq!(harness.state().1, None);
+        harness.key_press(egui::Key::Enter);
+        harness.step();
+        assert_eq!(harness.state().1, Some(Action::Submit));
     }
 
     #[test]
@@ -1871,6 +2093,7 @@ mod tests {
                 if scene == "citation-success" {
                     complete_fixture(&mut dialog, "Fixture2026", true);
                 }
+                let shortcuts = AppSettings::default().effective_shortcuts();
                 let mut framebuffer = crate::test_framebuffer::Framebuffer::new([900, 580]);
                 let destination = PathBuf::from(format!(
                     ".tiptoptyp/screenshots/agent-review/integrations/{}-{scene}.png",
@@ -1889,7 +2112,7 @@ mod tests {
                                 ui.set_width(if texdoc {620.0} else {700.0});
                                 ui.set_height(if texdoc {390.0} else {430.0});
                                 if texdoc { super::super::tex_documentation::show_framebuffer_results(ui); }
-                                else { let _ = show(ui, &mut dialog); }
+                                else { let _ = show(ui, &mut dialog, &shortcuts); }
                             });
                         });
                     });

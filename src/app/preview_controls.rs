@@ -741,7 +741,7 @@ impl EditorApp {
                 appearance,
                 &style,
                 |ui, input| {
-                    if input.close_requested || input.escape_pressed {
+                    if input.close_requested || input.cancel_pressed {
                         self.preview_controls.close();
                         return;
                     }

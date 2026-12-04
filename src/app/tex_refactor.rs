@@ -693,8 +693,15 @@ impl EditorApp {
             &style,
             |ui, input| {
                 handle_window_management_shortcuts(ui.ctx(), ui.ctx().viewport_id(), &shortcuts);
+                let allow_accept = matches!(self.tex_refactor, State::Reviewing(_))
+                    && !crate::shortcuts::focused_widget_owns_dialog_return(ui.ctx(), &shortcuts);
+                let shortcut = ui.input_mut(|input| {
+                    crate::shortcuts::consume_dialog_action(input, &shortcuts, |action| {
+                        action == ShortcutAction::CancelDialog || allow_accept
+                    })
+                });
                 if input.close_requested
-                    || input.escape_pressed
+                    || shortcut == Some(ShortcutAction::CancelDialog)
                     || [ShortcutAction::CloseWindow, ShortcutAction::CloseTab]
                         .into_iter()
                         .any(|key| {
@@ -704,6 +711,8 @@ impl EditorApp {
                         })
                 {
                     action = Some(merge_action(action, Action::Cancel));
+                } else if shortcut == Some(ShortcutAction::AcceptDialog) {
+                    action = Some(merge_action(action, Action::Accept));
                 }
                 ui.painter()
                     .rect_filled(ui.max_rect(), 0.0, Color32::from_black_alpha(64));

@@ -10,6 +10,103 @@ use std::{collections::BTreeMap, fmt};
 use eframe::egui::{self, KeyboardShortcut, Modifiers};
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::tex::autofix::Rule;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum QuickFixSlot {
+    One,
+    Two,
+    Three,
+    Four,
+    Five,
+    Six,
+    Seven,
+    Eight,
+    Nine,
+}
+
+impl QuickFixSlot {
+    pub(crate) const ALL: [Self; 9] = [
+        Self::One,
+        Self::Two,
+        Self::Three,
+        Self::Four,
+        Self::Five,
+        Self::Six,
+        Self::Seven,
+        Self::Eight,
+        Self::Nine,
+    ];
+
+    const KEYS: [egui::Key; 9] = [
+        egui::Key::Num1,
+        egui::Key::Num2,
+        egui::Key::Num3,
+        egui::Key::Num4,
+        egui::Key::Num5,
+        egui::Key::Num6,
+        egui::Key::Num7,
+        egui::Key::Num8,
+        egui::Key::Num9,
+    ];
+    const OPTIONS: [(&'static str, &'static str); 9] = [
+        ("quick_fix.inline", "Inline command"),
+        ("quick_fix.inline_all", "Inline all occurrences"),
+        ("quick_fix.extract", "Extract into command"),
+        ("quick_fix.toggle_arrow", "Convert arrow"),
+        ("quick_fix.add_label", "Add label"),
+        ("quick_fix.convert_reference", "Convert reference command"),
+        ("quick_fix.unused_labels", "Comment out unused labels"),
+        ("quick_fix.unnumber_unused", "Unnumber unused equations"),
+        ("quick_fix.add_labels", "Add missing labels"),
+    ];
+    const MATH_OPTIONS: [(&'static str, &'static str); 9] = [
+        ("quick_fix.math.option_1", "Math conversion option 1"),
+        ("quick_fix.math.option_2", "Math conversion option 2"),
+        ("quick_fix.math.option_3", "Math conversion option 3"),
+        ("quick_fix.math.option_4", "Math conversion option 4"),
+        ("quick_fix.math.option_5", "Math conversion option 5"),
+        ("quick_fix.math.option_6", "Math conversion option 6"),
+        ("quick_fix.math.option_7", "Math conversion option 7"),
+        ("quick_fix.math.option_8", "Math conversion option 8"),
+        ("quick_fix.math.option_9", "Math conversion option 9"),
+    ];
+}
+
+const fn quick_fix_rule(rule: Rule) -> (&'static str, egui::Key) {
+    match rule {
+        Rule::ReferenceTies => ("quick_fix.rule.reference_ties", egui::Key::R),
+        Rule::CitationTies => ("quick_fix.rule.citation_ties", egui::Key::C),
+        Rule::DisplayMathParagraphs => ("quick_fix.rule.display_math_paragraphs", egui::Key::P),
+        Rule::BlankLinesInKeyValues => ("quick_fix.rule.blank_lines_in_key_values", egui::Key::K),
+        Rule::DeprecatedCommands => ("quick_fix.rule.deprecated_commands", egui::Key::F),
+        Rule::PrimitiveScripts => ("quick_fix.rule.primitive_scripts", egui::Key::S),
+        Rule::DollarDisplayMath => ("quick_fix.rule.dollar_display_math", egui::Key::D),
+        Rule::TextEllipses => ("quick_fix.rule.text_ellipses", egui::Key::T),
+        Rule::MathEllipses => ("quick_fix.rule.math_ellipses", egui::Key::M),
+        Rule::RedundantScriptBraces => ("quick_fix.rule.redundant_script_braces", egui::Key::B),
+        Rule::SwallowedSpaces => ("quick_fix.rule.swallowed_spaces", egui::Key::L),
+        Rule::SpaceBeforeCommands => ("quick_fix.rule.space_before_commands", egui::Key::W),
+        Rule::AbbreviationSpacing => ("quick_fix.rule.abbreviation_spacing", egui::Key::A),
+        Rule::StraightQuotes => ("quick_fix.rule.straight_quotes", egui::Key::Q),
+        Rule::NumberRangeDashes => ("quick_fix.rule.number_range_dashes", egui::Key::N),
+        Rule::MultiplicationSigns => ("quick_fix.rule.multiplication_signs", egui::Key::X),
+        Rule::MathOperatorNames => ("quick_fix.rule.math_operator_names", egui::Key::O),
+        Rule::ExtraMathLinebreaks => ("quick_fix.rule.extra_math_linebreaks", egui::Key::E),
+        Rule::LabelPositions => ("quick_fix.rule.label_positions", egui::Key::I),
+        Rule::ObsoleteEnvironments => ("quick_fix.rule.obsolete_environments", egui::Key::V),
+        Rule::DeprecatedSuppressions => ("quick_fix.rule.deprecated_suppressions", egui::Key::U),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ShortcutScope {
+    Application,
+    Dialog,
+    QuickFix,
+    QuickFixMath,
+}
+
 /// Stable persisted identities for every payload-free application command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum ShortcutAction {
@@ -112,10 +209,17 @@ pub(crate) enum ShortcutAction {
     FileMenu,
     EditMenu,
     ViewMenu,
+    AcceptDialog,
+    CancelDialog,
+    BackDialog,
+    QuickFixRule(Rule),
+    QuickFixOption(QuickFixSlot),
+    QuickFixMath,
+    QuickFixMathOption(QuickFixSlot),
 }
 
 impl ShortcutAction {
-    pub(crate) const ALL: [Self; 99] = [
+    const APPLICATION: [Self; 99] = [
         Self::Settings,
         Self::Help,
         Self::CommandPalette,
@@ -216,6 +320,67 @@ impl ShortcutAction {
         Self::EditMenu,
         Self::ViewMenu,
     ];
+
+    const DIALOG: [Self; 3] = [Self::CancelDialog, Self::AcceptDialog, Self::BackDialog];
+    const COUNT: usize = Self::APPLICATION.len()
+        + Self::DIALOG.len()
+        + Rule::ALL.len()
+        + QuickFixSlot::ALL.len() * 2
+        + 1;
+
+    pub(crate) const ALL: [Self; Self::COUNT] = {
+        let mut actions = [Self::QuickFixMath; Self::COUNT];
+        let mut index = 0;
+        while index < Self::APPLICATION.len() {
+            actions[index] = Self::APPLICATION[index];
+            index += 1;
+        }
+        let mut dialog = 0;
+        while dialog < Self::DIALOG.len() {
+            actions[index] = Self::DIALOG[dialog];
+            dialog += 1;
+            index += 1;
+        }
+        let mut rule = 0;
+        while rule < Rule::ALL.len() {
+            actions[index] = Self::QuickFixRule(Rule::ALL[rule]);
+            rule += 1;
+            index += 1;
+        }
+        actions[index] = Self::QuickFixMath;
+        index += 1;
+        let mut slot = 0;
+        while slot < QuickFixSlot::ALL.len() {
+            actions[index] = Self::QuickFixOption(QuickFixSlot::ALL[slot]);
+            actions[index + 1] = Self::QuickFixMathOption(QuickFixSlot::ALL[slot]);
+            slot += 1;
+            index += 2;
+        }
+        actions
+    };
+
+    const fn scope(self) -> ShortcutScope {
+        match self {
+            Self::AcceptDialog | Self::CancelDialog | Self::BackDialog => ShortcutScope::Dialog,
+            Self::QuickFixRule(_) | Self::QuickFixOption(_) | Self::QuickFixMath => {
+                ShortcutScope::QuickFix
+            }
+            Self::QuickFixMathOption(_) => ShortcutScope::QuickFixMath,
+            _ => ShortcutScope::Application,
+        }
+    }
+
+    pub(crate) const fn is_contextual(self) -> bool {
+        !matches!(self.scope(), ShortcutScope::Application)
+    }
+
+    fn overlaps(self, other: Self) -> bool {
+        !matches!(
+            (self.scope(), other.scope()),
+            (ShortcutScope::QuickFix, ShortcutScope::QuickFixMath)
+                | (ShortcutScope::QuickFixMath, ShortcutScope::QuickFix)
+        )
+    }
 
     pub(crate) const fn id(self) -> &'static str {
         match self {
@@ -318,6 +483,13 @@ impl ShortcutAction {
             Self::FileMenu => "menu.file",
             Self::EditMenu => "menu.edit",
             Self::ViewMenu => "menu.view",
+            Self::AcceptDialog => "dialog.accept",
+            Self::CancelDialog => "dialog.cancel",
+            Self::BackDialog => "dialog.back",
+            Self::QuickFixRule(rule) => quick_fix_rule(rule).0,
+            Self::QuickFixOption(slot) => QuickFixSlot::OPTIONS[slot as usize].0,
+            Self::QuickFixMath => "quick_fix.open_math",
+            Self::QuickFixMathOption(slot) => QuickFixSlot::MATH_OPTIONS[slot as usize].0,
         }
     }
 
@@ -426,6 +598,13 @@ impl ShortcutAction {
             Self::FileMenu => "File menu",
             Self::EditMenu => "Edit menu",
             Self::ViewMenu => "View menu",
+            Self::AcceptDialog => "Accept dialog or review",
+            Self::CancelDialog => "Cancel dialog or review",
+            Self::BackDialog => "Back in dialog",
+            Self::QuickFixRule(rule) => rule.label(),
+            Self::QuickFixOption(slot) => QuickFixSlot::OPTIONS[slot as usize].1,
+            Self::QuickFixMath => "Open math conversion submenu",
+            Self::QuickFixMathOption(slot) => QuickFixSlot::MATH_OPTIONS[slot as usize].1,
         }
     }
 
@@ -525,6 +704,11 @@ impl ShortcutAction {
             Self::FileMenu => "Window",
             Self::EditMenu => "Window",
             Self::ViewMenu => "Window",
+            Self::AcceptDialog | Self::CancelDialog | Self::BackDialog => "Dialogs",
+            Self::QuickFixRule(_)
+            | Self::QuickFixOption(_)
+            | Self::QuickFixMath
+            | Self::QuickFixMathOption(_) => "TeX Quick Fix",
         }
     }
 }
@@ -558,7 +742,7 @@ pub(crate) struct ShortcutChord {
 }
 
 impl ShortcutChord {
-    const fn key_only(key: egui::Key) -> Self {
+    pub(crate) const fn key_only(key: egui::Key) -> Self {
         Self {
             key,
             primary: false,
@@ -598,7 +782,15 @@ impl ShortcutChord {
         self
     }
 
+    #[cfg(test)]
     pub(crate) fn parse(value: &str) -> Result<Self, ShortcutParseError> {
+        Self::parse_for(ShortcutAction::Settings, value)
+    }
+
+    pub(crate) fn parse_for(
+        action: ShortcutAction,
+        value: &str,
+    ) -> Result<Self, ShortcutParseError> {
         let mut primary = false;
         let mut control = false;
         let mut shift = false;
@@ -632,7 +824,9 @@ impl ShortcutChord {
         }
 
         let key = key.ok_or(ShortcutParseError::MissingKey)?;
-        validate_modifier_requirement(key, primary, control, alt)?;
+        if !action.is_contextual() {
+            validate_modifier_requirement(key, primary, control, alt)?;
+        }
         Ok(Self {
             key,
             primary,
@@ -645,7 +839,16 @@ impl ShortcutChord {
     /// Convert a captured egui chord into the portable representation used by
     /// settings. On non-macOS platforms egui marks Control as both the physical
     /// Control key and the logical primary command modifier.
+    #[cfg(test)]
     pub(crate) fn from_egui(
+        shortcut: KeyboardShortcut,
+        platform: ShortcutPlatform,
+    ) -> Result<Self, ShortcutParseError> {
+        Self::from_egui_for(ShortcutAction::Settings, shortcut, platform)
+    }
+
+    pub(crate) fn from_egui_for(
+        action: ShortcutAction,
         shortcut: KeyboardShortcut,
         platform: ShortcutPlatform,
     ) -> Result<Self, ShortcutParseError> {
@@ -657,12 +860,14 @@ impl ShortcutChord {
         let primary = shortcut.modifiers.command;
         let control = shortcut.modifiers.ctrl
             && (platform == ShortcutPlatform::MacOs || !shortcut.modifiers.command);
-        validate_modifier_requirement(
-            shortcut.logical_key,
-            primary,
-            control,
-            shortcut.modifiers.alt,
-        )?;
+        if !action.is_contextual() {
+            validate_modifier_requirement(
+                shortcut.logical_key,
+                primary,
+                control,
+                shortcut.modifiers.alt,
+            )?;
+        }
         Ok(Self {
             key: shortcut.logical_key,
             primary,
@@ -820,6 +1025,24 @@ impl ShortcutChord {
             shift: self.shift,
             alt: self.alt,
         }
+    }
+
+    pub(crate) fn matches_exact(
+        self,
+        key: egui::Key,
+        modifiers: Modifiers,
+        platform: ShortcutPlatform,
+    ) -> bool {
+        self.collision_key(platform)
+            == PhysicalChord {
+                key,
+                command: platform == ShortcutPlatform::MacOs
+                    && (modifiers.mac_cmd || modifiers.command),
+                control: modifiers.ctrl
+                    || (platform == ShortcutPlatform::Other && modifiers.command),
+                shift: modifiers.shift,
+                alt: modifiers.alt,
+            }
     }
 }
 
@@ -991,7 +1214,7 @@ impl ShortcutOverrides {
         let value = self.entries.get(action.id())?;
         match value {
             None => Some(None),
-            Some(value) => ShortcutChord::parse(value).ok().map(Some),
+            Some(value) => ShortcutChord::parse_for(action, value).ok().map(Some),
         }
     }
 
@@ -1006,7 +1229,7 @@ impl ShortcutOverrides {
             };
             let value = match value {
                 None => None,
-                Some(value) => match ShortcutChord::parse(&value) {
+                Some(value) => match ShortcutChord::parse_for(action, &value) {
                     Ok(chord) => Some(chord.config_string()),
                     Err(_) => {
                         report.invalid_bindings += 1;
@@ -1039,6 +1262,7 @@ impl ShortcutOverrides {
             .iter()
             .find_map(|(candidate, binding)| {
                 (candidate != action
+                    && action.overlaps(candidate)
                     && binding.is_some_and(|binding| binding.collision_key(platform) == physical))
                 .then_some(candidate)
             });
@@ -1049,7 +1273,7 @@ impl ShortcutOverrides {
         // by the user is guaranteed to win.
         let colliding = ShortcutAction::ALL
             .into_iter()
-            .filter(|&candidate| candidate != action)
+            .filter(|&candidate| candidate != action && action.overlaps(candidate))
             .filter(|&candidate| {
                 let binding = match self.get(candidate) {
                     Some(binding) => binding,
@@ -1076,13 +1300,14 @@ impl ShortcutOverrides {
     fn parsed(&self) -> BTreeMap<ShortcutAction, Option<ShortcutChord>> {
         let mut parsed = BTreeMap::new();
         for (id, value) in &self.entries {
-            let (Some(action), value) = (
-                ShortcutAction::from_id(id),
-                value.as_deref().map(ShortcutChord::parse).transpose().ok(),
-            ) else {
+            let Some(action) = ShortcutAction::from_id(id) else {
                 continue;
             };
-            if let Some(value) = value {
+            if let Ok(value) = value
+                .as_deref()
+                .map(|value| ShortcutChord::parse_for(action, value))
+                .transpose()
+            {
                 parsed.insert(action, value);
             }
         }
@@ -1126,7 +1351,25 @@ impl ShortcutBindings {
     ) -> Self {
         let overrides = overrides.parsed();
         let mut bindings = BTreeMap::new();
-        let mut claimed = BTreeMap::<PhysicalChord, ShortcutAction>::new();
+        let mut claimed = BTreeMap::<PhysicalChord, [Option<ShortcutAction>; 4]>::new();
+        let mut claim = |action: ShortcutAction, chord: ShortcutChord| {
+            let owners = claimed.entry(chord.collision_key(platform)).or_default();
+            if let Some(winner) = owners
+                .iter()
+                .flatten()
+                .copied()
+                .find(|&winner| action.overlaps(winner))
+            {
+                Some(ShortcutConflict {
+                    winner,
+                    unbound: action,
+                    chord,
+                })
+            } else {
+                owners[action.scope() as usize] = Some(action);
+                None
+            }
+        };
         let mut conflicts = Vec::new();
 
         // Explicit choices claim chords before defaults. Conflicts between two
@@ -1136,16 +1379,10 @@ impl ShortcutBindings {
                 continue;
             };
             let accepted = binding.and_then(|chord| {
-                let physical = chord.collision_key(platform);
-                if let Some(&winner) = claimed.get(&physical) {
-                    conflicts.push(ShortcutConflict {
-                        winner,
-                        unbound: action,
-                        chord,
-                    });
+                if let Some(conflict) = claim(action, chord) {
+                    conflicts.push(conflict);
                     None
                 } else {
-                    claimed.insert(physical, action);
                     Some(chord)
                 }
             });
@@ -1160,16 +1397,10 @@ impl ShortcutBindings {
                 bindings.insert(action, None);
                 continue;
             };
-            let physical = chord.collision_key(platform);
-            if let Some(&winner) = claimed.get(&physical) {
-                conflicts.push(ShortcutConflict {
-                    winner,
-                    unbound: action,
-                    chord,
-                });
+            if let Some(conflict) = claim(action, chord) {
+                conflicts.push(conflict);
                 bindings.insert(action, None);
             } else {
-                claimed.insert(physical, action);
                 bindings.insert(action, Some(chord));
             }
         }
@@ -1190,6 +1421,16 @@ impl ShortcutBindings {
         self.binding(action).map(ShortcutChord::egui)
     }
 
+    pub(crate) fn matches_exact(
+        &self,
+        action: ShortcutAction,
+        key: egui::Key,
+        modifiers: Modifiers,
+    ) -> bool {
+        self.binding(action)
+            .is_some_and(|chord| chord.matches_exact(key, modifiers, self.platform))
+    }
+
     /// Resolve the action which owns a concrete key press using the same
     /// most-specific-first rule as the runtime shortcut router. This is also
     /// used to recover Copy/Cut/Paste key presses that egui-winit translates
@@ -1200,7 +1441,7 @@ impl ShortcutBindings {
         modifiers: Modifiers,
     ) -> Option<ShortcutAction> {
         for specificity in (0..=4).rev() {
-            for action in ShortcutAction::ALL {
+            for action in ShortcutAction::APPLICATION {
                 let Some(chord) = self.binding(action) else {
                     continue;
                 };
@@ -1243,7 +1484,7 @@ pub(crate) fn consume_shortcut_action(
     accepts: impl Fn(ShortcutAction) -> bool,
 ) -> Option<ShortcutAction> {
     for specificity in (0..=4).rev() {
-        for action in ShortcutAction::ALL {
+        for action in ShortcutAction::APPLICATION {
             let Some(chord) = bindings.binding(action) else {
                 continue;
             };
@@ -1256,6 +1497,57 @@ pub(crate) fn consume_shortcut_action(
         }
     }
     None
+}
+
+/// Leave plain Return with a focused button, picker, or text field.
+pub(crate) fn focused_widget_owns_dialog_return(
+    context: &egui::Context,
+    bindings: &ShortcutBindings,
+) -> bool {
+    context.egui_wants_keyboard_input()
+        && bindings.matches_exact(
+            ShortcutAction::AcceptDialog,
+            egui::Key::Enter,
+            Modifiers::NONE,
+        )
+}
+
+/// Consume a dialog binding before widgets handle the same event. Ignore held
+/// keys and give Cancel priority if multiple dialog keys arrive together.
+pub(crate) fn consume_dialog_action(
+    input: &mut egui::InputState,
+    bindings: &ShortcutBindings,
+    accepts: impl Fn(ShortcutAction) -> bool,
+) -> Option<ShortcutAction> {
+    let mut selected = None;
+    let mut discard_next_text = false;
+    input.events.retain(|event| {
+        if std::mem::take(&mut discard_next_text) && matches!(event, egui::Event::Text(_)) {
+            return false;
+        }
+        let egui::Event::Key {
+            key,
+            modifiers,
+            pressed: true,
+            repeat,
+            ..
+        } = event
+        else {
+            return true;
+        };
+        let Some(index) = ShortcutAction::DIALOG
+            .into_iter()
+            .position(|action| accepts(action) && bindings.matches_exact(action, *key, *modifiers))
+        else {
+            return true;
+        };
+        discard_next_text = true;
+        if !repeat {
+            selected = Some(selected.map_or(index, |previous: usize| previous.min(index)));
+        }
+        false
+    });
+    selected.map(|index| ShortcutAction::DIALOG[index])
 }
 
 fn default_binding(action: ShortcutAction, platform: ShortcutPlatform) -> Option<ShortcutChord> {
@@ -1379,6 +1671,14 @@ fn default_binding(action: ShortcutAction, platform: ShortcutPlatform) -> Option
         Action::FileMenu => ShortcutChord::primary(Key::F1).alt(),
         Action::EditMenu => ShortcutChord::primary(Key::F2).alt(),
         Action::ViewMenu => ShortcutChord::primary(Key::F3).alt(),
+        Action::AcceptDialog => ShortcutChord::key_only(Key::Enter),
+        Action::CancelDialog => ShortcutChord::key_only(Key::Escape),
+        Action::BackDialog => ShortcutChord::key_only(Key::Backspace),
+        Action::QuickFixRule(rule) => ShortcutChord::key_only(quick_fix_rule(rule).1),
+        Action::QuickFixOption(slot) | Action::QuickFixMathOption(slot) => {
+            ShortcutChord::key_only(QuickFixSlot::KEYS[slot as usize])
+        }
+        Action::QuickFixMath => ShortcutChord::key_only(Key::Num0),
     })
 }
 
@@ -1400,6 +1700,56 @@ mod tests {
         }
         assert_eq!(ShortcutAction::from_id("file.open_recent"), None);
         assert_eq!(ShortcutAction::from_id("edit.latexdiff"), None);
+    }
+
+    #[test]
+    fn quick_fix_pages_share_keys_without_claiming_editor_input() {
+        let main = ShortcutAction::QuickFixOption(QuickFixSlot::One);
+        let math = ShortcutAction::QuickFixMathOption(QuickFixSlot::One);
+        let mut overrides = ShortcutOverrides::default();
+        let chord = ShortcutChord::parse_for(main, "2").unwrap();
+        assert_eq!(
+            overrides.assign(main, chord, ShortcutPlatform::MacOs),
+            Some(ShortcutAction::QuickFixOption(QuickFixSlot::Two))
+        );
+        assert_eq!(overrides.get(main), Some(Some(chord)));
+        let bindings = ShortcutBindings::from_overrides(ShortcutPlatform::MacOs, &overrides);
+        assert!(bindings.matches_exact(main, egui::Key::Num2, Modifiers::NONE));
+        assert!(bindings.matches_exact(math, egui::Key::Num1, Modifiers::NONE));
+        assert!(bindings.matches_exact(
+            ShortcutAction::QuickFixMathOption(QuickFixSlot::Two),
+            egui::Key::Num2,
+            Modifiers::NONE
+        ));
+        for key in [
+            egui::Key::Num2,
+            egui::Key::R,
+            egui::Key::Enter,
+            egui::Key::Backspace,
+        ] {
+            assert_eq!(bindings.action_for_key_event(key, Modifiers::NONE), None);
+        }
+    }
+
+    #[test]
+    fn contextual_capture_accepts_escape_and_exact_matching_preserves_shift_enter() {
+        let cancel = ShortcutAction::CancelDialog;
+        let captured = ShortcutChord::from_egui_for(
+            cancel,
+            KeyboardShortcut::new(Modifiers::NONE, egui::Key::Escape),
+            ShortcutPlatform::MacOs,
+        )
+        .unwrap();
+        let mut overrides = ShortcutOverrides::default();
+        overrides.set(cancel, Some(captured));
+        assert_eq!(overrides.normalize().invalid_bindings, 0);
+        let bindings = ShortcutBindings::from_overrides(ShortcutPlatform::MacOs, &overrides);
+        assert!(bindings.matches_exact(cancel, egui::Key::Escape, Modifiers::NONE));
+        assert!(!bindings.matches_exact(
+            ShortcutAction::AcceptDialog,
+            egui::Key::Enter,
+            Modifiers::SHIFT
+        ));
     }
 
     #[test]

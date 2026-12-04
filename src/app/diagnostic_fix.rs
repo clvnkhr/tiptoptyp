@@ -509,6 +509,7 @@ impl EditorApp {
             && dialog
                 .target
                 .current(self.tabs.current_record().document.key());
+        let ready = !busy && current && matches!(dialog.state, ReviewState::Ready(_));
         let style = context.style_of(context.theme());
         let shortcuts = self.settings.effective_shortcuts();
         let mut action = None;
@@ -520,8 +521,15 @@ impl EditorApp {
             &style,
             |ui, input| {
                 handle_window_management_shortcuts(ui.ctx(), ui.ctx().viewport_id(), &shortcuts);
+                let allow_accept = ready
+                    && !crate::shortcuts::focused_widget_owns_dialog_return(ui.ctx(), &shortcuts);
+                let shortcut = ui.input_mut(|input| {
+                    crate::shortcuts::consume_dialog_action(input, &shortcuts, |action| {
+                        action == ShortcutAction::CancelDialog || allow_accept
+                    })
+                });
                 if input.close_requested
-                    || input.escape_pressed
+                    || shortcut == Some(ShortcutAction::CancelDialog)
                     || [ShortcutAction::CloseWindow, ShortcutAction::CloseTab]
                         .into_iter()
                         .any(|key| {
@@ -531,11 +539,14 @@ impl EditorApp {
                         })
                 {
                     action = Some(Action::Cancel);
+                } else if shortcut == Some(ShortcutAction::AcceptDialog) {
+                    action = Some(Action::Accept);
                 }
                 ui.painter()
                     .rect_filled(ui.max_rect(), 0.0, Color32::from_black_alpha(64));
                 if let Some(clicked) =
                     review_card(ui.ctx(), dialog, busy, current, owner, &self.settings)
+                    && !matches!(action, Some(Action::Cancel))
                 {
                     action = Some(clicked);
                 }
@@ -546,15 +557,7 @@ impl EditorApp {
                 self.close_diagnostic_fix(context);
                 self.report_action(NoticeKind::Info, "Canceled suggested fix");
             }
-            Some(Action::Accept)
-                if !busy
-                    && current
-                    && self
-                        .diagnostic_fix
-                        .dialog
-                        .as_ref()
-                        .is_some_and(|dialog| matches!(dialog.state, ReviewState::Ready(_))) =>
-            {
+            Some(Action::Accept) if ready => {
                 let dialog = self.diagnostic_fix.dialog.as_ref().unwrap();
                 let target = dialog.target.clone();
                 let proposal = dialog.state.review().map(|review| review.proposal.clone());

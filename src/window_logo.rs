@@ -70,9 +70,9 @@ pub(crate) fn show(ui: &mut egui::Ui, captures: &CaptureController) {
         let mut done = false;
         ChildViewHost::show(&context, captures, spec, appearance, &style, |ui, input| {
             let now = Instant::now();
-            done |= input.close_requested || input.escape_pressed;
+            done |= input.close_requested || input.cancel_pressed;
             state.open &= !input.close_requested
-                && !input.escape_pressed
+                && !input.cancel_pressed
                 && !state.focus.observe(input.focused, now);
             if let Some(started) = state.focus.blur_started() {
                 let elapsed = now.saturating_duration_since(started);

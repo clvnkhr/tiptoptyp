@@ -54,7 +54,8 @@ fn palette_catalog_lists_each_shortcut_refactor_autofix_and_setting_once() {
     for command in ShortcutAction::ALL
         .into_iter()
         .filter(|action| {
-            *action != ShortcutAction::CommandPalette
+            !action.is_contextual()
+                && *action != ShortcutAction::CommandPalette
                 && !tex_refactor::Operation::ALL
                     .into_iter()
                     .filter_map(tex_refactor::Operation::file_command)

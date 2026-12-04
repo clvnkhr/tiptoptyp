@@ -3905,15 +3905,16 @@ impl EditorApp {
             .pending_settings
             .clone()
             .unwrap_or_else(|| self.settings.clone());
-        if key == egui::Key::Escape {
+        if !action.is_contextual() && key == egui::Key::Escape {
             self.shortcut_editor.capture = None;
             self.shortcut_editor.notice = Some("Shortcut capture canceled".to_owned());
-        } else if key == egui::Key::Backspace && !modifiers.any() {
+        } else if !action.is_contextual() && key == egui::Key::Backspace && !modifiers.any() {
             edited.shortcut_overrides.set(action, None);
             self.shortcut_editor.capture = None;
             self.shortcut_editor.notice = Some(format!("Disabled {}", action.label()));
         } else {
-            match ShortcutChord::from_egui(
+            match ShortcutChord::from_egui_for(
+                action,
                 KeyboardShortcut::new(modifiers, key),
                 ShortcutPlatform::current(),
             ) {
@@ -4753,6 +4754,7 @@ impl EditorApp {
     }
 
     fn sync_runtime_settings(&mut self, context: &egui::Context) {
+        ChildViewHost::publish_cancel_shortcut(context, &self.settings.shortcut_overrides);
         let theme_request = active_theme_request(
             &self.settings,
             context.system_theme(),
@@ -12993,6 +12995,9 @@ fn take_shortcut_capture_event(input: &mut egui::InputState) -> Option<(egui::Ke
             } => {
                 let result = (*key, *modifiers);
                 input.events.remove(index);
+                if matches!(input.events.get(index), Some(egui::Event::Text(_))) {
+                    input.events.remove(index);
+                }
                 return Some(result);
             }
             event => {

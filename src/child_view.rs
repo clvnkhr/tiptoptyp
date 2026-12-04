@@ -1,7 +1,13 @@
 use eframe::egui::{self, Pos2, Rect, Vec2};
 use std::time::{Duration, Instant};
 
-use crate::{screenshot::CaptureController, theme};
+use crate::{
+    screenshot::CaptureController,
+    shortcuts::{
+        ShortcutAction, ShortcutBindings, ShortcutChord, ShortcutOverrides, ShortcutPlatform,
+    },
+    theme,
+};
 
 /// Parent-routed edit commands precede native input already waiting in the child.
 /// Appending Select All after its first text chunk would select that chunk and
@@ -278,10 +284,20 @@ impl ChildViewSpec {
 pub(crate) struct ChildViewInput {
     pub(crate) focused: Option<bool>,
     pub(crate) close_requested: bool,
-    pub(crate) escape_pressed: bool,
+    pub(crate) cancel_pressed: bool,
 }
 
 pub(crate) struct ChildViewHost;
+
+#[derive(Clone)]
+struct CancelShortcut {
+    overrides: ShortcutOverrides,
+    chord: Option<ShortcutChord>,
+}
+
+fn cancel_shortcut_id(owner: egui::ViewportId) -> egui::Id {
+    egui::Id::new(("child-view-cancel-shortcut", owner))
+}
 
 pub(crate) use crate::window_host::Lifecycle as ChildViewLifecycle;
 use crate::window_host::Token as LifecycleToken;
@@ -310,6 +326,7 @@ fn callback_is_live(context: &egui::Context, token: LifecycleToken) -> bool {
 
 struct ChildPaint {
     token: LifecycleToken,
+    owner: egui::ViewportId,
     spec: ChildViewSpec,
     appearance: egui::Theme,
     captures: CaptureController,
@@ -337,10 +354,11 @@ impl ChildPaint {
             sync_native_theme(ui.ctx(), self.appearance);
             crate::popup_window::attach(ui.ctx());
         }
+        let cancel_pressed = ChildViewHost::cancel_pressed(ui.ctx(), self.owner);
         let input = ui.ctx().input(|input| ChildViewInput {
             focused: input.viewport().focused,
             close_requested: input.viewport().close_requested(),
-            escape_pressed: input.key_pressed(egui::Key::Escape),
+            cancel_pressed,
         });
         body(ui, input);
         // The destination now has a live viewport and native binding. A focus
@@ -375,6 +393,48 @@ fn focus_on_show_id(id: egui::ViewportId) -> egui::Id {
 }
 
 impl ChildViewHost {
+    pub(crate) fn publish_cancel_shortcut(context: &egui::Context, overrides: &ShortcutOverrides) {
+        let id = cancel_shortcut_id(context.viewport_id());
+        context.data_mut(|data| {
+            if data
+                .get_temp_mut_or_default::<Option<CancelShortcut>>(id)
+                .as_ref()
+                .is_some_and(|current| current.overrides == *overrides)
+            {
+                return;
+            }
+            data.insert_temp(
+                id,
+                Some(CancelShortcut {
+                    overrides: overrides.clone(),
+                    chord: ShortcutBindings::current(overrides)
+                        .binding(ShortcutAction::CancelDialog),
+                }),
+            );
+        });
+    }
+
+    pub(crate) fn cancel_pressed(context: &egui::Context, owner: egui::ViewportId) -> bool {
+        let chord = context.data_mut(|data| {
+            data.get_temp_mut_or_default::<Option<CancelShortcut>>(cancel_shortcut_id(owner))
+                .as_ref()
+                .map_or(Some(ShortcutChord::key_only(egui::Key::Escape)), |cancel| {
+                    cancel.chord
+                })
+        });
+        chord.is_some_and(|chord| {
+            context.input(|input| {
+                input.events.iter().any(|event| {
+                    matches!(
+                        event,
+                        egui::Event::Key { key, modifiers, pressed: true, repeat: false, .. }
+                            if chord.matches_exact(*key, *modifiers, ShortcutPlatform::current())
+                    )
+                })
+            })
+        })
+    }
+
     /// Hand a completed user command to its child once that exact child paints.
     /// This does not activate the owner or poll while a child is being created.
     pub(crate) fn request_focus_on_show(context: &egui::Context, salt: &'static str) {
@@ -408,6 +468,7 @@ impl ChildViewHost {
         };
         let paint = ChildPaint {
             token,
+            owner: context.viewport_id(),
             spec,
             appearance,
             captures: captures.clone(),
@@ -451,6 +512,7 @@ impl ChildViewHost {
         let viewport = spec.viewport();
         let paint = ChildPaint {
             token,
+            owner: context.viewport_id(),
             spec,
             appearance,
             captures: captures.clone(),
@@ -483,6 +545,7 @@ impl ChildViewHost {
 
     pub(crate) fn dormant_owner(context: &egui::Context) {
         let owner = context.viewport_id();
+        context.data_mut(|data| data.remove::<Option<CancelShortcut>>(cancel_shortcut_id(owner)));
         let closed = crate::window_host::retire_owner(context, owner);
         for id in closed {
             context.data_mut(|data| data.remove::<bool>(focus_on_show_id(id)));

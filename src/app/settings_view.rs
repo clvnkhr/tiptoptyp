@@ -328,6 +328,10 @@ impl EditorApp {
                 self.shortcut_editor.capture = Some(action);
                 self.shortcut_editor.notice = None;
             }
+            shortcut_editor::ShortcutEditorAction::CancelCapture => {
+                self.shortcut_editor.capture = None;
+                self.shortcut_editor.notice = None;
+            }
             shortcut_editor::ShortcutEditorAction::Disable(action) => {
                 let mut edited = self.settings_snapshot();
                 edited.shortcut_overrides.set(action, None);

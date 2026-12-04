@@ -51,6 +51,22 @@ fn fixture() -> Dialog {
 }
 
 #[test]
+fn keyboard_restore_requires_a_single_changed_side_of_the_loaded_comparison() {
+    let mut dialog = fixture();
+    assert_eq!(dialog.single_restore_side(), Some(0));
+
+    let comparison = dialog.comparison.as_mut().unwrap();
+    comparison.sources[1] = "another saved version\n".into();
+    assert_eq!(dialog.single_restore_side(), None);
+
+    dialog.comparison.as_mut().unwrap().sources[0] = dialog.current.clone();
+    assert_eq!(dialog.single_restore_side(), Some(1));
+
+    dialog.choices = [Choice::Saved(1), Choice::Current];
+    assert_eq!(dialog.single_restore_side(), None);
+}
+
+#[test]
 fn comparison_order_always_places_the_older_saved_revision_on_the_left() {
     let all = [
         Choice::Current,
@@ -413,7 +429,7 @@ fn restore_completion_cannot_overwrite_a_newer_edit_or_different_document() {
 }
 
 #[test]
-fn closing_history_cancels_rendering_without_mutating_the_document() {
+fn remapped_history_cancel_preserves_the_source_and_retires_rendering() {
     let directory = tempfile::tempdir().unwrap();
     let context = egui::Context::default();
     let mut app = EditorApp::dormant_for_tests(&context, directory.path().into());
@@ -423,7 +439,35 @@ fn closing_history_cancels_rendering_without_mutating_the_document() {
     let dialog = fixture();
     let cancel = dialog.cancel.clone();
     app.version_history = Some(dialog);
-    app.close_version_history(&context);
+    let binding = crate::shortcuts::ShortcutChord::primary(egui::Key::F9);
+    app.settings.shortcut_overrides.assign(
+        ShortcutAction::CancelDialog,
+        binding,
+        ShortcutPlatform::current(),
+    );
+    let send = |app: &mut EditorApp, key: egui::Key, modifiers: Modifiers| {
+        context
+            .run_ui(
+                egui::RawInput {
+                    events: vec![egui::Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers,
+                    }],
+                    ..Default::default()
+                },
+                |ui| app.handle_version_history_shortcuts(ui.ctx(), ui.ctx().viewport_id()),
+            )
+            .drop_without_applying_deltas();
+    };
+    send(&mut app, egui::Key::Escape, Modifiers::NONE);
+    assert!(app.version_history.is_some());
+    assert!(!cancel.load(Ordering::Acquire));
+
+    let key_binding = binding.egui();
+    send(&mut app, key_binding.logical_key, key_binding.modifiers);
     assert!(cancel.load(Ordering::Acquire));
     assert!(app.version_history.is_none());
     assert_eq!(app.document().key(), key);

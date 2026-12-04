@@ -142,8 +142,8 @@ class CitationJourneys:
                   citation_review(d) and citation_state(d)['provider'] == 'Crossref BibTeX'
                   and citation_state(d)['bibtex_fingerprint'] == fingerprint(CITATION_METADATA.strip())
                   and unchanged(d))
-        self.click('citation.back')
-        self.wait('Back returns to the original DOI query', lambda d:
+        self.key(51, 'none')
+        self.wait('Backspace returns to the original DOI query', lambda d:
                   citation_state(d)['visible'] and citation_state(d)['phase'] == 'query'
                   and citation_state(d)['query_fingerprint'] == fingerprint(CITATION_DOI))
         self.open_citation_file(bibtex_file)
@@ -200,13 +200,25 @@ class CitationJourneys:
                   and citation_state(d)['bibtex_fingerprint'] == fingerprint(CITATION_RIS_BIBTEX)
                   and unchanged(d), timeout=15)
         self.record('citation.file_import_review', formats=['BibTeX', 'RIS'])
-        self.citation_type('citation.key', CITATION_KEY, 'key_fingerprint')
+        self.citation_type('citation.key', CITATION_KEY + 'x', 'key_fingerprint')
+        self.key(51, 'none')
+        self.wait('Backspace edits the focused citation key without navigating back', lambda d:
+                  citation_review(d)
+                  and citation_state(d)['key_fingerprint'] == fingerprint(CITATION_KEY)
+                  and unchanged(d))
         self.citation_type('citation.bibtex', CITATION_EDITED, 'bibtex_fingerprint')
+        self.key(36, 'shift')
+        self.wait('Shift+Enter inserts a BibTeX newline without importing', lambda d:
+                  citation_review(d)
+                  and citation_state(d)['bibtex_fingerprint'] == fingerprint(CITATION_EDITED + '\n')
+                  and unchanged(d))
         self.copy_with_receipt(CITATION_IMPORTED, lambda: self.click('citation.copy'))
         if path.read_text(encoding='utf-8') != CITATION_EXISTING:
             raise AssertionError('Copy BibTeX modified the bibliography')
-        self.click('citation.import')
-        self.wait('Import appends the reviewed citation and replaces only selected text', lambda d:
+        self.click('citation.bibtex')
+        self.wait_target('citation.bibtex', focused=True)
+        self.key(36, 'none')
+        self.wait('Enter imports the edited BibTeX and replaces only selected text', lambda d:
                   citation_state(d)['completed'] and citation_state(d)['added'] is True
                   and citation_state(d)['error'] is None
                   and d['source_fingerprint'] == fingerprint(CITATION_APPLIED)
@@ -214,8 +226,8 @@ class CitationJourneys:
                   and d['preview_tab_id'] == before['preview_tab_id'], timeout=15)
         citation_artifact(path, CITATION_EXISTING)
         self.record('citation.imported_reviewed_entry', source_fingerprint=fingerprint(CITATION_APPLIED))
-        self.click('citation.done')
-        self.wait('Done closes citation review', lambda d: not citation_state(d)['visible'])
+        self.key(53, 'none')
+        self.wait('Escape closes completed citation review', lambda d: not citation_state(d)['visible'])
         self.click('editor.source')
         self.key(6)
         self.wait('One native Undo restores the complete original selection and source', lambda d:

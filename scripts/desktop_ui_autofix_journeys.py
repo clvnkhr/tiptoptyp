@@ -285,8 +285,12 @@ class AutofixJourneys:
                     if quick_fix:
                         self.key(47)  # Cmd+.
                         self.wait_target('tex_quick_fix.convert_math')
+                        if self.capture_review:
+                            self.capture_viewport('popup')
                         self.key(29, 'none')  # 0 opens the conversion submenu.
                         self.wait_target('tex_quick_fix.math.1')
+                        if self.capture_review:
+                            self.capture_viewport('popup')
                         self.key(18, 'none')  # 1 selects the other math form.
                         return
                     self.wait_target('editor.caret')

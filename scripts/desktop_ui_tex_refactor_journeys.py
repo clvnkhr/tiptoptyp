@@ -265,8 +265,11 @@ class TexRefactorJourneys:
             expect_review(admitted, source, after, occurrences)
             return admitted
 
-        def accept_and_undo(after, source=REFACTOR_WORKING):
-            self.click('tex_refactor.accept')
+        def accept_and_undo(after, source=REFACTOR_WORKING, *, keyboard=False):
+            if keyboard:
+                self.key(36, 'none')
+            else:
+                self.click('tex_refactor.accept')
             self.wait('Accept applies one TeX source transaction to the original owner', lambda d:
                       closed(d, after) and d['editor_keyboard_focused'] and d['dirty'])
             self.key(6)
@@ -289,8 +292,8 @@ class TexRefactorJourneys:
                               refactor_review(d, admitted, REFACTOR_WORKING, REFACTOR_INLINE, 1))
             if getattr(self, 'capture_review', False):
                 self.capture_viewport('tex-refactor')
-            self.click('tex_refactor.cancel')
-            self.wait('Cancel preserves source, revision and tab ownership', lambda d:
+            self.key(53, 'none')
+            self.wait('Escape cancels and preserves source, revision and tab ownership', lambda d:
                       closed(d) and d['revision'] == admitted['revision']
                       and d['dirty'] is admitted['dirty'])
 
@@ -299,7 +302,7 @@ class TexRefactorJourneys:
             self.wait('The close shortcut leaves the original TeX tab open', closed)
 
             review('inline', REFACTOR_INLINE, caret, 1)
-            accept_and_undo(REFACTOR_INLINE)
+            accept_and_undo(REFACTOR_INLINE, keyboard=True)
             review('inline_all', REFACTOR_ALL, caret, 2)
             accept_and_undo(REFACTOR_ALL)
 

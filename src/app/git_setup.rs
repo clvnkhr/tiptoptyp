@@ -1084,7 +1084,7 @@ impl EditorApp {
                 paste_admitted |= edits.requested_paste_admitted;
                 let _queued =
                     crate::child_view::begin_queued_edit_events(ui.ctx(), &mut dialog.edit_events);
-                if input.close_requested || input.escape_pressed {
+                if input.close_requested || input.cancel_pressed {
                     action = Some(Action::Close);
                 }
                 egui::Area::new(viewport_scoped_id(ui.ctx(), "git-setup-card"))

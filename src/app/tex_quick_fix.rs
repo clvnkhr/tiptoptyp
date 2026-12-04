@@ -1,57 +1,24 @@
 //! Dispatch a single TeX autofix from an owned keyboard popup.
 use super::{tex_refactor::Operation, *};
-use crate::{math_conversion, tex::autofix::Rule};
+use crate::{math_conversion, shortcuts::QuickFixSlot, tex::autofix::Rule};
 use egui::Key;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const OVERLAY: &str = "tiptoptyp-popup-overlay";
-pub(super) const SIZE: Vec2 = egui::vec2(880.0, 358.0);
+pub(super) const SIZE: Vec2 = egui::vec2(520.0, 420.0);
+const ACTION_HEIGHT: f32 = 46.0;
+const KEYCAP_HEIGHT: f32 = 24.0;
 
-const RULE_KEYS: &[(Key, Rule)] = &[
-    (Key::R, Rule::ReferenceTies),
-    (Key::C, Rule::CitationTies),
-    (Key::P, Rule::DisplayMathParagraphs),
-    (Key::K, Rule::BlankLinesInKeyValues),
-    (Key::F, Rule::DeprecatedCommands),
-    (Key::S, Rule::PrimitiveScripts),
-    (Key::D, Rule::DollarDisplayMath),
-    (Key::T, Rule::TextEllipses),
-    (Key::M, Rule::MathEllipses),
-    (Key::B, Rule::RedundantScriptBraces),
-    (Key::L, Rule::SwallowedSpaces),
-    (Key::W, Rule::SpaceBeforeCommands),
-    (Key::A, Rule::AbbreviationSpacing),
-    (Key::Q, Rule::StraightQuotes),
-    (Key::N, Rule::NumberRangeDashes),
-    (Key::X, Rule::MultiplicationSigns),
-    (Key::O, Rule::MathOperatorNames),
-    (Key::E, Rule::ExtraMathLinebreaks),
-    (Key::I, Rule::LabelPositions),
-    (Key::V, Rule::ObsoleteEnvironments),
-    (Key::U, Rule::DeprecatedSuppressions),
-];
-
-const REFACTOR_KEYS: &[(Key, Operation)] = &[
-    (Key::Num1, Operation::Inline),
-    (Key::Num2, Operation::InlineAll),
-    (Key::Num3, Operation::Extract),
-    (Key::Num4, Operation::ToggleArrow),
-    (Key::Num5, Operation::AddLabel),
-    (Key::Num6, Operation::ConvertReference),
-    (Key::Num7, Operation::UnusedLabels),
-    (Key::Num8, Operation::UnnumberUnused),
-    (Key::Num9, Operation::AddLabels),
-];
-const MATH_KEY: Key = Key::Num0;
-const MATH_CHOICE_KEYS: [Key; 8] = [
-    Key::Num1,
-    Key::Num2,
-    Key::Num3,
-    Key::Num4,
-    Key::Num5,
-    Key::Num6,
-    Key::Num7,
-    Key::Num8,
+const REFACTOR_SLOTS: [Operation; 9] = [
+    Operation::Inline,
+    Operation::InlineAll,
+    Operation::Extract,
+    Operation::ToggleArrow,
+    Operation::AddLabel,
+    Operation::ConvertReference,
+    Operation::UnusedLabels,
+    Operation::UnnumberUnused,
+    Operation::AddLabels,
 ];
 
 #[derive(Clone, Copy, Debug)]
@@ -84,6 +51,35 @@ pub(super) enum Outcome {
     PageChanged,
     Apply(Action),
     Dismiss,
+}
+
+struct ActionRow {
+    label: &'static str,
+    shortcut: ShortcutAction,
+    choice: Choice,
+}
+
+impl ActionRow {
+    #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+    fn observe(&self, response: &egui::Response) {
+        let target = match self.choice {
+            Choice::OpenMath => "tex_quick_fix.convert_math".to_owned(),
+            Choice::Refactor(operation) => format!("tex_quick_fix.{}", operation.target()),
+            Choice::Autofix(rule) => format!("tex_quick_fix.{}", rule.id()),
+            Choice::Math(_) => {
+                let ShortcutAction::QuickFixMathOption(slot) = self.shortcut else {
+                    unreachable!("math choices have math shortcuts");
+                };
+                let index = QuickFixSlot::ALL
+                    .iter()
+                    .position(|candidate| *candidate == slot)
+                    .expect("the math slot belongs to the shortcut registry");
+                format!("tex_quick_fix.math.{}", index + 1)
+            }
+            Choice::Back | Choice::Dismiss => return,
+        };
+        crate::desktop_test::observe(&target, response);
+    }
 }
 
 pub(super) struct Model {
@@ -124,12 +120,6 @@ impl MathChoices {
             })
             .collect();
         (!choices.is_empty()).then_some(Self { target, choices })
-    }
-
-    fn rows(&self) -> impl Iterator<Item = (Key, &'static str)> + '_ {
-        MATH_CHOICE_KEYS
-            .into_iter()
-            .zip(self.choices.iter().copied())
     }
 }
 
@@ -271,56 +261,97 @@ impl Model {
         Outcome::PageChanged
     }
 
+    fn action_rows(&self) -> Vec<ActionRow> {
+        let mut rows = Vec::new();
+        match &self.page {
+            Page::Actions(math) => {
+                if math.is_some() {
+                    rows.push(ActionRow {
+                        label: "Convert math…",
+                        shortcut: ShortcutAction::QuickFixMath,
+                        choice: Choice::OpenMath,
+                    });
+                }
+                if let Some((_, available)) = &self.refactors {
+                    rows.extend(
+                        QuickFixSlot::ALL
+                            .into_iter()
+                            .zip(REFACTOR_SLOTS)
+                            .filter(|(_, operation)| available.contains(operation))
+                            .map(|(slot, operation)| ActionRow {
+                                label: operation.label(),
+                                shortcut: ShortcutAction::QuickFixOption(slot),
+                                choice: Choice::Refactor(operation),
+                            }),
+                    );
+                }
+                rows.extend(
+                    Rule::ALL
+                        .iter()
+                        .copied()
+                        .filter(|&rule| self.applicable(rule))
+                        .map(|rule| ActionRow {
+                            label: rule.label(),
+                            shortcut: ShortcutAction::QuickFixRule(rule),
+                            choice: Choice::Autofix(rule),
+                        }),
+                );
+            }
+            Page::Math(math) => {
+                rows.push(ActionRow {
+                    label: "Back",
+                    shortcut: ShortcutAction::BackDialog,
+                    choice: Choice::Back,
+                });
+                rows.extend(QuickFixSlot::ALL.into_iter().zip(&math.choices).map(
+                    |(slot, &label)| ActionRow {
+                        label,
+                        shortcut: ShortcutAction::QuickFixMathOption(slot),
+                        choice: Choice::Math(label),
+                    },
+                ));
+            }
+        }
+        rows
+    }
+
     fn keyboard_choice(
         &self,
         events: &[egui::Event],
         shortcuts: &ShortcutBindings,
     ) -> Option<Choice> {
-        events.iter().find_map(|event| {
-            let egui::Event::Key {
-                key,
-                pressed: true,
-                repeat: false,
-                modifiers,
-                ..
-            } = event
-            else {
-                return None;
-            };
-            if shortcuts.action_for_key_event(*key, *modifiers) == Some(ShortcutAction::TexQuickFix)
-            {
+        let mut available = None;
+        pressed_keys(events).find_map(|(key, modifiers)| {
+            let matches = |action| shortcuts.matches_exact(action, key, modifiers);
+            if matches(ShortcutAction::TexQuickFix) {
                 return Some(Choice::Dismiss);
             }
-            if modifiers.any() {
-                return None;
-            }
-            if *key == Key::Escape {
+            if matches(ShortcutAction::CancelDialog) {
                 return Some(match &self.page {
                     Page::Actions(_) => Choice::Dismiss,
                     Page::Math(_) => Choice::Back,
                 });
             }
-            match &self.page {
-                Page::Actions(Some(_)) if *key == MATH_KEY => Some(Choice::OpenMath),
-                Page::Actions(_) => RULE_KEYS
-                    .iter()
-                    .find_map(|(shortcut, rule)| {
-                        (*shortcut == *key && self.applicable(*rule))
-                            .then_some(Choice::Autofix(*rule))
-                    })
-                    .or_else(|| {
-                        REFACTOR_KEYS.iter().find_map(|(shortcut, operation)| {
-                            let (_, actions) = self.refactors.as_ref()?;
-                            (*shortcut == *key && actions.contains(operation))
-                                .then_some(Choice::Refactor(*operation))
-                        })
-                    }),
-                Page::Math(math) => math.rows().find_map(|(shortcut, choice)| {
-                    (shortcut == *key).then_some(Choice::Math(choice))
-                }),
-            }
+            available
+                .get_or_insert_with(|| self.action_rows())
+                .iter()
+                .find(|row| matches(row.shortcut))
+                .map(|row| row.choice)
         })
     }
+}
+
+fn pressed_keys(events: &[egui::Event]) -> impl Iterator<Item = (Key, Modifiers)> + '_ {
+    events.iter().filter_map(|event| match event {
+        egui::Event::Key {
+            key,
+            modifiers,
+            pressed: true,
+            repeat: false,
+            ..
+        } => Some((*key, *modifiers)),
+        _ => None,
+    })
 }
 
 pub(super) fn show(
@@ -328,82 +359,142 @@ pub(super) fn show(
     model: &Model,
     shortcuts: &ShortcutBindings,
 ) -> Option<Choice> {
-    let mut choice = ui.input(|input| model.keyboard_choice(&input.events, shortcuts));
-    ui.spacing_mut().item_spacing.y = theme::SPACE.small;
-    if let Page::Math(math) = &model.page {
-        ui.heading("Convert math");
-        if ui.add(row(ui, "Back").shortcut_text("Esc")).clicked() && choice.is_none() {
-            choice = Some(Choice::Back);
-        }
-        for (key, name) in math.rows() {
-            let response = menu_row(ui, name, key.name());
-            #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
-            crate::desktop_test::observe(&format!("tex_quick_fix.math.{}", key.name()), &response);
-            if response.clicked() && choice.is_none() {
-                choice = Some(Choice::Math(name));
+    let (mut choice, accept) = ui.input_mut(|input| {
+        let choice = model.keyboard_choice(&input.events, shortcuts);
+        let accept = pressed_keys(&input.events).any(|(key, modifiers)| {
+            shortcuts.matches_exact(ShortcutAction::AcceptDialog, key, modifiers)
+        });
+        // egui otherwise clicks a focused button on either Enter or Space,
+        // silently restoring an old binding after Accept has been reassigned.
+        input.events.retain(|event| {
+            !matches!(
+                event,
+                egui::Event::Key {
+                    key: Key::Enter | Key::Space,
+                    ..
+                }
+            )
+        });
+        (choice, accept)
+    });
+    ui.spacing_mut().item_spacing.y = theme::SPACE.control;
+    let rows = model.action_rows();
+    match &model.page {
+        Page::Actions(_) => {
+            ui.heading("TeX Quick Fix");
+            match &model.availability {
+                Availability::Checking(_) => {
+                    ui.label("Checking TeX autofixes…");
+                }
+                Availability::Ready(findings) => {
+                    if rows.is_empty() && findings.warning.is_none() {
+                        ui.label("No applicable TeX fixes");
+                    }
+                    if let Some(warning) = &findings.warning {
+                        ui.weak(warning);
+                    }
+                }
             }
         }
-        return choice;
-    }
-
-    ui.heading("TeX Quick Fix");
-    let has_math = matches!(model.page, Page::Actions(Some(_)));
-    if has_math {
-        let response = ui.add(row(ui, "Convert math…").shortcut_text(MATH_KEY.name()));
-        #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
-        crate::desktop_test::observe("tex_quick_fix.convert_math", &response);
-        if response.clicked() && choice.is_none() {
-            choice = Some(Choice::OpenMath);
+        Page::Math(_) => {
+            ui.heading("Convert math");
         }
     }
-    let refactors: &[_] = model.refactors.as_ref().map_or(&[], |(_, actions)| actions);
-    for &(key, operation) in REFACTOR_KEYS
-        .iter()
-        .filter(|(_, operation)| refactors.contains(operation))
-    {
-        let response = ui.add(row(ui, operation.label()).shortcut_text(key.name()));
-        #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
-        crate::desktop_test::observe(&format!("tex_quick_fix.{}", operation.target()), &response);
-        if response.clicked() && choice.is_none() {
-            choice = Some(Choice::Refactor(operation));
-        }
-    }
-    match &model.availability {
-        Availability::Checking(_) => {
-            ui.label("Checking TeX autofixes…");
-        }
-        Availability::Ready(findings) => {
-            if findings.rules.is_empty()
-                && refactors.is_empty()
-                && !has_math
-                && findings.warning.is_none()
-            {
-                ui.label("No applicable TeX fixes");
-            }
-            if let Some(warning) = &findings.warning {
-                ui.weak(warning);
-            }
-        }
-    }
-    for &(key, rule) in RULE_KEYS.iter().filter(|(_, rule)| model.applicable(*rule)) {
-        let response = ui.add(row(ui, rule.label()).shortcut_text(key.name()));
+    for row in rows {
+        let shortcut = shortcuts.display(row.shortcut);
+        let response = action_card(ui, row.label, shortcut.as_deref());
         #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
         if ui.is_rect_visible(response.rect) {
-            crate::desktop_test::observe(&format!("tex_quick_fix.{}", rule.id()), &response);
+            row.observe(&response);
         }
-        if response.clicked() && choice.is_none() {
-            choice = Some(Choice::Autofix(rule));
+        if (response.clicked() || (accept && response.has_focus())) && choice.is_none() {
+            choice = Some(row.choice);
         }
-        response.on_hover_text(rule.description());
+        if let Choice::Autofix(rule) = row.choice {
+            response.on_hover_text(rule.description());
+        }
     }
     choice
 }
 
-fn row(ui: &egui::Ui, label: &'static str) -> egui::Button<'static> {
-    egui::Button::new(label)
-        .frame_when_inactive(false)
-        .wrap()
-        .min_size(egui::vec2(ui.available_width(), METRICS.menu.row_height))
+fn action_card(ui: &mut egui::Ui, label: &str, shortcut: Option<&str>) -> egui::Response {
+    let width = ui.available_width().max(1.0);
+    let padding = theme::SPACE.card.min(width * 0.25);
+    let content_width = (width - 2.0 * padding).max(1.0);
+    let text_color = ui.visuals().text_color();
+    let key_font = egui::TextStyle::Button.resolve(ui.style());
+    let (caption, keycap) = ui.fonts_mut(|fonts| {
+        let keycap = shortcut.map(|shortcut| {
+            let key = fonts.layout_no_wrap(shortcut.to_owned(), key_font.clone(), text_color);
+            let desired_width = key.size().x + theme::SPACE.content * 2.0;
+            let width = desired_width.max(KEYCAP_HEIGHT).min(content_width * 0.5);
+            let key = if desired_width > width {
+                fonts.layout(
+                    shortcut.to_owned(),
+                    key_font,
+                    text_color,
+                    (width - theme::SPACE.tight * 2.0).max(1.0),
+                )
+            } else {
+                key
+            };
+            let height = KEYCAP_HEIGHT.max(key.size().y + theme::SPACE.control);
+            (key, egui::vec2(width, height))
+        });
+        let key_space = keycap
+            .as_ref()
+            .map_or(0.0, |(_, size)| size.x + theme::SPACE.content);
+        let mut caption = popup_layout::menu_caption_job(ui.style(), label, text_color);
+        caption.wrap.max_width = (content_width - key_space).max(1.0);
+        (fonts.layout_job(caption), keycap)
+    });
+    let content_height = keycap
+        .as_ref()
+        .map_or(caption.size().y, |(_, size)| caption.size().y.max(size.y));
+    let height = ACTION_HEIGHT.max(content_height + 2.0 * theme::SPACE.control);
+    let (rect, response) = ui
+        .push_id(label, |ui| {
+            ui.allocate_exact_size(egui::vec2(width, height), Sense::click())
+        })
+        .inner;
+    response.widget_info(|| {
+        let name = shortcut.map_or_else(|| label.to_owned(), |key| format!("{label} {key}"));
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), name)
+    });
+    let visuals = ui.style().interact(&response);
+    let painter = ui.painter().with_clip_rect(rect);
+    let fill = if response.hovered() || response.has_focus() {
+        visuals.bg_fill
+    } else {
+        ui.visuals().faint_bg_color
+    };
+    painter.rect(
+        rect,
+        theme::RADIUS.row,
+        fill,
+        visuals.bg_stroke,
+        egui::StrokeKind::Inside,
+    );
+    let caption_pos = rect.left_center() + egui::vec2(padding, -caption.size().y / 2.0);
+    painter.galley(caption_pos, caption, text_color);
+    if let Some((key, size)) = keycap {
+        let keycap = Rect::from_center_size(
+            rect.right_center() - egui::vec2(padding + size.x / 2.0, 0.0),
+            size,
+        );
+        painter.rect(
+            keycap,
+            theme::RADIUS.row,
+            ui.visuals().extreme_bg_color,
+            ui.visuals().widgets.inactive.bg_stroke,
+            egui::StrokeKind::Inside,
+        );
+        let position = keycap.center() - key.size() / 2.0;
+        painter
+            .with_clip_rect(keycap.shrink2(egui::vec2(theme::SPACE.tight.min(size.x * 0.25), 0.0)))
+            .galley(position, key, text_color);
+    }
+    response
 }
 
 impl EditorApp {
@@ -595,21 +686,12 @@ mod tests {
 
     #[test]
     fn quick_fix_actions_have_distinct_keys_and_configurable_open_shortcut() {
-        let mut keys = std::collections::HashSet::from([MATH_KEY]);
-        for (index, &(key, rule)) in RULE_KEYS.iter().enumerate() {
-            assert!(keys.insert(key));
-            assert_eq!(rule, Rule::ALL[index]);
-        }
-        assert_eq!(RULE_KEYS.len(), Rule::ALL.len());
-        assert_eq!(REFACTOR_KEYS.len(), Operation::ALL.len());
-        for &(key, _) in REFACTOR_KEYS {
-            assert!(keys.insert(key));
-        }
+        assert_eq!(REFACTOR_SLOTS.len(), Operation::ALL.len());
         for operation in Operation::ALL {
             assert_eq!(
-                REFACTOR_KEYS
+                REFACTOR_SLOTS
                     .iter()
-                    .filter(|row| row.1 == operation)
+                    .filter(|&&row| row == operation)
                     .count(),
                 1
             );
@@ -626,6 +708,77 @@ mod tests {
                 ShortcutAction::TexQuickFix,
             );
         }
+    }
+
+    #[test]
+    fn quick_fix_cards_keep_full_width_and_wrap_long_captions_in_a_narrow_popup() {
+        let long = "Remove the redundant braces from this superscript without moving the following subscript";
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(230.0, 360.0))
+            .build_ui(move |ui| {
+                ui.spacing_mut().item_spacing.y = theme::SPACE.control;
+                action_card(ui, "Convert math…", Some("0"));
+                action_card(ui, long, Some("Ctrl+Alt+Shift+Backspace"));
+            });
+        harness.run();
+        let math = harness.get_by_label("Convert math… 0").rect();
+        let rule = harness
+            .get_by_label(&format!("{long} Ctrl+Alt+Shift+Backspace"))
+            .rect();
+        assert!(math.height() >= ACTION_HEIGHT);
+        assert!(rule.height() > math.height());
+        assert_eq!(math.min.x, rule.min.x);
+        assert_eq!(math.max.x, rule.max.x);
+        assert!(rule.min.y - math.max.y >= theme::SPACE.control);
+        assert!(rule.max.x <= 230.0);
+    }
+
+    #[test]
+    fn remapped_rule_shortcut_matches_exactly_and_leaves_the_card_clickable() {
+        let action = ShortcutAction::QuickFixRule(Rule::ReferenceTies);
+        let mut overrides = crate::shortcuts::ShortcutOverrides::default();
+        overrides.set(action, Some(ShortcutChord::parse("Shift+F2").unwrap()));
+        let shortcuts = ShortcutBindings::from_overrides(ShortcutPlatform::Other, &overrides);
+        let label = Rule::ReferenceTies.label();
+        let visible_name = format!("{label} {}", shortcuts.display(action).unwrap());
+        let model = Model {
+            refactors: None,
+            availability: Availability::Ready(Findings {
+                rules: [Rule::ReferenceTies].into(),
+                warning: None,
+            }),
+            page: Page::Actions(None),
+        };
+        let choice = Choice::Autofix(Rule::ReferenceTies);
+        for event in [
+            key(Key::R, Modifiers::NONE),
+            key(Key::F2, Modifiers::NONE),
+            key(Key::F2, Modifiers::SHIFT | Modifiers::ALT),
+        ] {
+            assert_eq!(model.keyboard_choice(&[event], &shortcuts), None);
+        }
+        let remapped = key(Key::F2, Modifiers::SHIFT);
+        assert_eq!(
+            model.keyboard_choice(std::slice::from_ref(&remapped), &shortcuts),
+            Some(choice)
+        );
+        let mut repeated = remapped;
+        if let egui::Event::Key { repeat, .. } = &mut repeated {
+            *repeat = true;
+        }
+        assert_eq!(model.keyboard_choice(&[repeated], &shortcuts), None);
+
+        let mut harness = Harness::builder().with_size(SIZE).build_ui_state(
+            move |ui, choices: &mut Vec<Choice>| {
+                choices.extend(show(ui, &model, &shortcuts));
+            },
+            Vec::new(),
+        );
+        harness.run();
+        assert!(harness.query_by_label(&format!("{label} R")).is_none());
+        harness.get_by_label(&visible_name).click();
+        harness.run();
+        assert_eq!(harness.state(), &[choice]);
     }
 
     #[test]
@@ -758,6 +911,7 @@ mod tests {
         assert_eq!(keyboard_choice(model, Key::Num1), Some(display));
         assert_eq!(keyboard_choice(model, Key::Num0), None);
         assert_eq!(keyboard_choice(model, Key::Escape), Some(Choice::Back));
+        assert_eq!(keyboard_choice(model, Key::Backspace), Some(Choice::Back));
         assert!(matches!(model.choose(Choice::Back), Outcome::PageChanged));
         assert_eq!(keyboard_choice(model, Key::Escape), Some(Choice::Dismiss));
         assert!(matches!(

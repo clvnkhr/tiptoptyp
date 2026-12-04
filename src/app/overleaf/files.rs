@@ -550,7 +550,7 @@ impl EditorApp {
                     crate::child_view::begin_queued_edit_events(ui.ctx(), &mut dialog.edit_events);
                 if !busy
                     && (input.close_requested
-                        || input.escape_pressed
+                        || input.cancel_pressed
                         || [ShortcutAction::CloseWindow, ShortcutAction::CloseTab]
                             .into_iter()
                             .any(|action| {

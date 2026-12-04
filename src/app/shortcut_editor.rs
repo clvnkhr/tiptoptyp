@@ -19,6 +19,7 @@ pub(super) struct ShortcutEditorState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ShortcutEditorAction {
     BeginCapture(ShortcutAction),
+    CancelCapture,
     Disable(ShortcutAction),
     Reset(ShortcutAction),
     ResetAll,
@@ -63,13 +64,20 @@ pub(super) fn show(
         },
     );
     if let Some(capture) = state.capture {
-        ui.colored_label(
-            ui.visuals().selection.stroke.color,
-            format!(
-                "Press the new shortcut for {} · Backspace disables · Esc cancels",
-                capture.label()
-            ),
-        );
+        ui.horizontal_wrapped(|ui| {
+            let hint = if capture.is_contextual() {
+                ""
+            } else {
+                " · Backspace disables · Esc cancels"
+            };
+            ui.colored_label(
+                ui.visuals().selection.stroke.color,
+                format!("Press the new shortcut for {}{hint}", capture.label()),
+            );
+            if crate::app::icons::action_button(ui, "Cancel capture").clicked() {
+                selected_action = Some(ShortcutEditorAction::CancelCapture);
+            }
+        });
     } else if let Some(message) = state.notice.as_deref() {
         ui.label(RichText::new(message).weak());
     }

@@ -108,6 +108,11 @@ impl Dialog {
             })
             .or((self.validity == ReviewValidity::Stale).then_some(STALE))
     }
+
+    fn can_apply_merge(&self) -> bool {
+        self.editing && self.validity == ReviewValidity::Current
+    }
+
     fn poll(&mut self, context: &egui::Context) {
         let comparison = std::mem::replace(&mut self.comparison, Comparison::Unrequested);
         self.comparison = match comparison {
@@ -312,30 +317,42 @@ impl EditorApp {
                 Sense::hover(),
             ),
         );
-        let choice = match action {
-            Some(Action::Cancel) => {
-                self.overleaf.review = Some(dialog);
-                self.close_overleaf_review(ui.ctx());
-                return;
-            }
-            Some(Action::Remote) => Some(dialog.review.remote.clone()),
-            Some(Action::Local) => Some(dialog.review.local.clone()),
-            Some(Action::Apply) => Some(dialog.result.clone()),
-            None => None,
-        };
-        if let Some(source) = choice {
-            match self.apply_overleaf_review(ui.ctx(), &dialog.review, source) {
-                Ok(()) => {
-                    self.finish_overleaf_review(ui.ctx());
-                    return;
-                }
-                Err(error) => dialog.choice_error = Some(error),
-            }
+        if let Some(action) = action
+            && self.resolve_overleaf_review_action(ui.ctx(), &mut dialog, action)
+        {
+            return;
         }
         if dialog.revision != revision || dialog.editing != editing {
             dialog.poll(ui.ctx());
         }
         self.overleaf.review = Some(dialog);
+    }
+
+    fn resolve_overleaf_review_action(
+        &mut self,
+        context: &egui::Context,
+        dialog: &mut Dialog,
+        action: Action,
+    ) -> bool {
+        let source = match action {
+            Action::Cancel => {
+                self.finish_overleaf_review(context);
+                return true;
+            }
+            Action::Remote => dialog.review.remote.clone(),
+            Action::Local => dialog.review.local.clone(),
+            Action::Apply => dialog.result.clone(),
+        };
+        match self.apply_overleaf_review(context, &dialog.review, source) {
+            Ok(()) => {
+                self.finish_overleaf_review(context);
+                true
+            }
+            Err(error) => {
+                dialog.choice_error = Some(error);
+                false
+            }
+        }
     }
 
     pub(in crate::app) fn handle_overleaf_review_shortcuts(
@@ -361,18 +378,35 @@ impl EditorApp {
         if viewport != context.viewport_id() {
             return;
         }
-        let close = context.input_mut(|input| {
-            input.consume_key(Modifiers::NONE, egui::Key::Escape)
-                || [ShortcutAction::CloseTab, ShortcutAction::CloseWindow]
-                    .into_iter()
-                    .any(|action| {
-                        shortcuts
-                            .binding(action)
-                            .is_some_and(|binding| input.consume_shortcut(&binding.egui()))
-                    })
+        // A conflict has no default remote or local choice. A manual merge
+        // can be applied with the shortcut, but Return still edits its code.
+        let allow_accept = self
+            .overleaf
+            .review
+            .as_ref()
+            .is_some_and(Dialog::can_apply_merge)
+            && !crate::shortcuts::focused_widget_owns_dialog_return(context, &shortcuts);
+        let dialog_action = context.input_mut(|input| {
+            crate::shortcuts::consume_dialog_action(input, &shortcuts, |action| {
+                action == ShortcutAction::CancelDialog || allow_accept
+            })
         });
-        if close {
+        let close = context.input_mut(|input| {
+            [ShortcutAction::CloseTab, ShortcutAction::CloseWindow]
+                .into_iter()
+                .any(|action| {
+                    shortcuts
+                        .binding(action)
+                        .is_some_and(|binding| input.consume_shortcut(&binding.egui()))
+                })
+        });
+        if close || dialog_action == Some(ShortcutAction::CancelDialog) {
             self.close_overleaf_review(context);
+        } else if dialog_action == Some(ShortcutAction::AcceptDialog)
+            && let Some(mut dialog) = self.overleaf.review.take()
+            && !self.resolve_overleaf_review_action(context, &mut dialog, Action::Apply)
+        {
+            self.overleaf.review = Some(dialog);
         }
     }
 }
@@ -439,14 +473,7 @@ fn show(ui: &mut egui::Ui, dialog: &mut Dialog, settings: &AppSettings) -> Optio
             dialog.editing = !dialog.editing;
             dialog.focus_editor = dialog.editing;
         }
-        if dialog.editing
-            && button(
-                ui,
-                "apply",
-                "Apply merge",
-                dialog.validity == ReviewValidity::Current,
-            )
-            .clicked()
+        if dialog.editing && button(ui, "apply", "Apply merge", dialog.can_apply_merge()).clicked()
         {
             action = Some(Action::Apply);
         }

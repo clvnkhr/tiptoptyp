@@ -1342,7 +1342,7 @@ pub(super) fn show_native_tooltip_card(
                 }
             });
             let card_rect = frame_response.response.rect;
-            let dismiss_requested = input.escape_pressed
+            let dismiss_requested = input.cancel_pressed
                 || ui.ctx().data(|data| {
                     data.get_temp::<bool>(egui::Id::new("tooltip-link-activated"))
                         .unwrap_or(false)

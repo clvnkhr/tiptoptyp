@@ -363,7 +363,7 @@ impl EditorApp {
             requested_paste_admitted |= physical.requested_paste_admitted;
             let _queued =
                 crate::child_view::begin_queued_edit_events(ui.ctx(), &mut self.table_edit_events);
-            if input.close_requested || input.escape_pressed {
+            if input.close_requested || input.cancel_pressed {
                 requested_action = Some(TableEditorUiAction::Cancel);
             }
             ui.painter()
@@ -509,7 +509,7 @@ impl EditorApp {
             cancel |= {
                 overlay_focus.observe(input.focused);
                 suspend_overlay |= overlay_focus.suspended();
-                input.close_requested || input.escape_pressed
+                input.close_requested || input.cancel_pressed
             };
             if suspend_overlay {
                 ui.ctx()
@@ -544,8 +544,21 @@ impl EditorApp {
                             );
                             dialog.focus = false;
                         }
-                        submit |= response.lost_focus()
-                            && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                        let accept = response.has_focus()
+                            || response.lost_focus()
+                            || !crate::shortcuts::focused_widget_owns_dialog_return(
+                                ui.ctx(),
+                                &shortcuts,
+                            );
+                        submit |= accept
+                            && ui.input_mut(|input| {
+                                crate::shortcuts::consume_dialog_action(
+                                    input,
+                                    &shortcuts,
+                                    |action| action == ShortcutAction::AcceptDialog,
+                                )
+                                .is_some()
+                            });
                         match workspace_actions::file_dialog_footer(ui, primary) {
                             Some(AppModalChoice::Primary) => submit = true,
                             Some(AppModalChoice::Cancel) => cancel = true,
@@ -679,7 +692,10 @@ impl EditorApp {
                 handle_window_management_shortcuts(ui.ctx(), ui.ctx().viewport_id(), &shortcuts);
                 dismiss |= ui.input_mut(|input| {
                     input.viewport().close_requested()
-                        || input.key_pressed(egui::Key::Escape)
+                        || crate::shortcuts::consume_dialog_action(input, &shortcuts, |action| {
+                            action == ShortcutAction::CancelDialog
+                        })
+                        .is_some()
                         || [ShortcutAction::CloseWindow, ShortcutAction::CloseTab]
                             .into_iter()
                             .any(|action| {
@@ -864,6 +880,7 @@ impl EditorApp {
         let mut overlay_focus = self.document_workflow.modal_focus;
         let mut suspend_overlay = false;
         let captures = self.captures.clone();
+        let shortcuts = self.settings.effective_shortcuts();
 
         crate::viewport_fonts::show_immediate(
             context,
@@ -882,9 +899,24 @@ impl EditorApp {
                 if ui.ctx().input(|input| {
                     overlay_focus.observe(input.viewport().focused);
                     suspend_overlay |= overlay_focus.suspended();
-                    input.viewport().close_requested() || input.key_pressed(egui::Key::Escape)
+                    input.viewport().close_requested()
                 }) {
                     choice = Some(AppModalChoice::Cancel);
+                }
+                let accept = !suspend_overlay
+                    && matches!(modal, AppModal::Alert { .. } | AppModal::Unsaved { .. })
+                    && !crate::shortcuts::focused_widget_owns_dialog_return(ui.ctx(), &shortcuts);
+                match ui.input_mut(|input| {
+                    crate::shortcuts::consume_dialog_action(input, &shortcuts, |action| {
+                        action == ShortcutAction::CancelDialog
+                            || (accept && action == ShortcutAction::AcceptDialog)
+                    })
+                }) {
+                    Some(ShortcutAction::CancelDialog) => choice = Some(AppModalChoice::Cancel),
+                    Some(ShortcutAction::AcceptDialog) => {
+                        choice.get_or_insert(AppModalChoice::Primary);
+                    }
+                    _ => {}
                 }
                 if suspend_overlay {
                     ui.ctx()
@@ -960,7 +992,7 @@ impl EditorApp {
                                 cancel,
                                 matches!(modal, AppModal::Unsaved { .. }),
                             ) {
-                                choice = Some(clicked);
+                                choice.get_or_insert(clicked);
                             }
                         });
                     });
@@ -1241,7 +1273,7 @@ impl EditorApp {
                     .data(|data| data.get_temp::<TooltipInteractionState>(interaction_id))
                     .filter(|state| state.identity == identity)
                     .unwrap_or(TooltipInteractionState::new(identity));
-                let dismiss_requested = input.escape_pressed;
+                let dismiss_requested = input.cancel_pressed;
                 let frame = if interaction.focused() {
                     tooltip_frame.stroke(Stroke::new(
                         1.0,
@@ -1647,7 +1679,7 @@ impl EditorApp {
         ChildViewHost::show(context, &captures, spec, theme, &style, |ui, input| {
             // The palette and quick-fix panel interpret their own Escape keys.
             close |= input.close_requested
-                || (!is_palette && quick_fix_panel.is_none() && input.escape_pressed);
+                || (!is_palette && quick_fix_panel.is_none() && input.cancel_pressed);
             explicit_quick_fix_cancel |= input.close_requested;
             let now = Instant::now();
             close |= popup_focus.observe(input.focused, now);

@@ -1890,7 +1890,7 @@ impl EditorApp {
                     Some(_) => true,
                     None => false,
                 };
-                if input.escape_pressed || input.close_requested || close_shortcut {
+                if input.cancel_pressed || input.close_requested || close_shortcut {
                     self.find_bar.close();
                     actions.closed = true;
                     return;

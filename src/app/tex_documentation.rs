@@ -273,7 +273,7 @@ fn close_requested(
     shortcuts: &ShortcutBindings,
 ) -> bool {
     input.close_requested
-        || input.escape_pressed
+        || input.cancel_pressed
         || [ShortcutAction::CloseWindow, ShortcutAction::CloseTab]
             .into_iter()
             .any(|action| {
@@ -609,7 +609,7 @@ mod tests {
                     closed = close_requested(
                         ui.ctx(),
                         crate::child_view::ChildViewInput {
-                            escape_pressed: ui.input(|input| input.key_pressed(egui::Key::Escape)),
+                            cancel_pressed: ui.input(|input| input.key_pressed(egui::Key::Escape)),
                             ..Default::default()
                         },
                         &shortcuts,

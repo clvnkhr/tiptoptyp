@@ -142,11 +142,7 @@ impl Dialog {
             .comparison
             .as_ref()
             .filter(|c| c.choices == self.choices);
-        let can_restore = [0, 1].map(|side| {
-            self.loaded()
-                && !self.busy()
-                && comparison.is_some_and(|c| c.sources[side] != self.current)
-        });
+        let can_restore = self.restorable_sides();
         serde_json::json!({
             "visible": true,
             "loading": self.list_job.is_running() || self.comparison_job.is_running(),
@@ -201,6 +197,27 @@ impl Dialog {
             .as_ref()
             .is_some_and(|c| c.choices == self.choices)
             && !self.comparison_job.is_running()
+    }
+
+    fn restorable_sides(&self) -> [bool; 2] {
+        if self.loaded()
+            && !self.busy()
+            && let Some(comparison) = &self.comparison
+        {
+            return comparison
+                .sources
+                .each_ref()
+                .map(|source| source != &self.current);
+        }
+        [false; 2]
+    }
+
+    fn single_restore_side(&self) -> Option<usize> {
+        match self.restorable_sides() {
+            [true, false] => Some(0),
+            [false, true] => Some(1),
+            _ => None,
+        }
     }
     fn poll(&mut self, context: &egui::Context) -> Option<Arc<str>> {
         match self.list_job.poll() {
@@ -462,31 +479,31 @@ impl EditorApp {
                 .as_mut()
                 .unwrap()
                 .choose(side, choice, context),
-            Some(Action::Restore(side)) => {
-                let dialog = self.version_history.as_mut().unwrap();
-                if !dialog.loaded() || dialog.busy() {
-                    return;
-                }
-                let source = dialog.comparison.as_ref().unwrap().sources[side].clone();
-                let current = dialog.current.clone();
-                let path = dialog.path.clone();
-                if source == current {
-                    return;
-                }
-                dialog.error = None;
-                if let Err(e) = dialog.backup_job.start_and_repaint(
-                    "Back up current version",
-                    context,
-                    move || {
-                        crate::file_versions::checkpoint_contents(&path, &current)?;
-                        Ok(RestoreReady { source })
-                    },
-                ) {
-                    dialog.error = Some(e);
-                }
-            }
+            Some(Action::Restore(side)) => self.request_version_restore(context, side),
             Some(Action::Pdf(side)) => self.render_version_pdf(context, side),
             None => {}
+        }
+    }
+    fn request_version_restore(&mut self, context: &egui::Context, side: usize) {
+        let Some(dialog) = self.version_history.as_mut() else {
+            return;
+        };
+        if !dialog.restorable_sides()[side] {
+            return;
+        }
+        let source = dialog.comparison.as_ref().unwrap().sources[side].clone();
+        let current = dialog.current.clone();
+        let path = dialog.path.clone();
+        dialog.error = None;
+        if let Err(error) =
+            dialog
+                .backup_job
+                .start_and_repaint("Back up current version", context, move || {
+                    crate::file_versions::checkpoint_contents(&path, &current)?;
+                    Ok(RestoreReady { source })
+                })
+        {
+            dialog.error = Some(error);
         }
     }
     fn render_version_pdf(&mut self, context: &egui::Context, side: usize) {
@@ -537,18 +554,37 @@ impl EditorApp {
             self.route_preview_zoom(context, action);
         }
         if viewport == context.viewport_id() {
+            let restore_side = self
+                .version_history
+                .as_ref()
+                .and_then(Dialog::single_restore_side);
+            // Return should still activate a focused version chooser or button.
+            let allow_accept = restore_side.is_some()
+                && !crate::shortcuts::focused_widget_owns_dialog_return(context, &shortcuts);
+            let dialog_action = if egui::Popup::is_any_open(context) {
+                None
+            } else {
+                context.input_mut(|input| {
+                    crate::shortcuts::consume_dialog_action(input, &shortcuts, |action| {
+                        action == ShortcutAction::CancelDialog || allow_accept
+                    })
+                })
+            };
             let close = context.input_mut(|input| {
-                input.consume_key(Modifiers::NONE, egui::Key::Escape)
-                    || [ShortcutAction::CloseTab, ShortcutAction::CloseWindow]
-                        .into_iter()
-                        .any(|action| {
-                            shortcuts
-                                .binding(action)
-                                .is_some_and(|binding| input.consume_shortcut(&binding.egui()))
-                        })
+                [ShortcutAction::CloseTab, ShortcutAction::CloseWindow]
+                    .into_iter()
+                    .any(|action| {
+                        shortcuts
+                            .binding(action)
+                            .is_some_and(|binding| input.consume_shortcut(&binding.egui()))
+                    })
             });
-            if close {
+            if close || dialog_action == Some(ShortcutAction::CancelDialog) {
                 self.close_version_history(context);
+            } else if dialog_action == Some(ShortcutAction::AcceptDialog)
+                && let Some(side) = restore_side
+            {
+                self.request_version_restore(context, side);
             } else if let Some(command) = context.input_mut(|input| {
                 consume_shortcut(input, &shortcuts, |command| {
                     matches!(
@@ -664,12 +700,7 @@ fn show(ui: &mut egui::Ui, dialog: &Dialog, settings: &AppSettings) -> Option<Ac
                             }),
                         ),
                     );
-                    let restore_enabled = dialog.loaded()
-                        && !dialog.busy()
-                        && dialog
-                            .comparison
-                            .as_ref()
-                            .is_some_and(|c| c.sources[side] != dialog.current);
+                    let restore_enabled = dialog.restorable_sides()[side];
                     let restore =
                         ui.add_enabled(restore_enabled, egui::Button::new("Restore version"));
                     #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]

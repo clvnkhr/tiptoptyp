@@ -363,12 +363,23 @@ worker until it publishes Ready findings. The panel displays enabled rules
 that have edits on its snapshot. Closing the popup cancels the scan. A chosen
 rule runs through ordinary autofix admission against the current preferences,
 tool and source. A refactor opens the same guarded review as the editor menu.
-Applicable refactors and rules show their number or letter shortcuts. The math
+Applicable refactors and rules show their configured shortcuts. The math
 conversion page owns the same source-bound formula target used by the editor
-menu and accepts only the conversion choices it displays. Escape returns from
-that page to the main choices. Escape on the main page or the opening shortcut
-dismisses the panel. An in-app selection returns focus to the editor. Focus
-loss dismisses without requesting activation.
+menu and accepts only the conversion choices it displays. Back or Cancel
+returns from that page to the main choices. Cancel on the main page or the
+opening shortcut dismisses the panel. An in-app selection returns focus to
+the editor. Focus loss dismisses without requesting activation.
+
+### Dialog keyboard ownership
+
+`src/shortcuts.rs` resolves application, dialog, and both Quick Fix pages as
+separate shortcut scopes. The Quick Fix pages can share keys because only one
+page is active. Dialog and Quick Fix keys are routed by the active window and
+leave editor input alone. A held dialog key cannot accept a later phase.
+In Citation Import, Back returns from a result or proposal to its previous
+step when no text field is focused. Accept uses the current enabled submit or
+import action. Shift+Enter inserts a newline in the BibTeX editor. Text
+composition owns its keystrokes until the IME commits them.
 
 `src/app/autofix.rs::State` is Idle, Running(Task), Cancelling(Task), or
 Failed(message). The task owns the exact document key and immutable source,
@@ -453,6 +464,11 @@ retires every payload and closes the owned native review viewport. Source edits,
 owner departure and a failed ownership check enter Stale, which never revives
 when old text is restored. Window teardown retires the review outright. Cancel
 is absorbing within one native input batch, including a concurrent Accept.
+The configurable Accept shortcut invokes the same review transition as the
+Accept button. Return still belongs to a focused control, including the definition
+field in Naming. Liquid and diagnostic reviews accept only a ready proposal,
+version history requires exactly one restorable side for shortcut acceptance,
+and an Overleaf conflict review requires an active manual merge.
 
 Label generation reserves current source, project index and compiled label
 keys before assigning the first available positive integer for each prefix.
