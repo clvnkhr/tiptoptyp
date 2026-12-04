@@ -1131,7 +1131,11 @@ impl SettingsPanel<'_> {
                     &mut settings_scroll_target,
                     |ui| {
                         ui.weak("Literal, case-sensitive matches in source. Later rows win on overlap. Unset colors follow the theme accent.");
-                        super::settings_controls::show_text_highlight_editor(ui, &mut edited.highlight_rules, &self.font_configuration.editor_weight_support);
+                        super::settings_controls::show_text_highlight_editor(
+                            ui,
+                            &mut edited.highlight_rules,
+                            &self.font_configuration.editor_weight_support,
+                        );
                     },
                 );
                 settings_target_anchor(
