@@ -133,7 +133,11 @@ impl TexDelimiterIndex {
                     &mut index,
                 ),
                 '$' => {
-                    let length = if rest.starts_with("$$") { 2 } else { 1 };
+                    let length = if !scanner.closes_math(Math::Dollar) && rest.starts_with("$$") {
+                        2
+                    } else {
+                        1
+                    };
                     let kind = if length == 2 {
                         Math::DoubleDollar
                     } else {
@@ -141,6 +145,24 @@ impl TexDelimiterIndex {
                     };
                     scanner.math_marker(kind, at..at + length, true, &mut index);
                     at += length;
+                    continue;
+                }
+                '\r' | '\n' => {
+                    if scanner.closes_math(Math::Dollar) {
+                        let start = source[..at].rfind(['\r', '\n']).map_or(0, |end| end + 1);
+                        if source[start..at]
+                            .bytes()
+                            .all(|byte| matches!(byte, b' ' | b'\t'))
+                        {
+                            // A blank line ends inline math in TeX. Keep the
+                            // next paragraph's first dollar available to open its own pair.
+                            let open = scanner.math.pop().unwrap();
+                            scanner.truncate_visible(open.visible, &mut index);
+                            index.math_regions.push(open.bytes.end..at);
+                            index.unmatched.push(open.bytes);
+                        }
+                    }
+                    at += if rest.starts_with("\r\n") { 2 } else { 1 };
                     continue;
                 }
                 '|' if scanner.in_math() => {
@@ -835,6 +857,11 @@ impl Scanner {
             groups: self.groups.len(),
         });
     }
+    fn closes_math(&self, kind: Math) -> bool {
+        self.math
+            .last()
+            .is_some_and(|open| open.kind == kind && open.groups == self.groups.len())
+    }
     fn math_marker(
         &mut self,
         kind: Math,
@@ -842,11 +869,7 @@ impl Scanner {
         toggle: bool,
         index: &mut TexDelimiterIndex,
     ) {
-        if self
-            .math
-            .last()
-            .is_some_and(|open| open.kind == kind && open.groups == self.groups.len())
-        {
+        if self.closes_math(kind) {
             let open = self.math.pop().unwrap();
             self.truncate_visible(open.visible, index);
             index.math_regions.push(open.bytes.end..bytes.start);
@@ -881,6 +904,49 @@ mod tests {
             marked,
             ["\\[", "(", "]", "\\begin{aligned}", "\\end{gathered}"]
         );
+    }
+
+    #[test]
+    fn orphaned_dollar_does_not_steal_the_next_paragraphs_pair() {
+        assert_eq!(
+            TexDelimiterIndex::new("$").unmatched(),
+            std::slice::from_ref(&(0..1))
+        );
+        for blank in ["\n\n", "\n \t\n", "\r\n\r\n"] {
+            let source = format!("λ ${blank}$x$ \\$ \\verb|$| % $\n");
+            let orphan = source.find('$').unwrap();
+            let inline = source.find("$x$").unwrap();
+            let index = TexDelimiterIndex::new(&source);
+            assert_eq!(
+                index.unmatched(),
+                std::slice::from_ref(&(orphan..orphan + 1)),
+                "{source:?}"
+            );
+            assert_eq!(
+                index.pair_at(inline),
+                Some([inline..inline + 1, inline + 2..inline + 3])
+            );
+            assert!(!index.math_at_caret(inline));
+        }
+    }
+
+    #[test]
+    fn inline_dollars_keep_valid_newlines_and_adjacent_formulas() {
+        for source in [
+            "$x\ny$",
+            "$x\n% comment $\ny$",
+            "$\\parbox{3cm}{a\n\nb}$",
+            "$$x\n\ny$$",
+            "$x$$y$",
+        ] {
+            assert!(
+                TexDelimiterIndex::new(source).unmatched().is_empty(),
+                "{source:?}"
+            );
+        }
+        let index = TexDelimiterIndex::new("$x$$");
+        assert_eq!(index.unmatched(), std::slice::from_ref(&(3..4)));
+        assert_eq!(index.pair_at(2), Some([0..1, 2..3]));
     }
 
     fn assert_pair(source: &str, left: &str, right: &str) {

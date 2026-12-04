@@ -560,6 +560,16 @@ class TexEditorFeaturesJourneys:
             raise AssertionError('Opening the editor fixture changed the pinned preview')
 
         end = len(TEX_EDITOR_SOURCE)
+        orphan_source = TEX_EDITOR_SOURCE + '$\n\n$x$'
+        self.key(0)
+        self.paste_source(orphan_source)
+        self.wait('The orphaned dollar leaves the next paragraph’s pair intact', lambda d:
+                  editor_pair_result(d, orphan_source, end + 6,
+                                     [[end + 3, end + 4], [end + 5, end + 6]], 'Tex'))
+        if self.capture_review:
+            self.capture_viewport('main')
+        self.key(6)
+        self.source_is(TEX_EDITOR_SOURCE)
         self.key(125, 'cmd')
         self.wait('TeX pair insertion starts after the final line', lambda d: d['cursor'] == [end, end])
         self.native('text', '{')

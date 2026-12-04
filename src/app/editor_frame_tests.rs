@@ -227,7 +227,7 @@ fn source_selection_highlights_other_visible_occurrences_and_unmatched_brackets(
     app.settings.editor_effects.enabled = false;
     app.document_mut().replace_untitled_kind(DocumentKind::Tex);
     app.document_mut().edit(CCursorRange::default(), |text| {
-        *text = "αlpha is αlpha.\n\\( f(x] + y \\)\n".into();
+        *text = "αlpha is αlpha.\n\\( f(x] + y \\)\n$\n\n$x$\n".into();
     });
     app.pending_editor_selection = Some(EditorSelection::Focus(0..5));
     harness.run_steps(3);
@@ -254,7 +254,7 @@ fn source_selection_highlights_other_visible_occurrences_and_unmatched_brackets(
             .sum::<usize>()
     };
     assert_eq!(painted(accent), 1);
-    assert_eq!(painted(errors), 2);
+    assert_eq!(painted(errors), 3);
 }
 
 #[test]
