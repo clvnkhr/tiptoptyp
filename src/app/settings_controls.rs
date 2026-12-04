@@ -887,95 +887,109 @@ pub(super) fn show_text_highlight_editor(
 ) {
     let accent = theme::palette(ui.ctx()).accent;
     let mut remove = None;
-    egui::ScrollArea::horizontal()
-        .id_salt("text-highlights-scroll")
-        .show(ui, |ui| {
-            egui::Grid::new("text-highlights-grid")
-                .num_columns(10)
-                .striped(true)
-                .show(ui, |ui| {
-                    for label in [
-                        "On",
-                        "Text to match",
-                        "Foreground",
-                        "Background",
-                        "Weight",
-                        "Italic",
-                        "Underline",
-                        "Strike",
-                        "Sample",
-                        "",
-                    ] {
-                        ui.label(RichText::new(label).weak());
-                    }
-                    ui.end_row();
-                    for (index, rule) in rules.iter_mut().enumerate() {
-                        ui.checkbox(&mut rule.enabled, "");
-                        let _match_field = ui.add(
-                            egui::TextEdit::singleline(&mut rule.text)
-                                .id_salt(("highlight-text", index))
-                                .desired_width(140.0)
-                                .char_limit(256),
-                        );
-                        #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
-                        if ui.clip_rect().contains_rect(_match_field.rect) {
-                            crate::desktop_test::observe(
-                                &format!("settings.highlight.{index}"),
-                                &_match_field,
-                            );
-                        }
-                        optional_color_override(
-                            ui,
-                            (index, "foreground"),
-                            &mut rule.style.foreground,
-                            accent,
-                        );
-                        optional_color_override(
-                            ui,
-                            (index, "background"),
-                            &mut rule.style.background,
-                            Color32::TRANSPARENT,
-                        );
-                        optional_weight_override(
-                            ui,
-                            (index, "weight"),
-                            &mut rule.style.weight,
-                            theme::FONT_WEIGHT_NORMAL,
-                            support,
-                        );
-                        optional_bool_override(ui, (index, "italic"), "I", &mut rule.style.italic);
-                        optional_bool_override(
-                            ui,
-                            (index, "underline"),
-                            "U",
-                            &mut rule.style.underline,
-                        );
-                        optional_bool_override(
-                            ui,
-                            (index, "strike"),
-                            "S",
-                            &mut rule.style.strikethrough,
-                        );
-                        let mut job = egui::text::LayoutJob::simple(
-                            rule.text.clone(),
-                            theme::editor_font(),
-                            accent,
-                            f32::INFINITY,
-                        );
-                        let mut decorations = crate::editor_decoration::Decorations::default();
-                        decorations.prepare(&rule.text, false, false, std::slice::from_ref(rule));
-                        decorations.apply(&mut job, accent);
-                        ui.add_sized(
-                            [140.0, METRICS.settings.override_row_height],
-                            egui::Label::new(job).truncate(),
-                        );
-                        if ui.small_button("Remove").clicked() {
-                            remove = Some(index);
+    ui.scope(|ui| {
+        // Keep the scrollbar's hit area below the last editable row.
+        ui.spacing_mut().scroll.floating = false;
+        egui::ScrollArea::horizontal()
+            .id_salt("text-highlights-scroll")
+            .show(ui, |ui| {
+                egui::Grid::new("text-highlights-grid")
+                    .num_columns(10)
+                    .striped(true)
+                    .show(ui, |ui| {
+                        for label in [
+                            "On",
+                            "Text to match",
+                            "Foreground",
+                            "Background",
+                            "Weight",
+                            "Italic",
+                            "Underline",
+                            "Strike",
+                            "Sample",
+                            "",
+                        ] {
+                            ui.label(RichText::new(label).weak());
                         }
                         ui.end_row();
-                    }
-                });
-        });
+                        for (index, rule) in rules.iter_mut().enumerate() {
+                            ui.checkbox(&mut rule.enabled, "");
+                            let _match_field = ui.add(
+                                egui::TextEdit::singleline(&mut rule.text)
+                                    .id_salt(("highlight-text", index))
+                                    .desired_width(140.0)
+                                    .char_limit(256),
+                            );
+                            #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+                            if ui.clip_rect().contains_rect(_match_field.rect) {
+                                crate::desktop_test::observe(
+                                    &format!("settings.highlight.{index}"),
+                                    &_match_field,
+                                );
+                            }
+                            optional_color_override(
+                                ui,
+                                (index, "foreground"),
+                                &mut rule.style.foreground,
+                                accent,
+                            );
+                            optional_color_override(
+                                ui,
+                                (index, "background"),
+                                &mut rule.style.background,
+                                Color32::TRANSPARENT,
+                            );
+                            optional_weight_override(
+                                ui,
+                                (index, "weight"),
+                                &mut rule.style.weight,
+                                theme::FONT_WEIGHT_NORMAL,
+                                support,
+                            );
+                            optional_bool_override(
+                                ui,
+                                (index, "italic"),
+                                "I",
+                                &mut rule.style.italic,
+                            );
+                            optional_bool_override(
+                                ui,
+                                (index, "underline"),
+                                "U",
+                                &mut rule.style.underline,
+                            );
+                            optional_bool_override(
+                                ui,
+                                (index, "strike"),
+                                "S",
+                                &mut rule.style.strikethrough,
+                            );
+                            let mut job = egui::text::LayoutJob::simple(
+                                rule.text.clone(),
+                                theme::editor_font(),
+                                accent,
+                                f32::INFINITY,
+                            );
+                            let mut decorations = crate::editor_decoration::Decorations::default();
+                            decorations.prepare(
+                                &rule.text,
+                                false,
+                                false,
+                                std::slice::from_ref(rule),
+                            );
+                            decorations.apply(&mut job, accent);
+                            ui.add_sized(
+                                [140.0, METRICS.settings.override_row_height],
+                                egui::Label::new(job).truncate(),
+                            );
+                            if ui.small_button("Remove").clicked() {
+                                remove = Some(index);
+                            }
+                            ui.end_row();
+                        }
+                    });
+            });
+    });
     if let Some(index) = remove {
         rules.remove(index);
     }
@@ -1002,6 +1016,45 @@ pub(super) fn show_text_highlight_editor(
 #[cfg(test)]
 mod layout_tests {
     use super::*;
+
+    #[test]
+    fn narrow_text_highlight_grid_keeps_the_last_field_clickable() {
+        use egui_kittest::{
+            Harness,
+            kittest::{Queryable as _, by},
+        };
+
+        let support = theme::FontWeightSupport::Discrete {
+            values: vec![400, 700],
+            default: 400,
+        };
+        let mut fonts_ready = false;
+        let mut harness = Harness::builder()
+            .with_size(Vec2::new(560.0, 240.0))
+            .build_ui_state(
+                move |ui, rules: &mut Vec<crate::editor_decoration::HighlightRule>| {
+                    if !fonts_ready {
+                        theme::configure_test_fonts(ui.ctx());
+                        fonts_ready = true;
+                        return;
+                    }
+                    theme::apply_compact_tool_spacing(ui);
+                    ui.spacing_mut().scroll.bar_outer_margin = 3.0;
+                    show_text_highlight_editor(ui, rules, &support);
+                },
+                crate::editor_decoration::default_rules(),
+            );
+        harness.run();
+
+        let last_field = by().role(egui::accesskit::Role::TextInput).value("FIXME:");
+        harness.get(last_field.clone()).click();
+        harness.run();
+        assert!(harness.get(last_field.clone()).is_focused());
+        harness.get(last_field).type_text("updated");
+        harness.run();
+        assert_eq!(harness.state()[0].text, "TODO:");
+        assert!(harness.state()[1].text.contains("updated"));
+    }
 
     #[test]
     fn compact_typst_override_grid_uses_one_header_and_one_heading_per_group() {
