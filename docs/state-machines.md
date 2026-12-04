@@ -559,6 +559,14 @@ its worker before polling results while retaining the previous preview pixels.
 When live builds are paused, a failed manual build releases the compiler the
 same way as a successful write.
 
+Printing in `src/app/pdf_print.rs` opens the system sheet using the selected
+PDF bytes. An unmaterialized source PDF queues a private compiler build.
+The request waits for its exact source tab, document lifetime and revision,
+and rejects a preceding compiler generation. An open PDF instead waits for
+the active asset's bytes. Source changes and load or build failures retire
+the pending request. Printing never updates the adjacent PDF or its saved
+output receipt.
+
 ### Local formatting and BibTeX diagnostics
 
 `src/app/local_formatting.rs` runs queued BibTeX and TeX code-block formatting

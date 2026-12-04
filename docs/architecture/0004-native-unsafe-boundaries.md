@@ -8,7 +8,8 @@ whose contracts Rust cannot express:
   `NSImage`. Winit deliberately ignores per-window icons on macOS.
 - `native_window` borrows retained AppKit/Win32 handles for Wry and rfd, calls
   Win32's read-only active-window query, and enables a WKWebView property on
-  eframe's main UI thread.
+  eframe's main UI thread. It also presents PDFKit print operations on the
+  owning AppKit window.
 - `native_menu` adds one typed command selector to winit's existing AppKit
   delegate and connects retained native menu items to that delegate.
 - `open_requests` adds Finder's typed `application:openURLs:` selector to the

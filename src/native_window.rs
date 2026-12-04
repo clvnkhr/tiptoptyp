@@ -51,6 +51,65 @@ mod platform {
         RawWindowHandle, WindowHandle,
     };
 
+    fn print_sheet(
+        window: &objc2_app_kit::NSWindow,
+        path: &std::path::Path,
+        bytes: &[u8],
+    ) -> Result<(), String> {
+        use objc2::{
+            MainThreadMarker, msg_send,
+            rc::{Allocated, Retained},
+            runtime::{AnyClass, AnyObject, Bool},
+        };
+        use objc2_app_kit::{NSPrintInfo, NSPrintOperation};
+        use objc2_foundation::{NSData, NSString};
+
+        #[link(name = "PDFKit", kind = "framework")]
+        unsafe extern "C" {
+            #[link_name = "OBJC_CLASS_$_PDFDocument"]
+            static PDF_DOCUMENT: AnyClass;
+        }
+
+        let marker = MainThreadMarker::new().ok_or("Printing requires the main thread")?;
+        if window.attachedSheet().is_some() || NSPrintOperation::currentOperation(marker).is_some()
+        {
+            return Err("Finish the open dialog before printing".to_owned());
+        }
+        let data = NSData::with_bytes(bytes);
+        // SAFETY: The linked class and signatures are declared by PDFKit. The
+        // allocated object is consumed by its designated initializer.
+        let document: Option<Retained<AnyObject>> = unsafe {
+            let allocated: Allocated<AnyObject> = msg_send![&PDF_DOCUMENT, alloc];
+            msg_send![allocated, initWithData: &*data]
+        };
+        let document = document.ok_or("PDFKit could not read the PDF")?;
+        let print_info = NSPrintInfo::sharedPrintInfo();
+        // SAFETY: PDFPrintScalingMode is NSInteger; 2 is kPDFPrintPageScaleDownToFit.
+        let operation: Option<Retained<NSPrintOperation>> = unsafe {
+            msg_send![&*document, printOperationForPrintInfo: &*print_info,
+                scalingMode: 2_isize, autoRotate: Bool::YES]
+        };
+        let operation = operation.ok_or("PDFKit could not create a print operation")?;
+        let name = path
+            .file_stem()
+            .unwrap_or(path.as_os_str())
+            .to_string_lossy();
+        operation.setJobTitle(Some(&NSString::from_str(&name)));
+        operation.setShowsPrintPanel(true);
+        // SAFETY: AppKit owns the document-modal sheet and its print operation.
+        // No callback selector or pointer is needed. A sheet avoids running a
+        // nested application-modal event loop inside winit's event callback.
+        unsafe {
+            operation.runOperationModalForWindow_delegate_didRunSelector_contextInfo(
+                window,
+                None,
+                None,
+                std::ptr::null_mut(),
+            );
+        }
+        Ok(())
+    }
+
     /// A retained AppKit content view keeps the borrowed raw handle valid for
     /// the complete Wry/rfd construction call.
     #[derive(Clone)]
@@ -77,6 +136,21 @@ mod platform {
         }
         pub(crate) fn is_same_window(&self, other: &Self) -> bool {
             std::ptr::eq(&*self.view, &*other.view)
+        }
+
+        pub(crate) fn print_pdf(&self, path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+            let window = self
+                .view
+                .window()
+                .ok_or("The document window is unavailable")?;
+            print_sheet(&window, path, bytes)
+        }
+
+        #[cfg(feature = "desktop-ui-tests")]
+        pub(crate) fn has_attached_sheet(&self) -> bool {
+            self.view
+                .window()
+                .is_some_and(|window| window.attachedSheet().is_some())
         }
 
         /// AppKit's file-drag events do not supply winit CursorMoved events.

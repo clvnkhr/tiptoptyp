@@ -37,6 +37,7 @@ pub(crate) enum ShortcutAction {
     PreviousHunk,
     NextHunk,
     ExportPdf,
+    PrintPdf,
     Undo,
     Redo,
     RedoAlternate,
@@ -114,7 +115,7 @@ pub(crate) enum ShortcutAction {
 }
 
 impl ShortcutAction {
-    pub(crate) const ALL: [Self; 98] = [
+    pub(crate) const ALL: [Self; 99] = [
         Self::Settings,
         Self::Help,
         Self::CommandPalette,
@@ -139,6 +140,7 @@ impl ShortcutAction {
         Self::PreviousHunk,
         Self::NextHunk,
         Self::ExportPdf,
+        Self::PrintPdf,
         Self::Undo,
         Self::Redo,
         Self::RedoAlternate,
@@ -241,6 +243,7 @@ impl ShortcutAction {
             Self::PreviousHunk => "git.previous_hunk",
             Self::NextHunk => "git.next_hunk",
             Self::ExportPdf => "file.export_pdf",
+            Self::PrintPdf => "file.print_pdf",
             Self::Undo => "edit.undo",
             Self::Redo => "edit.redo",
             Self::RedoAlternate => "edit.redo_alternate",
@@ -348,6 +351,7 @@ impl ShortcutAction {
             Self::PreviousHunk => "Previous hunk",
             Self::NextHunk => "Next hunk",
             Self::ExportPdf => "Export PDF",
+            Self::PrintPdf => "Print PDF",
             Self::Undo => "Undo",
             Self::Redo => "Redo",
             Self::RedoAlternate => "Redo alternate branch",
@@ -447,6 +451,7 @@ impl ShortcutAction {
             | Self::RevertTo
             | Self::Rename
             | Self::ExportPdf
+            | Self::PrintPdf
             | Self::LatexDiff
             | Self::TexDocumentation
             | Self::ImportCitation
@@ -1277,6 +1282,7 @@ fn default_binding(action: ShortcutAction, platform: ShortcutPlatform) -> Option
         Action::PreviousHunk => ShortcutChord::primary(Key::ArrowUp).alt(),
         Action::NextHunk => ShortcutChord::primary(Key::ArrowDown).alt(),
         Action::ExportPdf => ShortcutChord::primary(Key::E).shift(),
+        Action::PrintPdf => ShortcutChord::primary(Key::P),
         Action::Undo => ShortcutChord::primary(Key::Z),
         Action::RedoAlternate | Action::FormatTexCodeBlock => return None,
         Action::Redo => ShortcutChord::primary(Key::Z).shift(),

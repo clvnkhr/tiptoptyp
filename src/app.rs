@@ -16,6 +16,7 @@ mod local_formatting;
 mod ltex;
 mod pdf_actions;
 mod pdf_output;
+mod pdf_print;
 mod problems;
 mod settings_writing;
 mod templates;
@@ -1723,6 +1724,7 @@ pub struct EditorApp {
     secondary_press_guard: Option<CCursorRange>,
     pending_app_popup_action: Option<AppPopupAction>,
     document_workflow: DocumentWorkflow,
+    pending_print: Option<pdf_print::Request>,
     local_save: saves::State,
     rename_dialog: Option<RenameDialog>,
     rename_overlay_focus: ModalFocus,
@@ -2063,6 +2065,7 @@ impl EditorApp {
             secondary_press_guard: None,
             pending_app_popup_action: None,
             document_workflow: DocumentWorkflow::default(),
+            pending_print: None,
             local_save: Default::default(),
             rename_dialog: None,
             rename_overlay_focus: ModalFocus::default(),
@@ -2315,6 +2318,7 @@ impl EditorApp {
             CommandRequirement::TexQuickFix => self.tex_quick_fix_available(),
             CommandRequirement::TexFileRefactor => self.tex_file_refactor_available(),
             CommandRequirement::SourcePreview => self.source_preview_available(),
+            CommandRequirement::PrintablePdf => self.print_pdf_available(),
             CommandRequirement::InteractivePreview => {
                 (self.document().kind().is_typst() && self.interactive_preview_active())
                     || (self.document().kind() == DocumentKind::Tex
@@ -2539,6 +2543,7 @@ impl EditorApp {
         self.process_open_requests(context);
         self.execute_pending_document_action(context, frame);
         self.poll_export_dialog(context);
+        self.poll_pdf_print(context, frame);
         self.poll_tool_picker(context);
         self.poll_document_dialog(context);
         self.poll_file_import(context);
@@ -3345,7 +3350,7 @@ impl EditorApp {
                 self.compilation_paused
                     || (self.preview_document_kind() == DocumentKind::Tex
                         && !self.settings.tex.build_enabled),
-                self.document_workflow.pending_export.is_some()
+                (self.document_workflow.pending_export.is_some() || self.print_build_pending())
                     && (self.preview_document_kind() != DocumentKind::Tex
                         || self.settings.tex.build_enabled),
                 self.captures.has_pending_for("main"),
@@ -4013,6 +4018,8 @@ impl EditorApp {
                 self.route_edit_command_to_focused_widget(command, context, viewport);
             } else if command == AppCommand::CloseTab {
                 self.close_version_history(context);
+            } else if command == AppCommand::PrintPdf {
+                self.print_pdf(context, frame);
             } else if command == AppCommand::Find {
                 self.open_preview_find(context);
             } else if self.pdfium_preview_requested() {
@@ -4189,6 +4196,7 @@ impl EditorApp {
                 }
             }
             AppCommand::ExportPdf => self.export_pdf(frame),
+            AppCommand::PrintPdf => self.print_pdf(context, frame),
             AppCommand::Undo | AppCommand::Redo => {
                 self.step_editor_history(context, command == AppCommand::Redo, false, count);
             }
@@ -4899,6 +4907,10 @@ impl EditorApp {
                 self.invalidate_tex_build_inputs();
                 if !self.settings.tex.build_enabled {
                     self.fail_pending_pdf_output("TeX builds are disabled in Settings");
+                    self.fail_pending_print(
+                        preview_controls::Target::Source,
+                        "TeX builds are disabled in Settings",
+                    );
                 }
                 self.schedule_compile_now();
             }
@@ -7666,6 +7678,7 @@ impl EditorApp {
     fn preview_processing_enabled(&self) -> bool {
         self.source_preview_available()
             && (self.document_workflow.pending_export.is_some()
+                || self.print_build_pending()
                 || self.live_preview_status_snapshot().effective_backend
                     == crate::preview::PreviewBackend::Pdfium)
     }
@@ -10698,6 +10711,7 @@ impl EditorApp {
         self.advance_overleaf_cursor(&context);
         self.receive_compile_results();
         self.receive_asset_results(&context);
+        self.poll_pdf_print(&context, frame);
         self.update_image_residency();
         self.receive_asset_thumbnail_results(&context);
         self.poll_export_dialog(&context);
@@ -13430,6 +13444,7 @@ struct CommandAvailability {
     tex_quick_fix: bool,
     tex_file_refactor: bool,
     source_preview: bool,
+    printable_pdf: bool,
     interactive_preview: bool,
     new_table: bool,
     edit_table: bool,
@@ -13454,6 +13469,7 @@ impl CommandAvailability {
             CommandRequirement::TexQuickFix => self.tex_quick_fix,
             CommandRequirement::TexFileRefactor => self.tex_file_refactor,
             CommandRequirement::SourcePreview => self.source_preview,
+            CommandRequirement::PrintablePdf => self.printable_pdf,
             CommandRequirement::InteractivePreview => self.interactive_preview,
         }
     }
@@ -13489,6 +13505,7 @@ fn show_command_popup_ui(
 fn show_file_popup_ui(
     ui: &mut egui::Ui,
     source_preview: bool,
+    printable_pdf: bool,
     rename_path: Option<&Path>,
     tex_file_refactor: bool,
     shortcuts: &ShortcutBindings,
@@ -13500,6 +13517,7 @@ fn show_file_popup_ui(
         CommandAvailability {
             saved_document: rename_path.is_some(),
             source_preview,
+            printable_pdf,
             tex_file_refactor,
             ..Default::default()
         },

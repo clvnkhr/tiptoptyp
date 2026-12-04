@@ -73,10 +73,14 @@ impl EditorApp {
     pub(super) fn fail_preview_asset_load(&mut self, error: String) {
         self.asset_preview.status = PreviewStatus::Error;
         self.asset_preview.content.invalidate();
-        if self.source_preview_available()
-            || self.document().kind() != DocumentKind::Pdf
-            || !self.fail_pending_pdf_output(&error)
-        {
+        let print_failed = self.fail_pending_print(
+            preview_controls::Target::Asset(self.document().key()),
+            &error,
+        );
+        let export_failed = !self.source_preview_available()
+            && self.document().kind() == DocumentKind::Pdf
+            && self.fail_pending_pdf_output(&error);
+        if !print_failed && !export_failed {
             self.notice = Some(Notice {
                 message: error,
                 kind: NoticeKind::Error,

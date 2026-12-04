@@ -553,7 +553,10 @@ impl EditorApp {
                 consume_shortcut(input, &shortcuts, |command| {
                     matches!(
                         command,
-                        AppCommand::Find | AppCommand::Copy | AppCommand::SelectAll
+                        AppCommand::Find
+                            | AppCommand::Copy
+                            | AppCommand::SelectAll
+                            | AppCommand::PrintPdf
                     )
                 })
             }) {

@@ -1587,6 +1587,7 @@ impl EditorApp {
         let has_selection = self.selected_editor_chars(context).is_some();
         let can_format = self.can_format_document();
         let can_export_pdf = self.source_preview_available();
+        let can_print_pdf = self.print_pdf_available();
         let can_refactor_tex_file =
             matches!(popup, AppPopup::File { .. }) && self.tex_file_refactor_available();
         let can_sync_preview = (self.document().kind().is_typst()
@@ -1778,6 +1779,7 @@ impl EditorApp {
                                     show_file_popup_ui(
                                         ui,
                                         can_export_pdf,
+                                        can_print_pdf,
                                         rename_path.as_deref(),
                                         can_refactor_tex_file,
                                         &shortcuts,

@@ -184,7 +184,8 @@ fn shortcut_aliases(action: ShortcutAction) -> &'static str {
         A::ChangeWorkspaceRoot => "switch workspace open project folder root",
         A::Overleaf => "connect sync remote project workspace latex offline",
         A::RevertTo => "file versions version history backup restore previous saved revisions",
-        A::ExportPdf => "print save output pdf typeset render download",
+        A::ExportPdf => "save output pdf typeset render download",
+        A::PrintPdf => "printer print pages paper current preview output",
         A::LatexDiff => "compare revisions versions files documents changes redline latex diff",
         A::TexDocumentation => "texdoc latex manual package reference help",
         A::ImportCitation => {
@@ -807,6 +808,7 @@ impl EditorApp {
             A::NewTable => "Focus an editable Typst or TeX document.",
             A::TexQuickFix => "Focus an editable TeX document.",
             A::Autofix => "Focus editable source with autofix rules available.",
+            A::PrintPdf => "Open a PDF or a typesetting document.",
             A::Format | A::FormatTexCodeBlock => "Open an editable document with a formatter.",
             A::SyncPreview => "Open a preview with source navigation available.",
             A::PreviewZoomIn

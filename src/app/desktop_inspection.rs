@@ -33,6 +33,12 @@ impl EditorApp {
         let cursor = egui::text_edit::TextEditState::load(context, source_editor_id(context))
             .and_then(|state| state.cursor.char_range())
             .map(|range| [range.primary.index.0, range.secondary.index.0]);
+        // The system print panel exposes its buttons through Accessibility,
+        // but its parent window's AXSheets list can be empty.
+        let native_sheet = |viewport| {
+            crate::native_window::for_viewport(context, viewport)
+                .is_some_and(|window| window.has_attached_sheet())
+        };
         let folding = &self.tabs.current_record().folding;
         let controls = self.preview_controls_snapshot();
         let preview = self.preview_status_snapshot();
@@ -96,6 +102,9 @@ impl EditorApp {
             "settings_query_fingerprint": settings_query_fingerprint,
             "settings_text_input_focused": settings_text_input_focused,
         });
+        observation["native_document_sheet"] = native_sheet(context.viewport_id()).into();
+        observation["native_preview_sheet"] =
+            native_sheet(scoped_child_viewport_id(context, "preview-window")).into();
         observation["undo_history_current"] = serde_json::json!(
             self.document()
                 .history_entries()

@@ -218,6 +218,7 @@ impl EditorApp {
         if self.fail_pending_pdf_output(&summary) {
             self.return_to_paused_compilation();
         }
+        self.fail_pending_print(preview_controls::Target::Source, &summary);
         self.activity.build = crate::activity::Activity::Failed(summary);
         self.preview.content.invalidate();
         self.preview.status = PreviewStatus::Error;

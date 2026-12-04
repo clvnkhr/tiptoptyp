@@ -28,6 +28,7 @@ class UiWorkflowContract(unittest.TestCase):
     FOCUSED_ONLY = {
         'liquid_selection', 'liquid_streaming', 'diagnostic_fix', 'diagnostic_fix_setup', 'ltex', 'settings_links',
         'tex_documentation', 'citation_import', 'latexdiff',
+        'print_pdf', 'markdown_preview', 'window_restore',
         'partial_zoom_stress', 'partial_cache_edges', 'partial_dividers',
         'rectangle', 'startup_preview', 'typing_particles', 'effects_pacing',
         'inactive_preview', 'workspace_switch', 'comment_controls', 'comment_controls_settings',
@@ -76,6 +77,7 @@ class UiWorkflowContract(unittest.TestCase):
                 ('diagnostic_fix_setup', '.txt', 'Desktop journey fixture.\n', False, None),
                 ('overleaf', '.typ', runner.PREVIEW_SOURCE, False, None),
                 ('startup_preview', '.typ', runner.PREVIEW_SOURCE, False, None),
+                ('print_pdf', '.typ', runner.PREVIEW_SOURCE, False, None),
                 ('tex', '.tex', runner.TEX_SOURCE, False, None)):
             with self.subTest(journey=name, only=only), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
