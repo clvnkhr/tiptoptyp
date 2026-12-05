@@ -8,6 +8,7 @@ use std::{
     cell::RefCell,
     path::PathBuf,
     sync::{Arc, OnceLock},
+    time::SystemTime,
 };
 
 use tiptoptyp_core::document::{
@@ -209,7 +210,9 @@ impl<C> Document<C> {
         self.canonical.get_mut().take();
     }
     pub fn edit<R>(&mut self, cursor: C, edit: impl FnOnce(&mut String) -> R) -> R {
-        self.editor.edit(cursor, edit)
+        self.edit_from_editor(cursor, document::EditorHistoryInput::Boundary, |source| {
+            (edit(source), None)
+        })
     }
     pub fn edit_from_editor<R>(
         &mut self,
@@ -217,7 +220,8 @@ impl<C> Document<C> {
         input: document::EditorHistoryInput,
         edit: impl FnOnce(&mut String) -> (R, Option<usize>),
     ) -> R {
-        self.editor.edit_from_editor(cursor, input, edit)
+        self.editor
+            .edit_from_editor(cursor, input, || Some(SystemTime::now()), edit)
     }
     pub fn history_step(&mut self, redo: bool, cursor: C) -> Option<EditorSnapshot<C>> {
         self.editor.history_step(redo, cursor)
@@ -530,6 +534,7 @@ impl<C> Document<C> {
             change.fingerprint,
             change.canonical_changed,
             undo_cursor,
+            Some(SystemTime::now()),
         );
         self.active = change.active;
         self.canonical.get_mut().take();

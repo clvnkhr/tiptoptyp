@@ -360,11 +360,12 @@ fn live_editor_redo_restores_the_caret_after_grouped_typing() {
     app.snapshot_scene = None;
     app.document_mut()
         .replace_unprojected_untitled("before\n\nafter");
-    let frame = |app: &mut EditorApp, events| {
+    let frame = |app: &mut EditorApp, time, events| {
         context
             .run_ui(
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 500.0))),
+                    time: Some(time),
                     events,
                     ..Default::default()
                 },
@@ -372,17 +373,23 @@ fn live_editor_redo_restores_the_caret_after_grouped_typing() {
             )
             .drop_without_applying_deltas();
     };
-    frame(&mut app, Vec::new());
+    frame(&mut app, 0.0, Vec::new());
     app.store_editor_cursor(&context, CCursorRange::one(CCursor::new(7)));
     let editor_id = source_editor_id(&context);
     context.memory_mut(|memory| memory.request_focus(editor_id));
-    for _ in 0..3 {
-        frame(&mut app, vec![egui::Event::Text("z".into())]);
+    for index in 1..=3 {
+        frame(
+            &mut app,
+            f64::from(index) * 0.5,
+            vec![egui::Event::Text("z".into())],
+        );
     }
+    let mut time = 2.0;
     for _ in 0..2 {
         for (redo, count) in [(false, 0), (true, 3)] {
             app.undo_editor(&context, redo);
-            frame(&mut app, Vec::new());
+            frame(&mut app, time, Vec::new());
+            time += 0.5;
             assert_eq!(
                 app.document().source(),
                 &format!("before\n{}\nafter", "z".repeat(count))

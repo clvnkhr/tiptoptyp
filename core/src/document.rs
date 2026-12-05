@@ -2,7 +2,7 @@ use crate::editor_history::{History, HistoryEntry};
 use std::{
     path::PathBuf,
     sync::{Arc, OnceLock},
-    time::{Duration, Instant, SystemTime},
+    time::{Duration, SystemTime},
 };
 
 /// Allocated by the window shell before creating a document or its services.
@@ -112,7 +112,7 @@ pub enum EditorHistoryInput {
     Idle,
     Boundary,
     Stroke {
-        at: Instant,
+        at: Duration,
         before: Option<usize>,
         kind: EditorStroke,
     },
@@ -130,7 +130,7 @@ enum EditRun {
     #[default]
     Idle,
     Typing {
-        last: Instant,
+        last: Duration,
         caret: usize,
         entry: u64,
     },
@@ -142,7 +142,7 @@ enum EditRun {
 impl EditRun {
     fn continues(
         self,
-        at: Instant,
+        at: Duration,
         before: Option<usize>,
         kind: EditorStroke,
         current: Option<u64>,
@@ -152,7 +152,7 @@ impl EditRun {
                 current == Some(entry)
                     && before == Some(caret)
                     && at
-                        .checked_duration_since(last)
+                        .checked_sub(last)
                         .is_some_and(|gap| gap <= Duration::from_secs(1))
             }
             Self::Composing { entry: Some(entry) } => {
@@ -292,9 +292,12 @@ impl<C> DocumentSession<C> {
     /// a mutable reference to the source. No-op interactions allocate no snapshot
     /// and do not invalidate caches or undo history.
     pub fn edit<R>(&mut self, cursor: C, edit: impl FnOnce(&mut String) -> R) -> R {
-        self.edit_from_editor(cursor, EditorHistoryInput::Boundary, |source| {
-            (edit(source), None)
-        })
+        self.edit_from_editor(
+            cursor,
+            EditorHistoryInput::Boundary,
+            || None,
+            |source| (edit(source), None),
+        )
     }
 
     /// Each input batch still advances the document immediately. Only the
@@ -303,12 +306,14 @@ impl<C> DocumentSession<C> {
         &mut self,
         cursor: C,
         input: EditorHistoryInput,
+        timestamp: impl FnOnce() -> Option<SystemTime>,
         edit: impl FnOnce(&mut String) -> (R, Option<usize>),
     ) -> R {
         let mut transaction = EditTransaction {
             document: self,
             cursor: Some(cursor),
             outcome: None,
+            timestamp: Some(timestamp),
         };
         let (result, caret) = edit(&mut transaction.document.source);
         transaction.outcome = Some((input, caret));
@@ -336,6 +341,7 @@ impl<C> DocumentSession<C> {
         disk_fingerprint: u64,
         canonical_changed: bool,
         undo_cursor: C,
+        timestamp: Option<SystemTime>,
     ) -> bool {
         let buffer_changed = self.source != source;
         let changed = buffer_changed || canonical_changed;
@@ -347,10 +353,12 @@ impl<C> DocumentSession<C> {
             self.source_snapshot = Arc::from(self.source.as_str());
             self.clear_history();
             if self.source != saved_source {
-                self.history.record(
+                self.history.record_at(
                     Arc::from(saved_source.as_str()),
                     undo_cursor,
                     self.source_snapshot.clone(),
+                    timestamp,
+                    false,
                 );
             }
         }
@@ -569,13 +577,14 @@ impl<C> DocumentSession<C> {
 }
 
 /// Finalize even if an adapter unwinds after modifying the buffer.
-struct EditTransaction<'a, C> {
+struct EditTransaction<'a, C, Timestamp: FnOnce() -> Option<SystemTime>> {
     document: &'a mut DocumentSession<C>,
     cursor: Option<C>,
     // A panic in the buffer closure still records the edit as a standalone change.
     outcome: Option<(EditorHistoryInput, Option<usize>)>,
+    timestamp: Option<Timestamp>,
 }
-impl<C> Drop for EditTransaction<'_, C> {
+impl<C, Timestamp: FnOnce() -> Option<SystemTime>> Drop for EditTransaction<'_, C, Timestamp> {
     fn drop(&mut self) {
         let document = &mut self.document;
         let (input, caret) = self.outcome.unwrap_or((EditorHistoryInput::Boundary, None));
@@ -603,7 +612,7 @@ impl<C> Drop for EditTransaction<'_, C> {
                 document.source_snapshot.clone(),
                 self.cursor.take().expect("transaction owns its cursor"),
                 Arc::clone(&next),
-                SystemTime::now(),
+                self.timestamp.take().and_then(|timestamp| timestamp()),
                 amend,
             );
             document.revision = document.revision.wrapping_add(1);
@@ -691,7 +700,7 @@ impl TypesettingLanguage {
 mod tests {
     use super::*;
 
-    fn type_text(document: &mut DocumentSession<usize>, at: Instant, caret: usize, text: &str) {
+    fn type_text(document: &mut DocumentSession<usize>, at: Duration, caret: usize, text: &str) {
         document.edit_from_editor(
             caret,
             EditorHistoryInput::Stroke {
@@ -699,6 +708,7 @@ mod tests {
                 before: Some(caret),
                 kind: EditorStroke::Typing,
             },
+            || Some(SystemTime::UNIX_EPOCH + at),
             |source| {
                 source.push_str(text);
                 ((), Some(caret + text.chars().count()))
@@ -709,10 +719,10 @@ mod tests {
     #[test]
     fn only_the_gap_between_consecutive_strokes_limits_a_typing_run() {
         let mut document = DocumentSession::new(WindowSessionId::new(1), "x", DocumentKind::Tex);
-        let start = Instant::now();
+        let start = Duration::ZERO;
         type_text(&mut document, start, 1, "α");
         let first = document.current_history_entry().unwrap().sequence;
-        document.edit_from_editor(2, EditorHistoryInput::Idle, |_| ((), Some(2)));
+        document.edit_from_editor(2, EditorHistoryInput::Idle, || None, |_| ((), Some(2)));
         type_text(&mut document, start + Duration::from_secs(1), 2, "β");
         type_text(&mut document, start + Duration::from_secs(2), 3, "c");
         assert_eq!(document.current_history_entry().unwrap().sequence, first);
@@ -731,9 +741,9 @@ mod tests {
     #[test]
     fn caret_commands_and_branch_moves_end_a_typing_run() {
         let mut document = DocumentSession::new(WindowSessionId::new(1), "", DocumentKind::Tex);
-        let at = Instant::now();
+        let at = Duration::ZERO;
         type_text(&mut document, at, 0, "a");
-        document.edit_from_editor(1, EditorHistoryInput::Boundary, |_| ((), Some(1)));
+        document.edit_from_editor(1, EditorHistoryInput::Boundary, || None, |_| ((), Some(1)));
         type_text(&mut document, at, 1, "b");
         document.edit(2, |text| text.push_str(" paste "));
         type_text(&mut document, at, 9, "c");
@@ -754,7 +764,7 @@ mod tests {
     #[test]
     fn ime_preedit_and_commit_share_one_entry_across_a_composition_pause() {
         let mut document = DocumentSession::new(WindowSessionId::new(1), "", DocumentKind::Tex);
-        let start = Instant::now();
+        let start = Duration::ZERO;
         for (index, (text, kind, caret)) in [
             ("n", EditorStroke::CompositionUpdate, None),
             ("ni", EditorStroke::CompositionUpdate, None),
@@ -770,6 +780,7 @@ mod tests {
                     before: (index == 0).then_some(0),
                     kind,
                 },
+                || None,
                 |source| {
                     source.clear();
                     source.push_str(text);
@@ -815,7 +826,8 @@ mod tests {
             "old local".into(),
             2,
             false,
-            0
+            0,
+            None,
         ));
         assert_eq!(document.key(), key);
         assert_eq!(document.history_availability(), (true, false));
@@ -827,7 +839,8 @@ mod tests {
             "α😀 baseline".into(),
             3,
             false,
-            0
+            0,
+            None,
         ));
         assert_eq!(document.key(), key.after_edit());
         assert_eq!(document.source(), "α😀 remote");

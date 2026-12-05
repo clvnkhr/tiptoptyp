@@ -517,8 +517,10 @@ and a gap of at most one second on the monotonic clock. An IME composition
 keeps one checkpoint across its preedit and commit. Each source mutation still
 publishes its own document revision. Caret moves, paste, commands, history
 navigation, and document changes separate runs. A timestamp records the latest
-source change in each entry. **Edit → Redo Alternate Branch** walks the other
-children in creation order. Undo remembers the branch it just left.
+source change in each entry. The widget supplies monotonic input time and the
+document adapter supplies the timestamp when a mutation is recorded.
+**Edit → Redo Alternate Branch** walks the other children in creation order.
+Undo remembers the branch it just left.
 
 Repeated Undo or Redo traverses the same edges and transfers the caret at
 each step. The editor publishes the final source and caret once per input

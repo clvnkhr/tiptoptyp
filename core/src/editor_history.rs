@@ -223,16 +223,12 @@ impl<C> Default for History<C> {
 }
 
 impl<C> History<C> {
-    pub(crate) fn record(&mut self, previous: Arc<str>, cursor: C, next: Arc<str>) {
-        self.record_at(previous, cursor, next, SystemTime::now(), false);
-    }
-
     pub(crate) fn record_at(
         &mut self,
         previous: Arc<str>,
         cursor: C,
         next: Arc<str>,
-        timestamp: SystemTime,
+        timestamp: Option<SystemTime>,
         amend_current: bool,
     ) {
         if self.next_sequence == u64::MAX {
@@ -246,7 +242,7 @@ impl<C> History<C> {
                 source,
                 cursor: None,
                 sequence: 0,
-                timestamp: Some(timestamp),
+                timestamp,
             });
         } else {
             debug_assert!(self.source_matches(&self.nodes[self.current].source, &previous));
@@ -262,7 +258,7 @@ impl<C> History<C> {
             let old = std::mem::replace(&mut self.nodes[self.current].source, source);
             self.release_source(old);
             let current = &mut self.nodes[self.current];
-            current.timestamp = Some(timestamp);
+            current.timestamp = timestamp;
             for recent in &mut self.restored {
                 if recent
                     .as_ref()
@@ -287,7 +283,7 @@ impl<C> History<C> {
             source,
             cursor: None,
             sequence: self.next_sequence,
-            timestamp: Some(timestamp),
+            timestamp,
         });
         self.next_sequence += 1;
         self.current = child;
@@ -716,7 +712,7 @@ mod tests {
             Arc::from(previous),
             sequence,
             Arc::from(next),
-            at(sequence),
+            Some(at(sequence)),
             false,
         );
     }
@@ -830,7 +826,7 @@ mod tests {
         append(&mut history, "α", "αλ", 1);
         history.step(false, false, 2).unwrap();
         assert_eq!(&*history.step(true, false, 1).unwrap().source, "αλ");
-        history.record_at(Arc::from("αλ"), 2, Arc::from("αλé"), at(2), true);
+        history.record_at(Arc::from("αλ"), 2, Arc::from("αλé"), Some(at(2)), true);
         let typing = history.current_entry().unwrap();
         assert_eq!(typing.sequence, 1);
         assert_eq!(typing.timestamp, Some(at(2)));
@@ -842,7 +838,7 @@ mod tests {
         assert_eq!((&*typed.source, typed.cursor), ("αλé", 3));
         append(&mut history, "αλé", "αλéX", 4);
         history.step(false, false, 5).unwrap();
-        history.record_at(Arc::from("αλé"), 3, Arc::from("αλéZ"), at(5), true);
+        history.record_at(Arc::from("αλé"), 3, Arc::from("αλéZ"), Some(at(5)), true);
         assert_eq!(history.nodes.len(), 4);
         assert_eq!(history.current_entry().unwrap().parent, Some(1));
         assert_eq!(

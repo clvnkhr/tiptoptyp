@@ -548,6 +548,7 @@ impl EditorApp {
                     &input.events,
                     input.focused && !input.pointer.any_pressed(),
                     snapshot_before_edit.cursor,
+                    input.time,
                 )
             })
         };
@@ -2022,6 +2023,7 @@ fn history_input(
     events: &[egui::Event],
     owns_typing: bool,
     cursor: CCursorRange,
+    monotonic_seconds: f64,
 ) -> EditorHistoryInput {
     if !owns_typing {
         return EditorHistoryInput::Boundary;
@@ -2080,8 +2082,11 @@ fn history_input(
     } else {
         return EditorHistoryInput::Idle;
     };
+    let Ok(at) = Duration::try_from_secs_f64(monotonic_seconds) else {
+        return EditorHistoryInput::Boundary;
+    };
     EditorHistoryInput::Stroke {
-        at: Instant::now(),
+        at,
         before: cursor.is_empty().then_some(cursor.primary.index.0),
         kind,
     }
