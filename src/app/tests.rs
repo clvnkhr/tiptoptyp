@@ -353,7 +353,7 @@ fn live_editor_redo_restores_the_cursor_after_inserted_or_replaced_text() {
 }
 
 #[test]
-fn live_editor_redo_replays_the_caret_through_consecutive_typing_steps() {
+fn live_editor_redo_restores_the_caret_after_grouped_typing() {
     let directory = tempfile::tempdir().unwrap();
     let context = egui::Context::default();
     let mut app = EditorApp::dormant_for_tests(&context, directory.path().into());
@@ -380,14 +380,7 @@ fn live_editor_redo_replays_the_caret_through_consecutive_typing_steps() {
         frame(&mut app, vec![egui::Event::Text("z".into())]);
     }
     for _ in 0..2 {
-        for (redo, count) in [
-            (false, 2),
-            (false, 1),
-            (false, 0),
-            (true, 1),
-            (true, 2),
-            (true, 3),
-        ] {
+        for (redo, count) in [(false, 0), (true, 3)] {
             app.undo_editor(&context, redo);
             frame(&mut app, Vec::new());
             assert_eq!(
