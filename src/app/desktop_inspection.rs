@@ -103,6 +103,12 @@ impl EditorApp {
             "settings_text_input_focused": settings_text_input_focused,
         });
         observation["native_document_sheet"] = native_sheet(context.viewport_id()).into();
+        observation["active_color_theme"] = self
+            .imported_theme
+            .as_ref()
+            .and_then(|theme| theme.name.as_deref())
+            .into();
+        observation["window_theme_visible"] = self.window_theme_visible.into();
         observation["native_preview_sheet"] =
             native_sheet(scoped_child_viewport_id(context, "preview-window")).into();
         observation["undo_history_current"] = serde_json::json!(

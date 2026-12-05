@@ -621,6 +621,31 @@ pub(crate) fn application_active(context: &eframe::egui::Context) -> Option<bool
     }
 }
 
+/// Winit suppresses system appearance events on explicitly themed windows.
+/// Sample the application appearance on actual native passes so switching a
+/// window back to Follow System can resolve the current palette immediately.
+#[cfg(target_os = "macos")]
+pub(crate) fn application_appearance(
+    context: &eframe::egui::Context,
+    viewport: eframe::egui::ViewportId,
+) -> Option<eframe::egui::Theme> {
+    use eframe::egui::Theme;
+    use objc2_app_kit::{
+        NSAppearanceNameAccessibilityHighContrastDarkAqua, NSAppearanceNameDarkAqua,
+    };
+    eframe::window_host::window(context, viewport)?;
+    let marker = objc2::MainThreadMarker::new()?;
+    let name = objc2_app_kit::NSApplication::sharedApplication(marker)
+        .effectiveAppearance()
+        .name();
+    // SAFETY: These immutable AppKit names are available on supported macOS.
+    let dark = unsafe {
+        &*name == NSAppearanceNameDarkAqua
+            || &*name == NSAppearanceNameAccessibilityHighContrastDarkAqua
+    };
+    Some(if dark { Theme::Dark } else { Theme::Light })
+}
+
 /// Bring the application to the foreground before honoring an explicit user
 /// focus request. A viewport focus command alone can leave an AppKit child
 /// marked key while another application still owns the active NSApplication.

@@ -11,6 +11,9 @@ a parent or sibling does not advance that window's counters. Hidden windows
 have no monitored UI passes. The monitor does not request repaints, retain
 input events, write files or run a worker.
 
+- **Idle caret**: document caret blinking is active for five seconds after
+  input. Its final scheduled paint leaves a steady caret. Fresh input restarts
+  blinking.
 - **Slow frames** (dev mode only): passes slower than 50 ms log
   `tiptoptyp[dev] slow frame: N ms`. Dev mode also logs burst frame counts
   every 5 seconds while passes continue. A one-second gap resets the burst

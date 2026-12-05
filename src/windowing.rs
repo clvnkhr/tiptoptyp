@@ -1050,6 +1050,10 @@ impl eframe::App for AppShell {
     fn raw_input_hook(&mut self, context: &egui::Context, raw_input: &mut egui::RawInput) {
         crate::window_host::collect_retired(context, raw_input);
         let id = raw_input.viewport_id;
+        #[cfg(target_os = "macos")]
+        if let Some(theme) = crate::native_window::application_appearance(context, id) {
+            raw_input.system_theme = Some(theme);
+        }
         let document = id == egui::ViewportId::ROOT
             || self
                 .secondary
@@ -1805,6 +1809,13 @@ mod tests {
             )
         };
         let layout = |workspace: PathBuf, documents, active_file, preview_file| WindowLayout {
+            theme: Some(crate::settings::ColorThemeChoice::builtin(
+                if workspace == other {
+                    "tiptop-dark"
+                } else {
+                    "catppuccin-latte"
+                },
+            )),
             workspace,
             documents,
             active_file,
@@ -1949,9 +1960,20 @@ mod tests {
         assert_eq!(restored.len(), 2);
         assert_eq!(
             restored[0],
-            layout(other, documents, Some(selected_at_quit), Some(preview)),
+            layout(
+                other.clone(),
+                documents,
+                Some(selected_at_quit),
+                Some(preview)
+            ),
         );
         assert_eq!(restored[1].workspace, root);
+        assert_eq!(
+            restored[1].theme,
+            Some(crate::settings::ColorThemeChoice::builtin(
+                "catppuccin-latte"
+            )),
+        );
         assert!(session_restore::restore(Some(&storage), LaunchMode::Interactive, true).is_empty());
         assert!(
             session_restore::restore(Some(&storage), LaunchMode::DeterministicCapture, false)

@@ -2,8 +2,8 @@ use super::completion_popup::completion_popup_position;
 use super::settings_controls::*;
 use super::*;
 use crate::{
-    builtin_themes, settings::ToolPreference, syntax_theme::TypstStyleOverrides,
-    toolchain::ToolOrigin,
+    builtin_themes, presentation::active_theme_request, settings::ToolPreference,
+    syntax_theme::TypstStyleOverrides, toolchain::ToolOrigin,
 };
 
 #[test]

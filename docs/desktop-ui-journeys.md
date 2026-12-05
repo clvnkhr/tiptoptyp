@@ -763,11 +763,14 @@ To check a custom server instead, pass `--ltex-executable /path/to/ltex-ls-plus/
 ### Restore document windows after Quit
 
 `python3 scripts/test-desktop-ui.py --journey window_restore` opens two native
-document windows and edits a disposable file with autosave off. Cmd+Q and
+document windows, gives them different themes, and edits a disposable file
+with autosave off. Cmd+Q and
 Cancel preserve both windows and the draft. A second Cmd+Q and Discard complete the
 quit. The runner relaunches the same test binary with its private settings
 store and no file argument. It checks that both windows return, the selected
 files and preview source are restored, and the discarded edit is absent.
+One window inherits the workspace theme and the other restores its explicit
+window theme after they exchange viewport IDs.
 
 ### Overleaf workspace sessions
 

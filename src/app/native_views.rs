@@ -625,8 +625,8 @@ impl EditorApp {
         let Some(window_rect) = context.input(|input| input.viewport().inner_rect) else {
             return;
         };
-        let style = context.style_of(context.theme());
-        let native_theme = theme::native_theme(context.theme());
+        let appearance = context.theme();
+        let style = context.style_of(appearance);
         let card_width = (window_rect.width() - METRICS.popup.modal_window_inset)
             .clamp(1.0, METRICS.popup.modal_max_width);
         let creating = self.workspace_creation.draft.is_some();
@@ -681,7 +681,7 @@ impl EditorApp {
                 .with_min_inner_size(window_rect.size())
                 .with_max_inner_size(window_rect.size())
                 .with_active(true),
-            |ui, _class| {
+            |ui, class| {
                 captures.begin_viewport(ui.ctx(), "workspace");
                 if shortcuts
                     .egui(ShortcutAction::CaptureUi)
@@ -712,8 +712,9 @@ impl EditorApp {
                     &mut self.workspace_creation.edit_events,
                 );
                 ui.set_style(style.clone());
-                ui.ctx()
-                    .send_viewport_cmd(egui::ViewportCommand::SetTheme(native_theme));
+                if class != egui::ViewportClass::EmbeddedWindow {
+                    crate::child_view::sync_native_theme(ui.ctx(), appearance);
+                }
                 egui::Area::new(viewport_scoped_id(ui.ctx(), "workspace-chooser-card"))
                     .order(egui::Order::Foreground)
                     .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
@@ -872,7 +873,6 @@ impl EditorApp {
         };
         let theme = context.theme();
         let style = context.style_of(theme);
-        let native_theme = theme::native_theme(theme);
         let card_width = (window_rect.width() - METRICS.popup.modal_window_inset)
             .clamp(1.0, METRICS.popup.modal_max_width);
 
@@ -891,11 +891,12 @@ impl EditorApp {
                 .with_min_inner_size(window_rect.size())
                 .with_max_inner_size(window_rect.size())
                 .with_active(true),
-            |ui, _class| {
+            |ui, class| {
                 captures.begin_viewport(ui.ctx(), "modal");
                 ui.set_style(style.clone());
-                ui.ctx()
-                    .send_viewport_cmd(egui::ViewportCommand::SetTheme(native_theme));
+                if class != egui::ViewportClass::EmbeddedWindow {
+                    crate::child_view::sync_native_theme(ui.ctx(), theme);
+                }
                 if ui.ctx().input(|input| {
                     overlay_focus.observe(input.viewport().focused);
                     suspend_overlay |= overlay_focus.suspended();

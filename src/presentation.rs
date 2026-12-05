@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use eframe::egui;
 
@@ -184,6 +184,37 @@ pub(crate) fn active_theme_request(
     }
 }
 
+pub(crate) fn scoped_theme_choice<'a>(
+    settings: &'a AppSettings,
+    workspace: &Path,
+    window: Option<&'a ColorThemeChoice>,
+) -> Option<&'a ColorThemeChoice> {
+    window.or_else(|| settings.workspace_themes.get(workspace.to_str()?))
+}
+
+pub(crate) fn scoped_theme_request(
+    settings: &AppSettings,
+    system_theme: Option<egui::Theme>,
+    launch_override: Option<&CaptureThemeProfile>,
+    scoped: Option<&ColorThemeChoice>,
+) -> ActiveThemeRequest {
+    let mut request = active_theme_request(settings, system_theme, launch_override);
+    if launch_override.is_none()
+        && let Some(choice) = scoped
+    {
+        request.source = match choice {
+            ColorThemeChoice::Builtin(id) => {
+                if let Some(theme) = builtin_themes::find(id) {
+                    request.fallback_dark = theme.dark_mode;
+                }
+                ThemeSourceRequest::Builtin(id.clone())
+            }
+            ColorThemeChoice::Sublime(path) => ThemeSourceRequest::Sublime(PathBuf::from(path)),
+        };
+    }
+    request
+}
+
 pub(crate) fn theme_request_for_appearance(
     settings: &AppSettings,
     dark: bool,
@@ -271,6 +302,36 @@ fn paired_tiptop_theme_id(dark_mode: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn window_theme_takes_precedence_over_workspace_and_default() {
+        let mut settings = AppSettings::default();
+        let workspace = Path::new("/example");
+        let window = ColorThemeChoice::builtin("tiptop-dark");
+        let workspace_choice = ColorThemeChoice::builtin("catppuccin-latte");
+        settings
+            .workspace_themes
+            .insert("/example".into(), workspace_choice.clone());
+        assert_eq!(
+            scoped_theme_choice(&settings, workspace, Some(&window)),
+            Some(&window)
+        );
+        assert_eq!(
+            scoped_theme_choice(&settings, workspace, None),
+            Some(&workspace_choice)
+        );
+        assert_eq!(
+            scoped_theme_choice(&settings, Path::new("/elsewhere"), None),
+            None
+        );
+        let dark = scoped_theme_request(&settings, Some(egui::Theme::Light), None, Some(&window));
+        assert!(load_active_theme(&dark).unwrap().dark_mode);
+        let fallback = active_theme_request(&settings, Some(egui::Theme::Light), None);
+        assert_eq!(
+            fallback.source,
+            ThemeSourceRequest::Builtin("tiptop-light".into())
+        );
+    }
 
     #[test]
     fn color_adjustments_invalidate_the_theme_without_reloading_fonts() {

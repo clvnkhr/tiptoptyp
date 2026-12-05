@@ -123,6 +123,7 @@ commands! {
     Code => ("Code", View, 1, SourcePreview, 302),
     Split => ("Split", View, 1, SourcePreview, 303),
     Preview => ("Preview", View, 1, SourcePreview, 304),
+    WindowTheme => ("Window Theme…", View, 2, Always, 311),
     Packages => ("Typst Packages…", View, 2, Always, 305),
     Git => ("Git…", View, 2, Always, 306),
     Help => ("Help & Tips", Help, 0, Always, 400),

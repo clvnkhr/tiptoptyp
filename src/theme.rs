@@ -26,6 +26,140 @@ struct ImportedPalette {
     colors: SemanticPalette,
 }
 
+#[derive(Clone)]
+pub(crate) struct WindowAppearance {
+    palette: ImportedPalette,
+    pub(crate) preference: egui::ThemePreference,
+    style: Arc<egui::Style>,
+}
+
+fn window_appearance_id(viewport: egui::ViewportId) -> egui::Id {
+    egui::Id::new(("document-window-appearance", viewport))
+}
+
+fn active_appearance_id() -> egui::Id {
+    egui::Id::new("active-document-appearance")
+}
+
+pub(crate) fn window_appearance_for(
+    context: &egui::Context,
+    viewport: egui::ViewportId,
+) -> Option<Arc<WindowAppearance>> {
+    context.data(|data| data.get_temp(window_appearance_id(viewport)))
+}
+
+pub(crate) fn active_window_appearance(context: &egui::Context) -> Option<Arc<WindowAppearance>> {
+    context.data(|data| data.get_temp(active_appearance_id()))
+}
+
+pub(crate) fn publish_window_appearance(
+    context: &egui::Context,
+    viewport: egui::ViewportId,
+    preference: egui::ThemePreference,
+    dark_mode: bool,
+    colors: SemanticPalette,
+    weighted_ui_loaded: bool,
+) {
+    let palette = ImportedPalette { dark_mode, colors };
+    let mut style = egui::Style {
+        visuals: if dark_mode {
+            egui::Visuals::dark()
+        } else {
+            egui::Visuals::light()
+        },
+        ..Default::default()
+    };
+    apply_imported_visuals(&mut style.visuals, palette);
+    configure_style(&mut style);
+    configure_ui_font_style(&mut style, weighted_ui_loaded);
+    let appearance = Arc::new(WindowAppearance {
+        palette,
+        preference,
+        style: Arc::new(style),
+    });
+    context.data_mut(|data| data.insert_temp(window_appearance_id(viewport), appearance));
+}
+
+pub(crate) fn forget_window_appearance(context: &egui::Context, viewport: egui::ViewportId) {
+    context.data_mut(|data| data.remove::<Arc<WindowAppearance>>(window_appearance_id(viewport)));
+}
+
+/// Each native viewport paints sequentially on the event loop. Select its
+/// cached appearance before creating widgets or the implicit popup styles.
+/// This changes no preferences and schedules no new frames.
+pub(crate) fn activate_window_appearance(
+    context: &egui::Context,
+    appearance: &Arc<WindowAppearance>,
+) {
+    if active_window_appearance(context).is_some_and(|active| Arc::ptr_eq(&active, appearance))
+        && context.options(|options| options.theme_preference == appearance.preference)
+    {
+        return;
+    }
+    context.set_theme(appearance.preference);
+    for mode in [egui::Theme::Light, egui::Theme::Dark] {
+        context.set_style_of(mode, Arc::clone(&appearance.style));
+    }
+    context.data_mut(|data| data.insert_temp(active_appearance_id(), Arc::clone(appearance)));
+    let palette = appearance.palette;
+    set_imported_palette(context, Some((palette.dark_mode, palette.colors)));
+}
+
+pub(crate) fn apply_window_appearance(ui: &mut egui::Ui, appearance: &Arc<WindowAppearance>) {
+    activate_window_appearance(ui.ctx(), appearance);
+    ui.set_style(Arc::clone(&appearance.style));
+}
+
+#[cfg(test)]
+#[test]
+fn two_light_window_palettes_switch_without_requesting_repaints() {
+    let context = egui::Context::default();
+    let root = egui::ViewportId::ROOT;
+    let other = egui::ViewportId::from_hash_of("other-light-window");
+    let first = crate::builtin_themes::find("tiptop-light").unwrap().palette;
+    let second = crate::builtin_themes::find("catppuccin-latte")
+        .unwrap()
+        .palette;
+    let repaint_requests = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = repaint_requests.clone();
+    context.set_request_repaint_callback(move |_| {
+        count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    });
+    publish_window_appearance(
+        &context,
+        root,
+        egui::ThemePreference::Light,
+        false,
+        first,
+        false,
+    );
+    publish_window_appearance(
+        &context,
+        other,
+        egui::ThemePreference::Light,
+        false,
+        second,
+        false,
+    );
+    assert_ne!(first.background, second.background);
+    for (viewport, colors) in [(root, first), (other, second), (root, first)] {
+        activate_window_appearance(
+            &context,
+            &window_appearance_for(&context, viewport).unwrap(),
+        );
+        assert_eq!(context.theme(), egui::Theme::Light);
+        assert_eq!(
+            context.global_style().visuals.panel_fill,
+            color(colors.background)
+        );
+        assert_eq!(palette(&context).accent, color(colors.accent));
+    }
+    assert_eq!(
+        repaint_requests.load(std::sync::atomic::Ordering::Relaxed),
+        0
+    );
+}
+
 /// Presentation belongs to an egui context, never to the UI thread.
 pub fn set_imported_palette(context: &egui::Context, imported: Option<(bool, SemanticPalette)>) {
     context.data_mut(|data| {
@@ -1580,6 +1714,7 @@ pub fn preview_palette(dark_page: bool) -> PreviewPalette {
     }
 }
 
+#[cfg(test)]
 pub fn configure_styles(context: &egui::Context) {
     context.style_mut_of(egui::Theme::Dark, |style| {
         style.visuals = egui::Visuals::dark();
@@ -1590,55 +1725,60 @@ pub fn configure_styles(context: &egui::Context) {
     if let Some(imported) = imported_palette(context) {
         context.all_styles_mut(|style| apply_imported_visuals(&mut style.visuals, imported));
     }
-    context.all_styles_mut(|style| {
-        // Popups must be immediately usable and fully opaque. Area fade-in is
-        // time-based, which can strand menus in a translucent state when a
-        // secondary viewport is not receiving regular repaint ticks.
-        style.animation_time = 0.0;
-        // Most labels in the application are chrome: toolbar captions,
-        // settings descriptions, tree entries, and status text. Making all of
-        // them selectable creates accidental text selections during ordinary
-        // navigation. Document-like surfaces opt back in locally (the source
-        // editor, diagnostic bodies, and rich tooltip text).
-        style.interaction.selectable_labels = false;
-        style.spacing.item_spacing = METRICS.spacing.global_item;
-        style.spacing.button_padding = METRICS.spacing.global_button_padding;
-        style.spacing.scroll.bar_outer_margin = 3.0;
-        style.spacing.scroll.floating_width = 4.0;
-        style.visuals.menu_corner_radius = egui::CornerRadius::same(RADIUS.card);
-        style.visuals.popup_shadow = egui::epaint::Shadow::NONE;
-        style
-            .text_styles
-            .insert(egui::TextStyle::Monospace, editor_font());
-    });
+    context.all_styles_mut(configure_style);
+}
+
+fn configure_style(style: &mut egui::Style) {
+    // Popups must be immediately usable and fully opaque. Area fade-in is
+    // time-based, which can strand menus in a translucent state when a
+    // secondary viewport is not receiving regular repaint ticks.
+    style.animation_time = 0.0;
+    // Most labels in the application are chrome: toolbar captions,
+    // settings descriptions, tree entries, and status text. Making all of
+    // them selectable creates accidental text selections during ordinary
+    // navigation. Document-like surfaces opt back in locally (the source
+    // editor, diagnostic bodies, and rich tooltip text).
+    style.interaction.selectable_labels = false;
+    style.spacing.item_spacing = METRICS.spacing.global_item;
+    style.spacing.button_padding = METRICS.spacing.global_button_padding;
+    style.spacing.scroll.bar_outer_margin = 3.0;
+    style.spacing.scroll.floating_width = 4.0;
+    style.visuals.menu_corner_radius = egui::CornerRadius::same(RADIUS.card);
+    style.visuals.popup_shadow = egui::epaint::Shadow::NONE;
+    style
+        .text_styles
+        .insert(egui::TextStyle::Monospace, editor_font());
 }
 
 /// Apply the user-selected interface typeface while keeping the editor's
 /// syntax roles independent. This is intentionally a small, explicit set of
 /// text roles: changing the UI font must not make code samples lose their
 /// monospace face.
+#[cfg(test)]
 pub fn configure_ui_font(context: &egui::Context, weighted_ui_loaded: bool) {
+    context.all_styles_mut(|style| configure_ui_font_style(style, weighted_ui_loaded));
+}
+
+fn configure_ui_font_style(style: &mut egui::Style, weighted_ui_loaded: bool) {
     let family = if weighted_ui_loaded {
         FontFamily::Name(Arc::from(WEIGHTED_UI_FAMILY))
     } else {
         FontFamily::Proportional
     };
-    context.all_styles_mut(|style| {
-        for text_style in [
-            egui::TextStyle::Body,
-            egui::TextStyle::Button,
-            egui::TextStyle::Heading,
-            egui::TextStyle::Small,
-        ] {
-            let size = style
-                .text_styles
-                .get(&text_style)
-                .map_or(TYPE.content, |font| font.size);
-            style
-                .text_styles
-                .insert(text_style, FontId::new(size, family.clone()));
-        }
-    });
+    for text_style in [
+        egui::TextStyle::Body,
+        egui::TextStyle::Button,
+        egui::TextStyle::Heading,
+        egui::TextStyle::Small,
+    ] {
+        let size = style
+            .text_styles
+            .get(&text_style)
+            .map_or(TYPE.content, |font| font.size);
+        style
+            .text_styles
+            .insert(text_style, FontId::new(size, family.clone()));
+    }
 }
 
 /// Build a child-viewport style for a concrete light or dark theme slot.

@@ -25,6 +25,7 @@ mod tex_inline_hints;
 mod tex_magic;
 mod tex_quick_fix;
 mod tex_refactor;
+mod window_theme;
 mod writing;
 use icons::{UiIcon, icon_button, paint_ui_icon, square_icon_button, static_icon};
 #[cfg(test)]
@@ -223,8 +224,8 @@ use crate::{
     pdf::PreviewPage,
     presentation::{
         ActiveThemeRequest, AppliedPresentation, ResolvedPresentationRequest,
-        active_theme_preference, active_theme_request, load_active_theme_or_fallback,
-        theme_request_for_appearance,
+        active_theme_preference, load_active_theme_or_fallback, scoped_theme_choice,
+        scoped_theme_request, theme_request_for_appearance,
     },
     preview::{
         PAGE_GAP, PAGE_MARGIN, PDF_POINTS_PER_PREVIEW_PIXEL, PreviewController, PreviewEffect,
@@ -1632,6 +1633,8 @@ pub struct EditorApp {
     imported_theme: Option<ImportedTheme>,
     presentation: AppliedPresentation,
     theme_override: Option<CaptureThemeProfile>,
+    window_theme: Option<ColorThemeChoice>,
+    window_theme_visible: bool,
     font_configuration: theme::FontConfiguration,
     font_catalog: FontCatalog,
     font_catalog_revision: u64,
@@ -1845,8 +1848,13 @@ impl EditorApp {
         {
             settings.remember_workspace(&workspace_root);
         }
-        let applied_theme_request =
-            active_theme_request(&settings, context.system_theme(), theme_override.as_ref());
+        let scoped = scoped_theme_choice(&settings, &workspace_root, None);
+        let applied_theme_request = scoped_theme_request(
+            &settings,
+            context.system_theme(),
+            theme_override.as_ref(),
+            scoped,
+        );
         let (active_theme, initial_theme_error) =
             load_active_theme_or_fallback(&applied_theme_request);
         let presentation = AppliedPresentation::new(ResolvedPresentationRequest::resolve(
@@ -1854,10 +1862,6 @@ impl EditorApp {
             applied_theme_request,
             0,
         ));
-        theme::set_imported_palette(
-            context,
-            Some((active_theme.dark_mode, active_theme.palette)),
-        );
         let typst_tool = resolve_tool(ToolKind::Typst, &settings.typst);
         let tinymist_tool = resolve_tool(ToolKind::Tinymist, &settings.tinymist);
         let tex_tools = crate::tex::tools::TexTools::resolve(&settings.tex);
@@ -1884,14 +1888,24 @@ impl EditorApp {
             settings.code_font_weight,
             None,
         );
-        theme::configure_styles(context);
-        theme::configure_ui_font(context, font_configuration.weighted_ui_loaded);
         apply_ui_scale(context, settings.ui_scale_percent);
-        context.set_theme(active_theme_preference(
-            settings.interface_theme,
-            theme_override.is_some(),
+        theme::publish_window_appearance(
+            context,
+            viewport,
+            active_theme_preference(
+                settings.interface_theme,
+                theme_override.is_some() || scoped.is_some(),
+                active_theme.dark_mode,
+            ),
             active_theme.dark_mode,
-        ));
+            active_theme.palette,
+            font_configuration.weighted_ui_loaded,
+        );
+        if viewport == context.viewport_id()
+            && let Some(appearance) = theme::window_appearance_for(context, viewport)
+        {
+            theme::activate_window_appearance(context, &appearance);
+        }
         let active_interface_theme = if active_theme.dark_mode {
             egui::Theme::Dark
         } else {
@@ -1972,6 +1986,8 @@ impl EditorApp {
             imported_theme: Some(active_theme),
             presentation,
             theme_override,
+            window_theme: None,
+            window_theme_visible: false,
             font_configuration,
             font_catalog: FontCatalog::default(),
             font_catalog_revision: 0,
@@ -2374,6 +2390,7 @@ impl EditorApp {
                 .preview_id()
                 .filter(|_| self.tabs.uses_designated_preview())
                 .and_then(saved_path),
+            theme: self.window_theme.clone(),
         })
     }
 
@@ -2382,6 +2399,7 @@ impl EditorApp {
         layout: crate::windowing::session_restore::WindowLayout,
         context: &egui::Context,
     ) {
+        self.window_theme = layout.theme;
         // Managed workspaces restore their own ordered root-bound pages after
         // the authoritative project session has been reopened.
         if self.restores_managed_workspace() {
@@ -2468,6 +2486,7 @@ impl EditorApp {
             return;
         }
         self.overleaf = overleaf::State::default();
+        self.window_theme_visible = false;
         self.diagnostic_fix = diagnostic_fix::State::default();
         self.tex_refactor = tex_refactor::State::default();
         self.autofix = autofix::State::default();
@@ -2510,6 +2529,7 @@ impl EditorApp {
     }
 
     pub(crate) fn reuse_dormant_window(&mut self, request: EditorWindowRequest) {
+        self.window_theme = None;
         self.lifecycle.request_resume();
         match request {
             EditorWindowRequest::New { workspace_root } => {
@@ -2584,6 +2604,9 @@ impl EditorApp {
         frame: Option<&eframe::Frame>,
     ) {
         let _span = crate::performance::span("host.dormant.ui");
+        if let Some(appearance) = theme::window_appearance_for(context, context.viewport_id()) {
+            theme::activate_window_appearance(context, &appearance);
+        }
         self.sync_runtime_settings(context);
         if owner_has_focused_viewport(context, context.viewport_id(), false) {
             self.handle_shortcuts(context, frame);
@@ -2594,6 +2617,7 @@ impl EditorApp {
         self.show_typst_overrides_window(context);
         self.show_workspace_chooser(context);
         self.show_package_manager_window(context);
+        self.show_window_theme(context);
         self.show_app_modal_window(context);
     }
 
@@ -4061,6 +4085,7 @@ impl EditorApp {
                     tex_documentation::SALT => self.close_tex_documentation(context),
                     citation::SALT => self.close_citation(context),
                     git_setup::SALT => self.close_git_setup(context),
+                    window_theme::SALT => self.close_window_theme(context),
                     _ => unreachable!(),
                 }
             } else {
@@ -4179,6 +4204,7 @@ impl EditorApp {
                 }
             }
             AppCommand::Packages => self.open_package_manager(context),
+            AppCommand::WindowTheme => self.open_window_theme(context),
             AppCommand::Git => {
                 let opens_explorer = git_command_opens_explorer(self.git.visible);
                 if self.git.visible {
@@ -4555,6 +4581,8 @@ impl EditorApp {
             Some(tex_documentation::SALT)
         } else if self.citation.is_some() {
             Some(citation::SALT)
+        } else if self.window_theme_visible {
+            Some(window_theme::SALT)
         } else {
             None
         }
@@ -4755,10 +4783,17 @@ impl EditorApp {
 
     fn sync_runtime_settings(&mut self, context: &egui::Context) {
         ChildViewHost::publish_cancel_shortcut(context, &self.settings.shortcut_overrides);
-        let theme_request = active_theme_request(
+        let scoped = scoped_theme_choice(
+            &self.settings,
+            &self.workspace_root,
+            self.window_theme.as_ref(),
+        );
+        let has_theme_override = scoped.is_some() || self.theme_override.is_some();
+        let theme_request = scoped_theme_request(
             &self.settings,
             context.system_theme(),
             self.theme_override.as_ref(),
+            scoped,
         );
         let request = ResolvedPresentationRequest::resolve(
             &self.settings,
@@ -4823,10 +4858,34 @@ impl EditorApp {
                     kind: NoticeKind::Error,
                 });
             }
-            theme::configure_ui_font(context, self.font_configuration.weighted_ui_loaded);
         }
         if changes.theme {
             self.reload_active_theme(context, &request.theme);
+        }
+        if let Some(active) = &self.imported_theme {
+            let viewport = context.viewport_id();
+            let preference = active_theme_preference(
+                self.settings.interface_theme,
+                has_theme_override,
+                active.dark_mode,
+            );
+            if changes.theme
+                || changes.fonts
+                || theme::window_appearance_for(context, viewport)
+                    .is_none_or(|appearance| appearance.preference != preference)
+            {
+                theme::publish_window_appearance(
+                    context,
+                    viewport,
+                    preference,
+                    active.dark_mode,
+                    active.palette,
+                    self.font_configuration.weighted_ui_loaded,
+                );
+                if let Some(appearance) = theme::window_appearance_for(context, viewport) {
+                    theme::activate_window_appearance(context, &appearance);
+                }
+            }
         }
         if changes.typst_overrides
             && !changes.theme
@@ -4942,19 +5001,12 @@ impl EditorApp {
         if (context.theme() == egui::Theme::Dark) != active.dark_mode {
             crate::viewport_fonts::appearance_changed(context);
         }
-        theme::set_imported_palette(context, Some((active.dark_mode, active.palette)));
-        theme::configure_styles(context);
         self.generic_highlighter
             .set_custom_theme(Some(active.syntect_theme.clone()));
         self.highlighter.set_styles(ResolvedTypstStyles::resolve(
             theme::syntax_palette_from_semantic(active.palette),
             Some(&active.syntect_theme),
             self.settings.typst_overrides.for_dark(active.dark_mode),
-        ));
-        context.set_theme(active_theme_preference(
-            self.settings.interface_theme,
-            self.theme_override.is_some(),
-            active.dark_mode,
         ));
         let name = active.name.as_deref().unwrap_or("Color theme");
         self.notice = if self.snapshot_scene.is_some() {
@@ -10617,6 +10669,9 @@ impl EditorApp {
     pub(crate) fn ui_in_window(&mut self, ui: &mut egui::Ui, frame: Option<&eframe::Frame>) {
         let _span = crate::performance::span("ui.editor.pass");
         let context = ui.ctx().clone();
+        if let Some(appearance) = theme::window_appearance_for(&context, context.viewport_id()) {
+            theme::activate_window_appearance(&context, &appearance);
+        }
         self.auto_pair_input
             .begin_frame(context.cumulative_frame_nr());
         if context.input(|input| input.viewport().focused == Some(false)) {
@@ -10666,8 +10721,6 @@ impl EditorApp {
                 self.rename_overlay_focus = ModalFocus::default();
             }
         }
-        crate::window_background::publish(&context, self.settings.window_background);
-        crate::window_background::prepare(ui, self.settings.window_background);
         let native_tooltip_id = native_hover_tooltip_id(&context);
         let geometry_id = tooltip_geometry_id(&context);
         let interaction_id = tooltip_interaction_id(&context);
@@ -10709,6 +10762,12 @@ impl EditorApp {
         self.poll_font_catalog(&context);
         self.poll_package_catalog(&context);
         self.sync_runtime_settings(&context);
+        if let Some(appearance) = theme::window_appearance_for(&context, context.viewport_id()) {
+            theme::apply_window_appearance(ui, &appearance);
+        }
+        crate::frame_monitor::apply_caret_style(ui);
+        crate::window_background::publish(&context, self.settings.window_background);
+        crate::window_background::prepare(ui, self.settings.window_background);
         self.poll_overleaf(&context);
         self.advance_overleaf_cursor(&context);
         self.receive_compile_results();
@@ -11001,6 +11060,7 @@ impl EditorApp {
         self.show_tex_documentation(&context);
         self.show_citation(&context, frame);
         self.show_git_setup(&context);
+        self.show_window_theme(&context);
         self.show_overleaf(&context);
         self.poll_biber_cache(&context);
         self.show_liquid_review(&context);
@@ -11070,6 +11130,7 @@ impl EditorApp {
             (self.packages_visible, "tiptoptyp-packages"),
             (self.encoding_import.is_some(), "tiptoptyp-encoding-import"),
             (self.git_setup.visible(), git_setup::SALT),
+            (self.window_theme_visible, window_theme::SALT),
             (self.template_picker.is_some(), "tiptoptyp-templates"),
             (
                 !matches!(self.app_popup, None | Some(AppPopup::GitChunk { .. }))
@@ -12828,7 +12889,7 @@ fn source_editor_id(context: &egui::Context) -> egui::Id {
     viewport_scoped_id(context, "tiptoptyp-source-editor")
 }
 
-fn owned_input_viewports(current: egui::ViewportId) -> [egui::ViewportId; 27] {
+fn owned_input_viewports(current: egui::ViewportId) -> [egui::ViewportId; 28] {
     use crate::child_view::child_viewport_id;
     [
         child_viewport_id(current, find_bar::VIEWPORT_SALT),
@@ -12844,6 +12905,7 @@ fn owned_input_viewports(current: egui::ViewportId) -> [egui::ViewportId; 27] {
         child_viewport_id(current, tex_documentation::SALT),
         child_viewport_id(current, citation::SALT),
         child_viewport_id(current, git_setup::SALT),
+        child_viewport_id(current, window_theme::SALT),
         child_viewport_id(current, overleaf::SALT),
         child_viewport_id(current, liquid::SALT),
         child_viewport_id(current, diagnostic_fix::SALT),

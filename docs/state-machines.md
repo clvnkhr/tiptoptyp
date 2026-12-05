@@ -63,6 +63,7 @@ also requires the matching live operation and durable synchronization.
 | `core/workflow`, `workflow` | Exclusive queued/executing/prompt/dialog phases, token-owned save continuation and source-bound close permission. SaveState Idle/Writing owns SaveOperationId, source key and Local/Overleaf/Offline domain. |
 | `app/saves` | Idle/Writing owns both the local worker and PendingSave. Worker metadata and receipt routing cannot be split. Stale terminal replies never release a newer save gate. |
 | `core/closing`, `app/lifecycle`, `windowing` | Close approval batches and document lifetimes retain exact page identities until durable departure. The process-close request owns its original document key even after its last tab retires. Background mutations drain before retirement. |
+| `frame_monitor` | Document input activates a caret blink deadline. After it expires, the next existing caret wakeup paints a steady caret. The monitor schedules no wakeups and continued redraws still reach its diagnostic. |
 | `worker::LatestJob` | Idle/Running/Failed owns replaceable completion; supersession drops old acceptance, failure is delivered once. |
 | `worker::ExclusiveJob` | Idle/Running/Failed owns originating name, shell and completion. Shared Working/Ready/Detached states serialize owner-close/completion races; effects retain a receipt after the owner leaves. |
 | `worker/latest_queue` | Open/ SenderClosed/ReceiverClosed owns latest payload. Closing the sender drains one latest item; closing the receiver drops queued data and rejects later sends. |
@@ -483,7 +484,9 @@ The editor retains admitted inline hints in `src/app/tex_inline_hints.rs`.
 Project details advance with a completed source index and numbers advance with
 an accepted compiler artifact. Pending or failed refreshes retain the last
 values for unchanged commands. Source edits discard affected command anchors
-and update surviving positions. Bounded line alignment also preserves exact
+and update surviving positions. The source widget maps those anchors onto the
+exact buffer it lays out during typing and paints only the matching layout.
+Bounded line alignment also preserves exact
 command bytes across disjoint formatting edits. Settings can retire individual
 hint kinds immediately. Replacing the source or its preview owner discards the
 retained hints. The desktop inspector reports visible numbers and details
@@ -499,6 +502,20 @@ The `tex_refactor` desktop observation reports `phase`, `visible`, `current` and
 only a draft fingerprint, validation-error presence and comparison
 fingerprints/counts. The definition field's target reports its selection. The
 review viewport is `tiptoptyp-tex-refactor` with framebuffer target `tex-refactor`.
+
+### Document window appearance
+
+An explicit window theme takes precedence over its workspace theme. The
+workspace choice falls back to the shared Appearance settings when cleared.
+Workspace theme edits merge by normalized root in shared settings. A window
+theme belongs to the window layout written at completed Quit and goes with
+that layout when restored to another viewport.
+
+The document owner resolves its palette and style on theme or font changes.
+Document and tool callbacks select the owner's cached style as they paint on
+the event loop. Immediate children restore the parent's appearance before
+the parent continues painting. Native child theme commands are sent only on
+appearance changes or when the native window is created.
 
 ### Undo history checkpoints
 

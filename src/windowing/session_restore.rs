@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::launch::LaunchMode;
+use crate::{launch::LaunchMode, settings::ColorThemeChoice};
 
 use super::ActiveSession;
 
@@ -15,6 +15,8 @@ pub(crate) struct WindowLayout {
     pub(crate) documents: Vec<PathBuf>,
     pub(crate) active_file: Option<PathBuf>,
     pub(crate) preview_file: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) theme: Option<ColorThemeChoice>,
 }
 
 #[derive(Default)]
@@ -55,5 +57,13 @@ pub(super) fn restore(
         }
     };
     windows.retain(|window| window.workspace.is_absolute() && window.workspace.is_dir());
+    for window in &mut windows {
+        if let Some(theme) = &window.theme
+            && let Err(error) = crate::settings_json::validate_theme_choice(theme)
+        {
+            eprintln!("tiptoptyp: could not restore a window theme: {error}");
+            window.theme = None;
+        }
+    }
     windows
 }

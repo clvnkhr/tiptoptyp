@@ -228,6 +228,7 @@ fn shortcut_aliases(action: ShortcutAction) -> &'static str {
         A::ToggleLineNumbers => "line numbering gutter editor",
         A::ToggleStickyContext => "sticky scroll context headings",
         A::WindowColor => "theme accent appearance window color",
+        A::WindowTheme => "workspace appearance light dark color scheme palette",
         A::ComfyPreview => "pdf dark paper background cozy invert reading mode",
         _ => "",
     }

@@ -11,8 +11,44 @@ use eframe::egui;
 
 const REDRAW_NOTICE_AFTER: Duration = Duration::from_secs(60);
 const BURST_GAP: Duration = Duration::from_secs(1);
+const CARET_BLINK_IDLE_AFTER: Duration = Duration::from_secs(5);
 const SLOW_FRAME_MS: f64 = 50.0;
 const DEV_STATS_SECS: u64 = 5;
+
+#[derive(Clone, Copy)]
+enum CaretBlink {
+    Steady,
+    ActiveUntil(Instant),
+}
+
+impl CaretBlink {
+    fn observe(&mut self, now: Instant, active_input: bool) {
+        if active_input {
+            *self = Self::ActiveUntil(now + CARET_BLINK_IDLE_AFTER);
+        } else if matches!(*self, Self::ActiveUntil(deadline) if now >= deadline) {
+            *self = Self::Steady;
+        }
+    }
+
+    fn publish(self, context: &egui::Context) {
+        let id = caret_blink_pass_id(context.viewport_id());
+        context.data_mut(|data| data.insert_temp(id, matches!(self, Self::ActiveUntil(_))));
+    }
+}
+
+fn caret_blink_pass_id(viewport: egui::ViewportId) -> egui::Id {
+    egui::Id::new(("document-caret-blink-pass", viewport))
+}
+
+/// Apply the host's caret state to the installed document style. The last
+/// blink wakeup paints a steady caret and has no successor.
+pub(crate) fn apply_caret_style(ui: &mut egui::Ui) {
+    let id = caret_blink_pass_id(ui.ctx().viewport_id());
+    let blinking = ui.ctx().data_mut(|data| data.remove_temp::<bool>(id));
+    if blinking == Some(false) && ui.visuals().text_cursor.blink {
+        ui.visuals_mut().text_cursor.blink = false;
+    }
+}
 
 pub(crate) fn dev_mode() -> bool {
     std::env::var_os("TIPTOPTYP_DEV").is_some_and(|value| !value.is_empty() && value != "0")
@@ -25,6 +61,7 @@ pub(crate) struct FrameMonitor {
     last_frame: Option<Instant>,
     idle_start: Option<Instant>,
     idle_frames: u64,
+    caret_blink: CaretBlink,
     warned: bool,
     redraw_notice: Option<String>,
     dev_stats_second: u64,
@@ -41,6 +78,7 @@ impl FrameMonitor {
             last_frame: None,
             idle_start: None,
             idle_frames: 0,
+            caret_blink: CaretBlink::Steady,
             warned: false,
             redraw_notice: None,
             dev_stats_second: 0,
@@ -55,10 +93,13 @@ impl FrameMonitor {
         let active_input = context.input(|input| {
             !input.raw.events.is_empty() || input.pointer.any_down() || !input.keys_down.is_empty()
         });
-        self.begin_frame_at(Instant::now(), active_input)
+        let now = self.begin_frame_at(Instant::now(), active_input);
+        self.caret_blink.publish(context);
+        now
     }
 
     fn begin_frame_at(&mut self, now: Instant, active_input: bool) -> Instant {
+        self.caret_blink.observe(now, active_input);
         let settled = self
             .last_frame
             .is_none_or(|previous| now.saturating_duration_since(previous) >= BURST_GAP);
@@ -225,6 +266,84 @@ mod tests {
             assert!(monitor.take_redraw_notice().is_none());
             assert!(monitor.idle_start.is_none());
         }
+    }
+
+    #[test]
+    fn focused_text_edit_stops_repainting_after_the_caret_settles() {
+        // Use egui's real focused TextEdit and follow its requested wakeups
+        // with a simulated clock, with one insertion and no later input.
+        fn idle_caret_run(settle: bool) -> (u64, Duration, Option<String>) {
+            let context = egui::Context::default();
+            let mut monitor = quiet_monitor();
+            let id = egui::Id::new("source");
+            let mut buffer = String::new();
+            let start = Instant::now();
+            let mut elapsed = Duration::ZERO;
+            let mut notice = None;
+            for pass in 0..5_000 {
+                let output = context.run_ui(
+                    egui::RawInput {
+                        time: Some(elapsed.as_secs_f64()),
+                        events: if pass == 0 {
+                            vec![egui::Event::Text("x".into())]
+                        } else {
+                            Vec::new()
+                        },
+                        ..Default::default()
+                    },
+                    |ui| {
+                        if pass == 0 {
+                            ui.memory_mut(|memory| memory.request_focus(id));
+                        }
+                        monitor.begin_frame_at(start + elapsed, pass == 0);
+                        if settle {
+                            monitor.caret_blink.publish(ui.ctx());
+                            apply_caret_style(ui);
+                        }
+                        ui.add(egui::TextEdit::singleline(&mut buffer).id(id));
+                        monitor.finish_frame_at(start + elapsed, Duration::ZERO);
+                        notice = notice.take().or_else(|| monitor.take_redraw_notice());
+                    },
+                );
+                let delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+                output.drop_without_applying_deltas();
+                if delay == Duration::MAX || elapsed >= REDRAW_NOTICE_AFTER + BURST_GAP {
+                    assert_eq!(buffer, "x");
+                    return (monitor.observed_frames(), elapsed, notice);
+                }
+                // A zero-delay repaint waits one simulated display refresh.
+                elapsed += delay.max(Duration::from_millis(16));
+            }
+            panic!("The simulated caret schedule failed to settle or reach the warning interval");
+        }
+
+        let (baseline_frames, baseline_duration, baseline_notice) = idle_caret_run(false);
+        let (settled_frames, settled_duration, settled_notice) = idle_caret_run(true);
+        eprintln!(
+            "61 s focused TextEdit, 16 ms minimum refresh: {baseline_frames} default frames, \
+             {settled_frames} with idle caret settling after {:.3} s",
+            settled_duration.as_secs_f64(),
+        );
+        assert!(baseline_duration >= REDRAW_NOTICE_AFTER);
+        assert!(baseline_notice.unwrap().contains("60s"));
+        assert!(settled_duration <= CARET_BLINK_IDLE_AFTER + BURST_GAP);
+        assert!(settled_frames < baseline_frames / 4);
+        assert!(settled_notice.is_none());
+    }
+
+    #[test]
+    fn new_input_restarts_the_blink_deadline() {
+        let mut blink = CaretBlink::Steady;
+        let start = Instant::now();
+        blink.observe(start, true);
+        blink.observe(start + CARET_BLINK_IDLE_AFTER, false);
+        assert!(matches!(blink, CaretBlink::Steady));
+
+        let resumed = start + CARET_BLINK_IDLE_AFTER * 2;
+        blink.observe(resumed, true);
+        assert!(
+            matches!(blink, CaretBlink::ActiveUntil(deadline) if deadline == resumed + CARET_BLINK_IDLE_AFTER)
+        );
     }
 
     #[test]

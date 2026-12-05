@@ -215,6 +215,7 @@ pub(crate) enum ShortcutAction {
     ToggleStickyContext,
     UiScaleReset,
     WindowColor,
+    WindowTheme,
     FileMenu,
     EditMenu,
     ViewMenu,
@@ -228,7 +229,7 @@ pub(crate) enum ShortcutAction {
 }
 
 impl ShortcutAction {
-    const APPLICATION: [Self; 99] = [
+    const APPLICATION: [Self; 100] = [
         Self::Settings,
         Self::Help,
         Self::CommandPalette,
@@ -325,6 +326,7 @@ impl ShortcutAction {
         Self::ToggleStickyContext,
         Self::UiScaleReset,
         Self::WindowColor,
+        Self::WindowTheme,
         Self::FileMenu,
         Self::EditMenu,
         Self::ViewMenu,
@@ -495,6 +497,7 @@ impl ShortcutAction {
             Self::ToggleStickyContext => "editor.sticky_context",
             Self::UiScaleReset => "window.interface_scale_reset",
             Self::WindowColor => "window.color",
+            Self::WindowTheme => "window.theme",
             Self::FileMenu => "menu.file",
             Self::EditMenu => "menu.edit",
             Self::ViewMenu => "menu.view",
@@ -610,6 +613,7 @@ impl ShortcutAction {
             Self::ToggleStickyContext => "Toggle sticky context",
             Self::UiScaleReset => "Reset interface scale",
             Self::WindowColor => "Window color",
+            Self::WindowTheme => "Window Theme…",
             Self::FileMenu => "File menu",
             Self::EditMenu => "Edit menu",
             Self::ViewMenu => "View menu",
@@ -716,6 +720,7 @@ impl ShortcutAction {
             Self::ToggleStickyContext => "Editor",
             Self::UiScaleReset => "Window",
             Self::WindowColor => "Window",
+            Self::WindowTheme => "Window",
             Self::FileMenu => "Window",
             Self::EditMenu => "Window",
             Self::ViewMenu => "Window",
@@ -1683,6 +1688,7 @@ fn default_binding(action: ShortcutAction, platform: ShortcutPlatform) -> Option
         Action::ToggleStickyContext => ShortcutChord::primary(Key::T).alt(),
         Action::UiScaleReset => ShortcutChord::primary(Key::Num0),
         Action::WindowColor => ShortcutChord::primary(Key::B).alt(),
+        Action::WindowTheme => return None,
         Action::FileMenu => ShortcutChord::primary(Key::F1).alt(),
         Action::EditMenu => ShortcutChord::primary(Key::F2).alt(),
         Action::ViewMenu => ShortcutChord::primary(Key::F3).alt(),
@@ -1788,6 +1794,7 @@ mod tests {
                             | ShortcutAction::Overleaf
                             | ShortcutAction::UndoHistory
                             | ShortcutAction::Help
+                            | ShortcutAction::WindowTheme
                             | ShortcutAction::EditTable
                             | ShortcutAction::NewFromTemplate
                             | ShortcutAction::MakeDemoFile

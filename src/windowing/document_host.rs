@@ -160,6 +160,7 @@ impl DocumentToken {
             state.closed = !editor.process_close_pending()
                 && (editor.close_accepted() || (close_requested && !editor.is_dirty_for_close()));
             if state.closed {
+                crate::theme::forget_window_appearance(ui.ctx(), ui.ctx().viewport_id());
                 crate::window_host::acknowledge_close(ui.ctx(), ui.ctx().viewport_id());
                 crate::window_host::transition(
                     ui.ctx(),

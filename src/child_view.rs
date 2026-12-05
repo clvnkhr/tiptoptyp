@@ -560,7 +560,7 @@ impl ChildViewHost {
     }
 }
 
-fn sync_native_theme(context: &egui::Context, appearance: egui::Theme) {
+pub(crate) fn sync_native_theme(context: &egui::Context, appearance: egui::Theme) {
     let id = viewport_scoped_id(context, "native-child-theme");
     let changed = context.data_mut(|data| {
         let previous = data.get_temp::<egui::Theme>(id);

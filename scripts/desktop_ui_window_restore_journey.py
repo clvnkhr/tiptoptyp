@@ -35,6 +35,22 @@ class WindowRestoreJourney:
                                       for window in windows))
         return self.snapshot(viewport)["document"]
 
+    def set_window_theme(self, scope, choice, expected):
+        self.palette_open()
+        self.palette_query("Window Theme")
+        self.key(36, "none")
+        self.wait("Window Theme opens for the active window", lambda d: d["window_theme_visible"])
+        picker = f"window_theme.{scope}.picker"
+        option = f"window_theme.{scope}.{choice}"
+        self.wait_target(picker)
+        self.click(picker)
+        self.wait_target(option)
+        self.click(option)
+        self.wait("the selected theme is applied to the active window", lambda d:
+                  d["active_color_theme"] == expected)
+        self.key(53, "none")
+        self.wait("the theme picker closes", lambda d: not d["window_theme_visible"])
+
     def window_restore(self):
         self.multiple_windows = True
         first = self.snapshot()["document"]
@@ -53,6 +69,7 @@ class WindowRestoreJourney:
         self.key(48, "ctrl+shift")
         self.wait("the first window owns both documents and the original preview", lambda d:
                   d["tabs"] == 2 and d["path"] == str(active) and d["preview_path"] == preview)
+        self.set_window_theme("workspace", "tiptop-dark", "Tiptop Dark")
 
         second = self.directory / "restore-second.txt"
         saved = "Window two, saved document.\n"
@@ -76,6 +93,15 @@ class WindowRestoreJourney:
         opened = self.raise_window_owner(second_saved_title, secondary)
         if opened["path"] != str(second) or opened["tabs"] != 1:
             raise AssertionError("the requested file opened in the wrong window")
+        self.wait("the new window inherits its workspace theme", lambda d:
+                  d["viewport"] == secondary and d["active_color_theme"] == "Tiptop Dark")
+        self.set_window_theme("window", "tiptop-light", "Tiptop Light")
+        self.raise_window_owner(active.name + " — tiptoptyp", first["viewport"])
+        self.wait("the first window keeps its workspace theme", lambda d:
+                  d["viewport"] == first["viewport"] and d["active_color_theme"] == "Tiptop Dark")
+        if self.capture_review:
+            self.capture_viewport("main")
+        self.raise_window_owner(second_saved_title, secondary)
         self.wait_target("editor.source")
         self.click("editor.source")
         self.wait("the second document editor has keyboard focus", lambda d:
@@ -113,18 +139,22 @@ class WindowRestoreJourney:
         # Restore promotes the window that focused Quit to the root viewport.
         # Read both fresh owners because the documents now occupy opposite viewports.
         expected = {
-            str(second): (first["viewport"], 1, None),
-            str(active): (secondary, 2, preview),
+            str(second): (first["viewport"], 1, None, "Tiptop Light"),
+            str(active): (secondary, 2, preview, "Tiptop Dark"),
         }
         expected_titles = {path.rsplit("/", 1)[1] + " — tiptoptyp" for path in expected}
         self.wait_restore_windows("both previously open native windows return", lambda windows:
                                   expected_titles == {window["AXTitle"] for window in windows
                                                       if window["AXTitle"].endswith(" — tiptoptyp")})
-        for path, (viewport, tabs, preview_path) in expected.items():
+        for path, (viewport, tabs, preview_path, theme) in expected.items():
             title = path.rsplit("/", 1)[1] + " — tiptoptyp"
             document = self.raise_window_owner(title, viewport)
             if document["path"] != path or document["tabs"] != tabs:
                 raise AssertionError("restored window has the wrong active file or tabs: " + title)
+            if document["active_color_theme"] != theme:
+                raise AssertionError("restored window has the wrong theme: " + title)
+            if self.capture_review and viewport == first["viewport"]:
+                self.capture_viewport("main")
             if path == str(second) and (document["source_fingerprint"] != fingerprint(saved)
                     or document["dirty"] or second.read_text() != saved):
                 raise AssertionError("relaunch did not reopen the saved second document")
@@ -132,4 +162,5 @@ class WindowRestoreJourney:
                     or document["tab_order"] != [document["active_tab_id"], document["preview_tab_id"]]):
                 raise AssertionError("restored window has the wrong preview or tab order: " + title)
         self.record("window_restore.relaunch", restored_windows=2, canceled_quit_preserved_draft=True,
-                    discarded_draft_excluded=True, ordered_saved_tabs_restored=True)
+                    discarded_draft_excluded=True, ordered_saved_tabs_restored=True,
+                    window_and_workspace_themes_restored=True)

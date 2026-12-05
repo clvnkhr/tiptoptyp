@@ -412,7 +412,6 @@ impl EditorApp {
             preview_theme.dark_mode,
             preview_theme.palette,
         );
-        let native_theme = theme::native_theme(appearance);
         let syntax_palette = theme::syntax_palette_from_semantic(preview_theme.palette);
         let original_overrides = edited.typst_overrides.clone();
         let captures = self.captures.clone();
@@ -437,12 +436,14 @@ impl EditorApp {
             context,
             scoped_child_viewport_id(context, "tiptoptyp-typst-overrides"),
             viewport,
-            |ui, _class| {
+            |ui, class| {
                 captures.begin_viewport(ui.ctx(), "typst-overrides");
                 ui.set_style(style.clone());
                 theme::apply_compact_tool_spacing(ui);
-                ui.ctx()
-                    .send_viewport_cmd(egui::ViewportCommand::SetTheme(native_theme));
+                if class != egui::ViewportClass::EmbeddedWindow {
+                    ui.ctx().set_theme(appearance);
+                    crate::child_view::sync_native_theme(ui.ctx(), appearance);
+                }
                 let overrides_tooltip_id = typst_overrides_hover_tooltip_id(ui.ctx());
                 ui.ctx()
                     .data_mut(|data| data.remove::<HoverTooltipOverlay>(overrides_tooltip_id));

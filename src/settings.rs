@@ -746,6 +746,8 @@ pub(crate) struct AppSettings {
     pub(crate) theme_hue_shift_degrees: i16,
     #[serde(default)]
     pub(crate) theme_colors: crate::theme_transform::ThemeColorAdjustments,
+    #[serde(default)]
+    pub(crate) workspace_themes: BTreeMap<String, ColorThemeChoice>,
     pub(crate) document_theme: DocumentTheme,
     /// Apply the selected dark page appearance to opened images.
     #[serde(default = "default_true")]
@@ -921,6 +923,7 @@ impl Default for AppSettings {
             theme_invert: false,
             theme_hue_shift_degrees: 0,
             theme_colors: Default::default(),
+            workspace_themes: BTreeMap::new(),
             comfy_background: true,
             comfy_text: false,
             document_theme: DocumentTheme::FollowInterface,
@@ -1020,6 +1023,17 @@ impl AppSettings {
     /// Apply only the fields changed in an independently rendered Settings
     /// window. Preserve newer document history and edits from sibling windows.
     pub(crate) fn apply_edits(&mut self, base: &Self, edited: Self) {
+        for workspace in base.workspace_themes.keys() {
+            if !edited.workspace_themes.contains_key(workspace) {
+                self.workspace_themes.remove(workspace);
+            }
+        }
+        for (workspace, theme) in &edited.workspace_themes {
+            if base.workspace_themes.get(workspace) != Some(theme) {
+                self.workspace_themes
+                    .insert(workspace.clone(), theme.clone());
+            }
+        }
         // Merge each project independently: two windows can change different
         // storage choices while project history continues updating separately.
         for url in base.overleaf_storage.keys() {
@@ -1048,7 +1062,7 @@ impl AppSettings {
             ($($field:ident),+ $(,)?) => {
                 // Exhaustive destructuring makes adding a setting without
                 // considering deferred edits a compile error.
-                let Self { overleaf_storage: _, autofix: _, tex_label_prefixes: _, $($field),+ } = edited;
+                let Self { overleaf_storage: _, workspace_themes: _, autofix: _, tex_label_prefixes: _, $($field),+ } = edited;
                 $(if $field != base.$field { self.$field = $field; })+
             };
         }
@@ -1280,6 +1294,7 @@ impl AppSettings {
 
         self.last_opened_files =
             normalize_workspace_map(std::mem::take(&mut self.last_opened_files));
+        self.workspace_themes = normalize_workspace_map(std::mem::take(&mut self.workspace_themes));
     }
 
     pub(crate) fn save(&self, storage: &mut dyn Storage) -> Result<(), String> {
@@ -1390,7 +1405,7 @@ pub(crate) fn normalize_workspace_root(path: &Path) -> PathBuf {
     normalized
 }
 
-fn normalize_workspace_map(map: BTreeMap<String, String>) -> BTreeMap<String, String> {
+fn normalize_workspace_map<V>(map: BTreeMap<String, V>) -> BTreeMap<String, V> {
     let mut normalized = BTreeMap::new();
     for (workspace, file) in map {
         let workspace = normalize_workspace_root(Path::new(&workspace))
@@ -1926,6 +1941,10 @@ mod tests {
                 contrast: 115,
                 saturation: 80,
             },
+            workspace_themes: BTreeMap::from([(
+                "/scoped-theme-test".into(),
+                ColorThemeChoice::builtin("catppuccin-latte"),
+            )]),
             comfy_background: false,
             comfy_text: false,
             document_theme: DocumentTheme::Dark,

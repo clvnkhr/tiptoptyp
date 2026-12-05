@@ -1,5 +1,19 @@
 # Performance workflow
 
+## Idle document caret (5 December 2026)
+
+A focused egui 0.36.2 text field received one insertion, then no input. A
+matched headless trace followed egui's requested wakeups over 61 seconds of
+virtual time with a 16 ms minimum simulated refresh interval. The default
+caret requested 369 passes and triggered the 60-second redraw notice. The
+bounded caret requested 33 passes and painted its final steady caret at 5.015
+seconds. Continued redraws from other sources still reach the monitor.
+
+The trace uses an optimized Rust 1.98.1 test harness on Apple Silicon macOS
+14.6.1. It measures repaint scheduling and excludes native composition and
+CPU timings. Replay it with
+`cargo test --bin tiptoptyp focused_text_edit_stops_repainting_after_the_caret_settles -- --nocapture`.
+
 ## Compressed edit history (5 December 2026)
 
 An optimized standalone Rust probe on Apple Silicon macOS 14.6.1 used a
@@ -28,6 +42,12 @@ spacing and 578 µs with 100 reserved hints. The paired median difference was
 [number hint receipt](performance-results/tex-number-hints-2026-12-04.json)
 records the matched layout workload. The measurement covers the warmed layout
 path and excludes drawing, compilation and cold shaping.
+
+The same fixture with a Unicode insertion retained all 100 badges in the
+typing frame. The previous typing frame reserved zero badges. On Apple
+Silicon, the warmed layout median rose from 302 µs to 507 µs, with a paired
+median difference of 202 µs. The [typing-frame receipt](performance-results/tex-inline-hints-edit-2026-12-05.json)
+records the projection and layout timings.
 
 ## Held Undo and Redo (4 December 2026)
 

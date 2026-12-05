@@ -1,6 +1,15 @@
 //! The editable JSON settings view uses the same schema and update path as the form.
 use crate::settings::{AppSettings, ColorThemeChoice, ToolMode};
 
+pub(crate) fn validate_theme_choice(choice: &ColorThemeChoice) -> Result<(), String> {
+    if let ColorThemeChoice::Builtin(id) = choice
+        && crate::builtin_themes::find(id).is_none()
+    {
+        return Err(format!("Unknown built-in theme: {id}"));
+    }
+    Ok(())
+}
+
 pub(crate) fn parse(text: &str) -> Result<AppSettings, String> {
     if text.len() > crate::settings::MAX_SETTINGS_JSON_BYTES {
         return Err("Settings JSON exceeds 2 MB".into());
@@ -143,11 +152,16 @@ pub(crate) fn validate(settings: &AppSettings) -> Result<(), String> {
         ("light_theme", &settings.light_theme),
         ("dark_theme", &settings.dark_theme),
     ] {
-        if let ColorThemeChoice::Builtin(id) = choice
-            && crate::builtin_themes::find(id).is_none()
-        {
-            return Err(format!("{name}: Unknown built-in theme: {id}"));
+        validate_theme_choice(choice).map_err(|error| format!("{name}: {error}"))?;
+    }
+    for (workspace, choice) in &settings.workspace_themes {
+        if !std::path::Path::new(workspace).is_absolute() {
+            return Err(format!(
+                "workspace_themes: expected an absolute workspace path: {workspace}"
+            ));
         }
+        validate_theme_choice(choice)
+            .map_err(|error| format!("workspace_themes[{workspace}]: {error}"))?;
     }
     let mut shortcuts = settings.shortcut_overrides.clone();
     let report = shortcuts.normalize();

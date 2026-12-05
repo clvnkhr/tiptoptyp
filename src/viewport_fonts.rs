@@ -1,11 +1,18 @@
 //! Keep immediate child uploads ordered with a parent's repeated layout pass.
 use eframe::egui;
 
+use crate::theme;
+
+fn appearance_frame_id(context: &egui::Context) -> egui::Id {
+    egui::Id::new(("native-appearance-frame", context.viewport_id()))
+}
+
 /// A new native surface must be created after a native appearance change has
 /// reached AppKit. Existing children stay alive and retain their focus/geometry.
 pub(crate) fn appearance_changed(context: &egui::Context) {
-    let frame = context.cumulative_frame_nr_for(egui::ViewportId::ROOT);
-    context.data_mut(|data| data.insert_temp(egui::Id::new("native-appearance-frame"), frame));
+    let frame = context.cumulative_frame_nr();
+    let id = appearance_frame_id(context);
+    context.data_mut(|data| data.insert_temp(id, frame));
     context.request_repaint();
 }
 fn defer_new_child(changed: Option<u64>, frame: u64, exists: bool) -> bool {
@@ -17,16 +24,10 @@ pub(crate) fn show_deferred(
     builder: egui::ViewportBuilder,
     body: impl Fn(&mut egui::Ui, egui::ViewportClass) + Send + Sync + 'static,
 ) {
-    let changed =
-        context.data(|data| data.get_temp::<u64>(egui::Id::new("native-appearance-frame")));
+    let changed = context.data(|data| data.get_temp::<u64>(appearance_frame_id(context)));
     let exists = context.input(|input| input.raw.viewports.contains_key(&id))
         || eframe::window_host::identity(context, id).is_some();
-    if !context.embed_viewports()
-        && defer_new_child(
-            changed,
-            context.cumulative_frame_nr_for(egui::ViewportId::ROOT),
-            exists,
-        )
+    if !context.embed_viewports() && defer_new_child(changed, context.cumulative_frame_nr(), exists)
     {
         context.request_repaint();
         return;
@@ -37,8 +38,14 @@ pub(crate) fn show_deferred(
         return;
     };
     let owner = context.viewport_id();
+    let inherited = theme::active_window_appearance(context);
     context.show_viewport_deferred(id, creation_options(builder, exists), move |ui, class| {
         if crate::window_host::live(ui.ctx(), token) {
+            if let Some(appearance) =
+                theme::window_appearance_for(ui.ctx(), id).or_else(|| inherited.clone())
+            {
+                theme::apply_window_appearance(ui, &appearance);
+            }
             body(ui, class);
         } else {
             ui.ctx().request_repaint_of(owner);
@@ -51,16 +58,10 @@ pub(crate) fn show_immediate(
     builder: egui::ViewportBuilder,
     mut body: impl FnMut(&mut egui::Ui, egui::ViewportClass),
 ) {
-    let changed =
-        context.data(|data| data.get_temp::<u64>(egui::Id::new("native-appearance-frame")));
+    let changed = context.data(|data| data.get_temp::<u64>(appearance_frame_id(context)));
     let exists = context.input(|input| input.raw.viewports.contains_key(&id))
         || eframe::window_host::identity(context, id).is_some();
-    if !context.embed_viewports()
-        && defer_new_child(
-            changed,
-            context.cumulative_frame_nr_for(egui::ViewportId::ROOT),
-            exists,
-        )
+    if !context.embed_viewports() && defer_new_child(changed, context.cumulative_frame_nr(), exists)
     {
         context.request_repaint();
         return;
@@ -68,11 +69,20 @@ pub(crate) fn show_immediate(
     let Some(token) = crate::window_host::ensure(context, id, context.viewport_id()) else {
         return;
     };
+    let parent = theme::active_window_appearance(context);
     context.show_viewport_immediate(id, creation_options(builder, exists), |ui, class| {
         if crate::window_host::live(ui.ctx(), token) {
+            if let Some(appearance) =
+                theme::window_appearance_for(ui.ctx(), id).or_else(|| parent.clone())
+            {
+                theme::apply_window_appearance(ui, &appearance);
+            }
             body(ui, class);
         }
     });
+    if let Some(parent) = parent {
+        theme::activate_window_appearance(context, &parent);
+    }
     if !context.embed_viewports() {
         after_immediate_viewport(context);
     }
