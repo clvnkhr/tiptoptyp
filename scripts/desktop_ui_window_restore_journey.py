@@ -45,17 +45,24 @@ class WindowRestoreJourney:
                                       for window in windows))
         option = f"window_theme.{scope}.{choice}"
         if scope == "workspace":
-            scope_tab = "window_theme.scope.workspace"
-            self.wait_target(scope_tab)
-            self.click(scope_tab, require_hover=True)
-        self.wait_target(option)
-        self.click(option, require_hover=True)
+            self.activate_theme_control("window_theme.scope.workspace")
+        self.activate_theme_control(option)
         self.wait("the selected theme is applied to the active window", lambda d:
                   d["active_color_theme"] == expected)
         if self.capture_review and scope == "workspace":
             self.capture_viewport("window-theme")
         self.key(53, "none")
         self.wait("the theme picker closes", lambda d: not d["window_theme_visible"])
+
+    def activate_theme_control(self, name):
+        self.wait_target(name)
+        for _ in range(12):
+            target = self.snapshot()["targets"].get(name)
+            if target and target.get("focused"):
+                self.key(49, "none")
+                return
+            self.key(48, "none")
+        raise AssertionError("Theme control was unreachable by Tab: " + name)
 
     def window_restore(self):
         self.multiple_windows = True
