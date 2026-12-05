@@ -205,6 +205,9 @@ impl Dialog {
         } else {
             self.primary_action()
         };
+        let can_accept = primary.is_some()
+            && (field.is_some()
+                || !crate::shortcuts::focused_widget_owns_dialog_return(context, shortcuts));
         let can_go_back = field.is_none() && self.can_go_back();
         context.input_mut(|input| {
             self.composing = self.composing.filter(|owner| field == Some(*owner));
@@ -228,7 +231,7 @@ impl Dialog {
                 return None;
             }
             match crate::shortcuts::consume_dialog_action(input, shortcuts, |action| match action {
-                ShortcutAction::AcceptDialog => primary.is_some(),
+                ShortcutAction::AcceptDialog => can_accept,
                 ShortcutAction::CancelDialog => true,
                 ShortcutAction::BackDialog => can_go_back,
                 _ => false,
@@ -1668,7 +1671,7 @@ mod tests {
     }
 
     #[test]
-    fn review_keys_leave_text_deletion_and_shift_enter_with_the_focused_fields() {
+    fn review_keys_respect_focused_fields_and_controls() {
         let directory = tempfile::tempdir().unwrap();
         let mut dialog = fixture();
         dialog.phase = Phase::Review {
@@ -1701,6 +1704,14 @@ mod tests {
         harness.step();
         assert_eq!(harness.state().0.bibtex, edited);
         assert_eq!(harness.state().1, Some(Action::Import));
+
+        harness.state_mut().1 = None;
+        harness.get_by_label("Back").focus();
+        harness.step();
+        assert!(harness.get_by_label("Back").is_focused());
+        harness.key_press(egui::Key::Enter);
+        harness.step();
+        assert_eq!(harness.state().1, Some(Action::Back));
     }
 
     #[test]
