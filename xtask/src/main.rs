@@ -349,7 +349,10 @@ fn verify_package(target: &str) -> Result<(), String> {
     let resources = app.join("Contents/Resources");
     require_file(&executable_dir.join("tiptoptyp"))?;
     require_file(&resources.join(MACOS_APP_ICON))?;
-    verify_bundle_icon_reference(&app.join("Contents/Info.plist"), MACOS_APP_ICON)?;
+    let info_plist = app.join("Contents/Info.plist");
+    verify_bundle_icon_reference(&info_plist, MACOS_APP_ICON)?;
+    #[cfg(target_os = "macos")]
+    verify_bundle_search_metadata(&info_plist)?;
     verify_hash(&resources.join("LICENSE"), &sha256(&root.join("LICENSE"))?)?;
     macos::verify_architectures(&executable_dir.join("tiptoptyp"), target)?;
     payloads::verify(&resources, target)?;
@@ -492,6 +495,22 @@ fn verify_bundle_icon_reference(info_plist: &Path, expected: &str) -> Result<(),
             info_plist.display()
         ))
     }
+}
+
+#[cfg(target_os = "macos")]
+fn verify_bundle_search_metadata(info_plist: &Path) -> Result<(), String> {
+    for key in ["CFBundleAlternateNames.0", "MDItemKeywords"] {
+        let output = run_output(
+            Command::new("/usr/bin/plutil")
+                .args(["-extract", key, "raw", "-expect", "string", "-o", "-"])
+                .arg(info_plist),
+            &format!("reading {key} from the app's search metadata"),
+        )?;
+        if String::from_utf8_lossy(&output.stdout).trim() != "ttt" {
+            return Err(format!("{} must set {key} to ttt", info_plist.display()));
+        }
+    }
+    Ok(())
 }
 
 fn bundle_icon_reference(info_plist: &str, expected: &str) -> bool {
@@ -1168,6 +1187,13 @@ mod tests {
             "<string>tiptoptyp.icns</string>",
             MACOS_APP_ICON
         ));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_bundle_search_metadata_declares_the_short_name() {
+        verify_bundle_search_metadata(&repository_root().join("packaging/macos-search.plist"))
+            .unwrap();
     }
 
     #[test]

@@ -53,5 +53,6 @@ file-associations = [
 
 [macos]
 minimum-system-version = "12.0"
+info-plist-path = "packaging/macos-search.plist"
 signing-identity = "-"
 entitlements = "packaging/macos-local.entitlements.plist"

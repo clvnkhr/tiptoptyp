@@ -176,6 +176,7 @@ file-associations = [
 
 [package.metadata.packager.macos]
 minimum-system-version = "12.0"
+info-plist-path = "packaging/macos-search.plist"
 # Produces a locally runnable, internally consistent bundle. Distribution
 # builds should replace this with their Developer ID identity and notarize.
 signing-identity = "-"

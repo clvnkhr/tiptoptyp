@@ -114,6 +114,11 @@ fn macos_production_defaults_to_universal_and_canonical_release_output() {
             Some("12.0"),
             "the app's minimum must include the bundled PDFium requirement"
         );
+        assert_eq!(
+            manifest["macos"]["info-plist-path"].as_str(),
+            Some("packaging/macos-search.plist"),
+            "both packaging entry points must include the app's search metadata"
+        );
     }
 }
 
