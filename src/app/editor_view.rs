@@ -2,6 +2,7 @@
 use super::*;
 
 use eframe::egui::text::{ByteIndex, LayoutJob, LayoutSection};
+use tiptoptyp_core::document::{EditorHistoryInput, EditorStroke};
 
 impl EditorApp {
     pub(super) fn focus_source_editor(&mut self, context: &egui::Context) {
@@ -536,6 +537,20 @@ impl EditorApp {
         let folding = &mut record.folding;
         let generic_highlighter = &mut self.generic_highlighter;
         let pending_selection = self.pending_editor_selection.take();
+        let history_input = if read_only
+            || pending_selection.is_some()
+            || !ui.memory(|memory| memory.has_focus(editor_id))
+        {
+            EditorHistoryInput::Boundary
+        } else {
+            ui.input(|input| {
+                history_input(
+                    &input.events,
+                    input.focused && !input.pointer.any_pressed(),
+                    snapshot_before_edit.cursor,
+                )
+            })
+        };
         let backspace_run = if !read_only
             && pending_selection.is_none()
             && snapshot_before_edit.cursor.is_empty()
@@ -659,7 +674,7 @@ impl EditorApp {
             {
                 self.snippet_session = None;
             }
-            let mut output = document.edit(snapshot_before_edit.cursor, |source| {
+            let render_source = |source: &mut String| {
                 let mut output = {
                     let mut readonly;
                     let mut pairing;
@@ -745,8 +760,19 @@ impl EditorApp {
                         self.snippet_session = None;
                     }
                 }
-                output
-            });
+                let caret = output
+                    .state
+                    .cursor
+                    .char_range()
+                    .filter(|range| range.is_empty() && output.response.has_focus())
+                    .map(|range| range.primary.index.0);
+                (output, caret)
+            };
+            let mut output = document.edit_from_editor(
+                snapshot_before_edit.cursor,
+                history_input,
+                render_source,
+            );
             auto_pair_input.finish(
                 pair_owner,
                 document.key(),
@@ -1990,6 +2016,75 @@ fn search_match_color(context: &egui::Context, selected: bool) -> Color32 {
     let accent = theme::palette(context).accent;
     let alpha = if selected { 96 } else { 48 };
     Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), alpha)
+}
+
+fn history_input(
+    events: &[egui::Event],
+    owns_typing: bool,
+    cursor: CCursorRange,
+) -> EditorHistoryInput {
+    if !owns_typing {
+        return EditorHistoryInput::Boundary;
+    }
+    let mut typing = false;
+    let mut navigated = false;
+    let mut composition = None;
+    for event in events {
+        match event {
+            egui::Event::Paste(_) | egui::Event::Cut => return EditorHistoryInput::Boundary,
+            egui::Event::Text(text) => typing |= !text.is_empty(),
+            egui::Event::Ime(egui::ImeEvent::Preedit { text, .. }) => {
+                composition = Some(if text.is_empty() {
+                    EditorStroke::CompositionEnd
+                } else {
+                    EditorStroke::CompositionUpdate
+                });
+            }
+            egui::Event::Ime(egui::ImeEvent::DeleteSurrounding { .. }) => {
+                composition = Some(EditorStroke::CompositionUpdate);
+            }
+            egui::Event::Ime(egui::ImeEvent::Commit(_)) => {
+                composition = Some(EditorStroke::CompositionEnd);
+            }
+            egui::Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } => {
+                use egui::Key;
+                match key {
+                    Key::ArrowLeft
+                    | Key::ArrowRight
+                    | Key::ArrowUp
+                    | Key::ArrowDown
+                    | Key::Home
+                    | Key::End
+                    | Key::PageUp
+                    | Key::PageDown
+                    | Key::Escape => navigated = true,
+                    Key::Backspace | Key::Delete => typing = true,
+                    Key::Enter | Key::Tab if !modifiers.command && !modifiers.ctrl => typing = true,
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    let kind = if let Some(kind) = composition {
+        kind
+    } else if navigated {
+        return EditorHistoryInput::Boundary;
+    } else if typing {
+        EditorStroke::Typing
+    } else {
+        return EditorHistoryInput::Idle;
+    };
+    EditorHistoryInput::Stroke {
+        at: Instant::now(),
+        before: cursor.is_empty().then_some(cursor.primary.index.0),
+        kind,
+    }
 }
 
 fn source_mutating_event(event: &egui::Event) -> bool {

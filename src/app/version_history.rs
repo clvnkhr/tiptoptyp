@@ -799,7 +799,7 @@ fn history_activity(
 
 // Gregorian civil date from Unix days; explicit UTC is deterministic and avoids
 // locale-dependent ambiguous dates without introducing another date library.
-fn timestamp(time: SystemTime) -> String {
+pub(super) fn timestamp(time: SystemTime) -> String {
     let seconds = time
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()

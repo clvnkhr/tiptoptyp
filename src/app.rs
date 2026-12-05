@@ -8129,7 +8129,7 @@ impl EditorApp {
         } else {
             self.document_mut().history_steps(redo, cursor, count)
         };
-        let Some((next, moved)) = next else {
+        let Some((next, _)) = next else {
             self.report_action(
                 NoticeKind::Info,
                 if alternate {
@@ -8143,19 +8143,14 @@ impl EditorApp {
             return;
         };
         self.finish_history_move(context, previous_key, next, redo);
-        self.report_action(
-            NoticeKind::Success,
-            if alternate {
-                "Redid an alternate edit".to_owned()
-            } else if moved > 1 {
-                let verb = if redo { "Redid" } else { "Undid" };
-                format!("{verb} {moved} edits")
-            } else if redo {
-                "Redid the last edit".to_owned()
-            } else {
-                "Undid the last edit".to_owned()
-            },
-        );
+        let (prefix, fallback) = if alternate {
+            ("Redid alternate edit from", "Redid an alternate edit")
+        } else if redo {
+            ("Redid to", "Redid the last edit")
+        } else {
+            ("Undid to", "Undid the last edit")
+        };
+        self.report_history_restore(prefix, fallback);
     }
 
     fn history_cursor(&self, context: &egui::Context) -> CCursorRange {
@@ -8177,15 +8172,20 @@ impl EditorApp {
             self.auto_pair_input.cancel();
             self.snippet_session = None;
             self.finish_history_move(context, key, next, index != 0);
-            self.report_action(
-                NoticeKind::Success,
-                if index == 0 {
-                    "Restored the earliest history entry".to_owned()
-                } else {
-                    format!("Restored edit {index}")
-                },
-            );
+            self.report_history_restore("Restored edit from", "Restored history state");
         }
+    }
+
+    fn report_history_restore(&mut self, prefix: &str, fallback: &str) {
+        let message = self
+            .document()
+            .current_history_entry()
+            .and_then(|entry| entry.timestamp)
+            .map_or_else(
+                || fallback.to_owned(),
+                |timestamp| format!("{prefix} {}", version_history::timestamp(timestamp)),
+            );
+        self.report_action(NoticeKind::Success, message);
     }
 
     fn finish_history_move(

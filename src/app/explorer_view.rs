@@ -20,6 +20,8 @@ use std::{
     sync::Arc,
 };
 
+mod undo_history;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum WorkspaceStatusTone {
     Ready,
@@ -414,7 +416,7 @@ pub(super) fn show(
                 output.git = Some(show_git(ui));
             }
             ExplorerSection::UndoHistory => {
-                let (target, focused) = show_undo_history(ui, input.history);
+                let (target, focused) = undo_history::show(ui, input.history);
                 output.history_target = target;
                 if focused {
                     state.set_focused_section(Some(section));
@@ -2020,77 +2022,6 @@ pub(super) fn project_relative_path(root: &Path, path: &Path) -> String {
         .unwrap_or(path)
         .display()
         .to_string()
-}
-
-fn show_undo_history(
-    ui: &mut egui::Ui,
-    document: Option<&DocumentSession>,
-) -> (Option<(DocumentKey, usize)>, bool) {
-    let Some(document) = document.filter(|document| document.history_entries().next().is_some())
-    else {
-        ui.label(
-            RichText::new("No edits yet")
-                .size(theme::TYPE.supporting)
-                .weak(),
-        );
-        return (None, false);
-    };
-    let entries: Vec<_> = document.history_entries().collect();
-    let mut children = vec![Vec::new(); entries.len()];
-    for entry in &entries {
-        if let Some(parent) = entry.parent {
-            children[parent].push(entry.index);
-        }
-    }
-    let mut pending = vec![(0, 0)];
-    let mut rows = vec![None::<ExplorerBranchRow>; entries.len()];
-    let indent_step = ui.spacing().indent;
-    let mut target = None;
-    let mut focused = false;
-    let key = document.key();
-    while let Some((index, branch_depth)) = pending.pop() {
-        let entry = entries[index];
-        let label = if index == 0 {
-            "Earliest edit".to_owned()
-        } else {
-            format!("Edit {index}")
-        };
-        let indent = explorer_branch_indent(ui.available_width(), indent_step, branch_depth);
-        let row = ui
-            .horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
-                ui.add_space(indent + theme::SPACE.small);
-                let response = ui
-                    .push_id((key.owner, key.epoch, index), |ui| {
-                        ui.selectable_label(entry.current, label)
-                    })
-                    .inner;
-                #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
-                if ui.is_rect_visible(response.rect) {
-                    crate::desktop_test::observe(
-                        &format!("explorer.undo_history.{index}"),
-                        &response,
-                    );
-                }
-                focused |= response.has_focus();
-                if response.clicked() && !entry.current {
-                    target = Some((key, index));
-                }
-                ExplorerBranchRow::new(
-                    response.rect.translate(Vec2::new(-theme::SPACE.small, 0.0)),
-                    0.0,
-                )
-            })
-            .inner;
-        if let Some(parent) = entry.parent.and_then(|index| rows[index].as_mut()) {
-            parent.connect(ui, row);
-        }
-        rows[index] = Some(row);
-        let branches = &children[index];
-        let child_depth = branch_depth + usize::from(branches.len() > 1);
-        pending.extend(branches.iter().rev().map(|&child| (child, child_depth)));
-    }
-    (target, focused)
 }
 
 fn explorer_branch_indent(width: f32, step: f32, depth: usize) -> f32 {

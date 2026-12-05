@@ -55,7 +55,7 @@ pub(super) fn show(
             ui.label("File has the document-wide actions for generating labels, commenting out unused labels and unnumbering unused equations.");
         });
         topic(ui, &query, "Undo and versions", "undo history tree branches rollback revision backup copy file recover restore diff", |ui| {
-            ui.label("View → Undo History opens the edit tree. Select an entry to restore its text and caret, or use Edit → Redo Alternate Branch.");
+            ui.label("View → Undo History opens the edit tree. Hover a node for its timestamp. Select a node to restore its text and caret, or use Edit → Redo Alternate Branch.");
             ui.label("File → Revert To opens saved versions for review.");
         });
         topic(ui, &query, "Overleaf", "online offline account login sync refresh reconnect workspaces conflict collaborator presence share remote", |ui| {

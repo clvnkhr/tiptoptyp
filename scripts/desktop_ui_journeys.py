@@ -936,33 +936,57 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         self.close_scratch(count)
 
     def undo_history(self):
+        import time
+
         initial = self.snapshot()["document"]
         count = self.scratch()
         owner = self.snapshot()["document"]
         header = "explorer.section.Undo History"
-        first = "alpha"
+        first = "aaaaa"
         earlier = first + " earlier branch"
         newer = first + " newer branch"
 
         def at_edit(source, index):
-            self.wait(f"native undo history selects edit {index}", lambda d:
-                      d["active_tab_id"] == owner["active_tab_id"] and d["tabs"] == owner["tabs"]
-                      and d["path"] == owner["path"] and d["undo_history_current"] == index
-                      and d["source_fingerprint"] == fingerprint(source)
-                      and d["source_bytes"] == len(source.encode("utf-8"))
-                      and d["dirty"] is (index != 0))
-
-        self.paste_source(first, check=lambda: at_edit(first, 1))
-        self.paste_source(" earlier branch", check=lambda: at_edit(earlier, 2))
-        self.key(6)
-        at_edit(first, 1)
-        self.paste_source(" newer branch", check=lambda: at_edit(newer, 3))
+            fingerprint_at_edit = fingerprint(source)
+            source_bytes = len(source.encode("utf-8"))
+            deadline = time.monotonic() + 6
+            while time.monotonic() < deadline:
+                state = self.snapshot()
+                document = state["document"]
+                targets = state["targets"]
+                current = targets.get("explorer.undo_history.current")
+                node = targets.get(f"explorer.undo_history.{index}")
+                if (document["active_tab_id"] == owner["active_tab_id"]
+                        and document["tabs"] == owner["tabs"] and document["path"] == owner["path"]
+                        and document["undo_history_current"] == index
+                        and document["source_fingerprint"] == fingerprint_at_edit
+                        and document["source_bytes"] == source_bytes
+                        and document["dirty"] is (index != 0)
+                        and current and node and current["enabled"] and node["enabled"]
+                        and current["frame"] == node["frame"] == document["frame"]
+                        and all(current[field] == node[field]
+                                for field in ("viewport", "x", "y", "width", "height"))):
+                    return
+                time.sleep(0.05)
+            raise AssertionError(f"Undo History did not show the current node {index} with its exact source")
 
         if not initial["explorer_visible"]:
             self.key(18)
             self.wait("Explorer opens for Undo History", lambda d: d["explorer_visible"])
         self.wait_target(header)
         self.click(header)
+        self.click("editor.source")
+        self.native("key-burst", 0, "none", len(first), 120)
+        at_edit(first, 1)
+        self.key(6)
+        at_edit("", 0)
+        self.key(6, "cmd+shift")
+        at_edit(first, 1)
+        self.paste_source(" earlier branch", check=lambda: at_edit(earlier, 2))
+        self.key(6)
+        at_edit(first, 1)
+        self.paste_source(" newer branch", check=lambda: at_edit(newer, 3))
+
         for index in range(4):
             self.wait_target(f"explorer.undo_history.{index}")
         if self.capture_review:
@@ -971,7 +995,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         at_edit(earlier, 2)
         self.wait("restored edit focuses its original caret", lambda d:
                   d["editor_keyboard_focused"] and d["cursor"] == [len(earlier), len(earlier)]
-                  and d["status_message"] == "Restored edit 2")
+                  and (d["status_message"] or "").startswith("Restored edit from "))
 
         # Keep the burst within a normal key-repeat cadence for native menu equivalents.
         self.native("key-burst", 6, "cmd", 2, 40)
@@ -993,7 +1017,8 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
             self.wait("restores Explorer visibility", lambda d: not d["explorer_visible"])
         self.close_scratch(count)
         self.record("undo_history", earlier_branch_restored=True, newer_branch_preserved=True,
-                    repeated_undo_redo=True, original_tab_and_caret=True)
+                    repeated_undo_redo=True, original_tab_and_caret=True,
+                    grouped_key_burst=True, current_node_visible=True)
 
     def search(self):
         text = "alpha beta alpha ALPHA"

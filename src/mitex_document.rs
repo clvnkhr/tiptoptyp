@@ -211,6 +211,14 @@ impl<C> Document<C> {
     pub fn edit<R>(&mut self, cursor: C, edit: impl FnOnce(&mut String) -> R) -> R {
         self.editor.edit(cursor, edit)
     }
+    pub fn edit_from_editor<R>(
+        &mut self,
+        cursor: C,
+        input: document::EditorHistoryInput,
+        edit: impl FnOnce(&mut String) -> (R, Option<usize>),
+    ) -> R {
+        self.editor.edit_from_editor(cursor, input, edit)
+    }
     pub fn history_step(&mut self, redo: bool, cursor: C) -> Option<EditorSnapshot<C>> {
         self.editor.history_step(redo, cursor)
     }

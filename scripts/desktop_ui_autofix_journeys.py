@@ -263,11 +263,12 @@ class AutofixJourneys:
         def owns_source(document):
             return all(document[field] == fixture_owner[field] for field in owner_fields)
 
-        def source_is_owned(expected, message):
+        def source_is_owned(expected, message, *, timestamp_suffix=False):
             self.wait('Exact math source and original document owner', lambda d:
                       owns_source(d) and d['source_fingerprint'] == fingerprint(expected)
                       and d['source_bytes'] == len(expected.encode('utf-8'))
-                      and d['status_message'] == message)
+                      and ((d['status_message'] or '').startswith(message) if timestamp_suffix
+                           else d['status_message'] == message))
 
         try:
             with self.exact_math_conversion():
@@ -307,9 +308,9 @@ class AutofixJourneys:
                 menu_choice(r'Inline math \(...\)', quick_fix=True)
                 source_is_owned('Before \\(α\\), after.\n', 'Converted to inline math')
                 self.key(6)
-                source_is_owned(display, 'Undid the last edit')
+                source_is_owned(display, 'Undid to ', timestamp_suffix=True)
                 self.key(6)
-                source_is_owned(source, 'Undid the last edit')
+                source_is_owned(source, 'Undid to ', timestamp_suffix=True)
                 if path.read_text(encoding='utf-8') != source:
                     raise AssertionError('Math conversion bypassed disabled autosave')
                 self.record('tex_math_conversion', dynamic_inline_display=True,

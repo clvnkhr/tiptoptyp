@@ -1,7 +1,8 @@
-use crate::editor_history::History;
+use crate::editor_history::{History, HistoryEntry};
 use std::{
     path::PathBuf,
     sync::{Arc, OnceLock},
+    time::{Duration, Instant, SystemTime},
 };
 
 /// Allocated by the window shell before creating a document or its services.
@@ -105,6 +106,63 @@ pub struct EditorSnapshot<C> {
     pub cursor: C,
 }
 
+/// The source widget classifies each input batch before it edits the buffer.
+#[derive(Clone, Copy, Debug)]
+pub enum EditorHistoryInput {
+    Idle,
+    Boundary,
+    Stroke {
+        at: Instant,
+        before: Option<usize>,
+        kind: EditorStroke,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditorStroke {
+    Typing,
+    CompositionUpdate,
+    CompositionEnd,
+}
+
+#[derive(Clone, Copy, Default)]
+enum EditRun {
+    #[default]
+    Idle,
+    Typing {
+        last: Instant,
+        caret: usize,
+        entry: u64,
+    },
+    Composing {
+        entry: Option<u64>,
+    },
+}
+
+impl EditRun {
+    fn continues(
+        self,
+        at: Instant,
+        before: Option<usize>,
+        kind: EditorStroke,
+        current: Option<u64>,
+    ) -> bool {
+        match self {
+            Self::Typing { last, caret, entry } => {
+                current == Some(entry)
+                    && before == Some(caret)
+                    && at
+                        .checked_duration_since(last)
+                        .is_some_and(|gap| gap <= Duration::from_secs(1))
+            }
+            Self::Composing { entry: Some(entry) } => {
+                current == Some(entry) && kind != EditorStroke::Typing
+            }
+            _ => false,
+        }
+    }
+}
+
 /// Owns the editor buffer, on-disk identity, revision clock, and undo history.
 ///
 /// Document replacement and save transitions live here so their epoch,
@@ -133,6 +191,7 @@ pub struct DocumentSession<C> {
     pending_edit: bool,
     pub reset_editor_history: bool,
     history: History<C>,
+    edit_run: EditRun,
 }
 
 impl<C> DocumentSession<C> {
@@ -153,6 +212,7 @@ impl<C> DocumentSession<C> {
             pending_edit: false,
             reset_editor_history: true,
             history: History::default(),
+            edit_run: EditRun::Idle,
         }
     }
 
@@ -173,6 +233,7 @@ impl<C> DocumentSession<C> {
         self.revision = self.revision.max(previous.revision).wrapping_add(1);
         self.saved_revision = self.revision;
         self.pending_edit = false;
+        self.edit_run = EditRun::Idle;
     }
 
     /// Coalesces edits until the runtime consumes their effects.
@@ -231,11 +292,27 @@ impl<C> DocumentSession<C> {
     /// a mutable reference to the source. No-op interactions allocate no snapshot
     /// and do not invalidate caches or undo history.
     pub fn edit<R>(&mut self, cursor: C, edit: impl FnOnce(&mut String) -> R) -> R {
-        let transaction = EditTransaction {
+        self.edit_from_editor(cursor, EditorHistoryInput::Boundary, |source| {
+            (edit(source), None)
+        })
+    }
+
+    /// Each input batch still advances the document immediately. Only the
+    /// history entry is amended when an admitted typing run continues.
+    pub fn edit_from_editor<R>(
+        &mut self,
+        cursor: C,
+        input: EditorHistoryInput,
+        edit: impl FnOnce(&mut String) -> (R, Option<usize>),
+    ) -> R {
+        let mut transaction = EditTransaction {
             document: self,
             cursor: Some(cursor),
+            outcome: None,
         };
-        edit(&mut transaction.document.source)
+        let (result, caret) = edit(&mut transaction.document.source);
+        transaction.outcome = Some((input, caret));
+        result
     }
 
     pub fn rename(&mut self, path: PathBuf, kind: DocumentKind) {
@@ -244,6 +321,7 @@ impl<C> DocumentSession<C> {
             self.kind = kind;
             self.epoch = self.epoch.wrapping_add(1);
             self.revision = self.revision.wrapping_add(1);
+            self.edit_run = EditRun::Idle;
         }
     }
 
@@ -284,6 +362,7 @@ impl<C> DocumentSession<C> {
             self.revision = self.revision.wrapping_add(1);
             self.pending_edit = true;
             self.unsaved_changes.take();
+            self.edit_run = EditRun::Idle;
         }
         self.saved_revision = self.revision;
         self.disk_fingerprint = Some(disk_fingerprint);
@@ -382,6 +461,7 @@ impl<C> DocumentSession<C> {
             self.epoch = self.epoch.wrapping_add(1);
             self.revision = self.revision.wrapping_add(1);
             self.kind = kind;
+            self.edit_run = EditRun::Idle;
         }
         self.saved_source = snapshot.source.to_string();
         self.unsaved_changes.take();
@@ -393,6 +473,7 @@ impl<C> DocumentSession<C> {
     pub fn clear_history(&mut self) {
         self.reset_editor_history = true;
         self.history = History::default();
+        self.edit_run = EditRun::Idle;
     }
 
     pub fn history_availability(&self) -> (bool, bool) {
@@ -421,6 +502,7 @@ impl<C> DocumentSession<C> {
             return false;
         }
         self.history = history;
+        self.edit_run = EditRun::Idle;
         true
     }
 
@@ -432,6 +514,7 @@ impl<C> DocumentSession<C> {
         if !self.kind.is_editable() {
             return None;
         }
+        self.edit_run = EditRun::Idle;
         let next = self.history.step(true, true, cursor)?;
         Some(self.install_history_snapshot(next))
     }
@@ -445,14 +528,17 @@ impl<C> DocumentSession<C> {
         if !self.kind.is_editable() {
             return None;
         }
+        self.edit_run = EditRun::Idle;
         let (next, moved) = self.history.steps(redo, false, cursor, count)?;
         Some((self.install_history_snapshot(next), moved))
     }
 
-    pub fn history_entries(
-        &self,
-    ) -> impl Iterator<Item = crate::editor_history::HistoryEntry> + '_ {
+    pub fn history_entries(&self) -> impl Iterator<Item = HistoryEntry> + '_ {
         self.history.entries()
+    }
+
+    pub fn current_history_entry(&self) -> Option<HistoryEntry> {
+        self.history.current_entry()
     }
 
     pub fn jump_history(
@@ -464,6 +550,7 @@ impl<C> DocumentSession<C> {
         if !self.kind.is_editable() || key != self.key() {
             return None;
         }
+        self.edit_run = EditRun::Idle;
         let next = self.history.jump(destination, cursor)?;
         Some(self.install_history_snapshot(next))
     }
@@ -485,22 +572,67 @@ impl<C> DocumentSession<C> {
 struct EditTransaction<'a, C> {
     document: &'a mut DocumentSession<C>,
     cursor: Option<C>,
+    // A panic in the buffer closure still records the edit as a standalone change.
+    outcome: Option<(EditorHistoryInput, Option<usize>)>,
 }
 impl<C> Drop for EditTransaction<'_, C> {
     fn drop(&mut self) {
         let document = &mut self.document;
-        if document.source != document.source_snapshot.as_ref() {
+        let (input, caret) = self.outcome.unwrap_or((EditorHistoryInput::Boundary, None));
+        let changed = document.source != document.source_snapshot.as_ref();
+        let run = document.edit_run;
+        if !changed && !matches!(input, EditorHistoryInput::Stroke { .. }) {
+            if matches!(input, EditorHistoryInput::Boundary)
+                || matches!(run, EditRun::Typing { caret: before, .. } if caret != Some(before))
+            {
+                document.edit_run = EditRun::Idle;
+            }
+            return;
+        }
+        let entry_before = document.history.current_entry().map(|entry| entry.sequence);
+        let amend = match input {
+            EditorHistoryInput::Stroke { at, before, kind } => {
+                run.continues(at, before, kind, entry_before)
+            }
+            _ => false,
+        };
+        if changed {
             document.unsaved_changes.take();
             let next = Arc::from(document.source.as_str());
-            document.history.record(
+            document.history.record_at(
                 document.source_snapshot.clone(),
                 self.cursor.take().expect("transaction owns its cursor"),
                 Arc::clone(&next),
+                SystemTime::now(),
+                amend,
             );
             document.revision = document.revision.wrapping_add(1);
             document.pending_edit = true;
             document.source_snapshot = next;
         }
+        // Coalescence always belongs to the same entry, even if retention
+        // reindexed it while recording the stroke.
+        let entry = document.history.current_entry().map(|entry| entry.sequence);
+        let owned_entry = if amend {
+            entry.filter(|entry| Some(*entry) == entry_before)
+        } else {
+            entry.filter(|_| changed)
+        };
+        document.edit_run = match input {
+            EditorHistoryInput::Stroke {
+                kind: EditorStroke::CompositionUpdate,
+                ..
+            } => EditRun::Composing { entry: owned_entry },
+            EditorHistoryInput::Stroke { at, .. } => match (owned_entry, caret) {
+                (Some(entry), Some(caret)) => EditRun::Typing {
+                    last: at,
+                    caret,
+                    entry,
+                },
+                _ => EditRun::Idle,
+            },
+            _ => EditRun::Idle,
+        };
     }
 }
 
@@ -558,6 +690,97 @@ impl TypesettingLanguage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn type_text(document: &mut DocumentSession<usize>, at: Instant, caret: usize, text: &str) {
+        document.edit_from_editor(
+            caret,
+            EditorHistoryInput::Stroke {
+                at,
+                before: Some(caret),
+                kind: EditorStroke::Typing,
+            },
+            |source| {
+                source.push_str(text);
+                ((), Some(caret + text.chars().count()))
+            },
+        );
+    }
+
+    #[test]
+    fn only_the_gap_between_consecutive_strokes_limits_a_typing_run() {
+        let mut document = DocumentSession::new(WindowSessionId::new(1), "x", DocumentKind::Tex);
+        let start = Instant::now();
+        type_text(&mut document, start, 1, "α");
+        let first = document.current_history_entry().unwrap().sequence;
+        document.edit_from_editor(2, EditorHistoryInput::Idle, |_| ((), Some(2)));
+        type_text(&mut document, start + Duration::from_secs(1), 2, "β");
+        type_text(&mut document, start + Duration::from_secs(2), 3, "c");
+        assert_eq!(document.current_history_entry().unwrap().sequence, first);
+        assert_eq!(document.revision(), 3, "every stroke publishes a revision");
+        type_text(&mut document, start + Duration::from_millis(3001), 4, "d");
+        assert_eq!(document.history_entries().count(), 3);
+
+        let previous = document.history_step(false, 5).unwrap();
+        assert_eq!((&*previous.source, previous.cursor), ("xαβc", 4));
+        let baseline = document.history_step(false, 4).unwrap();
+        assert_eq!((&*baseline.source, baseline.cursor), ("x", 1));
+        let restored = document.history_step(true, 1).unwrap();
+        assert_eq!((&*restored.source, restored.cursor), ("xαβc", 4));
+    }
+
+    #[test]
+    fn caret_commands_and_branch_moves_end_a_typing_run() {
+        let mut document = DocumentSession::new(WindowSessionId::new(1), "", DocumentKind::Tex);
+        let at = Instant::now();
+        type_text(&mut document, at, 0, "a");
+        document.edit_from_editor(1, EditorHistoryInput::Boundary, |_| ((), Some(1)));
+        type_text(&mut document, at, 1, "b");
+        document.edit(2, |text| text.push_str(" paste "));
+        type_text(&mut document, at, 9, "c");
+        assert_eq!(
+            &*document.history_step(false, 10).unwrap().source,
+            "ab paste "
+        );
+        assert_eq!(&*document.history_step(false, 9).unwrap().source, "ab");
+        assert_eq!(&*document.history_step(false, 2).unwrap().source, "a");
+
+        type_text(&mut document, at, 1, "X");
+        type_text(&mut document, at, 2, "Y");
+        assert_eq!(&*document.history_step(false, 3).unwrap().source, "a");
+        assert!(document.has_alternate_redo());
+        assert_eq!(&*document.redo_alternate(1).unwrap().source, "ab");
+    }
+
+    #[test]
+    fn ime_preedit_and_commit_share_one_entry_across_a_composition_pause() {
+        let mut document = DocumentSession::new(WindowSessionId::new(1), "", DocumentKind::Tex);
+        let start = Instant::now();
+        for (index, (text, kind, caret)) in [
+            ("n", EditorStroke::CompositionUpdate, None),
+            ("ni", EditorStroke::CompositionUpdate, None),
+            ("你", EditorStroke::CompositionEnd, Some(1)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            document.edit_from_editor(
+                0,
+                EditorHistoryInput::Stroke {
+                    at: start + Duration::from_secs(3 * index as u64),
+                    before: (index == 0).then_some(0),
+                    kind,
+                },
+                |source| {
+                    source.clear();
+                    source.push_str(text);
+                    ((), caret)
+                },
+            );
+        }
+        assert_eq!(document.history_entries().count(), 2);
+        assert_eq!(&*document.history_step(false, 1).unwrap().source, "");
+        assert_eq!(&*document.history_step(true, 0).unwrap().source, "你");
+    }
 
     #[test]
     fn rename_can_reclassify_an_already_committed_destination_without_reloading_source() {

@@ -502,24 +502,41 @@ review viewport is `tiptoptyp-tex-refactor` with framebuffer target `tex-refacto
 
 ### Undo history checkpoints
 
-`core/src/editor_history.rs` stores a bounded tree of text and cursor snapshots.
-Each node records its parent and the child preferred by Redo. A new edit adds a
-child to the current node. **Edit → Redo Alternate Branch** walks the other
+`core/src/editor_history.rs` stores text and caret checkpoints in a branching
+tree. A checkpoint can share an immutable text anchor with other nodes and
+encode just its changed span. The latest 200 edits keep their individual
+checkpoints. Beyond that window, each doubling in edit age keeps one older
+checkpoint. Compaction reconnects retained nodes through their closest
+retained ancestors and carries the preferred Redo branch forward. A byte cap
+can reduce retention for large rewrites. The root and current state remain
+restorable.
+
+`core/src/document.rs` owns Idle, Typing, and Composing edit runs. A typing
+run can amend only its own latest checkpoint and requires the expected caret
+and a gap of at most one second on the monotonic clock. An IME composition
+keeps one checkpoint across its preedit and commit. Each source mutation still
+publishes its own document revision. Caret moves, paste, commands, history
+navigation, and document changes separate runs. A timestamp records the latest
+source change in each entry. **Edit → Redo Alternate Branch** walks the other
 children in creation order. Undo remembers the branch it just left.
 
 Repeated Undo or Redo traverses the same edges and transfers the caret at
 each step. The editor publishes the final source and caret once per input
 batch. Native requests batch adjacent moves in the same direction, after
-other input owners have had their turn. Explorer's Undo History targets a
-node by document key and index. A jump chooses the destination branch for
-future Redo, with one document update. A stale target leaves history intact.
+other input owners have had their turn. Explorer's Undo History draws nodes
+and branches. The open panel reveals the active node on edits, navigation,
+and layout changes. Node controls use stable sequences for focus. Jump targets
+carry the document key and current layout index. A jump chooses the destination
+branch for future Redo, with one document update. A stale target leaves history
+intact.
 
 A successful local save may publish a private checkpoint through
 `src/editor_history.rs`. Publication checks that the same saved bytes still own
 the file. The reader in `src/app/history_restore.rs` advances from Queued to
 Reading to Idle. Admission requires the exact document key, file contents,
-representation and a valid bounded tree. A stale result leaves the active
-buffer and its history intact.
+representation and a valid bounded tree. Old full-snapshot archives restore
+their existing history with unknown timestamps. A stale result leaves the
+active buffer and its history intact.
 
 ### First PDF preview
 

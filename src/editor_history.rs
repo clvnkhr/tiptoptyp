@@ -156,4 +156,55 @@ mod tests {
             crate::document::DocumentSession::new(owner, "external", DocumentKind::Tex);
         assert!(!changed.restore_history(load(path, archive.fingerprint, None).unwrap()));
     }
+
+    #[test]
+    fn full_snapshot_archive_restores_undo_without_inventing_dates() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().canonicalize().unwrap().join("paper.tex");
+        let saved = "rootα";
+        fs::write(&path, saved).unwrap();
+        let fingerprint = tiptoptyp::save_transaction::fingerprint(saved.as_bytes());
+        let cursor = CCursorRange::default();
+        let archive = serde_json::json!({
+            "version": VERSION,
+            "fingerprint": fingerprint,
+            "projection": null,
+            "history": {
+                "current": 1,
+                "nodes": [
+                    {"parent": null, "preferred": 1, "source": "root", "cursor": cursor},
+                    {"parent": 0, "preferred": null, "source": "rootα", "cursor": null}
+                ]
+            }
+        });
+        let private =
+            crate::private_workspace::PrivateWorkspace::open(path.parent().unwrap()).unwrap();
+        fs::write(
+            private.path().join(name(&path)),
+            serde_json::to_vec(&archive).unwrap(),
+        )
+        .unwrap();
+
+        let mut reopened = crate::document::DocumentSession::new(
+            WindowSessionId::new(3),
+            saved,
+            DocumentKind::Tex,
+        );
+        assert!(reopened.restore_history(load(path, fingerprint, None).unwrap()));
+        assert!(
+            reopened
+                .history_entries()
+                .all(|entry| entry.timestamp.is_none())
+        );
+        reopened.history_step(false, cursor).unwrap();
+        assert_eq!(reopened.source(), "root");
+        reopened.edit(cursor, |source| source.push('β'));
+        assert!(
+            reopened
+                .current_history_entry()
+                .unwrap()
+                .timestamp
+                .is_some()
+        );
+    }
 }
