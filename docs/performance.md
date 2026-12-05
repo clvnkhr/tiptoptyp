@@ -1,5 +1,21 @@
 # Performance workflow
 
+## Compressed edit history (5 December 2026)
+
+An optimized standalone Rust probe on Apple Silicon macOS 14.6.1 used a
+99 KB UTF-8 TeX buffer. After 500 standalone edits, the updated history
+retained 210 checkpoints. The previous history retained 101.
+
+| Core workload | Before median | After median |
+| --- | ---: | ---: |
+| Mid-document insertion, snapshot creation, and record | 3.78 µs | 8.48 µs |
+| Warm alternating eight-step Undo/Redo | 1.49 µs | 1.51 µs |
+| Eight-step Undo across distinct destinations | 4.56 µs | 5.59 µs |
+
+The probe measured core history storage and restoration. The
+[measurement receipt](performance-results/compressed-edit-history-2026-12-05.json)
+records the exact source, compiled revisions, and interleaved samples.
+
 ## TeX number hints (4 December 2026)
 
 The editor reuses measured TeX numbers for the same document, compiled
