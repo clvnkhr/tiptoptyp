@@ -8,6 +8,7 @@ const OVERLAY: &str = "tiptoptyp-popup-overlay";
 pub(super) const SIZE: Vec2 = egui::vec2(520.0, 420.0);
 const ACTION_HEIGHT: f32 = 46.0;
 const KEYCAP_HEIGHT: f32 = 24.0;
+const MIN_COLUMN_WIDTH: f32 = 184.0;
 
 const REFACTOR_SLOTS: [Operation; 9] = [
     Operation::Inline,
@@ -359,7 +360,7 @@ pub(super) fn show(
     model: &Model,
     shortcuts: &ShortcutBindings,
 ) -> Option<Choice> {
-    let (mut choice, accept) = ui.input_mut(|input| {
+    let (choice, accept) = ui.input_mut(|input| {
         let choice = model.keyboard_choice(&input.events, shortcuts);
         let accept = pressed_keys(&input.events).any(|(key, modifiers)| {
             shortcuts.matches_exact(ShortcutAction::AcceptDialog, key, modifiers)
@@ -400,25 +401,69 @@ pub(super) fn show(
             ui.heading("Convert math");
         }
     }
-    for row in rows {
-        let shortcut = shortcuts.display(row.shortcut);
-        let response = action_card(ui, row.label, shortcut.as_deref());
-        #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
-        if ui.is_rect_visible(response.rect) {
-            row.observe(&response);
-        }
-        if (response.clicked() || (accept && response.has_focus())) && choice.is_none() {
-            choice = Some(row.choice);
-        }
-        if let Choice::Autofix(rule) = row.choice {
-            response.on_hover_text(rule.description());
-        }
+    choice.or(show_action_grid(ui, &rows, shortcuts, accept))
+}
+
+fn show_action_grid(
+    ui: &mut egui::Ui,
+    actions: &[ActionRow],
+    shortcuts: &ShortcutBindings,
+    accept: bool,
+) -> Option<Choice> {
+    let available = ui.available_width().max(1.0);
+    let gap = ui.spacing().item_spacing.x;
+    let columns = if available >= MIN_COLUMN_WIDTH * 2.0 + gap {
+        2
+    } else {
+        1
+    };
+    let width = (available - gap * (columns - 1) as f32) / columns as f32;
+    let mut choice = None;
+    for row in actions.chunks(columns) {
+        let cards = row
+            .iter()
+            .map(|item| {
+                let shortcut = shortcuts.display(item.shortcut);
+                let layout = layout_card(ui, item.label, shortcut.as_deref(), width);
+                (shortcut, layout)
+            })
+            .collect::<Vec<_>>();
+        let height = cards
+            .iter()
+            .fold(ACTION_HEIGHT, |height, (_, card)| height.max(card.height));
+        ui.horizontal(|ui| {
+            for (item, (shortcut, card)) in row.iter().zip(cards) {
+                let response = action_card(
+                    ui,
+                    item,
+                    shortcut.as_deref(),
+                    card,
+                    egui::vec2(width, height),
+                );
+                #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+                if ui.is_rect_visible(response.rect) {
+                    item.observe(&response);
+                }
+                if (response.clicked() || (accept && response.has_focus())) && choice.is_none() {
+                    choice = Some(item.choice);
+                }
+                if let Choice::Autofix(rule) = item.choice {
+                    response.on_hover_text(rule.description());
+                }
+            }
+        });
     }
     choice
 }
 
-fn action_card(ui: &mut egui::Ui, label: &str, shortcut: Option<&str>) -> egui::Response {
-    let width = ui.available_width().max(1.0);
+struct CardLayout {
+    padding: f32,
+    height: f32,
+    caption: Arc<egui::Galley>,
+    keycap: Option<(Arc<egui::Galley>, Vec2)>,
+}
+
+fn layout_card(ui: &egui::Ui, label: &str, shortcut: Option<&str>, width: f32) -> CardLayout {
     let padding = theme::SPACE.card.min(width * 0.25);
     let content_width = (width - 2.0 * padding).max(1.0);
     let text_color = ui.visuals().text_color();
@@ -451,10 +496,32 @@ fn action_card(ui: &mut egui::Ui, label: &str, shortcut: Option<&str>) -> egui::
     let content_height = keycap
         .as_ref()
         .map_or(caption.size().y, |(_, size)| caption.size().y.max(size.y));
-    let height = ACTION_HEIGHT.max(content_height + 2.0 * theme::SPACE.control);
+    CardLayout {
+        padding,
+        height: content_height + 2.0 * theme::SPACE.control,
+        caption,
+        keycap,
+    }
+}
+
+fn action_card(
+    ui: &mut egui::Ui,
+    item: &ActionRow,
+    shortcut: Option<&str>,
+    card: CardLayout,
+    size: Vec2,
+) -> egui::Response {
+    let CardLayout {
+        padding,
+        caption,
+        keycap,
+        ..
+    } = card;
+    let label = item.label;
+    let text_color = ui.visuals().text_color();
     let (rect, response) = ui
-        .push_id(label, |ui| {
-            ui.allocate_exact_size(egui::vec2(width, height), Sense::click())
+        .push_id(item.shortcut, |ui| {
+            ui.allocate_exact_size(size, Sense::click())
         })
         .inner;
     response.widget_info(|| {
@@ -711,26 +778,63 @@ mod tests {
     }
 
     #[test]
-    fn quick_fix_cards_keep_full_width_and_wrap_long_captions_in_a_narrow_popup() {
+    fn quick_fix_tiles_form_a_grid_and_stack_in_a_narrow_popup() {
         let long = "Remove the redundant braces from this superscript without moving the following subscript";
-        let mut harness = Harness::builder()
-            .with_size(egui::vec2(230.0, 360.0))
-            .build_ui(move |ui| {
-                ui.spacing_mut().item_spacing.y = theme::SPACE.control;
-                action_card(ui, "Convert math…", Some("0"));
-                action_card(ui, long, Some("Ctrl+Alt+Shift+Backspace"));
-            });
-        harness.run();
-        let math = harness.get_by_label("Convert math… 0").rect();
-        let rule = harness
-            .get_by_label(&format!("{long} Ctrl+Alt+Shift+Backspace"))
-            .rect();
-        assert!(math.height() >= ACTION_HEIGHT);
-        assert!(rule.height() > math.height());
-        assert_eq!(math.min.x, rule.min.x);
-        assert_eq!(math.max.x, rule.max.x);
-        assert!(rule.min.y - math.max.y >= theme::SPACE.control);
-        assert!(rule.max.x <= 230.0);
+        let rule_action = ShortcutAction::QuickFixRule(Rule::RedundantScriptBraces);
+        let mut overrides = crate::shortcuts::ShortcutOverrides::default();
+        overrides.set(
+            rule_action,
+            Some(ShortcutChord::parse("Ctrl+Alt+Shift+Backspace").unwrap()),
+        );
+        let shortcuts = ShortcutBindings::from_overrides(ShortcutPlatform::Other, &overrides);
+        let rows = [
+            ActionRow {
+                label: "Convert math…",
+                shortcut: ShortcutAction::QuickFixMath,
+                choice: Choice::OpenMath,
+            },
+            ActionRow {
+                label: long,
+                shortcut: rule_action,
+                choice: Choice::Autofix(Rule::RedundantScriptBraces),
+            },
+            ActionRow {
+                label: "Back",
+                shortcut: ShortcutAction::BackDialog,
+                choice: Choice::Back,
+            },
+        ];
+
+        for width in [520.0, 230.0] {
+            let mut harness = Harness::builder()
+                .with_size(egui::vec2(width, 360.0))
+                .build_ui(|ui| {
+                    ui.spacing_mut().item_spacing.y = theme::SPACE.control;
+                    show_action_grid(ui, &rows, &shortcuts, false);
+                });
+            harness.run();
+            let math = harness.get_by_label("Convert math… 0").rect();
+            let rule = harness
+                .get_by_label(&format!("{long} Ctrl+Alt+Shift+Backspace"))
+                .rect();
+            let back = harness.get_by_label("Back Backspace").rect();
+            assert_eq!(math.min.x, back.min.x);
+            assert_eq!(math.max.x, back.max.x);
+            assert!(back.min.y - rule.max.y >= theme::SPACE.control);
+            assert!(rule.max.x <= width);
+            assert!(math.height() >= ACTION_HEIGHT);
+            if width == 520.0 {
+                assert_eq!(math.min.y, rule.min.y);
+                assert_eq!(math.max.y, rule.max.y);
+                assert!(math.max.x < rule.min.x);
+                assert!((math.width() - rule.width()).abs() < 0.1);
+            } else {
+                assert!(rule.height() > math.height());
+                assert_eq!(math.min.x, rule.min.x);
+                assert_eq!(math.max.x, rule.max.x);
+                assert!(rule.min.y - math.max.y >= theme::SPACE.control);
+            }
+        }
     }
 
     #[test]
