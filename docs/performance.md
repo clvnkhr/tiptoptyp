@@ -8,9 +8,9 @@ retained 210 checkpoints. The previous history retained 101.
 
 | Core workload | Before median | After median |
 | --- | ---: | ---: |
-| Mid-document insertion, snapshot creation, and record | 3.78 µs | 8.48 µs |
-| Warm alternating eight-step Undo/Redo | 1.49 µs | 1.51 µs |
-| Eight-step Undo across distinct destinations | 4.56 µs | 5.59 µs |
+| Mid-document insertion, snapshot creation, and record | 4.66 µs | 8.22 µs |
+| Warm alternating eight-step Undo/Redo | 1.77 µs | 1.65 µs |
+| Eight-step Undo across distinct destinations | 5.37 µs | 5.45 µs |
 
 The probe measured core history storage and restoration. The
 [measurement receipt](performance-results/compressed-edit-history-2026-12-05.json)

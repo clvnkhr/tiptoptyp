@@ -2,7 +2,7 @@
   "date": "2026-12-05",
   "system": "macOS-14.6.1-arm64-arm-64bit-Mach-O",
   "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)",
-  "optimization": "Standalone helper using rustc --edition 2024 -C opt-level=3 -C debuginfo=0, importing the unmodified old/new core history module; actual document source copying simulated by String clear and push_str",
+  "optimization": "Standalone helper using rustc --edition 2024 -C opt-level=3 -C debuginfo=0, importing the unmodified old/new core history module; actual document source copying simulated by String clear and push_str; updated adapter supplies Some(SystemTime::now()) at the measured record boundary, as the app does",
   "source_initial_bytes": 99000,
   "source": "\\begin{equation} \\alpha = β \\end{equation}\n",
   "source_repetitions": 2250,
@@ -22,153 +22,153 @@
   "samples": {
     "baseline": [
       {
-        "record_ns": 375.0,
-        "edit_ns": 3762.42,
+        "record_ns": 417.0,
+        "edit_ns": 9722.42,
         "nodes": 101,
-        "undo_batch_ns": 1393.41,
-        "cold_undo_batch_ns": 4107.3
+        "undo_batch_ns": 1976.62,
+        "cold_undo_batch_ns": 6477.62
+      },
+      {
+        "record_ns": 417.0,
+        "edit_ns": 10112.25,
+        "nodes": 101,
+        "undo_batch_ns": 2201.11,
+        "cold_undo_batch_ns": 7223.41
       },
       {
         "record_ns": 375.0,
-        "edit_ns": 3728.33,
+        "edit_ns": 4215.83,
         "nodes": 101,
-        "undo_batch_ns": 1516.93,
-        "cold_undo_batch_ns": 3951.56
-      },
-      {
-        "record_ns": 375.0,
-        "edit_ns": 3571.92,
-        "nodes": 101,
-        "undo_batch_ns": 1362.85,
-        "cold_undo_batch_ns": 3346.89
-      },
-      {
-        "record_ns": 500.0,
-        "edit_ns": 39594.33,
-        "nodes": 101,
-        "undo_batch_ns": 2141.15,
-        "cold_undo_batch_ns": 5745.33
-      },
-      {
-        "record_ns": 375.0,
-        "edit_ns": 4596.33,
-        "nodes": 101,
-        "undo_batch_ns": 1996.4,
-        "cold_undo_batch_ns": 7017.71
-      },
-      {
-        "record_ns": 375.0,
-        "edit_ns": 6629.67,
-        "nodes": 101,
-        "undo_batch_ns": 1564.94,
-        "cold_undo_batch_ns": 8954.17
-      },
-      {
-        "record_ns": 375.0,
-        "edit_ns": 3647.17,
-        "nodes": 101,
-        "undo_batch_ns": 1418.66,
-        "cold_undo_batch_ns": 4555.71
-      },
-      {
-        "record_ns": 375.0,
-        "edit_ns": 3779.83,
-        "nodes": 101,
-        "undo_batch_ns": 1493.94,
-        "cold_undo_batch_ns": 5211.99
+        "undo_batch_ns": 1899.56,
+        "cold_undo_batch_ns": 5390.1
       },
       {
         "record_ns": 416.0,
-        "edit_ns": 4016.33,
+        "edit_ns": 5810.0,
         "nodes": 101,
-        "undo_batch_ns": 1383.95,
-        "cold_undo_batch_ns": 4476.56
+        "undo_batch_ns": 1553.0,
+        "cold_undo_batch_ns": 5534.89
+      },
+      {
+        "record_ns": 416.0,
+        "edit_ns": 4663.5,
+        "nodes": 101,
+        "undo_batch_ns": 2006.33,
+        "cold_undo_batch_ns": 5366.14
+      },
+      {
+        "record_ns": 417.0,
+        "edit_ns": 5966.67,
+        "nodes": 101,
+        "undo_batch_ns": 1766.95,
+        "cold_undo_batch_ns": 5150.0
+      },
+      {
+        "record_ns": 375.0,
+        "edit_ns": 3795.92,
+        "nodes": 101,
+        "undo_batch_ns": 1469.01,
+        "cold_undo_batch_ns": 4104.16
+      },
+      {
+        "record_ns": 375.0,
+        "edit_ns": 3714.17,
+        "nodes": 101,
+        "undo_batch_ns": 1401.55,
+        "cold_undo_batch_ns": 4773.95
+      },
+      {
+        "record_ns": 375.0,
+        "edit_ns": 3950.5,
+        "nodes": 101,
+        "undo_batch_ns": 1447.98,
+        "cold_undo_batch_ns": 4741.65
       }
     ],
     "updated": [
       {
-        "record_ns": 6750.0,
-        "edit_ns": 8826.33,
+        "record_ns": 6709.0,
+        "edit_ns": 9109.17,
         "nodes": 210,
-        "undo_batch_ns": 1657.0,
-        "cold_undo_batch_ns": 6140.1
+        "undo_batch_ns": 1870.63,
+        "cold_undo_batch_ns": 7053.64
       },
       {
-        "record_ns": 6917.0,
-        "edit_ns": 9905.75,
+        "record_ns": 6458.0,
+        "edit_ns": 8191.5,
         "nodes": 210,
-        "undo_batch_ns": 1653.26,
-        "cold_undo_batch_ns": 5588.51
-      },
-      {
-        "record_ns": 6917.0,
-        "edit_ns": 9219.67,
-        "nodes": 210,
-        "undo_batch_ns": 1599.51,
-        "cold_undo_batch_ns": 6380.73
-      },
-      {
-        "record_ns": 6792.0,
-        "edit_ns": 8337.17,
-        "nodes": 210,
-        "undo_batch_ns": 1448.77,
-        "cold_undo_batch_ns": 5369.29
-      },
-      {
-        "record_ns": 6792.0,
-        "edit_ns": 8484.08,
-        "nodes": 210,
-        "undo_batch_ns": 1474.51,
-        "cold_undo_batch_ns": 6067.7
-      },
-      {
-        "record_ns": 6792.0,
-        "edit_ns": 8764.75,
-        "nodes": 210,
-        "undo_batch_ns": 1805.73,
-        "cold_undo_batch_ns": 6312.47
+        "undo_batch_ns": 1682.35,
+        "cold_undo_batch_ns": 5866.67
       },
       {
         "record_ns": 6500.0,
-        "edit_ns": 8480.58,
+        "edit_ns": 8223.58,
         "nodes": 210,
-        "undo_batch_ns": 1512.98,
-        "cold_undo_batch_ns": 5033.84
+        "undo_batch_ns": 1379.64,
+        "cold_undo_batch_ns": 5447.39
       },
       {
-        "record_ns": 6583.0,
-        "edit_ns": 8298.25,
+        "record_ns": 6333.0,
+        "edit_ns": 8005.75,
         "nodes": 210,
-        "undo_batch_ns": 1475.57,
-        "cold_undo_batch_ns": 4806.26
+        "undo_batch_ns": 1395.26,
+        "cold_undo_batch_ns": 5039.56
       },
       {
-        "record_ns": 6542.0,
-        "edit_ns": 8191.75,
+        "record_ns": 6500.0,
+        "edit_ns": 8232.83,
         "nodes": 210,
-        "undo_batch_ns": 1397.97,
-        "cold_undo_batch_ns": 4703.64
+        "undo_batch_ns": 1850.34,
+        "cold_undo_batch_ns": 5631.78
+      },
+      {
+        "record_ns": 6625.0,
+        "edit_ns": 8570.83,
+        "nodes": 210,
+        "undo_batch_ns": 1832.44,
+        "cold_undo_batch_ns": 5296.87
+      },
+      {
+        "record_ns": 6500.0,
+        "edit_ns": 8287.25,
+        "nodes": 210,
+        "undo_batch_ns": 1418.13,
+        "cold_undo_batch_ns": 4791.65
+      },
+      {
+        "record_ns": 6375.0,
+        "edit_ns": 8092.58,
+        "nodes": 210,
+        "undo_batch_ns": 1485.13,
+        "cold_undo_batch_ns": 5852.6
+      },
+      {
+        "record_ns": 6375.0,
+        "edit_ns": 8119.67,
+        "nodes": 210,
+        "undo_batch_ns": 1649.23,
+        "cold_undo_batch_ns": 4652.61
       }
     ]
   },
   "medians": {
     "baseline": {
-      "record_ns": 375.0,
-      "edit_ns": 3779.83,
+      "record_ns": 416.0,
+      "edit_ns": 4663.5,
       "nodes": 101,
-      "undo_batch_ns": 1493.94,
-      "cold_undo_batch_ns": 4555.71
+      "undo_batch_ns": 1766.95,
+      "cold_undo_batch_ns": 5366.14
     },
     "updated": {
-      "record_ns": 6792.0,
-      "edit_ns": 8484.08,
+      "record_ns": 6500.0,
+      "edit_ns": 8223.58,
       "nodes": 210,
-      "undo_batch_ns": 1512.98,
-      "cold_undo_batch_ns": 5588.51
+      "undo_batch_ns": 1649.23,
+      "cold_undo_batch_ns": 5447.39
     }
   },
   "baseline_commit": "b045340bd34264f1cab86ecdad6c88021730375e",
   "baseline_history_sha256": "e11edc5af5e2bc6f241faf7c0c9a5827ee755caaa75243d4fab41907b86b378f",
-  "updated_commit": "274ab491940abd9f87644df9c2c5053ac8191a3b",
-  "updated_history_sha256": "7b918940d46934f2120f440339ae652fefacf54d213c221c728616a2f7589934"
+  "updated_commit": "ad1bd2df0ab6c795a9e7d7a0de74628e49129885",
+  "updated_history_sha256": "36a4b7f68def51f343a1886017ef245a38287b6a7172bd3b04c7ac17026de953"
 }
