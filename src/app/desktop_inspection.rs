@@ -108,7 +108,7 @@ impl EditorApp {
             .as_ref()
             .and_then(|theme| theme.name.as_deref())
             .into();
-        observation["window_theme_visible"] = self.window_theme_visible.into();
+        observation["window_theme_visible"] = self.window_theme_scope.is_some().into();
         observation["native_preview_sheet"] =
             native_sheet(scoped_child_viewport_id(context, "preview-window")).into();
         observation["undo_history_current"] = serde_json::json!(

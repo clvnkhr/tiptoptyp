@@ -3,22 +3,28 @@ use crate::builtin_themes;
 
 pub(super) const SALT: &str = "tiptoptyp-window-theme";
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ThemeScope {
+    Window,
+    Workspace,
+}
+
 impl EditorApp {
     pub(super) fn open_window_theme(&mut self, context: &egui::Context) {
-        self.window_theme_visible = true;
+        self.window_theme_scope = Some(ThemeScope::Window);
         ChildViewHost::request_focus_on_show(context, SALT);
     }
 
     pub(super) fn close_window_theme(&mut self, context: &egui::Context) {
-        self.window_theme_visible = false;
+        self.window_theme_scope = None;
         ChildViewHost::close(context, SALT);
         crate::window_host::return_focus(context);
     }
 
     pub(super) fn show_window_theme(&mut self, context: &egui::Context) {
-        if !self.window_theme_visible {
+        let Some(mut scope) = self.window_theme_scope else {
             return;
-        }
+        };
         let Some(owner) = context.input(|input| input.viewport().inner_rect) else {
             return;
         };
@@ -56,30 +62,44 @@ impl EditorApp {
                             theme::apply_compact_tool_spacing(ui);
                             ui.set_width((owner.width() - 48.0).clamp(1.0, 388.0));
                             ui.heading("Window Theme");
-                            super::settings_controls::settings_control_row(
-                                ui,
-                                "This window",
-                                |ui| {
-                                    theme_picker(
+                            ui.horizontal(|ui| {
+                                let window = ui.selectable_value(
+                                    &mut scope,
+                                    ThemeScope::Window,
+                                    "This window",
+                                );
+                                observe("scope", "window", &window);
+                                ui.add_enabled_ui(can_set_workspace, |ui| {
+                                    let workspace = ui.selectable_value(
+                                        &mut scope,
+                                        ThemeScope::Workspace,
+                                        &label,
+                                    );
+                                    observe("scope", "workspace", &workspace);
+                                });
+                            });
+                            egui::ScrollArea::vertical()
+                                .id_salt(match scope {
+                                    ThemeScope::Window => "window",
+                                    ThemeScope::Workspace => "workspace",
+                                })
+                                .max_height((owner.height() - 136.0).clamp(24.0, 244.0))
+                                .show(ui, |ui| match scope {
+                                    ThemeScope::Window => theme_list(
                                         ui,
                                         "window",
                                         &mut window_theme,
                                         "Use workspace theme",
                                         imported,
-                                    );
-                                },
-                            );
-                            ui.add_enabled_ui(can_set_workspace, |ui| {
-                                super::settings_controls::settings_control_row(ui, &label, |ui| {
-                                    theme_picker(
+                                    ),
+                                    ThemeScope::Workspace => theme_list(
                                         ui,
                                         "workspace",
                                         &mut workspace_theme,
                                         "Use default theme",
                                         imported,
-                                    );
+                                    ),
                                 });
-                            });
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
@@ -90,6 +110,7 @@ impl EditorApp {
                     });
             },
         );
+        self.window_theme_scope = Some(scope);
         if window_theme != self.window_theme {
             self.window_theme = window_theme;
             context.request_repaint();
@@ -112,48 +133,37 @@ impl EditorApp {
     }
 }
 
-fn theme_picker(
+fn theme_list(
     ui: &mut egui::Ui,
     scope: &'static str,
     choice: &mut Option<ColorThemeChoice>,
     inherit: &'static str,
     imported: [&ColorThemeChoice; 2],
 ) {
-    let current = choice
-        .as_ref()
-        .map_or_else(|| inherit.to_owned(), color_theme_choice_label);
-    let response = egui::ComboBox::from_id_salt(scope)
-        .selected_text(current)
-        .width(156.0)
-        .height(METRICS.settings.theme_picker_max_height)
-        .show_ui(ui, |ui| {
-            let reset = ui.selectable_value(choice, None, inherit);
-            observe(scope, "inherit", &reset);
-            for (index, imported_choice) in imported.into_iter().enumerate() {
-                if matches!(imported_choice, ColorThemeChoice::Sublime(_))
-                    && (index == 0 || imported_choice != imported[0])
-                {
-                    ui.selectable_value(
-                        choice,
-                        Some(imported_choice.clone()),
-                        color_theme_choice_label(imported_choice),
-                    );
-                }
-            }
-            for dark in [false, true] {
-                builtin_choice(ui, scope, choice, builtin_themes::default_for_mode(dark));
-            }
-            for dark in [false, true] {
-                ui.separator();
-                ui.strong(if dark { "Dark themes" } else { "Light themes" });
-                let default = builtin_themes::default_for_mode(dark).id;
-                for builtin in builtin_themes::for_mode(dark).filter(|theme| theme.id != default) {
-                    builtin_choice(ui, scope, choice, builtin);
-                }
-            }
-        })
-        .response;
-    observe(scope, "picker", &response);
+    let reset = ui.selectable_value(choice, None, inherit);
+    observe(scope, "inherit", &reset);
+    for (index, imported_choice) in imported.into_iter().enumerate() {
+        if matches!(imported_choice, ColorThemeChoice::Sublime(_))
+            && (index == 0 || imported_choice != imported[0])
+        {
+            ui.selectable_value(
+                choice,
+                Some(imported_choice.clone()),
+                color_theme_choice_label(imported_choice),
+            );
+        }
+    }
+    for dark in [false, true] {
+        builtin_choice(ui, scope, choice, builtin_themes::default_for_mode(dark));
+    }
+    for dark in [false, true] {
+        ui.separator();
+        ui.strong(if dark { "Dark themes" } else { "Light themes" });
+        let default = builtin_themes::default_for_mode(dark).id;
+        for builtin in builtin_themes::for_mode(dark).filter(|theme| theme.id != default) {
+            builtin_choice(ui, scope, choice, builtin);
+        }
+    }
 }
 
 fn builtin_choice(

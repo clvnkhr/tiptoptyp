@@ -43,14 +43,17 @@ class WindowRestoreJourney:
         self.wait_restore_windows("Window Theme has native focus", lambda windows:
                                   any(window["AXTitle"] == "Window Theme" and window.get("AXFocused")
                                       for window in windows))
-        picker = f"window_theme.{scope}.picker"
         option = f"window_theme.{scope}.{choice}"
-        self.wait_target(picker)
-        self.click(picker, require_hover=True)
+        if scope == "workspace":
+            scope_tab = "window_theme.scope.workspace"
+            self.wait_target(scope_tab)
+            self.click(scope_tab, require_hover=True)
         self.wait_target(option)
         self.click(option, require_hover=True)
         self.wait("the selected theme is applied to the active window", lambda d:
                   d["active_color_theme"] == expected)
+        if self.capture_review and scope == "workspace":
+            self.capture_viewport("window-theme")
         self.key(53, "none")
         self.wait("the theme picker closes", lambda d: not d["window_theme_visible"])
 
@@ -72,7 +75,10 @@ class WindowRestoreJourney:
         self.key(48, "ctrl+shift")
         self.wait("the first window owns both documents and the original preview", lambda d:
                   d["tabs"] == 2 and d["path"] == str(active) and d["preview_path"] == preview)
-        self.set_window_theme("workspace", "tiptop-dark", "Tiptop Dark")
+        light = ("tiptop-light", "Tiptop Light")
+        dark = ("tiptop-dark", "Tiptop Dark")
+        workspace_theme, window_theme = (light, dark) if first["dark"] else (dark, light)
+        self.set_window_theme("workspace", *workspace_theme)
 
         second = self.directory / "restore-second.txt"
         saved = "Window two, saved document.\n"
@@ -97,11 +103,11 @@ class WindowRestoreJourney:
         if opened["path"] != str(second) or opened["tabs"] != 1:
             raise AssertionError("the requested file opened in the wrong window")
         self.wait("the new window inherits its workspace theme", lambda d:
-                  d["viewport"] == secondary and d["active_color_theme"] == "Tiptop Dark")
-        self.set_window_theme("window", "tiptop-light", "Tiptop Light")
+                  d["viewport"] == secondary and d["active_color_theme"] == workspace_theme[1])
+        self.set_window_theme("window", *window_theme)
         self.raise_window_owner(active.name + " — tiptoptyp", first["viewport"])
         self.wait("the first window keeps its workspace theme", lambda d:
-                  d["viewport"] == first["viewport"] and d["active_color_theme"] == "Tiptop Dark")
+                  d["viewport"] == first["viewport"] and d["active_color_theme"] == workspace_theme[1])
         if self.capture_review:
             self.capture_viewport("main")
         self.raise_window_owner(second_saved_title, secondary)
@@ -142,8 +148,8 @@ class WindowRestoreJourney:
         # Restore promotes the window that focused Quit to the root viewport.
         # Read both fresh owners because the documents now occupy opposite viewports.
         expected = {
-            str(second): (first["viewport"], 1, None, "Tiptop Light"),
-            str(active): (secondary, 2, preview, "Tiptop Dark"),
+            str(second): (first["viewport"], 1, None, window_theme[1]),
+            str(active): (secondary, 2, preview, workspace_theme[1]),
         }
         expected_titles = {path.rsplit("/", 1)[1] + " — tiptoptyp" for path in expected}
         self.wait_restore_windows("both previously open native windows return", lambda windows:

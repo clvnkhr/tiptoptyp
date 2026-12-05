@@ -1634,7 +1634,7 @@ pub struct EditorApp {
     presentation: AppliedPresentation,
     theme_override: Option<CaptureThemeProfile>,
     window_theme: Option<ColorThemeChoice>,
-    window_theme_visible: bool,
+    window_theme_scope: Option<window_theme::ThemeScope>,
     font_configuration: theme::FontConfiguration,
     font_catalog: FontCatalog,
     font_catalog_revision: u64,
@@ -1987,7 +1987,7 @@ impl EditorApp {
             presentation,
             theme_override,
             window_theme: None,
-            window_theme_visible: false,
+            window_theme_scope: None,
             font_configuration,
             font_catalog: FontCatalog::default(),
             font_catalog_revision: 0,
@@ -2486,7 +2486,7 @@ impl EditorApp {
             return;
         }
         self.overleaf = overleaf::State::default();
-        self.window_theme_visible = false;
+        self.window_theme_scope = None;
         self.diagnostic_fix = diagnostic_fix::State::default();
         self.tex_refactor = tex_refactor::State::default();
         self.autofix = autofix::State::default();
@@ -4581,7 +4581,7 @@ impl EditorApp {
             Some(tex_documentation::SALT)
         } else if self.citation.is_some() {
             Some(citation::SALT)
-        } else if self.window_theme_visible {
+        } else if self.window_theme_scope.is_some() {
             Some(window_theme::SALT)
         } else {
             None
@@ -11130,7 +11130,7 @@ impl EditorApp {
             (self.packages_visible, "tiptoptyp-packages"),
             (self.encoding_import.is_some(), "tiptoptyp-encoding-import"),
             (self.git_setup.visible(), git_setup::SALT),
-            (self.window_theme_visible, window_theme::SALT),
+            (self.window_theme_scope.is_some(), window_theme::SALT),
             (self.template_picker.is_some(), "tiptoptyp-templates"),
             (
                 !matches!(self.app_popup, None | Some(AppPopup::GitChunk { .. }))
