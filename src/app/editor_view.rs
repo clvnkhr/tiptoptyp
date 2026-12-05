@@ -635,6 +635,7 @@ impl EditorApp {
                 .map(|_| ui.painter().add(egui::Shape::Noop))
                 .collect::<Vec<_>>();
             let delimiter_fill_slot = ui.painter().add(egui::Shape::Noop);
+            let mut frame_hints = None;
             let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, wrap_width: f32| {
                 let mut job = if document_kind.is_typst() {
                     highlighter.highlight(buffer.as_str(), dark_mode, generic_highlighter)
@@ -657,15 +658,14 @@ impl EditorApp {
                 } else {
                     f32::INFINITY
                 };
-                let hints = inline_hints
-                    .as_ref()
-                    .filter(|hints| hints.reserve(&mut job));
-                let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-                if let Some(hints) = hints {
-                    folding.layout(hints.keep_wrapped_tails(ui.ctx(), galley))
+                let galley = if let Some(hints) = &inline_hints {
+                    let (layout, galley) = hints.layout(ui, job);
+                    frame_hints = Some((layout, galley.job.clone()));
+                    galley
                 } else {
-                    folding.layout(galley)
-                }
+                    ui.fonts_mut(|fonts| fonts.layout_job(job))
+                };
+                folding.layout(galley)
             };
             let document_before_edit = document.key();
             if self
@@ -807,6 +807,13 @@ impl EditorApp {
             // A closer can move the caret without modifying the document.
             // Do not invalidate completions or schedule work for that movement.
             changed = document.key() != document_before_edit;
+            let frame_hints = frame_hints
+                .as_ref()
+                .filter(|(_, job)| {
+                    Arc::ptr_eq(job, &output.galley.job)
+                        && (!changed || job.text == *document.source())
+                })
+                .map(|(hints, _)| hints);
             if let Some(session) = self.snippet_session.as_mut() {
                 session.key = document.key();
             }
@@ -1073,10 +1080,15 @@ impl EditorApp {
             // was prepared. Wait for the next source-validated snapshot.
             if !changed {
                 overleaf_presence::paint(ui, &output, visible_viewport, &overleaf_cursors);
-                if let Some(hints) = &inline_hints {
-                    clicked_label_count =
-                        hints.paint(ui, &output, &row_index.cursor, visible_viewport);
-                }
+            }
+            if let Some(hints) = frame_hints {
+                clicked_label_count = hints.paint(
+                    ui,
+                    &output,
+                    &row_index.cursor,
+                    visible_viewport,
+                    document.key(),
+                );
             }
             for &index in self.writing.markers(document.key()) {
                 if self
@@ -1331,15 +1343,14 @@ impl EditorApp {
                             || token_rect.expand(theme::SPACE.tight).contains(pointer)
                         {
                             if let Some(reference) = reference {
-                                let include_number = changed
-                                    || inline_hints.as_ref().is_none_or(|hints| {
-                                        !hints.number_visible_at(
-                                            reference.range.end,
-                                            &output,
-                                            &row_index.cursor,
-                                            visible_viewport,
-                                        )
-                                    });
+                                let include_number = frame_hints.is_none_or(|hints| {
+                                    !hints.number_visible_at(
+                                        reference.range.end,
+                                        &output,
+                                        &row_index.cursor,
+                                        visible_viewport,
+                                    )
+                                });
                                 hovered_tex_reference =
                                     Some((reference, include_number, token_rect));
                             }

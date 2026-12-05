@@ -12,25 +12,27 @@ use eframe::egui::{
     text::{ByteIndex, LayoutJob, LayoutSection},
 };
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, HashMap, HashSet},
     ops::Range,
     path::PathBuf,
     sync::Arc,
 };
 
+#[derive(Clone)]
 struct Hint {
     end: usize,
     byte_start: usize,
     byte_end: usize,
     text: Arc<Galley>,
-    number: Option<String>,
+    number: Option<Arc<str>>,
     detail: Option<Detail>,
 }
 
 #[derive(Clone)]
 struct Detail {
     kind: DetailKind,
-    text: String,
+    text: Arc<str>,
 }
 
 #[derive(Clone)]
@@ -44,7 +46,7 @@ enum DetailKind {
 struct Draft {
     end: usize,
     byte_start: usize,
-    number: Option<String>,
+    number: Option<Arc<str>>,
     detail: Option<Detail>,
 }
 
@@ -52,8 +54,8 @@ impl Draft {
     fn text(&self) -> String {
         match (&self.number, &self.detail) {
             (Some(number), Some(detail)) => format!("{number} · {}", detail.text),
-            (Some(number), None) => number.clone(),
-            (None, Some(detail)) => detail.text.clone(),
+            (Some(number), None) => number.to_string(),
+            (None, Some(detail)) => detail.text.to_string(),
             (None, None) => unreachable!("a hint requires some content"),
         }
     }
@@ -294,11 +296,45 @@ fn retain_hints(
     let Some(cached) = cached.filter(|hints| !hints.hints.is_empty()) else {
         return BTreeMap::new();
     };
-    let before = &cached.source;
+    let changed = !Arc::ptr_eq(&cached.source, source);
+    mapped_anchors(cached, source)
+        .filter_map(|(hint, bytes)| {
+            let number = hint.number.as_ref().filter(|_| numbers);
+            let detail = hint.detail.as_ref().filter(|detail| match detail.kind {
+                DetailKind::Citation => settings.citation_summaries,
+                DetailKind::LabelCount { .. } => settings.label_counts,
+                DetailKind::Path => settings.resolved_paths,
+            });
+            if number.is_none() && detail.is_none()
+                || changed
+                    && (!data.tex_hint_command_is_active(bytes.start)
+                        || !path_target_still_ends(source, bytes.end, detail))
+            {
+                return None;
+            }
+            Some((
+                bytes.end,
+                Draft {
+                    end: data.byte_to_char(bytes.end),
+                    byte_start: bytes.start,
+                    number: number.cloned(),
+                    detail: detail.cloned(),
+                },
+            ))
+        })
+        .collect()
+}
+
+fn mapped_anchors<'a>(
+    cached: &'a InlineHints,
+    source: &str,
+) -> impl Iterator<Item = (&'a Hint, Range<usize>)> + use<'a> {
+    let before = cached.source.as_ref();
     // Each revision keeps one snapshot. The common edges cover ordinary
     // edits; formatting can leave unchanged anchors between disjoint edits.
-    let changed = !Arc::ptr_eq(before, source);
-    let (prefix, suffix) = if changed {
+    let (prefix, suffix) = if std::ptr::eq(before, source) {
+        (before.len(), 0)
+    } else {
         let prefix = before
             .bytes()
             .zip(source.bytes())
@@ -311,8 +347,6 @@ fn retain_hints(
             .take_while(|(old, new)| old == new)
             .count();
         (prefix, suffix)
-    } else {
-        (before.len(), 0)
     };
     let old_suffix = before.len() - suffix;
     let new_suffix = source.len() - suffix;
@@ -325,62 +359,36 @@ fn retain_hints(
     } else {
         Vec::new()
     };
-    cached
-        .hints
-        .iter()
-        .filter_map(|hint| {
-            let number = hint.number.as_ref().filter(|_| numbers);
-            let detail = hint.detail.as_ref().filter(|detail| match detail.kind {
-                DetailKind::Citation => settings.citation_summaries,
-                DetailKind::LabelCount { .. } => settings.label_counts,
-                DetailKind::Path => settings.resolved_paths,
-            });
-            if number.is_none() && detail.is_none() {
-                return None;
-            }
-            let (start, end) = if hint.byte_end <= prefix {
-                (hint.byte_start, hint.byte_end)
-            } else if hint.byte_start >= old_suffix {
-                (
-                    new_suffix + hint.byte_start - old_suffix,
-                    new_suffix + hint.byte_end - old_suffix,
-                )
-            } else {
-                let index = middle.partition_point(|span| span.before.end < hint.byte_end);
-                let span = middle
-                    .get(index)
-                    .filter(|span| span.before.start <= hint.byte_start)?;
-                (
-                    span.after_start + hint.byte_start - span.before.start,
-                    span.after_start + hint.byte_end - span.before.start,
-                )
-            };
-            if changed {
-                if !data.tex_hint_command_is_active(start) {
-                    return None;
-                }
-                // Bare \input ends at a delimiter. An insertion at its old
-                // end must not keep displaying a path to the old file.
-                if matches!(detail.map(|value| &value.kind), Some(DetailKind::Path))
-                    && !matches!(source.as_bytes()[end - 1], b'}' | b'"')
-                    && source.as_bytes().get(end).is_some_and(|byte| {
-                        !byte.is_ascii_whitespace() && !matches!(byte, b'%' | b'\\' | b'{' | b'}')
-                    })
-                {
-                    return None;
-                }
-            }
-            Some((
-                end,
-                Draft {
-                    end: data.byte_to_char(end),
-                    byte_start: start,
-                    number: number.cloned(),
-                    detail: detail.cloned(),
-                },
-            ))
+    cached.hints.iter().filter_map(move |hint| {
+        let (start, end) = if hint.byte_end <= prefix {
+            (hint.byte_start, hint.byte_end)
+        } else if hint.byte_start >= old_suffix {
+            (
+                new_suffix + hint.byte_start - old_suffix,
+                new_suffix + hint.byte_end - old_suffix,
+            )
+        } else {
+            let index = middle.partition_point(|span| span.before.end < hint.byte_end);
+            let span = middle
+                .get(index)
+                .filter(|span| span.before.start <= hint.byte_start)?;
+            (
+                span.after_start + hint.byte_start - span.before.start,
+                span.after_start + hint.byte_end - span.before.start,
+            )
+        };
+        Some((hint, start..end))
+    })
+}
+
+fn path_target_still_ends(source: &str, end: usize, detail: Option<&Detail>) -> bool {
+    // Bare \input ends at a delimiter. An insertion at its old end must
+    // invalidate the old file hint even if the rest of the command survived.
+    !matches!(detail.map(|value| &value.kind), Some(DetailKind::Path))
+        || matches!(source.as_bytes()[end - 1], b'}' | b'"')
+        || source.as_bytes().get(end).is_none_or(|byte| {
+            byte.is_ascii_whitespace() || matches!(byte, b'%' | b'\\' | b'{' | b'}')
         })
-        .collect()
 }
 
 struct UnchangedSpan {
@@ -494,7 +502,7 @@ fn collect_hints(
                     text: if count == 1 {
                         "1 ref".into()
                     } else {
-                        format!("{count} refs")
+                        format!("{count} refs").into()
                     },
                     kind: DetailKind::LabelCount {
                         key: target.key,
@@ -508,7 +516,7 @@ fn collect_hints(
                     Draft {
                         end: target.range.end,
                         byte_start: target.byte_start,
-                        number: number.map(str::to_owned),
+                        number: number.map(Arc::from),
                         detail,
                     },
                 );
@@ -526,7 +534,7 @@ fn collect_hints(
                         number: None,
                         detail: Some(Detail {
                             kind: DetailKind::Citation,
-                            text,
+                            text: text.into(),
                         }),
                     },
                 );
@@ -543,7 +551,7 @@ fn collect_hints(
                     number: None,
                     detail: Some(Detail {
                         kind: DetailKind::Path,
-                        text: hint.text.to_string(),
+                        text: hint.text.clone(),
                     }),
                 },
             );
@@ -570,13 +578,75 @@ fn citation_summary(keys: &[String], bibliography: &HashMap<String, Arc<str>>) -
     Some(result)
 }
 
+pub(super) struct HintLayout<'a> {
+    hints: Cow<'a, [Hint]>,
+    color: Color32,
+}
+
 impl InlineHints {
-    pub(super) fn reserve(&self, job: &mut LayoutJob) -> bool {
-        // TextEdit can lay out newly typed text before its document revision is
-        // published. Apply positions only to the source they were built from.
-        if self.hints.is_empty() || job.text != self.source.as_ref() {
-            return false;
-        }
+    pub(super) fn layout<'a>(
+        &'a self,
+        ui: &egui::Ui,
+        mut job: LayoutJob,
+    ) -> (HintLayout<'a>, Arc<Galley>) {
+        // TextEdit relayouts the mutable buffer before the document snapshot
+        // advances. Reserve and paint the same surviving anchors in that pass.
+        let hints = if job.text == self.source.as_ref() {
+            Cow::Borrowed(self.hints.as_slice())
+        } else {
+            Cow::Owned(self.project_anchors(&job.text))
+        };
+        let layout = HintLayout {
+            hints,
+            color: self.color,
+        };
+        layout.reserve(&mut job);
+        let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+        let galley = layout.keep_wrapped_tails(ui.ctx(), galley);
+        (layout, galley)
+    }
+
+    fn project_anchors(&self, source: &str) -> Vec<Hint> {
+        let mut ignored = None;
+        let mut previous_end = 0;
+        let mut end_chars = 0;
+        mapped_anchors(self, source)
+            .filter_map(|(hint, bytes)| {
+                if !path_target_still_ends(source, bytes.end, hint.detail.as_ref()) {
+                    return None;
+                }
+                let preceding_slashes = source.as_bytes()[..bytes.start]
+                    .iter()
+                    .rev()
+                    .take_while(|&&byte| byte == b'\\')
+                    .count();
+                if !preceding_slashes.is_multiple_of(2) {
+                    return None;
+                }
+                let ignored =
+                    ignored.get_or_insert_with(|| crate::delimiters::tex_ignored_ranges(source));
+                let index = ignored.partition_point(|range| range.end <= bytes.start);
+                if ignored
+                    .get(index)
+                    .is_some_and(|range| range.contains(&bytes.start))
+                {
+                    return None;
+                }
+                end_chars += source[previous_end..bytes.end].chars().count();
+                previous_end = bytes.end;
+                Some(Hint {
+                    end: end_chars,
+                    byte_start: bytes.start,
+                    byte_end: bytes.end,
+                    ..hint.clone()
+                })
+            })
+            .collect()
+    }
+}
+
+impl HintLayout<'_> {
+    fn reserve(&self, job: &mut LayoutJob) {
         let wrap_width = job.wrap.max_width;
         reserve_space(
             job,
@@ -585,15 +655,10 @@ impl InlineHints {
                 .map(|hint| (hint.byte_end, hint.width()))
                 .filter(|(_, width)| *width <= wrap_width),
         );
-        true
     }
 
-    pub(super) fn keep_wrapped_tails(
-        &self,
-        context: &egui::Context,
-        original: Arc<Galley>,
-    ) -> Arc<Galley> {
-        if !original.job.wrap.max_width.is_finite() {
+    fn keep_wrapped_tails(&self, context: &egui::Context, original: Arc<Galley>) -> Arc<Galley> {
+        if self.hints.is_empty() || !original.job.wrap.max_width.is_finite() {
             return original;
         }
         type CachedTailLayout = (Arc<Galley>, Arc<Galley>);
@@ -615,6 +680,7 @@ impl InlineHints {
         output: &egui::text_edit::TextEditOutput,
         cursor: &CursorIndex,
         viewport: Rect,
+        document: DocumentKey,
     ) -> Option<Arc<str>> {
         let painter = ui.painter().with_clip_rect(viewport);
         let origin = output.galley_pos.to_vec2();
@@ -645,9 +711,9 @@ impl InlineHints {
                             rect,
                             output.response.id.with((
                                 "tex-label-count",
-                                self.document.owner,
-                                self.document.epoch,
-                                self.document.revision,
+                                document.owner,
+                                document.epoch,
+                                document.revision,
                                 hint.end,
                             )),
                             egui::Sense::click(),
@@ -852,6 +918,114 @@ mod tests {
     use egui::text::TextFormat;
 
     #[test]
+    fn typing_frame_keeps_unaffected_badges_and_discards_newly_commented_commands() {
+        let context = egui::Context::default();
+        let source = "before \\ref{x} after\n\\ref{y} here";
+        let mut buffer = source.to_owned();
+        let editor = egui::Id::new("inline-hint-editing");
+        let mut prepared = None;
+        context
+            .run_ui(Default::default(), |ui| {
+                let font = FontId::monospace(10.0);
+                let text = ui
+                    .painter()
+                    .layout_no_wrap("1".into(), font.clone(), Color32::WHITE);
+                let hints = [r"\ref{x}", r"\ref{y}"]
+                    .into_iter()
+                    .map(|command| {
+                        let byte_start = source.find(command).unwrap();
+                        let byte_end = byte_start + command.len();
+                        Hint {
+                            byte_start,
+                            byte_end,
+                            end: byte_end,
+                            text: text.clone(),
+                            number: Some("1".into()),
+                            detail: None,
+                        }
+                    })
+                    .collect();
+                let key = DocumentKey::new(tiptoptyp_core::document::WindowSessionId::new(1), 0, 0);
+                prepared = Some(InlineHints {
+                    document: key,
+                    document_path: None,
+                    preview_owner: key,
+                    preview_path: None,
+                    artifact: None,
+                    index_identity: None,
+                    settings: TexInlineHintSettings::default(),
+                    source: source.into(),
+                    font,
+                    color: Color32::WHITE,
+                    pixels_per_point: ui.ctx().pixels_per_point(),
+                    hints,
+                });
+                ui.memory_mut(|memory| memory.request_focus(editor));
+            })
+            .drop_without_applying_deltas();
+        let prepared = prepared.unwrap();
+
+        for (input, surviving) in [("α", vec![0, 1]), ("%", vec![1])] {
+            context
+                .run_ui(
+                    egui::RawInput {
+                        events: vec![egui::Event::Text(input.to_owned())],
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let mut rendered = None;
+                        let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, width| {
+                            let job = LayoutJob::simple(
+                                buffer.as_str().into(),
+                                FontId::monospace(14.0),
+                                Color32::WHITE,
+                                width,
+                            );
+                            let (hints, galley) = prepared.layout(ui, job);
+                            rendered = Some((hints, galley.job.clone()));
+                            galley
+                        };
+                        let output = egui::TextEdit::multiline(&mut buffer)
+                            .id(editor)
+                            .cursor_at_end(false)
+                            .layouter(&mut layouter)
+                            .show(ui);
+                        assert!(output.response.changed());
+                        let (hints, job) = rendered.unwrap();
+                        assert!(Arc::ptr_eq(&job, &output.galley.job));
+                        assert_eq!(output.galley.job.text, buffer);
+                        assert_eq!(hints.hints.len(), surviving.len());
+                        let cursor = CursorIndex::new(&output.galley);
+                        for (hint, &old) in hints.hints.iter().zip(&surviving) {
+                            assert!(Arc::ptr_eq(&hint.text, &prepared.hints[old].text));
+                            let old = &prepared.hints[old];
+                            assert_eq!(
+                                buffer[hint.byte_start..hint.byte_end],
+                                source[old.byte_start..old.byte_end]
+                            );
+                            assert_eq!(hint.end, buffer[..hint.byte_end].chars().count());
+                            let at = cursor
+                                .layout(&output.galley, egui::text::CCursor::new(hint.end - 1));
+                            let viewport =
+                                Rect::from_min_size(output.galley_pos, output.galley.size());
+                            assert!(
+                                hint_rect(
+                                    &output.galley.rows[at.row],
+                                    hint,
+                                    cursor.row_start(at.row),
+                                    output.galley_pos.to_vec2(),
+                                    viewport,
+                                )
+                                .is_some()
+                            );
+                        }
+                    },
+                )
+                .drop_without_applying_deltas();
+        }
+    }
+
+    #[test]
     fn a_save_refresh_retains_hints_until_each_replacement_is_admitted() {
         use crate::{
             app::{CCursor, CCursorRange},
@@ -907,7 +1081,10 @@ mod tests {
         let initial = prepare(&mut app).unwrap();
         assert_eq!(initial.hints.len(), 4);
         assert_eq!(initial.hints[0].number.as_deref(), Some("1"));
-        assert_eq!(initial.hints[0].detail.as_ref().unwrap().text, "1 ref");
+        assert_eq!(
+            initial.hints[0].detail.as_ref().unwrap().text.as_ref(),
+            "1 ref"
+        );
 
         app.project_index_deadline
             .schedule(std::time::Instant::now());
@@ -947,14 +1124,20 @@ mod tests {
         let retained = prepare(&mut app).unwrap();
         assert_eq!(retained.hints.len(), 3);
         assert_eq!(retained.hints[0].number.as_deref(), Some("1"));
-        assert_eq!(retained.hints[0].detail.as_ref().unwrap().text, "1 ref");
+        assert_eq!(
+            retained.hints[0].detail.as_ref().unwrap().text.as_ref(),
+            "1 ref"
+        );
 
         std::fs::write(&main, app.document().source()).unwrap();
         app.project_index_deadline.clear();
         app.project_index = analyze_project(&root, &main, &BTreeMap::new());
         let reindexed = prepare(&mut app).unwrap();
         assert_eq!(reindexed.hints[0].number.as_deref(), Some("1"));
-        assert_eq!(reindexed.hints[0].detail.as_ref().unwrap().text, "0 refs");
+        assert_eq!(
+            reindexed.hints[0].detail.as_ref().unwrap().text.as_ref(),
+            "0 refs"
+        );
 
         app.preview.accept_compiler_artifact(
             ArtifactKey::unversioned(app.document().revision()),
