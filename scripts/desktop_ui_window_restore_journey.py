@@ -40,12 +40,15 @@ class WindowRestoreJourney:
         self.palette_query("Window Theme")
         self.key(36, "none")
         self.wait("Window Theme opens for the active window", lambda d: d["window_theme_visible"])
+        self.wait_restore_windows("Window Theme has native focus", lambda windows:
+                                  any(window["AXTitle"] == "Window Theme" and window.get("AXFocused")
+                                      for window in windows))
         picker = f"window_theme.{scope}.picker"
         option = f"window_theme.{scope}.{choice}"
         self.wait_target(picker)
-        self.click(picker)
+        self.click(picker, require_hover=True)
         self.wait_target(option)
-        self.click(option)
+        self.click(option, require_hover=True)
         self.wait("the selected theme is applied to the active window", lambda d:
                   d["active_color_theme"] == expected)
         self.key(53, "none")
@@ -116,7 +119,7 @@ class WindowRestoreJourney:
         self.key(12)
         self.wait("Quit asks about the unsaved draft", lambda d: d["modal_open"] and d["dirty"])
         self.wait_target("modal.cancel")
-        self.click("modal.cancel")
+        self.click("modal.cancel", require_hover=True)
         canceled = self.wait("cancel preserves the draft in the second window", lambda d:
                              d["viewport"] == secondary and d["focused"]
                              and not d["modal_open"] and d["tabs"] == 1 and d["dirty"])
@@ -133,7 +136,7 @@ class WindowRestoreJourney:
         self.key(12)
         self.wait("a new Quit asks again", lambda d: d["modal_open"])
         self.wait_target("modal.discard")
-        self.click("modal.discard")
+        self.click("modal.discard", require_hover=True)
         self.relaunch_after_quit()
 
         # Restore promotes the window that focused Quit to the root viewport.

@@ -546,25 +546,35 @@ impl AppShell {
             return;
         };
         let started = if self.primary.borrow().document_key().owner == key.owner {
-            if self.primary.borrow().is_dirty_for_close() {
+            let dirty = self.primary.borrow().is_dirty_for_close();
+            let started = self.primary.borrow_mut().begin_process_close();
+            // Only a window presenting a confirmation needs keyboard focus.
+            // Focusing a clean window can interrupt the next owner's modal.
+            if started && dirty {
                 self.show_primary(context);
             }
-            self.active = ActiveSession::Primary;
-            crate::window_host::focus(
-                context,
-                egui::ViewportId::ROOT,
-                crate::window_host::FocusCause::UserAction,
-            );
-            self.primary.borrow_mut().begin_process_close()
+            started
         } else if let Some(window) = self
             .secondary
             .iter_mut()
             .find(|window| window.editor.borrow().document_key().owner == key.owner)
         {
-            self.active = ActiveSession::Secondary(window.id);
-            window.activate_once = true;
-            context.request_repaint_of(window.viewport_id());
-            window.editor.borrow_mut().begin_process_close()
+            let dirty = window.editor.borrow().is_dirty_for_close();
+            let started = window.editor.borrow_mut().begin_process_close();
+            if started {
+                let viewport = window.viewport_id();
+                if dirty {
+                    self.active = ActiveSession::Secondary(window.id);
+                    context.send_viewport_cmd_to(viewport, egui::ViewportCommand::Minimized(false));
+                    crate::window_host::focus(
+                        context,
+                        viewport,
+                        crate::window_host::FocusCause::UserAction,
+                    );
+                }
+                context.request_repaint_of(viewport);
+            }
+            started
         } else {
             false
         };
@@ -1918,9 +1928,14 @@ mod tests {
                 &context,
             );
         assert!(shell.closing.begin(shell.document_keys()));
+        shell.request_next_close(&context);
+        assert!(matches!(shell.active, ActiveSession::Secondary(1)));
+        assert!(shell.primary.borrow().process_close_pending());
         for window in [&shell.primary, &shell.secondary[0].editor] {
             let key = window.borrow().document_key();
-            assert!(window.borrow_mut().begin_process_close());
+            if !window.borrow().process_close_pending() {
+                assert!(window.borrow_mut().begin_process_close());
+            }
             let _ = context.run_logic(&egui::RawInput::default(), |context| {
                 window.borrow_mut().hidden_host_logic(context, None);
             });
