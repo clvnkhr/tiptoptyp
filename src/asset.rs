@@ -418,8 +418,7 @@ fn load_pdf_thumbnail(
     max_dimension: u32,
     cancelled: &impl Fn() -> bool,
 ) -> Result<AssetThumbnail, String> {
-    let bytes = fs::read(path)
-        .map_err(|error| format!("Could not read PDF {}: {error}", path.display()))?;
+    let bytes = crate::pdfium::read_preview_file(path)?;
     if cancelled() {
         return Err("PDF thumbnail loading was superseded".to_owned());
     }
@@ -684,8 +683,10 @@ fn load_image(
 }
 
 fn load_pdf(path: &Path, cancelled: impl Fn() -> bool) -> Result<LoadedAsset, String> {
-    let bytes = fs::read(path)
-        .map_err(|error| format!("Could not read PDF {}: {error}", path.display()))?;
+    if cancelled() {
+        return Err("PDF loading was superseded by another file".into());
+    }
+    let bytes = crate::pdfium::read_preview_file(path)?;
     if cancelled() {
         return Err("PDF loading was superseded by another file".into());
     }
@@ -707,6 +708,20 @@ mod tests {
         assert_eq!(bytes, b"PDFium owns parsing, including password prompts");
         assert!(!directory.path().join(".tiptoptyp").exists());
         assert!(load_pdf(&path, || true).is_err());
+    }
+
+    #[test]
+    fn pdf_assets_and_thumbnails_reject_oversized_files_before_decoding() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("large.pdf");
+        fs::File::create(&path)
+            .unwrap()
+            .set_len(256 * 1024 * 1024 + 1)
+            .unwrap();
+        assert!(matches!(load_pdf(&path, || false), Err(error) if error.contains("preview limit")));
+        assert!(
+            matches!(load_pdf_thumbnail(&path, 360, &|| false), Err(error) if error.contains("preview limit"))
+        );
     }
 
     fn request(token: u64) -> AssetRequest {

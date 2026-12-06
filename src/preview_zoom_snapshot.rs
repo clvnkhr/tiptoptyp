@@ -822,6 +822,14 @@ impl CaptureWork {
             None
         }
     }
+    fn fail_mirror_snapshot(&mut self) -> Option<Capture> {
+        if matches!(self, Self::AwaitingSnapshot(capture) | Self::Snapshotting(capture) if capture.buffered)
+        {
+            self.take()
+        } else {
+            None
+        }
+    }
     fn is_preparing(&self) -> bool {
         matches!(self, Self::PreparingRaster(_))
     }
@@ -930,6 +938,28 @@ define_class!(
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
         fn failed_provisional(&self, _web: &WKWebView, navigation: Option<&WKNavigation>, _error: &NSError) {
             self.reject_capture(navigation);
+        }
+        #[unsafe(method(webViewWebContentProcessDidTerminate:))]
+        fn content_process_terminated(&self, web: &WKWebView) {
+            let Some(owner) = self.ivars().upgrade() else {
+                return;
+            };
+            let (retired, failed) = {
+                let mut native = owner.borrow_mut();
+                if !native.mirror.as_ref().is_some_and(|mirror| std::ptr::eq(&*mirror.web, web)) {
+                    return;
+                }
+                let retired = native.mirror.take();
+                let failed = native.capture.fail_mirror_snapshot().zip(native.web.clone());
+                (retired, failed)
+            };
+            // Release the mirror and its timer before notifying the live
+            // renderer. An idle mirror can coexist with a direct capture or
+            // raster work whose pixels have already left WebKit.
+            drop(retired);
+            if let Some((capture, live)) = failed {
+                CaptureState::resolve_failure(&live, &capture.token);
+            }
         }
     }
 );
@@ -2794,6 +2824,33 @@ mod tests {
         assert_eq!(work.fail_preparation().unwrap().token, "current");
         assert_eq!(work.phase(), "idle");
         assert!(work.take().is_none());
+    }
+
+    #[test]
+    fn mirror_exit_retires_only_work_that_still_needs_its_content_process() {
+        let direct = capture_fixture("direct", 1);
+        let mut work = CaptureWork::AwaitingSnapshot(direct);
+        assert!(work.fail_mirror_snapshot().is_none());
+        assert!(work.begin_snapshot());
+        assert!(work.fail_mirror_snapshot().is_none());
+        assert!(work.snapshotting("direct").is_some());
+
+        let mut buffered = capture_fixture("buffered", 2);
+        buffered.buffered = true;
+        let mut work = CaptureWork::AwaitingSnapshot(buffered.clone());
+        assert_eq!(work.fail_mirror_snapshot().unwrap().token, "buffered");
+        assert!(work.fail_mirror_snapshot().is_none());
+
+        let mut work = CaptureWork::AwaitingSnapshot(buffered.clone());
+        assert!(work.begin_snapshot());
+        assert_eq!(work.fail_mirror_snapshot().unwrap().token, "buffered");
+        assert!(work.snapshotting("buffered").is_none());
+
+        let mut work = CaptureWork::PreparingRaster(buffered);
+        assert!(work.fail_mirror_snapshot().is_none());
+        work.retain(prepared_fixture("buffered", 2));
+        assert!(work.fail_mirror_snapshot().is_none());
+        assert_eq!(work.resume().unwrap().token, "buffered");
     }
 
     #[test]

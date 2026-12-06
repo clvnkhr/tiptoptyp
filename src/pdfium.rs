@@ -1,21 +1,51 @@
-//! PDFium owns no UI state. One latest-wins worker per surface retains its parsed
-//! document between viewport requests; the binding serializes native calls.
+//! PDFium owns no UI state. One latest-wins worker per surface keeps the parsed
+//! document warm between nearby requests; the binding serializes native calls.
 use eframe::egui;
 use pdfium_render::prelude::*;
 use std::{
     collections::BTreeSet,
     ffi::OsStr,
-    io::Cursor,
+    fs::File,
+    io::{Cursor, Read},
     path::{Path, PathBuf},
     sync::{
         Arc, Condvar, Mutex, OnceLock,
         atomic::{AtomicU64, Ordering},
     },
+    time::Duration,
 };
 
 pub(crate) const MAX_PAGES: usize = 10_000;
 const MAX_BYTES: usize = 256 * 1024 * 1024;
 const MAX_PIXELS: usize = 24 * 1024 * 1024;
+const PARSED_DOCUMENT_IDLE: Duration = Duration::from_secs(10);
+
+pub(crate) fn read_preview_file(path: &Path) -> Result<Vec<u8>, String> {
+    let read_error = |error| format!("Could not read PDF {}: {error}", path.display());
+    let too_large = || "PDF exceeds the 256 MiB preview limit".to_owned();
+    let mut file = File::open(path).map_err(read_error)?;
+    let len = file.metadata().map_err(read_error)?.len();
+    if len > MAX_BYTES as u64 {
+        return Err(too_large());
+    }
+    let len = len as usize;
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(len)
+        .map_err(|error| format!("Could not allocate PDF preview input: {error}"))?;
+    // A file being rewritten can grow after the size check. Read only the
+    // declared size, then probe for growth without reallocating the buffer.
+    bytes.resize(len, 0);
+    file.read_exact(&mut bytes).map_err(read_error)?;
+    if file.read(&mut [0]).map_err(read_error)? != 0 {
+        return Err(if len == MAX_BYTES {
+            too_large()
+        } else {
+            format!("PDF changed while reading {}", path.display())
+        });
+    }
+    Ok(bytes)
+}
 
 #[derive(Debug, PartialEq, Eq)]
 enum LibrarySource {
@@ -382,6 +412,28 @@ struct Mailbox {
     stop: bool,
 }
 
+impl Mailbox {
+    fn waiting(&self) -> bool {
+        !self.stop && self.request.is_none() && self.search_request.is_none()
+    }
+}
+
+struct CachedDocument {
+    bytes: Arc<[u8]>,
+    catalog: Arc<Catalog>,
+    parsed: Option<PdfDocument<'static>>,
+}
+
+impl CachedDocument {
+    fn open(&mut self) -> Result<(&PdfDocument<'static>, &Arc<Catalog>), String> {
+        let parsed = match &mut self.parsed {
+            Some(document) => document,
+            slot => slot.insert(load_shared_document(self.bytes.clone())?),
+        };
+        Ok((parsed, &self.catalog))
+    }
+}
+
 pub(crate) struct Worker {
     mailbox: Arc<(Mutex<Mailbox>, Condvar)>,
     serial: Arc<AtomicU64>,
@@ -415,6 +467,10 @@ impl Worker {
     }
 
     pub fn start(repaint: crate::worker::RepaintTarget) -> Self {
+        Self::start_with_idle(repaint, PARSED_DOCUMENT_IDLE)
+    }
+
+    fn start_with_idle(repaint: crate::worker::RepaintTarget, idle_after: Duration) -> Self {
         let mailbox = Arc::new((Mutex::new(Mailbox::default()), Condvar::new()));
         let serial = Arc::new(AtomicU64::new(0));
         let search_serial = Arc::new(AtomicU64::new(0));
@@ -426,20 +482,30 @@ impl Worker {
             document_revision: document_revision.clone(),
         };
         std::thread::spawn(move || {
-            let mut retained: Option<(Arc<[u8]>, PdfDocument<'static>, Arc<Catalog>)> = None;
+            let mut retained: Option<CachedDocument> = None;
             let mut retained_revision = 0;
             let mut search_cache: Option<(SearchKey, Vec<usize>)> = None;
             loop {
                 enum Work {
                     Render(u64, Request),
                     Search(SearchRequest, u64),
+                    RetireIdleDocument,
                 }
                 let work = {
                     let (lock, wake) = &*mailbox;
-                    let mut state = lock.lock().unwrap();
-                    while state.request.is_none() && state.search_request.is_none() && !state.stop {
-                        state = wake.wait(state).unwrap();
-                    }
+                    let state = lock.lock().unwrap();
+                    let (mut state, idle) = if retained.as_ref().is_some_and(|d| d.parsed.is_some())
+                    {
+                        let (state, timeout) = wake
+                            .wait_timeout_while(state, idle_after, |state| state.waiting())
+                            .unwrap();
+                        (state, timeout.timed_out())
+                    } else {
+                        (
+                            wake.wait_while(state, |state| state.waiting()).unwrap(),
+                            false,
+                        )
+                    };
                     if state.stop {
                         break;
                     }
@@ -447,15 +513,24 @@ impl Worker {
                     // search; each queue retains only its latest request.
                     if let Some((id, request)) = state.request.take() {
                         Work::Render(id, request)
+                    } else if let Some(request) = state.search_request.take() {
+                        Work::Search(request, serial.load(Ordering::Acquire))
                     } else {
-                        Work::Search(
-                            state.search_request.take().unwrap(),
-                            serial.load(Ordering::Acquire),
-                        )
+                        debug_assert!(idle);
+                        Work::RetireIdleDocument
                     }
                 };
                 let (id, request) = match work {
                     Work::Render(id, request) => (id, request),
+                    Work::RetireIdleDocument => {
+                        // Release native caches outside the mailbox lock. The
+                        // view keeps the already rendered textures and geometry.
+                        if let Some(document) = &mut retained {
+                            document.parsed = None;
+                        }
+                        search_cache = None;
+                        continue;
+                    }
                     Work::Search(mut request, raster_serial) => {
                         let current = || {
                             search_serial.load(Ordering::Acquire) == request.id
@@ -471,8 +546,11 @@ impl Worker {
                         {
                             hits.clone()
                         } else if retained_revision == request.key.revision
-                            && let Some((_, doc, catalog)) = &retained
+                            && let Some(document) = &mut retained
                         {
+                            let Ok((doc, catalog)) = document.open() else {
+                                continue;
+                            };
                             let query = request.key.query.to_lowercase();
                             let id = request.id;
                             let revision = request.key.revision;
@@ -527,15 +605,19 @@ impl Worker {
                     if request.bytes.len() > MAX_BYTES {
                         return Err("PDF exceeds the 256 MiB preview limit".into());
                     }
-                    let changed = retained.as_ref().is_none_or(|(bytes, _, _)| {
+                    let changed = retained.as_ref().is_none_or(|document| {
                         // The owning view assigns a new revision only when its
                         // PDF bytes change. Reusing the revision also covers a
                         // byte-identical rebuild with a different allocation.
                         retained_revision != request.key.revision
-                            && !Arc::ptr_eq(bytes, &request.bytes)
-                            && **bytes != *request.bytes
+                            && !Arc::ptr_eq(&document.bytes, &request.bytes)
+                            && *document.bytes != *request.bytes
                     });
                     if changed {
+                        // Stale UI pixels can stay visible independently of the
+                        // old native decoder. Never overlap two parsed PDFs.
+                        retained = None;
+                        search_cache = None;
                         let doc = load_shared_document(request.bytes.clone())?;
                         let count = doc.pages().len() as usize;
                         if count == 0 || count > MAX_PAGES {
@@ -570,17 +652,17 @@ impl Worker {
                                 ))
                             })
                             .collect();
-                        retained = Some((
-                            request.bytes.clone(),
-                            doc,
-                            Arc::new(Catalog { sizes, outline }),
-                        ));
+                        retained = Some(CachedDocument {
+                            bytes: request.bytes.clone(),
+                            catalog: Arc::new(Catalog { sizes, outline }),
+                            parsed: Some(doc),
+                        });
                     }
                     retained_revision = request.key.revision;
-                    if changed {
-                        search_cache = None;
-                    }
-                    let (_, doc, catalog) = retained.as_ref().unwrap();
+                    let document = retained.as_mut().unwrap();
+                    #[cfg(test)]
+                    let parsed_new_document = changed || document.parsed.is_none();
+                    let (doc, catalog) = document.open()?;
                     let mut pages = Vec::new();
                     let mut pixels = 0;
                     let mut seen = BTreeSet::new();
@@ -666,7 +748,7 @@ impl Worker {
                         catalog: catalog.clone(),
                         pages,
                         #[cfg(test)]
-                        parsed_new_document: changed,
+                        parsed_new_document,
                     })
                 })();
                 {
@@ -1326,6 +1408,65 @@ mod tests {
 
     #[test]
     #[ignore = "requires cargo run --manifest-path xtask/Cargo.toml -- fetch-pdfium"]
+    fn idle_worker_releases_native_pdf_and_reopens_for_find_and_render() {
+        let worker = Worker::start_with_idle(crate::worker::RepaintTarget::test(), Duration::ZERO);
+        let bytes: Arc<[u8]> = find_fixture_pdf().into();
+        let key = RequestKey {
+            revision: 1,
+            pages: vec![0],
+            scale: 50,
+            palette: (egui::Color32::WHITE, egui::Color32::BLACK),
+        };
+        let render = || {
+            worker.request(Request {
+                key: key.clone(),
+                bytes: bytes.clone(),
+                resident_pages: Vec::new(),
+            })
+        };
+        let wait_for_retirement = || {
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            while Arc::strong_count(&bytes) != 2 {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "native PDF reader did not retire"
+                );
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        };
+
+        render();
+        let first = receive(&worker).result.unwrap();
+        wait_for_retirement();
+        let search = SearchKey {
+            revision: key.revision,
+            query: "equation".into(),
+        };
+        worker.search(search.clone());
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some((found, pages)) = worker.poll().1 {
+                assert_eq!(found, search);
+                assert_eq!(pages, (0..12).collect::<Vec<_>>());
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "search did not reopen the native PDF"
+            );
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        wait_for_retirement();
+
+        render();
+        let reopened = receive(&worker).result.unwrap();
+        assert!(reopened.parsed_new_document);
+        assert!(Arc::ptr_eq(&first.catalog, &reopened.catalog));
+        assert_eq!(*first.pages[0].image, *reopened.pages[0].image);
+    }
+
+    #[test]
+    #[ignore = "requires cargo run --manifest-path xtask/Cargo.toml -- fetch-pdfium"]
     fn native_worker_reuses_documents_rejects_stale_and_survives_errors() {
         let worker = Worker::start(crate::worker::RepaintTarget::test());
         let bytes: Arc<[u8]> = crate::pdf::test_pdf().into();
@@ -1393,7 +1534,7 @@ mod tests {
             key: key.clone(),
             bytes: bytes.clone(),
         });
-        assert!(!receive(&worker).result.unwrap().parsed_new_document);
+        assert!(receive(&worker).result.unwrap().parsed_new_document);
         let green: Arc<[u8]> = String::from_utf8(bytes.to_vec())
             .unwrap()
             .replace("1 0 0 rg", "0 1 0 rg")
