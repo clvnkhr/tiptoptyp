@@ -88,7 +88,7 @@ struct Session {
     execution: Execution,
     previous_log: String,
     tectonic_key: Option<TectonicKey>,
-    biblatex: Option<biblatex::Package>,
+    biblatex: Option<Rc<biblatex::Package>>,
     biber_cache: BiberCache,
     engine: crate::tex::settings::BuildEngine,
     synctex: bool,
@@ -216,7 +216,7 @@ impl TectonicKey {
 
 struct RetainedTectonic {
     key: TectonicKey,
-    biblatex: Option<biblatex::Package>,
+    biblatex: Option<Rc<biblatex::Package>>,
     cache: Option<PrivateBiberCache>,
     auxiliary: Option<Rc<auxiliary::Files>>,
     biber_output: Option<Rc<biber::Output>>,
@@ -770,7 +770,7 @@ impl Session {
                         preamble::Inputs::read(
                             &request.input.source,
                             &prepared.entry,
-                            biblatex.as_ref().zip(mirror.path().parent()),
+                            biblatex.as_deref().zip(mirror.path().parent()),
                         )
                     })
                     .flatten();
@@ -849,10 +849,10 @@ impl Session {
         let inputs = preamble::Inputs::read(
             &self.source,
             &self.entry,
-            self.biblatex.as_ref().zip(self.mirror.path().parent()),
+            self.biblatex.as_deref().zip(self.mirror.path().parent()),
         )?;
         let workspace = PrivateWorkspace::open(&self.root).ok()?;
-        let package = self.biblatex.as_ref().zip(
+        let package = self.biblatex.as_deref().zip(
             attempt
                 .recipe
                 .biber
@@ -983,12 +983,12 @@ impl Session {
                 let mut package = None;
                 if self.biblatex.is_none()
                     && let Some(biber) = &retry.biber
-                    && let Some(matching) =
-                        biblatex::Package::matching(&biber.invocation.program, console)
                     && uses_default_tectonic_packages(&retry.options.command.arguments)
-                    && matching.stage(
+                    && let Some(matching) = biblatex::Package::stage_matching(
                         &biber.invocation.program,
+                        console,
                         self.mirror.path().parent().unwrap(),
+                        &self.root,
                     )?
                 {
                     package = Some(matching);
