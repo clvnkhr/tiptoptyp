@@ -496,7 +496,7 @@ fn suggestions_never_execute_commands_bulk_edits_or_cross_markup() {
 
 fn shared(snapshot: LtexSnapshot) -> Arc<Mutex<Shared>> {
     Arc::new(Mutex::new(Shared {
-        desired: Some(snapshot),
+        desired: Some(DesiredCheck::Pending(snapshot)),
         changed: Instant::now() - DEBOUNCE,
         serial: 1,
         stop: Arc::default(),
@@ -777,7 +777,7 @@ fn superseded_action_batch_cancels_current_request_and_does_not_start_the_next()
     wait_until(|| *observed.lock().unwrap() == 1);
     {
         let mut state = state.lock().unwrap();
-        state.desired = Some(snapshot(2, "new is"));
+        state.desired = Some(DesiredCheck::Pending(snapshot(2, "new is")));
         state.serial = 2;
         state.changed = Instant::now() - DEBOUNCE;
     }
@@ -896,7 +896,7 @@ fn sequential_checks_pull_each_document_language_without_automatic_checks() {
             "#set text(lang: \"en\", region: \"gb\")\nThis is a result.",
         );
         next.language_id = "typst".into();
-        shared.desired = Some(next);
+        shared.desired = Some(DesiredCheck::Pending(next));
         shared.serial += 1;
         shared.changed = Instant::now() - DEBOUNCE;
     }
@@ -972,7 +972,7 @@ fn superseded_checks_drain_the_original_response_without_unsafe_cancellation() {
     wait_until(|| *observed_first.lock().unwrap());
     {
         let mut state = state.lock().unwrap();
-        state.desired = Some(snapshot(2, "new is"));
+        state.desired = Some(DesiredCheck::Pending(snapshot(2, "new is")));
         state.serial = 2;
         state.changed = Instant::now() - DEBOUNCE;
     }
@@ -1253,15 +1253,14 @@ fn queued_old_language_result_is_retired_before_rechecking_the_same_revision() {
     service.update(changed_language);
     assert!(service.try_recv().is_none());
     assert_eq!(
-        state.lock().unwrap().desired.as_ref().unwrap().key,
+        state.lock().unwrap().desired_snapshot().unwrap().key,
         request.key
     );
     assert_eq!(
         state
             .lock()
             .unwrap()
-            .desired
-            .as_ref()
+            .desired_snapshot()
             .unwrap()
             .writing_language,
         crate::settings::WritingLanguage::American
@@ -1281,7 +1280,13 @@ fn latest_slot_replaces_inputs_and_clear_flushes_results() {
         service.update(snapshot(revision, "latest"));
     }
     assert_eq!(
-        state.lock().unwrap().desired.as_ref().unwrap().key.revision,
+        state
+            .lock()
+            .unwrap()
+            .desired_snapshot()
+            .unwrap()
+            .key
+            .revision,
         999
     );
     let serial = state.lock().unwrap().serial;
@@ -1293,8 +1298,7 @@ fn latest_slot_replaces_inputs_and_clear_flushes_results() {
         state
             .lock()
             .unwrap()
-            .desired
-            .as_ref()
+            .desired_snapshot()
             .unwrap()
             .writing_language,
         crate::settings::WritingLanguage::American
@@ -1302,6 +1306,49 @@ fn latest_slot_replaces_inputs_and_clear_flushes_results() {
     service.close();
     assert!(state.lock().unwrap().desired.is_none());
     assert!(service.try_recv().is_none());
+}
+
+#[test]
+fn parking_releases_the_served_source_without_retiring_a_newer_snapshot() {
+    let served = snapshot(1, "Served grammar source");
+    let served_source = Arc::downgrade(&served.source);
+    let state = shared(served);
+    let (wake, _) = mpsc::sync_channel(1);
+    let service = LtexService {
+        shared: state.clone(),
+        wake,
+        worker: None,
+    };
+
+    state.lock().unwrap().retire_served_source(1);
+    assert!(served_source.upgrade().is_none());
+    service.update(snapshot(1, "Served grammar source"));
+    assert_eq!(state.lock().unwrap().serial, 1);
+    assert!(state.lock().unwrap().desired_snapshot().is_none());
+
+    let mut replacement = snapshot(1, "Served grammar source");
+    replacement.writing_language = crate::settings::WritingLanguage::American;
+    let replacement_source = Arc::downgrade(&replacement.source);
+    service.update(replacement);
+    state.lock().unwrap().retire_served_source(1);
+    assert_eq!(state.lock().unwrap().serial, 2);
+    assert!(replacement_source.upgrade().is_some());
+    assert_eq!(
+        state
+            .lock()
+            .unwrap()
+            .desired_snapshot()
+            .unwrap()
+            .writing_language,
+        crate::settings::WritingLanguage::American
+    );
+
+    state.lock().unwrap().retire_served_source(2);
+    assert!(replacement_source.upgrade().is_none());
+    service.close();
+    service.update(snapshot(1, "Served grammar source"));
+    assert_eq!(state.lock().unwrap().serial, 4);
+    assert!(state.lock().unwrap().desired_snapshot().is_some());
 }
 
 #[test]
@@ -1544,7 +1591,7 @@ fn bundled_launch_uses_its_java_and_explicit_custom_environment_still_wins() {
 }
 
 #[test]
-fn compact_heap_yields_to_java_customisation_and_retries_exhaustion_once() {
+fn both_heap_limits_yield_to_customisation_and_exhaustion_retries_once() {
     let prepared = crate::ltex_resources::Prepared {
         program: "/bundled/bin/ltex-ls-plus".into(),
         java_home: "/bundled/jdk".into(),
@@ -1557,21 +1604,27 @@ fn compact_heap_yields_to_java_customisation_and_retries_exhaustion_once() {
         )
         .unwrap()
     };
-    let mut command = launch();
-    assert!(!compact_java_options(&mut command, &prepared, true));
-    assert!(compact_java_options(&mut command, &prepared, false));
-    assert!(command.get_envs().any(|(key, value)| key == "JAVA_OPTS"
-        && value == Some(std::ffi::OsStr::new(COMPACT_JAVA_OPTIONS))));
-    for key in JAVA_OPTIONS_ENV.into_iter().chain(["JAVA_HOME", "JAVACMD"]) {
+    for (heap, expected) in [
+        (BundledHeap::Compact, COMPACT_JAVA_OPTIONS),
+        (BundledHeap::Expanded, EXPANDED_JAVA_OPTIONS),
+    ] {
         let mut command = launch();
-        command.env(key, "/customized");
-        assert!(!compact_java_options(&mut command, &prepared, false));
-        assert!(
-            command
-                .get_envs()
-                .any(|(configured, value)| configured == key
-                    && value == Some(std::ffi::OsStr::new("/customized")))
-        );
+        assert!(!bounded_java_options(&mut command, &prepared, true, heap));
+        assert!(bounded_java_options(&mut command, &prepared, false, heap));
+        assert!(command.get_envs().any(
+            |(key, value)| key == "JAVA_OPTS" && value == Some(std::ffi::OsStr::new(expected))
+        ));
+        for key in JAVA_OPTIONS_ENV.into_iter().chain(["JAVA_HOME", "JAVACMD"]) {
+            let mut command = launch();
+            command.env(key, "/customized");
+            assert!(!bounded_java_options(&mut command, &prepared, false, heap));
+            assert!(
+                command
+                    .get_envs()
+                    .any(|(configured, value)| configured == key
+                        && value == Some(std::ffi::OsStr::new("/customized")))
+            );
+        }
     }
 
     let exhausted = "LTeX+ launcher exited with status 3";

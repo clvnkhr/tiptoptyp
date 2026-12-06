@@ -344,7 +344,7 @@ impl EditorApp {
                     .into(),
                     writing_language: self.settings.writing_language,
                     personal_dictionary: Arc::from(self.settings.harper_dictionary.as_str()),
-                    source: Arc::from(self.document().source().as_str()),
+                    source: self.document().snapshot().shared_source(),
                 });
             }
         }

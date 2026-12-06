@@ -39,6 +39,8 @@ const ACTION_RESULT_LIMIT: usize = 512;
 const STDERR_LIMIT: usize = 8192;
 const COMPACT_JAVA_OPTIONS: &str =
     "-Xms64m -Xmx640m -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=20 -XX:+ExitOnOutOfMemoryError";
+const EXPANDED_JAVA_OPTIONS: &str =
+    "-Xms64m -Xmx1024m -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=20 -XX:+ExitOnOutOfMemoryError";
 const JAVA_OPTIONS_ENV: [&str; 4] = [
     "JAVA_OPTS",
     "JAVA_TOOL_OPTIONS",
@@ -52,21 +54,64 @@ mod settings;
 pub(crate) use settings::LtexSettings;
 
 #[derive(Clone)]
-pub(crate) struct LtexSnapshot {
+pub(crate) struct LtexSnapshot<Source = Arc<str>> {
     pub(crate) key: DocumentKey,
     pub(crate) uri: String,
     pub(crate) language_id: String,
     pub(crate) writing_language: crate::settings::WritingLanguage,
     pub(crate) personal_dictionary: Arc<str>,
-    pub(crate) source: Arc<str>,
+    pub(crate) source: Source,
 }
-impl LtexSnapshot {
-    fn same(&self, other: &Self) -> bool {
+impl<Source> LtexSnapshot<Source> {
+    fn same(&self, other: &LtexSnapshot) -> bool {
         self.key == other.key
             && self.uri == other.uri
             && self.language_id == other.language_id
             && self.writing_language == other.writing_language
             && self.personal_dictionary == other.personal_dictionary
+    }
+}
+
+enum DesiredCheck {
+    Pending(LtexSnapshot),
+    Served(LtexSnapshot<()>),
+}
+
+impl DesiredCheck {
+    fn same(&self, other: &LtexSnapshot) -> bool {
+        match self {
+            Self::Pending(snapshot) => snapshot.same(other),
+            Self::Served(identity) => identity.same(other),
+        }
+    }
+
+    fn snapshot(&self) -> Option<&LtexSnapshot> {
+        match self {
+            Self::Pending(snapshot) => Some(snapshot),
+            Self::Served(_) => None,
+        }
+    }
+
+    fn park(self) -> Self {
+        let Self::Pending(LtexSnapshot {
+            key,
+            uri,
+            language_id,
+            writing_language,
+            personal_dictionary,
+            source: _,
+        }) = self
+        else {
+            return self;
+        };
+        Self::Served(LtexSnapshot {
+            key,
+            uri,
+            language_id,
+            writing_language,
+            personal_dictionary,
+            source: (),
+        })
     }
 }
 pub(crate) enum LtexEvent {
@@ -79,13 +124,24 @@ pub(crate) enum LtexEvent {
     Error(String),
 }
 struct Shared {
-    desired: Option<LtexSnapshot>,
+    desired: Option<DesiredCheck>,
     changed: Instant,
     serial: u64,
     stop: Arc<AtomicBool>,
     ready: bool,
     result: Option<LtexEvent>,
     error: Option<String>,
+}
+impl Shared {
+    fn desired_snapshot(&self) -> Option<&LtexSnapshot> {
+        self.desired.as_ref().and_then(DesiredCheck::snapshot)
+    }
+
+    fn retire_served_source(&mut self, serial: u64) {
+        if self.serial == serial {
+            self.desired = self.desired.take().map(DesiredCheck::park);
+        }
+    }
 }
 /// One bounded input slot and one result slot; `update` never sends source to a pipe.
 pub(crate) struct LtexService {
@@ -154,7 +210,7 @@ impl LtexService {
         {
             return;
         }
-        shared.desired = Some(snapshot);
+        shared.desired = Some(DesiredCheck::Pending(snapshot));
         // Source keys do not change for a language-only preference edit. An
         // unconsumed publication from its previous language must not become
         // current again; displayed stale diagnostics remain owned by the UI.
@@ -236,10 +292,11 @@ impl BundledHeap {
     }
 }
 
-fn compact_java_options(
+fn bounded_java_options(
     command: &mut Command,
     bundled: &crate::ltex_resources::Prepared,
     inherited_java_options: bool,
+    heap: BundledHeap,
 ) -> bool {
     let bundled_java = bundled.java_home.join("bin/java");
     if inherited_java_options
@@ -252,7 +309,13 @@ fn compact_java_options(
     {
         return false;
     }
-    command.env("JAVA_OPTS", COMPACT_JAVA_OPTIONS);
+    command.env(
+        "JAVA_OPTS",
+        match heap {
+            BundledHeap::Compact => COMPACT_JAVA_OPTIONS,
+            BundledHeap::Expanded => EXPANDED_JAVA_OPTIONS,
+        },
+    );
     true
 }
 
@@ -336,17 +399,18 @@ impl Session {
             return Err("LTeX+ start cancelled".into());
         }
         let mut command = launch_command(settings, root, prepared.as_ref())?;
-        let ran_compact_heap = cfg!(unix)
-            && heap == BundledHeap::Compact
+        let ran_bounded_heap = cfg!(unix)
             && prepared.as_ref().is_some_and(|bundled| {
-                compact_java_options(
+                bounded_java_options(
                     &mut command,
                     bundled,
                     JAVA_OPTIONS_ENV
                         .iter()
                         .any(|key| std::env::var_os(key).is_some()),
+                    heap,
                 )
             });
+        let ran_compact_heap = ran_bounded_heap && heap == BundledHeap::Compact;
         #[cfg(unix)]
         if prepared.is_some() {
             command = guard_bundled_launcher(command);
@@ -550,7 +614,7 @@ fn run(
                         let shared = shared.lock().unwrap();
                         (
                             shared.stop.load(Ordering::Acquire),
-                            shared.desired.is_some(),
+                            shared.desired_snapshot().is_some(),
                             shared.serial,
                         )
                     };
@@ -567,8 +631,13 @@ fn run(
             }
         };
         match end {
-            SessionEnd::Parked(serial) if wait_for_new_snapshot(shared, &wake, serial) => {}
-            SessionEnd::Parked(_) | SessionEnd::Stopped => return Ok(()),
+            SessionEnd::Parked(serial) => {
+                shared.lock().unwrap().retire_served_source(serial);
+                if !wait_for_new_snapshot(shared, &wake, serial) {
+                    return Ok(());
+                }
+            }
+            SessionEnd::Stopped => return Ok(()),
         }
     }
 }
@@ -587,7 +656,7 @@ fn wait_for_new_snapshot(shared: &Mutex<Shared>, wake: &Receiver<()>, served: u6
             if shared.stop.load(Ordering::Acquire) {
                 return false;
             }
-            if shared.serial != served && shared.desired.is_some() {
+            if shared.serial != served && shared.desired_snapshot().is_some() {
                 return true;
             }
         }
@@ -664,7 +733,7 @@ mod idle_tests {
         };
         let (waker, wake) = mpsc::sync_channel(1);
         let shared = Mutex::new(Shared {
-            desired: Some(snapshot),
+            desired: Some(DesiredCheck::Pending(snapshot)),
             changed: Instant::now(),
             serial: 8,
             stop: Arc::default(),
@@ -747,7 +816,7 @@ fn run_session(
             let shared = shared.lock().unwrap();
             (
                 shared.stop.load(Ordering::Acquire),
-                shared.desired.clone(),
+                shared.desired_snapshot().cloned(),
                 shared.serial,
                 shared.changed,
             )
