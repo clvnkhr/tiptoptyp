@@ -16,7 +16,9 @@ use eframe::egui::{self, Align, Color32, FontFamily, FontId, Layout, Rect, Vec2}
 use skrifa::{MetadataProvider as _, Tag, attribute::Style as FontStyle};
 
 use crate::{
-    font_catalog::{FontFace, FontFamily as CatalogFontFamily, normalize_variable_weight_axis},
+    font_catalog::{
+        FontBytes, FontFace, FontFamily as CatalogFontFamily, normalize_variable_weight_axis,
+    },
     sublime_theme::{Rgba, SemanticPalette},
 };
 
@@ -356,14 +358,18 @@ struct PreparedFontFace {
 /// A configure pass may derive eleven egui entries from one selected family
 /// (nine editor roles and two UI roles). Parsing the collection once keeps all
 /// of those derivations on the same face/axis snapshot.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 struct PreparedFontFile {
-    bytes: Arc<[u8]>,
+    bytes: FontBytes,
     faces: Vec<PreparedFontFace>,
 }
 
 impl PreparedFontFile {
     fn from_bytes(bytes: Vec<u8>) -> Self {
+        Self::prepare(FontBytes::Owned(bytes))
+    }
+
+    fn prepare(bytes: FontBytes) -> Self {
         let faces = skrifa::FontRef::fonts(&bytes)
             .enumerate()
             .filter_map(|(index, font)| {
@@ -385,10 +391,7 @@ impl PreparedFontFile {
                 })
             })
             .collect();
-        Self {
-            bytes: bytes.into(),
-            faces,
-        }
+        Self { bytes, faces }
     }
 
     fn face(&self, index: u32) -> Option<&PreparedFontFace> {
@@ -449,7 +452,7 @@ impl PreparedFontFile {
 
     fn font_data(&self, index: u32, coordinate: Option<f32>) -> Option<egui::FontData> {
         self.configure_font_data(index, coordinate, || {
-            egui::FontData::from_owned(self.bytes.as_ref().to_vec())
+            egui::FontData::from_owned(self.bytes.to_vec())
         })
     }
 
@@ -474,7 +477,7 @@ impl PreparedFontFile {
     ) -> Option<(egui::FontData, Option<FontWeightSupport>)> {
         let selection = self.selection(requested_weight)?;
         let data = self.configure_font_data(selection.index, selection.coordinate, || {
-            egui::FontData::from_static(self.bytes.as_ref())
+            egui::FontData::from_static(&self.bytes)
         })?;
         Some((data, selection.support))
     }
@@ -685,7 +688,7 @@ fn variable_editor_font() -> Option<PreparedFontSource> {
             ]
         };
         candidates.iter().find_map(|path| {
-            let file = PreparedFontFile::from_bytes(std::fs::read(path).ok()?);
+            let file = PreparedFontFile::prepare(FontBytes::read(Path::new(path)).ok()?);
             matches!(
                 file.selection(FONT_WEIGHT_NORMAL)?.support,
                 Some(FontWeightSupport::Continuous { .. })
@@ -707,9 +710,11 @@ fn default_proportional_font() -> Option<PreparedFontSource> {
         } else {
             &[]
         };
-        candidates
-            .iter()
-            .find_map(|path| std::fs::read(path).ok().map(PreparedFontFile::from_bytes))
+        candidates.iter().find_map(|path| {
+            FontBytes::read(Path::new(path))
+                .ok()
+                .map(PreparedFontFile::prepare)
+        })
     })
     .as_ref()
     .map(PreparedFontSource::System)
@@ -742,7 +747,7 @@ pub(crate) fn terminal_styled_font(bold: bool, italic: bool) -> FontId {
 fn system_cjk_font() -> Option<(&'static str, &'static [u8])> {
     // Fixed platform fallbacks, independent of user-selected font files. One
     // bounded process cache keeps the original bytes alive without leaks.
-    static FONT: OnceLock<Option<(&'static str, Vec<u8>)>> = OnceLock::new();
+    static FONT: OnceLock<Option<(&'static str, FontBytes)>> = OnceLock::new();
     FONT.get_or_init(|| {
         let cjk_candidates: &[(&str, &str)] = if cfg!(target_os = "macos") {
             &[
@@ -772,12 +777,14 @@ fn system_cjk_font() -> Option<(&'static str, &'static [u8])> {
                 ),
             ]
         };
-        cjk_candidates
-            .iter()
-            .find_map(|(name, path)| std::fs::read(path).ok().map(|bytes| (*name, bytes)))
+        cjk_candidates.iter().find_map(|(name, path)| {
+            FontBytes::read(Path::new(path))
+                .ok()
+                .map(|bytes| (*name, bytes))
+        })
     })
     .as_ref()
-    .map(|(name, bytes)| (*name, bytes.as_slice()))
+    .map(|(name, bytes)| (*name, &**bytes))
 }
 
 /// Default font setup for deterministic UI tests that render terminal

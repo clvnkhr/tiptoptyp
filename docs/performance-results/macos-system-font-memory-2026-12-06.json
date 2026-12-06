@@ -1,0 +1,303 @@
+{
+  "date": "2026-12-06",
+  "system": "macOS-14.6.1-arm64-arm-64bit-Mach-O",
+  "os_build": "23G93",
+  "chip": "Apple M2 Max",
+  "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)",
+  "profile": "Same standalone Cargo release binary (opt-level 3) for both variants. epaint 0.36.2, skrifa 0.47.0, memmap2 0.9.12 and nix 0.31.3.",
+  "scope": "Isolated macOS system font component only. No app, helpers, desktop input, framebuffer, user-installed fonts or document processing.",
+  "baseline_commit": "f8b8f02",
+  "baseline": "Read each complete font with std::fs::read, matching the previous fixed-font and catalog file-reading path.",
+  "mapped": "Call the production FontBytes::read from src/font_catalog.rs. Assert the files use read-only mappings and no owned buffers.",
+  "mapped_source_sha256": "926d7b5132832684163583eaf4de798ec530bdc8c2b46eb5557c6dfbcca7cc66",
+  "probe_source_sha256": "7a8f3c728a34219fc993265de503028c2819c24068465c6a7ced22ae4442a4b0",
+  "system_fonts": {
+    "SFNSMono.ttf": 218688,
+    "SFNS.ttf": 8322880,
+    "PingFang.ttc": 77913936,
+    "Apple Color Emoji.ttc": 188273800
+  },
+  "workloads": {
+    "latin": "Initialize epaint with weighted SFNS/SFNSMono and default PingFang fallback. Shape and rasterize a one-line Latin article excerpt in proportional and monospace at 14 points, 2x scale.",
+    "cjk": "Same font setup and two layouts with a line of mixed Latin, Chinese and Japanese.",
+    "catalog": "Read one file at a time. Enumerate font faces, family names and weights from SFNS, PingFang, Apple Color Emoji and SFNSMono. Retain only metadata."
+  },
+  "warmup": "One fresh invocation per variant and workload. Nine measured fresh invocations per variant, alternating the leading variant.",
+  "metrics": "/usr/bin/time -l maximum resident set size and peak physical memory footprint in bytes.",
+  "correctness": "Every pair matched exactly on layout width, glyph count and atlas pixel checksum for text, and parsed face metadata for the catalog.",
+  "results": {
+    "latin": {
+      "median": {
+        "baseline": {
+          "rss_bytes": 90439680,
+          "peak_footprint_bytes": 88589312
+        },
+        "mapped": {
+          "rss_bytes": 4751360,
+          "peak_footprint_bytes": 2032512
+        }
+      },
+      "samples": {
+        "baseline": [
+          {
+            "rss_bytes": 90767360,
+            "peak_footprint_bytes": 88949888
+          },
+          {
+            "rss_bytes": 90406912,
+            "peak_footprint_bytes": 88572992
+          },
+          {
+            "rss_bytes": 90423296,
+            "peak_footprint_bytes": 88572928
+          },
+          {
+            "rss_bytes": 90423296,
+            "peak_footprint_bytes": 88572928
+          },
+          {
+            "rss_bytes": 90439680,
+            "peak_footprint_bytes": 88589312
+          },
+          {
+            "rss_bytes": 90505216,
+            "peak_footprint_bytes": 88687744
+          },
+          {
+            "rss_bytes": 90521600,
+            "peak_footprint_bytes": 88704128
+          },
+          {
+            "rss_bytes": 90292224,
+            "peak_footprint_bytes": 88392512
+          },
+          {
+            "rss_bytes": 90456064,
+            "peak_footprint_bytes": 88638592
+          }
+        ],
+        "mapped": [
+          {
+            "rss_bytes": 4636672,
+            "peak_footprint_bytes": 1901376
+          },
+          {
+            "rss_bytes": 4997120,
+            "peak_footprint_bytes": 2294720
+          },
+          {
+            "rss_bytes": 4816896,
+            "peak_footprint_bytes": 2098048
+          },
+          {
+            "rss_bytes": 4751360,
+            "peak_footprint_bytes": 2032512
+          },
+          {
+            "rss_bytes": 4636672,
+            "peak_footprint_bytes": 1917824
+          },
+          {
+            "rss_bytes": 4718592,
+            "peak_footprint_bytes": 2016192
+          },
+          {
+            "rss_bytes": 4964352,
+            "peak_footprint_bytes": 2261952
+          },
+          {
+            "rss_bytes": 4636672,
+            "peak_footprint_bytes": 1901376
+          },
+          {
+            "rss_bytes": 4898816,
+            "peak_footprint_bytes": 2196416
+          }
+        ]
+      },
+      "equal_output_sha256": "0b80888cc1c5bb959e1049d3dee1a2e66784bd88de7e7572c859234f7bc102d9"
+    },
+    "cjk": {
+      "median": {
+        "baseline": {
+          "rss_bytes": 90537984,
+          "peak_footprint_bytes": 88605696
+        },
+        "mapped": {
+          "rss_bytes": 5308416,
+          "peak_footprint_bytes": 1934272
+        }
+      },
+      "samples": {
+        "baseline": [
+          {
+            "rss_bytes": 90505216,
+            "peak_footprint_bytes": 88572928
+          },
+          {
+            "rss_bytes": 90603520,
+            "peak_footprint_bytes": 88720576
+          },
+          {
+            "rss_bytes": 90800128,
+            "peak_footprint_bytes": 88917184
+          },
+          {
+            "rss_bytes": 90456064,
+            "peak_footprint_bytes": 88523776
+          },
+          {
+            "rss_bytes": 90685440,
+            "peak_footprint_bytes": 88802496
+          },
+          {
+            "rss_bytes": 90570752,
+            "peak_footprint_bytes": 88638464
+          },
+          {
+            "rss_bytes": 90456064,
+            "peak_footprint_bytes": 88556672
+          },
+          {
+            "rss_bytes": 90537984,
+            "peak_footprint_bytes": 88605696
+          },
+          {
+            "rss_bytes": 90374144,
+            "peak_footprint_bytes": 88425408
+          }
+        ],
+        "mapped": [
+          {
+            "rss_bytes": 5308416,
+            "peak_footprint_bytes": 1901376
+          },
+          {
+            "rss_bytes": 5308416,
+            "peak_footprint_bytes": 1917824
+          },
+          {
+            "rss_bytes": 5308416,
+            "peak_footprint_bytes": 1901376
+          },
+          {
+            "rss_bytes": 5308416,
+            "peak_footprint_bytes": 1934272
+          },
+          {
+            "rss_bytes": 5537792,
+            "peak_footprint_bytes": 2163648
+          },
+          {
+            "rss_bytes": 5734400,
+            "peak_footprint_bytes": 2409600
+          },
+          {
+            "rss_bytes": 5308416,
+            "peak_footprint_bytes": 1917824
+          },
+          {
+            "rss_bytes": 5488640,
+            "peak_footprint_bytes": 2130944
+          },
+          {
+            "rss_bytes": 5537792,
+            "peak_footprint_bytes": 2196544
+          }
+        ]
+      },
+      "equal_output_sha256": "33314a02c71112f50764da9547c2516cde5997b57880aa5ad8385a3e45540c37"
+    },
+    "catalog": {
+      "median": {
+        "baseline": {
+          "rss_bytes": 276398080,
+          "peak_footprint_bytes": 189531456
+        },
+        "mapped": {
+          "rss_bytes": 1474560,
+          "peak_footprint_bytes": 918144
+        }
+      },
+      "samples": {
+        "baseline": [
+          {
+            "rss_bytes": 276348928,
+            "peak_footprint_bytes": 189531456
+          },
+          {
+            "rss_bytes": 276398080,
+            "peak_footprint_bytes": 189449408
+          },
+          {
+            "rss_bytes": 276430848,
+            "peak_footprint_bytes": 189515072
+          },
+          {
+            "rss_bytes": 276381696,
+            "peak_footprint_bytes": 189564224
+          },
+          {
+            "rss_bytes": 276447232,
+            "peak_footprint_bytes": 189580672
+          },
+          {
+            "rss_bytes": 276496384,
+            "peak_footprint_bytes": 189515008
+          },
+          {
+            "rss_bytes": 276447232,
+            "peak_footprint_bytes": 189547776
+          },
+          {
+            "rss_bytes": 276398080,
+            "peak_footprint_bytes": 189547840
+          },
+          {
+            "rss_bytes": 276250624,
+            "peak_footprint_bytes": 189433152
+          }
+        ],
+        "mapped": [
+          {
+            "rss_bytes": 1474560,
+            "peak_footprint_bytes": 918144
+          },
+          {
+            "rss_bytes": 1507328,
+            "peak_footprint_bytes": 950912
+          },
+          {
+            "rss_bytes": 1474560,
+            "peak_footprint_bytes": 934592
+          },
+          {
+            "rss_bytes": 1474560,
+            "peak_footprint_bytes": 918144
+          },
+          {
+            "rss_bytes": 1474560,
+            "peak_footprint_bytes": 918144
+          },
+          {
+            "rss_bytes": 1474560,
+            "peak_footprint_bytes": 934592
+          },
+          {
+            "rss_bytes": 1474560,
+            "peak_footprint_bytes": 918144
+          },
+          {
+            "rss_bytes": 1507328,
+            "peak_footprint_bytes": 950912
+          },
+          {
+            "rss_bytes": 1474560,
+            "peak_footprint_bytes": 918144
+          }
+        ]
+      },
+      "equal_output_sha256": "55380321961839d47091dbd69a81351483c5bb9dee1d34651a8151e074b85491"
+    }
+  }
+}

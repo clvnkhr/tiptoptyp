@@ -6,7 +6,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet, VecDeque},
-    fs,
+    fs, io,
     path::{Path, PathBuf},
     sync::OnceLock,
     time::SystemTime,
@@ -16,6 +16,66 @@ use skrifa::{MetadataProvider, Tag, string::StringId};
 
 type FontRecord = (String, FontOrigin, FontFace);
 static SYSTEM_FONT_RECORDS: OnceLock<Vec<FontRecord>> = OnceLock::new();
+
+/// Keep large immutable system fonts file-backed. Fonts on all other paths
+/// use an owned snapshot, so a font replaced during discovery remains safe.
+#[derive(Debug)]
+pub(crate) enum FontBytes {
+    Owned(Vec<u8>),
+    #[cfg(target_os = "macos")]
+    Mapped(memmap2::Mmap),
+}
+
+impl FontBytes {
+    pub(crate) fn read(path: &Path) -> io::Result<Self> {
+        #[cfg(target_os = "macos")]
+        if let Some(bytes) = map_macos_system_font(path) {
+            return Ok(Self::Mapped(bytes));
+        }
+        fs::read(path).map(Self::Owned)
+    }
+}
+
+impl std::ops::Deref for FontBytes {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        match self {
+            Self::Owned(bytes) => bytes,
+            #[cfg(target_os = "macos")]
+            Self::Mapped(bytes) => bytes,
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn map_macos_system_font(path: &Path) -> Option<memmap2::Mmap> {
+    use nix::libc;
+    use std::{mem::MaybeUninit, os::fd::AsRawFd, path::Component};
+
+    let suffix = path.strip_prefix("/System/Library/Fonts").ok()?;
+    if suffix
+        .components()
+        .any(|part| !matches!(part, Component::Normal(_)))
+    {
+        return None;
+    }
+    let file = fs::File::open(path).ok()?;
+    let mut info = MaybeUninit::<libc::statfs>::uninit();
+    // SAFETY: The descriptor stays open here and fstatfs initializes the
+    // correctly sized output on success. Only fonts in the macOS sealed
+    // System tree are eligible. Check the opened file's mount too, so a
+    // redirected path or a writable System volume uses a copied snapshot.
+    #[allow(unsafe_code)]
+    unsafe {
+        if libc::fstatfs(file.as_raw_fd(), info.as_mut_ptr()) != 0
+            || info.assume_init().f_flags & libc::MNT_RDONLY as u32 == 0
+        {
+            return None;
+        }
+        memmap2::MmapOptions::new().map(&file).ok()
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum FontOrigin {
@@ -333,7 +393,7 @@ fn font_file_fingerprints(files: &[PathBuf]) -> Vec<FontFileFingerprint> {
 }
 
 fn append_font_file(records: &mut Vec<FontRecord>, path: &Path, origin: FontOrigin) {
-    let Ok(bytes) = fs::read(path) else {
+    let Ok(bytes) = FontBytes::read(path) else {
         return;
     };
     let weight_tag = Tag::new(b"wght");
@@ -468,6 +528,26 @@ pub(crate) fn ignored_workspace_directory(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_catalog_reads_system_metadata_from_a_mapping_and_user_fonts_from_a_snapshot() {
+        let directory = tempfile::tempdir().unwrap();
+        let selected = directory.path().join("selected.otf");
+        fs::write(&selected, b"writable font fixture").unwrap();
+        let snapshot = FontBytes::read(&selected).unwrap();
+        assert!(matches!(snapshot, FontBytes::Owned(_)));
+        fs::write(&selected, b"replacement").unwrap();
+        assert_eq!(&*snapshot, b"writable font fixture");
+
+        let path = Path::new("/System/Library/Fonts/Apple Color Emoji.ttc");
+        if let Ok(bytes) = FontBytes::read(path) {
+            assert!(matches!(bytes, FontBytes::Mapped(_)));
+            let mut records = Vec::new();
+            append_font_file(&mut records, path, FontOrigin::System);
+            assert!(records.iter().any(|(_, _, face)| face.path == path));
+        }
+    }
 
     #[test]
     fn terminal_symbols_prefer_available_symbol_faces_then_mono_nerd_fonts() {
