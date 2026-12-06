@@ -33,7 +33,7 @@ independently of editing and preview compilation. The
 [app memory measurement receipt](performance-results/app-memory-2026-12-06.json)
 records the binaries, fixture hashes, individual samples and recheck results.
 
-## Retained source and preview memory (6 December 2026)
+## Source history and TeX staging (6 December 2026)
 
 The source editor keeps its branching history in the document. Its egui
 widget retains at most one settled undo snapshot. In three paired Apple
@@ -41,8 +41,6 @@ Silicon runs of the egui 0.36.2 Undoer, 60 settled edits to a 1.05 MiB source
 buffer reduced median peak process footprint from 68.9 MiB to 5.0 MiB.
 The standalone probe measures the widget's duplicate history.
 
-PDFium releases its native document after ten seconds without raster or
-search work, retaining the PDF bytes, page geometry and visible textures.
 Undo checkpoints stream into bounded compressed archives. One private
 BibLaTeX package snapshot per open TeX document lets successive compiles
 reuse about 2 MiB of package files in the tested TeX Live installation.

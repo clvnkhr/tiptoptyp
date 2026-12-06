@@ -161,7 +161,10 @@ pub(crate) fn load(
     }
     let archive = match regular_file(&private.join(name(&path, true))) {
         Ok(file) => {
-            let mut decoder = zstd::stream::read::Decoder::new(file).ok()?;
+            if file.metadata().ok()?.len() > MAX_ARCHIVE {
+                return None;
+            }
+            let mut decoder = zstd::stream::read::Decoder::new(file.take(MAX_ARCHIVE)).ok()?;
             decoder.window_log_max(WINDOW_LOG).ok()?;
             decode(decoder)?
         }
