@@ -5,6 +5,7 @@ use pdfium_render::prelude::*;
 use std::{
     collections::BTreeSet,
     ffi::OsStr,
+    io::Cursor,
     path::{Path, PathBuf},
     sync::{
         Arc, Condvar, Mutex, OnceLock,
@@ -103,6 +104,14 @@ fn engine() -> Result<&'static Pdfium, String> {
         })
         .as_ref()
         .map_err(Clone::clone)
+}
+
+fn load_shared_document(bytes: Arc<[u8]>) -> Result<PdfDocument<'static>, String> {
+    // Pdfium owns this reader until it closes the document. The app and the
+    // renderer therefore share the existing immutable file allocation.
+    engine()?
+        .load_pdf_from_reader(Cursor::new(bytes), None)
+        .map_err(|error| error.to_string())
 }
 
 /// Runs on the existing asset worker. Uses the same process-wide PDFium engine
@@ -519,12 +528,15 @@ impl Worker {
                         return Err("PDF exceeds the 256 MiB preview limit".into());
                     }
                     let changed = retained.as_ref().is_none_or(|(bytes, _, _)| {
-                        !Arc::ptr_eq(bytes, &request.bytes) && **bytes != *request.bytes
+                        // The owning view assigns a new revision only when its
+                        // PDF bytes change. Reusing the revision also covers a
+                        // byte-identical rebuild with a different allocation.
+                        retained_revision != request.key.revision
+                            && !Arc::ptr_eq(bytes, &request.bytes)
+                            && **bytes != *request.bytes
                     });
                     if changed {
-                        let doc = engine()?
-                            .load_pdf_from_byte_vec(request.bytes.to_vec(), None)
-                            .map_err(|e| e.to_string())?;
+                        let doc = load_shared_document(request.bytes.clone())?;
                         let count = doc.pages().len() as usize;
                         if count == 0 || count > MAX_PAGES {
                             return Err("PDF must have 1–10,000 pages".into());
@@ -564,7 +576,6 @@ impl Worker {
                             Arc::new(Catalog { sizes, outline }),
                         ));
                     }
-                    retained.as_mut().unwrap().0 = request.bytes.clone();
                     retained_revision = request.key.revision;
                     if changed {
                         search_cache = None;
@@ -901,6 +912,21 @@ mod tests {
                 ..key.clone()
             }
         );
+    }
+
+    #[test]
+    #[ignore = "requires cargo run --manifest-path xtask/Cargo.toml -- fetch-pdfium"]
+    fn native_pdfium_document_keeps_the_original_file_buffer_until_close() {
+        let source: Arc<[u8]> = crate::pdf::test_pdf().into();
+        let ownership = Arc::downgrade(&source);
+        let document = load_shared_document(source.clone()).unwrap();
+        drop(source);
+        assert_eq!(ownership.strong_count(), 1);
+        let page = document.pages().get(0).unwrap();
+        assert_eq!(page.width().value, 200.0);
+        drop(page);
+        drop(document);
+        assert!(ownership.upgrade().is_none());
     }
 
     #[test]

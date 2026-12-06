@@ -1,0 +1,304 @@
+{
+  "date": "2026-12-06",
+  "pdfium_file_bytes": {
+    "scope": "Standalone PDFium component at settled open; identical optimized binary, library, files and request. Excludes PDF raster, GPU, startup, editor and helpers.",
+    "environment": {
+      "platform": "14.6.1",
+      "architecture": "arm64",
+      "wrapper": "pdfium-render 0.9.5; Chromium 7881",
+      "profile": "release, Rust 1.98.1",
+      "warmups_per_mode": 1,
+      "pairs": 5,
+      "viewport_theme": "not applicable to standalone open; no native UI created",
+      "raw_footprint_precision": "vmmap prints rounded MiB (K/M/G units)"
+    },
+    "binary_sha256": "8709bec90c8b2cdc417fc609dd65b83a18943d2804e3f8121c17a218392c1cbb",
+    "library_sha256": "1bc45b15466b34cef96641ce25c77a876e70010c6b114f909dda2f5325fc5bd7",
+    "results": [
+      {
+        "fixture": "one-page small figure",
+        "figure_pixels": [
+          100,
+          100
+        ],
+        "pdf_bytes": 30667,
+        "fixture_sha256": "cbdfa363d5a3b1876d43281e61687205d35afffe003dd7b8f1d22c5794cb9155",
+        "warmups": {
+          "duplicate": {
+            "rss_kib": 10112,
+            "physical_footprint_mib": 2.0009765625,
+            "open_and_first_page_us": 431,
+            "arc_strong_owners": 1
+          },
+          "shared": {
+            "rss_kib": 10256,
+            "physical_footprint_mib": 2.1416015625,
+            "open_and_first_page_us": 88,
+            "arc_strong_owners": 2
+          }
+        },
+        "samples": {
+          "duplicate": [
+            {
+              "rss_kib": 10112,
+              "physical_footprint_mib": 2.0166015625,
+              "open_and_first_page_us": 94,
+              "arc_strong_owners": 1
+            },
+            {
+              "rss_kib": 10192,
+              "physical_footprint_mib": 2.0791015625,
+              "open_and_first_page_us": 89,
+              "arc_strong_owners": 1
+            },
+            {
+              "rss_kib": 10048,
+              "physical_footprint_mib": 1.9384765625,
+              "open_and_first_page_us": 90,
+              "arc_strong_owners": 1
+            },
+            {
+              "rss_kib": 10144,
+              "physical_footprint_mib": 2.0322265625,
+              "open_and_first_page_us": 95,
+              "arc_strong_owners": 1
+            },
+            {
+              "rss_kib": 10096,
+              "physical_footprint_mib": 1.9853515625,
+              "open_and_first_page_us": 102,
+              "arc_strong_owners": 1
+            }
+          ],
+          "shared": [
+            {
+              "rss_kib": 10224,
+              "physical_footprint_mib": 2.1103515625,
+              "open_and_first_page_us": 138,
+              "arc_strong_owners": 2
+            },
+            {
+              "rss_kib": 10384,
+              "physical_footprint_mib": 2.2822265625,
+              "open_and_first_page_us": 95,
+              "arc_strong_owners": 2
+            },
+            {
+              "rss_kib": 10144,
+              "physical_footprint_mib": 2.0322265625,
+              "open_and_first_page_us": 89,
+              "arc_strong_owners": 2
+            },
+            {
+              "rss_kib": 10128,
+              "physical_footprint_mib": 2.0322265625,
+              "open_and_first_page_us": 90,
+              "arc_strong_owners": 2
+            },
+            {
+              "rss_kib": 10048,
+              "physical_footprint_mib": 1.9228515625,
+              "open_and_first_page_us": 80,
+              "arc_strong_owners": 2
+            }
+          ]
+        },
+        "medians": {
+          "duplicate": {
+            "rss_kib": 10112,
+            "physical_footprint_mib": 2.0166015625,
+            "open_and_first_page_us": 94
+          },
+          "shared": {
+            "rss_kib": 10144,
+            "physical_footprint_mib": 2.0322265625,
+            "open_and_first_page_us": 90
+          }
+        }
+      },
+      {
+        "fixture": "one-page uncompressed large figure",
+        "figure_pixels": [
+          3840,
+          3072
+        ],
+        "pdf_bytes": 35390115,
+        "fixture_sha256": "f9ff9ce1cef4ca813d51e9d6bce1ab1044dd531f7ec2ed8a1c93950982f4ec27",
+        "warmups": {
+          "duplicate": {
+            "rss_kib": 113808,
+            "physical_footprint_mib": 69.6,
+            "open_and_first_page_us": 6805,
+            "arc_strong_owners": 1
+          },
+          "shared": {
+            "rss_kib": 79200,
+            "physical_footprint_mib": 35.8,
+            "open_and_first_page_us": 3229,
+            "arc_strong_owners": 2
+          }
+        },
+        "samples": {
+          "duplicate": [
+            {
+              "rss_kib": 113840,
+              "physical_footprint_mib": 69.6,
+              "open_and_first_page_us": 6621,
+              "arc_strong_owners": 1
+            },
+            {
+              "rss_kib": 113824,
+              "physical_footprint_mib": 69.6,
+              "open_and_first_page_us": 6766,
+              "arc_strong_owners": 1
+            },
+            {
+              "rss_kib": 113808,
+              "physical_footprint_mib": 69.6,
+              "open_and_first_page_us": 6443,
+              "arc_strong_owners": 1
+            },
+            {
+              "rss_kib": 113840,
+              "physical_footprint_mib": 69.6,
+              "open_and_first_page_us": 6235,
+              "arc_strong_owners": 1
+            },
+            {
+              "rss_kib": 113744,
+              "physical_footprint_mib": 69.5,
+              "open_and_first_page_us": 6722,
+              "arc_strong_owners": 1
+            }
+          ],
+          "shared": [
+            {
+              "rss_kib": 79248,
+              "physical_footprint_mib": 35.8,
+              "open_and_first_page_us": 3047,
+              "arc_strong_owners": 2
+            },
+            {
+              "rss_kib": 79280,
+              "physical_footprint_mib": 35.8,
+              "open_and_first_page_us": 4343,
+              "arc_strong_owners": 2
+            },
+            {
+              "rss_kib": 79200,
+              "physical_footprint_mib": 35.7,
+              "open_and_first_page_us": 3256,
+              "arc_strong_owners": 2
+            },
+            {
+              "rss_kib": 79200,
+              "physical_footprint_mib": 35.8,
+              "open_and_first_page_us": 3532,
+              "arc_strong_owners": 2
+            },
+            {
+              "rss_kib": 79312,
+              "physical_footprint_mib": 35.9,
+              "open_and_first_page_us": 3538,
+              "arc_strong_owners": 2
+            }
+          ]
+        },
+        "medians": {
+          "duplicate": {
+            "rss_kib": 113824,
+            "physical_footprint_mib": 69.6,
+            "open_and_first_page_us": 6621
+          },
+          "shared": {
+            "rss_kib": 79248,
+            "physical_footprint_mib": 35.8,
+            "open_and_first_page_us": 3532
+          }
+        }
+      }
+    ]
+  },
+  "webkit_snapshot_mirror": {
+    "scope": "Isolated offscreen AppKit/WebKit component; identical views and SVG payload; close the auxiliary view after 10 seconds or retain it unchanged. Excludes editor, Tinymist, normal view presentation and other helpers.",
+    "fixture": "640 x 420 main view; 1280 x 1260 buffered SVG with 15,000 rects; after load shrink and blank the auxiliary view to 1 x 1",
+    "platform": "14.6.1",
+    "arch": "arm64",
+    "sample_timing": "Initial immediately after park; settled 13 s after park, 3 s after optional retirement",
+    "samples": [
+      {
+        "mode": "keep",
+        "settled_physical_footprint_mib": {
+          "app": 17.9,
+          "primary": 9.8,
+          "mirror": 10.7
+        },
+        "initial_physical_footprint_mib": {
+          "app": 18.8,
+          "primary": 10.1,
+          "mirror": 38.9
+        }
+      },
+      {
+        "mode": "retire",
+        "settled_physical_footprint_mib": {
+          "app": 18.4,
+          "primary": 9.673828125,
+          "mirror": 0
+        },
+        "initial_physical_footprint_mib": {
+          "app": 24.0,
+          "primary": 10.1,
+          "mirror": 39.2
+        }
+      },
+      {
+        "mode": "retire",
+        "settled_physical_footprint_mib": {
+          "app": 17.9,
+          "primary": 9.8,
+          "mirror": 0
+        },
+        "initial_physical_footprint_mib": {
+          "app": 23.3,
+          "primary": 10.1,
+          "mirror": 39.1
+        }
+      },
+      {
+        "mode": "keep",
+        "settled_physical_footprint_mib": {
+          "app": 19.7,
+          "primary": 10.1,
+          "mirror": 10.9
+        },
+        "initial_physical_footprint_mib": {
+          "app": 21.5,
+          "primary": 10.4,
+          "mirror": 39.4
+        }
+      }
+    ],
+    "medians": {
+      "keep": {
+        "app": 18.799999999999997,
+        "primary": 9.95,
+        "mirror": 10.8
+      },
+      "retire": {
+        "app": 18.15,
+        "primary": 9.7369140625,
+        "mirror": 0.0
+      }
+    },
+    "binary_sha256": "e2940f7956b04bd4ab0d924a97d58b3f6e2768bb9dc459518ee4759120e32077",
+    "profile": "Apple Clang -O2 with Objective-C ARC, macOS AppKit and WebKit",
+    "sample_order": [
+      "keep",
+      "retire",
+      "retire",
+      "keep"
+    ],
+    "footprint_method": "vmmap -summary by the exact WebContent PID exposed by the view in the test executable; exited helpers count as zero. Process-level sums can include shared pages."
+  }
+}

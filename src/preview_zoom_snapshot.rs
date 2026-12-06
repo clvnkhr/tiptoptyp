@@ -44,6 +44,7 @@ const MAX_PIXELS: f64 = 4_000_000.0;
 static NEXT_OWNER: AtomicU64 = AtomicU64::new(1);
 const ZOOM_QUIET: Duration = Duration::from_millis(120);
 const LOST_PINCH_END: Duration = Duration::from_secs(1);
+const MIRROR_IDLE_LIFETIME: Duration = Duration::from_secs(10);
 
 // Trackpads send zero-delta scroll phase boundaries around gestures. They do
 // not move content and must not discard a snapshot prepared before the pinch.
@@ -848,14 +849,24 @@ impl CaptureWork {
 #[derive(Default)]
 enum MirrorNavigation {
     #[default]
-    Parked,
+    Vacant,
+    Parked(MirrorExpiry),
     Loading(Retained<WKNavigation>),
     Ready(Retained<WKNavigation>),
 }
+
+struct MirrorExpiry(Retained<NSTimer>);
+
+impl Drop for MirrorExpiry {
+    fn drop(&mut self) {
+        self.0.invalidate();
+    }
+}
+
 impl MirrorNavigation {
     fn active(&self) -> Option<&WKNavigation> {
         match self {
-            Self::Parked => None,
+            Self::Vacant | Self::Parked(_) => None,
             Self::Loading(navigation) | Self::Ready(navigation) => Some(navigation),
         }
     }
@@ -877,10 +888,14 @@ impl MirrorNavigation {
     fn is_ready(&self) -> bool {
         matches!(self, Self::Ready(_))
     }
+    fn owns_expiry(&self, timer: NonNull<NSTimer>) -> bool {
+        matches!(self, Self::Parked(expiry) if NonNull::from(&*expiry.0) == timer)
+    }
     #[cfg(any(feature = "desktop-ui-tests", feature = "native-ui-tests"))]
     fn phase(&self) -> &'static str {
         match self {
-            Self::Parked => "parked",
+            Self::Vacant => "vacant",
+            Self::Parked(_) => "parked",
             Self::Loading(_) => "loading",
             Self::Ready(_) => "ready",
         }
@@ -943,7 +958,7 @@ impl SnapshotNavigation {
 }
 struct Mirror {
     web: Retained<WKWebView>,
-    _navigation: Retained<SnapshotNavigation>,
+    delegate: Retained<SnapshotNavigation>,
     navigation: MirrorNavigation,
 }
 impl Mirror {
@@ -972,8 +987,8 @@ impl Mirror {
             parent.addSubview(&web);
             let mut mirror = Self {
                 web,
-                _navigation: navigation,
-                navigation: MirrorNavigation::Parked,
+                delegate: navigation,
+                navigation: MirrorNavigation::Vacant,
             };
             mirror.load(size, html).then_some(mirror)
         }
@@ -983,8 +998,22 @@ impl Mirror {
     }
     fn park(&mut self) {
         // The admitted CGImage owns its pixels independently of WebKit. Drop
-        // the copied SVG DOM and its large backing surface between captures.
-        self.navigation = MirrorNavigation::Parked;
+        // the copied SVG DOM and its large backing surface between captures,
+        // then release the auxiliary WebKit view if captures have stopped.
+        self.navigation = MirrorNavigation::Vacant;
+        let owner = self.delegate.ivars().clone();
+        let expire = RcBlock::new(move |timer: NonNull<NSTimer>| {
+            if let Some(owner) = owner.upgrade() {
+                let mut native = owner.borrow_mut();
+                if native
+                    .mirror
+                    .as_ref()
+                    .is_some_and(|mirror| mirror.navigation.owns_expiry(timer))
+                {
+                    native.mirror = None;
+                }
+            }
+        });
         unsafe {
             self.web.stopLoading();
             self.web
@@ -993,18 +1022,25 @@ impl Mirror {
                 NSPoint::new(-100_000.0, 0.0),
                 NSSize::new(1.0, 1.0),
             ));
+            let timer = NSTimer::timerWithTimeInterval_repeats_block(
+                MIRROR_IDLE_LIFETIME.as_secs_f64(),
+                false,
+                &expire,
+            );
+            NSRunLoop::mainRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes);
+            self.navigation = MirrorNavigation::Parked(MirrorExpiry(timer));
         }
     }
     fn load(&mut self, size: NSSize, html: &str) -> bool {
-        self.navigation = MirrorNavigation::Parked;
+        self.navigation = MirrorNavigation::Vacant;
         unsafe {
             self.web
                 .setFrame(NSRect::new(NSPoint::new(-100_000.0, 0.0), size));
             self.navigation = self
                 .web
                 .loadHTMLString_baseURL(&NSString::from_str(html), None)
-                .map_or(MirrorNavigation::Parked, MirrorNavigation::Loading);
-            !matches!(self.navigation, MirrorNavigation::Parked)
+                .map_or(MirrorNavigation::Vacant, MirrorNavigation::Loading);
+            !matches!(self.navigation, MirrorNavigation::Vacant)
         }
     }
 }
@@ -2273,6 +2309,7 @@ impl CaptureState {
             let html = buffer["html"].as_str().unwrap();
             if let Some(mirror) = native.mirror.as_mut() {
                 if !mirror.load(size, html) {
+                    native.mirror = None;
                     native.capture = CaptureWork::Idle;
                     drop(native);
                     Self::resolve_failure(&web, token);
@@ -2662,6 +2699,25 @@ impl CaptureState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parked_mirror_expiry_is_exact_and_cancels_when_the_mirror_leaves_idle() {
+        let make_timer = || {
+            // Neither timer is registered with a run loop in this test.
+            let callback = RcBlock::new(|_: NonNull<NSTimer>| {});
+            unsafe { NSTimer::timerWithTimeInterval_repeats_block(10.0, false, &callback) }
+        };
+        let timer = make_timer();
+        let other = make_timer();
+        let parked = MirrorNavigation::Parked(MirrorExpiry(timer.clone()));
+        assert!(parked.owns_expiry(NonNull::from(&*timer)));
+        assert!(!parked.owns_expiry(NonNull::from(&*other)));
+        drop(parked);
+        assert!(!timer.isValid());
+        assert!(other.isValid());
+        assert!(!MirrorNavigation::Vacant.owns_expiry(NonNull::from(&*timer)));
+        other.invalidate();
+    }
     fn capture_fixture(token: &str, revision: u64) -> Capture {
         let size = NSSize::new(640.0, 420.0);
         Capture {

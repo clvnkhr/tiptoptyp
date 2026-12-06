@@ -606,6 +606,21 @@ rejects the profiling directory instead of silently producing no data.
 An existing `app-state/` directory is also rejected, so earlier preferences
 cannot leak into a new profiling session.
 
+## Preview memory while editing (6 December 2026)
+
+PDFium now opens the existing immutable PDF bytes through an owned reader.
+On Apple Silicon macOS 14.6.1, five paired optimized component runs with the
+same 33.8 MiB illustrated PDF reduced settled physical footprint from 69.6 MiB
+to 35.8 MiB and median open plus first-page access from 6.62 ms to 3.53 ms.
+A 30 KiB PDF showed no material footprint change. This isolates document open
+and excludes raster, presentation, startup and the rest of the app.
+
+The offscreen WebKit view for buffered zoom releases its process after ten
+seconds without another capture. The sharp preview and admitted zoom pixels
+remain usable. Matched offscreen tests kept an otherwise idle mirror process at
+10.8 MiB median after parking. The retired mirror exited within the three-second
+settling window in both runs. See the [component measurements](performance-results/preview-residency-2026-12-06.json).
+
 ## Fold and Git decoration repaints (3 December 2026)
 
 Fold controls use the resident caret index to find visible headers and
