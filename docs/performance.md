@@ -1,5 +1,34 @@
 # Performance workflow
 
+## Application memory footprint (6 December 2026)
+
+The bundled grammar service releases Java after a check and its suggestions
+have been quiet for 20 seconds. The editor keeps the diagnostics and their
+actions. The next changed snapshot starts a new server in the same workspace.
+An open document with a recent check keeps its warm server. The compact heap
+can fall back once if a larger document exhausts it. Custom Java options and
+custom launchers retain their own settings.
+
+| One-window workload | Before | After | Reduction |
+| --- | ---: | ---: | ---: |
+| Plain-text editor | 286.3 MiB | 186.0 MiB | 35% |
+| LaTeX with grammar warm, PDFium preview | 1,572.8 MiB | 907.0 MiB | 42% |
+| Typst with grammar warm, interactive partial preview | 1,521.2 MiB | 885.8 MiB | 42% |
+| LaTeX after a 25-second pause | 1,572.7 MiB | 224.4 MiB | 86% |
+| Typst after a 25-second pause | 1,519.7 MiB | 216.8 MiB | 86% |
+
+These are matched medians of five physical footprint readings on Apple M2
+Max macOS 14.6.1, using the same optimized development profile, 1400 × 883 pt
+viewport, theme, renderer and bundled tools. Totals sum the editor and its
+descendant processes. Shared system services, including WebKit XPC helpers,
+are outside the total. Warm samples start five seconds after the preview and
+initial grammar result are ready. The first saved change after retirement took
+7.3 seconds in LaTeX and 9.7 in Typst to become current in grammar, versus
+about 1.1 seconds with the previous retained JVM. The grammar check runs
+independently of editing and preview compilation. The
+[app memory measurement receipt](performance-results/app-memory-2026-12-06.json)
+records the binaries, fixture hashes, individual samples and recheck results.
+
 ## Idle document caret (5 December 2026)
 
 A focused egui 0.36.2 text field received one insertion, then no input. A

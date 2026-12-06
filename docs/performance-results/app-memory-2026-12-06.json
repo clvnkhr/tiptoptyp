@@ -1,0 +1,635 @@
+{
+  "date": "2026-12-06",
+  "hardware": "Apple M2 Max, 32 GiB",
+  "rustc": "1.98.1",
+  "profile": "Both binaries used the optimized development profile (opt-level 1, CARGO_PROFILE_DEV_DEBUG=0) and the desktop-ui-tests feature.",
+  "workload": "Independent private app sessions with default writing and preview settings, Catppuccin Latte and one 1400 by 883 pt window. A short plaintext note, a 64-paragraph LaTeX article with PDFium, and the same prose in Typst with the Tinymist partial preview.",
+  "metric": "Median physical footprint from five macOS footprint samples, summed over the editor and the descendants it owned at each sample. Shared operating-system services including launchd-owned WebKit helpers are outside this total.",
+  "comparison": "The first sampling window begins five seconds after the preview and grammar are current. The idle sampling window starts at 25 seconds. The optional file change then checks that the real application reloads the saved fixture and produces a current result again without opening another window.",
+  "resource_setup": "Both fixtures used the same already-present signed app resources, with independent empty settings stores and no keyboard or mouse injection.",
+  "sampler_sha256": "edfc5f3169cde52de56e2b9a7e6ed93117926f53bef0a22e9c6df750978a8984",
+  "local_receipt": ".tiptoptyp/profiles/memory-footprint.Rl3deC",
+  "reduction": {
+    "txt": {
+      "warm_percent_reduction": 35.02
+    },
+    "tex": {
+      "warm_percent_reduction": 42.33,
+      "quiet_percent_reduction": 85.73
+    },
+    "typ": {
+      "warm_percent_reduction": 41.77,
+      "quiet_percent_reduction": 85.73
+    }
+  },
+  "before": {
+    "version": "tiptoptyp Dev 0.1.0 (2361caa5864e.1796480600)",
+    "binary_sha256": "321447a2652d73cf182c026f37bc28077dbbcc77556f6796b795846e1c3fdb86",
+    "os": "14.6.1",
+    "machine": "Mac14,5",
+    "metric": "macOS physical footprint in bytes, summed across editor and its descendant processes",
+    "warmup_seconds": 5,
+    "quiet_at_seconds": 25,
+    "sample_interval_seconds": 1,
+    "lanes": {
+      "txt": {
+        "fixture_sha256": "834d6c3e1258dbfbc9c562616d69a167a4affb7bf740cd877e6177aa9e43a296",
+        "fixture_bytes": 61,
+        "ready_seconds": 2.729320500046015,
+        "native_size_points": [
+          1400.0,
+          883.0
+        ],
+        "theme": "Catppuccin Latte",
+        "preview_backend": "PDFium",
+        "grammar_count": 0,
+        "grammar_rules": [],
+        "median_total_bytes": 300158784,
+        "samples": [
+          {
+            "by_process_bytes": {
+              "editor": 300158784
+            },
+            "total_bytes": 300158784
+          },
+          {
+            "by_process_bytes": {
+              "editor": 300158784
+            },
+            "total_bytes": 300158784
+          },
+          {
+            "by_process_bytes": {
+              "editor": 300158784
+            },
+            "total_bytes": 300158784
+          },
+          {
+            "by_process_bytes": {
+              "editor": 300158784
+            },
+            "total_bytes": 300158784
+          },
+          {
+            "by_process_bytes": {
+              "editor": 300158784
+            },
+            "total_bytes": 300158784
+          }
+        ],
+        "quiet_samples": [],
+        "quiet_median_total_bytes": null,
+        "after_external_edit": null
+      },
+      "tex": {
+        "fixture_sha256": "f0d886fb4ef9cc43512517dc62126b077236782916cec2bc9e1cb071f39f17b9",
+        "fixture_bytes": 14671,
+        "ready_seconds": 10.776168458163738,
+        "native_size_points": [
+          1400.0,
+          883.0
+        ],
+        "theme": "Catppuccin Latte",
+        "preview_backend": "PDFium",
+        "grammar_count": 0,
+        "grammar_rules": [],
+        "median_total_bytes": 1649242112,
+        "samples": [
+          {
+            "by_process_bytes": {
+              "java": 1299174528,
+              "editor": 334090112,
+              "texlab": 12060544,
+              "badness": 3982464
+            },
+            "total_bytes": 1649307648
+          },
+          {
+            "by_process_bytes": {
+              "java": 1299174528,
+              "editor": 334024576,
+              "texlab": 12060544,
+              "badness": 3982464
+            },
+            "total_bytes": 1649242112
+          },
+          {
+            "by_process_bytes": {
+              "java": 1299174528,
+              "editor": 334024576,
+              "texlab": 12060544,
+              "badness": 3982464
+            },
+            "total_bytes": 1649242112
+          },
+          {
+            "by_process_bytes": {
+              "java": 1299174528,
+              "editor": 334024576,
+              "texlab": 12060544,
+              "badness": 3982464
+            },
+            "total_bytes": 1649242112
+          },
+          {
+            "by_process_bytes": {
+              "java": 1299174528,
+              "editor": 334024576,
+              "texlab": 12060544,
+              "badness": 3982464
+            },
+            "total_bytes": 1649242112
+          }
+        ],
+        "quiet_samples": [
+          {
+            "by_process_bytes": {
+              "java": 1299174528,
+              "editor": 333909888,
+              "texlab": 12060544,
+              "badness": 3982464
+            },
+            "total_bytes": 1649127424
+          },
+          {
+            "by_process_bytes": {
+              "java": 1299174528,
+              "editor": 333877120,
+              "texlab": 12060544,
+              "badness": 3982464
+            },
+            "total_bytes": 1649094656
+          },
+          {
+            "by_process_bytes": {
+              "java": 1299174528,
+              "editor": 333877120,
+              "texlab": 12060544,
+              "badness": 3982464
+            },
+            "total_bytes": 1649094656
+          },
+          {
+            "by_process_bytes": {
+              "java": 1299174528,
+              "editor": 333877120,
+              "texlab": 12060544,
+              "badness": 3982464
+            },
+            "total_bytes": 1649094656
+          },
+          {
+            "by_process_bytes": {
+              "java": 1299174528,
+              "editor": 333877120,
+              "texlab": 12060544,
+              "badness": 3982464
+            },
+            "total_bytes": 1649094656
+          }
+        ],
+        "quiet_median_total_bytes": 1649094656,
+        "after_external_edit": {
+          "ready_seconds": 1.0672994158230722,
+          "fixture_sha256": "52e72f7e49456d6ca0d86db75cc30b2c08a5eaae14c5aaebf9a86332dc359410",
+          "grammar_count": 0,
+          "grammar_rules": [],
+          "sample": {
+            "by_process_bytes": {
+              "java": 1307923584,
+              "editor": 339005248,
+              "texlab": 12044160,
+              "badness": 4621568
+            },
+            "total_bytes": 1663594560
+          }
+        }
+      },
+      "typ": {
+        "fixture_sha256": "f8972cfd629de18c3670331b2963653ff5017bf9db362dafc64d0497482240ae",
+        "fixture_bytes": 14487,
+        "ready_seconds": 14.630606582853943,
+        "native_size_points": [
+          1400.0,
+          883.0
+        ],
+        "theme": "Catppuccin Latte",
+        "preview_backend": "Tinymist partial",
+        "grammar_count": 0,
+        "grammar_rules": [],
+        "median_total_bytes": 1595043776,
+        "samples": [
+          {
+            "by_process_bytes": {
+              "java": 1240028416,
+              "editor": 325964224,
+              "tinymist": 29083904
+            },
+            "total_bytes": 1595076544
+          },
+          {
+            "by_process_bytes": {
+              "java": 1240028416,
+              "editor": 325915072,
+              "tinymist": 29083904
+            },
+            "total_bytes": 1595027392
+          },
+          {
+            "by_process_bytes": {
+              "java": 1240028416,
+              "editor": 325915072,
+              "tinymist": 29083904
+            },
+            "total_bytes": 1595027392
+          },
+          {
+            "by_process_bytes": {
+              "java": 1240028416,
+              "editor": 325931456,
+              "tinymist": 29083904
+            },
+            "total_bytes": 1595043776
+          },
+          {
+            "by_process_bytes": {
+              "java": 1240028416,
+              "editor": 325931456,
+              "tinymist": 29083904
+            },
+            "total_bytes": 1595043776
+          }
+        ],
+        "quiet_samples": [
+          {
+            "by_process_bytes": {
+              "java": 1240028416,
+              "editor": 324424128,
+              "tinymist": 29100288
+            },
+            "total_bytes": 1593552832
+          },
+          {
+            "by_process_bytes": {
+              "java": 1240028416,
+              "editor": 324424128,
+              "tinymist": 29100288
+            },
+            "total_bytes": 1593552832
+          },
+          {
+            "by_process_bytes": {
+              "java": 1240028416,
+              "editor": 324424128,
+              "tinymist": 29100288
+            },
+            "total_bytes": 1593552832
+          },
+          {
+            "by_process_bytes": {
+              "java": 1240028416,
+              "editor": 324424128,
+              "tinymist": 29100288
+            },
+            "total_bytes": 1593552832
+          },
+          {
+            "by_process_bytes": {
+              "java": 1240028416,
+              "editor": 324424128,
+              "tinymist": 29100288
+            },
+            "total_bytes": 1593552832
+          }
+        ],
+        "quiet_median_total_bytes": 1593552832,
+        "after_external_edit": {
+          "ready_seconds": 1.0675234999507666,
+          "fixture_sha256": "453481483b2638d1e3364179bb1499c94a8f6aec616d8af1b84f1f0571fa9f3d",
+          "grammar_count": 0,
+          "grammar_rules": [],
+          "sample": {
+            "by_process_bytes": {
+              "java": 1464456768,
+              "editor": 331387328,
+              "tinymist": 29919488
+            },
+            "total_bytes": 1825763584
+          }
+        }
+      }
+    }
+  },
+  "after": {
+    "version": "tiptoptyp Dev 0.1.0 (6993870e2409-dirty.1796519286)",
+    "binary_sha256": "f9e61bd4ab5cecff1f98ec12716cc6d74e8fe9a7454f561c2b25601148d71fe8",
+    "os": "14.6.1",
+    "machine": "Mac14,5",
+    "metric": "macOS physical footprint in bytes, summed across editor and its descendant processes",
+    "warmup_seconds": 5,
+    "quiet_at_seconds": 25,
+    "sample_interval_seconds": 1,
+    "lanes": {
+      "txt": {
+        "fixture_sha256": "834d6c3e1258dbfbc9c562616d69a167a4affb7bf740cd877e6177aa9e43a296",
+        "fixture_bytes": 61,
+        "ready_seconds": 1.9245752077549696,
+        "native_size_points": [
+          1400.0,
+          883.0
+        ],
+        "theme": "Catppuccin Latte",
+        "preview_backend": "PDFium",
+        "grammar_count": 0,
+        "grammar_rules": [],
+        "median_total_bytes": 195054528,
+        "samples": [
+          {
+            "by_process_bytes": {
+              "editor": 195054528
+            },
+            "total_bytes": 195054528
+          },
+          {
+            "by_process_bytes": {
+              "editor": 195054528
+            },
+            "total_bytes": 195054528
+          },
+          {
+            "by_process_bytes": {
+              "editor": 195054528
+            },
+            "total_bytes": 195054528
+          },
+          {
+            "by_process_bytes": {
+              "editor": 195054528
+            },
+            "total_bytes": 195054528
+          },
+          {
+            "by_process_bytes": {
+              "editor": 195054528
+            },
+            "total_bytes": 195054528
+          }
+        ],
+        "quiet_samples": [],
+        "quiet_median_total_bytes": null,
+        "after_external_edit": null
+      },
+      "tex": {
+        "fixture_sha256": "f0d886fb4ef9cc43512517dc62126b077236782916cec2bc9e1cb071f39f17b9",
+        "fixture_bytes": 14671,
+        "ready_seconds": 9.715931124985218,
+        "native_size_points": [
+          1400.0,
+          883.0
+        ],
+        "theme": "Catppuccin Latte",
+        "preview_backend": "PDFium",
+        "grammar_count": 0,
+        "grammar_rules": [],
+        "median_total_bytes": 951103808,
+        "samples": [
+          {
+            "by_process_bytes": {
+              "java": 707809344,
+              "editor": 217255040,
+              "texlab": 14518016,
+              "badness": 3818432,
+              "sh": 2574080,
+              "cat": 803520
+            },
+            "total_bytes": 946778432
+          },
+          {
+            "by_process_bytes": {
+              "java": 707809344,
+              "editor": 217255040,
+              "texlab": 14518016,
+              "badness": 3818432,
+              "sh": 2574080,
+              "cat": 803520
+            },
+            "total_bytes": 946778432
+          },
+          {
+            "by_process_bytes": {
+              "java": 712134720,
+              "editor": 217255040,
+              "texlab": 14518016,
+              "badness": 3818432,
+              "sh": 2574080,
+              "cat": 803520
+            },
+            "total_bytes": 951103808
+          },
+          {
+            "by_process_bytes": {
+              "java": 713707584,
+              "editor": 217255040,
+              "texlab": 14518016,
+              "badness": 3818432,
+              "sh": 2574080,
+              "cat": 803520
+            },
+            "total_bytes": 952676672
+          },
+          {
+            "by_process_bytes": {
+              "java": 713707584,
+              "editor": 217255040,
+              "texlab": 14518016,
+              "badness": 3818432,
+              "sh": 2574080,
+              "cat": 803520
+            },
+            "total_bytes": 952676672
+          }
+        ],
+        "quiet_samples": [
+          {
+            "by_process_bytes": {
+              "editor": 217009280,
+              "texlab": 14518016,
+              "badness": 3818432
+            },
+            "total_bytes": 235345728
+          },
+          {
+            "by_process_bytes": {
+              "editor": 217009280,
+              "texlab": 14518016,
+              "badness": 3818432
+            },
+            "total_bytes": 235345728
+          },
+          {
+            "by_process_bytes": {
+              "editor": 217009280,
+              "texlab": 14518016,
+              "badness": 3818432
+            },
+            "total_bytes": 235345728
+          },
+          {
+            "by_process_bytes": {
+              "editor": 216960128,
+              "texlab": 14518016,
+              "badness": 3818432
+            },
+            "total_bytes": 235296576
+          },
+          {
+            "by_process_bytes": {
+              "editor": 216960128,
+              "texlab": 14518016,
+              "badness": 3818432
+            },
+            "total_bytes": 235296576
+          }
+        ],
+        "quiet_median_total_bytes": 235345728,
+        "after_external_edit": {
+          "ready_seconds": 7.309142875019461,
+          "fixture_sha256": "52e72f7e49456d6ca0d86db75cc30b2c08a5eaae14c5aaebf9a86332dc359410",
+          "grammar_count": 0,
+          "grammar_rules": [],
+          "sample": {
+            "by_process_bytes": {
+              "java": 702058304,
+              "editor": 222612672,
+              "texlab": 14616320,
+              "badness": 4506752,
+              "sh": 2656192,
+              "cat": 803520
+            },
+            "total_bytes": 947253760
+          }
+        }
+      },
+      "typ": {
+        "fixture_sha256": "f8972cfd629de18c3670331b2963653ff5017bf9db362dafc64d0497482240ae",
+        "fixture_bytes": 14487,
+        "ready_seconds": 8.056156207807362,
+        "native_size_points": [
+          1400.0,
+          883.0
+        ],
+        "theme": "Catppuccin Latte",
+        "preview_backend": "Tinymist partial",
+        "grammar_count": 0,
+        "grammar_rules": [],
+        "median_total_bytes": 928854464,
+        "samples": [
+          {
+            "by_process_bytes": {
+              "java": 697192512,
+              "editor": 204787200,
+              "tinymist": 23546368,
+              "sh": 2590464,
+              "cat": 787072
+            },
+            "total_bytes": 928903616
+          },
+          {
+            "by_process_bytes": {
+              "java": 697192512,
+              "editor": 204672512,
+              "tinymist": 23546368,
+              "sh": 2590464,
+              "cat": 787072
+            },
+            "total_bytes": 928788928
+          },
+          {
+            "by_process_bytes": {
+              "java": 697192512,
+              "editor": 204672512,
+              "tinymist": 23546368,
+              "sh": 2590464,
+              "cat": 787072
+            },
+            "total_bytes": 928788928
+          },
+          {
+            "by_process_bytes": {
+              "java": 697192512,
+              "editor": 204738048,
+              "tinymist": 23546368,
+              "sh": 2590464,
+              "cat": 787072
+            },
+            "total_bytes": 928854464
+          },
+          {
+            "by_process_bytes": {
+              "java": 697192512,
+              "editor": 204738048,
+              "tinymist": 23546368,
+              "sh": 2590464,
+              "cat": 787072
+            },
+            "total_bytes": 928854464
+          }
+        ],
+        "quiet_samples": [
+          {
+            "by_process_bytes": {
+              "editor": 208784896,
+              "tinymist": 23562752
+            },
+            "total_bytes": 232347648
+          },
+          {
+            "by_process_bytes": {
+              "editor": 203820544,
+              "tinymist": 23562752
+            },
+            "total_bytes": 227383296
+          },
+          {
+            "by_process_bytes": {
+              "editor": 203820544,
+              "tinymist": 23562752
+            },
+            "total_bytes": 227383296
+          },
+          {
+            "by_process_bytes": {
+              "editor": 203820544,
+              "tinymist": 23562752
+            },
+            "total_bytes": 227383296
+          },
+          {
+            "by_process_bytes": {
+              "editor": 203787776,
+              "tinymist": 23562752
+            },
+            "total_bytes": 227350528
+          }
+        ],
+        "quiet_median_total_bytes": 227383296,
+        "after_external_edit": {
+          "ready_seconds": 9.696597875095904,
+          "fixture_sha256": "453481483b2638d1e3364179bb1499c94a8f6aec616d8af1b84f1f0571fa9f3d",
+          "grammar_count": 0,
+          "grammar_rules": [],
+          "sample": {
+            "by_process_bytes": {
+              "java": 711495616,
+              "editor": 212012864,
+              "tinymist": 24201728,
+              "sh": 2820032,
+              "cat": 787072
+            },
+            "total_bytes": 951317312
+          }
+        }
+      }
+    }
+  }
+}
