@@ -11,6 +11,7 @@ use tiptoptyp_core::editor_history::History;
 
 const VERSION: u32 = 1;
 const MAX_ARCHIVE: u64 = 32 * 1024 * 1024;
+const WINDOW_LOG: u32 = 20;
 
 #[derive(Deserialize, Serialize)]
 pub(crate) struct Archive {
@@ -20,7 +21,7 @@ pub(crate) struct Archive {
     history: History<CCursorRange>,
 }
 
-fn name(path: &Path) -> String {
+fn name(path: &Path, compressed: bool) -> String {
     let identity = Sha256::digest(path.as_os_str().as_encoded_bytes());
     use std::fmt::Write as _;
     let mut name = "undo-history-".to_owned();
@@ -28,7 +29,34 @@ fn name(path: &Path) -> String {
         write!(name, "{byte:02x}").unwrap();
     }
     name.push_str(".json");
+    if compressed {
+        name.push_str(".zst");
+    }
     name
+}
+
+struct ArchiveWriter<W> {
+    writer: W,
+    remaining: u64,
+    exceeded: bool,
+}
+
+impl<W: Write> Write for ArchiveWriter<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() as u64 > self.remaining {
+            self.exceeded = true;
+            return Err(io::Error::other(
+                "Undo history exceeds the archive size limit",
+            ));
+        }
+        let written = self.writer.write(bytes)?;
+        self.remaining -= written as u64;
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.writer.flush()
+    }
 }
 
 impl Archive {
@@ -45,14 +73,12 @@ impl Archive {
         })
     }
 
-    pub(crate) fn store(&self, path: &Path) -> io::Result<()> {
+    pub(crate) fn store(&self, path: &Path, source: &[u8]) -> io::Result<()> {
+        if tiptoptyp::save_transaction::fingerprint(source) != self.fingerprint {
+            return Ok(());
+        }
         crate::resource_lock::with_resource(path, || {
-            let file = regular_file(path)?;
-            let mut source = Vec::new();
-            file.take(MAX_ARCHIVE + 1).read_to_end(&mut source)?;
-            if source.len() as u64 > MAX_ARCHIVE
-                || tiptoptyp::save_transaction::fingerprint(&source) != self.fingerprint
-            {
+            if !contents_match(regular_file(path)?, source)? {
                 return Ok(());
             }
             let root = path
@@ -60,19 +86,66 @@ impl Archive {
                 .ok_or_else(|| io::Error::other("No file directory"))?;
             let private = crate::private_workspace::PrivateWorkspace::open(root)?;
             let mut temp = tempfile::NamedTempFile::new_in(private.path())?;
+            if !self.write_encoded(temp.as_file_mut(), MAX_ARCHIVE)?
+                || temp.as_file().metadata()?.len() > MAX_ARCHIVE
             {
-                let mut writer = io::BufWriter::new(temp.as_file_mut());
-                serde_json::to_writer(&mut writer, self)?;
-                writer.flush()?;
-            }
-            if temp.as_file().metadata()?.len() > MAX_ARCHIVE {
                 return Ok(());
             }
             temp.as_file().sync_all()?;
-            temp.persist(private.path().join(name(path)))?;
+            temp.persist(private.path().join(name(path, true)))?;
             Ok(())
         })
     }
+
+    fn write_encoded(&self, output: impl Write, limit: u64) -> io::Result<bool> {
+        let mut encoder = zstd::stream::write::Encoder::new(output, 1)?;
+        encoder.window_log(WINDOW_LOG)?;
+        let mut bounded = ArchiveWriter {
+            writer: io::BufWriter::new(encoder),
+            remaining: limit,
+            exceeded: false,
+        };
+        if let Err(error) = serde_json::to_writer(&mut bounded, self) {
+            return if bounded.exceeded {
+                Ok(false)
+            } else {
+                Err(error.into())
+            };
+        }
+        bounded
+            .writer
+            .into_inner()
+            .map_err(|err| err.into_error())?
+            .finish()?;
+        Ok(true)
+    }
+}
+
+fn contents_match(mut disk: fs::File, source: &[u8]) -> io::Result<bool> {
+    if disk.metadata()?.len() != source.len() as u64 {
+        return Ok(false);
+    }
+    let mut buffer = [0_u8; 8 * 1024];
+    for chunk in source.chunks(buffer.len()) {
+        let read = &mut buffer[..chunk.len()];
+        if let Err(error) = disk.read_exact(read) {
+            return if error.kind() == io::ErrorKind::UnexpectedEof {
+                Ok(false)
+            } else {
+                Err(error)
+            };
+        }
+        if read != chunk {
+            return Ok(false);
+        }
+    }
+    Ok(disk.read(&mut buffer[..1])? == 0)
+}
+
+fn decode(input: impl Read) -> Option<Archive> {
+    let mut reader = io::BufReader::new(input.take(MAX_ARCHIVE + 1));
+    let archive = serde_json::from_reader(&mut reader).ok()?;
+    (reader.get_ref().limit() > 0).then_some(archive)
 }
 
 pub(crate) fn load(
@@ -86,9 +159,19 @@ pub(crate) fn load(
     if !metadata.file_type().is_dir() || private.canonicalize().ok()? != private {
         return None;
     }
-    let file = regular_file(&private.join(name(&path))).ok()?;
-    let archive: Archive =
-        serde_json::from_reader(io::BufReader::new(file.take(MAX_ARCHIVE + 1))).ok()?;
+    let archive = match regular_file(&private.join(name(&path, true))) {
+        Ok(file) => {
+            let mut decoder = zstd::stream::read::Decoder::new(file).ok()?;
+            decoder.window_log_max(WINDOW_LOG).ok()?;
+            decode(decoder)?
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            // Existing workspaces keep their source-bound checkpoints until
+            // their first save writes a compressed archive.
+            decode(regular_file(&private.join(name(&path, false))).ok()?)?
+        }
+        Err(_) => return None,
+    };
     (archive.version == VERSION
         && archive.fingerprint == fingerprint
         && archive.projection == projection)
@@ -135,7 +218,13 @@ mod tests {
         assert!(document.has_alternate_redo());
         fs::write(&path, "root").unwrap();
         let archive = Archive::checkpoint(&document, b"root").unwrap();
-        archive.store(&path).unwrap();
+        archive.store(&path, b"root").unwrap();
+        let stored = path
+            .parent()
+            .unwrap()
+            .join(crate::private_workspace::PRIVATE_DIRECTORY_NAME)
+            .join(name(&path, true));
+        assert_eq!(&fs::read(stored).unwrap()[..4], &[0x28, 0xb5, 0x2f, 0xfd]);
         assert!(load(path.clone(), 0, None).is_none());
         assert!(
             load(
@@ -155,6 +244,30 @@ mod tests {
         let mut changed =
             crate::document::DocumentSession::new(owner, "external", DocumentKind::Tex);
         assert!(!changed.restore_history(load(path, archive.fingerprint, None).unwrap()));
+    }
+
+    #[test]
+    fn archive_reduces_disk_writes_and_stops_serializing_at_the_plaintext_limit() {
+        let source = "\\section{A repeated chapter title}\n".repeat(2_000);
+        let mut document = crate::document::DocumentSession::new(
+            WindowSessionId::new(1),
+            source,
+            DocumentKind::Tex,
+        );
+        document.edit(CCursorRange::default(), |text| text.push_str("An edit"));
+        let archive = Archive::checkpoint(&document, document.source().as_bytes()).unwrap();
+        let previous_size = serde_json::to_vec(&archive).unwrap().len();
+
+        let mut encoded = Vec::new();
+        assert!(archive.write_encoded(&mut encoded, MAX_ARCHIVE).unwrap());
+        assert!(encoded.len() < previous_size / 4);
+        let mut decoded = zstd::stream::read::Decoder::new(encoded.as_slice()).unwrap();
+        decoded.window_log_max(WINDOW_LOG).unwrap();
+        assert_eq!(decode(decoded).unwrap().fingerprint, archive.fingerprint);
+
+        let mut rejected = Vec::new();
+        assert!(!archive.write_encoded(&mut rejected, 128).unwrap());
+        assert!(rejected.len() <= 128);
     }
 
     #[test]
@@ -180,7 +293,7 @@ mod tests {
         let private =
             crate::private_workspace::PrivateWorkspace::open(path.parent().unwrap()).unwrap();
         fs::write(
-            private.path().join(name(&path)),
+            private.path().join(name(&path, false)),
             serde_json::to_vec(&archive).unwrap(),
         )
         .unwrap();

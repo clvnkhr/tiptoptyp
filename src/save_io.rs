@@ -43,27 +43,21 @@ pub(crate) fn execute_with_history(
     input: SaveInput,
     history: Option<crate::editor_history::Archive>,
 ) -> SaveResult {
-    let mut result = execute_checked(input, || Ok(()));
-    if result
-        .completion
-        .result
-        .as_ref()
-        .is_ok_and(|committed| matches!(committed.durability, WriteDurability::Synchronized))
-        && let Some(history) = history
-        && let Err(error) = history.store(&result.path)
-    {
-        let warning = format!("Could not store undo history: {error}");
-        result.backup_warning = Some(match result.backup_warning.take() {
-            Some(previous) => format!("{previous}. {warning}"),
-            None => warning,
-        });
-    }
-    result
+    execute_checked_with_history(input, history, || Ok(()))
 }
 
 // The injected hook runs under the same lease, before revalidation. Tests use
 // barriers here rather than wall-time thresholds to control concurrent writers.
+#[cfg(test)]
 fn execute_checked(input: SaveInput, before_check: impl FnOnce() -> io::Result<()>) -> SaveResult {
+    execute_checked_with_history(input, None, before_check)
+}
+
+fn execute_checked_with_history(
+    input: SaveInput,
+    history: Option<crate::editor_history::Archive>,
+    before_check: impl FnOnce() -> io::Result<()>,
+) -> SaveResult {
     let path = input.path().to_owned();
     let mut conflict = None;
     let mut backup_warning = None;
@@ -87,6 +81,16 @@ fn execute_checked(input: SaveInput, before_check: impl FnOnce() -> io::Result<(
         })
         .map(|(durability, warning)| {
             backup_warning = warning;
+            if matches!(durability, WriteDurability::Synchronized)
+                && let Some(history) = history
+                && let Err(error) = history.store(&path, input.bytes())
+            {
+                let warning = format!("Could not store undo history: {error}");
+                backup_warning = Some(match backup_warning.take() {
+                    Some(previous) => format!("{previous}. {warning}"),
+                    None => warning,
+                });
+            }
             durability
         })
         .map_err(|error| error.to_string())
