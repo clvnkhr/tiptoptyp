@@ -618,7 +618,7 @@ impl EditorApp {
         } else {
             scroll_area
         };
-        let scroll_output = scroll_area.show_viewport(ui, |ui, viewport| {
+        let show_source = |ui: &mut egui::Ui, viewport: Rect| {
             let effect_paint = editor_particles::prepare_shake(ui, editor_id, particle_settings);
             let visible_viewport =
                 Rect::from_min_size(ui.max_rect().min + viewport.min.to_vec2(), viewport.size())
@@ -1510,6 +1510,28 @@ impl EditorApp {
                 viewport_snapshot,
                 viewport.min.to_vec2(),
             )
+        };
+        let scroll_output = scroll_area.show_viewport(ui, |ui, viewport| {
+            if !line_wrap {
+                return show_source(ui, viewport);
+            }
+            // A vertical-only ScrollArea grows to fit overwide content, and a
+            // resizable Panel then remembers that width. Report only the
+            // viewport's width while retaining the full height for scrolling.
+            let bounds = ui.available_rect_before_wrap();
+            let right = bounds.right().min(bounds.left() + viewport.width());
+            let bounds = bounds.with_max_x(right);
+            let mut source = ui.new_child(egui::UiBuilder::new().max_rect(bounds));
+            source.set_clip_rect(ui.clip_rect().intersect(Rect::from_x_y_ranges(
+                bounds.x_range(),
+                ui.clip_rect().y_range(),
+            )));
+            let result = show_source(&mut source, viewport);
+            ui.advance_cursor_after_rect(Rect::from_x_y_ranges(
+                bounds.x_range(),
+                source.min_rect().y_range(),
+            ));
+            result
         });
 
         if let Some(cursor) = overleaf_cursor {
@@ -1555,6 +1577,11 @@ impl EditorApp {
             hovered_tex_reference = None;
         }
         let surface_rect = editor_surface_rect(editor_rect, scroll_output.inner_rect);
+        let surface_rect = if line_wrap {
+            Rect::from_x_y_ranges(scroll_output.inner_rect.x_range(), surface_rect.y_range())
+        } else {
+            surface_rect
+        };
         ui.painter().set(
             editor_base_slot,
             egui::Shape::rect_filled(

@@ -146,6 +146,107 @@ fn editor_resize_preserves_visible_caret_or_offscreen_caret_viewport_center() {
 }
 
 #[test]
+fn typing_before_a_tex_label_keeps_the_split_width() {
+    use crate::tex::labels::{AuxRecord, CompiledLabels, aux_record};
+
+    for line_wrap in [true, false] {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let path = root.join("main.tex");
+        let source = "\\label{sec:example}. See \\ref{sec:example}.\n";
+        std::fs::write(&path, source).unwrap();
+        let context = egui::Context::default();
+        let mut app = EditorApp::dormant_for_tests(&context, root.clone());
+        app.settings.line_wrap = line_wrap;
+        app.settings.sticky_context_rows = false;
+        app.document_mut().replace_loaded_unprojected(
+            source.into(),
+            path.clone(),
+            DocumentKind::Tex,
+            None,
+        );
+        app.tabs.adopt_active_preview();
+        app.project_index = crate::project_index::analyze_project(&root, &path, &BTreeMap::new());
+        let Some(AuxRecord::Label(key, label)) = aux_record(r"\newlabel{sec:example}{{12}{1}}")
+        else {
+            panic!("fixture must define a compiled label number");
+        };
+        let mut labels = CompiledLabels::default();
+        labels.record(key, label);
+        app.preview.accept_compiler_artifact(
+            ArtifactKey::unversioned(app.document().revision()),
+            Arc::from(b"fixture PDF".as_slice()),
+            Some(Arc::new(labels)),
+        );
+        // This width ends between device pixels at 125% scaling.
+        let width = 359.0;
+        let panel = egui::Id::new("label-width-editor");
+        let frame = |app: &mut EditorApp, events| {
+            let mut bounds = None;
+            let mut input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 300.0))),
+                events,
+                ..Default::default()
+            };
+            input
+                .viewports
+                .get_mut(&egui::ViewportId::ROOT)
+                .unwrap()
+                .native_pixels_per_point = Some(1.25);
+            context
+                .run_ui(input, |ui| {
+                    let editor = egui::Panel::left(panel)
+                        .frame(theme::content_panel_frame(ui.style()))
+                        .resizable(true)
+                        .default_size(width)
+                        .min_size(120.0)
+                        .max_size(620.0)
+                        .show(ui, |ui| {
+                            app.show_editor(ui);
+                        })
+                        .response
+                        .rect;
+                    let preview = egui::CentralPanel::default()
+                        .show(ui, |ui| {
+                            ui.label("Preview");
+                        })
+                        .response
+                        .rect;
+                    bounds = Some((editor, preview));
+                })
+                .drop_without_applying_deltas();
+            bounds.unwrap()
+        };
+        app.pending_editor_selection = Some(EditorSelection::Focus(0..0));
+        frame(&mut app, vec![]);
+        let before = frame(&mut app, vec![]);
+        assert_eq!(before.0.width(), width);
+        let hints = context.data(|data| {
+            data.get_temp::<Arc<tex_inline_hints::InlineHints>>(
+                source_editor_id(&context).with("tex-inline-hints"),
+            )
+        });
+        assert!(hints.is_some(), "fixture must render label hints");
+        for keystrokes in 1..=64 {
+            let after = frame(&mut app, vec![egui::Event::Text("x".into())]);
+            assert_eq!(
+                after, before,
+                "the split resized after {keystrokes} keystrokes with wrapping {line_wrap}"
+            );
+            assert_eq!(
+                egui::PanelState::load(&context, panel).unwrap().outer_rect,
+                before.0
+            );
+        }
+        assert_eq!(
+            app.document().source(),
+            &format!("{}{source}", "x".repeat(64))
+        );
+        assert_eq!(frame(&mut app, vec![]), before);
+    }
+}
+
+#[test]
 fn find_overlay_stays_above_sticky_rows_after_sticky_layer_promotion() {
     let directory = tempfile::tempdir().unwrap();
     let context = egui::Context::default();
