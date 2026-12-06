@@ -40,6 +40,9 @@ pub(super) fn rebase_ltex(
     if base.mode != current.mode {
         draft.mode = current.mode;
     }
+    if base.idle_timeout_seconds != current.idle_timeout_seconds {
+        draft.idle_timeout_seconds = current.idle_timeout_seconds;
+    }
     if base.executable != current.executable {
         draft.executable = current.executable.clone();
     }
@@ -166,9 +169,11 @@ mod tests {
     fn ltex_preset_retains_unapplied_executable_language_dictionary_and_nested_config_edits() {
         let base = LtexSettings::default();
         let mut current = base.clone();
+        current.idle_timeout_seconds = 90;
         current.configuration["disabledRules"] = json!({});
         current.configuration["ltex-ls"]["logLevel"] = json!("fine");
         let mut draft = base.clone();
+        draft.idle_timeout_seconds = 120;
         draft.mode = ToolMode::Custom;
         draft.executable = "/custom/ltex".into();
         draft.follow_document_language = false;
@@ -178,6 +183,7 @@ mod tests {
         draft.command.environment = "{\"JAVA_OPTS\":\"".into();
         let rebased = rebase_ltex(&base, &current, draft.clone());
         assert_eq!(rebased.mode, draft.mode);
+        assert_eq!(rebased.idle_timeout_seconds, current.idle_timeout_seconds);
         assert_eq!(rebased.executable, draft.executable);
         assert_eq!(
             rebased.follow_document_language,

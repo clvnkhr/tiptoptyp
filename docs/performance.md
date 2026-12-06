@@ -3,8 +3,10 @@
 ## Application memory footprint (6 December 2026)
 
 The bundled grammar service releases Java after a check and its suggestions
-have been quiet for 20 seconds. The editor keeps the diagnostics and their
-actions. The next changed snapshot starts a new server in the same workspace.
+have been quiet for 60 seconds by default. Set **Java idle timeout** under
+**Grammar & spelling → LTeX+ setup and configuration** to change the delay.
+The editor keeps the diagnostics and their actions. The next changed snapshot
+starts a new server in the same workspace.
 An open document with a recent check keeps its warm server. The compact heap
 can fall back once if a larger document exhausts it. Custom Java options and
 custom launchers retain their own settings.
@@ -21,7 +23,8 @@ These are matched medians of five physical footprint readings on Apple M2
 Max macOS 14.6.1, using the same optimized development profile, 1400 × 883 pt
 viewport, theme, renderer and bundled tools. Totals sum the editor and its
 descendant processes. Shared system services, including WebKit XPC helpers,
-are outside the total. Warm samples start five seconds after the preview and
+are outside the total. This run used the original 20-second idle timeout.
+Warm samples start five seconds after the preview and
 initial grammar result are ready. The first saved change after retirement took
 7.3 seconds in LaTeX and 9.7 in Typst to become current in grammar, versus
 about 1.1 seconds with the previous retained JVM. The grammar check runs

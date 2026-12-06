@@ -1435,7 +1435,7 @@ impl SettingsTarget {
                 "tex prose arguments command macro environment grammar harper liquid footnote identifier filename"
             }
             Self::Ltex => {
-                "ltex languagetool latex tex typst grammar spelling language server checker binary arguments environment configuration"
+                "ltex languagetool latex tex typst grammar spelling language server checker binary arguments environment configuration Java idle timeout memory"
             }
             Self::HarperCapitalizedNames => {
                 "harper spelling ignore proper names uppercase camelcase PascalCase capitalized names"

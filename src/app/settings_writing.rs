@@ -143,6 +143,17 @@ pub(super) fn ltex(
                     egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "LTeX+ executable")
                 });
             });
+        } else {
+            super::settings_controls::settings_control_row(ui, "Java idle timeout", |ui| {
+                let timeout = ui.add(
+                    egui::DragValue::new(&mut draft.idle_timeout_seconds)
+                        .range(1..=u16::MAX)
+                        .suffix(" s"),
+                );
+                ui.ctx().accesskit_node_builder(timeout.id, |node| {
+                    node.set_label("Java idle timeout");
+                });
+            });
         }
         super::settings_controls::settings_control_row(ui, "Arguments", |ui| {
             ui.add(

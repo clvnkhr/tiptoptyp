@@ -32,7 +32,6 @@ use tiptoptyp_core::text::{LspPosition, LspRange};
 const DEBOUNCE: Duration = Duration::from_millis(300);
 const START_TIMEOUT: Duration = Duration::from_secs(60);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(120);
-const BUNDLED_IDLE_GRACE: Duration = Duration::from_secs(20);
 const SOURCE_LIMIT: usize = 2 * 1024 * 1024;
 const DIAGNOSTIC_LIMIT: usize = 4096;
 const ACTION_REQUEST_LIMIT: usize = 32;
@@ -523,8 +522,7 @@ fn run(
         return Ok(());
     }
     settings.validate()?;
-    let idle_grace =
-        (settings.mode == crate::settings::ToolMode::Bundled).then_some(BUNDLED_IDLE_GRACE);
+    let idle_grace = settings.idle_grace();
     let mut heap = BundledHeap::Compact;
     loop {
         let mut session = Session::start(&settings, &root, incoming_wake.clone(), shared, heap)?;

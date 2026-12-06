@@ -2,6 +2,7 @@ use super::SOURCE_LIMIT;
 use crate::tool_command::CommandCustomization;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -10,6 +11,7 @@ pub(crate) struct LtexSettings {
     pub(crate) follow_document_language: bool,
     pub(crate) oxford_spelling: bool,
     pub(crate) mode: crate::settings::ToolMode,
+    pub(crate) idle_timeout_seconds: u16,
     pub(crate) executable: String,
     pub(crate) command: CommandCustomization,
     /// LTeX settings themselves, without a surrounding `ltex` key.
@@ -22,6 +24,7 @@ impl Default for LtexSettings {
             follow_document_language: true,
             oxford_spelling: false,
             mode: crate::settings::ToolMode::Bundled,
+            idle_timeout_seconds: 60,
             executable: String::new(),
             command: CommandCustomization::default(),
             configuration: super::profile::default_configuration(),
@@ -34,6 +37,9 @@ impl LtexSettings {
             || (self.mode == crate::settings::ToolMode::Custom && self.executable.trim().is_empty())
         {
             return Err("LTeX+ executable must be a nonempty program name or path".into());
+        }
+        if self.idle_timeout_seconds == 0 {
+            return Err("LTeX+ idle timeout must be at least 1 second".into());
         }
         self.command
             .validate()
@@ -212,6 +218,12 @@ impl LtexSettings {
         }
         Ok(())
     }
+
+    pub(super) fn idle_grace(&self) -> Option<Duration> {
+        (self.mode == crate::settings::ToolMode::Bundled)
+            .then_some(Duration::from_secs(u64::from(self.idle_timeout_seconds)))
+    }
+
     pub(super) fn effective_configuration(&self) -> Value {
         let mut settings = self.configuration.clone();
         settings["checkFrequency"] = "manual".into();

@@ -1647,6 +1647,7 @@ mod tests {
                 serde_json::json!("edit"),
                 "ltex",
             ),
+            ("/ltex/idle_timeout_seconds", serde_json::json!(0), "ltex"),
             (
                 "/tex/texlab_configuration",
                 serde_json::json!([]),

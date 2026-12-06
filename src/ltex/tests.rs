@@ -72,6 +72,26 @@ fn settings_are_explicit_local_and_validate_types_and_owned_mode() {
     remote.validate().unwrap();
 }
 #[test]
+fn bundled_idle_timeout_defaults_to_one_minute_and_is_configurable() {
+    let mut settings: LtexSettings = serde_json::from_value(json!({})).unwrap();
+    assert_eq!(settings.idle_grace(), Some(Duration::from_secs(60)));
+
+    settings.idle_timeout_seconds = 120;
+    let encoded = serde_json::to_value(&settings).unwrap();
+    let mut restored: LtexSettings = serde_json::from_value(encoded).unwrap();
+    assert_eq!(restored.idle_grace(), Some(Duration::from_secs(120)));
+
+    restored.idle_timeout_seconds = 0;
+    assert!(restored.validate().unwrap_err().contains("idle timeout"));
+
+    restored.idle_timeout_seconds = 120;
+    restored.mode = crate::settings::ToolMode::Custom;
+    restored.executable = "ltex-ls-plus".into();
+    assert!(restored.validate().is_ok());
+    assert_eq!(restored.idle_grace(), None);
+}
+
+#[test]
 fn academic_defaults_are_visible_and_preserve_spelling_and_grammar() {
     let settings = LtexSettings::default();
     settings.validate().unwrap();

@@ -141,6 +141,41 @@ fn oxford_variants_are_opt_in_and_do_not_rewrite_the_ltex_dictionary() {
 }
 
 #[test]
+fn java_idle_timeout_is_committed_with_ltex_settings() {
+    use egui::accesskit::{Action, ActionData, ActionRequest, Role};
+
+    let mut harness = harness();
+    harness
+        .get_by_label("LTeX+ setup and configuration")
+        .click();
+    harness.run();
+    let timeout = by().label("Java idle timeout").role(Role::SpinButton);
+    let field = harness.get(timeout.clone());
+    assert_eq!(field.value().as_deref(), Some("60 s"));
+    let (target_node, target_tree) = field.accesskit_node().locate();
+    harness.event(egui::Event::AccessKitActionRequest(ActionRequest {
+        action: Action::SetValue,
+        target_node,
+        target_tree,
+        data: Some(ActionData::NumericValue(120.0)),
+    }));
+    harness.run();
+    assert_eq!(
+        harness.get(timeout.clone()).value().as_deref(),
+        Some("120 s")
+    );
+    assert_eq!(harness.state().settings.ltex.idle_timeout_seconds, 60);
+
+    harness.get_by_label("Apply LTeX settings").click();
+    harness.run();
+    assert_eq!(harness.state().settings.ltex.idle_timeout_seconds, 120);
+
+    harness.get_by_label("Custom path").click();
+    harness.run();
+    assert!(harness.query(timeout).is_none());
+}
+
+#[test]
 fn dictionary_can_be_typed_edited_and_revisited_without_trimming_input() {
     let mut harness = harness();
     open_harper(&mut harness);
