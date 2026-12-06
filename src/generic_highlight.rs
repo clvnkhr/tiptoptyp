@@ -105,6 +105,17 @@ impl GenericSyntaxHighlighter {
 }
 
 impl GenericSyntaxHighlighter {
+    pub(crate) fn clear_source_cache(&mut self) {
+        self.cached_source = String::new();
+        self.cached_extension = None;
+        self.cached_syntax = String::new();
+        self.cached_lines = Vec::new();
+        self.cached_job = LayoutJob::default();
+        *self.tagged_payloads.get_mut() = Default::default();
+        self.decorations = Default::default();
+        self.has_cache = false;
+    }
+
     pub(crate) fn set_decorations(
         &mut self,
         local_uses: bool,

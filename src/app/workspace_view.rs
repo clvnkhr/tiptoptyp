@@ -93,6 +93,9 @@ impl EditorApp {
     pub(super) fn empty_workspace(&mut self, context: &egui::Context) {
         self.stop_tinymist_session();
         self.tabs = self.tabs.empty_after();
+        self.clear_source_document_caches();
+        clear_source_viewport_cache(context);
+        self.queue_history_restore();
         let _ = self.compiler.pause(self.document().revision());
         self.compile_deadline = None;
         self.project_index_deadline.clear();

@@ -678,6 +678,7 @@ impl AppShell {
             egui::ViewportId::ROOT,
             egui::ViewportCommand::Visible(false),
         );
+        crate::app::clear_source_viewport_cache(context);
         self.primary.borrow_mut().finish_window_close();
         self.primary_visible = false;
         if self.active == ActiveSession::Primary

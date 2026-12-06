@@ -461,7 +461,7 @@ impl EditorApp {
             }
             if let Some(state) = &mut record.editor {
                 if changed {
-                    state.clear_undoer();
+                    reset_source_widget_undo(state);
                 }
                 state.cursor.set_char_range(Some(prepared.cursor));
             }

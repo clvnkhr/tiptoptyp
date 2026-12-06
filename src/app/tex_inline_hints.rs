@@ -86,6 +86,18 @@ pub(super) struct InlineHints {
     hints: Vec<Hint>,
 }
 
+type CachedTailLayout = (Arc<Galley>, Arc<Galley>);
+
+pub(super) fn clear_viewport_cache(context: &egui::Context) {
+    let editor = source_editor_id(context);
+    context.data_mut(|data| {
+        data.remove::<Arc<InlineHints>>(editor.with("tex-inline-hints"));
+        data.remove::<CachedTailLayout>(editor.with("tex-inline-hint-tail-layout"));
+        #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+        data.remove::<(u64, Vec<serde_json::Value>)>(inspection_id(context));
+    });
+}
+
 impl EditorApp {
     pub(super) fn tex_reference_index_is_current(&self) -> bool {
         self.preview_document_kind() == crate::document::DocumentKind::Tex
@@ -661,7 +673,6 @@ impl HintLayout<'_> {
         if self.hints.is_empty() || !original.job.wrap.max_width.is_finite() {
             return original;
         }
-        type CachedTailLayout = (Arc<Galley>, Arc<Galley>);
         let id = source_editor_id(context).with("tex-inline-hint-tail-layout");
         if let Some((input, output)) = context.data(|data| data.get_temp::<CachedTailLayout>(id))
             && Arc::ptr_eq(&original, &input)
@@ -916,6 +927,64 @@ pub(super) fn inspection(context: &egui::Context) -> Vec<serde_json::Value> {
 mod tests {
     use super::*;
     use egui::text::TextFormat;
+
+    #[test]
+    fn retiring_a_source_viewport_releases_only_its_inline_hints() {
+        let context = egui::Context::default();
+        context
+            .run_ui(Default::default(), |ui| {
+                let editor = source_editor_id(ui.ctx());
+                let sibling = egui::Id::new("other-source-viewport");
+                let key = DocumentKey::new(tiptoptyp_core::document::WindowSessionId::new(1), 0, 0);
+                let font = FontId::monospace(10.0);
+                let galley = ui.painter().layout_no_wrap(
+                    r"See \ref{x}.".into(),
+                    font.clone(),
+                    Color32::WHITE,
+                );
+                let hints = Arc::new(InlineHints {
+                    document: key,
+                    document_path: None,
+                    preview_owner: key,
+                    preview_path: None,
+                    artifact: None,
+                    index_identity: None,
+                    settings: TexInlineHintSettings::default(),
+                    source: r"See \ref{x}.".into(),
+                    font,
+                    color: Color32::WHITE,
+                    pixels_per_point: ui.ctx().pixels_per_point(),
+                    hints: Vec::new(),
+                });
+                ui.ctx().data_mut(|data| {
+                    for editor in [editor, sibling] {
+                        data.insert_temp(editor.with("tex-inline-hints"), hints.clone());
+                        data.insert_temp(
+                            editor.with("tex-inline-hint-tail-layout"),
+                            (galley.clone(), galley.clone()),
+                        );
+                    }
+                });
+                super::super::clear_source_viewport_cache(ui.ctx());
+                ui.ctx().data(|data| {
+                    for (editor, retained) in [(editor, false), (sibling, true)] {
+                        assert_eq!(
+                            data.get_temp::<Arc<InlineHints>>(editor.with("tex-inline-hints"))
+                                .is_some(),
+                            retained
+                        );
+                        assert_eq!(
+                            data.get_temp::<CachedTailLayout>(
+                                editor.with("tex-inline-hint-tail-layout")
+                            )
+                            .is_some(),
+                            retained
+                        );
+                    }
+                });
+            })
+            .drop_without_applying_deltas();
+    }
 
     #[test]
     fn typing_frame_keeps_unaffected_badges_and_discards_newly_commented_commands() {

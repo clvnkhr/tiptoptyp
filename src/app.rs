@@ -2494,6 +2494,8 @@ impl EditorApp {
         self.terminal = TerminalTabs::default();
         self.bottom_panel = BottomPanel::default();
         self.tabs = self.tabs.empty_after();
+        self.clear_source_document_caches();
+        self.queue_history_restore();
         let _ = self.compiler.pause(self.document().revision());
         self.stop_tinymist_session();
         self.suspend_ltex_checks();
@@ -2523,6 +2525,14 @@ impl EditorApp {
         self.diagnostic_tooltip = None;
         self.tooltip_request = None;
         self.document_workflow.revoke_close();
+    }
+
+    fn clear_source_document_caches(&mut self) {
+        self.editor_data = EditorDerivedData::default();
+        self.source_rows = Default::default();
+        self.guide_levels = Default::default();
+        self.highlighter.clear_source_cache();
+        self.generic_highlighter.clear_source_cache();
     }
 
     pub(crate) fn request_window_resume(&mut self) {
@@ -2596,6 +2606,7 @@ impl EditorApp {
         while self.asset_loader.try_recv().is_some() {}
         while self.asset_thumbnail_loader.try_recv().is_some() {}
         while self.tinymist.try_recv().is_some() {}
+        self.tick_history_restore(context);
         self.record_notice_transition();
     }
 
@@ -8293,7 +8304,7 @@ impl EditorApp {
     fn store_clamped_editor_cursor(&self, context: &egui::Context, cursor: CCursorRange) {
         let mut state = egui::text_edit::TextEditState::load(context, source_editor_id(context))
             .unwrap_or_default();
-        state.clear_undoer();
+        reset_source_widget_undo(&mut state);
         state.cursor.set_char_range(Some(cursor));
         state.store(context, source_editor_id(context));
     }
@@ -12888,6 +12899,25 @@ fn reset_untitled_buffer(
 
 fn source_editor_id(context: &egui::Context) -> egui::Id {
     viewport_scoped_id(context, "tiptoptyp-source-editor")
+}
+
+fn reset_source_widget_undo(state: &mut egui::text_edit::TextEditState) {
+    use egui::util::undoer::{Settings, Undoer};
+    // Source commands use the document's bounded branching history. Limit
+    // egui's separate whole-buffer snapshots without clearing it every frame.
+    state.set_undoer(Undoer::with_settings(Settings {
+        max_undos: 1,
+        ..Settings::default()
+    }));
+}
+
+pub(crate) fn clear_source_viewport_cache(context: &egui::Context) {
+    let editor = source_editor_id(context);
+    context.data_mut(|data| {
+        data.remove::<egui::text_edit::TextEditState>(editor);
+        data.remove::<editor_scroll::Snapshot>(editor.with("resize-anchor"));
+    });
+    tex_inline_hints::clear_viewport_cache(context);
 }
 
 fn owned_input_viewports(current: egui::ViewportId) -> [egui::ViewportId; 28] {

@@ -543,7 +543,7 @@ impl EditorApp {
                 record.document.edit(cursor, |source| *source = text);
                 record.document.take_edit();
                 if let Some(editor) = &mut record.editor {
-                    editor.clear_undoer();
+                    reset_source_widget_undo(editor);
                     editor.cursor.set_char_range(Some(mapped));
                 }
                 record.pdf_output.invalidate();

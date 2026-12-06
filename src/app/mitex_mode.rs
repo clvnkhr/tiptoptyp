@@ -85,7 +85,7 @@ impl EditorApp {
         };
         let mut state = egui::text_edit::TextEditState::load(context, source_editor_id(context))
             .unwrap_or_default();
-        state.clear_undoer();
+        reset_source_widget_undo(&mut state);
         state.cursor.set_char_range(Some(CCursorRange {
             primary: remap(cursor.primary),
             secondary: remap(cursor.secondary),

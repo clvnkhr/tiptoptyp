@@ -146,6 +146,63 @@ fn editor_resize_preserves_visible_caret_or_offscreen_caret_viewport_center() {
 }
 
 #[test]
+fn empty_workspace_retires_only_its_own_source_viewport_payloads() {
+    let directory = tempfile::tempdir().unwrap();
+    let context = egui::Context::default();
+    let root = egui::ViewportId::ROOT;
+    let sibling = egui::ViewportId::from_hash_of("source-cache-sibling");
+    let mut app = EditorApp::dormant_for_tests(&context, directory.path().into());
+    let mut other = EditorApp::dormant_window_for_tests(&context, directory.path().into(), sibling);
+    let raw_input = |viewport_id| {
+        let mut input = egui::RawInput {
+            viewport_id,
+            ..Default::default()
+        };
+        input.viewports.insert(viewport_id, Default::default());
+        input
+    };
+    let show = |app: &mut EditorApp, owner| {
+        app.document_mut()
+            .replace_unprojected_untitled("= Title\nA paragraph.");
+        let mut id = None;
+        context
+            .run_ui(raw_input(owner), |ui| {
+                app.show_editor(ui);
+                id = Some(source_editor_id(ui.ctx()));
+            })
+            .drop_without_applying_deltas();
+        id.unwrap()
+    };
+    let root_editor = show(&mut app, root);
+    let sibling_editor = show(&mut other, sibling);
+    let has_layout = |editor: egui::Id| {
+        context.data(|data| {
+            data.get_temp::<editor_scroll::Snapshot>(editor.with("resize-anchor"))
+                .is_some()
+        })
+    };
+    assert!(has_layout(root_editor));
+    assert!(has_layout(sibling_editor));
+    assert!(!app.highlighter.parsed().text().is_empty());
+    let mut native = egui::text_edit::TextEditState::load(&context, root_editor)
+        .unwrap()
+        .undoer();
+    let first = (CCursorRange::default(), "first".to_owned());
+    let latest = (CCursorRange::default(), "latest".to_owned());
+    native.add_undo(&first);
+    native.add_undo(&latest);
+    assert!(!native.has_undo(&latest));
+    context
+        .run_ui(raw_input(root), |ui| app.empty_workspace(ui.ctx()))
+        .drop_without_applying_deltas();
+    assert!(!has_layout(root_editor));
+    assert!(has_layout(sibling_editor));
+    assert!(egui::text_edit::TextEditState::load(&context, root_editor).is_none());
+    assert!(egui::text_edit::TextEditState::load(&context, sibling_editor).is_some());
+    assert!(app.highlighter.parsed().text().is_empty());
+}
+
+#[test]
 fn typing_before_a_tex_label_keeps_the_split_width() {
     use crate::tex::labels::{AuxRecord, CompiledLabels, aux_record};
 

@@ -55,6 +55,13 @@ impl Default for SyntaxHighlighter {
 }
 
 impl SyntaxHighlighter {
+    pub(crate) fn clear_source_cache(&mut self) {
+        self.parsed_source = Source::detached(String::new());
+        self.cached_job = LayoutJob::default();
+        self.decorations = Default::default();
+        self.has_cache = false;
+    }
+
     pub(crate) fn parsed(&self) -> &Source {
         &self.parsed_source
     }

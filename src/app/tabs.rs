@@ -742,11 +742,14 @@ impl EditorApp {
         {
             self.tinymist_sync.tab_backings.insert(previous_id, backing);
         }
-        let outgoing_editor =
+        let mut outgoing_editor =
             egui::text_edit::TextEditState::load(context, source_editor_id(context));
         if let Some(previous_id) = previous_id
             && let Some(previous_record) = self.tabs.records.get_mut(&previous_id)
         {
+            if let Some(editor) = &mut outgoing_editor {
+                reset_source_widget_undo(editor);
+            }
             previous_record.editor = outgoing_editor;
         }
 
@@ -765,7 +768,8 @@ impl EditorApp {
         if let Some(dialog) = &mut self.document_workflow.pending_export_dialog {
             dialog.rekey_pdf_source(Some(id), old_key.epoch, new_key.epoch);
         }
-        let incoming_editor = incoming.editor.take().unwrap_or_default();
+        let mut incoming_editor = incoming.editor.take().unwrap_or_default();
+        reset_source_widget_undo(&mut incoming_editor);
         // Close approvals survive a pure view switch, never an intervening edit.
         for (_, key) in &mut self.tabs.approved {
             if *key == old_key {

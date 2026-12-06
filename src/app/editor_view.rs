@@ -318,7 +318,7 @@ impl EditorApp {
             let mut state =
                 egui::text_edit::TextEditState::load(ui.ctx(), source_editor_id(ui.ctx()))
                     .unwrap_or_default();
-            state.clear_undoer();
+            reset_source_widget_undo(&mut state);
             state
                 .cursor
                 .set_char_range(Some(CCursorRange::one(CCursor::new(0))));
@@ -2176,7 +2176,7 @@ fn read_only_source_input(context: &egui::Context, editor: egui::Id, read_only: 
     if entered {
         // Retire an IME composition when editing becomes locked. The purpose
         // field is private to egui; rebuild its transient widget state while
-        // preserving the complete selection and undo history. Otherwise a late
+        // preserving the complete selection. Otherwise a late
         // empty commit after unlocking could delete the old preedit selection.
         if context.input(|input| input.focused) {
             context.memory_mut(|memory| {
@@ -2186,10 +2186,9 @@ fn read_only_source_input(context: &egui::Context, editor: egui::Id, read_only: 
             });
         }
         if let Some(previous) = egui::text_edit::TextEditState::load(context, editor) {
-            let undoer = previous.undoer();
             let mut state = egui::text_edit::TextEditState::default();
             state.cursor = previous.cursor;
-            state.set_undoer(undoer);
+            reset_source_widget_undo(&mut state);
             state.store(context, editor);
         }
     }
