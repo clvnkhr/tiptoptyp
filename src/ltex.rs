@@ -32,11 +32,20 @@ use tiptoptyp_core::text::{LspPosition, LspRange};
 const DEBOUNCE: Duration = Duration::from_millis(300);
 const START_TIMEOUT: Duration = Duration::from_secs(60);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(120);
+const BUNDLED_IDLE_GRACE: Duration = Duration::from_secs(20);
 const SOURCE_LIMIT: usize = 2 * 1024 * 1024;
 const DIAGNOSTIC_LIMIT: usize = 4096;
 const ACTION_REQUEST_LIMIT: usize = 32;
 const ACTION_RESULT_LIMIT: usize = 512;
 const STDERR_LIMIT: usize = 8192;
+const COMPACT_JAVA_OPTIONS: &str =
+    "-Xms64m -Xmx640m -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=20 -XX:+ExitOnOutOfMemoryError";
+const JAVA_OPTIONS_ENV: [&str; 4] = [
+    "JAVA_OPTS",
+    "JAVA_TOOL_OPTIONS",
+    "JDK_JAVA_OPTIONS",
+    "_JAVA_OPTIONS",
+];
 
 mod profile;
 mod prose;
@@ -204,6 +213,83 @@ fn launch_command(
     Ok(command)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BundledHeap {
+    Compact,
+    Expanded,
+}
+
+impl BundledHeap {
+    fn expand_after_exhaustion(&mut self, ran_compact: bool, stderr: &str) -> bool {
+        // ExitOnOutOfMemoryError reports heap exhaustion on stdout (the LSP
+        // pipe) and exits with HotSpot status 3. The guard relays that status
+        // to stderr before it retires the process group.
+        if *self == Self::Compact
+            && ran_compact
+            && stderr
+                .lines()
+                .any(|line| line == "LTeX+ launcher exited with status 3")
+        {
+            *self = Self::Expanded;
+            return true;
+        }
+        false
+    }
+}
+
+fn compact_java_options(
+    command: &mut Command,
+    bundled: &crate::ltex_resources::Prepared,
+    inherited_java_options: bool,
+) -> bool {
+    let bundled_java = bundled.java_home.join("bin/java");
+    if inherited_java_options
+        || command.get_envs().any(|(key, value)| match key.to_str() {
+            Some("JAVA_HOME") => value != Some(bundled.java_home.as_os_str()),
+            Some("JAVACMD") => value != Some(bundled_java.as_os_str()),
+            Some(key) => JAVA_OPTIONS_ENV.contains(&key),
+            None => false,
+        })
+    {
+        return false;
+    }
+    command.env("JAVA_OPTS", COMPACT_JAVA_OPTIONS);
+    true
+}
+
+#[cfg(unix)]
+fn guard_bundled_launcher(command: Command) -> Command {
+    // The JVM stays alive when its LSP input closes. The shell and both
+    // pipeline ends belong to the private process group OwnedChild creates.
+    // Use the shell's exact group ID so an EOF can only retire this launch.
+    // If Java closes its input first, cat must let Java report its status.
+    const GUARD: &str = r#"
+end_group() { /bin/kill -KILL -- "-$$"; }
+{ if /bin/cat; then end_group; fi; } | {
+    "$@"
+    status=$?
+    if [ "$status" -ne 0 ]; then printf 'LTeX+ launcher exited with status %s\n' "$status" >&2; fi
+    end_group
+}
+"#;
+    let mut guarded = Command::new("/bin/sh");
+    guarded
+        .args(["-c", GUARD, "tiptoptyp-ltex"])
+        .arg(command.get_program())
+        .args(command.get_args());
+    if let Some(directory) = command.get_current_dir() {
+        guarded.current_dir(directory);
+    }
+    for (key, value) in command.get_envs() {
+        if let Some(value) = value {
+            guarded.env(key, value);
+        } else {
+            guarded.env_remove(key);
+        }
+    }
+    guarded
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) fn validate_bundled() -> Result<(), String> {
     let prepared = crate::ltex_resources::prepare()?;
@@ -231,6 +317,7 @@ struct Session {
     incoming: Option<Receiver<Result<Value, String>>>,
     readers: Vec<thread::JoinHandle<()>>,
     stderr: Arc<Mutex<VecDeque<u8>>>,
+    ran_compact_heap: bool,
 }
 impl Session {
     fn start(
@@ -238,6 +325,7 @@ impl Session {
         root: &std::path::Path,
         wake: SyncSender<()>,
         shared: &Mutex<Shared>,
+        heap: BundledHeap,
     ) -> Result<Self, String> {
         let prepared = if settings.mode == crate::settings::ToolMode::Bundled {
             let cancel = shared.lock().unwrap().stop.clone();
@@ -249,6 +337,21 @@ impl Session {
             return Err("LTeX+ start cancelled".into());
         }
         let mut command = launch_command(settings, root, prepared.as_ref())?;
+        let ran_compact_heap = cfg!(unix)
+            && heap == BundledHeap::Compact
+            && prepared.as_ref().is_some_and(|bundled| {
+                compact_java_options(
+                    &mut command,
+                    bundled,
+                    JAVA_OPTIONS_ENV
+                        .iter()
+                        .any(|key| std::env::var_os(key).is_some()),
+                )
+            });
+        #[cfg(unix)]
+        if prepared.is_some() {
+            command = guard_bundled_launcher(command);
+        }
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -311,6 +414,7 @@ impl Session {
             incoming: Some(incoming),
             readers: vec![reader, writer, log_reader],
             stderr,
+            ran_compact_heap,
         })
     }
     fn send(&self, value: Value) -> Result<(), String> {
@@ -419,26 +523,166 @@ fn run(
         return Ok(());
     }
     settings.validate()?;
-    let mut session = Session::start(&settings, &root, incoming_wake, shared)?;
-    let result = run_session(&settings, &root, shared, wake, context, &mut session);
-    session.shutdown();
-    result.map_err(|message| {
-        let tail = session
-            .stderr
-            .lock()
-            .unwrap()
-            .iter()
-            .copied()
-            .collect::<Vec<_>>();
-        let tail = String::from_utf8_lossy(&tail);
-        let tail = tail.trim();
-        if tail.is_empty() {
-            message
-        } else {
-            format!("{message}\n{tail}")
+    let idle_grace =
+        (settings.mode == crate::settings::ToolMode::Bundled).then_some(BUNDLED_IDLE_GRACE);
+    let mut heap = BundledHeap::Compact;
+    loop {
+        let mut session = Session::start(&settings, &root, incoming_wake.clone(), shared, heap)?;
+        let result = run_session(
+            &settings,
+            &root,
+            shared,
+            &wake,
+            context,
+            &mut session,
+            idle_grace,
+        );
+        session.shutdown();
+        let ran_compact_heap = session.ran_compact_heap;
+        let stderr = Arc::clone(&session.stderr);
+        drop(session);
+        let end = match result {
+            Ok(end) => end,
+            Err(message) => {
+                let tail = stderr.lock().unwrap().iter().copied().collect::<Vec<_>>();
+                let tail = String::from_utf8_lossy(&tail);
+                let tail = tail.trim();
+                if heap.expand_after_exhaustion(ran_compact_heap, tail) {
+                    let (stopped, needs_check, serial) = {
+                        let shared = shared.lock().unwrap();
+                        (
+                            shared.stop.load(Ordering::Acquire),
+                            shared.desired.is_some(),
+                            shared.serial,
+                        )
+                    };
+                    if stopped || !needs_check && !wait_for_new_snapshot(shared, &wake, serial) {
+                        return Ok(());
+                    }
+                    continue;
+                }
+                return Err(if tail.is_empty() {
+                    message
+                } else {
+                    format!("{message}\n{tail}")
+                });
+            }
+        };
+        match end {
+            SessionEnd::Parked(serial) if wait_for_new_snapshot(shared, &wake, serial) => {}
+            SessionEnd::Parked(_) | SessionEnd::Stopped => return Ok(()),
         }
-    })
+    }
 }
+
+enum SessionEnd {
+    Stopped,
+    Parked(u64),
+}
+
+/// Leave the latest publication owned by the editor. Only a different check
+/// can start Java again, including one posted while the old child was exiting.
+fn wait_for_new_snapshot(shared: &Mutex<Shared>, wake: &Receiver<()>, served: u64) -> bool {
+    loop {
+        {
+            let shared = shared.lock().unwrap();
+            if shared.stop.load(Ordering::Acquire) {
+                return false;
+            }
+            if shared.serial != served && shared.desired.is_some() {
+                return true;
+            }
+        }
+        if wake.recv().is_err() {
+            return false;
+        }
+    }
+}
+
+#[derive(Default)]
+enum SessionIdle {
+    #[default]
+    Serving,
+    Quiet {
+        serial: u64,
+        expires: Instant,
+    },
+}
+
+impl SessionIdle {
+    fn remaining(&mut self, now: Instant, quiet: Option<(u64, Duration)>) -> Option<Duration> {
+        let Some((serial, grace)) = quiet else {
+            *self = Self::Serving;
+            return None;
+        };
+        let expires = match *self {
+            Self::Quiet {
+                serial: armed,
+                expires,
+            } if armed == serial => expires,
+            _ => now + grace,
+        };
+        *self = Self::Quiet { serial, expires };
+        Some(expires.saturating_duration_since(now))
+    }
+}
+
+#[cfg(test)]
+mod idle_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_drained_request_can_age_out_the_session() {
+        let start = Instant::now();
+        let grace = Duration::from_secs(20);
+        let mut idle = SessionIdle::default();
+        assert_eq!(idle.remaining(start, Some((1, grace))), Some(grace));
+        assert_eq!(
+            idle.remaining(start + Duration::from_secs(4), Some((1, grace))),
+            Some(Duration::from_secs(16))
+        );
+        assert_eq!(idle.remaining(start + grace, None), None);
+        let enriched = start + grace * 2;
+        assert_eq!(idle.remaining(enriched, Some((2, grace))), Some(grace));
+        assert_eq!(
+            idle.remaining(enriched + grace, Some((2, grace))),
+            Some(Duration::ZERO)
+        );
+        assert_eq!(
+            idle.remaining(enriched + grace, Some((3, grace))),
+            Some(grace)
+        );
+    }
+
+    #[test]
+    fn retirement_admits_an_edit_during_exit_and_ignores_a_stale_wakeup() {
+        let snapshot = LtexSnapshot {
+            key: DocumentKey::new(tiptoptyp_core::document::WindowSessionId::new(1), 1, 8),
+            uri: "file:///tmp/idle-fixture.tex".into(),
+            language_id: "latex".into(),
+            writing_language: crate::settings::WritingLanguage::Auto,
+            personal_dictionary: Arc::from(""),
+            source: Arc::from("Synthetic writing fixture."),
+        };
+        let (waker, wake) = mpsc::sync_channel(1);
+        let shared = Mutex::new(Shared {
+            desired: Some(snapshot),
+            changed: Instant::now(),
+            serial: 8,
+            stop: Arc::default(),
+            ready: false,
+            result: None,
+            error: None,
+        });
+        waker.try_send(()).unwrap();
+        drop(waker);
+        assert!(wait_for_new_snapshot(&shared, &wake, 7));
+        assert!(!wait_for_new_snapshot(&shared, &wake, 8));
+        shared.lock().unwrap().stop.store(true, Ordering::Release);
+        assert!(!wait_for_new_snapshot(&shared, &wake, 7));
+    }
+}
+
 enum WorkerPhase {
     Initializing { started: Instant },
     Ready { opened: Option<LtexSnapshot> },
@@ -477,10 +721,11 @@ fn run_session(
     settings: &LtexSettings,
     root: &std::path::Path,
     shared: &Mutex<Shared>,
-    wake: Receiver<()>,
+    wake: &Receiver<()>,
     context: &egui::Context,
     session: &mut Session,
-) -> Result<(), String> {
+    idle_grace: Option<Duration>,
+) -> Result<SessionEnd, String> {
     let root_uri = url::Url::from_directory_path(root)
         .map_err(|()| "Invalid LTeX+ workspace path")?
         .to_string();
@@ -498,6 +743,7 @@ fn run_session(
     let mut last_serial = 0;
     let mut version = 0i32;
     let mut pending: Option<Pending> = None;
+    let mut idle = SessionIdle::default();
     loop {
         let (stop, desired, serial, changed) = {
             let shared = shared.lock().unwrap();
@@ -509,7 +755,7 @@ fn run_session(
             )
         };
         if stop {
-            return Ok(());
+            return Ok(SessionEnd::Stopped);
         }
         if phase.timed_out() {
             return Err("LTeX+ initialization timed out".into());
@@ -699,10 +945,16 @@ fn run_session(
                 pending = Some(check);
             }
         }
-        let delay = if phase.is_ready() && pending.is_none() && serial == last_serial {
-            Duration::from_secs(1)
-        } else {
-            Duration::from_millis(20)
+        let quiescent =
+            phase.is_ready() && pending.is_none() && shared.lock().unwrap().serial == last_serial;
+        let quiet = idle_grace
+            .filter(|_| quiescent)
+            .map(|grace| (last_serial, grace));
+        let delay = match idle.remaining(Instant::now(), quiet) {
+            Some(remaining) if remaining.is_zero() => return Ok(SessionEnd::Parked(last_serial)),
+            Some(remaining) => remaining,
+            None if quiescent => Duration::from_secs(1),
+            None => Duration::from_millis(20),
         };
         let _ = wake.recv_timeout(delay);
     }

@@ -2496,6 +2496,7 @@ impl EditorApp {
         self.tabs = self.tabs.empty_after();
         let _ = self.compiler.pause(self.document().revision());
         self.stop_tinymist_session();
+        self.suspend_ltex_checks();
         self.preview.suspend_document("No document window is open");
         self.discard_webview();
         self.clear_pdf_views();

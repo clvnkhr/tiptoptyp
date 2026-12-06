@@ -18,28 +18,23 @@ enum ServicePhase {
     Stopped,
     Starting(LtexService),
     Ready(LtexService),
-    Failed {
-        process: Option<LtexService>,
-        message: String,
-    },
+    Failed(String),
 }
 impl ServicePhase {
     fn process(&self) -> Option<&LtexService> {
         match self {
             Self::Starting(process) | Self::Ready(process) => Some(process),
-            Self::Failed { process, .. } => process.as_ref(),
-            Self::Stopped => None,
+            Self::Stopped | Self::Failed(_) => None,
         }
     }
     fn take_process(&mut self) -> Option<LtexService> {
         match std::mem::take(self) {
             Self::Starting(process) | Self::Ready(process) => Some(process),
-            Self::Failed { process, .. } => process,
-            Self::Stopped => None,
+            Self::Stopped | Self::Failed(_) => None,
         }
     }
     fn failed(&self) -> bool {
-        matches!(self, Self::Failed { .. })
+        matches!(self, Self::Failed(_))
     }
 }
 struct Identity {
@@ -124,8 +119,9 @@ impl LtexState {
     }
     pub(super) fn error(&self) -> Option<&str> {
         match (&self.service, &self.check) {
-            (ServicePhase::Failed { message, .. }, _)
-            | (_, CheckPhase::Rejected { message, .. }) => Some(message),
+            (ServicePhase::Failed(message), _) | (_, CheckPhase::Rejected { message, .. }) => {
+                Some(message)
+            }
             _ => None,
         }
     }
@@ -198,8 +194,21 @@ impl LtexState {
                 .is_some_and(|submitted| submitted.identity.key == key && submitted.uri == uri)
     }
     fn fail(&mut self, message: String) {
-        let process = self.service.take_process();
-        self.service = ServicePhase::Failed { process, message };
+        self.service = ServicePhase::Failed(message);
+    }
+    fn deactivate(&mut self, keep_process: bool) -> bool {
+        if keep_process {
+            if self.observed().is_some()
+                && let Some(service) = self.service.process()
+            {
+                service.close();
+            }
+        } else if self.service.process().is_some() {
+            self.service = ServicePhase::Stopped;
+        }
+        self.check = CheckPhase::Inactive;
+        self.diagnostics_key = None;
+        !std::mem::take(&mut self.diagnostics).is_empty()
     }
     pub(super) fn activity(&self) -> crate::activity::Activity {
         use crate::activity::Activity;
@@ -217,6 +226,10 @@ impl LtexState {
     }
 }
 impl EditorApp {
+    pub(crate) fn suspend_ltex_checks(&mut self) {
+        self.ltex = LtexState::default();
+    }
+
     pub(crate) fn begin_writing_shutdown(&self) {
         if let Some(service) = self.ltex.service.process() {
             service.begin_stop();
@@ -236,22 +249,23 @@ impl EditorApp {
         if self.ltex.settings.is_none() {
             self.ltex.configure(&self.settings.ltex);
         }
-        let supported = !self.tabs.is_empty()
-            && (matches!(
-                self.document().kind(),
-                DocumentKind::Tex | DocumentKind::Typst
-            ) || self.is_bibliography());
-        let active = self.settings.ltex.enabled && supported && !self.tex_spellcheck_disabled();
+        let supported = !self.tabs.is_empty() && supported_document(self.document());
+        let active = self.settings.ltex.enabled
+            && supported
+            && !self.document().source().is_empty()
+            && !self.tex_spellcheck_disabled();
         if !active {
-            if self.ltex.observed().is_some()
-                && let Some(service) = self.ltex.service.process()
-            {
-                service.close();
-            }
-            self.ltex.check = CheckPhase::Inactive;
-            self.ltex.diagnostics_key = None;
-            if !self.ltex.diagnostics.is_empty() {
-                self.ltex.diagnostics.clear();
+            // Park the server while viewing an asset if a checkable tab is
+            // still open. The last such tab releases the JVM and its caches.
+            let keep_process = self.ltex.service.process().is_some()
+                && self.settings.ltex.enabled
+                && self.tabs.ids().any(|id| {
+                    Some(id) != self.tabs.active_id()
+                        && self.document_for_tab(id).is_some_and(|document| {
+                            supported_document(document) && !document.source().is_empty()
+                        })
+                });
+            if self.ltex.deactivate(keep_process) {
                 self.update_tex_diagnostics();
             }
             return;
@@ -263,13 +277,6 @@ impl EditorApp {
         }
         if matches!(self.ltex.check, CheckPhase::Inactive) {
             self.ltex.check = CheckPhase::AwaitingSnapshot;
-        }
-        if matches!(self.ltex.service, ServicePhase::Stopped) {
-            self.ltex.service = ServicePhase::Starting(LtexService::spawn(
-                self.settings.ltex.clone(),
-                root,
-                context.clone(),
-            ));
         }
         let key = self.document().key();
         let language = self
@@ -297,7 +304,9 @@ impl EditorApp {
             if self.document().source().len() > 2_000_000 {
                 self.ltex
                     .reject_snapshot("LTeX+: document exceeds the 2 MB writing-check limit".into());
-                self.ltex.service.process().unwrap().close();
+                if let Some(service) = self.ltex.service.process() {
+                    service.close();
+                }
                 return;
             }
             let path = self
@@ -311,6 +320,13 @@ impl EditorApp {
                 );
                 return;
             };
+            if matches!(self.ltex.service, ServicePhase::Stopped) {
+                self.ltex.service = ServicePhase::Starting(LtexService::spawn(
+                    self.settings.ltex.clone(),
+                    root,
+                    context.clone(),
+                ));
+            }
             self.ltex.submit(uri.to_string());
             // A failed subprocess remains failed until explicit Retry or a
             // settings/workspace change. Edits cannot revive its dead worker.
@@ -379,6 +395,15 @@ impl EditorApp {
         self.update_tex_diagnostics();
         true
     }
+}
+
+fn supported_document(document: &DocumentSession) -> bool {
+    document.kind().is_typst_or_tex()
+        || (document.kind() == DocumentKind::Text
+            && document
+                .path()
+                .as_deref()
+                .is_some_and(crate::document::is_bib_path))
 }
 
 #[cfg(test)]
@@ -591,5 +616,45 @@ mod tests {
             app.ltex.activity(),
             crate::activity::Activity::Inactive("Disabled")
         );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn viewing_an_asset_keeps_the_checker_until_its_last_source_closes() {
+        let context = egui::Context::default();
+        let root = tempfile::tempdir().unwrap();
+        let paper = root.path().join("paper.tex");
+        let notes = root.path().join("notes.txt");
+        std::fs::write(&paper, "These results are exact.").unwrap();
+        std::fs::write(&notes, "Notes").unwrap();
+        let mut app = EditorApp::dormant_for_tests(&context, root.path().into());
+        app.lifecycle = DocumentLifecycle::Active;
+        app.settings.ltex.mode = crate::settings::ToolMode::Custom;
+        app.settings.ltex.executable = "/bin/sleep".into();
+        app.settings.ltex.command.arguments = "30".into();
+
+        app.new_tab(&context);
+        app.update_ltex_checks(&context);
+        assert!(app.ltex.service.process().is_none());
+        assert!(app.open_tab_path(paper.clone(), &context));
+        app.update_ltex_checks(&context);
+        assert!(app.ltex.service.process().is_some());
+
+        assert!(app.open_tab_path(notes.clone(), &context));
+        app.update_ltex_checks(&context);
+        assert!(app.ltex.service.process().is_some());
+        assert!(!app.ltex.active());
+
+        app.tabs = app.tabs.empty_after();
+        assert!(app.open_tab_path(notes, &context));
+        app.update_ltex_checks(&context);
+        assert!(app.ltex.service.process().is_none());
+        assert!(app.ltex.diagnostics.is_empty());
+
+        assert!(app.open_tab_path(paper, &context));
+        app.update_ltex_checks(&context);
+        assert!(app.ltex.service.process().is_some());
+        app.finish_window_close();
+        assert!(app.ltex.service.process().is_none());
     }
 }

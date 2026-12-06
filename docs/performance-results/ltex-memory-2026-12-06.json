@@ -1,0 +1,1460 @@
+{
+  "version": 1,
+  "component": "Native bundled LTeX+ 18.7.0 / Temurin 21.0.10+7",
+  "date": "2026-12-06",
+  "scope": "Standalone LSP server, no editor windows or text layout",
+  "method": "macOS proc_pid_rusage RUSAGE_INFO_V2, sampled during a first check and four successive source edits",
+  "limits": [
+    "This isolates the JVM. It does not measure total app memory, cold startup, or the editor’s 20-second JVM retirement.",
+    "Parallel development activity occurred on the Mac. Latency comparisons are exploratory.",
+    "Startup always uses a fresh JVM with warm filesystem caches. Each source preserves a known grammar error and a correction.",
+    "The explicit full-GC measurements are a diagnostic upper limit on reclaimable memory. The shipped profile uses ordinary G1 collection."
+  ],
+  "host": {
+    "platform": "macOS-14.6.1-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "logical_cpus": 12,
+    "python": "3.14.7",
+    "cpu": "Apple M2 Max",
+    "ram_bytes": 34359738368
+  },
+  "launcher_sha256": "f6a2495028a27085c86c59b082504b8aed4ad6d82dfc64eecd36cada57fc23f3",
+  "java_sha256": "19f2cd660267f4fb79a83debff11e8c3d509cd06beb499297e6558b030b8789a",
+  "fixture_generator_sha256": "b5e447d2a3af645c061619ec082710968502fc7fb5333b08ccbff3f25c1571e0",
+  "protocol_harness_sha256": "6e381986376eb847092c9d8ca1eaba36e92dccf96cb5fd3d87e06aaf1382c7b3",
+  "protocol_config": {
+    "language": "en-GB",
+    "checkFrequency": "manual",
+    "completionEnabled": false,
+    "additionalRules": {
+      "enablePickyRules": false
+    },
+    "ltex-ls": {
+      "logLevel": "warning"
+    }
+  },
+  "metric": "macOS proc_pid_rusage RUSAGE_INFO_V2 resident/physical footprint in bytes",
+  "exact_profile": {
+    "profiles": {
+      "baseline": "",
+      "compact": "-Xms64m -Xmx640m -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=20 -XX:+ExitOnOutOfMemoryError"
+    },
+    "runs": [
+      {
+        "candidate": "baseline",
+        "language": "latex",
+        "paragraphs": 2,
+        "initialize_ms": 7722.816083,
+        "initialized": {
+          "resident": 1210662912,
+          "footprint": 1108562624
+        },
+        "checks": [
+          {
+            "input_sha256": "98adee227500647a92c641c5bbcdd54bff7c33762179a3f35cbab3406476e0c7",
+            "source_bytes": 492,
+            "grammar_ms": 2711.772375,
+            "action_ms": 28.230584,
+            "after_check": {
+              "resident": 1327087616,
+              "footprint": 1369216320
+            }
+          },
+          {
+            "input_sha256": "4be3be8df3cad2a87cbd35404e9f39d4d0381a53253c115283eff47faad759c8",
+            "source_bytes": 495,
+            "grammar_ms": 34.615,
+            "action_ms": 11.556584,
+            "after_check": {
+              "resident": 1328447488,
+              "footprint": 1370281280
+            }
+          },
+          {
+            "input_sha256": "7afc9cd849983e797ee1ff716394db795c12144544497e425b3b141b878dee06",
+            "source_bytes": 495,
+            "grammar_ms": 32.745125,
+            "action_ms": 31.191,
+            "after_check": {
+              "resident": 1334902784,
+              "footprint": 1375507776
+            }
+          },
+          {
+            "input_sha256": "a9bc35591418bafd21c3ede7436a68aeaa8daee8f04e671f414b206d6e48ff16",
+            "source_bytes": 495,
+            "grammar_ms": 31.973875,
+            "action_ms": 20.624417,
+            "after_check": {
+              "resident": 1335263232,
+              "footprint": 1375835456
+            }
+          },
+          {
+            "input_sha256": "d07a79ae783c716db3a25376595a688aef2d8cc95000994c8b8f110068973c34",
+            "source_bytes": 495,
+            "grammar_ms": 47.597084,
+            "action_ms": 7.827125,
+            "after_check": {
+              "resident": 1336213504,
+              "footprint": 1376277824
+            }
+          }
+        ],
+        "settled_after_two_seconds": {
+          "resident": 1336262656,
+          "footprint": 1375327552
+        },
+        "settled_after_six_seconds": {
+          "resident": 1301954560,
+          "footprint": 1375786240
+        },
+        "peak_footprint_bytes": 1376408896
+      },
+      {
+        "candidate": "compact",
+        "language": "latex",
+        "paragraphs": 2,
+        "initialize_ms": 6191.986042,
+        "initialized": {
+          "resident": 658030592,
+          "footprint": 571707136
+        },
+        "checks": [
+          {
+            "input_sha256": "98adee227500647a92c641c5bbcdd54bff7c33762179a3f35cbab3406476e0c7",
+            "source_bytes": 492,
+            "grammar_ms": 1834.763708,
+            "action_ms": 11.495291,
+            "after_check": {
+              "resident": 803749888,
+              "footprint": 713166912
+            }
+          },
+          {
+            "input_sha256": "4be3be8df3cad2a87cbd35404e9f39d4d0381a53253c115283eff47faad759c8",
+            "source_bytes": 495,
+            "grammar_ms": 16.566292,
+            "action_ms": 5.488125,
+            "after_check": {
+              "resident": 808927232,
+              "footprint": 718344256
+            }
+          },
+          {
+            "input_sha256": "7afc9cd849983e797ee1ff716394db795c12144544497e425b3b141b878dee06",
+            "source_bytes": 495,
+            "grammar_ms": 15.459,
+            "action_ms": 3.817833,
+            "after_check": {
+              "resident": 809123840,
+              "footprint": 718540864
+            }
+          },
+          {
+            "input_sha256": "a9bc35591418bafd21c3ede7436a68aeaa8daee8f04e671f414b206d6e48ff16",
+            "source_bytes": 495,
+            "grammar_ms": 14.717708,
+            "action_ms": 3.671167,
+            "after_check": {
+              "resident": 809680896,
+              "footprint": 719065152
+            }
+          },
+          {
+            "input_sha256": "d07a79ae783c716db3a25376595a688aef2d8cc95000994c8b8f110068973c34",
+            "source_bytes": 495,
+            "grammar_ms": 12.612333,
+            "action_ms": 4.011375,
+            "after_check": {
+              "resident": 809959424,
+              "footprint": 719343680
+            }
+          }
+        ],
+        "settled_after_two_seconds": {
+          "resident": 810074112,
+          "footprint": 719458368
+        },
+        "settled_after_six_seconds": {
+          "resident": 809975808,
+          "footprint": 703549504
+        },
+        "peak_footprint_bytes": 719458368
+      },
+      {
+        "candidate": "compact",
+        "language": "latex",
+        "paragraphs": 2,
+        "initialize_ms": 4697.424375,
+        "initialized": {
+          "resident": 642580480,
+          "footprint": 563973760
+        },
+        "checks": [
+          {
+            "input_sha256": "98adee227500647a92c641c5bbcdd54bff7c33762179a3f35cbab3406476e0c7",
+            "source_bytes": 492,
+            "grammar_ms": 1715.654458,
+            "action_ms": 11.942875,
+            "after_check": {
+              "resident": 793378816,
+              "footprint": 693161856
+            }
+          },
+          {
+            "input_sha256": "4be3be8df3cad2a87cbd35404e9f39d4d0381a53253c115283eff47faad759c8",
+            "source_bytes": 495,
+            "grammar_ms": 17.9605,
+            "action_ms": 5.385125,
+            "after_check": {
+              "resident": 793968640,
+              "footprint": 693751680
+            }
+          },
+          {
+            "input_sha256": "7afc9cd849983e797ee1ff716394db795c12144544497e425b3b141b878dee06",
+            "source_bytes": 495,
+            "grammar_ms": 12.352583,
+            "action_ms": 4.149833,
+            "after_check": {
+              "resident": 794214400,
+              "footprint": 693964672
+            }
+          },
+          {
+            "input_sha256": "a9bc35591418bafd21c3ede7436a68aeaa8daee8f04e671f414b206d6e48ff16",
+            "source_bytes": 495,
+            "grammar_ms": 11.53525,
+            "action_ms": 4.799416,
+            "after_check": {
+              "resident": 794886144,
+              "footprint": 694636416
+            }
+          },
+          {
+            "input_sha256": "d07a79ae783c716db3a25376595a688aef2d8cc95000994c8b8f110068973c34",
+            "source_bytes": 495,
+            "grammar_ms": 11.247542,
+            "action_ms": 4.781458,
+            "after_check": {
+              "resident": 795131904,
+              "footprint": 694882176
+            }
+          }
+        ],
+        "settled_after_two_seconds": {
+          "resident": 795262976,
+          "footprint": 695013248
+        },
+        "settled_after_six_seconds": {
+          "resident": 795181056,
+          "footprint": 694931328
+        },
+        "peak_footprint_bytes": 695013248
+      },
+      {
+        "candidate": "baseline",
+        "language": "latex",
+        "paragraphs": 2,
+        "initialize_ms": 4929.608959,
+        "initialized": {
+          "resident": 1091403776,
+          "footprint": 1011159680
+        },
+        "checks": [
+          {
+            "input_sha256": "98adee227500647a92c641c5bbcdd54bff7c33762179a3f35cbab3406476e0c7",
+            "source_bytes": 492,
+            "grammar_ms": 1882.603,
+            "action_ms": 14.784125,
+            "after_check": {
+              "resident": 1315520512,
+              "footprint": 1222497344
+            }
+          },
+          {
+            "input_sha256": "4be3be8df3cad2a87cbd35404e9f39d4d0381a53253c115283eff47faad759c8",
+            "source_bytes": 495,
+            "grammar_ms": 20.372584,
+            "action_ms": 6.04625,
+            "after_check": {
+              "resident": 1321058304,
+              "footprint": 1227002944
+            }
+          },
+          {
+            "input_sha256": "7afc9cd849983e797ee1ff716394db795c12144544497e425b3b141b878dee06",
+            "source_bytes": 495,
+            "grammar_ms": 15.827667,
+            "action_ms": 4.665792,
+            "after_check": {
+              "resident": 1326284800,
+              "footprint": 1232229440
+            }
+          },
+          {
+            "input_sha256": "a9bc35591418bafd21c3ede7436a68aeaa8daee8f04e671f414b206d6e48ff16",
+            "source_bytes": 495,
+            "grammar_ms": 12.895042,
+            "action_ms": 6.112667,
+            "after_check": {
+              "resident": 1331462144,
+              "footprint": 1237406784
+            }
+          },
+          {
+            "input_sha256": "d07a79ae783c716db3a25376595a688aef2d8cc95000994c8b8f110068973c34",
+            "source_bytes": 495,
+            "grammar_ms": 13.945,
+            "action_ms": 5.478209,
+            "after_check": {
+              "resident": 1336721408,
+              "footprint": 1242436672
+            }
+          }
+        ],
+        "settled_after_two_seconds": {
+          "resident": 1336786944,
+          "footprint": 1242502208
+        },
+        "settled_after_six_seconds": {
+          "resident": 1336737792,
+          "footprint": 1230984256
+        },
+        "peak_footprint_bytes": 1242502208
+      },
+      {
+        "candidate": "compact",
+        "language": "typst",
+        "paragraphs": 384,
+        "initialize_ms": 5696.019042,
+        "initialized": {
+          "resident": 643825664,
+          "footprint": 553275072
+        },
+        "checks": [
+          {
+            "input_sha256": "48e40b7e4aa7eabe1f26c9e0b1e2d19b4eeb1b3b68d438f03e3703ed31d76df0",
+            "source_bytes": 63184,
+            "grammar_ms": 4642.293875,
+            "action_ms": 105.065208,
+            "after_check": {
+              "resident": 832520192,
+              "footprint": 732434432
+            }
+          },
+          {
+            "input_sha256": "1e3cd56ada25cccccdef5ccdb458bbbcb73b864909260c533fe21a0ff98cfe0f",
+            "source_bytes": 63185,
+            "grammar_ms": 1258.898792,
+            "action_ms": 94.094709,
+            "after_check": {
+              "resident": 859160576,
+              "footprint": 759320576
+            }
+          },
+          {
+            "input_sha256": "abd8ceb891d1a9f0e4c99590e3ddbface396c82b70803731184ea9a46f34b306",
+            "source_bytes": 63185,
+            "grammar_ms": 1087.727791,
+            "action_ms": 100.301292,
+            "after_check": {
+              "resident": 867041280,
+              "footprint": 765595712
+            }
+          },
+          {
+            "input_sha256": "5389036cc0608d8269f9547e58d8d80d2dd46a96d0287db8ffcc0e6a5e6ed76d",
+            "source_bytes": 63185,
+            "grammar_ms": 1121.361208,
+            "action_ms": 86.7255,
+            "after_check": {
+              "resident": 867614720,
+              "footprint": 766054464
+            }
+          },
+          {
+            "input_sha256": "cd92b5298dbb08b069c656c6f2dfe311d49b36c2be906d5b6557a4f8f32e4723",
+            "source_bytes": 63185,
+            "grammar_ms": 1010.58175,
+            "action_ms": 82.962084,
+            "after_check": {
+              "resident": 878903296,
+              "footprint": 773460032
+            }
+          }
+        ],
+        "settled_after_two_seconds": {
+          "resident": 879198208,
+          "footprint": 773771328
+        },
+        "settled_after_six_seconds": {
+          "resident": 872054784,
+          "footprint": 773771328
+        },
+        "peak_footprint_bytes": 775491648
+      },
+      {
+        "candidate": "baseline",
+        "language": "typst",
+        "paragraphs": 384,
+        "initialize_ms": 4402.862625,
+        "initialized": {
+          "resident": 1114095616,
+          "footprint": 1034080896
+        },
+        "checks": [
+          {
+            "input_sha256": "48e40b7e4aa7eabe1f26c9e0b1e2d19b4eeb1b3b68d438f03e3703ed31d76df0",
+            "source_bytes": 63184,
+            "grammar_ms": 2944.496625,
+            "action_ms": 82.9325,
+            "after_check": {
+              "resident": 1392525312,
+              "footprint": 1299633280
+            }
+          },
+          {
+            "input_sha256": "1e3cd56ada25cccccdef5ccdb458bbbcb73b864909260c533fe21a0ff98cfe0f",
+            "source_bytes": 63185,
+            "grammar_ms": 975.895458,
+            "action_ms": 74.493375,
+            "after_check": {
+              "resident": 1395408896,
+              "footprint": 1301648512
+            }
+          },
+          {
+            "input_sha256": "abd8ceb891d1a9f0e4c99590e3ddbface396c82b70803731184ea9a46f34b306",
+            "source_bytes": 63185,
+            "grammar_ms": 935.261709,
+            "action_ms": 73.501917,
+            "after_check": {
+              "resident": 1395933184,
+              "footprint": 1302172800
+            }
+          },
+          {
+            "input_sha256": "5389036cc0608d8269f9547e58d8d80d2dd46a96d0287db8ffcc0e6a5e6ed76d",
+            "source_bytes": 63185,
+            "grammar_ms": 926.066667,
+            "action_ms": 68.4985,
+            "after_check": {
+              "resident": 1396359168,
+              "footprint": 1282724992
+            }
+          },
+          {
+            "input_sha256": "cd92b5298dbb08b069c656c6f2dfe311d49b36c2be906d5b6557a4f8f32e4723",
+            "source_bytes": 63185,
+            "grammar_ms": 925.866708,
+            "action_ms": 70.45625,
+            "after_check": {
+              "resident": 1400389632,
+              "footprint": 1286739072
+            }
+          }
+        ],
+        "settled_after_two_seconds": {
+          "resident": 1400389632,
+          "footprint": 1286739072
+        },
+        "settled_after_six_seconds": {
+          "resident": 1400389632,
+          "footprint": 1286739072
+        },
+        "peak_footprint_bytes": 1302238336
+      }
+    ],
+    "short_tex_median_footprint_at_six_seconds_MiB": {
+      "baseline": 1243.01,
+      "compact": 666.85
+    },
+    "runner_source": "import ctypes\nimport importlib.util\nimport hashlib\nimport json\nimport os\nfrom pathlib import Path\nimport platform\nimport statistics\nimport subprocess\nimport sys\nimport tempfile\nimport threading\nimport time\n\nROOT = Path.cwd()\n\ndef load(name, path):\n    spec = importlib.util.spec_from_file_location(name, path)\n    module = importlib.util.module_from_spec(spec)\n    sys.modules[name] = module\n    spec.loader.exec_module(module)\n    return module\n\nbench = load('ltex_bench', ROOT / 'scripts/benchmark-ltex-jvm.py')\nfixtures = load('ltex_fixtures', ROOT / 'scripts/make-ltex-jvm-fixtures.py')\ncandidates = {\n    'baseline': '',\n    'compact': '-Xms64m -Xmx640m -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=20 -XX:+ExitOnOutOfMemoryError',\n}\n\nenvironment = bench.benchmark_environment\nlibproc = ctypes.CDLL('/usr/lib/libproc.dylib', use_errno=True)\nrusage = libproc.proc_pid_rusage\nrusage.argtypes = (ctypes.c_int, ctypes.c_int, ctypes.c_void_p)\nrusage.restype = ctypes.c_int\n\ndef memory(pid):\n    buffer = (ctypes.c_uint64 * 20)()\n    if rusage(pid, 2, buffer) != 0:\n        raise OSError(ctypes.get_errno(), 'proc_pid_rusage')\n    return {'resident': buffer[8], 'footprint': buffer[9]}\n\ndef capture(candidate, language, paragraphs, launcher, java, workspace):\n    flags = candidates[candidate]\n    bench.benchmark_environment = lambda home: dict(environment(home), JAVA_OPTS=flags)\n    path = workspace / ('sample.tex' if language == 'latex' else 'sample.typ')\n    source = fixtures.source(language, paragraphs, 0, True)\n    path.write_text(source, encoding='utf-8')\n    session = bench.Session(launcher, java, workspace)\n    samples = []\n    stop = threading.Event()\n\n    def sample():\n        while not stop.wait(.1):\n            if session.process.poll() is None:\n                samples.append(memory(session.process.pid))\n\n    sampler = threading.Thread(target=sample)\n    sampler.start()\n    try:\n        init = session.initialize(60)\n        started = memory(session.process.pid)\n        responses = []\n        for stage in range(5):\n            source = fixtures.source(language, paragraphs, stage, True)\n            diagnostics, actions, grammar_ms, action_ms = session.check(path.as_uri(), language, source, 60)\n            responses.append({\n                'input_sha256': hashlib.sha256(source.encode()).hexdigest(),\n                'source_bytes': len(source.encode()),\n                'diagnostics': bench.diagnostic_identity(diagnostics, 1, ['THIS_NNS', 'PLURAL_VERB_AFTER_THIS']),\n                'suggestions': bench.action_identity(actions, path.as_uri(), 1),\n                'grammar_ms': grammar_ms,\n                'action_ms': action_ms,\n                'after_check': memory(session.process.pid),\n            })\n        time.sleep(2)\n        settled = memory(session.process.pid)\n        time.sleep(4)\n        late_idle = memory(session.process.pid)\n        return {'candidate': candidate, 'language': language, 'paragraphs': paragraphs, 'initialize_ms':init, 'initialized':started,\n                'checks': responses, 'settled_after_two_seconds': settled, 'settled_after_six_seconds':late_idle,\n                'max_sample_footprint': max(s['footprint'] for s in samples)}\n    finally:\n        stop.set()\n        sampler.join()\n        session.close()\n\nserver = Path(sys.argv[1])\noutput = Path(sys.argv[2])\njava = server / 'jdk-21.0.10+7'\nlauncher = server / 'bin/ltex-ls-plus'\nreceipt = {\n    'host': bench.host_metadata(),\n    'launcher_sha256': bench.file_digest(launcher),\n    'java_sha256': bench.file_digest(java / 'bin/java'),\n    'fixture_generator_sha256': bench.file_digest(ROOT / 'scripts/make-ltex-jvm-fixtures.py'),\n    'protocol_harness_sha256': bench.file_digest(ROOT / 'scripts/benchmark-ltex-jvm.py'),\n    'protocol_config': bench.CONFIGURATION,\n    'candidates': candidates,\n    'metric': 'macOS proc_pid_rusage RUSAGE_INFO_V2 resident/physical footprint in bytes',\n    'runs': [],\n}\nseen = {}\nwith tempfile.TemporaryDirectory(prefix='ttt-ltex-memory-') as directory:\n    directory = Path(directory)\n    for language, paragraphs, order in [\n        ('latex', 2, ['baseline', 'compact', 'compact', 'baseline']),\n        ('typst', 384, ['compact', 'baseline']),\n    ]:\n        for candidate in order:\n            try:\n                run = capture(candidate, language, paragraphs, launcher, java, directory)\n            except Exception as error:\n                receipt['runs'].append({'candidate':candidate,'language':language,'paragraphs':paragraphs,'failure':str(error)})\n                output.write_text(json.dumps(receipt, indent=2)+'\\n')\n                print(candidate, language, paragraphs, 'failure', str(error), flush=True)\n                continue\n            for check in run['checks']:\n                data = check['diagnostics'], check['suggestions']\n                key = language, paragraphs, check['input_sha256']\n                assert seen.setdefault(key, data) == data, (language, candidate, 'output parity changed')\n            print(language, paragraphs, candidate,\n                  'footprint', round(run['settled_after_two_seconds']['footprint'] / 1024**2),\n                  'idle 6s', round(run['settled_after_six_seconds']['footprint'] / 1024**2),\n                  'peak', round(run['max_sample_footprint'] / 1024**2),\n                  'initial', round(run['checks'][0]['grammar_ms']),\n                  'warm', round(statistics.median(s['grammar_ms'] for s in run['checks'][1:])), flush=True)\n            receipt['runs'].append(run)\n            output.write_text(json.dumps(receipt, indent=2)+'\\n')\n",
+    "runner_sha256": "aba8da683617217609aa3e9d7f842979cbd11d9f9a96ab973d0c038238fb7511"
+  },
+  "warm_screening": {
+    "profiles": {
+      "compact-640": "-Xms64m -Xmx640m -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=20 -XX:+ExitOnOutOfMemoryError",
+      "g1-512": "-Xms64m -Xmx512m -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=20 -XX:+ExitOnOutOfMemoryError",
+      "g1-576": "-Xms64m -Xmx576m -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=20 -XX:+ExitOnOutOfMemoryError",
+      "g1-640-c1-4cpu": "-Xms64m -Xmx640m -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=20 -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1 -XX:ActiveProcessorCount=4"
+    },
+    "runs": [
+      {
+        "candidate": "compact-640",
+        "language": "latex",
+        "paragraphs": 88,
+        "initialize_ms": 4311.292834,
+        "initialized": {
+          "resident": 691847168,
+          "footprint": 615616128
+        },
+        "checks": [
+          {
+            "input_sha256": "f1d43423a8587fc7aa164c0ef9800c614f63c40c8d1f2b7736d8ab1530923738",
+            "source_bytes": 15669,
+            "grammar_ms": 1980.945959,
+            "action_ms": 64.947375,
+            "after_check": {
+              "resident": 815136768,
+              "footprint": 716590976
+            }
+          },
+          {
+            "input_sha256": "e35381cad04ef5bde224a765f300825af32127685006364b701517a0bd886300",
+            "source_bytes": 15671,
+            "grammar_ms": 62.560792,
+            "action_ms": 58.156541,
+            "after_check": {
+              "resident": 815726592,
+              "footprint": 717180800
+            }
+          },
+          {
+            "input_sha256": "35a71503119b71e06bb870d8cfd76935ee4857eb284ef5ec158971d6dcb42f9b",
+            "source_bytes": 15671,
+            "grammar_ms": 60.481917,
+            "action_ms": 56.19725,
+            "after_check": {
+              "resident": 818249728,
+              "footprint": 719490944
+            }
+          },
+          {
+            "input_sha256": "39a80c568731c3762504db7e7d9b36573500c32b80a5fd213882e401a84d216b",
+            "source_bytes": 15671,
+            "grammar_ms": 57.63,
+            "action_ms": 55.304959,
+            "after_check": {
+              "resident": 818675712,
+              "footprint": 718131072
+            }
+          },
+          {
+            "input_sha256": "6f3658d2d411d0401ea7206121f40ab6d10d2268b9322a8f86d4e7bf797f44f2",
+            "source_bytes": 15671,
+            "grammar_ms": 59.625416,
+            "action_ms": 57.577125,
+            "after_check": {
+              "resident": 818954240,
+              "footprint": 717918080
+            }
+          }
+        ],
+        "settled_after_two_seconds": {
+          "resident": 819658752,
+          "footprint": 718622592
+        },
+        "settled_after_six_seconds": null,
+        "peak_footprint_bytes": 719753088,
+        "memory_regions_after_the_footprint_sample": {
+          "vmmap": [
+            "Physical footprint:         685.3M",
+            "MALLOC_MEDIUM                    256.0M    19.5M    5824K       0K       0K       0K       0K        2         see MALLOC ZONE table below",
+            "MALLOC_MEDIUM (empty)              1.2G    47.9M    7824K       0K       0K       0K       0K       10         see MALLOC ZONE table below",
+            "MALLOC_SMALL                     120.0M    63.1M    53.7M       0K       0K       0K       0K       15         see MALLOC ZONE table below",
+            "MALLOC_TINY                       19.0M    10.6M    10.6M       0K       0K       0K       0K       19         see MALLOC ZONE table below",
+            "VM_ALLOCATE                        1.9G   609.8M   609.8M       0K       0K       0K       0K      894 ",
+            "VM_ALLOCATE (reserved)            32.0M       0K       0K       0K       0K       0K       0K        1         reserved VM address space (unallocated)"
+          ],
+          "heap": [
+            "garbage-first heap   total 568320K, used 505649K",
+            "Metaspace       used 33380K, committed 33728K, reserved 1114112K",
+            "class space    used 3370K, committed 3520K, reserved 1048576K"
+          ],
+          "codecache": [
+            "CodeCache: size=245760Kb, used=17373Kb, max_used=18645Kb, free=228384Kb"
+          ]
+        }
+      },
+      {
+        "candidate": "g1-512",
+        "language": "latex",
+        "paragraphs": 88,
+        "initialize_ms": 4365.21525,
+        "initialized": {
+          "resident": 638124032,
+          "footprint": 557813184
+        },
+        "checks": [
+          {
+            "input_sha256": "f1d43423a8587fc7aa164c0ef9800c614f63c40c8d1f2b7736d8ab1530923738",
+            "source_bytes": 15669,
+            "grammar_ms": 2079.13775,
+            "action_ms": 69.981,
+            "after_check": {
+              "resident": 771850240,
+              "footprint": 673074880
+            }
+          },
+          {
+            "input_sha256": "e35381cad04ef5bde224a765f300825af32127685006364b701517a0bd886300",
+            "source_bytes": 15671,
+            "grammar_ms": 64.881875,
+            "action_ms": 60.094208,
+            "after_check": {
+              "resident": 772636672,
+              "footprint": 673861312
+            }
+          },
+          {
+            "input_sha256": "35a71503119b71e06bb870d8cfd76935ee4857eb284ef5ec158971d6dcb42f9b",
+            "source_bytes": 15671,
+            "grammar_ms": 59.760375,
+            "action_ms": 55.71225,
+            "after_check": {
+              "resident": 774258688,
+              "footprint": 675483328
+            }
+          },
+          {
+            "input_sha256": "39a80c568731c3762504db7e7d9b36573500c32b80a5fd213882e401a84d216b",
+            "source_bytes": 15671,
+            "grammar_ms": 57.314458,
+            "action_ms": 55.397791,
+            "after_check": {
+              "resident": 774619136,
+              "footprint": 674549440
+            }
+          },
+          {
+            "input_sha256": "6f3658d2d411d0401ea7206121f40ab6d10d2268b9322a8f86d4e7bf797f44f2",
+            "source_bytes": 15671,
+            "grammar_ms": 57.399584,
+            "action_ms": 53.84225,
+            "after_check": {
+              "resident": 774914048,
+              "footprint": 674844352
+            }
+          }
+        ],
+        "settled_after_two_seconds": {
+          "resident": 774946816,
+          "footprint": 674877120
+        },
+        "settled_after_six_seconds": null,
+        "peak_footprint_bytes": 674991872,
+        "memory_regions_after_the_footprint_sample": {
+          "vmmap": [
+            "Physical footprint:         643.6M",
+            "MALLOC_MEDIUM                    384.0M    22.7M    5136K       0K       0K       0K       0K        3         see MALLOC ZONE table below",
+            "MALLOC_MEDIUM (empty)              1.1G    39.1M    6720K       0K       0K       0K       0K        9         see MALLOC ZONE table below",
+            "MALLOC_SMALL                     112.0M    64.8M    52.0M       0K       0K       0K       0K       14         see MALLOC ZONE table below",
+            "MALLOC_TINY                       18.0M    10.2M    10.2M       0K       0K       0K       0K       18         see MALLOC ZONE table below",
+            "VM_ALLOCATE                        1.8G   571.5M   571.5M       0K       0K       0K       0K      816 ",
+            "VM_ALLOCATE (reserved)            32.0M       0K       0K       0K       0K       0K       0K        1         reserved VM address space (unallocated)"
+          ],
+          "heap": [
+            "garbage-first heap   total 524288K, used 501761K",
+            "Metaspace       used 33375K, committed 33728K, reserved 1114112K",
+            "class space    used 3364K, committed 3520K, reserved 1048576K"
+          ],
+          "codecache": [
+            "CodeCache: size=245760Kb, used=18028Kb, max_used=18139Kb, free=227729Kb"
+          ]
+        }
+      },
+      {
+        "candidate": "g1-576",
+        "language": "latex",
+        "paragraphs": 88,
+        "initialize_ms": 4375.309458,
+        "initialized": {
+          "resident": 643366912,
+          "footprint": 569036288
+        },
+        "checks": [
+          {
+            "input_sha256": "f1d43423a8587fc7aa164c0ef9800c614f63c40c8d1f2b7736d8ab1530923738",
+            "source_bytes": 15669,
+            "grammar_ms": 1975.628041,
+            "action_ms": 67.162208,
+            "after_check": {
+              "resident": 807731200,
+              "footprint": 702173120
+            }
+          },
+          {
+            "input_sha256": "e35381cad04ef5bde224a765f300825af32127685006364b701517a0bd886300",
+            "source_bytes": 15671,
+            "grammar_ms": 64.803958,
+            "action_ms": 60.092166,
+            "after_check": {
+              "resident": 808534016,
+              "footprint": 702975936
+            }
+          },
+          {
+            "input_sha256": "35a71503119b71e06bb870d8cfd76935ee4857eb284ef5ec158971d6dcb42f9b",
+            "source_bytes": 15671,
+            "grammar_ms": 62.985292,
+            "action_ms": 55.72475,
+            "after_check": {
+              "resident": 811171840,
+              "footprint": 703467456
+            }
+          },
+          {
+            "input_sha256": "39a80c568731c3762504db7e7d9b36573500c32b80a5fd213882e401a84d216b",
+            "source_bytes": 15671,
+            "grammar_ms": 58.270291,
+            "action_ms": 53.960292,
+            "after_check": {
+              "resident": 811319296,
+              "footprint": 703483840
+            }
+          },
+          {
+            "input_sha256": "6f3658d2d411d0401ea7206121f40ab6d10d2268b9322a8f86d4e7bf797f44f2",
+            "source_bytes": 15671,
+            "grammar_ms": 57.986125,
+            "action_ms": 54.265708,
+            "after_check": {
+              "resident": 811466752,
+              "footprint": 703631296
+            }
+          }
+        ],
+        "settled_after_two_seconds": {
+          "resident": 812515328,
+          "footprint": 703696832
+        },
+        "settled_after_six_seconds": null,
+        "peak_footprint_bytes": 704106432,
+        "memory_regions_after_the_footprint_sample": {
+          "vmmap": [
+            "Physical footprint:         671.1M",
+            "MALLOC_MEDIUM                    256.0M    19.9M    8672K       0K       0K       0K       0K        2         see MALLOC ZONE table below",
+            "MALLOC_MEDIUM (empty)              1.2G    44.7M    7488K       0K       0K       0K       0K       10         see MALLOC ZONE table below",
+            "MALLOC_SMALL                     112.0M    68.8M    47.0M       0K       0K       0K       0K       14         see MALLOC ZONE table below",
+            "MALLOC_TINY                       17.0M    10.5M    10.5M       0K       0K       0K       0K       17         see MALLOC ZONE table below",
+            "VM_ALLOCATE                        1.9G   600.0M   600.0M       0K       0K       0K       0K      826 "
+          ],
+          "heap": [
+            "garbage-first heap   total 556032K, used 498882K",
+            "Metaspace       used 33368K, committed 33728K, reserved 1114112K",
+            "class space    used 3372K, committed 3520K, reserved 1048576K"
+          ],
+          "codecache": [
+            "CodeCache: size=245760Kb, used=18219Kb, max_used=18924Kb, free=227538Kb"
+          ]
+        }
+      },
+      {
+        "candidate": "g1-640-c1-4cpu",
+        "language": "latex",
+        "paragraphs": 88,
+        "initialize_ms": 6125.029959,
+        "initialized": {
+          "resident": 564772864,
+          "footprint": 540560704
+        },
+        "checks": [
+          {
+            "input_sha256": "f1d43423a8587fc7aa164c0ef9800c614f63c40c8d1f2b7736d8ab1530923738",
+            "source_bytes": 15669,
+            "grammar_ms": 2249.736583,
+            "action_ms": 66.961583,
+            "after_check": {
+              "resident": 688865280,
+              "footprint": 664669824
+            }
+          },
+          {
+            "input_sha256": "e35381cad04ef5bde224a765f300825af32127685006364b701517a0bd886300",
+            "source_bytes": 15671,
+            "grammar_ms": 64.879834,
+            "action_ms": 60.575167,
+            "after_check": {
+              "resident": 689045504,
+              "footprint": 664866496
+            }
+          },
+          {
+            "input_sha256": "35a71503119b71e06bb870d8cfd76935ee4857eb284ef5ec158971d6dcb42f9b",
+            "source_bytes": 15671,
+            "grammar_ms": 64.756708,
+            "action_ms": 58.447875,
+            "after_check": {
+              "resident": 689160192,
+              "footprint": 664981184
+            }
+          },
+          {
+            "input_sha256": "39a80c568731c3762504db7e7d9b36573500c32b80a5fd213882e401a84d216b",
+            "source_bytes": 15671,
+            "grammar_ms": 62.531208,
+            "action_ms": 59.852541,
+            "after_check": {
+              "resident": 689176576,
+              "footprint": 664997568
+            }
+          },
+          {
+            "input_sha256": "6f3658d2d411d0401ea7206121f40ab6d10d2268b9322a8f86d4e7bf797f44f2",
+            "source_bytes": 15671,
+            "grammar_ms": 63.361208,
+            "action_ms": 57.657167,
+            "after_check": {
+              "resident": 689209344,
+              "footprint": 665030336
+            }
+          }
+        ],
+        "settled_after_two_seconds": {
+          "resident": 689537024,
+          "footprint": 665358016
+        },
+        "settled_after_six_seconds": null,
+        "peak_footprint_bytes": 665472704,
+        "memory_regions_after_the_footprint_sample": {
+          "vmmap": [
+            "Physical footprint:         634.5M",
+            "MALLOC_MEDIUM                    256.0M    3536K    3536K       0K       0K       0K       0K        2         see MALLOC ZONE table below",
+            "MALLOC_MEDIUM (empty)            640.0M    1376K    1376K       0K       0K       0K       0K        5         see MALLOC ZONE table below",
+            "MALLOC_SMALL                      88.0M    25.0M    25.0M       0K       0K       0K       0K       11         see MALLOC ZONE table below",
+            "MALLOC_SMALL (empty)              16.0M      96K      96K       0K       0K       0K       0K        2         see MALLOC ZONE table below",
+            "MALLOC_TINY                       17.0M    9376K    9376K       0K       0K       0K       0K       17         see MALLOC ZONE table below",
+            "VM_ALLOCATE                        1.7G   590.1M   590.1M       0K       0K       0K       0K      723 ",
+            "VM_ALLOCATE (reserved)            32.0M       0K       0K       0K       0K       0K       0K        2         reserved VM address space (unallocated)"
+          ],
+          "heap": [
+            "garbage-first heap   total 560128K, used 528339K",
+            "Metaspace       used 29532K, committed 29888K, reserved 1114112K",
+            "class space    used 3365K, committed 3520K, reserved 1048576K"
+          ],
+          "codecache": [
+            "CodeCache: size=49152Kb used=11634Kb max_used=11689Kb free=37517Kb"
+          ]
+        }
+      }
+    ]
+  },
+  "small_heap_screening": {
+    "profiles": {
+      "baseline": "",
+      "shenandoah-512": "-Xms32m -Xmx512m -XX:+UseShenandoahGC -XX:+UnlockExperimentalVMOptions -XX:ShenandoahUncommitDelay=2000",
+      "shenandoah-448-compact": "-Xms32m -Xmx448m -XX:+UseShenandoahGC -XX:+UnlockExperimentalVMOptions -XX:ShenandoahGCHeuristics=compact -XX:ShenandoahUncommitDelay=2000",
+      "g1-384": "-Xms32m -Xmx384m -XX:MinHeapFreeRatio=8 -XX:MaxHeapFreeRatio=15",
+      "g1-448-c1": "-Xms32m -Xmx448m -XX:MinHeapFreeRatio=8 -XX:MaxHeapFreeRatio=15 -XX:TieredStopAtLevel=1"
+    },
+    "runs": [
+      {
+        "candidate": "shenandoah-512",
+        "source_language": "latex",
+        "paragraphs": 2,
+        "footprint_bytes": 644878080,
+        "first_check_ms": 4258.422125,
+        "failure": null
+      },
+      {
+        "candidate": "g1-384",
+        "source_language": "latex",
+        "paragraphs": 2,
+        "footprint_bytes": null,
+        "first_check_ms": null,
+        "failure": "LTeX did not complete its explicit grammar check"
+      },
+      {
+        "candidate": "shenandoah-448-compact",
+        "source_language": "latex",
+        "paragraphs": 2,
+        "footprint_bytes": null,
+        "first_check_ms": null,
+        "failure": "LTeX protocol operation timed out"
+      },
+      {
+        "candidate": "g1-448-c1",
+        "source_language": "latex",
+        "paragraphs": 2,
+        "footprint_bytes": null,
+        "first_check_ms": null,
+        "failure": "LTeX did not complete its explicit grammar check"
+      },
+      {
+        "candidate": "g1-384",
+        "source_language": "typst",
+        "paragraphs": 384,
+        "footprint_bytes": null,
+        "first_check_ms": null,
+        "failure": "LTeX did not complete its explicit grammar check"
+      },
+      {
+        "candidate": "shenandoah-512",
+        "source_language": "typst",
+        "paragraphs": 384,
+        "footprint_bytes": 666062592,
+        "first_check_ms": 18680.008583,
+        "failure": null
+      },
+      {
+        "candidate": "g1-448-c1",
+        "source_language": "typst",
+        "paragraphs": 384,
+        "footprint_bytes": null,
+        "first_check_ms": null,
+        "failure": "LTeX did not complete its explicit grammar check"
+      },
+      {
+        "candidate": "shenandoah-448-compact",
+        "source_language": "typst",
+        "paragraphs": 384,
+        "footprint_bytes": null,
+        "first_check_ms": null,
+        "failure": "LTeX did not complete its explicit grammar check"
+      }
+    ]
+  },
+  "forced_collection_probe": {
+    "profiles": {
+      "compact-640": "-Xms64m -Xmx640m -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=20 -XX:+ExitOnOutOfMemoryError",
+      "g1-640-periodic-full": "-Xms64m -Xmx640m -XX:MinHeapFreeRatio=8 -XX:MaxHeapFreeRatio=12 -XX:+ExitOnOutOfMemoryError -XX:G1PeriodicGCInterval=3000 -XX:-G1PeriodicGCInvokesConcurrent",
+      "g1-640-dedup": "-Xms64m -Xmx640m -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=20 -XX:+ExitOnOutOfMemoryError -XX:+UseStringDeduplication -XX:StringDeduplicationAgeThreshold=1"
+    },
+    "runs": [
+      {
+        "candidate": "compact-640",
+        "language": "latex",
+        "paragraphs": 88,
+        "initialize_ms": 4417.869917,
+        "initialized": {
+          "resident": 633176064,
+          "footprint": 555749184
+        },
+        "checks": [
+          {
+            "input_sha256": "f1d43423a8587fc7aa164c0ef9800c614f63c40c8d1f2b7736d8ab1530923738",
+            "source_bytes": 15669,
+            "grammar_ms": 2009.265083,
+            "action_ms": 65.406334,
+            "after_check": {
+              "resident": 790413312,
+              "footprint": 708087936
+            }
+          },
+          {
+            "input_sha256": "e35381cad04ef5bde224a765f300825af32127685006364b701517a0bd886300",
+            "source_bytes": 15671,
+            "grammar_ms": 64.667375,
+            "action_ms": 59.78475,
+            "after_check": {
+              "resident": 790953984,
+              "footprint": 708628608
+            }
+          },
+          {
+            "input_sha256": "35a71503119b71e06bb870d8cfd76935ee4857eb284ef5ec158971d6dcb42f9b",
+            "source_bytes": 15671,
+            "grammar_ms": 63.968625,
+            "action_ms": 56.087333,
+            "after_check": {
+              "resident": 791461888,
+              "footprint": 709136512
+            }
+          },
+          {
+            "input_sha256": "39a80c568731c3762504db7e7d9b36573500c32b80a5fd213882e401a84d216b",
+            "source_bytes": 15671,
+            "grammar_ms": 58.528667,
+            "action_ms": 55.955625,
+            "after_check": {
+              "resident": 791756800,
+              "footprint": 709431424
+            }
+          },
+          {
+            "input_sha256": "6f3658d2d411d0401ea7206121f40ab6d10d2268b9322a8f86d4e7bf797f44f2",
+            "source_bytes": 15671,
+            "grammar_ms": 57.174708,
+            "action_ms": 53.82625,
+            "after_check": {
+              "resident": 791920640,
+              "footprint": 709595264
+            }
+          }
+        ],
+        "settled_after_two_seconds": {
+          "resident": 791937024,
+          "footprint": 709611648
+        },
+        "settled_after_six_seconds": null,
+        "peak_footprint_bytes": 709611648,
+        "at_five_seconds": {
+          "resident": 791937024,
+          "footprint": 704614528
+        },
+        "forced_gc": {
+          "result": 0,
+          "footprint": 706596992,
+          "heap": [
+            " garbage-first heap   total 555008K, used 468275K",
+            "  region size 1024K, 0 young (0K), 0 survivors (0K)",
+            " Metaspace       used 33374K, committed 33664K, reserved 1114112K",
+            "  class space    used 3370K, committed 3520K, reserved 1048576K"
+          ]
+        }
+      },
+      {
+        "candidate": "g1-640-periodic-full",
+        "language": "latex",
+        "paragraphs": 88,
+        "initialize_ms": 5316.364208,
+        "initialized": {
+          "resident": 700121088,
+          "footprint": 623447680
+        },
+        "checks": [
+          {
+            "input_sha256": "f1d43423a8587fc7aa164c0ef9800c614f63c40c8d1f2b7736d8ab1530923738",
+            "source_bytes": 15669,
+            "grammar_ms": 2095.052625,
+            "action_ms": 66.752666,
+            "after_check": {
+              "resident": 796590080,
+              "footprint": 711134976
+            }
+          },
+          {
+            "input_sha256": "e35381cad04ef5bde224a765f300825af32127685006364b701517a0bd886300",
+            "source_bytes": 15671,
+            "grammar_ms": 64.920917,
+            "action_ms": 60.407958,
+            "after_check": {
+              "resident": 797179904,
+              "footprint": 711724800
+            }
+          },
+          {
+            "input_sha256": "35a71503119b71e06bb870d8cfd76935ee4857eb284ef5ec158971d6dcb42f9b",
+            "source_bytes": 15671,
+            "grammar_ms": 61.142625,
+            "action_ms": 56.674125,
+            "after_check": {
+              "resident": 798638080,
+              "footprint": 712199936
+            }
+          },
+          {
+            "input_sha256": "39a80c568731c3762504db7e7d9b36573500c32b80a5fd213882e401a84d216b",
+            "source_bytes": 15671,
+            "grammar_ms": 60.558959,
+            "action_ms": 56.404125,
+            "after_check": {
+              "resident": 798998528,
+              "footprint": 712560384
+            }
+          },
+          {
+            "input_sha256": "6f3658d2d411d0401ea7206121f40ab6d10d2268b9322a8f86d4e7bf797f44f2",
+            "source_bytes": 15671,
+            "grammar_ms": 61.376625,
+            "action_ms": 55.891791,
+            "after_check": {
+              "resident": 800096256,
+              "footprint": 713658112
+            }
+          }
+        ],
+        "settled_after_two_seconds": {
+          "resident": 800342016,
+          "footprint": 713903872
+        },
+        "settled_after_six_seconds": null,
+        "peak_footprint_bytes": 713903872,
+        "at_five_seconds": {
+          "resident": 784498688,
+          "footprint": 681283392
+        },
+        "forced_gc": {
+          "result": 0,
+          "footprint": 681348928,
+          "heap": [
+            " garbage-first heap   total 537600K, used 467979K",
+            "  region size 1024K, 0 young (0K), 0 survivors (0K)",
+            " Metaspace       used 33376K, committed 33664K, reserved 1114112K",
+            "  class space    used 3370K, committed 3520K, reserved 1048576K"
+          ]
+        }
+      },
+      {
+        "candidate": "g1-640-dedup",
+        "language": "latex",
+        "paragraphs": 88,
+        "initialize_ms": 4542.172,
+        "initialized": {
+          "resident": 674578432,
+          "footprint": 596463360
+        },
+        "checks": [
+          {
+            "input_sha256": "f1d43423a8587fc7aa164c0ef9800c614f63c40c8d1f2b7736d8ab1530923738",
+            "source_bytes": 15669,
+            "grammar_ms": 1974.845625,
+            "action_ms": 63.804917,
+            "after_check": {
+              "resident": 851902464,
+              "footprint": 745459776
+            }
+          },
+          {
+            "input_sha256": "e35381cad04ef5bde224a765f300825af32127685006364b701517a0bd886300",
+            "source_bytes": 15671,
+            "grammar_ms": 64.395791,
+            "action_ms": 58.062625,
+            "after_check": {
+              "resident": 852574208,
+              "footprint": 746131520
+            }
+          },
+          {
+            "input_sha256": "35a71503119b71e06bb870d8cfd76935ee4857eb284ef5ec158971d6dcb42f9b",
+            "source_bytes": 15671,
+            "grammar_ms": 60.637708,
+            "action_ms": 55.466125,
+            "after_check": {
+              "resident": 853049344,
+              "footprint": 746606656
+            }
+          },
+          {
+            "input_sha256": "39a80c568731c3762504db7e7d9b36573500c32b80a5fd213882e401a84d216b",
+            "source_bytes": 15671,
+            "grammar_ms": 60.08825,
+            "action_ms": 55.989125,
+            "after_check": {
+              "resident": 853327872,
+              "footprint": 746885184
+            }
+          },
+          {
+            "input_sha256": "6f3658d2d411d0401ea7206121f40ab6d10d2268b9322a8f86d4e7bf797f44f2",
+            "source_bytes": 15671,
+            "grammar_ms": 61.735625,
+            "action_ms": 54.430042,
+            "after_check": {
+              "resident": 854507520,
+              "footprint": 748064832
+            }
+          }
+        ],
+        "settled_after_two_seconds": {
+          "resident": 854704128,
+          "footprint": 748261440
+        },
+        "settled_after_six_seconds": null,
+        "peak_footprint_bytes": 751964224,
+        "at_five_seconds": {
+          "resident": 854605824,
+          "footprint": 748163136
+        },
+        "forced_gc": {
+          "result": 0,
+          "footprint": 749703232,
+          "heap": [
+            " garbage-first heap   total 551936K, used 459153K",
+            "  region size 1024K, 0 young (0K), 0 survivors (0K)",
+            " Metaspace       used 33370K, committed 33728K, reserved 1114112K",
+            "  class space    used 3368K, committed 3520K, reserved 1048576K"
+          ]
+        }
+      }
+    ]
+  },
+  "abrupt_client_exit": {
+    "protocol": "A synthetic client initializes the real JVM and checks two known erroneous sentences. It then exits via os._exit without sending shutdown or exit.",
+    "cleanup": "The parent killed only the private process group from its own fixture if any process survived the sample.",
+    "outcomes": [
+      {
+        "mode": "stock launcher",
+        "remaining_processes": 1,
+        "observation_ms": 5132
+      },
+      {
+        "mode": "pipe EOF guard",
+        "remaining_processes": 0,
+        "observation_ms": 188
+      }
+    ],
+    "runner_source": "import importlib.util\nimport json\nimport os\nfrom pathlib import Path\nimport signal\nimport subprocess\nimport sys\nimport tempfile\nimport time\n\ndef load_module(name, path):\n    spec = importlib.util.spec_from_file_location(name, path)\n    module = importlib.util.module_from_spec(spec)\n    sys.modules[name] = module\n    spec.loader.exec_module(module)\n    return module\n\nif len(sys.argv) > 1 and sys.argv[1] == 'client':\n    _, _, launcher, java, workspace = sys.argv\n    module = load_module('bench', Path('scripts/benchmark-ltex-jvm.py'))\n    workspace = Path(workspace)\n    source = workspace / 'temporary.tex'\n    source.write_text('This are a result. These results is uniform.', encoding='utf-8')\n    session = module.Session(Path(launcher), Path(java), workspace)\n    print(session.process.pid, flush=True)\n    # Exercise the same initialization and manual check as the app before\n    # exiting without giving either the harness or Java a shutdown notification.\n    session.initialize(60)\n    session.check(source.as_uri(), 'latex', source.read_text(), 60)\n    os._exit(79)\n\nserver = Path(sys.argv[1])\nlauncher = server / 'bin/ltex-ls-plus'\njava = server / 'jdk-21.0.10+7'\noutcomes = []\n\ndef running_group(group):\n    result = subprocess.check_output(['/bin/ps', '-axo', 'pgid=,state='], text=True)\n    rows = (row.split() for row in result.splitlines())\n    return sum(int(pgid) == group and not state.startswith('Z') for pgid, state in rows)\n\nwith tempfile.TemporaryDirectory(prefix='ttt-ltex-client-exit-') as temporary:\n    root = Path(temporary)\n    guarded = root / 'guarded-launch'\n    guarded.write_text('''#!/bin/sh\nend_group() { /bin/kill -KILL -- \"-$$\"; }\n{ /bin/cat; end_group; } | { \"$TTT_LTEX_PROBE_LAUNCHER\" \"$@\"; end_group; }\n''')\n    guarded.chmod(0o700)\n    environment = dict(os.environ, TTT_LTEX_PROBE_LAUNCHER=str(launcher))\n    for name, program in [('stock launcher', launcher), ('pipe EOF guard', guarded)]:\n        directory = root / str(len(outcomes))\n        directory.mkdir()\n        client = subprocess.Popen(\n            [sys.executable, '-B', __file__, 'client', str(program), str(java), str(directory)],\n            env=environment, stdout=subprocess.PIPE, text=True,\n        )\n        group = int(client.stdout.readline())\n        try:\n            assert client.wait(80) == 79, 'temporary client did not complete its check and exit abruptly'\n            since = time.monotonic()\n            deadline = since + 5\n            while running_group(group) and time.monotonic() < deadline:\n                time.sleep(.1)\n            leftovers = running_group(group)\n            result = dict(mode=name, remaining_processes=leftovers,\n                          observation_ms=round((time.monotonic() - since)*1000))\n            print(json.dumps(result), flush=True)\n            outcomes.append(result)\n        finally:\n            try:\n                os.killpg(group, signal.SIGKILL)\n            except ProcessLookupError:\n                pass\nPath('/private/tmp/ttt-ltex-orphan-probe.json').write_text(json.dumps(outcomes, indent=2)+'\\n')\n",
+    "runner_sha256": "fa45f654313a1045d0fcb8008259de7f46b781c04534c55f593310b970aee335"
+  },
+  "diagnostic_and_suggestion_identity_by_input": {
+    "98adee227500647a92c641c5bbcdd54bff7c33762179a3f35cbab3406476e0c7": {
+      "diagnostics": {
+        "count": 3,
+        "rules": [
+          "AGREEMENT_SENT_START",
+          "PLURAL_VERB_AFTER_THIS",
+          "THIS_NNS"
+        ],
+        "fingerprint": "93108804b2257bfeeba1181ca2025d5e5b38acdbc12db12b2ec6de64f53e57af"
+      },
+      "suggestions": {
+        "count": 5,
+        "same_file_replacements": 3,
+        "fingerprint": "829020ade02172913b2f3b06bc0005e9a765bee9775c8b2dccbcf3004a7bede0",
+        "preferred_fingerprint": "2e0e464937c3a0722a505f01b8ab5388eba7ec483dc460432297248316406cc4"
+      }
+    },
+    "4be3be8df3cad2a87cbd35404e9f39d4d0381a53253c115283eff47faad759c8": {
+      "diagnostics": {
+        "count": 3,
+        "rules": [
+          "AGREEMENT_SENT_START",
+          "PLURAL_VERB_AFTER_THIS",
+          "THIS_NNS"
+        ],
+        "fingerprint": "93108804b2257bfeeba1181ca2025d5e5b38acdbc12db12b2ec6de64f53e57af"
+      },
+      "suggestions": {
+        "count": 5,
+        "same_file_replacements": 3,
+        "fingerprint": "829020ade02172913b2f3b06bc0005e9a765bee9775c8b2dccbcf3004a7bede0",
+        "preferred_fingerprint": "2e0e464937c3a0722a505f01b8ab5388eba7ec483dc460432297248316406cc4"
+      }
+    },
+    "7afc9cd849983e797ee1ff716394db795c12144544497e425b3b141b878dee06": {
+      "diagnostics": {
+        "count": 3,
+        "rules": [
+          "AGREEMENT_SENT_START",
+          "PLURAL_VERB_AFTER_THIS",
+          "THIS_NNS"
+        ],
+        "fingerprint": "93108804b2257bfeeba1181ca2025d5e5b38acdbc12db12b2ec6de64f53e57af"
+      },
+      "suggestions": {
+        "count": 5,
+        "same_file_replacements": 3,
+        "fingerprint": "829020ade02172913b2f3b06bc0005e9a765bee9775c8b2dccbcf3004a7bede0",
+        "preferred_fingerprint": "2e0e464937c3a0722a505f01b8ab5388eba7ec483dc460432297248316406cc4"
+      }
+    },
+    "a9bc35591418bafd21c3ede7436a68aeaa8daee8f04e671f414b206d6e48ff16": {
+      "diagnostics": {
+        "count": 3,
+        "rules": [
+          "AGREEMENT_SENT_START",
+          "PLURAL_VERB_AFTER_THIS",
+          "THIS_NNS"
+        ],
+        "fingerprint": "93108804b2257bfeeba1181ca2025d5e5b38acdbc12db12b2ec6de64f53e57af"
+      },
+      "suggestions": {
+        "count": 5,
+        "same_file_replacements": 3,
+        "fingerprint": "829020ade02172913b2f3b06bc0005e9a765bee9775c8b2dccbcf3004a7bede0",
+        "preferred_fingerprint": "2e0e464937c3a0722a505f01b8ab5388eba7ec483dc460432297248316406cc4"
+      }
+    },
+    "d07a79ae783c716db3a25376595a688aef2d8cc95000994c8b8f110068973c34": {
+      "diagnostics": {
+        "count": 3,
+        "rules": [
+          "AGREEMENT_SENT_START",
+          "PLURAL_VERB_AFTER_THIS",
+          "THIS_NNS"
+        ],
+        "fingerprint": "93108804b2257bfeeba1181ca2025d5e5b38acdbc12db12b2ec6de64f53e57af"
+      },
+      "suggestions": {
+        "count": 5,
+        "same_file_replacements": 3,
+        "fingerprint": "829020ade02172913b2f3b06bc0005e9a765bee9775c8b2dccbcf3004a7bede0",
+        "preferred_fingerprint": "2e0e464937c3a0722a505f01b8ab5388eba7ec483dc460432297248316406cc4"
+      }
+    },
+    "48e40b7e4aa7eabe1f26c9e0b1e2d19b4eeb1b3b68d438f03e3703ed31d76df0": {
+      "diagnostics": {
+        "count": 7,
+        "rules": [
+          "AGREEMENT_SENT_START",
+          "PLURAL_VERB_AFTER_THIS",
+          "PLURAL_VERB_AFTER_THIS",
+          "PLURAL_VERB_AFTER_THIS",
+          "THIS_NNS",
+          "THIS_NNS",
+          "THIS_NNS"
+        ],
+        "fingerprint": "55fc9538eae625739e9b136ebf3f00c55b1f6929cecaeff3e2cdebe2d6e8f766"
+      },
+      "suggestions": {
+        "count": 5,
+        "same_file_replacements": 7,
+        "fingerprint": "3029ea9081433edd0f674164f25f327ccc23c83dfcc8eab9d73a08a1981df387",
+        "preferred_fingerprint": "b8d5ece2ea8a02d45d095ea783d41afad85fc3b6aff32bdff52b5b62976b2a38"
+      }
+    },
+    "1e3cd56ada25cccccdef5ccdb458bbbcb73b864909260c533fe21a0ff98cfe0f": {
+      "diagnostics": {
+        "count": 7,
+        "rules": [
+          "AGREEMENT_SENT_START",
+          "PLURAL_VERB_AFTER_THIS",
+          "PLURAL_VERB_AFTER_THIS",
+          "PLURAL_VERB_AFTER_THIS",
+          "THIS_NNS",
+          "THIS_NNS",
+          "THIS_NNS"
+        ],
+        "fingerprint": "55fc9538eae625739e9b136ebf3f00c55b1f6929cecaeff3e2cdebe2d6e8f766"
+      },
+      "suggestions": {
+        "count": 5,
+        "same_file_replacements": 7,
+        "fingerprint": "3029ea9081433edd0f674164f25f327ccc23c83dfcc8eab9d73a08a1981df387",
+        "preferred_fingerprint": "b8d5ece2ea8a02d45d095ea783d41afad85fc3b6aff32bdff52b5b62976b2a38"
+      }
+    },
+    "abd8ceb891d1a9f0e4c99590e3ddbface396c82b70803731184ea9a46f34b306": {
+      "diagnostics": {
+        "count": 7,
+        "rules": [
+          "AGREEMENT_SENT_START",
+          "PLURAL_VERB_AFTER_THIS",
+          "PLURAL_VERB_AFTER_THIS",
+          "PLURAL_VERB_AFTER_THIS",
+          "THIS_NNS",
+          "THIS_NNS",
+          "THIS_NNS"
+        ],
+        "fingerprint": "55fc9538eae625739e9b136ebf3f00c55b1f6929cecaeff3e2cdebe2d6e8f766"
+      },
+      "suggestions": {
+        "count": 5,
+        "same_file_replacements": 7,
+        "fingerprint": "3029ea9081433edd0f674164f25f327ccc23c83dfcc8eab9d73a08a1981df387",
+        "preferred_fingerprint": "b8d5ece2ea8a02d45d095ea783d41afad85fc3b6aff32bdff52b5b62976b2a38"
+      }
+    },
+    "5389036cc0608d8269f9547e58d8d80d2dd46a96d0287db8ffcc0e6a5e6ed76d": {
+      "diagnostics": {
+        "count": 7,
+        "rules": [
+          "AGREEMENT_SENT_START",
+          "PLURAL_VERB_AFTER_THIS",
+          "PLURAL_VERB_AFTER_THIS",
+          "PLURAL_VERB_AFTER_THIS",
+          "THIS_NNS",
+          "THIS_NNS",
+          "THIS_NNS"
+        ],
+        "fingerprint": "55fc9538eae625739e9b136ebf3f00c55b1f6929cecaeff3e2cdebe2d6e8f766"
+      },
+      "suggestions": {
+        "count": 5,
+        "same_file_replacements": 7,
+        "fingerprint": "3029ea9081433edd0f674164f25f327ccc23c83dfcc8eab9d73a08a1981df387",
+        "preferred_fingerprint": "b8d5ece2ea8a02d45d095ea783d41afad85fc3b6aff32bdff52b5b62976b2a38"
+      }
+    },
+    "cd92b5298dbb08b069c656c6f2dfe311d49b36c2be906d5b6557a4f8f32e4723": {
+      "diagnostics": {
+        "count": 7,
+        "rules": [
+          "AGREEMENT_SENT_START",
+          "PLURAL_VERB_AFTER_THIS",
+          "PLURAL_VERB_AFTER_THIS",
+          "PLURAL_VERB_AFTER_THIS",
+          "THIS_NNS",
+          "THIS_NNS",
+          "THIS_NNS"
+        ],
+        "fingerprint": "55fc9538eae625739e9b136ebf3f00c55b1f6929cecaeff3e2cdebe2d6e8f766"
+      },
+      "suggestions": {
+        "count": 5,
+        "same_file_replacements": 7,
+        "fingerprint": "3029ea9081433edd0f674164f25f327ccc23c83dfcc8eab9d73a08a1981df387",
+        "preferred_fingerprint": "b8d5ece2ea8a02d45d095ea783d41afad85fc3b6aff32bdff52b5b62976b2a38"
+      }
+    },
+    "f1d43423a8587fc7aa164c0ef9800c614f63c40c8d1f2b7736d8ab1530923738": {
+      "diagnostics": {
+        "count": 3,
+        "rules": [
+          "AGREEMENT_SENT_START",
+          "PLURAL_VERB_AFTER_THIS",
+          "THIS_NNS"
+        ],
+        "fingerprint": "93108804b2257bfeeba1181ca2025d5e5b38acdbc12db12b2ec6de64f53e57af"
+      },
+      "suggestions": {
+        "count": 5,
+        "same_file_replacements": 3,
+        "fingerprint": "829020ade02172913b2f3b06bc0005e9a765bee9775c8b2dccbcf3004a7bede0",
+        "preferred_fingerprint": "2e0e464937c3a0722a505f01b8ab5388eba7ec483dc460432297248316406cc4"
+      }
+    },
+    "e35381cad04ef5bde224a765f300825af32127685006364b701517a0bd886300": {
+      "diagnostics": {
+        "count": 3,
+        "rules": [
+          "AGREEMENT_SENT_START",
+          "PLURAL_VERB_AFTER_THIS",
+          "THIS_NNS"
+        ],
+        "fingerprint": "93108804b2257bfeeba1181ca2025d5e5b38acdbc12db12b2ec6de64f53e57af"
+      },
+      "suggestions": {
+        "count": 5,
+        "same_file_replacements": 3,
+        "fingerprint": "829020ade02172913b2f3b06bc0005e9a765bee9775c8b2dccbcf3004a7bede0",
+        "preferred_fingerprint": "2e0e464937c3a0722a505f01b8ab5388eba7ec483dc460432297248316406cc4"
+      }
+    },
+    "35a71503119b71e06bb870d8cfd76935ee4857eb284ef5ec158971d6dcb42f9b": {
+      "diagnostics": {
+        "count": 3,
+        "rules": [
+          "AGREEMENT_SENT_START",
+          "PLURAL_VERB_AFTER_THIS",
+          "THIS_NNS"
+        ],
+        "fingerprint": "93108804b2257bfeeba1181ca2025d5e5b38acdbc12db12b2ec6de64f53e57af"
+      },
+      "suggestions": {
+        "count": 5,
+        "same_file_replacements": 3,
+        "fingerprint": "829020ade02172913b2f3b06bc0005e9a765bee9775c8b2dccbcf3004a7bede0",
+        "preferred_fingerprint": "2e0e464937c3a0722a505f01b8ab5388eba7ec483dc460432297248316406cc4"
+      }
+    },
+    "39a80c568731c3762504db7e7d9b36573500c32b80a5fd213882e401a84d216b": {
+      "diagnostics": {
+        "count": 3,
+        "rules": [
+          "AGREEMENT_SENT_START",
+          "PLURAL_VERB_AFTER_THIS",
+          "THIS_NNS"
+        ],
+        "fingerprint": "93108804b2257bfeeba1181ca2025d5e5b38acdbc12db12b2ec6de64f53e57af"
+      },
+      "suggestions": {
+        "count": 5,
+        "same_file_replacements": 3,
+        "fingerprint": "829020ade02172913b2f3b06bc0005e9a765bee9775c8b2dccbcf3004a7bede0",
+        "preferred_fingerprint": "2e0e464937c3a0722a505f01b8ab5388eba7ec483dc460432297248316406cc4"
+      }
+    },
+    "6f3658d2d411d0401ea7206121f40ab6d10d2268b9322a8f86d4e7bf797f44f2": {
+      "diagnostics": {
+        "count": 3,
+        "rules": [
+          "AGREEMENT_SENT_START",
+          "PLURAL_VERB_AFTER_THIS",
+          "THIS_NNS"
+        ],
+        "fingerprint": "93108804b2257bfeeba1181ca2025d5e5b38acdbc12db12b2ec6de64f53e57af"
+      },
+      "suggestions": {
+        "count": 5,
+        "same_file_replacements": 3,
+        "fingerprint": "829020ade02172913b2f3b06bc0005e9a765bee9775c8b2dccbcf3004a7bede0",
+        "preferred_fingerprint": "2e0e464937c3a0722a505f01b8ab5388eba7ec483dc460432297248316406cc4"
+      }
+    }
+  }
+}

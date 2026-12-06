@@ -510,6 +510,7 @@ fn mock_session(
         incoming: Some(incoming),
         readers: vec![peer],
         stderr: Arc::new(Mutex::new(VecDeque::new())),
+        ran_compact_heap: false,
     }
 }
 fn initialize(message: &Value, responses: &SyncSender<Result<Value, String>>) -> bool {
@@ -587,9 +588,10 @@ fn real_scheduler_checks_before_opening_and_enriches_current_diagnostics() {
             &LtexSettings::default(),
             std::path::Path::new("/tmp"),
             &worker_state,
-            receiver,
+            &receiver,
             &egui::Context::default(),
             &mut session,
+            None,
         )
     });
     wait_until(
@@ -663,9 +665,10 @@ fn focused_action_batch_uses_only_visible_findings_and_preserves_atomic_fixes() 
             &LtexSettings::default(),
             std::path::Path::new("/tmp"),
             &worker_state,
-            receiver,
+            &receiver,
             &egui::Context::default(),
             &mut session,
+            None,
         )
     });
     wait_until(|| *observed.lock().unwrap() == 1);
@@ -745,9 +748,10 @@ fn superseded_action_batch_cancels_current_request_and_does_not_start_the_next()
             &LtexSettings::default(),
             std::path::Path::new("/tmp"),
             &worker_state,
-            receiver,
+            &receiver,
             &egui::Context::default(),
             &mut session,
+            None,
         )
     });
     wait_until(|| *observed.lock().unwrap() == 1);
@@ -856,9 +860,10 @@ fn sequential_checks_pull_each_document_language_without_automatic_checks() {
             &LtexSettings::default(),
             std::path::Path::new("/tmp"),
             &worker_state,
-            receiver,
+            &receiver,
             &egui::Context::default(),
             &mut session,
+            None,
         )
     });
     wait_until(
@@ -938,9 +943,10 @@ fn superseded_checks_drain_the_original_response_without_unsafe_cancellation() {
             &LtexSettings::default(),
             std::path::Path::new("/tmp"),
             &worker_state,
-            receiver,
+            &receiver,
             &egui::Context::default(),
             &mut session,
+            None,
         )
     });
     wait_until(|| *observed_first.lock().unwrap());
@@ -1316,6 +1322,48 @@ fn app_exit_shutdown_reaps_the_owned_process_without_protocol_cooperation() {
 }
 
 #[test]
+#[cfg(unix)]
+fn bundled_launcher_ends_its_group_when_either_side_closes() {
+    use nix::{sys::signal::kill, unistd::Pid};
+
+    let directory = tempfile::tempdir().unwrap();
+    let pid_file = directory.path().join("pid");
+    let mut launcher = Command::new("/bin/sh");
+    launcher
+        .args(["-c", "printf '%s' \"$$\" > \"$PID_FILE\"; exec sleep 60"])
+        .env("PID_FILE", &pid_file);
+    let mut guarded = guard_bundled_launcher(launcher);
+    let mut process =
+        OwnedChild::spawn(guarded.stdin(Stdio::piped()).stdout(Stdio::piped())).unwrap();
+    wait_until(|| std::fs::read_to_string(&pid_file).is_ok_and(|text| !text.is_empty()));
+    let service = Pid::from_raw(std::fs::read_to_string(pid_file).unwrap().parse().unwrap());
+    assert_eq!(kill(service, None), Ok(()));
+    let mut output = process.child_mut().stdout.take().unwrap();
+    drop(process.child_mut().stdin.take());
+    process.wait(Duration::from_secs(5), || Ok(())).unwrap();
+    let reader = thread::spawn(move || output.read(&mut [0; 1]).unwrap());
+    assert_eq!(
+        crate::process::finish_reader_with_timeout(reader, Duration::from_secs(2)),
+        Some(0),
+        "the provider's inherited output must close even before init reaps it"
+    );
+
+    let mut exits = Command::new("/bin/sh");
+    exits.args(["-c", "exit 7"]);
+    let mut guarded = guard_bundled_launcher(exits);
+    let mut process =
+        OwnedChild::spawn(guarded.stdin(Stdio::piped()).stderr(Stdio::piped())).unwrap();
+    // Keep the client's input open while the provider exits first.
+    let input = process.child_mut().stdin.take().unwrap();
+    let mut log = process.child_mut().stderr.take().unwrap();
+    process.wait(Duration::from_secs(5), || Ok(())).unwrap();
+    drop(input);
+    let mut status = String::new();
+    log.read_to_string(&mut status).unwrap();
+    assert_eq!(status.trim(), "LTeX+ launcher exited with status 7");
+}
+
+#[test]
 #[ignore = "optional real LTeX+ server; set TIPTOPTYP_LTEX_TEST_EXECUTABLE"]
 fn official_server_checks_latex_and_typst_and_returns_suggestions() {
     let executable = std::env::var("TIPTOPTYP_LTEX_TEST_EXECUTABLE").expect("LTeX+ executable");
@@ -1473,6 +1521,45 @@ fn bundled_launch_uses_its_java_and_explicit_custom_environment_still_wins() {
     settings.executable = "/custom/ltex".into();
     let command = launch_command(&settings, std::path::Path::new("/tmp"), None).unwrap();
     assert_eq!(command.get_program(), std::ffi::OsStr::new("/custom/ltex"));
+}
+
+#[test]
+fn compact_heap_yields_to_java_customisation_and_retries_exhaustion_once() {
+    let prepared = crate::ltex_resources::Prepared {
+        program: "/bundled/bin/ltex-ls-plus".into(),
+        java_home: "/bundled/jdk".into(),
+    };
+    let launch = || {
+        launch_command(
+            &LtexSettings::default(),
+            std::path::Path::new("/tmp"),
+            Some(&prepared),
+        )
+        .unwrap()
+    };
+    let mut command = launch();
+    assert!(!compact_java_options(&mut command, &prepared, true));
+    assert!(compact_java_options(&mut command, &prepared, false));
+    assert!(command.get_envs().any(|(key, value)| key == "JAVA_OPTS"
+        && value == Some(std::ffi::OsStr::new(COMPACT_JAVA_OPTIONS))));
+    for key in JAVA_OPTIONS_ENV.into_iter().chain(["JAVA_HOME", "JAVACMD"]) {
+        let mut command = launch();
+        command.env(key, "/customized");
+        assert!(!compact_java_options(&mut command, &prepared, false));
+        assert!(
+            command
+                .get_envs()
+                .any(|(configured, value)| configured == key
+                    && value == Some(std::ffi::OsStr::new("/customized")))
+        );
+    }
+
+    let exhausted = "LTeX+ launcher exited with status 3";
+    let mut heap = BundledHeap::Compact;
+    assert!(!heap.expand_after_exhaustion(false, exhausted));
+    assert!(!heap.expand_after_exhaustion(true, "LTeX+ launcher exited with status 1"));
+    assert!(heap.expand_after_exhaustion(true, exhausted));
+    assert!(!heap.expand_after_exhaustion(true, exhausted));
 }
 
 #[test]
