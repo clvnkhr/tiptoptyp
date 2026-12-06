@@ -28,6 +28,9 @@ if [ "$(uname -s)" != "Darwin" ]; then
     exit 1
 fi
 
+# Let Cargo use the repository's macOS runner for the packaging hook and verifier.
+unset CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER CARGO_TARGET_X86_64_APPLE_DARWIN_RUNNER
+
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 root_dir=$(CDPATH= cd -- "$script_dir/.." && pwd)
 applications_dir=${TIPTOPTYP_APPLICATIONS_DIR:-/Applications}

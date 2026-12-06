@@ -24,6 +24,10 @@ with open(os.environ["INSTALL_TEST_LOG"], "a") as log:
     log.write(json.dumps({"name": name, "arguments": arguments,
                           "cwd": os.getcwd(),
                           "target": os.environ.get("TIPTOPTYP_PACKAGE_TARGET"),
+                          "runner_overrides": {
+                              key: value for key, value in os.environ.items()
+                              if key.startswith("CARGO_TARGET_") and key.endswith("_APPLE_DARWIN_RUNNER")
+                          },
                           "old_app_present": (installed / "old-app").is_file()}) + "\n")
 if name == "uname":
     print("Darwin")
@@ -154,6 +158,14 @@ class MacAppInstallerTests(unittest.TestCase):
         self.assertTrue((installed / "new-app").is_file())
         self.assertFalse((self.root / relative).exists())
         self.assertTrue((self.installed / "old-app").is_file())
+
+    def test_packaging_and_verification_use_the_repository_runner(self):
+        result = self.run_install(
+            CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER="removed-runner",
+            CARGO_TARGET_X86_64_APPLE_DARWIN_RUNNER="removed-runner",
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual([event["runner_overrides"] for event in self.cargo_events()], [{}, {}])
 
     def test_first_install_does_not_require_an_existing_app_or_liquid_model(self):
         shutil.rmtree(self.installed)
