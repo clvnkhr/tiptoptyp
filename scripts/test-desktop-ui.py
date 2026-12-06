@@ -1125,6 +1125,39 @@ stop.write_text(json.dumps({"pid": os.getpid(), "rate": rate, "frames": frames, 
         self.stable_state(lambda d: d["minimized"] is not True)
 
 
+def signal_journey_session(session_id, signal_number):
+    # Tools such as LTeX+ lead their own process group but stay in the
+    # disposable session created by start_new_session. Enumerate that session
+    # rather than relying on a still-running parent or scanning by app name.
+    output = subprocess.check_output(["/bin/ps", "-axo", "pid="], text=True, timeout=5)
+    groups = set()
+    for line in output.splitlines():
+        pid = int(line)
+        try:
+            if os.getsid(pid) == session_id:
+                group = os.getpgid(pid)
+                if os.getsid(pid) == session_id:
+                    groups.add(group)
+        except (ProcessLookupError, PermissionError):
+            continue
+    for group in sorted(groups, key=lambda value: (value != session_id, value)):
+        try:
+            os.killpg(group, signal_number)
+        except ProcessLookupError:
+            continue
+
+
+def stop_journey_session(process):
+    signal_journey_session(process.pid, signal.SIGTERM)
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        pass
+    # A helper can ignore TERM or outlive the root that we just reaped.
+    signal_journey_session(process.pid, signal.SIGKILL)
+    process.wait(timeout=5)
+
+
 def main():
     started = time.monotonic()
     parser = argparse.ArgumentParser(description=__doc__)
@@ -1479,13 +1512,7 @@ def main():
                             time.sleep(0.2)
                     raise
                 finally:
-                    if process.poll() is None:
-                        os.killpg(process.pid, signal.SIGTERM)
-                        try:
-                            process.wait(timeout=5)
-                        except subprocess.TimeoutExpired:
-                            os.killpg(process.pid, signal.SIGKILL)
-                            process.wait(timeout=5)
+                    stop_journey_session(process)
                     timing["app_session_seconds"] = time.monotonic() - launch_started
                     if (directory / "settings.ron").exists():
                         shutil.copy2(directory / "settings.ron", evidence / "settings.ron")

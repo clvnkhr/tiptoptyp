@@ -1,6 +1,9 @@
 """Fast checks for the desktop runner's failure detectors; no desktop claimed."""
 import importlib.util
 import math
+import os
+import signal
+import subprocess
 import threading
 from pathlib import Path
 import unittest
@@ -12,6 +15,42 @@ sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("desktop_ui", Path(__file__).with_name("test-desktop-ui.py"))
 runner = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(runner)
+
+
+@unittest.skipUnless(os.name == "posix", "requires Unix process sessions")
+class JourneySessionCleanupContract(unittest.TestCase):
+    def test_stops_separate_helper_groups_even_after_root_quits(self):
+        fixture = """
+import subprocess
+import time
+helper = subprocess.Popen(['/bin/sleep', '20'], process_group=0)
+print(helper.pid, flush=True)
+time.sleep(20)
+"""
+        unrelated = subprocess.Popen(["/bin/sleep", "20"], start_new_session=True)
+        process = subprocess.Popen([sys.executable, "-c", fixture], stdout=subprocess.PIPE,
+                                   text=True, start_new_session=True)
+        helper = None
+        try:
+            helper = int(process.stdout.readline())
+            self.assertNotEqual(os.getpgid(helper), process.pid)
+            self.assertEqual(os.getsid(helper), process.pid)
+            process.terminate()
+            process.wait(timeout=3)
+            runner.stop_journey_session(process)
+            # The helper inherits stdout. EOF proves it was stopped even
+            # when the host has yet to reap its process ID.
+            self.assertEqual(process.communicate(timeout=3)[0], "")
+            self.assertIsNone(unrelated.poll())
+        finally:
+            for group in (helper, process.pid, unrelated.pid):
+                if group is not None:
+                    try:
+                        os.killpg(group, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+            process.wait(timeout=3)
+            unrelated.wait(timeout=3)
 
 
 class ExplicitJourneyRangeContract(unittest.TestCase):
