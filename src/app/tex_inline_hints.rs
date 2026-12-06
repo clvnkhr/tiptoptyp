@@ -90,11 +90,13 @@ type CachedTailLayout = (Arc<Galley>, Arc<Galley>);
 
 pub(super) fn clear_viewport_cache(context: &egui::Context) {
     let editor = source_editor_id(context);
+    #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+    let inspection = inspection_id(context);
     context.data_mut(|data| {
         data.remove::<Arc<InlineHints>>(editor.with("tex-inline-hints"));
         data.remove::<CachedTailLayout>(editor.with("tex-inline-hint-tail-layout"));
         #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
-        data.remove::<(u64, Vec<serde_json::Value>)>(inspection_id(context));
+        data.remove::<(u64, Vec<serde_json::Value>)>(inspection);
     });
 }
 
