@@ -403,12 +403,18 @@ pub(crate) struct Reply {
     pub result: Result<Batch, String>,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct SearchReply {
+    pub key: SearchKey,
+    pub result: Result<Vec<usize>, String>,
+}
+
 #[derive(Default)]
 struct Mailbox {
     request: Option<(u64, Request)>,
     reply: Option<Reply>,
     search_request: Option<SearchRequest>,
-    search: Option<(SearchKey, Vec<usize>)>,
+    search: Option<SearchReply>,
     stop: bool,
 }
 
@@ -532,34 +538,49 @@ impl Worker {
                         continue;
                     }
                     Work::Search(mut request, raster_serial) => {
+                        let id = request.id;
+                        let revision = request.key.revision;
                         let current = || {
-                            search_serial.load(Ordering::Acquire) == request.id
-                                && document_revision.load(Ordering::Acquire) == request.key.revision
+                            search_serial.load(Ordering::Acquire) == id
+                                && document_revision.load(Ordering::Acquire) == revision
                         };
                         if !current() {
                             continue;
                         }
+                        let key = request.key.clone();
+                        let publish = |result| {
+                            let mut state = mailbox.0.lock().unwrap();
+                            if state.stop || !current() {
+                                return false;
+                            }
+                            state.search = Some(SearchReply { key, result });
+                            drop(state);
+                            repaint.request_repaint();
+                            true
+                        };
                         let hits = if request.key.query.is_empty() {
                             Vec::new()
                         } else if let Some((cached, hits)) = &search_cache
                             && *cached == request.key
                         {
                             hits.clone()
-                        } else if retained_revision == request.key.revision
-                            && let Some(document) = &mut retained
-                        {
-                            let Ok((doc, catalog)) = document.open() else {
-                                continue;
+                        } else {
+                            let document = retained
+                                .as_mut()
+                                .filter(|_| retained_revision == revision)
+                                .ok_or_else(|| "PDF document is unavailable".to_owned())
+                                .and_then(CachedDocument::open);
+                            let (doc, catalog) = match document {
+                                Ok(document) => document,
+                                Err(error) => {
+                                    publish(Err(error));
+                                    continue;
+                                }
                             };
                             let query = request.key.query.to_lowercase();
-                            let id = request.id;
-                            let revision = request.key.revision;
                             match request.advance(
                                 catalog.sizes.len(),
-                                || {
-                                    search_serial.load(Ordering::Acquire) == id
-                                        && document_revision.load(Ordering::Acquire) == revision
-                                },
+                                current,
                                 || serial.load(Ordering::Acquire) != raster_serial,
                                 |index| {
                                     doc.pages().get(index as i32).is_ok_and(|page| {
@@ -574,28 +595,17 @@ impl Worker {
                                     // Retain progress in the same bounded slot;
                                     // a newer query always owns that slot first.
                                     let mut state = mailbox.0.lock().unwrap();
-                                    if state.search_request.is_none()
-                                        && !state.stop
-                                        && search_serial.load(Ordering::Acquire) == id
-                                        && document_revision.load(Ordering::Acquire) == revision
-                                    {
+                                    if state.search_request.is_none() && !state.stop && current() {
                                         state.search_request = Some(request);
                                     }
                                     continue;
                                 }
                                 SearchProgress::Complete => request.hits,
                             }
-                        } else {
-                            // A failed document render owns its visible error;
-                            // never search the previous document on its behalf.
-                            continue;
                         };
-                        if search_serial.load(Ordering::Acquire) == request.id
-                            && document_revision.load(Ordering::Acquire) == request.key.revision
-                        {
-                            search_cache = Some((request.key.clone(), hits.clone()));
-                            mailbox.0.lock().unwrap().search = Some((request.key, hits));
-                            repaint.request_repaint();
+                        let cached = (request.key, hits.clone());
+                        if publish(Ok(hits)) {
+                            search_cache = Some(cached);
                         }
                         continue;
                     }
@@ -797,7 +807,7 @@ impl Worker {
         self.mailbox.1.notify_one();
     }
 
-    pub fn poll(&self) -> (Option<Reply>, Option<(SearchKey, Vec<usize>)>) {
+    pub fn poll(&self) -> (Option<Reply>, Option<SearchReply>) {
         let mut state = self.mailbox.0.lock().unwrap();
         (state.reply.take(), state.search.take())
     }
@@ -1249,7 +1259,10 @@ mod tests {
             revision: 1,
             query: "norm".into(),
         };
-        worker.mailbox.0.lock().unwrap().search = Some((search.clone(), vec![0]));
+        worker.mailbox.0.lock().unwrap().search = Some(SearchReply {
+            key: search.clone(),
+            result: Ok(vec![0]),
+        });
         let search_serial = worker.search_serial.load(Ordering::Acquire);
         worker.request(Request {
             resident_pages: Vec::new(),
@@ -1267,7 +1280,10 @@ mod tests {
         );
         assert_eq!(
             worker.poll().1,
-            Some((search, vec![0])),
+            Some(SearchReply {
+                key: search,
+                result: Ok(vec![0]),
+            }),
             "new viewport pixels must not discard completed search hits"
         );
         worker.request(Request {
@@ -1361,9 +1377,9 @@ mod tests {
             while matches.is_none() {
                 let (reply, search) = worker.poll();
                 assert!(reply.is_none(), "Find must not produce replacement pixels");
-                if let Some((search_key, hits)) = search {
-                    assert_eq!(search_key, key);
-                    matches = Some(hits);
+                if let Some(reply) = search {
+                    assert_eq!(reply.key, key);
+                    matches = Some(reply.result.unwrap());
                 }
                 assert!(start.elapsed().as_secs() < 30, "PDF Find worker timed out");
                 if matches.is_none() {
@@ -1445,9 +1461,9 @@ mod tests {
         worker.search(search.clone());
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         loop {
-            if let Some((found, pages)) = worker.poll().1 {
-                assert_eq!(found, search);
-                assert_eq!(pages, (0..12).collect::<Vec<_>>());
+            if let Some(reply) = worker.poll().1 {
+                assert_eq!(reply.key, search);
+                assert_eq!(reply.result.unwrap(), (0..12).collect::<Vec<_>>());
                 break;
             }
             assert!(

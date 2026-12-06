@@ -314,6 +314,8 @@ impl PdfiumView {
             Activity::Failed(error.clone())
         } else if self.bytes.is_none() {
             Activity::Inactive("Not in use")
+        } else if let Some(error) = self.search.error(self.revision) {
+            Activity::Failed(format!("PDF Find failed. {error}"))
         } else if !self.ready() || self.search.pending() {
             Activity::Running
         } else {
@@ -660,8 +662,13 @@ impl PdfiumView {
             self.navigation.restore();
         }
         self.apply_pending_position();
-        if let Some((key, pages)) = search {
-            self.accept_search(key, pages);
+        if let Some(reply) = search {
+            match reply.result {
+                Ok(pages) => self.accept_search(reply.key, pages),
+                Err(error) => {
+                    self.search.accept(reply.key, self.revision, Err(error));
+                }
+            }
         }
         // Stale pixels may remain visible while a replacement PDF is being
         // rendered. Their coordinates must never be queried against its map.
@@ -1096,7 +1103,7 @@ impl PdfiumView {
     }
 
     fn accept_search(&mut self, key: SearchKey, pages: Vec<usize>) {
-        if self.search.accept(key, self.revision, pages) == Some(true) {
+        if self.search.accept(key, self.revision, Ok(pages)) == Some(true) {
             self.find_next();
         }
     }

@@ -108,6 +108,10 @@ enum SearchPhase {
         intent: SearchIntent,
     },
     Ready(SearchKey),
+    Failed {
+        key: SearchKey,
+        error: String,
+    },
 }
 #[derive(Clone, Copy)]
 enum SearchIntent {
@@ -133,7 +137,15 @@ impl Searching {
     }
     pub(super) fn requested(&self) -> Option<&SearchKey> {
         match &self.phase {
-            SearchPhase::Requested { key, .. } | SearchPhase::Ready(key) => Some(key),
+            SearchPhase::Requested { key, .. }
+            | SearchPhase::Ready(key)
+            | SearchPhase::Failed { key, .. } => Some(key),
+            _ => None,
+        }
+    }
+    pub(super) fn error(&self, revision: u64) -> Option<&str> {
+        match &self.phase {
+            SearchPhase::Failed { key, error } if key.revision == revision => Some(error),
             _ => None,
         }
     }
@@ -147,6 +159,9 @@ impl Searching {
             } else {
                 SearchIntent::Navigate
             });
+            false
+        } else if matches!(self.phase, SearchPhase::Failed { .. }) {
+            self.phase = SearchPhase::Queued(SearchIntent::Navigate);
             false
         } else if self.pending() {
             match &mut self.phase {
@@ -184,7 +199,7 @@ impl Searching {
         &mut self,
         key: SearchKey,
         revision: u64,
-        pages: Vec<usize>,
+        result: Result<Vec<usize>, String>,
     ) -> Option<bool> {
         if key.revision != revision || key.query != self.query {
             return None;
@@ -199,10 +214,19 @@ impl Searching {
         if *requested != key {
             return None;
         }
-        let navigate = matches!(intent, SearchIntent::Navigate);
-        self.pages = pages;
-        self.phase = SearchPhase::Ready(key);
-        Some(navigate)
+        match result {
+            Ok(pages) => {
+                let navigate = matches!(intent, SearchIntent::Navigate);
+                self.pages = pages;
+                self.phase = SearchPhase::Ready(key);
+                Some(navigate)
+            }
+            Err(error) => {
+                self.pages.clear();
+                self.phase = SearchPhase::Failed { key, error };
+                Some(false)
+            }
+        }
     }
     #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
     pub(super) fn phase(&self) -> &'static str {
@@ -211,6 +235,7 @@ impl Searching {
             SearchPhase::Queued(_) => "queued",
             SearchPhase::Requested { .. } => "requested",
             SearchPhase::Ready(_) => "ready",
+            SearchPhase::Failed { .. } => "failed",
         }
     }
 }
@@ -404,7 +429,7 @@ mod tests {
         let mut state = Searching::default();
         assert!(!state.find("norm".into()));
         let first = state.request(1).unwrap();
-        assert_eq!(state.accept(first.clone(), 1, vec![2]), Some(true));
+        assert_eq!(state.accept(first.clone(), 1, Ok(vec![2])), Some(true));
         assert!(!state.find("other".into()));
         assert!(!state.find("norm".into()));
         assert!(state.pending());
@@ -414,10 +439,10 @@ mod tests {
             state.request(1).is_none(),
             "idle frames cannot enqueue the same search again"
         );
-        assert_eq!(state.accept(next.clone(), 1, vec![3]), Some(true));
+        assert_eq!(state.accept(next.clone(), 1, Ok(vec![3])), Some(true));
         assert_eq!(state.pages(), [3]);
         assert_eq!(
-            state.accept(next, 1, vec![0]),
+            state.accept(next, 1, Ok(vec![0])),
             None,
             "a duplicate receipt cannot replace admitted hits or jump again"
         );
@@ -430,13 +455,46 @@ mod tests {
         let stale = state.request(1).unwrap();
         state.find("energy".into());
         let current = state.request(1).unwrap();
-        assert_eq!(state.accept(stale, 1, vec![0]), None);
+        assert_eq!(state.accept(stale, 1, Ok(vec![0])), None);
         assert!(state.pending());
-        assert_eq!(state.accept(current, 1, vec![2]), Some(true));
+        assert_eq!(state.accept(current, 1, Ok(vec![2])), Some(true));
         assert!(!state.pending());
         state.find(String::new());
         assert!(!state.pending());
         assert!(state.pages().is_empty());
+    }
+    #[test]
+    fn only_the_current_search_can_fail_and_find_can_retry_it() {
+        let mut state = Searching::default();
+        state.find("norm".into());
+        let stale = state.request(1).unwrap();
+        state.find("energy".into());
+        let current = state.request(1).unwrap();
+
+        assert_eq!(state.accept(stale, 1, Err("old failure".into())), None);
+        assert_eq!(
+            state.accept(current.clone(), 2, Err("old revision".into())),
+            None
+        );
+        assert_eq!(state.requested(), Some(&current));
+        assert!(state.pending());
+        assert_eq!(state.error(1), None);
+
+        assert_eq!(
+            state.accept(current.clone(), 1, Err("reopen failed".into())),
+            Some(false)
+        );
+        assert!(!state.pending());
+        assert_eq!(state.error(1), Some("reopen failed"));
+        assert_eq!(state.error(2), None);
+        assert_eq!(state.request(1), None);
+
+        assert!(!state.find("energy".into()));
+        assert!(state.pending());
+        assert_eq!(state.error(1), None);
+        assert_eq!(state.request(1).as_ref(), Some(&current));
+        assert_eq!(state.accept(current, 1, Ok(vec![2])), Some(true));
+        assert_eq!(state.pages(), [2]);
     }
     #[test]
     fn retained_layout_cannot_consume_coordinates_waiting_for_another_pdf() {
