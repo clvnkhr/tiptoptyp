@@ -62,6 +62,7 @@ also requires the matching live operation and durable synchronization.
 | `core/document`, `document`, `mitex_document` | DocumentKey(owner, epoch, revision), edit transaction, source projection, save request/receipt/status and undo history. Dirty derives from committed source identity. |
 | `core/workflow`, `workflow` | Exclusive queued/executing/prompt/dialog phases, token-owned save continuation and source-bound close permission. SaveState Idle/Writing owns SaveOperationId, source key and Local/Overleaf/Offline domain. |
 | `app/saves` | Idle/Writing owns both the local worker and PendingSave. Worker metadata and receipt routing cannot be split. Stale terminal replies never release a newer save gate. |
+| `app/history_restore` | Idle/Queued/Reading owns undo archive admission. Reading retains one worker and at most the latest waiting ticket. A completed archive applies only to its source key. |
 | `core/closing`, `app/lifecycle`, `windowing` | Close approval batches and document lifetimes retain exact page identities until durable departure. The process-close request owns its original document key even after its last tab retires. Background mutations drain before retirement. |
 | `frame_monitor` | Document input activates a caret blink deadline. After it expires, the next existing caret wakeup paints a steady caret. The monitor schedules no wakeups and continued redraws still reach its diagnostic. |
 | `worker::LatestJob` | Idle/Running/Failed owns replaceable completion; supersession drops old acceptance, failure is delivered once. |
@@ -83,7 +84,7 @@ also requires the matching live operation and durable synchronization.
 | `preview`, `core/preview` | Backend/service/content/recovery compose explicitly; canonical Empty/Pending/Ready and resident raster are independent. PreviewTransitionEvent/Effect owns backend handoffs. |
 | `tex/session` | Initializing/Ready owns negotiated synchronization and optional OpenDocument(identity+source). No opened source can precede readiness. |
 | `tex::TexService` | ProviderState NotReady/Ready/Failed replaces independent readiness/error flags. Provider session handles and current snapshot own subprocess/source identity. |
-| `ltex` | Worker initialization/document phase, Checking/Suggestions and Current/Superseded validity distinguish safe drain from cancellable suggestion work. The bundled runtime can retire from Quiet after its exact serial finishes and the configured idle timeout elapses. The parked worker waits for a new desired snapshot or shutdown on its existing channel. Retirement keeps the last publication and schedules no editor repaint. |
+| `ltex` | Worker initialization/document phase, Checking/Suggestions and Current/Superseded validity distinguish safe drain from cancellable suggestion work. The bundled runtime can retire from Quiet after its exact serial finishes and the configured idle timeout elapses. The parked worker keeps the served identity for deduplication and releases its source. A newer snapshot posted during shutdown retains its own source. Retirement keeps the last publication and schedules no editor repaint. |
 | `app/ltex` | Stopped/Starting/Ready/Failed service phase; Inactive/AwaitingSnapshot/Unsubmitted/Checking/Complete/Rejected source-check phase. URI, sent version and source identity travel together. Source edits cannot revive a fatal service. Closing the last checkable document or its document window releases the worker. |
 | `tinymist` | Initializing/Initialized/StartingPreview/Running subprocess with typed pending requests and generation/deadline admission. Stop and cleanup own their process resources. |
 | `writing/cache::ParagraphCache` | Owns the paragraph map, accounted bytes and LRU clock. Only matching text and tokens promote a hit; admission enforces entry/byte limits before cloning, and an oversized replacement cannot retire a retained entry. Checker context, dictionary and rule changes clear this owner together. Pure admission/eviction tests are independent of grammar execution. |
@@ -92,7 +93,8 @@ also requires the matching live operation and durable synchronization.
 | `app/preview_follow` | AwaitingCaretAndCompile/AwaitingCaret/AwaitingCompile/Debouncing preserves either event order. Capture the final edit caret once; compilation/readiness events wake work, idle frames do not poll. |
 | `liquid_process`, `liquid_runtime` | Available/AwaitingReply/Stopped exchange and Ready/Invalidated model health. One in-flight native request; terminal pipe health remains separate from a final queued reply. |
 | `terminal/session` | Typed process status, Collecting/Overflowed replies, Quiet/Pending output-frame coalescing. Process lifetime, visibility and output readiness remain independent. |
-| `preview_zoom_snapshot` | Idle/AwaitingSnapshot/Snapshotting/PreparingRaster/DeferredRaster capture ownership and Empty/Awaiting/Deferred(image, scale) admission. The mirror owns its exact native navigation while Loading/Ready and its one-shot retirement while Parked. A reused mirror cancels the old timer. Retirement releases the auxiliary WebKit view without touching admitted pixels or live render receipts. |
+| `preview_zoom_snapshot` | Idle/AwaitingSnapshot/Snapshotting/PreparingRaster/DeferredRaster capture ownership and Empty/Awaiting/Deferred(image, scale) admission. The mirror owns its exact native navigation while Loading/Ready and its one-shot retirement while Parked. A reused mirror cancels the old timer. Content process termination retires the matching mirror and buffered captures that still depend on it. Direct captures, raster preparation and admitted pixels keep their separate owners. |
+| `pdfium` | Render and Find requests occupy independent latest-wins slots. The worker releases the parsed PDF after ten seconds of quiet and retains its immutable source and page catalog. The next matching request can reopen the reader. Visible textures stay owned by the view. A different PDF retires the old decoder before opening the replacement. |
 | `preview_zoom_snapshot.js` | Idle/Scheduled/Capturing/Admitting warming and Idle/Rendering/Handoff native flight own exact capture, renderer and source epoch. Cached pixels remain independent usable display data through newer work. |
 | `preview_navigation.js` | Idle/Scheduled/Running/Disposed partial execution, Idle/Geometry/Render demand and owned queued input preserve bounded scheduling. Destination cues own AwaitingLocation/AwaitingVisibility/Displaying and their exact animation callback. |
 | `lsp/protocol` | Typed framed requests/results and validated coordinates. Successful formatting `null` normalizes to an empty edit list; JSON-RPC errors stay errors. No-edit success reports “No formatting changes.” |
@@ -550,12 +552,13 @@ branch for future Redo, with one document update. A stale target leaves history
 intact.
 
 A successful local save may publish a private checkpoint through
-`src/editor_history.rs`. Publication checks that the same saved bytes still own
-the file. The reader in `src/app/history_restore.rs` advances from Queued to
-Reading to Idle. Admission requires the exact document key, file contents,
-representation and a valid bounded tree. Old full-snapshot archives restore
-their existing history with unknown timestamps. A stale result leaves the
-active buffer and its history intact.
+`src/editor_history.rs`. Publication streams a bounded compressed archive after
+checking that the same saved bytes still own the file. The reader in
+`src/app/history_restore.rs` advances from Queued to Reading to Idle. A window
+retains one reader and can replace its waiting ticket. Admission requires the
+exact document key, file contents, representation and a valid bounded tree.
+Existing JSON archives remain readable. A stale result leaves the active
+buffer and its history intact.
 
 ### First PDF preview
 
@@ -691,7 +694,9 @@ replay launcher. Each invocation still gets its own seed inputs and proof of
 reuse.
 
 On a Biber protocol mismatch, Tectonic can retry once with the matching BibLaTeX
-package from the selected Biber installation. An interrupted extraction can
+package from the selected Biber installation. The retained document owns a
+validated private package snapshot. Unix build mirrors can link its read-only
+files without linking the original TeX installation. An interrupted extraction can
 take one fresh runtime-cache attempt, including after failure of a previously
 reused runtime. Each retry retains the engine, request identity and deadline.
 Only a current successful PDF replaces the tab's retained results.

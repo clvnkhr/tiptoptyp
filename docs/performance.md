@@ -7,8 +7,9 @@ have been quiet for 60 seconds by default. Set **Java idle timeout** under
 **Grammar & spelling → LTeX+ setup and configuration** to change the delay.
 The editor keeps the diagnostics and their actions. The next changed snapshot
 starts a new server in the same workspace.
-An open document with a recent check keeps its warm server. The compact heap
-can fall back once if a larger document exhausts it. Custom Java options and
+An open document with a recent check keeps its warm server. The bundled Java
+heap starts at a 640 MiB ceiling and can retry once with a 1 GiB ceiling after
+exhaustion. Parking drops the served source snapshot. Custom Java options and
 custom launchers retain their own settings.
 
 | One-window workload | Before | After | Reduction |
@@ -31,6 +32,20 @@ about 1.1 seconds with the previous retained JVM. The grammar check runs
 independently of editing and preview compilation. The
 [app memory measurement receipt](performance-results/app-memory-2026-12-06.json)
 records the binaries, fixture hashes, individual samples and recheck results.
+
+## Retained source and preview memory (6 December 2026)
+
+The source editor keeps its branching history in the document. Its egui
+widget retains at most one settled undo snapshot. In three paired Apple
+Silicon runs of the egui 0.36.2 Undoer, 60 settled edits to a 1.05 MiB source
+buffer reduced median peak process footprint from 68.9 MiB to 5.0 MiB.
+The standalone probe measures the widget's duplicate history.
+
+PDFium releases its native document after ten seconds without raster or
+search work, retaining the PDF bytes, page geometry and visible textures.
+Undo checkpoints stream into bounded compressed archives. One private
+BibLaTeX package snapshot per open TeX document lets successive compiles
+reuse about 2 MiB of package files in the tested TeX Live installation.
 
 ## Idle document caret (5 December 2026)
 
@@ -646,6 +661,9 @@ same 33.8 MiB illustrated PDF reduced settled physical footprint from 69.6 MiB
 to 35.8 MiB and median open plus first-page access from 6.62 ms to 3.53 ms.
 A 30 KiB PDF showed no material footprint change. This isolates document open
 and excludes raster, presentation, startup and the rest of the app.
+The worker also closes the parsed document after ten seconds of quiet while
+the view keeps the visible textures. A subsequent render or search reopens the
+same bytes using the retained catalog.
 
 The offscreen WebKit view for buffered zoom releases its process after ten
 seconds without another capture. The sharp preview and admitted zoom pixels
