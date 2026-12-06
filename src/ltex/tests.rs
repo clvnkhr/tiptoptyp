@@ -36,6 +36,61 @@ fn action(uri: &str, diagnostic: &Value, replacement: &str) -> Value {
     json!({"kind":"quickfix","edit":{"documentChanges":[{"textDocument":{"uri":uri,"version":1},"edits":[{"range":diagnostic["range"],"newText":replacement}]}]}})
 }
 #[test]
+fn math_package_options_are_ignored_by_default_and_remain_configurable() {
+    let request = snapshot(1, r"\mathtoolsset{showonlyrefs}");
+    let mut settings = LtexSettings::default();
+    let key = profile::MATHTOOLS_SETUP;
+    assert_eq!(settings.configuration["latex"]["commands"][key], "ignore");
+
+    settings.configuration = json!({"latex":{"commands":{"\\mymacro{}":"dummy"}}});
+    let effective = settings.configuration_for_snapshot(&request);
+    assert_eq!(effective["latex"]["commands"][key], "ignore");
+    assert_eq!(effective["latex"]["commands"]["\\mymacro{}"], "dummy");
+    assert!(
+        settings.configuration["latex"]["commands"]
+            .get(key)
+            .is_none()
+    );
+
+    settings.configuration["latex"]["commands"][key] = "default".into();
+    assert_eq!(
+        settings.configuration_for_snapshot(&request)["latex"]["commands"][key],
+        "default"
+    );
+}
+
+#[test]
+fn false_latex_sentence_starts_cannot_offer_a_capitalization_edit() {
+    let request = snapshot(
+        1,
+        "\\section{The \\emph{a priori} estimates}\r\nA result. next sentence.",
+    );
+    let heading = request.source.lines().next().unwrap();
+    let start = heading[..heading.find("estimates").unwrap()]
+        .encode_utf16()
+        .count();
+    let false_start = json!({
+        "range":{"start":{"line":0,"character":start},"end":{"line":0,"character":start + 9}},
+        "message":"This sentence does not start with an uppercase letter.",
+        "code":"UPPERCASE_SENTENCE_START"
+    });
+    let real_start = json!({
+        "range":{"start":{"line":1,"character":10},"end":{"line":1,"character":14}},
+        "message":"This sentence does not start with an uppercase letter.",
+        "code":"UPPERCASE_SENTENCE_START"
+    });
+    let actions = json!([
+        action(&request.uri, &false_start, "Estimates"),
+        action(&request.uri, &real_start, "Next"),
+    ]);
+    let diagnostics = convert_diagnostics(&request, &[false_start, real_start], &actions, Some(1));
+    assert_eq!(diagnostics.len(), 1);
+    let correction = diagnostics[0].correction.as_ref().unwrap();
+    assert_eq!(correction.original, "next");
+    assert_eq!(correction.replacements, ["Next"]);
+}
+
+#[test]
 fn settings_are_explicit_local_and_validate_types_and_owned_mode() {
     let settings = LtexSettings::default();
     settings.validate().unwrap();
@@ -178,7 +233,15 @@ fn valid_oxford_spelling_variants_are_quiet_by_default_and_explicitly_opt_in() {
         convert_diagnostics(&request, std::slice::from_ref(&raw), &Value::Null, None).is_empty()
     );
     assert_eq!(
-        convert_diagnostics_with_prose(&request, &[raw], &Value::Null, None, None, true).len(),
+        convert_diagnostics_with_prose(
+            &request,
+            &[raw],
+            &Value::Null,
+            None,
+            &prose::Prose::Native,
+            true
+        )
+        .len(),
         1
     );
     let settings = LtexSettings {
@@ -1456,8 +1519,14 @@ fn official_server_checks_latex_and_typst_and_returns_suggestions() {
             "\\documentclass{article}\n\\begin{document}\nThis is a test. We have two results.\n\\end{document}",
             false,
         ),
-        (3, "typst", "This are a test. We has two result.", true),
-        (4, "typst", "This is a test. We have two results.", false),
+        (
+            3,
+            "latex",
+            "\\documentclass{article}\n\\usepackage{mathtools}\n\\mathtoolsset{showonlyrefs}\n\\begin{document}\n\\section{The \\emph{a priori} estimates}\n\nThis is a test. We have two results.\n\\end{document}",
+            false,
+        ),
+        (4, "typst", "This are a test. We has two result.", true),
+        (5, "typst", "This is a test. We have two results.", false),
     ] {
         request.key.revision = revision;
         request.language_id = language.into();
@@ -1497,7 +1566,7 @@ fn official_server_checks_latex_and_typst_and_returns_suggestions() {
     // Keep the complete document identity and text fixed: a language-only
     // update must invalidate LanguageTool's cached paragraph result too.
     request = snapshot(
-        5,
+        6,
         "\\documentclass{article}\n\\begin{document}\nThe color is red.\n\\end{document}",
     );
     for writing_language in [
@@ -1641,7 +1710,7 @@ fn check_phases_keep_suggestion_provenance_and_superseded_drain_policy() {
         id: 3,
         serial: 9,
         snapshot: snapshot(1, "He are here."),
-        prose: None,
+        prose: prose::Prose::Native,
         oxford_spelling: true,
         diagnostics: Vec::new(),
         started: Instant::now(),

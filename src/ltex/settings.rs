@@ -234,6 +234,14 @@ impl LtexSettings {
         let mut configuration = self.effective_configuration();
         let language = self.language_for_snapshot(snapshot);
         configuration["language"] = Value::String(language.clone());
+        if snapshot.language_id == "latex" {
+            let command = &mut configuration["latex"]["commands"][super::profile::MATHTOOLS_SETUP];
+            if command.is_null() {
+                // Upstream treats this package's option list as prose.
+                // Apply the default to saved profiles that predate it.
+                *command = Value::String("ignore".into());
+            }
+        }
         if !snapshot.personal_dictionary.is_empty() {
             let languages = if language == "auto" {
                 &SUPPORTED_LANGUAGES[1..]

@@ -1,7 +1,79 @@
-//! Typst syntax is admitted by our parser before it reaches a prose checker.
-//! The wire mirror preserves line and UTF-16 coordinates, never source edits.
+//! Grammar diagnostics bind to rendered prose, using original source coordinates.
+use std::cell::OnceCell;
+
+pub(super) enum Prose {
+    Native,
+    Latex(OnceCell<Vec<(usize, usize)>>),
+    Typst(TypstProse),
+}
+
+impl Prose {
+    pub(super) fn new(language: &str, source: &str) -> Self {
+        match language {
+            "latex" => Self::Latex(OnceCell::new()),
+            "typst" => Self::Typst(TypstProse::new(source)),
+            _ => Self::Native,
+        }
+    }
+
+    pub(super) fn text<'a>(&'a self, source: &'a str) -> &'a str {
+        match self {
+            Self::Typst(prose) => &prose.text,
+            _ => source,
+        }
+    }
+
+    pub(super) fn admits(
+        &self,
+        source: &str,
+        start: usize,
+        end: usize,
+        rule: Option<&str>,
+    ) -> bool {
+        match self {
+            Self::Typst(prose) => prose.admits(start, end),
+            Self::Latex(continuations) if rule == Some("UPPERCASE_SENTENCE_START") => continuations
+                .get_or_init(|| latex_continuations(source))
+                .binary_search(&(start, end))
+                .is_err(),
+            _ => true,
+        }
+    }
+}
+
+fn latex_continuations(source: &str) -> Vec<(usize, usize)> {
+    let characters: Vec<_> = source.chars().collect();
+    let tokens = crate::writing::latex_sentence_tokens(&characters);
+    let mut previous_word_end = None;
+    let mut continuations = Vec::new();
+    for token in tokens {
+        if token.kind.is_sentence_terminator()
+            || token.kind.is_unlintable()
+            || token.kind.is_paragraph_break()
+        {
+            previous_word_end = None;
+        } else if token.kind.is_word() {
+            let start = token.span.start;
+            let end = token.span.end;
+            // LTeX splits sentences around some inline LaTeX groups. Confirm
+            // that an admitted word precedes the group in the same sentence.
+            // Periods, structural boundaries and opaque TeX keep LTeX's result.
+            if previous_word_end
+                .and_then(|previous| characters.get(previous..start))
+                .is_some_and(|gap| gap.iter().any(|ch| matches!(ch, '{' | '}')))
+            {
+                continuations.push((start, end));
+            }
+            previous_word_end = Some(end);
+        }
+    }
+    continuations.sort_unstable();
+    continuations
+}
+
 pub(super) struct TypstProse {
-    pub(super) text: String,
+    // The wire mirror preserves line and UTF-16 coordinates, never source edits.
+    text: String,
     excluded_prefix: Vec<usize>,
 }
 
@@ -106,6 +178,30 @@ pub(super) fn mathematical_name(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn latex_emphasis_does_not_split_sentences_or_mask_real_sentence_starts() {
+        let source = "Énoncé.\r\n\\section{The \\emph{a \\textit{priori}} estimates}\r\n\\section{lowercase heading}\r\nA result. \\emph{next sentence}.\r\n\r\nA paragraph.\\par \\emph{fresh paragraph}.";
+        let prose = Prose::new("latex", source);
+        assert_eq!(prose.text(source), source);
+        for (word, expected) in [
+            ("priori", false),
+            ("estimates", false),
+            ("lowercase", true),
+            ("next", true),
+            ("fresh", true),
+        ] {
+            let byte = source.find(word).unwrap();
+            let start = source[..byte].chars().count();
+            let end = start + word.chars().count();
+            assert_eq!(
+                prose.admits(source, start, end, Some("UPPERCASE_SENTENCE_START")),
+                expected,
+                "{word}"
+            );
+            assert!(prose.admits(source, start, end, Some("MORFOLOGIK_RULE_EN_GB")));
+        }
+    }
 
     #[test]
     fn typst_code_math_and_template_arguments_are_not_prose() {

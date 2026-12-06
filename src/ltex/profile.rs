@@ -1,7 +1,8 @@
-//! Visible, editable defaults for mathematical prose. These are initial JSON
-//! values, never hidden filters or additions to an existing user configuration.
+//! Visible, editable defaults for mathematical prose.
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
+
+pub(super) const MATHTOOLS_SETUP: &str = r"\mathtoolsset{}";
 
 pub(super) const QUIET_RULES: [&str; 11] = [
     "WHITESPACE_RULE",
@@ -42,6 +43,7 @@ pub(super) fn default_configuration() -> Value {
         "disabledRules": {"en-GB": QUIET_RULES, "en-US": QUIET_RULES},
         "enabledRules": {},
         "hiddenFalsePositives": {},
+        "latex": {"commands": {MATHTOOLS_SETUP: "ignore"}},
         "ltex-ls": {"logLevel": "warning"}
     })
 }

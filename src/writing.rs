@@ -78,6 +78,17 @@ pub(crate) fn ltex_prose_tokens(source: &[char]) -> Vec<harper_core::Token> {
     tokens
 }
 
+/// Sentence boundaries require only lexical analysis. Keep the spelling
+/// dictionary lazy when LTeX+ is enabled without Harper.
+pub(crate) fn latex_sentence_tokens(source: &[char]) -> Vec<harper_core::Token> {
+    use harper_core::parsers::Parser;
+
+    let mut tokens = tex_prose::TexProse.parse(source);
+    normalize_paragraph_breaks(source, &mut tokens);
+    spelling::merge_apostrophes(source, &mut tokens);
+    tokens
+}
+
 mod tex_prose;
 mod typst_prose;
 use crate::{

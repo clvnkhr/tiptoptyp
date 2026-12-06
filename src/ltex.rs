@@ -533,7 +533,7 @@ struct Pending {
     id: u64,
     serial: u64,
     snapshot: LtexSnapshot,
-    prose: Option<prose::TypstProse>,
+    prose: prose::Prose,
     oxford_spelling: bool,
     diagnostics: Vec<Value>,
     started: Instant,
@@ -883,11 +883,8 @@ fn run_session(
                 configuration = settings.configuration_for_snapshot(&snapshot);
                 let id = next_id;
                 next_id += 1;
-                let prose = (snapshot.language_id == "typst")
-                    .then(|| prose::TypstProse::new(&snapshot.source));
-                let text = prose
-                    .as_ref()
-                    .map_or(snapshot.source.as_ref(), |prose| prose.text.as_str());
+                let prose = prose::Prose::new(&snapshot.language_id, &snapshot.source);
+                let text = prose.text(&snapshot.source);
                 session.send(json!({"jsonrpc":"2.0","id":id,"method":"workspace/executeCommand","params":{"command":"_ltex.checkDocument","arguments":[{"uri":snapshot.uri,"codeLanguageId":snapshot.language_id,"text":text}]}}))?;
                 pending = Some(Pending {
                     id,
@@ -992,10 +989,7 @@ fn run_session(
                 version = version
                     .checked_add(1)
                     .ok_or("LTeX+ document version exhausted")?;
-                let text = check
-                    .prose
-                    .as_ref()
-                    .map_or(check.snapshot.source.as_ref(), |prose| prose.text.as_str());
+                let text = check.prose.text(&check.snapshot.source);
                 if phase.opened().is_none() {
                     session.notify("textDocument/didOpen", json!({"textDocument":{"uri":check.snapshot.uri,"languageId":check.snapshot.language_id,"version":version,"text":text}}))?;
                 } else {
@@ -1113,7 +1107,7 @@ fn publish(
         &check.diagnostics,
         actions,
         check.action_version(),
-        check.prose.as_ref(),
+        &check.prose,
         check.oxford_spelling,
     );
     let action_diagnostics = if check.checking() {
@@ -1318,8 +1312,8 @@ fn convert_diagnostics(
     actions: &Value,
     version: Option<i32>,
 ) -> Vec<Diagnostic> {
-    let prose = (snapshot.language_id == "typst").then(|| prose::TypstProse::new(&snapshot.source));
-    convert_diagnostics_with_prose(snapshot, raw, actions, version, prose.as_ref(), false)
+    let prose = prose::Prose::new(&snapshot.language_id, &snapshot.source);
+    convert_diagnostics_with_prose(snapshot, raw, actions, version, &prose, false)
 }
 
 fn convert_diagnostics_with_prose(
@@ -1327,7 +1321,7 @@ fn convert_diagnostics_with_prose(
     raw: &[Value],
     actions: &Value,
     version: Option<i32>,
-    prose: Option<&prose::TypstProse>,
+    prose: &prose::Prose,
     oxford_spelling: bool,
 ) -> Vec<Diagnostic> {
     let parsed = raw
@@ -1347,7 +1341,12 @@ fn convert_diagnostics_with_prose(
             if end_byte < start_byte {
                 return None;
             }
-            if prose.is_some_and(|prose| !prose.admits(start_scalar, end_scalar)) {
+            if !prose.admits(
+                &snapshot.source,
+                start_scalar,
+                end_scalar,
+                lsp.code.as_ref().and_then(Value::as_str),
+            ) {
                 return None;
             }
             let rule = lsp.code.as_ref().map(|code| {
