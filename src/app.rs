@@ -127,7 +127,7 @@ mod workspace_switch;
 #[cfg(test)]
 mod workspace_switch_tests;
 mod workspace_view;
-use lifecycle::DocumentLifecycle;
+use lifecycle::{BackgroundActivity, DocumentLifecycle};
 mod help;
 #[cfg(test)]
 mod ime_geometry_tests;
@@ -1587,6 +1587,7 @@ pub(crate) enum SettingsDestination {
 pub struct EditorApp {
     tabs: tabs::Tabs,
     lifecycle: DocumentLifecycle,
+    background_activity: BackgroundActivity,
     process_close: Option<DocumentKey>,
     highlighter: SyntaxHighlighter,
     source_rows: editor_layout::RowIndex,
@@ -1650,6 +1651,7 @@ pub struct EditorApp {
     tinymist_tool: ToolResolution,
     tex_tools: crate::tex::tools::TexTools,
     tex_service: crate::tex::TexService,
+    tex_parked_document: Option<DocumentKey>,
     tex_magic: tex_magic::State,
     tex_diagnostics: [Vec<Diagnostic>; 2],
     bibliography: bibliography::State,
@@ -1940,6 +1942,7 @@ impl EditorApp {
                 workspace_root.clone(),
             ),
             lifecycle,
+            background_activity: BackgroundActivity::default(),
             process_close: None,
             highlighter,
             source_rows: Default::default(),
@@ -2003,6 +2006,7 @@ impl EditorApp {
             tinymist_tool,
             tex_tools,
             tex_service: Default::default(),
+            tex_parked_document: None,
             tex_magic: Default::default(),
             tex_diagnostics: Default::default(),
             bibliography: Default::default(),
@@ -2485,6 +2489,9 @@ impl EditorApp {
         if !self.lifecycle.suspend() {
             return;
         }
+        self.background_activity = BackgroundActivity::default();
+        self.tex_parked_document = None;
+        self.tex_service.begin_shutdown();
         self.overleaf = overleaf::State::default();
         self.window_theme_scope = None;
         self.diagnostic_fix = diagnostic_fix::State::default();
@@ -2525,6 +2532,40 @@ impl EditorApp {
         self.diagnostic_tooltip = None;
         self.tooltip_request = None;
         self.document_workflow.revoke_close();
+    }
+
+    pub(crate) fn observe_background_activity(
+        &mut self,
+        context: &egui::Context,
+        owner: egui::ViewportId,
+        focus: crate::window_host::InputFocus,
+        now: Instant,
+    ) -> Option<Duration> {
+        if !self.lifecycle.allows_document_work() || self.snapshot_scene.is_some() {
+            return None;
+        }
+        let focused = match focus {
+            crate::window_host::InputFocus::Unknown => None,
+            crate::window_host::InputFocus::Unfocused => Some(false),
+            crate::window_host::InputFocus::Focused(viewport) => {
+                Some(owned_input_viewports(owner).contains(&viewport))
+            }
+        };
+        let was_parked = self.background_activity.is_parked();
+        let deadline = self.background_activity.observe(focused, now);
+        if was_parked && !self.background_activity.is_parked() {
+            context.request_repaint_of(owner);
+        }
+        if self.background_activity.is_parked() {
+            self.park_tex_language_services();
+            self.park_ltex_language_service();
+            self.park_writing_checker();
+            self.release_hidden_pdfium_rasters();
+        }
+        #[cfg(target_os = "macos")]
+        self.webview_snapshot
+            .set_parked(self.background_activity.is_parked());
+        deadline
     }
 
     fn clear_source_document_caches(&mut self) {

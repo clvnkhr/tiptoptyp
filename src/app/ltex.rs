@@ -103,6 +103,20 @@ impl LtexState {
             CheckPhase::Inactive
         };
     }
+    fn park_service(&mut self) {
+        if self.service.process().is_none() {
+            return;
+        }
+        self.service = ServicePhase::Stopped;
+        // Completed and rejected snapshots still own their visible results.
+        // An interrupted check must wait for a fresh submission on refocus.
+        if matches!(
+            self.check,
+            CheckPhase::Checking(_) | CheckPhase::Unsubmitted(_)
+        ) {
+            self.check = CheckPhase::AwaitingSnapshot;
+        }
+    }
     pub(super) fn dictionary_changed(&mut self) {
         self.restart();
         self.diagnostics_key = None;
@@ -110,9 +124,6 @@ impl LtexState {
     }
     pub(super) fn active(&self) -> bool {
         !matches!(self.check, CheckPhase::Inactive)
-    }
-    pub(super) fn ready(&self) -> bool {
-        matches!(self.service, ServicePhase::Ready(_))
     }
     pub(super) fn failed(&self) -> bool {
         self.service.failed()
@@ -218,16 +229,22 @@ impl LtexState {
             Activity::Inactive("No TeX or Typst document")
         } else if let Some(error) = self.error() {
             Activity::Failed(error.into())
-        } else if !self.ready() || self.completed().is_none() {
-            Activity::Running
-        } else {
+        } else if self.completed().is_some() {
             Activity::Idle
+        } else if matches!(self.service, ServicePhase::Stopped) {
+            Activity::Pending("Waiting for a check")
+        } else {
+            Activity::Running
         }
     }
 }
 impl EditorApp {
     pub(crate) fn suspend_ltex_checks(&mut self) {
         self.ltex = LtexState::default();
+    }
+
+    pub(super) fn park_ltex_language_service(&mut self) {
+        self.ltex.park_service();
     }
 
     pub(crate) fn begin_writing_shutdown(&self) {
@@ -295,6 +312,9 @@ impl EditorApp {
             if !keep && !self.ltex.diagnostics.is_empty() {
                 self.ltex.diagnostics.clear();
                 self.update_tex_diagnostics();
+            }
+            if self.background_activity.is_parked() {
+                return;
             }
             self.ltex
                 .observe(key, self.document().path().clone(), language);
@@ -560,6 +580,43 @@ mod tests {
             "stale empty publication cannot clear diagnostics"
         );
         assert_eq!(app.ltex.diagnostics, vec![published]);
+    }
+
+    #[test]
+    fn parking_preserves_completed_snapshots_and_requeues_interrupted_checks() {
+        let root = tempfile::tempdir().unwrap();
+        let context = egui::Context::default();
+        let settings = LtexSettings {
+            enabled: true,
+            mode: crate::settings::ToolMode::Custom,
+            executable: root.path().join("missing-checker").display().to_string(),
+            ..Default::default()
+        };
+        let path = root.path().join("paper.tex");
+        let uri = url::Url::from_file_path(&path).unwrap().to_string();
+        for completed in [true, false] {
+            let mut state = LtexState::default();
+            state.configure(&settings);
+            state.observe(key(3), Some(path.clone()), None);
+            state.submit(uri.clone());
+            if completed {
+                state.check.complete();
+            }
+            state.diagnostics_key = Some(key(3));
+            state.service = ServicePhase::Ready(LtexService::spawn(
+                settings.clone(),
+                root.path().into(),
+                context.clone(),
+            ));
+
+            state.park_service();
+            state.park_service();
+            assert!(state.service.process().is_none());
+            assert_eq!(state.current(key(3)), completed);
+            assert_eq!(state.needs_snapshot(key(3), Some(&path), None), !completed);
+            assert!(state.needs_snapshot(key(4), Some(&path), None));
+            assert_eq!(state.diagnostics_key, Some(key(3)));
+        }
     }
 
     #[test]

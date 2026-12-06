@@ -20,6 +20,10 @@ pub(super) enum State {
     Idle,
     WaitingForSavedDocument(DocumentKey),
     WaitingForMathDocument(DocumentKey),
+    WaitingForTexProvider {
+        key: DocumentKey,
+        intent: Intent,
+    },
     Requested {
         key: DocumentKey,
         intent: Intent,
@@ -34,6 +38,7 @@ impl State {
             Self::Idle => "idle",
             Self::WaitingForSavedDocument(_) => "waiting_for_saved_document",
             Self::WaitingForMathDocument(_) => "waiting_for_math_document",
+            Self::WaitingForTexProvider { .. } => "waiting_for_tex_provider",
             Self::Requested { .. } => "requested",
         }
     }
@@ -88,6 +93,13 @@ impl State {
     pub(super) fn math_document(self) -> Option<DocumentKey> {
         match self {
             Self::WaitingForMathDocument(key) => Some(key),
+            _ => None,
+        }
+    }
+
+    pub(super) fn tex_provider(self) -> Option<(DocumentKey, Intent)> {
+        match self {
+            Self::WaitingForTexProvider { key, intent } => Some((key, intent)),
             _ => None,
         }
     }

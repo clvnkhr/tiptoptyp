@@ -1095,6 +1095,17 @@ impl GlowWinitRunning<'_> {
             log::trace!("Ignoring event: no viewport_id");
         }
 
+        if viewport_id.is_some_and(|id| id != ViewportId::ROOT)
+            && matches!(
+                event,
+                winit::event::WindowEvent::Focused(_) | winit::event::WindowEvent::Occluded(_)
+            )
+        {
+            // A hidden child skips its own UI and raw-input hook. The root
+            // still needs the fresh focus observation for document services.
+            self.integration.egui_ctx.request_repaint_of(ViewportId::ROOT);
+        }
+
         if event_response.repaint {
             if repaint_asap {
                 EventResult::RepaintNow(window_id)

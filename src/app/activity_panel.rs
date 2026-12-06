@@ -240,6 +240,14 @@ impl EditorApp {
                     inactive.clone()
                 } else if let Some(error) = error {
                     Activity::Failed(error.into())
+                } else if self.background_activity.is_parked()
+                    && self.tex_service.identity().is_none()
+                {
+                    if checks {
+                        freshness(self.activity.diagnostics[index], key)
+                    } else {
+                        Activity::Idle
+                    }
                 } else if !ready
                     || (index == 1 && intelligence_busy)
                     || (index == 2
@@ -276,7 +284,8 @@ impl EditorApp {
             } else {
                 Activity::work(
                     self.formatting.request_key().is_some(),
-                    self.formatting.saved_document().is_some(),
+                    self.formatting.saved_document().is_some()
+                        || self.formatting.tex_provider().is_some(),
                     self.activity.format_error.as_deref(),
                 )
             },

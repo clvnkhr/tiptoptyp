@@ -33,6 +33,30 @@ independently of editing and preview compilation. The
 [app memory measurement receipt](performance-results/app-memory-2026-12-06.json)
 records the binaries, fixture hashes, individual samples and recheck results.
 
+## Unfocused document windows
+
+After one minute without focus, a document window releases its TeX language
+services, LTeX+ process and Harper checker. Visible source, diagnostics and
+PDF pages stay in place. The window still handles saves, file changes and
+live preview updates. Inspection builds expose `background_activity` to
+distinguish the grace period from a parked window.
+
+A live inspection of the previous release on the same Mac measured
+approximately 763 MiB of physical footprint across three open Retina
+windows. Thirteen full-window native graphics surfaces accounted for
+266 MiB. Six TeX helper processes accounted for about 155 MiB separately.
+The Java process had already exited. The app was foreground during the
+measurement.
+
+A separate desktop test used one LaTeX fixture and the same process across
+focus loss and recovery. TexLab and Badness were present at 48 seconds, and
+both had exited at 65 seconds before inspection woke the window. The
+visible PDF, source fingerprint and diagnostic counts were stable.
+The editor measured 200.8 MiB focused and 206.4 MiB parked. The two helpers
+used 15.4 MiB before retirement, giving a combined change from 216.2 MiB
+to 206.4 MiB for this fixture. Refocusing restored both helpers and kept
+the PDF ready.
+
 ## Source history and TeX staging (6 December 2026)
 
 The source editor keeps its branching history in the document. Its egui
@@ -661,7 +685,11 @@ A 30 KiB PDF showed no material footprint change. This isolates document open
 and excludes raster, presentation, startup and the rest of the app.
 The worker also closes the parsed document after ten seconds of quiet while
 the view keeps the visible textures. A subsequent render or search reopens the
-same bytes using the retained catalog.
+same bytes using the retained catalog. After a document window parks, PDF
+views hidden by its layout release their raster textures and cancel obsolete
+raster requests. Visible inline and detached PDFs keep their current textures.
+Hidden views retain PDF bytes, page geometry, search and navigation for the
+next reveal.
 
 The offscreen WebKit view for buffered zoom releases its process after ten
 seconds without another capture. The sharp preview and admitted zoom pixels

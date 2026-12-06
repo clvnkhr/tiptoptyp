@@ -316,7 +316,7 @@ impl PdfiumView {
             Activity::Inactive("Not in use")
         } else if let Some(error) = self.search.error(self.revision) {
             Activity::Failed(format!("PDF Find failed. {error}"))
-        } else if !self.ready() || self.search.pending() {
+        } else if !self.service_ready() || self.search.pending() {
             Activity::Running
         } else {
             Activity::Idle
@@ -325,11 +325,31 @@ impl PdfiumView {
     pub(super) fn service_state(&self) -> ServiceState {
         if let Some(error) = &self.error {
             ServiceState::Failed(error.clone())
-        } else if self.ready() {
+        } else if self.service_ready() {
             ServiceState::Ready("PDFium preview ready".into())
         } else {
             ServiceState::Starting("Preparing PDFium preview".into())
         }
+    }
+
+    fn service_ready(&self) -> bool {
+        self.ready()
+            || (self.rendering.target().is_none()
+                && self.catalog.is_some()
+                && self.active_revision == self.revision)
+    }
+
+    fn release_raster(&mut self) {
+        if self.rendering.target().is_none() && self.residents.is_empty() {
+            return;
+        }
+        // Bytes, catalog, navigation and Find belong to the document. Only
+        // pixels and in-flight raster work belong to this hidden surface.
+        if let Some(worker) = &self.worker {
+            worker.cancel_render();
+        }
+        self.rendering = Rendering::default();
+        self.residents.clear();
     }
 
     pub(super) fn ready_for(&self, bytes: Option<&Arc<[u8]>>) -> bool {
@@ -1368,6 +1388,34 @@ impl EditorApp {
     pub(super) fn clear_pdf_views(&mut self) {
         self.pdfium_preview = Default::default();
         self.pdfium_asset = Default::default();
+    }
+
+    pub(super) fn release_hidden_pdfium_rasters(&mut self) {
+        use workspace_view::ContentView;
+
+        let content = (!self.bottom_panel.is_maximized()).then(|| {
+            workspace_view::content_view(
+                self.tabs.is_empty(),
+                self.document().kind(),
+                self.source_preview_available(),
+                self.view_mode,
+                self.preview_source_popped_out(),
+            )
+        });
+        let source_visible = self.preview_source_popped_out()
+            || matches!(
+                content,
+                Some(ContentView::SplitSource | ContentView::SplitAsset | ContentView::Preview)
+            );
+        let asset_visible = self.preview_asset_popped_out()
+            || matches!(content, Some(ContentView::Asset | ContentView::SplitAsset));
+
+        if !source_visible || !self.pdfium_preview_requested() {
+            self.pdfium_preview.release_raster();
+        }
+        if !asset_visible || !self.pdfium_asset_requested() {
+            self.pdfium_asset.release_raster();
+        }
     }
 
     pub(super) fn pdfium_preview_requested(&self) -> bool {

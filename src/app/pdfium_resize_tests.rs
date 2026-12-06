@@ -102,6 +102,85 @@ fn seeded() -> (egui::Context, PdfiumView, RequestKey) {
 }
 
 #[test]
+fn parking_releases_hidden_raster_but_preserves_visible_and_detached_preview() {
+    let (context, preview, _) = seeded();
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("main.tex");
+    std::fs::write(&path, "Hello").unwrap();
+    let mut app = EditorApp::dormant_for_tests(&context, root.path().to_owned());
+    assert!(app.open_tab_path(path, &context));
+    assert!(app.pdfium_preview_requested());
+    app.pdfium_preview = preview;
+    let texture = app.pdfium_preview.residents[&0].texture.id();
+
+    app.view_mode = ViewMode::Split;
+    app.release_hidden_pdfium_rasters();
+    assert_eq!(app.pdfium_preview.residents[&0].texture.id(), texture);
+
+    app.view_mode = ViewMode::Code;
+    app.preview_controls.popout = Some(ViewMode::Split);
+    app.preview_controls.popout_target = preview_controls::Target::Source;
+    app.bottom_panel.toggle_maximized();
+    app.release_hidden_pdfium_rasters();
+    assert_eq!(app.pdfium_preview.residents[&0].texture.id(), texture);
+
+    app.preview_controls.popout = None;
+    app.release_hidden_pdfium_rasters();
+    assert!(!app.pdfium_preview.ready());
+    assert!(app.pdfium_preview.service_ready());
+    assert!(app.pdfium_preview.residents.is_empty());
+}
+
+#[test]
+fn retiring_hidden_raster_frees_textures_and_reuses_document_state_when_shown() {
+    let (context, mut view, initial) = seeded();
+    let texture = view.residents[&0].texture.id();
+    let bytes = view.bytes.clone().unwrap();
+    let catalog = view.catalog.clone().unwrap();
+    view.anchor = (0, 0.4);
+    view.back.push((1, 0.1));
+    assert!(!view.search.find("page".into()));
+
+    let next = RequestKey {
+        pages: vec![1],
+        ..initial
+    };
+    frame(&context, &mut view, &next, 1000.0, false, 0.01);
+    let worker = view.worker.as_ref().unwrap();
+    assert!(worker.queued_raster_for_test().is_some());
+    let search_requests = worker.search_requests_for_test();
+
+    view.release_raster();
+    view.release_raster();
+    let output = context.run_ui(egui::RawInput::default(), |_| {});
+    assert!(output.textures_delta.free.contains(&texture));
+    output.drop_without_applying_deltas();
+
+    let worker = view.worker.as_ref().unwrap();
+    assert!(worker.queued_raster_for_test().is_none());
+    assert_eq!(worker.search_requests_for_test(), search_requests);
+    assert!(!view.rendering.receive(reply(&next)));
+    assert!(Arc::ptr_eq(view.bytes.as_ref().unwrap(), &bytes));
+    assert!(Arc::ptr_eq(view.catalog.as_ref().unwrap(), &catalog));
+    assert_eq!(view.anchor, (0, 0.4));
+    assert_eq!(view.back, [(1, 0.1)]);
+    assert_eq!(view.search.query().as_ref(), "page");
+    assert!(view.service_ready());
+    assert!(!view.ready());
+
+    assert_eq!(frame(&context, &mut view, &next, 1000.0, false, 0.04), 0);
+    let worker = view.worker.as_ref().unwrap();
+    assert_eq!(
+        worker.queued_raster_for_test(),
+        Some((next.clone(), vec![]))
+    );
+    assert_eq!(worker.search_requests_for_test(), search_requests);
+    assert!(view.rendering.receive(reply(&next)));
+    assert_eq!(frame(&context, &mut view, &next, 1000.0, false, 0.05), 1);
+    assert!(view.ready());
+}
+
+#[test]
 fn overlapping_visible_pages_keep_the_existing_gpu_texture_and_upload_only_new_pages() {
     let (context, mut view, initial) = seeded();
     let texture = view.residents[&0].texture.id();

@@ -462,27 +462,54 @@ pub(crate) fn flush_focus(context: &egui::Context) {
     }
 }
 
-/// Record actual activation, not a requested focus or a child's ownership.
-pub(crate) fn observe_focus(context: &egui::Context, raw: &egui::RawInput) {
-    // Focus can change before the newly focused child has its own repaint.
-    // Observe all live native bindings at input admission, not just the viewport
-    // whose event happened to wake the loop.
-    let mut native = false;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum InputFocus {
+    Unknown,
+    Unfocused,
+    Focused(Id),
+}
+
+/// Observe all native bindings before their next paint. A focused transient
+/// still belongs to its document, even though it is not a return destination.
+pub(crate) fn observe_focus(context: &egui::Context, raw: &egui::RawInput) -> InputFocus {
+    #[cfg(target_os = "macos")]
+    if crate::native_window::application_active(context) == Some(false) {
+        return InputFocus::Unfocused;
+    }
+    let mut focus = InputFocus::Unknown;
+    for id in raw.viewports.keys().copied() {
+        let Some(window) = eframe::window_host::window(context, id) else {
+            continue;
+        };
+        if window.has_focus() {
+            focus = InputFocus::Focused(id);
+            if window.is_decorated() {
+                with_registry(context, |registry| registry.record_focus(id));
+                return focus;
+            }
+        } else if focus == InputFocus::Unknown {
+            focus = InputFocus::Unfocused;
+        }
+    }
+    if focus != InputFocus::Unknown {
+        return focus;
+    }
+
+    // Headless or not yet bound. Use explicit observations from this input.
     let focused = raw
         .viewports
-        .keys()
-        .copied()
-        .find(|id| {
-            eframe::window_host::window(context, *id).is_some_and(|window| {
-                native = true;
-                // Transient cards can become key during OS handoffs; they are
-                // not durable return destinations for closing a tool window.
-                window.has_focus() && window.is_decorated()
-            })
-        })
-        .or_else(|| (!native && raw.viewport().focused == Some(true)).then_some(raw.viewport_id));
+        .iter()
+        .find(|(_, info)| info.focused == Some(true) && info.visible() != Some(false))
+        .map(|(id, _)| *id);
     if let Some(id) = focused {
-        with_registry(context, |registry| registry.record_focus(id));
+        if id == raw.viewport_id {
+            with_registry(context, |registry| registry.record_focus(id));
+        }
+        InputFocus::Focused(id)
+    } else if raw.viewport().focused == Some(false) {
+        InputFocus::Unfocused
+    } else {
+        InputFocus::Unknown
     }
 }
 

@@ -1115,6 +1115,7 @@ struct Native {
     capture: CaptureWork,
     mirror: Option<Mirror>,
     capture_deferred: bool,
+    parked: bool,
     raster_worker: Option<raster::Worker>,
     repaint: Option<(Context, ViewportId)>,
 
@@ -1164,8 +1165,44 @@ impl Native {
         self.stop_timer();
         self.gate.clear();
         self.hide_feedback();
-        // The sharp SVG is visible, but keep this valid raster and transform
-        // ready for another input while a fresh idle capture is being prepared.
+        // A focused owner can reuse this raster for its next gesture. A
+        // parked owner only needs it until the sharp SVG has taken over.
+        self.retire_parked_image();
+    }
+
+    fn warming_deferred(&self) -> bool {
+        self.capture_deferred || self.parked
+    }
+
+    fn park_warming(&mut self) {
+        self.stop_capture();
+        // Keep the single worker mailbox. A conversion already in progress
+        // can finish, but its capture identity has been retired and its
+        // publication cannot recreate a parked bitmap.
+        if !self.retire_parked_image()
+            && let Some(candidate) = self.candidate.take()
+        {
+            self.notify_retired([None, Some(candidate.capture.token)]);
+        }
+    }
+
+    fn retire_parked_image(&mut self) -> bool {
+        if !self.parked
+            || self.overlay_visible
+            || self.pipeline.flight.is_some()
+            || self.pipeline.latest.is_some()
+        {
+            return false;
+        }
+        self.retire_image();
+        self.geometry = None;
+        self.pixels = (0, 0);
+        if let Some(clip) = self.clip.take() {
+            unsafe {
+                let _: () = msg_send![&*clip, removeFromSuperlayer];
+            }
+        }
+        true
     }
 
     fn admit(&mut self, scale: f64, web: &WKWebView) -> bool {
@@ -1274,6 +1311,10 @@ impl Native {
             self.candidate_token().map(str::to_owned),
         ];
         self.discard_image();
+        self.notify_retired(tokens);
+    }
+
+    fn notify_retired(&self, tokens: [Option<String>; 2]) {
         // DOM scroll need not move (for example at a page edge). Explicitly
         // retire the browser's matching metadata so idle warming can resume.
         // Token scoping protects a newer admission or render from late scripts.
@@ -1742,14 +1783,19 @@ impl CaptureState {
         // Reset native ownership without creating overlapping pixel workers
         // during rapid backend/reload transitions. Token checks discard old
         // replies; the existing mailbox still bounds active/pending work.
-        let (worker, repaint) = {
+        let (worker, repaint, parked) = {
             let mut native = self.0.borrow_mut();
-            (native.raster_worker.take(), native.repaint.take())
+            (
+                native.raster_worker.take(),
+                native.repaint.take(),
+                native.parked,
+            )
         };
         *self = Self::default();
         let mut native = self.0.borrow_mut();
         native.raster_worker = worker;
         native.repaint = repaint;
+        native.parked = parked;
     }
 
     pub(crate) fn bind(&self, view: &wry::WebView) {
@@ -1915,17 +1961,8 @@ impl CaptureState {
         native.web = Some(web);
         native.monitor = monitor;
         native.pipeline.scale = 1.0;
-        if native.capture_deferred {
-            unsafe {
-                native
-                    .web
-                    .as_ref()
-                    .unwrap()
-                    .evaluateJavaScript_completionHandler(
-                        &NSString::from_str("window.tiptoptypZoomSnapshot?.deferCaptures(true);"),
-                        None,
-                    );
-            }
+        if native.warming_deferred() {
+            Self::defer_web_captures(native.web.as_ref().unwrap(), true);
         }
     }
 
@@ -1960,36 +1997,69 @@ impl CaptureState {
     /// Delay optional pixel warming through finite editor feedback, retaining
     /// the accepted raster and all live zoom/resize requests.
     pub(crate) fn set_capture_deferred(&self, deferred: bool) {
-        let (web, admission) = {
+        let changed = {
             let mut native = self.0.borrow_mut();
-            if native.capture_deferred == deferred {
+            let previous = native.warming_deferred();
+            native.capture_deferred = deferred;
+            previous != native.warming_deferred()
+        };
+        if changed {
+            self.apply_warming_gate();
+        }
+    }
+
+    /// Retire optional zoom pixels while preserving the live SVG and any
+    /// zoom transaction that still owns its temporary compositor overlay.
+    pub(crate) fn set_parked(&self, parked: bool) {
+        let changed = {
+            let mut native = self.0.borrow_mut();
+            if native.parked == parked {
                 return;
             }
-            native.capture_deferred = deferred;
+            let previous = native.warming_deferred();
+            native.parked = parked;
+            previous != native.warming_deferred()
+        };
+        if changed {
+            self.apply_warming_gate();
+        }
+        if parked {
+            self.0.borrow_mut().park_warming();
+        }
+    }
+
+    fn apply_warming_gate(&self) {
+        let (web, deferred, admission) = {
+            let mut native = self.0.borrow_mut();
+            let deferred = native.warming_deferred();
             let admission = if deferred {
                 None
             } else {
                 native.candidate.resume()
             };
-            (native.web.clone(), admission)
+            (native.web.clone(), deferred, admission)
         };
         if let Some(web) = web {
-            unsafe {
-                web.evaluateJavaScript_completionHandler(
-                    &NSString::from_str(if deferred {
-                        "window.tiptoptypZoomSnapshot?.deferCaptures(true);"
-                    } else {
-                        "window.tiptoptypZoomSnapshot?.deferCaptures(false);"
-                    }),
-                    None,
-                );
-            }
+            Self::defer_web_captures(&web, deferred);
             if let Some((token, scale)) = admission {
                 self.acknowledge_admission(&web, Some(&token), Some(scale));
             }
         }
         if !deferred {
             self.capture_ready();
+        }
+    }
+
+    fn defer_web_captures(web: &WKWebView, deferred: bool) {
+        unsafe {
+            web.evaluateJavaScript_completionHandler(
+                &NSString::from_str(if deferred {
+                    "window.tiptoptypZoomSnapshot?.deferCaptures(true);"
+                } else {
+                    "window.tiptoptypZoomSnapshot?.deferCaptures(false);"
+                }),
+                None,
+            );
         }
     }
 
@@ -2096,15 +2166,8 @@ impl CaptureState {
                 native.enabled = next;
                 // A navigation recreates the JS controller while native state
                 // survives; replay the capture gate once on configuration.
-                if native.capture_deferred {
-                    unsafe {
-                        web.evaluateJavaScript_completionHandler(
-                            &NSString::from_str(
-                                "window.tiptoptypZoomSnapshot?.deferCaptures(true);",
-                            ),
-                            None,
-                        );
-                    }
+                if native.warming_deferred() {
+                    Self::defer_web_captures(&web, true);
                 }
                 if !native.enabled {
                     native.clear();
@@ -2197,7 +2260,7 @@ impl CaptureState {
 
     fn acknowledge_admission(&self, web: &WKWebView, token: Option<&str>, scale: Option<f64>) {
         let mut native = self.0.borrow_mut();
-        if native.capture_deferred
+        if native.warming_deferred()
             && let (Some(token), Some(scale)) = (token, scale)
             && native.candidate.defer(token, scale)
         {
@@ -2230,7 +2293,7 @@ impl CaptureState {
         let Some(token) = request["token"].as_str().filter(|token| token.len() <= 128) else {
             return;
         };
-        if self.0.borrow().capture_deferred {
+        if self.0.borrow().warming_deferred() {
             unsafe {
                 web.evaluateJavaScript_completionHandler(
                     &NSString::from_str(&format!(
@@ -2376,7 +2439,7 @@ impl CaptureState {
 
     fn capture_ready(&self) {
         let mut native = self.0.borrow_mut();
-        if native.capture_deferred {
+        if native.warming_deferred() {
             return;
         }
         if let Some(prepared) = native.capture.resume() {
@@ -2496,7 +2559,7 @@ impl CaptureState {
         else {
             return;
         };
-        if native.capture_deferred {
+        if native.warming_deferred() {
             native.capture.retain(prepared);
             return;
         }
@@ -2713,7 +2776,7 @@ impl CaptureState {
         let mut presentation = serde_json::json!({"deferred":native.gate.due.is_some(),"pinch":native.gate.pinch,"pixels":[native.pixels.0,native.pixels.1],"base_scale":native.base_scale,"source_paper":native.geometry.as_ref().map(|g|g.paper),
             "transform":[native.transform.ratio,native.transform.dx,native.transform.dy],
             "source_anchor":native.geometry.as_ref().filter(|_|native.token.is_some()).and_then(|g|g.point(transform,native.anchor)),
-            "target_scroll":native.geometry.as_ref().filter(|_|native.token.is_some()).map(|g|g.target(transform,native.layout_size)),"image_origin":[native.image_origin.x,native.image_origin.y],"image_size":[native.image_size.width,native.image_size.height],"image_layers":native.image_layers.len(),"prepared":native.candidate.is_some(),"capturing":native.capture.is_some(),"capture_deferred":native.capture_deferred,"capture_phase":native.capture.phase(),"admission_phase":native.candidate.phase(),"mirror_phase":native.mirror.as_ref().map(|mirror|mirror.navigation.phase()),"retained_capture":matches!(native.capture,CaptureWork::DeferredRaster { .. }),"raster_worker":native.raster_worker.is_some(),"preparing_raster":native.capture.is_preparing(),"capture_view":native.mirror.as_ref().map(|m|[m.web.frame().size.width,m.web.frame().size.height])});
+            "target_scroll":native.geometry.as_ref().filter(|_|native.token.is_some()).map(|g|g.target(transform,native.layout_size)),"image_origin":[native.image_origin.x,native.image_origin.y],"image_size":[native.image_size.width,native.image_size.height],"image_layers":native.image_layers.len(),"prepared":native.candidate.is_some(),"capturing":native.capture.is_some(),"capture_deferred":native.warming_deferred(),"parked":native.parked,"capture_phase":native.capture.phase(),"admission_phase":native.candidate.phase(),"mirror_phase":native.mirror.as_ref().map(|mirror|mirror.navigation.phase()),"retained_capture":matches!(native.capture,CaptureWork::DeferredRaster { .. }),"raster_worker":native.raster_worker.is_some(),"preparing_raster":native.capture.is_preparing(),"capture_view":native.mirror.as_ref().map(|m|[m.web.frame().size.width,m.web.frame().size.height])});
         inspection
             .as_object_mut()
             .expect("inspection object literal")
@@ -3797,6 +3860,76 @@ mod tests {
         assert!(native.token.is_none());
         assert_eq!(native.transform.ratio, 0.0);
         assert!(native.pipeline.latest.is_none());
+    }
+
+    #[test]
+    fn parking_cancels_warming_and_keeps_the_live_renderer_ready() {
+        let mut state = CaptureState::default();
+        {
+            let mut native = state.0.borrow_mut();
+            native.allowed = true;
+            native.enabled = true;
+            native.initialized = true;
+            native.token = Some("settled bitmap".into());
+            native.pixels = (800, 600);
+            native.capture = CaptureWork::AwaitingSnapshot(capture_fixture("pending", 0));
+            native.candidate = Admission::Awaiting(admission_fixture("prepared"));
+        }
+        state.set_parked(true);
+        state.set_capture_deferred(true);
+        state.set_capture_deferred(false);
+        {
+            let native = state.0.borrow();
+            assert!(native.warming_deferred());
+            assert!(native.allowed && native.enabled && native.initialized);
+            assert!(native.token.is_none());
+            assert!(native.capture.is_none());
+            assert!(matches!(native.candidate, Admission::Empty));
+            assert_eq!(native.pixels, (0, 0));
+        }
+
+        // Replacing a WebKit instance in an inactive owner cannot rewarm it.
+        state.invalidate();
+        assert!(state.0.borrow().warming_deferred());
+        state.set_capture_deferred(true);
+        state.set_parked(false);
+        assert!(state.0.borrow().warming_deferred());
+        state.set_capture_deferred(false);
+        assert!(!state.0.borrow().warming_deferred());
+    }
+
+    #[test]
+    fn parking_releases_the_visible_zoom_bitmap_only_after_sharp_handoff() {
+        let state = CaptureState::default();
+        {
+            let mut native = state.0.borrow_mut();
+            native.token = Some("active bitmap".into());
+            native.overlay_visible = true;
+            native.pipeline.scale = 1.0;
+            native.pipeline.queue(1.1, false, 300.0, 200.0, true);
+            native.gate.input(Instant::now());
+            native.candidate = Admission::Awaiting(admission_fixture("unneeded"));
+        }
+        state.set_parked(true);
+        let mut native = state.0.borrow_mut();
+        assert!(native.warming_deferred() && native.overlay_visible);
+        assert_eq!(native.token.as_deref(), Some("active bitmap"));
+        assert!(matches!(native.candidate, Admission::Empty));
+        assert!(native.pipeline.latest.is_some() && native.gate.due.is_some());
+
+        let request = native.pipeline.dispatch().unwrap();
+        assert!(!native.retire_parked_image());
+        native
+            .pipeline
+            .bind_source(request.revision, Some("active bitmap".into()));
+        assert!(native.pipeline.acknowledge(
+            request.revision,
+            request.scale,
+            Some("active bitmap")
+        ));
+        native.finish_handoff();
+        assert!(native.token.is_none() && !native.overlay_visible);
+        assert_eq!(native.pipeline.scale, 1.1);
     }
 
     #[test]

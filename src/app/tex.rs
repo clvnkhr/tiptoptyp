@@ -84,21 +84,56 @@ impl EditorApp {
     pub(crate) fn begin_tex_shutdown(&mut self) {
         self.tex_service.begin_shutdown();
     }
+    pub(super) fn park_tex_language_services(&mut self) {
+        if self.formatting != formatting::State::Idle || self.local_save.is_running() {
+            return;
+        }
+        let Some(key) = self.tex_service.identity().map(|snapshot| snapshot.key) else {
+            return;
+        };
+        self.tex_parked_document = Some(key);
+        self.tex_service.begin_shutdown();
+        self.embedded_tex = None;
+        self.activity.completion = None;
+        self.activity.hover = None;
+    }
+
+    fn retire_tex_diagnostics(&mut self) {
+        self.activity.diagnostics[1..].fill(None);
+        if self
+            .tex_diagnostics
+            .iter()
+            .any(|diagnostics| !diagnostics.is_empty())
+        {
+            self.tex_diagnostics = Default::default();
+            self.update_tex_diagnostics();
+        }
+    }
+
     pub(super) fn sync_tex(&mut self, context: &egui::Context) {
         let embedded = self.document().config().is_some();
-        if (self.document().kind() != DocumentKind::Tex && !embedded)
+        if self.tabs.is_empty()
+            || (self.document().kind() != DocumentKind::Tex && !embedded)
             || self.snapshot_scene.is_some()
             || !self.lifecycle.allows_document_work()
         {
             self.embedded_tex = None;
+            self.tex_parked_document = None;
             self.tex_service.stop();
-            if self.tex_diagnostics.iter().any(|d| !d.is_empty()) {
-                self.tex_diagnostics = Default::default();
-                self.update_tex_diagnostics();
-            }
+            self.retire_tex_diagnostics();
             return;
         }
         let key = self.document().key();
+        if self.background_activity.is_parked() && self.formatting == formatting::State::Idle {
+            if self
+                .tex_parked_document
+                .is_some_and(|previous| !crate::diagnostics::same_document(previous, key))
+            {
+                self.tex_parked_document = None;
+                self.retire_tex_diagnostics();
+            }
+            return;
+        }
         let root = self.project_root();
         if self.tex_service.identity().is_some_and(|s| {
             s.key == key
@@ -111,7 +146,9 @@ impl EditorApp {
         let same_document = self
             .tex_service
             .identity()
-            .is_some_and(|s| crate::diagnostics::same_document(s.key, key));
+            .map(|snapshot| snapshot.key)
+            .or(self.tex_parked_document.take())
+            .is_some_and(|previous| crate::diagnostics::same_document(previous, key));
         let path = if embedded {
             root.join(".tiptoptyp")
                 .join(format!("embedded-{:?}-{}.tex", key.owner, key.epoch))
@@ -128,8 +165,7 @@ impl EditorApp {
         // until a service supplies a replacement. Changing documents or explicitly
         // disabling a provider retires its results.
         if !same_document {
-            self.tex_diagnostics = Default::default();
-            self.update_tex_diagnostics();
+            self.retire_tex_diagnostics();
         }
         let mut retired = false;
         for (index, enabled) in [
@@ -141,9 +177,12 @@ impl EditorApp {
         .into_iter()
         .enumerate()
         {
-            if !enabled && !self.tex_diagnostics[index].is_empty() {
-                self.tex_diagnostics[index].clear();
-                retired = true;
+            if !enabled {
+                self.activity.diagnostics[1 + index] = None;
+                if !self.tex_diagnostics[index].is_empty() {
+                    self.tex_diagnostics[index].clear();
+                    retired = true;
+                }
             }
         }
         if retired {
@@ -401,6 +440,19 @@ impl EditorApp {
             }
         }
         let key = self.document().key();
+        if let Some((waiting, intent)) = self.formatting.tex_provider() {
+            if key != waiting {
+                self.formatting.cancel();
+            } else if self
+                .tex_service
+                .identity()
+                .is_some_and(|snapshot| snapshot.key == key)
+                && !self.waiting_for_badness()
+            {
+                self.formatting.cancel();
+                self.request_tex_format(intent);
+            }
+        }
         let ready = (self.document().kind() == DocumentKind::Tex || self.embedded_tex.is_some())
             && self.tex_service.identity().is_some_and(|s| s.key == key)
             && match self.settings.tex.formatter {
@@ -486,17 +538,36 @@ impl EditorApp {
         }
     }
 
+    fn waiting_for_badness(&self) -> bool {
+        self.settings.tex.formatter == crate::tex::settings::Formatter::Badness
+            && self.tex_tools.badness.is_available()
+            && !self.tex_service.ready(Provider::Badness)
+            && self.tex_service.error(Provider::Badness).is_none()
+    }
+
     pub(super) fn request_tex_format(&mut self, intent: formatting::Intent) {
         if self.source_edit_blocked() {
             return;
         }
         self.activity.format_error = None;
-        // mark_edited runs before actions; refuse an out-of-date service snapshot.
-        if self
+        let key = self.document().key();
+        let synchronized = self
             .tex_service
             .identity()
-            .is_none_or(|s| s.key != self.document().key())
+            .is_some_and(|snapshot| snapshot.key == key);
+        // A save receipt may arrive while the provider is parked. A command
+        // issued just after refocus can also precede Badness's ready event.
+        if self.waiting_for_badness() && synchronized
+            || self
+                .tex_parked_document
+                .is_some_and(|previous| crate::diagnostics::same_document(previous, key))
         {
+            self.formatting = formatting::State::WaitingForTexProvider { key, intent };
+            self.report_formatting(intent, NoticeKind::Info, "Waiting for the TeX formatter…");
+            return;
+        }
+        // Refuse to format an out-of-date service snapshot.
+        if !synchronized {
             self.report_formatting(
                 intent,
                 NoticeKind::Info,
@@ -504,7 +575,6 @@ impl EditorApp {
             );
             return;
         }
-        let key = self.document().key();
         let token = self.formatting.request(key, intent);
         match self.tex_service.request(RequestKind::Format { token }) {
             Ok(()) => {
@@ -532,6 +602,71 @@ fn provider_index(provider: Provider) -> usize {
 #[cfg(test)]
 mod formatting_region_tests {
     use super::*;
+
+    #[test]
+    fn parking_tectools_preserves_diagnostics_and_the_active_format() {
+        let directory = tempfile::tempdir().unwrap();
+        let context = egui::Context::default();
+        let mut app = EditorApp::dormant_for_tests(&context, directory.path().into());
+        app.snapshot_scene = None;
+        app.lifecycle = DocumentLifecycle::Active;
+        app.settings.tex.texlab_enabled = false;
+        app.settings.tex.lint = false;
+        app.settings.tex.formatter = crate::tex::settings::Formatter::Disabled;
+        app.document_mut().replace_loaded_unprojected(
+            "Current source".into(),
+            directory.path().join("main.tex"),
+            DocumentKind::Tex,
+            None,
+        );
+        app.sync_tex(&context);
+        let key = app.document().key();
+        app.tex_diagnostics[0].push(Diagnostic {
+            correction: None,
+            provider: Some("TexLab".into()),
+            severity: DiagnosticSeverity::Warning,
+            source: DiagnosticSource::Main,
+            location: None,
+            message: "Published diagnostic".into(),
+            details: Vec::new(),
+        });
+        app.activity.diagnostics[1] = Some(key);
+        app.update_tex_diagnostics();
+        let visible = app.preview.editor_diagnostics.clone();
+        app.formatting.request(key, formatting::Intent::Save);
+
+        app.park_tex_language_services();
+        assert!(app.tex_service.identity().is_some());
+        assert_eq!(app.formatting.request_key(), Some(key));
+        app.formatting.cancel();
+
+        app.park_tex_language_services();
+        assert!(app.tex_service.identity().is_none());
+        assert_eq!(app.tex_parked_document, Some(key));
+        assert_eq!(app.preview.editor_diagnostics, visible);
+        assert_eq!(app.activity.diagnostics[1], Some(key));
+
+        app.request_tex_format(formatting::Intent::Edit);
+        assert_eq!(
+            app.formatting.tex_provider(),
+            Some((key, formatting::Intent::Edit))
+        );
+        app.formatting.cancel();
+
+        // The resumed checker may retain the old publication only for its
+        // exact document, even when another document replaces it while idle.
+        app.document_mut().replace_loaded_unprojected(
+            "Different source".into(),
+            directory.path().join("other.tex"),
+            DocumentKind::Tex,
+            None,
+        );
+        app.sync_tex(&context);
+        assert!(app.tex_parked_document.is_none());
+        assert!(app.tex_diagnostics[0].is_empty());
+        assert!(app.preview.editor_diagnostics.is_empty());
+        assert_eq!(app.activity.diagnostics[1], None);
+    }
 
     #[test]
     fn embedded_math_replies_preserve_disabled_payloads_and_apply_enabled_payloads_once() {

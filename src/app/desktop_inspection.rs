@@ -466,6 +466,7 @@ impl EditorApp {
         );
         interaction.as_object_mut().unwrap().extend(
             serde_json::json!({
+            "background_activity": self.background_activity.label(),
             "texlab_ready": self.tex_service.ready(crate::tex::Provider::Texlab),
             "tex_settings_fingerprint": crate::desktop_test::fingerprint(&serde_json::to_string(&self.settings.tex).unwrap_or_default()),
             "tex_build_engine": self.settings.tex.build_engine.label(),

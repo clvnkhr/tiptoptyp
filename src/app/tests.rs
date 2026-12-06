@@ -146,6 +146,65 @@ fn editor_resize_preserves_visible_caret_or_offscreen_caret_viewport_center() {
 }
 
 #[test]
+fn background_parking_respects_owned_focus_and_retains_the_preview_document() {
+    use crate::window_host::InputFocus;
+    let directory = tempfile::tempdir().unwrap();
+    let context = egui::Context::default();
+    let mut app = EditorApp::dormant_for_tests(&context, directory.path().into());
+    app.lifecycle = DocumentLifecycle::Active;
+    app.snapshot_scene = None;
+    let owner = egui::ViewportId::from_hash_of("background document");
+    let sibling = egui::ViewportId::from_hash_of("other document");
+    let preview = crate::child_view::child_viewport_id(owner, "preview-window");
+    let controls = crate::child_view::child_viewport_id(preview, preview_controls::SALT);
+    let key = app.document().key();
+    assert!(
+        app.preview
+            .content
+            .offer_disk_preview(crate::pdf::test_pdf().into())
+    );
+
+    let now = Instant::now();
+    let grace = Duration::from_secs(60);
+    assert_eq!(
+        app.observe_background_activity(&context, owner, InputFocus::Focused(sibling), now),
+        Some(grace)
+    );
+    assert_eq!(
+        app.observe_background_activity(
+            &context,
+            owner,
+            InputFocus::Focused(controls),
+            now + grace
+        ),
+        None
+    );
+    assert!(!app.background_activity.is_parked());
+    assert_eq!(
+        app.observe_background_activity(&context, owner, InputFocus::Unfocused, now + grace),
+        Some(grace)
+    );
+    assert_eq!(
+        app.observe_background_activity(&context, owner, InputFocus::Unfocused, now + grace * 2),
+        None
+    );
+    assert!(app.background_activity.is_parked());
+    assert_eq!(app.document().key(), key);
+    assert!(app.preview.content.is_disk_preview());
+    assert_eq!(
+        app.observe_background_activity(
+            &context,
+            owner,
+            InputFocus::Focused(preview),
+            now + grace * 2
+        ),
+        None
+    );
+    assert!(!app.background_activity.is_parked());
+    assert!(app.preview.content.is_disk_preview());
+}
+
+#[test]
 fn empty_workspace_retires_only_its_own_source_viewport_payloads() {
     let directory = tempfile::tempdir().unwrap();
     let context = egui::Context::default();

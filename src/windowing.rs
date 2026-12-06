@@ -9,6 +9,7 @@ use std::{
     cell::{Ref, RefMut},
     collections::VecDeque,
     path::PathBuf,
+    time::Instant,
 };
 
 mod document_host;
@@ -97,6 +98,7 @@ pub(crate) struct AppShell {
     shared_settings: AppSettings,
     launch_mode: LaunchMode,
     primary_visible: bool,
+    background_wake: Option<Instant>,
     quit_requested: bool,
     quit_snapshot: QuitSnapshot,
 }
@@ -179,6 +181,7 @@ impl AppShell {
             shared_settings,
             launch_mode,
             primary_visible: true,
+            background_wake: None,
             quit_requested: false,
             quit_snapshot: QuitSnapshot::default(),
         })
@@ -901,6 +904,44 @@ impl AppShell {
         }
     }
 
+    fn observe_background_windows(
+        &mut self,
+        context: &egui::Context,
+        input_owner: egui::ViewportId,
+        focus: crate::window_host::InputFocus,
+    ) {
+        let now = Instant::now();
+        let mut wake = None;
+        if self.primary_visible {
+            wake = self.primary.borrow_mut().observe_background_activity(
+                context,
+                egui::ViewportId::ROOT,
+                focus,
+                now,
+            );
+        }
+        for window in &self.secondary {
+            if !window.editor.closed()
+                && let Some(delay) = window.editor.borrow_mut().observe_background_activity(
+                    context,
+                    window.viewport_id(),
+                    focus,
+                    now,
+                )
+            {
+                wake = Some(wake.map_or(delay, |earlier| delay.min(earlier)));
+            }
+        }
+        let next_wake = wake.map(|delay| now + delay);
+        if input_owner != egui::ViewportId::ROOT
+            && next_wake.is_some()
+            && next_wake != self.background_wake
+        {
+            context.request_repaint_of(egui::ViewportId::ROOT);
+        }
+        self.background_wake = next_wake;
+    }
+
     fn active_viewport(&self) -> egui::ViewportId {
         match self.active {
             ActiveSession::Primary => egui::ViewportId::ROOT,
@@ -930,6 +971,15 @@ impl eframe::App for AppShell {
     }
 
     fn logic(&mut self, context: &egui::Context, frame: &mut eframe::Frame) {
+        if let Some(deadline) = self.background_wake {
+            // Schedule after egui resets its repaint state. A raw-input hook
+            // can still see the previous pass's immediate repaint and lose
+            // a later timer. This also runs for an occluded root.
+            context.request_repaint_after_for(
+                deadline.saturating_duration_since(Instant::now()),
+                egui::ViewportId::ROOT,
+            );
+        }
         crate::window_host::ensure(context, egui::ViewportId::ROOT, egui::ViewportId::ROOT);
         // eframe skips ui entirely when the root and all children are hidden.
         // This path must neither paint nor consume the previous frame's input.
@@ -1087,7 +1137,8 @@ impl eframe::App for AppShell {
             raw_input,
             self.primary.borrow().profile_tab_centers(),
         );
-        crate::window_host::observe_focus(context, raw_input);
+        let focus = crate::window_host::observe_focus(context, raw_input);
+        self.observe_background_windows(context, id, focus);
         crate::window_host::flush_focus(context);
         self.synchronize_settings(context);
     }
@@ -1270,6 +1321,7 @@ mod tests {
             capture_batch: None,
             launch_mode: LaunchMode::Interactive,
             primary_visible: true,
+            background_wake: None,
             quit_requested: false,
             quit_snapshot: QuitSnapshot::default(),
         };
@@ -1401,6 +1453,7 @@ mod tests {
             capture_batch: None,
             launch_mode: LaunchMode::Interactive,
             primary_visible: true,
+            background_wake: None,
             quit_requested: false,
             quit_snapshot: QuitSnapshot::default(),
         };
@@ -1507,6 +1560,7 @@ mod tests {
             capture_batch: None,
             launch_mode: LaunchMode::Interactive,
             primary_visible: false,
+            background_wake: None,
             quit_requested: false,
             quit_snapshot: QuitSnapshot::default(),
         };
@@ -1648,6 +1702,7 @@ mod tests {
             capture_batch: None,
             launch_mode: LaunchMode::Interactive,
             primary_visible: false,
+            background_wake: None,
             quit_requested: false,
             quit_snapshot: QuitSnapshot::default(),
         };
@@ -1874,6 +1929,7 @@ mod tests {
             capture_batch: None,
             launch_mode: LaunchMode::Interactive,
             primary_visible: true,
+            background_wake: None,
             quit_requested: false,
             quit_snapshot: QuitSnapshot::Idle,
         };
@@ -2070,6 +2126,7 @@ mod tests {
                 shared_settings,
                 launch_mode: LaunchMode::DeterministicCapture,
                 primary_visible: true,
+                background_wake: None,
                 quit_requested: false,
                 quit_snapshot: QuitSnapshot::default(),
             };

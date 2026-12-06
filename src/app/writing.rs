@@ -13,7 +13,7 @@ pub(super) struct WritingState {
     skipped: Option<&'static str>,
     deadline: Option<Instant>,
     job: LatestJob<(WritingIdentity, Vec<Diagnostic>)>,
-    checker: Arc<std::sync::Mutex<crate::writing::Checker>>,
+    checker: Option<Arc<std::sync::Mutex<crate::writing::Checker>>>,
     dictionary: Arc<str>,
     tex_prose_rules: Arc<crate::writing::prose_rules::TexProseRules>,
     ignore_capitalized_names: bool,
@@ -23,6 +23,10 @@ pub(super) struct WritingState {
     pub(super) markers: Vec<usize>,
 }
 impl WritingState {
+    fn checker(&mut self) -> Arc<std::sync::Mutex<crate::writing::Checker>> {
+        Arc::clone(self.checker.get_or_insert_with(Arc::default))
+    }
+
     /// Called when Settings are applied, so dictionary contents are not scanned
     /// or copied by the per-frame scheduler. Jobs carry this revision to reject
     /// old results while the previous diagnostics remain visible.
@@ -78,6 +82,12 @@ impl WritingState {
     }
 }
 impl EditorApp {
+    pub(super) fn park_writing_checker(&mut self) {
+        // A running worker owns its clone until it finishes. Its receipt
+        // remains admissible and the next real check recreates the cache.
+        self.writing.checker = None;
+    }
+
     pub(super) fn update_writing_checks(&mut self, context: &egui::Context) {
         self.refresh_tex_magic();
         if self.tabs.is_empty() {
@@ -170,6 +180,9 @@ impl EditorApp {
             LatestJobPoll::Failed(error) => self.show_file_error(error),
             _ => {}
         }
+        if self.background_activity.is_parked() {
+            return;
+        }
         let Some(deadline) = self.writing.deadline else {
             return;
         };
@@ -199,7 +212,7 @@ impl EditorApp {
             self.writing.skipped = Some("Document exceeds writing-check size limit");
             return;
         }
-        let checker = Arc::clone(&self.writing.checker);
+        let checker = self.writing.checker();
         let dictionary = Arc::clone(&self.writing.dictionary);
         let rules = Arc::clone(&self.writing.tex_prose_rules);
         let ignore_capitalized_names = self.writing.ignore_capitalized_names;
@@ -459,7 +472,7 @@ mod tests {
             details: Vec::new(),
         };
         app.writing.diagnostics = vec![obsolete.clone()];
-        let checker = Arc::clone(&app.writing.checker);
+        let checker = app.writing.checker();
         let (started, started_rx) = std::sync::mpsc::channel();
         let (release, release_rx) = std::sync::mpsc::channel();
         app.writing
@@ -529,6 +542,27 @@ mod tests {
     }
 
     #[test]
+    fn parking_drops_the_checker_without_rechecking_the_same_source() {
+        let root = tempfile::tempdir().unwrap();
+        let context = egui::Context::default();
+        let mut app = EditorApp::dormant_for_tests(&context, root.path().into());
+        app.settings.english_grammar = true;
+        app.document_mut()
+            .replace_unprojected_untitled("Unchanged source.");
+        app.update_writing_checks(&context);
+        app.writing.completed = app.writing.observed;
+        app.writing.deadline = None;
+        let checker = Arc::downgrade(&app.writing.checker());
+
+        app.park_writing_checker();
+        assert!(checker.upgrade().is_none());
+        app.update_writing_checks(&context);
+        assert!(app.writing.checker.is_none());
+        assert!(app.writing.deadline.is_none());
+        assert_eq!(app.writing.completed, app.writing.observed);
+    }
+
+    #[test]
     fn writing_worker_recovers_after_a_checker_panics() {
         let root = tempfile::tempdir().unwrap();
         let context = egui::Context::default();
@@ -537,13 +571,13 @@ mod tests {
         app.settings.unicode_warnings = false;
         let source = "This is is a result.";
         app.document_mut().replace_unprojected_untitled(source);
-        let checker = Arc::clone(&app.writing.checker);
+        let checker = app.writing.checker();
         let panicked = std::thread::spawn(move || {
             let _guard = checker.lock().unwrap();
             panic!("simulate an interrupted writing check");
         });
         assert!(panicked.join().is_err());
-        assert!(app.writing.checker.is_poisoned());
+        assert!(app.writing.checker.as_ref().unwrap().is_poisoned());
 
         app.update_writing_checks(&context);
         app.writing.deadline = Some(Instant::now());
@@ -551,7 +585,7 @@ mod tests {
         app.writing.job.wait_until_ready_for_test().unwrap();
         app.update_writing_checks(&context);
         assert_eq!(app.writing.completed, app.writing.observed);
-        assert!(!app.writing.checker.is_poisoned());
+        assert!(!app.writing.checker.as_ref().unwrap().is_poisoned());
         assert!(
             app.writing.diagnostics.iter().any(|diagnostic| {
                 diagnostic.provider.as_deref() == Some("Harper")
