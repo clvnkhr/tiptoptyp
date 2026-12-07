@@ -21,15 +21,22 @@ pub(super) fn lookup_registry(
     identifier: &Identifier,
     cancel: &AtomicBool,
 ) -> Result<(Citation, &'static str), String> {
-    check_cancel(cancel)?;
+    lookup_registry_with_http(identifier, &LookupHttp::new(cancel))
+}
+
+pub(super) fn lookup_registry_with_http(
+    identifier: &Identifier,
+    http: &LookupHttp<'_>,
+) -> Result<(Citation, &'static str), String> {
+    check_cancel(http.cancel)?;
     let (url, accept) = match identifier {
         Identifier::Doi(_) | Identifier::Arxiv(_) => request(identifier),
         _ => return Err("This lookup requires a DOI or arXiv identifier.".into()),
     };
-    let response = LookupHttp::new(cancel).fetch(url, accept, allowed_url, RESPONSE_LIMIT)?;
+    let response = http.fetch(url, accept, allowed_url, RESPONSE_LIMIT)?;
     let provider = registry_provider(&response.url);
     let body = response.into_body()?;
-    check_cancel(cancel)?;
+    check_cancel(http.cancel)?;
     let bibtex = match identifier {
         Identifier::Doi(doi) => {
             let entry = bibtex::parse_export_entry(body.trim())?;

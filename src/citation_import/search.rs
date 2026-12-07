@@ -1,9 +1,10 @@
-use super::{Identifier, Source, check_cancel, identifier, network::LookupHttp};
+use super::{Identifier, Source, check_cancel, identifier, network::LookupHttp, zbmath};
 use serde::Deserialize;
 use std::sync::{OnceLock, atomic::AtomicBool};
 use url::Url;
 
 const RESULT_LIMIT: usize = 10;
+const RECOVERY_LIMIT: usize = 2;
 const RESPONSE_LIMIT: usize = 512 * 1024;
 const QUERY_BYTE_LIMIT: usize = 1024;
 
@@ -32,7 +33,9 @@ pub(crate) fn search(
         )
     };
     match source {
-        Source::ZbMath => zbmath(),
+        Source::ZbMath => search_or_else(zbmath(), cancel, || {
+            Provider::Crossref.search(&http, &query, cancel)
+        }),
         Source::Publisher => Provider::Crossref.search(&http, &query, cancel),
         Source::Automatic => search_or_else(
             Provider::Crossref.search(&http, &query, cancel),
@@ -141,14 +144,33 @@ impl Provider {
         let body = response
             .into_body()
             .map_err(|error| self.request_error(&error))?;
-        self.parse(&body)
+        let mut remaining = RECOVERY_LIMIT;
+        let hits = self.parse_with_recovery(&body, |record| {
+            let doi = record.doi()?;
+            if remaining == 0 {
+                return None;
+            }
+            remaining -= 1;
+            crossref_record(http, &doi)
+        })?;
+        check_cancel(cancel)?;
+        Ok(hits)
     }
 
     fn request_error(self, message: &str) -> String {
         format!("{} search failed. {message}", self.label())
     }
 
+    #[cfg(test)]
     fn parse(self, body: &str) -> Result<Vec<SearchHit>, String> {
+        self.parse_with_recovery(body, |_| None)
+    }
+
+    fn parse_with_recovery(
+        self,
+        body: &str,
+        mut recover: impl FnMut(&zbmath::Record) -> Option<SearchHit>,
+    ) -> Result<Vec<SearchHit>, String> {
         let invalid = |_| format!("{} returned unreadable search results.", self.label());
         let hits = match self {
             Self::Crossref => {
@@ -167,7 +189,15 @@ impl Provider {
             }
             Self::ZbMathIndex => {
                 let response: ZbMathIndex = serde_json::from_str(body).map_err(invalid)?;
-                unique_results(response.result.into_iter().filter_map(ZbMathWork::hit))
+                unique_results(response.result.iter().filter_map(|record| {
+                    zbmath_hit(record).or_else(|| {
+                        let mut hit = recover(record)?;
+                        // The registry title identifies the same exact DOI.
+                        // Keep selection and the record link on the indexed paper.
+                        hit.identifier = record.identifier();
+                        Some(hit)
+                    })
+                }))
             }
         };
         Ok(hits)
@@ -325,72 +355,62 @@ fn matcher_identifier(id: &str) -> Option<Identifier> {
 
 #[derive(Deserialize)]
 struct ZbMathIndex {
-    result: Vec<ZbMathWork>,
+    result: Vec<zbmath::Record>,
 }
 
-#[derive(Deserialize)]
-struct ZbMathWork {
-    id: u64,
-    title: Option<ZbMathTitle>,
-    contributors: Option<ZbMathContributors>,
-    year: Option<String>,
-    source: Option<ZbMathSource>,
+fn zbmath_hit(record: &zbmath::Record) -> Option<SearchHit> {
+    Some(SearchHit {
+        identifier: record.identifier(),
+        title: record
+            .title_candidates()
+            .find_map(|title| display_text(title, 300))?,
+        authors: display_authors(record.authors()),
+        year: record.year().and_then(|year| year.parse().ok()),
+        venue: record.venue().and_then(|venue| display_text(venue, 160)),
+    })
 }
 
-#[derive(Deserialize)]
-struct ZbMathTitle {
-    title: Option<String>,
-    original: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct ZbMathContributors {
-    #[serde(default)]
-    authors: Vec<ZbMathPerson>,
-}
-
-#[derive(Deserialize)]
-struct ZbMathPerson {
-    name: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct ZbMathSource {
-    source: Option<String>,
-}
-
-impl ZbMathWork {
-    fn hit(self) -> Option<SearchHit> {
-        let id = self.id.to_string();
-        let identifier = Identifier::parse(&format!("zbmath:{id}")).ok()?;
-        let title = self.title?;
-        Some(SearchHit {
-            identifier,
-            title: title
-                .title
-                .as_deref()
-                .and_then(|title| display_text(title, 300))
-                .or_else(|| {
-                    title
-                        .original
-                        .as_deref()
-                        .and_then(|title| display_text(title, 300))
-                })?,
-            authors: display_authors(
-                self.contributors
-                    .into_iter()
-                    .flat_map(|group| group.authors.into_iter().filter_map(|author| author.name)),
-            ),
-            year: self.year.and_then(|year| year.parse().ok()),
-            venue: self
-                .source
-                .and_then(|source| display_text(source.source.as_deref()?, 160)),
-        })
+fn crossref_record(http: &LookupHttp<'_>, doi: &str) -> Option<SearchHit> {
+    #[derive(Deserialize)]
+    struct RecordResponse {
+        message: CrossrefWork,
     }
+
+    let mut url = Url::parse("https://api.crossref.org/works/").unwrap();
+    url.path_segments_mut()
+        .unwrap()
+        .pop_if_empty()
+        .extend(doi.split('/'));
+    let response = http
+        .fetch(
+            url,
+            "application/json",
+            |url| url.host_str() == Some("api.crossref.org"),
+            RESPONSE_LIMIT,
+        )
+        .ok()?
+        .into_body()
+        .ok()?;
+    crossref_exact_hit(
+        doi,
+        serde_json::from_str::<RecordResponse>(&response)
+            .ok()?
+            .message,
+    )
 }
 
-fn display_authors(names: impl Iterator<Item = String>) -> String {
-    display_text(&names.take(8).collect::<Vec<_>>().join("; "), 220).unwrap_or_default()
+fn crossref_exact_hit(doi: &str, work: CrossrefWork) -> Option<SearchHit> {
+    let hit = work.hit()?;
+    matches!(&hit.identifier, Identifier::Doi(found) if found == doi).then_some(hit)
+}
+
+fn display_authors(names: impl Iterator<Item = impl AsRef<str>>) -> String {
+    let names = names
+        .filter_map(|name| display_text(name.as_ref(), 220))
+        .take(8)
+        .collect::<Vec<_>>()
+        .join("; ");
+    display_text(&names, 220).unwrap_or_default()
 }
 
 fn display_text(raw: &str, limit: usize) -> Option<String> {
@@ -409,6 +429,9 @@ fn display_text(raw: &str, limit: usize) -> Option<String> {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
+    if zbmath::is_withheld(&normalized) {
+        return None;
+    }
     let mut text = String::new();
     let mut characters = normalized
         .chars()
@@ -547,6 +570,61 @@ mod tests {
         );
         assert_eq!(hits[0].authors, "Ngô, Báo Châu");
         assert_eq!(hits[0].year, Some(2010));
+    }
+
+    #[test]
+    fn redacted_rows_use_only_exact_doi_metadata_and_keep_the_index_identity() {
+        let withheld =
+            "zbMATH Open Web Interface contents unavailable due to conflicting licenses.";
+        let doi = "10.1080/03605301003735680";
+        let response = serde_json::json!({"result": [
+            {"id":5839291, "title":{"title":withheld, "original":withheld},
+             "contributors":{"authors":[{"name":withheld}]}, "source":{"source":withheld},
+             "year":"2010", "links":[{"type":"doi","identifier":doi}]},
+            {"id":7190021, "title":{"title":withheld, "original":"An available title"},
+             "contributors":{"authors":[{"name":withheld},{"name":"Real, Author"}]},
+             "source":{"source":withheld}}
+        ]})
+        .to_string();
+        let metadata = || {
+            serde_json::from_value::<CrossrefWork>(serde_json::json!({
+            "DOI":doi, "title":["A verified published title"],
+            "author":[{"given":"P. R.", "family":"Stinga"}, {"given":"J. L.", "family":"Torrea"}],
+            "published":{"date-parts":[[2010]]}, "container-title":["Journal"]
+        })).unwrap()
+        };
+        assert!(crossref_exact_hit("10.1234/wrong", metadata()).is_none());
+        let hits = Provider::ZbMathIndex.parse(&response).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].title, "An available title");
+        assert_eq!(hits[0].authors, "Real, Author");
+        assert_eq!(hits[0].venue, None);
+
+        let hits = Provider::ZbMathIndex
+            .parse_with_recovery(&response, |record| {
+                assert_eq!(record.doi().as_deref(), Some(doi));
+                crossref_exact_hit(doi, metadata())
+            })
+            .unwrap();
+        assert_eq!(hits[0].identifier, Identifier::ZbMath("5839291".into()));
+        assert_eq!(hits[0].title, "A verified published title");
+        assert_eq!(hits[0].authors, "P. R. Stinga; J. L. Torrea");
+        assert_eq!(hits[0].venue.as_deref(), Some("Journal"));
+        assert_eq!(hits[0].year, Some(2010));
+    }
+
+    #[test]
+    fn matcher_drops_withheld_fields_without_printing_the_license_sentinel() {
+        let withheld =
+            "[ zbMATH Open Web Interface contents unavailable due to conflicting licenses. ]";
+        let response = serde_json::json!({"results": [
+            {"zbl_id":"1209.26013", "title":withheld},
+            {"zbl_id":"1502.35151", "title":"A published result", "authors":withheld, "source":withheld}
+        ]}).to_string();
+        let hits = Provider::ZbMathMatcher.parse(&response).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].authors.is_empty());
+        assert_eq!(hits[0].venue, None);
     }
 
     #[test]

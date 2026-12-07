@@ -75,13 +75,13 @@ pub(crate) fn lookup(
     check_cancel(cancel)?;
     match (source, identifier) {
         (Source::Automatic | Source::ZbMath, Identifier::ZbMath(_)) => {
-            lookup_zbmath(identifier, cancel)
+            zbmath::lookup(identifier, cancel)
         }
         (Source::ZbMath, Identifier::PublicationUrl(_)) => {
             let doi = publisher::lookup_doi(identifier, cancel)?;
-            lookup_zbmath(&Identifier::Doi(doi), cancel)
+            zbmath::lookup(&Identifier::Doi(doi), cancel)
         }
-        (Source::ZbMath, _) => lookup_zbmath(identifier, cancel),
+        (Source::ZbMath, _) => zbmath::lookup(identifier, cancel),
         (Source::Publisher, Identifier::ZbMath(_)) => {
             let record = zbmath::record(identifier, cancel)?;
             let doi = record
@@ -144,13 +144,6 @@ fn lookup_automatic(identifier: &Identifier, cancel: &AtomicBool) -> Result<Look
     let (citation, provider) =
         network::lookup_registry(&identifier, cancel).map_err(with_publisher_error)?;
     Ok(LookupResult::from_citation(citation, provider))
-}
-
-fn lookup_zbmath(identifier: &Identifier, cancel: &AtomicBool) -> Result<LookupResult, String> {
-    Ok(LookupResult::from_citation(
-        zbmath::lookup(identifier, cancel)?,
-        "zbMATH BibTeX",
-    ))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
