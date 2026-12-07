@@ -20,7 +20,7 @@ struct Budget {
 /// Conservative, bounded three-way merge. Patience line anchors isolate small
 /// changes before scalar refinement; ambiguous or oversized overlaps require
 /// review. Every range remains relative to the same authoritative base.
-pub(super) fn reconcile(base: &str, local: &str, remote: &str) -> Option<String> {
+pub(crate) fn reconcile(base: &str, local: &str, remote: &str) -> Option<String> {
     if local == remote || local == base {
         return Some(remote.into());
     }

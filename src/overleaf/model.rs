@@ -1,6 +1,6 @@
 use super::*;
 
-mod merge;
+use crate::text_merge as merge;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

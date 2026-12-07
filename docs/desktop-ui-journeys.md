@@ -765,6 +765,15 @@ Both modes also check a mathematical Typst template containing code, author stri
 
 To check a custom server instead, pass `--ltex-executable /path/to/ltex-ls-plus/bin/ltex-ls-plus`. The journey selects Custom path through the real Settings controls; it preserves the inherited environment for that explicit override. A missing custom executable fails preflight. Resource cancellation and repeated-click suppression have deterministic Settings UI coverage. The custom-server journey skips the bundled resource redownload. `--capture-review` captures fresh expanded Grammar & spelling settings before and after resource recovery; inspect those PNGs separately from interaction results.
 
+### Review a local save conflict
+
+`python3 scripts/test-desktop-ui.py --journey save_conflict` edits a private
+text fixture and writes a different version to disk before pressing Cmd+S.
+It verifies the comparison choices, cancels with Escape, takes the disk
+version, and edits a merge that combines nonoverlapping changes. The journey
+checks editor ownership, dirty state, and exact on-disk bytes at every step.
+It runs separately from the shared `all` session.
+
 ### Restore document windows after Quit
 
 `python3 scripts/test-desktop-ui.py --journey window_restore` opens two native

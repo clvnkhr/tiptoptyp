@@ -117,6 +117,7 @@ mod panel_handles;
 mod parked_panes;
 mod parked_surface;
 pub(crate) use tooltips::native_hover_text;
+pub(crate) mod save_conflict;
 mod saves;
 mod tabs;
 mod terminal_panel;
@@ -13616,9 +13617,6 @@ fn toggle_line_comments(
     prefix: &str,
 ) -> Option<CommentChange> {
     let chars = source.chars().collect::<Vec<_>>();
-    if chars.is_empty() {
-        return None;
-    }
     let len = chars.len();
     let start = selected.start.min(len);
     let end = selected.end.min(len).max(start);
@@ -13655,8 +13653,8 @@ fn toggle_line_comments(
         while content < len && matches!(chars[content], ' ' | '\t') {
             content += 1;
         }
-        let is_blank = content >= len || chars[content] == '\n';
-        if !is_blank || (start != end && line == cursor_line) {
+        let is_blank = content >= len || matches!(chars[content], '\r' | '\n');
+        if !is_blank || line == cursor_line {
             commentable_lines.push(content);
         }
     }

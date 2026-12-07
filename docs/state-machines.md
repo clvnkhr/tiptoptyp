@@ -769,3 +769,19 @@ panel and focused widget and expires on the next input after three seconds.
 Moving focus retires source commands still queued for the old owner.
 Explorer header and search focus are competing one-shot requests. Preview
 focus belongs to the visible source or the selected asset document.
+
+### Local save conflict
+
+A guarded write returns the exact conflicting disk snapshot. An explicit
+save opens the review when the submitting document and revision still own
+the result. Automatic saves report the conflict in the status bar. Review
+preparation runs off the UI thread and uses the last saved source as the
+merge base. The comparison retains the disk and editor versions while the
+merge draft is edited.
+
+Keeping the editor or saving the merge submits a save with the reviewed
+disk fingerprint. Choosing the disk version rereads it before adoption.
+A newer observation replaces the comparison. The reviewed document,
+revision, destination and continuation must still match for any choice.
+Adopting the disk version leaves a clean editor and can release the
+original close or open continuation without a write receipt.

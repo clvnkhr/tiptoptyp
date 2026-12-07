@@ -1712,9 +1712,7 @@ impl EditorApp {
             self.open_app_popup(popup);
         }
         if let Some(key) = clicked_label_count {
-            self.explorer.reveal_label_references(&key);
-            self.report_action(NoticeKind::Info, format!("Showing references to {key}"));
-            ui.ctx().request_repaint();
+            self.toggle_reference_panel(&key, ui.ctx());
         }
 
         if let Some(crate::git::editor::view::Action::OpenChunk(index)) = git_chunk_clicked

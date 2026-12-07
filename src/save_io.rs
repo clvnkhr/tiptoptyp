@@ -1,6 +1,9 @@
 //! Protected disk transaction shared by active and parked document saves.
 use crate::worker::OperationSummary;
-use std::{fs, io, path::PathBuf};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
 use tiptoptyp::save_transaction::{
     ExpectedDiskState, SaveCompletion, SaveInput, WriteDurability, fingerprint,
 };
@@ -8,8 +11,42 @@ use tiptoptyp::save_transaction::{
 pub(crate) struct SaveResult {
     pub path: PathBuf,
     pub completion: SaveCompletion,
-    pub conflict: Option<ExpectedDiskState>,
+    pub conflict: Option<DiskSnapshot>,
     pub backup_warning: Option<String>,
+}
+
+/// The exact bytes and fingerprint that caused a guarded write to fail.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum DiskSnapshot {
+    Missing,
+    Present { fingerprint: u64, bytes: Vec<u8> },
+}
+
+impl DiskSnapshot {
+    pub(crate) fn read(path: &Path) -> io::Result<Self> {
+        match fs::read(path) {
+            Ok(bytes) => Ok(Self::Present {
+                fingerprint: fingerprint(&bytes),
+                bytes,
+            }),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::Missing),
+            Err(error) => Err(error),
+        }
+    }
+
+    pub(crate) fn state(&self) -> ExpectedDiskState {
+        match *self {
+            Self::Present { fingerprint, .. } => ExpectedDiskState::Fingerprint(fingerprint),
+            Self::Missing => ExpectedDiskState::Missing,
+        }
+    }
+
+    pub(crate) fn fingerprint(&self) -> Option<u64> {
+        match self.state() {
+            ExpectedDiskState::Fingerprint(fingerprint) => Some(fingerprint),
+            _ => None,
+        }
+    }
 }
 
 impl OperationSummary for SaveResult {
@@ -65,14 +102,8 @@ fn execute_checked_with_history(
         crate::file_versions::write_checked(input.path(), input.bytes(), input.intent(), || {
             before_check()?;
             if input.expected_disk() != ExpectedDiskState::Unchecked {
-                let observed = match fs::read(input.path()) {
-                    Ok(bytes) => ExpectedDiskState::Fingerprint(fingerprint(&bytes)),
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                        ExpectedDiskState::Missing
-                    }
-                    Err(error) => return Err(error),
-                };
-                if observed != input.expected_disk() {
+                let observed = DiskSnapshot::read(input.path())?;
+                if observed.state() != input.expected_disk() {
                     conflict = Some(observed);
                     return Err(io::Error::other("file changed on disk"));
                 }
@@ -223,13 +254,16 @@ mod tests {
         let rejected = later.join().unwrap();
         assert!(rejected.completion.result.is_err());
         assert_eq!(
-            rejected.conflict,
+            rejected.conflict.as_ref().map(DiskSnapshot::state),
             Some(ExpectedDiskState::Fingerprint(fingerprint(b"first")))
         );
         assert_eq!(fs::read_to_string(&path).unwrap(), "first");
         fs::remove_file(&path).unwrap();
         assert_eq!(
-            execute(input(&path, "wrong", expected)).conflict,
+            execute(input(&path, "wrong", expected))
+                .conflict
+                .as_ref()
+                .map(DiskSnapshot::state),
             Some(ExpectedDiskState::Missing)
         );
         assert!(

@@ -386,20 +386,24 @@ impl EditorApp {
             Err(error) => {
                 self.activity.save_error = Some(error.to_string());
                 if let Some(observed) = result.conflict {
-                    if active && unchanged && intent != SaveIntent::Auto {
-                        self.document_workflow.set_modal(AppModal::Overwrite {
-                            message: format!(
-                                "{} changed on disk. Overwrite those changes?",
-                                pending.path.display()
-                            ),
-                            path: pending.path,
-                            key: self.document().key(),
-                            expected_disk_fingerprint: self.document().disk_fingerprint(),
-                            observed_disk_fingerprint: match observed {
-                                ExpectedDiskState::Fingerprint(value) => Some(value),
-                                _ => None,
-                            },
-                        });
+                    if active && unchanged && owns_operation && intent != SaveIntent::Auto {
+                        let reason = match &observed {
+                            crate::save_io::DiskSnapshot::Missing => Some("was deleted on disk. Recreate it?"),
+                            crate::save_io::DiskSnapshot::Present { bytes, .. } => std::str::from_utf8(bytes)
+                                .is_err()
+                                .then_some("changed on disk to a non-UTF-8 file. Overwrite it with the editor version?"),
+                        };
+                        if let Some(reason) = reason {
+                            self.document_workflow.set_modal(AppModal::Overwrite {
+                                message: format!("{} {reason}", pending.path.display()),
+                                path: pending.path,
+                                key: self.document().key(),
+                                expected_disk_fingerprint: self.document().disk_fingerprint(),
+                                observed_disk_fingerprint: observed.fingerprint(),
+                            });
+                        } else {
+                            self.present_save_conflict(pending.path, Some(observed), context);
+                        }
                         self.document_workflow.modal_focus =
                             crate::child_view::ModalFocus::default();
                         return;
@@ -1081,7 +1085,7 @@ mod tests {
         app.finish_save_for_test(&context);
         assert!(matches!(
             app.document_workflow.modal(),
-            Some(AppModal::Overwrite { .. })
+            Some(AppModal::SaveConflict(_))
         ));
         assert!(app.document_workflow.has_continuation());
         assert_eq!(fs::read_to_string(&path).unwrap(), "external");
@@ -1095,7 +1099,7 @@ mod tests {
         app.finish_save_for_test(&context);
         assert!(matches!(
             app.document_workflow.modal(),
-            Some(AppModal::Overwrite { .. })
+            Some(AppModal::SaveConflict(_))
         ));
         assert_eq!(fs::read_to_string(&path).unwrap(), "external again");
         app.document_workflow.clear_modal();

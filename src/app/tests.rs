@@ -7829,6 +7829,31 @@ fn toggle_line_comments_uses_the_cursor_line_for_an_empty_selection() {
 }
 
 #[test]
+fn toggle_line_comments_round_trips_blank_caret_lines() {
+    for prefix in ["% ", "// "] {
+        for (source, cursor, expected) in [
+            ("", 0, prefix.to_owned()),
+            ("one\n\ntwo", 4, format!("one\n{prefix}\ntwo")),
+            ("one\n  ", 6, format!("one\n  {prefix}")),
+            ("one\r\n\r\ntwo", 5, format!("one\r\n{prefix}\r\ntwo")),
+        ] {
+            let changed = toggle_line_comments(source, cursor..cursor, cursor, prefix).unwrap();
+            assert_eq!(changed.source, expected);
+            assert_eq!(changed.lines, 1);
+            let restored = toggle_line_comments(
+                &changed.source,
+                changed.selection.clone(),
+                changed.selection.end,
+                prefix,
+            )
+            .unwrap();
+            assert_eq!(restored.source, source);
+            assert_eq!(restored.selection, cursor..cursor);
+        }
+    }
+}
+
+#[test]
 fn toggle_line_comments_preserves_indent_unicode_cursor_and_tex_prefix() {
     for (source, prefix, expected, cursor) in [
         ("  λ + x", "// ", "  // λ + x", 2),

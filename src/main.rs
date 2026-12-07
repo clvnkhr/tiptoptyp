@@ -106,6 +106,7 @@ mod tex;
 mod tex_code_block;
 mod tex_completion;
 mod text_encoding;
+mod text_merge;
 mod theme;
 mod tinymist;
 mod tinymist_sync;

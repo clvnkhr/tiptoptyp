@@ -699,6 +699,15 @@ pub(crate) enum ExplorerFocusRequest {
     Search(ExplorerSection),
 }
 
+struct ReferencePeek {
+    key: String,
+    phase: ExplorerPanelPhase,
+    maximized: Option<ExplorerSection>,
+    query: String,
+    focused_section: Option<ExplorerSection>,
+    active_search: Option<ExplorerSection>,
+}
+
 pub(crate) struct ExplorerPanelState {
     phase: ExplorerPanelPhase,
     width: Option<f32>,
@@ -710,6 +719,7 @@ pub(crate) struct ExplorerPanelState {
     reveal_git: bool,
     selected_path: Option<PathBuf>,
     maximized: Option<ExplorerSection>,
+    reference_peek: Option<ReferencePeek>,
     workspace_filter: WorkspaceFilter,
 }
 impl Default for ExplorerPanelState {
@@ -725,12 +735,16 @@ impl Default for ExplorerPanelState {
             reveal_git: true,
             selected_path: None,
             maximized: None,
+            reference_peek: None,
             workspace_filter: WorkspaceFilter::default(),
         }
     }
 }
 impl ExplorerPanelState {
     pub(crate) fn clear_workspace_filter(&mut self) {
+        if let Some(peek) = self.reference_peek.take() {
+            self.restore_reference_peek(peek);
+        }
         self.workspace_filter = WorkspaceFilter::default();
     }
 
@@ -747,6 +761,7 @@ impl ExplorerPanelState {
             .filter(|section| *section != ExplorerSection::Git || git_visible)
     }
     pub(crate) fn toggle_section_maximized(&mut self, section: ExplorerSection) {
+        self.reference_peek = None;
         self.maximized = if self.maximized == Some(section) {
             None
         } else {
@@ -755,6 +770,7 @@ impl ExplorerPanelState {
     }
 
     pub(crate) fn reveal_section(&mut self, section: ExplorerSection) {
+        self.reference_peek = None;
         self.open();
         self.maximized = Some(section);
         self.focused_section = Some(section);
@@ -768,9 +784,39 @@ impl ExplorerPanelState {
         self.active_search = Some(section);
     }
 
+    pub(crate) fn toggle_label_references(&mut self, key: &str) -> bool {
+        let section = ExplorerSection::References;
+        let mut peek = self.reference_peek.take().unwrap_or_else(|| ReferencePeek {
+            key: String::new(),
+            phase: self.phase,
+            maximized: self.maximized.filter(|current| *current != section),
+            query: self.query(section).to_owned(),
+            focused_section: self.focused_section,
+            active_search: self.active_search,
+        });
+        if !peek.key.is_empty() && peek.key == key {
+            self.restore_reference_peek(peek);
+            return false;
+        }
+        key.clone_into(&mut peek.key);
+        self.reveal_label_references(key);
+        self.reference_peek = Some(peek);
+        true
+    }
+
+    fn restore_reference_peek(&mut self, peek: ReferencePeek) {
+        self.phase = peek.phase;
+        self.maximized = peek.maximized;
+        self.queries[ExplorerSection::References.index()] = peek.query;
+        self.focused_section = peek.focused_section;
+        self.active_search = peek.active_search;
+        self.focus_request = None;
+    }
+
     pub(crate) fn focus_section(&mut self, section: ExplorerSection) {
         self.open();
         if self.maximized.is_some_and(|current| current != section) {
+            self.reference_peek = None;
             self.maximized = None;
         }
         self.focus_request = Some(ExplorerFocusRequest::Header(section));
@@ -815,6 +861,7 @@ impl ExplorerPanelState {
     pub(crate) fn set_git_reveal(&mut self, reveal: bool) {
         self.reveal_git = reveal;
         if reveal && self.maximized.is_some() {
+            self.reference_peek = None;
             self.maximized = Some(ExplorerSection::Git);
         } else if !reveal && self.maximized == Some(ExplorerSection::Git) {
             self.maximized = None;
@@ -851,6 +898,7 @@ impl ExplorerPanelState {
         self.focus_request = None;
     }
     pub(crate) fn hide(&mut self) {
+        self.reference_peek = None;
         self.phase = ExplorerPanelPhase::Closed;
         self.clear_keyboard_focus();
     }
@@ -875,6 +923,14 @@ impl ExplorerPanelState {
         std::mem::take(&mut self.queries)
     }
     pub(crate) fn set_queries(&mut self, queries: [String; ExplorerSection::ALL.len()]) {
+        let references = ExplorerSection::References.index();
+        if self
+            .reference_peek
+            .as_ref()
+            .is_some_and(|peek| queries[references].strip_prefix('=') != Some(peek.key.as_str()))
+        {
+            self.reference_peek = None;
+        }
         self.queries = queries;
     }
     pub(crate) fn remember_width(&mut self, width: f32) {
@@ -935,6 +991,38 @@ mod panel_tests {
         first.set_git_reveal(true);
         first.set_git_reveal(false);
         assert!(!first.take_git_reveal());
+    }
+
+    #[test]
+    fn clicking_the_same_reference_restores_the_previous_explorer() {
+        let mut panel = ExplorerPanelState::default();
+        let references = ExplorerSection::References;
+        let mut queries = panel.queries().clone();
+        queries[references.index()] = "lemma".into();
+        panel.set_queries(queries);
+        panel.reveal_section(ExplorerSection::Contents);
+
+        assert!(panel.toggle_label_references("eq:a"));
+        assert!(panel.toggle_label_references("eq:b"));
+        assert_eq!(panel.maximized_section(true), Some(references));
+        assert_eq!(panel.query(references), "=eq:b");
+        assert!(!panel.toggle_label_references("eq:b"));
+        assert_eq!(
+            panel.maximized_section(true),
+            Some(ExplorerSection::Contents)
+        );
+        assert_eq!(panel.query(references), "lemma");
+
+        panel.hide();
+        assert!(panel.toggle_label_references("eq:a"));
+        assert!(panel.panel_visible());
+        assert!(!panel.toggle_label_references("eq:a"));
+        assert!(!panel.panel_visible());
+
+        panel.reveal_section(references);
+        assert!(panel.toggle_label_references("eq:a"));
+        assert!(!panel.toggle_label_references("eq:a"));
+        assert_eq!(panel.maximized_section(true), None);
     }
 
     #[test]

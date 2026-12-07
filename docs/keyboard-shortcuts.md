@@ -137,3 +137,17 @@ Key mappings use a mode prefix and the replacement key sequence. For example,
 nonrecursive. Map a sequence to an empty string to disable it. Multi-key
 prefixes wait briefly before falling back to the original keys. The keymap
 accepts `normal:`, `insert:`, `visual:`, `operator:`, and `replace:`.
+
+## References and disk changes
+
+Click a TeX label’s reference-count hint to find its uses. Click it again
+to restore Explorer. The Command Palette also offers **Show or hide
+references at caret**.
+
+Right-click a TeX label, reference, citation, or BibTeX key and choose the
+rename action. The same actions are in Quick Fix and the Command Palette.
+Review the changes per file and save the affected tabs after accepting.
+
+**Review changes on disk** opens the same comparison as a conflicting
+manual save. Choose the disk version, keep the editor version, or review
+and edit a merge. The merge uses the last saved text as its common base.

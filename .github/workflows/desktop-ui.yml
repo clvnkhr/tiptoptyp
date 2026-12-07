@@ -63,6 +63,7 @@ on:
           "markdown_preview",
           "editing",
           "vim_mode",
+          "save_conflict",
           "undo_history",
           "search",
           "tabs",

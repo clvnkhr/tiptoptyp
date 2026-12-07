@@ -8,6 +8,8 @@ pub(super) enum Command {
     NewWorkspace,
     SetUpGit,
     ShowExplorer(ExplorerSection),
+    ToggleReferencePanel,
+    ReviewDiskChanges,
     Overleaf(ProjectAction),
     NewFile,
     Open,
@@ -26,7 +28,7 @@ pub(super) enum Command {
 }
 
 impl Command {
-    pub(super) const ALL: [Self; 27] = [
+    pub(super) const ALL: [Self; 29] = [
         Self::NewWorkspace,
         Self::SetUpGit,
         Self::ShowExplorer(ExplorerSection::Files),
@@ -36,6 +38,8 @@ impl Command {
         Self::ShowExplorer(ExplorerSection::Packages),
         Self::ShowExplorer(ExplorerSection::Tags),
         Self::ShowExplorer(ExplorerSection::References),
+        Self::ToggleReferencePanel,
+        Self::ReviewDiskChanges,
         Self::ShowExplorer(ExplorerSection::DrawSymbol),
         Self::Overleaf(ProjectAction::Refresh),
         Self::Overleaf(ProjectAction::WorkOffline),
@@ -110,6 +114,16 @@ impl Command {
                     unreachable!("section has a dedicated command")
                 }
             },
+            Self::ToggleReferencePanel => (
+                "toggle_reference_panel",
+                "Show or hide references at caret",
+                "explorer ref eqref label toggle usages cross reference",
+            ),
+            Self::ReviewDiskChanges => (
+                "review_disk_changes",
+                "Review changes on disk…",
+                "external modified conflict merge diff file save reload overwrite",
+            ),
             Self::Overleaf(ProjectAction::Refresh) => (
                 "overleaf_refresh",
                 "Refresh Overleaf project",
@@ -245,6 +259,7 @@ impl Selection {
 pub(super) struct Origin {
     root: PathBuf,
     remote_epoch: Option<u64>,
+    document: Option<DocumentKey>,
     selection: Option<Selection>,
 }
 
@@ -256,6 +271,7 @@ impl Origin {
         Self {
             root,
             remote_epoch,
+            document: app.tabs.active_id().map(|_| app.document().key()),
             selection,
         }
     }
@@ -278,6 +294,19 @@ impl Origin {
                 .then_some("Finish the current Git or Overleaf operation.");
             }
             C::NewFile => return self.mutation_unavailable(app),
+            C::ToggleReferencePanel | C::ReviewDiskChanges => {
+                if self.document != app.tabs.active_id().map(|_| app.document().key()) {
+                    return Some("Reopen the palette for the current document.");
+                }
+                return match command {
+                    C::ToggleReferencePanel => (app.document().kind() != DocumentKind::Tex)
+                        .then_some("Open a TeX document."),
+                    C::ReviewDiskChanges => {
+                        (!app.disk_review_available()).then_some("Open a saved local source file.")
+                    }
+                    _ => unreachable!(),
+                };
+            }
             C::ShowExplorer(section) => {
                 return (section == ExplorerSection::DrawSymbol && app.source_edit_blocked())
                     .then_some("Open an editable document to insert a symbol.");
@@ -383,6 +412,14 @@ impl Origin {
                     format!("Opened {} in Explorer", section.title()),
                 );
                 context.request_repaint();
+                return None;
+            }
+            C::ToggleReferencePanel => {
+                app.toggle_reference_at_caret(context);
+                return None;
+            }
+            C::ReviewDiskChanges => {
+                app.review_changes_on_disk(context);
                 return None;
             }
             C::Overleaf(action) => {

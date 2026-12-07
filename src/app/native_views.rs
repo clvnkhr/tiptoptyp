@@ -898,6 +898,13 @@ impl EditorApp {
     }
 
     pub(super) fn show_app_modal_window(&mut self, context: &egui::Context) {
+        if matches!(
+            self.document_workflow.modal(),
+            Some(AppModal::SaveConflict(_))
+        ) {
+            self.show_save_conflict(context);
+            return;
+        }
         if self.document_workflow.modal_focus.suspended() {
             return;
         }
@@ -992,6 +999,7 @@ impl EditorApp {
                                 AppModal::DeleteFile { message, .. } => {
                                     ("Delete file?", message.as_str(), warning_color(ui.ctx()))
                                 }
+                                AppModal::SaveConflict(_) => unreachable!("separate save review"),
                                 AppModal::Overwrite { message, .. } => (
                                     "Replace existing file?",
                                     message.as_str(),
@@ -1005,6 +1013,7 @@ impl EditorApp {
                                 AppModal::UninstallPackage { .. } => ("Uninstall", None, true),
                                 AppModal::DeleteFile { .. } => ("Delete", None, true),
                                 AppModal::RevertGit { .. } => ("Revert", None, true),
+                                AppModal::SaveConflict(_) => unreachable!("separate save review"),
                                 AppModal::Overwrite { .. } => ("Overwrite", None, true),
                             };
                             let used = ui.next_widget_position().y - content_top;
@@ -1051,6 +1060,7 @@ impl EditorApp {
         self.document_workflow.clear_modal();
         crate::window_host::return_focus(context);
         match (modal, choice) {
+            (AppModal::SaveConflict(_), _) => unreachable!("separate save review"),
             (AppModal::Alert { .. }, _) => {}
             (AppModal::RevertGit { request, .. }, AppModalChoice::Primary) => {
                 let dirty = self.tabs.has_unsaved_changes();

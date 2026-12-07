@@ -231,7 +231,7 @@ pub(crate) struct PendingDocumentAction {
     pub(crate) description: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(crate) enum AppModal {
     RevertGit {
         message: String,
@@ -254,6 +254,7 @@ pub(crate) enum AppModal {
         message: String,
         pending: PendingDocumentAction,
     },
+    SaveConflict(Box<crate::app::save_conflict::Dialog>),
     Overwrite {
         message: String,
         path: PathBuf,
@@ -396,6 +397,16 @@ impl DocumentWorkflow {
     }
     pub(crate) fn modal(&self) -> Option<&AppModal> {
         self.flow.prompt()
+    }
+    pub(crate) fn modal_mut(&mut self) -> Option<&mut AppModal> {
+        self.flow.prompt_mut()
+    }
+    pub(crate) fn complete_disk_choice(
+        &mut self,
+        token: Option<tiptoptyp_core::workflow::SaveContinuationToken>,
+        dirty: bool,
+    ) -> Option<PendingDocumentAction> {
+        self.flow.complete_disk_choice(token, dirty)
     }
     pub(crate) fn set_modal(&mut self, modal: AppModal) {
         // An operation already owning a native dialog is not replaced by a
@@ -877,7 +888,7 @@ mod tests {
             DeferredDocumentAction::New,
             "creating a new document",
         ));
-        let Some(AppModal::Unsaved { message, pending }) = workflow.modal().cloned() else {
+        let Some(AppModal::Unsaved { message, pending }) = workflow.modal() else {
             panic!("expected unsaved modal");
         };
         assert!(message.contains("chapter.typ"));

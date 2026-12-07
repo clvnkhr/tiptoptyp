@@ -101,6 +101,43 @@ pub(super) fn clear_viewport_cache(context: &egui::Context) {
 }
 
 impl EditorApp {
+    pub(super) fn toggle_reference_panel(&mut self, key: &str, context: &egui::Context) {
+        let id = super::source_editor_id(context).with("toggle-reference-panel");
+        let frame = context.cumulative_frame_nr();
+        // A layout retry can replay the label hint click inside the same frame.
+        if context.data_mut(|data| {
+            if data.get_temp::<u64>(id) == Some(frame) {
+                true
+            } else {
+                data.insert_temp(id, frame);
+                false
+            }
+        }) {
+            return;
+        }
+        let message = if self.explorer.toggle_label_references(key) {
+            format!("Showing references to {key}")
+        } else {
+            "Restored Explorer layout".into()
+        };
+        self.report_action(super::NoticeKind::Info, message);
+        context.request_repaint();
+    }
+
+    pub(super) fn toggle_reference_at_caret(&mut self, context: &egui::Context) {
+        if let Some(reference) = self
+            .source_cursor_index(context)
+            .and_then(|caret| self.editor_data.tex_reference_at(caret))
+        {
+            self.toggle_reference_panel(&reference.key, context);
+        } else {
+            self.report_action(
+                super::NoticeKind::Info,
+                "Place the caret on a TeX label or reference",
+            );
+        }
+    }
+
     pub(super) fn tex_reference_index_is_current(&self) -> bool {
         self.preview_document_kind() == crate::document::DocumentKind::Tex
             && self.tex_reference_index_is_settled()
@@ -1251,6 +1288,7 @@ mod tests {
         let main = root.join("paper.tex");
         let source = concat!(
             "\\addbibresource{refs.bib}\n",
+            "\\bibliography{refs, extras}\n",
             "α \\label{sec:Main} \\label{dup} \\label{dup}\n",
             "\\ref{sec:Main} \\ref{sec:main} \\ref{@sec:Main} \\cite{evans,missing,evans}\n",
             "\\input{proof}\n\\input proof"
@@ -1262,6 +1300,7 @@ mod tests {
             "@book{evans, author = {Evans, Lawrence C.}, year = {2010}, title = {PDE}}",
         )
         .unwrap();
+        std::fs::write(root.join("extras.bib"), "").unwrap();
         let index = crate::project_index::analyze_project(&root, &main, &BTreeMap::new());
         let paths = index.tex_resolved_path_hints[&main].for_source(source);
         let mut data = crate::editor_data::EditorDerivedData::default();
@@ -1278,6 +1317,14 @@ mod tests {
         );
         assert_eq!(hints[&anchor(r"\input{proof}")].text(), "proof.tex");
         assert_eq!(hints[&anchor(r"\input proof")].text(), "proof.tex");
+        assert_eq!(
+            hints[&anchor(r"ddbibresource{refs.bib}")].text(),
+            "refs.bib"
+        );
+        assert_eq!(
+            hints[&anchor(r"ibliography{refs, ./refs.bib}")].text(),
+            "refs.bib, extras.bib"
+        );
         assert!(!hints.contains_key(&anchor(r"\label{dup}")));
         for (&byte, hint) in &hints {
             assert_eq!(hint.end, source[..byte].chars().count());

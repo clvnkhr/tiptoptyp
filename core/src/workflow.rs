@@ -57,11 +57,30 @@ impl<A, M, D> Workflow<A, M, D> {
             None
         })
     }
+    /// A verified disk choice can satisfy a save-dependent action without
+    /// inventing a write receipt. The caller has already adopted clean bytes.
+    pub fn complete_disk_choice(
+        &mut self,
+        token: Option<SaveContinuationToken>,
+        dirty: bool,
+    ) -> Option<A> {
+        if dirty || token != self.continuation_token() {
+            return None;
+        }
+        self.after_save.take().map(|(_, action)| action)
+    }
     pub fn is_busy(&self) -> bool {
         !matches!(self.phase, Phase::Idle) || self.after_save.is_some()
     }
     pub fn prompt(&self) -> Option<&M> {
         if let Phase::Prompt(value) = &self.phase {
+            Some(value)
+        } else {
+            None
+        }
+    }
+    pub fn prompt_mut(&mut self) -> Option<&mut M> {
+        if let Phase::Prompt(value) = &mut self.phase {
             Some(value)
         } else {
             None
@@ -159,6 +178,20 @@ impl<A, M, D> Workflow<A, M, D> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_disk_choice_releases_only_the_matching_clean_continuation_once() {
+        let mut flow = Workflow::<_, (), ()>::default();
+        flow.continue_after_save("first").unwrap();
+        let stale = flow.continuation_token();
+        flow.cancel_continuation();
+        flow.continue_after_save("second").unwrap();
+        let current = flow.continuation_token();
+        assert_eq!(flow.complete_disk_choice(stale, false), None);
+        assert_eq!(flow.complete_disk_choice(current, true), None);
+        assert_eq!(flow.complete_disk_choice(current, false), Some("second"));
+        assert_eq!(flow.complete_disk_choice(current, false), None);
+    }
 
     #[test]
     fn an_old_or_unrelated_save_cannot_release_or_cancel_a_new_close() {

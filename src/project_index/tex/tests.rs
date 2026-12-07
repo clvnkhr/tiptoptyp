@@ -488,11 +488,13 @@ fn resolved_file_hints_use_source_offsets_and_the_real_subfile_directory() {
     let root = directory.path().canonicalize().unwrap();
     let main = &index.tex_resolved_path_hints[&root.join("main.tex")];
     let hints = main.for_source(source);
-    assert_eq!(hints.len(), 2);
+    assert_eq!(hints.len(), 3);
     assert_eq!(hints[0].text.as_ref(), "summary.tex");
     assert_eq!(&source[hints[0].bytes.clone()], r#"\input "summary""#);
-    assert_eq!(hints[1].text.as_ref(), "chapters/a.tex");
-    assert_eq!(&source[hints[1].bytes.clone()], r"\subfile{chapters/a}");
+    assert_eq!(hints[1].text.as_ref(), "summary.tex");
+    assert_eq!(&source[hints[1].bytes.clone()], r"\include{summary.tex}");
+    assert_eq!(hints[2].text.as_ref(), "chapters/a.tex");
+    assert_eq!(&source[hints[2].bytes.clone()], r"\subfile{chapters/a}");
     assert!(main.for_source(&source.replace('α', "β")).is_empty());
     assert_eq!(
         index.tex_resolved_path_hints[&root.join("chapters/a.tex")]

@@ -33,7 +33,7 @@ class UiWorkflowContract(unittest.TestCase):
         'rectangle', 'startup_preview', 'typing_particles', 'effects_pacing',
         'inactive_preview', 'workspace_switch', 'comment_controls', 'comment_controls_settings',
         'tex_magic', 'git_github', 'git_setup', 'overleaf_session',
-        'parked_panes', 'status_notifications', 'dictionary_batch', 'vim_mode',
+        'parked_panes', 'status_notifications', 'dictionary_batch', 'vim_mode', 'save_conflict',
     }
 
     def test_every_selectable_leaf_resolves_to_one_real_implementation(self):
@@ -66,6 +66,7 @@ class UiWorkflowContract(unittest.TestCase):
     def test_real_cli_prepares_exact_fixtures_before_the_native_launch_boundary(self):
         from desktop_ui_explorer_journeys import EXPLORER_FOLDER, EXPLORER_SEED, EXPLORER_NESTED
         from desktop_ui_vim_journey import SOURCE as VIM_SOURCE
+        from desktop_ui_save_conflict_journey import FILENAME as SAVE_CONFLICT_FILE, SOURCE as SAVE_CONFLICT_SOURCE
 
         class LaunchObserved(BaseException):
             # main catches Exception to retain failure evidence. A boundary
@@ -81,6 +82,7 @@ class UiWorkflowContract(unittest.TestCase):
                 ('startup_preview', '.typ', runner.PREVIEW_SOURCE, False, None),
                 ('print_pdf', '.typ', runner.PREVIEW_SOURCE, False, None),
                 ('vim_mode', '.txt', VIM_SOURCE, False, None),
+                ('save_conflict', '.txt', SAVE_CONFLICT_SOURCE, False, None),
                 ('tex', '.tex', runner.TEX_SOURCE, False, None)):
             with self.subTest(journey=name, only=only), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
@@ -121,7 +123,7 @@ class UiWorkflowContract(unittest.TestCase):
                     else:
                         fixture = Path(command[1])
                     self.assertEqual(fixture.parent, directory)
-                    expected_name = 'vim-mode.txt' if name == 'vim_mode' else 'journey' + suffix
+                    expected_name = {'vim_mode': 'vim-mode.txt', 'save_conflict': SAVE_CONFLICT_FILE}.get(name, 'journey' + suffix)
                     self.assertEqual(fixture.name, expected_name)
                     self.assertEqual(fixture.read_text(), source)
                     seed = directory / EXPLORER_FOLDER

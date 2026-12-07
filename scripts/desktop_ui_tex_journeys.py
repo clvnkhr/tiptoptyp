@@ -1336,13 +1336,16 @@ $\Gamma$.
                   save_keeps_hints, timeout=30)
 
         count_end = source.index(label_call) + len(label_call)
+        before_references = self.snapshot()["document"]
         self.click(f"editor.tex_label_refs.{count_end}")
         self.wait("Clicking a count opens that label’s exact references", lambda d:
                   d["explorer_maximized"] == "References"
                   and d["references_query"] == fingerprint("=sec:numbers")
                   and d["source_fingerprint"] == fingerprint(source))
-        self.click("explorer.maximize.References")
-        self.wait("Return the Explorer panels to their stacked layout", lambda d: d["explorer_maximized"] is None)
+        self.click(f"editor.tex_label_refs.{count_end}")
+        self.wait("Clicking the same count restores the previous Explorer", lambda d:
+                  d["explorer_maximized"] == before_references["explorer_maximized"]
+                  and d["references_query"] == before_references["references_query"])
 
         # Use line navigation for hover placement. The layout checks above
         # already exercise the incoming wrapping preference.

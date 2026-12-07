@@ -371,7 +371,7 @@ pub(crate) fn analyze_project_cancellable(
                         if let Some(resolved) =
                             tex::resolve_graphic(&root, &context, target, &mut paths)
                         {
-                            file_hints.record(&root, target, &resolved, command, true);
+                            file_hints.record(&root, &resolved, command, true);
                         }
                         // Graphics are hints only; the source project's index
                         // completeness still describes source and bibliography files.
@@ -383,6 +383,7 @@ pub(crate) fn analyze_project_cancellable(
                         else {
                             return false;
                         };
+                        file_hints.record(&root, &resolved, command, false);
                         remember_bibliography(
                             &mut bibliography_paths,
                             &mut bibliography_limit_reached,
@@ -394,7 +395,7 @@ pub(crate) fn analyze_project_cancellable(
                         return false;
                     };
                     if overrides.contains_key(&resolved) || resolved.is_file() {
-                        file_hints.record(&root, target, &resolved, command, false);
+                        file_hints.record(&root, &resolved, command, false);
                     }
                     // subfiles uses subimport: nested inputs inherit the new
                     // directory until that subfile returns to its caller.

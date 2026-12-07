@@ -35,9 +35,15 @@ fn source_digest(source: &str) -> [u8; 32] {
     Sha256::digest(source.as_bytes()).into()
 }
 
+struct PathGroup {
+    bytes: Range<usize>,
+    paths: Vec<String>,
+    graphic: bool,
+}
+
 #[derive(Default)]
 pub(super) struct FileHints {
-    hints: Vec<(TexPathHint, bool)>,
+    hints: Vec<PathGroup>,
     children: HashSet<PathBuf>,
 }
 
@@ -49,7 +55,6 @@ impl FileHints {
     pub(super) fn record(
         &mut self,
         root: &Path,
-        target: &str,
         resolved: &Path,
         bytes: Range<usize>,
         graphic: bool,
@@ -63,16 +68,15 @@ impl FileHints {
             return;
         };
         let text = relative.replace(std::path::MAIN_SEPARATOR, "/");
-        if text == target.trim().trim_matches('"') {
-            return;
-        }
-        self.hints.push((
-            TexPathHint {
+        if let Some(group) = self.hints.last_mut().filter(|group| group.bytes == bytes) {
+            group.paths.push(text);
+        } else {
+            self.hints.push(PathGroup {
                 bytes,
-                text: text.into(),
-            },
-            graphic,
-        ));
+                paths: vec![text],
+                graphic,
+            });
+        }
     }
 }
 
@@ -122,8 +126,10 @@ impl IndexBuilder {
                 let mut hints: Vec<_> = file
                     .hints
                     .into_iter()
-                    .filter_map(|(hint, graphic)| {
-                        (!graphic || !self.custom_graphics_search).then_some(hint)
+                    .filter(|group| !group.graphic || !self.custom_graphics_search)
+                    .map(|group| TexPathHint {
+                        bytes: group.bytes,
+                        text: group.paths.join(", ").into(),
                     })
                     .collect();
                 hints.sort_unstable_by_key(|hint| hint.bytes.end);
