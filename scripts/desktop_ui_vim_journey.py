@@ -4,9 +4,9 @@ from desktop_ui_journeys import fingerprint
 
 
 SOURCE = "one two three\nécole beta\ntail\n"
-REMAPPINGS = '{"normal:H":"0","insert:jk":"<Esc>"}'
+REMAPPINGS = '{"normal:H":"0","insert:jk":"<Esc>","normal:<C-w>a":"<C-w>j"}'
 KEY_CODES = {
-    "0": 29, "2": 19, "d": 2, "g": 5, "h": 4, "i": 34, "j": 38,
+    "0": 29, "2": 19, "a": 0, "d": 2, "g": 5, "h": 4, "i": 34, "j": 38,
     "k": 40, "l": 37, "p": 35, "u": 32, "v": 9, "w": 13, "x": 7, "y": 16,
 }
 
@@ -52,6 +52,33 @@ class VimModeJourney:
         self.vim_state("The remapped H moves to column zero", "normal", source, [0, 0])
         self.vim_keys("ijk")
         self.vim_state("The remapped jk returns to Normal without inserting either key", "normal", source)
+
+    def vim_panel(self, suffix):
+        self.key(KEY_CODES["w"], "ctrl")
+        self.vim_keys(suffix)
+
+    def check_vim_panels(self, source):
+        self.vim_panel("h")
+        self.wait_target("explorer.section.Files", focused=True)
+        self.vim_panel("a")  # Custom Normal mapping from outside the editor.
+        self.wait(
+            "Explorer navigation moves from Files to another subpanel",
+            lambda d: d["explorer_focused"] in ("Git", "Contents"),
+        )
+        self.key(KEY_CODES["w"], "ctrl")
+        self.key(126, "none")  # The Up alias takes the same focus path as k.
+        self.wait_target("explorer.section.Files", focused=True)
+        self.vim_panel("w")
+        self.wait_target("editor.source", focused=True)
+        self.vim_panel("W")
+        self.wait_target("explorer.section.Files", focused=True)
+        self.vim_panel("l")
+        self.wait_target("editor.source", focused=True)
+        self.vim_panel("j")
+        self.wait("Down moves from the source to Problems", lambda d: d["panel"] == "Problems")
+        self.vim_panel("k")
+        self.wait_target("editor.source", focused=True)
+        self.vim_state("Panel navigation leaves the source unchanged", "normal", source)
 
     def vim_mode(self):
         path = self.directory / "vim-mode.txt"
@@ -137,6 +164,7 @@ class VimModeJourney:
         self.close_settings()
         self.focus_vim_source()
         self.check_vim_remaps(inserted)
+        self.check_vim_panels(inserted)
 
         if path.read_bytes() != start.encode("utf-8"):
             raise AssertionError("The fixture changed on disk before explicit save")

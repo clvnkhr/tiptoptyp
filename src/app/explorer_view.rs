@@ -8,7 +8,9 @@ use super::{
 use crate::workspace::{WorkspaceNode, WorkspaceSnapshot};
 use crate::{
     document::{DocumentKey, DocumentSession},
-    explorer::{ExplorerOrder, ExplorerPanelState, ExplorerSection, WorkspaceMatches},
+    explorer::{
+        ExplorerFocusRequest, ExplorerOrder, ExplorerPanelState, ExplorerSection, WorkspaceMatches,
+    },
     project_index::ProjectIndex,
     theme,
 };
@@ -136,6 +138,27 @@ fn workspace_header_label(
     response
 }
 
+#[derive(Clone, Copy)]
+struct ExplorerFocusRects {
+    frame: u64,
+    sections: [Option<Rect>; ExplorerSection::ALL.len()],
+}
+
+fn explorer_focus_rects_id(context: &egui::Context) -> egui::Id {
+    super::viewport_scoped_id(context, "explorer-focus-rects")
+}
+
+pub(super) fn focused_rendered_section(context: &egui::Context) -> Option<ExplorerSection> {
+    let id = explorer_focus_rects_id(context);
+    let rects = context.data(|data| data.get_temp::<ExplorerFocusRects>(id))?;
+    if context.cumulative_frame_nr().saturating_sub(rects.frame) > 1 {
+        return None;
+    }
+    ExplorerSection::ALL.into_iter().find(|section| {
+        rects.sections[section.index()].is_some_and(|rect| theme::focus_is_inside(context, rect))
+    })
+}
+
 pub(super) fn show(
     ui: &mut egui::Ui,
     input: Input<'_>,
@@ -233,7 +256,11 @@ pub(super) fn show(
     let filter_active = !explorer_query.is_empty();
     let mut section_defaults =
         std::array::from_fn(|index| ExplorerSection::ALL[index].default_open());
-    let search_focus = state.take_search_focus();
+    let (search_focus, header_focus) = match state.take_focus_request() {
+        Some(ExplorerFocusRequest::Search(section)) => (Some(section), None),
+        Some(ExplorerFocusRequest::Header(section)) => (None, Some(section)),
+        None => (None, None),
+    };
     if let Some(section) = search_focus {
         set_explorer_section_open(ui, section.id(), true);
         section_defaults[section.index()] = true;
@@ -288,6 +315,7 @@ pub(super) fn show(
             maximized: state.maximized_section(git_in_explorer),
             searches: Some(state.take_queries()),
             search_focus,
+            header_focus,
             active_search: state.active_search(),
         },
         |ui, section| match section {
@@ -1088,6 +1116,7 @@ pub(super) fn explorer_section(
             maximized: false,
             search: None,
             focus_search: false,
+            focus_header: false,
             active_search: false,
         },
         add_body,
@@ -1104,6 +1133,7 @@ pub(super) struct ExplorerSectionsSpec {
     pub(super) maximized: Option<ExplorerSection>,
     pub(super) searches: Option<[String; ExplorerSection::ALL.len()]>,
     pub(super) search_focus: Option<ExplorerSection>,
+    pub(super) header_focus: Option<ExplorerSection>,
     pub(super) active_search: Option<ExplorerSection>,
 }
 
@@ -1124,6 +1154,7 @@ pub(super) fn show_explorer_sections(
 ) -> ExplorerSectionsOutput {
     let mut output = ExplorerSectionsOutput::default();
     let mut section_edges = [(Rect::NOTHING, false, None, false); ExplorerSection::ALL.len()];
+    let mut focus_rects = [None; ExplorerSection::ALL.len()];
     let mut visible_sections = 0;
     for section in spec.order.sections() {
         if (section == ExplorerSection::Git && !spec.git_visible)
@@ -1161,6 +1192,7 @@ pub(super) fn show_explorer_sections(
                     None
                 },
                 focus_search: spec.search_focus == Some(section),
+                focus_header: spec.header_focus == Some(section),
                 active_search: spec.active_search == Some(section),
             },
             |ui| add_body(ui, section),
@@ -1182,6 +1214,7 @@ pub(super) fn show_explorer_sections(
             output.focused_section = Some(section);
         }
         if let Some(rect) = rendered.frame_rect {
+            focus_rects[index] = Some(rect);
             section_edges[visible_sections] = (
                 rect,
                 rendered.resize_active,
@@ -1220,6 +1253,17 @@ pub(super) fn show_explorer_sections(
                 .rect_stroke(rect, 0.0, stroke, StrokeKind::Inside);
         }
     }
+    let id = explorer_focus_rects_id(ui.ctx());
+    let frame = ui.ctx().cumulative_frame_nr();
+    ui.ctx().data_mut(|data| {
+        data.insert_temp(
+            id,
+            ExplorerFocusRects {
+                frame,
+                sections: focus_rects,
+            },
+        );
+    });
     output.searches = spec.searches;
     output
 }
@@ -1230,6 +1274,62 @@ fn explorer_section_divider(upper: Rect, lower: Rect) -> [Pos2; 2] {
         Pos2::new(upper.left().min(lower.left()), y),
         Pos2::new(upper.right().max(lower.right()), y),
     ]
+}
+
+#[cfg(test)]
+#[test]
+fn explorer_header_focus_preserves_collapse_and_tracks_actual_keyboard_owner() {
+    use egui_kittest::{Harness, kittest::Queryable as _};
+
+    #[derive(Default)]
+    struct State {
+        target: Option<ExplorerSection>,
+        request_outside: bool,
+        focused: Option<ExplorerSection>,
+    }
+
+    let mut harness = Harness::builder()
+        .with_size(Vec2::new(400.0, 600.0))
+        .build_ui_state(
+            |ui, state: &mut State| {
+                let closed = [false; ExplorerSection::ALL.len()];
+                show_explorer_sections(
+                    ui,
+                    ExplorerSectionsSpec {
+                        files_scroll_owner: egui::Id::new("focus-regression-workspace"),
+                        order: ExplorerOrder::default(),
+                        defaults: closed,
+                        heights: [50.0; ExplorerSection::ALL.len()],
+                        open: closed,
+                        git_visible: true,
+                        maximized: None,
+                        searches: None,
+                        search_focus: None,
+                        header_focus: state.target.take(),
+                        active_search: None,
+                    },
+                    |ui, section| {
+                        ui.label(format!("{} body", section.title()));
+                    },
+                );
+                let outside = ui.button("Outside Explorer");
+                if std::mem::take(&mut state.request_outside) {
+                    outside.request_focus();
+                }
+                state.focused = focused_rendered_section(ui.ctx());
+            },
+            State::default(),
+        );
+    harness.run();
+    harness.state_mut().target = Some(ExplorerSection::Tags);
+    harness.run();
+    assert!(harness.get_by_label("Labels").is_focused());
+    assert!(harness.query_by_label("Labels body").is_none());
+    assert_eq!(harness.state().focused, Some(ExplorerSection::Tags));
+    harness.state_mut().request_outside = true;
+    harness.run();
+    assert!(harness.get_by_label("Outside Explorer").is_focused());
+    assert_eq!(harness.state().focused, None);
 }
 
 #[cfg(test)]
@@ -1267,6 +1367,7 @@ fn collapsed_explorer_sections_have_no_resize_grip() {
                     maximized: false,
                     search: None,
                     focus_search: false,
+                    focus_header: false,
                     active_search: false,
                 },
                 |ui| {
@@ -1305,6 +1406,7 @@ fn quiet_explorer_header_actions_preserve_panel_geometry_and_collapse_state() {
                     maximized: false,
                     search: None,
                     focus_search: false,
+                    focus_header: false,
                     active_search: false,
                 },
                 |ui| {
@@ -1364,6 +1466,7 @@ fn explorer_search_initial_offset_does_not_reset_wheel_scrolling() {
                         maximized: false,
                         search: Some(&mut state.query),
                         focus_search: false,
+                        focus_header: false,
                         active_search: false,
                     },
                     |ui| {
@@ -1417,6 +1520,7 @@ pub(super) struct ExplorerSectionRenderSpec<'a> {
     pub(super) maximized: bool,
     pub(super) search: Option<&'a mut String>,
     pub(super) focus_search: bool,
+    pub(super) focus_header: bool,
     pub(super) active_search: bool,
 }
 
@@ -1504,6 +1608,7 @@ pub(super) fn explorer_section_resizable(
         spec.maximized || spec.default_open,
     );
     let mut output = ExplorerSectionRenderOutput::default();
+    let mut header_has_focus_target = false;
     let frame = theme::explorer_section_frame(ui.style()).show(ui, |ui| {
         ui.set_width(ui.available_width().max(0.0));
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -1519,6 +1624,10 @@ pub(super) fn explorer_section_resizable(
                 ],
                 egui::Button::new((RichText::new(spec.title), egui::Atom::grow())).frame(false),
             );
+            if spec.focus_header && response.interact_rect.is_positive() {
+                response.request_focus();
+                header_has_focus_target = true;
+            }
             title_clicked = response.clicked();
             #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
             if ui.is_rect_visible(response.rect) {
@@ -1669,6 +1778,9 @@ pub(super) fn explorer_section_resizable(
         state_id.with("focus"),
         Sense::focusable_noninteractive(),
     );
+    if spec.focus_header && !header_has_focus_target {
+        panel.request_focus();
+    }
     if hovered && ui.input(|input| input.pointer.primary_pressed()) {
         output.section_clicked = true;
         // Keep focus in a clicked search field or button; blank panel space

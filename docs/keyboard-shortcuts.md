@@ -113,7 +113,9 @@ shortcuts under **Shortcuts** and modal sequences under **Editor → Vim key bin
 | Jump to an indexed definition, references, a file, or hover help | `gd`, `gr`, `gf`, `K` |
 | Visit diagnostics or Git changes | `[d`, `]d`, `[c`, `]c` |
 | Comment, format, or fold | `gcc` or Visual `gc`, `gq`, `za`, `zM`, `zR` |
-| Page, position the current line, or move toward a pane | `Ctrl+F/B/D/U`, `zt zz zb`, `Ctrl+W h/j/k/l/w` |
+| Page or position the current line | `Ctrl+F/B/D/U`, `zt zz zb` |
+| Move focus left, down, up, or right | `Ctrl+W` then `h/j/k/l` or the arrow keys |
+| Cycle visible panels forward or backward | `Ctrl+W w`, `Ctrl+W W` |
 | Write, close a tab, or quit tiptoptyp | `:w`, `:q`, `:wq`, `:qa` |
 | Open a file, jump to a line, or compile | `:e path`, `:42`, `:make` |
 
@@ -122,6 +124,13 @@ with delimiters such as `(`, `{`, `[`, and quotes. For example, `ci{` changes
 the contents of a brace pair. The unnamed register follows you between tabs.
 Source searches use regular expressions and wrap. File and tab commands use
 tiptoptyp’s usual save and close flows.
+
+In Explorer, `Ctrl+W j/k` moves through section headers in your configured
+order. Enter toggles the focused section and Tab reaches its controls.
+In the bottom panel, `Ctrl+W h/l` moves between Problems, Terminal, and
+Activity. `Ctrl+W k` returns to the main area. In Terminal, `Ctrl+W .` sends
+a literal Control+W to the shell. Normal mappings that start with `<C-w>`
+also apply in the panels.
 
 Key mappings use a mode prefix and the replacement key sequence. For example,
 `{"insert:jk":"<Esc>","normal:H":"0","normal:L":"$"}`. Mappings are

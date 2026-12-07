@@ -3684,7 +3684,9 @@ impl EditorApp {
             }
             return;
         }
-        if self.handle_terminal_shortcuts(context, shortcut_viewport, &shortcuts, frame) {
+        if self.handle_vim_panel_shortcuts(context, shortcut_viewport)
+            || self.handle_terminal_shortcuts(context, shortcut_viewport, &shortcuts, frame)
+        {
             return;
         }
         // Cmd/Ctrl+Shift+A selects cells in the table workbench, not source or
@@ -10265,6 +10267,17 @@ impl EditorApp {
             self.show_asset_view(ui);
             return;
         }
+        let bounds = ui.available_rect_before_wrap();
+        self.show_document_preview(ui, frame, split_pane);
+        self.show_vim_preview_focus(ui, preview_controls::Target::Source, bounds);
+    }
+
+    fn show_document_preview(
+        &mut self,
+        ui: &mut egui::Ui,
+        frame: Option<&eframe::Frame>,
+        split_pane: bool,
+    ) {
         if self.pdfium_preview_requested() {
             self.hide_webview();
             if snapshot_scene_hides_preview_pages(self.snapshot_scene) {

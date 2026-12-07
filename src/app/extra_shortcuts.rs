@@ -362,8 +362,10 @@ mod tests {
         press(&mut harness, A::ExplorerSearch);
         assert!(harness.state().explorer.panel_visible());
         assert_eq!(
-            harness.state_mut().explorer.take_search_focus(),
-            Some(crate::explorer::ExplorerSection::Files)
+            harness.state_mut().explorer.take_focus_request(),
+            Some(crate::explorer::ExplorerFocusRequest::Search(
+                crate::explorer::ExplorerSection::Files
+            ))
         );
         press(&mut harness, A::KeyboardShortcuts);
         assert!(harness.state().shortcut_editor_visible);

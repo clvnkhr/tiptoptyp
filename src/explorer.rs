@@ -693,12 +693,18 @@ impl ExplorerPanelPhase {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ExplorerFocusRequest {
+    Header(ExplorerSection),
+    Search(ExplorerSection),
+}
+
 pub(crate) struct ExplorerPanelState {
     phase: ExplorerPanelPhase,
     width: Option<f32>,
     startup_pending: bool,
     queries: [String; ExplorerSection::ALL.len()],
-    focus_search: Option<ExplorerSection>,
+    focus_request: Option<ExplorerFocusRequest>,
     focused_section: Option<ExplorerSection>,
     active_search: Option<ExplorerSection>,
     reveal_git: bool,
@@ -713,7 +719,7 @@ impl Default for ExplorerPanelState {
             width: None,
             startup_pending: true,
             queries: std::array::from_fn(|_| String::new()),
-            focus_search: None,
+            focus_request: None,
             focused_section: None,
             active_search: None,
             reveal_git: true,
@@ -752,7 +758,7 @@ impl ExplorerPanelState {
         self.open();
         self.maximized = Some(section);
         self.focused_section = Some(section);
-        self.focus_search = None;
+        self.focus_request = None;
     }
 
     pub(crate) fn reveal_label_references(&mut self, key: &str) {
@@ -762,17 +768,25 @@ impl ExplorerPanelState {
         self.active_search = Some(section);
     }
 
+    pub(crate) fn focus_section(&mut self, section: ExplorerSection) {
+        self.open();
+        if self.maximized.is_some_and(|current| current != section) {
+            self.maximized = None;
+        }
+        self.focus_request = Some(ExplorerFocusRequest::Header(section));
+    }
+
     pub(crate) fn focus_search(&mut self) {
         self.focus_section_search(ExplorerSection::Files);
     }
     pub(crate) fn focus_section_search(&mut self, section: ExplorerSection) {
         if section.searchable() {
-            self.focus_search = Some(section);
+            self.focus_request = Some(ExplorerFocusRequest::Search(section));
             self.active_search = Some(section);
         }
     }
-    pub(crate) fn take_search_focus(&mut self) -> Option<ExplorerSection> {
-        std::mem::take(&mut self.focus_search)
+    pub(crate) fn take_focus_request(&mut self) -> Option<ExplorerFocusRequest> {
+        self.focus_request.take()
     }
     pub(crate) fn focused_section(&self) -> Option<ExplorerSection> {
         self.focused_section
@@ -834,7 +848,7 @@ impl ExplorerPanelState {
     }
     pub(crate) fn clear_keyboard_focus(&mut self) {
         self.focused_section = None;
-        self.focus_search = None;
+        self.focus_request = None;
     }
     pub(crate) fn hide(&mut self) {
         self.phase = ExplorerPanelPhase::Closed;
@@ -909,15 +923,41 @@ mod panel_tests {
         let mut first = ExplorerPanelState::default();
         let mut second = ExplorerPanelState::default();
         first.focus_search();
-        assert_eq!(first.take_search_focus(), Some(ExplorerSection::Files));
-        assert_eq!(first.take_search_focus(), None);
-        assert_eq!(second.take_search_focus(), None);
+        assert_eq!(
+            first.take_focus_request(),
+            Some(ExplorerFocusRequest::Search(ExplorerSection::Files))
+        );
+        assert_eq!(first.take_focus_request(), None);
+        assert_eq!(second.take_focus_request(), None);
         assert!(first.take_git_reveal());
         assert!(!first.take_git_reveal());
         assert!(second.take_git_reveal());
         first.set_git_reveal(true);
         first.set_git_reveal(false);
         assert!(!first.take_git_reveal());
+    }
+
+    #[test]
+    fn focusing_a_section_retains_its_maximization_but_restores_the_stack_for_another() {
+        let mut panel = ExplorerPanelState::default();
+        panel.hide();
+        panel.toggle_section_maximized(ExplorerSection::Files);
+        panel.focus_section(ExplorerSection::Files);
+        assert!(panel.panel_visible());
+        assert_eq!(panel.maximized_section(true), Some(ExplorerSection::Files));
+        assert_eq!(
+            panel.take_focus_request(),
+            Some(ExplorerFocusRequest::Header(ExplorerSection::Files)),
+        );
+        assert_eq!(panel.take_focus_request(), None);
+
+        panel.focus_section_search(ExplorerSection::Files);
+        panel.focus_section(ExplorerSection::Tags);
+        assert_eq!(panel.maximized_section(true), None);
+        assert_eq!(
+            panel.take_focus_request(),
+            Some(ExplorerFocusRequest::Header(ExplorerSection::Tags)),
+        );
     }
 
     #[test]
@@ -932,9 +972,12 @@ mod panel_tests {
         assert_eq!(panel.query(ExplorerSection::Contents), "");
         panel.set_focused_section(Some(ExplorerSection::Tags));
         panel.focus_section_search(panel.focused_section().unwrap());
-        assert_eq!(panel.take_search_focus(), Some(ExplorerSection::Tags));
+        assert_eq!(
+            panel.take_focus_request(),
+            Some(ExplorerFocusRequest::Search(ExplorerSection::Tags))
+        );
         panel.focus_section_search(ExplorerSection::Git);
-        assert_eq!(panel.take_search_focus(), None);
+        assert_eq!(panel.take_focus_request(), None);
         panel.update_section_focus(Some(ExplorerSection::Files), true, false);
         assert_eq!(
             panel.focused_section(),
@@ -961,12 +1004,12 @@ mod panel_tests {
             }
             assert!(!panel.panel_visible());
             assert!(panel.focused_section().is_none());
-            assert!(panel.take_search_focus().is_none());
+            assert!(panel.take_focus_request().is_none());
             assert_eq!(panel.query(ExplorerSection::Tags), "lemma");
             assert_eq!(panel.active_search(), Some(ExplorerSection::Tags));
             panel.open();
             assert!(panel.focused_section().is_none());
-            assert!(panel.take_search_focus().is_none());
+            assert!(panel.take_focus_request().is_none());
             assert_eq!(panel.query(ExplorerSection::Tags), "lemma");
         }
     }

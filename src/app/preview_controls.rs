@@ -102,6 +102,14 @@ pub(super) enum Target {
     Asset(DocumentKey),
 }
 
+fn vim_preview_focus_id(context: &egui::Context, target: Target) -> egui::Id {
+    let id = viewport_scoped_id(context, "vim-preview-canvas");
+    match target {
+        Target::Source => id.with("source"),
+        Target::Asset(key) => id.with(("asset", key.epoch, key.revision)),
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Controls {
     pub target: Target,
@@ -457,8 +465,11 @@ impl EditorApp {
     }
 
     fn main_asset_preview_visible(&self) -> bool {
-        self.pdfium_asset_requested()
-            && !self.preview_asset_popped_out()
+        self.pdfium_asset_requested() && self.main_asset_view_visible()
+    }
+
+    fn main_asset_view_visible(&self) -> bool {
+        !self.preview_asset_popped_out()
             && !self.bottom_panel.is_maximized()
             && matches!(
                 workspace_view::content_view(
@@ -494,6 +505,92 @@ impl EditorApp {
                 Target::Source => self.main_preview_controls_target() == Some(Target::Source),
                 Target::Asset(_) => self.main_asset_preview_visible(),
             }
+    }
+
+    pub(super) fn vim_asset_preview_target(&self) -> Option<Target> {
+        self.main_asset_view_visible()
+            .then(|| Target::Asset(self.document().key()))
+    }
+
+    fn vim_preview_visible(&self, target: Target) -> bool {
+        match target {
+            Target::Source => self.main_preview_controls_target() == Some(Target::Source),
+            Target::Asset(_) => self.vim_asset_preview_target() == Some(target),
+        }
+    }
+
+    pub(super) fn focus_vim_preview(&mut self, context: &egui::Context, target: Target) -> bool {
+        if !self.settings.vim_mode || !self.vim_preview_visible(target) {
+            return false;
+        }
+        self.explorer.clear_keyboard_focus();
+        self.editor_completion = None;
+        self.preview_controls.web.focused = false;
+        // Keep the keyboard in the parent while the visual preview remains on
+        // screen. Otherwise WKWebView would own the next pane command.
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        if let Some(webview) = &self.webview {
+            let _ = webview.focus_parent();
+        }
+        crate::window_host::focus(
+            context,
+            context.viewport_id(),
+            crate::window_host::FocusCause::UserAction,
+        );
+        let id = vim_preview_focus_id(context, target);
+        context.memory_mut(|memory| memory.request_focus(id));
+        context.request_repaint();
+        true
+    }
+
+    pub(super) fn focused_vim_preview(&self, context: &egui::Context) -> Option<Target> {
+        if !self.settings.vim_mode
+            || !context.input(|input| input.focused)
+            || focused_input_viewport(context) != context.viewport_id()
+        {
+            return None;
+        }
+        let focused = context.memory(|memory| memory.focused())?;
+        [Some(Target::Source), self.vim_asset_preview_target()]
+            .into_iter()
+            .flatten()
+            .find(|&target| {
+                self.vim_preview_visible(target) && vim_preview_focus_id(context, target) == focused
+            })
+    }
+
+    pub(super) fn show_vim_preview_focus(&self, ui: &mut egui::Ui, target: Target, bounds: Rect) {
+        if !self.settings.vim_mode || !self.vim_preview_visible(target) {
+            return;
+        }
+        let rect = bounds.intersect(ui.clip_rect());
+        if !rect.is_positive() {
+            return;
+        }
+        let response = ui.interact(
+            rect,
+            vim_preview_focus_id(ui.ctx(), target),
+            Sense::focusable_noninteractive(),
+        );
+        let label = match target {
+            Target::Source => "Document preview canvas",
+            Target::Asset(_) => "File preview canvas",
+        };
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, label));
+        #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+        crate::desktop_test::observe(
+            match target {
+                Target::Source => "preview.vim_focus.source",
+                Target::Asset(_) => "preview.vim_focus.asset",
+            },
+            &response,
+        );
+        if let Some(stroke) =
+            theme::panel_interaction_stroke(ui.visuals(), false, response.has_focus())
+        {
+            ui.painter()
+                .rect_stroke(rect, 0.0, stroke, egui::StrokeKind::Inside);
+        }
     }
 
     fn refresh_preview_controls_target(&mut self) -> bool {
@@ -532,6 +629,12 @@ impl EditorApp {
         }
         if focused != owner {
             return None;
+        }
+        if let Some(target) = self
+            .focused_vim_preview(context)
+            .filter(|&target| self.valid_preview_target(target))
+        {
+            return Some(target);
         }
         if self.main_asset_preview_visible() && self.pdfium_asset.has_focus(context) {
             return Some(Target::Asset(self.document().key()));
@@ -1078,6 +1181,66 @@ mod tests {
             app.preview_controls.web.zoom = 2.0;
         }
         app
+    }
+
+    #[test]
+    fn vim_preview_canvas_takes_focus_without_opening_controls() {
+        let directory = tempfile::tempdir().unwrap();
+        let context = egui::Context::default();
+        let mut app =
+            pinned_source_with_asset(&context, directory.path(), PreviewPreference::Pdfium);
+        app.view_mode = ViewMode::Split;
+        assert!(!app.focus_vim_preview(&context, Target::Source));
+
+        let show = |app: &EditorApp| {
+            context
+                .run_ui(egui::RawInput::default(), |ui| {
+                    let bounds = ui.available_rect_before_wrap();
+                    if let Some(asset) = app.vim_asset_preview_target() {
+                        let left = Rect::from_min_max(
+                            bounds.min,
+                            egui::pos2(bounds.center().x, bounds.bottom()),
+                        );
+                        app.show_vim_preview_focus(ui, asset, left);
+                    }
+                    let right =
+                        Rect::from_min_max(egui::pos2(bounds.center().x, bounds.top()), bounds.max);
+                    app.show_vim_preview_focus(ui, Target::Source, right);
+                })
+                .drop_without_applying_deltas();
+        };
+        app.settings.vim_mode = true;
+        show(&app);
+        let pdf = app.vim_asset_preview_target().unwrap();
+        for target in [Target::Source, pdf] {
+            assert!(app.focus_vim_preview(&context, target));
+            show(&app);
+            assert_eq!(app.focused_preview_target(&context), Some(target));
+            assert!(!app.preview_controls.open);
+            assert!(!app.preview_controls.focus_find);
+        }
+
+        app.view_mode = ViewMode::Preview;
+        assert!(!app.focus_vim_preview(&context, pdf));
+        assert_eq!(app.focused_vim_preview(&context), None);
+
+        app.view_mode = ViewMode::Split;
+        app.document_mut().replace_loaded_unprojected(
+            String::new(),
+            directory.path().join("image.png"),
+            DocumentKind::Image,
+            None,
+        );
+        show(&app);
+        let image = app.vim_asset_preview_target().unwrap();
+        assert!(app.focus_vim_preview(&context, image));
+        show(&app);
+        assert_eq!(app.focused_vim_preview(&context), Some(image));
+        assert_eq!(app.focused_preview_target(&context), None);
+        assert!(!app.route_preview_zoom(&context, PreviewZoomAction::In));
+
+        app.settings.vim_mode = false;
+        assert_eq!(app.focused_vim_preview(&context), None);
     }
 
     #[cfg(any(target_os = "macos", target_os = "windows"))]

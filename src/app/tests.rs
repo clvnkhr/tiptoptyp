@@ -5653,6 +5653,7 @@ fn explorer_section_search_sticks_and_does_not_filter_other_sections() {
                         maximized: None,
                         searches: Some(state.queries.clone()),
                         search_focus: state.focus.take(),
+                        header_focus: None,
                         active_search: state.active,
                     },
                     |ui, section| {
@@ -5704,6 +5705,7 @@ fn each_searchable_explorer_section_owns_its_find_field() {
                         maximized: Some(section),
                         searches: Some(std::array::from_fn(|_| String::new())),
                         search_focus: section.searchable().then_some(section),
+                        header_focus: None,
                         active_search: None,
                     },
                     |ui, _| {
@@ -5731,8 +5733,10 @@ fn find_command_targets_the_selected_explorer_section() {
         .set_focused_section(Some(ExplorerSection::Tags));
     app.execute_app_command(AppCommand::Find, &context, None);
     assert_eq!(
-        app.explorer.take_search_focus(),
-        Some(ExplorerSection::Tags)
+        app.explorer.take_focus_request(),
+        Some(crate::explorer::ExplorerFocusRequest::Search(
+            ExplorerSection::Tags
+        ))
     );
     assert!(!app.find_bar.visible);
     app.explorer.set_focused_section(None);
@@ -5750,7 +5754,7 @@ fn find_ignores_stale_focus_in_a_hidden_explorer() {
         .set_focused_section(Some(ExplorerSection::Tags));
     app.execute_app_command(AppCommand::Find, &context, None);
     assert!(app.find_bar.visible);
-    assert!(app.explorer.take_search_focus().is_none());
+    assert!(app.explorer.take_focus_request().is_none());
 }
 
 #[test]
@@ -5993,6 +5997,7 @@ fn reordered_explorer_keeps_body_identity_and_collapsed_state() {
                         maximized: None,
                         searches: None,
                         search_focus: None,
+                        header_focus: None,
                         active_search: None,
                     },
                     |ui, section| {
@@ -6061,6 +6066,7 @@ fn explorer_maximize_hides_siblings_and_restores_collapsed_states_and_sizes() {
                         maximized: state.panel.maximized_section(true),
                         searches: None,
                         search_focus: None,
+                        header_focus: None,
                         active_search: None,
                     },
                     |ui, section| {
@@ -12299,7 +12305,7 @@ fn focusing_source_retires_explorer_search_routing() {
         app.execute_app_command(AppCommand::Code, &context, None);
         assert!(app.explorer.panel_visible());
         assert!(app.explorer.focused_section().is_none());
-        assert!(app.explorer.take_search_focus().is_none());
+        assert!(app.explorer.take_focus_request().is_none());
         assert_eq!(app.explorer.query(ExplorerSection::Tags), "lemma");
         assert_eq!(app.explorer.active_search(), Some(ExplorerSection::Tags));
         let editor = source_editor_id(&context);

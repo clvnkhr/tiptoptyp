@@ -1,11 +1,12 @@
 //! Source-editor integration for the Vim key interpreter.
+mod panels;
 #[cfg(test)]
 mod tests;
 
 use super::*;
 use std::collections::VecDeque;
 use tiptoptyp_core::document::{EditorHistoryInput, EditorStroke};
-use vim::{Action, Key, Mode, Outcome, Pane, Prompt, ScrollPosition};
+use vim::{Action, Key, Mode, Outcome, Prompt, ScrollPosition};
 
 #[derive(Default)]
 pub(super) struct Editor {
@@ -16,6 +17,7 @@ pub(super) struct Editor {
     search: Option<Search>,
     reveal: Option<Reveal>,
     visual_selection: Option<SelectionOwner>,
+    panel_prefix: Option<panels::PanelPrefix>,
 }
 
 #[derive(Clone, Copy)]
@@ -287,6 +289,12 @@ impl EditorApp {
                     replacement,
                     cursor: after,
                 } => self.apply_vim_edit(context, cursor, range, &replacement, after),
+                Outcome::Action(Action::Pane(direction)) => {
+                    if self.move_vim_panel(context, panels::Panel::Source, direction) {
+                        events.clear();
+                        break;
+                    }
+                }
                 Outcome::Action(action) => self.execute_vim_action(context, frame, action),
             }
 
@@ -317,53 +325,16 @@ impl EditorApp {
     }
 
     fn vim_event_key(&self, event: &egui::Event) -> Option<Key> {
-        use egui::Key as GuiKey;
-        let egui::Event::Key {
-            key,
-            modifiers,
-            pressed: true,
-            ..
-        } = *event
-        else {
-            return None;
-        };
-        if modifiers.mac_cmd || modifiers.alt {
-            return None;
-        }
-        if modifiers.ctrl {
-            let character = match key {
-                GuiKey::OpenBracket => '[',
-                _ => {
-                    let mut characters = key.name().chars();
-                    let character = characters.next()?;
-                    if characters.next().is_some() || !character.is_ascii_alphabetic() {
-                        return None;
-                    }
-                    character.to_ascii_lowercase()
-                }
-            };
-            return self
+        let key = event_key(event)?;
+        if let Key::Ctrl(character) = key
+            && !self
                 .vim_editor
                 .state
                 .handles_ctrl(character, &self.settings.vim_key_bindings)
-                .then_some(Key::Ctrl(character));
-        }
-        if modifiers.command {
+        {
             return None;
         }
-        Some(match key {
-            GuiKey::Escape => Key::Escape,
-            GuiKey::Enter => Key::Enter,
-            GuiKey::Tab => Key::Tab,
-            GuiKey::Backspace => Key::Backspace,
-            GuiKey::ArrowLeft => Key::Left,
-            GuiKey::ArrowRight => Key::Right,
-            GuiKey::ArrowUp => Key::Up,
-            GuiKey::ArrowDown => Key::Down,
-            GuiKey::Home => Key::Home,
-            GuiKey::End => Key::End,
-            _ => return None,
-        })
+        Some(key)
     }
 
     fn vim_widget_cursor(&self, context: &egui::Context) -> CCursorRange {
@@ -494,7 +465,7 @@ impl EditorApp {
                 }
             }
             Action::FileUnderCaret => self.vim_open_path(context),
-            Action::Pane(pane) => self.vim_pane(context, pane),
+            Action::Pane(_) => unreachable!("Pane commands transfer input ownership"),
             Action::ScrollTo(position) => {
                 let at = self.source_cursor_index(context).unwrap_or(0);
                 let align = match position {
@@ -615,30 +586,6 @@ impl EditorApp {
             });
             self.vim_find(context, false);
         }
-    }
-
-    fn vim_pane(&mut self, context: &egui::Context, pane: Pane) {
-        match pane {
-            Pane::Left => {
-                self.explorer.open();
-                self.explorer.focus_search();
-            }
-            Pane::Down => {
-                let tab = self.bottom_panel.selected().unwrap_or(PanelTab::Problems);
-                self.reveal_bottom_panel_tab(tab, context);
-            }
-            Pane::Up => self.focus_source_editor(context),
-            Pane::Right | Pane::Next => {
-                if let Some(target) = self.main_preview_controls_target() {
-                    self.reveal_preview_controls(target, context);
-                    self.preview_controls.focus_find = true;
-                } else {
-                    self.explorer.open();
-                    self.explorer.focus_search();
-                }
-            }
-        }
-        context.request_repaint();
     }
 
     fn vim_page(&mut self, context: &egui::Context, backward: bool, half: bool, count: usize) {
@@ -1013,4 +960,50 @@ fn word_at_byte(source: &str, at: usize) -> Option<&str> {
             .find(|character| !part(character))
             .unwrap_or(source.len() - at);
     (start < end).then(|| &source[start..end])
+}
+
+fn event_key(event: &egui::Event) -> Option<Key> {
+    use egui::Key as GuiKey;
+    let egui::Event::Key {
+        key,
+        modifiers,
+        pressed: true,
+        ..
+    } = *event
+    else {
+        return None;
+    };
+    if modifiers.mac_cmd || modifiers.alt || (modifiers.ctrl && modifiers.shift) {
+        return None;
+    }
+    if modifiers.ctrl {
+        let character = match key {
+            GuiKey::OpenBracket => '[',
+            _ => {
+                let mut characters = key.name().chars();
+                let character = characters.next()?;
+                if characters.next().is_some() || !character.is_ascii_alphabetic() {
+                    return None;
+                }
+                character.to_ascii_lowercase()
+            }
+        };
+        return Some(Key::Ctrl(character));
+    }
+    if modifiers.command {
+        return None;
+    }
+    Some(match key {
+        GuiKey::Escape => Key::Escape,
+        GuiKey::Enter => Key::Enter,
+        GuiKey::Tab => Key::Tab,
+        GuiKey::Backspace => Key::Backspace,
+        GuiKey::ArrowLeft => Key::Left,
+        GuiKey::ArrowRight => Key::Right,
+        GuiKey::ArrowUp => Key::Up,
+        GuiKey::ArrowDown => Key::Down,
+        GuiKey::Home => Key::Home,
+        GuiKey::End => Key::End,
+        _ => return None,
+    })
 }

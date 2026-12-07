@@ -160,6 +160,59 @@ pub(super) enum Pane {
     Up,
     Right,
     Next,
+    Previous,
+}
+
+impl Pane {
+    fn from_key(key: Key) -> Option<Self> {
+        Some(match key {
+            Key::Char('h') | Key::Ctrl('h') | Key::Left => Self::Left,
+            Key::Char('j') | Key::Ctrl('j') | Key::Down => Self::Down,
+            Key::Char('k') | Key::Ctrl('k') | Key::Up => Self::Up,
+            Key::Char('l') | Key::Ctrl('l') | Key::Right => Self::Right,
+            Key::Char('w') | Key::Ctrl('w') => Self::Next,
+            Key::Char('W') => Self::Previous,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub(super) enum PanelKey {
+    Pending,
+    Move(Pane),
+    Ignore,
+    Pass,
+}
+
+/// Apply the same nonrecursive Normal bindings as the editor to a window
+/// chord. Other Normal commands must never run in panel input fields.
+pub(super) fn panel_key(sequence: &[Key], bindings: &VimBindings) -> PanelKey {
+    let mut partial = false;
+    for (name, destination) in bindings {
+        let Some(keys) = name
+            .strip_prefix("normal:")
+            .and_then(|keys| parse_keys(keys).ok())
+        else {
+            continue;
+        };
+        if keys == sequence {
+            return match parse_keys(destination).as_deref() {
+                Ok([Key::Ctrl('w'), key]) => {
+                    Pane::from_key(*key).map_or(PanelKey::Ignore, PanelKey::Move)
+                }
+                _ => PanelKey::Ignore,
+            };
+        }
+        partial |= keys.starts_with(sequence);
+    }
+    if partial || sequence == [Key::Ctrl('w')] {
+        PanelKey::Pending
+    } else if let [Key::Ctrl('w'), key] = sequence {
+        Pane::from_key(*key).map_or(PanelKey::Pass, PanelKey::Move)
+    } else {
+        PanelKey::Pass
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -581,6 +634,8 @@ impl State {
         matches!(key, '[' | 'c')
             || (self.scope() != Scope::Insert
                 && matches!(key, 'r' | 'w' | 'f' | 'b' | 'd' | 'u' | 'a' | 'x'))
+            || matches!(self.pending.prefix, Some(Prefix::Window))
+                && Pane::from_key(Key::Ctrl(key)).is_some()
             || self.scope() == Scope::Insert && !self.mapping.is_empty()
             || bindings.keys().any(|binding| {
                 binding.split_once(':').is_some_and(|(scope, sequence)| {
@@ -1080,22 +1135,11 @@ impl State {
                 },
                 count,
             ),
-            (Prefix::Window, Key::Char('h') | Key::Left) => {
-                Outcome::Action(Action::Pane(Pane::Left))
-            }
-            (Prefix::Window, Key::Char('j') | Key::Down) => {
-                Outcome::Action(Action::Pane(Pane::Down))
-            }
-            (Prefix::Window, Key::Char('k') | Key::Up) => Outcome::Action(Action::Pane(Pane::Up)),
-            (Prefix::Window, Key::Char('l') | Key::Right) => {
-                Outcome::Action(Action::Pane(Pane::Right))
-            }
-            (Prefix::Window, Key::Char('w') | Key::Ctrl('w')) => {
-                Outcome::Action(Action::Pane(Pane::Next))
-            }
             (Prefix::Window, Key::Char('q' | 'c')) | (Prefix::Z, Key::Char('Q')) => {
                 Outcome::Action(Action::Close)
             }
+            (Prefix::Window, key) => Pane::from_key(key)
+                .map_or(Outcome::Handled, |pane| Outcome::Action(Action::Pane(pane))),
             (Prefix::Z, Key::Char('Z')) => Outcome::Action(Action::SaveAndClose),
             (Prefix::Scroll, Key::Char('z' | '.')) => {
                 Outcome::Action(Action::ScrollTo(ScrollPosition::Center))

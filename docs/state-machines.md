@@ -762,3 +762,10 @@ Modal writes use the normal document transaction and undo history.
 The command line holds keyboard focus only while it is open. Escape closes
 it, and Return dispatches within the active document. There is no recurring
 timer. An unfinished remap schedules one expiration repaint.
+
+The workbench accepts a separate window chord while an Explorer section,
+preview canvas, or bottom tab owns the keyboard. Its prefix belongs to that
+panel and focused widget and expires on the next input after three seconds.
+Moving focus retires source commands still queued for the old owner.
+Explorer header and search focus are competing one-shot requests. Preview
+focus belongs to the visible source or the selected asset document.

@@ -171,6 +171,16 @@ impl EditorApp {
     }
 
     pub(super) fn show_asset_view(&mut self, ui: &mut egui::Ui) {
+        let bounds = ui.available_rect_before_wrap();
+        self.show_asset_content(ui);
+        self.show_vim_preview_focus(
+            ui,
+            preview_controls::Target::Asset(self.document().key()),
+            bounds,
+        );
+    }
+
+    fn show_asset_content(&mut self, ui: &mut egui::Ui) {
         if self.pdfium_asset_requested() {
             self.show_pdfium_view(ui, true);
             return;
