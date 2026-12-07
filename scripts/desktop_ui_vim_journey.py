@@ -105,6 +105,7 @@ class VimModeJourney:
         self.focus_vim_source()
         self.vim_state("Enabling Vim starts the focused source in Normal mode", "normal", start)
         self.wait_target("status.vim_mode")
+        normal_badge_width = self.snapshot()["targets"]["status.vim_mode"]["width"]
         if self.capture_review:
             self.capture_viewport("main")
 
@@ -141,6 +142,9 @@ class VimModeJourney:
         self.vim_keys("gg0i")
         self.vim_state("i enters Insert mode without inserting its command letter", "insert", start, [0, 0])
         self.wait_target("status.vim_mode")
+        insert_badge_width = self.snapshot()["targets"]["status.vim_mode"]["width"]
+        if abs(normal_badge_width - insert_badge_width) > 0.1:
+            raise AssertionError("The Vim mode badge changes width between Normal and Insert")
         if self.capture_review:
             self.capture_viewport("main")
         self.native("text", "λ🙂 ")

@@ -697,28 +697,7 @@ impl EditorApp {
         let Some(mode) = self.vim_source_mode() else {
             return;
         };
-        let palette = theme::palette(ui.ctx());
-        let color = match mode {
-            Mode::Normal => palette.info,
-            Mode::Insert => palette.success,
-            Mode::Visual => palette.accent,
-            Mode::VisualLine => palette.warning,
-            Mode::Replace => palette.error,
-        };
-        let label = mode.label();
-        let _response = egui::Frame::new()
-            .inner_margin(egui::Margin::symmetric(5, 0))
-            .corner_radius(3)
-            .fill(color.gamma_multiply(0.17))
-            .show(ui, |ui| {
-                ui.label(
-                    RichText::new(label)
-                        .strong()
-                        .size(theme::TYPE.supporting)
-                        .color(color),
-                )
-            })
-            .inner;
+        let _response = vim_mode_badge(ui, mode);
         #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
         crate::desktop_test::observe("status.vim_mode", &_response);
     }
@@ -960,6 +939,49 @@ fn word_at_byte(source: &str, at: usize) -> Option<&str> {
             .find(|character| !part(character))
             .unwrap_or(source.len() - at);
     (start < end).then(|| &source[start..end])
+}
+
+fn vim_mode_badge(ui: &mut egui::Ui, mode: Mode) -> egui::Response {
+    let palette = theme::palette(ui.ctx());
+    let color = match mode {
+        Mode::Normal => palette.info,
+        Mode::Insert => palette.success,
+        Mode::Visual => palette.accent,
+        Mode::VisualLine => palette.warning,
+        Mode::Replace => palette.error,
+    };
+    let label = |mode: Mode| {
+        RichText::new(mode.label())
+            .strong()
+            .size(theme::TYPE.supporting)
+    };
+    let size = Mode::ALL
+        .into_iter()
+        .map(|mode| {
+            egui::WidgetText::from(label(mode))
+                .into_galley(
+                    ui,
+                    Some(egui::TextWrapMode::Extend),
+                    f32::INFINITY,
+                    egui::FontSelection::Default,
+                )
+                .size()
+        })
+        .fold(Vec2::ZERO, Vec2::max);
+    egui::Frame::new()
+        .inner_margin(egui::Margin::symmetric(5, 0))
+        .corner_radius(3)
+        .fill(color.gamma_multiply(0.17))
+        .show(ui, |ui| {
+            ui.set_min_width(size.x);
+            ui.add_sized(
+                size,
+                egui::Label::new(label(mode).color(color))
+                    .extend()
+                    .halign(Align::Center),
+            );
+        })
+        .response
 }
 
 fn event_key(event: &egui::Event) -> Option<Key> {

@@ -62,3 +62,30 @@ fn vim_editor_applies_insert_escape_and_delete_in_input_order() {
     frame(&mut app, vec![egui::Event::Text("u".into())]);
     assert_eq!(app.document().source(), "βeta");
 }
+
+#[test]
+fn vim_mode_badge_reserves_the_same_status_lane_for_every_mode() {
+    let context = egui::Context::default();
+    for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+        let mut normal = None;
+        for mode in Mode::ALL {
+            context
+                .run_ui(egui::RawInput::default(), |ui| {
+                    ui.style_mut().override_font_id =
+                        Some(egui::FontId::new(theme::TYPE.supporting, family.clone()));
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        let response = vim_mode_badge(ui, mode);
+                        let width = response.rect.width();
+                        let next = ui.cursor().min.x;
+                        assert!(width > 10.0);
+                        assert_eq!(
+                            (width, next),
+                            *normal.get_or_insert((width, next)),
+                            "{mode:?}"
+                        );
+                    });
+                })
+                .drop_without_applying_deltas();
+        }
+    }
+}

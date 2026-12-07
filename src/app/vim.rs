@@ -136,6 +136,14 @@ pub(super) enum Mode {
 }
 
 impl Mode {
+    pub(super) const ALL: [Self; 5] = [
+        Self::Normal,
+        Self::Insert,
+        Self::Replace,
+        Self::Visual,
+        Self::VisualLine,
+    ];
+
     pub(super) fn label(self) -> &'static str {
         match self {
             Self::Normal => "NORMAL",
