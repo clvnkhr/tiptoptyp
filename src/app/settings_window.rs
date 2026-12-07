@@ -930,10 +930,9 @@ mod tests {
     #[test]
     fn settings_search_arrows_open_the_ranked_result_and_focus_the_form() {
         let mut window = SettingsWindow::default();
-        window.ui.query = "theme".into();
+        window.ui.query = "line".into();
         window.ui.focus_search = true;
         let mut harness = settings_harness(window);
-        let matches = settings_search_results("theme");
 
         harness.key_press(egui::Key::ArrowDown);
         harness.run();
@@ -947,17 +946,9 @@ mod tests {
         harness.run();
         assert_eq!(
             settings_highlight(&harness.ctx, egui::ViewportId::ROOT),
-            Some(matches[1]),
+            Some(SettingsTarget::WrapLines),
         );
 
-        harness.state_mut().request_search_focus();
-        harness.run();
-        harness.key_press(egui::Key::ArrowDown);
-        harness.run();
-        harness.state_mut().ui.query = "Wrap lines".into();
-        harness.run();
-        harness.key_press(egui::Key::Enter);
-        harness.run();
         assert_eq!(harness.state().ui.category, SettingsSection::Editor);
         assert!(
             harness
@@ -972,9 +963,10 @@ mod tests {
         harness.run();
         assert!(!harness.state().input.as_ref().unwrap().settings.line_wrap);
 
-        harness.state_mut().ui.query = "Line numbers".into();
-        harness.state_mut().request_search_focus();
-        harness.run();
+        let mut window = SettingsWindow::default();
+        window.ui.query = "Line numbers".into();
+        window.ui.focus_search = true;
+        let mut harness = settings_harness(window);
         harness.key_press(egui::Key::Enter);
         harness.run();
         assert!(

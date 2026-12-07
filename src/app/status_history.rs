@@ -262,6 +262,28 @@ mod tests {
         )
     }
 
+    // Inspect clipboard output from the key-down frame before advancing to release.
+    fn press_for_clipboard(
+        harness: &mut Harness<'_, History>,
+        modifiers: Modifiers,
+        key: Key,
+        expected: &str,
+    ) -> bool {
+        let event = |pressed| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        };
+        harness.event(event(true));
+        harness.step();
+        let copied = copied(harness, expected);
+        harness.event(event(false));
+        harness.step();
+        copied
+    }
+
     #[test]
     fn status_history_keyboard_navigation_copies_the_full_selected_message() {
         let full_message = "A long error message that wraps inside the detail pane. ".repeat(30);
@@ -305,9 +327,12 @@ mod tests {
         harness.key_press(Key::PageDown);
         harness.run();
         assert!(harness.state().detail_scroll > 0.0);
-        harness.key_press(Key::Enter);
-        harness.step();
-        assert!(copied(&harness, &full_message));
+        assert!(press_for_clipboard(
+            &mut harness,
+            Modifiers::NONE,
+            Key::Enter,
+            &full_message,
+        ));
     }
 
     #[test]
@@ -333,13 +358,19 @@ mod tests {
         let mut harness = harness(&entries, shortcuts);
         harness.run();
 
-        harness.key_press(Key::Enter);
-        harness.step();
-        assert!(!copied(&harness, "Git status"));
+        assert!(!press_for_clipboard(
+            &mut harness,
+            Modifiers::NONE,
+            Key::Enter,
+            "Git status",
+        ));
         for chord in [accept, copy] {
-            harness.key_press_modifiers(chord.modifiers, chord.logical_key);
-            harness.step();
-            assert!(copied(&harness, "Git status"));
+            assert!(press_for_clipboard(
+                &mut harness,
+                chord.modifiers,
+                chord.logical_key,
+                "Git status",
+            ));
         }
     }
 }
