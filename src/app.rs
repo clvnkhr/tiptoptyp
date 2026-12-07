@@ -948,7 +948,7 @@ enum AppPopup {
     TexQuickFix {
         anchor: Pos2,
         panel: tex_quick_fix::Panel,
-        model: tex_quick_fix::Model,
+        model: Box<tex_quick_fix::Model>,
     },
     #[cfg(any(target_os = "macos", target_os = "windows", test))]
     PreviewSource {
@@ -4872,7 +4872,7 @@ impl EditorApp {
         self.find_bar.request_focus();
         if let Some(matched) = self.find_bar.search.selected() {
             self.pending_editor_selection =
-                Some(EditorSelection::Search(matched.char_range.clone()));
+                Some(EditorSelection::PreserveFocus(matched.char_range.clone()));
         }
         if !self.view_mode.shows_code() {
             self.view_mode = ViewMode::Split;

@@ -128,7 +128,7 @@ pub(super) struct Proposal {
     workspace: PathBuf,
 }
 
-pub(super) struct Scanning {
+pub(in crate::app) struct Scanning {
     pub(super) draft: Draft,
     cancel: Arc<AtomicBool>,
     job: LatestJob<Proposal>,
@@ -481,7 +481,7 @@ impl Proposal {
     }
 }
 
-pub(super) struct Review {
+pub(in crate::app) struct Review {
     pub(super) target: Target,
     pub(super) proposal: Proposal,
     selected: usize,

@@ -848,8 +848,11 @@ impl EditorApp {
         };
         self.document_mut()
             .edit(target.cursor, |source| source.replace_range(bytes, &text));
-        self.pending_editor_selection =
-            Some(EditorSelection::Focus(start..start + text.chars().count()));
+        // The completed review still owns the keyboard. Closing it returns
+        // native focus to the source, with the new citation selected.
+        self.pending_editor_selection = Some(EditorSelection::PreserveFocus(
+            start..start + text.chars().count(),
+        ));
         self.find_bar.search.clear();
         self.mark_edited();
         Ok(())
@@ -2200,6 +2203,11 @@ mod tests {
         };
         app.insert_imported_citation(&target, "Tao2026").unwrap();
         assert_eq!(app.document().source(), "See \\cite{Tao2026}.");
+        assert_eq!(
+            app.pending_editor_selection,
+            Some(EditorSelection::PreserveFocus(4..18)),
+            "insertion must leave keyboard focus in the citation review"
+        );
         assert!(app.insert_imported_citation(&target, "other").is_err());
         app.execute_app_command(AppCommand::Undo, &context, None);
         assert_eq!(app.document().source(), "See here.");

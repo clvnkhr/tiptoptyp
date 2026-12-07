@@ -773,6 +773,7 @@ It verifies the comparison choices, cancels with Escape, takes the disk
 version, and edits a merge that combines nonoverlapping changes. The journey
 checks editor ownership, dirty state, and exact on-disk bytes at every step.
 It runs separately from the shared `all` session.
+It also checks that a clean editor reloads a new disk change automatically.
 
 ### Restore document windows after Quit
 

@@ -1187,7 +1187,7 @@ mod tests {
             hints
         };
         let initial = prepare(&mut app).unwrap();
-        assert_eq!(initial.hints.len(), 4);
+        assert_eq!(initial.hints.len(), 5);
         assert_eq!(initial.hints[0].number.as_deref(), Some("1"));
         assert_eq!(
             initial.hints[0].detail.as_ref().unwrap().text.as_ref(),
@@ -1230,7 +1230,7 @@ mod tests {
             *text = text.replace(r"\ref{sec:a}", r"\ref{sec:b}");
         });
         let retained = prepare(&mut app).unwrap();
-        assert_eq!(retained.hints.len(), 3);
+        assert_eq!(retained.hints.len(), 4);
         assert_eq!(retained.hints[0].number.as_deref(), Some("1"));
         assert_eq!(
             retained.hints[0].detail.as_ref().unwrap().text.as_ref(),
@@ -1253,14 +1253,14 @@ mod tests {
             Some(Arc::new(CompiledLabels::default())),
         );
         let rebuilt = prepare(&mut app).unwrap();
-        assert_eq!(rebuilt.hints.len(), 3);
+        assert_eq!(rebuilt.hints.len(), 4);
         assert!(rebuilt.hints.iter().all(|hint| hint.number.is_none()));
 
         app.project_index_deadline
             .schedule(std::time::Instant::now());
         app.settings.tex_inline_hints.citation_summaries = false;
         let filtered = prepare(&mut app).unwrap();
-        assert_eq!(filtered.hints.len(), 2);
+        assert_eq!(filtered.hints.len(), 3);
         assert!(matches!(
             filtered.hints[1].detail.as_ref().unwrap().kind,
             DetailKind::Path
@@ -1269,7 +1269,7 @@ mod tests {
             *text = text.replace(r"\input proof", r"\input proof-other");
         });
         let retained = prepare(&mut app).unwrap();
-        assert_eq!(retained.hints.len(), 1);
+        assert_eq!(retained.hints.len(), 2);
 
         app.document_mut().replace_loaded_unprojected(
             source.into(),
@@ -1318,11 +1318,11 @@ mod tests {
         assert_eq!(hints[&anchor(r"\input{proof}")].text(), "proof.tex");
         assert_eq!(hints[&anchor(r"\input proof")].text(), "proof.tex");
         assert_eq!(
-            hints[&anchor(r"ddbibresource{refs.bib}")].text(),
+            hints[&anchor(r"\addbibresource{refs.bib}")].text(),
             "refs.bib"
         );
         assert_eq!(
-            hints[&anchor(r"ibliography{refs, ./refs.bib}")].text(),
+            hints[&anchor(r"\bibliography{refs, extras}")].text(),
             "refs.bib, extras.bib"
         );
         assert!(!hints.contains_key(&anchor(r"\label{dup}")));

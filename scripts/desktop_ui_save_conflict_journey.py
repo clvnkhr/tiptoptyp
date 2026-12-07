@@ -81,6 +81,13 @@ class SaveConflictJourney:
             lambda d: matches(d, disk, disk, dirty=False, modal=False),
         )
 
+        disk = disk.replace("External revision.", "Another change on disk.")
+        path.write_text(disk, encoding="utf-8")
+        self.wait(
+            "A clean editor reloads the changed file without a conflict dialog",
+            lambda d: matches(d, disk, disk, dirty=False, modal=False),
+        )
+
         editor = disk.replace("Editor paragraph.", "Edited again.")
         newer_disk = disk.replace("Closing line.", "New closing line.")
         merged = editor.replace("Closing line.", "New closing line.")

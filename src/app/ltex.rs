@@ -590,6 +590,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut app = EditorApp::dormant_for_tests(&context, root.path().into());
         app.lifecycle = DocumentLifecycle::Active;
+        app.settings.autofix_ltex = true;
         let text = "Teh cat  was. lower starts.";
         app.document_mut().replace_unprojected_untitled(text);
         app.settings
@@ -600,7 +601,15 @@ mod tests {
 
         let key = app.document().key();
         let path = app.tinymist_document_path();
-        let uri = url::Url::from_file_path(path).unwrap().to_string();
+        let tab = app.tabs.active_id().unwrap();
+        assert!(!app.tabs.uses_designated_preview());
+        assert_ne!(path, app.untitled_tab_path(tab));
+        assert_eq!(app.source_tab_for_path(&path), Some(tab));
+        assert_eq!(
+            app.source_tab_for_path(&path.with_file_name("unowned.typ")),
+            None
+        );
+        let uri = url::Url::from_file_path(&path).unwrap().to_string();
         app.ltex.observe(key, None, None);
         app.ltex.submit(uri.clone());
         let diagnostic =
@@ -632,6 +641,13 @@ mod tests {
                 diagnostic(9..12, "VERB", &["is", "will be"]),
             ],
         ));
+        assert!(app.ltex.current(key));
+        assert!(
+            app.ltex
+                .diagnostics
+                .iter()
+                .all(|diagnostic| app.diagnostic_targets_current_document(diagnostic))
+        );
         assert_eq!(app.apply_ltex_autofixes(&context), 1);
         assert_eq!(app.document().source(), "Teh cat was. lower starts.");
     }

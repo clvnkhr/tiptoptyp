@@ -73,7 +73,7 @@ fn editor_resize_preserves_visible_caret_or_offscreen_caret_viewport_center() {
             .replace_unprojected_untitled(line.repeat(150));
         let cursor = CCursor::new(line.chars().count() * 60 + 15);
         app.pending_editor_selection = Some(if offscreen {
-            EditorSelection::Search(cursor.index.0..cursor.index.0)
+            EditorSelection::PreserveFocus(cursor.index.0..cursor.index.0)
         } else {
             EditorSelection::Focus(cursor.index.0..cursor.index.0)
         });
@@ -838,7 +838,7 @@ fn find_selection_preserves_find_focus_and_does_not_activate_native_window() {
     app.apply_find_actions(&context, false, true, false, false);
     assert!(matches!(
         app.pending_editor_selection,
-        Some(EditorSelection::Search(_))
+        Some(EditorSelection::PreserveFocus(_))
     ));
     let output = context.run_ui(Default::default(), |ui| {
         app.show_editor(ui);

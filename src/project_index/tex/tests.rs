@@ -524,10 +524,15 @@ fn graphics_hints_require_a_unique_local_default_resolution() {
     let mut overrides = BTreeMap::from([(main.clone(), source.into()), (setup.clone(), "".into())]);
     let index = analyze_project(&root, &main, &overrides);
     let paths = index.tex_resolved_path_hints[&main].for_source(source);
-    assert_eq!(paths.len(), 2);
+    assert_eq!(paths.len(), 3);
     assert_eq!(paths[0].text.as_ref(), "figures/plot.pdf");
     assert!(source[paths[0].bytes.clone()].ends_with("{figures/plot}"));
-    assert_eq!(paths[1].text.as_ref(), "setup.tex");
+    assert_eq!(paths[1].text.as_ref(), "figures/plot.pdf");
+    assert_eq!(
+        &source[paths[1].bytes.clone()],
+        r"\includegraphics{figures/plot.pdf}"
+    );
+    assert_eq!(paths[2].text.as_ref(), "setup.tex");
     assert_eq!(index.references[0].label, "fig:source");
     assert!(!index.completeness.file_limit_reached);
 

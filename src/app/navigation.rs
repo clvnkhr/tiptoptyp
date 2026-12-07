@@ -1,4 +1,4 @@
-//! Owner-local source destinations. Search keeps its focus; navigation takes it.
+//! Owner-local source destinations with explicit keyboard focus behavior.
 use super::{
     DeferredDocumentAction, DocumentKind, char_index_at_line_column, line_column_at_char, same_path,
 };
@@ -14,13 +14,13 @@ use super::{EditorApp, EditorAttention, ViewMode};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum EditorSelection {
     Focus(Range<usize>),
-    Search(Range<usize>),
+    PreserveFocus(Range<usize>),
 }
 
 impl EditorSelection {
     pub(super) fn range(&self) -> &Range<usize> {
         match self {
-            Self::Focus(range) | Self::Search(range) => range,
+            Self::Focus(range) | Self::PreserveFocus(range) => range,
         }
     }
 
@@ -44,11 +44,15 @@ impl EditorApp {
                 || (document.path().is_none()
                     && (same_path(&self.untitled_tab_path(id), path)
                         || (Some(id) == self.tabs.active_id()
-                            && self
-                                .tinymist_sync
-                                .active_backing
-                                .as_ref()
-                                .is_some_and(|backing| same_path(backing.path(), path)))))
+                            && match &self.tinymist_sync.active_backing {
+                                Some(backing) => same_path(backing.path(), path),
+                                // Before a backing is allocated, the implicit
+                                // single-tab preview has an untitled alias.
+                                None if !self.tabs.uses_designated_preview() => {
+                                    same_path(&self.tinymist_document_path(), path)
+                                }
+                                None => false,
+                            })))
         })
     }
 

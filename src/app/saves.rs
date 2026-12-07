@@ -182,6 +182,12 @@ impl EditorApp {
         path: &Path,
         intent: SaveIntent,
     ) -> bool {
+        if matches!(
+            self.document_workflow.modal(),
+            Some(AppModal::SaveConflict(_))
+        ) {
+            return false;
+        }
         if self.tabs.ids().any(|id| {
             id != tab
                 && self.document_for_tab(id).is_some_and(|document| {

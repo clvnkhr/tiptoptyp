@@ -136,7 +136,7 @@ impl EditorApp {
                     self.find_bar.case_sensitive,
                     self.find_bar.regex,
                 )
-                .map(|matched| EditorSelection::Search(matched.char_range.clone()));
+                .map(|matched| EditorSelection::PreserveFocus(matched.char_range.clone()));
         }
         if find_next {
             let source = self.tabs.current_record().document.source();
@@ -150,7 +150,7 @@ impl EditorApp {
                     self.find_bar.case_sensitive,
                     self.find_bar.regex,
                 )
-                .map(|matched| EditorSelection::Search(matched.char_range.clone()));
+                .map(|matched| EditorSelection::PreserveFocus(matched.char_range.clone()));
         }
         if (replace_one || replace_all) && self.reject_read_only_edit(context) {
             return;
@@ -179,7 +179,7 @@ impl EditorApp {
                     .find_bar
                     .search
                     .selected()
-                    .map(|matched| EditorSelection::Search(matched.char_range.clone()));
+                    .map(|matched| EditorSelection::PreserveFocus(matched.char_range.clone()));
                 if changed {
                     self.mark_edited();
                     self.report_action(NoticeKind::Success, "Replaced 1 match");

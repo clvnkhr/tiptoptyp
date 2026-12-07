@@ -616,7 +616,7 @@ impl EditorApp {
         self.open_app_popup(AppPopup::TexQuickFix {
             anchor,
             panel,
-            model,
+            model: Box::new(model),
         });
         ChildViewHost::request_focus_on_show(context, OVERLAY);
     }

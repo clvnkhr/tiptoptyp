@@ -453,10 +453,10 @@ fn show_review(
         } else if button(ui, "compare", "Compare Versions", true) {
             comparison.view = View::Compare;
         }
-        if matches!(comparison.view, View::Edit { .. }) || !comparison.manual_merge {
-            if button(ui, "save_merge", "Save Merge", comparison.can_save_merge()) {
-                action = Some(Action::SaveMerge);
-            }
+        if (matches!(comparison.view, View::Edit { .. }) || !comparison.manual_merge)
+            && button(ui, "save_merge", "Save Merge", comparison.can_save_merge())
+        {
+            action = Some(Action::SaveMerge);
         }
         if button(ui, "cancel", "Cancel", true) {
             action = Some(Action::Cancel);
@@ -603,6 +603,7 @@ mod tests {
             "our start\nmiddle\nend\n",
             "start\nmiddle\ndisk end\n",
         );
+        assert!(!app.save_to(path.clone(), &context));
         let comparison = ready(&mut app);
         assert_eq!(comparison.diff.before, "start\nmiddle\ndisk end\n");
         assert_eq!(comparison.diff.current, "our start\nmiddle\nend\n");
