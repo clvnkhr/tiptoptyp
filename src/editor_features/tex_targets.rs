@@ -8,6 +8,28 @@ use std::{
 use super::{AssetCallKind, PreviewAssetKind};
 use crate::delimiters::TexDelimiterIndex;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum KeyKind {
+    Label,
+    Reference,
+    Citation,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct KeySpan {
+    pub(crate) bytes: Range<usize>,
+    pub(crate) command: Range<usize>,
+    pub(crate) kind: KeyKind,
+}
+
+/// The editor and rename review share command, literal and comment boundaries.
+pub(crate) fn rename_keys(source: &str) -> Vec<KeySpan> {
+    let mut keys = Vec::new();
+    Index::scan(source, &TexDelimiterIndex::new(source), Some(&mut keys));
+    keys.sort_unstable_by_key(|key| key.bytes.start);
+    keys
+}
+
 #[derive(Default)]
 pub(crate) struct Index {
     links: Vec<Link>,
@@ -67,6 +89,14 @@ pub(crate) struct Asset {
 
 impl Index {
     pub(crate) fn new(source: &str, syntax: &TexDelimiterIndex) -> Self {
+        Self::scan(source, syntax, None)
+    }
+
+    fn scan(
+        source: &str,
+        syntax: &TexDelimiterIndex,
+        mut rename: Option<&mut Vec<KeySpan>>,
+    ) -> Self {
         let mut result = Self::default();
         let mut at = 0;
         while let Some(relative) = source[at..].find('\\') {
@@ -102,11 +132,20 @@ impl Index {
                 at = end;
                 continue;
             }
-            if let Some(citation) = CitationCommand::from_name(name) {
-                if let Some(citation) = citation.parse(source, start, at, syntax) {
+            let citation = CitationCommand::from_name(name).or_else(|| {
+                (rename.is_some() && name == "nocite").then_some(CitationCommand::OneGroup)
+            });
+            if let Some(citation) = citation {
+                if let Some(citation) =
+                    citation.parse(source, start, at, syntax, rename.as_deref_mut())
+                    && name != "nocite"
+                {
                     result.citations.push(citation);
                 }
                 continue;
+            }
+            if let Some(rename) = rename.as_deref_mut() {
+                collect_reference_keys(source, syntax, start, at, name, rename);
             }
             let reference = ReferenceKind::from_command(name);
             if reference.is_none()
@@ -250,6 +289,7 @@ impl CitationCommand {
         byte_start: usize,
         at: usize,
         syntax: &TexDelimiterIndex,
+        mut rename: Option<&mut Vec<KeySpan>>,
     ) -> Option<Citation> {
         let mut at = at + usize::from(source.as_bytes().get(at) == Some(&b'*'));
         if matches!(self, Self::SeveralGroups) {
@@ -261,6 +301,16 @@ impl CitationCommand {
             let Some((range, end)) = group(source, content, b'{', syntax) else {
                 break;
             };
+            if let Some(rename) = rename.as_deref_mut() {
+                collect_key_list(
+                    source,
+                    syntax,
+                    range.clone(),
+                    byte_start..end,
+                    KeyKind::Citation,
+                    rename,
+                );
+            }
             keys.extend(citation_keys(source, range, syntax)?);
             at = end;
             if matches!(self, Self::OneGroup) {
@@ -273,6 +323,97 @@ impl CitationCommand {
             keys,
         })
     }
+}
+
+fn collect_reference_keys(
+    source: &str,
+    syntax: &TexDelimiterIndex,
+    start: usize,
+    mut at: usize,
+    name: &str,
+    keys: &mut Vec<KeySpan>,
+) {
+    use KeyKind::{Label, Reference};
+    let (kind, opener, count) = match name {
+        "label" => (Label, b'{', 1),
+        "ref" | "eqref" | "refeq" | "autoref" | "pageref" | "nameref" | "cref" | "Cref"
+        | "cpageref" | "Cpageref" | "vref" | "Vref" | "vpageref" | "labelcref"
+        | "labelcpageref" => (Reference, b'{', 1),
+        "crefrange" | "Crefrange" | "cpagerefrange" | "Cpagerefrange" => (Reference, b'{', 2),
+        "hyperref" => (Reference, b'[', 1),
+        _ => return,
+    };
+    let list = matches!(
+        name,
+        "cref" | "Cref" | "cpageref" | "Cpageref" | "labelcref" | "labelcpageref"
+    );
+    at += usize::from(source.as_bytes().get(at) == Some(&b'*'));
+    for _ in 0..count {
+        let Some((range, end)) = group(source, trivia(source, at, syntax), opener, syntax) else {
+            break;
+        };
+        let before = keys.len();
+        let multiple = collect_key_list(source, syntax, range, start..end, kind, keys);
+        if multiple && !list {
+            keys.truncate(before);
+        }
+        at = end;
+    }
+}
+
+fn collect_key_list(
+    source: &str,
+    syntax: &TexDelimiterIndex,
+    range: Range<usize>,
+    command: Range<usize>,
+    kind: KeyKind,
+    keys: &mut Vec<KeySpan>,
+) -> bool {
+    let mut multiple = false;
+    let mut at = range.start;
+    while at < range.end {
+        at = trivia(source, at, syntax).min(range.end);
+        let start = at;
+        let text = &source[start..range.end];
+        at += text
+            .find(|ch: char| ch == ',' || ch == '%' || ch.is_whitespace())
+            .unwrap_or(text.len());
+        let end = at;
+        at = trivia(source, at, syntax).min(range.end);
+        let terminal = at == range.end || source.as_bytes()[at] == b',';
+        let key = &source[start..end];
+        if terminal && key != "*" && crate::tex::labels::literal_key(key) {
+            keys.push(KeySpan {
+                bytes: start..end,
+                command: command.clone(),
+                kind,
+            });
+        }
+        // Skip dynamic items at their own top-level comma. A comma inside
+        // a macro argument or comment cannot expose another literal key.
+        while at < range.end && source.as_bytes()[at] != b',' {
+            let next = trivia(source, at, syntax).min(range.end);
+            if next > at {
+                at = next;
+            } else if let Some((_, end)) = group(source, at, b'{', syntax) {
+                at = end;
+            } else if source.as_bytes()[at] == b'\\' {
+                let end = control_word_end(source, at + 1);
+                at = if end == at + 1 {
+                    end + source[end..].chars().next().map_or(0, char::len_utf8)
+                } else {
+                    end
+                };
+            } else {
+                at += source[at..].chars().next().unwrap().len_utf8();
+            }
+        }
+        if at < range.end {
+            multiple = true;
+            at += 1;
+        }
+    }
+    multiple
 }
 
 fn control_word_end(source: &str, start: usize) -> usize {

@@ -3,6 +3,8 @@ use super::*;
 use crate::git::editor::{document_diff::DocumentDiff, full_view};
 use crate::tex::refactor::{InlineScope, Plan};
 
+pub(super) mod rename;
+
 pub(super) const SALT: &str = "tiptoptyp-tex-refactor";
 const EXTRACTION_NAME: &str = "newmacro";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,6 +18,8 @@ pub(super) enum Operation {
     AddLabel,
     AddLabels,
     ConvertReference,
+    RenameLabel,
+    RenameCitation,
 }
 impl Operation {
     const FILE_COMMANDS: [(AppCommand, Self); 3] = [
@@ -36,7 +40,7 @@ impl Operation {
             .find_map(|&(candidate, operation)| (candidate == command).then_some(operation))
     }
 
-    pub(super) const ALL: [Self; 9] = [
+    pub(super) const ALL: [Self; 11] = [
         Self::Inline,
         Self::InlineAll,
         Self::Extract,
@@ -46,6 +50,8 @@ impl Operation {
         Self::AddLabel,
         Self::AddLabels,
         Self::ConvertReference,
+        Self::RenameLabel,
+        Self::RenameCitation,
     ];
     pub(super) fn label(self) -> &'static str {
         match self {
@@ -58,6 +64,8 @@ impl Operation {
             Self::AddLabel => "Add label at cursor…",
             Self::AddLabels => "Add missing labels in this file…",
             Self::ConvertReference => "Convert numbered reference…",
+            Self::RenameLabel => "Rename LaTeX label…",
+            Self::RenameCitation => "Rename citation key…",
         }
     }
     fn title(self) -> &'static str {
@@ -71,6 +79,8 @@ impl Operation {
             Self::AddLabel => "Add label",
             Self::AddLabels => "Add missing labels",
             Self::ConvertReference => "Convert numbered reference",
+            Self::RenameLabel => rename::Kind::Label.title(),
+            Self::RenameCitation => rename::Kind::Citation.title(),
         }
     }
     pub(super) const fn target(self) -> &'static str {
@@ -84,6 +94,8 @@ impl Operation {
             Self::AddLabel => "tex_refactor.add_label",
             Self::AddLabels => "tex_refactor.add_labels",
             Self::ConvertReference => "tex_refactor.convert_reference",
+            Self::RenameLabel => "tex_refactor.rename_label",
+            Self::RenameCitation => "tex_refactor.rename_citation",
         }
     }
 }
@@ -91,6 +103,7 @@ impl Operation {
 #[derive(Debug, Clone)]
 pub(super) struct Target {
     tab: u64,
+    kind: DocumentKind,
     snapshot: crate::document::DocumentSnapshot,
     caret_character: usize,
     selection_characters: Range<usize>,
@@ -135,12 +148,15 @@ impl Target {
         Self::at_cursor(app, location.char_index, cursor)
     }
     fn at_cursor(app: &EditorApp, caret_character: usize, cursor: CCursorRange) -> Option<Self> {
-        if app.document().kind() != DocumentKind::Tex || app.source_edit_blocked() {
+        if (app.document().kind() != DocumentKind::Tex && !app.is_bibliography())
+            || app.source_edit_blocked()
+        {
             return None;
         }
         let selected = cursor.as_sorted_char_range();
         Some(Self {
             tab: app.tabs.active_id()?,
+            kind: app.document().kind(),
             snapshot: app.document().snapshot(),
             caret_character,
             selection_characters: selected.start.0..selected.end.0,
@@ -173,7 +189,15 @@ impl Target {
         app.tabs.active_id() == Some(self.tab)
             && !app.tabs.is_empty()
             && app.document().key() == self.snapshot.key()
-            && app.document().kind() == DocumentKind::Tex
+            && app.document().kind() == self.kind
+    }
+
+    fn rename_symbol(&self) -> Option<rename::Symbol> {
+        rename::symbol_at(
+            self.snapshot.source(),
+            self.caret_byte().ok()?,
+            self.kind != DocumentKind::Tex,
+        )
     }
 }
 
@@ -190,16 +214,20 @@ pub(super) enum State {
     #[default]
     Closed,
     Naming(Draft),
+    ScanningRename(Box<rename::Scanning>),
     Reviewing(Review),
+    ReviewingRename(Box<rename::Review>),
     Rejected {
         target: Target,
         message: String,
     },
     Stale,
 }
+#[derive(Clone)]
 pub(super) struct Draft {
     target: Target,
     declaration: String,
+    rename: Option<rename::Symbol>,
     error: Option<String>,
     initial_name: Option<Range<usize>>,
     edit_events: Vec<egui::Event>,
@@ -263,7 +291,9 @@ impl State {
     fn owner(&self) -> Option<&Target> {
         match self {
             Self::Naming(draft) => Some(&draft.target),
+            Self::ScanningRename(scan) => Some(&scan.draft.target),
             Self::Reviewing(review) => Some(&review.target),
+            Self::ReviewingRename(review) => Some(&review.target),
             Self::Rejected { target, .. } => Some(target),
             Self::Closed | Self::Stale => None,
         }
@@ -288,7 +318,8 @@ impl State {
         match self {
             Self::Closed => "closed",
             Self::Naming(_) => "naming",
-            Self::Reviewing(_) => "reviewing",
+            Self::ScanningRename(_) => "scanning",
+            Self::Reviewing(_) | Self::ReviewingRename(_) => "reviewing",
             Self::Rejected { .. } => "rejected",
             Self::Stale => "stale",
         }
@@ -331,6 +362,13 @@ impl EditorApp {
         if !target.current(self) || self.source_edit_blocked() || self.document_flow_busy() {
             return Vec::new();
         }
+        let rename = target.rename_symbol().map(|symbol| symbol.kind);
+        if target.kind != DocumentKind::Tex {
+            return (rename == Some(rename::Kind::Citation))
+                .then_some(Operation::RenameCitation)
+                .into_iter()
+                .collect();
+        }
         let Ok(caret) = target.caret_byte() else {
             return Vec::new();
         };
@@ -363,6 +401,8 @@ impl EditorApp {
                 Operation::AddLabel => label_here,
                 Operation::AddLabels => labels_in_file,
                 Operation::ConvertReference => self.project_refactoring(target, *operation).is_ok(),
+                Operation::RenameLabel => rename == Some(rename::Kind::Label),
+                Operation::RenameCitation => rename == Some(rename::Kind::Citation),
             })
             .collect()
     }
@@ -376,6 +416,9 @@ impl EditorApp {
         if !target.current(self) || self.source_edit_blocked() || self.document_flow_busy() {
             return;
         }
+        if target.kind != DocumentKind::Tex && operation != Operation::RenameCitation {
+            return;
+        }
         self.auto_pair_input.cancel();
         self.close_app_popup();
         self.clear_editor_hover();
@@ -383,6 +426,27 @@ impl EditorApp {
         self.find_bar.close();
         ChildViewHost::close(context, find_bar::VIEWPORT_SALT);
         self.tex_refactor = match operation {
+            Operation::RenameLabel | Operation::RenameCitation => {
+                let kind = if operation == Operation::RenameLabel {
+                    rename::Kind::Label
+                } else {
+                    rename::Kind::Citation
+                };
+                match target.rename_symbol().filter(|symbol| symbol.kind == kind) {
+                    Some(symbol) => State::Naming(Draft {
+                        target,
+                        initial_name: Some(0..symbol.key.chars().count()),
+                        declaration: symbol.key.clone(),
+                        rename: Some(symbol),
+                        error: None,
+                        edit_events: Vec::new(),
+                    }),
+                    None => State::Rejected {
+                        target,
+                        message: "Place the cursor on a literal TeX reference key.".into(),
+                    },
+                }
+            }
             Operation::Extract => {
                 let result = target.selection_bytes().and_then(|selection| {
                     crate::tex::refactor::draft_declaration(
@@ -399,6 +463,7 @@ impl EditorApp {
                         State::Naming(Draft {
                             target,
                             declaration,
+                            rename: None,
                             error: None,
                             edit_events: Vec::new(),
                             initial_name: Some(start..start + EXTRACTION_NAME.len()),
@@ -537,6 +602,22 @@ impl EditorApp {
         {
             self.tex_refactor = State::Stale;
         }
+        let State::ScanningRename(scan) = &mut self.tex_refactor else {
+            return;
+        };
+        match scan.poll() {
+            crate::worker::LatestJobPoll::Ready(proposal) => {
+                let target = scan.draft.target.clone();
+                self.tex_refactor =
+                    State::ReviewingRename(Box::new(rename::Review::new(target, proposal)));
+            }
+            crate::worker::LatestJobPoll::Failed(error) => {
+                let mut draft = scan.draft.clone();
+                draft.error = Some(error);
+                self.tex_refactor = State::Naming(draft);
+            }
+            crate::worker::LatestJobPoll::Idle | crate::worker::LatestJobPoll::Pending => {}
+        }
     }
 
     pub(super) fn close_tex_refactor(&mut self, context: &egui::Context) {
@@ -592,7 +673,7 @@ impl EditorApp {
         context.request_repaint_of(viewport);
     }
 
-    fn preview_tex_extraction(&mut self) {
+    fn preview_tex_refactor(&mut self, context: &egui::Context) {
         if !matches!(self.tex_refactor, State::Naming(_)) {
             return;
         }
@@ -601,6 +682,17 @@ impl EditorApp {
         };
         if !draft.target.current(self) || self.source_edit_blocked() {
             self.tex_refactor = State::Stale;
+            return;
+        }
+        if let Some(symbol) = draft.rename.clone() {
+            self.tex_refactor = match rename::Scanning::start(self, draft, symbol, context) {
+                Ok(scanning) => State::ScanningRename(Box::new(scanning)),
+                Err(error) => {
+                    let (mut draft, error) = *error;
+                    draft.error = Some(error);
+                    State::Naming(draft)
+                }
+            };
             return;
         }
         match draft.target.selection_bytes().and_then(|selection| {
@@ -669,6 +761,40 @@ impl EditorApp {
         Ok(())
     }
 
+    fn accept_reference_rename(&mut self, context: &egui::Context) -> Result<(), String> {
+        let State::ReviewingRename(review) = std::mem::take(&mut self.tex_refactor) else {
+            unreachable!("a rename review owns its acceptance");
+        };
+        let result = if !review.target.current(self)
+            || self.source_edit_blocked()
+            || self.local_save.is_running()
+        {
+            Err(
+                "The document changed or a file save is in progress. Reopen the rename action."
+                    .into(),
+            )
+        } else {
+            review.proposal.validate(self)
+        };
+        if let Err(message) = result {
+            self.tex_refactor = State::Rejected {
+                target: review.target,
+                message: message.clone(),
+            };
+            self.report_action(NoticeKind::Error, message.clone());
+            return Err(message);
+        }
+        let count = review.proposal.changes.len();
+        let new_key = review.proposal.new_key;
+        self.apply_reference_rename(review.proposal.changes, context);
+        let files = count_label(count, "file", "files");
+        self.report_action(
+            NoticeKind::Success,
+            format!("Renamed to {new_key} in {files}"),
+        );
+        Ok(())
+    }
+
     pub(super) fn show_tex_refactor(&mut self, context: &egui::Context) {
         if !self.tex_refactor.visible() {
             return;
@@ -693,8 +819,16 @@ impl EditorApp {
             &style,
             |ui, input| {
                 handle_window_management_shortcuts(ui.ctx(), ui.ctx().viewport_id(), &shortcuts);
-                let allow_accept = matches!(self.tex_refactor, State::Reviewing(_))
-                    && !crate::shortcuts::focused_widget_owns_dialog_return(ui.ctx(), &shortcuts);
+                let rename_naming =
+                    matches!(&self.tex_refactor, State::Naming(draft) if draft.rename.is_some());
+                let allow_accept = rename_naming
+                    || (matches!(
+                        self.tex_refactor,
+                        State::Reviewing(_) | State::ReviewingRename(_)
+                    ) && !crate::shortcuts::focused_widget_owns_dialog_return(
+                        ui.ctx(),
+                        &shortcuts,
+                    ));
                 let shortcut = ui.input_mut(|input| {
                     crate::shortcuts::consume_dialog_action(input, &shortcuts, |action| {
                         action == ShortcutAction::CancelDialog || allow_accept
@@ -712,7 +846,14 @@ impl EditorApp {
                 {
                     action = Some(merge_action(action, Action::Cancel));
                 } else if shortcut == Some(ShortcutAction::AcceptDialog) {
-                    action = Some(merge_action(action, Action::Accept));
+                    action = Some(merge_action(
+                        action,
+                        if rename_naming {
+                            Action::Preview
+                        } else {
+                            Action::Accept
+                        },
+                    ));
                 }
                 ui.painter()
                     .rect_filled(ui.max_rect(), 0.0, Color32::from_black_alpha(64));
@@ -744,19 +885,24 @@ impl EditorApp {
         match action {
             Some(Action::Cancel) => self.close_tex_refactor(context),
             Some(Action::Preview) => {
-                self.preview_tex_extraction();
+                self.preview_tex_refactor(context);
                 if !matches!(self.tex_refactor, State::Naming(_)) {
                     self.retire_tex_refactor_paste(context);
                 }
             }
-            Some(Action::Accept)
-                if self.accept_tex_refactor().is_ok() && !self.tex_refactor.visible() =>
-            {
-                self.close_tex_refactor(context);
-                self.focus_source_editor(context);
+            Some(Action::Accept) => {
+                let result = if matches!(self.tex_refactor, State::ReviewingRename(_)) {
+                    self.accept_reference_rename(context)
+                } else {
+                    self.accept_tex_refactor()
+                };
+                if result.is_ok() && !self.tex_refactor.visible() {
+                    self.close_tex_refactor(context);
+                    self.focus_source_editor(context);
+                }
             }
             None if paste_requested => self.request_widget_paste(context, child),
-            Some(Action::Accept) | None => {}
+            None => {}
         }
     }
 
@@ -851,6 +997,33 @@ fn review_ui(
     let mut action = None;
     match state {
         State::Closed => return None,
+        State::Naming(draft) if draft.rename.is_some() => {
+            let symbol = draft.rename.as_ref().unwrap();
+            ui.strong(symbol.kind.title());
+            let label = ui.label("New key");
+            let mut output = egui::TextEdit::singleline(&mut draft.declaration)
+                .id_salt("reference-rename-key")
+                .code_editor()
+                .desired_width(f32::INFINITY)
+                .show(ui);
+            let input = output.response.response.labelled_by(label.id);
+            #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+            crate::desktop_test::observe("tex_refactor.rename_key", &input);
+            if let Some(name) = draft.initial_name.take() {
+                output.state.cursor.set_char_range(Some(CCursorRange::two(
+                    CCursor::new(name.start),
+                    CCursor::new(name.end),
+                )));
+                output.state.store(ui.ctx(), input.id);
+                input.request_focus();
+            }
+            if input.changed() {
+                draft.error = None;
+            }
+            if let Some(error) = &draft.error {
+                ui.colored_label(ui.visuals().error_fg_color, error);
+            }
+        }
         State::Naming(draft) => {
             ui.strong(Operation::Extract.title());
             let label = ui.label("Command definition");
@@ -944,8 +1117,15 @@ fn review_ui(
                 },
             );
         }
+        State::ScanningRename(_) => {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label("Finding declarations and references");
+            });
+        }
+        State::ReviewingRename(review) => review.show(ui, settings, height),
         State::Rejected { message, .. } => {
-            ui.strong("Cannot refactor this command");
+            ui.strong("Cannot apply refactoring");
             ui.colored_label(ui.visuals().error_fg_color, message);
         }
         State::Stale => {
@@ -959,7 +1139,7 @@ fn review_ui(
     ui.horizontal(|ui| {
         let naming = matches!(state, State::Naming(_));
         let accept = ui.add_enabled(
-            matches!(state, State::Reviewing(_)) || naming,
+            matches!(state, State::Reviewing(_) | State::ReviewingRename(_)) || naming,
             egui::Button::new(if naming { "Preview" } else { "Accept" }),
         );
         #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
@@ -1102,7 +1282,7 @@ mod tests {
         let context = egui::Context::default();
         let (mut app, target) = fixture(&context, root.path());
         app.begin_tex_refactor(target.clone(), Operation::Inline, &context);
-        app.preview_tex_extraction();
+        app.preview_tex_refactor(&context);
         assert_eq!(app.tex_refactor.phase(), "reviewing");
         app.close_tex_refactor(&context);
         app.begin_tex_refactor(extraction_target(target), Operation::Extract, &context);
@@ -1110,7 +1290,7 @@ mod tests {
         assert_eq!(app.tex_refactor.phase(), "naming");
         app.close_tex_refactor(&context);
         app.close_tex_refactor(&context);
-        app.preview_tex_extraction();
+        app.preview_tex_refactor(&context);
         assert_eq!(app.tex_refactor.phase(), "closed");
     }
 
@@ -1124,7 +1304,7 @@ mod tests {
             panic!()
         };
         draft.declaration = draft.declaration.replace(EXTRACTION_NAME, "bad_name");
-        app.preview_tex_extraction();
+        app.preview_tex_refactor(&context);
         let State::Naming(draft) = &mut app.tex_refactor else {
             panic!()
         };
@@ -1141,7 +1321,7 @@ mod tests {
         app.begin_tex_refactor(extraction_target(target), Operation::Extract, &context);
         app.document_mut()
             .edit(CCursorRange::default(), |source| source.push('%'));
-        app.preview_tex_extraction();
+        app.preview_tex_refactor(&context);
         assert_eq!(app.tex_refactor.phase(), "stale");
     }
 
@@ -1412,7 +1592,7 @@ An already labeled theorem.
                                 app.accept_tex_refactor().unwrap();
                             }
                             Action::Cancel => app.tex_refactor = State::Closed,
-                            Action::Preview => app.preview_tex_extraction(),
+                            Action::Preview => app.preview_tex_refactor(ui.ctx()),
                         }
                     }
                 },
@@ -1748,7 +1928,7 @@ An already labeled theorem.
                                 ui.max_rect(),
                             ) {
                                 match action {
-                                    Action::Preview => app.preview_tex_extraction(),
+                                    Action::Preview => app.preview_tex_refactor(ui.ctx()),
                                     Action::Accept => {
                                         app.accept_tex_refactor().unwrap();
                                     }

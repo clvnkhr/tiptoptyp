@@ -87,6 +87,60 @@ pub(crate) fn validate_key(key: &str) -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) struct KeySpan {
+    pub(crate) bytes: Range<usize>,
+    pub(crate) entry: Range<usize>,
+    pub(crate) declaration: bool,
+}
+
+/// Parse the original bibliography instead of searching field text for a
+/// spelling. The returned offsets always address the supplied source.
+pub(crate) fn key_spans(source: &str) -> Result<Vec<KeySpan>, String> {
+    let mut spans = Vec::new();
+    for (entry, layout) in layout(source).map_err(|(message, _)| message)? {
+        spans.push(KeySpan {
+            bytes: layout.bytes.start + entry.key_range.start
+                ..layout.bytes.start + entry.key_range.end,
+            entry: layout.bytes.clone(),
+            declaration: true,
+        });
+        for field in layout.fields {
+            let name = &source[field.name];
+            let aliases = name.eq_ignore_ascii_case("ids");
+            if !aliases
+                && !["crossref", "xref", "related", "xdata", "entryset"]
+                    .iter()
+                    .any(|known| name.eq_ignore_ascii_case(known))
+            {
+                continue;
+            }
+            let raw = &source[field.value.clone()];
+            let inner = raw
+                .strip_prefix('{')
+                .and_then(|value| value.strip_suffix('}'))
+                .or_else(|| {
+                    raw.strip_prefix('"')
+                        .and_then(|value| value.strip_suffix('"'))
+                });
+            let Some(inner) = inner else { continue };
+            let mut at = field.value.start + 1;
+            for part in inner.split(',') {
+                let key = part.trim();
+                let start = at + part.len() - part.trim_start().len();
+                at += part.len() + 1;
+                if crate::tex::labels::literal_key(key) {
+                    spans.push(KeySpan {
+                        bytes: start..start + key.len(),
+                        entry: layout.bytes.clone(),
+                        declaration: aliases,
+                    });
+                }
+            }
+        }
+    }
+    Ok(spans)
+}
+
 pub(crate) fn parse_entry(source: &str) -> Result<Entry, String> {
     if source.len() > MAX_ENTRY_BYTES {
         return Err("The citation entry is too large.".into());

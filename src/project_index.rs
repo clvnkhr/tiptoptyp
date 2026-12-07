@@ -96,6 +96,7 @@ pub struct ProjectIndex {
     pub packages: Vec<String>,
     pub tags: Vec<ReferenceEntry>,
     pub references: Vec<ReferenceEntry>,
+    pub(crate) tex_entry: Option<PathBuf>,
     pub(crate) tex_mathtools: crate::tex::labels::MathtoolsOptions,
     pub(crate) tex_resolved_path_hints: Arc<HashMap<PathBuf, TexPathHints>>,
     pub(crate) tex_label_definitions: Arc<HashMap<String, TexLabelDefinition>>,
@@ -305,6 +306,7 @@ pub(crate) fn analyze_project_cancellable(
             }
         }
     }
+    index.tex_entry = tex.then(|| main.clone());
     let mut visited = HashSet::new();
     let mut pending = vec![main.clone()];
     // Saved TeX entries compile beside their source; untitled entries compile

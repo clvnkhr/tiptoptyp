@@ -76,7 +76,9 @@ impl EditorContext {
     ) -> Option<&'static str> {
         use tex_refactor::Operation as Op;
         let Some(captured) = captured.filter(|captured| captured.refactor.is_some()) else {
-            return Some("Open an editable TeX document and place the cursor in the source.");
+            return Some(
+                "Open an editable TeX or BibTeX document and place the cursor in the source.",
+            );
         };
         if captured.available.contains(&operation) {
             return None;
@@ -92,6 +94,8 @@ impl EditorContext {
             Op::ConvertReference => {
                 "Compile the TeX project and place the cursor on a resolvable numbered reference."
             }
+            Op::RenameLabel => "Place the cursor on a literal label or reference key.",
+            Op::RenameCitation => "Place the cursor on a citation key in TeX or BibTeX.",
         })
     }
 
@@ -169,6 +173,8 @@ fn refactor_aliases(operation: tex_refactor::Operation) -> &'static str {
         Op::ConvertReference => {
             "label numbered reference convert hardcoded ref eqref cross reference"
         }
+        Op::RenameLabel => "rename edit label eqref ref cross reference project",
+        Op::RenameCitation => "rename edit bib bibliography cite citation key project",
     }
 }
 

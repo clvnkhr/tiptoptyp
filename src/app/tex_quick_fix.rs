@@ -10,7 +10,7 @@ const ACTION_HEIGHT: f32 = 46.0;
 const KEYCAP_HEIGHT: f32 = 24.0;
 const MIN_COLUMN_WIDTH: f32 = 184.0;
 
-const REFACTOR_SLOTS: [Operation; 9] = [
+const REFACTOR_SLOTS: [Operation; 11] = [
     Operation::Inline,
     Operation::InlineAll,
     Operation::Extract,
@@ -20,6 +20,8 @@ const REFACTOR_SLOTS: [Operation; 9] = [
     Operation::UnusedLabels,
     Operation::UnnumberUnused,
     Operation::AddLabels,
+    Operation::RenameLabel,
+    Operation::RenameCitation,
 ];
 
 #[derive(Clone, Copy, Debug)]
@@ -162,7 +164,7 @@ impl Model {
         settings
             .enabled
             .retain(|rule| !rule.requires_badness() || tool.is_some());
-        if settings.enabled.is_empty() {
+        if settings.enabled.is_empty() || app.is_bibliography() {
             return Self {
                 refactors,
                 availability: Availability::Ready(Findings::default()),
@@ -573,7 +575,7 @@ impl EditorApp {
     }
 
     pub(super) fn tex_quick_fix_available(&self) -> bool {
-        self.document().kind() == DocumentKind::Tex
+        (self.document().kind() == DocumentKind::Tex || self.is_bibliography())
             && !self.source_edit_blocked()
             && !self.document_flow_busy()
             && !self.process_close_pending()

@@ -23,10 +23,12 @@ pub(crate) enum QuickFixSlot {
     Seven,
     Eight,
     Nine,
+    RenameLabel,
+    RenameCitation,
 }
 
 impl QuickFixSlot {
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 11] = [
         Self::One,
         Self::Two,
         Self::Three,
@@ -36,6 +38,8 @@ impl QuickFixSlot {
         Self::Seven,
         Self::Eight,
         Self::Nine,
+        Self::RenameLabel,
+        Self::RenameCitation,
     ];
     pub(crate) const MATH: [Self; 7] = [
         Self::One,
@@ -47,7 +51,7 @@ impl QuickFixSlot {
         Self::Seven,
     ];
 
-    const KEYS: [egui::Key; 9] = [
+    const KEYS: [egui::Key; 11] = [
         egui::Key::Num1,
         egui::Key::Num2,
         egui::Key::Num3,
@@ -57,8 +61,10 @@ impl QuickFixSlot {
         egui::Key::Num7,
         egui::Key::Num8,
         egui::Key::Num9,
+        egui::Key::H,
+        egui::Key::Y,
     ];
-    const OPTIONS: [(&'static str, &'static str); 9] = [
+    const OPTIONS: [(&'static str, &'static str); 11] = [
         ("quick_fix.inline", "Inline command"),
         ("quick_fix.inline_all", "Inline all occurrences"),
         ("quick_fix.extract", "Extract into command"),
@@ -68,8 +74,10 @@ impl QuickFixSlot {
         ("quick_fix.unused_labels", "Comment out unused labels"),
         ("quick_fix.unnumber_unused", "Unnumber unused equations"),
         ("quick_fix.add_labels", "Add missing labels"),
+        ("quick_fix.rename_label", "Rename LaTeX label"),
+        ("quick_fix.rename_citation", "Rename citation key"),
     ];
-    const MATH_OPTIONS: [(&'static str, &'static str); 9] = [
+    const MATH_OPTIONS: [(&'static str, &'static str); 11] = [
         ("quick_fix.math.option_1", "Math conversion option 1"),
         ("quick_fix.math.option_2", "Math conversion option 2"),
         ("quick_fix.math.option_3", "Math conversion option 3"),
@@ -79,6 +87,8 @@ impl QuickFixSlot {
         ("quick_fix.math.option_7", "Math conversion option 7"),
         ("quick_fix.math.option_8", "Math conversion option 8"),
         ("quick_fix.math.option_9", "Math conversion option 9"),
+        ("quick_fix.math.option_10", "Math conversion option 10"),
+        ("quick_fix.math.option_11", "Math conversion option 11"),
     ];
 }
 

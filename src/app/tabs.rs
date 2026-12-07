@@ -813,6 +813,87 @@ impl EditorApp {
         self.tabs.refresh_autosave();
     }
 
+    /// Apply an already validated project proposal to document sessions. New
+    /// sessions start from the reviewed disk version, with an ordinary undo
+    /// record and the disk fingerprint used by the next save transaction.
+    pub(super) fn apply_reference_rename(
+        &mut self,
+        changes: Vec<tex_refactor::rename::Change>,
+        context: &egui::Context,
+    ) {
+        let active = self.tabs.active_id();
+        let owner = self.document().key().owner;
+        let workspace = self.workspace_root.clone();
+        let active_cursor =
+            egui::text_edit::TextEditState::load(context, source_editor_id(context))
+                .and_then(|state| state.cursor.char_range())
+                .unwrap_or_default();
+        let autosave = (self.settings.auto_save && self.snapshot_scene.is_none()).then(|| {
+            Instant::now() + Duration::from_millis(self.settings.auto_save_delay_ms.max(100))
+        });
+        for change in changes {
+            let id = change.tab.unwrap_or_else(|| {
+                let kind = if crate::document::is_tex_path(&change.path) {
+                    DocumentKind::Tex
+                } else {
+                    DocumentKind::Text
+                };
+                let mut document = DocumentSession::new(owner, "", kind);
+                document.replace_loaded_unprojected(
+                    change.before.to_string(),
+                    change.path,
+                    kind,
+                    Some(fingerprint(change.before.as_bytes())),
+                );
+                let id = self.tabs.next_id;
+                self.tabs.next_id += 1;
+                self.tabs.records.insert(
+                    id,
+                    TabRecord {
+                        document,
+                        folding: Default::default(),
+                        editor: None,
+                        autosave: None,
+                        workspace: workspace.clone(),
+                        pdf_output: Default::default(),
+                        tex_compile_document: None,
+                    },
+                );
+                self.tabs.order.push(id);
+                id
+            });
+            let tab = self
+                .tabs
+                .records
+                .get_mut(&id)
+                .expect("validated rename tab");
+            let cursor = if Some(id) == active {
+                active_cursor
+            } else {
+                tab.editor
+                    .as_ref()
+                    .and_then(|state| state.cursor.char_range())
+                    .unwrap_or_default()
+            };
+            if Some(id) == active {
+                let start = change.after[..change.new_key_bytes.start].chars().count();
+                let end = start + change.after[change.new_key_bytes.clone()].chars().count();
+                self.pending_editor_selection = Some(EditorSelection::Focus(start..end));
+            }
+            tab.document.edit(cursor, |source| *source = change.after);
+            tab.pdf_output.invalidate();
+            tab.autosave = autosave.filter(|_| tab.document.path().is_some());
+        }
+        self.tabs.refresh_autosave();
+        self.mark_edited();
+        self.schedule_project_index();
+        if self.preview_document_kind() == DocumentKind::Tex {
+            self.invalidate_tex_build_inputs();
+            self.schedule_compile_now();
+        }
+        context.request_repaint();
+    }
+
     pub(super) fn new_tab(&mut self, context: &egui::Context) {
         let kind = match self.document().kind() {
             DocumentKind::Tex => DocumentKind::Tex,

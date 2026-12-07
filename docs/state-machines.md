@@ -455,8 +455,8 @@ Each live draft/review owns its stable tab, exact `DocumentKey`, immutable sourc
 snapshot and original scalar cursor/selection. Opening a menu captures the
 applicable operations for that target. The popup geometry and rows use that
 same list while it is open. Invoking an action rechecks the owner and computes
-its token-aware plan against current project inputs. The engine does no idle
-analysis or background polling.
+its token-aware plan against current project inputs. Idle frames perform no
+reference scan.
 
 Inline-one and inline-all requests enter Reviewing or Rejected. Extraction starts
 in Naming, where the draft owns an editable command definition and any validation
@@ -509,6 +509,14 @@ The `tex_refactor` desktop observation reports `phase`, `visible`, `current` and
 only a draft fingerprint, validation-error presence and comparison
 fingerprints/counts. The definition field's target reports its selection. The
 review viewport is `tiptoptyp-tex-refactor` with framebuffer target `tex-refactor`.
+
+A citation-key or label rename adds `ScanningRename` and `ReviewingRename`.
+The cancellable scan owns the proposed key, active source revision, project
+scope and open buffers. Its result records one original revision or disk
+fingerprint for each project file. Acceptance rechecks every owner before
+editing any source. Affected unopened files become dirty tabs with the
+reviewed disk base and one undo transaction per file. Each tab saves through
+the ordinary save workflow.
 
 ### Document window appearance
 
