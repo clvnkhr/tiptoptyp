@@ -1,6 +1,28 @@
-//! Writing-tool drafts are validated before becoming live settings.
+//! Source-editing and writing-tool drafts are validated before becoming live settings.
 use super::*;
 use serde::{Serialize, de::DeserializeOwned};
+
+pub(super) fn vim_key_bindings(
+    ui: &mut egui::Ui,
+    edited: &mut AppSettings,
+    settings: &AppSettings,
+) {
+    ui.label("Map `mode:keys` to a Vim key sequence. An empty sequence disables the binding.");
+    ui.monospace(r#"{"insert:jk":"<Esc>","normal:H":"0"}"#);
+    json_setting(
+        ui,
+        &mut edited.vim_key_bindings,
+        settings,
+        super::vim::validate_bindings,
+        JsonSettingUi {
+            salt: "vim-key-bindings",
+            label: "Vim key binding JSON",
+            apply: "Apply Vim key bindings",
+            reset: "Restore default Vim key bindings",
+            target: Some("settings.vim.bindings"),
+        },
+    );
+}
 
 pub(super) fn prose_rules(ui: &mut egui::Ui, edited: &mut AppSettings, settings: &AppSettings) {
     egui::CollapsingHeader::new("TeX prose rules").show(ui, |ui| {

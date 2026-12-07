@@ -61,6 +61,7 @@ from desktop_ui_markdown_journeys import MARKDOWN_JOURNEYS, MarkdownJourneys, pr
 from desktop_ui_window_restore_journey import WindowRestoreJourney
 from desktop_ui_parked_panes_journey import ParkedPanesJourney, prepare_parked_panes_fixture
 from desktop_ui_dictionary_batch_journey import DictionaryBatchJourney, prepare_dictionary_batch_fixture
+from desktop_ui_vim_journey import VimModeJourney, prepare_vim_fixture
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -84,7 +85,7 @@ JOURNEY_NAMES = (
     "partial_preview", "partial_zoom_stress", "partial_cache_edges", "partial_dividers", "controls",
     "settings_search", "editor_preferences", *COMMENT_CONTROLS_JOURNEYS, "typing_particles", "effects_pacing", "background",
     "background_fades", "context_menu", *DIAGNOSTIC_FIX_JOURNEYS, *DIAGNOSTIC_FIX_SETUP_JOURNEYS,
-    *MARKDOWN_JOURNEYS, "window_restore", "parked_panes", "status_notifications", "dictionary_batch",
+    *MARKDOWN_JOURNEYS, "window_restore", "parked_panes", "status_notifications", "dictionary_batch", "vim_mode",
 )
 
 
@@ -236,7 +237,7 @@ def observe_failed_interaction(journey, result):
             result.setdefault("failure_observation_errors", {})[command] = str(error)
 
 
-class Journey(EditorJourneys, OverleafFileJourneys, OverleafSessionJourneys, GitSetupJourneys, GitHubJourneys, TexMagicJourneys, MarkdownJourneys, WindowRestoreJourney, ParkedPanesJourney, DictionaryBatchJourney):
+class Journey(EditorJourneys, OverleafFileJourneys, OverleafSessionJourneys, GitSetupJourneys, GitHubJourneys, TexMagicJourneys, MarkdownJourneys, WindowRestoreJourney, ParkedPanesJourney, DictionaryBatchJourney, VimModeJourney):
     terminal_theme = terminal_theme
 
     def __init__(self, process, driver, directory, evidence):
@@ -1287,6 +1288,8 @@ def main():
                 fixture = prepare_status_notifications_fixture(directory)
             elif args.journey == "dictionary_batch":
                 fixture = prepare_dictionary_batch_fixture(directory)
+            elif args.journey == "vim_mode":
+                fixture = prepare_vim_fixture(directory)
             elif args.journey == "window_restore":
                 fixture = directory / "restore-notes.txt"
                 fixture.write_text("Window one, selected notes.\n")
@@ -1389,7 +1392,7 @@ def main():
                             raise RuntimeError("editor did not start; see app.log")
                         time.sleep(0.05)
                     journey = Journey(process, driver, directory, evidence)
-                    if args.journey == "window_restore":
+                    if args.journey in ("window_restore", "vim_mode"):
                         def relaunch_after_quit():
                             nonlocal process
                             if process.wait(timeout=15) != 0:

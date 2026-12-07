@@ -739,3 +739,26 @@ cannot change which message the user is reading or copying. Copy uses the
 full text of the selected entry. Escape and explicit close return focus to
 the owner window. Closing on blur releases the snapshot and leaves focus
 where the user moved it. Reopening takes a fresh snapshot.
+
+### Vim source editing
+
+Vim is opt-in in `AppSettings`. The source editor owns a modal interpreter
+(`src/app/vim.rs`) bound to the active tab by `src/app/vim_editor.rs`.
+Normal, Insert, Replace, and Visual phases carry their own transient input,
+replacement history, or selection. Counts, operators, and remap prefixes
+are canceled on ownership changes. The unnamed register can outlive a tab
+switch, while cursor and motion state are retired with that tab. A modal
+selection tracks its document revision and widget endpoints so an external
+selection or edit cannot reuse the old Visual range. Vimlet resolves standard
+motions and text objects against the borrowed source. The adapter converts
+Vimlet byte coordinates to editor scalar positions and keeps indexed vertical
+movement in tiptoptyp.
+
+The adapter admits input only to the focused live source editor. Stock
+Insert typing retains the same TextEdit, IME, and auto-pair path. If a modal
+command follows an admitted native edit in the same event batch, the
+adapter defers that command until TextEdit has published its new cursor.
+Modal writes use the normal document transaction and undo history.
+The command line holds keyboard focus only while it is open. Escape closes
+it, and Return dispatches within the active document. There is no recurring
+timer. An unfinished remap schedules one expiration repaint.

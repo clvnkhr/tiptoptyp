@@ -7627,6 +7627,7 @@ dependencies = [
  "unicode-normalization",
  "ureq",
  "url",
+ "vimlet",
  "winit",
  "wry",
  "zip 9.4.1",
@@ -8539,6 +8540,16 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "vimlet"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "728b23a6d9c7338b710a0a09911b37b4a645cf5ad769c9ff9f515700a77fadb2"
+dependencies = [
+ "unicode-segmentation",
+ "unicode-width",
+]
 
 [[package]]
 name = "void"

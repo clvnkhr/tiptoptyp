@@ -339,6 +339,8 @@ mod tests {
             ("Markdown PDF", MarkdownPreamble),
             ("reduce memory in inactive windows", ParkInactiveWindows),
             ("background parking timeout", ParkInactiveAfter),
+            ("vim mode", VimMode),
+            ("vim key bindings", VimKeyBindings),
         ] {
             assert_eq!(search(query).first(), Some(&target), "{query:?}");
         }

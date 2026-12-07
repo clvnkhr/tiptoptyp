@@ -37,6 +37,8 @@ pub(crate) fn parse(text: &str) -> Result<AppSettings, String> {
 /// This must reject invalid values rather than silently applying new defaults.
 pub(crate) fn validate(settings: &AppSettings) -> Result<(), String> {
     settings.window_background.validate()?;
+    crate::app::vim::validate_bindings(&settings.vim_key_bindings)
+        .map_err(|error| format!("vim_key_bindings: {error}"))?;
     settings
         .comment_controls
         .validate()

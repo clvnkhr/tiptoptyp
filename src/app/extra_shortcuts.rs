@@ -22,6 +22,7 @@ fn is_extra(action: ShortcutAction) -> bool {
             | A::PreviewFitWidth
             | A::ExplorerSearch
             | A::FocusEditor
+            | A::ToggleVimMode
             | A::RefreshWorkspace
             | A::StatusHistory
             | A::ToggleLineWrap
@@ -110,6 +111,7 @@ impl EditorApp {
                 self.open_app_popup(popup);
             }
             A::WindowColor => crate::window_logo::toggle(context),
+            A::ToggleVimMode => self.toggle_vim_mode(context),
             A::StatusHistory => self
                 .open_status_history(context.content_rect().left_bottom() - Vec2::new(0.0, 40.0)),
             A::ExplorerSearch => {

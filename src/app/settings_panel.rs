@@ -1083,6 +1083,19 @@ impl SettingsPanel<'_> {
                 });
             }
             SettingsSection::Editor => {
+                settings_target_anchor(ui, SettingsTarget::VimMode, &mut settings_scroll_target);
+                let _vim = ui.checkbox(&mut edited.vim_mode, SettingsTarget::VimMode.label());
+                let _bindings = settings_disclosure(
+                    ui,
+                    SettingsTarget::VimKeyBindings,
+                    &mut settings_scroll_target,
+                    |ui| super::settings_writing::vim_key_bindings(ui, edited, self.settings),
+                );
+                #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+                {
+                    crate::desktop_test::observe("settings.vim.enabled", &_vim);
+                    crate::desktop_test::observe("settings.vim.bindings.panel", &_bindings);
+                }
                 settings_target_anchor(
                     ui,
                     SettingsTarget::EditorEffects,

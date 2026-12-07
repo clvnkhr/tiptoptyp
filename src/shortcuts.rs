@@ -209,6 +209,7 @@ pub(crate) enum ShortcutAction {
     PreviewFitWidth,
     ExplorerSearch,
     FocusEditor,
+    ToggleVimMode,
     RefreshWorkspace,
     StatusHistory,
     ToggleLineWrap,
@@ -230,7 +231,7 @@ pub(crate) enum ShortcutAction {
 }
 
 impl ShortcutAction {
-    const APPLICATION: [Self; 101] = [
+    const APPLICATION: [Self; 102] = [
         Self::Settings,
         Self::Help,
         Self::CommandPalette,
@@ -321,6 +322,7 @@ impl ShortcutAction {
         Self::PreviewFitWidth,
         Self::ExplorerSearch,
         Self::FocusEditor,
+        Self::ToggleVimMode,
         Self::RefreshWorkspace,
         Self::StatusHistory,
         Self::ToggleLineWrap,
@@ -493,6 +495,7 @@ impl ShortcutAction {
             Self::PreviewFitWidth => "preview.fit_width",
             Self::ExplorerSearch => "workspace.search",
             Self::FocusEditor => "view.focus_editor",
+            Self::ToggleVimMode => "editor.toggle_vim_mode",
             Self::RefreshWorkspace => "workspace.refresh",
             Self::StatusHistory => "view.status_history",
             Self::ToggleLineWrap => "editor.line_wrap",
@@ -610,6 +613,7 @@ impl ShortcutAction {
             Self::PreviewFitWidth => "Toggle fit preview width",
             Self::ExplorerSearch => "Search Explorer",
             Self::FocusEditor => "Focus Editor",
+            Self::ToggleVimMode => "Toggle Vim Mode",
             Self::RefreshWorkspace => "Refresh workspace",
             Self::StatusHistory => "Status history",
             Self::ToggleLineWrap => "Toggle line wrapping",
@@ -718,6 +722,7 @@ impl ShortcutAction {
             Self::PreviewFitWidth => "Preview",
             Self::ExplorerSearch => "Window",
             Self::FocusEditor => "Window",
+            Self::ToggleVimMode => "Editing",
             Self::RefreshWorkspace => "Window",
             Self::StatusHistory => "Window",
             Self::ToggleLineWrap => "Editor",
@@ -1687,6 +1692,7 @@ fn default_binding(action: ShortcutAction, platform: ShortcutPlatform) -> Option
         Action::PreviewFitWidth => ShortcutChord::primary(Key::W).alt(),
         Action::ExplorerSearch => ShortcutChord::primary(Key::E).alt(),
         Action::FocusEditor => ShortcutChord::key_only(Key::F6),
+        Action::ToggleVimMode => return None,
         Action::RefreshWorkspace => ShortcutChord::primary(Key::R).alt().shift(),
         // macOS reserves Cmd+Option+H for the application's Hide Others command.
         Action::StatusHistory if platform == ShortcutPlatform::MacOs => {
@@ -1811,6 +1817,7 @@ mod tests {
                             | ShortcutAction::ComfyPreview
                             | ShortcutAction::RedoAlternate
                             | ShortcutAction::FormatTexCodeBlock
+                            | ShortcutAction::ToggleVimMode
                     )
             ));
         }

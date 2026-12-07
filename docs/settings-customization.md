@@ -46,6 +46,31 @@ types are checked before applying; app-owned preview keys and entry overrides
 are rejected. Other provider keys are validated by the receiving tool. Editing
 a draft does not change the app.
 
+## Vim mode
+
+Enable **Vim mode** under **Settings → Editor**. It starts in Normal mode.
+Use `i` to enter Insert mode and Escape to return to Normal. The current mode
+appears at the left edge of the status bar.
+
+Open **Vim key bindings** in the same category to edit the bindings. Each JSON
+key consists of the mode and the keys to press. The value is the Vim key sequence
+to run.
+
+```json
+{
+  "insert:jk": "<Esc>",
+  "normal:H": "0"
+}
+```
+
+In this example, `jk` exits Insert mode and `H` moves to the start of the current
+line in Normal mode. Modes for mappings are `normal`, `insert`, `visual`,
+`replace`, and `operator`. Use an empty value to disable a binding and remove
+its entry to restore the default. The editor validates your mappings before
+enabling **Apply Vim key bindings**. **Restore default Vim key bindings**
+removes all overrides. The corresponding JSON settings are `vim_mode` and
+`vim_key_bindings`.
+
 ## Startup and upgrade checks
 
 Saved preferences use the same validation as the Settings JSON editor. Startup

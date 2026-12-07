@@ -204,6 +204,7 @@ fn shortcut_aliases(action: ShortcutAction) -> &'static str {
         A::Terminal => "shell command line console bash zsh",
         A::Explorer | A::ExplorerSearch => "sidebar files folders project tree navigation",
         A::FocusEditor => "return to source text editor keyboard focus",
+        A::ToggleVimMode => "modal editing normal insert visual key bindings",
         A::Code => "source editor hide preview",
         A::Split => "side by side source editor preview",
         A::Preview => "pdf preview only hide editor",
@@ -295,6 +296,7 @@ const EXTRA: &[ShortcutAction] = &[
     ShortcutAction::ToggleFindRegex,
     ShortcutAction::ExplorerSearch,
     ShortcutAction::FocusEditor,
+    ShortcutAction::ToggleVimMode,
     ShortcutAction::RefreshWorkspace,
     ShortcutAction::StatusHistory,
     ShortcutAction::ToggleLineWrap,
@@ -918,6 +920,7 @@ impl EditorApp {
             | A::RefreshWorkspace
             | A::ExplorerSearch
             | A::StatusHistory
+            | A::ToggleVimMode
             | A::UiScaleIn
             | A::UiScaleOut
             | A::UiScaleReset

@@ -7,6 +7,7 @@ use eframe::{Storage, egui};
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    app::vim::VimBindings,
     explorer::ExplorerOrder,
     shortcuts::{ShortcutBindings, ShortcutOverrides},
     syntax_theme::TypstOverrideThemes,
@@ -765,6 +766,10 @@ pub(crate) struct AppSettings {
     pub(crate) git_diff_style: GitDiffStyle,
     pub(crate) line_wrap: bool,
     #[serde(default)]
+    pub(crate) vim_mode: bool,
+    #[serde(default)]
+    pub(crate) vim_key_bindings: VimBindings,
+    #[serde(default)]
     pub(crate) independent_main_dividers: bool,
     #[serde(default = "default_true")]
     pub(crate) park_inactive_windows: bool,
@@ -939,6 +944,8 @@ impl Default for AppSettings {
             preview_zoom_snapshot: true,
             git_diff_style: GitDiffStyle::Unified,
             line_wrap: true,
+            vim_mode: false,
+            vim_key_bindings: VimBindings::default(),
             independent_main_dividers: false,
             park_inactive_windows: true,
             park_inactive_after_ms: default_park_inactive_after_ms(),
@@ -1064,6 +1071,16 @@ impl AppSettings {
                     .insert(url.clone(), preference.clone());
             }
         }
+        for key in base.vim_key_bindings.keys() {
+            if !edited.vim_key_bindings.contains_key(key) {
+                self.vim_key_bindings.remove(key);
+            }
+        }
+        for (key, binding) in &edited.vim_key_bindings {
+            if base.vim_key_bindings.get(key) != Some(binding) {
+                self.vim_key_bindings.insert(key.clone(), binding.clone());
+            }
+        }
         // Rule toggles from separate Settings windows merge independently.
         for &rule in crate::tex::autofix::Rule::ALL {
             if rule.enabled(&edited.autofix) != rule.enabled(&base.autofix) {
@@ -1076,7 +1093,7 @@ impl AppSettings {
             ($($field:ident),+ $(,)?) => {
                 // Exhaustive destructuring makes adding a setting without
                 // considering deferred edits a compile error.
-                let Self { overleaf_storage: _, workspace_themes: _, autofix: _, tex_label_prefixes: _, $($field),+ } = edited;
+                let Self { overleaf_storage: _, workspace_themes: _, autofix: _, tex_label_prefixes: _, vim_key_bindings: _, $($field),+ } = edited;
                 $(if $field != base.$field { self.$field = $field; })+
             };
         }
@@ -1099,6 +1116,7 @@ impl AppSettings {
             preview_zoom_snapshot,
             git_diff_style,
             line_wrap,
+            vim_mode,
             independent_main_dividers,
             park_inactive_windows,
             park_inactive_after_ms,
@@ -1572,6 +1590,66 @@ mod tests {
     }
 
     #[test]
+    fn vim_preferences_preserve_existing_settings_and_validate_mappings() {
+        let previous = AppSettings {
+            auto_save: false,
+            line_wrap: false,
+            ..AppSettings::default()
+        };
+        assert!(!previous.vim_mode);
+        assert!(previous.vim_key_bindings.is_empty());
+        let mut legacy = serde_json::to_value(&previous).unwrap();
+        let object = legacy.as_object_mut().unwrap();
+        object.remove("vim_mode");
+        object.remove("vim_key_bindings");
+        let mut storage = MemoryStorage::default();
+        storage.set_string(STORAGE_KEY, legacy.to_string());
+        assert_eq!(AppSettings::load(Some(&storage)).unwrap(), previous);
+
+        let enabled = AppSettings {
+            vim_mode: true,
+            vim_key_bindings: VimBindings::from([
+                ("insert:jk".into(), "<Esc>".into()),
+                ("normal:H".into(), "0".into()),
+            ]),
+            ..previous
+        };
+        enabled.save(&mut storage).unwrap();
+        assert_eq!(AppSettings::load(Some(&storage)).unwrap(), enabled);
+
+        let mut invalid = serde_json::to_value(enabled).unwrap();
+        invalid["vim_key_bindings"] = serde_json::json!({"bogus:jk": "<Esc>"});
+        assert_saved_settings_rejected(invalid, "vim_key_bindings");
+    }
+
+    #[test]
+    fn deferred_vim_binding_edits_merge_independent_sequences() {
+        let base = AppSettings {
+            vim_key_bindings: VimBindings::from([("insert:jk".into(), "<Esc>".into())]),
+            ..AppSettings::default()
+        };
+        let mut live = base.clone();
+        live.vim_key_bindings.insert("normal:H".into(), "0".into());
+        let mut edited = base.clone();
+        edited.vim_mode = true;
+        edited.vim_key_bindings.remove("insert:jk");
+        edited
+            .vim_key_bindings
+            .insert("normal:L".into(), "$".into());
+
+        live.apply_edits(&base, edited);
+        assert!(live.vim_mode);
+        assert_eq!(
+            live.vim_key_bindings,
+            VimBindings::from([
+                ("normal:H".into(), "0".into()),
+                ("normal:L".into(), "$".into()),
+            ])
+        );
+        live.validate().unwrap();
+    }
+
+    #[test]
     fn background_parking_preferences_default_and_roundtrip_independently() {
         use std::time::Duration;
 
@@ -2025,6 +2103,8 @@ mod tests {
             preview_zoom_snapshot: false,
             git_diff_style: GitDiffStyle::Unified,
             line_wrap: false,
+            vim_mode: true,
+            vim_key_bindings: VimBindings::from([("insert:jk".into(), "<Esc>".into())]),
             independent_main_dividers: true,
             park_inactive_windows: false,
             park_inactive_after_ms: 120_000,

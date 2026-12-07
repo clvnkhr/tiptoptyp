@@ -54,6 +54,7 @@ harper-core = "=2.13.0"
 harper-typst = "=2.13.0"
 serde_path_to_error = "0.1"
 ron = "0.12.3"
+vimlet = { version = "=0.2.1", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.31.3", features = ["signal", "user"] }

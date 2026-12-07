@@ -345,6 +345,20 @@ impl EditorApp {
             state.store(ui.ctx(), source_editor_id(ui.ctx()));
             self.document_mut().set_history_reset(false);
         }
+        let vim_source = source_editor_id(ui.ctx());
+        if self
+            .vim_source_mode()
+            .is_some_and(|mode| mode != vim::Mode::Insert)
+            && self.vim_editor.suppresses_text_edit()
+            && ui.memory(|memory| memory.has_focus(vim_source))
+        {
+            ui.input_mut(|input| {
+                input.events.retain(|event| {
+                    matches!(event, egui::Event::Paste(_)) || !source_mutating_event(event)
+                });
+            });
+        }
+        let vim_reveal = self.vim_editor.take_reveal();
         self.prepare_editor_data();
         let inline_hints = self.prepare_tex_inline_hints(ui);
         self.refresh_diagnostic_tooltip(ui.ctx());
@@ -390,6 +404,9 @@ impl EditorApp {
             .prepare(document_key, source_snapshot, &contexts);
         if !line_numbers {
             self.folding_mut().expand_all();
+        }
+        if let Some(reveal) = vim_reveal {
+            self.folding_mut().reveal(reveal.at);
         }
         let fold_marker = ui.painter().layout_no_wrap(
             "...".into(),
@@ -730,6 +747,12 @@ impl EditorApp {
                     let editor = egui::TextEdit::multiline(buffer)
                         .id(source_editor_id(ui.ctx()))
                         .code_editor()
+                        .event_filter(egui::EventFilter {
+                            tab: true,
+                            horizontal_arrows: true,
+                            vertical_arrows: true,
+                            escape: self.settings.vim_mode && !read_only,
+                        })
                         .desired_width(editor_width)
                         .min_size(Vec2::new(editor_width, 0.0))
                         // The surface is painted across the complete viewport
@@ -962,6 +985,15 @@ impl EditorApp {
                 ui.scroll_to_rect(cursor_rect, Some(Align::Center));
             }
 
+            if let Some(reveal) = vim_reveal {
+                let rect = row_index
+                    .cursor
+                    .rect(&output.galley, CCursor::new(reveal.at))
+                    .translate(output.galley_pos.to_vec2());
+                if reveal.align.is_some() || !visible_viewport.contains_rect(rect) {
+                    ui.scroll_to_rect(rect, reveal.align);
+                }
+            }
             if let Some(at) = overleaf_reveal {
                 let rect = row_index
                     .cursor

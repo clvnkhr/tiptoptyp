@@ -159,6 +159,8 @@ mod status_history;
 mod status_overlay;
 mod synctex;
 mod tooltips;
+pub(crate) mod vim;
+mod vim_editor;
 use find_bar::FindBarState;
 use settings_window::SettingsWindow;
 use shortcut_editor::ShortcutEditorState;
@@ -1124,6 +1126,8 @@ settings_targets! {
     PreviewRevealAnimation => "preview_reveal_animation",
     EditorEffects => "editor_effects",
     WrapLines => "wrap_lines",
+    VimMode => "vim_mode",
+    VimKeyBindings => "vim_key_bindings",
     IndependentDividers => "independent_dividers",
     IndentationGuides => "indentation_guides",
     LocalUseHighlights => "local_use_highlights",
@@ -1216,6 +1220,8 @@ impl SettingsTarget {
             Self::PreviewRevealAnimation => "Reveal in preview",
             Self::EditorEffects => "Editor effects",
             Self::WrapLines => "Wrap lines",
+            Self::VimMode => "Vim mode",
+            Self::VimKeyBindings => "Vim key bindings",
             Self::IndependentDividers => "Independent main dividers",
             Self::IndentationGuides => "Indentation guides",
             Self::LocalUseHighlights => "Highlight uses of local definitions",
@@ -1317,6 +1323,8 @@ impl SettingsTarget {
             Self::IndependentDividers
             | Self::EditorEffects
             | Self::WrapLines
+            | Self::VimMode
+            | Self::VimKeyBindings
             | Self::IndentationGuides
             | Self::LocalUseHighlights
             | Self::TextHighlights
@@ -1413,6 +1421,8 @@ impl SettingsTarget {
                 "editor typing particles copy cut paste comment undo redo delete newline indent sparks effects animation density style weapon explosion shotgun flamethrower railgun plasma smoke embers lingering afterburner cursor movement same all shake flash glow per action"
             }
             Self::WrapLines => "editor soft wrapping word wrap",
+            Self::VimMode => "vim modal editing normal insert visual",
+            Self::VimKeyBindings => "vim remap mappings key shortcuts",
             Self::IndependentDividers => {
                 "resize explorer code preview independent panel drag border width"
             }
@@ -1624,6 +1634,7 @@ pub struct EditorApp {
     source_rows: editor_layout::RowIndex,
     auto_pair_syntax: crate::auto_pairs::PairSyntax,
     auto_pair_input: crate::auto_pairs::provisional::State,
+    vim_editor: vim_editor::Editor,
     guide_levels: crate::editor_decoration::GuideLevels,
     generic_highlighter: GenericSyntaxHighlighter,
 
@@ -1985,6 +1996,7 @@ impl EditorApp {
             source_rows: Default::default(),
             auto_pair_syntax: crate::auto_pairs::PairSyntax::default(),
             auto_pair_input: crate::auto_pairs::provisional::State::default(),
+            vim_editor: vim_editor::Editor::default(),
             guide_levels: crate::editor_decoration::GuideLevels::default(),
             generic_highlighter,
             compiler: Compiler::new(crate::worker::RepaintTarget::new(context, viewport)),
@@ -3751,6 +3763,7 @@ impl EditorApp {
         let editor_id = source_editor_id(context);
         let source_focused = shortcut_viewport == context.viewport_id()
             && context.memory(|memory| memory.focused()) == Some(editor_id);
+        self.handle_vim_input(context, frame, source_focused);
         if self.snippet_session.is_some()
             && context.memory(|memory| memory.has_focus(editor_id))
             && focused_input_viewport(context) == context.viewport_id()
@@ -5882,6 +5895,7 @@ impl EditorApp {
     /// Service restart, preview retention and tab rekeying intentionally stay
     /// with their entry points because those policies are not interchangeable.
     fn reset_transient_editor_state(&mut self) {
+        self.vim_editor.reset_document();
         self.document_diff = None;
         self.git_editor.chunk = None;
         self.pending_editor_selection = None;
@@ -10582,6 +10596,16 @@ impl EditorApp {
         ui: &mut egui::Ui,
         preview_icon: Option<(UiIcon, Color32)>,
     ) -> status_overlay::Lane {
+        if self.vim_prompt_active() {
+            return ui
+                .with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    self.show_vim_mode_indicator(ui);
+                    let lane = status_overlay::Lane::from_status_bar(ui);
+                    self.show_vim_prompt(ui);
+                    lane
+                })
+                .inner;
+        }
         let (message, kind, remaining) = self.status_message(Instant::now());
         if let Some(remaining) = remaining {
             ui.ctx().request_repaint_after(remaining);
@@ -10592,6 +10616,7 @@ impl EditorApp {
             notice_color(kind, ui.ctx())
         };
         let message_layout = ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+            self.show_vim_mode_indicator(ui);
             if kind == NoticeKind::Error {
                 static_icon(ui, UiIcon::Warning, message_color);
             } else if let Some((icon, color)) = preview_icon {

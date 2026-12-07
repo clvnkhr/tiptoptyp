@@ -90,3 +90,41 @@ When Terminal input has focus, raw Control keys (including Ctrl+C, Ctrl+D,
 Ctrl+R and Ctrl+Z), Tab, Escape and arrows go to the shell. The Panel and Terminal
 toggles remain available. macOS Command menu actions remain host commands. Copy/paste
 uses Command+C/V on macOS and Ctrl+Shift+C/V elsewhere.
+
+## Vim mode
+
+Enable **Vim mode** in **Settings → Editor**, or run **Toggle Vim Mode** from
+the command palette. The label at the far left of the status bar shows the
+active mode. Vim keys apply to the focused source editor. Configure global
+shortcuts under **Shortcuts** and modal sequences under **Editor → Vim key bindings**.
+
+| Task | Keys |
+| --- | --- |
+| Enter Insert, append, or open a line | `i`, `I`, `a`, `A`, `o`, `O` |
+| Replace characters or return to Normal | `r{char}`, `R`, `Esc`, `Ctrl+[` |
+| Move, with an optional count | `h j k l`, `w b e`, `W B E`, `0 ^ $`, `gg G`, `%` |
+| Find a character on the line, then repeat | `f t F T`, `;`, `,` |
+| Select characters or lines | `v`, `V` |
+| Delete, change, or yank | `d c y` with a motion or text object, or `dd cc yy` for whole lines |
+| Edit around the caret | `x`, `X`, `D`, `C`, `p`, `P`, `J`, `gJ`, `~` |
+| Undo, redo, or repeat a change | `u`, `Ctrl+R`, `.` |
+| Find text or the word at the caret | `/`, `?`, `n`, `N`, `*`, `#` |
+| Switch tabs | `gt`, `gT`, `:bn`, `:bp` |
+| Jump to an indexed definition, references, a file, or hover help | `gd`, `gr`, `gf`, `K` |
+| Visit diagnostics or Git changes | `[d`, `]d`, `[c`, `]c` |
+| Comment, format, or fold | `gcc` or Visual `gc`, `gq`, `za`, `zM`, `zR` |
+| Page, position the current line, or move toward a pane | `Ctrl+F/B/D/U`, `zt zz zb`, `Ctrl+W h/j/k/l/w` |
+| Write, close a tab, or quit tiptoptyp | `:w`, `:q`, `:wq`, `:qa` |
+| Open a file, jump to a line, or compile | `:e path`, `:42`, `:make` |
+
+Use `iw` and `aw` for words, `ip` and `ap` for paragraphs, or `i` and `a`
+with delimiters such as `(`, `{`, `[`, and quotes. For example, `ci{` changes
+the contents of a brace pair. The unnamed register follows you between tabs.
+Source searches use regular expressions and wrap. File and tab commands use
+tiptoptyp’s usual save and close flows.
+
+Key mappings use a mode prefix and the replacement key sequence. For example,
+`{"insert:jk":"<Esc>","normal:H":"0","normal:L":"$"}`. Mappings are
+nonrecursive. Map a sequence to an empty string to disable it. Multi-key
+prefixes wait briefly before falling back to the original keys. The keymap
+accepts `normal:`, `insert:`, `visual:`, `operator:`, and `replace:`.
