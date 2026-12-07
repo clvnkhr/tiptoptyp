@@ -19,6 +19,12 @@ sample figure also follows **Apply dark page appearance to images**.
 one Layout menu. Turn it off to restore their separate title-bar buttons.
 The same choice is available as `compact_layout_controls` in JSON.
 
+Appearance → **Floating status history** stacks older action messages and
+errors above the status bar, aligned to its message area. Hover to hold the
+messages in view. Turn it off to
+show messages in the bottom status bar and its history alone. The JSON
+setting is `floating_status_history`.
+
 Under **Editor**, **Reduce memory in inactive windows** is on by default.
 **Reduce memory after** sets the delay from 0.5 to 3,600 seconds, with a default
 of 60 seconds. Turn off the checkbox to keep inactive windows live. In JSON the

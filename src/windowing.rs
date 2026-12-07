@@ -1028,8 +1028,16 @@ impl eframe::App for AppShell {
         self.guard_process_close(context, crate::worker::has_active_operations());
         let completions = crate::worker::take_detached_completions(context);
         if !completions.is_empty() {
-            self.active_editor_mut()
-                .show_window_notice(completions.join("\n"));
+            let mut editor = self.active_editor_mut();
+            for completion in completions {
+                let kind = if completion.failed {
+                    crate::workflow::NoticeKind::Error
+                } else {
+                    crate::workflow::NoticeKind::Success
+                };
+                editor.report_action(kind, completion.message);
+            }
+            drop(editor);
             context.request_repaint_of(self.active_viewport());
         }
         if !self.primary_visible {

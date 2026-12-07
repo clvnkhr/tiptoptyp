@@ -18,10 +18,19 @@ impl EncodingImport {
     }
 }
 impl EditorApp {
+    pub(super) fn begin_encoding_import(&mut self, path: PathBuf, bytes: Vec<u8>) {
+        let dialog = EncodingImport::new(path, bytes);
+        if let Err(error) = &dialog.preview {
+            self.report_action(NoticeKind::Error, format!("Import legacy text · {error}"));
+        }
+        self.encoding_import = Some(dialog);
+    }
+
     pub(super) fn show_encoding_import(&mut self, context: &egui::Context) {
         let Some(dialog) = &mut self.encoding_import else {
             return;
         };
+        let previous_encoding = dialog.encoding;
         let mut close = false;
         let mut import = false;
         let captures = self.captures.clone();
@@ -47,6 +56,12 @@ impl EditorApp {
                 }
             },
         );
+        if dialog.encoding != previous_encoding
+            && let Err(error) = &dialog.preview
+        {
+            let message = format!("Import legacy text · {error}");
+            self.report_action(NoticeKind::Error, message);
+        }
         if import {
             let dialog = self.encoding_import.take().expect("open import");
             if let Ok(source) = dialog.preview {
@@ -57,11 +72,10 @@ impl EditorApp {
                     .edit(CCursorRange::default(), |text| *text = source);
                 self.reset_document_services();
                 self.mark_edited();
-                self.notice = Some(Notice {
-                    message: "Imported an unsaved UTF-8 copy. Save As to choose its destination."
-                        .into(),
-                    kind: NoticeKind::Success,
-                });
+                self.report_action(
+                    NoticeKind::Success,
+                    "Imported an unsaved UTF-8 copy. Save As to choose its destination.",
+                );
             }
         } else if close {
             self.encoding_import = None;

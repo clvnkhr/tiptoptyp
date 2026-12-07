@@ -152,6 +152,13 @@ fn observe(name: &str, response: &egui::Response) {
 }
 
 impl EditorApp {
+    fn report_workspace_creation_error(&mut self, error: String) {
+        self.report_action(NoticeKind::Error, format!("Create workspace · {error}"));
+        if let Some(draft) = &mut self.workspace_creation.draft {
+            draft.error = Some(error);
+        }
+    }
+
     pub(super) fn begin_workspace_creation(&mut self) {
         if self.workspace_creation.busy() || self.document_flow_busy() {
             return;
@@ -189,7 +196,7 @@ impl EditorApp {
         let (parent, name) = match draft.request() {
             Ok(request) => request,
             Err(error) => {
-                draft.error = Some(error);
+                self.report_workspace_creation_error(error);
                 return;
             }
         };
@@ -212,7 +219,7 @@ impl EditorApp {
             })
         }) {
             Ok(()) => self.workspace_creation.phase = Phase::Creating(job),
-            Err(error) => draft.error = Some(error),
+            Err(error) => self.report_workspace_creation_error(error),
         }
     }
 
@@ -272,11 +279,7 @@ impl EditorApp {
                     self.queue_open_path(created.root);
                 }
             }
-            LatestJobPoll::Failed(error) => {
-                if let Some(draft) = &mut self.workspace_creation.draft {
-                    draft.error = Some(error);
-                }
-            }
+            LatestJobPoll::Failed(error) => self.report_workspace_creation_error(error),
             _ => {}
         }
     }

@@ -881,6 +881,8 @@ pub(crate) struct AppSettings {
     /// Group the five workspace layout actions in one title-bar menu.
     #[serde(default = "default_true")]
     pub(crate) compact_layout_controls: bool,
+    #[serde(default = "default_true")]
+    pub(crate) floating_status_history: bool,
     /// Give every document tab the same width instead of sizing it to its name.
     #[serde(default)]
     pub(crate) fixed_tab_width: bool,
@@ -997,6 +999,7 @@ impl Default for AppSettings {
             titlebar_menus: false,
             toolbar_style: ToolbarStyle::default(),
             compact_layout_controls: true,
+            floating_status_history: true,
             fixed_tab_width: false,
             shortcut_overrides: ShortcutOverrides::default(),
             typst_overrides: TypstOverrideThemes::default(),
@@ -1154,6 +1157,7 @@ impl AppSettings {
             titlebar_menus,
             toolbar_style,
             compact_layout_controls,
+            floating_status_history,
             fixed_tab_width,
             shortcut_overrides,
             typst_overrides,
@@ -2101,6 +2105,7 @@ mod tests {
             titlebar_menus: false,
             toolbar_style: ToolbarStyle::Icons,
             compact_layout_controls: false,
+            floating_status_history: false,
             fixed_tab_width: true,
             shortcut_overrides: ShortcutOverrides::default(),
             typst_overrides,

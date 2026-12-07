@@ -367,6 +367,7 @@ impl EditorApp {
         let captures = self.captures.clone();
         let size = table_window_size(self.snapshot_scene);
         let math = dialog.is_math();
+        let previous_error = dialog.action_error().map(str::to_owned);
         let spec = ChildViewSpec::persistent(
             "tiptoptyp-table-editor",
             if math {
@@ -425,6 +426,13 @@ impl EditorApp {
                 });
         });
 
+        if let Some(error) = dialog
+            .action_error()
+            .filter(|error| Some(*error) != previous_error.as_deref())
+        {
+            let error = error.to_owned();
+            self.report_table_workbench_error(math, &error);
+        }
         if requested_paste_admitted {
             self.pending_widget_paste = None;
         }
@@ -438,12 +446,13 @@ impl EditorApp {
             }
             Some(TableEditorUiAction::Apply) => {
                 if self.overleaf_source_locked() {
-                    self.table_editor.as_mut().unwrap().set_error(
-                        "Wait for Overleaf to finish syncing before applying changes.".into(),
-                    );
+                    let error = "Wait for Overleaf to finish syncing before applying changes.";
+                    self.report_table_workbench_error(math, error);
+                    self.table_editor.as_mut().unwrap().set_error(error.into());
                     return;
                 }
                 if let Err(error) = self.validate_table_sample_locks() {
+                    self.report_table_workbench_error(math, &error);
                     self.table_editor.as_mut().unwrap().set_error(error);
                     return;
                 }
@@ -477,6 +486,7 @@ impl EditorApp {
                         crate::window_host::return_focus(context);
                     }
                     Err(error) => {
+                        self.report_table_workbench_error(math, &error);
                         dialog.set_error(error);
                         self.table_editor = Some(dialog);
                     }

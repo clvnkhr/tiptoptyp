@@ -153,6 +153,17 @@ def assert_git_control_disabled(snapshot, name):
         raise AssertionError('Overleaf source ownership did not disable the real control: ' + name)
 
 
+
+def prepare_status_notifications_fixture(directory):
+    git_fixture_paths(directory)['global_config'].write_text('', encoding='utf-8')
+    path = directory / 'status-notifications.txt'
+    path.write_text('Status notification fixture.\n', encoding='utf-8')
+    git_fixture_command(directory, 'init', '--quiet')
+    git_fixture_command(directory, 'add', path.name)
+    git_fixture_command(directory, '-c', 'user.name=' + GIT_AUTHOR,
+                        '-c', 'user.email=' + GIT_EMAIL, 'commit', '-qm', 'Initial')
+    return path
+
 def assert_git_backup(directory, root, *, pushed, remote=None, origin=None, expected_global_config=b''):
     """Inspect the real repository and bare remote, never infer success from a notice."""
     paths = git_fixture_paths(directory)
@@ -338,3 +349,52 @@ class GitSetupJourneys:
         # This dedicated journey owns isolated temporary settings. Its final
         # workspace is deliberately empty, so there is no source editor to
         # refocus through the shared settings helper before process cleanup.
+
+    def status_notifications(self):
+        expected = 'Git · Add a remote URL in Configure Git'
+
+        def failed_push(document):
+            return git_panel_state(document)['failed'] and document['status_message'].startswith(expected)
+
+        def anchored_history(document):
+            lane = document['status_message_lane']
+            row = document['floating_status_first_row']
+            if not row:
+                return False
+            gap = document['status_bar_top'] - row[3]
+            return abs(lane[0] - row[0]) < 0.01 and abs(lane[2] - row[2]) < 0.01 and 0 <= gap <= 12
+
+        self.show_git_setup_entry()
+        self.wait('private Git repository is ready', lambda d:
+                  git_panel_state(d)['initialized'] and not git_panel_state(d)['busy'])
+        self.click('git.push')
+        self.wait('failed Push reaches the bottom status with the history option enabled', lambda d:
+                  failed_push(d) and d['floating_status_history'])
+        self.click('explorer.section.Git')
+        self.wait('the Git failure stays visible with the Git section collapsed', lambda d:
+                  failed_push(d) and not git_setup_entry_current(self.snapshot()))
+        self.key(18)
+        layout = self.wait('the previous status floats above the current message at the same width', lambda d:
+                           not d['explorer_visible'] and d['status_message'] == 'Hid Explorer'
+                           and anchored_history(d))['document']
+        self.record('status.history_anchor', lane=layout['status_message_lane'],
+                    row=layout['floating_status_first_row'], bar_top=layout['status_bar_top'])
+        if self.capture_review:
+            self.capture_viewport('main')
+        self.key(18)
+        self.wait('Explorer visible again', lambda d: d['explorer_visible'])
+
+        self.settings()
+        self.setting_section('Floating status history', 'Floating status history')
+        self.click('settings.floating_status_history')
+        self.close_settings()
+        self.wait('turning off floating history clears the overlay', lambda d:
+                  not d['floating_status_history'] and d['floating_status_count'] == 0)
+
+        self.click('explorer.section.Git')
+        self.wait_target('git.push')
+        self.click('git.push')
+        self.wait('another failed Push still reaches the bottom bar with history hidden', lambda d:
+                  failed_push(d) and d['floating_status_count'] == 0)
+        if git_fixture_command(self.directory, 'remote'):
+            raise AssertionError('failed Push unexpectedly configured a remote')

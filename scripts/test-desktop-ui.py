@@ -47,7 +47,7 @@ from desktop_ui_overleaf_journeys import OVERLEAF_JOURNEYS
 from desktop_ui_overleaf_files_journeys import OverleafFileJourneys
 from desktop_ui_overleaf_session_journeys import OverleafSessionJourneys, OVERLEAF_SESSION_JOURNEYS
 from desktop_ui_git_journeys import (GitSetupJourneys, GIT_SETUP_JOURNEYS,
-                                     prepare_git_setup_fixture, git_setup_environment)
+                                     prepare_git_setup_fixture, prepare_status_notifications_fixture, git_setup_environment)
 from desktop_ui_github_journeys import GitHubJourneys, GITHUB_JOURNEYS
 from github_service_fixture import prepare_github_helper, github_fixture_environment
 from desktop_ui_explorer_journeys import EXPLORER_JOURNEYS, prepare_explorer_files
@@ -84,7 +84,7 @@ JOURNEY_NAMES = (
     "partial_preview", "partial_zoom_stress", "partial_cache_edges", "partial_dividers", "controls",
     "settings_search", "editor_preferences", *COMMENT_CONTROLS_JOURNEYS, "typing_particles", "effects_pacing", "background",
     "background_fades", "context_menu", *DIAGNOSTIC_FIX_JOURNEYS, *DIAGNOSTIC_FIX_SETUP_JOURNEYS,
-    *MARKDOWN_JOURNEYS, "window_restore", "parked_panes", "dictionary_batch",
+    *MARKDOWN_JOURNEYS, "window_restore", "parked_panes", "status_notifications", "dictionary_batch",
 )
 
 
@@ -1283,6 +1283,8 @@ def main():
                 fixture = prepare_markdown_fixture(directory)
             elif args.journey == "parked_panes":
                 fixture = prepare_parked_panes_fixture(directory)
+            elif args.journey == "status_notifications":
+                fixture = prepare_status_notifications_fixture(directory)
             elif args.journey == "dictionary_batch":
                 fixture = prepare_dictionary_batch_fixture(directory)
             elif args.journey == "window_restore":
@@ -1341,7 +1343,7 @@ def main():
             environment = {key: value for key, value in os.environ.items()
                            if not key.startswith(("TIPTOPTYP_UI_", "TIPTOPTYP_PROFILE", "TIPTOPTYP_DESKTOP_TEST"))}
             environment["TIPTOPTYP_DESKTOP_TEST_DIR"] = str(directory)
-            if args.journey in (*GIT_SETUP_JOURNEYS, *GITHUB_JOURNEYS):
+            if args.journey in (*GIT_SETUP_JOURNEYS, *GITHUB_JOURNEYS, "status_notifications"):
                 environment = git_setup_environment(directory, environment)
             if args.journey in GITHUB_JOURNEYS:
                 environment = github_fixture_environment(directory, environment)

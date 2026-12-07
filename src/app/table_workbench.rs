@@ -101,6 +101,14 @@ impl TableEditorDialog {
         })
     }
 
+    pub(super) fn action_error(&self) -> Option<&str> {
+        match self {
+            Self::Typst(dialog) => dialog.error.as_deref(),
+            Self::Tex(dialog) => dialog.error.as_deref(),
+            Self::Math(dialog) => dialog.error.as_deref(),
+        }
+    }
+
     pub(super) fn set_error(&mut self, error: String) {
         match self {
             Self::Typst(dialog) => dialog.error = Some(error),
@@ -110,6 +118,15 @@ impl TableEditorDialog {
     }
 }
 impl EditorApp {
+    pub(super) fn report_table_workbench_error(&mut self, math: bool, error: &str) {
+        let tool = if math {
+            "Math workbench"
+        } else {
+            "Table workbench"
+        };
+        self.report_action(NoticeKind::Error, format!("{tool} · {error}"));
+    }
+
     pub(super) fn begin_new_tex_table(&mut self, context: &egui::Context) {
         if self.reject_read_only_edit(context)
             || self.tabs.is_empty()

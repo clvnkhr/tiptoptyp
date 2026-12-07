@@ -3,6 +3,9 @@
 use super::*;
 use crate::overleaf::FileAction;
 
+const UNCONFIRMED_FILE_ACTION: &str =
+    "Overleaf has not confirmed this operation. Reconnect to inspect the project before retrying.";
+
 #[derive(Default)]
 pub(super) struct State {
     access: FileAccess,
@@ -78,7 +81,7 @@ impl State {
                 mut dialog,
                 request,
             } => {
-                dialog.error = Some("Overleaf has not confirmed this operation. Reconnect to inspect the project before retrying.".into());
+                dialog.error = Some(UNCONFIRMED_FILE_ACTION.into());
                 self.access = FileAccess::Locked;
                 Operation::Uncertain { dialog, request }
             }
@@ -417,6 +420,7 @@ impl EditorApp {
             Ok::<_, String>(())
         })();
         if let Err(error) = validation {
+            self.report_action(NoticeKind::Error, format!("Overleaf files · {error}"));
             self.overleaf.files.dialog_mut().unwrap().error = Some(error);
         }
     }
@@ -457,6 +461,7 @@ impl EditorApp {
                 }
                 let pending = self.overleaf.files.complete().unwrap();
                 if let Some(error) = error {
+                    self.report_action(NoticeKind::Error, format!("Overleaf files · {error}"));
                     if let Some(dialog) = self.overleaf.files.dialog_mut() {
                         dialog.error = Some(error.clone());
                         dialog.focus = true;
@@ -477,10 +482,7 @@ impl EditorApp {
                     return Err("Overleaf did not confirm the new entry in its file tree.".into());
                 }
                 self.overleaf.files.operation = Operation::Idle;
-                self.notice = Some(Notice {
-                    message: "Overleaf file changes saved".into(),
-                    kind: NoticeKind::Success,
-                });
+                self.report_action(NoticeKind::Success, "Overleaf file changes saved");
                 if let Some(path) = path
                     && let Some(connection) = &self.overleaf.connection
                 {
@@ -510,6 +512,10 @@ impl EditorApp {
                 || pending.started.elapsed() > Duration::from_secs(50)
         }) {
             self.overleaf.files.expire();
+            self.report_action(
+                NoticeKind::Error,
+                format!("Overleaf files · {UNCONFIRMED_FILE_ACTION}"),
+            );
         }
         let Some(window_rect) = context.input(|input| input.viewport().inner_rect) else {
             return;

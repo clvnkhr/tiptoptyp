@@ -100,20 +100,25 @@ impl Dialog {
     fn error(&self) -> Option<&str> {
         self.choice_error
             .as_deref()
-            .or(match &self.comparison {
-                Comparison::Failed {
-                    revision, message, ..
-                } if *revision == self.revision => Some(message.as_str()),
-                _ => None,
-            })
+            .or_else(|| self.comparison_error())
             .or((self.validity == ReviewValidity::Stale).then_some(STALE))
+    }
+
+    fn comparison_error(&self) -> Option<&str> {
+        match &self.comparison {
+            Comparison::Failed {
+                revision, message, ..
+            } if *revision == self.revision => Some(message.as_str()),
+            _ => None,
+        }
     }
 
     fn can_apply_merge(&self) -> bool {
         self.editing && self.validity == ReviewValidity::Current
     }
 
-    fn poll(&mut self, context: &egui::Context) {
+    fn poll(&mut self, context: &egui::Context) -> bool {
+        let was_failed = self.comparison_error().is_some();
         let comparison = std::mem::replace(&mut self.comparison, Comparison::Unrequested);
         self.comparison = match comparison {
             Comparison::Computing {
@@ -146,9 +151,9 @@ impl Dialog {
                 .comparison
                 .cached()
                 .is_some_and(|cached| cached.revision == self.revision)
-            || matches!(self.comparison, Comparison::Failed { revision, .. } if revision == self.revision)
+            || self.comparison_error().is_some()
         {
-            return;
+            return !was_failed && self.comparison_error().is_some();
         }
         let previous =
             std::mem::replace(&mut self.comparison, Comparison::Unrequested).into_cached();
@@ -170,6 +175,7 @@ impl Dialog {
                     previous,
                 },
             };
+        self.comparison_error().is_some()
     }
 
     #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
@@ -189,6 +195,18 @@ impl Dialog {
 }
 
 impl EditorApp {
+    fn poll_overleaf_review_comparison(&mut self, context: &egui::Context, dialog: &mut Dialog) {
+        if dialog.poll(context)
+            && dialog.validity == ReviewValidity::Current
+            && let Some(error) = dialog.comparison_error()
+        {
+            self.report_action(
+                NoticeKind::Error,
+                format!("Overleaf conflict review · {error}"),
+            );
+        }
+    }
+
     pub(in crate::app) fn open_overleaf_review(&mut self, context: &egui::Context, id: &str) {
         let Some((review, path)) = self.overleaf.connection.as_ref().and_then(|connection| {
             let review = connection.model.conflict_review(id)?;
@@ -259,7 +277,7 @@ impl EditorApp {
         let editor = source_editor_id(context);
         context.memory_mut(|memory| memory.surrender_focus(editor));
         let mut dialog = Dialog::new(review, path);
-        dialog.poll(context);
+        self.poll_overleaf_review_comparison(context, &mut dialog);
         self.overleaf.review = Some(dialog);
         crate::window_host::return_focus(context);
         context.request_repaint();
@@ -287,7 +305,7 @@ impl EditorApp {
         let Some(mut dialog) = self.overleaf.review.take() else {
             return;
         };
-        dialog.validity = if self
+        let validity = if self
             .overleaf
             .connection
             .as_ref()
@@ -297,7 +315,14 @@ impl EditorApp {
         } else {
             ReviewValidity::Stale
         };
-        dialog.poll(ui.ctx());
+        if validity == ReviewValidity::Stale && dialog.validity == ReviewValidity::Current {
+            self.report_action(
+                NoticeKind::Error,
+                format!("Overleaf conflict review · {STALE}"),
+            );
+        }
+        dialog.validity = validity;
+        self.poll_overleaf_review_comparison(ui.ctx(), &mut dialog);
         ui.set_min_width(ui.available_width());
         let bounds = ui.available_rect_before_wrap();
         let revision = dialog.revision;
@@ -323,7 +348,7 @@ impl EditorApp {
             return;
         }
         if dialog.revision != revision || dialog.editing != editing {
-            dialog.poll(ui.ctx());
+            self.poll_overleaf_review_comparison(ui.ctx(), &mut dialog);
         }
         self.overleaf.review = Some(dialog);
     }
@@ -349,6 +374,10 @@ impl EditorApp {
                 true
             }
             Err(error) => {
+                self.report_action(
+                    NoticeKind::Error,
+                    format!("Overleaf conflict review · {error}"),
+                );
                 dialog.choice_error = Some(error);
                 false
             }
@@ -606,7 +635,7 @@ mod tests {
         };
         let context = egui::Context::default();
         for _ in 0..100 {
-            dialog.poll(&context);
+            assert!(!dialog.poll(&context));
         }
         assert!(!dialog.comparison.running());
         assert_eq!(dialog.error(), Some("comparison failed"));

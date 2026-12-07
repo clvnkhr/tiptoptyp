@@ -3,9 +3,15 @@ use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-fn detached(context: &egui::Context) -> Arc<Mutex<Vec<String>>> {
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct DetachedCompletion {
+    pub(crate) message: String,
+    pub(crate) failed: bool,
+}
+
+fn detached(context: &egui::Context) -> Arc<Mutex<Vec<DetachedCompletion>>> {
     context.data_mut(|data| {
-        data.get_temp_mut_or_default::<Arc<Mutex<Vec<String>>>>(egui::Id::new(
+        data.get_temp_mut_or_default::<Arc<Mutex<Vec<DetachedCompletion>>>>(egui::Id::new(
             "detached-operation-completions",
         ))
         .clone()
@@ -32,7 +38,7 @@ impl Drop for ActiveOperation {
     }
 }
 
-pub(crate) fn take_detached_completions(context: &egui::Context) -> Vec<String> {
+pub(crate) fn take_detached_completions(context: &egui::Context) -> Vec<DetachedCompletion> {
     std::mem::take(&mut *detached(context).lock().unwrap_or_else(|e| e.into_inner()))
 }
 
@@ -45,12 +51,15 @@ pub(crate) fn take_matching_detached_completion(
     let mut messages = queue.lock().unwrap();
     let index = messages
         .iter()
-        .position(|message| message.contains(needle))?;
-    Some(messages.remove(index))
+        .position(|completion| completion.message.contains(needle))?;
+    Some(messages.remove(index).message)
 }
 /// Mutating operations retain a useful outcome even if their UI owner is gone.
 pub(crate) trait OperationSummary {
     fn completion_summary(&self) -> String;
+    fn failed(&self) -> bool {
+        false
+    }
 }
 impl OperationSummary for String {
     fn completion_summary(&self) -> String {
@@ -69,17 +78,18 @@ fn retain_completion<T: OperationSummary>(
     name: &str,
     result: Result<T, String>,
 ) {
-    let message = match result {
-        Ok(value) => format!(
-            "{name} completed after its window closed: {}",
-            value.completion_summary()
-        ),
-        Err(error) => format!("{name} failed after its window closed: {error}"),
+    let (verb, summary, failed) = match result {
+        Ok(value) if value.failed() => ("failed", value.completion_summary(), true),
+        Ok(value) => ("completed", value.completion_summary(), false),
+        Err(error) => ("failed", error, true),
     };
     detached(context)
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .push(message);
+        .push(DetachedCompletion {
+            message: format!("{name} {verb} after its window closed: {summary}"),
+            failed,
+        });
 }
 /// Owner closure and completion race under one lock. A finished result is
 /// either delivered to the owner or retained by the shell, exactly once.
@@ -316,15 +326,21 @@ mod tests {
         let first = egui::Context::default();
         let second = egui::Context::default();
         retain_completion(&first, "first", Ok(()));
-        retain_completion(&second, "second", Ok(()));
+        retain_completion::<()>(&second, "second", Err("disk full".into()));
         assert_eq!(
             take_detached_completions(&first),
-            vec!["first completed after its window closed: Done"]
+            vec![DetachedCompletion {
+                message: "first completed after its window closed: Done".into(),
+                failed: false,
+            }]
         );
         assert!(take_detached_completions(&first).is_empty());
         assert_eq!(
             take_detached_completions(&second),
-            vec!["second completed after its window closed: Done"]
+            vec![DetachedCompletion {
+                message: "second failed after its window closed: disk full".into(),
+                failed: true,
+            }]
         );
     }
 

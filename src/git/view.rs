@@ -17,7 +17,6 @@ pub(super) struct Input<'a> {
     pub(super) snapshot: &'a Snapshot,
     pub(super) message: &'a str,
     pub(super) commit_message: &'a str,
-    pub(super) failed: bool,
     pub(super) diff: Option<&'a DiffView>,
     pub(super) diff_style: GitDiffStyle,
     pub(super) busy: bool,
@@ -909,20 +908,18 @@ pub(super) fn show_panel(ui: &mut egui::Ui, input: Input<'_>, cache: &mut Cache)
                     ui.monospace(&input.snapshot.history);
                 });
             }
-            ui.separator();
-            ui.horizontal(|ui| {
-                if input.busy {
-                    ui.spinner();
-                }
-                ui.add(
-                    egui::Label::new(egui::RichText::new(input.message).color(if input.failed {
-                        palette.error
-                    } else {
-                        palette.neutral
-                    }))
-                    .selectable(true),
-                );
-            });
+            if input.busy || !input.message.is_empty() {
+                ui.separator();
+                ui.horizontal(|ui| {
+                    if input.busy {
+                        ui.spinner();
+                    }
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(input.message).color(palette.neutral))
+                            .selectable(true),
+                    );
+                });
+            }
         });
     output
 }
@@ -1209,7 +1206,6 @@ mod tests {
                                 snapshot: &snapshot,
                                 message: "",
                                 commit_message: "",
-                                failed: false,
                                 diff: None,
                                 diff_style: GitDiffStyle::Unified,
                                 busy: false,
@@ -1261,7 +1257,6 @@ mod tests {
                             snapshot: &snapshot,
                             message: "",
                             commit_message: "",
-                            failed: false,
                             diff: None,
                             diff_style: GitDiffStyle::Unified,
                             busy: false,
@@ -1312,7 +1307,6 @@ mod tests {
                             snapshot: &snapshot,
                             message: "",
                             commit_message: "Backup",
-                            failed: false,
                             diff: None,
                             diff_style: GitDiffStyle::Unified,
                             busy: false,
@@ -1384,7 +1378,6 @@ mod tests {
                                 snapshot: &snapshot,
                                 message: "Ready",
                                 commit_message: "",
-                                failed: false,
                                 diff: None,
                                 diff_style: GitDiffStyle::Unified,
                                 busy: false,
@@ -1471,7 +1464,6 @@ mod tests {
                                 snapshot: &snapshot,
                                 message: "Ready",
                                 commit_message: message,
-                                failed: false,
                                 diff: None,
                                 diff_style: GitDiffStyle::Unified,
                                 busy,
@@ -1539,7 +1531,6 @@ mod tests {
                                 snapshot: &snapshot,
                                 message: "Ready",
                                 commit_message: "",
-                                failed: false,
                                 diff: None,
                                 diff_style: GitDiffStyle::Unified,
                                 busy,
@@ -1664,7 +1655,6 @@ mod tests {
                             snapshot: &snapshot,
                             message: "Ready",
                             commit_message: "",
-                            failed: false,
                             diff: None,
                             diff_style: GitDiffStyle::Unified,
                             busy: false,

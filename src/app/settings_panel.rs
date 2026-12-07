@@ -979,6 +979,17 @@ impl SettingsPanel<'_> {
                 let _ = compact_layout;
                 settings_target_anchor(
                     ui,
+                    SettingsTarget::FloatingStatusHistory,
+                    &mut settings_scroll_target,
+                );
+                let _floating_status = ui.checkbox(
+                    &mut edited.floating_status_history,
+                    SettingsTarget::FloatingStatusHistory.label(),
+                );
+                #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+                crate::desktop_test::observe("settings.floating_status_history", &_floating_status);
+                settings_target_anchor(
+                    ui,
                     SettingsTarget::ToolbarStyle,
                     &mut settings_scroll_target,
                 );
@@ -4564,6 +4575,7 @@ mod tests {
                             &crate::tex::settings::TexSettings::default(),
                         ),
                         status: SettingsStatus {
+                            spelling_words: Arc::from([]),
                             backend_label: "PDFium",
                             preview_failure: None,
                             requested_backend: PreviewPreference::Interactive,
@@ -4575,7 +4587,6 @@ mod tests {
                                 editing: ServiceState::Ready("ready".into()),
                                 lsp: ServiceState::Failed("failure".into()),
                                 interactive_preview: ServiceState::Failed("failure".into()),
-                            spelling_words: Arc::from([]),
                                 pdf_generation: ServiceState::Ready("ready".into()),
                                 pdf_rendering: ServiceState::Failed(
                                     "PDF page decoding failed".into(),
@@ -4750,6 +4761,16 @@ mod tests {
                 .iter()
                 .any(|a| matches!(a, SettingsAction::Update(settings) if settings.fixed_tab_width))
         );
+        harness.state_mut().2.clear();
+        harness
+            .get_by_label(SettingsTarget::FloatingStatusHistory.label())
+            .click();
+        harness.run();
+        assert!(harness.state().1.floating_status_history);
+        assert!(harness.state().2.iter().any(|action| matches!(
+            action,
+            SettingsAction::Update(settings) if !settings.floating_status_history
+        )));
         harness.state_mut().2.clear();
         category(&mut harness, SettingsSection::Editor);
         harness.get_by_label("Side-by-side").click();

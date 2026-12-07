@@ -1,6 +1,7 @@
 //! Activity is observed, never driven, by this panel. Opening it starts no jobs.
 use super::*;
 use crate::activity::Activity;
+mod failures;
 mod filter;
 #[cfg(test)]
 mod tests;
@@ -13,6 +14,7 @@ use view::show_indicators;
 #[derive(Default)]
 pub(super) struct ActivityTracking {
     pub(super) view: State,
+    failures: failures::ObservedFailures,
     pub(super) completion: Option<u64>,
     pub(super) hover: Option<u64>,
     pub(super) intelligence_error: Option<String>,
@@ -64,20 +66,11 @@ struct Indicator {
     state: Activity,
 }
 impl EditorApp {
-    fn activity_indicators(&mut self) -> Vec<Indicator> {
+    fn visit_activity(&self, mut add: impl FnMut(Group, &'static str, &'static str, Activity)) {
         let key = self.document().key();
         let typst = self.document().kind() == DocumentKind::Typst;
         let tex = self.document().kind() == DocumentKind::Tex;
         let inactive = Activity::Inactive("Not in use");
-        let mut rows = Vec::with_capacity(48);
-        let mut add = |group, name, role, state| {
-            rows.push(Indicator {
-                group,
-                name,
-                role,
-                state,
-            })
-        };
         add(
             Group::Code,
             "Handwriting",
@@ -523,8 +516,52 @@ impl EditorApp {
             "Runs your shell. Green means connected; commands may still be running.",
             self.terminal.activity(),
         );
+    }
+
+    fn activity_indicators(&self) -> Vec<Indicator> {
+        let mut rows = Vec::with_capacity(48);
+        self.visit_activity(|group, name, role, state| {
+            rows.push(Indicator {
+                group,
+                name,
+                role,
+                state,
+            });
+        });
         rows
     }
+
+    pub(super) fn record_activity_failures(&mut self) {
+        let mut failures = std::mem::take(&mut self.activity.failures);
+        let mut appeared = Vec::new();
+        self.visit_activity(|_, name, _, state| {
+            // Git operations publish at admission. Build errors already own
+            // the preview status and its detailed compiler message.
+            if !matches!(
+                name,
+                "Git status" | "Live preview" | "Compiler diagnostics" | "File loading"
+            ) && name != "Typst"
+                && name != self.settings.tex.build_engine.label()
+                && let Some(error) = failures.observe(name, state)
+            {
+                appeared.push(error);
+            }
+        });
+        self.activity.failures = failures;
+        for (source, error) in appeared {
+            if self.notice.as_ref().is_some_and(|notice| {
+                notice.kind == NoticeKind::Error && notice.message.ends_with(&error)
+            }) {
+                continue;
+            }
+            self.report_action(NoticeKind::Error, format!("{source} · {error}"));
+        }
+        if let Some(error) = self.git.take_failure() {
+            let detail = error.strip_prefix("Error: ").unwrap_or(&error);
+            self.report_action(NoticeKind::Error, format!("Git · {detail}"));
+        }
+    }
+
     pub(super) fn show_activity(&mut self, ui: &mut egui::Ui) {
         let rows = if self.snapshot_scene == Some(UiSnapshotScene::ActivityPanel) {
             fixture_indicators()

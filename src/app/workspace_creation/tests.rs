@@ -113,6 +113,15 @@ fn new_workspace_submit_never_overwrites_and_leaves_creation_errors_editable() {
             .unwrap()
             .contains("already exists")
     );
+    let (status, kind, _) = app.status_message(Instant::now());
+    assert_eq!(kind, NoticeKind::Error);
+    assert_eq!(
+        status,
+        "Create workspace · Research notes already exists. Choose another workspace name."
+    );
+    let entries = app.status_log.len();
+    app.poll_workspace_creation(&context);
+    assert_eq!(app.status_log.len(), entries);
     assert_eq!(
         fs::read_to_string(parent.join("Research notes/keep.txt")).unwrap(),
         "keep"

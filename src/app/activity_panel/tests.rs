@@ -536,7 +536,7 @@ fn a_new_request_supersedes_failure_but_observing_idle_does_not() {
 #[test]
 fn newer_services_are_in_the_live_and_snapshot_activity_inventory() {
     let context = egui::Context::default();
-    let mut app = EditorApp::dormant_for_tests(&context, std::env::temp_dir());
+    let app = EditorApp::dormant_for_tests(&context, std::env::temp_dir());
     let key = app.document().key();
     let live = app.activity_indicators();
     let fixture = fixture_indicators();

@@ -534,13 +534,13 @@ impl TerminalPane {
         }
     }
 
-    pub(crate) fn activity(&mut self) -> crate::activity::Activity {
+    pub(crate) fn activity(&self) -> crate::activity::Activity {
         use crate::activity::Activity;
-        self.sync_snapshot();
         if let Some(error) = &self.error {
             return Activity::Failed(error.clone());
         }
-        match self.status.as_ref() {
+        let status = self.session.as_ref().and_then(Session::try_status);
+        match status.as_ref().or(self.status.as_ref()) {
             Some(Status::Starting) => Activity::Running,
             Some(Status::Failed(error)) => Activity::Failed(error.clone()),
             Some(Status::Exited(_)) => Activity::Inactive("Shell exited"),

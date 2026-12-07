@@ -87,6 +87,10 @@ impl crate::worker::OperationSummary for ResultData {
     fn completion_summary(&self) -> String {
         format!("{}: {}", self.workspace.display(), self.output)
     }
+
+    fn failed(&self) -> bool {
+        self.failed
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -184,6 +188,7 @@ pub(crate) struct GitPanel {
     message: String,
     commit_message: String,
     failed: bool,
+    unreported_failure: Option<String>,
     diff: Option<DiffView>,
     refresh_requested: bool,
     pending_operation: Option<Operation>,
@@ -210,6 +215,7 @@ impl Default for GitPanel {
             message: String::new(),
             commit_message: String::new(),
             failed: false,
+            unreported_failure: None,
             diff: None,
             refresh_requested: false,
             pending_operation: None,
@@ -281,6 +287,18 @@ impl GitPanel {
         std::mem::take(&mut self.status_changed)
     }
 
+    /// Consume the admitted failure before a later refresh or command can
+    /// replace the panel message.
+    pub(crate) fn take_failure(&mut self) -> Option<String> {
+        self.unreported_failure.take()
+    }
+
+    fn publish_failure(&mut self, message: &str, mode: OperationMode) {
+        if mode == OperationMode::Foreground || !self.failed || self.message != message {
+            self.unreported_failure = Some(message.to_owned());
+        }
+    }
+
     pub(crate) fn open(&mut self, context: &egui::Context, workspace: &Path) {
         self.visible = true;
         self.sync_workspace(context, workspace);
@@ -295,6 +313,8 @@ impl GitPanel {
             self.snapshot = Snapshot::default();
             self.commit_message.clear();
             self.message.clear();
+            self.failed = false;
+            self.unreported_failure = None;
             self.diff = None;
             self.pending_operation = None;
             self.pending_file_diff = None;
@@ -372,8 +392,8 @@ impl GitPanel {
             });
         }
         let workspace = self.workspace.clone();
-        self.failed = false;
         if mode == OperationMode::Foreground {
+            self.failed = false;
             self.message = "Working…".into();
         }
         if let Err(error) =
@@ -402,6 +422,7 @@ impl GitPanel {
                     })
                 })
         {
+            self.publish_failure(&error, mode);
             self.failed = true;
             self.message = error.clone();
             if let Some(diff) = &mut self.diff {
@@ -423,6 +444,9 @@ impl GitPanel {
             } if result.workspace == self.workspace => {
                 let quiet_refresh = mode == OperationMode::BackgroundRefresh;
                 let was_failed = self.failed;
+                if result.failed {
+                    self.publish_failure(&result.output, mode);
+                }
                 let snapshot_changed = self.snapshot != result.snapshot;
                 self.status_changed |= snapshot_changed;
                 self.failed = result.failed;
@@ -444,7 +468,7 @@ impl GitPanel {
                     // The completed diff can be taller than the loading card.
                     view.reveal = true;
                 }
-                if !quiet_refresh || snapshot_changed || was_failed != self.failed {
+                if !quiet_refresh || snapshot_changed || was_failed != self.failed || self.failed {
                     self.message = result.output;
                 }
                 if result.committed {
@@ -466,6 +490,7 @@ impl GitPanel {
             } => {
                 let quiet_refresh = mode == OperationMode::BackgroundRefresh;
                 let error_changed = !self.failed || self.message != error;
+                self.publish_failure(&error, mode);
                 self.failed = true;
                 if !quiet_refresh || error_changed {
                     self.message = error.clone();
@@ -506,11 +531,12 @@ impl GitPanel {
                 snapshot: &self.snapshot,
                 message: if self.configuration_pending {
                     "Saving Git configuration…"
+                } else if self.failed {
+                    ""
                 } else {
                     &self.message
                 },
                 commit_message: &self.commit_message,
-                failed: self.failed,
                 diff: self.diff.as_ref(),
                 diff_style,
                 busy,
@@ -619,6 +645,7 @@ impl GitPanel {
             self.failed = true;
             self.message =
                 "The workspace or editor changes changed; review them before reverting".into();
+            self.unreported_failure = Some(self.message.clone());
             return;
         }
         if (self.operation.is_running() && !self.operation.is_background())
@@ -627,6 +654,7 @@ impl GitPanel {
             self.failed = true;
             self.message =
                 "Another Git operation is running; review the changes before reverting".into();
+            self.unreported_failure = Some(self.message.clone());
             return;
         }
         self.start(context, Operation::Revert(request.paths));

@@ -261,8 +261,8 @@ impl TerminalTabs {
         }
     }
 
-    pub(crate) fn activity(&mut self) -> crate::activity::Activity {
-        self.pane_mut().map_or(
+    pub(crate) fn activity(&self) -> crate::activity::Activity {
+        self.pane().map_or(
             crate::activity::Activity::Inactive("Turned off"),
             TerminalPane::activity,
         )

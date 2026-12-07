@@ -1,0 +1,324 @@
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
+
+use eframe::egui::{self, Color32, LayerId, Order, Painter, Pos2, Rect, epaint::TextShape};
+
+use super::{Notice, StatusLogEntry, notice_color, viewport_scoped_id};
+use crate::theme;
+
+const MAX_ROWS: usize = 4;
+const MAX_MESSAGE_CHARS: usize = 512;
+const FULL_OPACITY: Duration = Duration::from_secs(3);
+const FADE_DURATION: Duration = Duration::from_secs(3);
+const LIFETIME: Duration = Duration::from_secs(6);
+const FADE_FRAME: Duration = Duration::from_millis(32);
+const RISE: f32 = 8.0;
+
+/// The exact available width, font, and displayed notice of the status message.
+pub(super) struct Lane {
+    pub(super) rect: Rect,
+    pub(super) font: egui::FontId,
+    pub(super) shown: Option<Notice>,
+}
+
+impl Lane {
+    pub(super) fn from_status_bar(ui: &egui::Ui) -> Self {
+        let mut font = egui::FontSelection::Default.resolve(ui.style());
+        font.size = theme::TYPE.supporting;
+        Self {
+            rect: ui.available_rect_before_wrap(),
+            font,
+            shown: None,
+        }
+    }
+}
+
+/// Owns the frozen presentation clock while the pointer is over recent status.
+#[derive(Default)]
+pub(super) struct Overlay {
+    held_since: Option<Instant>,
+}
+
+impl Overlay {
+    pub(super) fn show(
+        &mut self,
+        context: &egui::Context,
+        lane: &Lane,
+        bounds: Rect,
+        entries: &mut VecDeque<StatusLogEntry>,
+        now: Instant,
+    ) -> (usize, Option<Rect>) {
+        let at = self.held_since.unwrap_or(now);
+        let shown = lane.shown.as_ref().and_then(|notice| {
+            entries
+                .iter()
+                .position(|entry| entry.detail == notice.message && entry.kind == notice.kind)
+        });
+        let recent = entries
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| Some(*index) != shown)
+            .filter_map(|(_, entry)| Some((entry, Age::visible_at(entry.overlay_since?, at)?)))
+            .take(MAX_ROWS)
+            .collect::<Vec<_>>();
+        let clip = Rect::from_x_y_ranges(lane.rect.x_range(), bounds.y_range()).intersect(bounds);
+        if recent.is_empty() || !clip.is_positive() || clip.height() < lane.font.size {
+            self.release_hold(entries, now);
+            return (0, None);
+        }
+
+        // A painter layer alone has no hit-test area. Clicking, dragging,
+        // and hovering the UI underneath continue to work.
+        let painter = context
+            .layer_painter(LayerId::new(
+                Order::Middle,
+                viewport_scoped_id(context, "floating-status-history"),
+            ))
+            .with_clip_rect(clip);
+        let mut next_bottom = clip.bottom() - theme::SPACE.small;
+        let mut newest_rect = None;
+        let mut hover_area = Rect::NOTHING;
+        let mut placed = Vec::with_capacity(recent.len());
+        for (entry, age) in recent {
+            let color = notice_color(entry.kind, context);
+            let mut job = egui::text::LayoutJob::simple(
+                entry.detail.chars().take(MAX_MESSAGE_CHARS).collect(),
+                lane.font.clone(),
+                Color32::PLACEHOLDER,
+                lane.rect.width(),
+            );
+            job.wrap.max_rows = 1;
+            job.wrap.break_anywhere = true;
+            let galley = painter.layout_job(job);
+            let pos = egui::pos2(
+                lane.rect.left(),
+                next_bottom - galley.size().y - RISE * age.fade_fraction(),
+            );
+            let row_rect = Rect::from_min_size(pos, egui::vec2(lane.rect.width(), galley.size().y));
+            if !clip.intersects(row_rect) {
+                break;
+            }
+            newest_rect.get_or_insert(row_rect.intersect(clip));
+            hover_area = hover_area.union(Rect::from_min_size(pos, galley.size()));
+            next_bottom -= galley.size().y + theme::SPACE.small;
+            placed.push((galley, pos, color, age));
+        }
+
+        let hovered = context.input(|input| {
+            input.focused
+                && input.pointer.hover_pos().is_some_and(|point| {
+                    hover_area
+                        .expand(theme::SPACE.small)
+                        .intersect(clip)
+                        .contains(point)
+                })
+        });
+        if hovered {
+            self.held_since.get_or_insert(now);
+        } else {
+            self.release_hold(entries, now);
+        }
+
+        let painted = placed.len();
+        for (galley, pos, color, age) in placed {
+            let opacity = if hovered {
+                1.0
+            } else {
+                1.0 - age.fade_fraction()
+            };
+            outline_text(&painter, pos, galley, color, opacity);
+            if !hovered {
+                context.request_repaint_after(age.next_frame());
+            }
+        }
+        (painted, newest_rect)
+    }
+
+    pub(super) fn release_hold(&mut self, entries: &mut VecDeque<StatusLogEntry>, now: Instant) {
+        if let Some(paused_at) = self.held_since.take() {
+            for since in entries
+                .iter_mut()
+                .filter_map(|entry| entry.overlay_since.as_mut())
+            {
+                if Age::visible_at(*since, paused_at).is_some() {
+                    // Messages arriving during hover enter at full opacity.
+                    *since += now.saturating_duration_since(paused_at.max(*since));
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Age(Duration);
+
+impl Age {
+    fn visible_at(since: Instant, at: Instant) -> Option<Self> {
+        let elapsed = at.saturating_duration_since(since);
+        (elapsed < LIFETIME).then_some(Self(elapsed))
+    }
+
+    fn fade_fraction(self) -> f32 {
+        self.0.saturating_sub(FULL_OPACITY).as_secs_f32() / FADE_DURATION.as_secs_f32()
+    }
+
+    fn next_frame(self) -> Duration {
+        if self.0 < FULL_OPACITY {
+            FULL_OPACITY - self.0
+        } else {
+            (LIFETIME - self.0).min(FADE_FRAME)
+        }
+    }
+}
+
+fn outline_text(
+    painter: &Painter,
+    pos: Pos2,
+    galley: std::sync::Arc<egui::Galley>,
+    color: Color32,
+    opacity: f32,
+) {
+    let luminance =
+        u32::from(color.r()) * 54 + u32::from(color.g()) * 183 + u32::from(color.b()) * 19;
+    let outline = if luminance > 128 * 256 {
+        Color32::BLACK
+    } else {
+        Color32::WHITE
+    };
+    let text = TextShape::new(pos, galley, color).with_opacity_factor(opacity);
+    for (x, y) in [
+        (1.0, 0.0),
+        (0.7, 0.7),
+        (0.0, 1.0),
+        (-0.7, 0.7),
+        (-1.0, 0.0),
+        (-0.7, -0.7),
+        (0.0, -1.0),
+        (0.7, -0.7),
+    ] {
+        let mut edge = text.clone().with_override_text_color(outline);
+        edge.pos += egui::vec2(x, y);
+        painter.add(edge);
+    }
+    painter.add(text);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(since: Instant) -> StatusLogEntry {
+        StatusLogEntry {
+            timestamp: String::new(),
+            detail: String::new(),
+            kind: super::super::NoticeKind::Info,
+            overlay_since: Some(since),
+        }
+    }
+
+    #[test]
+    fn status_fade_sleeps_until_needed_then_ends_at_the_deadline() {
+        let since = Instant::now();
+        let first = Age::visible_at(since, since).unwrap();
+        assert_eq!(first.next_frame(), FULL_OPACITY);
+        assert_eq!(first.fade_fraction(), 0.0);
+        let fading = Age::visible_at(since, since + FULL_OPACITY + FADE_DURATION / 2).unwrap();
+        assert_eq!(fading.next_frame(), FADE_FRAME);
+        assert_eq!(fading.fade_fraction(), 0.5);
+        assert!(Age::visible_at(since, since + LIFETIME).is_none());
+    }
+
+    #[test]
+    fn status_stack_matches_the_bar_and_keeps_the_underlying_button_clickable() {
+        use egui_kittest::{Harness, kittest::Queryable as _};
+
+        let now = Instant::now();
+        let message_width = 200.0;
+        let mut newest = entry(now);
+        newest.detail = "A newer status".into();
+        let mut older = entry(now);
+        older.detail = "An older status".into();
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(320.0, 120.0))
+            .build_ui_state(
+                |ui, (overlay, entries, clicked)| {
+                    let bounds = ui.max_rect();
+                    let lane = Lane {
+                        rect: Rect::from_min_size(
+                            egui::pos2(bounds.left() + 40.0, bounds.bottom()),
+                            egui::vec2(message_width, 20.0),
+                        ),
+                        font: egui::FontId::monospace(12.0),
+                        shown: Some(Notice {
+                            message: "A newer status".into(),
+                            kind: super::super::NoticeKind::Info,
+                        }),
+                    };
+                    let (count, newest) = overlay.show(ui.ctx(), &lane, bounds, entries, now);
+                    assert_eq!(count, 2); // A repeated older action still floats.
+                    let newest = newest.expect("the first floating row is visible");
+                    assert_eq!(newest.x_range(), lane.rect.x_range());
+                    assert_eq!(newest.bottom(), bounds.bottom() - theme::SPACE.small);
+                    let button = Rect::from_min_size(newest.min, egui::vec2(70.0, 16.0));
+                    *clicked |= ui.put(button, egui::Button::new("Open")).clicked();
+                },
+                (
+                    Overlay::default(),
+                    VecDeque::from([newest.clone(), newest, older]),
+                    false,
+                ),
+            );
+        harness.run();
+        harness.get_by_label("Open").click();
+        harness.run();
+        assert!(harness.state().2);
+
+        let rows = harness
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text)
+                    if !text.galley.job.text.eq("Open") && text.override_text_color.is_none() =>
+                {
+                    Some(text)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].galley.job.text, "A newer status");
+        assert_eq!(rows[1].galley.job.text, "An older status");
+        assert!(rows[0].pos.y > rows[1].pos.y);
+        for row in rows {
+            let layout = &row.galley.job;
+            assert_eq!(
+                layout.sections[0].format.font_id,
+                egui::FontId::monospace(12.0)
+            );
+            assert_eq!(layout.wrap.max_width, message_width);
+            assert_eq!(layout.wrap.max_rows, 1);
+        }
+    }
+
+    #[test]
+    fn releasing_hover_preserves_the_remaining_time_and_never_revives_expired_rows() {
+        let since = Instant::now();
+        let paused_at = since + LIFETIME;
+        let now = paused_at + Duration::from_secs(30);
+        let mut entries = VecDeque::from([
+            entry(now - Duration::from_secs(1)),
+            entry(since + Duration::from_secs(2)),
+            entry(since),
+        ]);
+        let mut overlay = Overlay {
+            held_since: Some(paused_at),
+        };
+        overlay.release_hold(&mut entries, now);
+        assert_eq!(entries[0].overlay_since, Some(now));
+        assert_eq!(entries[1].overlay_since, Some(now - Duration::from_secs(4)));
+        assert_eq!(entries[2].overlay_since, Some(since));
+        overlay.release_hold(&mut entries, now + LIFETIME);
+        assert_eq!(entries[0].overlay_since, Some(now));
+    }
+}

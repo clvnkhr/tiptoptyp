@@ -891,21 +891,25 @@ impl QaSession {
                         timestamp: "09:41:12Z".to_owned(),
                         detail: "Preview ready".to_owned(),
                         kind: NoticeKind::Success,
+                        overlay_since: None,
                     },
                     StatusLogEntry {
                         timestamp: "09:41:11Z".to_owned(),
                         detail: "Compiling document".to_owned(),
                         kind: NoticeKind::Info,
+                        overlay_since: None,
                     },
                     StatusLogEntry {
                         timestamp: "09:41:10Z".to_owned(),
                         detail: "Preview ready".to_owned(),
                         kind: NoticeKind::Success,
+                        overlay_since: None,
                     },
                     StatusLogEntry {
                         timestamp: "09:41:09Z".to_owned(),
                         detail: "Waiting for changes".to_owned(),
                         kind: NoticeKind::Info,
+                        overlay_since: None,
                     },
                 ]);
                 app.app_popup = Some(AppPopup::StatusLog {

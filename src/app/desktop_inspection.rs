@@ -1,7 +1,13 @@
 //! Read-only observations for externally driven desktop journeys.
 use super::*;
 impl EditorApp {
-    pub(super) fn publish_desktop_inspection(&self, context: &egui::Context) {
+    pub(super) fn publish_desktop_inspection(
+        &self,
+        context: &egui::Context,
+        status_lane: &status_overlay::Lane,
+        status_bar_top: f32,
+        floating_status: (usize, Option<Rect>),
+    ) {
         crate::desktop_test::observe_wheel_input(context);
         let viewport = format!("{:?}", context.viewport_id());
         if !crate::desktop_test::requested_for(&viewport) {
@@ -442,6 +448,13 @@ impl EditorApp {
             .map(|notice| notice.message.as_str())
             .into();
         interaction["status_message"] = self.status_message(Instant::now()).0.as_ref().into();
+        interaction["floating_status_history"] = self.settings.floating_status_history.into();
+        interaction["floating_status_count"] = floating_status.0.into();
+        let rect_coordinates = |rect: Rect| [rect.left(), rect.top(), rect.right(), rect.bottom()];
+        interaction["status_message_lane"] = serde_json::json!(rect_coordinates(status_lane.rect));
+        interaction["status_bar_top"] = status_bar_top.into();
+        interaction["floating_status_first_row"] =
+            serde_json::json!(floating_status.1.map(rect_coordinates));
         interaction["completion_labels"] = self
             .editor_completion
             .as_ref()

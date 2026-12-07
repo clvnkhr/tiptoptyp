@@ -959,7 +959,12 @@ fn status_bar_displays_preview_completion_text_and_duration() {
     app.preview.status = PreviewStatus::Ready(Duration::from_millis(18));
     let mut harness = Harness::builder()
         .with_size(Vec2::new(900.0, 80.0))
-        .build_ui_state(|ui, app: &mut EditorApp| app.show_status_bar(ui), app);
+        .build_ui_state(
+            |ui, app: &mut EditorApp| {
+                app.show_status_bar(ui);
+            },
+            app,
+        );
     harness.run();
     harness.get_by_label("Preview ready in 18 ms");
 }
@@ -979,7 +984,12 @@ fn status_bar_pins_message_to_the_left_edge_and_metrics_to_the_right() {
     let width = 900.0;
     let mut harness = Harness::builder()
         .with_size(Vec2::new(width, 80.0))
-        .build_ui_state(|ui, app: &mut EditorApp| app.show_status_bar(ui), app);
+        .build_ui_state(
+            |ui, app: &mut EditorApp| {
+                app.show_status_bar(ui);
+            },
+            app,
+        );
     harness.run();
     let message = harness.get_by_label("Preview ready in 18 ms").rect();
     let counts = harness.get_by_label("1 lines · 5 chars").rect();
@@ -1055,7 +1065,12 @@ fn status_bar_shares_one_message_and_preserves_history() {
     );
     let mut harness = Harness::builder()
         .with_size(Vec2::new(900.0, 80.0))
-        .build_ui_state(|ui, app: &mut EditorApp| app.show_status_bar(ui), app);
+        .build_ui_state(
+            |ui, app: &mut EditorApp| {
+                app.show_status_bar(ui);
+            },
+            app,
+        );
     harness.run();
     harness.get_by_label("Preview ready in 25 ms");
     assert!(harness.query_by_label("Saved test.typ in 2 ms").is_none());
@@ -1085,10 +1100,46 @@ fn status_bar_keeps_repeated_actions_visible_during_preview_updates() {
 
     let mut harness = Harness::builder()
         .with_size(Vec2::new(900.0, 80.0))
-        .build_ui_state(|ui, app: &mut EditorApp| app.show_status_bar(ui), app);
+        .build_ui_state(
+            |ui, app: &mut EditorApp| {
+                app.show_status_bar(ui);
+            },
+            app,
+        );
     harness.run();
     harness.get_by_label(message);
     assert!(harness.query_by_label("Preview ready in 25 ms").is_none());
+}
+
+#[test]
+fn subsystem_failures_reach_the_status_bar_with_no_open_tabs() {
+    use egui_kittest::{Harness, kittest::Queryable as _};
+    let root = tempfile::tempdir().unwrap();
+    let context = egui::Context::default();
+    let mut app = EditorApp::dormant_for_tests(&context, root.path().to_owned());
+    app.finish_close_tab(&context);
+    app.activity.index_error = Some("Could not read project files".into());
+    app.record_activity_failures();
+    app.record_activity_failures();
+
+    let message = "Project index · Could not read project files";
+    assert_eq!(
+        app.status_log
+            .iter()
+            .filter(|entry| entry.detail == message)
+            .count(),
+        1
+    );
+    let mut harness = Harness::builder()
+        .with_size(Vec2::new(900.0, 80.0))
+        .build_ui_state(
+            |ui, app: &mut EditorApp| {
+                app.show_status_bar(ui);
+            },
+            app,
+        );
+    harness.run();
+    harness.get_by_label(message);
 }
 
 #[test]
@@ -1107,7 +1158,12 @@ fn status_bar_reports_closing_the_last_tab() {
 
     let mut harness = Harness::builder()
         .with_size(Vec2::new(900.0, 80.0))
-        .build_ui_state(|ui, app: &mut EditorApp| app.show_status_bar(ui), app);
+        .build_ui_state(
+            |ui, app: &mut EditorApp| {
+                app.show_status_bar(ui);
+            },
+            app,
+        );
     harness.run();
     harness.get_by_label(&format!("Closed {name}"));
 }
@@ -5026,6 +5082,7 @@ fn status_log_keeps_the_newest_one_hundred_entries() {
                 timestamp: format!("{index}Z"),
                 detail: format!("entry {index}"),
                 kind: NoticeKind::Info,
+                overlay_since: None,
             },
         );
     }

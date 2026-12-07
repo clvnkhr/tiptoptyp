@@ -155,6 +155,7 @@ mod snippet_completion_tests;
 mod snippet_window;
 #[cfg(test)]
 mod snippet_window_integration_tests;
+mod status_overlay;
 mod synctex;
 mod tooltips;
 use find_bar::FindBarState;
@@ -276,6 +277,7 @@ const MIN_PREVIEW_ZOOM: f32 = 0.2;
 const MAX_PREVIEW_ZOOM: f32 = 6.0;
 const STATUS_LOG_LIMIT: usize = 100;
 const ACTION_STATUS_DURATION: Duration = Duration::from_secs(4);
+const ERROR_STATUS_DURATION: Duration = Duration::from_secs(8);
 const STATUS_LOG_TIMESTAMP_WIDTH: f32 = 74.0;
 const STATUS_LOG_ROW_HEIGHT: f32 = 24.0;
 const STICKY_CONTEXT_MAX_VIEWPORT_FRACTION: f32 = 0.45;
@@ -585,6 +587,7 @@ struct StatusLogEntry {
     timestamp: String,
     detail: String,
     kind: NoticeKind,
+    overlay_since: Option<Instant>,
 }
 
 struct RecentAction {
@@ -1156,6 +1159,7 @@ settings_targets! {
     TitleBarMenus => "title_bar_menus",
     ToolbarStyle => "toolbar_style",
     CompactLayoutControls => "compact_layout_controls",
+    FloatingStatusHistory => "floating_status_history",
     FixedTabWidth => "fixed_tab_width",
     UiFont => "ui_font",
     UiFontWeight => "ui_font_weight",
@@ -1247,6 +1251,7 @@ impl SettingsTarget {
             Self::TitleBarMenus => "Show title-bar menus",
             Self::ToolbarStyle => "Toolbar buttons",
             Self::CompactLayoutControls => "Compact layout controls",
+            Self::FloatingStatusHistory => "Floating status history",
             Self::FixedTabWidth => "Fixed tab width",
             Self::UiFont => "UI font",
             Self::UiFontWeight => "UI font weight",
@@ -1303,6 +1308,7 @@ impl SettingsTarget {
             | Self::TitleBarMenus
             | Self::ToolbarStyle
             | Self::CompactLayoutControls
+            | Self::FloatingStatusHistory
             | Self::FixedTabWidth
             | Self::UiFont
             | Self::UiFontWeight => SettingsSection::Appearance,
@@ -1495,6 +1501,9 @@ impl SettingsTarget {
             Self::ToolbarStyle => "toolbar icons text labels find pause resume compile settings",
             Self::CompactLayoutControls => {
                 "toolbar layout menu separate buttons old explorer code split preview bottom panel"
+            }
+            Self::FloatingStatusHistory => {
+                "status bar messages notifications overlay fade fading chat log"
             }
             Self::FixedTabWidth => "editor tabs documents fixed width size equal drag reorder",
             Self::UiFont => "editor interface family system choose",
@@ -1766,6 +1775,7 @@ pub struct EditorApp {
     notice: Option<Notice>,
     recent_action: Option<RecentAction>,
     status_log: VecDeque<StatusLogEntry>,
+    status_overlay: status_overlay::Overlay,
     recorded_status: Option<PreviewStatus>,
     recorded_notice: Option<Notice>,
     external_file_stamp: Option<ExternalFileStamp>,
@@ -2126,6 +2136,7 @@ impl EditorApp {
             notice: None,
             recent_action: None,
             status_log: VecDeque::new(),
+            status_overlay: status_overlay::Overlay::default(),
             recorded_status: None,
             recorded_notice: None,
             external_file_stamp: None,
@@ -5705,7 +5716,7 @@ impl EditorApp {
                     && crate::document::preview_kind_for_path(&path).is_none()
                     && std::str::from_utf8(&bytes).is_err()
                 {
-                    self.encoding_import = Some(encoding_import::EncodingImport::new(path, bytes));
+                    self.begin_encoding_import(path, bytes);
                 } else {
                     self.show_file_error(error);
                 }
@@ -10268,7 +10279,7 @@ impl EditorApp {
             PreviewStatus::Error => NoticeKind::Error,
             PreviewStatus::Waiting | PreviewStatus::Compiling => NoticeKind::Info,
         };
-        self.push_status_log(self.status_detail(), kind);
+        self.append_status_log(self.status_detail(), kind, status == PreviewStatus::Error);
         self.recorded_status = Some(status);
     }
 
@@ -10282,13 +10293,16 @@ impl EditorApp {
         }
         let notice = notice.clone();
         if notice.kind == NoticeKind::Error {
-            self.recent_action = None;
+            self.recent_action = Some(RecentAction {
+                notice: notice.clone(),
+                expires: Instant::now() + ERROR_STATUS_DURATION,
+            });
         }
         self.push_status_log(notice.message.clone(), notice.kind);
         self.recorded_notice = Some(notice);
     }
 
-    fn report_action(&mut self, kind: NoticeKind, message: impl Into<String>) {
+    pub(crate) fn report_action(&mut self, kind: NoticeKind, message: impl Into<String>) {
         self.record_notice_transition();
         let notice = Notice {
             message: message.into(),
@@ -10299,7 +10313,12 @@ impl EditorApp {
         self.notice = Some(notice.clone());
         self.recent_action = Some(RecentAction {
             notice,
-            expires: Instant::now() + ACTION_STATUS_DURATION,
+            expires: Instant::now()
+                + if kind == NoticeKind::Error {
+                    ERROR_STATUS_DURATION
+                } else {
+                    ACTION_STATUS_DURATION
+                },
         });
         self.browser_repaint.request_repaint();
     }
@@ -10326,12 +10345,18 @@ impl EditorApp {
     }
 
     fn push_status_log(&mut self, detail: String, kind: NoticeKind) {
+        self.append_status_log(detail, kind, true);
+    }
+
+    fn append_status_log(&mut self, detail: String, kind: NoticeKind, floating: bool) {
         push_status_log_entry(
             &mut self.status_log,
             StatusLogEntry {
                 timestamp: current_timestamp(),
                 detail,
                 kind,
+                overlay_since: (floating && self.settings.floating_status_history)
+                    .then(Instant::now),
             },
         );
     }
@@ -10422,12 +10447,11 @@ impl EditorApp {
         job
     }
 
-    fn show_status_bar(&mut self, ui: &mut egui::Ui) {
+    fn show_status_bar(&mut self, ui: &mut egui::Ui) -> status_overlay::Lane {
         self.record_status_transition();
         self.record_notice_transition();
         if self.tabs.is_empty() {
-            self.show_status_message(ui, None);
-            return;
+            return self.show_status_message(ui, None);
         }
         let (source_metrics, cursor_coordinates) = self.source_status(ui.ctx());
         let fallbacks = if self.snapshot_scene.is_some() {
@@ -10500,11 +10524,16 @@ impl EditorApp {
                     PreviewStatus::Error => (UiIcon::Warning, error_color(ui.ctx())),
                 }
             };
-            self.show_status_message(ui, Some(icon));
-        });
+            self.show_status_message(ui, Some(icon))
+        })
+        .inner
     }
 
-    fn show_status_message(&mut self, ui: &mut egui::Ui, preview_icon: Option<(UiIcon, Color32)>) {
+    fn show_status_message(
+        &mut self,
+        ui: &mut egui::Ui,
+        preview_icon: Option<(UiIcon, Color32)>,
+    ) -> status_overlay::Lane {
         let (message, kind, remaining) = self.status_message(Instant::now());
         if let Some(remaining) = remaining {
             ui.ctx().request_repaint_after(remaining);
@@ -10514,42 +10543,52 @@ impl EditorApp {
         } else {
             notice_color(kind, ui.ctx())
         };
-        let status_response = ui
-            .with_layout(Layout::left_to_right(Align::Center), |ui| {
-                if let Some((icon, color)) = preview_icon {
-                    if matches!(self.status_preview().status, PreviewStatus::Ready(_))
-                        && let Some(extension) = self.document_extension_label()
-                    {
-                        ui.label(
-                            RichText::new(extension)
-                                .size(theme::TYPE.supporting)
-                                .strong()
-                                .color(color),
-                        );
-                    } else {
-                        static_icon(ui, icon, color);
-                    }
-                }
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(message.as_ref())
+        let message_layout = ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+            if kind == NoticeKind::Error {
+                static_icon(ui, UiIcon::Warning, message_color);
+            } else if let Some((icon, color)) = preview_icon {
+                if matches!(self.status_preview().status, PreviewStatus::Ready(_))
+                    && let Some(extension) = self.document_extension_label()
+                {
+                    ui.label(
+                        RichText::new(extension)
                             .size(theme::TYPE.supporting)
-                            .color(message_color),
-                    )
-                    .truncate(),
-                );
-            })
-            .response
-            .interact(Sense::click());
+                            .strong()
+                            .color(color),
+                    );
+                } else {
+                    static_icon(ui, icon, color);
+                }
+            }
+            let lane = status_overlay::Lane::from_status_bar(ui);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(message.as_ref())
+                        .font(lane.font.clone())
+                        .color(message_color),
+                )
+                .truncate(),
+            );
+            lane
+        });
+        let status_response = message_layout.response.interact(Sense::click());
         native_hover_text(
             status_response.clone(),
             format!("{message}\nDouble-click for recent status"),
         );
+        let mut lane = message_layout.inner;
+        if self.settings.floating_status_history {
+            lane.shown = Some(Notice {
+                message: message.into_owned(),
+                kind,
+            });
+        }
         if status_response.double_clicked() {
             self.open_app_popup(AppPopup::StatusLog {
                 anchor: status_response.rect.left_top(),
             });
         }
+        lane
     }
 
     fn status_detail(&self) -> String {
@@ -10971,9 +11010,11 @@ impl EditorApp {
         egui::Panel::top("toolbar")
             .exact_size(METRICS.chrome.toolbar_height)
             .show(ui, |ui| self.show_toolbar(ui, frame));
-        egui::Panel::bottom("status-bar")
+        let status_panel = egui::Panel::bottom("status-bar")
             .exact_size(METRICS.chrome.status_height)
             .show(ui, |ui| self.show_status_bar(ui));
+        let above_status_bar = ui.available_rect_before_wrap().intersect(ui.clip_rect());
+        let status_lane = status_panel.inner;
         self.terminal.sync_theme(ui);
         self.terminal
             .set_visible(self.bottom_panel.selected() == Some(PanelTab::Terminal));
@@ -11206,6 +11247,10 @@ impl EditorApp {
         self.tick_disk_preview(&context);
         self.tick_history_restore(&context);
         self.tick_compile(&context);
+        if self.snapshot_scene.is_none() {
+            self.record_notice_transition();
+            self.record_activity_failures();
+        }
         // Warming zoom pixels can synchronize WebKit/AppKit on this thread.
         // Keep the accepted screenshot usable and warm its replacement after
         // finite editor feedback ends, rather than interrupting the animation.
@@ -11219,8 +11264,27 @@ impl EditorApp {
                 ));
             self.webview_snapshot.poll(&context);
         }
+        let now = Instant::now();
+        let _floating_status =
+            if self.settings.floating_status_history && self.snapshot_scene.is_none() {
+                self.status_overlay.show(
+                    &context,
+                    &status_lane,
+                    above_status_bar,
+                    &mut self.status_log,
+                    now,
+                )
+            } else {
+                self.status_overlay.release_hold(&mut self.status_log, now);
+                (0, None)
+            };
         #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
-        self.publish_desktop_inspection(&context);
+        self.publish_desktop_inspection(
+            &context,
+            &status_lane,
+            above_status_bar.bottom(),
+            _floating_status,
+        );
     }
 
     fn reconcile_child_view_lifecycles(&self, context: &egui::Context) {

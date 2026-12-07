@@ -223,6 +223,15 @@ impl Session {
         })
     }
 
+    /// Inspect the shell lifecycle without advancing the displayed grid.
+    pub(super) fn try_status(&self) -> Option<Status> {
+        let snapshot = self.shared.snapshot.try_lock().ok()?;
+        if !self.shared.visible.load(Ordering::Acquire) {
+            self.shared.repaint_pending.store(false, Ordering::Release);
+        }
+        Some(snapshot.status.clone())
+    }
+
     /// The editor never waits for the terminal worker's publication lock. On
     /// contention it keeps its previous frame and retries at the output cadence.
     /// egui coalesces this delayed request; successful reads end the retry chain.
