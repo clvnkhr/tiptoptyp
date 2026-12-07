@@ -58,29 +58,55 @@ class DictionaryBatchJourney:
                            d["viewport"] != first_viewport
                            and harper_fresh(d, SECONDARY_SOURCE, second, [[1, 26], [2, 9]]),
                            timeout=20)["document"]
-        self.native("raise", first.name + " — tiptoptyp")
-        self.wait("the first window opens global Settings", lambda d:
-                  d["viewport"] == first_viewport and d["focused"])
-        self.settings()
-        self.setting_section("Personal dictionary", "Personal dictionary")
+        first_title = first.name + " — tiptoptyp"
+        self.native("raise", first_title)
+        self.native_wait("the first document has native focus", lambda windows:
+                         any(window["AXTitle"] == first_title and window.get("AXFocused")
+                             for window in windows))
+        settings_windows = self.settings()
+        settings_title = next(window["AXTitle"] for window in settings_windows
+                              if "Settings" in window["AXTitle"] and window.get("AXFocused"))
+        self.key(3)  # Cmd+F focuses the Settings search.
+        self.wait_target("settings.search", focused=True)
+        self.key(0)
+        self.native("text", "Personal dictionary")
+        self.wait_target("settings.result.Personal dictionary")
+        self.key(36, "none")  # Reveal the result and focus its editor.
+        editor = "settings.harper.dictionary"
         rows = ("settings.dictionary.word.0", "settings.dictionary.word.1")
-        for target in rows:
-            self.wait_target(target)
-        targets = self.snapshot()["targets"]
-        if any(targets[target]["x"] <= targets["settings.harper.dictionary"]["x"] for target in rows):
+        self.wait_target(editor, focused=True)
+        deadline = time.monotonic() + 3
+        while True:
+            targets = self.snapshot()["targets"]
+            if all(targets.get(target, {}).get("height", 0) > 0 for target in (editor, *rows)):
+                break
+            if time.monotonic() >= deadline:
+                raise AssertionError("The personal dictionary and its checklist did not scroll into view")
+            time.sleep(0.05)
+        if any(targets[target]["x"] <= targets[editor]["x"] for target in rows):
             raise AssertionError("The spelling checklist is not beside the dictionary field")
         if targets["settings.dictionary.add"]["enabled"]:
             raise AssertionError("Add is enabled without a selection")
         if self.capture_review:
             self.capture_viewport("settings")
 
-        for target in rows:
-            self.click(target)
+        self.wait_target(editor, focused=True)
+        for _ in range(4):
+            self.key(48, "none")
+            if self.snapshot()["targets"][rows[0]]["focused"]:
+                break
+        else:
+            raise AssertionError("The first spelling word could not be reached with Tab")
+        self.key(49, "none")
+        self.key(125, "none")
+        self.wait_target(rows[1], focused=True)
+        self.key(49, "none")
         unchanged = self.snapshot(first_viewport)["document"]
         if unchanged["harper_dictionary_fingerprint"] != fingerprint(""):
             raise AssertionError("Checking words changed the live dictionary before submitting")
 
-        self.click("settings.dictionary.add")
+        self.wait_target("settings.dictionary.add")
+        self.key(36, "none")
         self.wait_dictionary_owner(first_viewport, "first window accepted the complete batch", lambda d:
                                    d["harper_dictionary_fingerprint"] == fingerprint(DICTIONARY)
                                    and harper_fresh(d, PRIMARY_SOURCE, first, []))
@@ -90,6 +116,8 @@ class DictionaryBatchJourney:
         if first.read_text(encoding="utf-8") != PRIMARY_SOURCE or second.read_text(encoding="utf-8") != SECONDARY_SOURCE:
             raise AssertionError("Adding to the dictionary edited source files")
         self.record("dictionary.batch", windows=2, selected=2, remaining_spelling=0, remaining_grammar=1)
-        self.native("raise", next(window["AXTitle"] for window in self.native("windows")["windows"]
-                                  if "Settings" in window["AXTitle"]))
-        self.close_settings()
+        self.native("close", settings_title)
+        self.native_wait("Settings closes and the first document regains native focus", lambda windows:
+                         all(window["AXTitle"] != settings_title for window in windows)
+                         and any(window["AXTitle"] == first_title and window.get("AXFocused")
+                                 for window in windows))

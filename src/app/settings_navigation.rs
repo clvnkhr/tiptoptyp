@@ -94,16 +94,122 @@ pub(super) fn search(query: &str) -> Vec<SettingsTarget> {
 pub(super) struct SearchResults {
     query: String,
     matches: Vec<SettingsTarget>,
+    selected: usize,
+    composing: bool,
 }
 
 impl SearchResults {
-    pub(super) fn matches(&mut self, query: &str) -> &[SettingsTarget] {
-        if self.query != query {
-            self.query.clear();
-            self.query.push_str(query);
-            self.matches = search(query);
+    pub(super) fn update(&mut self, query: &str) -> bool {
+        if self.query == query {
+            return false;
         }
+        self.query.clear();
+        self.query.push_str(query);
+        self.matches = search(query);
+        self.selected = 0;
+        true
+    }
+
+    pub(super) fn matches(&self) -> &[SettingsTarget] {
         &self.matches
+    }
+
+    pub(super) fn selected(&self) -> Option<SettingsTarget> {
+        self.matches.get(self.selected).copied()
+    }
+
+    pub(super) fn consume_navigation(
+        &mut self,
+        input: &mut egui::InputState,
+        search_focused: bool,
+    ) -> (bool, bool) {
+        if !input.focused || !search_focused {
+            self.composing = false;
+            return (false, false);
+        }
+        // Let the input method use arrows and Return to choose a candidate.
+        let mut composing = self.composing;
+        for event in &input.events {
+            match event {
+                egui::Event::Ime(egui::ImeEvent::Preedit { text, .. }) => {
+                    self.composing = !text.is_empty();
+                    composing = true;
+                }
+                egui::Event::Ime(egui::ImeEvent::Commit(_)) => {
+                    self.composing = false;
+                    composing = true;
+                }
+                _ => {}
+            }
+        }
+        if composing {
+            return (false, false);
+        }
+
+        let previous = self.selected;
+        let mut submit = false;
+        input.events.retain(|event| {
+            let egui::Event::Key {
+                key,
+                modifiers,
+                pressed: true,
+                repeat,
+                ..
+            } = event
+            else {
+                return true;
+            };
+            if modifiers.any() {
+                return true;
+            }
+            match key {
+                egui::Key::ArrowUp if !self.matches.is_empty() => {
+                    self.selected = self.selected.saturating_sub(1);
+                }
+                egui::Key::ArrowDown if !self.matches.is_empty() => {
+                    self.selected = (self.selected + 1).min(self.matches.len() - 1);
+                }
+                egui::Key::Enter => submit |= !*repeat,
+                _ => return true,
+            }
+            false
+        });
+        (self.selected != previous, submit)
+    }
+}
+
+fn focus_target_id(viewport: egui::ViewportId) -> egui::Id {
+    egui::Id::new(("settings-keyboard-target", viewport))
+}
+
+pub(super) fn request_target_focus(context: &egui::Context, target: SettingsTarget) {
+    let id = focus_target_id(context.viewport_id());
+    context.data_mut(|data| data.insert_temp(id, target));
+}
+
+pub(super) fn clear_target_focus(context: &egui::Context, viewport: egui::ViewportId) {
+    context.data_mut(|data| data.remove::<SettingsTarget>(focus_target_id(viewport)));
+}
+
+pub(super) fn focus_target(ui: &mut egui::Ui, target: SettingsTarget, rect: egui::Rect) {
+    let request = focus_target_id(ui.ctx().viewport_id());
+    let should_focus = ui.data_mut(|data| {
+        if data.get_temp::<SettingsTarget>(request) == Some(target) {
+            data.remove::<SettingsTarget>(request);
+            true
+        } else {
+            false
+        }
+    });
+    if should_focus {
+        // Register a stop for this pass so egui can advance to the next actual
+        // control in the form. The anchor never becomes part of normal Tab order.
+        let anchor = ui.make_persistent_id(("settings-focus-anchor", target.id()));
+        ui.memory_mut(|memory| {
+            memory.request_focus(anchor);
+            memory.move_focus(egui::FocusDirection::Next);
+        });
+        ui.interact(rect, anchor, egui::Sense::focusable_noninteractive());
     }
 }
 

@@ -21,6 +21,7 @@ fn is_extra(action: ShortcutAction) -> bool {
             | A::PreviewNextPage
             | A::PreviewFitWidth
             | A::ExplorerSearch
+            | A::FocusEditor
             | A::RefreshWorkspace
             | A::StatusHistory
             | A::ToggleLineWrap
@@ -109,9 +110,8 @@ impl EditorApp {
                 self.open_app_popup(popup);
             }
             A::WindowColor => crate::window_logo::toggle(context),
-            A::StatusHistory => self.open_app_popup(AppPopup::StatusLog {
-                anchor: context.content_rect().left_bottom() - Vec2::new(0.0, 40.0),
-            }),
+            A::StatusHistory => self
+                .open_status_history(context.content_rect().left_bottom() - Vec2::new(0.0, 40.0)),
             A::ExplorerSearch => {
                 self.explorer.open();
                 self.explorer.focus_search();
@@ -128,6 +128,7 @@ impl EditorApp {
                 return;
             }
             _ if self.tabs.is_empty() => return,
+            A::FocusEditor => self.focus_source_editor(context),
             A::ToggleTexMode if self.tex_mode_available() => {
                 self.set_tex_mode(self.document().config().is_none(), context);
             }

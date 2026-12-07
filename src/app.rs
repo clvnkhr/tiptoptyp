@@ -155,6 +155,7 @@ mod snippet_completion_tests;
 mod snippet_window;
 #[cfg(test)]
 mod snippet_window_integration_tests;
+mod status_history;
 mod status_overlay;
 mod synctex;
 mod tooltips;
@@ -988,6 +989,7 @@ enum AppPopup {
     },
     StatusLog {
         anchor: Pos2,
+        history: status_history::History,
     },
 }
 
@@ -3644,6 +3646,32 @@ impl EditorApp {
         if self.handle_palette_shortcuts(context, shortcut_viewport, &shortcuts) {
             return;
         }
+        if matches!(self.app_popup, Some(AppPopup::StatusLog { .. }))
+            && shortcut_viewport == scoped_child_viewport_id(context, "tiptoptyp-popup-overlay")
+        {
+            if context
+                .input_mut_for(shortcut_viewport, |input| {
+                    consume_shortcut_action(input, &shortcuts, |action| {
+                        matches!(
+                            action,
+                            ShortcutAction::CloseTab | ShortcutAction::StatusHistory
+                        )
+                    })
+                })
+                .is_some()
+            {
+                self.close_app_popup();
+                crate::window_host::return_focus(context);
+            } else if shortcuts
+                .egui(ShortcutAction::CaptureUi)
+                .is_some_and(|chord| {
+                    context.input_mut_for(shortcut_viewport, |input| input.consume_shortcut(&chord))
+                })
+            {
+                self.captures.queue_for_viewport(shortcut_viewport);
+            }
+            return;
+        }
         if self.handle_terminal_shortcuts(context, shortcut_viewport, &shortcuts, frame) {
             return;
         }
@@ -4422,6 +4450,19 @@ impl EditorApp {
             if self.palette_native_command(command, context) {
                 continue;
             }
+            if focused_viewport == scoped_child_viewport_id(context, "tiptoptyp-popup-overlay")
+                && let Some(AppPopup::StatusLog { history, .. }) = &self.app_popup
+            {
+                match command {
+                    AppCommand::CloseTab => {
+                        self.close_app_popup();
+                        crate::window_host::return_focus(context);
+                    }
+                    AppCommand::Copy => history.copy_selected(context),
+                    _ => {}
+                }
+                continue;
+            }
             if focused_viewport == scoped_child_viewport_id(context, snippet_window::SALT) {
                 let mut snippets = self.snippet_window.lock().unwrap();
                 match command {
@@ -4758,6 +4799,13 @@ impl EditorApp {
         crate::window_host::focus(context, child, crate::window_host::FocusCause::UserAction);
         context.request_repaint_of(egui::ViewportId::ROOT);
         context.request_repaint_of(child);
+    }
+
+    fn open_status_history(&mut self, anchor: Pos2) {
+        self.open_app_popup(AppPopup::StatusLog {
+            anchor,
+            history: status_history::History::new(&self.status_log),
+        });
     }
 
     fn open_app_popup(&mut self, mut popup: AppPopup) {
@@ -10561,32 +10609,50 @@ impl EditorApp {
                 }
             }
             let lane = status_overlay::Lane::from_status_bar(ui);
-            ui.add(
+            let response = ui.add(
                 egui::Label::new(
                     RichText::new(message.as_ref())
                         .font(lane.font.clone())
                         .color(message_color),
                 )
-                .truncate(),
+                .truncate()
+                .selectable(false)
+                .sense(Sense::click()),
             );
-            lane
+            (lane, response)
         });
-        let status_response = message_layout.response.interact(Sense::click());
-        native_hover_text(
-            status_response.clone(),
-            format!("{message}\nDouble-click for recent status"),
-        );
-        let mut lane = message_layout.inner;
+        let (mut lane, status_response) = message_layout.inner;
+        if status_response.has_focus() {
+            ui.painter().rect_stroke(
+                status_response.rect,
+                2.0,
+                ui.visuals().selection.stroke,
+                egui::StrokeKind::Inside,
+            );
+        }
+        #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+        crate::desktop_test::observe("status.history", &status_response);
+        let tooltip = if status_response.hovered() {
+            let shortcut = self
+                .settings
+                .effective_shortcuts()
+                .egui(ShortcutAction::StatusHistory)
+                .map_or_else(String::new, |chord| {
+                    format!(" ({})", ui.ctx().format_shortcut(&chord))
+                });
+            format!("{message}\nRecent status{shortcut}")
+        } else {
+            String::new()
+        };
+        native_hover_text(status_response.clone(), tooltip);
         if self.settings.floating_status_history {
             lane.shown = Some(Notice {
                 message: message.into_owned(),
                 kind,
             });
         }
-        if status_response.double_clicked() {
-            self.open_app_popup(AppPopup::StatusLog {
-                anchor: status_response.rect.left_top(),
-            });
+        if status_response.clicked() {
+            self.open_status_history(status_response.rect.left_top());
         }
         lane
     }
@@ -14453,55 +14519,6 @@ fn count_label(count: usize, singular: &str, plural: &str) -> String {
     format!("{count} {noun}")
 }
 
-fn show_status_log_popup_ui(ui: &mut egui::Ui, entries: &VecDeque<StatusLogEntry>) {
-    ui.label(RichText::new("Recent status").strong());
-    ui.separator();
-    if entries.is_empty() {
-        ui.label(
-            RichText::new("No status changes yet")
-                .size(theme::TYPE.supporting)
-                .weak(),
-        );
-        return;
-    }
-    for entry in entries {
-        let color = notice_color(entry.kind, ui.ctx());
-        ui.horizontal(|ui| {
-            static_icon(
-                ui,
-                match entry.kind {
-                    NoticeKind::Success => UiIcon::Check,
-                    NoticeKind::Error => UiIcon::Warning,
-                    NoticeKind::Info => UiIcon::Waiting,
-                },
-                color,
-            );
-            let detail_width =
-                (ui.available_width() - STATUS_LOG_TIMESTAMP_WIDTH - ui.spacing().item_spacing.x)
-                    .max(1.0);
-            ui.add_sized(
-                [detail_width, STATUS_LOG_ROW_HEIGHT],
-                egui::Label::new(
-                    RichText::new(&entry.detail)
-                        .size(theme::TYPE.supporting)
-                        .color(color),
-                )
-                .truncate(),
-            )
-            .on_hover_text(&entry.detail);
-            ui.add_sized(
-                [STATUS_LOG_TIMESTAMP_WIDTH, STATUS_LOG_ROW_HEIGHT],
-                egui::Label::new(
-                    RichText::new(&entry.timestamp)
-                        .size(theme::TYPE.supporting)
-                        .weak(),
-                )
-                .halign(Align::RIGHT),
-            );
-        });
-    }
-}
-
 fn settings_heading(ui: &mut egui::Ui, section: SettingsSection) {
     ui.heading(section.title());
 }
@@ -14536,6 +14553,7 @@ fn settings_target_anchor(
     );
     if take_settings_scroll_target(pending, target) {
         ui.scroll_to_rect(rect, Some(Align::Min));
+        settings_navigation::focus_target(ui, target, rect);
     }
     if settings_highlight(ui.ctx(), ui.ctx().viewport_id()) == Some(target) {
         let accent = theme::palette(ui.ctx()).accent;

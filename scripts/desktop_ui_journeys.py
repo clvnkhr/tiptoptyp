@@ -2967,18 +2967,31 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         self.wait("repeated Cmd+F keeps Settings search focused", lambda d: d["settings_text_input_focused"] and not d["find_visible"])
         for category in ("Appearance", "Editor", "Writing", "Grammar & spelling", "Tools"):
             self.settings_category(category, "backend", source, size)
-        self.setting_section("wrap", "Wrap lines")
-        self.wait("search routes to Editor", lambda d:
-                  settings_navigation_matches(d, "Editor", "wrap", source))
+        self.key(3)
+        self.wait_target("settings.search", focused=True)
+        self.key(0)
+        self.native("text", "line")
+        self.wait_target("settings.result.Line numbers")
+        self.wait_target("settings.result.Wrap lines")
+        self.key(125, "none")  # Down moves from Line numbers to Wrap lines.
+        self.key(36, "none")
+        self.wait("Return opens the selected Settings result", lambda d:
+                  d["settings_highlight"] == "Wrap lines"
+                  and settings_navigation_matches(d, "Editor", "line", source))
+        self.wait_target("settings.editor.wrap", focused=True)
         wrap = self.snapshot()["document"]["line_wrap"]
-        self.click("settings.editor.wrap")
+        self.key(49, "none")  # Space toggles the focused checkbox.
         self.wait("form edit applies before category navigation", lambda d: d["line_wrap"] != wrap)
         for category in ("Writing", "Editor"):
-            self.settings_category(category, "wrap", source, size)
+            self.settings_category(category, "line", source, size)
             self.stable_state(lambda d: d["line_wrap"] != wrap, frames=3)
-        self.click("settings.editor.wrap")
+        self.key(3)
+        self.wait_target("settings.search", focused=True)
+        self.key(36, "none")  # The search retains its selected result across categories.
+        self.wait_target("settings.editor.wrap", focused=True)
+        self.key(49, "none")
         self.wait("form edit restores after category navigation", lambda d: d["line_wrap"] == wrap)
-        self.click("settings.search")
+        self.key(3)
         self.wait_target("settings.search", focused=True)
         self.key(0)
         self.native("text", "tex-fmt")

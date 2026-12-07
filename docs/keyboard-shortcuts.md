@@ -33,8 +33,9 @@ New bindings (modifier order is interchangeable):
 | Next preview page | Primary+PageDown |
 | Toggle fit preview width | Primary+Alt+W |
 | Search Explorer | Primary+Alt+E |
+| Focus Editor | F6 |
 | Refresh workspace | Primary+Alt+Shift+R |
-| Status history | Primary+Alt+H |
+| Status history | Cmd+Option+Shift+H on macOS, Ctrl+Alt+H on Windows and Linux |
 | Toggle line wrapping | Primary+Alt+Z |
 | Toggle line numbers | Primary+Alt+N |
 | Toggle sticky context | Primary+Alt+T |

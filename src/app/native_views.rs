@@ -1615,8 +1615,8 @@ impl EditorApp {
                 )
             }
             AppPopup::GitChunk { anchor, .. } => (*anchor, Vec2::new(720.0, 440.0)),
-            AppPopup::StatusLog { anchor } => {
-                (*anchor, status_log_popup_size(self.status_log.len()))
+            AppPopup::StatusLog { anchor, history } => {
+                (*anchor, status_log_popup_size(history.len()))
             }
             AppPopup::FontSelector { anchor, .. } => (*anchor, METRICS.menu.font_selector_size),
         };
@@ -1685,6 +1685,7 @@ impl EditorApp {
         let captures = self.captures.clone();
         let is_git_chunk_popup = matches!(&popup, AppPopup::GitChunk { .. });
         let is_palette = matches!(&popup, AppPopup::CommandPalette { .. });
+        let is_status_history = matches!(&popup, AppPopup::StatusLog { .. });
         let palette_origin = self.command_palette_origin;
         let palette_viewport = scoped_child_viewport_id(context, "tiptoptyp-popup-overlay");
         let owner_frame = context.cumulative_frame_nr();
@@ -1695,6 +1696,7 @@ impl EditorApp {
         let mut palette_paste_admitted = false;
         let mut explicit_palette_cancel = false;
         let mut explicit_quick_fix_cancel = false;
+        let mut explicit_status_cancel = false;
         let mut quick_fix_choice = None;
         let popup_title = if is_palette {
             "tiptoptyp Command Palette"
@@ -1702,6 +1704,8 @@ impl EditorApp {
             "tiptoptyp TeX Quick Fix"
         } else if is_git_chunk_popup {
             "tiptoptyp Diff"
+        } else if is_status_history {
+            "tiptoptyp Status History"
         } else {
             "tiptoptyp menu"
         };
@@ -1718,6 +1722,8 @@ impl EditorApp {
             close |= input.close_requested
                 || (!is_palette && quick_fix_panel.is_none() && input.cancel_pressed);
             explicit_quick_fix_cancel |= input.close_requested;
+            explicit_status_cancel |=
+                is_status_history && (input.cancel_pressed || input.close_requested);
             let now = Instant::now();
             close |= popup_focus.observe(input.focused, now);
             if let Some(started) = popup_focus.blur_started() {
@@ -1739,6 +1745,27 @@ impl EditorApp {
                         menu_frame
                     };
                     frame.show(ui, |ui| {
+                        if let AppPopup::StatusLog { history, .. } = &mut popup {
+                            let viewport = ui.ctx().viewport_id();
+                            handle_window_management_shortcuts(ui.ctx(), viewport, &shortcuts);
+                            if shortcuts
+                                .egui(ShortcutAction::CaptureUi)
+                                .is_some_and(|shortcut| {
+                                    ui.input_mut(|input| input.consume_shortcut(&shortcut))
+                                })
+                            {
+                                captures.queue_for_viewport(viewport);
+                            }
+                            ui.set_width(menu_width);
+                            ui.set_height(menu_height);
+                            let focused = input
+                                .focused
+                                .unwrap_or_else(|| ui.input(|input| input.focused));
+                            ui.push_id(popup_generation, |ui| {
+                                history.show(ui, focused, &shortcuts);
+                            });
+                            return;
+                        }
                         show_popup_contents(
                             ui,
                             Vec2::new(menu_width, menu_height),
@@ -1938,7 +1965,7 @@ impl EditorApp {
                                     }
                                 }
                                 AppPopup::StatusLog { .. } => {
-                                    show_status_log_popup_ui(ui, &self.status_log);
+                                    unreachable!("status history owns its scroll areas")
                                 }
                                 AppPopup::FontSelector { target, .. } => {
                                     show_document_font_selector_ui(
@@ -2010,10 +2037,9 @@ impl EditorApp {
         } else {
             self.app_popup = Some(popup);
         }
-        // A popup losing focus usually means the user activated another app.
-        // Only an in-app menu selection should return keyboard focus to the
-        // editor; reclaiming it on blur makes tiptoptyp steal activation.
-        if action_selected && !is_palette && quick_fix_panel.is_none() {
+        // A popup losing focus may mean the user activated another app.
+        // Return focus only on an explicit dismissal or menu selection.
+        if explicit_status_cancel || (action_selected && !is_palette && quick_fix_panel.is_none()) {
             crate::window_host::return_focus(context);
         }
         if is_palette

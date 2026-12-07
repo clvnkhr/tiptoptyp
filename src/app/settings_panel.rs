@@ -75,6 +75,7 @@ impl SettingsUiState {
     ) {
         self.mode = SettingsMode::Form;
         self.scroll_target = Some(target);
+        super::settings_navigation::clear_target_focus(context, viewport);
         let duration = std::time::Duration::from_secs(3);
         let id = super::settings_highlight_id(viewport);
         context
@@ -466,14 +467,21 @@ impl SettingsPanel<'_> {
         }
 
         let wide = super::settings_navigation::uses_rail(ui.available_width());
-        let submit_search = ui
+        let results = &mut self.state.search_results;
+        let query_changed = results.update(&self.state.query);
+        let (search_focused, selection_changed, submit_search) = ui
             .horizontal(|ui| {
                 if !wide {
                     super::settings_navigation::selector(ui, &mut self.state.category);
                 }
+                let search_id = ui.make_persistent_id("settings-search");
+                let search_focused = ui.memory(|memory| memory.has_focus(search_id));
+                let (selection_changed, submit_search) =
+                    ui.input_mut(|input| results.consume_navigation(input, search_focused));
                 let search = ui.add(
                     egui::TextEdit::singleline(&mut self.state.query)
-                        .id_salt("settings-search")
+                        .id(search_id)
+                        .return_key(None)
                         .hint_text("Search settings")
                         .desired_width(f32::INFINITY),
                 );
@@ -486,39 +494,48 @@ impl SettingsPanel<'_> {
                 }
                 #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
                 crate::desktop_test::observe("settings.search", &search);
-                search.lost_focus()
-                    && ui.input(|input| {
-                        input.key_pressed(egui::Key::Enter) && !input.modifiers.any()
-                    })
+                (search.has_focus(), selection_changed, submit_search)
             })
             .inner;
-        let matches = self.state.search_results.matches(&self.state.query);
+        let scroll_selection =
+            results.update(&self.state.query) || query_changed || selection_changed;
         if !self.state.query.trim().is_empty() {
-            let mut destination = submit_search.then(|| matches.first().copied()).flatten();
+            let selected = results.selected();
+            let mut destination = selected
+                .filter(|_| submit_search)
+                .map(|target| (target, true));
             egui::ScrollArea::vertical()
                 .id_salt("settings-search-results")
                 .max_height(96.0)
                 .show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        if matches.is_empty() {
+                        if results.matches().is_empty() {
                             ui.weak("No settings found");
                         }
-                        for &target in matches {
-                            let response = ui.button(target.label());
+                        for &target in results.matches() {
+                            let active = search_focused && selected == Some(target);
+                            let response =
+                                ui.add(egui::Button::new(target.label()).selected(active));
+                            if active && scroll_selection {
+                                response.scroll_to_me(None);
+                            }
                             #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
                             crate::desktop_test::observe(
                                 &format!("settings.result.{}", target.label()),
                                 &response,
                             );
                             if response.clicked() {
-                                destination = Some(target);
+                                destination = Some((target, false));
                             }
                         }
                     });
                 });
-            if let Some(target) = destination {
+            if let Some((target, focus_control)) = destination {
                 self.state
                     .reveal_target(target, ui.ctx(), ui.ctx().viewport_id());
+                if focus_control {
+                    super::settings_navigation::request_target_focus(ui.ctx(), target);
+                }
             }
         }
         // Keep the fixed search area distinct from category navigation and forms.
@@ -1082,29 +1099,45 @@ impl SettingsPanel<'_> {
                 #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
                 crate::desktop_test::observe("settings.dividers", &dividers);
                 let _ = dividers;
-                for target in [
-                    SettingsTarget::WrapLines,
-                    SettingsTarget::LineNumbers,
-                    SettingsTarget::StickyContextRows,
-                    SettingsTarget::AutoSave,
-                    SettingsTarget::AutoSaveDelay,
-                ] {
-                    settings_target_anchor(ui, target, &mut settings_scroll_target);
-                }
                 ui.horizontal_wrapped(|ui| {
+                    settings_target_anchor(
+                        ui,
+                        SettingsTarget::WrapLines,
+                        &mut settings_scroll_target,
+                    );
                     let _wrap =
                         ui.checkbox(&mut edited.line_wrap, SettingsTarget::WrapLines.label());
                     #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
                     crate::desktop_test::observe("settings.editor.wrap", &_wrap);
+                    settings_target_anchor(
+                        ui,
+                        SettingsTarget::LineNumbers,
+                        &mut settings_scroll_target,
+                    );
                     ui.checkbox(
                         &mut edited.line_numbers,
                         SettingsTarget::LineNumbers.label(),
+                    );
+                    settings_target_anchor(
+                        ui,
+                        SettingsTarget::StickyContextRows,
+                        &mut settings_scroll_target,
                     );
                     ui.checkbox(
                         &mut edited.sticky_context_rows,
                         SettingsTarget::StickyContextRows.label(),
                     );
+                    settings_target_anchor(
+                        ui,
+                        SettingsTarget::AutoSave,
+                        &mut settings_scroll_target,
+                    );
                     ui.checkbox(&mut edited.auto_save, SettingsTarget::AutoSave.label());
+                    settings_target_anchor(
+                        ui,
+                        SettingsTarget::AutoSaveDelay,
+                        &mut settings_scroll_target,
+                    );
                     settings_slider_enabled(
                         ui,
                         SettingsTarget::AutoSaveDelay.label(),

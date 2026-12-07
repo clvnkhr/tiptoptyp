@@ -203,6 +203,7 @@ fn shortcut_aliases(action: ShortcutAction) -> &'static str {
         A::Panel | A::MaximizePanel => "bottom panel terminal problems activity maximize restore",
         A::Terminal => "shell command line console bash zsh",
         A::Explorer | A::ExplorerSearch => "sidebar files folders project tree navigation",
+        A::FocusEditor => "return to source text editor keyboard focus",
         A::Code => "source editor hide preview",
         A::Split => "side by side source editor preview",
         A::Preview => "pdf preview only hide editor",
@@ -293,6 +294,7 @@ const EXTRA: &[ShortcutAction] = &[
     ShortcutAction::ToggleFindCase,
     ShortcutAction::ToggleFindRegex,
     ShortcutAction::ExplorerSearch,
+    ShortcutAction::FocusEditor,
     ShortcutAction::RefreshWorkspace,
     ShortcutAction::StatusHistory,
     ShortcutAction::ToggleLineWrap,
@@ -927,6 +929,7 @@ impl EditorApp {
             | A::FileMenu
             | A::ViewMenu
             | A::WindowColor => true,
+            A::FocusEditor => has_source,
             A::Complete => source_focus && !self.source_edit_blocked(),
             A::CaretTooltip => source_focus,
             A::PointerTooltip => source_focus && context.pointer_latest_pos().is_some(),

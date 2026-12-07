@@ -40,6 +40,9 @@ pub(super) fn append_words<'a>(
 pub(super) struct Selection {
     checked: BTreeSet<String>,
     error: Option<String>,
+    focused_word: Option<(egui::Id, String)>,
+    scroll_offset: f32,
+    viewport_height: f32,
 }
 
 impl Selection {
@@ -70,22 +73,75 @@ impl Selection {
         valid: bool,
     ) {
         let existing: HashSet<_> = dictionary.lines().map(str::trim).collect();
-        let candidates: Vec<_> = words
+        let mut candidates: Vec<_> = words
             .iter()
             .map(String::as_str)
             .filter(|word| !existing.contains(word))
             .collect();
         self.checked
             .retain(|word| candidates.binary_search(&word.as_str()).is_ok());
+        let focused_row = self
+            .focused_word
+            .as_ref()
+            .filter(|(id, _)| ui.memory(|memory| memory.has_focus(*id)))
+            .and_then(|(_, word)| candidates.binary_search(&word.as_str()).ok());
+        let mut apply_from_checklist = false;
+        let mut requested_row = None;
+        if let Some(focused_row) = focused_row {
+            let mut next_row = focused_row;
+            let mut consumed_arrow = false;
+            ui.input_mut(|input| {
+                input.events.retain(|event| {
+                    let egui::Event::Key {
+                        key,
+                        pressed: true,
+                        modifiers: egui::Modifiers::NONE,
+                        ..
+                    } = event
+                    else {
+                        return true;
+                    };
+                    match key {
+                        egui::Key::ArrowUp => {
+                            next_row = next_row.saturating_sub(1);
+                            consumed_arrow = true;
+                        }
+                        egui::Key::ArrowDown => {
+                            next_row = (next_row + 1).min(candidates.len() - 1);
+                            consumed_arrow = true;
+                        }
+                        egui::Key::Home => next_row = 0,
+                        egui::Key::End => next_row = candidates.len() - 1,
+                        egui::Key::Enter => apply_from_checklist = true,
+                        _ => return true,
+                    }
+                    false
+                });
+            });
+            if consumed_arrow {
+                // Egui also schedules spatial focus movement when the event arrives.
+                ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+            }
+            requested_row = (next_row != focused_row).then_some(next_row);
+        }
         let add = ui.add_enabled(
             valid && !self.checked.is_empty(),
             egui::Button::new("Add selected to dictionary"),
         );
         #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
         crate::desktop_test::observe("settings.dictionary.add", &add);
-        if add.clicked() {
+        if add.clicked() || (apply_from_checklist && add.enabled()) {
             match append_words(dictionary, self.checked.iter().map(String::as_str)) {
                 Ok(_) => {
+                    candidates.retain(|word| !self.checked.contains(*word));
+                    if let Some(focused_row) = focused_row {
+                        requested_row = candidates.len().checked_sub(1).map(|last| {
+                            self.focused_word
+                                .as_ref()
+                                .and_then(|(_, word)| candidates.binary_search(&word.as_str()).ok())
+                                .unwrap_or_else(|| focused_row.min(last))
+                        });
+                    }
                     self.checked.clear();
                     self.error = None;
                 }
@@ -97,30 +153,69 @@ impl Selection {
             self.error = None;
         }
         let row_height = ui.spacing().interact_size.y;
-        egui::ScrollArea::vertical()
+        let mut scroll = egui::ScrollArea::vertical()
             .id_salt("reported-spelling-words")
-            .max_height(140.0)
-            .show_rows(ui, row_height, candidates.len(), |ui, rows| {
-                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                for index in rows {
-                    let word = candidates[index];
-                    let mut checked = self.checked.contains(word);
-                    let checkbox = ui.checkbox(&mut checked, word);
-                    #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
-                    crate::desktop_test::observe(
-                        &format!("settings.dictionary.word.{index}"),
-                        &checkbox,
+            .max_height(140.0);
+        if let Some(row) = requested_row {
+            // Reveal the destination before show_rows chooses which checkboxes to create.
+            let top = row as f32 * (row_height + ui.spacing().item_spacing.y);
+            let bottom = top + row_height;
+            let offset = self.scroll_offset.min(top);
+            let offset = offset.max(bottom - self.viewport_height.max(row_height));
+            scroll = scroll.vertical_scroll_offset(offset);
+        }
+        let mut focused_in_view = false;
+        let output = scroll.show_rows(ui, row_height, candidates.len(), |ui, rows| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+            for index in rows {
+                let word = candidates[index];
+                let mut checked = self.checked.contains(word);
+                let row_ui = egui::UiBuilder::new().id(ui.make_persistent_id(word));
+                let checkbox = ui
+                    .scope_builder(row_ui, |ui| ui.checkbox(&mut checked, word))
+                    .inner;
+                if requested_row == Some(index) {
+                    checkbox.request_focus();
+                }
+                if checkbox.has_focus() && requested_row.is_none_or(|row| row == index) {
+                    focused_in_view = true;
+                    if !self
+                        .focused_word
+                        .as_ref()
+                        .is_some_and(|(id, _)| *id == checkbox.id)
+                    {
+                        self.focused_word = Some((checkbox.id, word.to_owned()));
+                    }
+                    ui.painter().rect_stroke(
+                        checkbox.rect.expand(1.0),
+                        2.0,
+                        egui::Stroke::new(1.0, ui.visuals().selection.stroke.color),
+                        egui::StrokeKind::Inside,
                     );
-                    if checkbox.changed() {
-                        if checked {
-                            self.checked.insert(word.to_owned());
-                        } else {
-                            self.checked.remove(word);
-                        }
-                        self.error = None;
+                    if checkbox.gained_focus() && requested_row != Some(index) {
+                        checkbox.scroll_to_me(None);
                     }
                 }
-            });
+                #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+                crate::desktop_test::observe(
+                    &format!("settings.dictionary.word.{index}"),
+                    &checkbox,
+                );
+                if checkbox.changed() {
+                    if checked {
+                        self.checked.insert(word.to_owned());
+                    } else {
+                        self.checked.remove(word);
+                    }
+                    self.error = None;
+                }
+            }
+        });
+        if !focused_in_view {
+            self.focused_word = None;
+        }
+        self.scroll_offset = output.state.offset.y;
+        self.viewport_height = output.inner_rect.height();
         if let Some(error) = &self.error {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }

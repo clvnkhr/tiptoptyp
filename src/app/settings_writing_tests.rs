@@ -255,6 +255,53 @@ fn dictionary_checkboxes_batch_one_settings_update_and_retain_unselected_words()
 }
 
 #[test]
+fn dictionary_keyboard_navigation_reaches_scrolled_words_and_applies_once() {
+    let mut harness = harness();
+    harness.state_mut().spelling_words = [
+        "Barbato",
+        "Bernoulli",
+        "Cauchy",
+        "Gagliardo",
+        "Gauss",
+        "Hölder",
+        "Lebesgue",
+        "Leray",
+        "Morandin",
+        "Riesz",
+        "Romito",
+        "Triggiani",
+    ]
+    .map(str::to_owned)
+    .into();
+    harness.run();
+
+    let checkbox = |word| by().label(word).role(egui::accesskit::Role::CheckBox);
+    assert!(harness.query(checkbox("Triggiani")).is_none());
+    harness.get(checkbox("Barbato")).focus();
+    harness.run();
+    harness.key_press(egui::Key::Space);
+    harness.run();
+    harness.key_press(egui::Key::End);
+    harness.run();
+    harness.get(checkbox("Triggiani"));
+    harness.key_press(egui::Key::ArrowUp);
+    harness.run();
+    harness.key_press(egui::Key::Space);
+    harness.run();
+
+    assert_eq!(harness.state().updates, 0);
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().updates, 1);
+    assert_eq!(
+        harness.state().settings.harper_dictionary,
+        "Barbato\nRomito"
+    );
+    assert!(harness.query(checkbox("Romito")).is_none());
+    harness.get(checkbox("Triggiani"));
+}
+
+#[test]
 fn name_filter_toggle_does_not_change_dictionary_language_or_enable_grammar() {
     let mut harness = harness();
     open_harper(&mut harness);

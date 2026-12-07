@@ -912,9 +912,7 @@ impl QaSession {
                         overlay_since: None,
                     },
                 ]);
-                app.app_popup = Some(AppPopup::StatusLog {
-                    anchor: Pos2::new(theme::SPACE.content, 500.0),
-                });
+                app.open_status_history(Pos2::new(theme::SPACE.content, 500.0));
             }
             UiSnapshotScene::RenameDialog => {
                 if app.rename_dialog.is_none() {

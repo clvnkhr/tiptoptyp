@@ -13,6 +13,7 @@ const FADE_DURATION: Duration = Duration::from_secs(3);
 const LIFETIME: Duration = Duration::from_secs(6);
 const FADE_FRAME: Duration = Duration::from_millis(32);
 const RISE: f32 = 8.0;
+const OUTLINE_RADIUS: f32 = 2.0;
 
 /// The exact available width, font, and displayed notice of the status message.
 pub(super) struct Lane {
@@ -74,7 +75,10 @@ impl Overlay {
                 Order::Middle,
                 viewport_scoped_id(context, "floating-status-history"),
             ))
-            .with_clip_rect(clip);
+            .with_clip_rect(
+                clip.expand2(egui::vec2(OUTLINE_RADIUS, 0.0))
+                    .intersect(bounds),
+            );
         let mut next_bottom = clip.bottom() - theme::SPACE.small;
         let mut newest_rect = None;
         let mut hover_area = Rect::NOTHING;
@@ -186,19 +190,22 @@ fn outline_text(
         Color32::WHITE
     };
     let text = TextShape::new(pos, galley, color).with_opacity_factor(opacity);
-    for (x, y) in [
-        (1.0, 0.0),
-        (0.7, 0.7),
-        (0.0, 1.0),
-        (-0.7, 0.7),
-        (-1.0, 0.0),
-        (-0.7, -0.7),
-        (0.0, -1.0),
-        (0.7, -0.7),
-    ] {
-        let mut edge = text.clone().with_override_text_color(outline);
-        edge.pos += egui::vec2(x, y);
-        painter.add(edge);
+    let diagonal = std::f32::consts::FRAC_1_SQRT_2;
+    for radius in [1.0, OUTLINE_RADIUS] {
+        for (x, y) in [
+            (1.0, 0.0),
+            (diagonal, diagonal),
+            (0.0, 1.0),
+            (-diagonal, diagonal),
+            (-1.0, 0.0),
+            (-diagonal, -diagonal),
+            (0.0, -1.0),
+            (diagonal, -diagonal),
+        ] {
+            let mut edge = text.clone().with_override_text_color(outline);
+            edge.pos += radius * egui::vec2(x, y);
+            painter.add(edge);
+        }
     }
     painter.add(text);
 }
@@ -290,6 +297,14 @@ mod tests {
         assert_eq!(rows[0].galley.job.text, "A newer status");
         assert_eq!(rows[1].galley.job.text, "An older status");
         assert!(rows[0].pos.y > rows[1].pos.y);
+        let outlined_left_edge = rows[0].pos - egui::vec2(2.0, 0.0);
+        assert!(harness.output().shapes.iter().any(|shape| {
+            matches!(&shape.shape, egui::Shape::Text(text)
+                if text.galley.job.text == "A newer status"
+                    && text.override_text_color.is_some()
+                    && text.pos == outlined_left_edge
+                    && shape.clip_rect.contains(text.pos))
+        }));
         for row in rows {
             let layout = &row.galley.job;
             assert_eq!(

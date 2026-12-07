@@ -928,6 +928,66 @@ mod tests {
     }
 
     #[test]
+    fn settings_search_arrows_open_the_ranked_result_and_focus_the_form() {
+        let mut window = SettingsWindow::default();
+        window.ui.query = "theme".into();
+        window.ui.focus_search = true;
+        let mut harness = settings_harness(window);
+        let matches = settings_search_results("theme");
+
+        harness.key_press(egui::Key::ArrowDown);
+        harness.run();
+        harness.key_press(egui::Key::ArrowDown);
+        harness.run();
+        harness.key_press(egui::Key::ArrowUp);
+        harness.run();
+        harness.key_press_modifiers(Modifiers::SHIFT, egui::Key::ArrowUp);
+        harness.run();
+        harness.key_press(egui::Key::Enter);
+        harness.run();
+        assert_eq!(
+            settings_highlight(&harness.ctx, egui::ViewportId::ROOT),
+            Some(matches[1]),
+        );
+
+        harness.state_mut().request_search_focus();
+        harness.run();
+        harness.key_press(egui::Key::ArrowDown);
+        harness.run();
+        harness.state_mut().ui.query = "Wrap lines".into();
+        harness.run();
+        harness.key_press(egui::Key::Enter);
+        harness.run();
+        assert_eq!(harness.state().ui.category, SettingsSection::Editor);
+        assert!(
+            harness
+                .get(
+                    by().label("Wrap lines")
+                        .role(egui::accesskit::Role::CheckBox)
+                )
+                .is_focused()
+        );
+        assert!(harness.state().input.as_ref().unwrap().settings.line_wrap);
+        harness.key_press(egui::Key::Space);
+        harness.run();
+        assert!(!harness.state().input.as_ref().unwrap().settings.line_wrap);
+
+        harness.state_mut().ui.query = "Line numbers".into();
+        harness.state_mut().request_search_focus();
+        harness.run();
+        harness.key_press(egui::Key::Enter);
+        harness.run();
+        assert!(
+            harness
+                .get(
+                    by().label("Line numbers")
+                        .role(egui::accesskit::Role::CheckBox)
+                )
+                .is_focused()
+        );
+    }
+
+    #[test]
     fn settings_navigation_and_page_sample_fit_narrow_and_wide_windows() {
         let mut harness = settings_harness(SettingsWindow::default());
         for width in [360.0, 500.0, 730.0] {

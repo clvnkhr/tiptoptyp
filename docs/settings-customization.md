@@ -4,9 +4,9 @@ Settings uses compact categories: Appearance, Editor, Comment controls, Grammar 
 Preview, Tools, Shortcuts, Snippets and Templates. Wide windows show the categories beside the
 form; narrow windows use a selector next to search. Search spans every category
 and accepts names, tool names, and terms such as `tex-fmt`, `%ttt: off`, and
-`label number hints`. Press Return to open the first result or select another
-result. Settings switches to its category, opens any collapsed options, and
-briefly highlights the control.
+`label number hints`. Press Cmd+F (Ctrl+F on Windows and Linux) to focus
+search, use Up and Down to select a result, and press Return to open it.
+Settings opens any collapsed options and moves focus into the form.
 Switching categories retains the query, scroll positions and unfinished drafts. The Snippets category gives its saved library the available height, with per-row enable, Edit and Delete controls; Edit opens that entry in the separate source editor.
 It does not resize the window or apply unsaved JSON/tool configuration.
 
@@ -21,9 +21,12 @@ The same choice is available as `compact_layout_controls` in JSON.
 
 Appearance → **Floating status history** stacks older action messages and
 errors above the status bar, aligned to its message area. Hover to hold the
-messages in view. Turn it off to
-show messages in the bottom status bar and its history alone. The JSON
-setting is `floating_status_history`.
+messages in view. Open **Status history** from the command palette or with
+Cmd+Option+Shift+H (Ctrl+Alt+H on Windows and Linux). Use Up, Down, Home, and End
+to select a message, Return to copy its full text, and Escape to close.
+Use **Focus Editor** (F6 by default) to return to the source. Configure
+both shortcuts under **Shortcuts**. The JSON setting for the fading overlay
+is `floating_status_history`.
 
 Under **Editor**, **Reduce memory in inactive windows** is on by default.
 **Reduce memory after** sets the delay from 0.5 to 3,600 seconds, with a default
@@ -204,9 +207,11 @@ not UK English. Computed values, imports and locally scoped language changes are
 not evaluated by this offline detector.
 
 **Personal dictionary** accepts one word per line for LTeX+ and Harper. Select
-reported spelling words from open editor windows beside the dictionary and click
-**Add selected to dictionary** to apply the whole batch. Use **Add word** beside
-a spelling problem to add it directly.
+reported spelling words from open editor windows beside the dictionary. Tab
+from the dictionary into the checklist, use Up and Down to move and Space
+to check words, and press Return to add them in one batch. **Add selected to
+dictionary** applies the same selection. Use **Add word** beside a spelling
+problem to add it directly.
 
 LTeX+ defaults disable source-whitespace, sentence/paragraph-length, repeated-opening,
 plain-English rewriting, redundancy-style and dash-style advice. Its JSON explicitly

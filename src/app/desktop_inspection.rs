@@ -209,6 +209,10 @@ impl EditorApp {
             })
             .into();
         observation["palette_visible"] = self.command_palette_visible().into();
+        observation["status_history"] = match &self.app_popup {
+            Some(AppPopup::StatusLog { history, .. }) => history.inspection(),
+            _ => serde_json::json!({"visible": false}),
+        };
         observation["tex_quick_fix_visible"] = self.tex_quick_fix_panel().is_some().into();
         observation["tex_quick_fix_checking"] = matches!(
             &self.app_popup,

@@ -208,6 +208,7 @@ pub(crate) enum ShortcutAction {
     PreviewNextPage,
     PreviewFitWidth,
     ExplorerSearch,
+    FocusEditor,
     RefreshWorkspace,
     StatusHistory,
     ToggleLineWrap,
@@ -229,7 +230,7 @@ pub(crate) enum ShortcutAction {
 }
 
 impl ShortcutAction {
-    const APPLICATION: [Self; 100] = [
+    const APPLICATION: [Self; 101] = [
         Self::Settings,
         Self::Help,
         Self::CommandPalette,
@@ -319,6 +320,7 @@ impl ShortcutAction {
         Self::PreviewNextPage,
         Self::PreviewFitWidth,
         Self::ExplorerSearch,
+        Self::FocusEditor,
         Self::RefreshWorkspace,
         Self::StatusHistory,
         Self::ToggleLineWrap,
@@ -490,6 +492,7 @@ impl ShortcutAction {
             Self::PreviewNextPage => "preview.next_page",
             Self::PreviewFitWidth => "preview.fit_width",
             Self::ExplorerSearch => "workspace.search",
+            Self::FocusEditor => "view.focus_editor",
             Self::RefreshWorkspace => "workspace.refresh",
             Self::StatusHistory => "view.status_history",
             Self::ToggleLineWrap => "editor.line_wrap",
@@ -606,6 +609,7 @@ impl ShortcutAction {
             Self::PreviewNextPage => "Next preview page",
             Self::PreviewFitWidth => "Toggle fit preview width",
             Self::ExplorerSearch => "Search Explorer",
+            Self::FocusEditor => "Focus Editor",
             Self::RefreshWorkspace => "Refresh workspace",
             Self::StatusHistory => "Status history",
             Self::ToggleLineWrap => "Toggle line wrapping",
@@ -713,6 +717,7 @@ impl ShortcutAction {
             Self::PreviewNextPage => "Preview",
             Self::PreviewFitWidth => "Preview",
             Self::ExplorerSearch => "Window",
+            Self::FocusEditor => "Window",
             Self::RefreshWorkspace => "Window",
             Self::StatusHistory => "Window",
             Self::ToggleLineWrap => "Editor",
@@ -1681,7 +1686,12 @@ fn default_binding(action: ShortcutAction, platform: ShortcutPlatform) -> Option
         Action::PreviewNextPage => ShortcutChord::primary(Key::PageDown),
         Action::PreviewFitWidth => ShortcutChord::primary(Key::W).alt(),
         Action::ExplorerSearch => ShortcutChord::primary(Key::E).alt(),
+        Action::FocusEditor => ShortcutChord::key_only(Key::F6),
         Action::RefreshWorkspace => ShortcutChord::primary(Key::R).alt().shift(),
+        // macOS reserves Cmd+Option+H for the application's Hide Others command.
+        Action::StatusHistory if platform == ShortcutPlatform::MacOs => {
+            ShortcutChord::primary(Key::H).alt().shift()
+        }
         Action::StatusHistory => ShortcutChord::primary(Key::H).alt(),
         Action::ToggleLineWrap => ShortcutChord::primary(Key::Z).alt(),
         Action::ToggleLineNumbers => ShortcutChord::primary(Key::N).alt(),

@@ -53,7 +53,11 @@ pub(super) fn clamp_popup_above_anchor(
 }
 
 pub(super) fn status_log_popup_size(entry_count: usize) -> Vec2 {
-    let content_height = 44.0 + entry_count.min(9) as f32 * STATUS_LOG_ROW_HEIGHT;
+    let content_height = if entry_count == 0 {
+        92.0
+    } else {
+        144.0 + entry_count.min(5) as f32 * STATUS_LOG_ROW_HEIGHT
+    };
     Vec2::new(
         METRICS.menu.status_log_size.x,
         content_height.clamp(92.0, METRICS.menu.status_log_size.y),

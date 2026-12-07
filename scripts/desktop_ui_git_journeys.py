@@ -379,8 +379,33 @@ class GitSetupJourneys:
                            and anchored_history(d))['document']
         self.record('status.history_anchor', lane=layout['status_message_lane'],
                     row=layout['floating_status_first_row'], bar_top=layout['status_bar_top'])
+        newest = 'Hid Explorer'
         if self.capture_review:
             self.capture_viewport('main')
+            newest = self.wait('screenshot notice is recorded', lambda d:
+                               d['status_message'].startswith('UI screenshot saved to '))['document']['status_message']
+        self.key(4, 'cmd+alt+shift')  # Status history.
+        self.wait('keyboard opens status history on its newest message', lambda d:
+                  d['status_history']['visible'] and d['status_history']['index'] == 0
+                  and d['status_history']['selected'] == newest)
+        if self.capture_review:
+            self.key(125, 'none')
+            self.wait('Down selects the Explorer message', lambda d:
+                      d['status_history']['index'] == 1 and d['status_history']['selected'] == 'Hid Explorer')
+        self.key(125, 'none')
+        git_index = 2 if self.capture_review else 1
+        error = self.wait('Down selects the previous Git message', lambda d:
+                          d['status_history']['index'] == git_index
+                          and d['status_history']['selected'].startswith(expected))['document']
+        self.copy_with_receipt(error['status_history']['selected'], lambda: self.key(36, 'none'))
+        if self.capture_review:
+            self.capture_viewport('popup')
+        self.key(115, 'none')
+        self.wait('Home returns to the newest status', lambda d: d['status_history']['index'] == 0)
+        self.key(53, 'none')
+        self.wait('Escape closes status history', lambda d: not d['status_history']['visible'])
+        self.key(97, 'none')  # F6: Focus Editor.
+        self.wait_target('editor.source', focused=True)
         self.key(18)
         self.wait('Explorer visible again', lambda d: d['explorer_visible'])
 

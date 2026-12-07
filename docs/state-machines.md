@@ -730,3 +730,12 @@ Execution checks the current selection and resolves it again against the
 workspace tree before forwarding to the existing Explorer action. Selecting
 Quit forwards a request to the same process-level close flow as the native
 Quit menu.
+
+### Status history selection
+
+Opening status history captures the bounded log for that popup. The popup
+owns selection, initial row focus, and scrolling, so a background notice
+cannot change which message the user is reading or copying. Copy uses the
+full text of the selected entry. Escape and explicit close return focus to
+the owner window. Closing on blur releases the snapshot and leaves focus
+where the user moved it. Reopening takes a fresh snapshot.
