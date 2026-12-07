@@ -1,4 +1,6 @@
 //! Document services have a lifetime distinct from their retained native host.
+use std::time::{Duration, Instant};
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(super) enum DocumentLifecycle {
     #[default]
@@ -40,15 +42,13 @@ impl DocumentLifecycle {
     }
 }
 
-const BACKGROUND_GRACE: std::time::Duration = std::time::Duration::from_secs(60);
-
 /// Open windows keep their document and presentation independently of the
 /// language services that are only needed while editing.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(super) enum BackgroundActivity {
     #[default]
     Engaged,
-    WaitingUntil(std::time::Instant),
+    WaitingSince(Instant),
     Parked,
 }
 
@@ -60,21 +60,30 @@ impl BackgroundActivity {
     pub(super) fn observe(
         &mut self,
         focused: Option<bool>,
-        now: std::time::Instant,
-    ) -> Option<std::time::Duration> {
-        match (focused, *self) {
-            (Some(true), _) => *self = Self::Engaged,
-            (Some(false), Self::Engaged) => *self = Self::WaitingUntil(now + BACKGROUND_GRACE),
-            (Some(false), Self::WaitingUntil(deadline)) if now >= deadline => *self = Self::Parked,
-            // A window host may have no focus information while restoring.
-            // An unknown observation must neither park nor wake its resources.
-            _ => {}
-        }
-        match *self {
-            Self::WaitingUntil(deadline) if focused == Some(false) => {
-                Some(deadline.saturating_duration_since(now))
+        now: Instant,
+        timeout: Option<Duration>,
+    ) -> Option<Duration> {
+        let Some(timeout) = timeout else {
+            *self = Self::Engaged;
+            return None;
+        };
+        let since = match (focused, *self) {
+            (Some(true), _) => {
+                *self = Self::Engaged;
+                return None;
             }
-            _ => None,
+            (Some(false), Self::Engaged) => now,
+            (Some(false), Self::WaitingSince(since)) => since,
+            // An unknown observation cannot park or wake document resources.
+            _ => return None,
+        };
+        let remaining = timeout.saturating_sub(now.saturating_duration_since(since));
+        if remaining.is_zero() {
+            *self = Self::Parked;
+            None
+        } else {
+            *self = Self::WaitingSince(since);
+            Some(remaining)
         }
     }
 
@@ -82,7 +91,7 @@ impl BackgroundActivity {
     pub(super) fn label(self) -> &'static str {
         match self {
             Self::Engaged => "engaged",
-            Self::WaitingUntil(_) => "waiting",
+            Self::WaitingSince(_) => "waiting",
             Self::Parked => "parked",
         }
     }
@@ -121,32 +130,60 @@ mod tests {
 
     #[test]
     fn losing_focus_parks_at_one_deadline_and_regaining_it_starts_a_new_grace() {
-        use std::time::{Duration, Instant};
-
         let mut state = BackgroundActivity::default();
         let now = Instant::now();
-        assert_eq!(state.observe(None, now), None);
-        assert_eq!(state.observe(Some(false), now), Some(BACKGROUND_GRACE));
+        let timeout = Duration::from_millis(500);
+        let last = Duration::from_millis(499);
+        assert_eq!(state.observe(None, now, Some(timeout)), None);
         assert_eq!(
-            state.observe(Some(false), now + Duration::from_secs(59)),
-            Some(Duration::from_secs(1))
+            state.observe(Some(false), now, Some(timeout)),
+            Some(timeout)
+        );
+        assert_eq!(
+            state.observe(Some(false), now + last, Some(timeout)),
+            Some(Duration::from_millis(1))
         );
         assert!(!state.is_parked());
+        assert_eq!(state.observe(Some(true), now + last, Some(timeout)), None);
+
+        let again = now + timeout;
         assert_eq!(
-            state.observe(Some(true), now + Duration::from_secs(59)),
+            state.observe(Some(false), again, Some(timeout)),
+            Some(timeout)
+        );
+        assert_eq!(state.observe(None, again + timeout, Some(timeout)), None);
+        assert!(!state.is_parked());
+        assert_eq!(
+            state.observe(Some(false), again + timeout, Some(timeout)),
             None
         );
+        assert!(state.is_parked());
+        assert_eq!(state.observe(None, again + timeout, Some(timeout)), None);
+        assert!(state.is_parked());
+        assert_eq!(
+            state.observe(Some(true), again + timeout, Some(timeout)),
+            None
+        );
+        assert!(!state.is_parked());
+    }
 
-        let again = now + Duration::from_secs(61);
-        assert_eq!(state.observe(Some(false), again), Some(BACKGROUND_GRACE));
-        assert_eq!(state.observe(None, again + BACKGROUND_GRACE), None);
-        assert!(!state.is_parked());
-        assert_eq!(state.observe(Some(false), again + BACKGROUND_GRACE), None);
+    #[test]
+    fn delay_changes_use_elapsed_time_and_turning_off_parking_wakes_the_window() {
+        let mut state = BackgroundActivity::default();
+        let now = Instant::now();
+        let slow = Duration::from_secs(60);
+        let quick = Duration::from_millis(500);
+        assert_eq!(state.observe(Some(false), now, Some(slow)), Some(slow));
+        assert_eq!(state.observe(Some(false), now + quick, Some(quick)), None);
         assert!(state.is_parked());
-        assert_eq!(state.observe(None, again + BACKGROUND_GRACE), None);
-        assert!(state.is_parked());
-        assert_eq!(state.observe(Some(true), again + BACKGROUND_GRACE), None);
-        assert!(!state.is_parked());
+        assert_eq!(state.observe(None, now + quick, None), None);
+        assert_eq!(state, BackgroundActivity::Engaged);
+        assert_eq!(state.observe(Some(false), now + slow, None), None);
+        assert_eq!(state, BackgroundActivity::Engaged);
+        assert_eq!(
+            state.observe(Some(false), now + slow, Some(quick)),
+            Some(quick)
+        );
     }
 
     #[test]

@@ -1102,6 +1102,42 @@ impl SettingsPanel<'_> {
                 });
                 settings_target_anchor(
                     ui,
+                    SettingsTarget::ParkInactiveWindows,
+                    &mut settings_scroll_target,
+                );
+                let _parking = ui.checkbox(
+                    &mut edited.park_inactive_windows,
+                    SettingsTarget::ParkInactiveWindows.label(),
+                );
+                #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+                crate::desktop_test::observe("settings.park_inactive_windows", &_parking);
+                settings_target_anchor(
+                    ui,
+                    SettingsTarget::ParkInactiveAfter,
+                    &mut settings_scroll_target,
+                );
+                settings_control_row(ui, SettingsTarget::ParkInactiveAfter.label(), |ui| {
+                    let as_seconds = |millis| f64::from(millis) / 1_000.0;
+                    let limits = crate::settings::INACTIVE_PARKING_MS;
+                    let mut seconds = as_seconds(edited.park_inactive_after_ms);
+                    let timeout = ui.add_enabled(
+                        edited.park_inactive_windows,
+                        egui::DragValue::new(&mut seconds)
+                            .range(as_seconds(*limits.start())..=as_seconds(*limits.end()))
+                            .speed(0.5)
+                            .suffix(" s"),
+                    );
+                    if timeout.changed() {
+                        edited.park_inactive_after_ms = (seconds * 1_000.0).round() as u32;
+                    }
+                    ui.ctx().accesskit_node_builder(timeout.id, |node| {
+                        node.set_label(SettingsTarget::ParkInactiveAfter.label());
+                    });
+                    #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+                    crate::desktop_test::observe("settings.park_inactive_after_ms", &timeout);
+                });
+                settings_target_anchor(
+                    ui,
                     SettingsTarget::IndentationGuides,
                     &mut settings_scroll_target,
                 );

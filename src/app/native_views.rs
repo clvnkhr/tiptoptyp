@@ -69,11 +69,37 @@ impl EditorApp {
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WebviewExposure {
+    Preloaded,
+    Visible,
+    PreviouslyVisible,
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+impl WebviewExposure {
+    fn after_visibility(self, visible: bool) -> Self {
+        match (self, visible) {
+            (_, true) => Self::Visible,
+            (Self::Preloaded, false) => Self::Preloaded,
+            (_, false) => Self::PreviouslyVisible,
+        }
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct WebviewAppliedState {
     bounds: NativeRect,
     background: Color32,
-    pub(super) visible: bool,
+    exposure: WebviewExposure,
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+impl WebviewAppliedState {
+    pub(super) fn visible(self) -> bool {
+        self.exposure == WebviewExposure::Visible
+    }
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
@@ -92,7 +118,7 @@ fn webview_property_diff(
     WebviewPropertyDiff {
         bounds: previous.is_none_or(|previous| previous.bounds != next.bounds),
         background: previous.is_none_or(|previous| previous.background != next.background),
-        visible: previous.is_none_or(|previous| previous.visible != next.visible),
+        visible: previous.is_none_or(|previous| previous.visible() != next.visible()),
     }
 }
 
@@ -122,7 +148,7 @@ impl EditorApp {
             {
                 return;
             }
-            if let Some(applied) = self.webview_applied.filter(|applied| applied.visible)
+            if let Some(applied) = self.webview_applied.filter(|applied| applied.visible())
                 && let Some(window) = self.webview_parent
                 && let Some(anchor) = preview_jump::web_menu_anchor(
                     applied.bounds,
@@ -2042,7 +2068,10 @@ impl EditorApp {
         let next_applied = WebviewAppliedState {
             bounds: native_rect,
             background,
-            visible,
+            exposure: self
+                .webview_applied
+                .map_or(WebviewExposure::Preloaded, |previous| previous.exposure)
+                .after_visibility(visible),
         };
         if self.webview.is_none() {
             // Child construction preserves native parent ownership, including
@@ -2255,18 +2284,38 @@ impl EditorApp {
         }
     }
 
+    /// Suppress optional frontend preloading while the document is parked.
+    /// A view that was shown still owns the exact scroll and navigation history.
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    pub(super) fn park_hidden_webview_preload(&mut self) -> bool {
+        let parked = self.background_activity.is_parked();
+        if parked
+            && self
+                .webview_applied
+                .is_some_and(|applied| applied.exposure == WebviewExposure::Preloaded)
+        {
+            self.discard_webview();
+            self.preview.webview_state =
+                ServiceState::Disabled("Preview preloading is paused".to_owned());
+        }
+        parked
+    }
+
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     pub(super) fn hide_webview(&mut self) {
         #[cfg(target_os = "macos")]
         self.webview_snapshot.allowed(false);
-        if self.webview_applied.is_some_and(|applied| !applied.visible) {
+        if self
+            .webview_applied
+            .is_some_and(|applied| !applied.visible())
+        {
             return;
         }
         self.release_webview_focus();
         if let Some(webview) = &self.webview {
             let _ = webview.set_visible(false);
             if let Some(applied) = &mut self.webview_applied {
-                applied.visible = false;
+                applied.exposure = applied.exposure.after_visibility(false);
             }
         }
     }
@@ -2625,12 +2674,60 @@ mod property_tests {
         assert_eq!(options, app.settings.preview_reveal_animation);
     }
 
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[test]
+    fn parking_retires_an_unseen_preload_but_preserves_existing_preview_navigation() {
+        let context = egui::Context::default();
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = EditorApp::dormant_for_tests(&context, directory.path().to_path_buf());
+        let preload = WebviewAppliedState {
+            bounds: rect(0.0),
+            background: Color32::BLACK,
+            exposure: WebviewExposure::Preloaded,
+        };
+        let generation = crate::tinymist::Generation(1);
+        let endpoint = url::Url::parse("http://127.0.0.1:23625").unwrap();
+        app.preview.connection.start(generation);
+        app.preview.connection.initialized(generation);
+        app.preview.connection.connect(generation, endpoint.clone());
+        app.webview_applied = Some(preload);
+        assert!(!app.park_hidden_webview_preload());
+        assert_eq!(app.webview_applied, Some(preload));
+
+        app.background_activity = BackgroundActivity::Parked;
+        assert!(app.park_hidden_webview_preload());
+        assert!(app.webview_applied.is_none());
+        assert_eq!(app.preview.connection.endpoint(), Some(&endpoint));
+
+        let shown = preload.exposure.after_visibility(true);
+        let hidden = WebviewAppliedState {
+            exposure: shown.after_visibility(false),
+            ..preload
+        };
+        assert_eq!(hidden.exposure, WebviewExposure::PreviouslyVisible);
+        app.webview_applied = Some(hidden);
+        assert!(app.park_hidden_webview_preload());
+        assert_eq!(app.webview_applied, Some(hidden));
+    }
+
+    #[test]
+    fn native_preview_exposure_remembers_when_the_view_was_shown() {
+        let preview = WebviewExposure::Preloaded;
+        assert_eq!(preview.after_visibility(false), preview);
+        let preview = preview.after_visibility(true);
+        assert_eq!(preview, WebviewExposure::Visible);
+        let preview = preview.after_visibility(false);
+        assert_eq!(preview, WebviewExposure::PreviouslyVisible);
+        assert_eq!(preview.after_visibility(false), preview);
+        assert_eq!(preview.after_visibility(true), WebviewExposure::Visible);
+    }
+
     #[test]
     fn stable_frames_emit_no_native_property_updates_and_recreation_invalidates_all() {
         let state = WebviewAppliedState {
             bounds: rect(0.0),
             background: Color32::BLACK,
-            visible: true,
+            exposure: WebviewExposure::Visible,
         };
         let first = webview_property_diff(None, state);
         assert_eq!(

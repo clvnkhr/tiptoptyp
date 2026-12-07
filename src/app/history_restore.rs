@@ -74,8 +74,9 @@ impl EditorApp {
                 result => {
                     if let LatestJobPoll::Ready(Some(history)) = result
                         && key == current
+                        && self.document_mut().restore_history(history)
                     {
-                        self.document_mut().restore_history(history);
+                        self.invalidate_parked_panes();
                     }
                     let next = queued.filter(|ticket| ticket.key == current && ticket.key != key);
                     if next.is_some() {

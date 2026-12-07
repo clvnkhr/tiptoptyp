@@ -21,9 +21,19 @@ impl Snapshot {
         available_size: Vec2,
         caret: CCursor,
     ) -> Option<Anchor> {
-        if self.document != document || self.available_size == available_size {
-            return None;
+        (self.document == document && self.available_size != available_size)
+            .then(|| self.anchor(caret))
+    }
+
+    pub(super) fn compact(&self, caret: CCursor) -> CompactSnapshot {
+        CompactSnapshot {
+            document: self.document,
+            available_size: self.available_size,
+            anchor: self.anchor(caret),
         }
+    }
+
+    fn anchor(&self, caret: CCursor) -> Anchor {
         let caret_rect = self
             .galley
             .pos_from_cursor(caret)
@@ -38,15 +48,34 @@ impl Snapshot {
                 .cursor_from_pos(self.viewport.center() - self.galley_pos);
             self.galley.cursor_begin_of_paragraph(&center)
         };
-        Some(Anchor {
+        Anchor {
             cursor,
             screen_y: self.galley.pos_from_cursor(cursor).center().y + self.galley_pos.y,
             follows_center: !caret_visible,
             previous_center_y: self.viewport.center().y,
-        })
+        }
     }
 }
 
+/// A parked editor needs one source anchor, not its old shaped document.
+#[derive(Clone, Copy)]
+pub(super) struct CompactSnapshot {
+    document: DocumentKey,
+    available_size: Vec2,
+    anchor: Anchor,
+}
+
+impl CompactSnapshot {
+    pub(super) fn resize_anchor(
+        self,
+        document: DocumentKey,
+        available_size: Vec2,
+    ) -> Option<Anchor> {
+        (self.document == document && self.available_size != available_size).then_some(self.anchor)
+    }
+}
+
+#[derive(Clone, Copy)]
 pub(super) struct Anchor {
     cursor: CCursor,
     screen_y: f32,

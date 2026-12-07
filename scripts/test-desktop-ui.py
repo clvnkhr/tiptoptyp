@@ -59,6 +59,7 @@ from desktop_ui_asset_layout_journeys import ASSET_LAYOUT_JOURNEYS
 from desktop_ui_inactive_preview_journeys import INACTIVE_PREVIEW_JOURNEYS
 from desktop_ui_markdown_journeys import MARKDOWN_JOURNEYS, MarkdownJourneys, prepare_markdown_fixture
 from desktop_ui_window_restore_journey import WindowRestoreJourney
+from desktop_ui_parked_panes_journey import ParkedPanesJourney, prepare_parked_panes_fixture
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -70,7 +71,7 @@ FOREGROUND_RECOVERY_COMMANDS = {
     "text", "paste", "right-click", "fullscreen",
 }
 TERMINAL_JOURNEYS = {"panels", "terminal_find", "terminal_load", "terminal_theme",
-                     "problems_focus", "command_palette"}
+                     "problems_focus", "command_palette", "parked_panes"}
 
 JOURNEY_NAMES = (
     "all", *AUTOFIX_JOURNEYS, *TEX_REFACTOR_JOURNEYS, *EXPLORER_JOURNEYS, *OVERLEAF_JOURNEYS, *OVERLEAF_SESSION_JOURNEYS, *GIT_SETUP_JOURNEYS, *GITHUB_JOURNEYS, *ACTIVITY_JOURNEYS, *INDENTATION_JOURNEYS, *TOOL_DEFAULTS_JOURNEYS, *SETTINGS_LINK_JOURNEYS, *LTEX_JOURNEYS, *LIQUID_JOURNEYS, *LATEXDIFF_JOURNEYS, *TEXDOC_JOURNEYS, *CITATION_JOURNEYS, *ASSET_LAYOUT_JOURNEYS, *INACTIVE_PREVIEW_JOURNEYS, "file_versions", "command_palette", "preview_jump", "tex", *TEX_JOURNEYS, *TEX_MAGIC_JOURNEYS, *IMAGE_JOURNEYS,
@@ -82,7 +83,7 @@ JOURNEY_NAMES = (
     "partial_preview", "partial_zoom_stress", "partial_cache_edges", "partial_dividers", "controls",
     "settings_search", "editor_preferences", *COMMENT_CONTROLS_JOURNEYS, "typing_particles", "effects_pacing", "background",
     "background_fades", "context_menu", *DIAGNOSTIC_FIX_JOURNEYS, *DIAGNOSTIC_FIX_SETUP_JOURNEYS,
-    *MARKDOWN_JOURNEYS, "window_restore",
+    *MARKDOWN_JOURNEYS, "window_restore", "parked_panes",
 )
 
 
@@ -234,7 +235,7 @@ def observe_failed_interaction(journey, result):
             result.setdefault("failure_observation_errors", {})[command] = str(error)
 
 
-class Journey(EditorJourneys, OverleafFileJourneys, OverleafSessionJourneys, GitSetupJourneys, GitHubJourneys, TexMagicJourneys, MarkdownJourneys, WindowRestoreJourney):
+class Journey(EditorJourneys, OverleafFileJourneys, OverleafSessionJourneys, GitSetupJourneys, GitHubJourneys, TexMagicJourneys, MarkdownJourneys, WindowRestoreJourney, ParkedPanesJourney):
     terminal_theme = terminal_theme
 
     def __init__(self, process, driver, directory, evidence):
@@ -1279,6 +1280,8 @@ def main():
             }))
             if args.journey in MARKDOWN_JOURNEYS:
                 fixture = prepare_markdown_fixture(directory)
+            elif args.journey == "parked_panes":
+                fixture = prepare_parked_panes_fixture(directory)
             elif args.journey == "window_restore":
                 fixture = directory / "restore-notes.txt"
                 fixture.write_text("Window one, selected notes.\n")

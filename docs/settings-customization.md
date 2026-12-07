@@ -19,6 +19,11 @@ sample figure also follows **Apply dark page appearance to images**.
 one Layout menu. Turn it off to restore their separate title-bar buttons.
 The same choice is available as `compact_layout_controls` in JSON.
 
+Under **Editor**, **Reduce memory in inactive windows** is on by default.
+**Reduce memory after** sets the delay from 0.5 to 3,600 seconds, with a default
+of 60 seconds. Turn off the checkbox to keep inactive windows live. In JSON the
+settings are `park_inactive_windows` and `park_inactive_after_ms`.
+
 The **{}** button at the top-right of the Settings title bar toggles between
 the form and JSON. Settings can be maximized and restored normally.
 JSON starts with the complete current

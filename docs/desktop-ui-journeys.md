@@ -34,6 +34,7 @@ python3 scripts/test-desktop-ui.py --journey preview_jump --capture-review
 python3 scripts/test-desktop-ui.py --journey typing_particles --capture-review
 python3 scripts/test-desktop-ui.py --journey effects_pacing --release
 python3 scripts/test-desktop-ui.py --journey terminal_load
+python3 scripts/test-desktop-ui.py --journey parked_panes
 python3 scripts/test-desktop-ui.py --journey terminal_theme
 python3 scripts/test-desktop-ui.py --journey explorer_files --capture-review
 python3 scripts/test-desktop-ui.py --journey explorer_toggle --release --capture-review
@@ -191,6 +192,7 @@ sharing.
 | terminal_load | A bounded, isolated Python process redraws the real PTY at requested 30/60 Hz; native per-character typing must change only the focused scratch editor, with exact source/caret and worker output advancement; completed producer receipts record actual frames and terminal Off reaps the pane. This is interaction coverage, not a key-to-pixel latency measurement |
 | terminal_theme | First output from a private real PTY queries foreground/background, all 256 palette entries, and color scheme; Light→Dark and a different dark palette each report exactly once to the opted-in application; 30 fresh frames require no notification churn; Off reaps the child and source stays unchanged |
 | explorer_toggle | Cmd+1 repeatedly hides/restores Explorer before and after divider drags with Tinymist/PDFium and both divider policies; concurrent native-key observations reject empty closed-panel frames and independent preview-edge movement; large-document typing/undo still work afterward; a nearly full-height bottom panel leaves a short vertical divider for optional framebuffer inspection |
+| parked_panes | Sets the inactive-window delay to 0.5 seconds in a private Settings store. The source, Explorer and Terminal panes park while the same PDFium preview remains ready. Activation and the first typed key replace the exact selection in an unsaved TeX buffer. One Undo restores the draft and the fixture's disk bytes stay unchanged. The opt-out leaves all panes live beyond the same delay. Requires the system zsh and a working TeX compiler. |
 | inactive_preview | Full and partial Tinymist create and finish rendering while Settings owns their inactive document window and Finder is foreground; actual DOM readiness and effective backend are checked for root and secondary document windows, with no activation stealing or source mutation |
 | pdf_layout | A generated PDF opens beside a designated Tinymist partial preview; repeated Code/Preview/Split layout-picker changes and shortcuts hide the chosen pane, preserve both tab identities, render the PDF through PDFium, leave its bytes untouched, and restore the original source after closing |
 | images | Image dark mode, an explicit original-color baseline, repeated toggles and Dark/Light/Follow page choices; initial image preference restored; exact bounded RGBA/alpha observations, unchanged original file, original source restored on close; optional fresh framebuffers for separate visual inspection |

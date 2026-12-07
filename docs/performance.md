@@ -35,11 +35,14 @@ records the binaries, fixture hashes, individual samples and recheck results.
 
 ## Unfocused document windows
 
-After one minute without focus, a document window releases its TeX language
-services, LTeX+ process and Harper checker. Visible source, diagnostics and
-PDF pages stay in place. The window still handles saves, file changes and
-live preview updates. Inspection builds expose `background_activity` to
-distinguish the grace period from a parked window.
+By default, a document window releases its TeX language services, LTeX+
+process and Harper checker after 60 seconds without focus. In **Settings →
+Editor**, change **Reduce memory after** or turn off **Reduce memory in
+inactive windows** to disable window-based parking. Visible source,
+diagnostics and PDF pages stay in place while parked. The window
+still handles saves, file changes and live preview updates. Inspection
+builds expose `background_activity` to distinguish the delay from a parked
+window.
 
 A live inspection of the previous release on the same Mac measured
 approximately 763 MiB of physical footprint across three open Retina
@@ -56,6 +59,38 @@ The editor measured 200.8 MiB focused and 206.4 MiB parked. The two helpers
 used 15.4 MiB before retirement, giving a combined change from 216.2 MiB
 to 206.4 MiB for this fixture. Refocusing restored both helpers and kept
 the PDF ready.
+
+Once parked, the source pane, local Explorer and terminal grid can replay
+cropped native-resolution images. Lossless Zstandard storage preserves every
+pixel, including the window's original alpha. The compressed image budget
+is 2 MiB per pane and 8 MiB across all windows. A capture or repaint uses
+at most 32 MiB of temporary raw pixels for one pane. Replay releases its
+texture and framebuffer after the draw.
+
+The source releases shaped text, syntax, coordinate and inline-hint caches.
+One scroll anchor and the current source counts and caret position preserve
+the layout. The terminal releases glyph, row and copied Find caches and
+pauses grid publication. Its PTY and scrollback keep running. The visible
+PDF stays live. Focus, input and geometry changes restore the live controls
+directly from the local session, including unsaved source and Undo history.
+
+A native `parked_panes` run used one LaTeX window at 1400 × 883 points and
+2× scale on macOS 14.6.1. Both samples came from the same optimized
+development build and process, with the editor, terminal and PDFium preview
+open. The journey used a 0.5-second delay and sampled physical footprint
+shortly after focus loss in each mode.
+
+| Background mode | Editor | Editor and descendants |
+| --- | ---: | ---: |
+| Parking disabled | 290.9 MiB | 829.3 MiB |
+| Parking enabled | 287.8 MiB | 289.4 MiB |
+
+Java accounted for 517.9 MiB in the disabled sample, before its independent
+idle timeout. The remaining savings include TexLab and Badness. This is a
+single window and a single paired run. Shared system services and their
+graphics resources are outside the totals. The same run verified that the
+PDF retained its exact zoom and the first keystroke replaced the preserved
+selection in the unsaved source.
 
 ## Source history and TeX staging (6 December 2026)
 

@@ -114,6 +114,10 @@ pub(crate) fn validate(settings: &AppSettings) -> Result<(), String> {
             "auto_save_delay_ms (250–5000)",
             (250..=5000).contains(&settings.auto_save_delay_ms),
         ),
+        (
+            "park_inactive_after_ms (500–3600000)",
+            crate::settings::INACTIVE_PARKING_MS.contains(&settings.park_inactive_after_ms),
+        ),
         ("hover_delay_ms (0–2000)", settings.hover_delay_ms <= 2000),
         (
             "indent_spaces (0–16; 0 means tabs)",

@@ -221,6 +221,26 @@ impl EditorApp {
         }
     }
 
+    pub(super) fn compact_parked_source_scroll(&self, context: &egui::Context) {
+        let editor = source_editor_id(context);
+        let snapshot_id = editor.with("resize-anchor");
+        let caret = egui::text_edit::TextEditState::load(context, editor)
+            .and_then(|state| state.cursor.char_range())
+            .map(|range| range.primary);
+        let document = self.document().key();
+        context.data_mut(|data| {
+            if let Some(snapshot) = data.get_temp::<editor_scroll::Snapshot>(snapshot_id) {
+                data.remove::<editor_scroll::Snapshot>(snapshot_id);
+                if snapshot.document == document {
+                    data.insert_temp(
+                        snapshot_id,
+                        snapshot.compact(caret.unwrap_or_else(|| snapshot.galley.end())),
+                    );
+                }
+            }
+        });
+    }
+
     pub(super) fn show_editor(&mut self, ui: &mut egui::Ui) {
         if self.source_edit_blocked() {
             self.editor_completion = None;
@@ -469,21 +489,26 @@ impl EditorApp {
         }
         let available_size = ui.available_size();
         let viewport_snapshot_id = source_editor_id(ui.ctx()).with("resize-anchor");
-        let resize_anchor = self
-            .pending_editor_selection
-            .is_none()
-            .then(|| {
-                ui.ctx()
-                    .data(|data| data.get_temp::<editor_scroll::Snapshot>(viewport_snapshot_id))
-                    .and_then(|previous| {
-                        previous.resize_anchor(
-                            document_key,
-                            available_size,
-                            snapshot_before_edit.cursor.primary,
-                        )
-                    })
-            })
-            .flatten();
+        let (previous_viewport, compact_viewport) = ui.ctx().data(|data| {
+            let previous = data.get_temp::<editor_scroll::Snapshot>(viewport_snapshot_id);
+            let compact = previous
+                .is_none()
+                .then(|| data.get_temp::<editor_scroll::CompactSnapshot>(viewport_snapshot_id))
+                .flatten();
+            (previous, compact)
+        });
+        let resize_anchor = if self.pending_editor_selection.is_some() {
+            None
+        } else if let Some(previous) = previous_viewport {
+            previous.resize_anchor(
+                document_key,
+                available_size,
+                snapshot_before_edit.cursor.primary,
+            )
+        } else {
+            compact_viewport
+                .and_then(|previous| previous.resize_anchor(document_key, available_size))
+        };
         self.highlighter
             .set_rainbow_brackets(self.settings.rainbow_brackets);
         self.generic_highlighter
@@ -1567,8 +1592,12 @@ impl EditorApp {
         // cannot accumulate drift from the previous frame's painted position.
         viewport_snapshot.galley_pos -= scroll_output.state.offset - painted_offset;
         viewport_snapshot.viewport = scroll_output.inner_rect;
-        ui.ctx()
-            .data_mut(|data| data.insert_temp(viewport_snapshot_id, viewport_snapshot));
+        ui.ctx().data_mut(|data| {
+            if compact_viewport.is_some() {
+                data.remove::<editor_scroll::CompactSnapshot>(viewport_snapshot_id);
+            }
+            data.insert_temp(viewport_snapshot_id, viewport_snapshot);
+        });
         // Covers scrollbar drags and keyboard/programmatic scrolling too,
         // which need not deliver a wheel event to the parent viewport.
         if source_scroll_changed(ui.ctx(), scroll_output.state.offset) || folds_changed {

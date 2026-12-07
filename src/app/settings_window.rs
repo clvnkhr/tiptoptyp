@@ -138,6 +138,48 @@ mod tests {
     }
 
     #[test]
+    fn inactive_window_timeout_is_editable_and_retained_while_opted_out() {
+        use egui::accesskit::{Action, ActionData, ActionRequest, Role};
+        use egui_kittest::kittest::NodeT as _;
+
+        let mut window = SettingsWindow::default();
+        window.ui.category = SettingsSection::Editor;
+        let mut harness = settings_harness(window);
+        let enabled = by()
+            .label("Reduce memory in inactive windows")
+            .role(Role::CheckBox);
+        let timeout = by().label("Reduce memory after").role(Role::SpinButton);
+        let mut live = AppSettings::default();
+
+        let (target_node, target_tree) = harness.get(timeout.clone()).accesskit_node().locate();
+        harness.event(egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Action::SetValue,
+            target_node,
+            target_tree,
+            data: Some(ActionData::NumericValue(0.5)),
+        }));
+        harness.run();
+        harness.state_mut().take_actions(&mut live);
+        assert_eq!(live.park_inactive_after_ms, 500);
+
+        harness.get(enabled.clone()).click();
+        harness.run();
+        harness.state_mut().take_actions(&mut live);
+        assert!(harness.get(timeout.clone()).accesskit_node().is_disabled());
+        assert_eq!(live.background_parking_timeout(), None);
+        assert_eq!(live.park_inactive_after_ms, 500);
+
+        harness.get(enabled).click();
+        harness.run();
+        harness.state_mut().take_actions(&mut live);
+        assert!(!harness.get(timeout).accesskit_node().is_disabled());
+        assert_eq!(
+            live.background_parking_timeout(),
+            Some(Duration::from_millis(500))
+        );
+    }
+
+    #[test]
     fn settings_local_select_all_keeps_its_position_between_native_text_events() {
         for key in [egui::Key::A, egui::Key::K] {
             let context = egui::Context::default();

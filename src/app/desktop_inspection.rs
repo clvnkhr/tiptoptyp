@@ -359,7 +359,7 @@ impl EditorApp {
             "find_measured_height": self.find_bar.native_height,
             "find_selected": self.find_bar.search.selected_ordinal(),
             "preview_surface_exists": self.webview.is_some(),
-            "preview_surface_visible": self.webview_applied.is_some_and(|state| state.visible),
+            "preview_surface_visible": self.webview_applied.is_some_and(|state| state.visible()),
             "settings_highlight": settings_highlight(context, scoped_child_viewport_id(context, "tiptoptyp-settings")).map(|target| target.label()),
             "preview_controls_visible": eframe::window_host::window(context, controls_viewport).and_then(|window| window.is_visible()),
             "preview_controls_measured_size": self.preview_controls.inspected_size().map(|size| [size.x, size.y]),
@@ -467,6 +467,9 @@ impl EditorApp {
         interaction.as_object_mut().unwrap().extend(
             serde_json::json!({
             "background_activity": self.background_activity.label(),
+            "source_snapshot_frozen": self.parked_source.is_frozen(),
+            "explorer_snapshot_frozen": self.parked_explorer.is_frozen(),
+            "terminal_snapshot_frozen": self.parked_terminal.is_frozen(),
             "texlab_ready": self.tex_service.ready(crate::tex::Provider::Texlab),
             "tex_settings_fingerprint": crate::desktop_test::fingerprint(&serde_json::to_string(&self.settings.tex).unwrap_or_default()),
             "tex_build_engine": self.settings.tex.build_engine.label(),
@@ -731,7 +734,7 @@ impl EditorApp {
                 self.pdfium_preview.has_focus(context)
             } else {
                 self.preview_controls.web.focused
-                    && self.webview_applied.is_some_and(|state| state.visible)
+                    && self.webview_applied.is_some_and(|state| state.visible())
             });
         interaction["preview_controls_target"] =
             serde_json::json!(match self.preview_controls.target {

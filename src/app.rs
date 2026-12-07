@@ -113,6 +113,8 @@ mod mitex_mode;
 mod overleaf;
 mod overleaf_input;
 mod panel_handles;
+mod parked_panes;
+mod parked_surface;
 pub(crate) use tooltips::native_hover_text;
 mod saves;
 mod tabs;
@@ -1145,6 +1147,8 @@ settings_targets! {
     RainbowBrackets => "rainbow_brackets",
     AutoSave => "auto_save",
     AutoSaveDelay => "auto_save_delay",
+    ParkInactiveWindows => "park_inactive_windows",
+    ParkInactiveAfter => "park_inactive_after_ms",
     KeyboardShortcuts => "keyboard_shortcuts",
     ExplorerOrder => "explorer_order",
     InterfaceScale => "interface_scale",
@@ -1234,6 +1238,8 @@ impl SettingsTarget {
             Self::RainbowBrackets => "Rainbow brackets",
             Self::AutoSave => "Auto-save",
             Self::AutoSaveDelay => "Auto-save delay",
+            Self::ParkInactiveWindows => "Reduce memory in inactive windows",
+            Self::ParkInactiveAfter => "Reduce memory after",
             Self::KeyboardShortcuts => "Keyboard shortcuts…",
             Self::ExplorerOrder => "Explorer panel order",
             Self::InterfaceScale => "Interface scale",
@@ -1313,6 +1319,8 @@ impl SettingsTarget {
             | Self::RainbowBrackets
             | Self::AutoSave
             | Self::AutoSaveDelay
+            | Self::ParkInactiveWindows
+            | Self::ParkInactiveAfter
             | Self::ExplorerOrder
             | Self::CodeFont
             | Self::CodeFontWeight
@@ -1471,6 +1479,12 @@ impl SettingsTarget {
             }
             Self::AutoSave => "editor autosave automatic save",
             Self::AutoSaveDelay => "editor autosave automatic save milliseconds timing",
+            Self::ParkInactiveWindows => {
+                "background unfocused idle parking sleep freeze suspend snapshots performance"
+            }
+            Self::ParkInactiveAfter => {
+                "background inactive unfocused windows parking idle delay timeout seconds"
+            }
             Self::KeyboardShortcuts => "editor keys bindings configurable commands",
             Self::ExplorerOrder => {
                 "explorer panels reorder move arrange sidebar files git contents outline subfiles symbols packages tags labels references undo history draw symbol"
@@ -1588,6 +1602,11 @@ pub struct EditorApp {
     tabs: tabs::Tabs,
     lifecycle: DocumentLifecycle,
     background_activity: BackgroundActivity,
+    parked_source: parked_surface::State,
+    parked_source_status: Option<parked_panes::SourceStatus>,
+    parked_explorer: parked_surface::State,
+    parked_terminal: parked_surface::State,
+    parked_presentation_revision: u64,
     process_close: Option<DocumentKey>,
     highlighter: SyntaxHighlighter,
     source_rows: editor_layout::RowIndex,
@@ -1943,6 +1962,11 @@ impl EditorApp {
             ),
             lifecycle,
             background_activity: BackgroundActivity::default(),
+            parked_source: parked_surface::State::default(),
+            parked_source_status: None,
+            parked_explorer: parked_surface::State::default(),
+            parked_terminal: parked_surface::State::default(),
+            parked_presentation_revision: 0,
             process_close: None,
             highlighter,
             source_rows: Default::default(),
@@ -2490,6 +2514,7 @@ impl EditorApp {
             return;
         }
         self.background_activity = BackgroundActivity::default();
+        self.reset_parked_panes();
         self.tex_parked_document = None;
         self.tex_service.begin_shutdown();
         self.overleaf = overleaf::State::default();
@@ -2552,11 +2577,19 @@ impl EditorApp {
             }
         };
         let was_parked = self.background_activity.is_parked();
-        let deadline = self.background_activity.observe(focused, now);
+        let deadline = self.background_activity.observe(
+            focused,
+            now,
+            self.settings.background_parking_timeout(),
+        );
         if was_parked && !self.background_activity.is_parked() {
+            self.reset_parked_panes();
             context.request_repaint_of(owner);
         }
         if self.background_activity.is_parked() {
+            if !was_parked {
+                self.terminal.release_hidden_presentation_caches();
+            }
             self.park_tex_language_services();
             self.park_ltex_language_service();
             self.park_writing_checker();
@@ -3013,6 +3046,7 @@ impl EditorApp {
             ProjectIndexPoll::Ready(index) if !self.project_index_deadline.is_pending() => {
                 self.activity.index_error = None;
                 self.project_index = *index;
+                self.invalidate_parked_panes();
             }
             ProjectIndexPoll::Failed(error) => {
                 self.activity.index_error = Some(error.clone());
@@ -4854,6 +4888,9 @@ impl EditorApp {
             self.font_catalog_revision,
         );
         let changes = self.presentation.changes(&request);
+        if changes.theme || changes.typst_overrides || changes.fonts || changes.ui_scale {
+            self.invalidate_parked_panes();
+        }
         if changes.preview_preference {
             self.clear_pdf_views();
             if self.document().kind() == DocumentKind::Pdf
@@ -6522,10 +6559,14 @@ impl EditorApp {
                     let should_rescan_fonts = !self.font_catalog_scan.is_running()
                         && snapshot.root == self.font_catalog_root
                         && !self.font_catalog.workspace_files_match(&font_files);
-                    if let Some(workspace) = &mut self.workspace {
-                        workspace.apply_shared(snapshot);
+                    let tree_changed = if let Some(workspace) = &mut self.workspace {
+                        workspace.apply_shared(snapshot)
                     } else {
                         self.workspace = Some(WorkspaceTree::from_shared(snapshot));
+                        true
+                    };
+                    if tree_changed || self.workspace_error.take().is_some() {
+                        self.invalidate_parked_panes();
                     }
                     self.workspace_error = None;
                     if should_rescan_fonts {
@@ -6534,6 +6575,7 @@ impl EditorApp {
                 }
                 WorkspaceEvent::PathsChanged(paths) => {
                     self.editor_data.invalidate_asset_targets();
+                    self.invalidate_parked_panes();
                     self.diagnostic_regions.invalidate_files();
                     if self.preview_document_kind() == DocumentKind::Tex
                         && paths
@@ -6557,6 +6599,7 @@ impl EditorApp {
                 WorkspaceEvent::Error(error) => {
                     self.activity.workspace = crate::activity::Activity::Failed(error.clone());
                     self.workspace_error = Some(error);
+                    self.invalidate_parked_panes();
                 }
             }
         }
@@ -7417,7 +7460,7 @@ impl EditorApp {
                     &value,
                     self.interactive_preview_active()
                         && self.settings.preview_zoom_snapshot
-                        && self.webview_applied.is_some_and(|state| state.visible),
+                        && self.webview_applied.is_some_and(|state| state.visible()),
                 );
             }
             return;
@@ -7803,6 +7846,10 @@ impl EditorApp {
             || (self.view_mode.shows_preview() && !self.bottom_panel.is_maximized())
             || !self.preview_status_snapshot().should_attempt_native
         {
+            return;
+        }
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        if self.park_hidden_webview_preload() {
             return;
         }
         #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -10314,14 +10361,18 @@ impl EditorApp {
             })
     }
 
+    fn source_cursor_index(&self, context: &egui::Context) -> Option<usize> {
+        self.document().kind().is_editable().then(|| {
+            egui::text_edit::TextEditState::load(context, source_editor_id(context))
+                .and_then(|state| state.cursor.char_range())
+                .map_or(0, |range| range.primary.index.0)
+        })
+    }
+
+    #[cfg(test)]
     fn cursor_coordinates(&self, context: &egui::Context) -> Option<(usize, usize)> {
-        if !self.document().kind().is_editable() {
-            return None;
-        }
-        let char_index = egui::text_edit::TextEditState::load(context, source_editor_id(context))
-            .and_then(|state| state.cursor.char_range())
-            .map_or(0, |range| range.primary.index.0);
-        Some(self.editor_data.line_column_at_char(char_index))
+        self.source_cursor_index(context)
+            .map(|index| self.editor_data.line_column_at_char(index))
     }
 
     fn git_line_change_counts(&self) -> Option<crate::git::repository::diff::LineChangeCounts> {
@@ -10377,8 +10428,7 @@ impl EditorApp {
             self.show_status_message(ui, None);
             return;
         }
-        self.prepare_editor_source_data();
-        let source_metrics = self.editor_data.source_metrics();
+        let (source_metrics, cursor_coordinates) = self.source_status(ui.ctx());
         let fallbacks = if self.snapshot_scene.is_some() {
             Vec::new()
         } else {
@@ -10397,7 +10447,7 @@ impl EditorApp {
                     .size(theme::TYPE.supporting),
                 );
             }
-            if let Some((line, column)) = self.cursor_coordinates(ui.ctx()) {
+            if let Some((line, column)) = cursor_coordinates {
                 ui.separator();
                 native_hover_text(
                     ui.label(
@@ -10619,6 +10669,7 @@ impl EditorApp {
         settings
             .validate()
             .unwrap_or_else(|error| panic!("Invalid shared settings: {error}"));
+        self.invalidate_parked_panes();
         let enable_tex = settings.mitex_auto_enable && !self.settings.mitex_auto_enable;
         let snippets_changed = settings.snippets != self.settings.snippets
             || settings.snippet_presets != self.settings.snippet_presets;
@@ -10628,6 +10679,11 @@ impl EditorApp {
         let markdown_preamble_changed =
             settings.markdown_preamble != self.settings.markdown_preamble;
         self.settings = settings;
+        if self.settings.background_parking_timeout().is_none()
+            && std::mem::take(&mut self.background_activity).is_parked()
+        {
+            self.reset_parked_panes();
+        }
         if markdown_preamble_changed {
             self.tabs.invalidate_markdown_pdf_outputs();
             if self.preview_document_kind() == DocumentKind::Markdown {
@@ -10887,6 +10943,7 @@ impl EditorApp {
             self.git.poll(&context, &self.workspace_root);
             if self.git.take_status_changed() {
                 self.git_editor.request_refresh();
+                self.invalidate_parked_panes();
             }
             let document = &self.tabs.current_record().document;
             let projected = document.config().is_some();
@@ -10925,6 +10982,8 @@ impl EditorApp {
         }
         let content_hidden = self.show_bottom_panel_container(ui);
         if content_hidden {
+            self.reset_parked_source();
+            self.parked_explorer.reset();
             if !self.preview_source_popped_out() {
                 self.hide_webview();
             }
@@ -10954,7 +11013,7 @@ impl EditorApp {
                     .resizable(true)
                     .default_size(METRICS.chrome.explorer_default_width)
                     .min_size(METRICS.chrome.explorer_min_width)
-                    .show(ui, |ui| self.show_workspace(ui));
+                    .show(ui, |ui| self.show_workspace_or_snapshot(ui));
                 let divider =
                     panel_handles::divider_rect(explorer_panel.response.rect, content_rect);
                 #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
@@ -10976,6 +11035,8 @@ impl EditorApp {
                 if let Some(state) = egui::PanelState::load(&context, panel_id) {
                     self.explorer.remember_width(state.size().x);
                 }
+            } else {
+                self.parked_explorer.reset();
             }
             use workspace_view::ContentView;
             let content_view = workspace_view::content_view(
@@ -10985,6 +11046,9 @@ impl EditorApp {
                 self.view_mode,
                 self.preview_source_popped_out(),
             );
+            if !matches!(content_view, ContentView::Source | ContentView::SplitSource) {
+                self.reset_parked_source();
+            }
             let layout = theme::split_pane_layout(ui.available_width());
             let independent = self.settings.independent_main_dividers
                 && matches!(
@@ -11033,7 +11097,7 @@ impl EditorApp {
                                 ui.weak("Preview is open in its own window");
                             }
                             ContentView::Asset => self.show_asset_view(ui),
-                            _ => self.show_editor(ui),
+                            _ => self.show_source_or_snapshot(ui),
                         });
                 }
                 ContentView::SplitSource | ContentView::SplitAsset => {
@@ -11051,7 +11115,7 @@ impl EditorApp {
                                     self.show_asset_view(ui);
                                 }
                             } else {
-                                self.show_editor(ui);
+                                self.show_source_or_snapshot(ui);
                             }
                         });
                     let divider =
@@ -12957,6 +13021,7 @@ pub(crate) fn clear_source_viewport_cache(context: &egui::Context) {
     context.data_mut(|data| {
         data.remove::<egui::text_edit::TextEditState>(editor);
         data.remove::<editor_scroll::Snapshot>(editor.with("resize-anchor"));
+        data.remove::<editor_scroll::CompactSnapshot>(editor.with("resize-anchor"));
     });
     tex_inline_hints::clear_viewport_cache(context);
 }

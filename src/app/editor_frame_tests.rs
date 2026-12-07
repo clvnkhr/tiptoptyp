@@ -46,6 +46,88 @@ fn assert_current_text(harness: &Harness<'_, EditorApp>) {
 }
 
 #[test]
+fn parked_source_resize_keeps_the_anchor_without_retaining_the_old_galley() {
+    for offscreen_caret in [false, true] {
+        let directory = tempfile::tempdir().unwrap();
+        let context = egui::Context::default();
+        let mut app = EditorApp::dormant_for_tests(&context, directory.path().into());
+        app.settings.line_wrap = true;
+        app.settings.sticky_context_rows = false;
+        let line = "Wrapped αβ with enough text to reflow when the source panel gets narrower.\n";
+        app.document_mut()
+            .replace_unprojected_untitled(line.repeat(150));
+        let cursor = CCursor::new(line.chars().count() * 60 + 15);
+        app.pending_editor_selection = Some(EditorSelection::Focus(cursor.index.0..cursor.index.0));
+
+        let mut time = 0.0;
+        let mut frame = |app: &mut EditorApp, size| {
+            time += 1.0;
+            context
+                .run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                        time: Some(time),
+                        ..Default::default()
+                    },
+                    |ui| app.show_editor(ui),
+                )
+                .drop_without_applying_deltas();
+        };
+        let editor = source_editor_id(&context);
+        let snapshot_id = editor.with("resize-anchor");
+        let read_live =
+            || context.data(|data| data.get_temp::<editor_scroll::Snapshot>(snapshot_id));
+        let read_caret = || {
+            egui::text_edit::TextEditState::load(&context, editor)
+                .and_then(|state| state.cursor.char_range())
+                .unwrap()
+                .primary
+        };
+
+        for _ in 0..4 {
+            frame(&mut app, egui::vec2(800.0, 500.0));
+        }
+        let before = read_live().unwrap();
+        let anchor = if offscreen_caret {
+            app.store_editor_cursor(&context, CCursorRange::one(CCursor::new(0)));
+            let center = before
+                .galley
+                .cursor_from_pos(before.viewport.center() - before.galley_pos);
+            before.galley.cursor_begin_of_paragraph(&center)
+        } else {
+            cursor
+        };
+        let screen_y = |snapshot: &editor_scroll::Snapshot| {
+            snapshot.galley.pos_from_cursor(anchor).center().y + snapshot.galley_pos.y
+        };
+        let original_y = screen_y(&before);
+        let retained_caret = read_caret();
+        app.compact_parked_source_scroll(&context);
+        app.compact_parked_source_scroll(&context);
+        assert!(read_live().is_none());
+        assert!(context.data(|data| {
+            data.get_temp::<editor_scroll::CompactSnapshot>(snapshot_id)
+                .is_some()
+        }));
+        assert_eq!(read_caret(), retained_caret);
+
+        for _ in 0..4 {
+            frame(&mut app, egui::vec2(500.0, 500.0));
+        }
+        let restored_y = screen_y(&read_live().unwrap());
+        assert!(
+            (restored_y - original_y).abs() < 1.0,
+            "offscreen={offscreen_caret}: {original_y} -> {restored_y}"
+        );
+        assert_eq!(read_caret(), retained_caret);
+        assert!(context.data(|data| {
+            data.get_temp::<editor_scroll::CompactSnapshot>(snapshot_id)
+                .is_none()
+        }));
+    }
+}
+
+#[test]
 fn editor_status_reports_paste_without_ordinary_typing_updates() {
     let mut harness = fixture();
     let entries = harness.state().status_log.len();

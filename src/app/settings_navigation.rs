@@ -231,6 +231,8 @@ mod tests {
             ("label number hints", TexNumberHints),
             ("%ttt: off", CommentControls),
             ("Markdown PDF", MarkdownPreamble),
+            ("reduce memory in inactive windows", ParkInactiveWindows),
+            ("background parking timeout", ParkInactiveAfter),
         ] {
             assert_eq!(search(query).first(), Some(&target), "{query:?}");
         }

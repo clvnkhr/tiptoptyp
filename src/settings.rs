@@ -14,6 +14,7 @@ use crate::{
 
 const STORAGE_KEY: &str = "tiptoptyp.settings.v1";
 pub(crate) const MAX_SETTINGS_JSON_BYTES: usize = 2_000_000;
+pub(crate) const INACTIVE_PARKING_MS: std::ops::RangeInclusive<u32> = 500..=3_600_000;
 
 #[derive(Debug)]
 pub(crate) struct SettingsLoadError {
@@ -765,6 +766,10 @@ pub(crate) struct AppSettings {
     pub(crate) line_wrap: bool,
     #[serde(default)]
     pub(crate) independent_main_dividers: bool,
+    #[serde(default = "default_true")]
+    pub(crate) park_inactive_windows: bool,
+    #[serde(default = "default_park_inactive_after_ms")]
+    pub(crate) park_inactive_after_ms: u32,
     #[serde(default = "crate::editor_decoration::enabled")]
     pub(crate) indentation_guides: bool,
     #[serde(default = "crate::editor_decoration::default_guide")]
@@ -933,6 +938,8 @@ impl Default for AppSettings {
             git_diff_style: GitDiffStyle::Unified,
             line_wrap: true,
             independent_main_dividers: false,
+            park_inactive_windows: true,
+            park_inactive_after_ms: default_park_inactive_after_ms(),
             indentation_guides: true,
             indentation_guide_character: crate::editor_decoration::default_guide(),
             highlight_local_uses: false,
@@ -1011,6 +1018,10 @@ const fn default_true() -> bool {
     true
 }
 
+const fn default_park_inactive_after_ms() -> u32 {
+    60_000
+}
+
 fn default_mitex_version() -> String {
     "0.2.7".into()
 }
@@ -1086,6 +1097,8 @@ impl AppSettings {
             git_diff_style,
             line_wrap,
             independent_main_dividers,
+            park_inactive_windows,
+            park_inactive_after_ms,
             indentation_guides,
             indentation_guide_character,
             highlight_local_uses,
@@ -1277,6 +1290,11 @@ impl AppSettings {
 
     pub(crate) fn validate(&self) -> Result<(), String> {
         crate::settings_json::validate(self)
+    }
+
+    pub(crate) fn background_parking_timeout(&self) -> Option<std::time::Duration> {
+        self.park_inactive_windows
+            .then(|| std::time::Duration::from_millis(u64::from(self.park_inactive_after_ms)))
     }
 
     fn normalize_workspace_history(&mut self) {
@@ -1547,6 +1565,55 @@ mod tests {
         let mut storage = MemoryStorage::default();
         defaults.save(&mut storage).unwrap();
         assert_eq!(AppSettings::load(Some(&storage)).unwrap(), defaults);
+    }
+
+    #[test]
+    fn background_parking_preferences_default_and_roundtrip_independently() {
+        use std::time::Duration;
+
+        let base = AppSettings::default();
+        assert_eq!(
+            base.background_parking_timeout(),
+            Some(Duration::from_secs(60))
+        );
+        let mut legacy = serde_json::to_value(&base).unwrap();
+        let object = legacy.as_object_mut().unwrap();
+        object.remove("park_inactive_windows");
+        object.remove("park_inactive_after_ms");
+        assert_eq!(
+            crate::settings_json::parse(&legacy.to_string()).unwrap(),
+            base
+        );
+
+        let mut live = AppSettings {
+            park_inactive_windows: false,
+            ..base.clone()
+        };
+        let edited = AppSettings {
+            park_inactive_after_ms: 500,
+            ..base.clone()
+        };
+        live.apply_edits(&base, edited);
+        assert_eq!(live.background_parking_timeout(), None);
+        let mut storage = MemoryStorage::default();
+        live.save(&mut storage).unwrap();
+        let mut restored = AppSettings::load(Some(&storage)).unwrap();
+        assert_eq!(restored, live);
+        restored.park_inactive_windows = true;
+        assert_eq!(
+            restored.background_parking_timeout(),
+            Some(Duration::from_millis(500))
+        );
+
+        let mut json = serde_json::to_value(&base).unwrap();
+        for millis in [0, 499, 3_600_001] {
+            json["park_inactive_after_ms"] = serde_json::json!(millis);
+            assert!(
+                crate::settings_json::parse(&json.to_string())
+                    .unwrap_err()
+                    .contains("park_inactive_after_ms")
+            );
+        }
     }
 
     #[test]
@@ -1955,6 +2022,8 @@ mod tests {
             git_diff_style: GitDiffStyle::Unified,
             line_wrap: false,
             independent_main_dividers: true,
+            park_inactive_windows: false,
+            park_inactive_after_ms: 120_000,
             indentation_guides: false,
             indentation_guide_character: "┆".into(),
             highlight_local_uses: true,

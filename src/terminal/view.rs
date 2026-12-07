@@ -102,6 +102,18 @@ impl TerminalPane {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn find_dump_for_test(&mut self) -> &mut Vec<String> {
+        &mut self.find.dump
+    }
+
+    pub(super) fn release_presentation_caches(&mut self) {
+        self.glyphs = GlyphCache::default();
+        self.display = RowDisplayCache::default();
+        self.emoji = super::emoji::EmojiCache::default();
+        self.find.release_dump();
+    }
+
     /// Theme changes reach every started pane, including background programs.
     /// Retry mailbox backpressure on the next frame; unchanged colors do no work.
     pub(super) fn update_colors(&mut self, colors: Colors) -> bool {

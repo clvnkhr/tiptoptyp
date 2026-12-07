@@ -13,7 +13,14 @@ pub(crate) const MAX_TERMINAL_PANES: usize = 8;
 pub(crate) struct TerminalTabs {
     panes: Vec<TerminalPane>,
     active: usize,
-    visible: bool,
+    presentation: Presentation,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Presentation {
+    Hidden,
+    Live,
+    Frozen,
 }
 
 impl Default for TerminalTabs {
@@ -21,7 +28,7 @@ impl Default for TerminalTabs {
         Self {
             panes: vec![TerminalPane::default()],
             active: 0,
-            visible: true,
+            presentation: Presentation::Live,
         }
     }
 }
@@ -64,7 +71,7 @@ impl TerminalTabs {
             self.panes[previous].set_visible(false);
             self.active = index;
         }
-        let visible = self.visible;
+        let visible = self.presentation == Presentation::Live;
         if let Some(pane) = self.pane_mut() {
             pane.set_visible(visible);
             pane.request_focus();
@@ -80,7 +87,7 @@ impl TerminalTabs {
         let index = self.active_index();
         self.panes.remove(index);
         self.active = index.min(self.panes.len().saturating_sub(1));
-        let visible = self.visible;
+        let visible = self.presentation == Presentation::Live;
         if let Some(pane) = self.pane_mut() {
             pane.set_visible(visible);
             pane.request_focus();
@@ -111,10 +118,48 @@ impl TerminalTabs {
     }
 
     pub(crate) fn set_visible(&mut self, visible: bool) {
-        self.visible = visible;
+        let presentation = match (visible, self.presentation) {
+            (false, _) => Presentation::Hidden,
+            (true, Presentation::Hidden) => Presentation::Live,
+            (true, current) => current,
+        };
+        self.set_presentation(presentation);
+    }
+
+    pub(crate) fn set_presentation_parked(&mut self, parked: bool) {
+        if self.presentation != Presentation::Hidden {
+            self.set_presentation(if parked {
+                Presentation::Frozen
+            } else {
+                Presentation::Live
+            });
+        }
+    }
+
+    /// A hidden panel has no pixels to capture when its window parks.
+    pub(crate) fn release_hidden_presentation_caches(&mut self) {
+        if self.presentation == Presentation::Hidden {
+            self.release_presentation_caches();
+        }
+    }
+
+    fn release_presentation_caches(&mut self) {
+        for pane in &mut self.panes {
+            pane.release_presentation_caches();
+        }
+    }
+
+    fn set_presentation(&mut self, presentation: Presentation) {
+        if self.presentation == presentation {
+            return;
+        }
+        self.presentation = presentation;
         let active = self.active_index();
         for (index, pane) in self.panes.iter_mut().enumerate() {
-            pane.set_visible(visible && index == active);
+            pane.set_visible(presentation == Presentation::Live && index == active);
+        }
+        if presentation == Presentation::Frozen {
+            self.release_presentation_caches();
         }
     }
 
@@ -138,7 +183,7 @@ impl TerminalTabs {
     pub(crate) fn poll_bells(&mut self) {
         let active = self.active_index();
         for (index, pane) in self.panes.iter_mut().enumerate() {
-            pane.poll_bell(self.visible && index == active);
+            pane.poll_bell(self.presentation != Presentation::Hidden && index == active);
         }
     }
 
@@ -303,7 +348,7 @@ mod tests {
                 TerminalPane::with_test_session(second),
             ],
             active: 0,
-            visible: false,
+            presentation: Presentation::Hidden,
         };
         let mut frame = |light: bool| {
             context.set_visuals(if light {
@@ -342,6 +387,52 @@ mod tests {
         frame(true);
         assert!(first_commands.try_recv().is_err());
         assert!(second_commands.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_frozen_visible_terminal_resumes_grid_publication_only_after_thawing() {
+        use super::super::session::{Command, Session};
+
+        let (session, commands) = Session::search_test_session();
+        let mut tabs = TerminalTabs {
+            panes: vec![TerminalPane::with_test_session(session)],
+            active: 0,
+            presentation: Presentation::Hidden,
+        };
+        tabs.set_visible(true);
+        assert!(matches!(commands.try_recv(), Ok(Command::Wake)));
+
+        tabs.set_presentation_parked(true);
+        tabs.set_visible(true);
+        tabs.set_visible(true);
+        assert!(commands.try_recv().is_err());
+
+        tabs.set_presentation_parked(false);
+        assert!(matches!(commands.try_recv(), Ok(Command::Wake)));
+        tabs.set_visible(true);
+        assert!(commands.try_recv().is_err());
+    }
+
+    #[test]
+    fn parking_a_hidden_terminal_releases_caches_for_all_panes() {
+        let mut tabs = TerminalTabs::default();
+        tabs.add();
+        for pane in &mut tabs.panes {
+            pane.find_dump_for_test().push("cached scrollback".into());
+        }
+
+        tabs.release_hidden_presentation_caches();
+        for pane in &mut tabs.panes {
+            assert_eq!(pane.find_dump_for_test().len(), 1);
+        }
+
+        tabs.set_visible(false);
+        tabs.release_hidden_presentation_caches();
+        assert!(tabs.presentation == Presentation::Hidden);
+        assert_eq!(tabs.active_index(), 1);
+        for pane in &mut tabs.panes {
+            assert_eq!(pane.find_dump_for_test().capacity(), 0);
+        }
     }
 
     #[test]

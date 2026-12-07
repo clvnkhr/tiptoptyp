@@ -19,6 +19,9 @@ impl EditorApp {
     /// Separate identities preserve the user's normal height while maximized.
     /// Return the layout used this frame, since a header click takes effect next frame.
     pub(super) fn show_bottom_panel_container(&mut self, ui: &mut egui::Ui) -> bool {
+        if self.bottom_panel.selected() != Some(PanelTab::Terminal) {
+            self.parked_terminal.reset();
+        }
         if !self.bottom_panel.is_visible() {
             return false;
         }
@@ -183,6 +186,9 @@ impl EditorApp {
         }
         let terminal_visible = selected == Some(PanelTab::Terminal);
         self.terminal.set_visible(terminal_visible);
+        if previous != selected {
+            self.reset_parked_terminal();
+        }
         match selected {
             Some(PanelTab::Terminal) => {
                 self.claim_bottom_panel_native_keyboard(context);
@@ -441,11 +447,41 @@ impl EditorApp {
         }
     }
 
+    pub(super) fn reset_parked_terminal(&mut self) {
+        self.parked_terminal.reset();
+        self.terminal.set_presentation_parked(false);
+    }
+
     fn show_terminal_panel(&mut self, ui: &mut egui::Ui, claim_focus: bool) {
         let (_, available) = ui.allocate_space(ui.available_size().max(Vec2::ZERO));
         let (grid, actions) = terminal_panel_rects(available);
         ui.scope_builder(egui::UiBuilder::new().max_rect(grid), |ui| {
             ui.set_clip_rect(ui.clip_rect().intersect(grid));
+            let key = if !claim_focus
+                && !self.terminal.is_off()
+                && !self.terminal.find_open()
+                && self.allows_parked_pane(ui.ctx())
+            {
+                parked_surface::Key::new(
+                    ui,
+                    self.document().key(),
+                    self.parked_presentation_revision(),
+                )
+            } else {
+                None
+            };
+            if let Some(key) = key
+                && self.parked_terminal.paint(ui, key)
+            {
+                parked_panes::retain_parked_keyboard_focus(ui, terminal_id(ui.ctx()));
+                self.terminal.set_presentation_parked(true);
+                return;
+            }
+            if key.is_none() {
+                self.reset_parked_terminal();
+            } else {
+                self.terminal.set_presentation_parked(false);
+            }
             if self.terminal.is_off() {
                 let response = ui.interact(
                     grid,
@@ -462,6 +498,9 @@ impl EditorApp {
                 }
             }
             self.terminal.show(ui, &self.workspace_root);
+            if let Some(key) = key {
+                self.parked_terminal.capture(ui, key);
+            }
         });
         ui.painter().vline(
             actions.left() - 3.0,
@@ -503,6 +542,7 @@ impl EditorApp {
                     };
                     native_hover_text(restart.clone(), detail);
                     if restart.clicked() {
+                        self.reset_parked_terminal();
                         self.terminal.restart();
                     }
                     let off = ui
@@ -525,6 +565,7 @@ impl EditorApp {
             )
             .clicked()
             {
+                self.reset_parked_terminal();
                 self.terminal.close_active();
                 let id = terminal_id(ui.ctx());
                 ui.memory_mut(|memory| memory.surrender_focus(id));
@@ -555,6 +596,7 @@ impl EditorApp {
                                 crate::desktop_test::observe(&format!("terminal.{index}"), &switch);
                             }
                             if native_hover_text(switch, label).clicked() {
+                                self.reset_parked_terminal();
                                 self.terminal.select(index);
                             }
                         }
@@ -581,6 +623,7 @@ impl EditorApp {
                     )
                     .clicked()
                     {
+                        self.reset_parked_terminal();
                         self.terminal.add();
                         ui.ctx().request_repaint();
                     }

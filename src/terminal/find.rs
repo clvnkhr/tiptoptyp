@@ -164,6 +164,14 @@ impl TerminalFind {
         self.focus_requested = false;
     }
 
+    /// Retain the current hits for immediate navigation after thawing.
+    pub(super) fn release_dump(&mut self) {
+        self.dump = Vec::new();
+        self.dump_revision = None;
+        self.pending = None;
+        self.last_request = None;
+    }
+
     fn recompute(&mut self) {
         self.recompute_preserving_selection(false);
     }
@@ -643,6 +651,54 @@ mod tests {
         find.query = "missing".into();
         find.recompute();
         assert_eq!(find.selected_match(), None);
+    }
+
+    #[test]
+    fn releasing_terminal_find_dump_keeps_hits_and_refreshes_on_resume() {
+        let context = eframe::egui::Context::default();
+        let (session, commands) = Session::search_test_session();
+        let now = Instant::now();
+        let search = SearchReply {
+            revision: 1,
+            dump: SearchDump {
+                lines: vec!["match".into(), "match".into(), "match".into()],
+                first_line: 90,
+                ..Default::default()
+            },
+        };
+        let mut find = TerminalFind::default();
+        find.open();
+        find.query = "match".into();
+        find.accept_reply(session.generation(), search.clone());
+        assert_eq!(find.step(false), Some(91));
+
+        find.poll_at(&context, Some(&session), 2, now);
+        let super::super::session::Command::SearchDump { reply } = commands.try_recv().unwrap()
+        else {
+            panic!("expected refresh after output")
+        };
+
+        find.release_dump();
+        assert_eq!(find.dump.capacity(), 0);
+        assert_eq!(find.dump_revision, None);
+        assert!(!find.pending());
+        let refreshed_search = SearchReply {
+            revision: 2,
+            ..search
+        };
+        assert!(reply.send(refreshed_search.clone()).is_err());
+        assert_eq!(find.selected_match().unwrap().line, 91);
+        assert_eq!(find.step(false), Some(92));
+
+        find.poll_at(&context, Some(&session), 2, now);
+        let super::super::session::Command::SearchDump { reply } = commands.try_recv().unwrap()
+        else {
+            panic!("expected the missing dump to be fetched immediately")
+        };
+        reply.send(refreshed_search).unwrap();
+        find.poll_at(&context, Some(&session), 2, now);
+        assert_eq!(find.dump.len(), 3);
+        assert_eq!(find.selected_match().unwrap().line, 92);
     }
 
     #[test]
