@@ -48,6 +48,7 @@ const JAVA_OPTIONS_ENV: [&str; 4] = [
     "_JAVA_OPTIONS",
 ];
 
+pub(crate) mod autofix;
 mod profile;
 mod prose;
 mod settings;

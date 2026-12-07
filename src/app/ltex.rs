@@ -583,6 +583,60 @@ mod tests {
     }
 
     #[test]
+    fn ltex_autofix_filters_categories_and_rule_overrides_at_document_admission() {
+        use crate::{diagnostics::DiagnosticCorrection, ltex::autofix::Category};
+
+        let context = egui::Context::default();
+        let root = tempfile::tempdir().unwrap();
+        let mut app = EditorApp::dormant_for_tests(&context, root.path().into());
+        app.lifecycle = DocumentLifecycle::Active;
+        let text = "Teh cat  was. lower starts.";
+        app.document_mut().replace_unprojected_untitled(text);
+        app.settings
+            .ltex_autofix_rules
+            .categories
+            .remove(&Category::Spelling);
+        app.settings.ltex_autofix_rules.excluded_rules = "UPPERCASE_SENTENCE_START".into();
+
+        let key = app.document().key();
+        let path = app.tinymist_document_path();
+        let uri = url::Url::from_file_path(path).unwrap().to_string();
+        app.ltex.observe(key, None, None);
+        app.ltex.submit(uri.clone());
+        let diagnostic =
+            |range: std::ops::Range<usize>, rule: &str, replacements: &[&str]| Diagnostic {
+                correction: Some(DiagnosticCorrection::new(
+                    range.clone(),
+                    text[range].into(),
+                    Some(rule.into()),
+                    None,
+                    replacements
+                        .iter()
+                        .map(|replacement| (*replacement).into())
+                        .collect(),
+                )),
+                provider: Some("LTeX+".into()),
+                severity: DiagnosticSeverity::Warning,
+                source: DiagnosticSource::Main,
+                location: None,
+                message: rule.into(),
+                details: Vec::new(),
+            };
+        assert!(app.accept_ltex_diagnostics(
+            key,
+            &uri,
+            vec![
+                diagnostic(0..3, "MORFOLOGIK_RULE_EN_GB", &["The"]),
+                diagnostic(7..9, "WHITESPACE_RULE", &[" "]),
+                diagnostic(14..19, "UPPERCASE_SENTENCE_START", &["Lower"]),
+                diagnostic(9..12, "VERB", &["is", "will be"]),
+            ],
+        ));
+        assert_eq!(app.apply_ltex_autofixes(&context), 1);
+        assert_eq!(app.document().source(), "Teh cat was. lower starts.");
+    }
+
+    #[test]
     fn parking_preserves_completed_snapshots_and_requeues_interrupted_checks() {
         let root = tempfile::tempdir().unwrap();
         let context = egui::Context::default();

@@ -16,6 +16,7 @@ desktop-ui-tests = []
 
 [dependencies]
 unicode-normalization = "0.1.26"
+deunicode = "1.6.2"
 md5 = "0.8.1"
 zstd = { version = "0.14.3", default-features = false }
 sha2 = "0.11.1"

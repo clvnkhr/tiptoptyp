@@ -15,7 +15,7 @@ pub(crate) fn parse(text: &str) -> Result<AppSettings, String> {
         return Err("Settings JSON exceeds 2 MB".into());
     }
     let mut deserializer = serde_json::Deserializer::from_str(text);
-    let settings: AppSettings =
+    let mut settings: AppSettings =
         serde_path_to_error::deserialize(&mut deserializer).map_err(|error| {
             let path = error.path().to_string();
             let detail = error
@@ -30,6 +30,7 @@ pub(crate) fn parse(text: &str) -> Result<AppSettings, String> {
     let roundtrip = serde_json::to_value(&settings).map_err(|e| e.to_string())?;
     reject_unknown(&original, &roundtrip, "settings")?;
     validate(&settings)?;
+    crate::writing::alphabetize_dictionary(&mut settings.harper_dictionary);
     Ok(settings)
 }
 
@@ -37,6 +38,8 @@ pub(crate) fn parse(text: &str) -> Result<AppSettings, String> {
 /// This must reject invalid values rather than silently applying new defaults.
 pub(crate) fn validate(settings: &AppSettings) -> Result<(), String> {
     settings.window_background.validate()?;
+    crate::citation_import::bibtex::KeyPattern::parse(&settings.citation_key_pattern)
+        .map_err(|error| format!("citation_key_pattern: {error}"))?;
     crate::app::vim::validate_bindings(&settings.vim_key_bindings)
         .map_err(|error| format!("vim_key_bindings: {error}"))?;
     settings
@@ -64,6 +67,10 @@ pub(crate) fn validate(settings: &AppSettings) -> Result<(), String> {
         .validate()
         .map_err(|e| format!("tex_prose_rules: {e}"))?;
     settings.ltex.validate().map_err(|e| format!("ltex: {e}"))?;
+    settings
+        .ltex_autofix_rules
+        .validate()
+        .map_err(|e| format!("ltex_autofix_rules: {e}"))?;
     crate::writing::validate_dictionary(&settings.harper_dictionary)
         .map_err(|error| format!("harper_dictionary: {error}"))?;
     crate::snippets::validate(&settings.snippet_presets)
@@ -560,7 +567,12 @@ mod tests {
             ..Default::default()
         };
         let json = serde_json::to_string(&settings).unwrap();
-        assert_eq!(super::parse(&json).unwrap(), settings);
+        let sorted = super::parse(&json).unwrap();
+        assert_eq!(
+            sorted.harper_dictionary,
+            "Évariste\nMacDonald\nwell-posedness\n"
+        );
+        assert!(sorted.harper_ignore_capitalized_names);
         settings.harper_dictionary = "valid\ntwo words".into();
         let error = super::parse(&serde_json::to_string(&settings).unwrap()).unwrap_err();
         assert!(

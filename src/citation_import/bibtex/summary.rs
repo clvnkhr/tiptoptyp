@@ -4,19 +4,46 @@ use std::{iter::Peekable, str::Chars, sync::Arc};
 use unicode_normalization::UnicodeNormalization;
 
 pub(super) fn of(entry: &Entry) -> Option<Arc<str>> {
+    let year = publication_year(entry)?;
+    let mut names = author_names(entry)?;
+    let (family, _) = name_parts(names.next()?)?;
+    let family = plain_family_name(family)?;
+    let additional = if names.next().is_some() {
+        " et al."
+    } else {
+        ""
+    };
+    Some(format!("{family}{additional}, {year}").into())
+}
+
+pub(super) fn publication_year(entry: &Entry) -> Option<&str> {
     let field = |key: &str| entry.fields.get(key).and_then(Option::as_deref);
-    let year = field("year")
+    field("year")
         .map(str::trim)
         .filter(|year| literal_year(year))
-        .or_else(|| field("date").and_then(date_year))?;
-    let names = if entry.fields.contains_key("author") {
-        field("author")?
+        .or_else(|| field("date").and_then(date_year))
+}
+
+pub(super) fn author_names(entry: &Entry) -> Option<impl Iterator<Item = &str>> {
+    let field = if entry.fields.contains_key("author") {
+        "author"
     } else {
-        field("editor")?
+        "editor"
     };
-    let (family, multiple) = first_family_name(names)?;
-    let additional = if multiple { " et al." } else { "" };
-    Some(format!("{family}{additional}, {year}").into())
+    let names = entry.fields.get(field)?.as_deref()?;
+    let mut separators = name_words(names)
+        .filter(|&(_, word)| word.eq_ignore_ascii_case("and"))
+        .map(|(at, _)| at);
+    let mut start = 0;
+    Some(std::iter::from_fn(move || {
+        if start > names.len() {
+            return None;
+        }
+        let end = separators.next().unwrap_or(names.len());
+        let name = names[start..end].trim();
+        start = end + 3; // length of the unbraced BibTeX delimiter "and"
+        Some(name)
+    }))
 }
 
 fn literal_year(year: &str) -> bool {
@@ -34,35 +61,27 @@ fn date_year(date: &str) -> Option<&str> {
     parts.next().is_none().then_some(year)
 }
 
-fn first_family_name(names: &str) -> Option<(String, bool)> {
-    let mut family_end = None;
+/// BibTeX supports "First von Last", "von Last, First", and
+/// "von Last, Jr, First". Unbraced commas delimit the latter forms.
+pub(super) fn name_parts(name: &str) -> Option<(&str, &str)> {
     let mut particle = None;
     let mut last = None;
-    let mut multiple = false;
-    for (at, word) in name_words(names) {
-        if word.eq_ignore_ascii_case("and") {
-            multiple = true;
-            break;
-        }
-        if family_end.is_some() {
-            continue;
-        }
+    let mut words = name_words(name);
+    while let Some((at, word)) = words.next() {
         if word == "," {
-            family_end = Some(at);
-        } else {
-            if particle.is_none() && starts_lowercase(word) {
-                particle = Some(at);
-            }
-            last = Some(at..at + word.len());
+            let given_at = words
+                .find(|&(_, word)| word == ",")
+                .map_or(at + 1, |(at, _)| at + 1);
+            return Some((name[..at].trim(), name[given_at..].trim()));
         }
+        if particle.is_none() && starts_lowercase(word) {
+            particle = Some(at);
+        }
+        last = Some(at..at + word.len());
     }
     let last = last?;
-    let family = if let Some(end) = family_end {
-        &names[..end]
-    } else {
-        &names[particle.unwrap_or(last.start)..last.end]
-    };
-    Some((plain_family_name(family)?, multiple))
+    let family_at = particle.unwrap_or(last.start);
+    Some((&name[family_at..last.end], name[..family_at].trim()))
 }
 
 fn starts_lowercase(word: &str) -> bool {
@@ -110,13 +129,21 @@ fn name_words(source: &str) -> impl Iterator<Item = (usize, &str)> {
 }
 
 fn plain_family_name(source: &str) -> Option<String> {
+    plain_text(source, true)
+}
+
+pub(super) fn plain_text(source: &str, strict: bool) -> Option<String> {
     let mut output = String::new();
     let mut chars = source.chars().peekable();
     while let Some(ch) = chars.next() {
         match ch {
             '{' | '}' => {}
             '~' => output.push(' '),
-            '\\' => append_tex_name_command(&mut output, &mut chars)?,
+            '\\' => {
+                if append_tex_name_command(&mut output, &mut chars).is_none() && strict {
+                    return None;
+                }
+            }
             ch if ch.is_control() && !ch.is_whitespace() => return None,
             ch => output.push(ch),
         }

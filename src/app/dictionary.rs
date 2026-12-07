@@ -32,8 +32,15 @@ pub(super) fn append_words<'a>(
         updated.push_str(word);
     }
     crate::writing::validate_dictionary(&updated)?;
+    crate::writing::alphabetize_dictionary(&mut updated);
     *dictionary = updated;
     Ok(true)
+}
+
+pub(super) struct InputState {
+    pub(super) valid: bool,
+    pub(super) focused: bool,
+    pub(super) changed: bool,
 }
 
 #[derive(Default)]
@@ -51,17 +58,17 @@ impl Selection {
         ui: &mut egui::Ui,
         dictionary: &mut String,
         words: &[String],
-    ) -> bool {
+    ) -> InputState {
         if ui.available_width() >= 440.0 {
             ui.columns_const(|[input, checklist]| {
-                let valid = show_input(input, dictionary);
-                self.show_list(checklist, dictionary, words, valid);
-                valid
+                let mut state = show_input(input, dictionary);
+                state.changed |= self.show_list(checklist, dictionary, words, state.valid);
+                state
             })
         } else {
-            let valid = show_input(ui, dictionary);
-            self.show_list(ui, dictionary, words, valid);
-            valid
+            let mut state = show_input(ui, dictionary);
+            state.changed |= self.show_list(ui, dictionary, words, state.valid);
+            state
         }
     }
 
@@ -71,7 +78,7 @@ impl Selection {
         dictionary: &mut String,
         words: &[String],
         valid: bool,
-    ) {
+    ) -> bool {
         let existing: HashSet<_> = dictionary.lines().map(str::trim).collect();
         let mut candidates: Vec<_> = words
             .iter()
@@ -130,9 +137,11 @@ impl Selection {
         );
         #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
         crate::desktop_test::observe("settings.dictionary.add", &add);
+        let mut changed = false;
         if add.clicked() || (apply_from_checklist && add.enabled()) {
             match append_words(dictionary, self.checked.iter().map(String::as_str)) {
-                Ok(_) => {
+                Ok(applied) => {
+                    changed = applied;
                     candidates.retain(|word| !self.checked.contains(*word));
                     if let Some(focused_row) = focused_row {
                         requested_row = candidates.len().checked_sub(1).map(|last| {
@@ -219,10 +228,11 @@ impl Selection {
         if let Some(error) = &self.error {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
+        changed
     }
 }
 
-fn show_input(ui: &mut egui::Ui, dictionary: &mut String) -> bool {
+fn show_input(ui: &mut egui::Ui, dictionary: &mut String) -> InputState {
     let label = ui.label(RichText::new(SettingsTarget::HarperDictionary.label()).strong());
     ui.label(RichText::new("One word per line. Used by LTeX+ and Harper.").weak());
     let _response = egui::ScrollArea::vertical()
@@ -243,12 +253,17 @@ fn show_input(ui: &mut egui::Ui, dictionary: &mut String) -> bool {
         .inner;
     #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
     crate::desktop_test::observe("settings.harper.dictionary", &_response);
-    match crate::writing::validate_dictionary(dictionary) {
+    let valid = match crate::writing::validate_dictionary(dictionary) {
         Ok(()) => true,
         Err(error) => {
             ui.colored_label(ui.visuals().error_fg_color, error);
             false
         }
+    };
+    InputState {
+        valid,
+        focused: _response.has_focus(),
+        changed: _response.changed(),
     }
 }
 
@@ -373,10 +388,10 @@ mod tests {
     }
 
     #[test]
-    fn batch_addition_preserves_existing_text_and_is_atomic_at_the_limit() {
+    fn batch_addition_sorts_without_changing_spelling_and_is_atomic_at_the_limit() {
         let mut dictionary = "    Évariste\n".to_owned();
         assert!(append_words(&mut dictionary, ["Évariste", "Riesz", "Leray", "Riesz"]).unwrap());
-        assert_eq!(dictionary, "    Évariste\nRiesz\nLeray");
+        assert_eq!(dictionary, "    Évariste\nLeray\nRiesz");
         assert!(!append_words(&mut dictionary, ["Leray"]).unwrap());
 
         let original = "a\n".repeat(32 * 1024);

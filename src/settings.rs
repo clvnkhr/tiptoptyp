@@ -839,7 +839,13 @@ pub(crate) struct AppSettings {
     #[serde(default = "default_true")]
     pub(crate) autofix_ltex: bool,
     #[serde(default)]
+    pub(crate) ltex_autofix_rules: crate::ltex::autofix::Settings,
+    #[serde(default)]
     pub(crate) bibliography: crate::citation_import::bibtex::EditorSettings,
+    #[serde(default = "default_true")]
+    pub(crate) citation_canonical_keys: bool,
+    #[serde(default = "default_citation_key_pattern")]
+    pub(crate) citation_key_pattern: String,
     #[serde(default)]
     pub(crate) autofix_on_autosave: bool,
     #[serde(default)]
@@ -981,7 +987,10 @@ impl Default for AppSettings {
             autofix: Default::default(),
             autofix_on_manual_save: false,
             autofix_ltex: true,
+            ltex_autofix_rules: Default::default(),
             bibliography: Default::default(),
+            citation_canonical_keys: true,
+            citation_key_pattern: default_citation_key_pattern(),
             autofix_on_autosave: false,
             mitex_auto_enable: false,
             mitex_version: default_mitex_version(),
@@ -1030,6 +1039,10 @@ const fn default_true() -> bool {
 
 const fn default_park_inactive_after_ms() -> u32 {
     60_000
+}
+
+fn default_citation_key_pattern() -> String {
+    crate::citation_import::bibtex::DEFAULT_KEY_PATTERN.to_owned()
 }
 
 fn default_mitex_version() -> String {
@@ -1089,11 +1102,13 @@ impl AppSettings {
         }
         self.tex_label_prefixes
             .apply_edits(&base.tex_label_prefixes, &edited.tex_label_prefixes);
+        self.ltex_autofix_rules
+            .apply_edits(&base.ltex_autofix_rules, &edited.ltex_autofix_rules);
         macro_rules! merge {
             ($($field:ident),+ $(,)?) => {
                 // Exhaustive destructuring makes adding a setting without
                 // considering deferred edits a compile error.
-                let Self { overleaf_storage: _, workspace_themes: _, autofix: _, tex_label_prefixes: _, vim_key_bindings: _, $($field),+ } = edited;
+                let Self { overleaf_storage: _, workspace_themes: _, autofix: _, ltex_autofix_rules: _, tex_label_prefixes: _, vim_key_bindings: _, $($field),+ } = edited;
                 $(if $field != base.$field { self.$field = $field; })+
             };
         }
@@ -1151,6 +1166,8 @@ impl AppSettings {
             autofix_on_manual_save,
             autofix_ltex,
             bibliography,
+            citation_canonical_keys,
+            citation_key_pattern,
             autofix_on_autosave,
             mitex_auto_enable,
             mitex_version,
@@ -1341,6 +1358,7 @@ impl AppSettings {
         let mut normalized = self.clone();
         normalized.normalize_workspace_history();
         normalized.shortcut_overrides.normalize();
+        crate::writing::alphabetize_dictionary(&mut normalized.harper_dictionary);
         let serialized = serde_json::to_string(&normalized).map_err(|error| error.to_string())?;
         if serialized.len() > MAX_SETTINGS_JSON_BYTES {
             return Err("Settings exceed 2 MB and could not be saved. Your previously saved settings are unchanged.".into());
@@ -2153,7 +2171,10 @@ mod tests {
             autofix: Default::default(),
             autofix_on_manual_save: true,
             autofix_ltex: false,
+            ltex_autofix_rules: Default::default(),
             bibliography: Default::default(),
+            citation_canonical_keys: true,
+            citation_key_pattern: default_citation_key_pattern(),
             autofix_on_autosave: true,
             mitex_auto_enable: true,
             mitex_version: "0.2.7".into(),
@@ -2740,6 +2761,25 @@ mod tests {
                 .unwrap_err()
                 .contains("harper_rule_overrides")
         );
+    }
+
+    #[test]
+    fn settings_load_and_save_keep_the_dictionary_alphabetical() {
+        let settings = AppSettings {
+            harper_dictionary: "Zorn\nÉvariste\ngagliardo\nAbel\n".into(),
+            ..AppSettings::default()
+        };
+        let expected = "Abel\nÉvariste\ngagliardo\nZorn\n";
+        let mut storage = MemoryStorage::default();
+        storage.set_string(STORAGE_KEY, serde_json::to_string(&settings).unwrap());
+        assert_eq!(
+            AppSettings::load(Some(&storage)).unwrap().harper_dictionary,
+            expected
+        );
+        settings.save(&mut storage).unwrap();
+        let raw: AppSettings =
+            serde_json::from_str(&storage.get_string(STORAGE_KEY).unwrap()).unwrap();
+        assert_eq!(raw.harper_dictionary, expected);
     }
 
     #[test]

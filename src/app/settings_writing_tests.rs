@@ -180,7 +180,7 @@ fn java_idle_timeout_is_committed_with_ltex_settings() {
 }
 
 #[test]
-fn dictionary_can_be_typed_edited_and_revisited_without_trimming_input() {
+fn dictionary_sorts_committed_words_without_changing_the_active_typing_order() {
     let mut harness = harness();
     open_harper(&mut harness);
     let field = by()
@@ -191,7 +191,20 @@ fn dictionary_can_be_typed_edited_and_revisited_without_trimming_input() {
     let words = "qzorthal\nÉvariste\n";
     harness.get(field.clone()).type_text(words);
     harness.run();
-    assert_eq!(harness.state().settings.harper_dictionary, words);
+    assert_eq!(
+        harness.state().settings.harper_dictionary,
+        "Évariste\nqzorthal\n"
+    );
+    assert_eq!(
+        harness
+            .state()
+            .ui
+            .harper_dictionary_draft
+            .as_ref()
+            .unwrap()
+            .1,
+        words
+    );
     assert!(!harness.state().settings.english_grammar);
     assert!(!harness.state().settings.harper_ignore_capitalized_names);
 
@@ -206,7 +219,10 @@ fn dictionary_can_be_typed_edited_and_revisited_without_trimming_input() {
         )
         .click();
     harness.run();
-    assert_eq!(harness.state().settings.harper_dictionary, words);
+    assert_eq!(
+        harness.state().settings.harper_dictionary,
+        "Évariste\nqzorthal\n"
+    );
     harness.get(field.clone()).focus();
     harness.run();
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
@@ -456,6 +472,58 @@ fn ltex_language_following_requires_apply_and_does_not_change_harper() {
     assert_eq!(harness.state().settings.harper_rule_overrides, harper);
     assert!(!harness.state().settings.english_grammar);
     assert!(harness.state().settings.ltex.enabled);
+}
+
+#[test]
+fn journal_check_is_discoverable_and_independent_of_other_ltex_options() {
+    let mut harness = harness();
+    let initial = harness.state().settings.clone();
+    let label = "Check journal fields in BibTeX";
+    assert!(!initial.ltex.checks_bibtex_journals());
+    harness.get_by_label(label).click();
+    harness.run();
+    assert!(harness.state().settings.ltex.checks_bibtex_journals());
+    harness.get_by_label(label).click();
+    harness.run();
+    assert_eq!(harness.state().settings, initial);
+    assert!(super::super::settings_search_results(label).contains(&SettingsTarget::Ltex));
+}
+
+#[test]
+fn ltex_autofix_controls_preserve_reporting_and_independently_change_fixes() {
+    use crate::ltex::autofix::Category;
+
+    let mut harness = harness();
+    harness.state_mut().ui.category = SettingsSection::Autofixing;
+    harness.run();
+    let title = "LTeX+ unambiguous corrections";
+    assert!(harness.state().settings.autofix_ltex);
+    harness.get_by_label("Capitalization").click();
+    harness.run();
+    let settings = &harness.state().settings;
+    assert!(
+        !settings
+            .ltex_autofix_rules
+            .categories
+            .contains(&Category::Capitalization)
+    );
+    assert!(
+        settings
+            .ltex_autofix_rules
+            .categories
+            .contains(&Category::Punctuation)
+    );
+    assert!(settings.ltex.enabled);
+    harness.get_by_label(title).click();
+    harness.run();
+    assert!(!harness.state().settings.autofix_ltex);
+    assert!(
+        harness
+            .get_by_label("Capitalization")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert!(super::super::settings_search_results(title).contains(&SettingsTarget::Autofix));
 }
 
 #[test]

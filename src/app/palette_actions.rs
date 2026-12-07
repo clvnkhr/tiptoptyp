@@ -189,7 +189,7 @@ fn shortcut_aliases(action: ShortcutAction) -> &'static str {
         A::LatexDiff => "compare revisions versions files documents changes redline latex diff",
         A::TexDocumentation => "texdoc latex manual package reference help",
         A::ImportCitation => {
-            "bibliography bibtex biblatex doi arxiv zbmath hexagon journal publisher ris references search papers authors titles"
+            "bibliography bibtex biblatex doi arxiv zbmath hexagon journal publisher ris references search papers authors titles canonical citation key pattern"
         }
         A::UndoHistory | A::RedoAlternate => "history edit undo redo tree branch",
         A::ToggleComment => "comment uncomment selection percent slash",

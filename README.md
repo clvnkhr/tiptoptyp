@@ -157,6 +157,19 @@ are read from disk, so save them before rebuilding. SyncTeX navigation requires
 Private build paths are mapped back to the original source. See the
 [TeX service architecture](docs/architecture/0007-tex-services.md).
 
+## Import citations
+
+Open **Import Citation** from the command palette. In the review, **Suggest
+canonical citation key** is enabled by default and remembers your choice. The
+key stays editable. The pattern starts with `camelcase`, `pascalcase`,
+`snakecase`, or `kebabcase`, followed by metadata fields in the order you
+want them. For example, `snakecase names(2) year title(3)` uses up to two
+surnames, the year, and up to three title words.
+
+Use `initials(N)` for the given-name initials of up to N authors and
+`journal(N)` for up to N journal words. Unavailable fields are skipped. Clear
+the checkbox to use the export's key.
+
 ## Spelling and grammar
 
 **Settings → Grammar & spelling** groups the independent checkers and their

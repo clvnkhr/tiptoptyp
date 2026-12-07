@@ -83,6 +83,14 @@ pub(super) fn ltex(
     #[cfg(not(all(feature = "desktop-ui-tests", target_os = "macos")))]
     let _ = enabled;
     ui.weak("Bundled with Java. Prepared automatically when enabled.");
+    let mut check_journals = edited.ltex.checks_bibtex_journals();
+    if ui
+        .checkbox(&mut check_journals, "Check journal fields in BibTeX")
+        .on_hover_text("Check the journal and journaltitle fields, including abbreviations.")
+        .changed()
+    {
+        edited.ltex.set_bibtex_journal_check(check_journals);
+    }
     let setup = egui::CollapsingHeader::new("LTeX+ setup and configuration").show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             let redownload = ui.add_enabled(!repair_busy, egui::Button::new("Redownload LTeX+"));

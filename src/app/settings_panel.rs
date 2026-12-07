@@ -1464,13 +1464,18 @@ impl SettingsPanel<'_> {
                     .filter(|(base, _)| base == &edited.harper_dictionary)
                     .map(|(_, text)| text)
                     .unwrap_or_else(|| edited.harper_dictionary.clone());
-                if self.state.dictionary_selection.show(
+                let input = self.state.dictionary_selection.show(
                     ui,
                     &mut dictionary,
                     &self.status.spelling_words,
-                ) {
-                    edited.harper_dictionary = dictionary;
-                } else {
+                );
+                if input.valid && input.changed {
+                    edited.harper_dictionary.clone_from(&dictionary);
+                    crate::writing::alphabetize_dictionary(&mut edited.harper_dictionary);
+                }
+                // Keep the typed order while the caret is active. Persist the
+                // sorted list and show that order as soon as focus leaves.
+                if !input.valid || (input.focused && dictionary != edited.harper_dictionary) {
                     self.state.harper_dictionary_draft =
                         Some((edited.harper_dictionary.clone(), dictionary));
                 }
@@ -2598,6 +2603,32 @@ const LIQUID_EXAMPLES: [(&str, crate::document::DocumentKind, &str); 2] = [
 fn tex_autofix_preferences(ui: &mut egui::Ui, edited: &mut AppSettings) {
     ui.strong(SettingsTarget::Autofix.label());
     ui.checkbox(&mut edited.autofix_ltex, "LTeX+ unambiguous corrections");
+    ui.indent("ltex-autofix-rules", |ui| {
+        ui.add_enabled_ui(edited.autofix_ltex, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for category in crate::ltex::autofix::Category::ALL {
+                    let mut enabled = edited.ltex_autofix_rules.categories.contains(&category);
+                    if ui.checkbox(&mut enabled, category.label()).changed() {
+                        if enabled {
+                            edited.ltex_autofix_rules.categories.insert(category);
+                        } else {
+                            edited.ltex_autofix_rules.categories.remove(&category);
+                        }
+                    }
+                }
+            });
+            super::settings_controls::settings_control_row(ui, "Exclude LTeX+ rules", |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut edited.ltex_autofix_rules.excluded_rules)
+                        .font(egui::TextStyle::Monospace)
+                        .desired_width(f32::INFINITY)
+                        .char_limit(crate::ltex::autofix::MAX_EXCLUSIONS_LENGTH)
+                        .hint_text("Rule codes, separated by commas or spaces"),
+                )
+                .on_hover_text("Excluded rules still appear in diagnostics.");
+            });
+        });
+    });
     let on_manual_save = ui
         .checkbox(&mut edited.autofix_on_manual_save, "Autofix on manual save")
         .on_hover_text("Apply enabled autofixes before a manual save. Off by default.");

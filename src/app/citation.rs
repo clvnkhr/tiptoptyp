@@ -1,5 +1,6 @@
 //! Review metadata before appending it to a bibliography or inserting a citation.
 use super::*;
+use crate::citation_import::bibtex::KeyPattern;
 use crate::citation_import::{
     self, BibliographySnapshot, Identifier, ImportResult, LookupResult, SearchHit, Source,
 };
@@ -9,6 +10,7 @@ pub(super) const SALT: &str = "tiptoptyp-citation-import";
 const QUERY_FIELD: &str = "citation-query";
 const DESTINATION_FIELD: &str = "citation-path";
 const KEY_FIELD: &str = "citation-key";
+const KEY_PATTERN_FIELD: &str = "citation-key-pattern";
 const BIBTEX_FIELD: &str = "citation-bibtex";
 const TEXT_INPUT: egui::EventFilter = egui::EventFilter {
     tab: false,
@@ -45,11 +47,47 @@ enum Completion {
     Imported(ImportResult),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum KeyOwner {
+    Metadata,
+    Manual,
+}
+
+struct CitationKeyDraft {
+    canonical: bool,
+    pattern_text: String,
+    pattern: Result<KeyPattern, String>,
+}
+
+impl CitationKeyDraft {
+    fn new(canonical: bool, pattern_text: String) -> Self {
+        let pattern = KeyPattern::parse(&pattern_text);
+        Self {
+            canonical,
+            pattern_text,
+            pattern,
+        }
+    }
+
+    fn key_from(&self, bibtex: &str) -> Result<String, String> {
+        if self.canonical {
+            self.pattern
+                .as_ref()
+                .map_err(Clone::clone)?
+                .generate(bibtex)
+        } else {
+            citation_import::bibtex::parse_entry(bibtex).map(|entry| entry.key)
+        }
+    }
+}
+
 pub(super) struct Dialog {
     query: String,
     source: Source,
     destination: String,
     key: String,
+    key_owner: KeyOwner,
+    key_draft: CitationKeyDraft,
     bibtex: String,
     phase: Phase,
     target: Option<Target>,
@@ -163,7 +201,7 @@ impl Dialog {
             Phase::Query if !self.query.trim().is_empty() => Some(Action::Submit),
             Phase::Review {
                 snapshot: Some(_), ..
-            } => Some(Action::Import),
+            } if self.review_key_ready() => Some(Action::Import),
             Phase::Imported { .. } => Some(Action::Close),
             _ => None,
         }
@@ -180,14 +218,14 @@ impl Dialog {
     }
 
     fn focused_field(&self, context: &egui::Context) -> Option<egui::Id> {
-        let text_fields = match self.phase {
-            Phase::Query => [QUERY_FIELD, DESTINATION_FIELD],
-            Phase::Review { .. } => [KEY_FIELD, BIBTEX_FIELD],
+        let text_fields: &[&str] = match self.phase {
+            Phase::Query => &[QUERY_FIELD, DESTINATION_FIELD],
+            Phase::Review { .. } => &[KEY_FIELD, KEY_PATTERN_FIELD, BIBTEX_FIELD],
             _ => return None,
         };
         let focused = context.memory(|memory| memory.focused())?;
         text_fields
-            .into_iter()
+            .iter()
             .any(|field| viewport_scoped_id(context, field) == focused)
             .then_some(focused)
     }
@@ -344,7 +382,24 @@ impl Dialog {
         self.focus = matches!(self.phase, Phase::Query);
     }
 
+    fn review_key_ready(&self) -> bool {
+        self.key_owner == KeyOwner::Manual
+            || !self.key_draft.canonical
+            || self.key_draft.pattern.is_ok()
+    }
+
+    fn refresh_suggested_key(&mut self) {
+        if self.key_owner == KeyOwner::Metadata
+            && let Ok(key) = self.key_draft.key_from(&self.bibtex)
+        {
+            self.key = key;
+        }
+    }
+
     fn import(&mut self, context: &egui::Context, dirty: Vec<PathBuf>) {
+        if self.primary_action() != Some(Action::Import) {
+            return;
+        }
         let Phase::Review {
             snapshot: Some(snapshot),
             provider,
@@ -421,6 +476,7 @@ impl Dialog {
                 LatestJobPoll::Ready(loaded) => {
                     self.key = loaded.result.key;
                     self.bibtex = loaded.result.bibtex;
+                    self.key_owner = KeyOwner::Metadata;
                     let snapshot = match loaded.snapshot {
                         Ok(snapshot) => {
                             self.error = None;
@@ -436,6 +492,7 @@ impl Dialog {
                         provider: loaded.result.provider,
                         papers: papers.take(),
                     };
+                    self.refresh_suggested_key();
                 }
                 LatestJobPoll::Failed(error) => {
                     self.phase = papers.take().map_or(Phase::Query, Phase::Results);
@@ -718,11 +775,17 @@ impl EditorApp {
             })
             .to_string_lossy()
             .into_owned();
+        let settings = self.pending_settings.as_ref().unwrap_or(&self.settings);
         self.citation = Some(Dialog {
             query: String::new(),
             source: Source::Automatic,
             destination,
             key: String::new(),
+            key_owner: KeyOwner::Metadata,
+            key_draft: CitationKeyDraft::new(
+                settings.citation_canonical_keys,
+                settings.citation_key_pattern.clone(),
+            ),
             bibtex: String::new(),
             phase: Phase::Query,
             insert: target.is_some(),
@@ -855,6 +918,8 @@ impl EditorApp {
         let mut paste_admitted = false;
         let mut action = None;
         let dialog = self.citation.as_mut().unwrap();
+        let prior_canonical_key = dialog.key_draft.canonical;
+        let prior_key_pattern = dialog.key_draft.pattern_text.clone();
         ChildViewHost::show(
             context,
             &self.captures,
@@ -897,6 +962,21 @@ impl EditorApp {
                     });
             },
         );
+        let canonical_key = (prior_canonical_key != dialog.key_draft.canonical)
+            .then_some(dialog.key_draft.canonical);
+        let key_pattern = (prior_key_pattern != dialog.key_draft.pattern_text
+            && dialog.key_draft.pattern.is_ok())
+        .then(|| dialog.key_draft.pattern_text.clone());
+        if canonical_key.is_some() || key_pattern.is_some() {
+            let mut settings = self.settings_snapshot();
+            if let Some(canonical_key) = canonical_key {
+                settings.citation_canonical_keys = canonical_key;
+            }
+            if let Some(key_pattern) = key_pattern {
+                settings.citation_key_pattern = key_pattern;
+            }
+            self.queue_settings(settings, context);
+        }
         if paste_admitted {
             self.pending_widget_paste = None;
         }
@@ -1111,6 +1191,45 @@ fn show_papers(ui: &mut egui::Ui, papers: &[SearchHit]) -> Option<Action> {
     action
 }
 
+fn show_canonical_key_options(ui: &mut egui::Ui, dialog: &mut Dialog) {
+    let enabled = ui.checkbox(
+        &mut dialog.key_draft.canonical,
+        "Suggest canonical citation key",
+    );
+    observe("canonical_key", &enabled);
+    let mut changed = enabled.changed();
+    if dialog.key_draft.canonical {
+        ui.horizontal(|ui| {
+            let label = ui.label("Citation key pattern").on_hover_text(
+                "Start with camelcase, pascalcase, snakecase, or kebabcase.
+                 names(N) uses surnames for up to N authors. initials(N) uses their given-name initials.
+                 Use year, title(N), or journal(N). N counts words in the title or journal.",
+            );
+            let response = ui
+                .add(
+                    egui::TextEdit::singleline(&mut dialog.key_draft.pattern_text)
+                        .id(viewport_scoped_id(ui.ctx(), KEY_PATTERN_FIELD))
+                        .char_limit(KeyPattern::MAX_LENGTH)
+                        .event_filter(TEXT_INPUT)
+                        .desired_width(f32::INFINITY),
+                )
+                .labelled_by(label.id);
+            observe("key_pattern", &response);
+            if response.changed() {
+                dialog.key_draft.pattern = KeyPattern::parse(&dialog.key_draft.pattern_text);
+                changed = true;
+            }
+        });
+        if let Err(error) = &dialog.key_draft.pattern {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+        }
+    }
+    if changed {
+        dialog.key_owner = KeyOwner::Metadata;
+        dialog.refresh_suggested_key();
+    }
+}
+
 fn show(ui: &mut egui::Ui, dialog: &mut Dialog, shortcuts: &ShortcutBindings) -> Option<Action> {
     theme::apply_compact_tool_spacing(ui);
     let keyboard = dialog.keyboard_action(ui.ctx(), shortcuts);
@@ -1223,6 +1342,7 @@ fn show(ui: &mut egui::Ui, dialog: &mut Dialog, shortcuts: &ShortcutBindings) ->
                                 };
                                 ui.weak(format!("{operation} {}", snapshot.path.display()));
                             }
+                            show_canonical_key_options(ui, dialog);
                             ui.horizontal(|ui| {
                                 let label = ui.label("Citation key");
                                 let response = ui.add(
@@ -1233,6 +1353,9 @@ fn show(ui: &mut egui::Ui, dialog: &mut Dialog, shortcuts: &ShortcutBindings) ->
                                 );
                                 let response = response.labelled_by(label.id);
                                 observe("key", &response);
+                                if response.changed() {
+                                    dialog.key_owner = KeyOwner::Manual;
+                                }
                             });
                             let field = ui.add(
                                 egui::TextEdit::multiline(&mut dialog.bibtex)
@@ -1250,6 +1373,9 @@ fn show(ui: &mut egui::Ui, dialog: &mut Dialog, shortcuts: &ShortcutBindings) ->
                                 )
                             });
                             observe("bibtex", &field);
+                            if field.changed() {
+                                dialog.refresh_suggested_key();
+                            }
                         }
                         if papers.is_none() && dialog.target.is_some() {
                             let insert =
@@ -1307,7 +1433,10 @@ fn show(ui: &mut egui::Ui, dialog: &mut Dialog, shortcuts: &ShortcutBindings) ->
                         }
                     }
                     if review {
-                        let copy = ui.add_enabled(!busy, egui::Button::new("Copy BibTeX"));
+                        let copy = ui.add_enabled(
+                            !busy && dialog.review_key_ready(),
+                            egui::Button::new("Copy BibTeX"),
+                        );
                         observe("copy", &copy);
                         if copy.clicked() {
                             action = Some(Action::Copy);
@@ -1372,6 +1501,8 @@ mod tests {
             source: Source::Automatic,
             destination: "/tmp/references.bib".into(),
             key: "Fixture2026".into(),
+            key_owner: KeyOwner::Metadata,
+            key_draft: CitationKeyDraft::new(true, citation_import::bibtex::DEFAULT_KEY_PATTERN.into()),
             bibtex: "@article{Fixture2026, title={A reviewed title}, doi={10.5555/tiptoptyp-desktop-test}}".into(),
             phase: Phase::Query,
             target: None,
@@ -1592,6 +1723,63 @@ mod tests {
         }
         assert!(matches!(harness.state().0.phase, Phase::Query));
         assert_eq!(harness.state().0.query, "Author title keywords");
+    }
+
+    #[test]
+    fn review_recomputes_canonical_keys_and_can_restore_the_exported_key() {
+        let mut dialog = fixture();
+        dialog.bibtex = "@article{PublisherKey, author={Example, Alice}, title={A downloaded title}, year={2026}}".into();
+        dialog.phase = Phase::Review {
+            snapshot: None,
+            provider: "Publisher BibTeX",
+            papers: None,
+        };
+        dialog.refresh_suggested_key();
+        assert_eq!(dialog.key, "example2026ADownloaded");
+        let mut harness = harness(dialog);
+        harness.run();
+        harness
+            .get_by_label("Suggest canonical citation key")
+            .click();
+        harness.run();
+        assert_eq!(harness.state().0.key, "PublisherKey");
+        harness
+            .get_by_label("Suggest canonical citation key")
+            .click();
+        harness.run();
+        harness.get_by_label("Citation key pattern").focus();
+        harness.step();
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        harness.step();
+        harness
+            .get_by_label("Citation key pattern")
+            .type_text("kebabcase names year title(1)");
+        harness.run();
+        assert_eq!(harness.state().0.key, "example-2026-a");
+        let dialog = &mut harness.state_mut().0;
+        dialog.key_draft.pattern = KeyPattern::parse("invalid pattern");
+        dialog.refresh_suggested_key();
+        assert!(!dialog.review_key_ready());
+        dialog.key_owner = KeyOwner::Manual;
+        dialog.key = "Reviewed42".into();
+        dialog.refresh_suggested_key();
+        assert!(dialog.review_key_ready());
+        assert_eq!(dialog.key, "Reviewed42");
+    }
+
+    #[test]
+    fn citation_key_preferences_merge_and_roundtrip() {
+        let defaults = AppSettings::default();
+        assert!(defaults.citation_canonical_keys);
+        let mut edited = defaults.clone();
+        edited.citation_canonical_keys = false;
+        let mut current = defaults.clone();
+        current.citation_key_pattern = "kebabcase names(2) year title(1)".into();
+        current.apply_edits(&defaults, edited);
+        let persisted = serde_json::to_string(&current).unwrap();
+        let loaded = crate::settings_json::parse(&persisted).unwrap();
+        assert!(!loaded.citation_canonical_keys);
+        assert_eq!(loaded.citation_key_pattern, current.citation_key_pattern);
     }
 
     #[test]

@@ -43,6 +43,41 @@ pub(crate) fn validate_dictionary(text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Sort words by their case-insensitive base letters while preserving spelling,
+/// accents, capitalization and the original presence of a final newline.
+pub(crate) fn alphabetize_dictionary(text: &mut String) {
+    use unicode_normalization::{UnicodeNormalization as _, char::is_combining_mark};
+
+    let mut words: Vec<_> = text
+        .lines()
+        .filter(|word| !word.trim().is_empty())
+        .map(|word| {
+            let sort_key: String = word
+                .trim()
+                .nfd()
+                .filter(|ch| !is_combining_mark(*ch))
+                .flat_map(char::to_lowercase)
+                .collect();
+            (sort_key, word)
+        })
+        .collect();
+    if words.is_sorted() {
+        return;
+    }
+    words.sort_unstable();
+    let mut ordered = String::with_capacity(text.len());
+    for (_, word) in words {
+        if !ordered.is_empty() {
+            ordered.push('\n');
+        }
+        ordered.push_str(word);
+    }
+    if text.ends_with('\n') {
+        ordered.push('\n');
+    }
+    *text = ordered;
+}
+
 /// Manual grammar admission uses Harper's source parser, with an optional
 /// formatting mask. Automatic Harper checks retain their existing behavior.
 pub(crate) fn liquid_prose_tokens(

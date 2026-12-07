@@ -1454,7 +1454,7 @@ impl SettingsTarget {
                 "liquid local selected text selection grammar model machine learning native onnx threads cache input filtering placeholder math code links formatted emph strong textbf"
             }
             Self::Autofix => {
-                "autofix automatic fix fixes repair TeX latex quick fix document enabled rules diagnostic ref eqref nbsp nonbreaking space tilde shortcut undo on save saving manual autosave auto save"
+                "autofix automatic fix fixes repair TeX latex quick fix document enabled rules diagnostic ref eqref nbsp nonbreaking space tilde shortcut undo on save saving manual autosave auto save LTeX+ unambiguous corrections spelling capitalization spacing punctuation grammar wording exclude rules"
             }
             Self::LiquidFix => {
                 "liquid foundation model LFM LFM3 local AI fix fixes suggest suggestion diagnostic error replacement install download review diff threads cache"
@@ -1463,7 +1463,7 @@ impl SettingsTarget {
                 "tex prose arguments command macro environment grammar harper liquid footnote identifier filename"
             }
             Self::Ltex => {
-                "ltex languagetool latex tex typst grammar spelling language server checker binary arguments environment configuration Java idle timeout memory"
+                "ltex languagetool latex tex typst grammar spelling language server checker binary arguments environment configuration Java idle timeout memory check journal fields in BibTeX journaltitle abbreviation"
             }
             Self::HarperCapitalizedNames => {
                 "harper spelling ignore proper names uppercase camelcase PascalCase capitalized names"

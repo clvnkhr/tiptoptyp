@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::time::Duration;
 
+const JOURNAL_FIELDS: [&str; 2] = ["journal", "journaltitle"];
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct LtexSettings {
@@ -175,6 +177,16 @@ impl LtexSettings {
                 }
             }
         }
+        if let Some(bibtex) = config.get("bibtex") {
+            let bibtex = bibtex.as_object().ok_or("LTeX+ bibtex must be an object")?;
+            if let Some(fields) = bibtex.get("fields")
+                && !fields
+                    .as_object()
+                    .is_some_and(|fields| fields.values().all(Value::is_boolean))
+            {
+                return Err("LTeX+ bibtex.fields must map field names to booleans".into());
+            }
+        }
         if let Some(server) = config.get("ltex-ls") {
             let server = server
                 .as_object()
@@ -219,6 +231,18 @@ impl LtexSettings {
         Ok(())
     }
 
+    pub(crate) fn checks_bibtex_journals(&self) -> bool {
+        JOURNAL_FIELDS
+            .iter()
+            .any(|field| self.configuration["bibtex"]["fields"][*field].as_bool() == Some(true))
+    }
+
+    pub(crate) fn set_bibtex_journal_check(&mut self, enabled: bool) {
+        for field in JOURNAL_FIELDS {
+            self.configuration["bibtex"]["fields"][field] = enabled.into();
+        }
+    }
+
     pub(super) fn idle_grace(&self) -> Option<Duration> {
         (self.mode == crate::settings::ToolMode::Bundled)
             .then_some(Duration::from_secs(u64::from(self.idle_timeout_seconds)))
@@ -240,6 +264,14 @@ impl LtexSettings {
                 // Upstream treats this package's option list as prose.
                 // Apply the default to saved profiles that predate it.
                 *command = Value::String("ignore".into());
+            }
+        }
+        if snapshot.language_id == "bibtex" {
+            for field in JOURNAL_FIELDS {
+                let check = &mut configuration["bibtex"]["fields"][field];
+                if check.is_null() {
+                    *check = false.into();
+                }
             }
         }
         if !snapshot.personal_dictionary.is_empty() {

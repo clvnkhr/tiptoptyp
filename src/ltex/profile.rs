@@ -44,6 +44,7 @@ pub(super) fn default_configuration() -> Value {
         "enabledRules": {},
         "hiddenFalsePositives": {},
         "latex": {"commands": {MATHTOOLS_SETUP: "ignore"}},
+        "bibtex": {"fields": {"journal": false, "journaltitle": false}},
         "ltex-ls": {"logLevel": "warning"}
     })
 }

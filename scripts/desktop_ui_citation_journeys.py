@@ -11,6 +11,7 @@ CITATION_METADATA = ('@article{Desktop2026,\n  title = {A deterministic metadata
 CITATION_RIS = ('TY  - JOUR\nTI  - A downloaded citation fixture\nAU  - Example, Alice\n'
                 'PY  - 2026\nJO  - Fixture Journal\nDO  - 10.5555/tiptoptyp-desktop-test\nER  -\n')
 CITATION_RIS_KEY = 'paperbf3f7e85f7'
+CITATION_CANONICAL_KEY = 'example2026ADownloaded'
 CITATION_RIS_BIBTEX = (f'@article{{{CITATION_RIS_KEY},\n  title = {{A downloaded citation fixture}},\n'
                        '  author = {Example, Alice},\n  year = {2026},\n  journal = {Fixture Journal},\n'
                        '  doi = {10.5555/tiptoptyp-desktop-test}\n}')
@@ -196,9 +197,15 @@ class CitationJourneys:
         self.open_citation_file(ris_file)
         self.wait('The selected RIS becomes the expected editable BibTeX entry', lambda d:
                   citation_review(d) and citation_state(d)['provider'] == 'RIS file'
-                  and citation_state(d)['key_fingerprint'] == fingerprint(CITATION_RIS_KEY)
+                  and citation_state(d)['key_fingerprint'] == fingerprint(CITATION_CANONICAL_KEY)
                   and citation_state(d)['bibtex_fingerprint'] == fingerprint(CITATION_RIS_BIBTEX)
                   and unchanged(d), timeout=15)
+        self.click('citation.canonical_key')
+        self.wait('Turning off canonical keys restores the export key', lambda d:
+                  citation_state(d)['key_fingerprint'] == fingerprint(CITATION_RIS_KEY))
+        self.click('citation.canonical_key')
+        self.wait('Turning on canonical keys restores the generated key', lambda d:
+                  citation_state(d)['key_fingerprint'] == fingerprint(CITATION_CANONICAL_KEY))
         self.record('citation.file_import_review', formats=['BibTeX', 'RIS'])
         self.citation_type('citation.key', CITATION_KEY + 'x', 'key_fingerprint')
         self.key(51, 'none')

@@ -36,6 +36,34 @@ fn action(uri: &str, diagnostic: &Value, replacement: &str) -> Value {
     json!({"kind":"quickfix","edit":{"documentChanges":[{"textDocument":{"uri":uri,"version":1},"edits":[{"range":diagnostic["range"],"newText":replacement}]}]}})
 }
 #[test]
+fn bibtex_journals_are_skipped_by_default_and_can_be_enabled() {
+    let mut request = snapshot(1, "@article{key, journal={J. Math.}, title={A paper}}");
+    request.language_id = "bibtex".into();
+    let mut settings = LtexSettings::default();
+    assert!(!settings.checks_bibtex_journals());
+
+    // Profiles saved before the checkbox and unrelated custom fields.
+    settings.configuration = json!({"bibtex": {"fields": {"note": false, "title": true}}});
+    let fields = &settings.configuration_for_snapshot(&request)["bibtex"]["fields"];
+    assert_eq!(
+        *fields,
+        json!({"note": false, "title": true, "journal": false, "journaltitle": false})
+    );
+    settings.set_bibtex_journal_check(true);
+    assert!(settings.checks_bibtex_journals());
+    assert_eq!(
+        settings.configuration_for_snapshot(&request)["bibtex"]["fields"],
+        json!({"note": false, "title": true, "journal": true, "journaltitle": true})
+    );
+    let mut restored: LtexSettings =
+        serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
+    restored.set_bibtex_journal_check(false);
+    assert!(!restored.checks_bibtex_journals());
+    restored.configuration["bibtex"]["fields"]["journal"] = json!("false");
+    assert!(restored.validate().unwrap_err().contains("bibtex.fields"));
+}
+
+#[test]
 fn math_package_options_are_ignored_by_default_and_remain_configurable() {
     let request = snapshot(1, r"\mathtoolsset{showonlyrefs}");
     let mut settings = LtexSettings::default();

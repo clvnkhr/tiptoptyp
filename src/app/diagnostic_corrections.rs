@@ -51,11 +51,7 @@ pub(super) fn dictionary_word(diagnostic: &Diagnostic) -> Option<&str> {
     let correction = diagnostic.correction.as_ref()?;
     let spelling = match (diagnostic.provider.as_deref(), correction.rule.as_deref()) {
         (Some("Harper"), Some("SpellCheck")) => true,
-        (Some("LTeX+"), Some(rule)) => {
-            rule.starts_with("MORFOLOGIK_RULE")
-                || rule.starts_with("HUNSPELL_RULE")
-                || rule.starts_with("SPELLER_RULE")
-        }
+        (Some("LTeX+"), Some(rule)) => crate::ltex::autofix::is_spelling_rule(rule),
         _ => false,
     };
     if !spelling || correction.range.is_empty() {
@@ -252,10 +248,15 @@ impl EditorApp {
             .iter()
             .filter(|diagnostic| {
                 diagnostic.correction.as_ref().is_some_and(|correction| {
-                    automatic_index(correction).is_some()
-                        && !self
-                            .diagnostic_regions
-                            .suppresses_range(tab, &correction.range)
+                    automatic_index(correction).is_some_and(|index| {
+                        self.settings.ltex_autofix_rules.admits(
+                            correction.rule.as_deref(),
+                            &correction.original,
+                            &correction.replacements[index],
+                        )
+                    }) && !self
+                        .diagnostic_regions
+                        .suppresses_range(tab, &correction.range)
                 }) && diagnostic_code(diagnostic).is_none_or(|code| {
                     !self
                         .settings

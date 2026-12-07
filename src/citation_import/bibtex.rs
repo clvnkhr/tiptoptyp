@@ -1,7 +1,10 @@
 use super::{MAX_BIB_BYTES, MAX_ENTRY_BYTES, identifier};
 use std::{collections::BTreeMap, ops::Range, sync::Arc};
 
+mod canonical_key;
 mod summary;
+
+pub(crate) use canonical_key::{DEFAULT_KEY_PATTERN, KeyPattern};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Entry {
