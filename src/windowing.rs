@@ -7,7 +7,7 @@
 
 use std::{
     cell::{Ref, RefMut},
-    collections::VecDeque,
+    collections::{BTreeSet, VecDeque},
     path::PathBuf,
     time::Instant,
 };
@@ -34,6 +34,10 @@ const FIRST_SECONDARY_SESSION_ID: u64 = 1;
 pub(crate) fn queue_process_quit(context: &egui::Context) {
     context.data_mut(|data| data.insert_temp(process_quit_slot(), true));
     context.request_repaint_of(egui::ViewportId::ROOT);
+}
+
+fn settings_spelling_watch() -> egui::Id {
+    egui::Id::new("settings-spelling-words-visible")
 }
 
 fn process_quit_slot() -> egui::Id {
@@ -455,6 +459,38 @@ impl AppShell {
         for window in &mut self.secondary {
             window.editor.queue_settings(settings.clone());
             context.request_repaint_of(window.viewport_id());
+        }
+    }
+
+    fn refresh_settings_spelling_words(&self, context: &egui::Context) {
+        let primary = self.primary.borrow();
+        let collect = primary.settings_collects_spelling_words();
+        context.data_mut(|data| data.insert_temp(settings_spelling_watch(), collect));
+        if !collect {
+            return;
+        }
+        let secondary = self
+            .secondary
+            .iter()
+            .filter(|window| !window.editor.closed());
+        let sources = primary
+            .spelling_revision()
+            .into_iter()
+            .chain(
+                secondary
+                    .clone()
+                    .filter_map(|window| window.editor.borrow().spelling_revision()),
+            )
+            .collect();
+        if primary.update_settings_spelling_words(sources, || {
+            let mut words = BTreeSet::new();
+            primary.collect_spelling_words(&mut words);
+            for window in secondary {
+                window.editor.borrow().collect_spelling_words(&mut words);
+            }
+            words.into_iter().collect()
+        }) {
+            context.request_repaint_of(egui::ViewportId::ROOT);
         }
     }
 
@@ -986,6 +1022,7 @@ impl eframe::App for AppShell {
         self.primary.apply_settings(context);
         self.collect_secondary_events();
         self.collect_settings_requests(context);
+        self.refresh_settings_spelling_words(context);
         self.refresh_active_window(context);
         self.dispatch_process_requests(context);
         self.guard_process_close(context, crate::worker::has_active_operations());

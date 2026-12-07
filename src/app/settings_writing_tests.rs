@@ -8,11 +8,13 @@ use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _, by},
 };
+use std::sync::Arc;
 
 struct WritingForm {
     ui: SettingsUiState,
     settings: AppSettings,
     updates: usize,
+    spelling_words: Arc<[String]>,
     actions: Vec<SettingsAction>,
     repair_component: Option<crate::resource_repair::Component>,
     repair_busy: bool,
@@ -63,6 +65,7 @@ fn harness() -> Harness<'static, WritingForm> {
                     tinymist_tool: &tinymist,
                     tex_tools: &tex,
                     status: SettingsStatus {
+                        spelling_words: state.spelling_words.clone(),
                         backend_label: "PDFium",
                         preview_failure: None,
                         requested_backend: PreviewPreference::Pdfium,
@@ -101,6 +104,7 @@ fn harness() -> Harness<'static, WritingForm> {
                 },
                 settings: AppSettings::default(),
                 updates: 0,
+                spelling_words: Arc::from([]),
                 actions: Vec::new(),
                 repair_component: None,
                 repair_busy: false,
@@ -212,6 +216,42 @@ fn dictionary_can_be_typed_edited_and_revisited_without_trimming_input() {
     let updates = harness.state().updates;
     harness.run_steps(4);
     assert_eq!(harness.state().updates, updates, "idle form must stay idle");
+}
+
+#[test]
+fn dictionary_checkboxes_batch_one_settings_update_and_retain_unselected_words() {
+    let mut harness = harness();
+    harness.state_mut().settings.harper_dictionary = "Gagliardo\n".into();
+    harness.state_mut().spelling_words = ["Gagliardo", "Leray", "Riesz", "Romito"]
+        .map(str::to_owned)
+        .into();
+    harness.run();
+
+    let checkbox = |word| by().label(word).role(egui::accesskit::Role::CheckBox);
+    let add = by()
+        .label("Add selected to dictionary")
+        .role(egui::accesskit::Role::Button);
+    assert!(harness.query(checkbox("Gagliardo")).is_none());
+    assert!(harness.get(add.clone()).accesskit_node().is_disabled());
+    for word in ["Leray", "Romito"] {
+        harness.get(checkbox(word)).click();
+        harness.run();
+    }
+    assert_eq!(harness.state().updates, 0);
+    assert_eq!(harness.state().settings.harper_dictionary, "Gagliardo\n");
+    harness.get(add.clone()).click();
+    harness.run();
+    assert_eq!(harness.state().updates, 1);
+    assert_eq!(
+        harness.state().settings.harper_dictionary,
+        "Gagliardo\nLeray\nRomito"
+    );
+    assert!(harness.query(checkbox("Leray")).is_none());
+    assert!(harness.query(checkbox("Romito")).is_none());
+    harness.get(checkbox("Riesz"));
+    assert!(harness.get(add).accesskit_node().is_disabled());
+    harness.run_steps(3);
+    assert_eq!(harness.state().updates, 1);
 }
 
 #[test]

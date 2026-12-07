@@ -1,0 +1,95 @@
+"""Review current spelling words from two live windows in one Settings batch."""
+
+import time
+
+from desktop_ui_journeys import fingerprint
+from desktop_ui_tex_journeys import harper_fresh
+
+
+PRIMARY_SOURCE = "We inspect qzorthal today.\n"
+SECONDARY_SOURCE = "This sentence contains a misspelld word.\nThis is the the simple result.\n"
+DICTIONARY = "misspelld\nqzorthal"
+
+
+def prepare_dictionary_batch_fixture(directory):
+    primary = directory / "dictionary-first.typ"
+    primary.write_text(PRIMARY_SOURCE, encoding="utf-8")
+    (directory / "dictionary-second.typ").write_text(SECONDARY_SOURCE, encoding="utf-8")
+    return primary
+
+
+class DictionaryBatchJourney:
+    def wait_dictionary_owner(self, viewport, description, predicate, timeout=15):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            document = self.snapshot(viewport)["document"]
+            if predicate(document):
+                return document
+            time.sleep(0.05)
+        raise AssertionError("timed out: " + description)
+
+    def dictionary_batch(self):
+        first = self.directory / "dictionary-first.typ"
+        second = self.directory / "dictionary-second.typ"
+        first_viewport = self.snapshot()["document"]["viewport"]
+        self.settings()
+        self.setting_section("Harper spelling", "Harper spelling and grammar")
+        if self.snapshot()["document"]["ltex"]["enabled"]:
+            self.click("settings.ltex.enabled")
+        if not self.snapshot()["document"]["harper_enabled"]:
+            self.click("settings.harper.enabled")
+        self.wait("the fixture uses only Harper spelling", lambda d:
+                  d["harper_enabled"] and not d["ltex"]["enabled"])
+        self.close_settings()
+        self.wait("Harper reports the first window's spelling word", lambda d:
+                  harper_fresh(d, PRIMARY_SOURCE, first, [[1, 12]]), timeout=20)
+
+        self.multiple_windows = True
+        self.key(31, "cmd+alt")
+        self.wait_native_button("Open", require_enabled=False)
+        self.key(5, "cmd+shift")
+        self.wait_native_path_entry()
+        self.key(0)
+        self.native("text", str(second))
+        self.key(36, "none")
+        self.wait_native_button("Open")
+        self.native("ax-press-title", "Open")
+        opened = self.wait("the second window reports both spelling and grammar", lambda d:
+                           d["viewport"] != first_viewport
+                           and harper_fresh(d, SECONDARY_SOURCE, second, [[1, 26], [2, 9]]),
+                           timeout=20)["document"]
+        self.native("raise", first.name + " — tiptoptyp")
+        self.wait("the first window opens global Settings", lambda d:
+                  d["viewport"] == first_viewport and d["focused"])
+        self.settings()
+        self.setting_section("Personal dictionary", "Personal dictionary")
+        rows = ("settings.dictionary.word.0", "settings.dictionary.word.1")
+        for target in rows:
+            self.wait_target(target)
+        targets = self.snapshot()["targets"]
+        if any(targets[target]["x"] <= targets["settings.harper.dictionary"]["x"] for target in rows):
+            raise AssertionError("The spelling checklist is not beside the dictionary field")
+        if targets["settings.dictionary.add"]["enabled"]:
+            raise AssertionError("Add is enabled without a selection")
+        if self.capture_review:
+            self.capture_viewport("settings")
+
+        for target in rows:
+            self.click(target)
+        unchanged = self.snapshot(first_viewport)["document"]
+        if unchanged["harper_dictionary_fingerprint"] != fingerprint(""):
+            raise AssertionError("Checking words changed the live dictionary before submitting")
+
+        self.click("settings.dictionary.add")
+        self.wait_dictionary_owner(first_viewport, "first window accepted the complete batch", lambda d:
+                                   d["harper_dictionary_fingerprint"] == fingerprint(DICTIONARY)
+                                   and harper_fresh(d, PRIMARY_SOURCE, first, []))
+        self.wait_dictionary_owner(opened["viewport"], "second window retained only its grammar problem",
+                                   lambda d: d["harper_dictionary_fingerprint"] == fingerprint(DICTIONARY)
+                                   and harper_fresh(d, SECONDARY_SOURCE, second, [[2, 9]]))
+        if first.read_text(encoding="utf-8") != PRIMARY_SOURCE or second.read_text(encoding="utf-8") != SECONDARY_SOURCE:
+            raise AssertionError("Adding to the dictionary edited source files")
+        self.record("dictionary.batch", windows=2, selected=2, remaining_spelling=0, remaining_grammar=1)
+        self.native("raise", next(window["AXTitle"] for window in self.native("windows")["windows"]
+                                  if "Settings" in window["AXTitle"]))
+        self.close_settings()

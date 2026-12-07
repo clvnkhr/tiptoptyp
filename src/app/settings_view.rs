@@ -3,6 +3,23 @@ use super::settings_controls::{fallback_notice, show_typst_override_editor};
 use super::*;
 
 impl EditorApp {
+    pub(crate) fn settings_collects_spelling_words(&self) -> bool {
+        self.settings_visible
+            && self.document_workflow.modal().is_none()
+            && self.rename_dialog.is_none()
+    }
+
+    pub(crate) fn update_settings_spelling_words(
+        &self,
+        sources: Vec<(DocumentKey, u64, u64)>,
+        collect: impl FnOnce() -> Arc<[String]>,
+    ) -> bool {
+        self.settings_window
+            .lock()
+            .unwrap()
+            .update_spelling_words(sources, collect)
+    }
+
     pub(super) fn consume_settings_actions(
         &mut self,
         context: &egui::Context,
@@ -49,9 +66,7 @@ impl EditorApp {
         // including modal dialogs. Hiding is safe; destroying its current CGL
         // view before eframe switches surfaces is not.
         let retain = self.retain_settings_viewport || !self.lifecycle.allows_document_work();
-        let visible = self.settings_visible
-            && self.document_workflow.modal().is_none()
-            && self.rename_dialog.is_none();
+        let visible = self.settings_collects_spelling_words();
         if !visible && !retain {
             self.settings_window.lock().unwrap().suspend();
             ChildViewHost::close(context, "tiptoptyp-settings");
@@ -138,6 +153,7 @@ impl EditorApp {
         let requested_backend = preview_status.requested_backend;
         let interactive_active = preview_status.native_ready;
         let resource_status = crate::resource_repair::status();
+        let spelling_words = self.settings_window.lock().unwrap().spelling_words.clone();
         let input = SettingsWindowInput {
             visible,
             retain_when_closed: retain,
@@ -151,6 +167,7 @@ impl EditorApp {
             tinymist_tool: self.tinymist_tool.clone(),
             tex_tools: self.tex_tools.clone(),
             status: SettingsStatus {
+                spelling_words,
                 backend_label,
                 preview_failure,
                 requested_backend,

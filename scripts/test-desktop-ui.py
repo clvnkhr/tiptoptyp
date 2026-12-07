@@ -60,6 +60,7 @@ from desktop_ui_inactive_preview_journeys import INACTIVE_PREVIEW_JOURNEYS
 from desktop_ui_markdown_journeys import MARKDOWN_JOURNEYS, MarkdownJourneys, prepare_markdown_fixture
 from desktop_ui_window_restore_journey import WindowRestoreJourney
 from desktop_ui_parked_panes_journey import ParkedPanesJourney, prepare_parked_panes_fixture
+from desktop_ui_dictionary_batch_journey import DictionaryBatchJourney, prepare_dictionary_batch_fixture
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -83,7 +84,7 @@ JOURNEY_NAMES = (
     "partial_preview", "partial_zoom_stress", "partial_cache_edges", "partial_dividers", "controls",
     "settings_search", "editor_preferences", *COMMENT_CONTROLS_JOURNEYS, "typing_particles", "effects_pacing", "background",
     "background_fades", "context_menu", *DIAGNOSTIC_FIX_JOURNEYS, *DIAGNOSTIC_FIX_SETUP_JOURNEYS,
-    *MARKDOWN_JOURNEYS, "window_restore", "parked_panes",
+    *MARKDOWN_JOURNEYS, "window_restore", "parked_panes", "dictionary_batch",
 )
 
 
@@ -235,7 +236,7 @@ def observe_failed_interaction(journey, result):
             result.setdefault("failure_observation_errors", {})[command] = str(error)
 
 
-class Journey(EditorJourneys, OverleafFileJourneys, OverleafSessionJourneys, GitSetupJourneys, GitHubJourneys, TexMagicJourneys, MarkdownJourneys, WindowRestoreJourney, ParkedPanesJourney):
+class Journey(EditorJourneys, OverleafFileJourneys, OverleafSessionJourneys, GitSetupJourneys, GitHubJourneys, TexMagicJourneys, MarkdownJourneys, WindowRestoreJourney, ParkedPanesJourney, DictionaryBatchJourney):
     terminal_theme = terminal_theme
 
     def __init__(self, process, driver, directory, evidence):
@@ -1282,6 +1283,8 @@ def main():
                 fixture = prepare_markdown_fixture(directory)
             elif args.journey == "parked_panes":
                 fixture = prepare_parked_panes_fixture(directory)
+            elif args.journey == "dictionary_batch":
+                fixture = prepare_dictionary_batch_fixture(directory)
             elif args.journey == "window_restore":
                 fixture = directory / "restore-notes.txt"
                 fixture.write_text("Window one, selected notes.\n")

@@ -30,6 +30,7 @@ use crate::{
 };
 use eframe::egui::{self, Align, Layout, Rect, RichText, Vec2};
 use std::path::Path;
+use std::sync::Arc;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SettingsMode {
@@ -57,6 +58,7 @@ pub(super) struct SettingsUiState {
     pub(super) scroll_target: Option<SettingsTarget>,
     pub(super) snippet_library: super::settings_snippets::LibraryState,
     harper_dictionary_draft: Option<(String, String)>,
+    dictionary_selection: super::dictionary::Selection,
     comment_controls_draft: Option<CommentControlsDraft>,
     pub(super) staged_ui_font_weight: Option<u16>,
     pub(super) staged_code_font_weight: Option<u16>,
@@ -237,6 +239,7 @@ pub(super) enum SettingsAction {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct SettingsStatus {
+    pub(super) spelling_words: Arc<[String]>,
     pub(super) backend_label: &'static str,
     pub(super) preview_failure: Option<String>,
     pub(super) requested_backend: PreviewPreference,
@@ -1397,9 +1400,6 @@ impl SettingsPanel<'_> {
                     SettingsTarget::HarperDictionary,
                     &mut settings_scroll_target,
                 );
-                let label =
-                    ui.label(RichText::new(SettingsTarget::HarperDictionary.label()).strong());
-                ui.label(RichText::new("One word per line. Used by LTeX+ and Harper.").weak());
                 let mut dictionary = self
                     .state
                     .harper_dictionary_draft
@@ -1407,33 +1407,15 @@ impl SettingsPanel<'_> {
                     .filter(|(base, _)| base == &edited.harper_dictionary)
                     .map(|(_, text)| text)
                     .unwrap_or_else(|| edited.harper_dictionary.clone());
-                let dictionary_response = egui::ScrollArea::vertical()
-                    .id_salt("harper-personal-dictionary-scroll")
-                    .max_height(140.0)
-                    .show(ui, |ui| {
-                        ui.add(
-                            egui::TextEdit::multiline(&mut dictionary)
-                                .id_salt("harper-personal-dictionary")
-                                .font(egui::TextStyle::Monospace)
-                                .desired_width(f32::INFINITY)
-                                .desired_rows(6)
-                                .char_limit(65_536)
-                                .hint_text("One word per line"),
-                        )
-                        .labelled_by(label.id)
-                    })
-                    .inner;
-                #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
-                crate::desktop_test::observe("settings.harper.dictionary", &dictionary_response);
-                #[cfg(not(all(feature = "desktop-ui-tests", target_os = "macos")))]
-                let _ = dictionary_response;
-                match crate::writing::validate_dictionary(&dictionary) {
-                    Ok(()) => edited.harper_dictionary = dictionary,
-                    Err(error) => {
-                        ui.colored_label(ui.visuals().error_fg_color, error);
-                        self.state.harper_dictionary_draft =
-                            Some((edited.harper_dictionary.clone(), dictionary));
-                    }
+                if self.state.dictionary_selection.show(
+                    ui,
+                    &mut dictionary,
+                    &self.status.spelling_words,
+                ) {
+                    edited.harper_dictionary = dictionary;
+                } else {
+                    self.state.harper_dictionary_draft =
+                        Some((edited.harper_dictionary.clone(), dictionary));
                 }
                 settings_target_anchor(
                     ui,
@@ -4593,6 +4575,7 @@ mod tests {
                                 editing: ServiceState::Ready("ready".into()),
                                 lsp: ServiceState::Failed("failure".into()),
                                 interactive_preview: ServiceState::Failed("failure".into()),
+                            spelling_words: Arc::from([]),
                                 pdf_generation: ServiceState::Ready("ready".into()),
                                 pdf_rendering: ServiceState::Failed(
                                     "PDF page decoding failed".into(),

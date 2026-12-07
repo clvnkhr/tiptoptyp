@@ -1257,6 +1257,7 @@ mod tests {
                 fallback_reason: None,
             },
             status: SettingsStatus {
+                spelling_words: Arc::from([]),
                 resource_repair_component: None,
                 resource_repair_busy: false,
                 resource_repair_status: None,
@@ -1471,6 +1472,8 @@ mod tests {
 pub(super) struct SettingsWindow {
     pub(super) ui: SettingsUiState,
     input: Option<SettingsWindowInput>,
+    spelling_sources: Vec<(DocumentKey, u64, u64)>,
+    pub(super) spelling_words: Arc<[String]>,
     fonts: FontCatalog,
     // Coalesce rapid slider changes, but retain the first base for a three-way
     // merge. A sibling window or document history may change before delivery.
@@ -1527,7 +1530,30 @@ impl SettingsWindow {
         changed
     }
 
+    pub(super) fn update_spelling_words(
+        &mut self,
+        sources: Vec<(DocumentKey, u64, u64)>,
+        collect: impl FnOnce() -> Arc<[String]>,
+    ) -> bool {
+        if self.spelling_sources == sources {
+            return false;
+        }
+        self.spelling_sources = sources;
+        let words = collect();
+        if self.spelling_words == words {
+            return false;
+        }
+        self.spelling_words = words;
+        true
+    }
+
+    fn clear_spelling_words(&mut self) {
+        self.spelling_sources.clear();
+        self.spelling_words = Arc::from([]);
+    }
+
     pub(super) fn suspend(&mut self) {
+        self.clear_spelling_words();
         self.input = None;
         self.focused = false;
         self.text_input_focused = false;
@@ -1601,6 +1627,8 @@ impl SettingsWindow {
             };
             input.visible = false;
             input.retain_when_closed = true;
+            input.status.spelling_words = Arc::from([]);
+            state.clear_spelling_words();
         }
         ChildViewHost::hide(context, "tiptoptyp-settings");
         Self::show_registered(shared, context, captures);

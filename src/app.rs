@@ -34,6 +34,7 @@ pub(crate) mod code_editor;
 mod command_palette;
 mod completion_popup;
 mod diagnostic_corrections;
+mod dictionary;
 mod navigation;
 mod palette_actions;
 mod palette_workspace;

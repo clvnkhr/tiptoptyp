@@ -197,8 +197,10 @@ Typst language disables English checking in Auto. `lang: "uk"` means Ukrainian,
 not UK English. Computed values, imports and locally scoped language changes are
 not evaluated by this offline detector.
 
-**Personal dictionary** accepts one word per line for LTeX+ and Harper. Use **Add word**
-beside a spelling problem to add it directly.
+**Personal dictionary** accepts one word per line for LTeX+ and Harper. Select
+reported spelling words from open editor windows beside the dictionary and click
+**Add selected to dictionary** to apply the whole batch. Use **Add word** beside
+a spelling problem to add it directly.
 
 LTeX+ defaults disable source-whitespace, sentence/paragraph-length, repeated-opening,
 plain-English rewriting, redundancy-style and dash-style advice. Its JSON explicitly

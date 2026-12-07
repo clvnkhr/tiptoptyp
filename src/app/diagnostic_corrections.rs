@@ -287,35 +287,15 @@ impl EditorApp {
         let correction = diagnostic.correction.as_ref().unwrap();
         let bytes =
             correction.checked_byte_range(self.document().source(), self.document().key())?;
-        let part_of_word = |character: char| character.is_alphanumeric() || character == '_';
-        if self.document().source()[..bytes.start]
-            .chars()
-            .next_back()
-            .is_some_and(part_of_word)
-            || self.document().source()[bytes.end..]
-                .chars()
-                .next()
-                .is_some_and(part_of_word)
-        {
+        if !super::dictionary::is_standalone_word(self.document().source(), bytes) {
             return Err(
                 "This suggestion is part of a larger word; request fresh suggestions.".into(),
             );
         }
         let mut settings = self.settings_snapshot();
-        crate::writing::validate_dictionary(&settings.harper_dictionary)?;
-        if settings
-            .harper_dictionary
-            .lines()
-            .any(|entry| entry.trim() == word)
-        {
-            return Ok(());
+        if super::dictionary::append_words(&mut settings.harper_dictionary, [word])? {
+            self.queue_settings(settings, context);
         }
-        if !settings.harper_dictionary.is_empty() && !settings.harper_dictionary.ends_with('\n') {
-            settings.harper_dictionary.push('\n');
-        }
-        settings.harper_dictionary.push_str(word);
-        crate::writing::validate_dictionary(&settings.harper_dictionary)?;
-        self.queue_settings(settings, context);
         Ok(())
     }
 

@@ -103,9 +103,18 @@ impl DocumentHost {
 
 impl DocumentState {
     fn paint_editor(&mut self, ui: &mut egui::Ui, frame: Option<&eframe::Frame>) {
+        let spelling = self.editor.spelling_revision();
         let started = self.frame_monitor.begin_frame(ui.ctx());
         self.editor.ui_in_window(ui, frame);
         self.frame_monitor.end_frame(started);
+        if spelling != self.editor.spelling_revision()
+            && ui.ctx().data(|data| {
+                data.get_temp::<bool>(super::settings_spelling_watch())
+                    .unwrap_or(false)
+            })
+        {
+            ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+        }
         if let Some(notice) = self.frame_monitor.take_redraw_notice() {
             self.editor.show_window_notice(notice);
         }
