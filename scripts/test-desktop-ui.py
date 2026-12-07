@@ -1359,6 +1359,16 @@ def main():
                 environment = ltex_environment(environment, directory, args.ltex_executable)
             if args.journey in CITATION_JOURNEYS:
                 environment["TIPTOPTYP_UI_TEST_CITATION_METADATA"] = str(directory / "citation-metadata.bib")
+                launcher = directory / "citation-launcher"
+                launcher.mkdir()
+                open_command = launcher / "open"
+                open_command.write_text(
+                    "#!/bin/sh\nprintf '%s\\n' \"$1\" > \"$TIPTOPTYP_UI_TEST_CITATION_OPENED\"\n",
+                    encoding="utf-8",
+                )
+                open_command.chmod(0o700)
+                environment["TIPTOPTYP_UI_TEST_CITATION_OPENED"] = str(directory / "citation-opened-url")
+                environment["PATH"] = os.pathsep.join((str(launcher), environment.get("PATH", os.defpath)))
             if args.journey == "effects_pacing":
                 environment["TIPTOPTYP_UI_TEST_FX_TIMING"] = "1"
             if args.trace_preview:

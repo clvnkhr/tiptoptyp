@@ -142,6 +142,7 @@ impl<T> Drop for Task<T> {
 enum Action {
     Submit,
     SelectPaper(usize),
+    OpenPaper(usize),
     Import,
     Copy,
     Back,
@@ -322,6 +323,14 @@ impl Dialog {
                 Some(papers.clone()),
             );
         }
+    }
+
+    fn paper_url(&self, index: usize) -> Option<String> {
+        let Phase::Results(papers) = &self.phase else {
+            return None;
+        };
+        let hit = papers.get(index)?;
+        Some(citation_import::record_link(&hit.identifier).1)
     }
 
     fn read_citation_file(&mut self, context: &egui::Context, dirty: Vec<PathBuf>, path: PathBuf) {
@@ -1003,6 +1012,15 @@ impl EditorApp {
                     .unwrap()
                     .select_paper(index, context, dirty);
             }
+            Some(Action::OpenPaper(index)) => {
+                if let Some(url) = self
+                    .citation
+                    .as_ref()
+                    .and_then(|dialog| dialog.paper_url(index))
+                {
+                    self.open_external_link(&url);
+                }
+            }
             Some(Action::Import) => {
                 let destination = PathBuf::from(self.citation.as_ref().unwrap().destination.trim());
                 if self.is_overleaf_path(&canonical_or_absolute(&destination)) {
@@ -1187,8 +1205,13 @@ fn show_papers(ui: &mut egui::Ui, papers: &[SearchHit]) -> Option<Action> {
             if !details.is_empty() {
                 ui.label(details);
             }
-            let (label, url) = citation_import::record_link(&hit.identifier);
-            ui.hyperlink_to(label, url);
+            let (label, _) = citation_import::record_link(&hit.identifier);
+            let link = ui.link(label);
+            #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+            observe(&format!("paper_link.{index}"), &link);
+            if link.clicked() {
+                action = Some(Action::OpenPaper(index));
+            }
         });
     }
     action
@@ -1528,6 +1551,48 @@ mod tests {
             added,
         };
     }
+    #[test]
+    fn paper_link_opens_the_selected_record_without_starting_a_lookup() {
+        let dialog = Dialog {
+            phase: Phase::Results(Arc::from([
+                SearchHit {
+                    identifier: Identifier::ZbMath("6383667".into()),
+                    title: "A zbMATH result".into(),
+                    authors: String::new(),
+                    year: None,
+                    venue: None,
+                },
+                SearchHit {
+                    identifier: Identifier::Doi("10.5555/published-result".into()),
+                    title: "A published result".into(),
+                    authors: String::new(),
+                    year: None,
+                    venue: None,
+                },
+            ])),
+            ..fixture()
+        };
+        let mut harness = harness(dialog);
+        harness.run();
+        harness.get_by_label("Open zbMATH").click();
+        harness.step();
+        assert_eq!(harness.state().1, Some(Action::OpenPaper(0)));
+        assert_eq!(
+            harness.state().0.paper_url(0).as_deref(),
+            Some("https://zbmath.org/6383667")
+        );
+        harness.get_by_label("Open DOI").focus();
+        harness.step();
+        harness.key_press(egui::Key::Enter);
+        harness.step();
+        assert_eq!(harness.state().1, Some(Action::OpenPaper(1)));
+        assert_eq!(
+            harness.state().0.paper_url(1).as_deref(),
+            Some("https://doi.org/10.5555/published-result")
+        );
+        assert!(harness.state().0.paper_url(2).is_none());
+    }
+
     #[test]
     fn activity_keeps_pending_picker_and_explicit_import_errors_visible() {
         use crate::activity::Activity;

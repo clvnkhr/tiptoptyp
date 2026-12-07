@@ -172,6 +172,12 @@ class CitationJourneys:
         self.click('citation.lookup')
         self.wait('Paper search shows two ranked results with Publisher selected', lambda d:
                   citation_results(d, CITATION_SEARCH, 'Publisher', 2) and unchanged(d), timeout=15)
+        self.click('citation.paper_link.1')
+        launch_receipt = self.directory / 'citation-opened-url'
+        self.wait('The DOI link starts the browser launcher and preserves search results', lambda d:
+                  launch_receipt.is_file()
+                  and launch_receipt.read_text(encoding='utf-8').strip() == f'https://doi.org/{CITATION_DOI}'
+                  and citation_results(d, CITATION_SEARCH, 'Publisher', 2) and unchanged(d))
         self.click('citation.paper.1')
         self.wait('The second paper opens its exact Publisher review', lambda d:
                   citation_review(d) and citation_state(d)['provider'] == 'Publisher BibTeX'
