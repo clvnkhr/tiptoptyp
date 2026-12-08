@@ -1,11 +1,16 @@
 //! Pinned, self-contained LTeX+ server and Java runtime package contract.
 #![allow(dead_code)] // Runtime and packaging use different parts of this contract.
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::{
+    collections::BTreeSet,
+    path::{Component, Path, PathBuf},
+};
 
 pub const FORMAT: u32 = 1;
 pub const VERSION: &str = "18.7.0";
-pub const JDK_DIRECTORY: &str = "jdk-21.0.10+7";
+pub const JDK_DIRECTORY: &str = "jdk-25.0.5.1+2";
+pub const JAVA_VERSION: &str = "25.0.5.1";
+pub const JAVA_RUNTIME_VERSION: &str = "25.0.5.1+2-LTS";
 pub const MANIFEST_NAME: &str = "manifest.json";
 pub const SHARED_NAME: &str = "shared.tar";
 pub const LAUNCHER: &str = "bin/ltex-ls-plus";
@@ -17,34 +22,141 @@ pub const SOURCE_URL: &str = "https://github.com/ltex-plus/ltex-ls-plus/tree/18.
 
 #[derive(Clone, Copy, Debug)]
 pub struct Upstream {
-    pub target: &'static str,
+    repository: &'static str,
+    tag: &'static str,
     pub archive: &'static str,
     pub bytes: u64,
     pub sha256: &'static str,
+    /// The last update to the pinned asset, as reported by the release API.
+    pub published_at: &'static str,
 }
 impl Upstream {
     pub fn url(self) -> String {
         format!(
-            "https://github.com/ltex-plus/ltex-ls-plus/releases/download/{VERSION}/{}",
-            self.archive
+            "https://github.com/{}/releases/download/{}/{}",
+            self.repository, self.tag, self.archive
         )
     }
 }
-pub fn upstream(target: &str) -> Option<Upstream> {
-    match target {
-        "aarch64-apple-darwin" => Some(Upstream {
-            target: "aarch64-apple-darwin",
-            archive: "ltex-ls-plus-18.7.0-mac-aarch64.tar.gz",
-            bytes: 315_181_906,
-            sha256: "2255eadb7be3b58b93d17efcd6fb10809e40e2b28289fdb1af966a874dac13e4",
-        }),
-        "x86_64-apple-darwin" => Some(Upstream {
-            target: "x86_64-apple-darwin",
-            archive: "ltex-ls-plus-18.7.0-mac-x64.tar.gz",
-            bytes: 316_381_124,
-            sha256: "90cf632a89604172b8170701bd04745dc73de4ac48d2eb4ced879bed532eaa4f",
-        }),
-        _ => None,
+
+pub const SERVER_UPSTREAM: Upstream = Upstream {
+    repository: "ltex-plus/ltex-ls-plus",
+    tag: VERSION,
+    archive: "ltex-ls-plus-18.7.0.tar.gz",
+    bytes: 264_937_304,
+    sha256: "cf5e5aee2952570e3740c07860ef2a43c992e8693142469985d32b21887ac658",
+    published_at: "2026-06-13T15:52:41Z",
+};
+pub const JAVA_SOURCE_URL: &str = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk-sources_25.0.5.1_2.tar.gz";
+pub const JAVA_SOURCE_SHA256: &str =
+    "3fb4af3a690f6c0f47462f3f813a8f09dc4a237f0c6ab462a764f15bc15313a7";
+
+pub fn java_upstream(target: &str) -> Option<Upstream> {
+    let (archive, bytes, sha256, published_at) = match target {
+        "aarch64-apple-darwin" => (
+            "OpenJDK25U-jre_aarch64_mac_hotspot_25.0.5.1_2.tar.gz",
+            56_303_568,
+            "70adbb3ce5cf924c8b60dd84272fdd5fba6d021014aa0c1f5cf66a198bd270c5",
+            "2026-11-18T19:34:31Z",
+        ),
+        "x86_64-apple-darwin" => (
+            "OpenJDK25U-jre_x64_mac_hotspot_25.0.5.1_2.tar.gz",
+            42_215_950,
+            "fac7e81bba96b45cfc3381dbc8bbca6ffd129e3e30aed70493245b61dde7d639",
+            "2026-11-20T11:49:30Z",
+        ),
+        _ => return None,
+    };
+    Some(Upstream {
+        repository: "adoptium/temurin25-binaries",
+        tag: "jdk-25.0.5.1%2B2",
+        archive,
+        bytes,
+        sha256,
+        published_at,
+    })
+}
+
+pub fn java_release_matches(release: &str) -> bool {
+    [
+        ("IMPLEMENTOR", "Eclipse Adoptium"),
+        ("JAVA_VERSION", JAVA_VERSION),
+        ("JAVA_RUNTIME_VERSION", JAVA_RUNTIME_VERSION),
+    ]
+    .into_iter()
+    .all(|(key, expected)| {
+        let mut values = release
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .filter_map(|(name, value)| (name == key).then_some(value));
+        values
+            .next()
+            .and_then(|value| value.strip_prefix('"')?.strip_suffix('"'))
+            == Some(expected)
+            && values.next().is_none()
+    })
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum UpstreamKind {
+    Server,
+    Java,
+}
+
+pub fn is_server_member(path: &Path) -> bool {
+    matches!(
+        path.iter().next().and_then(|part| part.to_str()),
+        Some("bin" | "lib" | "LICENSE.md" | "ACKNOWLEDGMENTS.md" | "README.md" | "changelog.xml")
+    )
+}
+
+pub fn upstream_member(path: &Path, kind: UpstreamKind) -> Result<Option<PathBuf>, String> {
+    let mut relative = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::Normal(part) => relative.push(part),
+            _ => return Err("LTeX+ archive contains an unsafe path.".into()),
+        }
+    }
+    if relative.as_os_str().is_empty() {
+        return Ok(None);
+    }
+    match kind {
+        UpstreamKind::Server => {
+            let server = relative
+                .strip_prefix(format!("ltex-ls-plus-{VERSION}"))
+                .map_err(|_| "LTeX+ archive has an unexpected root.")?;
+            if server.as_os_str().is_empty() {
+                return Ok(None);
+            }
+            if !is_server_member(server) {
+                return Err("LTeX+ archive contains an unexpected file.".into());
+            }
+            Ok(Some(server.to_owned()))
+        }
+        UpstreamKind::Java => {
+            let bundle = relative
+                .strip_prefix(format!("{JDK_DIRECTORY}-jre"))
+                .map_err(|_| "Java archive has an unexpected root.")?;
+            if let Ok(home) = bundle.strip_prefix("Contents/Home") {
+                return Ok(Some(Path::new(JDK_DIRECTORY).join(home)));
+            }
+            // The embedded launcher uses JAVA_HOME directly. Bundle resources
+            // outside that directory describe the distributable macOS wrapper.
+            match bundle.to_str() {
+                Some(
+                    ""
+                    | "Contents"
+                    | "Contents/Info.plist"
+                    | "Contents/_CodeSignature"
+                    | "Contents/_CodeSignature/CodeResources"
+                    | "Contents/MacOS"
+                    | "Contents/MacOS/libjli.dylib",
+                ) => Ok(None),
+                _ => Err("Java archive contains an unexpected bundle member.".into()),
+            }
+        }
     }
 }
 
@@ -158,6 +270,62 @@ mod tests {
         }
     }
     #[test]
+    fn downloaded_archives_keep_server_and_java_roots_separate() {
+        let server = format!("ltex-ls-plus-{VERSION}");
+        let java = format!("{JDK_DIRECTORY}-jre/Contents");
+        assert_eq!(
+            upstream_member(
+                Path::new(&format!("{server}/{LAUNCHER}")),
+                UpstreamKind::Server
+            )
+            .unwrap(),
+            Some(PathBuf::from(LAUNCHER))
+        );
+        assert_eq!(
+            upstream_member(
+                Path::new(&format!("{java}/Home/legal/java.base/LICENSE")),
+                UpstreamKind::Java
+            )
+            .unwrap(),
+            Some(Path::new(JDK_DIRECTORY).join("legal/java.base/LICENSE"))
+        );
+        assert_eq!(
+            upstream_member(Path::new(&format!("{java}/Info.plist")), UpstreamKind::Java).unwrap(),
+            None
+        );
+        for member in [
+            format!("{server}/{LAUNCHER}"),
+            format!("{java}/Home/../outside"),
+        ] {
+            assert!(upstream_member(Path::new(&member), UpstreamKind::Java).is_err());
+        }
+        assert!(
+            upstream_member(
+                Path::new(&format!("{java}/Home/bin/java")),
+                UpstreamKind::Server
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn java_identity_requires_the_expected_vendor_and_exact_build() {
+        let release = format!(
+            "JAVA_VERSION=\"{JAVA_VERSION}\"\nJAVA_RUNTIME_VERSION=\"{JAVA_RUNTIME_VERSION}\"\nIMPLEMENTOR=\"Eclipse Adoptium\"\n"
+        );
+        assert!(java_release_matches(&release));
+        assert!(!java_release_matches(
+            &release.replace(JAVA_RUNTIME_VERSION, JAVA_VERSION)
+        ));
+        assert!(!java_release_matches(
+            &release.replace("Eclipse Adoptium", "Other Vendor")
+        ));
+        assert!(!java_release_matches(&format!(
+            "{release}JAVA_VERSION=\"21\"\n"
+        )));
+    }
+
+    #[test]
     fn package_selects_shared_files_and_only_the_matching_java_runtime() {
         let package = manifest();
         package.validate().unwrap();
@@ -168,10 +336,10 @@ mod tests {
             assert_eq!(files[0].archive_name(), "shared.tar.zst");
             assert_eq!(files[1].archive_name(), format!("{target}.tar.zst"));
             assert!(
-                upstream(target)
+                java_upstream(target)
                     .unwrap()
                     .url()
-                    .ends_with(upstream(target).unwrap().archive)
+                    .ends_with(java_upstream(target).unwrap().archive)
             );
         }
         let mut single = package.clone();

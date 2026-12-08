@@ -297,7 +297,7 @@ cargo xtask verify-package --target universal-apple-darwin
 | Badness | 0.29.0 |
 | tex-fmt | 0.5.7 |
 | LTeX+ | 18.7.0 |
-| Java for LTeX+ | Temurin 21.0.10+7 |
+| Java for LTeX+ | Temurin 25.0.5.1+2 LTS |
 | PDFium | Platform-specific, hash-pinned builds |
 | Liquid model + native runtime | Optional download, excluded from the app bundle |
 

@@ -274,7 +274,7 @@ pub(super) const REFERENCES: [Reference; Id::ALL.len()] = [
     Reference {
         id: Id::Ltex,
         title: "LTeX+",
-        reviewed_version: "18.7.0 / jdk-21.0.10+7",
+        reviewed_version: "18.7.0 / jdk-25.0.5.1+2",
         summary: "Optional live spelling and grammar for TeX and Typst. The bundled server and Java start on a worker after enabling LTeX+.",
         examples: &[
             example!(

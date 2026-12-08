@@ -368,6 +368,7 @@ pub(crate) fn validate_bundled() -> Result<(), String> {
         .map_err(|_| "Bundled LTeX+ returned an invalid version response")?;
     if !output.status.success()
         || reported["ltex-ls"].as_str() != Some(crate::ltex_resources::manifest::VERSION)
+        || reported["java"].as_str() != Some(crate::ltex_resources::manifest::JAVA_VERSION)
     {
         return Err("Bundled LTeX+ or its Java runtime failed its version check".into());
     }

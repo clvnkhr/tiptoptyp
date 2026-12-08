@@ -190,7 +190,7 @@ class LtexJourneys:
             self.wait_target('settings.ltex.cancel_redownload')
             assert_ltex_repair_busy(self.snapshot())
             self.wait('Pinned LTeX+ distribution downloads and verifies',
-                      ltex_repair_completed, timeout=180)
+                      ltex_repair_completed, timeout=300)
             self.click('settings.json.mode')
             after = self.wait('Resource repair leaves complete live settings valid', lambda d:
                               d['settings_json']['visible'] and d['settings_json']['valid'])['document']

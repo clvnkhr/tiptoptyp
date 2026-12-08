@@ -24,6 +24,7 @@ pub(crate) mod manifest;
 const MAX_FILES: usize = 4096;
 const MAX_STATE_BYTES: u64 = 1024 * 1024;
 const MAX_FILE_BYTES: u64 = 512 * 1024 * 1024;
+const MAX_JAVA_RELEASE_BYTES: u64 = 64 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Prepared {
@@ -48,8 +49,8 @@ pub(crate) fn prepare_with_cancel(cancel: &AtomicBool) -> Result<Prepared, Strin
     prepare_at(&packaged_directory()?, &cache_directory()?, cancel, false)
 }
 
-/// Fetch only the running architecture's pinned official distribution. Never
-/// deletes the previous generation, even when a server is currently using it.
+/// Fetch the pinned LTeX+ server and Java runtime for this Mac. Existing
+/// servers keep using their generation.
 pub(crate) fn redownload(cancel: &AtomicBool) -> Result<Prepared, String> {
     let source = packaged_directory()?;
     let (catalog, catalog_hash) = read_catalog(&source)?;
@@ -57,36 +58,50 @@ pub(crate) fn redownload(cancel: &AtomicBool) -> Result<Prepared, String> {
     if !catalog.has_target(target) {
         return Err("The packaged LTeX+ does not support this Mac architecture.".into());
     }
-    let upstream = manifest::upstream(target)
+    let java_upstream = manifest::java_upstream(target)
         .ok_or("Bundled LTeX+ currently supports Intel and Apple Silicon Macs.")?;
     let root = cache_directory()?;
     let _lock = wait_for_setup(&root, cancel)?;
-    check_cancel(cancel)?;
-    let mut archive = tempfile::NamedTempFile::new_in(&root).map_err(error)?;
-    download(&upstream, cancel, &mut archive)?;
-    archive.as_file_mut().rewind().map_err(error)?;
-    activate_verified_download(archive.as_file_mut(), &root, &catalog_hash, target, cancel)
+    let mut server = download(&manifest::SERVER_UPSTREAM, &root, cancel)?;
+    let mut java = download(&java_upstream, &root, cancel)?;
+    activate_verified_downloads(
+        server.as_file_mut(),
+        java.as_file_mut(),
+        &root,
+        &catalog_hash,
+        target,
+        cancel,
+    )
 }
 
-fn activate_verified_download(
-    archive: impl Read,
+fn activate_verified_downloads(
+    server: impl Read,
+    java: impl Read,
     root: &Path,
     catalog: &str,
     target: &str,
     cancel: &AtomicBool,
 ) -> Result<Prepared, String> {
     check_cancel(cancel)?;
-    // Download verification has already established the pinned version. An
-    // unchanged healthy cache contains that same version, so another identical
-    // expanded generation would only consume disk space. Damaged files still
-    // receive a fresh generation while existing sessions retain the old one.
+    // Both downloads have passed verification. Reuse the matching cache when
+    // it is healthy, or publish a fresh generation for new sessions.
     if let Some(prepared) = cached(root, catalog, target) {
         check_cancel(cancel)?;
         return Ok(prepared);
     }
     let stage = new_generation(root)?;
-    let reader = flate2::read::GzDecoder::new(archive);
-    extract(reader, stage.path(), ArchiveKind::Official, cancel)?;
+    extract(
+        flate2::read::GzDecoder::new(server),
+        stage.path(),
+        ArchiveKind::Upstream(manifest::UpstreamKind::Server),
+        cancel,
+    )?;
+    extract(
+        flate2::read::GzDecoder::new(java),
+        stage.path(),
+        ArchiveKind::Upstream(manifest::UpstreamKind::Java),
+        cancel,
+    )?;
     publish(stage, root, catalog, target, cancel)
 }
 
@@ -121,6 +136,7 @@ fn cache_directory() -> Result<PathBuf, String> {
         "ltex",
         manifest::VERSION,
         crate::toolchain::target_triple(),
+        manifest::JDK_DIRECTORY,
     ] {
         root.push(component);
         private_directory(&root)?;
@@ -262,9 +278,11 @@ fn verify_file(path: &Path, bytes: u64, hash: &str, cancel: &AtomicBool) -> Resu
 }
 fn download(
     upstream: &manifest::Upstream,
+    root: &Path,
     cancel: &AtomicBool,
-    output: &mut impl Write,
-) -> Result<(), String> {
+) -> Result<tempfile::NamedTempFile, String> {
+    check_cancel(cancel)?;
+    let mut archive = tempfile::NamedTempFile::new_in(root).map_err(error)?;
     // The platform downloader permits slow complete transfers while the owning
     // worker can cancel even during a blocked network read. Disable curlrc so a
     // user's shell configuration cannot change this pinned operation's options.
@@ -296,8 +314,11 @@ fn download(
         upstream.bytes,
         upstream.sha256,
         cancel,
-        output,
+        &mut archive,
     )
+    .map_err(|failure| format!("{failure} ({})", upstream.archive))?;
+    archive.as_file_mut().rewind().map_err(error)?;
+    Ok(archive)
 }
 fn download_command(
     command: &mut Command,
@@ -474,7 +495,7 @@ fn new_generation(root: &Path) -> Result<tempfile::TempDir, String> {
 enum ArchiveKind {
     Shared,
     Native,
-    Official,
+    Upstream(manifest::UpstreamKind),
 }
 fn relative(path: &Path) -> Result<PathBuf, String> {
     let mut result = PathBuf::new();
@@ -490,34 +511,24 @@ fn relative(path: &Path) -> Result<PathBuf, String> {
     }
     Ok(result)
 }
-fn member(path: &Path, kind: ArchiveKind) -> Result<PathBuf, String> {
-    let path = relative(path)?;
-    let path = if matches!(kind, ArchiveKind::Official) {
-        if path.as_os_str().is_empty() {
-            return Ok(path);
+fn member(path: &Path, kind: ArchiveKind) -> Result<Option<PathBuf>, String> {
+    let (path, java) = match kind {
+        ArchiveKind::Shared => (Some(relative(path)?), false),
+        ArchiveKind::Native => (Some(relative(path)?), true),
+        ArchiveKind::Upstream(kind) => (
+            manifest::upstream_member(path, kind)?,
+            matches!(kind, manifest::UpstreamKind::Java),
+        ),
+    };
+    if let Some(member) = path.as_deref().filter(|path| !path.as_os_str().is_empty()) {
+        let allowed = if java {
+            member.starts_with(manifest::JDK_DIRECTORY)
+        } else {
+            manifest::is_server_member(member)
+        };
+        if !allowed {
+            return Err("LTeX+ archive contains an unexpected file.".into());
         }
-        path.strip_prefix(format!("ltex-ls-plus-{}", manifest::VERSION))
-            .map_err(|_| "LTeX+ archive has an unexpected root.".to_owned())?
-            .to_owned()
-    } else {
-        path
-    };
-    if path.as_os_str().is_empty() {
-        return Ok(path);
-    }
-    let top = path.components().next().unwrap().as_os_str();
-    let native = top == manifest::JDK_DIRECTORY;
-    let shared = matches!(
-        top.to_str(),
-        Some("bin" | "lib" | "LICENSE.md" | "ACKNOWLEDGMENTS.md" | "README.md" | "changelog.xml")
-    );
-    let allowed = match kind {
-        ArchiveKind::Shared => shared,
-        ArchiveKind::Native => native,
-        ArchiveKind::Official => native || shared,
-    };
-    if !allowed {
-        return Err("LTeX+ archive contains an unexpected file.".into());
     }
     Ok(path)
 }
@@ -571,7 +582,9 @@ fn extract(
             return Err("LTeX+ archive contains too many files.".into());
         }
         let mut entry = entry.map_err(error)?;
-        let path = member(&entry.path().map_err(error)?, kind)?;
+        let Some(path) = member(&entry.path().map_err(error)?, kind)? else {
+            continue;
+        };
         if path.as_os_str().is_empty() {
             if !entry.header().entry_type().is_dir() {
                 return Err("LTeX+ archive root is invalid.".into());
@@ -743,6 +756,16 @@ fn inventory(root: &Path, directory: &Path, result: &mut Vec<Stamp>) -> Result<(
     Ok(())
 }
 fn valid_program(prepared: &Prepared) -> bool {
+    let Ok(release) = read_regular(&prepared.java_home.join("release"), MAX_JAVA_RELEASE_BYTES)
+    else {
+        return false;
+    };
+    let Ok(release) = std::str::from_utf8(&release) else {
+        return false;
+    };
+    if !manifest::java_release_matches(release) {
+        return false;
+    }
     [
         prepared.program.clone(),
         prepared.java_home.join("bin/java"),
@@ -886,8 +909,17 @@ mod tests {
         }
     }
     #[cfg(target_os = "macos")]
+    fn java_release() -> String {
+        format!(
+            "IMPLEMENTOR=\"Eclipse Adoptium\"\nJAVA_VERSION=\"{}\"\nJAVA_RUNTIME_VERSION=\"{}\"\n",
+            manifest::JAVA_VERSION,
+            manifest::JAVA_RUNTIME_VERSION
+        )
+    }
+    #[cfg(target_os = "macos")]
     fn fixture(source: &Path) -> manifest::Manifest {
         fs::create_dir(source).unwrap();
+        let java_release = java_release();
         let shared = tar(
             &[
                 (manifest::LAUNCHER, b"#!/bin/sh\n", 0o755),
@@ -897,6 +929,11 @@ mod tests {
         );
         let native = tar(
             &[
+                (
+                    &format!("{}/release", manifest::JDK_DIRECTORY),
+                    java_release.as_bytes(),
+                    0o644,
+                ),
                 (
                     &format!("{}/bin/java", manifest::JDK_DIRECTORY),
                     b"java fixture",
@@ -1047,21 +1084,27 @@ mod tests {
         let target = crate::toolchain::target_triple();
         let active = fs::read(cache.join("active.json")).unwrap();
         assert_eq!(
-            activate_verified_download(NeverRead, &cache, &catalog, target, &cancel).unwrap(),
+            activate_verified_downloads(NeverRead, NeverRead, &cache, &catalog, target, &cancel)
+                .unwrap(),
             first
         );
         assert_eq!(generations(&cache), 1);
         assert_eq!(fs::read(cache.join("active.json")).unwrap(), active);
         cancel.store(true, Ordering::Release);
         assert!(
-            activate_verified_download(NeverRead, &cache, &catalog, target, &cancel)
+            activate_verified_downloads(NeverRead, NeverRead, &cache, &catalog, target, &cancel)
                 .unwrap_err()
                 .contains("cancelled")
         );
         cancel.store(false, Ordering::Release);
         fs::write(first.java_home.join("bin/java"), b"damaged Java").unwrap();
+        fn gzip(archive: &[u8]) -> Vec<u8> {
+            let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+            gzip.write_all(archive).unwrap();
+            gzip.finish().unwrap()
+        }
         let prefix = format!("ltex-ls-plus-{}", manifest::VERSION);
-        let archive = tar(
+        let server = gzip(&tar(
             &[
                 (
                     &format!("{prefix}/{}", manifest::LAUNCHER),
@@ -1073,27 +1116,52 @@ mod tests {
                     b"server fixture",
                     0o644,
                 ),
-                (
-                    &format!("{prefix}/{}/bin/java", manifest::JDK_DIRECTORY),
-                    b"java fixture",
-                    0o755,
-                ),
-                (
-                    &format!(
-                        "{prefix}/{}/lib/server/libjvm.dylib",
-                        manifest::JDK_DIRECTORY
-                    ),
-                    b"jvm fixture",
-                    0o644,
-                ),
             ],
             &[],
+        ));
+        let java_bundle = format!("{}-jre/Contents", manifest::JDK_DIRECTORY);
+        let java_archive = |release: &str| {
+            gzip(&tar(
+                &[
+                    (&format!("{java_bundle}/Info.plist"), b"wrapper", 0o644),
+                    (
+                        &format!("{java_bundle}/Home/release"),
+                        release.as_bytes(),
+                        0o644,
+                    ),
+                    (
+                        &format!("{java_bundle}/Home/bin/java"),
+                        b"java fixture",
+                        0o755,
+                    ),
+                    (
+                        &format!("{java_bundle}/Home/lib/server/libjvm.dylib"),
+                        b"jvm fixture",
+                        0o644,
+                    ),
+                ],
+                &[],
+            ))
+        };
+        let wrong_java =
+            java_archive(&java_release().replace(manifest::JAVA_RUNTIME_VERSION, "25+1"));
+        assert!(
+            activate_verified_downloads(
+                &server[..],
+                &wrong_java[..],
+                &cache,
+                &catalog,
+                target,
+                &cancel
+            )
+            .is_err()
         );
-        let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
-        gzip.write_all(&archive).unwrap();
-        let archive = gzip.finish().unwrap();
+        assert_eq!(fs::read(cache.join("active.json")).unwrap(), active);
+        assert_eq!(generations(&cache), 1);
+        let java = java_archive(&java_release());
         let replacement =
-            activate_verified_download(&archive[..], &cache, &catalog, target, &cancel).unwrap();
+            activate_verified_downloads(&server[..], &java[..], &cache, &catalog, target, &cancel)
+                .unwrap();
         assert_ne!(replacement.program, first.program);
         assert_eq!(generations(&cache), 2);
         assert_eq!(
@@ -1105,7 +1173,8 @@ mod tests {
             b"java fixture"
         );
         assert_eq!(
-            activate_verified_download(NeverRead, &cache, &catalog, target, &cancel).unwrap(),
+            activate_verified_downloads(NeverRead, NeverRead, &cache, &catalog, target, &cancel)
+                .unwrap(),
             replacement
         );
         assert_eq!(generations(&cache), 2);
@@ -1275,20 +1344,18 @@ mod tests {
         for path in ["active.json", ".complete.json", "other/server.jar"] {
             assert!(member(Path::new(path), ArchiveKind::Shared).is_err());
         }
-        assert!(
-            member(
-                Path::new("ltex-ls-plus-18.7.0/bin/ltex-ls-plus"),
-                ArchiveKind::Official
-            )
-            .is_ok()
+        let server = ArchiveKind::Upstream(manifest::UpstreamKind::Server);
+        assert_eq!(
+            member(Path::new("ltex-ls-plus-18.7.0/bin/ltex-ls-plus"), server).unwrap(),
+            Some(PathBuf::from(manifest::LAUNCHER))
         );
-        assert!(
-            member(
-                Path::new("ltex-ls-plus-18.6.0/bin/ltex-ls-plus"),
-                ArchiveKind::Official
-            )
-            .is_err()
-        );
+        for path in [
+            "ltex-ls-plus-18.6.0/bin/ltex-ls-plus",
+            "ltex-ls-plus-18.7.0/active.json",
+            "ltex-ls-plus-18.7.0/jdk-21.0.10+7/bin/java",
+        ] {
+            assert!(member(Path::new(path), server).is_err());
+        }
         for name in ["../../outside", "/outside", "generation-x/../../../outside"] {
             assert!(!generation_name(name));
         }
