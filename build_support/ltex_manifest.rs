@@ -7,7 +7,7 @@ use std::{
 };
 
 pub const FORMAT: u32 = 1;
-pub const VERSION: &str = "18.7.0";
+pub const VERSION: &str = "19.0.0";
 pub const JDK_DIRECTORY: &str = "jdk-25.0.5.1+2";
 pub const JAVA_VERSION: &str = "25.0.5.1";
 pub const JAVA_RUNTIME_VERSION: &str = "25.0.5.1+2-LTS";
@@ -18,7 +18,7 @@ pub const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 pub const MAX_ARCHIVE_BYTES: u64 = 1024 * 1024 * 1024;
 pub const MAX_TOTAL_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 pub const MACOS_TARGETS: [&str; 2] = ["aarch64-apple-darwin", "x86_64-apple-darwin"];
-pub const SOURCE_URL: &str = "https://github.com/ltex-plus/ltex-ls-plus/tree/18.7.0";
+pub const SOURCE_URL: &str = "https://github.com/ltex-plus/ltex-ls-plus/tree/19.0.0";
 
 #[derive(Clone, Copy, Debug)]
 pub struct Upstream {
@@ -42,10 +42,10 @@ impl Upstream {
 pub const SERVER_UPSTREAM: Upstream = Upstream {
     repository: "ltex-plus/ltex-ls-plus",
     tag: VERSION,
-    archive: "ltex-ls-plus-18.7.0.tar.gz",
-    bytes: 264_937_304,
-    sha256: "cf5e5aee2952570e3740c07860ef2a43c992e8693142469985d32b21887ac658",
-    published_at: "2026-06-13T15:52:41Z",
+    archive: "ltex-ls-plus-19.0.0.tar.gz",
+    bytes: 266_848_008,
+    sha256: "02755a7ec52a1287df605a7cbb479a5561ef96a89020e51b5a1e6cb24171d6de",
+    published_at: "2026-11-23T21:06:06Z",
 };
 pub const JAVA_SOURCE_URL: &str = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk-sources_25.0.5.1_2.tar.gz";
 pub const JAVA_SOURCE_SHA256: &str =

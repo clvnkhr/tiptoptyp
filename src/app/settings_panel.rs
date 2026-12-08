@@ -3195,7 +3195,7 @@ fn configuration_editor(
         ToolKind::Tinymist => (
             SettingsTarget::TinymistConfiguration,
             r#"{"formatterPrintWidth":100,"typstExtraArgs":["--input=mode=draft"]}"#,
-            "https://github.com/Myriad-Dreamin/tinymist/blob/v0.15.12/crates/tinymist/src/config.rs",
+            "https://github.com/Myriad-Dreamin/tinymist/blob/v0.15.14/crates/tinymist/src/config.rs",
         ),
         ToolKind::Texlab => (
             SettingsTarget::TexlabConfiguration,
@@ -3205,7 +3205,7 @@ fn configuration_editor(
         ToolKind::Badness => (
             SettingsTarget::BadnessConfiguration,
             r#"{"lineWidth":100,"indentWidth":4}"#,
-            "https://github.com/jolars/badness/blob/v0.29.0/docs/src/guide/editor-setup.md",
+            "https://github.com/jolars/badness/blob/v0.32.0/docs/src/guide/editor-setup.md",
         ),
         _ => unreachable!("only language servers have JSON configuration"),
     };

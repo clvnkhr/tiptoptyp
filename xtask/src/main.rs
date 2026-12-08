@@ -834,7 +834,7 @@ fn fetch_tinymist_license(licenses: &Path) -> Result<(), String> {
     let destination = licenses.join("tinymist-LICENSE");
     if !destination.is_file() || sha256(&destination)? != TINYMIST_LICENSE_SHA256 {
         download(
-            "https://raw.githubusercontent.com/Myriad-Dreamin/tinymist/v0.15.12/LICENSE",
+            "https://raw.githubusercontent.com/Myriad-Dreamin/tinymist/v0.15.14/LICENSE",
             &destination,
         )?;
     }

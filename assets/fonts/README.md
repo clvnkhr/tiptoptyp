@@ -42,17 +42,19 @@ and this provenance record to `Resources/font-provenance.md`.
 
 ## Filetype icons
 
-`nerd/FileIcons.ttf` is a 47,720-byte subset of Nerd Fonts **v3.4.0**
+`nerd/FileIcons.ttf` is a 47,720-byte subset of Nerd Fonts **v3.5.1**
 `SymbolsNerdFont-Regular.ttf`, containing all Seti UI glyphs and Font Logos'
 Typst glyph (161 distinct codepoints). It is a dedicated UI family; it does
 not replace the selected UI, editor, or terminal font.
 
-Source: https://github.com/ryanoasis/nerd-fonts/tree/v3.4.0/patched-fonts/NerdFontsSymbolsOnly
+Source: https://github.com/ryanoasis/nerd-fonts/releases/tag/v3.5.1
 
-Source SHA-256: `71db104aa66567d0efe0b98758f9dfc1895573a453fe85fb53d1c38544a55106`.
-Subset SHA-256: `7a0efd8dfb59a7f5a8c5a00bb34192f5a8a4ac147b36ccc508a9cf3e2868345f`.
+The official release archive `NerdFontsSymbolsOnly.tar.xz` has SHA-256
+`01172f37db8543edb102e5cb5c64101c9f4686630804d49b419aa07b23a69996`.
+Source font SHA-256: `2839f0a572d4559f3f17a6fb74b8772e183f0c0a47150998ab194932cad55829`.
+Subset SHA-256: `2ff7bda6b6ebfa2159e73582d02b6e8ee4a7bc4f04a01a8dae90a805e6847fc6`.
 
-Generated using FontTools 4.60.1, `recalcTimestamp=False`, with
+Generated using FontTools 4.63.0, `recalcTimestamp=False`, with
 `name_IDs=['*']`, `name_legacy=True`, `name_languages=['*']`, and
 `notdef_outline=True`. Codepoints come from the release's `glyphnames.json`
 keys `seti-*` and `linux-typst`. Family/PostScript names were renamed to

@@ -62,7 +62,7 @@ pub(super) const REFERENCES: [Reference; Id::ALL.len()] = [
     Reference {
         id: Id::Tinymist,
         title: "Tinymist",
-        reviewed_version: "0.15.12",
+        reviewed_version: "0.15.14",
         summary: "Provides Typst intelligence, formatting and live preview. Configure the language server, not a separate preview command.",
         examples: &[
             example!(
@@ -92,7 +92,7 @@ pub(super) const REFERENCES: [Reference; Id::ALL.len()] = [
         sources: &[
             source!(
                 "Versioned configuration",
-                "https://github.com/Myriad-Dreamin/tinymist/blob/v0.15.12/crates/tinymist/src/config.rs"
+                "https://github.com/Myriad-Dreamin/tinymist/blob/v0.15.14/crates/tinymist/src/config.rs"
             ),
             source!(
                 "CLI and logging",
@@ -185,7 +185,7 @@ pub(super) const REFERENCES: [Reference; Id::ALL.len()] = [
     Reference {
         id: Id::Badness,
         title: "Badness",
-        reviewed_version: "0.29.0",
+        reviewed_version: "0.32.0",
         summary: "LaTeX formatting and linting use badness lsp. Most formatting choices belong in a project badness.toml.",
         examples: &[
             example!(
@@ -214,7 +214,7 @@ pub(super) const REFERENCES: [Reference; Id::ALL.len()] = [
             ),
         ],
         notes: &[
-            "In 0.29.0, --config and --no-config do not select configuration for lsp. Discovery begins at each document's directory, so changing Working Directory is not a project-selector workaround.",
+            "In 0.32.0, --config and --no-config do not select configuration for lsp. Discovery begins at each document's directory, so changing Working Directory is not a project-selector workaround.",
             "Normal keeps the stdio protocol unchanged and hides the twelve configured cosmetic lint codes. Verbose clears those ignored codes to show the full lint diagnostics; the lsp command and formatting settings stay unchanged. Badness has no --verbose process flag.",
             PROCESS,
         ],
@@ -225,7 +225,7 @@ pub(super) const REFERENCES: [Reference; Id::ALL.len()] = [
             ),
             source!(
                 "Versioned implementation",
-                "https://github.com/jolars/badness/blob/v0.29.0/src/config.rs"
+                "https://github.com/jolars/badness/blob/v0.32.0/src/config.rs"
             ),
             source!("CLI reference", "https://badness.dev/reference/cli.html"),
         ],
@@ -274,7 +274,7 @@ pub(super) const REFERENCES: [Reference; Id::ALL.len()] = [
     Reference {
         id: Id::Ltex,
         title: "LTeX+",
-        reviewed_version: "18.7.0 / jdk-25.0.5.1+2",
+        reviewed_version: "19.0.0 / jdk-25.0.5.1+2",
         summary: "Optional live spelling and grammar for TeX and Typst. The bundled server and Java start on a worker after enabling LTeX+.",
         examples: &[
             example!(

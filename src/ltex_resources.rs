@@ -1345,16 +1345,17 @@ mod tests {
             assert!(member(Path::new(path), ArchiveKind::Shared).is_err());
         }
         let server = ArchiveKind::Upstream(manifest::UpstreamKind::Server);
+        let root = PathBuf::from(format!("ltex-ls-plus-{}", manifest::VERSION));
         assert_eq!(
-            member(Path::new("ltex-ls-plus-18.7.0/bin/ltex-ls-plus"), server).unwrap(),
+            member(&root.join(manifest::LAUNCHER), server).unwrap(),
             Some(PathBuf::from(manifest::LAUNCHER))
         );
         for path in [
-            "ltex-ls-plus-18.6.0/bin/ltex-ls-plus",
-            "ltex-ls-plus-18.7.0/active.json",
-            "ltex-ls-plus-18.7.0/jdk-21.0.10+7/bin/java",
+            Path::new("ltex-ls-plus-18.7.0").join(manifest::LAUNCHER),
+            root.join("active.json"),
+            root.join(manifest::JDK_DIRECTORY).join("bin/java"),
         ] {
-            assert!(member(Path::new(path), server).is_err());
+            assert!(member(&path, server).is_err());
         }
         for name in ["../../outside", "/outside", "generation-x/../../../outside"] {
             assert!(!generation_name(name));

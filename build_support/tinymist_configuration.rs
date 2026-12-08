@@ -4,7 +4,7 @@
 //! defaults use typed choices so an obsolete Boolean cannot compile as a mode.
 use serde_json::{Map, Value, json};
 
-pub const REVIEWED_VERSION: &str = "0.15.12";
+pub const REVIEWED_VERSION: &str = "0.15.14";
 
 /// Also usable in the runtime module's compile-time assertion.
 pub const fn supports_version(version: &str) -> bool {

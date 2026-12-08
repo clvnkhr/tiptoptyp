@@ -291,12 +291,12 @@ cargo xtask verify-package --target universal-apple-darwin
 | Component | Pinned version / distribution |
 | --- | --- |
 | Typst | 0.15.1 |
-| Tinymist | 0.15.12 |
+| Tinymist | 0.15.14 |
 | Tectonic | 0.17.0 |
 | TexLab | 5.26.0 |
-| Badness | 0.29.0 |
+| Badness | 0.32.0 |
 | tex-fmt | 0.5.7 |
-| LTeX+ | 18.7.0 |
+| LTeX+ | 19.0.0 |
 | Java for LTeX+ | Temurin 25.0.5.1+2 LTS |
 | PDFium | Platform-specific, hash-pinned builds |
 | Liquid model + native runtime | Optional download, excluded from the app bundle |
