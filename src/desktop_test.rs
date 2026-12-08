@@ -75,7 +75,7 @@ fn wheel_context_id(context: &egui::Context) -> u64 {
         let key = egui::Id::new("desktop-wheel-context");
         let id = data.get_temp::<WheelContextId>(key).unwrap_or_else(|| {
             let id = WheelContextId(
-                NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |next| {
+                NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |next| {
                     next.checked_add(1)
                 })
                 .expect("wheel context identity exhausted"),

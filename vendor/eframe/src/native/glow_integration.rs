@@ -52,7 +52,7 @@ fn next_native_route_trace_sequence(
     limit: u64,
 ) -> Option<u64> {
     counter
-        .fetch_update(
+        .try_update(
             std::sync::atomic::Ordering::Relaxed,
             std::sync::atomic::Ordering::Relaxed,
             |count| count.checked_add(1).filter(|next| *next <= limit),

@@ -142,7 +142,7 @@ impl Sender {
         if self
             .shared
             .raw_messages
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
                 (count < RAW_CAPACITY).then_some(count + 1)
             })
             .is_err()
@@ -154,7 +154,7 @@ impl Sender {
         if self
             .shared
             .raw_bytes
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |used| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |used| {
                 used.checked_add(bytes)
                     .filter(|&next| next <= RAW_BYTE_CAPACITY)
             })

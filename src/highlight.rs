@@ -864,17 +864,12 @@ fn append_tagged_raw(
             .map_or(0, |line| line + 1);
     }
     let raw = styles.format(Some(Tag::Raw));
-    let highlighted =
-        syntect.with_tagged_payload(&content[..limit], language.leaf_text(), dark, |layout| {
-            job.append(prefix, 0.0, raw.clone());
-            append_layout_job(job, layout);
-            job.append(&content[limit..], 0.0, raw.clone());
-            job.append(suffix, 0.0, raw);
-        });
-    if !highlighted {
-        return false;
-    }
-    true
+    syntect.with_tagged_payload(&content[..limit], language.leaf_text(), dark, |layout| {
+        job.append(prefix, 0.0, raw.clone());
+        append_layout_job(job, layout);
+        job.append(&content[limit..], 0.0, raw.clone());
+        job.append(suffix, 0.0, raw);
+    })
 }
 
 fn append_layout_job(target: &mut LayoutJob, source: &LayoutJob) {

@@ -49,7 +49,7 @@ impl State {
 
     pub(super) fn request(&mut self, key: DocumentKey, intent: Intent) -> u64 {
         let token = NEXT_REQUEST
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
                 value.checked_add(1)
             })
             .expect("formatting request identities exhausted");

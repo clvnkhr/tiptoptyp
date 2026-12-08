@@ -27,7 +27,7 @@ impl Reservation {
             return None;
         }
         RESERVED_BYTES
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |used| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |used| {
                 let next = used.checked_add(bytes)?;
                 (next <= MAX_TOTAL_STORED_BYTES).then_some(next)
             })

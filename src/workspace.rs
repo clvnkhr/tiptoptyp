@@ -264,13 +264,8 @@ fn scan_directory(
 }
 
 fn is_excluded(name: &OsStr) -> bool {
-    if matches!(name.to_str(), Some(".git" | "target"))
+    matches!(name.to_str(), Some(".git" | "target"))
         || name == OsStr::new(crate::private_workspace::PRIVATE_DIRECTORY_NAME)
-    {
-        return true;
-    }
-
-    false
 }
 
 #[cfg(test)]

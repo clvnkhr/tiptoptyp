@@ -26,7 +26,7 @@ LOCKING_AVAILABLE = (
 LOCK_CODE = """
 import fcntl, sys
 handle = open(sys.argv[1], 'r+b')
-lock = fcntl.flock if sys.platform.startswith('linux') else fcntl.lockf
+lock = getattr(fcntl, sys.argv[3])
 mode = fcntl.LOCK_SH if sys.argv[2] == 'shared' else fcntl.LOCK_EX
 lock(handle, mode)
 print('ready', flush=True)
@@ -35,7 +35,7 @@ sys.stdin.read(1)
 TRY_LOCK_CODE = """
 import fcntl, sys
 handle = open(sys.argv[1], 'r+b')
-lock = fcntl.flock if sys.platform.startswith('linux') else fcntl.lockf
+lock = getattr(fcntl, sys.argv[2])
 try:
     lock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
 except BlockingIOError:
@@ -79,9 +79,9 @@ class CacheFixture(unittest.TestCase):
         newest, _ = session(self.crate, age=200, nonce=2)
         return old, lock, newest
 
-    def hold_lock(self, path, mode):
+    def hold_lock(self, path, mode, family):
         process = subprocess.Popen(
-            [sys.executable, "-u", "-c", LOCK_CODE, str(path), mode],
+            [sys.executable, "-u", "-c", LOCK_CODE, str(path), mode, family],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True,
         )
@@ -439,17 +439,26 @@ class PruneCargoIncrementalTests(CacheFixture):
         self.assertTrue(lock.exists())
         self.assertTrue(newest.exists())
 
-    def test_actual_rust_sibling_shared_lock_protects_an_active_reader(self):
-        old, lock, _ = self.pair()
-        self.hold_lock(lock, "shared")
-        self.assertEqual(prune_cargo_incremental.prune_target(self.target), (0, 0, 1))
-        self.assertTrue(old.exists())
-
-    def test_actual_rust_sibling_exclusive_lock_protects_an_active_owner(self):
-        old, lock, _ = self.pair()
-        self.hold_lock(lock, "exclusive")
-        self.assertEqual(prune_cargo_incremental.prune_target(self.target), (0, 0, 1))
-        self.assertTrue(old.exists())
+    def test_rust_sibling_locks_protect_active_readers_and_writers(self):
+        families = ("flock", "lockf") if sys.platform == "darwin" else ("flock",)
+        for family in families:
+            for mode in ("shared", "exclusive"):
+                with self.subTest(family=family, mode=mode):
+                    old, lock, _ = self.pair()
+                    process = self.hold_lock(lock, mode, family)
+                    try:
+                        self.assertEqual(
+                            prune_cargo_incremental.prune_target(self.target), (0, 0, 1)
+                        )
+                        self.assertTrue(old.exists())
+                    finally:
+                        process.terminate()
+                        process.wait(timeout=5)
+                    self.assertEqual(
+                        prune_cargo_incremental.prune_target(self.target), (1, 3, 0)
+                    )
+                    # Each owner starts from a distinct cache fixture.
+                    shutil.rmtree(self.crate)
 
     def test_exclusive_lock_is_held_during_deletion_and_inode_survives(self):
         old, lock, _ = self.pair()
@@ -460,7 +469,7 @@ class PruneCargoIncrementalTests(CacheFixture):
         def remove(directory, depth=0):
             self.assertEqual(os.fstat(directory).st_ino, session_inode)
             reader = subprocess.run(
-                [sys.executable, "-c", TRY_LOCK_CODE, str(lock)],
+                [sys.executable, "-c", TRY_LOCK_CODE, str(lock), "flock"],
                 capture_output=True, timeout=5,
             )
             self.assertEqual(reader.returncode, 73, reader.stderr)
@@ -470,7 +479,7 @@ class PruneCargoIncrementalTests(CacheFixture):
             self.assertEqual(prune_cargo_incremental.prune_target(self.target), (1, 3, 0))
         self.assertEqual(lock.stat().st_ino, inode)
         reader = subprocess.run(
-            [sys.executable, "-c", TRY_LOCK_CODE, str(lock)], capture_output=True, timeout=5,
+            [sys.executable, "-c", TRY_LOCK_CODE, str(lock), "flock"], capture_output=True, timeout=5,
         )
         self.assertEqual(reader.returncode, 0, reader.stderr)
 
@@ -615,7 +624,7 @@ class PruneCargoIncrementalTests(CacheFixture):
         self.assertTrue(old.exists())
         self.assertEqual(lock.stat().st_ino, inode)
         reader = subprocess.run(
-            [sys.executable, "-c", TRY_LOCK_CODE, str(lock)], capture_output=True, timeout=5,
+            [sys.executable, "-c", TRY_LOCK_CODE, str(lock), "flock"], capture_output=True, timeout=5,
         )
         self.assertEqual(reader.returncode, 0, reader.stderr)
 

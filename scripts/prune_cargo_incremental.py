@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 from contextlib import closing, contextmanager
 import os
 from pathlib import Path
@@ -18,8 +19,8 @@ except ImportError:  # pragma: no cover - non-POSIX hosts retain every session.
     fcntl = None
 
 
-# Rust 1.98.1's cache protocol uses a timestamp, nonce and finalized SVH.
-# https://github.com/rust-lang/rust/blob/1.98.1/compiler/rustc_incremental/src/persist/fs.rs
+# Rust's incremental cache protocol uses a timestamp, nonce and finalized SVH.
+# https://github.com/rust-lang/rust/blob/1.100.1/compiler/rustc_incremental/src/persist/fs.rs
 FINALIZED_SESSION = re.compile(r"s-([0-9a-z]{10})-([0-9a-z]{7})-([0-9a-z]{25})\Z")
 MIN_AGE_SECONDS = 10
 MAX_PAYLOAD_DEPTH = 64
@@ -158,12 +159,14 @@ def old_enough(metadata: os.stat_result, created: float, now: float) -> bool:
 
 
 def lock_operation(handle: int, operation: int) -> None:
-    # rustc uses flock on Linux; its other Unix targets use POSIX record locks.
-    # Those lock families are independent on some hosts, so match rustc exactly.
-    # https://github.com/rust-lang/rust/tree/1.98.1/compiler/rustc_data_structures/src/flock
-    if sys.platform.startswith("linux"):
+    # Match Rust 1.100's lock and its unsupported-filesystem fallback.
+    # On macOS flock also contends with the lockf locks held by Rust 1.98.
+    # https://github.com/rust-lang/rust/blob/1.100.1/compiler/rustc_data_structures/src/flock.rs
+    try:
         fcntl.flock(handle, operation)
-    else:
+    except OSError as error:
+        if error.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
+            raise
         fcntl.lockf(handle, operation)
 
 
