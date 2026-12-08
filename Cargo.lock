@@ -1484,7 +1484,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 2.0.119",
+ "syn 3.0.9",
 ]
 
 [[package]]
@@ -3605,9 +3605,9 @@ dependencies = [
 
 [[package]]
 name = "harper-brill"
-version = "2.13.0"
+version = "3.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "96edf04b3f466f4bced8efaf5c05654b6e0eb021bf6931c7b7388716d05ea65d"
+checksum = "e1fcd4306560f4cf50c3e73e96a09a0fb503cd59213e158166fcaba62c1d1c85"
 dependencies = [
  "harper-pos-utils",
  "serde_json",
@@ -3615,7 +3615,7 @@ dependencies = [
 
 [[package]]
 name = "harper-core"
-version = "2.13.0"
+version = "3.2.0"
 dependencies = [
  "ammonia",
  "bitflags 2.13.2",
@@ -3627,6 +3627,7 @@ dependencies = [
  "harper-brill",
  "harper-thesaurus",
  "hashbrown 0.16.1",
+ "indexmap",
  "is-macro",
  "itertools 0.15.0",
  "levenshtein_automata",
@@ -3650,9 +3651,9 @@ dependencies = [
 
 [[package]]
 name = "harper-pos-utils"
-version = "2.13.0"
+version = "3.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b2f791cff4e8ffcac4e0849e08662835246e3a30be39441c517f3fd705597b05"
+checksum = "d8560ee17f2c045dd24149f803454fd9c99ac7658d51f6b2d115cdc6a4a115ec"
 dependencies = [
  "burn",
  "burn-ndarray",
@@ -3668,9 +3669,9 @@ dependencies = [
 
 [[package]]
 name = "harper-thesaurus"
-version = "2.13.0"
+version = "3.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb3986cd9a64e8fce5a40d96e8899827d4df0c7b62d0d55f33fd9dde2f478fff"
+checksum = "c62b2a8420cabe81d858da81e54c291cad31820345e907beefa03dd19a47b143"
 dependencies = [
  "hashbrown 0.16.1",
  "indexmap",
@@ -3681,7 +3682,7 @@ dependencies = [
 
 [[package]]
 name = "harper-typst"
-version = "2.13.0"
+version = "3.2.0"
 dependencies = [
  "harper-core",
  "itertools 0.15.0",
@@ -5586,9 +5587,9 @@ checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
 
 [[package]]
 name = "pdfium-render"
-version = "0.9.5"
+version = "0.9.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "296b1146652b486ea6eea0d316e85ab6837ff69e8d2b1568e6fa7bc38bd4c00e"
+checksum = "ea2a078e29ca04924cfd9f5c718b9175d6dbe54ef0959322ae2055dcdb83f5cf"
 dependencies = [
  "bitflags 2.13.2",
  "bytemuck",

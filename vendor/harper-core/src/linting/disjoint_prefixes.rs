@@ -11,7 +11,7 @@ pub struct DisjointPrefixes<D> {
 }
 
 // Known false positives not to join to these prefixes:
-const OUT_EXCEPTIONS: &[&str] = &["boxes", "facing", "live", "numbers", "playing"];
+const OUT_EXCEPTIONS: &[&str] = &["boxes", "facing", "guesses", "live", "numbers", "playing"];
 const OVER_EXCEPTIONS: &[&str] = &["all", "joy", "long", "night", "reading", "steps", "time"];
 const UNDER_EXCEPTIONS: &[&str] = &["development", "mine"];
 const UP_EXCEPTIONS: &[&str] = &["loading", "right", "state", "time", "trend"];
@@ -121,7 +121,8 @@ impl<D: Dictionary> ExprLinter for DisjointPrefixes<D> {
         let suggestions = suggestions
             .iter()
             .map(|s| {
-                Suggestion::replace_with_match_case(s.chars().collect(), toks_span.get_content(src))
+                // Copy casing from the prefix alone, so "Pre-Requisite" becomes "Prerequisite", not "PreRequisite"
+                Suggestion::replace_with_match_case(s.chars().collect(), toks[0].get_ch(src))
             })
             .collect();
 
@@ -212,6 +213,32 @@ mod tests {
         assert_no_lints(
             "I saw re-execute flagged with DisjointPrefixes.",
             DisjointPrefixes::new(FstDictionary::curated()),
+        );
+    }
+
+    #[test]
+    fn dont_join_out_guesses_4853() {
+        assert_no_lints(
+            "Leave out guesses about how people felt.",
+            DisjointPrefixes::new(FstDictionary::curated()),
+        );
+    }
+
+    #[test]
+    fn fix_title_case_hyphenated_to_joined_4381() {
+        assert_suggestion_result(
+            "Pre-Requisite",
+            DisjointPrefixes::new(FstDictionary::curated()),
+            "Prerequisite",
+        );
+    }
+
+    #[test]
+    fn fix_all_caps_hyphenated_to_joined() {
+        assert_suggestion_result(
+            "PRE-REQUISITE",
+            DisjointPrefixes::new(FstDictionary::curated()),
+            "PREREQUISITE",
         );
     }
 }

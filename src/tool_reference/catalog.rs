@@ -312,14 +312,14 @@ pub(super) const REFERENCES: [Reference; Id::ALL.len()] = [
             ),
             source!(
                 "Pinned source",
-                "https://github.com/ltex-plus/ltex-ls-plus/tree/18.7.0"
+                "https://github.com/ltex-plus/ltex-ls-plus/tree/19.0.0"
             ),
         ],
     },
     Reference {
         id: Id::Harper,
         title: "Harper",
-        reviewed_version: "2.13.0",
+        reviewed_version: "3.2.0",
         summary: "In-process English spelling and grammar. The app projects TeX/Typst prose and reuses unchanged paragraph results; no executable or Java is involved.",
         examples: &[
             example!(
@@ -352,7 +352,7 @@ pub(super) const REFERENCES: [Reference; Id::ALL.len()] = [
             ),
             source!(
                 "Versioned Rust library",
-                "https://docs.rs/harper-core/2.13.0/harper_core/"
+                "https://docs.rs/harper-core/3.2.0/harper_core/"
             ),
         ],
     },

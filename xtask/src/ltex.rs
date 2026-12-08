@@ -432,11 +432,7 @@ fn verify_native_archive(path: &Path, asset: &manifest::Asset, target: &str) -> 
                 std::io::copy(&mut entry, &mut output).map_err(|e| e.to_string())?;
                 drop(output);
                 macos::verify_architectures(&binary, target)?;
-                let deployment = run_output(
-                    Command::new("vtool").arg("-show-build").arg(&binary),
-                    "checking the LTeX+ Java deployment target",
-                )?;
-                verify_deployment_target(&deployment.stdout)?;
+                macos::verify_deployment_target(&binary)?;
             }
         }
     }
@@ -444,28 +440,6 @@ fn verify_native_archive(path: &Path, asset: &manifest::Asset, target: &str) -> 
         return Err(
             "LTeX+ Java runtime is missing required binaries, release metadata or license".into(),
         );
-    }
-    Ok(())
-}
-
-fn verify_deployment_target(report: &[u8]) -> Result<(), String> {
-    let report = std::str::from_utf8(report).map_err(|e| e.to_string())?;
-    let version = report
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("minos "))
-        .ok_or("LTeX+ Java has no minimum macOS deployment target")?;
-    let mut minimum = [0u32; 3];
-    for (index, part) in version.trim().split('.').enumerate() {
-        *minimum
-            .get_mut(index)
-            .ok_or("LTeX+ Java minimum macOS deployment target is invalid")? = part
-            .parse()
-            .map_err(|_| "LTeX+ Java minimum macOS deployment target is invalid")?;
-    }
-    if minimum > [12, 0, 0] {
-        return Err(format!(
-            "LTeX+ Java requires macOS {version}, above tiptoptyp's macOS 12.0 deployment target"
-        ));
     }
     Ok(())
 }
@@ -589,18 +563,5 @@ mod tests {
                 .is_err()
             );
         }
-    }
-
-    #[test]
-    fn java_binaries_keep_the_mac_deployment_floor() {
-        for accepted in ["11.0", "12.0", "12.0.0"] {
-            let report = format!("platform MACOS\n minos {accepted}\n sdk 15.0");
-            verify_deployment_target(report.as_bytes()).unwrap();
-        }
-        for rejected in ["12.0.1", "13.0", "invalid", "12.0.0.1"] {
-            let report = format!("platform MACOS\n minos {rejected}\n sdk 15.0");
-            assert!(verify_deployment_target(report.as_bytes()).is_err());
-        }
-        assert!(verify_deployment_target(b"platform MACOS\n sdk 15.0").is_err());
     }
 }

@@ -186,6 +186,37 @@ pub(super) fn verify_architectures(path: &Path, target: &str) -> Result<(), Stri
     validate_architectures(&actual, target).map_err(|error| format!("{}: {error}", path.display()))
 }
 
+pub(super) fn verify_deployment_target(path: &Path) -> Result<(), String> {
+    let deployment = run_output(
+        Command::new("vtool").arg("-show-build").arg(path),
+        &format!("checking the macOS deployment target in {}", path.display()),
+    )?;
+    validate_deployment_target(&deployment.stdout)
+        .map_err(|error| format!("{}: {error}", path.display()))
+}
+
+fn validate_deployment_target(report: &[u8]) -> Result<(), String> {
+    let report = std::str::from_utf8(report).map_err(|e| e.to_string())?;
+    let version = report
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("minos "))
+        .ok_or("Native library has no minimum macOS deployment target")?;
+    let mut minimum = [0u32; 3];
+    for (index, part) in version.trim().split('.').enumerate() {
+        *minimum
+            .get_mut(index)
+            .ok_or("Native library minimum macOS deployment target is invalid")? = part
+            .parse()
+            .map_err(|_| "Native library minimum macOS deployment target is invalid")?;
+    }
+    if minimum > [12, 0, 0] {
+        return Err(format!(
+            "Native library requires macOS {version}, above tiptoptyp's macOS 12.0 deployment target"
+        ));
+    }
+    Ok(())
+}
+
 fn validate_architectures(actual: &str, target: &str) -> Result<(), String> {
     let mut actual = actual.split_whitespace().collect::<Vec<_>>();
     actual.sort_unstable();
@@ -208,6 +239,19 @@ fn validate_architectures(actual: &str, target: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_libraries_keep_the_mac_deployment_floor() {
+        for accepted in ["11.0", "12.0", "12.0.0"] {
+            let report = format!("platform MACOS\n minos {accepted}\n sdk 15.0");
+            validate_deployment_target(report.as_bytes()).unwrap();
+        }
+        for rejected in ["12.0.1", "13.0", "invalid", "12.0.0.1"] {
+            let report = format!("platform MACOS\n minos {rejected}\n sdk 15.0");
+            assert!(validate_deployment_target(report.as_bytes()).is_err());
+        }
+        assert!(validate_deployment_target(b"platform MACOS\n sdk 15.0").is_err());
+    }
 
     #[test]
     fn macos_packages_default_to_both_architectures_only_on_macos() {

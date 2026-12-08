@@ -48,11 +48,11 @@ url = "2.5"
 tar = "0.4"
 flate2 = "1"
 zip = { version = "=9.4.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
-pdfium-render = { version = "=0.9.5", default-features = false, features = ["pdfium_7881", "thread_safe"] }
+pdfium-render = { version = "=0.9.6", default-features = false, features = ["pdfium_7881", "thread_safe"] }
 shlex = "2.0.1"
 encoding_rs = "0.8.44"
-harper-core = "=2.13.0"
-harper-typst = "=2.13.0"
+harper-core = "=3.2.0"
+harper-typst = "=3.2.0"
 serde_path_to_error = "0.1"
 ron = "0.12.3"
 vimlet = { version = "=0.2.1", default-features = false }

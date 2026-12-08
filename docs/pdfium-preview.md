@@ -75,11 +75,15 @@ has its own directory, so fetching an Intel renderer cannot replace an Apple
 Silicon renderer used by a source build, or vice versa. `package-build` prepares
 these same target directories automatically and also prepares the host renderer
 when building only for another architecture. The library is PDFium chromium/7881,
-paired with `pdfium-render = 0.9.5` and its `pdfium_7881` ABI feature. The download
-has a per-target SHA-256 pin in `xtask/src/pdfium.rs`; extraction validates archive
-paths and entry types. The library is compressed in the app's target-specific
-`toolchain` resources; provenance and dependency licenses are in its `pdfium`
-resources, with notices in THIRD_PARTY_NOTICES. Startup checks the manifest and
+paired with `pdfium-render = 0.9.6` and its `pdfium_7881` ABI feature.
+Both prebuilt macOS libraries for chromium/8125 require macOS 13.0. The
+chromium/7881 libraries support the app's macOS 12.0 minimum.
+The download has a per-target SHA-256 pin in `xtask/src/pdfium.rs`. Staging
+validates archive paths and entry types. On a Mac, it also checks the
+architecture and deployment target before publishing the extracted library.
+The library is compressed in the app's target-specific `toolchain` resources.
+Provenance and dependency licenses are in its `pdfium` resources, with notices in
+THIRD_PARTY_NOTICES. Startup checks the manifest and
 resource metadata without extracting or binding PDFium. The existing PDF worker
 verifies and loads it on first use. Package verification runs `--check-runtime`
 from the signed bundle to fully load it, so a library rejected by macOS

@@ -2,6 +2,7 @@
 use super::*;
 
 const VERSION: &str = "7881";
+const BINDING_VERSION: &str = "0.9.6";
 const TARGETS: &[(&str, &str, &str)] = &[
     (
         "aarch64-apple-darwin",
@@ -78,20 +79,33 @@ pub(super) fn fetch_to(target: &str, bundle: &Path) -> Result<(), String> {
         "libpdfium.so"
     };
     let member = find_unique_member(&listing, OsStr::new(lib))?;
-    // This directory contains generated artifacts only, for one package target.
-    if bundle.exists() {
-        fs::remove_dir_all(bundle).map_err(|e| e.to_string())?;
+    let parent = bundle
+        .parent()
+        .ok_or("PDFium bundle has no parent directory")?;
+    let staged = payloads::temporary_tree(parent)?;
+    fs::create_dir(staged.path().join("licenses")).map_err(|error| error.to_string())?;
+    let binary = staged.path().join(lib);
+    extract_member_to_file(&archive, &member, &binary, false)?;
+    if cfg!(target_os = "macos") && target.ends_with("apple-darwin") {
+        macos::verify_architectures(&binary, target)?;
+        macos::verify_deployment_target(&binary)?;
     }
-    fs::create_dir_all(bundle.join("licenses")).map_err(|e| e.to_string())?;
-    extract_member_to_file(&archive, &member, &bundle.join(lib), false)?;
     for name in listing.lines().filter(|name| {
         *name == "LICENSE" || (name.starts_with("licenses/") && !name.ends_with('/'))
     }) {
-        extract_member_to_file(&archive, name, &bundle.join(name), false)?;
+        extract_member_to_file(&archive, name, &staged.path().join(name), false)?;
     }
-    fs::write(bundle.join("PROVENANCE.txt"), format!("PDFium chromium/{VERSION}\nTarget: {target}\nSource: {url}\nArchive SHA-256: {hash}\nBinding: pdfium-render 0.9.5, pdfium_7881\nNative and dependency licenses accompany this library.\n"))
-        .map_err(|e| e.to_string())?;
-    Ok(())
+    let provenance = format!(
+        "PDFium chromium/{VERSION}\n\
+         Target: {target}\n\
+         Source: {url}\n\
+         Archive SHA-256: {hash}\n\
+         Binding: pdfium-render {BINDING_VERSION}, pdfium_{VERSION}\n\
+         Native and dependency licenses accompany this library.\n"
+    );
+    fs::write(staged.path().join("PROVENANCE.txt"), provenance)
+        .map_err(|error| error.to_string())?;
+    payloads::publish_tree(staged, bundle)
 }
 
 #[cfg(test)]
@@ -112,6 +126,18 @@ mod tests {
                 "fetching another target must not replace the host library"
             );
         }
+    }
+
+    #[test]
+    fn packaged_release_matches_the_app_binding() {
+        let dependency = include_str!("../../Cargo.toml")
+            .lines()
+            .find(|line| line.starts_with("pdfium-render = "))
+            .expect("app manifest has a pdfium-render dependency");
+        assert!(dependency.contains(&format!(r#"version = "={BINDING_VERSION}""#)));
+        assert!(dependency.contains(&format!(r#""pdfium_{VERSION}""#)));
+        assert!(dependency.contains("default-features = false"));
+        assert!(dependency.contains(r#""thread_safe""#));
     }
 
     #[test]
