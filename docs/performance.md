@@ -1980,6 +1980,46 @@ of duplicating its sentences. The earlier Tract and Python measurements above
 remain historical records rather than comparisons of unlike runs.
 
 
+## Bundled Temurin 25 startup (8 December 2026)
+
+On an Apple M2 Max with macOS 14.6.1, the existing LTeX+ benchmark ran
+24 fresh server processes across six synthetic TeX and Typst workloads.
+The runs used the same LTeX+ 18.7.0 launcher and JARs, warm filesystem
+caches, the bundled 640 MiB heap ceiling, and a balanced candidate order.
+The benchmark compared raw diagnostics and same-file suggestions for
+each source revision. All results matched.
+
+| Median workload | Bundled Temurin 21.0.10+7 | Temurin 25.0.5.1+2 |
+| --- | ---: | ---: |
+| Initialize, all 12 processes per candidate | 6.09 s | 6.16 s |
+| First suggestions, short TeX | 8.80 s | 8.13 s |
+| First suggestions, short Typst | 8.67 s | 9.26 s |
+| First suggestions, long TeX | 11.05 s | 10.41 s |
+| First suggestions, long Typst | 10.40 s | 11.91 s |
+
+Each first-suggestion row has two fresh-process samples per runtime.
+Median warm check times were within 4% across all six workloads. These
+timings exclude the app’s debounce and resource extraction. They measure
+Apple Silicon. Both Java binaries declare a macOS 11 deployment target.
+
+The universal LTeX+ resource bundle fell from 346.09 MiB to 323.21 MiB
+compressed. After expansion, the Java tar increased from 68.86 to
+181.22 MiB on Apple Silicon and from 70.75 to 126.31 MiB on Intel.
+The new runtime retains the official Java Home, including the default
+class-sharing archives present in the Apple Silicon distribution.
+
+### Java 25 startup-cache prototype
+
+A rehearsal used synthetic TeX and Typst to create a 40.4 MiB Java 25
+AOT cache. In a separate balanced run under the same compact heap profile,
+the median first-suggestion time was 9.58 → 6.86 s for short TeX and
+8.02 → 7.04 s for short Typst. Each cell has two fresh JVMs. The uncached
+TeX runs varied from 7.91 to 11.25 s. All runs agreed on diagnostics and
+suggestions. The prototype forced cache use to verify that the JVM loaded it.
+The test used a stable classpath on Apple Silicon. A release cache needs
+invalidation for Java or classpath changes and validation per CPU architecture.
+[Java startup-cache options](https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html)
+
 ## LTeX+ Temurin versus GraalVM (21 October 2026)
 
 Oracle GraalVM reduced warm long-document grammar-check latency by **13–28%**
