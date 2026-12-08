@@ -118,13 +118,13 @@ if command == "pointer-state" {
     emit(["left": CGEventSource.buttonState(.combinedSessionState, button: .left),
           "x": point.x, "y": point.y]); exit(0)
 }
-if command == "activate" {
-    app.activate(options: [.activateAllWindows])
+if command == "activate" || command == "activate-app" {
+    app.activate(options: command == "activate" ? [.activateAllWindows] : [])
     let deadline = Date().addingTimeInterval(3)
     while NSWorkspace.shared.frontmostApplication?.processIdentifier != pid && Date() < deadline {
         RunLoop.current.run(until: Date().addingTimeInterval(0.02))
     }
-guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { fail("target app did not activate") }
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { fail("target app did not activate") }
     emit(["active": true]); exit(0)
 }
 func nativeWindows() -> [AXUIElement] {
@@ -208,6 +208,20 @@ if command == "finder" {
     guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first else { fail("Finder is unavailable") }
     finder.activate(options: [])
     emit(["pid": finder.processIdentifier]); exit(0)
+}
+if command == "onscreen-windows" {
+    // WindowServer ordering is independent of the editor's modal state and
+    // AX focus. Only report numeric identifiers for the fixture process.
+    guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                               kCGNullWindowID) as? [[String: Any]] else {
+        fail("cannot inspect on-screen windows")
+    }
+    let windows = rows.compactMap { row -> Int? in
+        guard let owner = row[kCGWindowOwnerPID as String] as? NSNumber,
+              owner.int32Value == pid else { return nil }
+        return (row[kCGWindowNumber as String] as? NSNumber)?.intValue
+    }
+    emit(["windows": windows]); exit(0)
 }
 if command == "windows" {
     let windows = nativeWindows()

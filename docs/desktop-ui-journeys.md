@@ -745,8 +745,11 @@ is separate from framebuffer or composed-window visual verification.
 a BibTeX file in the runner’s private directory. The `desktop-ui-tests` build
 recognizes the exact fixture query and DOI. The entry passes through the regular
 BibTeX parser and DOI verification on the lookup worker. The journey opens the
-palette, verifies a direct DOI lookup, opens a local BibTeX export in the native
-file picker and checks Cmd+W ownership. It then selects real source text, submits
+palette and types a DOI draft. While Finder is foreground, the exact citation
+window leaves WindowServer's on-screen list. Returning to tiptoptyp restores the
+same native window, draft and query focus. The journey then verifies the DOI
+lookup, opens a local BibTeX export in the native file picker and checks Cmd+W
+ownership. It selects real source text, submits
 a paper search and picks the second ranked result. Back preserves the results
 and query. The journey switches from Publisher to zbMATH and checks the selected
 paper and provenance in each review. From the results, it chooses a local RIS

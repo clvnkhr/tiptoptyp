@@ -1,5 +1,5 @@
-//! A popup keeps keyboard focus while native window-management actions target its owner.
-//! Windows keep their original native class and lifecycle; only external management messages are forwarded.
+//! Floating popups follow application activation. Their keyboard input stays local
+//! while native window-management actions target the owner where one is registered.
 #[cfg(target_os = "macos")]
 mod macos {
     use objc2::{
@@ -174,16 +174,25 @@ mod macos {
         // SAFETY: called only with a live renderer-owned window on the main thread.
         unsafe { handle.ns_view.cast::<NSView>().as_ref().window() }
     }
-    pub(super) fn attach(
+    pub(super) fn prepare(
         context: &eframe::egui::Context,
-        child: eframe::egui::ViewportId,
-        parent: eframe::egui::ViewportId,
+        child_id: eframe::egui::ViewportId,
+        parent_id: eframe::egui::ViewportId,
     ) {
-        let Some(child) = eframe::window_host::window(context, child).and_then(|w| native(&*w))
+        let Some(child) = eframe::window_host::window(context, child_id).and_then(|w| native(&*w))
         else {
             return;
         };
-        let Some(parent) = eframe::window_host::window(context, parent).and_then(|w| native(&*w))
+        // AppKit hides the floating window on deactivation and restores the same
+        // window on activation. Keep the draft and any keyboard focus it owns.
+        if !child.hidesOnDeactivate() {
+            child.setHidesOnDeactivate(true);
+        }
+        if child_id == parent_id {
+            return;
+        }
+        let Some(parent) =
+            eframe::window_host::window(context, parent_id).and_then(|w| native(&*w))
         else {
             return;
         };
@@ -203,14 +212,11 @@ mod macos {
     }
 }
 
-pub(crate) fn attach(_context: &eframe::egui::Context) {
+pub(crate) fn prepare(_context: &eframe::egui::Context) {
     #[cfg(target_os = "macos")]
     {
         let child = _context.viewport_id();
         let parent = crate::window_host::management_target(_context, child);
-        if child == parent {
-            return;
-        }
-        macos::attach(_context, child, parent);
+        macos::prepare(_context, child, parent);
     }
 }

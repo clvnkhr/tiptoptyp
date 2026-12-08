@@ -1,6 +1,7 @@
 """Citation review/import through native input with deterministic offline metadata."""
 from pathlib import Path
 import re
+import time
 
 CITATION_JOURNEYS = ('citation_import',)
 CITATION_DOI = '10.5555/tiptoptyp-desktop-test'
@@ -97,6 +98,44 @@ class CitationJourneys:
                   not d['palette_visible'] and citation_state(d)['visible'])
         self.wait_target('citation.query', focused=True)
 
+    def citation_app_switch(self, before, previous_windows):
+        from desktop_ui_journeys import fingerprint
+
+        def key_window():
+            return self.native('ax-dialog-state')['focused_window'].get('title')
+
+        if key_window() != 'Import Citation':
+            raise AssertionError('Import Citation did not own the initial native key window')
+        added = set(self.native('onscreen-windows')['windows']) - previous_windows
+        if len(added) != 1:
+            raise AssertionError('Could not identify the exact citation window in WindowServer')
+        popup, = added
+
+        finder = self.native('finder')['pid']
+        deadline = time.monotonic() + 2
+        while self.native('foreground')['pid'] != finder:
+            if time.monotonic() >= deadline:
+                raise AssertionError('Finder did not become foreground')
+            time.sleep(.04)
+        time.sleep(.1)  # Let AppKit process the deactivation before observing.
+        for _ in range(3):
+            if popup in self.native('onscreen-windows')['windows']:
+                raise AssertionError('Import Citation remained on-screen after switching apps')
+            if self.native('foreground')['pid'] != finder:
+                raise AssertionError('Finder lost foreground while the citation was suspended')
+            time.sleep(.05)
+
+        # Activate the application without raising its citation window or
+        # re-focusing the field, so the product must restore keyboard routing.
+        self.native('activate-app')
+        self.wait_target('citation.query', focused=True)
+        if key_window() != 'Import Citation' or popup not in self.native('onscreen-windows')['windows']:
+            raise AssertionError('The citation window did not return as the native key window')
+        self.wait('The same citation draft and source survive the app switch', lambda d:
+                  citation_owner_unchanged(d, before) and citation_state(d)['phase'] == 'query'
+                  and citation_state(d)['query_fingerprint'] == fingerprint(CITATION_DOI))
+        self.record('citation.app_switch', window=popup, background_samples=3)
+
     def citation_type(self, target, value, field, *, focused=False):
         from desktop_ui_journeys import fingerprint
         if not focused:
@@ -136,8 +175,10 @@ class CitationJourneys:
         ris_file = self.directory / 'downloaded-citation.ris'
         ris_file.write_text(CITATION_RIS, encoding='utf-8')
         unchanged = lambda d: citation_owner_unchanged(d, before)
+        previous_windows = set(self.native('onscreen-windows')['windows'])
         self.open_citation_import()
         self.citation_type('citation.query', CITATION_DOI, 'query_fingerprint', focused=True)
+        self.citation_app_switch(before, previous_windows)
         self.key(36, 'none')
         self.wait('A DOI goes directly to reviewed metadata', lambda d:
                   citation_review(d) and citation_state(d)['provider'] == 'Crossref BibTeX'

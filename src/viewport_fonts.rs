@@ -24,6 +24,7 @@ pub(crate) fn show_deferred(
     builder: egui::ViewportBuilder,
     body: impl Fn(&mut egui::Ui, egui::ViewportClass) + Send + Sync + 'static,
 ) {
+    let popup = builder.window_level == Some(egui::viewport::WindowLevel::AlwaysOnTop);
     let changed = context.data(|data| data.get_temp::<u64>(appearance_frame_id(context)));
     let exists = context.input(|input| input.raw.viewports.contains_key(&id))
         || eframe::window_host::identity(context, id).is_some();
@@ -46,6 +47,9 @@ pub(crate) fn show_deferred(
             {
                 theme::apply_window_appearance(ui, &appearance);
             }
+            if popup && class != egui::ViewportClass::EmbeddedWindow {
+                crate::popup_window::prepare(ui.ctx());
+            }
             body(ui, class);
         } else {
             ui.ctx().request_repaint_of(owner);
@@ -58,6 +62,7 @@ pub(crate) fn show_immediate(
     builder: egui::ViewportBuilder,
     mut body: impl FnMut(&mut egui::Ui, egui::ViewportClass),
 ) {
+    let popup = builder.window_level == Some(egui::viewport::WindowLevel::AlwaysOnTop);
     let changed = context.data(|data| data.get_temp::<u64>(appearance_frame_id(context)));
     let exists = context.input(|input| input.raw.viewports.contains_key(&id))
         || eframe::window_host::identity(context, id).is_some();
@@ -76,6 +81,9 @@ pub(crate) fn show_immediate(
                 theme::window_appearance_for(ui.ctx(), id).or_else(|| parent.clone())
             {
                 theme::apply_window_appearance(ui, &appearance);
+            }
+            if popup && class != egui::ViewportClass::EmbeddedWindow {
+                crate::popup_window::prepare(ui.ctx());
             }
             body(ui, class);
         }

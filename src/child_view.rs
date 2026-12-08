@@ -352,7 +352,6 @@ impl ChildPaint {
         }
         if class != egui::ViewportClass::EmbeddedWindow {
             sync_native_theme(ui.ctx(), self.appearance);
-            crate::popup_window::attach(ui.ctx());
         }
         let cancel_pressed = ChildViewHost::cancel_pressed(ui.ctx(), self.owner);
         let input = ui.ctx().input(|input| ChildViewInput {
