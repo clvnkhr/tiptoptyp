@@ -15,13 +15,13 @@ fn asset(bytes: &[u8], zip: bool) -> Asset {
 #[test]
 fn pinned_catalog_covers_supported_platforms_and_pins_executable_bytes() {
     let manifest = manifest().unwrap();
-    assert_eq!(manifest.version, "2.103.3");
+    assert_eq!(manifest.version, "2.106.0");
     assert_eq!(manifest.assets.len(), 6);
     for asset in manifest.assets.values() {
         assert!(
             asset
                 .url
-                .starts_with("https://github.com/cli/cli/releases/download/v2.103.3/")
+                .starts_with("https://github.com/cli/cli/releases/download/v2.106.0/")
         );
         assert!((1..=32 * 1024 * 1024).contains(&asset.bytes));
         assert!((1..=80 * 1024 * 1024).contains(&asset.binary_bytes));
