@@ -35,7 +35,7 @@ regex = "1"
 regex-automata = "0.4.18"
 rfd = "0.17.2"
 serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+serde_json = "1.0.157"
 skrifa = { version = "0.47.0", default-features = false, features = ["std"] }
 syntect = { version = "5.3.0", default-features = false, features = ["default-syntaxes", "default-themes", "plist-load", "regex-fancy"] }
 tempfile = "3.27.0"
@@ -81,7 +81,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["N
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06"] }
 
 [build-dependencies]
-serde_json = "1.0"
+serde_json = "1.0.157"
 toml = "1.2.1"
 
 [dev-dependencies]

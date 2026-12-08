@@ -17,7 +17,7 @@ path = "src/diagnostic_fix.rs"
 tokenizers = { version = "=0.23.2", default-features = false, features = ["fancy-regex"] }
 regex = "1"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = "1.0.157"
 sha2 = "0.11.1"
 hex = "0.4.3"
 zstd = { version = "0.14.3", default-features = false }
