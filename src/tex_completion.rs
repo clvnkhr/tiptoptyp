@@ -377,18 +377,7 @@ fn scan(text: &str, initial_math: bool, macros: &mut BTreeSet<String>) -> Vec<Co
                             i = after;
                         }
                     }
-                } else if matches!(
-                    name,
-                    "text"
-                        | "textrm"
-                        | "textsf"
-                        | "texttt"
-                        | "textnormal"
-                        | "textbf"
-                        | "textit"
-                        | "mbox"
-                        | "hbox"
-                ) {
+                } else if crate::editor_math_guides::tex_text_command(name) {
                     pending_mode = Some(false);
                 } else if name == "ensuremath" {
                     pending_mode = Some(true);

@@ -82,6 +82,7 @@ impl TexDelimiterIndex {
         let mut name_heads = std::collections::BTreeMap::new();
         let mut environments: Vec<(&str, Range<usize>, usize)> = Vec::new();
         let mut ignored_index = 0;
+        let mut text_group_start = None;
         let mut at = 0;
         while at < source.len() {
             if let Some(region) = index.ignored.get(ignored_index) {
@@ -101,6 +102,7 @@ impl TexDelimiterIndex {
                     bytes: at..at + 1,
                     visible: scanner.visible.len(),
                     math: scanner.math.len(),
+                    text: text_group_start == Some(at) || scanner.in_text_group(),
                 }),
                 '}' => {
                     if let Some(group) = scanner.groups.pop() {
@@ -154,12 +156,7 @@ impl TexDelimiterIndex {
                             .bytes()
                             .all(|byte| matches!(byte, b' ' | b'\t'))
                         {
-                            // A blank line ends inline math in TeX. Keep the
-                            // next paragraph's first dollar available to open its own pair.
-                            let open = scanner.math.pop().unwrap();
-                            scanner.truncate_visible(open.visible, &mut index);
-                            index.math_regions.push(open.bytes.end..at);
-                            index.unmatched.push(open.bytes);
+                            scanner.end_paragraph(at, &mut index);
                         }
                     }
                     at += if rest.starts_with("\r\n") { 2 } else { 1 };
@@ -181,6 +178,12 @@ impl TexDelimiterIndex {
                         "[" => scanner.math_open(Math::Display, at..end),
                         ")" => scanner.math_marker(Math::Inline, at..end, false, &mut index),
                         "]" => scanner.math_marker(Math::Display, at..end, false, &mut index),
+                        "par" => scanner.end_paragraph(at, &mut index),
+                        _ if scanner.in_math()
+                            && crate::editor_math_guides::tex_text_command(command) =>
+                        {
+                            text_group_start = Some(skip_trivia(source, end));
+                        }
                         "begin" | "end" => {
                             if let Some((name, after)) = environment(source, end) {
                                 if command == "begin" {
@@ -735,6 +738,7 @@ struct Group {
     bytes: Range<usize>,
     visible: usize,
     math: usize,
+    text: bool,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Math {
@@ -761,6 +765,11 @@ struct Scanner {
 impl Scanner {
     fn in_math(&self) -> bool {
         !self.math.is_empty() || !self.environments.is_empty()
+    }
+    fn in_text_group(&self) -> bool {
+        self.groups
+            .last()
+            .is_some_and(|group| group.text && group.math == self.math.len())
     }
     fn floor(&self) -> usize {
         self.groups.last().map_or(0, |group| group.visible)
@@ -862,6 +871,16 @@ impl Scanner {
             .last()
             .is_some_and(|open| open.kind == kind && open.groups == self.groups.len())
     }
+    // A blank line or an explicit paragraph break ends inline math. Leave
+    // the next paragraph's first dollar available to open its own pair.
+    fn end_paragraph(&mut self, at: usize, index: &mut TexDelimiterIndex) {
+        if self.closes_math(Math::Dollar) {
+            let open = self.math.pop().unwrap();
+            self.truncate_visible(open.visible, index);
+            index.math_regions.push(open.bytes.end..at);
+            index.unmatched.push(open.bytes);
+        }
+    }
     fn math_marker(
         &mut self,
         kind: Math,
@@ -879,7 +898,7 @@ impl Scanner {
                 _ => None,
             };
             index.pair(open.bytes, bytes, family);
-        } else if toggle && self.math.is_empty() {
+        } else if toggle && (self.math.is_empty() || self.in_text_group()) {
             self.math_open(kind, bytes);
         } else {
             index.unmatched.push(bytes);
@@ -912,7 +931,7 @@ mod tests {
             TexDelimiterIndex::new("$").unmatched(),
             std::slice::from_ref(&(0..1))
         );
-        for blank in ["\n\n", "\n \t\n", "\r\n\r\n"] {
+        for blank in ["\n\n", "\n \t\n", "\r\n\r\n", "\\par "] {
             let source = format!("λ ${blank}$x$ \\$ \\verb|$| % $\n");
             let orphan = source.find('$').unwrap();
             let inline = source.find("$x$").unwrap();
@@ -927,6 +946,30 @@ mod tests {
                 Some([inline..inline + 1, inline + 2..inline + 3])
             );
             assert!(!index.math_at_caret(inline));
+        }
+    }
+
+    #[test]
+    fn dollars_in_text_groups_pair_independently_of_surrounding_math() {
+        for source in [
+            r"\[x\text{ if $y$}\]",
+            r"$x\mbox{a {$y$}}$",
+            "\\(x\\text % $ ignored\n {a $y$}\\)",
+        ] {
+            let index = TexDelimiterIndex::new(source);
+            let inner = source.find("$y$").unwrap();
+            assert!(index.unmatched().is_empty(), "{source:?}");
+            assert_eq!(
+                index.pair_at(inner),
+                Some([inner..inner + 1, inner + 2..inner + 3])
+            );
+        }
+        for source in [r"$x\text{a $}$", r"$x{a $}$"] {
+            let inner = source.find("$}").unwrap();
+            let outer = source.len() - 1;
+            let index = TexDelimiterIndex::new(source);
+            assert_eq!(index.unmatched(), std::slice::from_ref(&(inner..inner + 1)));
+            assert_eq!(index.pair_at(0), Some([0..1, outer..outer + 1]));
         }
     }
 

@@ -44,6 +44,22 @@ pub(crate) fn blocks(source: &str, kind: DocumentKind) -> Vec<MathBlock> {
     }
 }
 
+/// These command arguments return to text mode, even inside math.
+pub(crate) fn tex_text_command(name: &str) -> bool {
+    matches!(
+        name,
+        "text"
+            | "textrm"
+            | "textsf"
+            | "texttt"
+            | "textnormal"
+            | "textbf"
+            | "textit"
+            | "mbox"
+            | "hbox"
+    )
+}
+
 pub(crate) fn math_environment(name: &str) -> bool {
     matches!(
         name.trim_end_matches('*'),

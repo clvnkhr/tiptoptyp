@@ -843,18 +843,7 @@ pub(crate) fn tex_context_in(
                         }
                         i = after;
                     }
-                } else if matches!(
-                    name,
-                    "text"
-                        | "textrm"
-                        | "textsf"
-                        | "texttt"
-                        | "textnormal"
-                        | "textbf"
-                        | "textit"
-                        | "mbox"
-                        | "hbox"
-                ) {
+                } else if crate::editor_math_guides::tex_text_command(name) {
                     pending = Some(false);
                 } else if name == "ensuremath" {
                     pending = Some(true);
