@@ -178,3 +178,7 @@ which is great BUT my cursor went all the way to after `\end{document}`. Fix
 + [x] Measure and improve repeated Undo and Redo when their shortcuts are held, keeping history and caret restoration correct.
 + [x] Show the branching undo history in Explorer and allow jumping to an earlier or alternate edit.
 + [x] Use consistent branch guides across Explorer trees and normal text color for primary row labels.
++ [x] very bad perf when there is a small extra window open, e.g. find window, workspace chooser, or the window that appears when we double click on the status bar. This window should not be on the hot path to maintain the main UI responsiveness
++ [x] similarly if the settings window is open.
++ [x] escape/de-escape labels with all sorts of funny chars for texlab diagnostics
++ [x] add right click in Undo History tree to open a diff between versions
