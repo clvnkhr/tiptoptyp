@@ -1,4 +1,7 @@
-use std::ops::{Deref, Range};
+use std::{
+    ops::{Deref, Range},
+    sync::Arc,
+};
 
 /// A match expressed in both of the coordinate systems used by the
 /// editor: UTF-8 byte offsets for editing `String`s and Unicode scalar offsets
@@ -152,7 +155,7 @@ pub struct SearchSession {
     key: Option<SearchKey>,
     compiled_key: Option<QueryKey>,
     query: CompiledQuery,
-    results: SearchResults,
+    results: Arc<SearchResults>,
     selected: Option<usize>,
     anchored_selection: Option<SearchMatch>,
     #[cfg(test)]
@@ -167,7 +170,7 @@ impl Default for SearchSession {
             key: None,
             compiled_key: None,
             query: CompiledQuery::Empty,
-            results: SearchResults::default(),
+            results: Arc::default(),
             selected: None,
             anchored_selection: None,
             #[cfg(test)]
@@ -186,7 +189,7 @@ impl SearchSession {
         query: &str,
         case_sensitive: bool,
         regex: bool,
-    ) -> &SearchResults {
+    ) -> &Arc<SearchResults> {
         self.prepare(text, document, query, case_sensitive, regex);
         &self.results
     }
@@ -328,14 +331,10 @@ impl SearchSession {
         if self.results.is_empty() {
             return 0;
         }
-        // The cached matches are consumed while constructing the replacement
-        // buffer and are rebuilt by `prepare` below. Moving them avoids a
-        // second allocation proportional to the number of matches.
-        let matches = std::mem::take(&mut self.results.matches);
-        let match_count = matches.len();
+        let match_count = self.results.len();
         let mut result = String::with_capacity(text.len());
         let mut copied_until = 0;
-        for matched in &matches {
+        for matched in self.results.iter() {
             result.push_str(&text[copied_until..matched.byte_range.start]);
             result.push_str(replacement);
             copied_until = matched.byte_range.end;
@@ -345,10 +344,6 @@ impl SearchSession {
         *text = result;
         if changed {
             self.prepare(text, document.after_edit(), query, case_sensitive, regex);
-        } else {
-            // `prepare` would return early for the unchanged document key;
-            // restore the moved cache instead of leaving a false empty result.
-            self.results.matches = matches;
         }
         self.selected = None;
         self.anchored_selection = None;
@@ -390,7 +385,7 @@ impl SearchSession {
                 self.compile_count += 1;
             }
         }
-        self.results = self.query.find(text);
+        self.results = Arc::new(self.query.find(text));
         self.key = Some(SearchKey {
             document,
             query: self.compiled_key.clone().unwrap_or(QueryKey {

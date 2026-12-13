@@ -440,10 +440,9 @@ impl EditorApp {
         let sticky_context_enabled = document_kind.is_typst_or_tex()
             && (sticky_context_snapshot || self.settings.sticky_context_rows);
         let snapshot_scroll_offset = source_editor_snapshot_scroll_offset(self.snapshot_scene);
-        let (search_highlight_matches, selected_search_match) = if self.find_bar.visible {
-            let document_key = self.document().key();
+        let search_highlights = if self.find_bar.visible {
             let source = self.tabs.current_record().document.source();
-            let matches = self
+            let results = self
                 .find_bar
                 .search
                 .results(
@@ -453,17 +452,19 @@ impl EditorApp {
                     self.find_bar.case_sensitive,
                     self.find_bar.regex,
                 )
-                .iter()
-                .map(|matched| matched.byte_range.clone())
-                .collect::<Vec<_>>();
-            let selected = self
-                .find_bar
-                .search
-                .selected()
-                .map(|matched| matched.byte_range.clone());
-            (matches, selected)
+                .clone();
+            (!results.is_empty()).then(|| editor_layout::SearchHighlights {
+                results,
+                selected: self
+                    .find_bar
+                    .search
+                    .selected()
+                    .map(|matched| matched.byte_range.clone()),
+                normal: search_match_color(ui.ctx(), false),
+                active: search_match_color(ui.ctx(), true),
+            })
         } else {
-            (Vec::new(), None)
+            None
         };
         let completion_edit_triggered = document_kind.is_typst_or_tex()
             && ui.input(|input| completion_requested_after_events(&input.events));
@@ -684,34 +685,28 @@ impl EditorApp {
             let delimiter_fill_slot = ui.painter().add(egui::Shape::Noop);
             let mut frame_hints = None;
             let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, wrap_width: f32| {
-                let mut job = if document_kind.is_typst() {
-                    highlighter.highlight(buffer.as_str(), dark_mode, generic_highlighter)
+                let syntax = if document_kind.is_typst() {
+                    highlighter.source_job(buffer.as_str(), dark_mode, generic_highlighter)
                 } else {
-                    generic_highlighter.highlight(
+                    generic_highlighter.source_job(
                         buffer.as_str(),
                         highlight_path.as_deref(),
                         dark_mode,
                     )
                 };
-                apply_search_highlights(
-                    &mut job,
-                    &search_highlight_matches,
-                    selected_search_match.as_ref(),
-                    search_match_color(ui.ctx(), false),
-                    search_match_color(ui.ctx(), true),
-                );
-                job.wrap.max_width = if line_wrap {
+                let width = if line_wrap {
                     folding.text_wrap_width(wrap_width)
                 } else {
                     f32::INFINITY
                 };
-                let galley = if let Some(hints) = &inline_hints {
-                    let (layout, galley) = hints.layout(ui, job);
-                    frame_hints = Some((layout, galley.job.clone()));
-                    galley
-                } else {
-                    ui.fonts_mut(|fonts| fonts.layout_job(job))
-                };
+                let (galley, hints) = source_rows.layout_source(
+                    ui,
+                    syntax,
+                    width,
+                    search_highlights.as_ref(),
+                    inline_hints.as_ref(),
+                );
+                frame_hints = hints.map(|layout| (layout, galley.job.clone()));
                 folding.layout(galley)
             };
             let document_before_edit = document.key();
@@ -1291,21 +1286,24 @@ impl EditorApp {
                     (cursor, rect.center())
                 })
                 .or_else(|| {
-                    output
-                        .response
-                        .hovered()
-                        .then(|| ui.ctx().pointer_hover_pos())
-                        .flatten()
-                        .map(|pointer| {
-                            (
-                                output
-                                    .galley
-                                    .cursor_from_pos(pointer - output.galley_pos)
-                                    .index
-                                    .0,
-                                pointer,
-                            )
-                        })
+                    // A dismissed hover has no token to resolve. In particular,
+                    // don't rescan TeX or probe assets under a stationary
+                    // pointer on every frame of trackpad momentum.
+                    (document_kind.is_typst_or_tex()
+                        && output.response.hovered()
+                        && !update_hover_scroll(ui.ctx()))
+                    .then(|| ui.ctx().pointer_hover_pos())
+                    .flatten()
+                    .map(|pointer| {
+                        (
+                            output
+                                .galley
+                                .cursor_from_pos(pointer - output.galley_pos)
+                                .index
+                                .0,
+                            pointer,
+                        )
+                    })
                 });
             if document_kind.is_typst_or_tex()
                 && let Some((char_index, pointer)) = hover_position
@@ -2397,7 +2395,7 @@ fn selection_occurrences(
 
 pub(super) fn apply_search_highlights(
     job: &mut LayoutJob,
-    matches: &[Range<usize>],
+    matches: &[crate::search::SearchMatch],
     selected: Option<&Range<usize>>,
     match_color: Color32,
     selected_color: Color32,
@@ -2412,12 +2410,13 @@ pub(super) fn apply_search_highlights(
     for section in sections {
         let section_start = section.byte_range.start.0;
         let section_end = section.byte_range.end.0;
-        while first_match < matches.len() && matches[first_match].end <= section_start {
+        while first_match < matches.len() && matches[first_match].byte_range.end <= section_start {
             first_match += 1;
         }
         let mut cursor = section_start;
         for matched in matches[first_match..]
             .iter()
+            .map(|m| &m.byte_range)
             .take_while(|matched| matched.start < section_end)
         {
             let match_start = matched.start.max(section_start).max(cursor);

@@ -1,4 +1,4 @@
-use std::borrow::Cow;
+use std::{borrow::Cow, sync::Arc};
 
 use eframe::egui::{
     Color32,
@@ -21,7 +21,7 @@ use crate::{
 pub struct SyntaxHighlighter {
     parsed_source: Source,
     cached_dark_mode: bool,
-    cached_job: LayoutJob,
+    cached_job: Arc<LayoutJob>,
     has_cache: bool,
     decoration_options: crate::editor_decoration::Options,
     decorations: crate::editor_decoration::Decorations,
@@ -39,7 +39,7 @@ impl Default for SyntaxHighlighter {
         Self {
             parsed_source: Source::detached(String::new()),
             cached_dark_mode: true,
-            cached_job: LayoutJob::default(),
+            cached_job: Arc::default(),
             has_cache: false,
             decoration_options: Default::default(),
             decorations: Default::default(),
@@ -57,7 +57,7 @@ impl Default for SyntaxHighlighter {
 impl SyntaxHighlighter {
     pub(crate) fn clear_source_cache(&mut self) {
         self.parsed_source = Source::detached(String::new());
-        self.cached_job = LayoutJob::default();
+        self.cached_job = Arc::default();
         self.decorations = Default::default();
         self.has_cache = false;
     }
@@ -102,6 +102,15 @@ impl SyntaxHighlighter {
         dark_mode: bool,
         syntect: &GenericSyntaxHighlighter,
     ) -> LayoutJob {
+        self.source_job(source, dark_mode, syntect).as_ref().clone()
+    }
+
+    pub(crate) fn source_job(
+        &mut self,
+        source: &str,
+        dark_mode: bool,
+        syntect: &GenericSyntaxHighlighter,
+    ) -> Arc<LayoutJob> {
         self.highlight_mode(source, dark_mode, syntect, false)
     }
 
@@ -118,6 +127,8 @@ impl SyntaxHighlighter {
         syntect: &GenericSyntaxHighlighter,
     ) -> LayoutJob {
         self.highlight_mode(source, dark_mode, syntect, true)
+            .as_ref()
+            .clone()
     }
 
     fn highlight_mode(
@@ -126,7 +137,7 @@ impl SyntaxHighlighter {
         dark_mode: bool,
         syntect: &GenericSyntaxHighlighter,
         code_mode: bool,
-    ) -> LayoutJob {
+    ) -> Arc<LayoutJob> {
         let _span = crate::performance::span("highlight.total");
         let parse_source = if code_mode {
             Cow::Owned(typst_code_parse_source(source))
@@ -236,9 +247,9 @@ impl SyntaxHighlighter {
         self.cached_dark_mode = dark_mode;
         self.cached_syntect_revision = syntect_revision;
         self.cached_code_mode = code_mode;
-        self.cached_job = job.clone();
+        self.cached_job = Arc::new(job);
         self.has_cache = true;
-        job
+        self.cached_job.clone()
     }
 }
 

@@ -635,26 +635,18 @@ pub(super) struct HintLayout<'a> {
 }
 
 impl InlineHints {
-    pub(super) fn layout<'a>(
-        &'a self,
-        ui: &egui::Ui,
-        mut job: LayoutJob,
-    ) -> (HintLayout<'a>, Arc<Galley>) {
+    pub(super) fn for_buffer(&self, source: &str) -> HintLayout<'_> {
         // TextEdit relayouts the mutable buffer before the document snapshot
         // advances. Reserve and paint the same surviving anchors in that pass.
-        let hints = if job.text == self.source.as_ref() {
+        let hints = if source == self.source.as_ref() {
             Cow::Borrowed(self.hints.as_slice())
         } else {
-            Cow::Owned(self.project_anchors(&job.text))
+            Cow::Owned(self.project_anchors(source))
         };
-        let layout = HintLayout {
+        HintLayout {
             hints,
             color: self.color,
-        };
-        layout.reserve(&mut job);
-        let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-        let galley = layout.keep_wrapped_tails(ui.ctx(), galley);
-        (layout, galley)
+        }
     }
 
     fn project_anchors(&self, source: &str) -> Vec<Hint> {
@@ -697,7 +689,7 @@ impl InlineHints {
 }
 
 impl HintLayout<'_> {
-    fn reserve(&self, job: &mut LayoutJob) {
+    pub(super) fn reserve(&self, job: &mut LayoutJob) {
         let wrap_width = job.wrap.max_width;
         reserve_space(
             job,
@@ -708,7 +700,11 @@ impl HintLayout<'_> {
         );
     }
 
-    fn keep_wrapped_tails(&self, context: &egui::Context, original: Arc<Galley>) -> Arc<Galley> {
+    pub(super) fn keep_wrapped_tails(
+        &self,
+        context: &egui::Context,
+        original: Arc<Galley>,
+    ) -> Arc<Galley> {
         if self.hints.is_empty() || !original.job.wrap.max_width.is_finite() {
             return original;
         }
@@ -1083,13 +1079,18 @@ mod tests {
                     |ui| {
                         let mut rendered = None;
                         let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, width| {
-                            let job = LayoutJob::simple(
+                            let mut job = LayoutJob::simple(
                                 buffer.as_str().into(),
                                 FontId::monospace(14.0),
                                 Color32::WHITE,
                                 width,
                             );
-                            let (hints, galley) = prepared.layout(ui, job);
+                            let hints = prepared.for_buffer(buffer.as_str());
+                            hints.reserve(&mut job);
+                            let galley = hints.keep_wrapped_tails(
+                                ui.ctx(),
+                                ui.fonts_mut(|fonts| fonts.layout_job(job)),
+                            );
                             rendered = Some((hints, galley.job.clone()));
                             galley
                         };

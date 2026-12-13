@@ -27,7 +27,7 @@ pub struct GenericSyntaxHighlighter {
     cached_syntax: String,
     cached_lines: Vec<Arc<CachedLine>>,
     cached_dark_mode: bool,
-    cached_job: LayoutJob,
+    cached_job: Arc<LayoutJob>,
     has_cache: bool,
     tagged_payloads: std::cell::RefCell<std::collections::VecDeque<TaggedPayload>>,
     decoration_options: crate::editor_decoration::Options,
@@ -90,7 +90,7 @@ impl GenericSyntaxHighlighter {
             cached_syntax: String::new(),
             cached_lines: Vec::new(),
             cached_dark_mode: true,
-            cached_job: LayoutJob::default(),
+            cached_job: Arc::default(),
             has_cache: false,
             tagged_payloads: Default::default(),
             decoration_options: Default::default(),
@@ -110,7 +110,7 @@ impl GenericSyntaxHighlighter {
         self.cached_extension = None;
         self.cached_syntax = String::new();
         self.cached_lines = Vec::new();
-        self.cached_job = LayoutJob::default();
+        self.cached_job = Arc::default();
         *self.tagged_payloads.get_mut() = Default::default();
         self.decorations = Default::default();
         self.has_cache = false;
@@ -145,6 +145,15 @@ impl GenericSyntaxHighlighter {
     }
 
     pub fn highlight(&mut self, source: &str, path: Option<&Path>, dark_mode: bool) -> LayoutJob {
+        self.source_job(source, path, dark_mode).as_ref().clone()
+    }
+
+    pub(crate) fn source_job(
+        &mut self,
+        source: &str,
+        path: Option<&Path>,
+        dark_mode: bool,
+    ) -> Arc<LayoutJob> {
         let extension = path
             .and_then(Path::extension)
             .and_then(|extension| extension.to_str());
@@ -189,9 +198,9 @@ impl GenericSyntaxHighlighter {
         self.cached_extension = normalized_extension;
         self.cached_dark_mode = dark_mode;
         self.cached_theme_revision = self.theme_revision;
-        self.cached_job = job.clone();
+        self.cached_job = Arc::new(job);
         self.has_cache = true;
-        job
+        self.cached_job.clone()
     }
 
     fn highlight_incrementally(

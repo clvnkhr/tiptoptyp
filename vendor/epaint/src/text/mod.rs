@@ -11,7 +11,7 @@ pub use {
     fonts::{
         FontData, FontDefinitions, FontFamily, FontId, FontInsert, FontPriority, FontTweak,
         FontVariationAxis, Fonts, FontsImpl, FontsView, HintingTarget, InsertFontFamily,
-        SmoothHinting,
+        LayoutHandle, SmoothHinting,
     },
     index::{ByteIndex, ByteRange, ByteRangeExt, CharIndex, CharRange, CharRangeExt},
     text_layout::*,

@@ -972,3 +972,44 @@ fn source_layout_survives_other_windows_painting_and_reuses_paragraphs_afterward
     assert_ne!(before.job.text, edited.job.text);
     assert!(Arc::ptr_eq(&before.rows[0].row, &edited.rows[0].row));
 }
+
+#[test]
+fn repeated_frames_skip_highlight_work_but_follow_find_selection_and_query() {
+    for kind in [DocumentKind::Typst, DocumentKind::Tex] {
+        let mut harness = fixture();
+        let app = harness.state_mut();
+        app.document_mut().replace_untitled_kind(kind);
+        app.document_mut()
+            .edit(CCursorRange::one(CCursor::new(0)), |text| {
+                *text = "alpha beta alpha\n".repeat(50);
+            });
+        assert_eq!(app.document().kind(), kind);
+        app.find_bar.visible = true;
+        app.find_bar.query = "alpha".into();
+        harness.run_steps(3);
+        let builds = harness.state().source_rows.source_builds;
+        let first = snapshot(&harness);
+        harness.run_steps(8);
+        assert_eq!(builds, harness.state().source_rows.source_builds);
+        assert!(Arc::ptr_eq(&first.galley, &snapshot(&harness).galley));
+
+        let app = harness.state_mut();
+        let key = app.document().key();
+        let source = app.document().source().clone();
+        app.find_bar.search.next(&source, key, "alpha", true, false);
+        app.find_bar.search.next(&source, key, "alpha", true, false);
+        harness.step();
+        let next = snapshot(&harness);
+        assert_ne!(first.galley.job.sections, next.galley.job.sections);
+        assert_eq!(builds + 1, harness.state().source_rows.source_builds);
+        harness.state_mut().find_bar.query = "beta".into();
+        harness.step();
+        assert_ne!(
+            snapshot(&harness).galley.job.sections,
+            next.galley.job.sections
+        );
+        let updated = harness.state().source_rows.source_builds;
+        harness.run_steps(3);
+        assert_eq!(updated, harness.state().source_rows.source_builds);
+    }
+}

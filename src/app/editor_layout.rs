@@ -1,7 +1,10 @@
 //! Share logical and sticky row indexes while the final folded galley is unchanged.
+use super::tex_inline_hints::{HintLayout, InlineHints};
+use crate::search::SearchResults;
 use eframe::egui::{
-    Galley, Rect,
+    self, Color32, Galley, Rect,
     epaint::text::cursor::LayoutCursor,
+    epaint::text::{LayoutHandle, LayoutJob},
     text::{CCursor, CharIndex},
 };
 use std::{ops::Range, sync::Arc};
@@ -80,14 +83,102 @@ impl CursorIndex {
     }
 }
 
+/// The highlighter checks the live TextEdit buffer, including edits made
+/// before the document revision advances. Its immutable job is therefore
+/// also the identity for the text, syntax theme, and decorations.
+struct SourceLayout {
+    syntax: Arc<LayoutJob>,
+    width: f32,
+    search: Option<SearchHighlights>,
+    hints: Option<Arc<InlineHints>>,
+    handle: LayoutHandle,
+}
+
+#[derive(Clone)]
+pub(super) struct SearchHighlights {
+    pub results: Arc<SearchResults>,
+    pub selected: Option<Range<usize>>,
+    pub normal: Color32,
+    pub active: Color32,
+}
+
+impl PartialEq for SearchHighlights {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.results, &other.results)
+            && self.selected == other.selected
+            && self.normal == other.normal
+            && self.active == other.active
+    }
+}
+
 #[derive(Default)]
 pub(super) struct RowIndex {
+    source: Option<SourceLayout>,
+    #[cfg(test)]
+    pub(super) source_builds: usize,
     galley: Option<Arc<Galley>>,
     cursor: Option<Arc<CursorIndex>>,
     rows: Option<Rows>,
 }
 
 impl RowIndex {
+    pub(super) fn layout_source<'a>(
+        &mut self,
+        ui: &egui::Ui,
+        syntax: Arc<LayoutJob>,
+        width: f32,
+        search: Option<&SearchHighlights>,
+        hints: Option<&'a Arc<InlineHints>>,
+    ) -> (Arc<Galley>, Option<HintLayout<'a>>) {
+        let badges = hints.map(|hints| hints.for_buffer(&syntax.text));
+        let galley = if let Some(last) = &self.source
+            && Arc::ptr_eq(&last.syntax, &syntax)
+            && last.width == width
+            && last.search.as_ref() == search
+            && match (last.hints.as_ref(), hints) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            }
+            && let Some(galley) = ui.fonts_mut(|fonts| fonts.reuse_layout(&last.handle))
+        {
+            galley
+        } else {
+            #[cfg(test)]
+            {
+                self.source_builds += 1;
+            }
+            let mut job = syntax.as_ref().clone();
+            job.wrap.max_width = width;
+            if let Some(search) = search {
+                super::editor_view::apply_search_highlights(
+                    &mut job,
+                    &search.results,
+                    search.selected.as_ref(),
+                    search.normal,
+                    search.active,
+                );
+            }
+            if let Some(badges) = &badges {
+                badges.reserve(&mut job);
+            }
+            let (galley, handle) = ui.fonts_mut(|fonts| fonts.layout_job_with_handle(job));
+            self.source = Some(SourceLayout {
+                syntax,
+                width,
+                search: search.cloned(),
+                hints: hints.cloned(),
+                handle,
+            });
+            galley
+        };
+        let galley = match &badges {
+            Some(badges) => badges.keep_wrapped_tails(ui.ctx(), galley),
+            None => galley,
+        };
+        (galley, badges)
+    }
+
     pub(super) fn cursor_index(&mut self, galley: &Arc<Galley>) -> Arc<CursorIndex> {
         if self
             .galley

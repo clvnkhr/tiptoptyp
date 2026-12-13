@@ -7375,7 +7375,10 @@ fn search_highlights_cover_every_match_and_distinguish_the_selected_one() {
     let selected = Color32::from_rgba_unmultiplied(1, 2, 3, 96);
     editor_view::apply_search_highlights(
         &mut job,
-        &[0..5, 11..16],
+        &[0..5, 11..16].map(|range| crate::search::SearchMatch {
+            char_range: range.clone(),
+            byte_range: range,
+        }),
         Some(&(11..16)),
         normal,
         selected,

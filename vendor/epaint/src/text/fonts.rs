@@ -809,6 +809,13 @@ impl Fonts {
 
 // ----------------------------------------------------------------------------
 
+/// A non-owning lookup for a previously submitted immutable layout.
+/// A new atlas, a changed scale or eviction makes the handle miss.
+pub struct LayoutHandle {
+    hash: u64,
+    galley: std::sync::Weak<Galley>,
+}
+
 /// The context's collection of fonts, with this context's `pixels_per_point`. This is what you use to do text layout.
 pub struct FontsView<'a> {
     pub fonts: &'a mut FontsImpl,
@@ -832,6 +839,36 @@ impl FontsView<'_> {
             }
         }
         layouts.inactive.retain(|key, _| live.contains(key));
+    }
+
+    /// Like layout_job, also returning an identity for repeat submissions.
+    pub fn layout_job_with_handle(&mut self, job: LayoutJob) -> (Arc<Galley>, LayoutHandle) {
+        let (hash, galley) =
+            self.galley_cache
+                .current
+                .layout_internal(self.fonts, job, self.pixels_per_point, true);
+        let handle = LayoutHandle {
+            hash,
+            galley: Arc::downgrade(&galley),
+        };
+        (galley, handle)
+    }
+
+    /// Reuse an unchanged job without cloning or hashing its text and styles.
+    /// Renew the paragraph entries too, just as a regular cache hit would.
+    pub fn reuse_layout(&mut self, handle: &LayoutHandle) -> Option<Arc<Galley>> {
+        let cache = &mut self.galley_cache.current;
+        let cached = cache.cache.get_mut(&handle.hash)?;
+        if cached.galley.pixels_per_point != self.pixels_per_point
+            || !std::ptr::eq(Arc::as_ptr(&cached.galley), handle.galley.as_ptr())
+        {
+            return None;
+        }
+        cached.last_used = cache.generation;
+        let galley = Arc::clone(&cached.galley);
+        let children = cached.children.clone();
+        cache.touch_paragraphs(children);
+        Some(galley)
     }
 
     /// Release this viewport's layouts when it is parked without further paints.
@@ -1097,6 +1134,17 @@ struct GalleyCache {
 }
 
 impl GalleyCache {
+    // A later edit must still hit the unmodified paragraphs.
+    fn touch_paragraphs(&mut self, children: Option<Arc<[u64]>>) {
+        if let Some(children) = children {
+            for hash in children.iter() {
+                if let Some(child) = self.cache.get_mut(hash) {
+                    child.last_used = self.generation;
+                }
+            }
+        }
+    }
+
     fn layout_internal(
         &mut self,
         fonts: &mut FontsImpl,
@@ -1133,24 +1181,11 @@ impl GalleyCache {
 
         let galley = match self.cache.entry(hash) {
             std::collections::hash_map::Entry::Occupied(entry) => {
-                // The job was found in cache - no need to re-layout.
                 let cached = entry.into_mut();
                 cached.last_used = self.generation;
-
                 let galley = Arc::clone(&cached.galley);
-                if let Some(children) = &cached.children {
-                    // The point of `allow_split_paragraphs` is to split large jobs into paragraph,
-                    // and then cache each paragraph individually.
-                    // That way, if we edit a single paragraph, only that paragraph will be re-layouted.
-                    // For that to work we need to keep all the child/paragraph
-                    // galleys alive while the parent galley is alive:
-                    for child_hash in Arc::clone(children).iter() {
-                        if let Some(cached_child) = self.cache.get_mut(child_hash) {
-                            cached_child.last_used = self.generation;
-                        }
-                    }
-                }
-
+                let children = cached.children.clone();
+                self.touch_paragraphs(children);
                 galley
             }
             std::collections::hash_map::Entry::Vacant(entry) => {
