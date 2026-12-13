@@ -77,6 +77,12 @@ Formatting uses the existing atomic edit/undo and protected save workflow.
 Settings changes retire the previous generation and clear its diagnostics;
 enabled providers republish fresh reports. UTF-16 LSP positions are converted against the exact source before UI publication.
 
+TexLab receives a private projection of balanced label and reference arguments
+whose punctuation would otherwise split the key in its parser. Substitutions
+preserve UTF-16 positions and are reversed in replies. Disk files, editor text
+and other providers use the original source. For a protected key that may
+resolve in an unopened file, the TeX compiler owns the missing-reference check.
+
 ## Validation contract
 
 Test defaults, independent toggles, routing, private output paths, cancellation,

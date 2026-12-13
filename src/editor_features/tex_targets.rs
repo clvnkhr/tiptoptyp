@@ -98,40 +98,7 @@ impl Index {
         mut rename: Option<&mut Vec<KeySpan>>,
     ) -> Self {
         let mut result = Self::default();
-        let mut at = 0;
-        while let Some(relative) = source[at..].find('\\') {
-            let start = at + relative;
-            let name_start = start + 1;
-            at = control_word_end(source, name_start);
-            if at == name_start {
-                at += source[at..].chars().next().map_or(0, char::len_utf8);
-                continue;
-            }
-            if syntax.ignored_at(start) {
-                continue;
-            }
-            let name = &source[name_start..at];
-            if matches!(name, "string" | "meaning") {
-                let token = trivia(source, at, syntax);
-                let end = token + source[token..].chars().next().map_or(0, char::len_utf8);
-                at = if source[token..].starts_with('\\') {
-                    let command_end = control_word_end(source, end);
-                    if command_end == end {
-                        end + source[end..].chars().next().map_or(0, char::len_utf8)
-                    } else {
-                        command_end
-                    }
-                } else {
-                    end
-                };
-                continue;
-            }
-            if name == "detokenize"
-                && let Some((_, end)) = group(source, trivia(source, at, syntax), b'{', syntax)
-            {
-                at = end;
-                continue;
-            }
+        for (start, at, name) in commands(source, syntax) {
             let citation = CitationCommand::from_name(name).or_else(|| {
                 (rename.is_some() && name == "nocite").then_some(CitationCommand::OneGroup)
             });
@@ -329,36 +296,137 @@ fn collect_reference_keys(
     source: &str,
     syntax: &TexDelimiterIndex,
     start: usize,
-    mut at: usize,
+    at: usize,
     name: &str,
     keys: &mut Vec<KeySpan>,
 ) {
-    use KeyKind::{Label, Reference};
-    let (kind, opener, count) = match name {
-        "label" => (Label, b'{', 1),
-        "ref" | "eqref" | "refeq" | "autoref" | "pageref" | "nameref" | "cref" | "Cref"
-        | "cpageref" | "Cpageref" | "vref" | "Vref" | "vpageref" | "labelcref"
-        | "labelcpageref" => (Reference, b'{', 1),
-        "crefrange" | "Crefrange" | "cpagerefrange" | "Cpagerefrange" => (Reference, b'{', 2),
-        "hyperref" => (Reference, b'[', 1),
-        _ => return,
+    let Some(spec) = ReferenceArguments::from_command(name) else {
+        return;
     };
-    let list = matches!(
-        name,
-        "cref" | "Cref" | "cpageref" | "Cpageref" | "labelcref" | "labelcpageref"
-    );
-    at += usize::from(source.as_bytes().get(at) == Some(&b'*'));
-    for _ in 0..count {
-        let Some((range, end)) = group(source, trivia(source, at, syntax), opener, syntax) else {
-            break;
-        };
+    for (range, end) in spec.groups(source, syntax, at) {
         let before = keys.len();
-        let multiple = collect_key_list(source, syntax, range, start..end, kind, keys);
-        if multiple && !list {
+        let multiple = collect_key_list(source, syntax, range, start..end, spec.kind, keys);
+        if multiple && !spec.list {
             keys.truncate(before);
         }
-        at = end;
     }
+}
+
+struct ReferenceArguments {
+    kind: KeyKind,
+    opener: u8,
+    count: usize,
+    list: bool,
+}
+
+impl ReferenceArguments {
+    fn from_command(name: &str) -> Option<Self> {
+        use KeyKind::{Label, Reference};
+        let (kind, opener, count) = match name {
+            "label" => (Label, b'{', 1),
+            "ref" | "eqref" | "refeq" | "autoref" | "pageref" | "nameref" | "cref" | "Cref"
+            | "cpageref" | "Cpageref" | "vref" | "Vref" | "vpageref" | "labelcref"
+            | "labelcpageref" => (Reference, b'{', 1),
+            "crefrange" | "Crefrange" | "cpagerefrange" | "Cpagerefrange" => (Reference, b'{', 2),
+            "hyperref" => (Reference, b'[', 1),
+            _ => return None,
+        };
+        let list = matches!(
+            name,
+            "cref" | "Cref" | "cpageref" | "Cpageref" | "labelcref" | "labelcpageref"
+        );
+        Some(Self {
+            kind,
+            opener,
+            count,
+            list,
+        })
+    }
+
+    fn groups<'a>(
+        &self,
+        source: &'a str,
+        syntax: &'a TexDelimiterIndex,
+        mut at: usize,
+    ) -> impl Iterator<Item = (Range<usize>, usize)> + 'a {
+        at += usize::from(source.as_bytes().get(at) == Some(&b'*'));
+        let opener = self.opener;
+        (0..self.count).scan(at, move |at, _| {
+            let (range, end) = group(source, trivia(source, *at, syntax), opener, syntax)?;
+            *at = end;
+            Some((range, end))
+        })
+    }
+}
+
+/// TexLab needs to see one token for each key. A comma separates keys only
+/// in a list command, and commas inside a balanced group stay with their key.
+pub(crate) fn texlab_label_arguments(source: &str) -> (Vec<Range<usize>>, bool) {
+    let syntax = TexDelimiterIndex::new(source);
+    let mut ranges = Vec::<Range<usize>>::new();
+    let mut root = false;
+    let mut imports = crate::tex::magic::parse(source).map_or(true, |magic| magic.root.is_some());
+    for (_, mut at, name) in commands(source, &syntax) {
+        if name == "documentclass" {
+            let arguments = trivia(source, at, &syntax);
+            let class = group(source, arguments, b'[', &syntax)
+                .map_or(arguments, |(_, end)| trivia(source, end, &syntax));
+            if let Some((range, _)) = group(source, class, b'{', &syntax) {
+                root |= source[range].trim() != "subfiles";
+            }
+        }
+        imports |= matches!(
+            name,
+            "input"
+                | "include"
+                | "subfile"
+                | "subfileinclude"
+                | "import"
+                | "subimport"
+                | "includefrom"
+                | "subincludefrom"
+                | "inputfrom"
+                | "subinputfrom"
+                | "externaldocument"
+                | "externalcitedocument"
+        );
+        let Some(spec) = ReferenceArguments::from_command(name) else {
+            continue;
+        };
+        if spec.kind == KeyKind::Label
+            && let Some((_, end)) = group(source, trivia(source, at, &syntax), b'[', &syntax)
+        {
+            at = end;
+        }
+        for (range, _) in spec.groups(source, &syntax, at) {
+            if ranges.last().is_some_and(|last| last.end > range.start) {
+                continue;
+            }
+            if spec.list {
+                let mut start = range.start;
+                let mut at = start;
+                while at < range.end {
+                    let ch = source[at..].chars().next().unwrap();
+                    if ch == ',' && !syntax.ignored_at(at) {
+                        ranges.push(start..at);
+                        start = at + 1;
+                    }
+                    at = if let Some((_, end)) = group(source, at, b'{', &syntax) {
+                        end
+                    } else if ch == '\\' {
+                        let next = at + ch.len_utf8();
+                        next + source[next..].chars().next().map_or(0, char::len_utf8)
+                    } else {
+                        at + ch.len_utf8()
+                    };
+                }
+                ranges.push(start..range.end);
+            } else {
+                ranges.push(range);
+            }
+        }
+    }
+    (ranges, root && !imports)
 }
 
 fn collect_key_list(
@@ -414,6 +482,51 @@ fn collect_key_list(
         }
     }
     multiple
+}
+
+fn commands<'a>(
+    source: &'a str,
+    syntax: &'a TexDelimiterIndex,
+) -> impl Iterator<Item = (usize, usize, &'a str)> {
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        while let Some(relative) = source[at..].find('\\') {
+            let start = at + relative;
+            let name_start = start + 1;
+            at = control_word_end(source, name_start);
+            if at == name_start {
+                at += source[at..].chars().next().map_or(0, char::len_utf8);
+                continue;
+            }
+            if syntax.ignored_at(start) {
+                continue;
+            }
+            let name = &source[name_start..at];
+            if matches!(name, "string" | "meaning") {
+                let token = trivia(source, at, syntax);
+                let end = token + source[token..].chars().next().map_or(0, char::len_utf8);
+                at = if source[token..].starts_with('\\') {
+                    let command_end = control_word_end(source, end);
+                    if command_end == end {
+                        end + source[end..].chars().next().map_or(0, char::len_utf8)
+                    } else {
+                        command_end
+                    }
+                } else {
+                    end
+                };
+                continue;
+            }
+            if name == "detokenize"
+                && let Some((_, end)) = group(source, trivia(source, at, syntax), b'{', syntax)
+            {
+                at = end;
+                continue;
+            }
+            return Some((start, at, name));
+        }
+        None
+    })
 }
 
 fn control_word_end(source: &str, start: usize) -> usize {

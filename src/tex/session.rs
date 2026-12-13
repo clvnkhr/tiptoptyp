@@ -1,5 +1,5 @@
 //! Concrete stdio sessions for TexLab and Badness. Never operates the editor.
-use super::{Event, Provider, Request, RequestKind, Snapshot};
+use super::{Event, Provider, Request, RequestKind, Snapshot, texlab_labels};
 use crate::{
     lsp::{protocol, transport},
     private_workspace::PrivateWorkspace,
@@ -41,6 +41,23 @@ enum Synchronization {
 struct OpenDocument {
     identity: super::Identity,
     source: std::sync::Arc<str>,
+    projection: Option<texlab_labels::Projection>,
+}
+impl OpenDocument {
+    fn new(snapshot: &Snapshot, provider: Provider) -> Self {
+        let projection = (provider == Provider::Texlab)
+            .then(|| texlab_labels::Projection::new(&snapshot.source))
+            .flatten();
+        let source = projection.as_ref().map_or_else(
+            || snapshot.source.clone(),
+            |projection| projection.source.clone(),
+        );
+        Self {
+            identity: snapshot.identity(),
+            source,
+            projection,
+        }
+    }
 }
 impl SessionPhase {
     fn is_ready(&self) -> bool {
@@ -79,14 +96,11 @@ impl SessionPhase {
             *document = None;
         }
     }
-    fn open_document(&mut self, snapshot: &Snapshot) {
+    fn open_document(&mut self, opened: OpenDocument) {
         let Self::Ready { document, .. } = self else {
             panic!("TeX document synchronization requires an initialized session");
         };
-        *document = Some(OpenDocument {
-            identity: snapshot.identity(),
-            source: snapshot.source.clone(),
-        });
+        *document = Some(opened);
     }
     fn change<'a>(&'a self, source: &'a str) -> protocol::ContentChange<'a> {
         match self {
@@ -249,13 +263,14 @@ impl Session {
             )?;
             self.phase.close_document();
         }
+        let opened = OpenDocument::new(snapshot, self.provider);
         if self.phase.opened().is_none() {
-            self.notify("textDocument/didOpen", json!({"textDocument":{"uri":snapshot.uri,"languageId":"latex","version":version,"text":snapshot.source}}))?;
+            self.notify("textDocument/didOpen", json!({"textDocument":{"uri":snapshot.uri,"languageId":"latex","version":version,"text":opened.source}}))?;
         } else {
-            let change = self.phase.change(&snapshot.source);
+            let change = self.phase.change(&opened.source);
             self.notify("textDocument/didChange", json!({"textDocument":{"uri":snapshot.uri,"version":version},"contentChanges":[change]}))?;
         }
-        self.phase.open_document(snapshot);
+        self.phase.open_document(opened);
         // Readiness belongs to this reusable server session, rather than its
         // previous document. After didOpen/didChange succeeds, a just-initialized
         // session is ready for the new tab too. Source-bound replies stay old.
@@ -312,6 +327,10 @@ impl Session {
         self.pending.insert(id, (request, Instant::now()));
         Ok(())
     }
+    fn label_projection(&self) -> Option<&texlab_labels::Projection> {
+        self.phase.opened()?.projection.as_ref()
+    }
+
     pub(super) fn poll(&mut self) -> Result<Vec<Event>, String> {
         let mut events = Vec::new();
         if self.phase.timed_out() {
@@ -378,6 +397,8 @@ impl Session {
                                     &self.snapshot.source,
                                     &mut diagnostics,
                                 );
+                            } else if let Some(projection) = self.label_projection() {
+                                projection.diagnostics(&mut diagnostics);
                             }
                             events.push(Event::Diagnostics {
                                 snapshot: self.snapshot.identity(),
@@ -432,15 +453,28 @@ impl Session {
                             })
                     }
                     RequestKind::Completion { .. } => protocol::parse_completion_result(result)
-                        .map(|(is_incomplete, items)| Event::Completed {
-                            request: request.clone(),
-                            is_incomplete,
-                            items,
+                        .map(|(is_incomplete, mut items)| {
+                            if let Some(projection) = self.label_projection() {
+                                for item in &mut items {
+                                    projection.completion(item);
+                                }
+                            }
+                            Event::Completed {
+                                request: request.clone(),
+                                is_incomplete,
+                                items,
+                            }
                         }),
-                    RequestKind::Hover { .. } => Ok(Event::Hovered {
-                        request: request.clone(),
-                        contents: protocol::parse_hover_result(result).0,
-                    }),
+                    RequestKind::Hover { .. } => {
+                        let mut contents = protocol::parse_hover_result(result).0;
+                        if let Some(projection) = self.label_projection() {
+                            projection.hover(&mut contents);
+                        }
+                        Ok(Event::Hovered {
+                            request: request.clone(),
+                            contents,
+                        })
+                    }
                 };
                 events.push(
                     event.unwrap_or_else(|message| Event::RequestFailed { request, message }),
@@ -662,6 +696,7 @@ mod tests {
         };
         if let SessionPhase::Ready { document, .. } = &mut phase {
             *document = Some(OpenDocument {
+                projection: None,
                 identity: identity.clone(),
                 source: std::sync::Arc::from("α before"),
             });

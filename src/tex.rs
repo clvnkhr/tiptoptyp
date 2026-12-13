@@ -11,6 +11,7 @@ pub(crate) mod magic;
 pub(crate) mod refactor;
 mod session;
 pub(crate) mod settings;
+mod texlab_labels;
 pub(crate) mod tools;
 
 use crate::{
@@ -766,6 +767,71 @@ mod tests {
         service.current.as_mut().unwrap().generation = Generation(2);
         assert!(!service.accepts(&snapshot.identity(), snapshot.key));
     }
+    #[test]
+    #[ignore = "executes the bundled TexLab sidecar"]
+    fn real_texlab_protects_punctuated_label_and_reference_diagnostics() {
+        let project = tempfile::tempdir().unwrap();
+        let source = r"\documentclass{article}
+\begin{document}
+\section{Test}\label{eq:comma,here} then \ref{eq:comma,here}.
+\section{Something}\label{eq:dollar$} then \ref{eq:dollar$}.
+\section{Else}\label{eq:\detokenize{N^{p}}} then \ref{eq:\detokenize{N^{p}}}.
+😀 \ref{missing_😀$^} and \ref{ordinary-missing}.
+\end{document}
+";
+        let path = project.path().join("main.tex");
+        std::fs::write(&path, source).unwrap();
+        let mut input = snapshot(project.path(), source);
+        input.settings.formatter = Formatter::Disabled;
+        input.settings.lint = false;
+        let mut service = TexService::default();
+        service.synchronize(input, RepaintTarget::test());
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        loop {
+            match service.try_recv() {
+                Some(Event::Diagnostics {
+                    provider: Provider::Texlab,
+                    diagnostics,
+                    ..
+                }) if !diagnostics.is_empty() => {
+                    assert_eq!(diagnostics.len(), 2, "{diagnostics:#?}");
+                    assert!(
+                        diagnostics
+                            .iter()
+                            .all(|finding| finding.message == "Undefined reference")
+                    );
+                    let expected = [r"missing_😀$^", "ordinary-missing"];
+                    for (finding, key) in diagnostics.iter().zip(expected) {
+                        use tiptoptyp_core::text::{ScalarOffset, lsp_position_at_scalar};
+                        let start = source[..source.find(key).unwrap()].chars().count();
+                        assert_eq!(
+                            finding.range.start,
+                            lsp_position_at_scalar(source, ScalarOffset::new(start))
+                        );
+                        assert_eq!(
+                            finding.range.end,
+                            lsp_position_at_scalar(
+                                source,
+                                ScalarOffset::new(start + key.chars().count())
+                            )
+                        );
+                    }
+                    assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+                    break;
+                }
+                Some(Event::Failed {
+                    provider, message, ..
+                }) => panic!("{}: {message}", provider.label()),
+                _ => {}
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "TexLab diagnostics timed out"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     #[test]
     #[ignore = "executes pinned TexLab, Badness and tex-fmt sidecars"]
     fn real_tex_services_format_complete_hover_and_lint() {
