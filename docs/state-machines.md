@@ -805,3 +805,15 @@ A newer observation replaces the comparison. The reviewed document,
 revision, destination and continuation must still match for any choice.
 Adopting the disk version leaves a clean editor and can release the
 original close or open continuation without a write receipt.
+
+### Viewport text layout lifetime
+
+`src/viewport_fonts.rs` registers one egui plugin per context. The shared atlas
+in `vendor/epaint/src/text/fonts.rs` owns one current cache and dormant caches
+only for live native viewports. On each pass Fonts finishes the preceding
+generation, then the plugin selects the incoming viewport before widget layout.
+Child animations cannot advance the source cache's generation. The next pass
+drops departed viewport IDs, atlas replacement drops all layouts, and admission
+of the parked source image clears its viewport cache immediately. These
+transitions add no wakeups. The viewport font and editor frame tests exercise
+interleaved paints, closing, parking, incremental edits and atlas replacement.

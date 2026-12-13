@@ -129,6 +129,7 @@ impl EditorApp {
                 retain_parked_keyboard_focus(ui, source_editor_id(ui.ctx()));
                 if self.parked_source.take_admitted() {
                     self.release_parked_source_rendering(ui.ctx());
+                    ui.fonts_mut(|fonts| fonts.clear_layout_cache());
                 }
                 return;
             }

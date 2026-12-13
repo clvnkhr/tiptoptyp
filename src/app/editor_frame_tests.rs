@@ -920,3 +920,55 @@ fn find_and_status_history_register_without_nested_painting() {
     }
     output.drop_without_applying_deltas();
 }
+
+#[test]
+fn source_layout_survives_other_windows_painting_and_reuses_paragraphs_afterwards() {
+    let directory = tempfile::tempdir().unwrap();
+    let context = egui::Context::default();
+    let mut app = EditorApp::dormant_for_tests(&context, directory.path().into());
+    app.document_mut()
+        .replace_unprojected_untitled("unmodified α\nsecond paragraph\n");
+    let root = egui::ViewportId::ROOT;
+    let find = egui::ViewportId::from_hash_of("find");
+    let other = egui::ViewportId::from_hash_of("other");
+    let frame = |app: &mut EditorApp, viewport_id| {
+        let mut input = egui::RawInput {
+            viewport_id,
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 500.0))),
+            ..Default::default()
+        };
+        for id in [find, other] {
+            input.viewports.entry(id).or_default().parent = Some(root);
+        }
+        context
+            .run_ui(input, |ui| {
+                if viewport_id == root {
+                    app.show_editor(ui);
+                } else {
+                    ui.label("An unrelated native window");
+                }
+            })
+            .drop_without_applying_deltas();
+    };
+    let id = source_editor_id(&context).with("resize-anchor");
+    let painted =
+        || context.data(|data| data.get_temp::<editor_scroll::Snapshot>(id).unwrap().galley);
+    for _ in 0..3 {
+        frame(&mut app, root);
+    }
+    let before = painted();
+    for id in [find, find, other, find, root] {
+        frame(&mut app, id);
+    }
+    assert!(
+        Arc::ptr_eq(&before, &painted()),
+        "a child paint evicted the source layout"
+    );
+    frame(&mut app, other);
+    app.document_mut()
+        .replace_unprojected_untitled("unmodified α\nedited paragraph\n");
+    frame(&mut app, root);
+    let edited = painted();
+    assert_ne!(before.job.text, edited.job.text);
+    assert!(Arc::ptr_eq(&before.rows[0].row, &edited.rows[0].row));
+}

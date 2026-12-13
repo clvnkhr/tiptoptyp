@@ -1,7 +1,30 @@
-//! Keep immediate child uploads ordered with a parent's repeated layout pass.
+//! Share one font atlas while keeping native window layout lifetimes independent.
 use eframe::egui;
 
 use crate::theme;
+
+/// egui runs a complete pass for each deferred window. Advance text layout
+/// generations independently so a child caret blink cannot evict a document.
+#[derive(Default)]
+pub(crate) struct ViewportLayouts {
+    live: Vec<u64>,
+}
+
+impl egui::Plugin for ViewportLayouts {
+    fn debug_name(&self) -> &'static str {
+        "Viewport text layouts"
+    }
+
+    fn on_begin_pass(&mut self, ui: &mut egui::Ui) {
+        self.live.clear();
+        let id = ui.input(|input| {
+            self.live
+                .extend(input.raw.viewports.keys().map(|id| id.0.value()));
+            input.raw.viewport_id.0.value()
+        });
+        ui.fonts_mut(|fonts| fonts.select_layout_cache(id, &self.live));
+    }
+}
 
 fn appearance_frame_id(context: &egui::Context) -> egui::Id {
     egui::Id::new(("native-appearance-frame", context.viewport_id()))
@@ -152,6 +175,77 @@ fn after_immediate_viewport(context: &egui::Context) {
 mod tests {
     use super::*;
     use std::{cell::RefCell, rc::Rc};
+
+    #[test]
+    fn layouts_are_owned_by_live_windows_and_invalidated_with_the_atlas() {
+        use std::sync::Arc;
+        let context = egui::Context::default();
+        context.add_plugin(ViewportLayouts::default());
+        let root = egui::ViewportId::ROOT;
+        let child = egui::ViewportId::from_hash_of("child");
+        let paint = |viewport_id, child_live, park| {
+            let mut input = egui::RawInput {
+                viewport_id,
+                ..Default::default()
+            };
+            if child_live {
+                input.viewports.entry(child).or_default().parent = Some(root);
+            }
+            let mut galley = None;
+            context
+                .run_ui(input, |ui| {
+                    if park {
+                        ui.fonts_mut(|fonts| fonts.clear_layout_cache());
+                    } else {
+                        galley = Some(ui.painter().layout_no_wrap(
+                            format!("layout {viewport_id:?}"),
+                            egui::FontId::monospace(14.0),
+                            egui::Color32::WHITE,
+                        ));
+                    }
+                })
+                .drop_without_applying_deltas();
+            galley.map(|g| Arc::downgrade(&g))
+        };
+        let primary = paint(root, true, false).unwrap();
+        let popup = paint(child, true, false).unwrap();
+        for _ in 0..5 {
+            assert!(primary.ptr_eq(&paint(root, true, false).unwrap()));
+        }
+        assert!(popup.ptr_eq(&paint(child, true, false).unwrap()));
+        paint(root, true, true);
+        assert!(primary.upgrade().is_none());
+        assert!(popup.upgrade().is_some());
+        paint(root, false, false);
+        assert!(
+            popup.upgrade().is_none(),
+            "closed child retained its layout"
+        );
+
+        let new_popup = paint(child, true, false).unwrap();
+        let primary = paint(root, true, false).unwrap();
+        let font = context.fonts(|fonts| {
+            fonts
+                .definitions()
+                .font_data
+                .values()
+                .next()
+                .unwrap()
+                .as_ref()
+                .clone()
+        });
+        context.add_font(egui::epaint::text::FontInsert::new(
+            "another-face",
+            font,
+            Vec::new(),
+        ));
+        paint(root, true, false);
+        assert!(primary.upgrade().is_none());
+        assert!(
+            new_popup.upgrade().is_none(),
+            "atlas reset left a stale layout"
+        );
+    }
 
     #[test]
     fn focus_handoffs_never_recreate_existing_native_surfaces() {

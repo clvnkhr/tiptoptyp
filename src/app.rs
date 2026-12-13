@@ -1871,6 +1871,8 @@ impl EditorApp {
         window_host: EditorWindowHost,
         lifecycle: DocumentLifecycle,
     ) -> Self {
+        // Plugins are registered once per context, shared by all document sessions.
+        context.add_plugin(crate::viewport_fonts::ViewportLayouts::default());
         settings.validate().unwrap_or_else(|error| {
             panic!("Invalid settings at document-session construction: {error}")
         });

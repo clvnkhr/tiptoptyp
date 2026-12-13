@@ -191,6 +191,9 @@ glutin = { path = "vendor/glutin" }
 # Bind deferred viewports to their native windows without focus-based discovery.
 eframe = { path = "vendor/eframe" }
 
+# A paint in a different native window must not evict the editor's text layouts.
+epaint = { path = "vendor/epaint" }
+
 # Embedded previews must render in background windows without activating macOS.
 wry = { path = "vendor/wry" }
 

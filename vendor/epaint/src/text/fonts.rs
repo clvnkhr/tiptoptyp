@@ -706,7 +706,7 @@ impl CachedFamily {
 /// You need to call [`Self::begin_pass`] and [`Self::font_image_delta`] once every frame.
 pub struct Fonts {
     pub fonts: FontsImpl,
-    galley_cache: GalleyCache,
+    galley_cache: ViewportLayouts,
 }
 
 impl Fonts {
@@ -739,7 +739,7 @@ impl Fonts {
             };
         }
 
-        self.galley_cache.flush_cache();
+        self.galley_cache.current.flush_cache();
     }
 
     /// Call at the end of each frame (before painting) to get the change to the font texture since last call.
@@ -786,7 +786,7 @@ impl Fonts {
     }
 
     pub fn num_galleys_in_cache(&self) -> usize {
-        self.galley_cache.num_galleys_in_cache()
+        self.galley_cache.current.num_galleys_in_cache()
     }
 
     /// How full is the font atlas?
@@ -812,11 +812,33 @@ impl Fonts {
 /// The context's collection of fonts, with this context's `pixels_per_point`. This is what you use to do text layout.
 pub struct FontsView<'a> {
     pub fonts: &'a mut FontsImpl,
-    galley_cache: &'a mut GalleyCache,
+    galley_cache: &'a mut ViewportLayouts,
     pixels_per_point: f32,
 }
 
 impl FontsView<'_> {
+    /// Select the layout generation for this UI pass, immediately after
+    /// `Fonts::begin_pass` and before layout. All views still share one atlas.
+    /// The previous view's generation was advanced once in `begin_pass`.
+    pub fn select_layout_cache(&mut self, id: u64, live: &[u64]) {
+        let layouts = &mut self.galley_cache;
+        if layouts.owner != Some(id) {
+            let next = layouts.inactive.remove(&id).unwrap_or_default();
+            let previous = std::mem::replace(&mut layouts.current, next);
+            if let Some(owner) = layouts.owner.replace(id)
+                && live.contains(&owner)
+            {
+                layouts.inactive.insert(owner, previous);
+            }
+        }
+        layouts.inactive.retain(|key, _| live.contains(key));
+    }
+
+    /// Release this viewport's layouts when it is parked without further paints.
+    pub fn clear_layout_cache(&mut self) {
+        self.galley_cache.current = GalleyCache::default();
+    }
+
     #[inline]
     pub fn options(&self) -> &TextOptions {
         self.fonts.options()
@@ -889,7 +911,7 @@ impl FontsView<'_> {
     #[inline]
     pub fn layout_job(&mut self, job: LayoutJob) -> Arc<Galley> {
         let allow_split_paragraphs = true; // Optimization for editing text with many paragraphs.
-        self.galley_cache.layout(
+        self.galley_cache.current.layout(
             self.fonts,
             self.pixels_per_point,
             job,
@@ -898,7 +920,7 @@ impl FontsView<'_> {
     }
 
     pub fn num_galleys_in_cache(&self) -> usize {
-        self.galley_cache.num_galleys_in_cache()
+        self.galley_cache.current.num_galleys_in_cache()
     }
 
     /// How full is the font atlas?
@@ -1056,6 +1078,15 @@ struct CachedGalley {
     children: Option<Arc<[u64]>>,
 
     galley: Arc<Galley>,
+}
+
+// Keep the same lifetime as the font atlas. Recreating Fonts invalidates
+// active and inactive layouts together, including their paragraph caches.
+#[derive(Default)]
+struct ViewportLayouts {
+    owner: Option<u64>,
+    current: GalleyCache,
+    inactive: BTreeMap<u64, GalleyCache>,
 }
 
 #[derive(Default)]
