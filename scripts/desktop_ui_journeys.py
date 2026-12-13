@@ -1036,6 +1036,9 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         count = self.scratch(text)
         self.key(3)
         self.wait("Find focused", lambda d: d["find_focused"])
+        # A previous journey can have used both fields. Closing Find retains them.
+        self.wait_target("find.query", focused=True)
+        self.key(0)
         self.native("text", "alpha")
         self.wait("query received", lambda d: d["find_query_fingerprint"] == fingerprint("alpha") and d["find_selected"] is not None)
         self.source_is(text)
@@ -1045,7 +1048,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         self.source_is(text)
         self.key(0)
         self.native("text", "alpha")
-        self.wait("search reset", lambda d: d["find_selected"] is not None)
+        self.wait("search reset", lambda d: d["find_query_fingerprint"] == fingerprint("alpha") and d["find_selected"] is not None)
         first = self.snapshot()["document"]["find_selected"]
         self.key(36, "none")
         self.wait("Enter advances match", lambda d: d["find_selected"] is not None and d["find_selected"] != first)
@@ -1061,8 +1064,9 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         self.wait("regex restores", lambda d: not d["find_regex"])
         self.click("find.replace")
         self.wait("replace fields open", lambda d: d["replace_visible"])
-        self.wait_target("find.replacement")
         self.click("find.replacement")
+        self.wait_target("find.replacement", focused=True)
+        self.key(0)
         self.native("text", "omega")
         self.click("find.replace_one")
         self.wait("replace one edits only one occurrence", lambda d: d["source_fingerprint"] in
@@ -1960,6 +1964,8 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         self.source_is(original)
         self.key(3)
         self.wait("Find owns keyboard while document diff stays open", lambda d: d["find_focused"] and d["git_diff_open"])
+        self.wait_target("find.query", focused=True)
+        self.key(0)
         self.native("text", "Line 085")
         self.wait("Find query updates without stealing focus", lambda d: d["find_focused"] and d["find_query_fingerprint"] == fingerprint("Line 085") and d["find_selected"] is not None)
         self.source_is(original)
