@@ -3589,13 +3589,33 @@ fn title_bar_file_and_view_popups_expose_their_dynamic_actions() {
         Some(AppPopupAction::Command(AppCommand::Rename))
     ));
 
+    let view_size = command_popup_size(CommandMenu::View, &egui::Style::default());
     let mut view_harness = Harness::builder()
-        .with_size(Vec2::new(320.0, 360.0))
+        .with_size(view_size + Vec2::splat(32.0))
         .build_ui_state(
-            move |ui, action| show_view_popup_ui(ui, true, &shortcuts, action),
+            move |ui, action| {
+                show_view_popup_ui(
+                    ui,
+                    CommandAvailability {
+                        can_undo: true,
+                        source_preview: true,
+                        ..Default::default()
+                    },
+                    &shortcuts,
+                    action,
+                );
+            },
             None::<AppPopupAction>,
         );
     view_harness.run();
+    view_harness
+        .get_by_label_contains("Compare Undo Versions")
+        .click();
+    view_harness.run();
+    assert!(matches!(
+        view_harness.state(),
+        Some(AppPopupAction::Command(AppCommand::CompareUndoVersions))
+    ));
     view_harness.get_by_label_contains("Packages").click();
     view_harness.run();
     assert!(matches!(
@@ -10786,63 +10806,64 @@ fn failed_tinymist_never_starts_a_pdf_renderer() {
 
 #[test]
 fn native_find_child_routes_query_and_escape_to_its_owner() {
-    use std::{cell::RefCell, rc::Rc};
+    use std::cell::RefCell;
     let context = egui::Context::default();
     context.set_embed_viewports(false);
-    let events = Rc::new(RefCell::new(Vec::new()));
-    let child_events = events.clone();
-    let seen = Rc::new(RefCell::new(Vec::new()));
-    let child_seen = seen.clone();
-    egui::Context::set_immediate_viewport_renderer(move |context, mut child| {
-        child_seen.borrow_mut().push((
-            child.ids.this,
-            child.ids.parent,
-            child.builder.inner_size,
-            child.builder.visible,
-        ));
-        let mut input = egui::RawInput {
-            viewport_id: child.ids.this,
-            screen_rect: Some(Rect::from_min_size(
-                Pos2::ZERO,
-                child.builder.inner_size.unwrap(),
-            )),
-            events: std::mem::take(&mut *child_events.borrow_mut()),
-            ..Default::default()
-        };
-        input.viewports.insert(
-            child.ids.this,
-            egui::ViewportInfo {
-                parent: Some(child.ids.parent),
-                focused: Some(true),
-                ..Default::default()
-            },
-        );
-        context
-            .run_ui(input, |ui| (child.viewport_ui_cb)(ui))
-            .drop_without_applying_deltas();
-    });
+    let events = RefCell::new(Vec::new());
+    let child = scoped_child_viewport_id(&context, find_bar::VIEWPORT_SALT);
     let directory = tempfile::tempdir().unwrap();
     let mut app = EditorApp::dormant_for_tests(&context, directory.path().into());
     app.document_mut()
         .replace_unprojected_untitled("alpha beta alpha");
     app.snapshot_scene = None;
     app.open_find(false);
-    let frame = |app: &mut EditorApp| {
+    let owner = |app: &mut EditorApp, focused| {
         let mut input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 600.0))),
             ..Default::default()
         };
-        input
-            .viewports
-            .get_mut(&egui::ViewportId::ROOT)
-            .unwrap()
-            .inner_rect = input.screen_rect;
+        let info = input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap();
+        info.inner_rect = input.screen_rect;
+        info.focused = Some(focused);
+        context.run_ui(input, |ui| {
+            ui.set_max_width(300.0);
+            app.show_editor(ui);
+        })
+    };
+    let frame = |app: &mut EditorApp| {
+        let output = owner(app, true);
+        let viewport = &output.viewport_output[&child];
+        assert!(viewport.class == egui::ViewportClass::Deferred);
+        assert_eq!(viewport.parent, egui::ViewportId::ROOT);
+        assert!(viewport.builder.inner_size.unwrap().x > 300.0);
+        let callback = viewport.viewport_ui_cb.clone().unwrap();
+        let mut input = egui::RawInput {
+            viewport_id: child,
+            screen_rect: Some(Rect::from_min_size(
+                Pos2::ZERO,
+                viewport.builder.inner_size.unwrap(),
+            )),
+            events: std::mem::take(&mut *events.borrow_mut()),
+            ..Default::default()
+        };
+        input.viewports.insert(
+            child,
+            egui::ViewportInfo {
+                parent: Some(egui::ViewportId::ROOT),
+                focused: Some(true),
+                ..Default::default()
+            },
+        );
+        output.drop_without_applying_deltas();
+        let owner_frames = context.cumulative_frame_nr_for(egui::ViewportId::ROOT);
         context
-            .run_ui(input, |ui| {
-                ui.set_max_width(300.0);
-                app.show_editor(ui);
-            })
+            .run_ui(input, |ui| callback(ui))
             .drop_without_applying_deltas();
+        assert_eq!(
+            context.cumulative_frame_nr_for(egui::ViewportId::ROOT),
+            owner_frames
+        );
+        owner(app, true).drop_without_applying_deltas();
     };
     frame(&mut app);
     events.borrow_mut().push(egui::Event::Text("alpha".into()));
@@ -10850,10 +10871,6 @@ fn native_find_child_routes_query_and_escape_to_its_owner() {
     assert_eq!(app.find_bar.query, "alpha");
     assert_eq!(app.find_bar.search.selected_ordinal(), Some(1));
     assert_eq!(app.document().source(), "alpha beta alpha");
-    assert!(seen.borrow().iter().any(|(id, parent, size, _)| *id
-        == crate::child_view::child_viewport_id(egui::ViewportId::ROOT, find_bar::VIEWPORT_SALT)
-        && *parent == egui::ViewportId::ROOT
-        && size.unwrap().x > 300.0));
     // Native child key events do not necessarily survive until the owner's
     // next pass. Consume search shortcuts inside the child that received them.
     for (key, expected_case, expected_regex) in [
@@ -10899,33 +10916,14 @@ fn native_find_child_routes_query_and_escape_to_its_owner() {
         });
         frame(&mut app);
     }
-    let paints = seen.borrow().len();
+    let child_frames = context.cumulative_frame_nr_for(child);
     app.find_bar.child_focused = false;
     app.find_bar
         .fixture_blurred_since(Instant::now() - Duration::from_secs(1));
-    let mut inactive = egui::RawInput {
-        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 600.0))),
-        ..Default::default()
-    };
-    inactive
-        .viewports
-        .get_mut(&egui::ViewportId::ROOT)
-        .unwrap()
-        .focused = Some(false);
-    inactive
-        .viewports
-        .get_mut(&egui::ViewportId::ROOT)
-        .unwrap()
-        .inner_rect = inactive.screen_rect;
-    context
-        .run_ui(inactive, |ui| app.show_editor(ui))
-        .drop_without_applying_deltas();
-    assert_eq!(
-        seen.borrow().len(),
-        paints + 1,
-        "hidden native host stays registered"
-    );
-    assert_eq!(seen.borrow().last().unwrap().3, Some(false));
+    let output = owner(&mut app, false);
+    assert_eq!(output.viewport_output[&child].builder.visible, Some(false));
+    assert_eq!(context.cumulative_frame_nr_for(child), child_frames);
+    output.drop_without_applying_deltas();
     assert!(
         app.find_bar.visible,
         "hiding must retain the search session"

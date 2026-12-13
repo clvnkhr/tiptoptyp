@@ -2073,7 +2073,13 @@ impl EditorApp {
                                 AppPopup::View { .. } => {
                                     show_view_popup_ui(
                                         ui,
-                                        self.document().kind().is_typst_or_tex(),
+                                        CommandAvailability {
+                                            can_undo,
+                                            can_redo,
+                                            source_preview: can_export_pdf,
+                                            source_read_only: self.source_edit_blocked(),
+                                            ..Default::default()
+                                        },
                                         &shortcuts,
                                         &mut action,
                                     );

@@ -174,6 +174,7 @@ fn workspace_chooser_refreshes_recent_paths_on_switch_or_reopen() {
     let mut app = EditorApp::dormant_for_tests(&context, root);
     // Exercise existing directories rather than the screenshot fixture.
     app.snapshot_scene = None;
+    app.settings.recent_workspaces.clear();
     app.settings.remember_workspace(&older);
     app.workspace_chooser_visible = true;
     let frame = |app: &mut EditorApp| {

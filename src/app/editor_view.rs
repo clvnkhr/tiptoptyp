@@ -273,6 +273,7 @@ impl EditorApp {
             self.show_document_diff(ui);
             return;
         }
+        self.restore_history_diff_focus(ui.ctx());
 
         if let Some(path) = self.document().path().clone()
             && !path.starts_with(&self.workspace_root)

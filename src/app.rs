@@ -13949,20 +13949,11 @@ fn show_edit_popup_ui(
 
 fn show_view_popup_ui(
     ui: &mut egui::Ui,
-    typesetting_document: bool,
+    availability: CommandAvailability,
     shortcuts: &ShortcutBindings,
     action: &mut Option<AppPopupAction>,
 ) {
-    show_command_popup_ui(
-        ui,
-        CommandMenu::View,
-        CommandAvailability {
-            typesetting_document,
-            ..Default::default()
-        },
-        shortcuts,
-        action,
-    );
+    show_command_popup_ui(ui, CommandMenu::View, availability, shortcuts, action);
 }
 
 fn show_workspace_popup_ui(

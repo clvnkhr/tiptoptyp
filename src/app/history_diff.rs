@@ -150,6 +150,19 @@ impl EditorApp {
 
     pub(super) fn close_history_diff(&mut self, context: &egui::Context) {
         if self.history_diff.take().is_some() {
+            // The Close button can run after the pane has painted. Publish
+            // focus only when the source widget is part of the accessibility tree.
+            let id = return_focus_id(context);
+            context.data_mut(|data| data.insert_temp(id, Some(self.document().key())));
+            context.request_repaint();
+        }
+    }
+
+    pub(super) fn restore_history_diff_focus(&mut self, context: &egui::Context) {
+        let id = return_focus_id(context);
+        if context.data_mut(|data| data.remove_temp::<Option<DocumentKey>>(id).flatten())
+            == Some(self.document().key())
+        {
             self.focus_source_editor(context);
         }
     }
@@ -181,6 +194,10 @@ impl EditorApp {
         }
         true
     }
+}
+
+fn return_focus_id(context: &egui::Context) -> egui::Id {
+    source_editor_id(context).with("undo-history-return-focus")
 }
 
 enum Action {
@@ -348,12 +365,21 @@ mod tests {
         };
         job.wait_until_ready_for_test().unwrap();
 
-        let mut harness = Harness::builder().build_ui_state(
-            |ui, app| {
-                app.show_history_diff_panel(ui);
-            },
-            app,
-        );
+        let mut fonts_ready = false;
+        let mut harness = Harness::builder()
+            .with_size(Vec2::new(720.0, 480.0))
+            .build_ui_state(
+                |ui, app| {
+                    if !fonts_ready {
+                        theme::configure_test_fonts(ui.ctx());
+                        fonts_ready = true;
+                        return;
+                    }
+                    app.show_editor(ui);
+                },
+                app,
+            );
+        harness.run();
         harness.get_by_label("Undo History Diff");
         harness.get_by_label("Older version contents");
         harness.get_by_label("Newer version contents");
@@ -366,6 +392,12 @@ mod tests {
         harness.get_by_label("Close").click();
         harness.run();
         assert!(harness.state().history_diff.is_none());
+        harness.run();
+        assert!(
+            harness
+                .ctx
+                .memory(|memory| memory.has_focus(source_editor_id(&harness.ctx)))
+        );
         assert_eq!(harness.state().document().source(), "shared newer");
     }
 }
