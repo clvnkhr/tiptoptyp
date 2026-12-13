@@ -1,4 +1,4 @@
-use crate::editor_history::{History, HistoryEntry};
+use crate::editor_history::{History, HistoryEntry, HistorySource};
 use std::{
     path::PathBuf,
     sync::{Arc, OnceLock},
@@ -545,6 +545,13 @@ impl<C> DocumentSession<C> {
         self.history.entries()
     }
 
+    pub fn history_source(&self, key: DocumentKey, sequence: u64) -> Option<HistorySource> {
+        if !self.kind.is_editable() || key != self.key() {
+            return None;
+        }
+        self.history.source(sequence)
+    }
+
     pub fn current_history_entry(&self) -> Option<HistoryEntry> {
         self.history.current_entry()
     }
@@ -962,6 +969,28 @@ mod tests {
         assert_eq!(&*document.history_step(false, 3).unwrap().source, "ab");
         let other = document.redo_alternate(2).unwrap();
         assert_eq!((&*other.source, other.cursor), ("abx", 1));
+    }
+
+    #[test]
+    fn history_comparison_reads_both_branches_without_moving_the_redo_path() {
+        let mut document = DocumentSession::new(WindowSessionId::new(1), "α", DocumentKind::Tex);
+        document.edit(1, |text| text.push('β'));
+        document.edit(2, |text| text.push('γ'));
+        document.history_step(false, 3).unwrap();
+        document.edit(2, |text| text.push('δ'));
+        let key = document.key();
+        let [left, right] = [2, 3].map(|sequence| document.history_source(key, sequence).unwrap());
+        assert_eq!(&*left.materialize(), "αβγ");
+        assert_eq!(&*right.materialize(), "αβδ");
+        assert_eq!(document.current_history_entry().unwrap().sequence, 3);
+        assert_eq!(document.key(), key);
+        assert!(document.history_source(key, 999).is_none());
+
+        document.history_step(false, 3).unwrap();
+        assert!(document.history_source(key, 2).is_none());
+        let snapshot = document.history_step(true, 2).unwrap();
+        assert_eq!((&*snapshot.source, snapshot.cursor), ("αβδ", 3));
+        assert_eq!(&*left.materialize(), "αβγ");
     }
 
     #[test]

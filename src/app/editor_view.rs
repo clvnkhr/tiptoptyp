@@ -254,6 +254,9 @@ impl EditorApp {
             self.show_version_history_panel(ui);
             return;
         }
+        if self.show_history_diff_panel(ui) {
+            return;
+        }
         if self.document_diff.is_some()
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {

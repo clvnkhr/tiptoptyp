@@ -76,6 +76,7 @@ impl EditorApp {
             || self.diagnostic_fix.visible()
             || self.tex_refactor.visible()
             || self.version_history.is_some()
+            || self.history_diff.is_some()
             || self.overleaf.review.is_some()
     }
 

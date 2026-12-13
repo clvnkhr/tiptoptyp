@@ -208,6 +208,18 @@ pub struct HistoryEntry {
     pub timestamp: Option<SystemTime>,
 }
 
+/// The immutable backing text of one retained undo checkpoint.
+pub struct HistorySource {
+    stored: StoredSource,
+    anchor: Arc<str>,
+}
+
+impl HistorySource {
+    pub fn materialize(&self) -> Arc<str> {
+        self.stored.materialize(&self.anchor)
+    }
+}
+
 impl<C> Default for History<C> {
     fn default() -> Self {
         Self {
@@ -525,6 +537,19 @@ impl<C> History<C> {
             .iter()
             .enumerate()
             .map(|(index, node)| self.entry(index, node))
+    }
+
+    pub(crate) fn source(&self, sequence: u64) -> Option<HistorySource> {
+        let index = self
+            .nodes
+            .binary_search_by_key(&sequence, |node| node.sequence)
+            .ok()?;
+        let stored = self.nodes[index].source.clone();
+        let anchor = self.anchors[stored.anchor()]
+            .as_ref()
+            .expect("history owns its source")
+            .clone();
+        Some(HistorySource { stored, anchor })
     }
 
     pub(crate) fn current_entry(&self) -> Option<HistoryEntry> {

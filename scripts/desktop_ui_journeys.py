@@ -989,6 +989,17 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
 
         for index in range(4):
             self.wait_target(f"explorer.undo_history.{index}")
+
+        self.right_click("explorer.undo_history.2")
+        self.wait_target("explorer.undo_history.compare")
+        self.click("explorer.undo_history.compare")
+        self.wait("undo diff shows both exact branches", lambda d:
+                  d["history_diff"] == {"earlier": fingerprint(earlier), "later": fingerprint(newer)})
+        at_edit(newer, 3)
+        self.key(53, "none")
+        self.wait("Undo History Diff closes without changing the current edit", lambda d:
+                  d["history_diff"] is None and d["editor_keyboard_focused"])
+        at_edit(newer, 3)
         if self.capture_review:
             self.capture_viewport("main")
         self.click("explorer.undo_history.2")
@@ -1018,7 +1029,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         self.close_scratch(count)
         self.record("undo_history", earlier_branch_restored=True, newer_branch_preserved=True,
                     repeated_undo_redo=True, original_tab_and_caret=True,
-                    grouped_key_burst=True, current_node_visible=True)
+                    grouped_key_burst=True, current_node_visible=True, branch_diff=True)
 
     def search(self):
         text = "alpha beta alpha ALPHA"

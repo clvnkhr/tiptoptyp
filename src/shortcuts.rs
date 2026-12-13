@@ -182,6 +182,7 @@ pub(crate) enum ShortcutAction {
     Terminal,
     Explorer,
     UndoHistory,
+    CompareUndoVersions,
     Code,
     Split,
     Preview,
@@ -241,7 +242,7 @@ pub(crate) enum ShortcutAction {
 }
 
 impl ShortcutAction {
-    const APPLICATION: [Self; 102] = [
+    const APPLICATION: [Self; 103] = [
         Self::Settings,
         Self::Help,
         Self::CommandPalette,
@@ -295,6 +296,7 @@ impl ShortcutAction {
         Self::Terminal,
         Self::Explorer,
         Self::UndoHistory,
+        Self::CompareUndoVersions,
         Self::Code,
         Self::Split,
         Self::Preview,
@@ -468,6 +470,7 @@ impl ShortcutAction {
             Self::Terminal => "view.terminal",
             Self::Explorer => "view.explorer",
             Self::UndoHistory => "view.undo_history",
+            Self::CompareUndoVersions => "view.compare_undo_versions",
             Self::Code => "view.code",
             Self::Split => "view.split",
             Self::Preview => "view.preview",
@@ -586,6 +589,7 @@ impl ShortcutAction {
             Self::Terminal => "Terminal",
             Self::Explorer => "Explorer",
             Self::UndoHistory => "Undo History",
+            Self::CompareUndoVersions => "Compare Undo Versions",
             Self::Code => "Code view",
             Self::Split => "Split view",
             Self::Preview => "Preview view",
@@ -704,6 +708,7 @@ impl ShortcutAction {
             | Self::Terminal
             | Self::Explorer
             | Self::UndoHistory
+            | Self::CompareUndoVersions
             | Self::Code
             | Self::Split
             | Self::Preview
@@ -1636,7 +1641,8 @@ fn default_binding(action: ShortcutAction, platform: ShortcutPlatform) -> Option
         | Action::NewFromTemplate
         | Action::MakeDemoFile
         | Action::ComfyPreview
-        | Action::UndoHistory => {
+        | Action::UndoHistory
+        | Action::CompareUndoVersions => {
             return None;
         }
         Action::Find => ShortcutChord::primary(Key::F),
@@ -1819,6 +1825,7 @@ mod tests {
                             | ShortcutAction::AddMissingTexLabels
                             | ShortcutAction::Overleaf
                             | ShortcutAction::UndoHistory
+                            | ShortcutAction::CompareUndoVersions
                             | ShortcutAction::Help
                             | ShortcutAction::WindowTheme
                             | ShortcutAction::EditTable

@@ -107,6 +107,7 @@ mod format_regions;
 mod git_actions;
 mod git_diff;
 mod git_setup;
+mod history_diff;
 mod image_view;
 mod lifecycle;
 mod math_format;
@@ -1781,6 +1782,7 @@ pub struct EditorApp {
     citation: Option<citation::Dialog>,
     biber_cache: tex_actions::BiberCache,
     version_history: Option<version_history::Dialog>,
+    history_diff: Option<history_diff::Review>,
     table_editor: Option<TableEditorDialog>,
     table_samples: table_samples::Job,
     table_edit_events: Vec<egui::Event>,
@@ -2144,6 +2146,7 @@ impl EditorApp {
             citation: None,
             biber_cache: Default::default(),
             version_history: None,
+            history_diff: None,
             table_editor: None,
             table_samples: Default::default(),
             table_edit_events: Vec::new(),
@@ -2375,6 +2378,11 @@ impl EditorApp {
             // Undo/redo history is viewport-local egui state. Keep these menu
             // items enabled so the active viewport can make the final choice.
             CommandRequirement::Undo | CommandRequirement::Redo => true,
+            CommandRequirement::UndoVersions => {
+                !self.source_edit_blocked()
+                    && self.document().kind().is_editable()
+                    && self.document().history_entries().nth(1).is_some()
+            }
             CommandRequirement::RedoAlternate => {
                 self.document().has_alternate_redo() && !self.source_edit_blocked()
             }
@@ -3649,6 +3657,21 @@ impl EditorApp {
             }
             return;
         }
+        if self.history_diff.is_some()
+            && shortcut_viewport == context.viewport_id()
+            && !egui::Popup::is_any_open(context)
+            && context.input_mut(|input| {
+                crate::shortcuts::consume_dialog_action(
+                    input,
+                    &self.settings.effective_shortcuts(),
+                    |action| action == ShortcutAction::CancelDialog,
+                )
+                .is_some()
+            })
+        {
+            self.close_history_diff(context);
+            return;
+        }
         if self.handle_shortcut_capture(context, shortcut_viewport) {
             return;
         }
@@ -4180,6 +4203,13 @@ impl EditorApp {
             }
             return;
         }
+        if self.history_diff.is_some()
+            && command == AppCommand::CloseTab
+            && focused_input_viewport(context) == context.viewport_id()
+        {
+            self.close_history_diff(context);
+            return;
+        }
         if self.version_history.is_some() {
             let viewport = focused_input_viewport(context);
             if viewport != context.viewport_id() {
@@ -4428,6 +4458,7 @@ impl EditorApp {
                 );
                 context.request_repaint();
             }
+            AppCommand::CompareUndoVersions => self.compare_undo_versions(context),
             AppCommand::UndoHistory => {
                 self.explorer
                     .reveal_section(crate::explorer::ExplorerSection::UndoHistory);
@@ -4445,6 +4476,7 @@ impl EditorApp {
                 self.report_action(NoticeKind::Info, "Showing source and preview side by side");
             }
             AppCommand::Preview => {
+                self.close_history_diff(context);
                 self.restore_preview_window(context);
                 self.view_mode = ViewMode::Preview;
                 self.report_action(NoticeKind::Info, "Showing preview");
@@ -4764,6 +4796,7 @@ impl EditorApp {
                 || self.table_editor.is_some()
                 || self.tool_dialog_open()
                 || self.version_history.is_some()
+                || self.history_diff.is_some()
                 || self.overleaf.review.is_some()
                 || self.overleaf_file_dialog_open()
                 || self.liquid.visible()
@@ -5900,6 +5933,7 @@ impl EditorApp {
     fn reset_transient_editor_state(&mut self) {
         self.vim_editor.reset_document();
         self.document_diff = None;
+        self.history_diff = None;
         self.git_editor.chunk = None;
         self.pending_editor_selection = None;
         self.editor_attention = None;
@@ -9472,7 +9506,11 @@ impl EditorApp {
             self.insert_generated_symbol(ui.ctx(), &symbol);
         }
         if let Some((key, index)) = output.history_target {
+            self.close_history_diff(ui.ctx());
             self.jump_editor_history(ui.ctx(), key, index);
+        }
+        if let Some(selection) = output.history_diff {
+            self.open_history_diff(ui.ctx(), selection);
         }
         if output.change_root {
             if read_only {
@@ -13835,6 +13873,9 @@ impl CommandAvailability {
             CommandRequirement::Undo => self.can_undo,
             CommandRequirement::Redo => self.can_redo,
             CommandRequirement::RedoAlternate => self.can_redo_alternate,
+            CommandRequirement::UndoVersions => {
+                !self.source_read_only && (self.can_undo || self.can_redo)
+            }
             CommandRequirement::TypesettingDocument => self.typesetting_document,
             CommandRequirement::AutofixDocument => self.autofix_document,
             CommandRequirement::TexQuickFix => self.tex_quick_fix,

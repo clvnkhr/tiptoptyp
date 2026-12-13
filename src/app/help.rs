@@ -56,6 +56,7 @@ pub(super) fn show(
         });
         topic(ui, &query, "Undo and versions", "undo history tree branches rollback revision backup copy file recover restore diff", |ui| {
             ui.label("View → Undo History opens the edit tree. Hover a node for its timestamp. Select a node to restore its text and caret, or use Edit → Redo Alternate Branch.");
+            ui.label("Right-click an Undo History node and choose Compare versions, or use Compare Undo Versions in the command palette. Choose either checkpoint in the diff.");
             ui.label("File → Revert To opens saved versions for review.");
         });
         topic(ui, &query, "Overleaf", "online offline account login sync refresh reconnect workspaces conflict collaborator presence share remote", |ui| {

@@ -92,6 +92,7 @@ pub(super) struct Output {
     pub open: Option<PathBuf>,
     pub index_target: Option<(PathBuf, usize)>,
     pub history_target: Option<(DocumentKey, usize)>,
+    pub history_diff: Option<super::history_diff::Selection>,
     pub context_menu: Option<ContextMenu>,
     pub git: Option<crate::git::view::Output>,
 }
@@ -444,9 +445,10 @@ pub(super) fn show(
                 output.git = Some(show_git(ui));
             }
             ExplorerSection::UndoHistory => {
-                let (target, focused) = undo_history::show(ui, input.history);
-                output.history_target = target;
-                if focused {
+                let outcome = undo_history::show(ui, input.history);
+                output.history_target = outcome.restore;
+                output.history_diff = outcome.compare;
+                if outcome.focused {
                     state.set_focused_section(Some(section));
                 }
             }

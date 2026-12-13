@@ -198,6 +198,7 @@ fn shortcut_aliases(action: ShortcutAction) -> &'static str {
             "bibliography bibtex biblatex doi arxiv zbmath hexagon journal publisher ris references search papers authors titles canonical citation key pattern"
         }
         A::UndoHistory | A::RedoAlternate => "history edit undo redo tree branch",
+        A::CompareUndoVersions => "diff compare revision history edit undo tree branch",
         A::ToggleComment => "comment uncomment selection percent slash",
         A::Find => "search document text source terminal",
         A::FindReplace => "search substitution replace regex",

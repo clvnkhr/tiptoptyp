@@ -123,6 +123,10 @@ impl EditorApp {
                 .find(|entry| entry.current)
                 .map(|entry| entry.index)
         );
+        observation["history_diff"] = self
+            .history_diff
+            .as_ref()
+            .map_or(serde_json::Value::Null, history_diff::Review::inspect);
         observation["comfy_background"] = self.settings.comfy_background.into();
         observation["comfy_text"] = self.settings.comfy_text.into();
         observation["tex_number_hint_placement"] =

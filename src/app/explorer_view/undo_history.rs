@@ -1,4 +1,5 @@
 //! Branching undo history as compact lanes of buttons, with no visible labels.
+use super::super::history_diff;
 use crate::{
     document::{DocumentKey, DocumentSession},
     theme,
@@ -165,10 +166,14 @@ fn reveal(ui: &egui::Ui, hit_rect: Rect, viewport: Rect, obscured: Vec2) {
     }
 }
 
-pub(super) fn show(
-    ui: &mut egui::Ui,
-    document: Option<&DocumentSession>,
-) -> (Option<(DocumentKey, usize)>, bool) {
+#[derive(Default)]
+pub(super) struct Outcome {
+    pub restore: Option<(DocumentKey, usize)>,
+    pub compare: Option<history_diff::Selection>,
+    pub focused: bool,
+}
+
+pub(super) fn show(ui: &mut egui::Ui, document: Option<&DocumentSession>) -> Outcome {
     let Some(document) = document else {
         return empty(ui);
     };
@@ -280,14 +285,14 @@ pub(super) fn show(
     let overscroll_focus = keyboard_destination
         .or(keyboard_focus)
         .filter(|&index| !visible.contains(&graph.positions[index].row));
-    let mut outcome = (None, false);
+    let mut outcome = Outcome::default();
     for index in rows.chain(overscroll_focus) {
         let entry = entries[index];
         let rect = graph.positions[index].hit_rect(origin);
         let response = ui
             .interact(rect, node_id(index), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
-        outcome.1 |= response.has_focus();
+        outcome.focused |= response.has_focus();
         if response.has_focus() {
             ui.memory_mut(|memory| {
                 memory.set_focus_lock_filter(
@@ -304,10 +309,23 @@ pub(super) fn show(
             reveal(ui, rect, viewport, obscured);
         }
         if response.clicked() && !entry.current {
-            outcome.0 = Some((key, index));
+            outcome.restore = Some((key, index));
         }
 
         if rect.intersects(viewport) {
+            let menu_visible = entries.len() > 1
+                && response
+                    .context_menu(|ui| {
+                        let button = ui.button("Compare versions…");
+                        #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+                        crate::desktop_test::observe("explorer.undo_history.compare", &button);
+                        if button.clicked() {
+                            outcome.compare =
+                                history_diff::Selection::initial(key, &entries, *current, entry);
+                            ui.close();
+                        }
+                    })
+                    .is_some();
             let timestamp = history_timestamp(entry.timestamp);
             response.widget_info(|| {
                 egui::WidgetInfo::selected(
@@ -333,7 +351,7 @@ pub(super) fn show(
                 regular,
                 ui.visuals().panel_fill,
             );
-            if response.hovered() {
+            if !menu_visible && response.hovered() {
                 super::native_hover_text(response, timestamp);
             }
         }
@@ -341,13 +359,13 @@ pub(super) fn show(
     outcome
 }
 
-fn empty(ui: &mut egui::Ui) -> (Option<(DocumentKey, usize)>, bool) {
+fn empty(ui: &mut egui::Ui) -> Outcome {
     ui.label(
         egui::RichText::new("No edits yet")
             .size(theme::TYPE.supporting)
             .weak(),
     );
-    (None, false)
+    Outcome::default()
 }
 
 fn edge(graph: &Layout, parent: usize, child: usize, origin: Pos2) -> (Pos2, Pos2) {
