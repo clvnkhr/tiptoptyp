@@ -1013,3 +1013,75 @@ fn repeated_frames_skip_highlight_work_but_follow_find_selection_and_query() {
         assert_eq!(updated, harness.state().source_rows.source_builds);
     }
 }
+
+#[test]
+fn tex_orphans_share_the_error_foreground_over_syntax_and_find() {
+    let mut harness = editor_particles::tests::editor(false);
+    let app = harness.state_mut();
+    app.settings.editor_effects.enabled = false;
+    app.document_mut().replace_untitled_kind(DocumentKind::Tex);
+    let text = concat!(
+        "λ $x$$y$ \\$ \\verb|$| % $\n",
+        "{orphan $} \\(a[ \\)\n",
+        "% diag: off\n$\n\n% diag: on\n",
+        "$\n\n$z$\n",
+    );
+    app.document_mut()
+        .edit(CCursorRange::default(), |source| *source = text.into());
+    app.settings
+        .highlight_rules
+        .push(crate::editor_decoration::HighlightRule {
+            text: "$".into(),
+            enabled: true,
+            style: Default::default(),
+        });
+    app.find_bar.visible = true;
+    app.find_bar.query = "$".into();
+    harness.run_steps(3);
+    let error = harness.ctx.global_style().visuals.error_fg_color;
+    let error_positions = |job: &egui::text::LayoutJob| {
+        job.sections
+            .iter()
+            .filter(|s| s.format.color == error)
+            .flat_map(|s| s.byte_range.start.0..s.byte_range.end.0)
+            .collect::<Vec<_>>()
+    };
+    let group = text.find("$}").unwrap();
+    let bracket = text.find('[').unwrap();
+    let single = text.rfind("$\n\n").unwrap();
+    for rainbow in [true, false] {
+        harness.state_mut().settings.rainbow_brackets.enabled = rainbow;
+        harness.run_steps(2);
+        let shot = snapshot(&harness);
+        let job = &shot.galley.job;
+        assert_eq!(error_positions(job), [group, bracket, single]);
+        assert!(
+            job.sections
+                .iter()
+                .any(|s| s.byte_range.contains(&group.into())
+                    && s.format.background != Color32::TRANSPARENT)
+        );
+        harness.run_steps(3);
+        assert!(Arc::ptr_eq(&shot.galley, &snapshot(&harness).galley));
+    }
+    harness
+        .state_mut()
+        .settings
+        .comment_controls
+        .diagnostics
+        .off = "skip".into();
+    harness.run_steps(2);
+    let suppressed = text.find("$\n\n").unwrap();
+    assert_eq!(
+        error_positions(&snapshot(&harness).galley.job),
+        [group, bracket, suppressed, single]
+    );
+    harness
+        .state_mut()
+        .document_mut()
+        .edit(CCursorRange::default(), |source| {
+            *source = "λ $z$ \\(a[0]\\)".into();
+        });
+    harness.run_steps(2);
+    assert!(error_positions(&snapshot(&harness).galley.job).is_empty());
+}

@@ -1,4 +1,6 @@
 use std::{
+    borrow::Cow,
+    ops::Range,
     path::Path,
     sync::{Arc, LazyLock},
 };
@@ -27,6 +29,7 @@ pub struct GenericSyntaxHighlighter {
     cached_syntax: String,
     cached_lines: Vec<Arc<CachedLine>>,
     cached_dark_mode: bool,
+    cached_tex_errors: Option<(Color32, crate::comment_controls::Settings)>,
     cached_job: Arc<LayoutJob>,
     has_cache: bool,
     tagged_payloads: std::cell::RefCell<std::collections::VecDeque<TaggedPayload>>,
@@ -90,6 +93,7 @@ impl GenericSyntaxHighlighter {
             cached_syntax: String::new(),
             cached_lines: Vec::new(),
             cached_dark_mode: true,
+            cached_tex_errors: None,
             cached_job: Arc::default(),
             has_cache: false,
             tagged_payloads: Default::default(),
@@ -145,7 +149,9 @@ impl GenericSyntaxHighlighter {
     }
 
     pub fn highlight(&mut self, source: &str, path: Option<&Path>, dark_mode: bool) -> LayoutJob {
-        self.source_job(source, path, dark_mode).as_ref().clone()
+        self.source_job(source, path, dark_mode, None)
+            .as_ref()
+            .clone()
     }
 
     pub(crate) fn source_job(
@@ -153,16 +159,26 @@ impl GenericSyntaxHighlighter {
         source: &str,
         path: Option<&Path>,
         dark_mode: bool,
+        tex_errors: Option<(Color32, &crate::comment_controls::Settings)>,
     ) -> Arc<LayoutJob> {
         let extension = path
             .and_then(Path::extension)
             .and_then(|extension| extension.to_str());
+        let same_errors = self
+            .cached_tex_errors
+            .as_ref()
+            .map(|(color, markers)| (*color, markers))
+            == tex_errors;
         if self.has_cache
+            && same_errors
             && self.cached_source == source
             && extensions_match(self.cached_extension.as_deref(), extension)
             && self.cached_dark_mode == dark_mode
         {
             return self.cached_job.clone();
+        }
+        if !same_errors {
+            self.cached_tex_errors = tex_errors.map(|(color, markers)| (color, markers.clone()));
         }
 
         let normalized_extension = extension.map(str::to_ascii_lowercase);
@@ -182,17 +198,23 @@ impl GenericSyntaxHighlighter {
             })
             .unwrap_or_else(|| syntaxes.find_syntax_plain_text());
         let mut job = self.highlight_incrementally(source, syntax, dark_mode, extension);
+        let tex = matches!(syntax.name.as_str(), "TeX" | "LaTeX");
+        let delimiters = (tex_errors.is_some() || (tex && self.rainbow.enabled))
+            .then(|| crate::delimiters::TexDelimiterIndex::new(source));
         if extension.is_some_and(|ext| ext.eq_ignore_ascii_case("json")) {
             crate::rainbow::apply_json(&mut job, self.rainbow, dark_mode);
-        } else if matches!(syntax.name.as_str(), "TeX" | "LaTeX") {
-            crate::rainbow::apply_tex(&mut job, self.rainbow, dark_mode);
+        } else if let Some(index) = &delimiters {
+            crate::rainbow::apply_tex(&mut job, index, self.rainbow, dark_mode);
         }
 
-        self.decoration_options.decorate_generic(
-            &mut self.decorations,
-            &mut job,
-            matches!(syntax.name.as_str(), "TeX" | "LaTeX"),
-        );
+        self.decoration_options
+            .decorate_generic(&mut self.decorations, &mut job, tex);
+        // Apply errors after syntax and custom colors. Find and selection
+        // still own their backgrounds.
+        if let (Some((color, markers)), Some(index)) = (tex_errors, &delimiters) {
+            let ranges = visible_tex_errors(source, index.unmatched(), markers);
+            crate::rainbow::color_spans(&mut job, &ranges, |range| range, |_| color);
+        }
         self.cached_source.clear();
         self.cached_source.push_str(source);
         self.cached_extension = normalized_extension;
@@ -388,6 +410,41 @@ impl GenericSyntaxHighlighter {
         debug_assert_eq!(job.text, source);
         job
     }
+}
+
+// A live TextEdit buffer can be newer than the document's diagnostic
+// mask. Resolve against these exact bytes only on a layout cache miss.
+fn visible_tex_errors<'a>(
+    source: &str,
+    unmatched: &'a [Range<usize>],
+    markers: &crate::comment_controls::Settings,
+) -> Cow<'a, [Range<usize>]> {
+    if unmatched.is_empty() || !source.contains('%') {
+        return Cow::Borrowed(unmatched);
+    }
+    let suppression = crate::comment_controls::Regions::parse(
+        source,
+        crate::document::DocumentKind::Tex,
+        markers,
+        crate::comment_controls::Feature::Diagnostics,
+    );
+    if suppression.is_empty() {
+        return Cow::Borrowed(unmatched);
+    }
+    let mut line = 1;
+    let mut previous = 0;
+    let mut visible = Vec::new();
+    for range in unmatched {
+        line += source[previous..range.start]
+            .bytes()
+            .filter(|&b| b == b'\n')
+            .count();
+        previous = range.start;
+        if !suppression.intersects_lines(line, line) {
+            visible.push(range.clone());
+        }
+    }
+    Cow::Owned(visible)
 }
 
 fn extensions_match(cached: Option<&str>, current: Option<&str>) -> bool {

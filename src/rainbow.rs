@@ -139,11 +139,15 @@ pub(crate) fn apply(
 
 /// TeX uses the same palettes with its own comment/literal-aware paired index.
 /// The caller invokes this only on a source/style cache miss.
-pub(crate) fn apply_tex(job: &mut LayoutJob, settings: RainbowBrackets, dark: bool) {
+pub(crate) fn apply_tex(
+    job: &mut LayoutJob,
+    index: &crate::delimiters::TexDelimiterIndex,
+    settings: RainbowBrackets,
+    dark: bool,
+) {
     if !settings.enabled {
         return;
     }
-    let index = crate::delimiters::TexDelimiterIndex::new(&job.text);
     let brackets = index
         .brackets()
         .map(|(bytes, family, depth)| BracketSpan {
@@ -161,24 +165,43 @@ fn apply_spans(
     settings: RainbowBrackets,
     dark: bool,
 ) {
-    if brackets.is_empty() {
+    color_spans(
+        job,
+        &brackets,
+        |bracket| &bracket.bytes,
+        |bracket| {
+            let colors = settings.palettes[bracket.family as usize].colors(dark);
+            colors[bracket.depth % colors.len()]
+        },
+    );
+}
+
+/// Apply ordered, disjoint byte ranges without changing spacing or losing
+/// other syntax attributes, even for tokens crossing a section boundary.
+pub(crate) fn color_spans<T>(
+    job: &mut LayoutJob,
+    spans: &[T],
+    bytes: impl Fn(&T) -> &Range<usize>,
+    color: impl Fn(&T) -> Color32,
+) {
+    if spans.is_empty() {
         return;
     }
     let mut current = 0;
-    let mut sections = Vec::with_capacity(job.sections.len() + brackets.len() * 2);
+    let mut sections = Vec::with_capacity(job.sections.len() + spans.len() * 2);
     for section in std::mem::take(&mut job.sections) {
         let start = section.byte_range.start.0;
         let end = section.byte_range.end.0;
         let mut cursor = start;
-        while current < brackets.len() && brackets[current].bytes.end <= start {
+        while current < spans.len() && bytes(&spans[current]).end <= start {
             current += 1;
         }
-        for bracket in brackets[current..]
+        for span in spans[current..]
             .iter()
-            .take_while(|bracket| bracket.bytes.start < end)
+            .take_while(|span| bytes(span).start < end)
         {
-            let left = bracket.bytes.start.max(cursor);
-            let right = bracket.bytes.end.min(end);
+            let left = bytes(span).start.max(cursor);
+            let right = bytes(span).end.min(end);
             if left >= right {
                 continue;
             }
@@ -193,8 +216,7 @@ fn apply_spans(
                 sections.push(prefix);
             }
             let mut format = section.format.clone();
-            let colors = settings.palettes[bracket.family as usize].colors(dark);
-            format.color = colors[bracket.depth % colors.len()];
+            format.color = color(span);
             sections.push(LayoutSection {
                 leading_space: if left == start {
                     section.leading_space
@@ -378,7 +400,8 @@ mod tests {
             ..Default::default()
         };
         job.append(text, 3.0, original.clone());
-        apply_tex(&mut job, RainbowBrackets::default(), false);
+        let index = crate::delimiters::TexDelimiterIndex::new(&job.text);
+        apply_tex(&mut job, &index, RainbowBrackets::default(), false);
         assert_eq!(job.text, text);
         assert_eq!(job.sections.first().unwrap().leading_space, 3.0);
         let mut end = 0;
@@ -408,7 +431,8 @@ mod tests {
             f32::INFINITY,
         );
         let settings = RainbowBrackets::default();
-        apply_tex(&mut job, settings, false);
+        let index = crate::delimiters::TexDelimiterIndex::new(&job.text);
+        apply_tex(&mut job, &index, settings, false);
         let colored: Vec<_> = job
             .sections
             .iter()

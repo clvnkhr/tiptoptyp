@@ -692,6 +692,10 @@ impl EditorApp {
                         buffer.as_str(),
                         highlight_path.as_deref(),
                         dark_mode,
+                        (document_kind == DocumentKind::Tex).then_some((
+                            ui.visuals().error_fg_color,
+                            &self.settings.comment_controls,
+                        )),
                     )
                 };
                 let width = if line_wrap {
