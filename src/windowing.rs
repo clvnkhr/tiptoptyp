@@ -1110,6 +1110,9 @@ impl eframe::App for AppShell {
             self.finish_primary_window_close(&context, primary_close_requested);
         }
         if primary_was_visible && !self.primary_visible {
+            // The hidden root retains its native ID, so viewport pruning
+            // cannot release the retired document's text.
+            ui.fonts_mut(|fonts| fonts.clear_layout_cache());
             // Register (but do not show) Settings on the last visible pass,
             // so the no-window logic path can reveal this existing viewport.
             self.primary

@@ -940,6 +940,7 @@ impl EditorApp {
                     .order(egui::Order::Foreground)
                     .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
                     .show(ui.ctx(), |ui| {
+                        crate::frame_monitor::apply_caret_style(ui);
                         theme::dialog_card_frame(&input.style).show(ui, |ui| {
                             theme::apply_compact_tool_spacing(ui);
                             ui.set_width(card_width);

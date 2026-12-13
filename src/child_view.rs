@@ -390,7 +390,7 @@ impl ChildPaint {
             close_requested: input.viewport().close_requested(),
             cancel_pressed,
         });
-        body(ui, input);
+        crate::frame_monitor::with_tool_caret(ui, |ui| body(ui, input));
         // The destination now has a live viewport and native binding. A focus
         // intent sent before this paint would be lost, or race popup closure.
         let focus = ui

@@ -68,7 +68,7 @@ also requires the matching live operation and durable synchronization.
 | `app/lifecycle`, `windowing`, `window_host` | Engaged/WaitingUntil/Parked owns the one-minute release of each open document window’s optional services separately from close. Native focus on the document or its own preview and tools keeps it engaged. The root schedules the earliest remaining deadline, including when a secondary window is minimized. Parking leaves the visible source, PDF and diagnostics in place. Exact-key format requests can finish or wait for the restarted TeX formatter. |
 | `app/lifecycle::BackgroundActivity` | Engaged, WaitingSince and Parked control each document window independently. The current delay is applied to the original focus-loss time. Disabling parking restores Engaged and releases its captures. Owned preview and controls count as focus. |
 | `app/parked_surface`, `app/parked_panes` | Live/Pending/Frozen/Rejected owns a pane's native-pixel image, at most one receipt per exact document, appearance, viewport and physical bounds. Input resumes the live pane in that pass. A canceled receipt cannot replace newer content. The visible PDF and the unsaved document, undo, cursor, scroll and terminal session have independent owners. |
-| `frame_monitor` | Document input activates a caret blink deadline. After it expires, the next existing caret wakeup paints a steady caret. The monitor schedules no wakeups and continued redraws still reach its diagnostic. |
+| `frame_monitor` | Typing, focus or a press gives one document or tool viewport the blink deadline. Wheel or zoom input settles it across windows. Expiry, loss of focus or closure also return it to steady. The next existing wakeup paints the steady caret. The monitor schedules no wakeups and continued redraws still reach its diagnostic. |
 | `app/activity_panel/failures`, `git::GitPanel` | Activity failures report once while unchanged, including through retries. Leaving the failure state enables a later report. Git publishes admitted action failures before starting queued refreshes. The shell retains completion severity if the initiating window closes. |
 | `app/status_overlay` | Recent actions and failures have a bounded presentation lifetime independent of the status bar and history. Pointer hover holds the clock. The visible entries keep their exact remaining time on release, while expired entries stay expired. The paint layer owns no pointer interaction. |
 | `worker::LatestJob` | Idle/Running/Failed owns replaceable completion; supersession drops old acceptance, failure is delivered once. |
@@ -814,6 +814,14 @@ only for live native viewports. On each pass Fonts finishes the preceding
 generation, then the plugin selects the incoming viewport before widget layout.
 Child animations cannot advance the source cache's generation. The next pass
 drops departed viewport IDs, atlas replacement drops all layouts, and admission
-of the parked source image clears its viewport cache immediately. These
+of the parked source image clears its viewport cache immediately. The hidden
+root keeps its ID and clears its layouts when the document closes. These
 transitions add no wakeups. The viewport font and editor frame tests exercise
 interleaved paints, closing, parking, incremental edits and atlas replacement.
+
+The source editor uses one weak layout handle per active row index. Reuse
+requires the same immutable syntax output, wrap width, search results,
+selected range, highlight colors and inline hints. The current viewport
+also verifies cache membership, exact galley identity and display scale.
+A miss runs the normal layout path. A hit keeps the paragraph entries live
+for the next edit. Folding applies after reuse, including any new fold state.

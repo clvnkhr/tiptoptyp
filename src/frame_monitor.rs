@@ -15,38 +15,91 @@ const CARET_BLINK_IDLE_AFTER: Duration = Duration::from_secs(5);
 const SLOW_FRAME_MS: f64 = 50.0;
 const DEV_STATS_SECS: u64 = 5;
 
-#[derive(Clone, Copy)]
+/// Only one native window can be typing. Wheel input (including scrolling
+/// behind a focused Find window) settles its caret on the next scheduled
+/// blink. No notification or repaint is needed to transfer ownership.
+#[derive(Clone, Copy, Default)]
 enum CaretBlink {
+    #[default]
     Steady,
-    ActiveUntil(Instant),
+    Active {
+        owner: egui::ViewportId,
+        until: f64,
+    },
 }
 
 impl CaretBlink {
-    fn observe(&mut self, now: Instant, active_input: bool) {
-        if active_input {
-            *self = Self::ActiveUntil(now + CARET_BLINK_IDLE_AFTER);
-        } else if matches!(*self, Self::ActiveUntil(deadline) if now >= deadline) {
+    fn observe(&mut self, input: &egui::InputState) -> bool {
+        use egui::Event;
+        let owner = input.raw.viewport_id;
+        if let Self::Active {
+            owner: previous,
+            until,
+        } = *self
+            && (input.time >= until
+                || !input.raw.viewports.contains_key(&previous)
+                || (previous == owner && !input.focused))
+        {
             *self = Self::Steady;
         }
-    }
-
-    fn publish(self, context: &egui::Context) {
-        let id = caret_blink_pass_id(context.viewport_id());
-        context.data_mut(|data| data.insert_temp(id, matches!(self, Self::ActiveUntil(_))));
+        // Observe the original event order, even when a shortcut handler
+        // consumed the corresponding TextEdit events earlier in this pass.
+        for event in &input.raw.events {
+            match event {
+                Event::MouseWheel { .. } | Event::Zoom(_) => *self = Self::Steady,
+                Event::Key { pressed: true, .. }
+                | Event::Text(_)
+                | Event::Paste(_)
+                | Event::Cut
+                | Event::Ime(_)
+                | Event::WindowFocused(true)
+                | Event::PointerButton { pressed: true, .. }
+                    if input.focused =>
+                {
+                    *self = Self::Active {
+                        owner,
+                        until: input.time + CARET_BLINK_IDLE_AFTER.as_secs_f64(),
+                    };
+                }
+                _ => {}
+            }
+        }
+        matches!(*self, Self::Active { owner: current, .. } if current == owner)
     }
 }
 
-fn caret_blink_pass_id(viewport: egui::ViewportId) -> egui::Id {
-    egui::Id::new(("document-caret-blink-pass", viewport))
-}
-
-/// Apply the host's caret state to the installed document style. The last
-/// blink wakeup paints a steady caret and has no successor.
+/// Apply after installing the viewport's own style. An idle caret stays
+/// visible without scheduling another frame.
 pub(crate) fn apply_caret_style(ui: &mut egui::Ui) {
-    let id = caret_blink_pass_id(ui.ctx().viewport_id());
-    let blinking = ui.ctx().data_mut(|data| data.remove_temp::<bool>(id));
-    if blinking == Some(false) && ui.visuals().text_cursor.blink {
+    let id = egui::Id::new("active-text-caret");
+    let mut blink = ui.data(|data| data.get_temp::<CaretBlink>(id).unwrap_or_default());
+    let active = ui.input(|input| blink.observe(input));
+    ui.data_mut(|data| data.insert_temp(id, blink));
+    if !active && ui.visuals().text_cursor.blink {
         ui.visuals_mut().text_cursor.blink = false;
+    }
+}
+
+/// Tool windows can create a top-level Area, which starts from the
+/// context style instead of inheriting the parent Ui. Scope the same
+/// caret policy to those areas without changing other windows' themes.
+pub(crate) fn with_tool_caret(ui: &mut egui::Ui, paint: impl FnOnce(&mut egui::Ui)) {
+    apply_caret_style(ui);
+    let original = ui.ctx().global_style();
+    if ui.visuals().text_cursor.blink || !original.visuals.text_cursor.blink {
+        paint(ui);
+        return;
+    }
+    let theme = ui.ctx().theme();
+    let mut steady = original.clone();
+    std::sync::Arc::make_mut(&mut steady)
+        .visuals
+        .text_cursor
+        .blink = false;
+    ui.ctx().set_style_of(theme, steady.clone());
+    paint(ui);
+    if std::sync::Arc::ptr_eq(&ui.ctx().style_of(theme), &steady) {
+        ui.ctx().set_style_of(theme, original);
     }
 }
 
@@ -61,7 +114,6 @@ pub(crate) struct FrameMonitor {
     last_frame: Option<Instant>,
     idle_start: Option<Instant>,
     idle_frames: u64,
-    caret_blink: CaretBlink,
     warned: bool,
     redraw_notice: Option<String>,
     dev_stats_second: u64,
@@ -78,7 +130,6 @@ impl FrameMonitor {
             last_frame: None,
             idle_start: None,
             idle_frames: 0,
-            caret_blink: CaretBlink::Steady,
             warned: false,
             redraw_notice: None,
             dev_stats_second: 0,
@@ -93,13 +144,10 @@ impl FrameMonitor {
         let active_input = context.input(|input| {
             !input.raw.events.is_empty() || input.pointer.any_down() || !input.keys_down.is_empty()
         });
-        let now = self.begin_frame_at(Instant::now(), active_input);
-        self.caret_blink.publish(context);
-        now
+        self.begin_frame_at(Instant::now(), active_input)
     }
 
     fn begin_frame_at(&mut self, now: Instant, active_input: bool) -> Instant {
-        self.caret_blink.observe(now, active_input);
         let settled = self
             .last_frame
             .is_none_or(|previous| now.saturating_duration_since(previous) >= BURST_GAP);
@@ -297,7 +345,6 @@ mod tests {
                         }
                         monitor.begin_frame_at(start + elapsed, pass == 0);
                         if settle {
-                            monitor.caret_blink.publish(ui.ctx());
                             apply_caret_style(ui);
                         }
                         ui.add(egui::TextEdit::singleline(&mut buffer).id(id));
@@ -332,18 +379,52 @@ mod tests {
     }
 
     #[test]
-    fn new_input_restarts_the_blink_deadline() {
-        let mut blink = CaretBlink::Steady;
-        let start = Instant::now();
-        blink.observe(start, true);
-        blink.observe(start + CARET_BLINK_IDLE_AFTER, false);
-        assert!(matches!(blink, CaretBlink::Steady));
-
-        let resumed = start + CARET_BLINK_IDLE_AFTER * 2;
-        blink.observe(resumed, true);
-        assert!(
-            matches!(blink, CaretBlink::ActiveUntil(deadline) if deadline == resumed + CARET_BLINK_IDLE_AFTER)
-        );
+    fn scrolling_behind_find_settles_its_caret_until_direct_input() {
+        let ctx = egui::Context::default();
+        let root = egui::ViewportId::ROOT;
+        let child = egui::ViewportId::from_hash_of("find");
+        let paint = |viewport_id, now, events| {
+            let mut input = egui::RawInput {
+                viewport_id,
+                time: Some(now),
+                focused: viewport_id == child,
+                events,
+                ..Default::default()
+            };
+            input.viewports.entry(child).or_default().parent = Some(root);
+            let mut blinking = None;
+            ctx.run_ui(input, |ui| {
+                with_tool_caret(ui, |ui| {
+                    blinking = Some(ui.visuals().text_cursor.blink);
+                    assert_eq!(
+                        blinking,
+                        Some(ui.ctx().global_style().visuals.text_cursor.blink)
+                    );
+                });
+                assert!(ui.ctx().global_style().visuals.text_cursor.blink);
+            })
+            .drop_without_applying_deltas();
+            blinking.unwrap()
+        };
+        let key = || vec![egui::Event::Text("q".into())];
+        assert!(paint(child, 0.0, key()));
+        assert!(!paint(root, 0.1, vec![]));
+        assert!(paint(child, 0.2, vec![]));
+        assert!(!paint(
+            root,
+            0.3,
+            vec![egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -9.0),
+                modifiers: egui::Modifiers::NONE,
+                phase: egui::TouchPhase::Move,
+            }]
+        ));
+        assert!(!paint(child, 0.5, vec![]));
+        assert!(paint(child, 1.0, key()));
+        assert!(paint(child, 5.9, key()));
+        assert!(paint(child, 6.1, vec![]));
+        assert!(!paint(child, 11.0, vec![]));
     }
 
     #[test]
