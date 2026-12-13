@@ -6,7 +6,7 @@ use super::{settings_panel::*, *};
 pub(super) struct SettingsWindowInput {
     pub(super) visible: bool,
     pub(super) retain_when_closed: bool,
-    pub(super) settings: AppSettings,
+    pub(super) settings: Arc<AppSettings>,
     pub(super) theme_override: Option<CaptureThemeProfile>,
     pub(super) snapshot_scene: Option<UiSnapshotScene>,
     pub(super) font_catalog_revision: u64,
@@ -15,7 +15,6 @@ pub(super) struct SettingsWindowInput {
     pub(super) typst_tool: ToolResolution,
     pub(super) tinymist_tool: ToolResolution,
     pub(super) tex_tools: crate::tex::tools::TexTools,
-    pub(super) status: SettingsStatus,
     pub(super) project_root: PathBuf,
     pub(super) appearance: egui::Theme,
     pub(super) style: Arc<egui::Style>,
@@ -45,6 +44,7 @@ mod tests {
                 ui.ctx(),
                 &captures,
                 snapshot,
+                status(),
                 &FontCatalog::default(),
             );
         });
@@ -184,10 +184,12 @@ mod tests {
         for key in [egui::Key::A, egui::Key::K] {
             let context = egui::Context::default();
             let mut snapshot = input(&context);
-            snapshot.settings.shortcut_overrides.set(
-                ShortcutAction::SelectAll,
-                Some(crate::shortcuts::ShortcutChord::primary(key)),
-            );
+            Arc::make_mut(&mut snapshot.settings)
+                .shortcut_overrides
+                .set(
+                    ShortcutAction::SelectAll,
+                    Some(crate::shortcuts::ShortcutChord::primary(key)),
+                );
             let mut window = SettingsWindow::default();
             window.synchronize(snapshot, &FontCatalog::default());
             window.ui.query = "old query".into();
@@ -500,10 +502,12 @@ mod tests {
     fn settings_uses_the_binding_that_captured_a_child_shortcut() {
         let context = egui::Context::default();
         let mut snapshot = input(&context);
-        snapshot.settings.shortcut_overrides.set(
-            ShortcutAction::CloseTab,
-            Some(crate::shortcuts::ShortcutChord::primary(egui::Key::K)),
-        );
+        Arc::make_mut(&mut snapshot.settings)
+            .shortcut_overrides
+            .set(
+                ShortcutAction::CloseTab,
+                Some(crate::shortcuts::ShortcutChord::primary(egui::Key::K)),
+            );
         let mut window = SettingsWindow::default();
         window.synchronize(snapshot, &FontCatalog::default());
         let mut harness = settings_harness(window);
@@ -652,7 +656,7 @@ mod tests {
         assert!(!harness.state().has_actions());
         harness.get_by_label("Reload current settings").click();
         harness.run();
-        let mut edited = harness.state().input.as_ref().unwrap().settings.clone();
+        let mut edited = (*harness.state().input.as_ref().unwrap().settings).clone();
         edited.writing_language = crate::settings::WritingLanguage::American;
         let text = serde_json::to_string_pretty(&edited).unwrap();
         harness
@@ -683,13 +687,8 @@ mod tests {
             saved.writing_language,
             crate::settings::WritingLanguage::American
         );
-        harness
-            .state_mut()
-            .input
-            .as_mut()
-            .unwrap()
-            .settings
-            .ui_scale_percent = 125;
+        let input = harness.state_mut().input.as_mut().unwrap();
+        Arc::make_mut(&mut input.settings).ui_scale_percent = 125;
         harness.run();
         assert_eq!(
             harness
@@ -1145,14 +1144,14 @@ mod tests {
         let mut window = SettingsWindow::default();
         window.ui.category = SettingsSection::Tools;
         let mut harness = settings_harness(window);
-        let mut active = harness.state().input.as_ref().unwrap().settings.clone();
+        let mut active = (*harness.state().input.as_ref().unwrap().settings).clone();
         harness
             .query_all(by().label("Custom path"))
             .next()
             .unwrap()
             .click();
         harness.run_steps(2);
-        assert_eq!(harness.state().input.as_ref().unwrap().settings, active);
+        assert_eq!(*harness.state().input.as_ref().unwrap().settings, active);
         assert!(!harness.state().has_actions());
         assert_eq!(
             harness
@@ -1239,6 +1238,7 @@ mod tests {
         if window.input.is_none() {
             window.synchronize(input(&context), &FontCatalog::default());
         }
+        window.synchronize_status(status());
         let captures = CaptureController::disabled_for_tests();
         let mut harness = Harness::builder()
             .with_size(Vec2::new(700.0, 3000.0))
@@ -1273,7 +1273,7 @@ mod tests {
         SettingsWindowInput {
             visible: true,
             retain_when_closed: false,
-            settings: AppSettings::default(),
+            settings: Arc::new(AppSettings::default()),
             theme_override: None,
             snapshot_scene: None,
             font_catalog_revision: 1,
@@ -1308,27 +1308,30 @@ mod tests {
                 origin: ToolOrigin::Bundled,
                 fallback_reason: None,
             },
-            status: SettingsStatus {
-                spelling_words: Arc::from([]),
-                resource_repair_component: None,
-                resource_repair_busy: false,
-                resource_repair_status: None,
-                backend_label: "Interactive",
-                preview_failure: None,
-                requested_backend: PreviewPreference::Interactive,
-                interactive_active: true,
-                capabilities: crate::capabilities::CapabilitySnapshot {
-                    editing: ServiceState::Ready("ready".into()),
-                    lsp: ServiceState::Ready("ready".into()),
-                    interactive_preview: ServiceState::Ready("ready".into()),
-                    pdf_generation: ServiceState::Ready("ready".into()),
-                    pdf_rendering: ServiceState::Ready("ready".into()),
-                    link_extraction: ServiceState::Ready("ready".into()),
-                },
-            },
             project_root: ".".into(),
             appearance: egui::Theme::Dark,
             style: context.style_of(egui::Theme::Dark),
+        }
+    }
+
+    fn status() -> SettingsStatus {
+        SettingsStatus {
+            spelling_words: Arc::from([]),
+            resource_repair_component: None,
+            resource_repair_busy: false,
+            resource_repair_status: None,
+            backend_label: "Interactive",
+            preview_failure: None,
+            requested_backend: PreviewPreference::Interactive,
+            interactive_active: true,
+            capabilities: crate::capabilities::CapabilitySnapshot {
+                editing: ServiceState::Ready("ready".into()),
+                lsp: ServiceState::Ready("ready".into()),
+                interactive_preview: ServiceState::Ready("ready".into()),
+                pdf_generation: ServiceState::Ready("ready".into()),
+                pdf_rendering: ServiceState::Ready("ready".into()),
+                link_extraction: ServiceState::Ready("ready".into()),
+            },
         }
     }
 
@@ -1343,7 +1346,7 @@ mod tests {
         window.ui.staged_code_font_weight = Some(700);
         assert!(!window.synchronize(input(&context), &fonts));
         let mut changed = input(&context);
-        changed.status.capabilities.lsp = ServiceState::Failed("offline".into());
+        Arc::make_mut(&mut changed.settings).line_wrap = !changed.settings.line_wrap;
         assert!(window.synchronize(changed, &fonts));
         assert_eq!(faces, window.fonts.families().as_ptr());
         assert_eq!(window.ui.query, "font");
@@ -1372,6 +1375,53 @@ mod tests {
     }
 
     #[test]
+    fn settings_snapshot_is_shared_until_preferences_change() {
+        let context = egui::Context::default();
+        let mut window = SettingsWindow::default();
+        let original = input(&context);
+        let settings = original.settings.clone();
+        window.synchronize(original, &FontCatalog::default());
+        assert!(Arc::ptr_eq(&window.settings_snapshot(&settings), &settings));
+
+        let mut changed = (*settings).clone();
+        changed.line_wrap = !changed.line_wrap;
+        let fresh = window.settings_snapshot(&changed);
+        assert_eq!(fresh.as_ref(), &changed);
+        assert!(!Arc::ptr_eq(&fresh, &settings));
+    }
+
+    #[test]
+    fn settings_live_status_only_invalidates_its_visible_section() {
+        let mut window = SettingsWindow::default();
+        let mut latest = status();
+        assert!(!window.synchronize_status(latest.clone()));
+
+        latest.capabilities.lsp = ServiceState::Failed("offline".into());
+        assert!(!window.synchronize_status(latest.clone()));
+        assert_eq!(window.status.as_ref(), Some(&latest));
+
+        window.ui.category = SettingsSection::Tools;
+        latest.capabilities.lsp = ServiceState::Ready("ready".into());
+        assert!(window.synchronize_status(latest.clone()));
+        latest.backend_label = "PDFium";
+        assert!(!window.synchronize_status(latest.clone()));
+
+        window.ui.category = SettingsSection::Preview;
+        latest.interactive_active = false;
+        assert!(window.synchronize_status(latest.clone()));
+
+        window.ui.category = SettingsSection::Grammar;
+        assert!(window.shows_spelling_words());
+        latest.spelling_words = Arc::from(["Example".to_owned()]);
+        assert!(window.synchronize_status(latest.clone()));
+
+        window.ui.mode = SettingsMode::Json;
+        assert!(!window.shows_spelling_words());
+        latest.spelling_words = Arc::from([]);
+        assert!(!window.synchronize_status(latest));
+    }
+
+    #[test]
     fn settings_mailbox_coalesces_edits_and_preserves_concurrent_changes() {
         let context = egui::Context::default();
         let mut window = SettingsWindow::default();
@@ -1383,7 +1433,7 @@ mod tests {
         current.hover_delay_ms = 123;
         current.tinymist_configuration["formatterPrintWidth"] = serde_json::json!(100);
         for value in [1000, 1100, 1200] {
-            let mut settings = window.input.as_ref().unwrap().settings.clone();
+            let mut settings = (*window.input.as_ref().unwrap().settings).clone();
             settings.auto_save_delay_ms = value;
             assert!(window.accept_actions(vec![SettingsAction::Update(Box::new(settings))]));
         }
@@ -1395,7 +1445,7 @@ mod tests {
         assert_eq!(current.tinymist_configuration["formatterPrintWidth"], 100);
         assert_eq!(current.last_opened_files["project"], "new.typ");
         // A child can cancel an edit before the owner runs at all.
-        let base = window.input.as_ref().unwrap().settings.clone();
+        let base = (*window.input.as_ref().unwrap().settings).clone();
         let mut edited = base.clone();
         edited.theme_invert = true;
         window.accept_actions(vec![SettingsAction::Update(Box::new(edited))]);
@@ -1429,18 +1479,19 @@ mod tests {
         context.set_request_repaint_callback(move |request| {
             recorded.lock().unwrap().push(request.viewport_id)
         });
-        let register = || {
+        let register = |status: SettingsStatus| {
             context.run_ui(egui::RawInput::default(), |ui| {
                 SettingsWindow::show(
                     &window,
                     ui.ctx(),
                     &captures,
                     input(ui.ctx()),
+                    status.clone(),
                     &FontCatalog::default(),
                 );
             })
         };
-        let output = register();
+        let output = register(status());
         assert!(output.viewport_output[&child].class == egui::ViewportClass::Deferred);
         let callback = output.viewport_output[&child]
             .viewport_ui_cb
@@ -1501,13 +1552,20 @@ mod tests {
             "scrolling must not wake the editor"
         );
         let child_frames = context.cumulative_frame_nr_for(child);
-        for _ in 0..10 {
-            register().drop_without_applying_deltas();
+        requests.lock().unwrap().clear();
+        for i in 0..10 {
+            let mut latest = status();
+            latest.preview_failure = Some(format!("Preview update {i}"));
+            register(latest).drop_without_applying_deltas();
         }
         assert_eq!(
             context.cumulative_frame_nr_for(child),
             child_frames,
             "editor frames must not paint Settings"
+        );
+        assert!(
+            !requests.lock().unwrap().contains(&child),
+            "changing preview status must not schedule an Appearance repaint"
         );
         assert!(window.lock().unwrap().edit.is_none());
         requests.lock().unwrap().clear();
@@ -1524,12 +1582,13 @@ mod tests {
 pub(super) struct SettingsWindow {
     pub(super) ui: SettingsUiState,
     input: Option<SettingsWindowInput>,
+    status: Option<SettingsStatus>,
     spelling_sources: Vec<(DocumentKey, u64, u64)>,
     pub(super) spelling_words: Arc<[String]>,
     fonts: FontCatalog,
     // Coalesce rapid slider changes, but retain the first base for a three-way
     // merge. A sibling window or document history may change before delivery.
-    edit: Option<(AppSettings, AppSettings)>,
+    edit: Option<(Arc<AppSettings>, Arc<AppSettings>)>,
     actions: Vec<SettingsAction>,
     close_requested: bool,
     focused: bool,
@@ -1564,6 +1623,57 @@ impl SettingsWindow {
     pub(super) fn has_actions(&self) -> bool {
         self.edit.is_some() || !self.actions.is_empty() || self.close_requested
     }
+    pub(super) fn settings_snapshot(&self, settings: &AppSettings) -> Arc<AppSettings> {
+        self.input
+            .as_ref()
+            .filter(|input| input.settings.as_ref() == settings)
+            .map_or_else(
+                || Arc::new(settings.clone()),
+                |input| input.settings.clone(),
+            )
+    }
+
+    fn visible_section(&self) -> Option<SettingsSection> {
+        (self.ui.mode == SettingsMode::Form).then(|| {
+            self.ui
+                .scroll_target
+                .map_or(self.ui.category, SettingsTarget::section)
+        })
+    }
+
+    pub(super) fn shows_spelling_words(&self) -> bool {
+        self.visible_section() == Some(SettingsSection::Grammar)
+    }
+
+    fn synchronize_status(&mut self, status: SettingsStatus) -> bool {
+        let previous = self.status.as_ref();
+        let repair_changed = |previous: &SettingsStatus| {
+            previous.resource_repair_component != status.resource_repair_component
+                || previous.resource_repair_busy != status.resource_repair_busy
+                || previous.resource_repair_status != status.resource_repair_status
+        };
+        let changed = match self.visible_section() {
+            Some(SettingsSection::Preview) => previous.is_none_or(|previous| {
+                previous.backend_label != status.backend_label
+                    || previous.preview_failure != status.preview_failure
+                    || previous.requested_backend != status.requested_backend
+                    || previous.interactive_active != status.interactive_active
+            }),
+            Some(SettingsSection::Tools) => {
+                previous.is_none_or(|previous| previous.capabilities != status.capabilities)
+            }
+            Some(SettingsSection::Grammar) => previous.is_none_or(|previous| {
+                previous.spelling_words != status.spelling_words || repair_changed(previous)
+            }),
+            Some(SettingsSection::Autofixing) => previous.is_none_or(repair_changed),
+            _ => false,
+        };
+        // Keep the latest data available for local navigation without painting
+        // another window every time a background build or checker changes state.
+        self.status = Some(status);
+        changed
+    }
+
     fn synchronize(&mut self, input: SettingsWindowInput, fonts: &FontCatalog) -> bool {
         let changed = self.input.as_ref() != Some(&input);
         if changed {
@@ -1607,6 +1717,7 @@ impl SettingsWindow {
     pub(super) fn suspend(&mut self) {
         self.clear_spelling_words();
         self.input = None;
+        self.status = None;
         self.focused = false;
         self.text_input_focused = false;
         self.menu_commands.clear();
@@ -1619,7 +1730,7 @@ impl SettingsWindow {
         settings: &mut AppSettings,
     ) -> (Vec<SettingsAction>, bool) {
         if let Some((base, edited)) = self.edit.take() {
-            settings.apply_edits(&base, edited);
+            settings.apply_edits(&base, Arc::unwrap_or_clone(edited));
         }
         let close = std::mem::take(&mut self.close_requested);
         if close {
@@ -1634,7 +1745,7 @@ impl SettingsWindow {
         for action in actions {
             if let SettingsAction::Update(edited) = action {
                 let input = self.input.as_mut().expect("visible Settings input");
-                let base = std::mem::replace(&mut input.settings, *edited);
+                let base = std::mem::replace(&mut input.settings, Arc::from(edited));
                 if let Some((_, latest)) = &mut self.edit {
                     *latest = input.settings.clone();
                 } else {
@@ -1652,12 +1763,15 @@ impl SettingsWindow {
         context: &egui::Context,
         captures: &CaptureController,
         input: SettingsWindowInput,
+        status: SettingsStatus,
         fonts: &FontCatalog,
     ) {
         let child = scoped_child_viewport_id(context, "tiptoptyp-settings");
         let changed = {
             let mut state = shared.lock().unwrap();
-            state.synchronize(input, fonts) || state.ui.scroll_target.is_some()
+            let input_changed = state.synchronize(input, fonts);
+            let status_changed = state.synchronize_status(status);
+            input_changed || status_changed || state.ui.scroll_target.is_some()
         };
         if changed || captures.has_pending_for("settings") {
             context.request_repaint_of(child);
@@ -1679,7 +1793,9 @@ impl SettingsWindow {
             };
             input.visible = false;
             input.retain_when_closed = true;
-            input.status.spelling_words = Arc::from([]);
+            if let Some(status) = state.status.as_mut() {
+                status.spelling_words = Arc::default();
+            }
             state.clear_spelling_words();
         }
         ChildViewHost::hide(context, "tiptoptyp-settings");
@@ -1744,10 +1860,18 @@ impl SettingsWindow {
                     ui.ctx().request_repaint_of(parent);
                     return;
                 }
+                let was_showing_spelling_words = state.shows_spelling_words();
                 let actions = state.paint(ui, &child_captures, &mut close);
+                let needs_spelling_words =
+                    !was_showing_spelling_words && state.shows_spelling_words();
                 state.text_input_focused = ui.ctx().text_edit_focused();
                 let shortcut = state.consume_shortcuts(ui.ctx(), &child_captures);
-                if state.accept_actions(actions) || close || gained_focus || shortcut {
+                if state.accept_actions(actions)
+                    || close
+                    || gained_focus
+                    || shortcut
+                    || needs_spelling_words
+                {
                     if close
                         && state
                             .input
@@ -2063,7 +2187,11 @@ impl SettingsWindow {
                     typst_tool: &input.typst_tool,
                     tinymist_tool: &input.tinymist_tool,
                     tex_tools: &input.tex_tools,
-                    status: input.status.clone(),
+                    status: self
+                        .status
+                        .as_ref()
+                        .expect("visible Settings status")
+                        .clone(),
                     project_root: &input.project_root,
                     captures,
                     actions: &mut actions,

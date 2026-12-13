@@ -3,10 +3,15 @@ use super::settings_controls::{fallback_notice, show_typst_override_editor};
 use super::*;
 
 impl EditorApp {
-    pub(crate) fn settings_collects_spelling_words(&self) -> bool {
+    fn settings_window_visible(&self) -> bool {
         self.settings_visible
             && self.document_workflow.modal().is_none()
             && self.rename_dialog.is_none()
+    }
+
+    pub(crate) fn settings_collects_spelling_words(&self) -> bool {
+        self.settings_window_visible()
+            && self.settings_window.lock().unwrap().shows_spelling_words()
     }
 
     pub(crate) fn update_settings_spelling_words(
@@ -66,7 +71,7 @@ impl EditorApp {
         // including modal dialogs. Hiding is safe; destroying its current CGL
         // view before eframe switches surfaces is not.
         let retain = self.retain_settings_viewport || !self.lifecycle.allows_document_work();
-        let visible = self.settings_collects_spelling_words();
+        let visible = self.settings_window_visible();
         if !visible && !retain {
             self.settings_window.lock().unwrap().suspend();
             ChildViewHost::close(context, "tiptoptyp-settings");
@@ -153,11 +158,18 @@ impl EditorApp {
         let requested_backend = preview_status.requested_backend;
         let interactive_active = preview_status.native_ready;
         let resource_status = crate::resource_repair::status();
-        let spelling_words = self.settings_window.lock().unwrap().spelling_words.clone();
+        let (settings, spelling_words) = {
+            let window = self.settings_window.lock().unwrap();
+            let settings = self.pending_settings.as_ref().unwrap_or(&self.settings);
+            (
+                window.settings_snapshot(settings),
+                window.spelling_words.clone(),
+            )
+        };
         let input = SettingsWindowInput {
             visible,
             retain_when_closed: retain,
-            settings: self.settings_snapshot(),
+            settings,
             theme_override: self.theme_override.clone(),
             snapshot_scene: self.snapshot_scene,
             font_catalog_revision: self.font_catalog_revision,
@@ -166,7 +178,16 @@ impl EditorApp {
             typst_tool: self.typst_tool.clone(),
             tinymist_tool: self.tinymist_tool.clone(),
             tex_tools: self.tex_tools.clone(),
-            status: SettingsStatus {
+            project_root: self.project_root(),
+            appearance,
+            style: context.style_of(appearance),
+        };
+        SettingsWindow::show(
+            &self.settings_window,
+            context,
+            &self.captures,
+            input,
+            SettingsStatus {
                 spelling_words,
                 backend_label,
                 preview_failure,
@@ -177,15 +198,6 @@ impl EditorApp {
                 resource_repair_busy: resource_status.busy,
                 resource_repair_status: resource_status.message,
             },
-            project_root: self.project_root(),
-            appearance,
-            style: context.style_of(appearance),
-        };
-        SettingsWindow::show(
-            &self.settings_window,
-            context,
-            &self.captures,
-            input,
             &self.font_catalog,
         );
     }

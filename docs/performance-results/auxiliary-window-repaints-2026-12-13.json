@@ -1,0 +1,61 @@
+{
+  "measure": "root document frame counter during 25 pointer moves inside the native Find field",
+  "profile": "dev, opt-level 1",
+  "machine": "arm64",
+  "macos": "14.6.1",
+  "window_size": [
+    1400.0,
+    885.0
+  ],
+  "fixture_sha256": "0c0689eb7078007f02e285caa66e4b7661d6e8818a7274e0cd55bd0ef7364285",
+  "date": "2026-12-13",
+  "rust": "1.100.1",
+  "baseline_commit": "c3c4ef8184a5a2840c8ec875fc8edfafde136855",
+  "fixture": "The shifted document has a few ordinary words.\\n repeated 2,000 times as representative.txt",
+  "workload": "One fresh process per build. Open Find with Command-F after a 500 ms wait. For each of four samples, settle 250 ms, inspect the document frame counter, move the pointer 25 times across the center of the native Find query field (alternating six points left and right), wait 250 ms, and inspect the frame counter again.",
+  "limitations": "Counts include root frames triggered by the inspection requests and any concurrent startup or background service activity. Native pointer input and inspector calls are identical between builds. This measures coupled paints rather than typing latency or FPS.",
+  "baseline": {
+    "binary_sha256": "c9e0bd3294381dee56f99e1422e22956befb303e18f585a49393e8d94b057f00",
+    "samples": [
+      {
+        "root_frames": 126,
+        "seconds": 3.200326457968913
+      },
+      {
+        "root_frames": 102,
+        "seconds": 3.209387458045967
+      },
+      {
+        "root_frames": 124,
+        "seconds": 3.1798425000160933
+      },
+      {
+        "root_frames": 91,
+        "seconds": 3.1451849580043927
+      }
+    ],
+    "median_root_frames": 113.0
+  },
+  "after": {
+    "binary_sha256": "d5a2242cc46a0f359894d4b7408c4947e394a84c88c8f15d0ad229355ac164bf",
+    "samples": [
+      {
+        "root_frames": 88,
+        "seconds": 3.0615482500288635
+      },
+      {
+        "root_frames": 45,
+        "seconds": 3.0966215420048684
+      },
+      {
+        "root_frames": 2,
+        "seconds": 3.1128563749953173
+      },
+      {
+        "root_frames": 2,
+        "seconds": 3.091370875015855
+      }
+    ],
+    "median_root_frames": 23.5
+  }
+}

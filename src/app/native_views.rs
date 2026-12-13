@@ -654,70 +654,197 @@ impl EditorApp {
     }
 
     pub(super) fn show_workspace_chooser(&mut self, context: &egui::Context) {
+        use workspace_creation::{
+            Choice, ChooserInput, ChooserOutput, ChooserView, RecentChoices, SALT,
+        };
+
         self.poll_workspace_creation(context);
+        let child = scoped_child_viewport_id(context, SALT);
+        let (output, mut changed) = self.workspace_creation.chooser.as_ref().map_or_else(
+            || (ChooserOutput::default(), false),
+            |view| {
+                let mut view = view.lock().unwrap();
+                let changed = view.synchronize_draft(&mut self.workspace_creation.draft);
+                (std::mem::take(&mut view.output), changed)
+            },
+        );
+        if self.workspace_chooser_visible
+            && self.document_workflow.modal().is_none()
+            && !self.workspace_creation.busy()
+        {
+            if output.paste_admitted {
+                self.pending_widget_paste = None;
+            }
+            if output.request_paste && output.choice.is_none() {
+                self.request_widget_paste(context, child);
+            }
+            match output.choice {
+                Some(Choice::CancelCreation) => {
+                    self.workspace_creation.draft = None;
+                    self.workspace_creation.edit_events.clear();
+                    self.pending_widget_paste = None;
+                }
+                Some(Choice::ChooseParent) => self.choose_workspace_parent(context),
+                Some(Choice::Create) => self.submit_workspace_creation(context),
+                Some(Choice::NewWorkspace) => self.begin_workspace_creation(),
+                Some(Choice::Overleaf) => {
+                    self.switch_workspace_chooser(context, WorkspaceChooser::Overleaf)
+                }
+                Some(Choice::OpenProject(url)) => {
+                    self.workspace_chooser_visible = false;
+                    crate::window_host::return_focus(context);
+                    if let Err(error) = self.open_overleaf_project_url(&url, None, context) {
+                        self.show_file_error(error);
+                    }
+                }
+                Some(Choice::RemoveWorkspace(path)) => self.forget_workspace(&path),
+                Some(Choice::OpenWorkspace(path)) => {
+                    self.workspace_chooser_visible = false;
+                    crate::window_host::return_focus(context);
+                    self.queue_open_path(path);
+                }
+                Some(Choice::ChooseFolder) => {
+                    self.workspace_chooser_visible = false;
+                    crate::window_host::return_focus(context);
+                    self.open_folder_dialog();
+                }
+                Some(Choice::Dismiss) => {
+                    self.workspace_chooser_visible = false;
+                    crate::window_host::return_focus(context);
+                }
+                None => {}
+            }
+        }
         if !self.workspace_chooser_visible || self.document_workflow.modal().is_some() {
+            if self.workspace_creation.chooser.take().is_some() {
+                ChildViewHost::close(context, SALT);
+            }
             return;
         }
         let Some(window_rect) = context.input(|input| input.viewport().inner_rect) else {
             return;
         };
         let appearance = context.theme();
-        let style = context.style_of(appearance);
-        let card_width = (window_rect.width() - METRICS.popup.modal_window_inset)
-            .clamp(1.0, METRICS.popup.modal_max_width);
-        let creating = self.workspace_creation.draft.is_some();
-        let recent_workspaces = if creating {
-            Vec::new()
-        } else if self.snapshot_scene == Some(UiSnapshotScene::WorkspaceChooser) {
-            vec![
-                PathBuf::from("Recent/Annual report"),
-                PathBuf::from("Recent/Research notes"),
-            ]
-        } else {
-            self.settings
-                .existing_recent_workspaces()
-                .into_iter()
-                .filter(|root| !self.is_overleaf_path(root))
-                .collect()
+        let input = ChooserInput {
+            window_size: window_rect.size(),
+            appearance,
+            style: context.style_of(appearance),
+            busy: self.workspace_creation.busy(),
+            allow_requested_paste: self
+                .pending_widget_paste
+                .is_some_and(|pending| pending.admits(child, context.cumulative_frame_nr())),
         };
-        let recent_projects = if creating || self.snapshot_scene.is_some() {
-            Vec::new()
-        } else {
-            self.settings
-                .overleaf_projects
-                .iter()
-                .map(|url| (url.clone(), self.overleaf_project_label(url)))
-                .collect::<Vec<_>>()
-        };
-        let child = scoped_child_viewport_id(context, workspace_creation::SALT);
-        let shortcuts = self.settings.effective_shortcuts();
-        let admitted = self
-            .pending_widget_paste
-            .is_some_and(|pending| pending.admits(child, context.cumulative_frame_nr()));
-        let mut paste_requested = false;
-        let mut paste_admitted = false;
-        let mut new_workspace = false;
-        let mut creation_action = workspace_creation::Action::default();
-        let creation_busy = self.workspace_creation.busy();
-        let mut switch_overleaf = false;
-        let mut selected_project = None;
-        let mut selected = None;
-        let mut removed = None;
-        let mut choose_folder = false;
-        let mut cancel = false;
-        let mut dismiss = false;
+        let handle = self
+            .workspace_creation
+            .chooser
+            .get_or_insert_with(|| Arc::new(Mutex::new(ChooserView::default())))
+            .clone();
+        {
+            let mut view = handle.lock().unwrap();
+            changed |= view.synchronize_draft(&mut self.workspace_creation.draft);
+            if view.input.as_ref() != Some(&input) {
+                view.input = Some(input);
+                changed = true;
+            }
+            if !self.workspace_creation.edit_events.is_empty() {
+                view.edit_events
+                    .append(&mut self.workspace_creation.edit_events);
+                changed = true;
+            }
+            let overrides = &self.settings.shortcut_overrides;
+            if view
+                .shortcuts
+                .as_ref()
+                .is_none_or(|(previous, _)| previous != overrides)
+            {
+                view.shortcuts = Some((overrides.clone(), self.settings.effective_shortcuts()));
+                changed = true;
+            }
+            if view.draft.is_none()
+                && view.recent.as_ref().is_none_or(|recent| {
+                    recent.scene != self.snapshot_scene
+                        || recent.workspace_keys != self.settings.recent_workspaces
+                        || recent.project_keys != self.settings.overleaf_projects
+                })
+            {
+                // Admission can touch detached volumes. Refresh only when the
+                // chooser opens or the actual recent entries change.
+                let workspaces = if self.snapshot_scene == Some(UiSnapshotScene::WorkspaceChooser) {
+                    vec![
+                        PathBuf::from("Recent/Annual report"),
+                        PathBuf::from("Recent/Research notes"),
+                    ]
+                } else {
+                    self.settings
+                        .existing_recent_workspaces()
+                        .into_iter()
+                        .filter(|root| !self.is_overleaf_path(root))
+                        .collect()
+                };
+                let projects = if self.snapshot_scene.is_some() {
+                    Vec::new()
+                } else {
+                    self.settings
+                        .overleaf_projects
+                        .iter()
+                        .map(|url| (url.clone(), self.overleaf_project_label(url)))
+                        .collect()
+                };
+                view.recent = Some(RecentChoices {
+                    workspace_keys: self.settings.recent_workspaces.clone(),
+                    project_keys: self.settings.overleaf_projects.clone(),
+                    scene: self.snapshot_scene,
+                    workspaces,
+                    projects,
+                });
+                changed = true;
+            }
+        }
+        let owner = context.viewport_id();
         let captures = self.captures.clone();
-
-        crate::viewport_fonts::show_immediate(
+        if changed || captures.has_pending_for("workspace") {
+            context.request_repaint_of(child);
+        }
+        crate::viewport_fonts::show_deferred(
             context,
-            scoped_child_viewport_id(context, "tiptoptyp-workspace-chooser"),
+            child,
             theme::popup_viewport_builder("Change workspace root")
                 .with_position(window_rect.min)
                 .with_inner_size(window_rect.size())
                 .with_min_inner_size(window_rect.size())
                 .with_max_inner_size(window_rect.size())
                 .with_active(true),
-            |ui, class| {
+            move |ui, class| {
+                let mut view = handle.lock().unwrap();
+                let ChooserView {
+                    input,
+                    draft,
+                    edit_events,
+                    recent,
+                    output,
+                    shortcuts,
+                    ..
+                } = &mut *view;
+                let (Some(input), Some((_, shortcuts))) = (input.as_mut(), shortcuts.as_ref())
+                else {
+                    return;
+                };
+                let creation_busy = input.busy || output.choice.is_some();
+                let card_width = (input.window_size.x - METRICS.popup.modal_window_inset)
+                    .clamp(1.0, METRICS.popup.modal_max_width);
+                let (recent_workspaces, recent_projects) =
+                    recent.as_ref().map_or((&[][..], &[][..]), |recent| {
+                        (recent.workspaces.as_slice(), recent.projects.as_slice())
+                    });
+                let mut new_workspace = false;
+                let mut creation_action = workspace_creation::Action::default();
+                let mut switch_overleaf = false;
+                let mut selected_project = None;
+                let mut selected = None;
+                let mut removed = None;
+                let mut choose_folder = false;
+                let mut cancel = false;
+                let mut dismiss = false;
                 captures.begin_viewport(ui.ctx(), "workspace");
                 if shortcuts
                     .egui(ShortcutAction::CaptureUi)
@@ -725,10 +852,10 @@ impl EditorApp {
                 {
                     captures.queue_for_viewport(ui.ctx().viewport_id());
                 }
-                handle_window_management_shortcuts(ui.ctx(), ui.ctx().viewport_id(), &shortcuts);
+                handle_window_management_shortcuts(ui.ctx(), ui.ctx().viewport_id(), shortcuts);
                 dismiss |= ui.input_mut(|input| {
                     input.viewport().close_requested()
-                        || crate::shortcuts::consume_dialog_action(input, &shortcuts, |action| {
+                        || crate::shortcuts::consume_dialog_action(input, shortcuts, |action| {
                             action == ShortcutAction::CancelDialog
                         })
                         .is_some()
@@ -740,25 +867,29 @@ impl EditorApp {
                                     .is_some_and(|shortcut| input.consume_shortcut(&shortcut))
                             })
                 });
-                let edits = prepare_child_widget_edit_events(ui.ctx(), &shortcuts, admitted);
-                paste_requested |= edits.paste_requested;
-                paste_admitted |= edits.requested_paste_admitted;
-                let _queued = crate::child_view::begin_queued_edit_events(
+                let edits = prepare_child_widget_edit_events(
                     ui.ctx(),
-                    &mut self.workspace_creation.edit_events,
+                    shortcuts,
+                    input.allow_requested_paste,
                 );
-                ui.set_style(style.clone());
+                output.request_paste |= edits.paste_requested;
+                output.paste_admitted |= edits.requested_paste_admitted;
+                if edits.requested_paste_admitted {
+                    input.allow_requested_paste = false;
+                }
+                let _queued = crate::child_view::begin_queued_edit_events(ui.ctx(), edit_events);
+                ui.set_style(input.style.clone());
                 if class != egui::ViewportClass::EmbeddedWindow {
-                    crate::child_view::sync_native_theme(ui.ctx(), appearance);
+                    crate::child_view::sync_native_theme(ui.ctx(), input.appearance);
                 }
                 egui::Area::new(viewport_scoped_id(ui.ctx(), "workspace-chooser-card"))
                     .order(egui::Order::Foreground)
                     .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
                     .show(ui.ctx(), |ui| {
-                        theme::dialog_card_frame(&style).show(ui, |ui| {
+                        theme::dialog_card_frame(&input.style).show(ui, |ui| {
                             theme::apply_compact_tool_spacing(ui);
                             ui.set_width(card_width);
-                            if let Some(draft) = &mut self.workspace_creation.draft {
+                            if let Some(draft) = draft.as_mut() {
                                 let action = workspace_creation::show(ui, draft, creation_busy);
                                 creation_action.create |= action.create;
                                 creation_action.cancel |= action.cancel;
@@ -787,17 +918,17 @@ impl EditorApp {
                                     + ui.spacing().interact_size.y
                                     + ui.spacing().item_spacing.y
                                     + theme::SPACE.control
-                                    + theme::dialog_card_frame(&style).total_margin().sum().y
+                                    + theme::dialog_card_frame(&input.style)
+                                        .total_margin()
+                                        .sum()
+                                        .y
                                     + theme::SPACE.content * 2.0;
                                 egui::ScrollArea::vertical()
                                     .id_salt("recent-workspaces")
                                     .min_scrolled_height(0.0)
-                                    .max_height(dialog_scroll_height(
-                                        window_rect.height(),
-                                        reserved,
-                                    ))
+                                    .max_height(dialog_scroll_height(input.window_size.y, reserved))
                                     .show(ui, |ui| {
-                                        for (url, label) in &recent_projects {
+                                        for (url, label) in recent_projects {
                                             let response = ui.add_sized(
                                                 [ui.available_width(), METRICS.menu.row_height],
                                                 egui::Button::new(label).truncate(),
@@ -806,7 +937,7 @@ impl EditorApp {
                                                 selected_project = Some(url.clone());
                                             }
                                         }
-                                        for path in &recent_workspaces {
+                                        for path in recent_workspaces {
                                             let row = ui.scope(|ui| {
                                                 show_recent_workspace_row(ui, path, card_width)
                                             });
@@ -847,54 +978,43 @@ impl EditorApp {
                             }
                         });
                     });
+                if ui.ctx().input(|input| input.viewport().close_requested())
+                    && (creation_busy || draft.is_some())
+                {
+                    ui.ctx()
+                        .send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                }
+                if !creation_busy {
+                    output.choice = if creation_action.cancel || (dismiss && draft.is_some()) {
+                        Some(Choice::CancelCreation)
+                    } else if creation_action.choose_parent {
+                        Some(Choice::ChooseParent)
+                    } else if creation_action.create {
+                        Some(Choice::Create)
+                    } else if new_workspace {
+                        Some(Choice::NewWorkspace)
+                    } else if switch_overleaf {
+                        Some(Choice::Overleaf)
+                    } else if let Some(url) = selected_project {
+                        Some(Choice::OpenProject(url))
+                    } else if let Some(path) = removed {
+                        Some(Choice::RemoveWorkspace(path))
+                    } else if let Some(path) = selected {
+                        Some(Choice::OpenWorkspace(path))
+                    } else if choose_folder {
+                        Some(Choice::ChooseFolder)
+                    } else if cancel || dismiss {
+                        Some(Choice::Dismiss)
+                    } else {
+                        None
+                    };
+                }
+                if output.choice.is_some() || output.request_paste || output.paste_admitted {
+                    ui.ctx().request_repaint_of(owner);
+                }
                 captures.end_glow_viewport(ui, "workspace");
             },
         );
-
-        if paste_admitted {
-            self.pending_widget_paste = None;
-        }
-        if paste_requested {
-            self.request_widget_paste(context, child);
-        }
-        if creation_busy {
-            context.send_viewport_cmd_to(child, egui::ViewportCommand::CancelClose);
-            return;
-        }
-        if creation_action.cancel || (dismiss && self.workspace_creation.draft.is_some()) {
-            self.workspace_creation.draft = None;
-            self.workspace_creation.edit_events.clear();
-            self.pending_widget_paste = None;
-            context.send_viewport_cmd_to(child, egui::ViewportCommand::CancelClose);
-        } else if creation_action.choose_parent {
-            self.choose_workspace_parent(context);
-        } else if creation_action.create {
-            self.submit_workspace_creation(context);
-        } else if new_workspace {
-            self.begin_workspace_creation();
-        } else if switch_overleaf {
-            self.switch_workspace_chooser(context, WorkspaceChooser::Overleaf);
-        } else if let Some(url) = selected_project {
-            self.workspace_chooser_visible = false;
-            crate::window_host::return_focus(context);
-            if let Err(error) = self.open_overleaf_project_url(&url, None, context) {
-                self.show_file_error(error);
-            }
-        } else if let Some(path) = removed {
-            self.forget_workspace(&path);
-            context.request_repaint();
-        } else if let Some(path) = selected {
-            self.workspace_chooser_visible = false;
-            crate::window_host::return_focus(context);
-            self.queue_open_path(path);
-        } else if choose_folder {
-            self.workspace_chooser_visible = false;
-            crate::window_host::return_focus(context);
-            self.open_folder_dialog();
-        } else if cancel || dismiss {
-            self.workspace_chooser_visible = false;
-            crate::window_host::return_focus(context);
-        }
     }
 
     pub(super) fn show_app_modal_window(&mut self, context: &egui::Context) {
@@ -1494,6 +1614,85 @@ impl EditorApp {
         );
     }
 
+    fn show_status_history_popup(
+        &mut self,
+        context: &egui::Context,
+        anchor: Pos2,
+        history: Arc<Mutex<status_history::History>>,
+    ) {
+        let (dismiss, len) = {
+            let history = history.lock().unwrap();
+            (history.dismissal(), history.len())
+        };
+        if let Some(explicit) = dismiss {
+            self.close_app_popup();
+            if explicit {
+                crate::window_host::return_focus(context);
+            }
+            return;
+        }
+        let Some(window) = context.input(|input| input.viewport().inner_rect) else {
+            self.close_app_popup();
+            return;
+        };
+        let appearance = context.theme();
+        let style = context.style_of(appearance);
+        let desired = status_log_popup_size(len);
+        let size = desired
+            .min((window.size() - Vec2::splat(METRICS.popup.viewport_edge)).max(Vec2::splat(1.0)));
+        let anchor = clamp_popup_above_anchor(anchor, size, window.size());
+        let frame = theme::menu_card_frame(&style);
+        let content_size = frame_content_size(size, frame.total_margin().sum());
+        let spec = ChildViewSpec::dismiss_on_blur(
+            "tiptoptyp-popup-overlay",
+            "tiptoptyp Status History",
+            window.min + anchor.to_vec2(),
+            size,
+            "popup",
+        );
+        let generation = self.app_popup_generation;
+        let owner = context.viewport_id();
+        let overrides = self.settings.shortcut_overrides.clone();
+        let captures = self.captures.clone();
+        ChildViewHost::show_deferred(
+            context,
+            &self.captures,
+            spec,
+            appearance,
+            &style,
+            move |ui, input| {
+                let mut history = history.lock().unwrap();
+                history.observe_focus(ui.ctx(), input);
+                if history.dismissal().is_some() {
+                    ui.ctx().request_repaint_of(owner);
+                    return;
+                }
+                let shortcuts = crate::shortcuts::ShortcutBindings::current(&overrides);
+                let viewport = ui.ctx().viewport_id();
+                handle_window_management_shortcuts(ui.ctx(), viewport, &shortcuts);
+                if shortcuts
+                    .egui(ShortcutAction::CaptureUi)
+                    .is_some_and(|shortcut| ui.input_mut(|input| input.consume_shortcut(&shortcut)))
+                {
+                    captures.queue_for_viewport(viewport);
+                }
+                egui::Area::new(viewport_scoped_id(ui.ctx(), "app-popup-card"))
+                    .order(egui::Order::Foreground)
+                    .fixed_pos(Pos2::ZERO)
+                    .show(ui.ctx(), |ui| {
+                        frame.show(ui, |ui| {
+                            ui.set_width(content_size.x);
+                            ui.set_height(content_size.y);
+                            let focused = input
+                                .focused
+                                .unwrap_or_else(|| ui.input(|input| input.focused));
+                            ui.push_id(generation, |ui| history.show(ui, focused, &shortcuts));
+                        });
+                    });
+            },
+        );
+    }
+
     pub(super) fn show_app_popup_window(&mut self, context: &egui::Context) {
         let quick_fix_panel = self.tex_quick_fix_panel();
         if let Some(panel) = quick_fix_panel
@@ -1524,6 +1723,10 @@ impl EditorApp {
             return;
         }
         if matches!(self.app_popup, Some(AppPopup::GitChunk { .. })) {
+            return;
+        }
+        if let Some(AppPopup::StatusLog { anchor, history }) = &self.app_popup {
+            self.show_status_history_popup(context, *anchor, history.clone());
             return;
         }
         let palette_entries = self
@@ -1625,9 +1828,7 @@ impl EditorApp {
                 )
             }
             AppPopup::GitChunk { anchor, .. } => (*anchor, Vec2::new(720.0, 440.0)),
-            AppPopup::StatusLog { anchor, history } => {
-                (*anchor, status_log_popup_size(history.len()))
-            }
+            AppPopup::StatusLog { .. } => unreachable!("status history has its own viewport"),
             AppPopup::FontSelector { anchor, .. } => (*anchor, METRICS.menu.font_selector_size),
         };
         let estimated_size = egui::vec2(
@@ -1657,11 +1858,7 @@ impl EditorApp {
         };
         let menu_width = menu_content_size.x;
         let menu_height = menu_content_size.y;
-        let anchor = if matches!(popup, AppPopup::StatusLog { .. }) {
-            clamp_popup_above_anchor(anchor, estimated_size, window_rect.size())
-        } else {
-            clamp_popup_anchor(anchor, estimated_size, window_rect.size())
-        };
+        let anchor = clamp_popup_anchor(anchor, estimated_size, window_rect.size());
         let (can_undo, can_redo) = self.editor_history_availability(context);
         let has_selection = self.selected_editor_chars(context).is_some();
         let can_format = self.can_format_document();
@@ -1695,7 +1892,6 @@ impl EditorApp {
         let captures = self.captures.clone();
         let is_git_chunk_popup = matches!(&popup, AppPopup::GitChunk { .. });
         let is_palette = matches!(&popup, AppPopup::CommandPalette { .. });
-        let is_status_history = matches!(&popup, AppPopup::StatusLog { .. });
         let palette_origin = self.command_palette_origin;
         let palette_viewport = scoped_child_viewport_id(context, "tiptoptyp-popup-overlay");
         let owner_frame = context.cumulative_frame_nr();
@@ -1706,7 +1902,6 @@ impl EditorApp {
         let mut palette_paste_admitted = false;
         let mut explicit_palette_cancel = false;
         let mut explicit_quick_fix_cancel = false;
-        let mut explicit_status_cancel = false;
         let mut quick_fix_choice = None;
         let popup_title = if is_palette {
             "tiptoptyp Command Palette"
@@ -1714,8 +1909,6 @@ impl EditorApp {
             "tiptoptyp TeX Quick Fix"
         } else if is_git_chunk_popup {
             "tiptoptyp Diff"
-        } else if is_status_history {
-            "tiptoptyp Status History"
         } else {
             "tiptoptyp menu"
         };
@@ -1732,8 +1925,6 @@ impl EditorApp {
             close |= input.close_requested
                 || (!is_palette && quick_fix_panel.is_none() && input.cancel_pressed);
             explicit_quick_fix_cancel |= input.close_requested;
-            explicit_status_cancel |=
-                is_status_history && (input.cancel_pressed || input.close_requested);
             let now = Instant::now();
             close |= popup_focus.observe(input.focused, now);
             if let Some(started) = popup_focus.blur_started() {
@@ -1755,27 +1946,6 @@ impl EditorApp {
                         menu_frame
                     };
                     frame.show(ui, |ui| {
-                        if let AppPopup::StatusLog { history, .. } = &mut popup {
-                            let viewport = ui.ctx().viewport_id();
-                            handle_window_management_shortcuts(ui.ctx(), viewport, &shortcuts);
-                            if shortcuts
-                                .egui(ShortcutAction::CaptureUi)
-                                .is_some_and(|shortcut| {
-                                    ui.input_mut(|input| input.consume_shortcut(&shortcut))
-                                })
-                            {
-                                captures.queue_for_viewport(viewport);
-                            }
-                            ui.set_width(menu_width);
-                            ui.set_height(menu_height);
-                            let focused = input
-                                .focused
-                                .unwrap_or_else(|| ui.input(|input| input.focused));
-                            ui.push_id(popup_generation, |ui| {
-                                history.show(ui, focused, &shortcuts);
-                            });
-                            return;
-                        }
                         show_popup_contents(
                             ui,
                             Vec2::new(menu_width, menu_height),
@@ -2049,7 +2219,7 @@ impl EditorApp {
         }
         // A popup losing focus may mean the user activated another app.
         // Return focus only on an explicit dismissal or menu selection.
-        if explicit_status_cancel || (action_selected && !is_palette && quick_fix_panel.is_none()) {
+        if action_selected && !is_palette && quick_fix_panel.is_none() {
             crate::window_host::return_focus(context);
         }
         if is_palette

@@ -242,6 +242,7 @@ impl EditorApp {
     }
 
     pub(super) fn show_editor(&mut self, ui: &mut egui::Ui) {
+        self.consume_native_find(ui.ctx());
         if self.source_edit_blocked() {
             self.editor_completion = None;
             self.snippet_session = None;
@@ -1878,7 +1879,10 @@ impl EditorApp {
     pub(super) fn show_find_overlay(&mut self, ui: &mut egui::Ui, editor: Rect) {
         let context = ui.ctx().clone();
         let owner_id = context.viewport_id();
+        let child = scoped_child_viewport_id(&context, find_bar::VIEWPORT_SALT);
+        let native_id = egui::Id::new(("native-find", child));
         if !self.find_bar.visible {
+            context.data_mut(|data| data.remove::<Arc<Mutex<find_bar::NativeView>>>(native_id));
             ChildViewHost::close(&context, find_bar::VIEWPORT_SALT);
             return;
         }
@@ -1928,7 +1932,10 @@ impl EditorApp {
             .outer_margin(egui::Margin::same(2))
             .inner_margin(egui::Margin::same(6));
         let focus = self.find_bar.focus_requested();
-        let child = scoped_child_viewport_id(&context, find_bar::VIEWPORT_SALT);
+        let native = context.data_mut(|data| {
+            data.get_temp_mut_or_default::<Arc<Mutex<find_bar::NativeView>>>(native_id)
+                .clone()
+        });
         let spec = ChildViewSpec::modeless_popup(
             find_bar::VIEWPORT_SALT,
             "tiptoptyp Find/Replace",
@@ -1941,141 +1948,90 @@ impl EditorApp {
         if focus {
             crate::window_host::focus(&context, child, crate::window_host::FocusCause::UserAction);
         }
-        let mut actions = find_bar::FindBarActions::default();
-        let source = self.tabs.current_record().document.source();
-        let key = self.document().key();
+        let document = self.document().key();
+        let match_status = self
+            .find_bar
+            .match_status(self.tabs.current_record().document.source(), document);
         let editable = !self.source_edit_blocked();
-        let shortcuts = self.settings.effective_shortcuts();
         let allow_requested_paste = self
             .pending_widget_paste
             .is_some_and(|pending| pending.admits(child, context.cumulative_frame_nr()));
-        let mut paste_requested = false;
-        let mut requested_paste_admitted = false;
-        ChildViewHost::show(
+        let changed = native.lock().unwrap().synchronize(
+            &mut self.find_bar,
+            find_bar::NativeInput {
+                document,
+                match_status,
+                frame,
+                width: bounds.width(),
+                owner_height: owner.height(),
+                present,
+                editable,
+                allow_requested_paste,
+            },
+            &self.settings.shortcut_overrides,
+        );
+        if changed || self.captures.has_pending_for("find-replace") {
+            context.request_repaint_of(child);
+        }
+        ChildViewHost::show_deferred(
             &context,
             &self.captures,
             spec,
             appearance,
             &style,
-            |ui, input| {
-                let child_focused = present && input.focused == Some(true);
-                if self.find_bar.child_focused != child_focused {
-                    self.find_bar.child_focused = child_focused;
-                    context.request_repaint_of(owner_id);
-                }
-                if !present {
-                    return;
-                }
-                let shortcut = ui.ctx().input_mut(|input| {
-                    find_bar::recover_shortcut_events(input, &shortcuts);
-                    consume_shortcut_action(input, &shortcuts, |action| {
-                        matches!(
-                            action,
-                            ShortcutAction::Find
-                                | ShortcutAction::FindReplace
-                                | ShortcutAction::FindNext
-                                | ShortcutAction::FindPrevious
-                                | ShortcutAction::ReplaceOne
-                                | ShortcutAction::ReplaceAll
-                                | ShortcutAction::ToggleFindCase
-                                | ShortcutAction::ToggleFindRegex
-                                | ShortcutAction::CloseTab
-                                | ShortcutAction::CloseWindow
-                        )
-                    })
-                });
-                let close_shortcut = match shortcut {
-                    Some(ShortcutAction::ToggleFindCase | ShortcutAction::ToggleFindRegex) => {
-                        if shortcut == Some(ShortcutAction::ToggleFindCase) {
-                            self.find_bar.case_sensitive = !self.find_bar.case_sensitive;
-                        } else {
-                            self.find_bar.regex = !self.find_bar.regex;
-                        }
-                        self.find_bar.search.clear();
-                        false
-                    }
-                    Some(ShortcutAction::FindNext | ShortcutAction::FindPrevious) => {
-                        actions.next = shortcut == Some(ShortcutAction::FindNext);
-                        actions.previous = shortcut == Some(ShortcutAction::FindPrevious);
-                        false
-                    }
-                    Some(ShortcutAction::ReplaceOne | ShortcutAction::ReplaceAll) => {
-                        if self.find_bar.replace_visible {
-                            actions.replace_one = shortcut == Some(ShortcutAction::ReplaceOne);
-                            actions.replace_all = shortcut == Some(ShortcutAction::ReplaceAll);
-                        } else {
-                            self.find_bar.replace_visible = true;
-                            self.find_bar.native_height = None;
-                        }
-                        false
-                    }
-                    Some(ShortcutAction::FindReplace) if !self.find_bar.replace_visible => {
-                        self.find_bar.replace_visible = true;
-                        self.find_bar.native_height = None;
-                        false
-                    }
-                    Some(_) => true,
-                    None => false,
-                };
-                if input.cancel_pressed || input.close_requested || close_shortcut {
-                    self.find_bar.close();
-                    actions.closed = true;
-                    return;
-                }
-                let physical =
-                    prepare_child_widget_edit_events(ui.ctx(), &shortcuts, allow_requested_paste);
-                paste_requested |= physical.paste_requested;
-                requested_paste_admitted |= physical.requested_paste_admitted;
-                let _queued = crate::child_view::begin_queued_edit_events(
-                    ui.ctx(),
-                    &mut self.find_bar.edit_events,
-                );
-                let response = frame.show(ui, |ui| {
-                    ui.set_width((bounds.width() - frame.total_margin().sum().x).max(1.0));
-                    ui.set_max_height(owner.height());
-                    actions.merge(find_bar::show(
-                        ui,
-                        &mut self.find_bar,
-                        source,
-                        key,
-                        editable,
-                    ));
-                });
-                let height = response
-                    .response
-                    .rect
-                    .height()
-                    .ceil()
-                    .min(owner.height() - 2.0 * theme::SPACE.content)
-                    .max(1.0);
-                if self.find_bar.native_height != Some(height) {
-                    self.find_bar.native_height = Some(height);
-                    context.request_repaint_of(owner_id);
+            move |ui, input| {
+                if native.lock().unwrap().paint(ui, input) {
+                    ui.ctx().request_repaint_of(owner_id);
                 }
             },
         );
-        if requested_paste_admitted {
+    }
+
+    fn consume_native_find(&mut self, context: &egui::Context) {
+        if !self.find_bar.visible || context.embed_viewports() {
+            return;
+        }
+        let child = scoped_child_viewport_id(context, find_bar::VIEWPORT_SALT);
+        let id = egui::Id::new(("native-find", child));
+        let native = context.data(|data| data.get_temp::<Arc<Mutex<find_bar::NativeView>>>(id));
+        if let Some(native) = native {
+            let result = native.lock().unwrap().receive(&mut self.find_bar);
+            if let Some(result) = result {
+                self.receive_native_find(context, child, result);
+            }
+        }
+    }
+
+    fn receive_native_find(
+        &mut self,
+        context: &egui::Context,
+        child: egui::ViewportId,
+        result: find_bar::NativeOutput,
+    ) {
+        if result.requested_paste_admitted {
             self.pending_widget_paste = None;
         }
-        if paste_requested && !actions.closed {
-            self.request_widget_paste(&context, child);
+        if result.paste_requested && !result.actions.closed {
+            self.request_widget_paste(context, child);
         }
-        // Document edits and cursor history belong to the owner, not the child.
-        self.apply_find_actions(
-            &context,
-            actions.previous,
-            actions.next,
-            actions.replace_one,
-            actions.replace_all,
-        );
+        let actions = result.actions;
+        if result.document == self.document().key() {
+            self.apply_find_actions(
+                context,
+                actions.previous,
+                actions.next,
+                actions.replace_one,
+                actions.replace_all,
+            );
+        }
         if actions.closed {
-            ChildViewHost::close(&context, find_bar::VIEWPORT_SALT);
+            ChildViewHost::close(context, find_bar::VIEWPORT_SALT);
             crate::window_host::focus(
-                &context,
+                context,
                 context.viewport_id(),
                 crate::window_host::FocusCause::UserAction,
             );
-            let editor_id = source_editor_id(&context);
+            let editor_id = source_editor_id(context);
             context.memory_mut(|memory| memory.request_focus(editor_id));
         }
     }

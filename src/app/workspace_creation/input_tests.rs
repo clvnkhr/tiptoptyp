@@ -1,43 +1,13 @@
 use super::*;
-use std::{
-    cell::{Cell, RefCell},
-    rc::Rc,
-};
+use std::cell::{Cell, RefCell};
 
 #[test]
 fn workspace_child_fields_own_native_edits_and_escape_cancels_only_the_form() {
     for parent_field in [false, true] {
         let context = egui::Context::default();
         context.set_embed_viewports(false);
-        let events = Rc::new(RefCell::new(Vec::new()));
-        let incoming = Rc::clone(&events);
+        let events = RefCell::new(Vec::new());
         let time = Cell::new(0.0);
-        egui::Context::set_immediate_viewport_renderer(move |context, mut child| {
-            let screen = Rect::from_min_size(
-                Pos2::ZERO,
-                child.builder.inner_size.unwrap_or(Vec2::new(1000.0, 600.0)),
-            );
-            time.set(time.get() + 1.0);
-            let mut input = egui::RawInput {
-                viewport_id: child.ids.this,
-                time: Some(time.get()),
-                screen_rect: Some(screen),
-                events: std::mem::take(&mut *incoming.borrow_mut()),
-                ..Default::default()
-            };
-            input.viewports.insert(
-                child.ids.this,
-                egui::ViewportInfo {
-                    parent: Some(child.ids.parent),
-                    focused: Some(true),
-                    inner_rect: Some(screen),
-                    ..Default::default()
-                },
-            );
-            context
-                .run_ui(input, |ui| (child.viewport_ui_cb)(ui))
-                .drop_without_applying_deltas();
-        });
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().canonicalize().unwrap();
         let mut app = EditorApp::dormant_for_tests(&context, root.clone());
@@ -50,8 +20,8 @@ fn workspace_child_fields_own_native_edits_and_escape_cancels_only_the_form() {
         app.begin_workspace_creation();
         app.workspace_creation.draft.as_mut().unwrap().parent = root.to_string_lossy().into_owned();
         let child = scoped_child_viewport_id(&context, SALT);
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 600.0));
         let frame = |app: &mut EditorApp| {
-            let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 600.0));
             let mut input = egui::RawInput {
                 screen_rect: Some(screen),
                 ..Default::default()
@@ -68,8 +38,8 @@ fn workspace_child_fields_own_native_edits_and_escape_cancels_only_the_form() {
                     ..Default::default()
                 },
             );
-            context
-                .run_ui(input, |ui| {
+            let parent = |input, app: &mut EditorApp| {
+                context.run_ui(input, |ui| {
                     // A stale source focus ID must not capture a child's edits.
                     let source_id = source_editor_id(ui.ctx());
                     ui.memory_mut(|memory| memory.request_focus(source_id));
@@ -77,7 +47,31 @@ fn workspace_child_fields_own_native_edits_and_escape_cancels_only_the_form() {
                     app.process_native_menu_commands(ui.ctx(), None);
                     app.show_workspace_chooser(ui.ctx());
                 })
+            };
+            let output = parent(input.clone(), app);
+            assert!(output.viewport_output[&child].class == egui::ViewportClass::Deferred);
+            let callback = output.viewport_output[&child]
+                .viewport_ui_cb
+                .clone()
+                .unwrap();
+            output.drop_without_applying_deltas();
+
+            let owner_frames = context.cumulative_frame_nr_for(egui::ViewportId::ROOT);
+            time.set(time.get() + 1.0);
+            let child_input = egui::RawInput {
+                viewport_id: child,
+                time: Some(time.get()),
+                events: std::mem::take(&mut *events.borrow_mut()),
+                ..input.clone()
+            };
+            context
+                .run_ui(child_input, |ui| callback(ui))
                 .drop_without_applying_deltas();
+            assert_eq!(
+                context.cumulative_frame_nr_for(egui::ViewportId::ROOT),
+                owner_frames
+            );
+            parent(input, app).drop_without_applying_deltas();
         };
         let key_event = |key| egui::Event::Key {
             key,
@@ -165,4 +159,60 @@ fn workspace_child_fields_own_native_edits_and_escape_cancels_only_the_form() {
         assert_eq!(app.editor_snapshot(&context).cursor, cursor);
         assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
     }
+}
+
+#[test]
+fn workspace_chooser_refreshes_recent_paths_on_switch_or_reopen() {
+    let context = egui::Context::default();
+    context.set_embed_viewports(false);
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+    let older = root.join("older");
+    let newer = root.join("newer");
+    fs::create_dir(&older).unwrap();
+    fs::create_dir(&newer).unwrap();
+    let mut app = EditorApp::dormant_for_tests(&context, root);
+    // Exercise existing directories rather than the screenshot fixture.
+    app.snapshot_scene = None;
+    app.settings.remember_workspace(&older);
+    app.workspace_chooser_visible = true;
+    let frame = |app: &mut EditorApp| {
+        let mut input = egui::RawInput::default();
+        input
+            .viewports
+            .get_mut(&egui::ViewportId::ROOT)
+            .unwrap()
+            .inner_rect = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 600.0)));
+        context
+            .run_ui(input, |ui| app.show_workspace_chooser(ui.ctx()))
+            .drop_without_applying_deltas();
+    };
+    let choices = |app: &EditorApp| {
+        app.workspace_creation
+            .chooser
+            .as_ref()
+            .unwrap()
+            .lock()
+            .unwrap()
+            .recent
+            .as_ref()
+            .unwrap()
+            .workspaces
+            .clone()
+    };
+    frame(&mut app);
+    assert_eq!(choices(&app), std::slice::from_ref(&older));
+    fs::remove_dir(&older).unwrap();
+    frame(&mut app);
+    assert_eq!(choices(&app), [older]);
+    app.settings.remember_workspace(&newer);
+    frame(&mut app);
+    assert_eq!(choices(&app), std::slice::from_ref(&newer));
+    app.workspace_chooser_visible = false;
+    frame(&mut app);
+    assert!(app.workspace_creation.chooser.is_none());
+    fs::remove_dir(&newer).unwrap();
+    app.workspace_chooser_visible = true;
+    frame(&mut app);
+    assert!(choices(&app).is_empty());
 }

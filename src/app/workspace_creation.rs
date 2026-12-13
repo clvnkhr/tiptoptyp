@@ -9,6 +9,7 @@ pub(super) struct State {
     pub(super) draft: Option<Draft>,
     phase: Phase,
     pub(super) edit_events: Vec<egui::Event>,
+    pub(super) chooser: Option<Arc<Mutex<ChooserView>>>,
 }
 
 #[derive(Default)]
@@ -18,12 +19,85 @@ enum Phase {
     Picking(crate::workflow::PendingDialog<()>),
     Creating(ExclusiveJob<Created>),
 }
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct Draft {
     pub(super) name: String,
     pub(super) parent: String,
     pub(super) use_overleaf: bool,
     pub(super) error: Option<String>,
     focus: bool,
+}
+
+/// Local drafts can be edited independently from the main editor. The owner
+/// receives commands, and remains responsible for file dialogs and mutations.
+#[derive(Default)]
+pub(super) struct ChooserView {
+    pub(super) draft: Option<Draft>,
+    published_draft: Option<Draft>,
+    pub(super) input: Option<ChooserInput>,
+    pub(super) recent: Option<RecentChoices>,
+    pub(super) edit_events: Vec<egui::Event>,
+    pub(super) output: ChooserOutput,
+    pub(super) shortcuts: Option<(
+        crate::shortcuts::ShortcutOverrides,
+        crate::shortcuts::ShortcutBindings,
+    )>,
+}
+
+#[derive(PartialEq)]
+pub(super) struct ChooserInput {
+    pub(super) window_size: Vec2,
+    pub(super) appearance: egui::Theme,
+    pub(super) style: Arc<egui::Style>,
+    pub(super) busy: bool,
+    pub(super) allow_requested_paste: bool,
+}
+
+pub(super) struct RecentChoices {
+    pub(super) workspace_keys: Vec<String>,
+    pub(super) project_keys: Vec<String>,
+    pub(super) scene: Option<UiSnapshotScene>,
+    pub(super) workspaces: Vec<PathBuf>,
+    pub(super) projects: Vec<(String, String)>,
+}
+
+pub(super) enum Choice {
+    Dismiss,
+    CancelCreation,
+    ChooseParent,
+    Create,
+    NewWorkspace,
+    Overleaf,
+    OpenProject(String),
+    RemoveWorkspace(PathBuf),
+    OpenWorkspace(PathBuf),
+    ChooseFolder,
+}
+
+#[derive(Default)]
+pub(super) struct ChooserOutput {
+    pub(super) choice: Option<Choice>,
+    pub(super) request_paste: bool,
+    pub(super) paste_admitted: bool,
+}
+
+impl ChooserView {
+    pub(super) fn synchronize_draft(&mut self, owner: &mut Option<Draft>) -> bool {
+        if *owner != self.published_draft {
+            // The owner canceled, selected a folder or published a worker
+            // result. A deferred action from the previous draft is obsolete.
+            self.draft.clone_from(owner);
+            self.published_draft.clone_from(owner);
+            self.output = ChooserOutput::default();
+            true
+        } else {
+            if self.draft != self.published_draft {
+                owner.clone_from(&self.draft);
+                self.published_draft.clone_from(owner);
+            }
+            false
+        }
+    }
 }
 
 struct Created {

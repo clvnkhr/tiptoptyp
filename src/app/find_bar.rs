@@ -224,21 +224,63 @@ pub(super) fn show(
     editable: bool,
 ) -> FindBarActions {
     crate::child_view::deliver_queued_edit_events(ui.ctx(), &mut state.edit_events);
-    let match_status = {
-        let search_results = state.search.results(
+    let match_status = state.match_status(source, document_key);
+    show_controls(ui, state, match_status, editable)
+}
+
+impl FindBarState {
+    pub(super) fn match_status(&mut self, source: &str, document: DocumentKey) -> MatchStatus {
+        let results = self.search.results(
             source,
-            document_key,
-            &state.query,
-            state.case_sensitive,
-            state.regex,
+            document,
+            &self.query,
+            self.case_sensitive,
+            self.regex,
         );
-        if search_results.error().is_some() {
-            "Invalid pattern".to_owned()
+        if results.error().is_some() {
+            MatchStatus::Invalid
         } else {
-            let total = search_results.len();
-            format!("{}/{total}", state.search.selected_ordinal().unwrap_or(0))
+            let total = results.len();
+            MatchStatus::Count {
+                selected: self.search.selected_ordinal().unwrap_or(0),
+                total,
+            }
         }
-    };
+    }
+
+    fn copy_controls_from(&mut self, other: &Self) -> bool {
+        let search_changed = self.query != other.query
+            || self.case_sensitive != other.case_sensitive
+            || self.regex != other.regex;
+        let changed = search_changed
+            || self.replacement != other.replacement
+            || self.replace_visible != other.replace_visible;
+        if changed {
+            self.query.clone_from(&other.query);
+            self.replacement.clone_from(&other.replacement);
+            self.replace_visible = other.replace_visible;
+            self.case_sensitive = other.case_sensitive;
+            self.regex = other.regex;
+        }
+        if search_changed {
+            self.search.clear();
+        }
+        changed
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum MatchStatus {
+    Invalid,
+    Count { selected: usize, total: usize },
+}
+
+fn show_controls(
+    ui: &mut egui::Ui,
+    state: &mut FindBarState,
+    match_status: MatchStatus,
+    editable: bool,
+) -> FindBarActions {
     let mut actions = FindBarActions::default();
     let mut query_changed = false;
 
@@ -269,11 +311,11 @@ pub(super) fn show(
             // immediately so repeated Enter/Shift+Enter keeps navigating.
             response.request_focus();
         }
-        ui.label(
-            RichText::new(match_status)
-                .size(theme::TYPE.supporting)
-                .weak(),
-        );
+        let label = match match_status {
+            MatchStatus::Invalid => "Invalid pattern".to_owned(),
+            MatchStatus::Count { selected, total } => format!("{selected}/{total}"),
+        };
+        ui.label(RichText::new(label).size(theme::TYPE.supporting).weak());
         let case_label = if state.case_sensitive { "Aa" } else { "aa" };
         if native_hover_text(
             ui.selectable_label(state.case_sensitive, case_label),
@@ -353,9 +395,259 @@ pub(super) fn show(
     actions
 }
 
+#[derive(PartialEq)]
+pub(super) struct NativeInput {
+    pub(super) document: DocumentKey,
+    pub(super) match_status: MatchStatus,
+    pub(super) frame: egui::Frame,
+    pub(super) width: f32,
+    pub(super) owner_height: f32,
+    pub(super) present: bool,
+    pub(super) editable: bool,
+    pub(super) allow_requested_paste: bool,
+}
+
+pub(super) struct NativeOutput {
+    pub(super) document: DocumentKey,
+    pub(super) actions: FindBarActions,
+    pub(super) paste_requested: bool,
+    pub(super) requested_paste_admitted: bool,
+}
+
+/// Owns the independently painted controls until the document viewport applies
+/// their actions. The document retains the only source search and edit cache.
+#[derive(Default)]
+pub(super) struct NativeView {
+    input: Option<NativeInput>,
+    controls: FindBarState,
+    shortcuts: Option<(
+        crate::shortcuts::ShortcutOverrides,
+        crate::shortcuts::ShortcutBindings,
+    )>,
+    pending: Option<NativeOutput>,
+}
+
+impl NativeView {
+    pub(super) fn synchronize(
+        &mut self,
+        owner: &mut FindBarState,
+        input: NativeInput,
+        overrides: &crate::shortcuts::ShortcutOverrides,
+    ) -> bool {
+        let mut changed = if let Some(previous) = &mut self.input {
+            // The revision admits actions but does not affect the child layout
+            // when the result count and other visible fields are unchanged.
+            previous.document = input.document;
+            *previous != input
+        } else {
+            true
+        };
+        self.input = Some(input);
+        changed |= self.controls.copy_controls_from(owner);
+        self.controls.visible = owner.visible;
+        self.controls.native_height = owner.native_height;
+        if owner.focus_requested() && !self.controls.focus_requested() {
+            self.controls.request_focus();
+            changed = true;
+        }
+        if !owner.edit_events.is_empty() {
+            self.controls.edit_events.append(&mut owner.edit_events);
+            changed = true;
+        }
+        if self
+            .shortcuts
+            .as_ref()
+            .is_none_or(|(saved, _)| saved != overrides)
+        {
+            let bindings = crate::shortcuts::ShortcutBindings::current(overrides);
+            self.shortcuts = Some((overrides.clone(), bindings));
+            changed = true;
+        }
+        changed
+    }
+
+    pub(super) fn receive(&mut self, owner: &mut FindBarState) -> Option<NativeOutput> {
+        let output = self.pending.take()?;
+        owner.copy_controls_from(&self.controls);
+        owner.child_focused = self.controls.child_focused;
+        owner.native_height = self.controls.native_height;
+        if !self.controls.focus_requested() {
+            owner.clear_focus_request();
+        }
+        if output.actions.closed {
+            owner.close();
+        }
+        Some(output)
+    }
+
+    pub(super) fn paint(
+        &mut self,
+        ui: &mut egui::Ui,
+        event: crate::child_view::ChildViewInput,
+    ) -> bool {
+        use super::ShortcutAction;
+        let (Some(input), Some((_, shortcuts))) = (&self.input, &self.shortcuts) else {
+            return false;
+        };
+        let controls = &mut self.controls;
+        let focused = input.present && event.focused == Some(true);
+        let mut changed = controls.child_focused != focused;
+        controls.child_focused = focused;
+        let mut actions = FindBarActions::default();
+        let mut paste_requested = false;
+        let mut requested_paste_admitted = false;
+        if input.present && controls.visible {
+            let before = (
+                controls.query.clone(),
+                controls.replacement.clone(),
+                controls.case_sensitive,
+                controls.regex,
+                controls.replace_visible,
+                controls.focus_requested(),
+                controls.native_height,
+            );
+            let shortcut = ui.ctx().input_mut(|input| {
+                recover_shortcut_events(input, shortcuts);
+                super::consume_shortcut_action(input, shortcuts, |action| {
+                    matches!(
+                        action,
+                        ShortcutAction::Find
+                            | ShortcutAction::FindReplace
+                            | ShortcutAction::FindNext
+                            | ShortcutAction::FindPrevious
+                            | ShortcutAction::ReplaceOne
+                            | ShortcutAction::ReplaceAll
+                            | ShortcutAction::ToggleFindCase
+                            | ShortcutAction::ToggleFindRegex
+                            | ShortcutAction::CloseTab
+                            | ShortcutAction::CloseWindow
+                    )
+                })
+            });
+            let close_shortcut = match shortcut {
+                Some(ShortcutAction::ToggleFindCase) => {
+                    controls.case_sensitive = !controls.case_sensitive;
+                    false
+                }
+                Some(ShortcutAction::ToggleFindRegex) => {
+                    controls.regex = !controls.regex;
+                    false
+                }
+                Some(ShortcutAction::FindNext | ShortcutAction::FindPrevious) => {
+                    actions.next = shortcut == Some(ShortcutAction::FindNext);
+                    actions.previous = shortcut == Some(ShortcutAction::FindPrevious);
+                    false
+                }
+                Some(ShortcutAction::ReplaceOne | ShortcutAction::ReplaceAll) => {
+                    if controls.replace_visible {
+                        actions.replace_one = shortcut == Some(ShortcutAction::ReplaceOne);
+                        actions.replace_all = shortcut == Some(ShortcutAction::ReplaceAll);
+                    } else {
+                        controls.replace_visible = true;
+                        controls.native_height = None;
+                    }
+                    false
+                }
+                Some(ShortcutAction::FindReplace) if !controls.replace_visible => {
+                    controls.replace_visible = true;
+                    controls.native_height = None;
+                    false
+                }
+                Some(_) => true,
+                None => false,
+            };
+            if event.cancel_pressed || event.close_requested || close_shortcut {
+                controls.close();
+                actions.closed = true;
+            } else {
+                let physical = super::prepare_child_widget_edit_events(
+                    ui.ctx(),
+                    shortcuts,
+                    input.allow_requested_paste,
+                );
+                paste_requested = physical.paste_requested;
+                requested_paste_admitted = physical.requested_paste_admitted;
+                crate::child_view::deliver_queued_edit_events(ui.ctx(), &mut controls.edit_events);
+                let response = input.frame.show(ui, |ui| {
+                    ui.set_width((input.width - input.frame.total_margin().sum().x).max(1.0));
+                    ui.set_max_height(input.owner_height);
+                    actions.merge(show_controls(
+                        ui,
+                        controls,
+                        input.match_status,
+                        input.editable,
+                    ));
+                });
+                let height = response
+                    .response
+                    .rect
+                    .height()
+                    .ceil()
+                    .min(input.owner_height - 2.0 * theme::SPACE.content)
+                    .max(1.0);
+                controls.native_height = Some(height);
+            }
+            changed |= before.0 != controls.query
+                || before.1 != controls.replacement
+                || before.2 != controls.case_sensitive
+                || before.3 != controls.regex
+                || before.4 != controls.replace_visible
+                || before.5 != controls.focus_requested()
+                || before.6 != controls.native_height;
+        }
+        changed |=
+            actions != FindBarActions::default() || paste_requested || requested_paste_admitted;
+        if changed {
+            let output = self.pending.get_or_insert(NativeOutput {
+                document: input.document,
+                actions: FindBarActions::default(),
+                paste_requested: false,
+                requested_paste_admitted: false,
+            });
+            output.actions.merge(actions);
+            output.paste_requested |= paste_requested;
+            output.requested_paste_admitted |= requested_paste_admitted;
+        }
+        changed
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_find_only_redraws_when_controls_or_the_visible_match_count_change() {
+        let mut native = NativeView::default();
+        let mut owner = FindBarState {
+            visible: true,
+            ..Default::default()
+        };
+        let overrides = crate::shortcuts::ShortcutOverrides::default();
+        let input = |revision, total| NativeInput {
+            document: DocumentKey::new(
+                tiptoptyp_core::document::WindowSessionId::new(1),
+                0,
+                revision,
+            ),
+            match_status: MatchStatus::Count { selected: 0, total },
+            frame: egui::Frame::NONE,
+            width: 520.0,
+            owner_height: 500.0,
+            present: true,
+            editable: true,
+            allow_requested_paste: false,
+        };
+        assert!(native.synchronize(&mut owner, input(1, 0), &overrides));
+        assert!(!native.synchronize(&mut owner, input(2, 0), &overrides));
+        assert_eq!(
+            native.input.as_ref().unwrap().document,
+            input(2, 0).document
+        );
+        assert!(native.synchronize(&mut owner, input(3, 1), &overrides));
+        owner.request_focus();
+        assert!(native.synchronize(&mut owner, input(3, 1), &overrides));
+    }
 
     #[test]
     fn enter_navigates_actual_find_field_only_and_retains_focus() {

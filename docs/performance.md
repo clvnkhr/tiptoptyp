@@ -666,6 +666,22 @@ remaining foreground throughout startup and repeated settled observations.
 Native idle samples measure eliminated coupled work; they are not end-to-end
 scroll-FPS benchmarks.
 
+Find/Replace, the workspace chooser and Status History now paint in their own
+native viewport. The editor receives explicit navigation, editing and close
+actions. Changes in source revision alone do not invalidate the Find viewport
+when its result count and controls stay the same. The workspace chooser checks
+recent paths when it opens or when the recent list changes. Settings reuses
+unchanged preferences and collects spelling suggestions only on its Grammar
+& spelling page.
+
+On Apple Silicon macOS 14.6.1, four runs of 25 pointer moves within the native
+Find field reduced the median count of root editor frames from 113 to 23.5.
+Both settled samples on the updated build had two root frames, including
+inspection requests. The two early samples still included background activity.
+Both binaries used the same optimized development profile, test document and
+1400 × 885 pt viewport. This measures editor repaint coupling. [Samples and
+build metadata](performance-results/auxiliary-window-repaints-2026-12-13.json)
+
 ### Native CPU and memory investigation
 
 On macOS `--sampler auto` uses `/usr/bin/sample` at a 1 ms interval. Inspect the

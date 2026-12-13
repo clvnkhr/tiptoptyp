@@ -16,6 +16,8 @@ pub(super) struct History {
     selected: usize,
     initial_focus_pending: bool,
     detail_scroll: f32,
+    popup_focus: super::PopupFocus,
+    dismiss: Option<bool>,
 }
 
 impl History {
@@ -25,6 +27,29 @@ impl History {
             selected: 0,
             initial_focus_pending: true,
             detail_scroll: 0.0,
+            popup_focus: super::PopupFocus::default(),
+            dismiss: None,
+        }
+    }
+
+    pub(super) fn dismissal(&self) -> Option<bool> {
+        self.dismiss
+    }
+
+    pub(super) fn observe_focus(
+        &mut self,
+        ctx: &egui::Context,
+        input: crate::child_view::ChildViewInput,
+    ) {
+        let now = std::time::Instant::now();
+        let explicit = input.cancel_pressed || input.close_requested;
+        if explicit || self.popup_focus.observe(input.focused, now) {
+            self.dismiss = Some(explicit);
+        } else if let Some(started) = self.popup_focus.blur_started() {
+            let elapsed = now.saturating_duration_since(started);
+            if elapsed < super::POPUP_BLUR_GRACE {
+                ctx.request_repaint_after(super::POPUP_BLUR_GRACE - elapsed);
+            }
         }
     }
 

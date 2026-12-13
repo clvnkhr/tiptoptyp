@@ -1103,7 +1103,9 @@ impl GlowWinitRunning<'_> {
         {
             // A hidden child skips its own UI and raw-input hook. The root
             // still needs the fresh focus observation for document services.
-            self.integration.egui_ctx.request_repaint_of(ViewportId::ROOT);
+            self.integration
+                .egui_ctx
+                .request_repaint_of(ViewportId::ROOT);
         }
 
         if event_response.repaint {
@@ -1616,13 +1618,14 @@ impl GlutinWindowContext {
                 viewport_ui_cb,
             );
 
+            #[cfg(target_os = "linux")]
             let old_inner_size = viewport.window.as_ref().map(|window| window.inner_size());
 
             viewport.process_commands(egui_ctx, commands);
 
             // For Wayland : https://github.com/emilk/egui/issues/4196
-            if cfg!(target_os = "linux")
-                && let Some(window) = &viewport.window
+            #[cfg(target_os = "linux")]
+            if let Some(window) = &viewport.window
                 && let Some(old_inner_size) = old_inner_size
             {
                 let new_inner_size = window.inner_size();

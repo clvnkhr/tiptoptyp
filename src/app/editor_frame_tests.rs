@@ -888,3 +888,35 @@ fn locked_source_rejects_replacements_but_allows_find_navigation() {
         assert_eq!(harness.state().document().key(), key);
     }
 }
+
+#[test]
+fn find_and_status_history_register_without_nested_painting() {
+    let directory = tempfile::tempdir().unwrap();
+    let context = egui::Context::default();
+    let mut app = EditorApp::dormant_for_tests(&context, directory.path().into());
+    context.set_embed_viewports(false);
+    app.find_bar.visible = true;
+    app.find_bar.request_focus();
+    let window = Rect::from_min_size(Pos2::ZERO, egui::vec2(1000.0, 740.0));
+    app.open_status_history(egui::pos2(140.0, 690.0));
+    let mut input = egui::RawInput {
+        screen_rect: Some(window),
+        ..Default::default()
+    };
+    input
+        .viewports
+        .get_mut(&egui::ViewportId::ROOT)
+        .unwrap()
+        .inner_rect = Some(window);
+    let output = context.run_ui(input, |ui| {
+        app.show_find_overlay(ui, window);
+        app.show_app_popup_window(ui.ctx());
+    });
+    for salt in [find_bar::VIEWPORT_SALT, "tiptoptyp-popup-overlay"] {
+        let child = scoped_child_viewport_id(&context, salt);
+        let viewport = &output.viewport_output[&child];
+        assert!(viewport.class == egui::ViewportClass::Deferred);
+        assert!(viewport.viewport_ui_cb.is_some());
+    }
+    output.drop_without_applying_deltas();
+}

@@ -215,7 +215,7 @@ impl EditorApp {
         observation["palette_visible"] = self.command_palette_visible().into();
         observation["vim_mode"] = self.vim_mode_name().into();
         observation["status_history"] = match &self.app_popup {
-            Some(AppPopup::StatusLog { history, .. }) => history.inspection(),
+            Some(AppPopup::StatusLog { history, .. }) => history.lock().unwrap().inspection(),
             _ => serde_json::json!({"visible": false}),
         };
         observation["tex_quick_fix_visible"] = self.tex_quick_fix_panel().is_some().into();

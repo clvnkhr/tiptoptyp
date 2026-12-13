@@ -993,7 +993,7 @@ enum AppPopup {
     },
     StatusLog {
         anchor: Pos2,
-        history: status_history::History,
+        history: Arc<Mutex<status_history::History>>,
     },
 }
 
@@ -4506,7 +4506,7 @@ impl EditorApp {
                         self.close_app_popup();
                         crate::window_host::return_focus(context);
                     }
-                    AppCommand::Copy => history.copy_selected(context),
+                    AppCommand::Copy => history.lock().unwrap().copy_selected(context),
                     _ => {}
                 }
                 continue;
@@ -4853,7 +4853,7 @@ impl EditorApp {
     fn open_status_history(&mut self, anchor: Pos2) {
         self.open_app_popup(AppPopup::StatusLog {
             anchor,
-            history: status_history::History::new(&self.status_log),
+            history: Arc::new(Mutex::new(status_history::History::new(&self.status_log))),
         });
     }
 
