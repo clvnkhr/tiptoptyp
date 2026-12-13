@@ -8,12 +8,21 @@ import unittest
 from desktop_ui_journeys import fingerprint
 from desktop_ui_tex_editor_features import (
     TEX_EDITOR_PREFERENCES, TEX_EDITOR_SOURCE, TexEditorFeaturesJourneys, editor_pair_result,
-    tex_editor_folds, tex_editor_match, tex_editor_owner_restored,
+    needs_tex_pause, tex_editor_folds, tex_editor_match, tex_editor_owner_restored,
     tex_editor_preference_edits, tex_editor_render_ready, tex_backslash_edit_result,
 )
 
 
 class TexEditorFeatureContract(unittest.TestCase):
+    def test_tex_pause_follows_the_pinned_preview_backend(self):
+        doc = dict(compilation_paused=False, active_tab_id=1, preview_tab_id=1,
+                   preview_backend='PDFium')
+        self.assertTrue(needs_tex_pause(doc))
+        self.assertFalse(needs_tex_pause(dict(doc, compilation_paused=True)))
+        self.assertTrue(needs_tex_pause(dict(doc, preview_tab_id=2)))
+        for backend in ('Tinymist', 'Tinymist partial'):
+            self.assertFalse(needs_tex_pause(dict(doc, preview_tab_id=2, preview_backend=backend)))
+
     def test_backslash_edit_receipt_rejects_lost_closer_wrong_scalar_caret_and_foreign_owner(self):
         source = 'α \\(\\a\\)'
         owner = dict(path='/private/tmp/closer.tex', tabs=2, active_tab_id=3,

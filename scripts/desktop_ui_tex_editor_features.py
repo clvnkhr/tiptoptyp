@@ -159,6 +159,15 @@ def tex_editor_disk_receipt(path):
     return stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns
 
 
+def needs_tex_pause(document):
+    # In a shared session, opening a TeX source can leave the original
+    # Typst tab pinned. Its interactive preview has no pause command.
+    return not document['compilation_paused'] and not (
+        document['preview_tab_id'] != document['active_tab_id']
+        and document['preview_backend'] in ('Tinymist', 'Tinymist partial')
+    )
+
+
 class TexEditorFeaturesJourneys:
     def tex_backslash_closers(self):
         """Focused command-continuation regression, independently runnable."""
@@ -175,7 +184,7 @@ class TexEditorFeaturesJourneys:
             raise AssertionError('Backslash closer fixture must have a fresh owned path')
         path.write_text(prefix, encoding='utf-8')
         self.tex_editor_preferences(dict(auto_save=False, auto_pair_delimiters=True, line_wrap=False))
-        if not paused:
+        if needs_tex_pause(before):
             self.key(15, 'cmd+shift')
             self.wait('Compilation pauses during the source-only overtype regression', lambda d: d['compilation_paused'])
         self.key(19)
@@ -190,7 +199,7 @@ class TexEditorFeaturesJourneys:
         finally:
             self.close_scratch(before['tabs'])
             self.tex_editor_preferences(preferences)
-            if not paused:
+            if needs_tex_pause(before):
                 self.key(15, 'cmd+shift')
                 self.wait('Backslash regression restores automatic compilation', lambda d: not d['compilation_paused'])
             if before.get('view_mode') in ('Code', 'Split', 'Preview'):
@@ -345,6 +354,12 @@ class TexEditorFeaturesJourneys:
             paired = TEX_EDITOR_SOURCE + '\\' + opening + '\\' + closing
             pair = [[end, end + 2], [end + 2, end + 4]]
             self.wait('Typing a TeX math command inserts its complete closer', lambda d:
+                      editor_pair_result(d, paired, end + 2, pair, 'Tex'))
+            # Give deletion its own undo entry by leaving and returning
+            # to the pair. Immediate Backspace continues the typing run.
+            self.key(123, 'none')
+            self.key(124, 'none')
+            self.wait('Caret returns between the TeX commands before deletion', lambda d:
                       editor_pair_result(d, paired, end + 2, pair, 'Tex'))
             self.key(51, 'none')
             self.source_is(TEX_EDITOR_SOURCE)
@@ -540,7 +555,7 @@ class TexEditorFeaturesJourneys:
         self.close_settings()
         self.tex_editor_preferences(dict(auto_save=False, auto_pair_delimiters=True,
                                          line_numbers=True, line_wrap=False, sticky_context=True))
-        if not original_pause:
+        if needs_tex_pause(before):
             self.key(15, 'cmd+shift')
             self.wait('Compilation pauses for the source-only TeX fixture', lambda d: d['compilation_paused'])
         self.key(19)
@@ -606,8 +621,11 @@ class TexEditorFeaturesJourneys:
         self.source_is(TEX_EDITOR_SOURCE + '$$$$')
         self.wait('The second dollar creates an empty TeX display pair', lambda d:
                   d['cursor'] == [end + 2] * 2)
+        # Both adjacent keystrokes belong to one typing run.
         self.key(6)
-        self.source_is(TEX_EDITOR_SOURCE + '$$')
+        self.source_is(TEX_EDITOR_SOURCE)
+        self.key(6, 'cmd+shift')
+        self.source_is(TEX_EDITOR_SOURCE + '$$$$')
         self.key(6)
         self.source_is(TEX_EDITOR_SOURCE)
 
