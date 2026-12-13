@@ -411,6 +411,7 @@ pub(crate) struct SearchReply {
 
 #[derive(Default)]
 struct Mailbox {
+    repaint_viewport: egui::ViewportId,
     request: Option<(u64, Request)>,
     reply: Option<Reply>,
     search_request: Option<SearchRequest>,
@@ -441,6 +442,7 @@ impl CachedDocument {
 }
 
 pub(crate) struct Worker {
+    repaint_viewport: egui::ViewportId,
     mailbox: Arc<(Mutex<Mailbox>, Condvar)>,
     serial: Arc<AtomicU64>,
     search_serial: Arc<AtomicU64>,
@@ -465,6 +467,7 @@ impl Worker {
     #[cfg(test)]
     pub(crate) fn idle_for_tests() -> Self {
         Self {
+            repaint_viewport: egui::ViewportId::ROOT,
             mailbox: Arc::new((Mutex::new(Mailbox::default()), Condvar::new())),
             serial: Arc::new(AtomicU64::new(0)),
             search_serial: Arc::new(AtomicU64::new(0)),
@@ -477,11 +480,19 @@ impl Worker {
     }
 
     fn start_with_idle(repaint: crate::worker::RepaintTarget, idle_after: Duration) -> Self {
-        let mailbox = Arc::new((Mutex::new(Mailbox::default()), Condvar::new()));
+        let repaint_viewport = repaint.viewport();
+        let mailbox = Arc::new((
+            Mutex::new(Mailbox {
+                repaint_viewport,
+                ..Mailbox::default()
+            }),
+            Condvar::new(),
+        ));
         let serial = Arc::new(AtomicU64::new(0));
         let search_serial = Arc::new(AtomicU64::new(0));
         let document_revision = Arc::new(AtomicU64::new(0));
         let worker = Self {
+            repaint_viewport,
             mailbox: mailbox.clone(),
             serial: serial.clone(),
             search_serial: search_serial.clone(),
@@ -554,8 +565,9 @@ impl Worker {
                                 return false;
                             }
                             state.search = Some(SearchReply { key, result });
+                            let viewport = state.repaint_viewport;
                             drop(state);
-                            repaint.request_repaint();
+                            repaint.request_repaint_of(viewport);
                             true
                         };
                         let hits = if request.key.query.is_empty() {
@@ -761,7 +773,7 @@ impl Worker {
                         parsed_new_document,
                     })
                 })();
-                {
+                let viewport = {
                     let mut state = mailbox.0.lock().unwrap();
                     if !current() {
                         continue;
@@ -770,11 +782,20 @@ impl Worker {
                         key: request.key,
                         result,
                     });
-                }
-                repaint.request_repaint();
+                    state.repaint_viewport
+                };
+                repaint.request_repaint_of(viewport);
             }
         });
         worker
+    }
+
+    /// The same PDF surface can move between its document and detached window.
+    pub fn retarget(&mut self, viewport: egui::ViewportId) {
+        if self.repaint_viewport != viewport {
+            self.mailbox.0.lock().unwrap().repaint_viewport = viewport;
+            self.repaint_viewport = viewport;
+        }
     }
 
     pub fn request(&self, request: Request) {

@@ -14,6 +14,7 @@ pub(super) struct ShortcutEditorState {
     pub(super) query: String,
     pub(super) capture: Option<ShortcutAction>,
     pub(super) notice: Option<String>,
+    pub(super) edit_events: Vec<egui::Event>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -502,97 +502,111 @@ impl EditorApp {
         }
     }
     pub(in crate::app) fn show_overleaf_file_dialog(&mut self, context: &egui::Context) {
-        if self.overleaf.files.pending().is_some_and(|pending| {
-            pending.epoch != self.overleaf.epoch
+        const SALT: &str = "tiptoptyp-overleaf-file-overlay";
+        const CONFIRMATION_TIMEOUT: Duration = Duration::from_secs(50);
+
+        if let Some(pending) = self.overleaf.files.pending() {
+            let remaining = CONFIRMATION_TIMEOUT.saturating_sub(pending.started.elapsed());
+            if pending.epoch != self.overleaf.epoch
                 || self
                     .overleaf
                     .connection
                     .as_ref()
                     .is_none_or(|connection| !connection.online())
-                || pending.started.elapsed() > Duration::from_secs(50)
-        }) {
-            self.overleaf.files.expire();
-            self.report_action(
-                NoticeKind::Error,
-                format!("Overleaf files · {UNCONFIRMED_FILE_ACTION}"),
-            );
+                || remaining.is_zero()
+            {
+                self.overleaf.files.expire();
+                self.report_action(
+                    NoticeKind::Error,
+                    format!("Overleaf files · {UNCONFIRMED_FILE_ACTION}"),
+                );
+            } else {
+                context.request_repaint_after(remaining);
+            }
         }
         let Some(window_rect) = context.input(|input| input.viewport().inner_rect) else {
             return;
         };
-        let busy = self.overleaf.files.pending().is_some();
-        let Some(dialog) = self.overleaf.files.dialog_mut() else {
+        let Some(dialog) = self.overleaf.files.dialog() else {
             return;
         };
-        let title = dialog.title();
-        let style = context.style_of(context.theme());
-        let shortcuts = self.settings.effective_shortcuts();
-        let captures = self.captures.clone();
-        let child = scoped_child_viewport_id(context, "tiptoptyp-overleaf-file-overlay");
-        let admitted = self
-            .pending_widget_paste
-            .is_some_and(|pending| pending.admits(child, context.cumulative_frame_nr()));
-        let mut paste_requested = false;
-        let mut paste_admitted = false;
-        let mut choice = None;
-        let spec = ChildViewSpec::modal(
-            "tiptoptyp-overleaf-file-overlay",
-            title,
-            window_rect,
-            "overleaf-file",
-        );
-        ChildViewHost::show(
+        let appearance = context.theme();
+        let style = context.style_of(appearance);
+        let child = scoped_child_viewport_id(context, SALT);
+        let owner = context.viewport_id();
+        ChildViewHost::update_input(
             context,
-            &captures,
-            spec,
-            context.theme(),
-            &style,
-            |ui, input| {
-                handle_window_management_shortcuts(ui.ctx(), ui.ctx().viewport_id(), &shortcuts);
-                let edits = prepare_child_widget_edit_events(ui.ctx(), &shortcuts, admitted);
-                paste_requested |= edits.paste_requested;
-                paste_admitted |= edits.requested_paste_admitted;
-                let _queued =
-                    crate::child_view::begin_queued_edit_events(ui.ctx(), &mut dialog.edit_events);
-                if !busy
-                    && (input.close_requested
-                        || input.cancel_pressed
-                        || [ShortcutAction::CloseWindow, ShortcutAction::CloseTab]
-                            .into_iter()
-                            .any(|action| {
-                                shortcuts.egui(action).is_some_and(|shortcut| {
-                                    ui.input_mut(|input| input.consume_shortcut(&shortcut))
-                                })
-                            }))
-                {
-                    choice = Some(Choice::Cancel);
-                }
-                egui::Area::new(viewport_scoped_id(ui.ctx(), "overleaf-file-form"))
-                    .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-                    .show(ui.ctx(), |ui| {
-                        theme::dialog_card_frame(&style).show(ui, |ui| {
-                            choice = file_form(ui, dialog, busy).or(choice);
-                        });
-                    });
-            },
+            SALT,
+            (
+                self.overleaf.files.pending().is_some(),
+                dialog.epoch,
+                dialog.action,
+                dialog.id.clone(),
+                dialog.path.clone(),
+                dialog.focus,
+                dialog.error.clone(),
+                dialog.edit_events.len(),
+                self.settings.shortcut_overrides.clone(),
+            ),
         );
-        if paste_admitted {
-            self.pending_widget_paste = None;
-        }
-        if paste_requested {
-            self.request_widget_paste(context, child);
-        }
-        if busy {
-            context.request_repaint_after(Duration::from_millis(100));
-        }
-        match choice {
-            Some(Choice::Cancel) => {
-                self.overleaf.files.operation = Operation::Idle;
-                crate::window_host::return_focus(context);
+        let spec = ChildViewSpec::modal(SALT, dialog.title(), window_rect, "overleaf-file");
+        self.show_owned_child(context, spec, appearance, &style, move |app, ui, input| {
+            let busy = app.overleaf.files.pending().is_some();
+            let Some(dialog) = app.overleaf.files.dialog_mut() else {
+                return;
+            };
+            let shortcuts = app.settings.effective_shortcuts();
+            let admitted = app.pending_widget_paste.is_some_and(|pending| {
+                pending.admits(child, ui.ctx().cumulative_frame_nr_for(owner))
+            });
+            handle_window_management_shortcuts(ui.ctx(), ui.ctx().viewport_id(), &shortcuts);
+            let edits = prepare_child_widget_edit_events(ui.ctx(), &shortcuts, admitted);
+            let _queued =
+                crate::child_view::begin_queued_edit_events(ui.ctx(), &mut dialog.edit_events);
+            let mut choice = None;
+            if !busy
+                && (input.close_requested
+                    || input.cancel_pressed
+                    || [ShortcutAction::CloseWindow, ShortcutAction::CloseTab]
+                        .into_iter()
+                        .any(|action| {
+                            shortcuts.egui(action).is_some_and(|shortcut| {
+                                ui.input_mut(|input| input.consume_shortcut(&shortcut))
+                            })
+                        }))
+            {
+                choice = Some(Choice::Cancel);
             }
-            Some(Choice::Submit) => self.submit_overleaf_file_action(),
-            None => {}
-        }
+            let style = ui.style().clone();
+            egui::Area::new(viewport_scoped_id(ui.ctx(), "overleaf-file-form"))
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                .show(ui.ctx(), |ui| {
+                    theme::dialog_card_frame(&style).show(ui, |ui| {
+                        choice = file_form(ui, dialog, busy).or(choice);
+                    });
+                });
+            let paste_requested = edits.paste_requested;
+            let paste_admitted = edits.requested_paste_admitted;
+            drop(edits);
+            if choice.is_some() || paste_requested || paste_admitted {
+                app.after_child_paint(ui.ctx(), move |app, context| {
+                    if paste_admitted {
+                        app.pending_widget_paste = None;
+                    }
+                    if paste_requested {
+                        app.request_widget_paste(context, child);
+                    }
+                    match choice {
+                        Some(Choice::Cancel) if app.overleaf.files.pending().is_none() => {
+                            app.overleaf.files.operation = Operation::Idle;
+                            crate::window_host::return_focus(context);
+                        }
+                        Some(Choice::Submit) => app.submit_overleaf_file_action(),
+                        _ => {}
+                    }
+                });
+            }
+        });
     }
 }
 

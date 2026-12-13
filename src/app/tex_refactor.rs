@@ -594,16 +594,17 @@ impl EditorApp {
         crate::tex::refactor::math::unused_labels(source, &references, unnumber)
     }
 
-    pub(super) fn update_tex_refactor(&mut self) {
+    pub(super) fn update_tex_refactor(&mut self) -> bool {
         if self
             .tex_refactor
             .owner()
             .is_some_and(|owner| !owner.current(self))
         {
             self.tex_refactor = State::Stale;
+            return true;
         }
         let State::ScanningRename(scan) = &mut self.tex_refactor else {
-            return;
+            return false;
         };
         match scan.poll() {
             crate::worker::LatestJobPoll::Ready(proposal) => {
@@ -616,8 +617,11 @@ impl EditorApp {
                 draft.error = Some(error);
                 self.tex_refactor = State::Naming(draft);
             }
-            crate::worker::LatestJobPoll::Idle | crate::worker::LatestJobPoll::Pending => {}
+            crate::worker::LatestJobPoll::Idle | crate::worker::LatestJobPoll::Pending => {
+                return false;
+            }
         }
+        true
     }
 
     pub(super) fn close_tex_refactor(&mut self, context: &egui::Context) {
@@ -803,27 +807,33 @@ impl EditorApp {
             return;
         };
         let style = context.style_of(context.theme());
-        let shortcuts = self.settings.effective_shortcuts();
+        let parent = context.viewport_id();
         let child = scoped_child_viewport_id(context, SALT);
-        let admit_paste = self
-            .pending_widget_paste
-            .is_some_and(|pending| pending.admits(child, context.cumulative_frame_nr()));
-        let mut paste_requested = false;
-        let mut paste_admitted = false;
-        let mut action = None;
-        ChildViewHost::show(
+        self.show_owned_child(
             context,
-            &self.captures,
             ChildViewSpec::modal(SALT, "TeX refactoring", owner, "tex-refactor"),
             context.theme(),
             &style,
-            |ui, input| {
+            move |app, ui, input| {
+                if !app.tex_refactor.visible() {
+                    return;
+                }
+                let pending_paste = app
+                    .pending_widget_paste
+                    .filter(|pending| pending.viewport == child);
+                let admit_paste = pending_paste.is_some_and(|pending| {
+                    pending.admits(child, ui.ctx().cumulative_frame_nr_for(parent))
+                });
+                let shortcuts = app.settings.effective_shortcuts();
+                let mut paste_requested = false;
+                let mut paste_admitted = false;
+                let mut action = None;
                 handle_window_management_shortcuts(ui.ctx(), ui.ctx().viewport_id(), &shortcuts);
                 let rename_naming =
-                    matches!(&self.tex_refactor, State::Naming(draft) if draft.rename.is_some());
+                    matches!(&app.tex_refactor, State::Naming(draft) if draft.rename.is_some());
                 let allow_accept = rename_naming
                     || (matches!(
-                        self.tex_refactor,
+                        app.tex_refactor,
                         State::Reviewing(_) | State::ReviewingRename(_)
                     ) && !crate::shortcuts::focused_widget_owns_dialog_return(
                         ui.ctx(),
@@ -857,7 +867,7 @@ impl EditorApp {
                 }
                 ui.painter()
                     .rect_filled(ui.max_rect(), 0.0, Color32::from_black_alpha(64));
-                let _editing = if let State::Naming(draft) = &mut self.tex_refactor {
+                let _editing = if let State::Naming(draft) = &mut app.tex_refactor {
                     let edits = prepare_child_widget_edit_events(ui.ctx(), &shortcuts, admit_paste);
                     paste_requested |= edits.paste_requested;
                     paste_admitted |= edits.requested_paste_admitted;
@@ -871,14 +881,43 @@ impl EditorApp {
                 };
                 if let Some(clicked) = review_card(
                     ui.ctx(),
-                    &mut self.tex_refactor,
-                    &self.settings,
+                    &mut app.tex_refactor,
+                    &app.settings,
                     ui.max_rect(),
                 ) {
                     action = Some(merge_action(action, clicked));
                 }
+                if action.is_some()
+                    || paste_requested
+                    || paste_admitted
+                    || (pending_paste.is_some() && !matches!(app.tex_refactor, State::Naming(_)))
+                {
+                    let phase = std::mem::discriminant(&app.tex_refactor);
+                    app.after_child_paint(ui.ctx(), move |app, context| {
+                        if matches!(action, Some(Action::Cancel))
+                            || std::mem::discriminant(&app.tex_refactor) == phase
+                        {
+                            app.apply_tex_refactor_action(
+                                action,
+                                paste_requested,
+                                paste_admitted,
+                                context,
+                            );
+                        }
+                    });
+                }
             },
         );
+    }
+
+    fn apply_tex_refactor_action(
+        &mut self,
+        action: Option<Action>,
+        paste_requested: bool,
+        paste_admitted: bool,
+        context: &egui::Context,
+    ) {
+        let child = scoped_child_viewport_id(context, SALT);
         if !matches!(self.tex_refactor, State::Naming(_)) || paste_admitted {
             self.retire_tex_refactor_paste(context);
         }
@@ -903,6 +942,9 @@ impl EditorApp {
             }
             None if paste_requested => self.request_widget_paste(context, child),
             None => {}
+        }
+        if self.tex_refactor.visible() {
+            context.request_repaint_of(child);
         }
     }
 
@@ -1254,12 +1296,13 @@ mod tests {
         app.begin_tex_refactor(target, Operation::InlineAll, &context);
         app.document_mut()
             .edit(CCursorRange::default(), |source| source.push('%'));
-        app.update_tex_refactor();
+        assert!(app.update_tex_refactor());
         assert_eq!(app.tex_refactor.phase(), "stale");
+        assert!(!app.update_tex_refactor());
         app.document_mut().edit(CCursorRange::default(), |source| {
             source.pop();
         });
-        app.update_tex_refactor();
+        assert!(!app.update_tex_refactor());
         app.accept_tex_refactor().unwrap();
         assert_eq!(app.tex_refactor.phase(), "stale");
         assert_eq!(app.document().source(), SOURCE);

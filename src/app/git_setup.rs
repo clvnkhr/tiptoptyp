@@ -359,15 +359,16 @@ impl State {
             },
         );
     }
-    fn poll_progress(&mut self, current: &Path) {
+    fn poll_progress(&mut self, current: &Path) -> bool {
         let SetupOperation::Running {
             pending,
             progress: Some(receiver),
             ..
         } = &self.operation
         else {
-            return;
+            return false;
         };
+        let mut changed = false;
         for _ in 0..8 {
             let Ok((id, progress)) = receiver.try_recv() else {
                 break;
@@ -380,8 +381,10 @@ impl State {
                 && dialog.workspace == current
             {
                 dialog.github.progress(progress);
+                changed = true;
             }
         }
+        changed
     }
     fn accept(&mut self, reply: Reply, current: &Path) -> Option<Completion> {
         let pending = self.operation.pending()?;
@@ -1001,7 +1004,10 @@ impl EditorApp {
         {
             self.close_git_setup(context);
         }
-        self.git_setup.poll_progress(&self.workspace_root);
+        let child = scoped_child_viewport_id(context, SALT);
+        if self.git_setup.poll_progress(&self.workspace_root) {
+            context.request_repaint_of(child);
+        }
         let reply = match self.git_setup.operation.poll() {
             LatestJobPoll::Idle | LatestJobPoll::Pending => return,
             LatestJobPoll::Ready(reply) => reply,
@@ -1017,7 +1023,11 @@ impl EditorApp {
                 }
             }
         };
-        if let Some(completion) = self.git_setup.accept(reply, &self.workspace_root) {
+        let completion = self.git_setup.accept(reply, &self.workspace_root);
+        if self.git_setup.visible() {
+            context.request_repaint_of(child);
+        }
+        if let Some(completion) = completion {
             let kind = if completion.failed {
                 NoticeKind::Error
             } else {
@@ -1048,49 +1058,48 @@ impl EditorApp {
     }
 
     pub(super) fn show_git_setup(&mut self, context: &egui::Context) {
-        let local_copy_pending = self.overleaf_local_copy_pending();
-        let operation = self
-            .git_setup
-            .operation
-            .pending()
-            .map(|pending| pending.phase);
-        let Some(dialog) = &mut self.git_setup.dialog else {
+        if !self.git_setup.visible() {
             return;
-        };
+        }
         let Some(owner) = context.input(|input| input.viewport().inner_rect) else {
             return;
         };
-        let theme = context.theme();
-        let style = context.style_of(theme);
-        let shortcuts = self.settings.effective_shortcuts();
+        let owner_id = context.viewport_id();
+        let appearance = context.theme();
+        let style = context.style_of(appearance);
+        let card_style = style.clone();
         let child = scoped_child_viewport_id(context, SALT);
-        let admitted = self
-            .pending_widget_paste
-            .is_some_and(|pending| pending.admits(child, context.cumulative_frame_nr()));
-        let busy = self.git_setup.operation.is_running();
-        let mut action = None;
-        let mut paste_requested = false;
-        let mut paste_admitted = false;
-        ChildViewHost::show(
+        let local_copy_pending = self.overleaf_local_copy_pending();
+        ChildViewHost::update_input(context, SALT, local_copy_pending);
+        self.show_owned_child(
             context,
-            &self.captures,
             ChildViewSpec::modal(SALT, "Git setup", owner, "git-setup"),
-            theme,
+            appearance,
             &style,
-            |ui, input| {
+            move |app, ui, input| {
+                let Some(dialog) = &mut app.git_setup.dialog else {
+                    return;
+                };
+                let operation = app
+                    .git_setup
+                    .operation
+                    .pending()
+                    .map(|pending| pending.phase);
+                let busy = app.git_setup.operation.is_running();
+                let shortcuts = app.settings.effective_shortcuts();
+                let admitted = app.pending_widget_paste.is_some_and(|pending| {
+                    pending.admits(child, ui.ctx().cumulative_frame_nr_for(owner_id))
+                });
                 handle_window_management_shortcuts(ui.ctx(), ui.ctx().viewport_id(), &shortcuts);
                 let edits = prepare_child_widget_edit_events(ui.ctx(), &shortcuts, admitted);
-                paste_requested |= edits.paste_requested;
-                paste_admitted |= edits.requested_paste_admitted;
                 let _queued =
                     crate::child_view::begin_queued_edit_events(ui.ctx(), &mut dialog.edit_events);
-                if input.close_requested || input.cancel_pressed {
-                    action = Some(Action::Close);
-                }
+                let mut action =
+                    (input.close_requested || input.cancel_pressed).then_some(Action::Close);
                 egui::Area::new(viewport_scoped_id(ui.ctx(), "git-setup-card"))
                     .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
                     .show(ui.ctx(), |ui| {
-                        theme::dialog_card_frame(&style).show(ui, |ui| {
+                        theme::dialog_card_frame(&card_style).show(ui, |ui| {
                             ui.set_width((owner.width() - 48.0).clamp(1.0, 560.0));
                             ui.set_max_height((owner.height() - 48.0).max(80.0));
                             if let Some(snapshot) = &dialog.snapshot {
@@ -1140,46 +1149,38 @@ impl EditorApp {
                             }
                         });
                     });
+                if action.is_some() || edits.paste_requested || edits.requested_paste_admitted {
+                    app.after_child_paint(ui.ctx(), move |app, context| {
+                        if edits.requested_paste_admitted {
+                            app.pending_widget_paste = None;
+                        }
+                        if edits.paste_requested {
+                            app.request_widget_paste(context, child);
+                        }
+                        if let Some(action) = action {
+                            app.apply_git_setup_action(action, context);
+                        }
+                    });
+                }
             },
         );
-        if paste_admitted {
-            self.pending_widget_paste = None;
-        }
-        if paste_requested {
-            self.request_widget_paste(context, child);
-        }
+    }
+
+    fn apply_git_setup_action(&mut self, action: Action, context: &egui::Context) {
         match action {
-            Some(Action::Close) => self.close_git_setup(context),
-            Some(Action::Retry) => {
-                self.git_setup.start(self.workspace_root.clone(), context);
-                context.request_repaint();
+            Action::Close => {
+                self.close_git_setup(context);
+                return;
             }
-            Some(Action::Apply) => {
-                self.git_setup.apply(context);
-                context.request_repaint();
-            }
-            Some(Action::SignInGitHub) => {
-                self.git_setup.sign_in(context);
-                context.request_repaint();
-            }
-            Some(Action::CancelGitHub) => {
-                self.git_setup.cancel_github();
-                context.request_repaint();
-            }
-            Some(Action::CreateGitHub) => {
-                self.git_setup.create_github(context);
-                context.request_repaint();
-            }
-            Some(Action::AttachGitHub) => {
-                self.git_setup.attach_github(context, false);
-                context.request_repaint();
-            }
-            Some(Action::ForgetGitHub) => {
-                self.git_setup.attach_github(context, true);
-                context.request_repaint();
-            }
-            None => {}
+            Action::Retry => self.git_setup.start(self.workspace_root.clone(), context),
+            Action::Apply => self.git_setup.apply(context),
+            Action::SignInGitHub => self.git_setup.sign_in(context),
+            Action::CancelGitHub => self.git_setup.cancel_github(),
+            Action::CreateGitHub => self.git_setup.create_github(context),
+            Action::AttachGitHub => self.git_setup.attach_github(context, false),
+            Action::ForgetGitHub => self.git_setup.attach_github(context, true),
         }
+        context.request_repaint_of(scoped_child_viewport_id(context, SALT));
     }
 
     #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]

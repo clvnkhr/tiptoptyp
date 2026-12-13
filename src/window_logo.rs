@@ -1,5 +1,8 @@
 //! A session-local identifying color for each native viewport.
-use std::time::Instant;
+use std::{
+    sync::{Arc, Mutex},
+    time::Instant,
+};
 
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 
@@ -9,101 +12,128 @@ use crate::{
     theme,
 };
 
-#[derive(Clone, Default)]
+const PICKER_SALT: &str = "window-logo-picker";
+
+#[derive(Default)]
 struct LogoState {
     color: Option<Color32>,
     open: bool,
     focus: PopupFocus,
+    return_focus: bool,
+}
+
+type SharedLogo = Arc<Mutex<LogoState>>;
+
+fn logo_state(context: &egui::Context) -> SharedLogo {
+    let id = viewport_scoped_id(context, "window-logo-color");
+    context.data_mut(|data| data.get_temp_mut_or_default::<SharedLogo>(id).clone())
 }
 
 pub(crate) fn toggle(context: &egui::Context) {
-    let id = viewport_scoped_id(context, "window-logo-color");
-    context.data_mut(|data| {
-        let state = data.get_temp_mut_or_default::<LogoState>(id);
+    let state = logo_state(context);
+    {
+        let mut state = state.lock().expect("window logo");
         state.open = !state.open;
         state.focus = PopupFocus::default();
-    });
+    }
     context.request_repaint();
 }
 
 pub(crate) fn show(ui: &mut egui::Ui, captures: &CaptureController) {
     let context = ui.ctx().clone();
     let owner_id = context.viewport_id();
-    let state_id = viewport_scoped_id(&context, "window-logo-color");
-    let mut state =
-        context.data_mut(|data| data.get_temp::<LogoState>(state_id).unwrap_or_default());
-    let response = logo_button(ui, state.color, state.open);
-    if response.clicked() {
-        state.open = !state.open;
-        state.focus = PopupFocus::default();
-    } else if context.input(|input| {
-        input.key_pressed(egui::Key::Escape)
-            || (input.pointer.any_pressed()
-                && input
-                    .pointer
-                    .interact_pos()
-                    .is_some_and(|position| !response.rect.contains(position)))
-    }) {
-        state.open = false;
-    }
-    if state.open
-        && let Some(owner) = context.input(|input| input.viewport().inner_rect)
-    {
-        let appearance = context.theme();
-        let style = context.style_of(appearance);
-        let frame = theme::menu_card_frame(&style);
-        let row = style.spacing.interact_size.y.max(theme::TYPE.content);
-        let width = 300.0_f32.max(row * 14.0);
-        let size = Vec2::new(
-            width,
-            width + row * 5.0 + style.spacing.item_spacing.y * 6.0,
-        ) + frame.total_margin().sum();
-        let bounds = picker_bounds(owner, response.rect.left_bottom(), size);
-        let spec = ChildViewSpec::dismiss_on_blur(
-            "window-logo-picker",
-            "Window color",
-            bounds.min,
-            bounds.size(),
-            "logo-color",
-        );
-        let previous_color = state.color;
-        let mut done = false;
-        ChildViewHost::show(&context, captures, spec, appearance, &style, |ui, input| {
-            let now = Instant::now();
-            done |= input.close_requested || input.cancel_pressed;
-            state.open &= !input.close_requested
-                && !input.cancel_pressed
-                && !state.focus.observe(input.focused, now);
-            if let Some(started) = state.focus.blur_started() {
-                let elapsed = now.saturating_duration_since(started);
-                if elapsed < POPUP_BLUR_GRACE {
-                    ui.ctx().request_repaint_after(POPUP_BLUR_GRACE - elapsed);
-                }
-            }
-            egui::CentralPanel::default().frame(frame).show(ui, |ui| {
-                egui::ScrollArea::both()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        done |= picker_contents(ui, &mut state.color, width);
-                    });
-            });
-        });
-        if state.color != previous_color {
-            context.request_repaint_of(owner_id);
-        }
-        if done {
+    let shared = logo_state(&context);
+    let (open, anchor, return_focus) = {
+        let mut state = shared.lock().expect("window logo");
+        let response = logo_button(ui, state.color, state.open);
+        if response.clicked() {
+            state.open = !state.open;
+            state.focus = PopupFocus::default();
+        } else if context.input(|input| {
+            input.key_pressed(egui::Key::Escape)
+                || (input.pointer.any_pressed()
+                    && input
+                        .pointer
+                        .interact_pos()
+                        .is_some_and(|position| !response.rect.contains(position)))
+        }) {
             state.open = false;
-            crate::window_host::focus(
-                &context,
-                owner_id,
-                crate::window_host::FocusCause::ReturnFromChild,
-            );
         }
+        (
+            state.open,
+            response.rect.left_bottom(),
+            std::mem::take(&mut state.return_focus),
+        )
+    };
+    if return_focus {
+        crate::window_host::focus(
+            &context,
+            owner_id,
+            crate::window_host::FocusCause::ReturnFromChild,
+        );
     }
-    if !state.open {
-        ChildViewHost::close(&context, "window-logo-picker");
+    if !open {
+        ChildViewHost::close(&context, PICKER_SALT);
+        return;
     }
-    context.data_mut(|data| data.insert_temp(state_id, state));
+    let Some(owner) = context.input(|input| input.viewport().inner_rect) else {
+        return;
+    };
+    let appearance = context.theme();
+    let style = context.style_of(appearance);
+    let frame = theme::menu_card_frame(&style);
+    let row = style.spacing.interact_size.y.max(theme::TYPE.content);
+    let width = 300.0_f32.max(row * 14.0);
+    let size = Vec2::new(
+        width,
+        width + row * 5.0 + style.spacing.item_spacing.y * 6.0,
+    ) + frame.total_margin().sum();
+    let bounds = picker_bounds(owner, anchor, size);
+    let spec = ChildViewSpec::dismiss_on_blur(
+        PICKER_SALT,
+        "Window color",
+        bounds.min,
+        bounds.size(),
+        "logo-color",
+    );
+    ChildViewHost::show_deferred(
+        &context,
+        captures,
+        spec,
+        appearance,
+        &style,
+        move |ui, input| {
+            let changed = {
+                let mut state = shared.lock().expect("window logo");
+                if !state.open {
+                    return;
+                }
+                let now = Instant::now();
+                let mut done = input.close_requested || input.cancel_pressed;
+                let blurred = state.focus.observe(input.focused, now);
+                if let Some(started) = state.focus.blur_started() {
+                    let elapsed = now.saturating_duration_since(started);
+                    if elapsed < POPUP_BLUR_GRACE {
+                        ui.ctx().request_repaint_after(POPUP_BLUR_GRACE - elapsed);
+                    }
+                }
+                let previous_color = state.color;
+                egui::CentralPanel::default().frame(frame).show(ui, |ui| {
+                    egui::ScrollArea::both()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            done |= picker_contents(ui, &mut state.color, width);
+                        });
+                });
+                state.open = !done && !blurred;
+                state.return_focus = done;
+                state.color != previous_color || !state.open
+            };
+            if changed {
+                ui.ctx().request_repaint_of(owner_id);
+            }
+        },
+    );
 }
 
 fn picker_contents(ui: &mut egui::Ui, color: &mut Option<Color32>, width: f32) -> bool {
@@ -194,22 +224,19 @@ fn logo_button(ui: &mut egui::Ui, color: Option<Color32>, open: bool) -> egui::R
 }
 
 pub(crate) fn snapshot_fixture(context: &egui::Context) {
-    let key = viewport_scoped_id(context, "window-logo-color");
-    context.data_mut(|data| {
-        data.insert_temp(
-            key,
-            LogoState {
-                color: Some(Color32::from_rgb(68, 150, 130)),
-                open: true,
-                ..Default::default()
-            },
-        )
-    });
+    let state = logo_state(context);
+    let mut state = state.lock().expect("window logo");
+    *state = LogoState {
+        color: Some(Color32::from_rgb(68, 150, 130)),
+        open: true,
+        ..Default::default()
+    };
 }
 
 pub(crate) fn clear_snapshot(context: &egui::Context) {
     let key = viewport_scoped_id(context, "window-logo-color");
-    context.data_mut(|data| data.remove::<LogoState>(key));
+    context.data_mut(|data| data.remove::<SharedLogo>(key));
+    ChildViewHost::close(context, PICKER_SALT);
 }
 
 #[cfg(test)]
@@ -278,14 +305,15 @@ mod tests {
                         }
                         let state = ui
                             .ctx()
-                            .data_mut(|data| data.get_temp::<LogoState>(key))
+                            .data_mut(|data| data.get_temp::<SharedLogo>(key))
                             .unwrap();
+                        let state = state.lock().unwrap();
                         assert!(state.open);
                         assert_eq!(state.color, Some(Color32::from_rgb(68, 150, 130)));
                     } else {
                         assert!(
                             ui.ctx()
-                                .data_mut(|data| data.get_temp::<LogoState>(key))
+                                .data_mut(|data| data.get_temp::<SharedLogo>(key))
                                 .is_none()
                         );
                         clear_snapshot(ui.ctx());
@@ -293,6 +321,28 @@ mod tests {
                 })
                 .drop_without_applying_deltas();
         }
+    }
+
+    #[test]
+    fn the_picker_is_registered_as_an_independent_viewport() {
+        let context = egui::Context::default();
+        context.set_embed_viewports(false);
+        let captures = CaptureController::disabled_for_tests();
+        let mut input = egui::RawInput::default();
+        input
+            .viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default()
+            .inner_rect = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(900.0, 700.0)));
+        let output = context.run_ui(input, |ui| {
+            snapshot_fixture(ui.ctx());
+            show(ui, &captures);
+        });
+        let child = crate::child_view::scoped_child_viewport_id(&context, PICKER_SALT);
+        let picker = &output.viewport_output[&child];
+        assert!(picker.class == egui::ViewportClass::Deferred);
+        assert!(picker.viewport_ui_cb.is_some());
+        output.drop_without_applying_deltas();
     }
 
     #[test]

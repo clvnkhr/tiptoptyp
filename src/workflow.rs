@@ -316,6 +316,7 @@ pub(crate) struct DocumentWorkflow {
     next_save: u64,
     flow:
         tiptoptyp_core::workflow::Workflow<PendingDocumentAction, AppModal, PendingDocumentDialog>,
+    modal_revision: u64,
     pub(crate) modal_focus: crate::child_view::ModalFocus,
     pub(crate) pending_export: Option<PendingExport>,
     pub(crate) pending_export_dialog: Option<PendingDialog<ExportDialogRequest>>,
@@ -411,8 +412,15 @@ impl DocumentWorkflow {
     pub(crate) fn set_modal(&mut self, modal: AppModal) {
         // An operation already owning a native dialog is not replaced by a
         // second document operation. Its completion remains authoritative.
-        let _ = self.flow.show_prompt(modal);
+        if self.flow.show_prompt(modal).is_ok() {
+            self.modal_revision = self.modal_revision.wrapping_add(1);
+        }
     }
+
+    pub(crate) fn modal_revision(&self) -> u64 {
+        self.modal_revision
+    }
+
     pub(crate) fn queue_action(&mut self, action: PendingDocumentAction) {
         let _ = self.flow.queue(action);
     }
@@ -525,6 +533,8 @@ impl DocumentWorkflow {
         };
         if let Err(modal) = self.flow.show_prompt(modal) {
             self.deferred_errors.push_back(modal);
+        } else {
+            self.modal_revision = self.modal_revision.wrapping_add(1);
         }
         self.modal_focus = crate::child_view::ModalFocus::default();
     }

@@ -278,6 +278,10 @@ pub(crate) fn show(
         r.current(token.id)
     })
 }
+pub(crate) fn current(context: &egui::Context, id: Id) -> Option<Token> {
+    with_registry(context, |registry| registry.current(id))
+}
+
 pub(crate) fn live(context: &egui::Context, token: Token) -> bool {
     let closing = context
         .input(|input| input.raw.viewport_id == token.id && input.viewport().close_requested());

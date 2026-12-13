@@ -39,6 +39,22 @@ pub(super) enum ProjectAction {
     Reconnect,
 }
 
+#[derive(Default, PartialEq)]
+struct OverleafWindowActions {
+    connect: bool,
+    hide: bool,
+    local_workspaces: bool,
+    disconnect: bool,
+    work_offline: bool,
+    refresh: bool,
+    review_id: Option<String>,
+    #[cfg(target_os = "macos")]
+    open_passwords: bool,
+    choose_directory: bool,
+    apply_storage: bool,
+    reset_storage: bool,
+}
+
 #[derive(Default)]
 pub(super) struct State {
     pub(super) visible: bool,
@@ -2592,359 +2608,429 @@ impl EditorApp {
         serde_json::json!({"visible":self.overleaf.visible,"save_phase":self.overleaf.save.phase(),"browser_phase":self.overleaf.browser.phase(),"authentication_phase":self.overleaf.authentication.phase(),"hydration_phase":self.overleaf.connection.as_ref().map(|c|c.hydration.phase()),"restoration_phase":self.overleaf.offline.restoration_phase(),"blocked_count":self.overleaf.blocked.len(),"review":self.overleaf.review.as_ref().map_or_else(||serde_json::json!({"open":false,"loading":false,"left":null,"right":null,"error":null}),review::Dialog::inspection),"query_fingerprint":crate::desktop_test::fingerprint(&self.overleaf.query),"browser_url_fingerprint":self.overleaf.browser.as_ref().map(|browser|crate::desktop_test::fingerprint(&browser.current_url())),"browser_start_url_fingerprint":self.overleaf.browser.as_ref().map(|_|crate::desktop_test::fingerprint(&self.overleaf.browser_url)),"browser_keyboard":self.overleaf.browser.as_ref().map(crate::overleaf_browser::Browser::keyboard_inspection),"storage_controls_visible":self.overleaf.storage_controls_visible(),"needs_signin":self.overleaf.authentication.required(),"show_browser":self.overleaf.show_browser,"files":self.overleaf_files_inspection(),"error":self.overleaf.error,"offline_mode":self.overleaf.offline.active(),"profile_fingerprint":self.overleaf.browser_profile.map(|id|crate::desktop_test::fingerprint(&hex::encode(id))),"restored_session":self.overleaf.offline.restored,"session_saved":self.overleaf.offline.saved() && !self.overleaf.save.active() && !self.overleaf.io.is_running() && self.overleaf.queued.is_empty() && self.overleaf.tree_pending.is_none(),"local_save_pending":self.overleaf.offline.active() && self.overleaf.save.active(),"connection":self.overleaf.connection.is_some(),"online":self.overleaf.connection.as_ref().is_some_and(|connection|connection.online()),"sync_ready":self.overleaf.connection.as_ref().is_some_and(|c|c.online() && !c.hydration.pending()),"source_locked":self.overleaf_source_locked(),"storage_preparing":self.overleaf.storage_job.is_running(),"storage_keep_local_copy":self.overleaf.storage_draft.as_ref().is_none_or(|d|d.keep_local_copy),"storage_directory_fingerprint":crate::desktop_test::fingerprint(self.overleaf.storage_draft.as_ref().map_or("",|d|d.directory.as_str())),"storage_directory_visible":self.overleaf.visible && self.overleaf.storage_controls_visible() && self.overleaf.storage_draft.as_ref().is_none_or(|d|d.keep_local_copy),"keep_local_copy":self.overleaf.connection.as_ref().and_then(|c|c.storage.as_ref()).map(|s|s.persistent()),"browser":self.overleaf.browser.is_some(),"create_browser":self.overleaf.browser.creating(),"pending":self.overleaf.save.pending().is_some(),"epoch":self.overleaf.epoch,"following_peer":self.overleaf_following_peer(),"seeking_peer":self.overleaf.cursor_navigation.target.as_ref().filter(|t|!t.following()).map(|t|t.peer.as_str()),"following_head":self.overleaf.cursor_navigation.target.as_ref().filter(|t|t.following()).and_then(|t|t.last().map(|(_,head)|head)),"collaborator_count":self.overleaf_collaborators().len(),"cursor_count":self.overleaf.presence_cache.as_ref().filter(|cache|cache.key==self.document().key() && self.overleaf.connection.as_ref().is_some_and(|connection|connection.online() && connection.model.presence().generation()==cache.generation)).map_or(0,|cache|cache.cursors.len())})
     }
     pub(super) fn show_overleaf(&mut self, context: &egui::Context) {
-        if !self.overleaf.visible & self.overleaf.browser.as_ref().is_none() {
+        if !self.overleaf.visible && self.overleaf.browser.as_ref().is_none() {
             return;
         }
         let appearance = context.theme();
         let style = context.style_of(appearance);
-        let shortcuts = self.settings.effective_shortcuts();
+        let owner = context.viewport_id();
         let child = scoped_child_viewport_id(context, SALT);
-        let admitted = self
-            .pending_widget_paste
-            .is_some_and(|pending| pending.admits(child, context.cumulative_frame_nr()));
-        let mut paste_requested = false;
-        let mut paste_admitted = false;
-        let mut connect = false;
-        let mut hide = false;
-        let mut local_workspaces = false;
-        let mut disconnect = false;
-        let mut work_offline = false;
-        let mut refresh = false;
-        let mut review_id = None;
-        #[cfg(target_os = "macos")]
-        let mut open_passwords = false;
-        let mut choose_directory = false;
-        let mut apply_storage = false;
-        let mut reset_storage = false;
-        let project = ProjectUrl::parse(&self.overleaf.query).ok();
-        let preferences = self.pending_settings.as_ref().unwrap_or(&self.settings);
-        if let Err(error) = self
-            .overleaf
-            .ensure_storage_draft(project.as_ref(), preferences)
-        {
-            self.overleaf.error = Some(error);
-        }
-        let default_directory = cache_base().ok();
-        let mut state = std::mem::take(&mut self.overleaf);
-        ChildViewHost::show(
+        let state = &self.overleaf;
+        let connection = state.connection.as_ref().map(|connection| {
+            let tree = connection.model.tree();
+            let conflicts = state
+                .blocked
+                .iter()
+                .filter_map(|id| {
+                    let document = connection.model.document(id)?;
+                    Some((
+                        id.clone(),
+                        tree.and_then(|tree| tree.entry(id))
+                            .map(|entry| entry.path.clone()),
+                        document.conflict().map(|conflict| conflict.message.clone()),
+                    ))
+                })
+                .collect::<Vec<_>>();
+            (
+                connection.project.url().to_owned(),
+                connection.status.clone(),
+                connection.online(),
+                connection.hydration.pending(),
+                conflicts,
+                state.project_action_unavailable(ProjectAction::Refresh),
+                state.project_action_unavailable(ProjectAction::WorkOffline),
+            )
+        });
+        let settings = self.pending_settings.as_ref().unwrap_or(&self.settings);
+        let saved_storage = ProjectUrl::parse(&state.query)
+            .ok()
+            .and_then(|project| settings.overleaf_storage.get(project.url()).cloned());
+        ChildViewHost::update_input(
             context,
-            &self.captures,
+            SALT,
+            (
+                (
+                    state.epoch,
+                    state.query.clone(),
+                    state.error.clone(),
+                    state.focus,
+                    state.edit_events.len(),
+                    state.browser.creating(),
+                    state.browser.is_some(),
+                    state.show_browser,
+                ),
+                (
+                    state.storage_job.is_running(),
+                    state.pending_storage.clone(),
+                    state
+                        .storage_draft
+                        .as_ref()
+                        .map(storage_ui::StorageDraft::raw_preference),
+                    saved_storage,
+                ),
+                #[cfg(target_os = "macos")]
+                state.passwords_job.is_running(),
+                connection,
+                settings.shortcut_overrides.clone(),
+            ),
+        );
+        self.show_owned_child(
+            context,
             ChildViewSpec::persistent(SALT, "Overleaf", [980.0, 700.0], [520.0, 300.0], "overleaf")
                 .with_visible(state.visible),
             appearance,
             &style,
-            |ui, input| {
-                if !state.visible {
-                    if let Some(browser) = state.browser.as_ref() {
-                        let _ = browser.set_visible(false);
-                    }
-                    return;
-                }
+            move |app, ui, input| {
+                let shortcuts = app.settings.effective_shortcuts();
+                let admitted = app.pending_widget_paste.is_some_and(|pending| {
+                    pending.admits(child, ui.ctx().cumulative_frame_nr_for(owner))
+                });
                 let edits = prepare_child_widget_edit_events(ui.ctx(), &shortcuts, admitted);
-                paste_requested |= edits.paste_requested;
-                paste_admitted |= edits.requested_paste_admitted;
-                let _queued =
-                    crate::child_view::begin_queued_edit_events(ui.ctx(), &mut state.edit_events);
-                handle_window_management_shortcuts(ui.ctx(), ui.ctx().viewport_id(), &shortcuts);
-                if shortcuts
-                    .egui(ShortcutAction::CaptureUi)
-                    .is_some_and(|shortcut| ui.input_mut(|input| input.consume_shortcut(&shortcut)))
+                let default_directory = cache_base().ok();
+                let actions =
+                    app.paint_overleaf(ui, input, &shortcuts, owner, default_directory.as_deref());
+                let paste_requested = edits.paste_requested;
+                let paste_admitted = edits.requested_paste_admitted;
+                drop(edits);
+                if actions != OverleafWindowActions::default() || paste_requested || paste_admitted
                 {
-                    self.captures.queue_for_viewport(ui.ctx().viewport_id());
-                }
-                if input.close_requested
-                    || context.input_mut_for(ui.ctx().viewport_id(), |input| {
-                        shortcuts
-                            .egui(ShortcutAction::CloseTab)
-                            .is_some_and(|chord| input.consume_shortcut(&chord))
-                    })
-                {
-                    hide = true;
-                    ui.ctx()
-                        .send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                }
-                theme::apply_compact_tool_spacing(ui);
-                let mut address_focus_requested = false;
-                let title = Rect::from_min_size(
-                    ui.max_rect().min,
-                    Vec2::new(ui.max_rect().width(), METRICS.chrome.toolbar_height),
-                );
-                if ui
-                    .interact(title, ui.id().with("overleaf-window-drag"), Sense::drag())
-                    .drag_started()
-                {
-                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
-                }
-                egui::Panel::top("overleaf-titlebar")
-                    .exact_size(METRICS.chrome.toolbar_height)
-                    .frame(theme::settings_title_frame(ui.style()))
-                    .show(ui, |ui| {
-                        ui.horizontal_centered(|ui| {
-                            #[cfg(target_os = "macos")]
-                            theme::reserve_window_controls(ui);
-                            let switch_width = ui
-                                .painter()
-                                .layout_no_wrap(
-                                    "Local folders".into(),
-                                    egui::TextStyle::Button.resolve(ui.style()),
-                                    ui.visuals().text_color(),
-                                )
-                                .size()
-                                .x
-                                + ui.spacing().button_padding.x * 2.0
-                                + ui.spacing().item_spacing.x;
-                            let back = ui.add_enabled(
-                                state.browser.is_some() && !state.storage_job.is_running(),
-                                egui::Button::new("‹"),
-                            );
-                            observe("browser_back", &back);
-                            if back.clicked()
-                                && let Some(browser) = state.browser.as_ref()
-                            {
-                                match browser.back() {
-                                    Ok(()) => state.address_draft = false,
-                                    Err(error) => state.error = Some(error),
-                                }
-                            }
-                            let forward = ui.add_enabled(
-                                state.browser.is_some() && !state.storage_job.is_running(),
-                                egui::Button::new("›"),
-                            );
-                            observe("browser_forward", &forward);
-                            if forward.clicked()
-                                && let Some(browser) = state.browser.as_ref()
-                            {
-                                match browser.forward() {
-                                    Ok(()) => state.address_draft = false,
-                                    Err(error) => state.error = Some(error),
-                                }
-                            }
-                            let url = ui.add(
-                                egui::TextEdit::singleline(&mut state.query)
-                                    .hint_text("https://www.overleaf.com/login")
-                                    .desired_width(
-                                        (ui.available_width() - 210.0 - switch_width).max(80.0),
-                                    ),
-                            );
-                            observe("url", &url);
-                            state.address_draft |= url.changed();
-                            address_focus_requested =
-                                url.clicked() || url.gained_focus() || state.focus;
-                            state.url_editing = url.has_focus();
-                            if state.focus {
-                                state.url_editing = true;
-                                url.request_focus();
-                                // A new child has no native window at command dispatch.
-                                // Finish the user-requested handoff once its host exists.
-                                crate::window_host::focus(
-                                    ui.ctx(),
-                                    ui.ctx().viewport_id(),
-                                    crate::window_host::FocusCause::UserAction,
-                                );
-                                state.acknowledge_address_focus(input.focused);
-                            }
-                            let go = ui.add_enabled(
-                                !state.storage_job.is_running(),
-                                egui::Button::new(if state.storage_job.is_running() {
-                                    "Preparing…"
-                                } else if let Ok(project) = ProjectUrl::parse(&state.query) {
-                                    if state
-                                        .connection
-                                        .as_ref()
-                                        .is_some_and(|connection| connection.project == project)
-                                    {
-                                        "Reconnect"
-                                    } else {
-                                        "Connect"
-                                    }
-                                } else {
-                                    "Go"
-                                }),
-                            );
-                            observe("connect", &go);
-                            connect |= !state.storage_job.is_running()
-                                && (go.clicked()
-                                    || url.lost_focus()
-                                        && ui.input(|input| input.key_pressed(egui::Key::Enter)));
-                            let local = native_views::workspace_chooser_button(
-                                ui,
+                    app.after_child_paint(ui.ctx(), move |app, context| {
+                        if paste_admitted {
+                            app.pending_widget_paste = None;
+                        }
+                        if actions.local_workspaces {
+                            app.switch_workspace_chooser(
+                                context,
                                 native_views::WorkspaceChooser::Local,
                             );
-                            observe("local_workspaces", &local);
-                            local_workspaces |= local.clicked();
-                            let close = ui.button("Hide");
-                            observe("hide", &close);
-                            hide |= close.clicked();
-                        });
-                    });
-                if local_workspaces {
-                    return;
-                }
-                let pending_storage = state.storage_changes_pending(default_directory.as_deref());
-                if state.storage_controls_visible()
-                    && let Some(draft) = &mut state.storage_draft
-                    && draft.project_url.as_deref()
-                        == ProjectUrl::parse(&state.query)
-                            .ok()
-                            .as_ref()
-                            .map(|project| project.url())
-                {
-                    let action = storage_ui::show(
-                        ui,
-                        draft,
-                        default_directory.as_deref(),
-                        state.storage_job.is_running(),
-                        pending_storage,
-                        state.pending_storage.is_some(),
-                    );
-                    if action.changed && state.pending_storage.is_some() {
-                        state.pending_storage = Some(draft.raw_preference());
-                    }
-                    choose_directory |= action.choose_folder;
-                    apply_storage |= action.apply;
-                    reset_storage |= action.reset;
-                }
-                ui.horizontal(|ui| {
-                    #[cfg(target_os = "macos")]
-                    {
-                        let passwords = ui.add_enabled(
-                            !state.passwords_job.is_running(),
-                            egui::Button::new("Passwords…"),
+                            return;
+                        }
+                        if paste_requested {
+                            app.request_widget_paste(context, child);
+                        }
+                        app.apply_overleaf_window_actions(
+                            actions,
+                            context,
+                            default_directory.as_deref(),
                         );
-                        observe("passwords", &passwords);
-                        open_passwords |= passwords.clicked();
-                    }
-                    if let Some(connection) = &state.connection {
-                        ui.label(&connection.status);
-                        let refresh_reason =
-                            state.project_action_unavailable(ProjectAction::Refresh);
-                        let reload = ui
-                            .add_enabled(refresh_reason.is_none(), egui::Button::new("Refresh"))
-                            .on_disabled_hover_text(refresh_reason.unwrap_or(""));
-                        observe("refresh", &reload);
-                        refresh |= reload.clicked();
-                        let offline_reason =
-                            state.project_action_unavailable(ProjectAction::WorkOffline);
-                        let offline = ui
-                            .add_enabled(
-                                offline_reason.is_none(),
-                                egui::Button::new("Work offline"),
-                            )
-                            .on_disabled_hover_text(offline_reason.unwrap_or(""));
-                        observe("work_offline", &offline);
-                        work_offline |= offline.clicked();
-                        let stop = ui.button("Disconnect");
-                        observe("disconnect", &stop);
-                        disconnect |= stop.clicked();
-                        let site = ui.button(if state.show_browser {
-                            "Hide browser"
-                        } else {
-                            "Show Overleaf"
-                        });
-                        observe("show_browser", &site);
-                        if site.clicked() {
-                            state.show_browser = !state.show_browser;
-                        }
-                    } else {
-                        ui.label("Sign in to Overleaf to open its files here.");
-                    }
-                });
-                if let Some(error) = &state.error {
-                    ui.colored_label(error_color(ui.ctx()), error);
+                    });
                 }
-                if let Some(connection) = &state.connection {
-                    for id in &state.blocked {
-                        if let Some(document) = connection.model.document(id) {
-                            ui.horizontal(|ui| {
-                                ui.strong(
-                                    connection
-                                        .model
-                                        .tree()
-                                        .and_then(|tree| tree.entry(id))
-                                        .map_or(id.as_str(), |entry| entry.path.as_str()),
-                                );
-                                let ready = connection.online()
-                                    && !connection.hydration.pending()
-                                    && document.conflict().is_some()
-                                    && connection
-                                        .model
-                                        .tree()
-                                        .is_some_and(|tree| tree.entry(id).is_some());
-                                let review =
-                                    ui.add_enabled(ready, egui::Button::new("Review changes"));
-                                observe("review", &review);
-                                if review.clicked() {
-                                    review_id = Some(id.clone());
-                                }
-                            });
-                            ui.label(document.conflict().map_or("Your local draft is retained. Save As a local copy before discarding it.",|conflict|conflict.message.as_str()));
-                        }
-                    }
-                }
-                ui.separator();
-                let bounds = ui.available_rect_before_wrap();
-                let mut browser_created = false;
-                if state.browser.creating()
-                    && let Some(sender) = &state.sender
-                {
-                    match crate::overleaf_browser::Browser::new(
-                        ui.ctx(),
-                        &state.browser_url,
-                        state.epoch,
-                        sender.clone(),
-                        state.browser_profile,
-                    ) {
-                        Ok(browser) => {
-                            state.browser = BrowserLifecycle::Ready(browser);
-                            state.browser.cancel_creation();
-                            browser_created = true;
-                        }
-                        Err(error) => {
-                            state.error = Some(error);
-                            state.browser = BrowserLifecycle::Failed;
-                        }
-                    }
-                }
-                if let Some(browser) = state.browser.as_mut()
-                    && let Err(error) = browser
-                        .set_bounds(bounds, ui.ctx().zoom_factor())
-                        .and_then(|()| browser.set_visible(state.show_browser))
-                {
-                    let _ = browser.set_visible(false);
-                    state.error = Some(error);
-                }
-                if browsing::address_handoff(
-                    address_focus_requested,
-                    browser_created,
-                    state.url_editing,
-                ) && let Some(browser) = state.browser.as_ref()
-                {
-                    // Constructing or showing a native child can replace the
-                    // responder after the URL requested egui focus. Complete
-                    // this explicit handoff after every native view mutation.
-                    browser.focus_parent();
-                    crate::window_host::focus(
-                        ui.ctx(),
-                        ui.ctx().viewport_id(),
-                        crate::window_host::FocusCause::UserAction,
-                    );
-                }
-                ui.allocate_rect(bounds, Sense::hover());
             },
         );
-        self.overleaf = state;
-        if paste_admitted {
-            self.pending_widget_paste = None;
+    }
+
+    fn paint_overleaf(
+        &mut self,
+        ui: &mut egui::Ui,
+        input: crate::child_view::ChildViewInput,
+        shortcuts: &ShortcutBindings,
+        owner: egui::ViewportId,
+        default_directory: Option<&Path>,
+    ) -> OverleafWindowActions {
+        let preferences = self.pending_settings.as_ref().unwrap_or(&self.settings);
+        let state = &mut self.overleaf;
+        let mut actions = OverleafWindowActions::default();
+        if !state.visible {
+            if let Some(browser) = state.browser.as_ref() {
+                let _ = browser.set_visible(false);
+            }
+            return OverleafWindowActions::default();
         }
-        if local_workspaces {
-            self.switch_workspace_chooser(context, native_views::WorkspaceChooser::Local);
-            return;
+        let _queued = crate::child_view::begin_queued_edit_events(ui.ctx(), &mut state.edit_events);
+        handle_window_management_shortcuts(ui.ctx(), ui.ctx().viewport_id(), shortcuts);
+        if shortcuts
+            .egui(ShortcutAction::CaptureUi)
+            .is_some_and(|shortcut| ui.input_mut(|input| input.consume_shortcut(&shortcut)))
+        {
+            self.captures.queue_for_viewport(ui.ctx().viewport_id());
         }
-        if paste_requested {
-            self.request_widget_paste(context, child);
+        if input.close_requested
+            || ui.input_mut(|input| {
+                shortcuts
+                    .egui(ShortcutAction::CloseTab)
+                    .is_some_and(|chord| input.consume_shortcut(&chord))
+            })
+        {
+            actions.hide = true;
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
+        theme::apply_compact_tool_spacing(ui);
+        let mut address_focus_requested = false;
+        let title = Rect::from_min_size(
+            ui.max_rect().min,
+            Vec2::new(ui.max_rect().width(), METRICS.chrome.toolbar_height),
+        );
+        if ui
+            .interact(title, ui.id().with("overleaf-window-drag"), Sense::drag())
+            .drag_started()
+        {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+        }
+        egui::Panel::top("overleaf-titlebar")
+            .exact_size(METRICS.chrome.toolbar_height)
+            .frame(theme::settings_title_frame(ui.style()))
+            .show(ui, |ui| {
+                ui.horizontal_centered(|ui| {
+                    #[cfg(target_os = "macos")]
+                    theme::reserve_window_controls(ui);
+                    let switch_width = ui
+                        .painter()
+                        .layout_no_wrap(
+                            "Local folders".into(),
+                            egui::TextStyle::Button.resolve(ui.style()),
+                            ui.visuals().text_color(),
+                        )
+                        .size()
+                        .x
+                        + ui.spacing().button_padding.x * 2.0
+                        + ui.spacing().item_spacing.x;
+                    let back = ui.add_enabled(
+                        state.browser.is_some() && !state.storage_job.is_running(),
+                        egui::Button::new("‹"),
+                    );
+                    observe("browser_back", &back);
+                    if back.clicked()
+                        && let Some(browser) = state.browser.as_ref()
+                    {
+                        match browser.back() {
+                            Ok(()) => state.address_draft = false,
+                            Err(error) => state.error = Some(error),
+                        }
+                    }
+                    let forward = ui.add_enabled(
+                        state.browser.is_some() && !state.storage_job.is_running(),
+                        egui::Button::new("›"),
+                    );
+                    observe("browser_forward", &forward);
+                    if forward.clicked()
+                        && let Some(browser) = state.browser.as_ref()
+                    {
+                        match browser.forward() {
+                            Ok(()) => state.address_draft = false,
+                            Err(error) => state.error = Some(error),
+                        }
+                    }
+                    let url = ui.add(
+                        egui::TextEdit::singleline(&mut state.query)
+                            .hint_text("https://www.overleaf.com/login")
+                            .desired_width((ui.available_width() - 210.0 - switch_width).max(80.0)),
+                    );
+                    observe("url", &url);
+                    state.address_draft |= url.changed();
+                    address_focus_requested = url.clicked() || url.gained_focus() || state.focus;
+                    state.url_editing = url.has_focus();
+                    if state.focus {
+                        state.url_editing = true;
+                        url.request_focus();
+                        // A new child has no native window at command dispatch.
+                        // Finish the user-requested handoff once its host exists.
+                        crate::window_host::focus(
+                            ui.ctx(),
+                            ui.ctx().viewport_id(),
+                            crate::window_host::FocusCause::UserAction,
+                        );
+                        state.acknowledge_address_focus(input.focused);
+                    }
+                    let go = ui.add_enabled(
+                        !state.storage_job.is_running(),
+                        egui::Button::new(if state.storage_job.is_running() {
+                            "Preparing…"
+                        } else if let Ok(project) = ProjectUrl::parse(&state.query) {
+                            if state
+                                .connection
+                                .as_ref()
+                                .is_some_and(|connection| connection.project == project)
+                            {
+                                "Reconnect"
+                            } else {
+                                "Connect"
+                            }
+                        } else {
+                            "Go"
+                        }),
+                    );
+                    observe("connect", &go);
+                    actions.connect |= !state.storage_job.is_running()
+                        && (go.clicked()
+                            || url.lost_focus()
+                                && ui.input(|input| input.key_pressed(egui::Key::Enter)));
+                    let local = native_views::workspace_chooser_button(
+                        ui,
+                        native_views::WorkspaceChooser::Local,
+                    );
+                    observe("local_workspaces", &local);
+                    actions.local_workspaces |= local.clicked();
+                    let close = ui.button("Hide");
+                    observe("hide", &close);
+                    actions.hide |= close.clicked();
+                });
+            });
+        if actions.local_workspaces {
+            return actions;
+        }
+        let project = ProjectUrl::parse(&state.query).ok();
+        if let Err(error) = state.ensure_storage_draft(project.as_ref(), preferences) {
+            state.error = Some(error);
+        }
+        let pending_storage = state.storage_changes_pending(default_directory);
+        if state.storage_controls_visible()
+            && let Some(draft) = &mut state.storage_draft
+            && draft.project_url.as_deref() == project.as_ref().map(ProjectUrl::url)
+        {
+            let action = storage_ui::show(
+                ui,
+                draft,
+                default_directory,
+                state.storage_job.is_running(),
+                pending_storage,
+                state.pending_storage.is_some(),
+            );
+            if action.changed && state.pending_storage.is_some() {
+                state.pending_storage = Some(draft.raw_preference());
+            }
+            actions.choose_directory |= action.choose_folder;
+            actions.apply_storage |= action.apply;
+            actions.reset_storage |= action.reset;
+        }
+        ui.horizontal(|ui| {
+            #[cfg(target_os = "macos")]
+            {
+                let passwords = ui.add_enabled(
+                    !state.passwords_job.is_running(),
+                    egui::Button::new("Passwords…"),
+                );
+                observe("passwords", &passwords);
+                actions.open_passwords |= passwords.clicked();
+            }
+            if let Some(connection) = &state.connection {
+                ui.label(&connection.status);
+                let refresh_reason = state.project_action_unavailable(ProjectAction::Refresh);
+                let reload = ui
+                    .add_enabled(refresh_reason.is_none(), egui::Button::new("Refresh"))
+                    .on_disabled_hover_text(refresh_reason.unwrap_or(""));
+                observe("refresh", &reload);
+                actions.refresh |= reload.clicked();
+                let offline_reason = state.project_action_unavailable(ProjectAction::WorkOffline);
+                let offline = ui
+                    .add_enabled(offline_reason.is_none(), egui::Button::new("Work offline"))
+                    .on_disabled_hover_text(offline_reason.unwrap_or(""));
+                observe("work_offline", &offline);
+                actions.work_offline |= offline.clicked();
+                let stop = ui.button("Disconnect");
+                observe("disconnect", &stop);
+                actions.disconnect |= stop.clicked();
+                let site = ui.button(if state.show_browser {
+                    "Hide browser"
+                } else {
+                    "Show Overleaf"
+                });
+                observe("show_browser", &site);
+                if site.clicked() {
+                    state.show_browser = !state.show_browser;
+                    ui.ctx().request_repaint();
+                }
+            } else {
+                ui.label("Sign in to Overleaf to open its files here.");
+            }
+        });
+        if let Some(error) = &state.error {
+            ui.colored_label(error_color(ui.ctx()), error);
+        }
+        if let Some(connection) = &state.connection {
+            for id in &state.blocked {
+                if let Some(document) = connection.model.document(id) {
+                    ui.horizontal(|ui| {
+                        ui.strong(
+                            connection
+                                .model
+                                .tree()
+                                .and_then(|tree| tree.entry(id))
+                                .map_or(id.as_str(), |entry| entry.path.as_str()),
+                        );
+                        let ready = connection.online()
+                            && !connection.hydration.pending()
+                            && document.conflict().is_some()
+                            && connection
+                                .model
+                                .tree()
+                                .is_some_and(|tree| tree.entry(id).is_some());
+                        let review = ui.add_enabled(ready, egui::Button::new("Review changes"));
+                        observe("review", &review);
+                        if review.clicked() {
+                            actions.review_id = Some(id.clone());
+                        }
+                    });
+                    ui.label(document.conflict().map_or(
+                        "Your local draft is retained. Save As a local copy before discarding it.",
+                        |conflict| conflict.message.as_str(),
+                    ));
+                }
+            }
+        }
+        ui.separator();
+        let bounds = ui.available_rect_before_wrap();
+        let mut browser_created = false;
+        if state.browser.creating()
+            && let Some(sender) = &state.sender
+        {
+            match crate::overleaf_browser::Browser::new(
+                ui.ctx(),
+                owner,
+                &state.browser_url,
+                state.epoch,
+                sender.clone(),
+                state.browser_profile,
+            ) {
+                Ok(browser) => {
+                    state.browser = BrowserLifecycle::Ready(browser);
+                    browser_created = true;
+                    ui.ctx().request_repaint();
+                }
+                Err(error) => {
+                    state.error = Some(error);
+                    state.browser = BrowserLifecycle::Failed;
+                    ui.ctx().request_repaint();
+                }
+            }
+        }
+        if let Some(browser) = state.browser.as_mut()
+            && let Err(error) = browser
+                .set_bounds(bounds, ui.ctx().zoom_factor())
+                .and_then(|()| browser.set_visible(state.show_browser))
+        {
+            let _ = browser.set_visible(false);
+            if state.error.as_ref() != Some(&error) {
+                state.error = Some(error);
+                ui.ctx().request_repaint();
+            }
+        }
+        if browsing::address_handoff(address_focus_requested, browser_created, state.url_editing)
+            && let Some(browser) = state.browser.as_ref()
+        {
+            // Constructing or showing a native child can replace the
+            // responder after the URL requested egui focus. Complete
+            // this explicit handoff after every native view mutation.
+            browser.focus_parent();
+            crate::window_host::focus(
+                ui.ctx(),
+                ui.ctx().viewport_id(),
+                crate::window_host::FocusCause::UserAction,
+            );
+        }
+        ui.allocate_rect(bounds, Sense::hover());
+
+        actions
+    }
+
+    fn apply_overleaf_window_actions(
+        &mut self,
+        actions: OverleafWindowActions,
+        context: &egui::Context,
+        default_directory: Option<&Path>,
+    ) {
         #[cfg(target_os = "macos")]
-        if open_passwords {
+        if actions.open_passwords {
             self.overleaf.error = None;
             if let Err(error) =
                 self.overleaf
@@ -2957,12 +3043,11 @@ impl EditorApp {
                 self.overleaf.error = Some(error);
             }
         }
-        if choose_directory {
+        if actions.choose_directory {
             self.choose_overleaf_directory(context);
         }
-        if reset_storage {
-            self.overleaf
-                .reset_storage_draft(default_directory.as_deref());
+        if actions.reset_storage {
+            self.overleaf.reset_storage_draft(default_directory);
             if self
                 .overleaf
                 .offline
@@ -2986,19 +3071,25 @@ impl EditorApp {
                 }
             }
         }
-        if apply_storage && let Err(error) = self.apply_overleaf_storage(context) {
+        if actions.apply_storage
+            && let Err(error) = self.apply_overleaf_storage(context)
+        {
             self.overleaf.error = Some(error);
         }
-        if connect && let Err(error) = self.navigate_overleaf(context) {
+        if actions.connect
+            && let Err(error) = self.navigate_overleaf(context)
+        {
             self.overleaf.error = Some(error);
         }
-        if refresh {
+        if actions.refresh {
             self.refresh_overleaf();
         }
-        if work_offline && let Err(error) = self.overleaf_work_offline(context) {
+        if actions.work_offline
+            && let Err(error) = self.overleaf_work_offline(context)
+        {
             self.overleaf.error = Some(error);
         }
-        if disconnect {
+        if actions.disconnect {
             self.overleaf.authentication.set_required(false);
             self.overleaf.browser_status = activity::BrowserStatus::Disconnected;
             self.overleaf.open_after = None;
@@ -3019,16 +3110,11 @@ impl EditorApp {
                 connection.hydration = Hydration::default();
             }
         }
-        if let Some(id) = review_id {
+        if let Some(id) = actions.review_id {
             self.open_overleaf_review(context, &id);
         }
-        if hide {
-            self.overleaf.visible = false;
-            if let Some(browser) = self.overleaf.browser.as_ref() {
-                let _ = browser.set_visible(false);
-            }
-            ChildViewHost::hide(context, SALT);
-            crate::window_host::return_focus(context);
+        if actions.hide {
+            self.hide_overleaf(context);
         }
     }
 }

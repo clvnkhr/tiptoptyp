@@ -17,17 +17,12 @@ impl EditorApp {
     }
 
     pub(super) fn show_template_picker(&mut self, context: &egui::Context) {
-        let Some(selected) = &mut self.template_picker else {
+        if self.template_picker.is_none() {
             return;
-        };
-        let templates = &self.settings.templates;
-        *selected = (*selected).min(templates.len().saturating_sub(1));
-        let mut close = false;
-        let mut create = false;
+        }
         let appearance = context.theme();
-        ChildViewHost::show(
+        self.show_owned_child(
             context,
-            &self.captures.clone(),
             ChildViewSpec::persistent(
                 "tiptoptyp-templates",
                 "New from template",
@@ -37,40 +32,51 @@ impl EditorApp {
             ),
             appearance,
             &context.style_of(appearance),
-            |ui, input| {
-                close |= input.close_requested || input.cancel_pressed;
-                match show_picker(ui, selected, &self.settings) {
-                    Some(PickerAction::Create) => create = true,
-                    Some(PickerAction::Cancel) => close = true,
-                    None => {}
+            |app, ui, input| {
+                let Some(selected) = &mut app.template_picker else {
+                    return;
+                };
+                *selected = (*selected).min(app.settings.templates.len().saturating_sub(1));
+                let action = show_picker(ui, selected, &app.settings).or_else(|| {
+                    (input.close_requested || input.cancel_pressed).then_some(PickerAction::Cancel)
+                });
+                if let Some(action) = action {
+                    app.after_child_paint(ui.ctx(), move |app, context| {
+                        app.finish_template_picker(action, context);
+                    });
                 }
             },
         );
-        if create {
-            let template = self.settings.templates[self.template_picker.take().unwrap()].clone();
-            let mut source = template.source.clone();
-            if template.language == crate::document_templates::Language::Tex {
-                let required = crate::tex::imports::Requirements::fragment(&source);
-                if let Err(error) = crate::tex::imports::ensure(&mut source, &mut [], &required) {
-                    self.show_file_error(error);
-                    return;
-                }
-            }
-            self.new_tab(context);
-            self.document_mut()
-                .replace_untitled_kind(match template.language {
-                    crate::document_templates::Language::Typst => DocumentKind::Typst,
-                    crate::document_templates::Language::Tex => DocumentKind::Tex,
-                });
-            let source_text = source;
-            self.document_mut().edit(CCursorRange::default(), |source| {
-                *source = source_text.clone()
-            });
-            self.reset_document_services();
-            self.mark_edited();
-        } else if close {
-            self.template_picker = None;
+    }
+
+    fn finish_template_picker(&mut self, action: PickerAction, context: &egui::Context) {
+        let Some(selected) = self.template_picker.take() else {
+            return;
+        };
+        if action != PickerAction::Create {
+            return;
         }
+        let Some(template) = self.settings.templates.get(selected).cloned() else {
+            return;
+        };
+        let mut source = template.source;
+        if template.language == crate::document_templates::Language::Tex {
+            let required = crate::tex::imports::Requirements::fragment(&source);
+            if let Err(error) = crate::tex::imports::ensure(&mut source, &mut [], &required) {
+                self.show_file_error(error);
+                return;
+            }
+        }
+        self.new_tab(context);
+        self.document_mut()
+            .replace_untitled_kind(match template.language {
+                crate::document_templates::Language::Typst => DocumentKind::Typst,
+                crate::document_templates::Language::Tex => DocumentKind::Tex,
+            });
+        self.document_mut()
+            .edit(CCursorRange::default(), |text| *text = source);
+        self.reset_document_services();
+        self.mark_edited();
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

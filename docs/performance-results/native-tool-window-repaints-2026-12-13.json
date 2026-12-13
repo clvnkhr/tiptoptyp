@@ -1,0 +1,324 @@
+{
+  "description": "Native pointer moves inside tool viewports using optimized development binaries on the same macOS host. The retained baseline contains the synchronous tool windows at the start of this audit.",
+  "cases": {
+    "warmed_before": {
+      "build": "after",
+      "sha256": "d5a2242cc46a0f359894d4b7408c4947e394a84c88c8f15d0ad229355ac164bf",
+      "machine": "arm64",
+      "macos": "14.6.1",
+      "measure": "document and child frame counters during 25 pointer moves inside native child",
+      "profile": "dev, opt-level 1",
+      "document_warmup_seconds": 8.0,
+      "cases": {
+        "palette": [
+          {
+            "root_frames": 87,
+            "owner_frames": 87,
+            "child_frames": 87,
+            "seconds": 3.136327332991641
+          },
+          {
+            "root_frames": 89,
+            "owner_frames": 89,
+            "child_frames": 89,
+            "seconds": 3.140555999998469
+          }
+        ]
+      },
+      "invalid_samples": [],
+      "fixture_sha256": "0c0689eb7078007f02e285caa66e4b7661d6e8818a7274e0cd55bd0ef7364285",
+      "window_size": [
+        1400.0,
+        885.0
+      ]
+    },
+    "warmed_after": {
+      "build": "tiptoptyp-independent-windows",
+      "sha256": "f1ea16f54b911964df39b7234af1fbcd82f90aca05e8ad3247420b3afbfbad87",
+      "machine": "arm64",
+      "macos": "14.6.1",
+      "measure": "document and child frame counters during 25 pointer moves inside native child",
+      "profile": "dev, opt-level 1",
+      "document_warmup_seconds": 8.0,
+      "cases": {
+        "palette": [
+          {
+            "root_frames": 2,
+            "owner_frames": 2,
+            "child_frames": 91,
+            "seconds": 3.1769237499684095
+          },
+          {
+            "root_frames": 2,
+            "owner_frames": 2,
+            "child_frames": 91,
+            "seconds": 3.1647699589957483
+          }
+        ]
+      },
+      "invalid_samples": [],
+      "fixture_sha256": "0c0689eb7078007f02e285caa66e4b7661d6e8818a7274e0cd55bd0ef7364285",
+      "window_size": [
+        1400.0,
+        885.0
+      ]
+    },
+    "additional_before": {
+      "build": "after",
+      "sha256": "d5a2242cc46a0f359894d4b7408c4947e394a84c88c8f15d0ad229355ac164bf",
+      "machine": "arm64",
+      "macos": "14.6.1",
+      "measure": "document and child frame counters during 25 pointer moves inside native child",
+      "profile": "dev, opt-level 1",
+      "cases": {
+        "palette": [
+          {
+            "root_frames": 123,
+            "owner_frames": 123,
+            "child_frames": 123,
+            "seconds": 3.1108834160258994
+          },
+          {
+            "root_frames": 103,
+            "owner_frames": 103,
+            "child_frames": 103,
+            "seconds": 3.151058249990456
+          },
+          {
+            "root_frames": 86,
+            "owner_frames": 86,
+            "child_frames": 86,
+            "seconds": 3.1488426249707118
+          },
+          {
+            "root_frames": 87,
+            "owner_frames": 87,
+            "child_frames": 87,
+            "seconds": 3.1026911660446785
+          }
+        ],
+        "texdoc": [
+          {
+            "root_frames": 86,
+            "owner_frames": 86,
+            "child_frames": 86,
+            "seconds": 3.2604902499588206
+          },
+          {
+            "root_frames": 89,
+            "owner_frames": 89,
+            "child_frames": 89,
+            "seconds": 3.238893833011389
+          },
+          {
+            "root_frames": 91,
+            "owner_frames": 91,
+            "child_frames": 91,
+            "seconds": 3.1660692910081707
+          },
+          {
+            "root_frames": 92,
+            "owner_frames": 92,
+            "child_frames": 92,
+            "seconds": 3.171620792010799
+          }
+        ],
+        "citation": [
+          {
+            "root_frames": 92,
+            "owner_frames": 92,
+            "child_frames": 92,
+            "seconds": 3.1998008750379086
+          },
+          {
+            "root_frames": 90,
+            "owner_frames": 90,
+            "child_frames": 90,
+            "seconds": 3.1936989999958314
+          },
+          {
+            "root_frames": 88,
+            "owner_frames": 88,
+            "child_frames": 88,
+            "seconds": 3.1713932499988005
+          },
+          {
+            "root_frames": 88,
+            "owner_frames": 88,
+            "child_frames": 88,
+            "seconds": 3.2027440830133855
+          }
+        ],
+        "secondary-palette": [
+          {
+            "root_frames": 4,
+            "owner_frames": 92,
+            "child_frames": 92,
+            "seconds": 3.281643541995436
+          },
+          {
+            "root_frames": 4,
+            "owner_frames": 94,
+            "child_frames": 94,
+            "seconds": 3.272629000013694
+          },
+          {
+            "root_frames": 8,
+            "owner_frames": 92,
+            "child_frames": 92,
+            "seconds": 3.3060732920421287
+          },
+          {
+            "root_frames": 4,
+            "owner_frames": 92,
+            "child_frames": 92,
+            "seconds": 3.1992893340066075
+          }
+        ]
+      },
+      "fixture_sha256": "0c0689eb7078007f02e285caa66e4b7661d6e8818a7274e0cd55bd0ef7364285",
+      "window_size": [
+        1400.0,
+        885.0
+      ]
+    },
+    "additional_after": {
+      "build": "tiptoptyp-independent-windows",
+      "sha256": "f1ea16f54b911964df39b7234af1fbcd82f90aca05e8ad3247420b3afbfbad87",
+      "machine": "arm64",
+      "macos": "14.6.1",
+      "measure": "document and child frame counters during 25 pointer moves inside native child",
+      "profile": "dev, opt-level 1",
+      "document_warmup_seconds": 0,
+      "cases": {
+        "texdoc": [
+          {
+            "root_frames": 127,
+            "owner_frames": 127,
+            "child_frames": 92,
+            "seconds": 3.1135199159616604
+          },
+          {
+            "root_frames": 2,
+            "owner_frames": 2,
+            "child_frames": 92,
+            "seconds": 3.131332457996905
+          },
+          {
+            "root_frames": 2,
+            "owner_frames": 2,
+            "child_frames": 90,
+            "seconds": 3.132914250018075
+          },
+          {
+            "root_frames": 2,
+            "owner_frames": 2,
+            "child_frames": 90,
+            "seconds": 3.1251811669790186
+          }
+        ],
+        "citation": [
+          {
+            "root_frames": 2,
+            "owner_frames": 2,
+            "child_frames": 93,
+            "seconds": 3.18053733400302
+          },
+          {
+            "root_frames": 2,
+            "owner_frames": 2,
+            "child_frames": 93,
+            "seconds": 3.1651509589864872
+          },
+          {
+            "root_frames": 2,
+            "owner_frames": 2,
+            "child_frames": 90,
+            "seconds": 3.129135249997489
+          },
+          {
+            "root_frames": 2,
+            "owner_frames": 2,
+            "child_frames": 90,
+            "seconds": 3.149054875015281
+          }
+        ],
+        "secondary-palette": [
+          {
+            "root_frames": 4,
+            "owner_frames": 4,
+            "child_frames": 91,
+            "seconds": 3.1805561669752933
+          },
+          {
+            "root_frames": 4,
+            "owner_frames": 4,
+            "child_frames": 94,
+            "seconds": 3.20288320799591
+          },
+          {
+            "root_frames": 4,
+            "owner_frames": 4,
+            "child_frames": 93,
+            "seconds": 3.203623667010106
+          },
+          {
+            "root_frames": 4,
+            "owner_frames": 4,
+            "child_frames": 94,
+            "seconds": 3.2442981250351295
+          }
+        ]
+      },
+      "invalid_samples": [
+        {
+          "case": "citation",
+          "attempt": 4,
+          "first": {
+            "age_ms": 20,
+            "enabled": true,
+            "focused": true,
+            "frame": 312,
+            "height": 19.5,
+            "hovered": true,
+            "selection": [
+              0,
+              0
+            ],
+            "viewport": "\"E02A\"",
+            "width": 700.0,
+            "x": 756.0,
+            "y": 322.75
+          },
+          "last": {
+            "age_ms": 10,
+            "enabled": true,
+            "focused": true,
+            "frame": 409,
+            "height": 19.5,
+            "hovered": false,
+            "selection": [
+              0,
+              0
+            ],
+            "viewport": "\"E02A\"",
+            "width": 700.0,
+            "x": 756.0,
+            "y": 350.75
+          },
+          "child_frames": 90
+        }
+      ],
+      "fixture_sha256": "0c0689eb7078007f02e285caa66e4b7661d6e8818a7274e0cd55bd0ef7364285",
+      "window_size": [
+        1400.0,
+        885.0
+      ]
+    }
+  },
+  "notes": [
+    "The warmed Palette cases use identical eight-second waits and alternate the pointer six points to either side of the search field center.",
+    "Inspection requests contribute to the owner repaint totals. The secondary case reads both viewports.",
+    "The additional cases include startup activity. Geometry-invalid samples are recorded separately and excluded from repaint comparisons."
+  ]
+}

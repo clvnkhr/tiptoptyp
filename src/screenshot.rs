@@ -831,21 +831,12 @@ impl CaptureController {
         context.request_repaint();
     }
 
-    /// Capture an immediate child viewport with the Glow renderer.
-    ///
-    /// eframe 0.36 does not service `ViewportCommand::Screenshot` in its
-    /// `show_viewport_immediate` Glow path. A final paint callback is therefore
-    /// used to read the active child framebuffer after every preceding egui
-    /// shape has been painted. This remains an app-window-only capture and
-    /// never invokes an operating-system or desktop screenshot API.
+    /// Read the child viewport's framebuffer after its shapes have been painted.
     pub fn end_glow_viewport(&self, ui: &egui::Ui, target: &str) {
         let context = ui.ctx().clone();
         let Some(request) = self.take_ready_request(&context, target) else {
-            // Immediate viewports only run while their parent is running. A
-            // repaint request for the child alone can otherwise leave a
-            // multi-frame settling countdown stuck after its first frame.
             if self.has_pending_for(target) {
-                context.request_repaint_of(egui::ViewportId::ROOT);
+                context.request_repaint();
             }
             return;
         };
@@ -866,8 +857,6 @@ impl CaptureController {
                 rect: context.content_rect(),
                 callback: Arc::new(callback),
             });
-        context.request_repaint();
-        context.request_repaint_of(egui::ViewportId::ROOT);
     }
 
     pub fn drain_results(&self) -> Vec<CaptureResult> {

@@ -22,39 +22,58 @@ impl EditorApp {
     }
 
     pub(super) fn show_window_theme(&mut self, context: &egui::Context) {
-        let Some(mut scope) = self.window_theme_scope else {
+        if self.window_theme_scope.is_none() {
             return;
-        };
+        }
         let Some(owner) = context.input(|input| input.viewport().inner_rect) else {
             return;
         };
         let appearance = context.theme();
         let style = context.style_of(appearance);
         let settings = self.pending_settings.as_ref().unwrap_or(&self.settings);
-        let workspace = self.workspace_root.to_str();
-        let can_set_workspace =
-            workspace.is_some_and(|root| std::path::Path::new(root).is_absolute());
-        let inherited = workspace.and_then(|root| settings.workspace_themes.get(root));
-        let imported = [&settings.light_theme, &settings.dark_theme];
-        let mut window_theme = self.window_theme.clone();
-        let mut workspace_theme = inherited.cloned();
-        let mut close = false;
-        let label = self
-            .workspace_root
-            .file_name()
-            .and_then(|name| name.to_str())
-            .map_or_else(
-                || "This workspace".to_owned(),
-                |name| format!("Workspace · {name}"),
-            );
-        ChildViewHost::show(
+        ChildViewHost::update_input(
             context,
-            &self.captures,
+            SALT,
+            (
+                owner,
+                self.workspace_root.clone(),
+                self.window_theme.clone(),
+                self.workspace_root
+                    .to_str()
+                    .and_then(|root| settings.workspace_themes.get(root))
+                    .cloned(),
+                settings.light_theme.clone(),
+                settings.dark_theme.clone(),
+            ),
+        );
+        self.show_owned_child(
+            context,
             ChildViewSpec::modal(SALT, "Window Theme", owner, "window-theme"),
             appearance,
             &style,
-            |ui, input| {
-                close |= input.close_requested || input.cancel_pressed;
+            move |app, ui, input| {
+                let Some(mut scope) = app.window_theme_scope else {
+                    return;
+                };
+                let style = ui.style().clone();
+                let settings = app.pending_settings.as_ref().unwrap_or(&app.settings);
+                let workspace = app
+                    .workspace_root
+                    .to_str()
+                    .filter(|root| Path::new(root).is_absolute());
+                let inherited = workspace.and_then(|root| settings.workspace_themes.get(root));
+                let imported = [&settings.light_theme, &settings.dark_theme];
+                let mut window_theme = app.window_theme.clone();
+                let mut workspace_theme = inherited.cloned();
+                let mut close = input.close_requested || input.cancel_pressed;
+                let label = app
+                    .workspace_root
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .map_or_else(
+                        || "This workspace".to_owned(),
+                        |name| format!("Workspace · {name}"),
+                    );
                 egui::Area::new(viewport_scoped_id(ui.ctx(), "window-theme-card"))
                     .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
                     .show(ui.ctx(), |ui| {
@@ -69,7 +88,7 @@ impl EditorApp {
                                     "This window",
                                 );
                                 observe("scope", "window", &window);
-                                ui.add_enabled_ui(can_set_workspace, |ui| {
+                                ui.add_enabled_ui(workspace.is_some(), |ui| {
                                     let workspace = ui.selectable_value(
                                         &mut scope,
                                         ThemeScope::Workspace,
@@ -108,28 +127,37 @@ impl EditorApp {
                             );
                         });
                     });
+
+                let workspace_change = workspace
+                    .filter(|_| workspace_theme.as_ref() != inherited)
+                    .map(|root| (root.to_owned(), workspace_theme));
+                if app.window_theme_scope != Some(scope) {
+                    app.window_theme_scope = Some(scope);
+                    ui.ctx().request_repaint();
+                }
+                let window_change = window_theme != app.window_theme;
+                if close || window_change || workspace_change.is_some() {
+                    app.after_child_paint(ui.ctx(), move |app, context| {
+                        if window_change {
+                            app.window_theme = window_theme;
+                            context.request_repaint();
+                        }
+                        if let Some((workspace, choice)) = workspace_change {
+                            let mut edited = app.settings_snapshot();
+                            if let Some(choice) = choice {
+                                edited.workspace_themes.insert(workspace, choice);
+                            } else {
+                                edited.workspace_themes.remove(&workspace);
+                            }
+                            app.queue_settings(edited, context);
+                        }
+                        if close {
+                            app.close_window_theme(context);
+                        }
+                    });
+                }
             },
         );
-        self.window_theme_scope = Some(scope);
-        if window_theme != self.window_theme {
-            self.window_theme = window_theme;
-            context.request_repaint();
-        }
-        if can_set_workspace
-            && workspace_theme.as_ref() != inherited
-            && let Some(workspace) = workspace
-        {
-            let mut edited = self.settings_snapshot();
-            if let Some(choice) = workspace_theme {
-                edited.workspace_themes.insert(workspace.to_owned(), choice);
-            } else {
-                edited.workspace_themes.remove(workspace);
-            }
-            self.queue_settings(edited, context);
-        }
-        if close {
-            self.close_window_theme(context);
-        }
     }
 }
 

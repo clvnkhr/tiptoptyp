@@ -235,6 +235,7 @@ pub(crate) struct Browser {
 impl Browser {
     pub(crate) fn new(
         context: &egui::Context,
+        owner: egui::ViewportId,
         url: &str,
         epoch: u64,
         events: Sender,
@@ -290,7 +291,7 @@ impl Browser {
                     return;
                 }
                 let departed = load_navigation.borrow_mut().started(&candidate);
-                navigation_context.request_repaint();
+                navigation_context.request_repaint_of(owner);
                 if departed {
                     let _ = navigation_events.send(
                         serde_json::json!({
@@ -651,6 +652,7 @@ fn wry_bounds([left, top, width, height]: [f32; 4]) -> wry::Rect {
 impl Browser {
     pub(crate) fn new(
         _context: &egui::Context,
+        _owner: egui::ViewportId,
         _url: &str,
         _epoch: u64,
         _events: Sender,

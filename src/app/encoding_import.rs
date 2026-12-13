@@ -27,17 +27,12 @@ impl EditorApp {
     }
 
     pub(super) fn show_encoding_import(&mut self, context: &egui::Context) {
-        let Some(dialog) = &mut self.encoding_import else {
+        if self.encoding_import.is_none() {
             return;
-        };
-        let previous_encoding = dialog.encoding;
-        let mut close = false;
-        let mut import = false;
-        let captures = self.captures.clone();
+        }
         let appearance = context.theme();
-        ChildViewHost::show(
+        self.show_owned_child(
             context,
-            &captures,
             ChildViewSpec::persistent(
                 "tiptoptyp-encoding-import",
                 "Import legacy text",
@@ -47,38 +42,54 @@ impl EditorApp {
             ),
             appearance,
             &context.style_of(appearance),
-            |ui, input| {
-                close |= input.close_requested || input.cancel_pressed;
-                match show_import(ui, dialog, &self.settings) {
-                    Some(ImportAction::Open) => import = true,
-                    Some(ImportAction::Cancel) => close = true,
-                    None => {}
+            |app, ui, input| {
+                let Some(dialog) = &mut app.encoding_import else {
+                    return;
+                };
+                let previous_encoding = dialog.encoding;
+                let action = show_import(ui, dialog, &app.settings).or_else(|| {
+                    (input.close_requested || input.cancel_pressed).then_some(ImportAction::Cancel)
+                });
+                let error = (dialog.encoding != previous_encoding)
+                    .then(|| dialog.preview.as_ref().err().cloned())
+                    .flatten();
+                if action.is_none() && error.is_none() {
+                    return;
                 }
+                app.after_child_paint(ui.ctx(), move |app, context| {
+                    if let Some(error) = error {
+                        app.report_action(
+                            NoticeKind::Error,
+                            format!("Import legacy text · {error}"),
+                        );
+                    }
+                    if let Some(action) = action {
+                        app.finish_encoding_import(action, context);
+                    }
+                });
             },
         );
-        if dialog.encoding != previous_encoding
-            && let Err(error) = &dialog.preview
-        {
-            let message = format!("Import legacy text · {error}");
-            self.report_action(NoticeKind::Error, message);
+    }
+
+    fn finish_encoding_import(&mut self, action: ImportAction, context: &egui::Context) {
+        let Some(dialog) = self.encoding_import.take() else {
+            return;
+        };
+        if action != ImportAction::Open {
+            return;
         }
-        if import {
-            let dialog = self.encoding_import.take().expect("open import");
-            if let Ok(source) = dialog.preview {
-                let kind = imported_kind(&dialog.path);
-                self.new_tab(context);
-                self.document_mut().replace_untitled_kind(kind);
-                self.document_mut()
-                    .edit(CCursorRange::default(), |text| *text = source);
-                self.reset_document_services();
-                self.mark_edited();
-                self.report_action(
-                    NoticeKind::Success,
-                    "Imported an unsaved UTF-8 copy. Save As to choose its destination.",
-                );
-            }
-        } else if close {
-            self.encoding_import = None;
+        if let Ok(source) = dialog.preview {
+            let kind = imported_kind(&dialog.path);
+            self.new_tab(context);
+            self.document_mut().replace_untitled_kind(kind);
+            self.document_mut()
+                .edit(CCursorRange::default(), |text| *text = source);
+            self.reset_document_services();
+            self.mark_edited();
+            self.report_action(
+                NoticeKind::Success,
+                "Imported an unsaved UTF-8 copy. Save As to choose its destination.",
+            );
         }
     }
 }

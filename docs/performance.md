@@ -682,6 +682,21 @@ Both binaries used the same optimized development profile, test document and
 1400 × 885 pt viewport. This measures editor repaint coupling. [Samples and
 build metadata](performance-results/auxiliary-window-repaints-2026-12-13.json)
 
+The subsequent audit moved the remaining app-owned native tools to deferred
+painting, including the detached preview, menus, file and review dialogs,
+package manager, Overleaf and appearance tools. Presentation changes and worker
+results target their own viewport. The document handles explicit actions that
+need to edit its state or return its focus.
+
+With the same eight-second warmup and 25 pointer moves in the Command Palette,
+the owning editor's repaint counts went from 87 and 89 to 2 and 2. The palette
+painted 91 frames in both updated samples. Settled TeX Documentation and
+Citation Import samples each used two editor frames. In a secondary window, the
+palette went from 92–94 owning-editor frames to four. Inspection itself
+contributes to those counts. The runs used Apple Silicon macOS 14.6.1, the
+optimized development profile and a 1400 × 885 pt editor. [Raw samples and
+metadata](performance-results/native-tool-window-repaints-2026-12-13.json)
+
 ### Native CPU and memory investigation
 
 On macOS `--sampler auto` uses `/usr/bin/sample` at a 1 ms interval. Inspect the

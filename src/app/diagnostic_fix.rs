@@ -415,7 +415,8 @@ impl EditorApp {
         }
     }
 
-    pub(super) fn update_diagnostic_fix(&mut self) {
+    pub(super) fn update_diagnostic_fix(&mut self) -> bool {
+        let was_busy = self.diagnostic_fix.busy();
         let current = (!self.tabs.is_empty()).then(|| self.document().key());
         let stale_cache = self
             .diagnostic_fix
@@ -448,11 +449,14 @@ impl EditorApp {
             LatestJobPoll::Pending | LatestJobPoll::Idle => {}
         }
         if let Some(dialog) = &mut self.diagnostic_fix.dialog
+            && !matches!(dialog.state, ReviewState::Stale)
             && current.is_none_or(|key| !dialog.target.current(key))
         {
             self.diagnostic_fix.request.cancel();
             dialog.state = ReviewState::Stale;
+            return true;
         }
+        self.diagnostic_fix.visible() && was_busy != self.diagnostic_fix.busy()
     }
 
     pub(super) fn close_diagnostic_fix(&mut self, context: &egui::Context) {
@@ -498,28 +502,35 @@ impl EditorApp {
     }
 
     pub(super) fn show_diagnostic_fix(&mut self, context: &egui::Context) {
-        let busy = self.diagnostic_fix.busy();
-        let Some(dialog) = &mut self.diagnostic_fix.dialog else {
+        let Some(id) = self.diagnostic_fix.dialog.as_ref().map(|dialog| dialog.id) else {
             return;
         };
         let Some(owner) = context.input(|input| input.viewport().inner_rect) else {
             return;
         };
-        let current = !self.tabs.is_empty()
-            && dialog
-                .target
-                .current(self.tabs.current_record().document.key());
-        let ready = !busy && current && matches!(dialog.state, ReviewState::Ready(_));
         let style = context.style_of(context.theme());
-        let shortcuts = self.settings.effective_shortcuts();
-        let mut action = None;
-        ChildViewHost::show(
+        self.show_owned_child(
             context,
-            &self.captures,
             ChildViewSpec::modal(SALT, "Suggest fix", owner, "diagnostic-fix"),
             context.theme(),
             &style,
-            |ui, input| {
+            move |app, ui, input| {
+                let busy = app.diagnostic_fix.busy();
+                let Some(dialog) = app
+                    .diagnostic_fix
+                    .dialog
+                    .as_mut()
+                    .filter(|dialog| dialog.id == id)
+                else {
+                    return;
+                };
+                let current = !app.tabs.is_empty()
+                    && dialog
+                        .target
+                        .current(app.tabs.current_record().document.key());
+                let ready = !busy && current && matches!(dialog.state, ReviewState::Ready(_));
+                let shortcuts = app.settings.effective_shortcuts();
+                let mut action = None;
                 handle_window_management_shortcuts(ui.ctx(), ui.ctx().viewport_id(), &shortcuts);
                 let allow_accept = ready
                     && !crate::shortcuts::focused_widget_owns_dialog_return(ui.ctx(), &shortcuts);
@@ -545,20 +556,39 @@ impl EditorApp {
                 ui.painter()
                     .rect_filled(ui.max_rect(), 0.0, Color32::from_black_alpha(64));
                 if let Some(clicked) =
-                    review_card(ui.ctx(), dialog, busy, current, owner, &self.settings)
+                    review_card(ui.ctx(), dialog, busy, current, owner, &app.settings)
                     && !matches!(action, Some(Action::Cancel))
                 {
                     action = Some(clicked);
                 }
+                if let Some(action) = action {
+                    app.after_child_paint(ui.ctx(), move |app, context| {
+                        app.apply_diagnostic_fix_action(id, action, context);
+                    });
+                }
             },
         );
+    }
+
+    fn apply_diagnostic_fix_action(&mut self, id: u64, action: Action, context: &egui::Context) {
+        let Some(dialog) = self
+            .diagnostic_fix
+            .dialog
+            .as_ref()
+            .filter(|dialog| dialog.id == id)
+        else {
+            return;
+        };
+        let ready = !self.diagnostic_fix.busy()
+            && !self.tabs.is_empty()
+            && dialog.target.current(self.document().key())
+            && matches!(dialog.state, ReviewState::Ready(_));
         match action {
-            Some(Action::Cancel) => {
+            Action::Cancel => {
                 self.close_diagnostic_fix(context);
                 self.report_action(NoticeKind::Info, "Canceled suggested fix");
             }
-            Some(Action::Accept) if ready => {
-                let dialog = self.diagnostic_fix.dialog.as_ref().unwrap();
+            Action::Accept if ready => {
                 let target = dialog.target.clone();
                 let proposal = dialog.state.review().map(|review| review.proposal.clone());
                 if let Some(proposal) = proposal {
@@ -578,6 +608,9 @@ impl EditorApp {
                 }
             }
             _ => {}
+        }
+        if self.diagnostic_fix.visible() {
+            context.request_repaint_of(scoped_child_viewport_id(context, SALT));
         }
     }
 
@@ -1086,7 +1119,10 @@ mod tests {
 
         app.document_mut()
             .edit(CCursorRange::default(), |source| source.push_str("changed"));
-        app.update_diagnostic_fix();
+        assert!(
+            !app.update_diagnostic_fix(),
+            "evicting a source cache without an open review has no visual effect"
+        );
         assert!(
             app.diagnostic_fix.source_cache.borrow().target.is_none(),
             "retired source snapshots are released without reopening a menu"

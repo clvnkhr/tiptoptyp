@@ -46,7 +46,13 @@ impl RepaintTarget {
         Self::new(context, context.viewport_id())
     }
     pub(crate) fn request_repaint(&self) {
-        self.context.request_repaint_of(self.viewport);
+        self.request_repaint_of(self.viewport);
+    }
+    pub(crate) fn request_repaint_of(&self, viewport: egui::ViewportId) {
+        self.context.request_repaint_of(viewport);
+    }
+    pub(crate) fn viewport(&self) -> egui::ViewportId {
+        self.viewport
     }
     #[cfg(test)]
     pub(crate) fn test() -> Self {

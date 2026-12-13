@@ -592,7 +592,12 @@ impl EditorApp {
             },
             progress,
         };
-        let repaint = crate::worker::RepaintTarget::current(context);
+        let progress_viewport = if context.embed_viewports() {
+            context.viewport_id()
+        } else {
+            scoped_child_viewport_id(context, SALT)
+        };
+        let repaint = crate::worker::RepaintTarget::new(context, progress_viewport);
         let client = Arc::clone(&self.liquid.client);
         let input_options = self.settings.liquid_input.clone();
         let prose_rules = self.settings.tex_prose_rules.clone();
@@ -683,10 +688,13 @@ impl EditorApp {
         }
     }
 
-    pub(super) fn update_liquid(&mut self) {
-        if let Some(progress) = self.liquid.request.latest() {
-            self.accept_liquid_progress(progress);
-        }
+    pub(super) fn update_liquid(&mut self) -> bool {
+        let mut changed = self
+            .liquid
+            .request
+            .latest()
+            .is_some_and(|progress| self.accept_liquid_progress(progress));
+        let was_busy = self.liquid.busy();
         let current = (!self.tabs.is_empty()).then(|| self.document().key());
         match self.liquid.job.poll() {
             LatestJobPoll::Ready(reply) => self.liquid.accept_reply(reply, current),
@@ -694,6 +702,7 @@ impl EditorApp {
             LatestJobPoll::Pending | LatestJobPoll::Idle => {}
         }
         if let Some(dialog) = &mut self.liquid.dialog
+            && !matches!(dialog.state, ReviewState::Stale(_))
             && (self.tabs.is_empty()
                 || !dialog
                     .target
@@ -701,10 +710,12 @@ impl EditorApp {
         {
             self.liquid.request.cancel();
             dialog.state.stale();
+            changed = true;
         }
+        changed || (self.liquid.visible() && was_busy != self.liquid.busy())
     }
 
-    fn accept_liquid_progress(&mut self, progress: Progress) {
+    fn accept_liquid_progress(&mut self, progress: Progress) -> bool {
         if !self.liquid.request.accepts(progress.id)
             || progress.status.passage == 0
             || progress.status.passage > progress.status.passages
@@ -712,7 +723,7 @@ impl EditorApp {
             || progress.status.chunk > progress.status.chunks
             || !(1..=128).contains(&progress.status.model_tokens)
         {
-            return;
+            return false;
         }
         if let Some(dialog) = &mut self.liquid.dialog
             && dialog.id == progress.id
@@ -722,7 +733,9 @@ impl EditorApp {
                 .current(self.tabs.current_record().document.key())
         {
             dialog.state.progress_update(progress);
+            return true;
         }
+        false
     }
 
     pub(super) fn close_liquid(&mut self, context: &egui::Context) {
@@ -799,34 +812,44 @@ impl EditorApp {
     }
 
     pub(super) fn show_liquid_review(&mut self, context: &egui::Context) {
-        let busy = self.liquid.busy();
-        let Some(dialog) = &mut self.liquid.dialog else {
+        let Some(id) = self.liquid.dialog.as_ref().map(|dialog| dialog.id) else {
             return;
         };
         let Some(owner) = context.input(|input| input.viewport().inner_rect) else {
             return;
         };
-        let current = !self.tabs.is_empty()
-            && dialog
-                .target
-                .current(self.tabs.current_record().document.key());
-        let ready = !busy
-            && current
-            && dialog
-                .state
-                .ready_review()
-                .is_some_and(|review| !review.edits.is_empty());
         let style = context.style_of(context.theme());
-        let shortcuts = self.settings.effective_shortcuts();
-        let settings = &self.settings;
-        let mut action = None;
-        ChildViewHost::show(
+        self.show_owned_child(
             context,
-            &self.captures,
             ChildViewSpec::modal(SALT, "Liquid grammar", owner, "liquid"),
             context.theme(),
             &style,
-            |ui, input| {
+            move |app, ui, input| {
+                if !app
+                    .liquid
+                    .dialog
+                    .as_ref()
+                    .is_some_and(|dialog| dialog.id == id)
+                {
+                    return;
+                }
+                if let Some(progress) = app.liquid.request.latest() {
+                    app.accept_liquid_progress(progress);
+                }
+                let busy = app.liquid.busy();
+                let dialog = app.liquid.dialog.as_mut().expect("admitted review");
+                let current = !app.tabs.is_empty()
+                    && dialog
+                        .target
+                        .current(app.tabs.current_record().document.key());
+                let ready = !busy
+                    && current
+                    && dialog
+                        .state
+                        .ready_review()
+                        .is_some_and(|review| !review.edits.is_empty());
+                let shortcuts = app.settings.effective_shortcuts();
+                let mut action = None;
                 handle_window_management_shortcuts(ui.ctx(), ui.ctx().viewport_id(), &shortcuts);
                 let allow_accept = ready
                     && !crate::shortcuts::focused_widget_owns_dialog_return(ui.ctx(), &shortcuts);
@@ -851,24 +874,38 @@ impl EditorApp {
                 }
                 ui.painter()
                     .rect_filled(ui.max_rect(), 0.0, Color32::from_black_alpha(64));
-                if let Some(clicked) = review_card(ui.ctx(), dialog, busy, current, owner, settings)
+                if let Some(clicked) =
+                    review_card(ui.ctx(), dialog, busy, current, owner, &app.settings)
                     && !matches!(action, Some(Action::Close))
                 {
                     action = Some(clicked);
                 }
+                if let Some(action) = action {
+                    app.after_child_paint(ui.ctx(), move |app, context| {
+                        app.apply_liquid_action(id, action, context);
+                    });
+                }
             },
         );
+    }
+
+    fn apply_liquid_action(&mut self, id: u64, action: Action, context: &egui::Context) {
+        let Some(dialog) = self.liquid.dialog.as_ref().filter(|dialog| dialog.id == id) else {
+            return;
+        };
+        let ready = !self.liquid.busy()
+            && !self.tabs.is_empty()
+            && dialog.target.current(self.document().key())
+            && dialog
+                .state
+                .ready_review()
+                .is_some_and(|review| !review.edits.is_empty());
         match action {
-            Some(Action::Close) => self.close_liquid(context),
-            Some(Action::Apply) if ready => {
-                let dialog = self.liquid.dialog.as_ref().unwrap();
+            Action::Close => self.close_liquid(context),
+            Action::Apply if ready => {
                 let target = dialog.target.clone();
-                let edits = dialog
-                    .state
-                    .ready_review()
-                    .map(|review| review.edits.clone())
-                    .unwrap_or_default();
-                match self.apply_liquid_edits(&target, &edits, context) {
+                let review = Arc::clone(dialog.state.ready_review().expect("ready review"));
+                match self.apply_liquid_edits(&target, &review.edits, context) {
                     Ok(()) => {
                         self.close_liquid(context);
                         self.focus_source_editor(context);
@@ -877,6 +914,9 @@ impl EditorApp {
                 }
             }
             _ => {}
+        }
+        if self.liquid.visible() {
+            context.request_repaint_of(scoped_child_viewport_id(context, SALT));
         }
     }
 
@@ -2146,13 +2186,15 @@ outside";
                 model_tokens: 8,
             },
         };
-        app.accept_liquid_progress(progress(6));
+        assert!(!app.accept_liquid_progress(progress(6)));
         assert!(app.liquid.dialog.as_ref().unwrap().state.review().is_none());
-        app.accept_liquid_progress(progress(7));
+        assert!(app.accept_liquid_progress(progress(7)));
         assert!(app.liquid.dialog.as_ref().unwrap().state.review().is_some());
+        assert!(!app.update_liquid());
         app.document_mut()
             .replace_unprojected_untitled("Edited source.");
-        app.update_liquid();
+        assert!(app.update_liquid());
+        assert!(!app.update_liquid(), "stale review has already repainted");
         assert!(app.liquid.request.cancelled());
         assert!(app.liquid.dialog.as_ref().unwrap().state.review().is_none());
         app.accept_liquid_progress(progress(7));

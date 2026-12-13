@@ -51,17 +51,26 @@ pub(crate) fn show_deferred(
                 crate::popup_window::prepare(ui.ctx());
             }
             body(ui, class);
-        } else {
+        } else if crate::window_host::current(ui.ctx(), token.id)
+            .is_some_and(|current| current != token && crate::window_host::live(ui.ctx(), current))
+        {
+            // A new native generation needs the owner's callback. A hidden or
+            // closed viewport has no work for the owner.
             ui.ctx().request_repaint_of(owner);
         }
     });
 }
-pub(crate) fn show_immediate(
+
+pub(crate) fn show_embedded_or_test(
     context: &egui::Context,
     id: egui::ViewportId,
     builder: egui::ViewportBuilder,
     mut body: impl FnMut(&mut egui::Ui, egui::ViewportClass),
 ) {
+    assert!(
+        context.embed_viewports() || cfg!(test),
+        "native windows use deferred rendering"
+    );
     let popup = builder.window_level == Some(egui::viewport::WindowLevel::AlwaysOnTop);
     let changed = context.data(|data| data.get_temp::<u64>(appearance_frame_id(context)));
     let exists = context.input(|input| input.raw.viewports.contains_key(&id))
@@ -91,6 +100,7 @@ pub(crate) fn show_immediate(
     if let Some(parent) = parent {
         theme::activate_window_appearance(context, &parent);
     }
+    #[cfg(test)]
     if !context.embed_viewports() {
         after_immediate_viewport(context);
     }
@@ -107,6 +117,7 @@ fn creation_options(mut builder: egui::ViewportBuilder, exists: bool) -> egui::V
     builder
 }
 
+#[cfg(test)]
 fn after_immediate_viewport(context: &egui::Context) {
     // A cached empty galley is a cheap witness for the lifetime of egui's font
     // cache. Atlas recreation invalidates that cache (including on font, theme,

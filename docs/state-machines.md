@@ -132,9 +132,9 @@ also requires the matching live operation and durable synchronization.
 | Owner | Explicit model and contract |
 |---|---|
 | `app/diagnostic_fix`, `app/liquid` | Idle/Running/Cancelled admission owns exact request/cancellation/progress. Preparing/Ready/Failed/Stale review separates partial display from an acceptable final replacement. Wrong-id replies preserve current work. |
-| `app/latexdiff` | Idle/Picking/Generating/Cancelling owns dialog or process, never both. Cancel drains the owned worker; durable creation is handed off once. |
+| `app/latexdiff` | Idle/PickerRequested/Picking/Generating/Cancelling owns the request, dialog or process. Cancel drains the owned worker; durable creation is handed off once. |
 | `app/table_samples` | Unrequested/NotNeeded/Sampling/Ready/Failed owns sampling; display View is a projection, not independent pending/grid/error fields. |
-| `app/citation` | Query/Picking/Searching/Results/LookingUp/Review/Importing/Imported owns separate search, lookup and import jobs. The picker owns either a bibliography selection or a citation file and its return destination. A submitted search owns its query and source through completion. Results carry ranked paper identities. Lookup loads the selected paper or a single downloaded BibTeX/RIS entry and captures the bibliography snapshot. Back, cancellation and lookup failure return to the same query or ranked results. Review identifies the BibTeX provider and supports Copy. Import writes through the exact reviewed bibliography snapshot and retains a receipt to prevent duplicate submission. |
+| `app/citation` | Query/PickerRequested/Picking/Searching/Results/LookingUp/Review/Importing/Imported owns separate search, lookup and import jobs. The picker owns either a bibliography selection or a citation file and its return destination. A submitted search owns its query and source through completion. Results carry ranked paper identities. Lookup loads the selected paper or a single downloaded BibTeX/RIS entry and captures the bibliography snapshot. Back, cancellation and lookup failure return to the same query or ranked results. Review identifies the BibTeX provider and supports Copy. Import writes through the exact reviewed bibliography snapshot and retains a receipt to prevent duplicate submission. |
 | `app/tex_documentation` | Idle/Searching/Loaded/Failed owns search/cancel; previous results and online fallback may remain visible after failure. |
 | `app/demo`, `app/workspace_creation` | Idle/Picking/Creating owns native picker or creation worker, retaining the originating workspace and editable form. Workspace creation retains its completed result until the active save retires, so an autosave admitted while the form is open keeps its account and completion owner. The deferred chooser retains draft input locally and hands the owner the draft with an explicit selection or submit action. |
 | `app/settings_panel`, `windowing` | Form/Json/Help is one mode. A queued Settings destination carries the current view, Help or an exact control target and is consumed once by the root window. Secondary windows request navigation without creating a Settings viewport. JSON and form drafts are independently retained user work; an invalid draft never becomes applied preferences. |
@@ -415,6 +415,17 @@ In Citation Import, Back returns from a result or proposal to its previous
 step when no text field is focused. Accept uses the current enabled submit or
 import action. Shift+Enter inserts a newline in the BibTeX editor. Text
 composition owns its keystrokes until the IME commits them.
+
+### Native tool window painting
+
+Tool windows register deferred viewport callbacks. A document supplies a token
+for UI-thread access to its current state. Editing fields, scrolling and hover
+update the child viewport. Actions that edit a document, return its focus or
+open a native picker run in its owner pass. Pending actions carry the document
+key and the viewport generation. A source change or a retired viewport cannot
+apply a stale action. Citation Import and LaTeXdiff retain a picker request
+until the owner can provide its native parent. Worker completion invalidates
+the tool displaying the result.
 
 ### TeX closer prefix input
 

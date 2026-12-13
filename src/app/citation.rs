@@ -101,6 +101,7 @@ pub(super) struct Dialog {
 enum Phase {
     #[default]
     Query,
+    PickerRequested(PickerPurpose),
     Picking {
         purpose: PickerPurpose,
         picker: PendingDialog<()>,
@@ -158,7 +159,7 @@ impl Dialog {
             Phase::Searching(_) | Phase::LookingUp { .. } | Phase::Importing { .. } => {
                 Activity::Running
             }
-            Phase::Picking { .. } => Activity::Pending("Choose a file"),
+            Phase::PickerRequested(_) | Phase::Picking { .. } => Activity::Pending("Choose a file"),
             _ => self
                 .error
                 .as_ref()
@@ -171,6 +172,7 @@ impl Dialog {
             Phase::Searching(_)
                 | Phase::LookingUp { .. }
                 | Phase::Importing { .. }
+                | Phase::PickerRequested(_)
                 | Phase::Picking { .. }
         )
     }
@@ -553,7 +555,7 @@ impl Dialog {
     fn phase(&self) -> &'static str {
         match self.phase {
             Phase::Query => "query",
-            Phase::Picking { .. } => "picking",
+            Phase::PickerRequested(_) | Phase::Picking { .. } => "picking",
             Phase::Searching(_) => "searching",
             Phase::Results(_) => "results",
             Phase::LookingUp { .. } => "looking_up",
@@ -870,6 +872,15 @@ impl EditorApp {
         let Some(dialog) = &mut self.citation else {
             return;
         };
+        let child = scoped_child_viewport_id(context, SALT);
+        let prior_phase = std::mem::discriminant(&dialog.phase);
+        if matches!(dialog.phase, Phase::PickerRequested(_)) {
+            let Phase::PickerRequested(purpose) = std::mem::take(&mut dialog.phase) else {
+                unreachable!()
+            };
+            self.pick_citation_file(context, frame, child, purpose);
+        }
+        let dialog = self.citation.as_mut().unwrap();
         let was_searching = matches!(dialog.phase, Phase::Searching(_));
         let completion = dialog.poll(context);
         if let Some(Completion::Imported(result)) = completion {
@@ -917,29 +928,33 @@ impl EditorApp {
             };
             self.report_action(NoticeKind::Info, message);
         }
+        if prior_phase != std::mem::discriminant(&self.citation.as_ref().unwrap().phase) {
+            context.request_repaint_of(child);
+        }
         let Some(owner) = context.input(|input| input.viewport().inner_rect) else {
             return;
         };
-        let style = context.style_of(context.theme());
-        let shortcuts = self.settings.effective_shortcuts();
-        let child = scoped_child_viewport_id(context, SALT);
-        let admitted = self
-            .pending_widget_paste
-            .is_some_and(|pending| pending.admits(child, context.cumulative_frame_nr()));
-        let mut paste_requested = false;
-        let mut paste_admitted = false;
-        let mut action = None;
-        let dialog = self.citation.as_mut().unwrap();
-        let prior_canonical_key = dialog.key_draft.canonical;
-        let prior_key_pattern = dialog.key_draft.pattern_text.clone();
-        ChildViewHost::show(
+        let owner_id = context.viewport_id();
+        let appearance = context.theme();
+        let style = context.style_of(appearance);
+        let card_style = style.clone();
+        self.show_owned_child(
             context,
-            &self.captures,
             ChildViewSpec::modal(SALT, "Import Citation", owner, "citation-import"),
-            context.theme(),
+            appearance,
             &style,
-            |ui, input| {
+            move |app, ui, input| {
+                let Some(dialog) = &mut app.citation else {
+                    return;
+                };
+                let shortcuts = app.settings.effective_shortcuts();
+                let admitted = app.pending_widget_paste.is_some_and(|pending| {
+                    pending.admits(child, ui.ctx().cumulative_frame_nr_for(owner_id))
+                });
+                let prior_canonical_key = dialog.key_draft.canonical;
+                let prior_key_pattern = dialog.key_draft.pattern_text.clone();
                 handle_window_management_shortcuts(ui.ctx(), ui.ctx().viewport_id(), &shortcuts);
+                let mut action = None;
                 if input.close_requested
                     || [ShortcutAction::CloseTab, ShortcutAction::CloseWindow]
                         .into_iter()
@@ -952,8 +967,6 @@ impl EditorApp {
                     action = Some(Action::Close);
                 }
                 let edits = prepare_child_widget_edit_events(ui.ctx(), &shortcuts, admitted);
-                paste_requested |= edits.paste_requested;
-                paste_admitted |= edits.requested_paste_admitted;
                 let _queued =
                     crate::child_view::begin_queued_edit_events(ui.ctx(), &mut dialog.edit_events);
                 ui.painter()
@@ -962,7 +975,7 @@ impl EditorApp {
                     .order(egui::Order::Foreground)
                     .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
                     .show(ui.ctx(), |ui| {
-                        theme::dialog_card_frame(&style).show(ui, |ui| {
+                        theme::dialog_card_frame(&card_style).show(ui, |ui| {
                             ui.set_width((owner.width() - 48.0).clamp(1.0, 700.0));
                             ui.set_height((owner.height() - 48.0).clamp(1.0, 430.0));
                             if let Some(clicked) = show(ui, dialog, &shortcuts)
@@ -972,32 +985,53 @@ impl EditorApp {
                             }
                         });
                     });
+                let canonical_key = (prior_canonical_key != dialog.key_draft.canonical)
+                    .then_some(dialog.key_draft.canonical);
+                let key_pattern = (prior_key_pattern != dialog.key_draft.pattern_text
+                    && dialog.key_draft.pattern.is_ok())
+                .then(|| dialog.key_draft.pattern_text.clone());
+                if action.is_some()
+                    || canonical_key.is_some()
+                    || key_pattern.is_some()
+                    || edits.paste_requested
+                    || edits.requested_paste_admitted
+                {
+                    app.after_child_paint(ui.ctx(), move |app, context| {
+                        if canonical_key.is_some() || key_pattern.is_some() {
+                            let mut settings = app.settings_snapshot();
+                            if let Some(canonical_key) = canonical_key {
+                                settings.citation_canonical_keys = canonical_key;
+                            }
+                            if let Some(key_pattern) = key_pattern {
+                                settings.citation_key_pattern = key_pattern;
+                            }
+                            app.queue_settings(settings, context);
+                        }
+                        if edits.requested_paste_admitted {
+                            app.pending_widget_paste = None;
+                        }
+                        if edits.paste_requested {
+                            app.request_widget_paste(context, child);
+                        }
+                        if let Some(action) = action {
+                            app.apply_citation_action(action, context);
+                            if app.citation.is_some() {
+                                context.request_repaint_of(child);
+                            }
+                        }
+                    });
+                }
             },
         );
-        let canonical_key = (prior_canonical_key != dialog.key_draft.canonical)
-            .then_some(dialog.key_draft.canonical);
-        let key_pattern = (prior_key_pattern != dialog.key_draft.pattern_text
-            && dialog.key_draft.pattern.is_ok())
-        .then(|| dialog.key_draft.pattern_text.clone());
-        if canonical_key.is_some() || key_pattern.is_some() {
-            let mut settings = self.settings_snapshot();
-            if let Some(canonical_key) = canonical_key {
-                settings.citation_canonical_keys = canonical_key;
-            }
-            if let Some(key_pattern) = key_pattern {
-                settings.citation_key_pattern = key_pattern;
-            }
-            self.queue_settings(settings, context);
-        }
-        if paste_admitted {
-            self.pending_widget_paste = None;
-        }
-        if paste_requested {
-            self.request_widget_paste(context, child);
+    }
+
+    fn apply_citation_action(&mut self, action: Action, context: &egui::Context) {
+        if self.citation.is_none() {
+            return;
         }
         match action {
-            Some(Action::Close) => self.close_citation(context),
-            Some(Action::Submit) => {
+            Action::Close => self.close_citation(context),
+            Action::Submit => {
                 let dirty = self.dirty_bibliographies();
                 let dialog = self.citation.as_mut().unwrap();
                 dialog.submit(context, dirty);
@@ -1005,14 +1039,14 @@ impl EditorApp {
                     self.report_action(NoticeKind::Info, "Searching for papers");
                 }
             }
-            Some(Action::SelectPaper(index)) => {
+            Action::SelectPaper(index) => {
                 let dirty = self.dirty_bibliographies();
                 self.citation
                     .as_mut()
                     .unwrap()
                     .select_paper(index, context, dirty);
             }
-            Some(Action::OpenPaper(index)) => {
+            Action::OpenPaper(index) => {
                 if let Some(url) = self
                     .citation
                     .as_ref()
@@ -1021,7 +1055,7 @@ impl EditorApp {
                     self.open_external_link(&url);
                 }
             }
-            Some(Action::Import) => {
+            Action::Import => {
                 let destination = PathBuf::from(self.citation.as_ref().unwrap().destination.trim());
                 if self.is_overleaf_path(&canonical_or_absolute(&destination)) {
                     self.citation.as_mut().unwrap().error = Some(
@@ -1038,7 +1072,7 @@ impl EditorApp {
                 let dirty = self.dirty_bibliographies();
                 self.citation.as_mut().unwrap().import(context, dirty);
             }
-            Some(Action::Copy) => {
+            Action::Copy => {
                 let dialog = self.citation.as_mut().unwrap();
                 if matches!(dialog.phase, Phase::Review { .. }) {
                     match citation_import::rekey(&dialog.bibtex, &dialog.key) {
@@ -1050,8 +1084,8 @@ impl EditorApp {
                     }
                 }
             }
-            Some(Action::Back) => self.citation.as_mut().unwrap().back(),
-            Some(Action::Open) => {
+            Action::Back => self.citation.as_mut().unwrap().back(),
+            Action::Open => {
                 let path = self
                     .citation
                     .as_ref()
@@ -1063,18 +1097,21 @@ impl EditorApp {
                     self.open_tab_path(path, context);
                 }
             }
-            Some(Action::PickBibliography) => {
-                self.pick_citation_file(context, frame, child, PickerPurpose::Bibliography)
+            Action::PickBibliography => {
+                let dialog = self.citation.as_mut().unwrap();
+                if matches!(dialog.phase, Phase::Query) {
+                    dialog.phase = Phase::PickerRequested(PickerPurpose::Bibliography);
+                }
             }
-            Some(Action::PickCitationFile) => {
+            Action::PickCitationFile => {
                 let papers = match &self.citation.as_ref().unwrap().phase {
                     Phase::Query => None,
                     Phase::Results(papers) => Some(papers.clone()),
                     _ => return,
                 };
-                self.pick_citation_file(context, frame, child, PickerPurpose::CitationFile(papers));
+                self.citation.as_mut().unwrap().phase =
+                    Phase::PickerRequested(PickerPurpose::CitationFile(papers));
             }
-            None => {}
         }
     }
 
@@ -1085,16 +1122,10 @@ impl EditorApp {
         _child: egui::ViewportId,
         purpose: PickerPurpose,
     ) {
-        let phase = &self.citation.as_ref().unwrap().phase;
-        if !matches!(phase, Phase::Query)
-            && !matches!(
-                (phase, &purpose),
-                (Phase::Results(_), PickerPurpose::CitationFile(_))
-            )
-        {
-            return;
-        }
         let Some(mut picker) = self.native_file_dialog(frame) else {
+            if let PickerPurpose::CitationFile(Some(papers)) = purpose {
+                self.citation.as_mut().unwrap().phase = Phase::Results(papers);
+            }
             return;
         };
         #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -1279,6 +1310,7 @@ fn show(ui: &mut egui::Ui, dialog: &mut Dialog, shortcuts: &ShortcutBindings) ->
     let review = provider.is_some();
     let papers = match &dialog.phase {
         Phase::Results(papers)
+        | Phase::PickerRequested(PickerPurpose::CitationFile(Some(papers)))
         | Phase::Picking {
             purpose: PickerPurpose::CitationFile(Some(papers)),
             ..
@@ -1498,7 +1530,7 @@ fn show(ui: &mut egui::Ui, dialog: &mut Dialog, shortcuts: &ShortcutBindings) ->
                         ui.spinner();
                         ui.weak(match dialog.phase {
                             Phase::Searching(_) => "Searching papers…",
-                            Phase::Picking { .. } => "Choosing a file…",
+                            Phase::PickerRequested(_) | Phase::Picking { .. } => "Choosing a file…",
                             Phase::Importing { .. } => "Saving…",
                             _ => "Looking up…",
                         });

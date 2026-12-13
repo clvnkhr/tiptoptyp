@@ -173,43 +173,46 @@ impl EditorApp {
         let Some(dialog) = &mut self.tex_documentation else {
             return;
         };
+        let was_busy = dialog.busy();
         dialog.poll();
+        let child = scoped_child_viewport_id(context, SALT);
+        if was_busy && !dialog.busy() {
+            context.request_repaint_of(child);
+        }
         let Some(owner) = context.input(|input| input.viewport().inner_rect) else {
             return;
         };
+        let owner_id = context.viewport_id();
         let appearance = context.theme();
         let style = context.style_of(appearance);
-        let shortcuts = self.settings.effective_shortcuts();
-        let child = scoped_child_viewport_id(context, SALT);
-        let admitted = self
-            .pending_widget_paste
-            .is_some_and(|pending| pending.admits(child, context.cumulative_frame_nr()));
-        let mut paste_requested = false;
-        let mut paste_admitted = false;
-        let mut action = None;
-        ChildViewHost::show(
+        let card_style = style.clone();
+        self.show_owned_child(
             context,
-            &self.captures,
             ChildViewSpec::modal(SALT, "TeX Documentation", owner, "tex-documentation"),
             appearance,
             &style,
-            |ui, input| {
+            move |app, ui, input| {
+                let Some(dialog) = &mut app.tex_documentation else {
+                    return;
+                };
+                let shortcuts = app.settings.effective_shortcuts();
+                let admitted = app.pending_widget_paste.is_some_and(|pending| {
+                    pending.admits(child, ui.ctx().cumulative_frame_nr_for(owner_id))
+                });
                 handle_window_management_shortcuts(ui.ctx(), ui.ctx().viewport_id(), &shortcuts);
-                if close_requested(ui.ctx(), input, &shortcuts) {
-                    action = Some(Action::Close);
-                }
+                let mut action =
+                    close_requested(ui.ctx(), input, &shortcuts).then_some(Action::Close);
                 let edits = prepare_child_widget_edit_events(ui.ctx(), &shortcuts, admitted);
-                paste_requested |= edits.paste_requested;
-                paste_admitted |= edits.requested_paste_admitted;
                 let _queued =
                     crate::child_view::begin_queued_edit_events(ui.ctx(), &mut dialog.edit_events);
+                let was_busy = dialog.busy();
                 ui.painter()
                     .rect_filled(ui.max_rect(), 0.0, Color32::from_black_alpha(64));
                 egui::Area::new(viewport_scoped_id(ui.ctx(), "tex-documentation-card"))
                     .order(egui::Order::Foreground)
                     .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
                     .show(ui.ctx(), |ui| {
-                        theme::dialog_card_frame(&style).show(ui, |ui| {
+                        theme::dialog_card_frame(&card_style).show(ui, |ui| {
                             ui.set_width((owner.width() - 48.0).clamp(1.0, 620.0));
                             ui.set_height((owner.height() - 48.0).clamp(1.0, 390.0));
                             if let Some(clicked) = show(ui, dialog)
@@ -219,29 +222,47 @@ impl EditorApp {
                             }
                         });
                     });
+                if was_busy && !dialog.busy() {
+                    ui.ctx().request_repaint_of(owner_id);
+                }
+                if action.is_some() || edits.paste_requested || edits.requested_paste_admitted {
+                    app.after_child_paint(ui.ctx(), move |app, context| {
+                        if edits.requested_paste_admitted {
+                            app.pending_widget_paste = None;
+                        }
+                        if edits.paste_requested {
+                            app.request_widget_paste(context, child);
+                        }
+                        if let Some(action) = action {
+                            app.apply_tex_documentation_action(action, context);
+                        }
+                    });
+                }
             },
         );
-        if paste_admitted {
-            self.pending_widget_paste = None;
-        }
-        if paste_requested {
-            self.request_widget_paste(context, child);
-        }
+    }
+
+    fn apply_tex_documentation_action(&mut self, action: Action, context: &egui::Context) {
+        let Some(dialog) = &mut self.tex_documentation else {
+            return;
+        };
         match action {
-            Some(Action::Close) => self.close_tex_documentation(context),
-            Some(Action::Search) => self.tex_documentation.as_mut().unwrap().start(context),
-            Some(Action::Cancel) => self.tex_documentation.as_mut().unwrap().invalidate(),
-            Some(Action::Online) => {
-                let query = &self.tex_documentation.as_ref().unwrap().query;
-                if let Ok(url) = documentation::online_url(query) {
+            Action::Close => self.close_tex_documentation(context),
+            Action::Search => {
+                dialog.start(context);
+                context.request_repaint_of(scoped_child_viewport_id(context, SALT));
+            }
+            Action::Cancel => {
+                dialog.invalidate();
+                context.request_repaint_of(scoped_child_viewport_id(context, SALT));
+            }
+            Action::Online => {
+                if let Ok(url) = documentation::online_url(&dialog.query) {
                     self.follow_preview_link(&url);
                 }
             }
-            Some(Action::Open(index)) => {
-                let path = self
-                    .tex_documentation
-                    .as_ref()
-                    .unwrap()
+            Action::Open(index) => {
+                let path = dialog
                     .results()
                     .and_then(|results| results.manuals.get(index))
                     .map(|manual| manual.path.clone());
@@ -251,7 +272,6 @@ impl EditorApp {
                     self.open_tab_path(path, context);
                 }
             }
-            None => {}
         }
     }
     #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]

@@ -20,7 +20,7 @@ thread_local! {
 }
 static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
 
-pub(super) struct DocumentHost {
+pub(crate) struct DocumentHost {
     editor: Rc<RefCell<DocumentState>>,
     token: DocumentToken,
 }
@@ -36,13 +36,18 @@ struct DocumentState {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct DocumentToken {
+pub(crate) struct DocumentToken {
     id: u64,
     thread: ThreadId,
 }
 
 impl DocumentHost {
-    pub(super) fn new(editor: EditorApp) -> Self {
+    pub(crate) fn new(mut editor: EditorApp) -> Self {
+        let token = DocumentToken {
+            id: NEXT_TOKEN.fetch_add(1, Ordering::Relaxed),
+            thread: thread::current().id(),
+        };
+        editor.bind_document_host(token);
         let editor = Rc::new(RefCell::new(DocumentState {
             editor,
             frame_monitor: crate::frame_monitor::FrameMonitor::new(),
@@ -52,10 +57,6 @@ impl DocumentHost {
             #[cfg(test)]
             paints: 0,
         }));
-        let token = DocumentToken {
-            id: NEXT_TOKEN.fetch_add(1, Ordering::Relaxed),
-            thread: thread::current().id(),
-        };
         DOCUMENTS.with_borrow_mut(|documents| {
             documents.insert(token.id, Rc::downgrade(&editor));
         });
@@ -66,7 +67,7 @@ impl DocumentHost {
         Ref::map(self.editor.borrow(), |state| &state.editor)
     }
 
-    pub(super) fn borrow_mut(&self) -> RefMut<'_, EditorApp> {
+    pub(crate) fn borrow_mut(&self) -> RefMut<'_, EditorApp> {
         RefMut::map(self.editor.borrow_mut(), |state| &mut state.editor)
     }
 
@@ -145,6 +146,14 @@ impl DocumentToken {
         let editor =
             DOCUMENTS.with_borrow(|documents| documents.get(&self.id).and_then(Weak::upgrade))?;
         Some(f(&mut editor.borrow_mut()))
+    }
+
+    pub(crate) fn with_editor(self, action: impl FnOnce(&mut EditorApp)) {
+        self.with_state(|state| {
+            if !state.closed {
+                action(&mut state.editor);
+            }
+        });
     }
 
     pub(super) fn paint(self, ui: &mut egui::Ui) {

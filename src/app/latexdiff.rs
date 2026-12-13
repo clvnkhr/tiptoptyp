@@ -7,12 +7,16 @@ pub(super) const SALT: &str = "tiptoptyp-latexdiff";
 const ERROR_HEIGHT: f32 = 56.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Action {
-    Older,
-    Newer,
-    Output,
+    Pick(PathField),
     Generate,
     CancelGeneration,
     Close,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PathField {
+    Older,
+    Newer,
+    Output,
 }
 pub(super) struct Dialog {
     older: String,
@@ -34,7 +38,8 @@ pub(super) struct Dialog {
 enum Operation {
     #[default]
     Idle,
-    Picking(PendingDialog<Action>),
+    PickerRequested(PathField),
+    Picking(PendingDialog<PathField>),
     Generating(Generation),
     Cancelling(Generation),
 }
@@ -59,7 +64,7 @@ impl Operation {
     fn name(&self) -> &'static str {
         match self {
             Self::Idle => "idle",
-            Self::Picking(_) => "picking",
+            Self::PickerRequested(_) | Self::Picking(_) => "picking",
             Self::Generating(_) => "generating",
             Self::Cancelling(_) => "cancelling",
         }
@@ -91,7 +96,9 @@ impl Dialog {
         use crate::activity::Activity;
         match &self.operation {
             Operation::Generating(_) | Operation::Cancelling(_) => Activity::Running,
-            Operation::Picking(_) => Activity::Pending("Choose a file"),
+            Operation::PickerRequested(_) | Operation::Picking(_) => {
+                Activity::Pending("Choose a file")
+            }
             Operation::Idle => self
                 .error
                 .as_ref()
@@ -175,23 +182,22 @@ impl Dialog {
                         Operation::Picking(picker.expect("pending picker is retained"));
                 }
                 DialogPoll::Ready {
-                    request: action,
+                    request: field,
                     selection: Some(file),
                 } => {
                     let value = file.path().to_string_lossy().into_owned();
-                    match action {
-                        Action::Older => self.older = value,
-                        Action::Newer => {
+                    match field {
+                        PathField::Older => self.older = value,
+                        PathField::Newer => {
                             self.newer = value;
                             if !self.destination_edited {
                                 self.destination = suggested_destination(&self.newer);
                             }
                         }
-                        Action::Output => {
+                        PathField::Output => {
                             self.destination = value;
                             self.destination_edited = true;
                         }
-                        _ => unreachable!(),
                     }
                     self.invalidate();
                 }
@@ -305,6 +311,13 @@ impl EditorApp {
         let Some(dialog) = &mut self.latexdiff else {
             return;
         };
+        let child = scoped_child_viewport_id(context, SALT);
+        let prior_operation = std::mem::discriminant(&dialog.operation);
+        if let Operation::PickerRequested(field) = dialog.operation {
+            dialog.operation = Operation::Idle;
+            self.pick_latexdiff_file(context, frame, field);
+        }
+        let dialog = self.latexdiff.as_mut().unwrap();
         if let Some(completed) = dialog.poll(context) {
             if !completed.output.warnings.trim().is_empty() {
                 self.push_status_log(
@@ -315,33 +328,33 @@ impl EditorApp {
             self.open_created_latexdiff(completed.path, context);
             return;
         }
+        if prior_operation != std::mem::discriminant(&dialog.operation) {
+            context.request_repaint_of(child);
+        }
         let Some(owner) = context.input(|input| input.viewport().inner_rect) else {
             return;
         };
+        let owner_id = context.viewport_id();
         let appearance = context.theme();
         let style = context.style_of(appearance);
-        let shortcuts = self.settings.effective_shortcuts();
-        let child = scoped_child_viewport_id(context, SALT);
-        let admitted = self
-            .pending_widget_paste
-            .is_some_and(|pending| pending.admits(child, context.cumulative_frame_nr()));
-        let mut paste_requested = false;
-        let mut paste_admitted = false;
-        let mut action = None;
-        ChildViewHost::show(
+        let card_style = style.clone();
+        self.show_owned_child(
             context,
-            &self.captures,
             ChildViewSpec::modal(SALT, "Create LaTeX Diff", owner, "latexdiff"),
             appearance,
             &style,
-            |ui, input| {
+            move |app, ui, input| {
+                let Some(dialog) = &mut app.latexdiff else {
+                    return;
+                };
+                let shortcuts = app.settings.effective_shortcuts();
+                let admitted = app.pending_widget_paste.is_some_and(|pending| {
+                    pending.admits(child, ui.ctx().cumulative_frame_nr_for(owner_id))
+                });
                 handle_window_management_shortcuts(ui.ctx(), ui.ctx().viewport_id(), &shortcuts);
-                if close_requested(ui.ctx(), input, &shortcuts) {
-                    action = Some(Action::Close);
-                }
+                let mut action =
+                    close_requested(ui.ctx(), input, &shortcuts).then_some(Action::Close);
                 let edits = prepare_child_widget_edit_events(ui.ctx(), &shortcuts, admitted);
-                paste_requested |= edits.paste_requested;
-                paste_admitted |= edits.requested_paste_admitted;
                 let _queued =
                     crate::child_view::begin_queued_edit_events(ui.ctx(), &mut dialog.edit_events);
                 ui.painter()
@@ -350,44 +363,69 @@ impl EditorApp {
                     .order(egui::Order::Foreground)
                     .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
                     .show(ui.ctx(), |ui| {
-                        theme::dialog_card_frame(&style).show(ui, |ui| {
+                        theme::dialog_card_frame(&card_style).show(ui, |ui| {
                             ui.set_width(card_width(owner.width()));
                             ui.set_height(card_height(owner.height()));
-                            if let Some(clicked) = show(ui, dialog) {
+                            if let Some(clicked) = show(ui, dialog)
+                                && action != Some(Action::Close)
+                            {
                                 action = Some(clicked);
                             }
                         });
                     });
+                let url = ui.ctx().data_mut(|data| {
+                    data.remove_temp::<String>(egui::Id::new((
+                        "settings-documentation",
+                        ui.ctx().viewport_id(),
+                    )))
+                });
+                if action.is_some()
+                    || url.is_some()
+                    || edits.paste_requested
+                    || edits.requested_paste_admitted
+                {
+                    app.after_child_paint(ui.ctx(), move |app, context| {
+                        if let Some(url) = url {
+                            app.follow_preview_link(&url);
+                        }
+                        if edits.requested_paste_admitted {
+                            app.pending_widget_paste = None;
+                        }
+                        if edits.paste_requested {
+                            app.request_widget_paste(context, child);
+                        }
+                        if let Some(action) = action {
+                            app.apply_latexdiff_action(action, context);
+                        }
+                    });
+                }
             },
         );
-        for viewport in [child, context.viewport_id()] {
-            if let Some(url) = context.data_mut(|data| {
-                data.remove_temp::<String>(egui::Id::new(("settings-documentation", viewport)))
-            }) {
-                self.follow_preview_link(&url);
-            }
-        }
-        if paste_admitted {
-            self.pending_widget_paste = None;
-        }
-        if paste_requested {
-            self.request_widget_paste(context, child);
-        }
+    }
+
+    fn apply_latexdiff_action(&mut self, action: Action, context: &egui::Context) {
+        let Some(dialog) = &mut self.latexdiff else {
+            return;
+        };
         match action {
-            Some(Action::Close) => self.close_latexdiff(context),
-            Some(Action::Generate) => self.latexdiff.as_mut().unwrap().start(context),
-            Some(Action::CancelGeneration) => self.latexdiff.as_mut().unwrap().cancel_generation(),
-            Some(action @ (Action::Older | Action::Newer | Action::Output)) => {
-                self.pick_latexdiff_file(context, frame, action)
+            Action::Close => {
+                self.close_latexdiff(context);
+                return;
             }
-            None => {}
+            Action::Generate => dialog.start(context),
+            Action::CancelGeneration => dialog.cancel_generation(),
+            Action::Pick(field) if !dialog.busy() => {
+                dialog.operation = Operation::PickerRequested(field);
+            }
+            Action::Pick(_) => return,
         }
+        context.request_repaint_of(scoped_child_viewport_id(context, SALT));
     }
     fn pick_latexdiff_file(
         &mut self,
         _context: &egui::Context,
         frame: Option<&eframe::Frame>,
-        action: Action,
+        field: PathField,
     ) {
         let Some(mut picker) = self.native_file_dialog(frame) else {
             return;
@@ -399,11 +437,8 @@ impl EditorApp {
             picker = picker.set_parent(&parent);
         }
         let dialog = self.latexdiff.as_mut().unwrap();
-        if dialog.busy() {
-            return;
-        }
         // The picker itself resolves the initial folder; no stat calls in the frame path.
-        let source = if action == Action::Output {
+        let source = if field == PathField::Output {
             &dialog.destination
         } else {
             &dialog.newer
@@ -412,21 +447,21 @@ impl EditorApp {
             picker = picker.set_directory(parent);
         }
         picker = picker.add_filter("LaTeX source", crate::document::TEX_SOURCE_EXTENSIONS);
-        dialog.operation = Operation::Picking(if action == Action::Output {
+        dialog.operation = Operation::Picking(if field == PathField::Output {
             if let Some(name) = Path::new(&dialog.destination).file_name() {
                 picker = picker.set_file_name(name.to_string_lossy());
             }
             PendingDialog::new(
-                action,
+                field,
                 picker
                     .set_title("Choose a new diff output file")
                     .save_file(),
             )
         } else {
             PendingDialog::new(
-                action,
+                field,
                 picker
-                    .set_title(if action == Action::Older {
+                    .set_title(if field == PathField::Older {
                         "Choose older TeX file"
                     } else {
                         "Choose newer TeX file"
@@ -513,7 +548,7 @@ fn show(ui: &mut egui::Ui, dialog: &mut Dialog) -> Option<Action> {
                         );
                         changed |= edited;
                         if choose {
-                            action = Some(Action::Older);
+                            action = Some(Action::Pick(PathField::Older));
                         }
                         let (edited, choose) =
                             path_field(ui, "Newer file", &mut dialog.newer, "newer", false);
@@ -522,7 +557,7 @@ fn show(ui: &mut egui::Ui, dialog: &mut Dialog) -> Option<Action> {
                             dialog.destination = suggested_destination(&dialog.newer);
                         }
                         if choose {
-                            action = Some(Action::Newer);
+                            action = Some(Action::Pick(PathField::Newer));
                         }
                         if dialog
                             .current
@@ -543,7 +578,7 @@ fn show(ui: &mut egui::Ui, dialog: &mut Dialog) -> Option<Action> {
                             dialog.destination_edited = true;
                         }
                         if choose {
-                            action = Some(Action::Output);
+                            action = Some(Action::Pick(PathField::Output));
                         }
                         ui.add_space(4.0);
                         changed |= preferences(ui, &mut dialog.settings);
@@ -796,7 +831,7 @@ mod tests {
             Activity::Failed("The older file is unavailable".into())
         );
         dialog.operation = Operation::Picking(PendingDialog::new(
-            Action::Older,
+            PathField::Older,
             std::future::poll_fn(|_| panic!("Activity must not poll file dialogs")),
         ));
         assert_eq!(dialog.activity(), Activity::Pending("Choose a file"));
@@ -1050,8 +1085,10 @@ mod tests {
     fn cancelling_a_file_picker_returns_to_the_existing_editable_form() {
         let context = egui::Context::default();
         let mut dialog = fixture();
-        dialog.operation =
-            Operation::Picking(PendingDialog::new(Action::Older, std::future::ready(None)));
+        dialog.operation = Operation::Picking(PendingDialog::new(
+            PathField::Older,
+            std::future::ready(None),
+        ));
         assert!(dialog.busy());
         assert!(dialog.poll(&context).is_none());
         assert!(!dialog.busy());

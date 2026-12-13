@@ -5,11 +5,14 @@ use crate::{
     save_io::DiskSnapshot,
     worker::{ExclusiveJob, OperationSummary},
 };
+use std::sync::atomic::{AtomicU64, Ordering};
 use tiptoptyp_core::workflow::SaveContinuationToken;
 
 const SALT: &str = "tiptoptyp-modal-overlay";
+static NEXT_DIALOG_ID: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) struct Dialog {
+    id: u64,
     path: PathBuf,
     key: DocumentKey,
     expected: Option<u64>,
@@ -227,6 +230,7 @@ impl EditorApp {
         }
         self.document_workflow
             .set_modal(AppModal::SaveConflict(Box::new(Dialog {
+                id: NEXT_DIALOG_ID.fetch_add(1, Ordering::Relaxed),
                 path,
                 key,
                 expected,
@@ -244,16 +248,34 @@ impl EditorApp {
         let Some(AppModal::SaveConflict(dialog)) = self.document_workflow.modal_mut() else {
             return;
         };
-        let mut action = dialog.poll();
+        let phase = std::mem::discriminant(&dialog.phase);
+        let automatic = dialog.poll();
+        let child = scoped_child_viewport_id(context, SALT);
+        if automatic.is_some() || std::mem::discriminant(&dialog.phase) != phase {
+            context.request_repaint_of(child);
+        }
+        if let Some(action) = automatic {
+            self.resolve_save_conflict(action, context);
+        }
+        let Some(AppModal::SaveConflict(dialog)) = self.document_workflow.modal() else {
+            return;
+        };
+        let id = dialog.id;
         let style = context.style_of(context.theme());
-        let shortcuts = self.settings.effective_shortcuts();
-        ChildViewHost::show(
+        self.show_owned_child(
             context,
-            &self.captures,
             ChildViewSpec::modal(SALT, "File changed on disk", bounds, "modal"),
             context.theme(),
             &style,
-            |ui, input| {
+            move |app, ui, input| {
+                let Some(AppModal::SaveConflict(dialog)) = app.document_workflow.modal_mut() else {
+                    return;
+                };
+                if dialog.id != id {
+                    return;
+                }
+                let shortcuts = app.settings.effective_shortcuts();
+                let mut action = None;
                 let accept = matches!(&dialog.phase, Phase::Comparing(comparison)
                     if matches!(comparison.view, View::Edit { .. }) && comparison.can_save_merge())
                     && !crate::shortcuts::focused_widget_owns_dialog_return(ui.ctx(), &shortcuts);
@@ -273,20 +295,31 @@ impl EditorApp {
                     .order(egui::Order::Foreground)
                     .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
                     .show(ui.ctx(), |ui| {
-                        theme::dialog_card_frame(&style).show(ui, |ui| {
+                        theme::dialog_card_frame(ui.style()).show(ui, |ui| {
                             ui.set_width((bounds.width() - 48.0).clamp(1.0, 960.0));
                             if let Some(clicked) =
-                                show_review(ui, dialog, &self.settings, bounds.height())
+                                show_review(ui, dialog, &app.settings, bounds.height())
                             {
                                 action.get_or_insert(clicked);
                             }
                         });
                     });
+                if let Some(action) = action {
+                    let phase = std::mem::discriminant(&dialog.phase);
+                    app.after_child_paint(ui.ctx(), move |app, context| {
+                        if matches!(app.document_workflow.modal(), Some(AppModal::SaveConflict(dialog))
+                            if dialog.id == id && (matches!(action, Action::Cancel)
+                                || std::mem::discriminant(&dialog.phase) == phase))
+                        {
+                            app.resolve_save_conflict(action, context);
+                            if matches!(app.document_workflow.modal(), Some(AppModal::SaveConflict(_))) {
+                                context.request_repaint_of(child);
+                            }
+                        }
+                    });
+                }
             },
         );
-        if let Some(action) = action {
-            self.resolve_save_conflict(action, context);
-        }
     }
 
     fn resolve_save_conflict(&mut self, action: Action, context: &egui::Context) {

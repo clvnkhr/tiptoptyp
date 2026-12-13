@@ -78,6 +78,7 @@ impl EditorApp {
                         .map(|artifact| artifact.pdf.clone());
                     self.pdfium_preview
                         .reveal_position_for_pdf(page, x, y, !reply.automatic, pdf);
+                    self.wake_detached_preview(context, preview_controls::Target::Source);
                     if !reply.automatic {
                         self.report_action(
                             NoticeKind::Success,

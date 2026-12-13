@@ -14,7 +14,11 @@ use std::{
 
 mod document_host;
 pub(crate) mod session_restore;
+#[cfg(not(test))]
 use document_host::DocumentHost;
+#[cfg(test)]
+pub(crate) use document_host::DocumentHost;
+pub(crate) use document_host::DocumentToken;
 use session_restore::{QuitSnapshot, WindowLayout};
 
 use eframe::egui;

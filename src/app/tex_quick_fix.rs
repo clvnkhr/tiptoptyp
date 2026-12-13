@@ -207,17 +207,19 @@ impl Model {
         }
     }
 
-    pub(super) fn poll(&mut self) {
-        if let Availability::Checking(scan) = &mut self.availability {
-            self.availability = match scan.job.poll() {
-                LatestJobPoll::Ready(findings) => Availability::Ready(findings),
-                LatestJobPoll::Failed(warning) => Availability::Ready(Findings {
-                    warning: Some(warning),
-                    ..Findings::default()
-                }),
-                LatestJobPoll::Idle | LatestJobPoll::Pending => return,
-            };
-        }
+    pub(super) fn poll(&mut self) -> bool {
+        let Availability::Checking(scan) = &mut self.availability else {
+            return false;
+        };
+        self.availability = match scan.job.poll() {
+            LatestJobPoll::Ready(findings) => Availability::Ready(findings),
+            LatestJobPoll::Failed(warning) => Availability::Ready(Findings {
+                warning: Some(warning),
+                ..Findings::default()
+            }),
+            LatestJobPoll::Idle | LatestJobPoll::Pending => return false,
+        };
+        true
     }
 
     #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
@@ -686,7 +688,9 @@ impl EditorApp {
         let Some(AppPopup::TexQuickFix { model, .. }) = &mut self.app_popup else {
             unreachable!("the admitted panel still owns its popup");
         };
-        model.poll();
+        if model.poll() {
+            context.request_repaint_of(scoped_child_viewport_id(context, OVERLAY));
+        }
         let choice = context.input_mut(|input| {
             let choice = model.keyboard_choice(&input.events, shortcuts);
             input.events.retain(|event| {

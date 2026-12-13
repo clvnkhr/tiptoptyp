@@ -659,12 +659,11 @@ impl PdfiumView {
         }
         // Adopt equal-byte Arcs so repeated frames take the pointer fast path.
         self.bytes = Some(bytes);
-        if self.worker.is_none() {
-            self.worker = Some(Worker::start(crate::worker::RepaintTarget::current(
-                ui.ctx(),
-            )));
-        }
-        let (reply, search) = self.worker.as_ref().unwrap().poll();
+        let worker = self
+            .worker
+            .get_or_insert_with(|| Worker::start(crate::worker::RepaintTarget::current(ui.ctx())));
+        worker.retarget(ui.ctx().viewport_id());
+        let (reply, search) = worker.poll();
         if let Some(reply) = reply {
             self.rendering.receive(reply);
         }
@@ -1524,8 +1523,9 @@ impl EditorApp {
             )
             .inner
             && crate::pdfium::safe_url(&link)
+            && self.web_link_sender.send(link).is_ok()
         {
-            let _ = self.web_link_sender.send(link);
+            self.browser_repaint.request_repaint();
         }
         if view.has_focus(ui.ctx()) {
             self.explorer.set_focused_section(None);

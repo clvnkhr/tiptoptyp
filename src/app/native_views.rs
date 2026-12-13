@@ -257,11 +257,8 @@ impl EditorApp {
         let active_theme = context.theme();
         let style = context.style_of(active_theme);
         let captures = self.captures.clone();
-        let catalog = self.package_catalog.as_ref();
         let loading = self.package_catalog_job.is_running() || self.package_uninstall.is_running();
-        let mut close_requested = false;
-        let mut refresh_requested = false;
-        let mut browser_action = PackageBrowserAction::default();
+        ChildViewHost::update_input(context, "tiptoptyp-packages", loading);
         let spec = ChildViewSpec::persistent(
             "tiptoptyp-packages",
             "Typst Packages",
@@ -269,14 +266,19 @@ impl EditorApp {
             [520.0, 360.0],
             "packages",
         );
-        ChildViewHost::show(
+        self.show_owned_child(
             context,
-            &captures,
             spec,
             active_theme,
             &style,
-            |ui, input| {
-                close_requested |= input.close_requested;
+            move |app, ui, input| {
+                let catalog = app.package_catalog.as_ref();
+                #[cfg(target_os = "macos")]
+                let close_requested = input.close_requested;
+                #[cfg(not(target_os = "macos"))]
+                let mut close_requested = input.close_requested;
+                let mut refresh_requested = false;
+                let mut browser_action = PackageBrowserAction::default();
                 if ui.ctx().input(|input| input.viewport().fullscreen) == Some(true) {
                     ui.ctx()
                         .send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
@@ -309,34 +311,36 @@ impl EditorApp {
                     .show(ui, |ui| {
                         show_package_browser_ui(
                             ui,
-                            &mut self.package_query,
-                            &mut self.package_filter,
+                            &mut app.package_query,
+                            &mut app.package_filter,
                             catalog,
                             loading,
                             &mut browser_action,
                         );
                     });
-            },
-        );
-        if close_requested {
-            self.packages_visible = false;
+                if close_requested || refresh_requested || browser_action.copied.is_some()
+                    || browser_action.open_link.is_some() || browser_action.uninstall.is_some()
+                {
+                    app.after_child_paint(ui.ctx(), move |app, context| {
+                        if close_requested {
+            app.packages_visible = false;
             crate::window_host::return_focus(context);
         }
         if refresh_requested {
-            self.request_package_catalog(context);
+            app.request_package_catalog(context);
         }
         if let Some(import) = browser_action.copied {
             context.copy_text(import);
-            self.notice = Some(Notice {
+            app.notice = Some(Notice {
                 message: "Copied package import".to_owned(),
                 kind: NoticeKind::Success,
             });
         }
         if let Some(target) = browser_action.open_link {
-            self.follow_preview_link(&target);
+            app.follow_preview_link(&target);
         }
         if let Some(installation) = browser_action.uninstall {
-            self.document_workflow.set_modal(AppModal::UninstallPackage {
+            app.document_workflow.set_modal(AppModal::UninstallPackage {
                 message: format!(
                     "Permanently uninstall this package version?\n{}\nLocal changes in this directory will be removed.",
                     installation.package_path.display()
@@ -344,6 +348,10 @@ impl EditorApp {
                 installation,
             });
         }
+                    });
+                }
+            },
+        );
     }
 
     pub(super) fn show_table_editor_window(&mut self, context: &egui::Context) {
@@ -358,16 +366,20 @@ impl EditorApp {
         let allow_requested_paste = self
             .pending_widget_paste
             .is_some_and(|pending| pending.admits(child, context.cumulative_frame_nr()));
-        let mut paste_requested = false;
-        let mut requested_paste_admitted = false;
-        let Some(dialog) = &mut self.table_editor else {
-            return;
-        };
-        let mut requested_action = None;
+        ChildViewHost::update_input(
+            context,
+            "tiptoptyp-table-editor",
+            (
+                allow_requested_paste,
+                self.settings.shortcut_overrides.clone(),
+            ),
+        );
         let captures = self.captures.clone();
         let size = table_window_size(self.snapshot_scene);
-        let math = dialog.is_math();
-        let previous_error = dialog.action_error().map(str::to_owned);
+        let math = self
+            .table_editor
+            .as_ref()
+            .is_some_and(TableEditorDialog::is_math);
         let spec = ChildViewSpec::persistent(
             "tiptoptyp-table-editor",
             if math {
@@ -379,17 +391,20 @@ impl EditorApp {
             [620.0, 420.0],
             "table-editor",
         );
-        ChildViewHost::show(context, &captures, spec, theme, &style, |ui, input| {
+        self.show_owned_child(context, spec, theme, &style, move |app, ui, input| {
+            let Some(dialog) = &mut app.table_editor else {
+                return;
+            };
+            let mut requested_action = None;
+            let previous_error = dialog.action_error().map(str::to_owned);
             let physical = table_workbench::prepare_child_keyboard(
                 ui,
                 dialog,
                 &shortcuts,
                 allow_requested_paste,
             );
-            paste_requested |= physical.paste_requested;
-            requested_paste_admitted |= physical.requested_paste_admitted;
             let _queued =
-                crate::child_view::begin_queued_edit_events(ui.ctx(), &mut self.table_edit_events);
+                crate::child_view::begin_queued_edit_events(ui.ctx(), &mut app.table_edit_events);
             if input.close_requested || input.cancel_pressed {
                 requested_action = Some(TableEditorUiAction::Cancel);
             }
@@ -419,41 +434,65 @@ impl EditorApp {
                     let width = ui.available_width();
                     let height = ui.available_height();
                     if let Some(action) =
-                        table_workbench::show(ui, dialog, width, height, &self.settings)
+                        table_workbench::show(ui, dialog, width, height, &app.settings)
                     {
                         requested_action = Some(action);
                     }
                 });
+            let error = dialog
+                .action_error()
+                .filter(|error| Some(*error) != previous_error.as_deref())
+                .map(str::to_owned);
+            if requested_action.is_some()
+                || error.is_some()
+                || physical.paste_requested
+                || physical.requested_paste_admitted
+            {
+                app.after_child_paint(ui.ctx(), move |app, context| {
+                    if let Some(error) = error {
+                        app.report_table_workbench_error(math, &error);
+                    }
+                    if physical.requested_paste_admitted {
+                        app.pending_widget_paste = None;
+                    }
+                    if physical.paste_requested && requested_action.is_none() {
+                        app.request_widget_paste(context, child);
+                    }
+                    if let Some(action) = requested_action {
+                        app.finish_table_editor_action(context, action, child, math);
+                    }
+                });
+            }
         });
+    }
 
-        if let Some(error) = dialog
-            .action_error()
-            .filter(|error| Some(*error) != previous_error.as_deref())
-        {
-            let error = error.to_owned();
-            self.report_table_workbench_error(math, &error);
+    fn finish_table_editor_action(
+        &mut self,
+        context: &egui::Context,
+        action: TableEditorUiAction,
+        child: egui::ViewportId,
+        math: bool,
+    ) {
+        if self.table_editor.is_none() {
+            return;
         }
-        if requested_paste_admitted {
-            self.pending_widget_paste = None;
-        }
-        if paste_requested && requested_action.is_none() {
-            self.request_widget_paste(context, child);
-        }
-        match requested_action {
-            Some(TableEditorUiAction::Cancel) => {
+        match action {
+            TableEditorUiAction::Cancel => {
                 self.cancel_table_editor(context);
                 self.report_action(NoticeKind::Info, "Canceled table changes");
             }
-            Some(TableEditorUiAction::Apply) => {
+            TableEditorUiAction::Apply => {
                 if self.overleaf_source_locked() {
                     let error = "Wait for Overleaf to finish syncing before applying changes.";
                     self.report_table_workbench_error(math, error);
                     self.table_editor.as_mut().unwrap().set_error(error.into());
+                    context.request_repaint_of(child);
                     return;
                 }
                 if let Err(error) = self.validate_table_sample_locks() {
                     self.report_table_workbench_error(math, &error);
                     self.table_editor.as_mut().unwrap().set_error(error);
+                    context.request_repaint_of(child);
                     return;
                 }
                 let mut dialog = self.table_editor.take().expect("table editor exists");
@@ -489,10 +528,10 @@ impl EditorApp {
                         self.report_table_workbench_error(math, &error);
                         dialog.set_error(error);
                         self.table_editor = Some(dialog);
+                        context.request_repaint_of(child);
                     }
                 }
             }
-            None => {}
         }
     }
 
@@ -515,24 +554,31 @@ impl EditorApp {
         let admitted = self
             .pending_widget_paste
             .is_some_and(|pending| pending.admits(child, context.cumulative_frame_nr()));
-        let mut paste_requested = false;
-        let mut paste_admitted = false;
-        let Some(dialog) = &mut self.rename_dialog else {
+        let Some(dialog) = &self.rename_dialog else {
             return;
         };
-        let mut submit = false;
-        let mut cancel = false;
-        let mut overlay_focus = self.rename_overlay_focus;
-        let mut suspend_overlay = false;
-        let captures = self.captures.clone();
+        ChildViewHost::update_input(
+            context,
+            "tiptoptyp-rename-overlay",
+            (
+                admitted,
+                self.settings.shortcut_overrides.clone(),
+                dialog.error.clone(),
+            ),
+        );
         let title = if dialog.create { "New file" } else { "Rename" };
         let primary = if dialog.create { "Create" } else { "Rename" };
         let spec = ChildViewSpec::modal("tiptoptyp-rename-overlay", title, window_rect, "rename");
-        ChildViewHost::show(context, &captures, spec, theme, &style, |ui, input| {
+        let card_style = style.clone();
+        self.show_owned_child(context, spec, theme, &style, move |app, ui, input| {
+            let Some(dialog) = &mut app.rename_dialog else {
+                return;
+            };
+            let mut submit = false;
+            let mut cancel = false;
+            let mut overlay_focus = app.rename_overlay_focus;
             handle_window_management_shortcuts(ui.ctx(), ui.ctx().viewport_id(), &shortcuts);
             let edits = prepare_child_widget_edit_events(ui.ctx(), &shortcuts, admitted);
-            paste_requested |= edits.paste_requested;
-            paste_admitted |= edits.requested_paste_admitted;
             let _queued =
                 crate::child_view::begin_queued_edit_events(ui.ctx(), &mut dialog.edit_events);
             cancel |= [ShortcutAction::CloseWindow, ShortcutAction::CloseTab]
@@ -544,9 +590,10 @@ impl EditorApp {
                 });
             cancel |= {
                 overlay_focus.observe(input.focused);
-                suspend_overlay |= overlay_focus.suspended();
                 input.close_requested || input.cancel_pressed
             };
+            app.rename_overlay_focus = overlay_focus;
+            let suspend_overlay = overlay_focus.suspended();
             if suspend_overlay {
                 ui.ctx()
                     .send_viewport_cmd(egui::ViewportCommand::Visible(false));
@@ -554,7 +601,7 @@ impl EditorApp {
             egui::Area::new(viewport_scoped_id(ui.ctx(), "rename-document-dialog"))
                 .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
                 .show(ui.ctx(), |ui| {
-                    theme::dialog_card_frame(&style).show(ui, |ui| {
+                    theme::dialog_card_frame(&card_style).show(ui, |ui| {
                         theme::apply_compact_tool_spacing(ui);
                         ui.set_min_width(dialog_width);
                         ui.set_max_width(dialog_width);
@@ -602,31 +649,38 @@ impl EditorApp {
                         }
                     });
                 });
-        });
-        if paste_admitted {
-            self.pending_widget_paste = None;
-        }
-        if paste_requested {
-            self.request_widget_paste(context, child);
-        }
-        self.rename_overlay_focus = overlay_focus;
-        if suspend_overlay {
-            self.rename_overlay_focus = ModalFocus::Suspended;
-        }
-        if cancel {
-            self.rename_dialog = None;
-            self.rename_overlay_focus = ModalFocus::default();
-            crate::window_host::return_focus(context);
-        } else if submit {
-            let dialog = self.rename_dialog.take().expect("rename dialog exists");
-            self.rename_overlay_focus = ModalFocus::default();
-            crate::window_host::return_focus(context);
-            if dialog.create {
-                self.create_workspace_file(dialog, context);
-            } else {
-                self.commit_rename(dialog.path, dialog.name, context);
+            if cancel
+                || submit
+                || suspend_overlay
+                || edits.paste_requested
+                || edits.requested_paste_admitted
+            {
+                app.after_child_paint(ui.ctx(), move |app, context| {
+                    if edits.requested_paste_admitted {
+                        app.pending_widget_paste = None;
+                    }
+                    if edits.paste_requested {
+                        app.request_widget_paste(context, child);
+                    }
+                    if cancel {
+                        app.rename_dialog = None;
+                        app.rename_overlay_focus = ModalFocus::default();
+                        crate::window_host::return_focus(context);
+                    } else if submit {
+                        let Some(dialog) = app.rename_dialog.take() else {
+                            return;
+                        };
+                        app.rename_overlay_focus = ModalFocus::default();
+                        crate::window_host::return_focus(context);
+                        if dialog.create {
+                            app.create_workspace_file(dialog, context);
+                        } else {
+                            app.commit_rename(dialog.path, dialog.name, context);
+                        }
+                    }
+                });
             }
-        }
+        });
     }
 
     pub(super) fn switch_workspace_chooser(
@@ -1031,152 +1085,150 @@ impl EditorApp {
         let Some(window_rect) = context.input(|input| input.viewport().inner_rect) else {
             return;
         };
-        let Some(modal) = self.document_workflow.modal() else {
+        if self.document_workflow.modal().is_none() {
             return;
-        };
+        }
         let theme = context.theme();
         let style = context.style_of(theme);
         let card_width = (window_rect.width() - METRICS.popup.modal_window_inset)
             .clamp(1.0, METRICS.popup.modal_max_width);
 
-        let mut choice = None;
-        let mut overlay_focus = self.document_workflow.modal_focus;
-        let mut suspend_overlay = false;
-        let captures = self.captures.clone();
-        let shortcuts = self.settings.effective_shortcuts();
-
-        crate::viewport_fonts::show_immediate(
+        let revision = self.document_workflow.modal_revision();
+        ChildViewHost::update_input(
             context,
-            scoped_child_viewport_id(context, "tiptoptyp-modal-overlay"),
-            theme::popup_viewport_builder("tiptoptyp")
-                .with_position(window_rect.min)
-                .with_inner_size(window_rect.size())
-                .with_min_inner_size(window_rect.size())
-                .with_max_inner_size(window_rect.size())
-                .with_active(true),
-            |ui, class| {
-                captures.begin_viewport(ui.ctx(), "modal");
-                ui.set_style(style.clone());
-                if class != egui::ViewportClass::EmbeddedWindow {
-                    crate::child_view::sync_native_theme(ui.ctx(), theme);
-                }
-                if ui.ctx().input(|input| {
-                    overlay_focus.observe(input.viewport().focused);
-                    suspend_overlay |= overlay_focus.suspended();
-                    input.viewport().close_requested()
-                }) {
-                    choice = Some(AppModalChoice::Cancel);
-                }
-                let accept = !suspend_overlay
-                    && matches!(modal, AppModal::Alert { .. } | AppModal::Unsaved { .. })
-                    && !crate::shortcuts::focused_widget_owns_dialog_return(ui.ctx(), &shortcuts);
-                match ui.input_mut(|input| {
-                    crate::shortcuts::consume_dialog_action(input, &shortcuts, |action| {
-                        action == ShortcutAction::CancelDialog
-                            || (accept && action == ShortcutAction::AcceptDialog)
-                    })
-                }) {
-                    Some(ShortcutAction::CancelDialog) => choice = Some(AppModalChoice::Cancel),
-                    Some(ShortcutAction::AcceptDialog) => {
-                        choice.get_or_insert(AppModalChoice::Primary);
-                    }
-                    _ => {}
-                }
-                if suspend_overlay {
-                    ui.ctx()
-                        .send_viewport_cmd(egui::ViewportCommand::Visible(false));
-                }
-                egui::Area::new(viewport_scoped_id(ui.ctx(), "app-modal-card"))
-                    .order(egui::Order::Foreground)
-                    .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-                    .show(ui.ctx(), |ui| {
-                        theme::dialog_card_frame(&style).show(ui, |ui| {
-                            theme::apply_compact_tool_spacing(ui);
-                            ui.set_max_width(card_width);
-                            ui.set_min_width(card_width);
-                            let content_top = ui.next_widget_position().y;
-                            let (title, message, color) = match &modal {
-                                AppModal::Alert {
-                                    title,
-                                    message,
-                                    kind,
-                                } => (
-                                    title.as_str(),
-                                    message.as_str(),
-                                    notice_color(*kind, ui.ctx()),
-                                ),
-                                AppModal::Unsaved { message, .. } => {
-                                    ("Save changes?", message.as_str(), warning_color(ui.ctx()))
-                                }
-                                AppModal::UninstallPackage { message, .. } => (
-                                    "Uninstall package?",
-                                    message.as_str(),
-                                    warning_color(ui.ctx()),
-                                ),
-                                AppModal::RevertGit { message, .. } => {
-                                    ("Revert changes?", message.as_str(), warning_color(ui.ctx()))
-                                }
-                                AppModal::DeleteFile { message, .. } => {
-                                    ("Delete file?", message.as_str(), warning_color(ui.ctx()))
-                                }
-                                AppModal::SaveConflict(_) => unreachable!("separate save review"),
-                                AppModal::Overwrite { message, .. } => (
-                                    "Replace existing file?",
-                                    message.as_str(),
-                                    warning_color(ui.ctx()),
-                                ),
-                            };
-                            ui.label(RichText::new(title).strong().color(color));
-                            let (primary, secondary, cancel) = match &modal {
-                                AppModal::Alert { .. } => ("OK", None, false),
-                                AppModal::Unsaved { .. } => ("Save", Some("Discard"), true),
-                                AppModal::UninstallPackage { .. } => ("Uninstall", None, true),
-                                AppModal::DeleteFile { .. } => ("Delete", None, true),
-                                AppModal::RevertGit { .. } => ("Revert", None, true),
-                                AppModal::SaveConflict(_) => unreachable!("separate save review"),
-                                AppModal::Overwrite { .. } => ("Overwrite", None, true),
-                            };
-                            let used = ui.next_widget_position().y - content_top;
-                            let footer =
-                                dialog_footer_height(ui, card_width, primary, secondary, cancel);
-                            let reserved = used
-                                + footer
-                                + theme::SPACE.control
-                                + theme::dialog_card_frame(&style).total_margin().sum().y
-                                + theme::SPACE.content * 2.0;
-                            egui::ScrollArea::vertical()
-                                .min_scrolled_height(0.0)
-                                .max_height(dialog_scroll_height(window_rect.height(), reserved))
-                                .show(ui, |ui| {
-                                    ui.label(message);
-                                });
-                            ui.add_space(theme::SPACE.control);
-                            if let Some(clicked) = dialog_footer(
-                                ui,
-                                primary,
-                                secondary,
-                                cancel,
-                                matches!(modal, AppModal::Unsaved { .. }),
-                            ) {
-                                choice.get_or_insert(clicked);
-                            }
-                        });
-                    });
-                captures.end_glow_viewport(ui, "modal");
-            },
+            "tiptoptyp-modal-overlay",
+            (revision, self.settings.shortcut_overrides.clone()),
         );
-        self.document_workflow.modal_focus = overlay_focus;
-        if suspend_overlay {
-            self.document_workflow.modal_focus = ModalFocus::Suspended;
-        }
+        let shortcuts = self.settings.effective_shortcuts();
+        let card_style = style.clone();
+        let spec =
+            ChildViewSpec::modal("tiptoptyp-modal-overlay", "tiptoptyp", window_rect, "modal");
+        self.show_owned_child(context, spec, theme, &style, move |app, ui, input| {
+            if app.document_workflow.modal_revision() != revision
+                || app.document_workflow.modal().is_none()
+            {
+                return;
+            }
+            handle_window_management_shortcuts(ui.ctx(), ui.ctx().viewport_id(), &shortcuts);
+            let mut overlay_focus = app.document_workflow.modal_focus;
+            overlay_focus.observe(input.focused);
+            app.document_workflow.modal_focus = overlay_focus;
+            let suspend_overlay = overlay_focus.suspended();
+            let Some(modal) = app.document_workflow.modal() else {
+                return;
+            };
+            let mut choice = input.close_requested.then_some(AppModalChoice::Cancel);
+            let accept = !suspend_overlay
+                && matches!(modal, AppModal::Alert { .. } | AppModal::Unsaved { .. })
+                && !crate::shortcuts::focused_widget_owns_dialog_return(ui.ctx(), &shortcuts);
+            match ui.input_mut(|input| {
+                crate::shortcuts::consume_dialog_action(input, &shortcuts, |action| {
+                    action == ShortcutAction::CancelDialog
+                        || (accept && action == ShortcutAction::AcceptDialog)
+                })
+            }) {
+                Some(ShortcutAction::CancelDialog) => choice = Some(AppModalChoice::Cancel),
+                Some(ShortcutAction::AcceptDialog) => {
+                    choice.get_or_insert(AppModalChoice::Primary);
+                }
+                _ => {}
+            }
+            if suspend_overlay {
+                ui.ctx()
+                    .send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            }
+            egui::Area::new(viewport_scoped_id(ui.ctx(), "app-modal-card"))
+                .order(egui::Order::Foreground)
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                .show(ui.ctx(), |ui| {
+                    theme::dialog_card_frame(&card_style).show(ui, |ui| {
+                        theme::apply_compact_tool_spacing(ui);
+                        ui.set_max_width(card_width);
+                        ui.set_min_width(card_width);
+                        let content_top = ui.next_widget_position().y;
+                        let (title, message, color) = match &modal {
+                            AppModal::Alert {
+                                title,
+                                message,
+                                kind,
+                            } => (
+                                title.as_str(),
+                                message.as_str(),
+                                notice_color(*kind, ui.ctx()),
+                            ),
+                            AppModal::Unsaved { message, .. } => {
+                                ("Save changes?", message.as_str(), warning_color(ui.ctx()))
+                            }
+                            AppModal::UninstallPackage { message, .. } => (
+                                "Uninstall package?",
+                                message.as_str(),
+                                warning_color(ui.ctx()),
+                            ),
+                            AppModal::RevertGit { message, .. } => {
+                                ("Revert changes?", message.as_str(), warning_color(ui.ctx()))
+                            }
+                            AppModal::DeleteFile { message, .. } => {
+                                ("Delete file?", message.as_str(), warning_color(ui.ctx()))
+                            }
+                            AppModal::SaveConflict(_) => unreachable!("separate save review"),
+                            AppModal::Overwrite { message, .. } => (
+                                "Replace existing file?",
+                                message.as_str(),
+                                warning_color(ui.ctx()),
+                            ),
+                        };
+                        ui.label(RichText::new(title).strong().color(color));
+                        let (primary, secondary, cancel) = match &modal {
+                            AppModal::Alert { .. } => ("OK", None, false),
+                            AppModal::Unsaved { .. } => ("Save", Some("Discard"), true),
+                            AppModal::UninstallPackage { .. } => ("Uninstall", None, true),
+                            AppModal::DeleteFile { .. } => ("Delete", None, true),
+                            AppModal::RevertGit { .. } => ("Revert", None, true),
+                            AppModal::SaveConflict(_) => unreachable!("separate save review"),
+                            AppModal::Overwrite { .. } => ("Overwrite", None, true),
+                        };
+                        let used = ui.next_widget_position().y - content_top;
+                        let footer =
+                            dialog_footer_height(ui, card_width, primary, secondary, cancel);
+                        let reserved = used
+                            + footer
+                            + theme::SPACE.control
+                            + theme::dialog_card_frame(&card_style).total_margin().sum().y
+                            + theme::SPACE.content * 2.0;
+                        egui::ScrollArea::vertical()
+                            .min_scrolled_height(0.0)
+                            .max_height(dialog_scroll_height(window_rect.height(), reserved))
+                            .show(ui, |ui| {
+                                ui.label(message);
+                            });
+                        ui.add_space(theme::SPACE.control);
+                        if let Some(clicked) = dialog_footer(
+                            ui,
+                            primary,
+                            secondary,
+                            cancel,
+                            matches!(modal, AppModal::Unsaved { .. }),
+                        ) {
+                            choice.get_or_insert(clicked);
+                        }
+                    });
+                });
+            if choice.is_some() || suspend_overlay {
+                app.after_child_paint(ui.ctx(), move |app, context| {
+                    if app.document_workflow.modal_revision() == revision
+                        && let Some(choice) = choice
+                    {
+                        app.finish_app_modal(choice, context);
+                    }
+                });
+            }
+        });
+    }
 
-        let Some(choice) = choice else {
+    fn finish_app_modal(&mut self, choice: AppModalChoice, context: &egui::Context) {
+        let Some(modal) = self.document_workflow.take_modal() else {
             return;
         };
-        let modal = self
-            .document_workflow
-            .take_modal()
-            .expect("modal exists while handling its choice");
         self.document_workflow.clear_modal();
         crate::window_host::return_focus(context);
         match (modal, choice) {
@@ -1731,13 +1783,16 @@ impl EditorApp {
         }
         let palette_entries = self
             .command_palette_visible()
-            .then(|| self.command_palette_entries(context));
-        let Some(mut popup) = self.app_popup.take() else {
+            .then(|| Arc::<[command_palette::Entry]>::from(self.command_palette_entries(context)));
+        if let Some(AppPopup::TexQuickFix { model, .. }) = &mut self.app_popup
+            && model.poll()
+        {
+            context
+                .request_repaint_of(scoped_child_viewport_id(context, "tiptoptyp-popup-overlay"));
+        }
+        let Some(popup) = &self.app_popup else {
             return;
         };
-        if let AppPopup::TexQuickFix { model, .. } = &mut popup {
-            model.poll();
-        }
         let popup_owner = popup
             .preview_source_window()
             .unwrap_or_else(|| context.viewport_id());
@@ -1865,7 +1920,7 @@ impl EditorApp {
         let can_export_pdf = self.source_preview_available();
         let can_print_pdf = self.print_pdf_available();
         let can_refactor_tex_file =
-            matches!(popup, AppPopup::File { .. }) && self.tex_file_refactor_available();
+            matches!(&popup, AppPopup::File { .. }) && self.tex_file_refactor_available();
         let can_sync_preview = (self.document().kind().is_typst()
             && self.interactive_preview_active())
             || (self.document().kind() == DocumentKind::Tex
@@ -1885,30 +1940,39 @@ impl EditorApp {
             ..Default::default()
         };
         let layout_state = self.layout_menu_state();
-        let mut close = false;
-        let mut action = None;
-        let mut popup_focus = self.app_popup_focus;
         let popup_generation = self.app_popup_generation;
-        let captures = self.captures.clone();
-        let is_git_chunk_popup = matches!(&popup, AppPopup::GitChunk { .. });
         let is_palette = matches!(&popup, AppPopup::CommandPalette { .. });
         let palette_origin = self.command_palette_origin;
+        let palette_owner = context.viewport_id();
         let palette_viewport = scoped_child_viewport_id(context, "tiptoptyp-popup-overlay");
-        let owner_frame = context.cumulative_frame_nr();
-        let allow_paste = self
-            .pending_widget_paste
-            .is_some_and(|paste| paste.admits(palette_viewport, owner_frame));
-        let mut palette_paste_requested = false;
-        let mut palette_paste_admitted = false;
-        let mut explicit_palette_cancel = false;
-        let mut explicit_quick_fix_cancel = false;
-        let mut quick_fix_choice = None;
+        ChildViewHost::update_input(
+            context,
+            "tiptoptyp-popup-overlay",
+            (
+                popup_generation,
+                can_export_pdf,
+                can_print_pdf,
+                can_refactor_tex_file,
+                can_sync_preview,
+                has_selection,
+                edit_availability,
+                layout_state,
+                self.settings.shortcut_overrides.clone(),
+                palette_entries.clone(),
+                (
+                    diagnostic_fix
+                        .as_ref()
+                        .map(|_| self.diagnostic_regions.generation),
+                    matches!(popup, AppPopup::Editor { .. }) && self.liquid.busy(),
+                    matches!(popup, AppPopup::FontSelector { .. })
+                        .then_some(self.font_catalog_revision),
+                ),
+            ),
+        );
         let popup_title = if is_palette {
             "tiptoptyp Command Palette"
         } else if quick_fix_panel.is_some() {
             "tiptoptyp TeX Quick Fix"
-        } else if is_git_chunk_popup {
-            "tiptoptyp Diff"
         } else {
             "tiptoptyp menu"
         };
@@ -1920,7 +1984,36 @@ impl EditorApp {
             "popup",
         );
 
-        ChildViewHost::show(context, &captures, spec, theme, &style, |ui, input| {
+        self.show_owned_child(context, spec, theme, &style, move |app, ui, input| {
+            if app.app_popup_generation != popup_generation {
+                return;
+            }
+            let Some(mut popup) = app.app_popup.take() else {
+                return;
+            };
+            let mut close = false;
+            let mut action = None;
+            let mut popup_focus = app.app_popup_focus;
+            let mut palette_paste_requested = false;
+            let mut palette_paste_admitted = false;
+            let mut explicit_palette_cancel = false;
+            let mut explicit_quick_fix_cancel = false;
+            let mut quick_fix_choice = None;
+            let allow_paste = app.pending_widget_paste.is_some_and(|paste| {
+                paste.admits(
+                    palette_viewport,
+                    ui.ctx().cumulative_frame_nr_for(palette_owner),
+                )
+            });
+            handle_window_management_shortcuts(ui.ctx(), ui.ctx().viewport_id(), &shortcuts);
+            if is_palette
+                && shortcuts
+                    .egui(ShortcutAction::CommandPalette)
+                    .is_some_and(|shortcut| ui.input_mut(|input| input.consume_shortcut(&shortcut)))
+            {
+                close = true;
+                explicit_palette_cancel = true;
+            }
             // The palette and quick-fix panel interpret their own Escape keys.
             close |= input.close_requested
                 || (!is_palette && quick_fix_panel.is_none() && input.cancel_pressed);
@@ -1971,11 +2064,11 @@ impl EditorApp {
                                     // inject after normalizing physical key events.
                                     let _queued = crate::child_view::begin_queued_edit_events(
                                         ui.ctx(),
-                                        &mut self.command_palette_edit_events,
+                                        &mut app.command_palette_edit_events,
                                     );
                                     palette_paste_requested |= edits.paste_requested;
                                     palette_paste_admitted |= edits.requested_paste_admitted;
-                                    match self
+                                    match app
                                         .command_palette
                                         .show(ui, palette_entries.as_deref().unwrap_or_default())
                                     {
@@ -2033,7 +2126,7 @@ impl EditorApp {
                                 AppPopup::File { .. }
                                 | AppPopup::Edit { .. }
                                 | AppPopup::View { .. }
-                                    if self.tabs.is_empty() =>
+                                    if app.tabs.is_empty() =>
                                 {
                                     let menu = match popup {
                                         AppPopup::File { .. } => CommandMenu::File,
@@ -2077,7 +2170,7 @@ impl EditorApp {
                                             can_undo,
                                             can_redo,
                                             source_preview: can_export_pdf,
-                                            source_read_only: self.source_edit_blocked(),
+                                            source_read_only: app.source_edit_blocked(),
                                             ..Default::default()
                                         },
                                         &shortcuts,
@@ -2088,11 +2181,11 @@ impl EditorApp {
                                     show_layout_popup_ui(ui, layout_state, &shortcuts, &mut action);
                                 }
                                 AppPopup::Workspace { path, is_file, .. } => {
-                                    let preview_selected = self
+                                    let preview_selected = app
                                         .designated_preview_path()
                                         .is_some_and(|preview| same_path(&preview, path));
-                                    if self.is_overleaf_path(path) {
-                                        self.show_overleaf_file_menu(
+                                    if app.is_overleaf_path(path) {
+                                        app.show_overleaf_file_menu(
                                             ui,
                                             path,
                                             *is_file,
@@ -2104,9 +2197,9 @@ impl EditorApp {
                                             path,
                                             *is_file,
                                             preview_selected,
-                                            !self.file_import.is_running()
-                                                && !self.document_flow_busy()
-                                                && !self.process_close_pending(),
+                                            !app.file_import.is_running()
+                                                && !app.document_flow_busy()
+                                                && !app.process_close_pending(),
                                             &mut action,
                                         );
                                     }
@@ -2130,14 +2223,14 @@ impl EditorApp {
                                             can_format,
                                             can_sync_preview: can_sync_preview
                                                 && source.is_some_and(|target| {
-                                                    target.key == self.document().key()
+                                                    target.key == app.document().key()
                                                 }),
                                             link: link.as_deref(),
                                             table: table.as_ref(),
                                             math: math.as_deref(),
                                             liquid_selection: liquid_selection
                                                 .as_ref()
-                                                .filter(|_| !self.liquid.busy()),
+                                                .filter(|_| !app.liquid.busy()),
                                             diagnostic_fix: diagnostic_fix.as_deref(),
                                             refactor: refactor.as_deref(),
                                         },
@@ -2156,7 +2249,7 @@ impl EditorApp {
                                 AppPopup::FontSelector { target, .. } => {
                                     show_document_font_selector_ui(
                                         ui,
-                                        &self.font_catalog,
+                                        &app.font_catalog,
                                         target,
                                         &mut action,
                                     );
@@ -2168,79 +2261,94 @@ impl EditorApp {
                         );
                     });
                 });
+            app.app_popup_focus = popup_focus;
+
+            if !close
+                && let Some(choice) = quick_fix_choice
+                && let AppPopup::TexQuickFix { panel, model, .. } = &mut popup
+            {
+                match model.choose(choice) {
+                    tex_quick_fix::Outcome::Dismiss => {
+                        close = true;
+                        explicit_quick_fix_cancel = true;
+                    }
+                    tex_quick_fix::Outcome::Apply(choice) => {
+                        action = Some(AppPopupAction::TexQuickFix {
+                            panel: *panel,
+                            action: choice,
+                        });
+                    }
+                    tex_quick_fix::Outcome::PageChanged => ui.ctx().request_repaint(),
+                    tex_quick_fix::Outcome::Stay => {}
+                }
+            }
+
+            app.app_popup = Some(popup);
+            if close || action.is_some() || palette_paste_requested || palette_paste_admitted {
+                app.after_child_paint(ui.ctx(), move |app, context| {
+                    if app.app_popup_generation != popup_generation || app.app_popup.is_none() {
+                        return;
+                    }
+                    if palette_paste_admitted {
+                        app.pending_widget_paste = None;
+                    }
+                    if palette_paste_requested && !close && action.is_none() {
+                        app.request_widget_paste(context, palette_viewport);
+                    }
+                    if let Some(AppPopupAction::Command(command)) = action.as_ref()
+                        && let Some(operation) = tex_refactor::Operation::for_file_command(*command)
+                    {
+                        action = app.tex_file_refactor_target(context).map(|target| {
+                            AppPopupAction::Editor(EditorMenuAction::Refactor(target, operation))
+                        });
+                    }
+                    let action_selected = action.is_some();
+                    if close || action_selected {
+                        if let Some(panel) = quick_fix_panel {
+                            app.close_tex_quick_fix(
+                                panel,
+                                context,
+                                action_selected || explicit_quick_fix_cancel,
+                            );
+                        } else if is_palette && !action_selected {
+                            app.dismiss_command_palette(context, explicit_palette_cancel);
+                        } else {
+                            app.close_app_popup();
+                        }
+                    }
+                    // A popup losing focus may mean the user activated another app.
+                    // Return focus only on an explicit dismissal or menu selection.
+                    if action_selected && !is_palette && quick_fix_panel.is_none() {
+                        crate::window_host::return_focus(context);
+                    }
+                    if is_palette
+                        && matches!(
+                            action,
+                            Some(
+                                AppPopupAction::PaletteEditor { .. }
+                                    | AppPopupAction::PaletteAutofix { .. }
+                            )
+                        )
+                        && let Some(origin) = palette_origin
+                    {
+                        app.restore_palette_origin_field(context, origin);
+                    }
+                    if let Some(action) = action {
+                        let document_owner = if context.viewport_id()
+                            == crate::child_view::child_viewport_id(
+                                context.parent_viewport_id(),
+                                "preview-window",
+                            ) {
+                            context.parent_viewport_id()
+                        } else {
+                            context.viewport_id()
+                        };
+                        app.pending_app_popup_action = Some(action);
+                        context.request_repaint_of(document_owner);
+                    }
+                });
+            }
         });
-        self.app_popup_focus = popup_focus;
-
-        if !close
-            && let Some(choice) = quick_fix_choice
-            && let AppPopup::TexQuickFix { panel, model, .. } = &mut popup
-        {
-            match model.choose(choice) {
-                tex_quick_fix::Outcome::Dismiss => {
-                    close = true;
-                    explicit_quick_fix_cancel = true;
-                }
-                tex_quick_fix::Outcome::Apply(choice) => {
-                    action = Some(AppPopupAction::TexQuickFix {
-                        panel: *panel,
-                        action: choice,
-                    });
-                }
-                tex_quick_fix::Outcome::PageChanged => context.request_repaint_of(palette_viewport),
-                tex_quick_fix::Outcome::Stay => {}
-            }
-        }
-
-        if palette_paste_admitted {
-            self.pending_widget_paste = None;
-        }
-        if palette_paste_requested && !close && action.is_none() {
-            self.request_widget_paste(context, palette_viewport);
-        }
-        if let Some(AppPopupAction::Command(command)) = action.as_ref()
-            && let Some(operation) = tex_refactor::Operation::for_file_command(*command)
-        {
-            action = self.tex_file_refactor_target(context).map(|target| {
-                AppPopupAction::Editor(EditorMenuAction::Refactor(target, operation))
-            });
-        }
-        let action_selected = action.is_some();
-        if close || action_selected {
-            if let Some(panel) = quick_fix_panel {
-                self.close_tex_quick_fix(
-                    panel,
-                    context,
-                    action_selected || explicit_quick_fix_cancel,
-                );
-            } else if is_palette && !action_selected {
-                self.dismiss_command_palette(context, explicit_palette_cancel);
-            } else {
-                self.close_app_popup();
-            }
-            if is_git_chunk_popup {
-                self.git_editor.chunk = None;
-            }
-        } else {
-            self.app_popup = Some(popup);
-        }
-        // A popup losing focus may mean the user activated another app.
-        // Return focus only on an explicit dismissal or menu selection.
-        if action_selected && !is_palette && quick_fix_panel.is_none() {
-            crate::window_host::return_focus(context);
-        }
-        if is_palette
-            && matches!(
-                action,
-                Some(AppPopupAction::PaletteEditor { .. } | AppPopupAction::PaletteAutofix { .. })
-            )
-            && let Some(origin) = palette_origin
-        {
-            self.restore_palette_origin_field(context, origin);
-        }
-        if let Some(action) = action {
-            self.pending_app_popup_action = Some(action);
-            context.request_repaint();
-        }
     }
 
     #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -2299,9 +2407,9 @@ impl EditorApp {
             // Child construction preserves native parent ownership, including
             // inactive document windows. Backend work never waits for focus.
             let navigation_sender = self.web_link_sender.clone();
-            let navigation_repaint = crate::worker::RepaintTarget::current(context);
+            let navigation_repaint = self.browser_repaint.clone();
             let popup_sender = self.web_link_sender.clone();
-            let popup_repaint = crate::worker::RepaintTarget::current(context);
+            let popup_repaint = self.browser_repaint.clone();
             let load_sender = self.web_action_sender.clone();
             let load_repaint = crate::worker::RepaintTarget::current(context);
             let action_sender = self.web_action_sender.clone();

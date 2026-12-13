@@ -269,20 +269,57 @@ impl EditorApp {
 
         let appearance = context.theme();
         let style = context.style_of(appearance);
-        let captures = self.captures.clone();
-        let mut close_requested = false;
-        let mut editor_action = None;
-        // The editor owns its own native viewport so shortcut capture and
-        // text editing cannot be trapped inside the Settings surface.
+        const SALT: &str = "tiptoptyp-shortcuts";
+        let child = scoped_child_viewport_id(context, SALT);
+        let owner = context.viewport_id();
+        let settings = self.pending_settings.as_ref().unwrap_or(&self.settings);
+        ChildViewHost::update_input(
+            context,
+            SALT,
+            (
+                settings.shortcut_overrides.clone(),
+                self.shortcut_editor.capture,
+                self.shortcut_editor.notice.clone(),
+            ),
+        );
         let spec = ChildViewSpec::persistent(
-            "tiptoptyp-shortcuts",
+            SALT,
             "tiptoptyp Keyboard shortcuts",
             [620.0, 540.0],
             [440.0, 300.0],
             "shortcuts",
         );
-        ChildViewHost::show(context, &captures, spec, appearance, &style, |ui, input| {
-            close_requested |= input.close_requested;
+        self.show_owned_child(context, spec, appearance, &style, move |app, ui, input| {
+            if !app.shortcut_editor_visible
+                || app.document_workflow.modal().is_some()
+                || app.rename_dialog.is_some()
+            {
+                return;
+            }
+            let shortcuts = app.settings.effective_shortcuts();
+            let admitted = app.pending_widget_paste.is_some_and(|pending| {
+                pending.admits(child, ui.ctx().cumulative_frame_nr_for(owner))
+            });
+            let mut close_requested = input.close_requested;
+            if !close_requested
+                && ui.ctx().viewport_id() == child
+                && !app.handle_shortcut_capture(ui.ctx(), child, owner)
+            {
+                handle_window_management_shortcuts(ui.ctx(), child, &shortcuts);
+                close_requested = ui.input_mut(|input| {
+                    consume_shortcut_action(input, &shortcuts, |action| {
+                        matches!(
+                            action,
+                            ShortcutAction::CloseTab | ShortcutAction::CloseWindow
+                        )
+                    })
+                    .is_some()
+                });
+                if close_requested {
+                    ui.ctx()
+                        .send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                }
+            }
             if ui.ctx().input(|input| input.viewport().fullscreen) == Some(true) {
                 ui.ctx()
                     .send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
@@ -308,7 +345,7 @@ impl EditorApp {
                     ui.horizontal_centered(|ui| {
                         #[cfg(target_os = "macos")]
                         theme::reserve_window_controls(ui);
-                        crate::window_logo::show(ui, &captures);
+                        crate::window_logo::show(ui, &app.captures);
                         ui.label(RichText::new("Keyboard shortcuts").strong());
                         #[cfg(not(target_os = "macos"))]
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -319,32 +356,65 @@ impl EditorApp {
                         });
                     });
                 });
+            let edits = prepare_child_widget_edit_events(ui.ctx(), &shortcuts, admitted);
+            let _queued = crate::child_view::begin_queued_edit_events(
+                ui.ctx(),
+                &mut app.shortcut_editor.edit_events,
+            );
+            let mut editor_action = None;
             egui::CentralPanel::default()
                 .frame(theme::settings_content_frame(ui.style()))
                 .show(ui, |ui| {
                     editor_action = shortcut_editor::show(
                         ui,
-                        &mut self.shortcut_editor,
+                        &mut app.shortcut_editor,
                         shortcut_editor::ShortcutEditorInput {
-                            settings: &self.settings,
-                            pending_settings: self.pending_settings.as_ref(),
+                            settings: &app.settings,
+                            pending_settings: app.pending_settings.as_ref(),
                         },
                     );
                 });
+
+            let paste_requested = edits.paste_requested;
+            let paste_admitted = edits.requested_paste_admitted;
+            drop(edits);
+            if close_requested || paste_requested || paste_admitted {
+                app.after_child_paint(ui.ctx(), move |app, context| {
+                    if paste_admitted {
+                        app.pending_widget_paste = None;
+                    }
+                    if close_requested {
+                        app.close_shortcut_editor(context);
+                    } else if paste_requested {
+                        app.request_widget_paste(context, child);
+                    }
+                });
+            } else if let Some(action) = editor_action {
+                match action {
+                    shortcut_editor::ShortcutEditorAction::BeginCapture(_)
+                    | shortcut_editor::ShortcutEditorAction::CancelCapture => {
+                        app.apply_shortcut_editor_action(action, ui.ctx());
+                        ui.ctx().request_repaint();
+                    }
+                    _ => app.after_child_paint(ui.ctx(), move |app, context| {
+                        app.apply_shortcut_editor_action(action, context);
+                    }),
+                }
+            }
         });
-        if let Some(action) = editor_action {
-            self.apply_shortcut_editor_action(action, context);
-        }
-        if close_requested {
-            self.shortcut_editor_visible = false;
-            self.shortcut_editor.capture = None;
-            let target = if self.settings_visible {
-                scoped_child_viewport_id(context, "tiptoptyp-settings")
-            } else {
-                context.viewport_id()
-            };
-            crate::window_host::focus(context, target, crate::window_host::FocusCause::UserAction);
-        }
+    }
+
+    pub(super) fn close_shortcut_editor(&mut self, context: &egui::Context) {
+        self.shortcut_editor_visible = false;
+        self.shortcut_editor.capture = None;
+        self.shortcut_editor.edit_events.clear();
+        ChildViewHost::close(context, "tiptoptyp-shortcuts");
+        let target = if self.settings_visible {
+            scoped_child_viewport_id(context, "tiptoptyp-settings")
+        } else {
+            context.viewport_id()
+        };
+        crate::window_host::focus(context, target, crate::window_host::FocusCause::UserAction);
     }
 
     fn apply_shortcut_editor_action(
@@ -392,194 +462,223 @@ impl EditorApp {
             return;
         }
 
+        const SALT: &str = "tiptoptyp-typst-overrides";
+        let settings = self.pending_settings.as_ref().unwrap_or(&self.settings);
+        let dark = self.typst_overrides_dark;
         let deterministic = self.snapshot_scene == Some(UiSnapshotScene::TypstOverridesWindow);
-        let rendered_dark = self.typst_overrides_dark;
-        let mut selected_dark = rendered_dark;
-        let mut edited = if deterministic {
-            AppSettings::default()
-        } else {
-            self.pending_settings
-                .clone()
-                .unwrap_or_else(|| self.settings.clone())
-        };
-        if deterministic {
-            let overrides = edited.typst_overrides.for_dark_mut(rendered_dark);
-            overrides
-                .get_mut_or_default(TypstSyntaxRole::Function)
-                .weight = Some(theme::FONT_WEIGHT_BOLD);
-        }
-
-        let request = theme_request_for_appearance(&edited, rendered_dark);
-        let (preview_theme, fallback) = self
-            .imported_theme
-            .as_ref()
-            .filter(|theme| theme.dark_mode == rendered_dark)
-            .map_or_else(
-                || load_active_theme_or_fallback(&request),
-                |theme| (theme.clone(), None),
-            );
-        if deterministic {
-            let accent = preview_theme.palette.accent;
-            let overrides = edited.typst_overrides.for_dark_mut(rendered_dark);
-            overrides
-                .get_mut_or_default(TypstSyntaxRole::Keyword)
-                .foreground = Some(accent);
-            overrides
-                .get_mut_or_default(TypstSyntaxRole::Raw)
-                .background = Some(Rgba {
-                a: METRICS.syntax.override_sample_background_alpha,
-                ..accent
-            });
-        }
-        let appearance = if preview_theme.dark_mode {
+        let appearance = if dark {
             egui::Theme::Dark
         } else {
             egui::Theme::Light
         };
-        let style = theme::style_for_semantic_palette(
-            context.style_of(appearance).as_ref(),
-            preview_theme.dark_mode,
-            preview_theme.palette,
-        );
-        let syntax_palette = theme::syntax_palette_from_semantic(preview_theme.palette);
-        let original_overrides = edited.typst_overrides.clone();
-        let captures = self.captures.clone();
-        let mut close_requested = false;
-
-        let viewport = child_viewport_builder(
-            egui::ViewportBuilder::default()
-                .with_title("tiptoptyp Typst Overrides")
-                .with_inner_size([
-                    METRICS.chrome.typst_overrides_width,
-                    METRICS.chrome.typst_overrides_height,
-                ])
-                .with_min_inner_size(METRICS.chrome.typst_overrides_min_size)
-                .with_fullsize_content_view(true)
-                .with_title_shown(false)
-                .with_titlebar_shown(false)
-                .with_maximize_button(false)
-                .with_maximized(false)
-                .with_fullscreen(false),
-        );
-        crate::viewport_fonts::show_immediate(
+        let style = context.style_of(appearance);
+        ChildViewHost::update_input(
             context,
-            scoped_child_viewport_id(context, "tiptoptyp-typst-overrides"),
-            viewport,
-            |ui, class| {
-                captures.begin_viewport(ui.ctx(), "typst-overrides");
-                ui.set_style(style.clone());
-                theme::apply_compact_tool_spacing(ui);
-                if class != egui::ViewportClass::EmbeddedWindow {
-                    ui.ctx().set_theme(appearance);
-                    crate::child_view::sync_native_theme(ui.ctx(), appearance);
-                }
-                let overrides_tooltip_id = typst_overrides_hover_tooltip_id(ui.ctx());
-                ui.ctx()
-                    .data_mut(|data| data.remove::<HoverTooltipOverlay>(overrides_tooltip_id));
-                close_requested |= ui.ctx().input(|input| input.viewport().close_requested());
-                if ui.ctx().input(|input| input.viewport().fullscreen) == Some(true) {
-                    ui.ctx()
-                        .send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
-                }
-                ui.painter()
-                    .rect_filled(ui.max_rect(), 0.0, ui.visuals().panel_fill);
+            SALT,
+            (
+                dark,
+                deterministic,
+                settings.typst_overrides.clone(),
+                theme_request_for_appearance(settings, dark),
+                self.font_configuration.editor_weight_support.clone(),
+            ),
+        );
+        let spec = ChildViewSpec::persistent(
+            SALT,
+            "tiptoptyp Typst Overrides",
+            [
+                METRICS.chrome.typst_overrides_width,
+                METRICS.chrome.typst_overrides_height,
+            ],
+            METRICS.chrome.typst_overrides_min_size,
+            "typst-overrides",
+        )
+        .without_maximizing()
+        .without_native_theme_sync();
+        self.show_owned_child(context, spec, appearance, &style, |app, ui, input| {
+            if !app.typst_overrides_visible
+                || app.document_workflow.modal().is_some()
+                || app.rename_dialog.is_some()
+                || app.pending_tool_picker.is_some()
+            {
+                return;
+            }
+            let deterministic = app.snapshot_scene == Some(UiSnapshotScene::TypstOverridesWindow);
+            let rendered_dark = app.typst_overrides_dark;
+            let mut selected_dark = rendered_dark;
+            let settings = app.pending_settings.as_ref().unwrap_or(&app.settings);
+            let mut overrides = if deterministic {
+                crate::syntax_theme::TypstOverrideThemes::default()
+            } else {
+                settings.typst_overrides.clone()
+            };
+            if deterministic {
+                let overrides = overrides.for_dark_mut(rendered_dark);
+                overrides
+                    .get_mut_or_default(TypstSyntaxRole::Function)
+                    .weight = Some(theme::FONT_WEIGHT_BOLD);
+            }
 
-                let title_rect = Rect::from_min_size(
-                    ui.max_rect().min,
-                    egui::vec2(ui.max_rect().width(), METRICS.chrome.toolbar_height),
+            let request = if deterministic {
+                theme_request_for_appearance(&AppSettings::default(), rendered_dark)
+            } else {
+                theme_request_for_appearance(settings, rendered_dark)
+            };
+            let (preview_theme, fallback) = app
+                .imported_theme
+                .as_ref()
+                .filter(|theme| theme.dark_mode == rendered_dark)
+                .map_or_else(
+                    || load_active_theme_or_fallback(&request),
+                    |theme| (theme.clone(), None),
                 );
-                let drag = ui.interact(
-                    title_rect,
-                    ui.id().with("typst-overrides-window-drag"),
-                    Sense::drag(),
-                );
-                if drag.drag_started() {
-                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
-                }
-                egui::Panel::top("typst-overrides-titlebar")
-                    .exact_size(METRICS.chrome.toolbar_height)
-                    .frame(theme::settings_title_frame(ui.style()))
-                    .show(ui, |ui| {
-                        ui.horizontal_centered(|ui| {
-                            #[cfg(target_os = "macos")]
-                            theme::reserve_window_controls(ui);
-                            crate::window_logo::show(ui, &captures);
-                            ui.label(RichText::new("Typst overrides").strong());
-                            #[cfg(not(target_os = "macos"))]
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if icon_button(ui, UiIcon::Close, "Close Typst overrides").clicked()
-                                {
-                                    close_requested = true;
-                                }
-                            });
-                        });
-                    });
-                egui::CentralPanel::default()
-                    .frame(theme::settings_content_frame(ui.style()))
-                    .show(ui, |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            theme::apply_compact_control_spacing(ui);
-                            ui.label(RichText::new("Appearance").strong());
-                            ui.selectable_value(&mut selected_dark, false, "Light");
-                            ui.selectable_value(&mut selected_dark, true, "Dark");
-                            ui.separator();
-                            if crate::app::icons::action_button_enabled(
-                                ui,
-                                !edited.typst_overrides.for_dark(rendered_dark).is_empty(),
-                                "Reset this appearance",
-                            )
-                            .clicked()
-                            {
-                                edited.typst_overrides.for_dark_mut(rendered_dark).clear();
+            if deterministic {
+                let accent = preview_theme.palette.accent;
+                let overrides = overrides.for_dark_mut(rendered_dark);
+                overrides
+                    .get_mut_or_default(TypstSyntaxRole::Keyword)
+                    .foreground = Some(accent);
+                overrides
+                    .get_mut_or_default(TypstSyntaxRole::Raw)
+                    .background = Some(Rgba {
+                    a: METRICS.syntax.override_sample_background_alpha,
+                    ..accent
+                });
+            }
+            let appearance = if preview_theme.dark_mode {
+                egui::Theme::Dark
+            } else {
+                egui::Theme::Light
+            };
+            let style = theme::style_for_semantic_palette(
+                ui.ctx().style_of(appearance).as_ref(),
+                preview_theme.dark_mode,
+                preview_theme.palette,
+            );
+            let syntax_palette = theme::syntax_palette_from_semantic(preview_theme.palette);
+            let original_overrides = overrides.clone();
+
+            ui.set_style(style);
+            theme::apply_compact_tool_spacing(ui);
+            if ui.ctx().viewport_id() != ui.ctx().parent_viewport_id() {
+                crate::child_view::sync_native_theme(ui.ctx(), appearance);
+            }
+            let overrides_tooltip_id = typst_overrides_hover_tooltip_id(ui.ctx());
+            ui.ctx()
+                .data_mut(|data| data.remove::<HoverTooltipOverlay>(overrides_tooltip_id));
+            #[cfg(target_os = "macos")]
+            let close_requested = input.close_requested;
+            #[cfg(not(target_os = "macos"))]
+            let mut close_requested = input.close_requested;
+            if ui.ctx().input(|input| input.viewport().fullscreen) == Some(true) {
+                ui.ctx()
+                    .send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+            }
+            ui.painter()
+                .rect_filled(ui.max_rect(), 0.0, ui.visuals().panel_fill);
+
+            let title_rect = Rect::from_min_size(
+                ui.max_rect().min,
+                egui::vec2(ui.max_rect().width(), METRICS.chrome.toolbar_height),
+            );
+            let drag = ui.interact(
+                title_rect,
+                ui.id().with("typst-overrides-window-drag"),
+                Sense::drag(),
+            );
+            if drag.drag_started() {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+            }
+            egui::Panel::top("typst-overrides-titlebar")
+                .exact_size(METRICS.chrome.toolbar_height)
+                .frame(theme::settings_title_frame(ui.style()))
+                .show(ui, |ui| {
+                    ui.horizontal_centered(|ui| {
+                        #[cfg(target_os = "macos")]
+                        theme::reserve_window_controls(ui);
+                        crate::window_logo::show(ui, &app.captures);
+                        ui.label(RichText::new("Typst overrides").strong());
+                        #[cfg(not(target_os = "macos"))]
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if icon_button(ui, UiIcon::Close, "Close Typst overrides").clicked() {
+                                close_requested = true;
                             }
                         });
-                        if let Some(reason) = &fallback {
-                            fallback_notice(ui, "Theme fallback", reason);
-                        }
-                        ui.separator();
-                        let scroll_area = egui::ScrollArea::both()
-                            .id_salt("typst-overrides-scroll")
-                            .auto_shrink([false, false]);
-                        let scroll_area = if deterministic {
-                            // Snapshot scenes must not inherit the persisted scroll memory of
-                            // an earlier interactive window. Otherwise a fresh capture can begin
-                            // halfway through the table and hide the headers being verified.
-                            scroll_area.scroll_offset(Vec2::ZERO)
-                        } else {
-                            scroll_area
-                        };
-                        scroll_area.show(ui, |ui| {
-                            show_typst_override_editor(
-                                ui,
-                                edited.typst_overrides.for_dark_mut(rendered_dark),
-                                syntax_palette,
-                                &preview_theme.syntect_theme,
-                                &self.font_configuration.editor_weight_support,
-                            );
-                        });
                     });
-                if let Some(tooltip) = ui
-                    .ctx()
-                    .data(|data| data.get_temp::<HoverTooltipOverlay>(overrides_tooltip_id))
-                {
-                    show_local_tooltip_card(
-                        ui.ctx(),
-                        tooltip.anchor,
-                        &tooltip.detail,
-                        tooltip.opacity,
-                    );
-                }
-                captures.end_glow_viewport(ui, "typst-overrides");
-            },
-        );
+                });
+            egui::CentralPanel::default()
+                .frame(theme::settings_content_frame(ui.style()))
+                .show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        theme::apply_compact_control_spacing(ui);
+                        ui.label(RichText::new("Appearance").strong());
+                        ui.selectable_value(&mut selected_dark, false, "Light");
+                        ui.selectable_value(&mut selected_dark, true, "Dark");
+                        ui.separator();
+                        if crate::app::icons::action_button_enabled(
+                            ui,
+                            !overrides.for_dark(rendered_dark).is_empty(),
+                            "Reset this appearance",
+                        )
+                        .clicked()
+                        {
+                            overrides.for_dark_mut(rendered_dark).clear();
+                        }
+                    });
+                    if let Some(reason) = &fallback {
+                        fallback_notice(ui, "Theme fallback", reason);
+                    }
+                    ui.separator();
+                    let scroll_area = egui::ScrollArea::both()
+                        .id_salt("typst-overrides-scroll")
+                        .auto_shrink([false, false]);
+                    let scroll_area = if deterministic {
+                        // Snapshot scenes must not inherit the persisted scroll memory of
+                        // an earlier interactive window. Otherwise a fresh capture can begin
+                        // halfway through the table and hide the headers being verified.
+                        scroll_area.scroll_offset(Vec2::ZERO)
+                    } else {
+                        scroll_area
+                    };
+                    scroll_area.show(ui, |ui| {
+                        show_typst_override_editor(
+                            ui,
+                            overrides.for_dark_mut(rendered_dark),
+                            syntax_palette,
+                            &preview_theme.syntect_theme,
+                            &app.font_configuration.editor_weight_support,
+                        );
+                    });
+                });
+            if let Some(tooltip) = ui
+                .ctx()
+                .data(|data| data.get_temp::<HoverTooltipOverlay>(overrides_tooltip_id))
+            {
+                show_local_tooltip_card(ui.ctx(), tooltip.anchor, &tooltip.detail, tooltip.opacity);
+            }
 
-        self.typst_overrides_dark = selected_dark;
-        if close_requested {
-            self.typst_overrides_visible = false;
-        }
-        if !deterministic && edited.typst_overrides != original_overrides {
-            self.queue_settings(edited, context);
-        }
+            if selected_dark != rendered_dark {
+                app.typst_overrides_dark = selected_dark;
+                ui.ctx().request_repaint();
+            }
+            let changed = !deterministic && overrides != original_overrides;
+            if changed || close_requested {
+                app.after_child_paint(ui.ctx(), move |app, context| {
+                    if changed {
+                        let mut edited = app.settings_snapshot();
+                        edited
+                            .typst_overrides
+                            .for_dark_mut(rendered_dark)
+                            .clone_from(overrides.for_dark(rendered_dark));
+                        app.queue_settings(edited, context);
+                    }
+                    if close_requested {
+                        app.typst_overrides_visible = false;
+                        ChildViewHost::close(context, SALT);
+                    }
+                });
+            }
+        });
     }
 
     fn apply_settings_actions(
@@ -666,6 +765,65 @@ mod tests {
         toolchain::{ToolKind, ToolOrigin},
     };
     use egui_kittest::{Harness, kittest::Queryable as _};
+
+    #[test]
+    fn shortcut_capture_wakes_the_owner_only_when_the_binding_changes() {
+        let context = egui::Context::default();
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = EditorApp::dormant_for_tests(&context, directory.path().into());
+        context.set_embed_viewports(false);
+        for _ in 0..3 {
+            context
+                .run_ui(egui::RawInput::default(), |_| {})
+                .drop_without_applying_deltas();
+        }
+        let owner = egui::ViewportId::ROOT;
+        let child = scoped_child_viewport_id(&context, "tiptoptyp-shortcuts");
+        let action = ShortcutAction::Find;
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let recorded = requests.clone();
+        context.set_request_repaint_callback(move |request| {
+            recorded.lock().unwrap().push(request.viewport_id);
+        });
+        let mut capture = |key| {
+            app.shortcut_editor.capture = Some(action);
+            requests.lock().unwrap().clear();
+            let mut input = egui::RawInput {
+                viewport_id: child,
+                events: vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                }],
+                ..Default::default()
+            };
+            input.viewports.insert(
+                child,
+                egui::ViewportInfo {
+                    parent: Some(owner),
+                    focused: Some(true),
+                    ..Default::default()
+                },
+            );
+            context
+                .run_ui(input, |ui| {
+                    assert!(app.handle_shortcut_capture(ui.ctx(), child, owner));
+                })
+                .drop_without_applying_deltas();
+            assert!(app.shortcut_editor.capture.is_none());
+            requests.lock().unwrap().contains(&owner)
+        };
+        assert!(!capture(egui::Key::Escape));
+        assert!(capture(egui::Key::Backspace));
+        assert!(
+            app.settings_snapshot()
+                .effective_shortcuts()
+                .binding(action)
+                .is_none()
+        );
+    }
 
     #[test]
     fn pdf_service_chip_tracks_cached_system_engine_and_driver_without_tectonic() {

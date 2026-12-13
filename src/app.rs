@@ -114,6 +114,7 @@ mod math_format;
 mod mitex_mode;
 mod overleaf;
 mod overleaf_input;
+mod owned_child;
 mod panel_handles;
 mod parked_panes;
 mod parked_surface;
@@ -1742,6 +1743,7 @@ pub struct EditorApp {
     snapshot_scene: Option<UiSnapshotScene>,
     qa: QaSession,
     window_host: EditorWindowHost,
+    owned_children: owned_child::OwnedChildren,
     pending_window_requests: VecDeque<EditorWindowRequest>,
     queued_native_menu_commands: NativeMenuCommandQueue,
     queued_open_requests: VecDeque<PathBuf>,
@@ -2109,6 +2111,7 @@ impl EditorApp {
             snapshot_scene,
             qa: QaSession::default(),
             window_host,
+            owned_children: Default::default(),
             pending_window_requests: VecDeque::new(),
             queued_native_menu_commands: NativeMenuCommandQueue::default(),
             queued_open_requests: VecDeque::new(),
@@ -2729,6 +2732,7 @@ impl EditorApp {
             theme::activate_window_appearance(context, &appearance);
         }
         self.sync_runtime_settings(context);
+        self.apply_child_actions(context);
         if owner_has_focused_viewport(context, context.viewport_id(), false) {
             self.handle_shortcuts(context, frame);
         }
@@ -2901,18 +2905,20 @@ impl EditorApp {
             }
             LatestJobPoll::Pending | LatestJobPoll::Idle => {}
         }
+        let viewport = scoped_child_viewport_id(context, "tiptoptyp-packages");
         match self.package_catalog_job.poll() {
-            LatestJobPoll::Ready(catalog) => self.package_catalog = Some(catalog),
+            LatestJobPoll::Ready(catalog) => {
+                self.package_catalog = Some(catalog);
+                context.request_repaint_of(viewport);
+            }
             LatestJobPoll::Failed(error) => {
+                context.request_repaint_of(viewport);
                 self.notice = Some(Notice {
                     message: format!("Package discovery stopped: {error}"),
                     kind: NoticeKind::Error,
                 });
             }
-            LatestJobPoll::Pending => {
-                context.request_repaint_after(Duration::from_millis(100));
-            }
-            LatestJobPoll::Idle => {}
+            LatestJobPoll::Pending | LatestJobPoll::Idle => {}
         }
     }
 
@@ -3634,6 +3640,7 @@ impl EditorApp {
         // controls and shortcuts; the document router must not read that input.
         if [
             "tiptoptyp-settings",
+            "tiptoptyp-shortcuts",
             snippet_window::SALT,
             overleaf::SALT,
             workspace_creation::SALT,
@@ -3672,7 +3679,7 @@ impl EditorApp {
             self.close_history_diff(context);
             return;
         }
-        if self.handle_shortcut_capture(context, shortcut_viewport) {
+        if self.handle_shortcut_capture(context, shortcut_viewport, context.viewport_id()) {
             return;
         }
         let shortcuts = self.settings.effective_shortcuts();
@@ -4082,6 +4089,7 @@ impl EditorApp {
         &mut self,
         context: &egui::Context,
         viewport: egui::ViewportId,
+        settings_owner: egui::ViewportId,
     ) -> bool {
         let Some(action) = self.shortcut_editor.capture else {
             return false;
@@ -4091,10 +4099,8 @@ impl EditorApp {
             return true;
         };
 
-        let mut edited = self
-            .pending_settings
-            .clone()
-            .unwrap_or_else(|| self.settings.clone());
+        let mut edited = self.settings_snapshot();
+        let before = edited.shortcut_overrides.clone();
         if !action.is_contextual() && key == egui::Key::Escape {
             self.shortcut_editor.capture = None;
             self.shortcut_editor.notice = Some("Shortcut capture canceled".to_owned());
@@ -4129,7 +4135,10 @@ impl EditorApp {
                 Err(error) => self.shortcut_editor.notice = Some(error.to_string()),
             }
         }
-        self.queue_settings(edited, context);
+        if edited.shortcut_overrides != before {
+            self.queue_settings(edited, context);
+            context.request_repaint_of(settings_owner);
+        }
         true
     }
 
@@ -4551,6 +4560,21 @@ impl EditorApp {
                     _ => continue,
                 }
             }
+            if focused_viewport == scoped_child_viewport_id(context, "tiptoptyp-shortcuts") {
+                if command == AppCommand::CloseTab {
+                    self.close_shortcut_editor(context);
+                } else if settings_window::is_widget_edit_command(command)
+                    && self.shortcut_editor.capture.is_none()
+                {
+                    self.route_edit_command_to_focused_widget_into(
+                        command,
+                        context,
+                        focused_viewport,
+                        &mut widget_edit_events,
+                    );
+                }
+                continue;
+            }
             if self.route_overleaf_command(command, context) {
                 continue;
             }
@@ -4638,6 +4662,8 @@ impl EditorApp {
             && viewport == scoped_child_viewport_id(context, "tiptoptyp-table-editor");
         let rename_child = self.rename_dialog.is_some()
             && viewport == scoped_child_viewport_id(context, "tiptoptyp-rename-overlay");
+        let shortcut_editor_child = self.shortcut_editor_visible
+            && viewport == scoped_child_viewport_id(context, "tiptoptyp-shortcuts");
         let workspace_child = self.workspace_chooser_visible
             && viewport == scoped_child_viewport_id(context, workspace_creation::SALT);
         let overleaf_file_child = self.overleaf_file_dialog_open()
@@ -4659,6 +4685,7 @@ impl EditorApp {
             && !rename_child
             && !overleaf_file_child
             && !workspace_child
+            && !shortcut_editor_child
             && !self.problems_focused(context, viewport)
             && !self.activity_focused(context, viewport)
             && (focused == Some(source_editor_id(context)) || !context.egui_wants_keyboard_input())
@@ -4674,7 +4701,8 @@ impl EditorApp {
             || git_setup_child
             || rename_child
             || overleaf_file_child
-            || workspace_child)
+            || workspace_child
+            || shortcut_editor_child)
             && viewport != context.viewport_id()
         {
             let event = match command {
@@ -4694,6 +4722,8 @@ impl EditorApp {
             if let Some(event) = event {
                 if workspace_child {
                     self.workspace_creation.edit_events.push(event);
+                } else if shortcut_editor_child {
+                    self.shortcut_editor.edit_events.push(event);
                 } else if overleaf_file_child {
                     self.queue_overleaf_file_edit_event(event);
                 } else if rename_child {
@@ -4758,6 +4788,7 @@ impl EditorApp {
             context.cumulative_frame_nr(),
         ));
         context.send_viewport_cmd_to(viewport, egui::ViewportCommand::RequestPaste);
+        context.request_repaint_of(viewport);
     }
 
     fn tool_dialog_salt(&self) -> Option<&'static str> {
@@ -7262,7 +7293,13 @@ impl EditorApp {
                     && self.tinymist_sync.generation() == Some(generation)
                     && self.preview.recovery.accepts(generation) =>
                 {
-                    self.preview_controls.set_outline(&params)
+                    self.preview_controls.set_outline(&params);
+                    if self.preview_controls.open && self.preview_controls_in_popout() {
+                        context.request_repaint_of(scoped_child_viewport_id(
+                            context,
+                            "preview-window",
+                        ));
+                    }
                 }
                 TinymistEvent::Initialized { generation } => {
                     if !self.preview.initialized(generation) {
@@ -7509,12 +7546,24 @@ impl EditorApp {
                 self.handle_web_link(&target);
             }
         }
+        if !self.preview_source_popped_out() {
+            self.receive_web_preview_actions(context);
+        }
+    }
+
+    fn receive_web_preview_actions(&mut self, context: &egui::Context) {
+        let dark = self.preview.dark;
         while let Ok(action) = self.web_action_receiver.try_recv() {
             let focused_before = self.preview_controls.web.focused;
             self.handle_web_action(&action);
             if self.preview_controls.web.focused && !focused_before {
                 self.claim_native_preview_keyboard(context);
             }
+        }
+        if self.preview_source_popped_out()
+            && (self.preview_controls.return_to_editor || self.preview.dark != dark)
+        {
+            self.browser_repaint.request_repaint();
         }
         #[cfg(any(target_os = "macos", target_os = "windows", test))]
         if let Some(request) = self.pending_web_preview_menu.take() {
@@ -10964,6 +11013,7 @@ impl EditorApp {
         if let Some(appearance) = theme::window_appearance_for(&context, context.viewport_id()) {
             theme::activate_window_appearance(&context, &appearance);
         }
+        self.apply_child_actions(&context);
         self.auto_pair_input
             .begin_frame(context.cumulative_frame_nr());
         if context.input(|input| input.viewport().focused == Some(false)) {
@@ -11341,9 +11391,15 @@ impl EditorApp {
         self.tick_bibliography(&context);
         self.tick_local_formatting(&context);
         self.prepare_diagnostic_visibility(Some(&context));
-        self.update_liquid();
-        self.update_diagnostic_fix();
-        self.update_tex_refactor();
+        if self.update_liquid() {
+            context.request_repaint_of(scoped_child_viewport_id(&context, liquid::SALT));
+        }
+        if self.update_diagnostic_fix() {
+            context.request_repaint_of(scoped_child_viewport_id(&context, diagnostic_fix::SALT));
+        }
+        if self.update_tex_refactor() {
+            context.request_repaint_of(scoped_child_viewport_id(&context, tex_refactor::SALT));
+        }
         self.update_autofix(&context);
         crate::resource_repair::poll();
         self.handle_dropped_file(&context);
@@ -13841,7 +13897,7 @@ fn shortcut_tooltip(label: &str, shortcuts: &ShortcutBindings, action: ShortcutA
     )
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct CommandAvailability {
     empty_workspace: bool,
     can_undo: bool,
@@ -14102,17 +14158,6 @@ fn workspace_copy_text(path: &Path, root: &Path, kind: WorkspaceCopyKind) -> Opt
             .strip_prefix(root)
             .ok()
             .map(|relative| relative.display().to_string()),
-    }
-}
-
-fn child_viewport_builder(viewport: egui::ViewportBuilder) -> egui::ViewportBuilder {
-    #[cfg(not(target_os = "macos"))]
-    {
-        viewport.with_decorations(false)
-    }
-    #[cfg(target_os = "macos")]
-    {
-        viewport
     }
 }
 

@@ -10,7 +10,7 @@ const LAYOUT_COMMANDS: [AppCommand; 5] = [
     AppCommand::Panel,
 ];
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct LayoutMenuState {
     mode: ViewMode,
     explorer: bool,

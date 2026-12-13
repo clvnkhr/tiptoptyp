@@ -1,5 +1,10 @@
 use eframe::egui::{self, Pos2, Rect, Vec2};
-use std::time::{Duration, Instant};
+use std::{
+    any::{Any, TypeId},
+    collections::HashMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use crate::{
     screenshot::CaptureController,
@@ -106,13 +111,13 @@ pub(crate) enum FocusPolicy {
     InteractiveHandoff,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum ChildViewBounds {
     Persistent { inner: Vec2, minimum: Vec2 },
     Fixed { position: Pos2, size: Vec2 },
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct ChildViewSpec {
     id_salt: &'static str,
     title: &'static str,
@@ -123,6 +128,8 @@ pub(crate) struct ChildViewSpec {
     mouse_passthrough: bool,
     visible: Option<bool>,
     dormant_host: bool,
+    maximizable: bool,
+    sync_native_theme: bool,
 }
 
 impl ChildViewSpec {
@@ -146,6 +153,8 @@ impl ChildViewSpec {
             mouse_passthrough: false,
             visible: None,
             dormant_host: false,
+            maximizable: true,
+            sync_native_theme: true,
         }
     }
 
@@ -168,6 +177,8 @@ impl ChildViewSpec {
             mouse_passthrough: false,
             visible: None,
             dormant_host: false,
+            maximizable: true,
+            sync_native_theme: true,
         }
     }
 
@@ -188,6 +199,8 @@ impl ChildViewSpec {
             mouse_passthrough: false,
             visible: None,
             dormant_host: false,
+            maximizable: true,
+            sync_native_theme: true,
         }
     }
 
@@ -209,6 +222,8 @@ impl ChildViewSpec {
             mouse_passthrough: false,
             visible: None,
             dormant_host: false,
+            maximizable: true,
+            sync_native_theme: true,
         }
     }
 
@@ -240,6 +255,16 @@ impl ChildViewSpec {
 
     pub(crate) fn with_dormant_hosting(mut self, dormant_host: bool) -> Self {
         self.dormant_host = dormant_host;
+        self
+    }
+
+    pub(crate) fn without_maximizing(mut self) -> Self {
+        self.maximizable = false;
+        self
+    }
+
+    pub(crate) fn without_native_theme_sync(mut self) -> Self {
+        self.sync_native_theme = false;
         self
     }
 
@@ -275,6 +300,12 @@ impl ChildViewSpec {
             }
         };
         let mut viewport = decorate_child_viewport(viewport);
+        if !self.maximizable {
+            viewport = viewport
+                .with_maximize_button(false)
+                .with_maximized(false)
+                .with_fullscreen(false);
+        }
         viewport.visible = self.visible;
         viewport
     }
@@ -350,7 +381,7 @@ impl ChildPaint {
             theme::apply_compact_tool_spacing(ui);
             crate::window_background::prepare_tool(ui);
         }
-        if class != egui::ViewportClass::EmbeddedWindow {
+        if self.spec.sync_native_theme && class != egui::ViewportClass::EmbeddedWindow {
             sync_native_theme(ui.ctx(), self.appearance);
         }
         let cancel_pressed = ChildViewHost::cancel_pressed(ui.ctx(), self.owner);
@@ -389,6 +420,20 @@ impl ChildPaint {
 
 fn focus_on_show_id(id: egui::ViewportId) -> egui::Id {
     egui::Id::new(("child-focus-on-show", id))
+}
+
+#[derive(Clone, Default)]
+struct PresentationInputs(HashMap<TypeId, Arc<dyn Any + Send + Sync>>);
+
+fn presentation_id(viewport: egui::ViewportId) -> egui::Id {
+    egui::Id::new(("child-presentation-input", viewport))
+}
+
+fn discard_child_input(context: &egui::Context, viewport: egui::ViewportId) {
+    context.data_mut(|data| {
+        data.remove::<bool>(focus_on_show_id(viewport));
+        data.remove::<PresentationInputs>(presentation_id(viewport));
+    });
 }
 
 impl ChildViewHost {
@@ -439,7 +484,36 @@ impl ChildViewHost {
     pub(crate) fn request_focus_on_show(context: &egui::Context, salt: &'static str) {
         let id = scoped_child_viewport_id(context, salt);
         context.data_mut(|data| data.insert_temp(focus_on_show_id(id), true));
+        context.request_repaint_of(id);
         context.request_repaint();
+    }
+
+    /// Notify a child only when a field of its parent-owned presentation changes.
+    pub(crate) fn update_input<T: PartialEq + Send + Sync + 'static>(
+        context: &egui::Context,
+        salt: &'static str,
+        input: T,
+    ) -> bool {
+        let child = scoped_child_viewport_id(context, salt);
+        let changed = context.data_mut(|data| {
+            let previous = &mut data
+                .get_temp_mut_or_default::<PresentationInputs>(presentation_id(child))
+                .0;
+            let kind = TypeId::of::<T>();
+            if previous
+                .get(&kind)
+                .and_then(|value| value.downcast_ref::<T>())
+                == Some(&input)
+            {
+                return false;
+            }
+            previous.insert(kind, Arc::new(input));
+            true
+        });
+        if changed {
+            context.request_repaint_of(child);
+        }
+        changed
     }
 
     /// Independent child painting avoids an editor paint and a nested GL
@@ -465,6 +539,14 @@ impl ChildViewHost {
         let Some(token) = begin_lifecycle(context, id, spec) else {
             return;
         };
+        Self::update_input(
+            context,
+            spec.id_salt,
+            (token, spec, appearance, style.clone()),
+        );
+        if captures.has_pending_for(spec.capture_target) {
+            context.request_repaint_of(id);
+        }
         let paint = ChildPaint {
             token,
             owner: context.viewport_id(),
@@ -481,7 +563,7 @@ impl ChildViewHost {
     /// Applies the host-owned viewport, style, native theme and capture
     /// lifecycle, leaving the body responsible only for view-specific UI and
     /// actions.
-    pub(crate) fn show(
+    pub(crate) fn show_embedded_or_test(
         context: &egui::Context,
         captures: &CaptureController,
         spec: ChildViewSpec,
@@ -517,7 +599,7 @@ impl ChildViewHost {
             captures: captures.clone(),
             style: style.clone(),
         };
-        crate::viewport_fonts::show_immediate(context, id, viewport, |ui, class| {
+        crate::viewport_fonts::show_embedded_or_test(context, id, viewport, |ui, class| {
             paint.paint(ui, class, &mut body);
         });
     }
@@ -535,7 +617,7 @@ impl ChildViewHost {
     }
 
     pub(crate) fn close_viewport(context: &egui::Context, id: egui::ViewportId) {
-        context.data_mut(|data| data.remove::<bool>(focus_on_show_id(id)));
+        discard_child_input(context, id);
         if crate::window_host::transition(context, id, ChildViewLifecycle::DurablyClosed) {
             context.send_viewport_cmd_to(id, egui::ViewportCommand::Close);
             crate::font_preview::dispose_viewport(context, id);
@@ -547,7 +629,7 @@ impl ChildViewHost {
         context.data_mut(|data| data.remove::<Option<CancelShortcut>>(cancel_shortcut_id(owner)));
         let closed = crate::window_host::retire_owner(context, owner);
         for id in closed {
-            context.data_mut(|data| data.remove::<bool>(focus_on_show_id(id)));
+            discard_child_input(context, id);
             context.send_viewport_cmd_to(id, egui::ViewportCommand::Close);
             crate::font_preview::dispose_viewport(context, id);
         }
@@ -1029,7 +1111,7 @@ mod tests {
             let mut output = context.run_ui(egui::RawInput::default(), |ui| {
                 ui.label("Editor");
                 if let Some(appearance) = appearance {
-                    ChildViewHost::show(
+                    ChildViewHost::show_embedded_or_test(
                         ui.ctx(),
                         &captures,
                         ChildViewSpec::persistent(

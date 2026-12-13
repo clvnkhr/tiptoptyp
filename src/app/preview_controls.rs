@@ -63,7 +63,7 @@ fn preview_window_header_height(ui: &egui::Ui) -> f32 {
 }
 
 pub(super) const SALT: &str = "preview-controls";
-#[derive(Clone, Default, serde::Deserialize)]
+#[derive(Clone, Default, PartialEq, serde::Deserialize)]
 pub(super) struct Snapshot {
     #[serde(default)]
     pub focused: bool,
@@ -89,6 +89,16 @@ pub(super) enum Action {
     Location(Location),
     PopOut,
 }
+impl From<PreviewZoomAction> for Action {
+    fn from(action: PreviewZoomAction) -> Self {
+        match action {
+            PreviewZoomAction::In => Self::ZoomIn,
+            PreviewZoomAction::Out => Self::ZoomOut,
+            PreviewZoomAction::Reset => Self::Fit,
+        }
+    }
+}
+
 #[derive(Debug, Clone, serde::Serialize)]
 pub(super) struct Location {
     pub page: usize,
@@ -715,15 +725,15 @@ impl EditorApp {
         else {
             return false;
         };
-        self.preview_control_action_for(
-            target,
-            match action {
-                PreviewZoomAction::In => Action::ZoomIn,
-                PreviewZoomAction::Out => Action::ZoomOut,
-                PreviewZoomAction::Reset => Action::Fit,
-            },
-        );
+        self.preview_control_action_for(target, action.into());
+        self.wake_detached_preview(context, target);
         true
+    }
+
+    pub(super) fn wake_detached_preview(&self, context: &egui::Context, target: Target) {
+        if self.preview_controls.popout.is_some() && self.preview_controls.popout_target == target {
+            context.request_repaint_of(scoped_child_viewport_id(context, "preview-window"));
+        }
     }
 
     pub(super) fn preview_controls_enabled(&self) -> bool {
@@ -804,15 +814,8 @@ impl EditorApp {
                 .clamp(0.0, (context.content_rect().bottom() - size.y).max(0.0)),
         );
         let bounds = Rect::from_min_size(*position, size);
-        let mut action = None;
-        let viewport = scoped_child_viewport_id(context, SALT);
-        let shortcuts = self.settings.effective_shortcuts();
-        let allow_requested_paste = self
-            .pending_widget_paste
-            .is_some_and(|request| request.admits(viewport, context.cumulative_frame_nr()));
-        let mut paste_requested = false;
-        let mut requested_paste_admitted = false;
         if context.embed_viewports() {
+            let mut action = None;
             egui::Area::new(viewport_scoped_id(context, SALT))
                 .order(egui::Order::Foreground)
                 .fixed_pos(bounds.min)
@@ -821,65 +824,104 @@ impl EditorApp {
                         ui.set_width(344.0);
                         action = self.preview_controls.show(ui, &snapshot);
                     });
-                    let measured = card.response.rect.size();
-                    if self.preview_controls.measured_size != Some((shape.0, shape.1, measured)) {
-                        self.preview_controls.measured_size = Some((shape.0, shape.1, measured));
+                    let measured = Some((shape.0, shape.1, card.response.rect.size()));
+                    if self.preview_controls.measured_size != measured {
+                        self.preview_controls.measured_size = measured;
                         context.request_repaint();
                     }
                 });
-        } else if let Some(window) = context.input(|i| i.viewport().inner_rect) {
-            let appearance = context.theme();
-            let style = context.style_of(appearance);
-            let spec = ChildViewSpec::modeless_popup(
-                SALT,
-                "Preview controls",
-                bounds.translate(window.min.to_vec2()),
-                false,
-                "preview-controls",
-            );
-            ChildViewHost::show(
-                context,
-                &self.captures,
-                spec,
-                appearance,
-                &style,
-                |ui, input| {
-                    if input.close_requested || input.cancel_pressed {
-                        self.preview_controls.close();
+            if let Some(action) = action {
+                self.preview_control_action(action);
+            }
+            return;
+        }
+
+        let Some(window) = context.input(|input| input.viewport().inner_rect) else {
+            return;
+        };
+        let owner = context.viewport_id();
+        let viewport = scoped_child_viewport_id(context, SALT);
+        let target = self.preview_controls.target;
+        let shortcuts = self.settings.effective_shortcuts();
+        ChildViewHost::update_input(
+            context,
+            SALT,
+            (
+                snapshot.clone(),
+                target,
+                self.preview_controls.focus_find,
+                self.settings.shortcut_overrides.clone(),
+            ),
+        );
+        let appearance = context.theme();
+        let style = context.style_of(appearance);
+        let spec = ChildViewSpec::modeless_popup(
+            SALT,
+            "Preview controls",
+            bounds.translate(window.min.to_vec2()),
+            false,
+            "preview-controls",
+        );
+        self.show_owned_child(context, spec, appearance, &style, move |app, ui, input| {
+            if !app.preview_controls.open || target != app.preview_controls.target {
+                return;
+            }
+            let allow_requested_paste = app.pending_widget_paste.is_some_and(|request| {
+                request.admits(viewport, ui.ctx().cumulative_frame_nr_for(owner))
+            });
+            handle_window_management_shortcuts(ui.ctx(), ui.ctx().viewport_id(), &shortcuts);
+            let close_window =
+                ui.input_mut(|input| tabs::consume_window_close(input, &shortcuts, true));
+            let keyboard_zoom =
+                ui.input_mut(|input| consume_preview_zoom_shortcut(input, &shortcuts));
+            let edits =
+                prepare_child_widget_edit_events(ui.ctx(), &shortcuts, allow_requested_paste);
+            let (close, action) = if input.close_requested || input.cancel_pressed || close_window {
+                (true, None)
+            } else {
+                let snapshot = app.preview_controls_snapshot();
+                let action = theme::popup_card_frame(ui.style()).show(ui, |ui| {
+                    ui.set_width(344.0);
+                    app.preview_controls.show(ui, &snapshot)
+                });
+                let measured = Some((
+                    app.preview_controls.outline,
+                    snapshot.outline.len(),
+                    action.response.rect.size(),
+                ));
+                if app.preview_controls.measured_size != measured {
+                    app.preview_controls.measured_size = measured;
+                    ui.ctx().request_repaint_of(owner);
+                }
+                (
+                    !app.preview_controls.open,
+                    action.inner.or(keyboard_zoom.map(Action::from)),
+                )
+            };
+            if close || action.is_some() || edits.paste_requested || edits.requested_paste_admitted
+            {
+                app.after_child_paint(ui.ctx(), move |app, context| {
+                    if app.preview_controls.target != target {
                         return;
                     }
-                    let edits = prepare_child_widget_edit_events(
-                        ui.ctx(),
-                        &shortcuts,
-                        allow_requested_paste,
-                    );
-                    paste_requested |= edits.paste_requested;
-                    requested_paste_admitted |= edits.requested_paste_admitted;
-                    let card = theme::popup_card_frame(ui.style()).show(ui, |ui| {
-                        ui.set_width(344.0);
-                        action = self.preview_controls.show(ui, &snapshot);
-                    });
-                    let measured = card.response.rect.size();
-                    if self.preview_controls.measured_size != Some((shape.0, shape.1, measured)) {
-                        self.preview_controls.measured_size = Some((shape.0, shape.1, measured));
-                        context.request_repaint();
+                    if edits.requested_paste_admitted {
+                        app.pending_widget_paste = None;
                     }
-                },
-            );
-        }
-        if requested_paste_admitted {
-            self.pending_widget_paste = None;
-        }
-        if paste_requested {
-            self.request_widget_paste(context, viewport);
-        }
-        if let Some(action) = action {
-            self.preview_control_action(action);
-            if !self.preview_controls.open {
-                ChildViewHost::close(context, SALT);
+                    if edits.paste_requested && !close {
+                        app.request_widget_paste(context, viewport);
+                    }
+                    if let Some(action) = action {
+                        app.preview_control_action(action);
+                    }
+                    if close || !app.preview_controls.open {
+                        app.preview_controls.close();
+                        ChildViewHost::close(context, SALT);
+                    }
+                });
             }
-        }
+        });
     }
+
     pub(super) fn restore_preview_window(&mut self, context: &egui::Context) {
         let controls_detached = self.preview_controls_in_popout();
         if let Some(mode) = self.preview_controls.popout.take() {
@@ -910,11 +952,51 @@ impl EditorApp {
         }
         let appearance = context.theme();
         let style = context.style_of(appearance);
-        let captures = self.captures.clone();
-        let mut close = false;
-        ChildViewHost::show(
+        let target = self.preview_controls.popout_target;
+        let owner = scoped_child_viewport_id(context, "preview-window");
+        let popup = (self
+            .app_popup
+            .as_ref()
+            .and_then(AppPopup::preview_source_window)
+            == Some(owner))
+        .then_some(self.app_popup_generation);
+        let preview = match target {
+            Target::Source => &self.preview,
+            Target::Asset(_) => &self.asset_preview,
+        };
+        let status = self.preview_status_snapshot();
+        let shortcuts = self.settings.effective_shortcuts();
+        ChildViewHost::update_input(
             context,
-            &captures,
+            "preview-window",
+            (
+                target,
+                preview.status,
+                preview.content.artifact_key(),
+                preview.content.raster_key(),
+                preview.content.is_disk_preview(),
+                preview.render_dark(),
+                self.compilation_paused,
+                (
+                    status.requested_backend,
+                    status.effective_backend,
+                    status.should_attempt_native,
+                ),
+                preview.connection.endpoint().cloned(),
+                self.preview_controls.open && self.preview_controls.target == target,
+                (
+                    self.preview_controls.focus_find,
+                    self.settings.shortcut_overrides.clone(),
+                ),
+                (
+                    popup,
+                    self.settings.preview_zoom_snapshot,
+                    self.settings.preview_reveal_animation,
+                ),
+            ),
+        );
+        self.show_owned_child(
+            context,
             ChildViewSpec::persistent(
                 "preview-window",
                 "tiptoptyp Preview",
@@ -924,35 +1006,60 @@ impl EditorApp {
             ),
             appearance,
             &style,
-            |ui, input| {
-                close |= input.close_requested;
+            move |app, ui, input| {
+                if app.preview_controls.popout.is_none()
+                    || app.preview_controls.popout_target != target
+                {
+                    return;
+                }
+                if target == Target::Source {
+                    app.receive_web_preview_actions(ui.ctx());
+                }
+                handle_window_management_shortcuts(ui.ctx(), ui.ctx().viewport_id(), &shortcuts);
                 let (return_to_document, toggle_controls) = preview_window_header(ui);
-                close |= return_to_document;
+                let close_window =
+                    ui.input_mut(|input| tabs::consume_window_close(input, &shortcuts, true));
+                if shortcuts
+                    .egui(ShortcutAction::Find)
+                    .is_some_and(|shortcut| ui.input_mut(|input| input.consume_shortcut(&shortcut)))
+                {
+                    app.preview_controls.select(target);
+                    app.preview_controls.open = true;
+                    app.preview_controls.focus_find = true;
+                }
+                if input.close_requested || return_to_document || close_window {
+                    app.after_child_paint(ui.ctx(), |app, context| {
+                        app.restore_preview_window(context)
+                    });
+                    return;
+                }
+                if let Some(action) =
+                    ui.input_mut(|input| consume_preview_zoom_shortcut(input, &shortcuts))
+                {
+                    app.preview_control_action_for(target, action.into());
+                }
                 if toggle_controls {
-                    self.preview_controls
-                        .toggle(self.preview_controls.popout_target);
+                    app.preview_controls.toggle(target);
                 }
                 egui::CentralPanel::default()
                     .frame(theme::content_panel_frame(ui.style()).inner_margin(0.0))
-                    .show(ui, |ui| match self.preview_controls.popout_target {
-                        Target::Source => self.show_preview(ui, None, false),
-                        Target::Asset(_) => self.show_asset_view(ui),
+                    .show(ui, |ui| match target {
+                        Target::Source => app.show_preview(ui, None, false),
+                        Target::Asset(_) => app.show_asset_view(ui),
                     });
-                self.show_preview_controls(ui.ctx(), true);
-                if self
+                app.show_preview_controls(ui.ctx(), true);
+                if app
                     .app_popup
                     .as_ref()
                     .and_then(AppPopup::preview_source_window)
                     == Some(ui.ctx().viewport_id())
                 {
-                    self.show_app_popup_window(ui.ctx());
+                    app.show_app_popup_window(ui.ctx());
                 }
             },
         );
-        if close {
-            self.restore_preview_window(context);
-        }
     }
+
     pub(super) fn preview_control_action(&mut self, action: Action) {
         if !self.refresh_preview_controls_target() {
             return;
