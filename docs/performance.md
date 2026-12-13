@@ -697,6 +697,43 @@ contributes to those counts. The runs used Apple Silicon macOS 14.6.1, the
 optimized development profile and a 1400 × 885 pt editor. [Raw samples and
 metadata](performance-results/native-tool-window-repaints-2026-12-13.json)
 
+### Scrolling with Find open (13 December 2026)
+
+A blinking Find caret painted a second native viewport. Each such pass aged
+the shared text cache, evicting the document and its paragraph layouts. The
+next editor frame repeatedly paid for full layout. Layouts now age per live
+window, sharing one font atlas. A wheel event leaves the caret steady until
+direct input. Unchanged editor frames reuse syntax and search highlights and
+skip hover lookups while scrolling. Edits can still reuse unchanged paragraphs.
+
+The table reports the largest gap between editor frame starts across two
+scrolls per case, plus the total number of gaps above 20 ms across both.
+The baseline was `87e7309`. Find retained keyboard focus in both open cases.
+
+| Document | Find | Longest gap before | After | Over 20 ms before | After |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Plain text | Closed | 16.0 ms | 15.2 ms | 0 | 0 |
+| Plain text | Empty | 31.6 ms | 17.2 ms | 21 | 0 |
+| Plain text | 2,000 matches | 44.9 ms | 17.7 ms | 21 | 0 |
+| TeX | Closed | 15.9 ms | 16.0 ms | 0 | 0 |
+| TeX | Empty | 148.0 ms | 17.9 ms | 22 | 0 |
+| TeX | 2,000 matches | 161.3 ms | 16.7 ms | 20 | 0 |
+
+Both builds used the optimized development profile with `desktop-ui-tests` on
+an Apple M2 Max, macOS 14.6.1, Tiptop Light and a 1400 × 886 pt window.
+Each document had 2,000 distinct numbered lines containing `shifted` once.
+The TeX article included math and emphasis on every line. After a 3 s plain
+text or 5 s TeX warmup, each scroll sent 288 pixel wheel events at 120 Hz
+and moved the editor 2,592 points. macOS can coalesce wheel events.
+
+Temporary timing probes recorded the intervals between document paints,
+including presentation waits and intervening tool paints. With 2,000 TeX
+matches the two 99th percentiles fell from 159.1 and 157.6 ms to 14.5 and
+14.8 ms. These measurements describe native frame pacing on this machine.
+They do not measure display latency. Deterministic tests check cache reuse,
+invalidation and caret state without depending on timing thresholds.
+[Per-run measurements and build metadata](performance-results/find-scroll-2026-12-13.json)
+
 ### Native CPU and memory investigation
 
 On macOS `--sampler auto` uses `/usr/bin/sample` at a 1 ms interval. Inspect the

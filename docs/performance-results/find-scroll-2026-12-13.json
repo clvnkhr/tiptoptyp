@@ -1,0 +1,500 @@
+{
+  "date": "2026-12-13",
+  "baseline": "87e7309",
+  "machine": "Apple M2 Max, arm64, macOS 14.6.1",
+  "build": "rustc 1.100.1, cargo build --locked --features desktop-ui-tests --bin tiptoptyp, dev opt-level 1",
+  "workload": "2,000 distinct lines, native window. After initial warmup each state settles for 0.5s then pointer move, 0.4s settle, snapshot, 0.3s wait. Two consecutive runs per state. Each run posts 288 vertical macOS pixel wheel events at -9 px every 1/120s. Offset measured after 0.45s settle. The search query is shifted, once per line. No builds or sampling during measurement.",
+  "measurement": "Temporary identical Glow probes timed entry to run_ui_and_paint and the integration update, batched in groups of 32. From first to last root frame receiving a wheel event in each replay, including all intervening frames. Inter-start intervals include presentation wait and child paints. UI update is a nested wall time, not additive. Percentiles use sorted[floor((n-1)*p)]. Not a display or input-to-photon trace. OS wheel coalescing varies. No timing thresholds in tests.",
+  "fixtures": {
+    "plain": {
+      "theme": [
+        "Tiptop Light"
+      ],
+      "viewport_pt": [
+        1400.0,
+        886.0
+      ],
+      "sha256": "f4c6cee2cffb5129f85db3b66af9a22fc5811a7056c7447d9804d634b1de1807",
+      "warmup_seconds": 3.0,
+      "before": {
+        "binary_sha256": "b2f1e5ab349812d3b121a0e7b53b90d3884d136ec36689fa6c21e1a15c1fd5d0",
+        "closed": [
+          {
+            "travel_points": 2592.0,
+            "document_frames": 279,
+            "child_frames": 0,
+            "frame_interval_ms": {
+              "median": 8.203,
+              "p95": 14.117,
+              "p99": 14.76,
+              "max": 15.958
+            },
+            "update_ms": {
+              "median": 1.756,
+              "p95": 2.146,
+              "p99": 2.343,
+              "max": 2.463
+            },
+            "intervals_above_20_ms": 0
+          },
+          {
+            "travel_points": 2591.998,
+            "document_frames": 282,
+            "child_frames": 0,
+            "frame_interval_ms": {
+              "median": 8.14,
+              "p95": 14.205,
+              "p99": 14.928,
+              "max": 15.202
+            },
+            "update_ms": {
+              "median": 1.781,
+              "p95": 2.196,
+              "p99": 2.462,
+              "max": 2.5
+            },
+            "intervals_above_20_ms": 0
+          }
+        ],
+        "find": [
+          {
+            "travel_points": 2592.0,
+            "document_frames": 254,
+            "child_frames": 8,
+            "frame_interval_ms": {
+              "median": 8.297,
+              "p95": 16.883,
+              "p99": 26.535,
+              "max": 31.582
+            },
+            "update_ms": {
+              "median": 1.727,
+              "p95": 2.234,
+              "p99": 23.468,
+              "max": 26.963
+            },
+            "intervals_above_20_ms": 9
+          },
+          {
+            "travel_points": 2591.998,
+            "document_frames": 249,
+            "child_frames": 10,
+            "frame_interval_ms": {
+              "median": 9.618,
+              "p95": 19.659,
+              "p99": 27.054,
+              "max": 27.915
+            },
+            "update_ms": {
+              "median": 1.797,
+              "p95": 2.455,
+              "p99": 25.031,
+              "max": 25.67
+            },
+            "intervals_above_20_ms": 12
+          }
+        ],
+        "matches": [
+          {
+            "travel_points": 2592.0,
+            "document_frames": 247,
+            "child_frames": 9,
+            "frame_interval_ms": {
+              "median": 8.212,
+              "p95": 14.858,
+              "p99": 37.615,
+              "max": 38.468
+            },
+            "update_ms": {
+              "median": 2.059,
+              "p95": 2.614,
+              "p99": 35.745,
+              "max": 36.901
+            },
+            "intervals_above_20_ms": 10
+          },
+          {
+            "travel_points": 2592.0,
+            "document_frames": 242,
+            "child_frames": 9,
+            "frame_interval_ms": {
+              "median": 8.273,
+              "p95": 16.957,
+              "p99": 39.092,
+              "max": 44.874
+            },
+            "update_ms": {
+              "median": 2.097,
+              "p95": 2.801,
+              "p99": 36.06,
+              "max": 38.434
+            },
+            "intervals_above_20_ms": 11
+          }
+        ]
+      },
+      "after": {
+        "binary_sha256": "bf7758f970b9a083def7510d04833a9e3ebab863ec1188dde2b0f2f5d3f783a0",
+        "closed": [
+          {
+            "travel_points": 2591.999,
+            "document_frames": 283,
+            "child_frames": 0,
+            "frame_interval_ms": {
+              "median": 8.178,
+              "p95": 14.279,
+              "p99": 14.725,
+              "max": 14.926
+            },
+            "update_ms": {
+              "median": 1.293,
+              "p95": 1.688,
+              "p99": 1.774,
+              "max": 1.82
+            },
+            "intervals_above_20_ms": 0
+          },
+          {
+            "travel_points": 2592.003,
+            "document_frames": 284,
+            "child_frames": 0,
+            "frame_interval_ms": {
+              "median": 8.218,
+              "p95": 14.332,
+              "p99": 14.782,
+              "max": 15.164
+            },
+            "update_ms": {
+              "median": 1.36,
+              "p95": 1.806,
+              "p99": 1.984,
+              "max": 2.079
+            },
+            "intervals_above_20_ms": 0
+          }
+        ],
+        "find": [
+          {
+            "travel_points": 2592.0,
+            "document_frames": 282,
+            "child_frames": 1,
+            "frame_interval_ms": {
+              "median": 8.162,
+              "p95": 14.508,
+              "p99": 14.961,
+              "max": 17.176
+            },
+            "update_ms": {
+              "median": 1.374,
+              "p95": 1.737,
+              "p99": 1.875,
+              "max": 1.953
+            },
+            "intervals_above_20_ms": 0
+          },
+          {
+            "travel_points": 2592.0,
+            "document_frames": 285,
+            "child_frames": 0,
+            "frame_interval_ms": {
+              "median": 8.072,
+              "p95": 14.111,
+              "p99": 14.635,
+              "max": 15.771
+            },
+            "update_ms": {
+              "median": 1.389,
+              "p95": 1.703,
+              "p99": 1.835,
+              "max": 1.912
+            },
+            "intervals_above_20_ms": 0
+          }
+        ],
+        "matches": [
+          {
+            "travel_points": 2591.999,
+            "document_frames": 282,
+            "child_frames": 1,
+            "frame_interval_ms": {
+              "median": 8.124,
+              "p95": 14.42,
+              "p99": 14.793,
+              "max": 17.725
+            },
+            "update_ms": {
+              "median": 1.351,
+              "p95": 1.601,
+              "p99": 1.794,
+              "max": 1.923
+            },
+            "intervals_above_20_ms": 0
+          },
+          {
+            "travel_points": 2592.001,
+            "document_frames": 284,
+            "child_frames": 0,
+            "frame_interval_ms": {
+              "median": 8.143,
+              "p95": 14.07,
+              "p99": 14.438,
+              "max": 14.899
+            },
+            "update_ms": {
+              "median": 1.387,
+              "p95": 1.691,
+              "p99": 1.815,
+              "max": 1.912
+            },
+            "intervals_above_20_ms": 0
+          }
+        ]
+      }
+    },
+    "tex": {
+      "theme": [
+        "Tiptop Light"
+      ],
+      "viewport_pt": [
+        1400.0,
+        886.0
+      ],
+      "sha256": "5574a202460ea7341617100f3fa0179df84b714abdd64e68aa1b3f9326578419",
+      "warmup_seconds": 5.0,
+      "before": {
+        "binary_sha256": "b2f1e5ab349812d3b121a0e7b53b90d3884d136ec36689fa6c21e1a15c1fd5d0",
+        "closed": [
+          {
+            "travel_points": 2592.0,
+            "document_frames": 269,
+            "child_frames": 0,
+            "frame_interval_ms": {
+              "median": 8.293,
+              "p95": 13.961,
+              "p99": 14.341,
+              "max": 15.851
+            },
+            "update_ms": {
+              "median": 5.402,
+              "p95": 5.816,
+              "p99": 5.945,
+              "max": 6.095
+            },
+            "intervals_above_20_ms": 0
+          },
+          {
+            "travel_points": 2592.001,
+            "document_frames": 281,
+            "child_frames": 0,
+            "frame_interval_ms": {
+              "median": 8.224,
+              "p95": 13.968,
+              "p99": 14.417,
+              "max": 14.55
+            },
+            "update_ms": {
+              "median": 5.296,
+              "p95": 5.903,
+              "p99": 6.165,
+              "max": 6.99
+            },
+            "intervals_above_20_ms": 0
+          }
+        ],
+        "find": [
+          {
+            "travel_points": 2592.001,
+            "document_frames": 127,
+            "child_frames": 10,
+            "frame_interval_ms": {
+              "median": 7.811,
+              "p95": 136.496,
+              "p99": 138.813,
+              "max": 142.576
+            },
+            "update_ms": {
+              "median": 5.068,
+              "p95": 134.624,
+              "p99": 136.592,
+              "max": 140.479
+            },
+            "intervals_above_20_ms": 11
+          },
+          {
+            "travel_points": 2592.002,
+            "document_frames": 129,
+            "child_frames": 9,
+            "frame_interval_ms": {
+              "median": 7.565,
+              "p95": 137.534,
+              "p99": 140.206,
+              "max": 147.965
+            },
+            "update_ms": {
+              "median": 5.074,
+              "p95": 135.749,
+              "p99": 138.013,
+              "max": 145.258
+            },
+            "intervals_above_20_ms": 11
+          }
+        ],
+        "matches": [
+          {
+            "travel_points": 2592.0,
+            "document_frames": 103,
+            "child_frames": 8,
+            "frame_interval_ms": {
+              "median": 9.636,
+              "p95": 155.264,
+              "p99": 159.075,
+              "max": 161.297
+            },
+            "update_ms": {
+              "median": 8.085,
+              "p95": 151.781,
+              "p99": 155.948,
+              "max": 158.825
+            },
+            "intervals_above_20_ms": 10
+          },
+          {
+            "travel_points": 2592.001,
+            "document_frames": 107,
+            "child_frames": 9,
+            "frame_interval_ms": {
+              "median": 8.841,
+              "p95": 149.751,
+              "p99": 157.55,
+              "max": 159.815
+            },
+            "update_ms": {
+              "median": 7.546,
+              "p95": 147.888,
+              "p99": 155.084,
+              "max": 157.482
+            },
+            "intervals_above_20_ms": 10
+          }
+        ]
+      },
+      "after": {
+        "binary_sha256": "bf7758f970b9a083def7510d04833a9e3ebab863ec1188dde2b0f2f5d3f783a0",
+        "closed": [
+          {
+            "travel_points": 2592.0,
+            "document_frames": 286,
+            "child_frames": 0,
+            "frame_interval_ms": {
+              "median": 8.199,
+              "p95": 14.228,
+              "p99": 14.847,
+              "max": 15.714
+            },
+            "update_ms": {
+              "median": 1.465,
+              "p95": 1.668,
+              "p99": 1.744,
+              "max": 1.797
+            },
+            "intervals_above_20_ms": 0
+          },
+          {
+            "travel_points": 2591.999,
+            "document_frames": 282,
+            "child_frames": 0,
+            "frame_interval_ms": {
+              "median": 8.196,
+              "p95": 14.306,
+              "p99": 14.467,
+              "max": 15.99
+            },
+            "update_ms": {
+              "median": 1.35,
+              "p95": 1.561,
+              "p99": 1.67,
+              "max": 1.775
+            },
+            "intervals_above_20_ms": 0
+          }
+        ],
+        "find": [
+          {
+            "travel_points": 2592.0,
+            "document_frames": 284,
+            "child_frames": 1,
+            "frame_interval_ms": {
+              "median": 8.213,
+              "p95": 14.315,
+              "p99": 14.87,
+              "max": 17.865
+            },
+            "update_ms": {
+              "median": 1.398,
+              "p95": 1.625,
+              "p99": 1.75,
+              "max": 1.901
+            },
+            "intervals_above_20_ms": 0
+          },
+          {
+            "travel_points": 2592.001,
+            "document_frames": 273,
+            "child_frames": 0,
+            "frame_interval_ms": {
+              "median": 8.257,
+              "p95": 14.617,
+              "p99": 15.11,
+              "max": 16.802
+            },
+            "update_ms": {
+              "median": 1.275,
+              "p95": 1.496,
+              "p99": 1.633,
+              "max": 1.715
+            },
+            "intervals_above_20_ms": 0
+          }
+        ],
+        "matches": [
+          {
+            "travel_points": 2592.0,
+            "document_frames": 283,
+            "child_frames": 1,
+            "frame_interval_ms": {
+              "median": 8.16,
+              "p95": 14.083,
+              "p99": 14.459,
+              "max": 15.034
+            },
+            "update_ms": {
+              "median": 1.478,
+              "p95": 1.722,
+              "p99": 1.897,
+              "max": 2.011
+            },
+            "intervals_above_20_ms": 0
+          },
+          {
+            "travel_points": 2591.998,
+            "document_frames": 284,
+            "child_frames": 0,
+            "frame_interval_ms": {
+              "median": 8.233,
+              "p95": 14.499,
+              "p99": 14.802,
+              "max": 16.651
+            },
+            "update_ms": {
+              "median": 1.341,
+              "p95": 1.614,
+              "p99": 1.705,
+              "max": 1.905
+            },
+            "intervals_above_20_ms": 0
+          }
+        ]
+      }
+    }
+  }
+}
