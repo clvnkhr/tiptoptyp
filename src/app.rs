@@ -146,6 +146,7 @@ mod preview_jump;
 mod preview_palette;
 #[cfg(test)]
 mod punctuation_input_tests;
+mod reading_mode;
 mod reveal;
 mod settings_navigation;
 mod settings_panel;
@@ -1532,7 +1533,7 @@ impl SettingsTarget {
             Self::CodeFont => "editor source monospace family choose",
             Self::CodeFontWeight => "editor source monospace bold variable",
             Self::PreviewJump => {
-                "editor source sync tex synctex click double modifier seek inverse PDF preview → source gesture typst"
+                "editor source sync tex synctex click double modifier seek inverse PDF reader reading low memory pause 60 minutes preview → source gesture typst"
             }
             Self::HoverDelay => "editor tooltip wait milliseconds timing",
             Self::TypstCompiler => "tools binary custom bundled path",
@@ -1635,6 +1636,7 @@ pub struct EditorApp {
     tabs: tabs::Tabs,
     lifecycle: DocumentLifecycle,
     background_activity: BackgroundActivity,
+    reading: reading_mode::State,
     parked_source: parked_surface::State,
     parked_source_status: Option<parked_panes::SourceStatus>,
     parked_explorer: parked_surface::State,
@@ -2002,6 +2004,7 @@ impl EditorApp {
             ),
             lifecycle,
             background_activity: BackgroundActivity::default(),
+            reading: Default::default(),
             parked_source: parked_surface::State::default(),
             parked_source_status: None,
             parked_explorer: parked_surface::State::default(),
@@ -11159,7 +11162,9 @@ impl EditorApp {
         self.poll_document_dialog(&context);
         self.receive_tinymist_events(&context);
         self.tick_math_conversion_format();
-        self.tick_tinymist_recovery(&context);
+        if !self.reading.asleep() || self.interactive_preview_requested() {
+            self.tick_tinymist_recovery(&context);
+        }
         self.receive_web_links(&context);
         if std::mem::take(&mut self.preview_controls.return_to_editor) {
             self.focus_source_editor(&context);
@@ -11198,8 +11203,11 @@ impl EditorApp {
         context.data_mut(|data| data.insert_temp(force_hover_id, force_hover));
         self.handle_close_request(&context);
         self.update_title(&context);
-        self.tick_workspace(&context);
-        self.tick_project_index(&context);
+        self.update_reading_mode(&context, Instant::now());
+        if !self.reading.asleep() {
+            self.tick_workspace(&context);
+            self.tick_project_index(&context);
+        }
         if self.settings.status_input {
             self.status_input = status_history::gesture(&context);
         }
@@ -11209,7 +11217,7 @@ impl EditorApp {
             icon_sheet::show(ui);
             return;
         }
-        if self.snapshot_scene.is_none() {
+        if self.snapshot_scene.is_none() && (!self.reading.asleep() || self.git.operation_busy()) {
             // Advance the Git model independently of the Explorer body's
             // collapsed state. A collapsed section still needs to collect
             // completed jobs and propagate fresh file/gutter status.
@@ -11430,8 +11438,10 @@ impl EditorApp {
         context.data_mut(|data| data.remove::<(PathBuf, Pos2)>(drop_id));
         self.poll_synctex(&context);
         self.symbol_drawing.poll();
-        self.update_writing_checks(&context);
-        self.update_ltex_checks(&context);
+        if !self.reading.asleep() {
+            self.update_writing_checks(&context);
+            self.update_ltex_checks(&context);
+        }
         self.tick_bibliography(&context);
         self.tick_local_formatting(&context);
         self.prepare_diagnostic_visibility(Some(&context));

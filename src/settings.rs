@@ -893,6 +893,8 @@ pub(crate) struct AppSettings {
     #[serde(default = "SourcePreviewTrigger::click")]
     pub(crate) preview_source_trigger: SourcePreviewTrigger,
     #[serde(default = "default_true")]
+    pub(crate) preview_reading_mode: bool,
+    #[serde(default = "default_true")]
     pub(crate) preview_follow_edits: bool,
     #[serde(default)]
     pub(crate) tex_preview_follow_edits: bool,
@@ -1035,6 +1037,7 @@ impl Default for AppSettings {
             explorer_order: ExplorerOrder::default(),
             source_preview_trigger: SourcePreviewTrigger::DoubleClick,
             preview_source_trigger: SourcePreviewTrigger::Click,
+            preview_reading_mode: true,
             preview_follow_edits: true,
             tex_preview_follow_edits: false,
             auto_save: true,
@@ -1214,6 +1217,7 @@ impl AppSettings {
             explorer_order,
             source_preview_trigger,
             preview_source_trigger,
+            preview_reading_mode,
             preview_follow_edits,
             tex_preview_follow_edits,
             auto_save,
@@ -2230,6 +2234,7 @@ mod tests {
             },
             source_preview_trigger: SourcePreviewTrigger::ModifierClick,
             preview_source_trigger: SourcePreviewTrigger::Disabled,
+            preview_reading_mode: false,
             preview_follow_edits: false,
             tex_preview_follow_edits: true,
             auto_save: false,

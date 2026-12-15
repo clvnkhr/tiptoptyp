@@ -124,7 +124,9 @@ impl EditorApp {
             return;
         }
         let key = self.document().key();
-        if self.background_activity.is_parked() && self.formatting == formatting::State::Idle {
+        if (self.background_activity.is_parked() || self.reading.asleep())
+            && self.formatting == formatting::State::Idle
+        {
             if self
                 .tex_parked_document
                 .is_some_and(|previous| !crate::diagnostics::same_document(previous, key))

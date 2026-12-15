@@ -277,7 +277,7 @@ impl EditorApp {
         self.editor_attention = Some(EditorAttention::arm(range.start));
         self.pending_editor_selection = Some(EditorSelection::Focus(range));
         self.find_bar.clear_focus_request();
-        if self.document().kind().is_typst() {
+        if self.document().kind().is_typst() || self.view_mode == ViewMode::Preview {
             self.view_mode = ViewMode::Split;
         }
     }

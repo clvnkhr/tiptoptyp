@@ -825,3 +825,12 @@ selected range, highlight colors and inline hints. The current viewport
 also verifies cache membership, exact galley identity and display scale.
 A miss runs the normal layout path. A hit keeps the paragraph entries live
 for the next edit. Folding applies after reuse, including any new fold state.
+
+### Preview reading
+
+Each window moves from editing to waiting when it shows only the preview. The
+one-hour deadline belongs to a specific source revision, target tab and preview
+backend. In reading mode the PDF remains available while editor services,
+indexing and workspace watches are parked. A source jump, target change or
+leaving that layout resumes the watches and checks disk state. A live Tinymist
+preview retains its server so scrolling and source mapping still work.

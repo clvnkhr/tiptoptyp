@@ -89,7 +89,7 @@ impl EditorApp {
         key
     }
 
-    fn release_parked_source_rendering(&mut self, context: &egui::Context) {
+    pub(super) fn release_parked_source_rendering(&mut self, context: &egui::Context) {
         self.compact_parked_source_scroll(context);
         // The status bar needs only the source counts and caret position
         // while the text widget is frozen. Release the per-scalar index too.

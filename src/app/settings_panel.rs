@@ -1736,6 +1736,10 @@ impl SettingsPanel<'_> {
                     SettingsTarget::PreviewJump,
                     &mut settings_scroll_target,
                 );
+                ui.checkbox(
+                    &mut edited.preview_reading_mode,
+                    "Pause editor services after 60 minutes in Preview layout",
+                );
                 settings_control_row(ui, "Preview → source gesture", |ui| {
                     egui::ComboBox::from_id_salt("preview-source-trigger")
                         .width(
