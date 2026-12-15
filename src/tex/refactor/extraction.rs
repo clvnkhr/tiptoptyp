@@ -122,7 +122,7 @@ fn is_declared_command(analysis: &Analysis, name: &str) -> bool {
 }
 
 pub(crate) fn can_extract(source: &str, selection: Range<usize>) -> bool {
-    Analysis::analyze(source, true)
+    Analysis::new(source)
         .is_ok_and(|analysis| selection_tokens(source, &analysis, selection).is_ok())
 }
 
@@ -131,7 +131,7 @@ pub(crate) fn draft_declaration(
     selection: Range<usize>,
     name: &str,
 ) -> Result<String, String> {
-    let analysis = Analysis::analyze(source, true)?;
+    let analysis = Analysis::new(source)?;
     let range = selection_tokens(source, &analysis, selection)?;
     let body = render(&kinds(&analysis.tokens[range]))?;
     Ok(format!("\\newcommand{{\\{name}}}{{{body}}}"))
@@ -483,7 +483,7 @@ pub(crate) fn extract(
 ) -> Result<Plan, String> {
     let parsed = Declaration::parse(declaration)?;
     let name = parsed.definition.name.as_str();
-    let analysis = Analysis::analyze(source, true)?;
+    let analysis = Analysis::new(source)?;
     if signature(name).is_some()
         || document_command(name).is_some()
         || is_declared_command(&analysis, name)
@@ -638,7 +638,7 @@ pub(crate) fn extract(
     replacement.push_str(&source[source_at..]);
     // Verify the expansion of every new call at once. Comparing the TeX
     // tokens includes original grouping, script attachment, and word joins.
-    let analyzed = Analysis::analyze(&replacement, true)?;
+    let analyzed = Analysis::new(&replacement)?;
     let expanded = inline_with_analysis(
         &replacement,
         &analyzed,

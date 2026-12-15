@@ -1,7 +1,7 @@
 //! Local TeX transformations own one source revision from menu to acceptance.
 use super::*;
 use crate::git::editor::{document_diff::DocumentDiff, full_view};
-use crate::tex::refactor::{InlineScope, Plan};
+use crate::tex::refactor::{InlineScope, Plan, inputs};
 
 pub(super) mod rename;
 
@@ -166,11 +166,12 @@ impl Target {
     pub(super) fn has_selection(&self) -> bool {
         !self.selection_characters.is_empty()
     }
-    fn can_extract(&self) -> bool {
-        self.has_selection()
-            && self.selection_bytes().is_ok_and(|selection| {
-                crate::tex::refactor::can_extract(self.snapshot.source(), selection)
-            })
+    fn macro_source<'a>(&'a self, app: &EditorApp) -> inputs::Source<'a> {
+        inputs::Source::new(
+            self.snapshot.source(),
+            app.document().path().as_deref(),
+            &app.project_index,
+        )
     }
     fn caret_byte(&self) -> Result<usize, String> {
         byte_offset(self.snapshot.source(), self.caret_character)
@@ -239,6 +240,7 @@ pub(super) struct Review {
     diff: DocumentDiff,
     presentation: Presentation,
     project_operation: Option<Operation>,
+    dependencies: inputs::Dependencies,
 }
 
 enum Presentation {
@@ -298,6 +300,18 @@ impl State {
             Self::Closed | Self::Stale => None,
         }
     }
+    fn macro_review(
+        target: Target,
+        plan: Result<Plan, String>,
+        dependencies: inputs::Dependencies,
+    ) -> Self {
+        let mut state = Self::review(target, plan);
+        if let Self::Reviewing(review) = &mut state {
+            review.dependencies = dependencies;
+        }
+        state
+    }
+
     fn review(target: Target, result: Result<Plan, String>) -> Self {
         match result {
             Ok(plan) => {
@@ -308,6 +322,7 @@ impl State {
                     diff,
                     presentation: Presentation::AwaitingFirstPaint,
                     project_operation: None,
+                    dependencies: Default::default(),
                 })
             }
             Err(message) => Self::Rejected { target, message },
@@ -373,7 +388,10 @@ impl EditorApp {
             return Vec::new();
         };
         let source = target.snapshot.source();
-        let (inline, inline_all) = refactor::inline_actions(source, caret);
+        let macros = target.macro_source(self);
+        let (inline, inline_all) = macros.offset(caret).map_or((false, false), |at| {
+            refactor::inline_actions(&macros.text, at)
+        });
         let (label_here, labels_in_file) = self
             .label_context()
             .ok()
@@ -387,7 +405,13 @@ impl EditorApp {
             .filter(|operation| match operation {
                 Operation::Inline => inline,
                 Operation::InlineAll => inline_all,
-                Operation::Extract => target.can_extract(),
+                Operation::Extract => {
+                    target.has_selection()
+                        && target
+                            .selection_bytes()
+                            .and_then(|bytes| macros.selection(bytes))
+                            .is_ok_and(|range| refactor::can_extract(&macros.text, range))
+                }
                 Operation::ToggleArrow => {
                     (source.contains(r"\to") || source.contains(r"\xrightarrow"))
                         && math::arrow(source, caret).is_ok()
@@ -449,9 +473,10 @@ impl EditorApp {
             }
             Operation::Extract => {
                 let result = target.selection_bytes().and_then(|selection| {
+                    let macros = target.macro_source(self);
                     crate::tex::refactor::draft_declaration(
-                        target.snapshot.source(),
-                        selection,
+                        &macros.text,
+                        macros.selection(selection)?,
                         EXTRACTION_NAME,
                     )
                 });
@@ -478,10 +503,15 @@ impl EditorApp {
                 } else {
                     InlineScope::Occurrence
                 };
+                let macros = target.macro_source(self);
                 let result = target.caret_byte().and_then(|caret| {
-                    crate::tex::refactor::inline(target.snapshot.source(), caret, scope)
+                    let at = macros
+                        .offset(caret)
+                        .ok_or("Select a use after the preamble.")?;
+                    macros.local(crate::tex::refactor::inline(&macros.text, at, scope)?)
                 });
-                State::review(target, result)
+                let dependencies = macros.dependencies;
+                State::macro_review(target, result, dependencies)
             }
             Operation::ToggleArrow => {
                 let result = target.caret_byte().and_then(|caret| {
@@ -699,14 +729,19 @@ impl EditorApp {
             };
             return;
         }
-        match draft.target.selection_bytes().and_then(|selection| {
-            crate::tex::refactor::extract(
-                draft.target.snapshot.source(),
-                selection,
+        let macros = draft.target.macro_source(self);
+        let result = draft.target.selection_bytes().and_then(|selection| {
+            macros.local(crate::tex::refactor::extract(
+                &macros.text,
+                macros.selection(selection)?,
                 &draft.declaration,
-            )
-        }) {
-            Ok(plan) => self.tex_refactor = State::review(draft.target, Ok(plan)),
+            )?)
+        });
+        let dependencies = macros.dependencies;
+        match result {
+            Ok(plan) => {
+                self.tex_refactor = State::macro_review(draft.target, Ok(plan), dependencies)
+            }
             Err(error) => {
                 draft.error = Some(error);
                 self.tex_refactor = State::Naming(draft);
@@ -724,6 +759,22 @@ impl EditorApp {
         if !review.target.current(self) || self.source_edit_blocked() {
             self.tex_refactor = State::Stale;
             return Err("The document changed. Request the refactoring again.".into());
+        }
+        // Recheck only the small declaration files actually used for this
+        // proposal. Menu/paint paths never read from disk.
+        if !review.dependencies.current(|path, expected| {
+            if let Some(tab) = self.source_tab_for_path(path) {
+                return self
+                    .document_for_tab(tab)
+                    .is_some_and(|d| d.source() == expected);
+            }
+            path.starts_with(&self.workspace_root)
+                && path.canonicalize().is_ok_and(|p| p == path)
+                && fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() == expected.len() as u64)
+                && fs::read_to_string(path).is_ok_and(|s| s == expected)
+        }) {
+            self.tex_refactor = State::Stale;
+            return Err("A macro definition file changed. Request the refactoring again.".into());
         }
         if let Some(operation) = review.project_operation
             && !self
@@ -1239,6 +1290,46 @@ mod tests {
         };
         let target = Target::capture(&app, location, None).unwrap();
         (app, target)
+    }
+
+    #[test]
+    fn imported_definitions_are_read_only_and_stale_reviews_cannot_apply() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let ctx = egui::Context::default();
+        let (mut app, _) = fixture(&ctx, &root);
+        let path = root.join("main.tex");
+        let macros = root.join("macros.tex");
+        let main = SOURCE.replace(r"\newcommand{\sq}[1]{#1^2}", r"\input{macros}");
+        let definition = r"\newcommand{\sq}[1]{#1^2}";
+        fs::write(&macros, definition).unwrap();
+        fs::write(&path, &main).unwrap();
+        app.document_mut().replace_loaded_unprojected(
+            main.clone(),
+            path.clone(),
+            DocumentKind::Tex,
+            Some(fingerprint(main.as_bytes())),
+        );
+        app.project_index =
+            crate::project_index::analyze_project(&root, &path, &Default::default());
+        let pos = main[..main.find(r"\sq{x}").unwrap()].chars().count();
+        let target = Target::at_cursor(&app, pos, CCursorRange::one(CCursor::new(pos))).unwrap();
+        assert!(
+            app.tex_refactor_actions(&target)
+                .contains(&Operation::InlineAll)
+        );
+        app.begin_tex_refactor(target, Operation::InlineAll, &ctx);
+        let State::Reviewing(review) = &app.tex_refactor else {
+            panic!("expected a review")
+        };
+        assert_eq!(
+            review.plan.preview(),
+            main.replace(r"\sq{x}", "x^2").replace(r"\sq{y}", "y^2")
+        );
+        fs::write(&macros, definition.replace('2', "3")).unwrap();
+        assert!(app.accept_tex_refactor().is_err());
+        assert_eq!(app.document().source(), &main);
+        assert!(matches!(app.tex_refactor, State::Stale));
     }
 
     fn extraction_target(mut target: Target) -> Target {

@@ -470,7 +470,13 @@ same list while it is open. Invoking an action rechecks the owner and computes
 its token-aware plan against current project inputs. Idle frames perform no
 reference scan.
 
-Inline-one and inline-all requests enter Reviewing or Rejected. Extraction starts
+Inline-one and inline-all requests enter Reviewing or Rejected. For literal
+preamble inputs, the project index bounds retained macro sources to 1 MiB.
+Only declaration-only imports are expanded for analysis. The projected diff
+belongs to the active file. Reviewing owns the exact imported sources used,
+and Accept rechecks open buffers or disk, retiring changed inputs as Stale.
+Unknown command arguments and package environments are opaque locally.
+ Extraction starts
 in Naming, where the draft owns an editable command definition and any validation
 message. Select All, clipboard commands and Undo/Redo target the draft in its
 focused child viewport. Its queued edit events retire with the draft. Make

@@ -98,6 +98,7 @@ pub struct ProjectIndex {
     pub tags: Vec<ReferenceEntry>,
     pub references: Vec<ReferenceEntry>,
     pub(crate) tex_entry: Option<PathBuf>,
+    pub(crate) tex_macro_files: Arc<crate::tex::refactor::inputs::Files>,
     pub(crate) tex_mathtools: crate::tex::labels::MathtoolsOptions,
     pub(crate) tex_resolved_path_hints: Arc<HashMap<PathBuf, TexPathHints>>,
     pub(crate) tex_label_definitions: Arc<HashMap<String, TexLabelDefinition>>,
@@ -363,6 +364,7 @@ pub(crate) fn analyze_project_cancellable(
                 .cloned()
                 .unwrap_or_else(|| tex_base.clone());
             let mut file_hints = tex_paths::FileHints::default();
+            let mut macro_inputs = Vec::new();
             let visit = tex::visit(
                 &path,
                 &root,
@@ -398,6 +400,9 @@ pub(crate) fn analyze_project_cancellable(
                         return false;
                     };
                     if overrides.contains_key(&resolved) || resolved.is_file() {
+                        if macro_inputs.len() < MAX_PROJECT_FILES {
+                            macro_inputs.push((command.clone(), resolved.clone()));
+                        }
                         file_hints.record(&root, &resolved, command, false);
                     }
                     // subfiles uses subimport: nested inputs inherit the new
@@ -428,6 +433,7 @@ pub(crate) fn analyze_project_cancellable(
                 },
                 &mut cancelled,
             );
+            Arc::make_mut(&mut index.tex_macro_files).record(&path, &source, macro_inputs);
             tex_path_hints.insert(path, &source, file_hints, visit.custom_graphics_search);
             visit.complete
         } else {

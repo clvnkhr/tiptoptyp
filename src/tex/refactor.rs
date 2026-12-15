@@ -8,6 +8,7 @@ use std::{collections::BTreeMap, ops::Range};
 use crate::delimiters::{TexDelimiterIndex, tex_ignored_ranges};
 
 mod extraction;
+pub(crate) mod inputs;
 pub(crate) mod labels;
 pub(crate) mod math;
 pub(crate) use extraction::{can_extract, draft_declaration, extract, make_argument};
@@ -343,10 +344,6 @@ struct Analysis {
 }
 
 impl Analysis {
-    fn new(source: &str) -> Result<Self, String> {
-        Self::analyze(source, false)
-    }
-
     fn lexical(source: &str) -> Result<Self, String> {
         let tokens = lex(source)?;
         let comments = tex_ignored_ranges(source)
@@ -397,7 +394,7 @@ impl Analysis {
         })
     }
 
-    fn analyze(source: &str, extraction: bool) -> Result<Self, String> {
+    fn new(source: &str) -> Result<Self, String> {
         let mut result = Self::lexical(source)?;
         let lexical_index = TexDelimiterIndex::new(source);
         let mut depths = Vec::with_capacity(result.tokens.len());
@@ -411,7 +408,7 @@ impl Analysis {
             }
         }
         let mut at = 0;
-        let mut environments: Vec<String> = Vec::new();
+        let mut environments: Vec<(String, usize)> = Vec::new();
         let mut theorems = std::collections::HashSet::new();
         let mut document_start = None;
         while at < result.tokens.len() {
@@ -419,8 +416,7 @@ impl Analysis {
                 at += 1;
                 continue;
             };
-            if extraction
-                && document_start.is_none()
+            if document_start.is_none()
                 && depths[at] == 0
                 && let Some(metadata) = extraction::preamble_metadata(&result, at, name)?
             {
@@ -438,7 +434,7 @@ impl Analysis {
                 let definition = result.definition(
                     at,
                     depths[at] == 0
-                        && environments.iter().all(|name| name == "document")
+                        && environments.iter().all(|(name, _)| name == "document")
                         && !lexical_index.math_at_caret(result.tokens[at].bytes.start),
                 )?;
                 at = definition.tokens.end;
@@ -469,11 +465,6 @@ impl Analysis {
                 result.environment_boundaries.push(at);
                 let argument = result.argument(at + 1)?;
                 let environment = result.literal(&argument.inner)?;
-                if !known_environment(&environment) && !theorems.contains(&environment) {
-                    return Err(format!(
-                        "The execution behavior of the {environment} environment is unknown."
-                    ));
-                }
                 if name == "begin" {
                     if environment == "document" {
                         if document_start.is_some() {
@@ -483,14 +474,22 @@ impl Analysis {
                         }
                         document_start = Some(at..argument.end);
                     }
-                    environments.push(environment);
-                } else if environments.pop().as_deref() != Some(environment.as_str()) {
-                    return Err("Balance the document's environments before refactoring.".into());
-                } else if environment == "document" {
-                    let open = document_start
-                        .clone()
-                        .ok_or("Missing document environment.")?;
-                    result.document = Some(open.start..argument.end);
+                    environments.push((environment, at));
+                } else {
+                    let Some((_, start)) =
+                        environments.pop().filter(|(open, _)| *open == environment)
+                    else {
+                        return Err(
+                            "Balance the document's environments before refactoring.".into()
+                        );
+                    };
+                    if environment == "document" {
+                        result.document = Some(start..argument.end);
+                    } else if !known_environment(&environment) && !theorems.contains(&environment) {
+                        // A package environment may collect or reinterpret its body.
+                        // Sibling expressions still have ordinary TeX semantics.
+                        result.blocked.push(start..argument.end);
+                    }
                 }
             }
             at += 1;
@@ -498,7 +497,7 @@ impl Analysis {
         if !environments.is_empty() {
             return Err("Balance the document's environments before refactoring.".into());
         }
-        result.contexts(extraction)?;
+        result.contexts()?;
         result.blocked.sort_by_key(|range| range.start);
         let mut blocked: Vec<Range<usize>> = Vec::new();
         for range in result.blocked.drain(..) {
@@ -672,7 +671,7 @@ impl Analysis {
             .filter(|definition| definition.tokens.contains(&at))
     }
 
-    fn contexts(&mut self, extraction: bool) -> Result<(), String> {
+    fn contexts(&mut self) -> Result<(), String> {
         let mut names = std::collections::BTreeSet::new();
         for definition in &self.definitions {
             if !definition.global
@@ -730,8 +729,11 @@ impl Analysis {
                 continue;
             }
             if let Kind::Symbol(symbol) = self.tokens[at].kind {
-                let (count, optional, transparent) = symbol_signature(symbol)
-                    .ok_or_else(|| format!("The argument behavior of \\{symbol} is unknown."))?;
+                let Some((count, optional, transparent)) = symbol_signature(symbol) else {
+                    self.protect_unknown(at)?;
+                    at += 1;
+                    continue;
+                };
                 self.context_arguments(at, count, optional, transparent, false, symbol == '\\')?;
                 at += 1;
                 continue;
@@ -741,21 +743,18 @@ impl Analysis {
                 continue;
             };
             let local = signatures.contains_key(&name);
-            let (count, optional, transparent) = if let Some((count, optional)) =
-                signatures.get(&name)
-            {
-                (*count, *optional, false)
-            } else if let Some(signature) = signature(&name).or_else(|| {
-                extraction
-                    .then_some(())
-                    .and_then(|()| extraction::document_command(&name))
-            }) {
-                signature
-            } else {
-                return Err(format!(
-                    "The argument behavior of \\{name} is unknown; a safe refactoring is unavailable here."
-                ));
-            };
+            let (count, optional, transparent) =
+                if let Some((count, optional)) = signatures.get(&name) {
+                    (*count, *optional, false)
+                } else if let Some(signature) =
+                    signature(&name).or_else(|| extraction::document_command(&name))
+                {
+                    signature
+                } else {
+                    self.protect_unknown(at)?;
+                    at += 1;
+                    continue;
+                };
             if matches!(name.as_str(), "dots" | "newline") {
                 let next = self.skip_spaces(at + 1);
                 if next < self.tokens.len() {
@@ -783,6 +782,44 @@ impl Analysis {
             )?;
             at += 1;
         }
+        Ok(())
+    }
+
+    /// Unknown readers own their control sequence, optional star and adjacent
+    /// fields. Keep scanning inside them for unsafe execution and definitions.
+    /// Never let a candidate cut across one of these opaque spans.
+    fn protect_unknown(&mut self, at: usize) -> Result<(), String> {
+        let mut next = at + 1;
+        if self
+            .tokens
+            .get(next)
+            .is_some_and(|t| t.kind == Kind::Character('*'))
+        {
+            next += 1;
+        }
+        let mut fields = 0;
+        loop {
+            let start = self.skip_spaces(next);
+            let Some(token) = self.tokens.get(start) else {
+                break;
+            };
+            match &token.kind {
+                Kind::Open => next = self.mates[start].unwrap() + 1,
+                Kind::Character('[') => next = self.optional(start)?.unwrap().end,
+                Kind::Word(name) if matches!(name.as_str(), "begin" | "end") => break,
+                Kind::Paragraph
+                | Kind::Close
+                | Kind::Opaque
+                | Kind::Character('$' | '&')
+                | Kind::Symbol('(' | ')' | '[' | ']' | '\\') => break,
+                // TeX may take a single bare token per argument. Cover up to
+                // nine of them, but don't consume adjacent structural commands.
+                _ if fields < 9 && self.definition_containing(start).is_none() => next = start + 1,
+                _ => break,
+            }
+            fields += 1;
+        }
+        self.blocked.push(at..next);
         Ok(())
     }
 

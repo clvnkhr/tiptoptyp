@@ -8,6 +8,41 @@ fn document(definitions: &str, body: &str) -> String {
     )
 }
 
+#[test]
+fn unrelated_package_commands_and_environments_do_not_hide_refactors() {
+    let source = document(
+        r"\mathtoolsset{showonlyrefs}
+          \newtheorem{lemma}{Lemma}
+          \DeclareFieldFormat[article]{title}{\mkbibemph{#1}}
+          \customstyle[short]{something}
+          \newcommand{\term}[1]{#1^2}",
+        r"\begin{custombox}\specialcontent{a}\end{custombox}
+          \begin{lemma}$\term{x}+y_i$\end{lemma}
+          \custom{y_i}",
+    );
+    let caret = source.find(r"\term{x}").unwrap();
+    assert_eq!(inline_actions(&source, caret), (true, true));
+    let start = source.find("y_i").unwrap();
+    let plan = extract_named(&source, start..start + 3, "indexterm").unwrap();
+    assert_eq!(plan.occurrences(), 1);
+    assert!(plan.preview().contains(r"\custom{y_i}"));
+}
+
+#[test]
+fn unknown_consumers_still_protect_their_arguments_and_bodies() {
+    for body in [
+        r"\custom*[name]{\term}{\term}",
+        r"\custom\term",
+        r"\custom[\term]{x}",
+        r"\begin{custombox}\term\end{custombox}",
+    ] {
+        let source = document(r"\newcommand{\term}{a+b}", body);
+        let caret = source.rfind(r"\term").unwrap();
+        assert_eq!(inline_actions(&source, caret), (false, false), "{body}");
+        assert!(!can_extract(&source, caret..caret + 5), "{body}");
+    }
+}
+
 fn extract_named(source: &str, selection: Range<usize>, name: &str) -> Result<Plan, String> {
     let draft = draft_declaration(source, selection.clone(), name)?;
     extract(source, selection, &draft)
