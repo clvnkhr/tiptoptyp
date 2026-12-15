@@ -212,7 +212,10 @@ mod tests {
         std::fs::rename(&a, &b).unwrap();
         std::fs::create_dir(&a).unwrap();
         let restored = AppSettings::load(Some(&store)).unwrap();
-        assert_eq!(restored.existing_recent_workspaces(), [b.clone()]);
+        assert_eq!(
+            restored.existing_recent_workspaces(),
+            std::slice::from_ref(&b)
+        );
         assert_eq!(
             restored.last_opened_files[&b.display().to_string()],
             b.join("paper.tex").display().to_string()

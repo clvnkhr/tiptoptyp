@@ -311,7 +311,7 @@ fn renaming_an_open_file_outside_the_explorer_root_still_works() {
 }
 
 #[test]
-fn folder_copy_cannot_be_renamed_out_from_under_an_open_child_document() {
+fn folder_rename_follows_the_open_child_and_preserves_its_buffer() {
     let root = tempfile::tempdir().unwrap();
     let root = root.path().canonicalize().unwrap();
     let copy = root.join("chapter copy");
@@ -328,20 +328,13 @@ fn folder_copy_cannot_be_renamed_out_from_under_an_open_child_document() {
     );
     let key = app.document().key();
     app.commit_rename(copy.clone(), "renamed".into(), &context);
-    assert!(
-        app.rename_dialog
-            .as_ref()
-            .unwrap()
-            .error
-            .as_ref()
-            .unwrap()
-            .contains("Close files")
-    );
-    assert_eq!(app.document().key(), key);
-    assert_eq!(app.document().path().as_ref(), Some(&path));
+    let renamed = root.join("renamed/part.tex");
+    assert!(app.rename_dialog.is_none());
+    assert_ne!(app.document().key(), key);
+    assert_eq!(app.document().path().as_ref(), Some(&renamed));
     assert_eq!(app.document().source(), "unsaved");
-    assert_eq!(fs::read_to_string(path).unwrap(), "saved");
-    assert!(!root.join("renamed").exists());
+    assert_eq!(fs::read_to_string(renamed).unwrap(), "saved");
+    assert!(!copy.exists());
 }
 
 #[test]

@@ -805,3 +805,26 @@ fn folder_moves_follow_both_tabs_with_an_unsaved_edit_and_no_reopening() {
         assert!(!f.old.exists());
     }
 }
+
+#[test]
+fn preview_reading_retains_drafts_and_source_navigation_wakes_the_editor() {
+    let mut f = fixture();
+    f.app.lifecycle = DocumentLifecycle::Active;
+    f.app
+        .document_mut()
+        .edit(Default::default(), |s| s.push_str("unsaved"));
+    let key = f.app.document().key();
+    f.app.view_mode = ViewMode::Preview;
+    let now = Instant::now();
+    f.app.update_reading_mode(&f.context, now);
+    f.app
+        .update_reading_mode(&f.context, now + Duration::from_secs(3601));
+    assert!(f.app.reading.asleep());
+    f.app.navigate_editor_range(3..3);
+    f.app
+        .update_reading_mode(&f.context, now + Duration::from_secs(3602));
+    assert!(!f.app.reading.asleep());
+    assert_eq!(f.app.view_mode, ViewMode::Split);
+    assert_eq!(f.app.document().key(), key);
+    assert!(f.app.document().source().ends_with("unsaved"));
+}
