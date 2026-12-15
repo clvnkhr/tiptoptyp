@@ -1106,6 +1106,12 @@
     if (!requestPartialViewport(doc, false, false, view)) enqueue(doc, input => { input.demand = true; });
   }, true);
   window.addEventListener('wheel', event => {
+    if (linkHover?.viewer && linkHover.card.contains(event.target)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      linkHover.viewer.wheel(event);
+      return;
+    }
     cancelScrollRecovery();
     const doc = documentRenderer();
     if (!event.ctrlKey || !doc || !doc.windowElem.contains(event.target)) return;
@@ -1405,7 +1411,7 @@
   const linkPosition = active => {
     const box = active.anchor.getBoundingClientRect(), card = active.card;
     const left = Math.max(2, Math.min(box.left, innerWidth-card.offsetWidth-2));
-    const above = box.bottom+card.offsetHeight > innerHeight && box.top > card.offsetHeight;
+    const above = box.bottom+card.offsetHeight > innerHeight && box.top > innerHeight-box.bottom;
     const top = above ? box.top-card.offsetHeight : box.bottom;
     Object.assign(card.style, { left:left+'px', top:Math.max(0,top)+'px' });
   };
@@ -1428,6 +1434,65 @@
     }
     linkPosition(active);
   };
+  // Use an independent SVG viewBox. Only the frame receives input, so links
+  // or event handlers within the referenced page cannot be triggered.
+  const destinationViewer = (card, svg, width, height, y, anchor) => {
+    const frame = document.createElement('div');
+    const box = anchor.getBoundingClientRect();
+    const w = Math.max(1,Math.min(innerWidth-32,620));
+    const space = Math.max(box.top, innerHeight-box.bottom);
+    const h = Math.max(1,Math.min(w*.4,w*height/width,Math.max(30,space-58)));
+    frame.style.cssText = 'overflow:hidden;touch-action:none;user-select:none;cursor:grab;margin-top:4px;width:'+w+'px;height:'+h+'px';
+    svg.style.cssText = 'display:block;width:100%;height:100%;overflow:hidden;pointer-events:none;background:white;filter:var(--tiptoptyp-preview-filter,none)';
+    frame.append(svg);
+    card.append(frame);
+    const initialHeight = width*h/w;
+    let zoom=1, left=0, top=0, drag=null;
+    const paint = () => {
+      const dx=width/zoom, dy=initialHeight/zoom;
+      left=Math.max(0,Math.min(left,width-dx));
+      top=Math.max(0,Math.min(top,height-dy));
+      svg.setAttribute('viewBox',[left,top,dx,dy].join(' '));
+    };
+    const reset = () => {
+      zoom=1; left=0; top=y-initialHeight*.2;
+      paint();
+    };
+    reset();
+    frame.addEventListener('dblclick',reset);
+    frame.addEventListener('pointerdown',event=>{
+      if (event.button!==0 || drag) return;
+      event.preventDefault();
+      frame.setPointerCapture(event.pointerId);
+      frame.style.cursor='grabbing';
+      drag={id:event.pointerId,x:event.clientX,y:event.clientY};
+    });
+    frame.addEventListener('pointermove',event=>{
+      if (drag?.id!==event.pointerId) return;
+      const scale=width/(zoom*w);
+      left-=(event.clientX-drag.x)*scale;
+      top-=(event.clientY-drag.y)*scale;
+      drag.x=event.clientX; drag.y=event.clientY;
+      paint();
+    });
+    frame.addEventListener('lostpointercapture',()=>{
+      drag=null;
+      frame.style.cursor='grab';
+    });
+    return {
+      get dragging() { return !!drag; },
+      wheel(event) {
+        const bounds=frame.getBoundingClientRect();
+        const unit=event.deltaMode===1 ? 20 : event.deltaMode===2 ? h : 1;
+        const next=Math.max(1,Math.min(6,zoom*Math.exp(-event.deltaY*unit*.004)));
+        const delta=width/w*(1/zoom-1/next);
+        left+=Math.max(0,Math.min(w,event.clientX-bounds.left))*delta;
+        top+=Math.max(0,Math.min(h,event.clientY-bounds.top))*delta;
+        zoom=next;
+        paint();
+      },
+    };
+  };
   const showLink = active => {
     const {anchor,token} = active;
     const doc = documentRenderer(), hook = doc?.hookedElem;
@@ -1439,7 +1504,12 @@
     if (!coords && (!href || href.startsWith('#'))) return;
     const card = document.createElement('div');
     card.className = 'tiptoptyp-link-preview';
-    card.style.cssText = 'position:fixed;z-index:2147483646;padding:7px 9px;border-radius:6px;box-sizing:border-box;max-width:min(405px,96vw);max-height:min(50vh,265px);overflow:auto;font:13px/1.35 system-ui;text-align:left;white-space:normal;overflow-wrap:anywhere;box-shadow:0 2px 12px #0004;background:rgb('+palette[0]+');color:rgb('+palette[1]+');';
+    card.style.cssText = 'position:fixed;z-index:2147483646;padding:7px 9px;border-radius:6px;box-sizing:border-box;max-width:min(405px,96vw);max-height:min(50vh,265px);overflow:auto;font:13px/1.35 system-ui;text-align:left;white-space:normal;overflow-wrap:anywhere;box-shadow:0 2px 12px #0004;background:var(--tiptoptyp-paper);color:var(--tiptoptyp-ink);';
+    if (coords) {
+      card.style.maxWidth='calc(100vw - 4px)';
+      card.style.maxHeight='calc(100vh - 4px)';
+      card.style.overflow='hidden';
+    }
     active.card = card;
     if (!coords && !local) {
       // All external targets stay literal. No anchor, rich HTML, IPC or fetch.
@@ -1449,7 +1519,8 @@
       const heading = document.createElement('button');
       heading.type = 'button';
       active.heading = heading;
-      heading.style.cssText = 'display:block;text-align:left;font:600 12px/1.25 system-ui;color:rgb('+accent+');border:none;background:none;padding:2px 0;overflow-wrap:anywhere;cursor:pointer';
+      heading.style.cssText = 'display:block;text-align:left;font:600 12px/1.25 system-ui;color:var(--tiptoptyp-reveal-accent);border:none;background:none;padding:2px 0;overflow-wrap:anywhere;cursor:pointer';
+      if (coords) heading.style.cssText+='max-width:min(620px,calc(100vw - 32px));white-space:nowrap;text-overflow:ellipsis;overflow:hidden';
       card.append(heading);
       if (local) {
         active.local = true;
@@ -1482,10 +1553,6 @@
           // Reuse resident SVG ink, never clone handlers or mutate the page tree.
           const ns = 'http://www.w3.org/2000/svg';
           const crop = document.createElementNS(ns,'svg');
-          const dx = Math.min(width,420), dy = Math.min(height,dx*.4);
-          const left = Math.max(0, Math.min(x < width*.25 ? x-14 : x-dx*.5, width-dx));
-          crop.setAttribute('viewBox',[left, Math.max(0,Math.min(y-30,height-dy)),dx,dy].join(' '));
-          crop.style.cssText = 'display:block;width:min(380px,85vw);overflow:hidden;pointer-events:none;background:white;margin-top:4px';
           for (const group of page.children) {
             if (group.tagName.toLowerCase()!=='g') continue;
             if (!group.id) group.id = 'ttt-ink-'+(++linkSerial);
@@ -1493,7 +1560,7 @@
             use.setAttribute('href','#'+group.id);
             crop.append(use);
           }
-          card.append(crop);
+          active.viewer=destinationViewer(card,crop,width,height,y,anchor);
           const destY = matrix.b*x+matrix.d*y+matrix.f;
           const near = Array.from(page.querySelectorAll('.tsel')).find(n=>{
             const r = n.getBoundingClientRect();
@@ -1511,7 +1578,7 @@
     linkPosition(active);
   };
   document.addEventListener('pointermove', event => {
-    if (linkHover?.card?.contains(event.target)) return;
+    if (linkHover?.viewer?.dragging || linkHover?.card?.contains(event.target)) return;
     const anchor = event.target.closest?.('a');
     if (anchor && linkHover?.anchor===anchor) return;
     hideLink();
@@ -1520,7 +1587,7 @@
     linkHover = active;
     active.timer = setTimeout(()=>showLink(active),linkDelay);
   },true);
-  document.addEventListener('pointerout',event=>{if (!event.relatedTarget) hideLink();},true);
+  document.addEventListener('pointerout',event=>{if (!event.relatedTarget && !linkHover?.viewer?.dragging) hideLink();},true);
   document.addEventListener('pointerdown',event=>{
     cancelScrollRecovery();
     if (!linkHover?.card?.contains(event.target)) hideLink();

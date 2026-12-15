@@ -227,6 +227,39 @@ if (process.argv.includes('--large')) {
     await popup.waitFor({timeout:2000});
     assert.match(await popup.textContent(), /Second|Page 2/);
     assert.ok(await popup.locator('svg use').count()>0);
+    const mini=popup.locator('svg');
+    const geometry=()=>mini.evaluate(svg=>{
+      const v=svg.viewBox.baseVal;
+      return [v.x,v.y,v.width,v.height];
+    });
+    const [pageWidth,pageHeight]=await page.evaluate(()=>{
+      const page=document.querySelectorAll('#typst-container g[data-page-width]')[1];
+      return ['width','height'].map(n=>Number(page.getAttribute('data-page-'+n)));
+    });
+    const before=await geometry();
+    assert.equal(before[0],0);
+    assert.ok(Math.abs(before[2]-pageWidth)<0.01,'the whole page must fit horizontally');
+    const bounds=await mini.boundingBox(), cx=bounds.x+bounds.width/2, cy=bounds.y+bounds.height/2;
+    await page.mouse.move(cx,cy,{steps:8});
+    await page.mouse.wheel(0,-140);
+    await page.waitForFunction(width=>document.querySelector('.tiptoptyp-link-preview svg')?.viewBox.baseVal.width<width, before[2],{timeout:1500});
+    const zoomed=await geometry();
+    assert.ok(Math.abs(zoomed[0]+zoomed[2]/2-pageWidth/2)<0.1,'zoom anchors at pointer');
+    await page.mouse.down();
+    await page.mouse.move(cx-40,cy-45,{steps:6});
+    await page.mouse.up();
+    const dragged=await geometry();
+    assert.ok(dragged[0]>zoomed[0] && dragged[1]>zoomed[1]);
+    assert.ok(dragged[0]+dragged[2]<=pageWidth+0.01 && dragged[1]+dragged[3]<=pageHeight+0.01);
+    await page.mouse.wheel(0,1200);
+    await page.waitForFunction(width=>Math.abs(document.querySelector('.tiptoptyp-link-preview svg')?.viewBox.baseVal.width-width)<0.01,pageWidth,{timeout:1500});
+    await page.evaluate(()=>window.tiptoptypSetPalette([243,247,240],[22,28,25],'1px solid transparent','1px solid transparent',[50,120,85]));
+    assert.match(await mini.evaluate(el=>getComputedStyle(el).filter),/tiptoptyp-palette/);
+    assert.equal(await popup.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(243, 247, 240)');
+    await page.mouse.dblclick(cx,cy);
+    assert.deepEqual(await geometry(),before);
+    await popup.screenshot({path:path.join(revealDirectory,'link-'+(partial?'partial':'full')+'-'+Date.now()+'.png')});
+    await page.evaluate(()=>window.tiptoptypSetPalette([255,255,255],[0,0,0],'1px solid transparent','1px solid transparent',[166,218,149]));
     assert.equal(await page.evaluate(()=>!!document.querySelector('.tiptoptyp-reveal-center')),false);
     await page.evaluate(()=>{
       const hook=document.getElementById('typst-container').documents[0].impl.hookedElem;
