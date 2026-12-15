@@ -2346,6 +2346,18 @@ fn editor_effect_controls(ui: &mut egui::Ui, effects: &mut EditorEffectSettings)
             );
         }
         let _ = (unified, afterburner);
+        ui.add_enabled_ui(effects.cursor_afterburner, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Cursor trail");
+                for trail in crate::settings::CursorTrail::ALL {
+                    ui.selectable_value(&mut effects.cursor_trail, trail, trail.label());
+                }
+            });
+        });
+        ui.checkbox(
+            &mut effects.scale_with_edit,
+            "Scale particles with edit size",
+        );
     });
     let actions = if effects.same_for_all {
         &EditorAction::ALL[..1]

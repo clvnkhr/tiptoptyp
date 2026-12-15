@@ -430,11 +430,33 @@ impl EditorActionEffects {
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum CursorTrail {
+    #[default]
+    Jet,
+    Ribbon,
+    Stardust,
+    Ripple,
+}
+impl CursorTrail {
+    pub(crate) const ALL: [Self; 4] = [Self::Jet, Self::Ribbon, Self::Stardust, Self::Ripple];
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Jet => "Jet",
+            Self::Ribbon => "Ribbon",
+            Self::Stardust => "Stardust",
+            Self::Ripple => "Ripple",
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct EditorEffectSettings {
     pub(crate) enabled: bool,
     pub(crate) same_for_all: bool,
     pub(crate) cursor_afterburner: bool,
+    pub(crate) cursor_trail: CursorTrail,
+    pub(crate) scale_with_edit: bool,
     pub(crate) density: ParticleDensity,
     pub(crate) actions: EditorActionEffects,
 }
@@ -2522,6 +2544,8 @@ mod tests {
                 enabled: false,
                 same_for_all: false,
                 cursor_afterburner: false,
+                cursor_trail: CursorTrail::Jet,
+                scale_with_edit: false,
                 density: ParticleDensity::Medium,
                 actions: EditorActionEffects::default()
             }

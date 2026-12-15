@@ -49,6 +49,7 @@ pub(super) struct InputIntent {
     action: Option<Action>,
     copy_output_start: usize,
     commands_enabled: bool,
+    input_bytes: usize,
 }
 
 fn input_intent(events: &[egui::Event], enabled: bool, focused: bool) -> InputIntent {
@@ -60,6 +61,12 @@ fn input_intent(events: &[egui::Event], enabled: bool, focused: bool) -> InputIn
         return intent;
     }
     for event in events {
+        if let egui::Event::Paste(text)
+        | egui::Event::Text(text)
+        | egui::Event::Ime(egui::ImeEvent::Commit(text)) = event
+        {
+            intent.input_bytes = intent.input_bytes.saturating_add(text.len());
+        }
         let action = match event {
             egui::Event::Paste(text) if !text.is_empty() => Some(Action::Paste),
             egui::Event::Cut => Some(Action::Cut),
@@ -337,6 +344,8 @@ struct State {
     emission_origin: Option<Pos2>,
     lingering_frame: Option<u64>,
     cursor: Option<CursorSample>,
+    trail: crate::settings::CursorTrail,
+    last_source_len: Option<usize>,
     cursor_bursts: u64,
     bursts: u64,
     seed: u32,
@@ -585,6 +594,19 @@ fn action_velocity(action: Action, velocity: Vec2) -> Vec2 {
     }
 }
 
+fn scaled_count(base: usize, changed: usize) -> usize {
+    // Grow in steps of fourfold edit size, with a hard budget even for a whole file.
+    (base + base * changed.max(1).ilog(4).min(6) as usize / 2).min(LIMIT)
+}
+
+#[cfg(test)]
+#[test]
+fn size_scaling_is_bounded_and_keeps_single_strokes_unchanged() {
+    assert_eq!(scaled_count(24, 0), 24);
+    assert_eq!(scaled_count(24, 1), 24);
+    assert!(scaled_count(24, 100) > scaled_count(24, 8));
+    assert!(scaled_count(128, usize::MAX) <= LIMIT);
+}
 fn density_count(density: ParticleDensity) -> usize {
     match density {
         ParticleDensity::Low => 24,
@@ -789,13 +811,27 @@ pub(super) fn paint(
         state.style = style;
     }
     state.action = action;
+    state.trail = settings.cursor_trail;
+    let bytes = surface.edit.galley.job.text.len();
+    let previous = state.last_source_len.replace(bytes);
+    let changed = if settings.scale_with_edit && state.identity == Some(identity) {
+        previous
+            .unwrap_or(bytes)
+            .abs_diff(bytes)
+            .max(intent.input_bytes)
+    } else {
+        0
+    };
     state.update(
         identity,
         frame,
         now,
         caret,
         if accepted && effects.particles.is_some() && !unavailable {
-            action.count(settings.density, intent.events.max(1))
+            scaled_count(
+                action.count(settings.density, intent.events.max(1)),
+                changed,
+            )
         } else {
             0
         },

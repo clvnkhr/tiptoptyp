@@ -1426,7 +1426,7 @@ impl SettingsTarget {
                 "preview navigation jump reveal animation effects rings pulse spotlight duration size"
             }
             Self::EditorEffects => {
-                "editor typing particles copy cut paste comment undo redo delete newline indent sparks effects animation density style weapon explosion shotgun flamethrower railgun plasma smoke embers lingering afterburner cursor movement same all shake flash glow per action"
+                "editor typing particles copy cut paste comment undo redo delete newline indent sparks effects animation density style weapon explosion shotgun flamethrower railgun plasma smoke embers lingering afterburner cursor movement trail jet ribbon stardust ripple scale change size same all shake flash glow per action"
             }
             Self::WrapLines => "editor soft wrapping word wrap",
             Self::VimMode => "vim modal editing normal insert visual",

@@ -106,7 +106,11 @@ impl State {
             Secondary::Afterburner,
             to,
             delta,
-            density_count(density) / 4,
+            match self.trail {
+                crate::settings::CursorTrail::Jet => density_count(density) / 4,
+                crate::settings::CursorTrail::Ripple => density_count(density).clamp(12, 28),
+                _ => density_count(density) / 2,
+            },
             current.frame,
             now,
         );
@@ -154,11 +158,34 @@ impl State {
                     let axis = -motion.normalized();
                     let across = egui::vec2(-axis.y, axis.x);
                     let point = origin - motion * (index as f32 / count.max(1) as f32);
-                    (
-                        point,
-                        axis * (55.0 + energy * 110.0) + across * spread * 35.0,
-                        0.8 + size * 1.4,
-                    )
+                    use crate::settings::CursorTrail;
+                    let fraction = index as f32 / count.max(1) as f32;
+                    match self.trail {
+                        CursorTrail::Jet => (
+                            point,
+                            axis * (55.0 + energy * 110.0) + across * spread * 35.0,
+                            0.8 + size * 1.4,
+                        ),
+                        CursorTrail::Ribbon => {
+                            let side = if index.is_multiple_of(2) { 1.0 } else { -1.0 };
+                            (
+                                point
+                                    + across * side * (fraction * std::f32::consts::PI).sin() * 4.0,
+                                axis * 25.0 + across * side * 7.0,
+                                2.4 * (1.0 - fraction) + 0.5,
+                            )
+                        }
+                        CursorTrail::Stardust => (
+                            point + across * spread * 9.0,
+                            egui::vec2(spread * 55.0, 15.0 + energy * 80.0),
+                            0.5 + size * 1.5,
+                        ),
+                        CursorTrail::Ripple => (
+                            origin,
+                            egui::Vec2::angled(fraction * std::f32::consts::TAU) * 95.0,
+                            1.3,
+                        ),
+                    }
                 }
             };
             self.particles.push(Particle {
@@ -219,6 +246,26 @@ mod tests {
             galley_pos: Pos2::ZERO,
             viewport: Rect::from_min_max(Pos2::ZERO, egui::pos2(300.0, 200.0)),
             frame,
+        }
+    }
+
+    #[test]
+    fn all_trails_require_motion_and_stay_bounded() {
+        for trail in crate::settings::CursorTrail::ALL {
+            let mut state = State {
+                trail,
+                ..Default::default()
+            };
+            state.move_cursor(Some(sample(0, 10., 1)), ParticleDensity::High, 0.);
+            assert!(state.particles.is_empty());
+            for i in 1..180 {
+                state.move_cursor(
+                    Some(sample(i, 10. + i as f32, i as u64 + 1)),
+                    ParticleDensity::High,
+                    i as f64 / 200.,
+                );
+                assert!(!state.particles.is_empty() && state.particles.len() <= LIMIT);
+            }
         }
     }
 
