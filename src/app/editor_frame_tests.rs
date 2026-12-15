@@ -1085,3 +1085,54 @@ fn tex_orphans_share_the_error_foreground_over_syntax_and_find() {
     harness.run_steps(2);
     assert!(error_positions(&snapshot(&harness).galley.job).is_empty());
 }
+
+#[test]
+#[ignore = "opt-in whole editor Undo/Redo frame measurements"]
+fn editor_history_frames_probe() {
+    for kind in [DocumentKind::Tex, DocumentKind::Typst] {
+        let mut harness = editor_particles::tests::editor(false);
+        let ctx = harness.ctx.clone();
+        let app = harness.state_mut();
+        app.settings.editor_effects.enabled = false;
+        app.document_mut().replace_untitled_kind(kind);
+        let body = (0..1600)
+            .map(|i| format!("Prose on line {i} with emphasis and $x_{i}$ inline math.\n"))
+            .collect::<String>();
+        app.document_mut()
+            .edit(Default::default(), |s| *s = body.clone());
+        for i in 0..48 {
+            app.document_mut()
+                .edit(CCursorRange::one(CCursor::new(body.len() + i)), |s| {
+                    s.push('x')
+                });
+        }
+        app.pending_editor_selection =
+            Some(EditorSelection::Focus(body.len() + 48..body.len() + 48));
+        harness.run_steps(4);
+        let mut samples = Vec::new();
+        for _ in 0..2 {
+            for redo in [false, true] {
+                for i in 0..48 {
+                    let start = Instant::now();
+                    harness.state_mut().undo_editor(&ctx, redo);
+                    let action = start.elapsed();
+                    harness.step();
+                    samples.push((start.elapsed().as_micros(), action.as_micros()));
+                    assert_current_text(&harness);
+                    assert_eq!(
+                        harness.state().document().source().len(),
+                        body.len() + if redo { i + 1 } else { 47 - i }
+                    );
+                }
+            }
+        }
+        samples.sort();
+        eprintln!(
+            "kind={kind:?} bytes={} frame/action us p50={:?} p95={:?} max={:?}",
+            body.len(),
+            samples[96],
+            samples[182],
+            samples.last()
+        );
+    }
+}

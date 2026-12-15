@@ -62,6 +62,15 @@ impl SyntaxHighlighter {
         self.has_cache = false;
     }
 
+    /// Commands such as undo update the buffer before layout. If the editor
+    /// just parsed it for folding, share its tree and discard only the old job.
+    pub(crate) fn reuse_editor_parse(&mut self, source: &Source) {
+        if self.parsed_source.text() != source.text() {
+            self.parsed_source = source.clone();
+            self.has_cache = false;
+        }
+    }
+
     pub(crate) fn parsed(&self) -> &Source {
         &self.parsed_source
     }
@@ -993,6 +1002,26 @@ fn contrast_text(background: Color32) -> Color32 {
 mod tests {
     use super::*;
 
+    #[test]
+    fn an_already_parsed_history_destination_replaces_the_job_only_once() {
+        let mut highlighter = SyntaxHighlighter::default();
+        let syntect = GenericSyntaxHighlighter::default();
+        let first = highlighter.source_job("old", true, &syntect);
+        let next = Source::detached("= Changed");
+        highlighter.reuse_editor_parse(&next);
+        let job = highlighter.source_job(next.text(), true, &syntect);
+        assert_ne!(job.text, first.text);
+        assert_eq!(job.text, next.text());
+        highlighter.reuse_editor_parse(&next);
+        assert!(Arc::ptr_eq(
+            &job,
+            &highlighter.source_job(next.text(), true, &syntect)
+        ));
+        assert_eq!(
+            highlighter.source_job("= Changed!", true, &syntect).text,
+            "= Changed!"
+        );
+    }
     #[test]
     fn highlighting_observes_buffer_edits_before_the_transaction_commits() {
         use tiptoptyp_core::document::{DocumentKind, DocumentSession, WindowSessionId};

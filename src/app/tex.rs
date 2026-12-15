@@ -259,7 +259,11 @@ impl EditorApp {
         }
     }
     pub(super) fn receive_tex_events(&mut self, context: &egui::Context) {
-        self.sync_tex(context);
+        if !self.history_run.deferring(self.document().key())
+            || self.formatting != formatting::State::Idle
+        {
+            self.sync_tex(context);
+        }
         while let Some(event) = self.tex_service.try_recv() {
             if !self
                 .tex_service

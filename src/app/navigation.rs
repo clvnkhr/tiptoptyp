@@ -15,12 +15,15 @@ use super::{EditorApp, EditorAttention, ViewMode};
 pub(super) enum EditorSelection {
     Focus(Range<usize>),
     PreserveFocus(Range<usize>),
+    /// History in an already focused editor needs only visibility, not a
+    /// window activation or a fresh animated jump to the vertical center.
+    History(Range<usize>),
 }
 
 impl EditorSelection {
     pub(super) fn range(&self) -> &Range<usize> {
         match self {
-            Self::Focus(range) | Self::PreserveFocus(range) => range,
+            Self::Focus(range) | Self::PreserveFocus(range) | Self::History(range) => range,
         }
     }
 

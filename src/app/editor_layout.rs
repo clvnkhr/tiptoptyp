@@ -162,7 +162,8 @@ impl RowIndex {
             if let Some(badges) = &badges {
                 badges.reserve(&mut job);
             }
-            let (galley, handle) = ui.fonts_mut(|fonts| fonts.layout_job_with_handle(job));
+            let previous = self.source.as_ref().map(|last| &last.handle);
+            let (galley, handle) = ui.fonts_mut(|fonts| fonts.layout_changed_job(job, previous));
             self.source = Some(SourceLayout {
                 syntax,
                 width,
@@ -233,6 +234,53 @@ mod tests {
             Color32::WHITE,
             f32::INFINITY,
         )
+    }
+    #[test]
+    fn reused_paragraphs_match_a_fresh_layout_through_style_width_and_unicode_edits() {
+        let ctx = egui::Context::default();
+        let mut cache = RowIndex::default();
+        let mut reference = Vec::new();
+        egui::Context::default()
+            .run_ui(Default::default(), |ui| {
+                for (text, width, color) in revisions() {
+                    let g = ui.fonts_mut(|f| {
+                        f.layout_job(LayoutJob::simple(
+                            text.into(),
+                            FontId::monospace(14.),
+                            color,
+                            width,
+                        ))
+                    });
+                    reference.push(g);
+                }
+            })
+            .drop_without_applying_deltas();
+        ctx.run_ui(Default::default(), |ui| {
+            for ((text, width, color), expected) in revisions().zip(reference.iter()) {
+                let job = LayoutJob::simple(text.into(), FontId::monospace(14.), color, width);
+                let (actual, _) = cache.layout_source(ui, Arc::new(job), width, None, None);
+                assert_eq!(actual.job, expected.job);
+                assert_eq!(actual.size(), expected.size());
+                assert_eq!(actual.rows.len(), expected.rows.len());
+                for (row, reference) in actual.rows.iter().zip(&expected.rows) {
+                    assert_eq!(row.rect(), reference.rect());
+                    assert_eq!(row.text(), reference.text());
+                    assert_eq!(row.visuals.mesh.vertices, reference.visuals.mesh.vertices);
+                }
+            }
+        })
+        .drop_without_applying_deltas();
+        fn revisions() -> impl Iterator<Item = (&'static str, f32, Color32)> {
+            [
+                ("one\nαβγ\nlast", 90., Color32::WHITE),
+                ("one\nαβγ\nlast字", 90., Color32::WHITE),
+                ("one\nαβγ\nlast字", 90., Color32::RED),
+                ("one\nαβγ\nlast字\n", 29., Color32::RED),
+                ("one\n\nαβγ\nlast字\n", 29., Color32::RED),
+                ("one\nαβγ\nlast", 90., Color32::WHITE),
+            ]
+            .into_iter()
+        }
     }
     #[test]
     fn indexed_caret_rectangles_match_wrapped_unicode_empty_and_folded_galleys() {

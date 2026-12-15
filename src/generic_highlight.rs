@@ -149,7 +149,7 @@ impl GenericSyntaxHighlighter {
     }
 
     pub fn highlight(&mut self, source: &str, path: Option<&Path>, dark_mode: bool) -> LayoutJob {
-        self.source_job(source, path, dark_mode, None)
+        self.source_job(source, path, dark_mode, None, None)
             .as_ref()
             .clone()
     }
@@ -160,6 +160,7 @@ impl GenericSyntaxHighlighter {
         path: Option<&Path>,
         dark_mode: bool,
         tex_errors: Option<(Color32, &crate::comment_controls::Settings)>,
+        prepared: Option<(&str, &crate::delimiters::TexDelimiterIndex)>,
     ) -> Arc<LayoutJob> {
         let extension = path
             .and_then(Path::extension)
@@ -199,11 +200,22 @@ impl GenericSyntaxHighlighter {
             .unwrap_or_else(|| syntaxes.find_syntax_plain_text());
         let mut job = self.highlight_incrementally(source, syntax, dark_mode, extension);
         let tex = matches!(syntax.name.as_str(), "TeX" | "LaTeX");
-        let delimiters = (tex_errors.is_some() || (tex && self.rainbow.enabled))
-            .then(|| crate::delimiters::TexDelimiterIndex::new(source));
+        // TextEdit can lay out an in-progress edit before publishing its new
+        // revision. Share the editor index only for byte-identical buffers.
+        let fallback;
+        let delimiters = if let Some((text, index)) = prepared
+            && text == source
+        {
+            Some(index)
+        } else if tex_errors.is_some() || (tex && self.rainbow.enabled) {
+            fallback = crate::delimiters::TexDelimiterIndex::new(source);
+            Some(&fallback)
+        } else {
+            None
+        };
         if extension.is_some_and(|ext| ext.eq_ignore_ascii_case("json")) {
             crate::rainbow::apply_json(&mut job, self.rainbow, dark_mode);
-        } else if let Some(index) = &delimiters {
+        } else if let Some(index) = delimiters {
             crate::rainbow::apply_tex(&mut job, index, self.rainbow, dark_mode);
         }
 
@@ -211,7 +223,7 @@ impl GenericSyntaxHighlighter {
             .decorate_generic(&mut self.decorations, &mut job, tex);
         // Apply errors after syntax and custom colors. Find and selection
         // still own their backgrounds.
-        if let (Some((color, markers)), Some(index)) = (tex_errors, &delimiters) {
+        if let (Some((color, markers)), Some(index)) = (tex_errors, delimiters) {
             let ranges = visible_tex_errors(source, index.unmatched(), markers);
             crate::rainbow::color_spans(&mut job, &ranges, |range| range, |_| color);
         }

@@ -843,10 +843,33 @@ impl FontsView<'_> {
 
     /// Like layout_job, also returning an identity for repeat submissions.
     pub fn layout_job_with_handle(&mut self, job: LayoutJob) -> (Arc<Galley>, LayoutHandle) {
-        let (hash, galley) =
-            self.galley_cache
-                .current
-                .layout_internal(self.fonts, job, self.pixels_per_point, true);
+        self.layout_changed_job(job, None)
+    }
+
+    /// Reuse unchanged paragraphs of the last revision. The weak handle does
+    /// not prolong the lifetime of layouts, fonts or document history.
+    pub fn layout_changed_job(
+        &mut self,
+        job: LayoutJob,
+        previous: Option<&LayoutHandle>,
+    ) -> (Arc<Galley>, LayoutHandle) {
+        let cache = &mut self.galley_cache.current;
+        let children = previous.and_then(|handle| {
+            let prev = cache.cache.get(&handle.hash)?;
+            if prev.galley.pixels_per_point != self.pixels_per_point
+                || !std::ptr::eq(Arc::as_ptr(&prev.galley), handle.galley.as_ptr())
+            {
+                return None;
+            }
+            prev.children.clone()
+        });
+        let (hash, galley) = cache.layout_internal(
+            self.fonts,
+            job,
+            self.pixels_per_point,
+            true,
+            children.as_deref().unwrap_or_default(),
+        );
         let handle = LayoutHandle {
             hash,
             galley: Arc::downgrade(&galley),
@@ -1151,6 +1174,7 @@ impl GalleyCache {
         mut job: LayoutJob,
         pixels_per_point: f32,
         allow_split_paragraphs: bool,
+        previous: &[u64],
     ) -> (u64, Arc<Galley>) {
         if job.wrap.max_width.is_finite() {
             // Protect against rounding errors in egui layout code.
@@ -1191,8 +1215,12 @@ impl GalleyCache {
             std::collections::hash_map::Entry::Vacant(entry) => {
                 let job = Arc::new(job);
                 if allow_split_paragraphs && should_cache_each_paragraph_individually(&job) {
-                    let (child_galleys, child_hashes) =
-                        self.layout_each_paragraph_individually(fonts, &job, pixels_per_point);
+                    let (child_galleys, child_hashes) = self.layout_each_paragraph_individually(
+                        fonts,
+                        &job,
+                        pixels_per_point,
+                        previous,
+                    );
                     debug_assert_eq!(
                         child_hashes.len(),
                         child_galleys.len(),
@@ -1232,7 +1260,7 @@ impl GalleyCache {
         job: LayoutJob,
         allow_split_paragraphs: bool,
     ) -> Arc<Galley> {
-        self.layout_internal(fonts, job, pixels_per_point, allow_split_paragraphs)
+        self.layout_internal(fonts, job, pixels_per_point, allow_split_paragraphs, &[])
             .1
     }
 
@@ -1242,6 +1270,7 @@ impl GalleyCache {
         fonts: &mut FontsImpl,
         job: &LayoutJob,
         pixels_per_point: f32,
+        previous: &[u64],
     ) -> (Vec<Arc<Galley>>, Vec<u64>) {
         profiling::function_scope!();
 
@@ -1262,68 +1291,82 @@ impl GalleyCache {
                 end += 1; // If the text ends with a newline, we include it in the last paragraph.
             }
 
-            let mut paragraph_job = LayoutJob {
-                text: job.text[start..end].to_owned(),
-                wrap: crate::text::TextWrapping {
-                    max_rows: max_rows_remaining,
-                    ..job.wrap
-                },
-                sections: Vec::new(),
+            // Compare a borrowed paragraph first. Splitting and rehashing every
+            // styled run is expensive even when all glyphs are cache hits.
+            let text = &job.text[start..end];
+            let first_height = if is_first_paragraph {
+                job.first_row_min_height
+            } else {
+                0.0
+            };
+            let wrap = crate::text::TextWrapping {
+                max_rows: max_rows_remaining,
+                ..job.wrap
+            };
+            while job
+                .sections
+                .get(current_section)
+                .is_some_and(|s| s.byte_range.end <= ByteIndex(start))
+            {
+                current_section += 1;
+            }
+            let sections = job.sections[current_section..]
+                .iter()
+                .take_while(|s| s.byte_range.start <= ByteIndex(end))
+                .map(|s| {
+                    let leading = if ByteIndex(start) <= s.byte_range.start {
+                        s.leading_space
+                    } else {
+                        0.0
+                    };
+                    let range = s.byte_range.start.saturating_sub(start)
+                        ..s.byte_range.end.min(ByteIndex(end)).saturating_sub(start);
+                    (leading, range, &s.format)
+                });
+            if let Some(&hash) = previous.get(child_hashes.len())
+                && let Some(cached) = self.cache.get_mut(&hash)
+                && cached.galley.pixels_per_point == pixels_per_point
+                && let old = &cached.galley.job
+                && old.text == text
+                && old.wrap == wrap
+                && old.first_row_min_height == first_height
+                && old.break_on_newline == job.break_on_newline
+                && old.halign == job.halign
+                && old.justify == job.justify
+                && old.round_output_to_gui == job.round_output_to_gui
+                && old.keep_trailing_whitespace == job.keep_trailing_whitespace
+                && sections.clone().eq(old
+                    .sections
+                    .iter()
+                    .map(|s| (s.leading_space, s.byte_range.clone(), &s.format)))
+            {
+                cached.last_used = self.generation;
+                child_hashes.push(hash);
+                child_galleys.push(cached.galley.clone());
+                // Paragraph splitting is only used with unlimited rows.
+                debug_assert_eq!(max_rows_remaining, usize::MAX);
+                start = end + 1;
+                continue;
+            }
+            let paragraph_job = LayoutJob {
+                text: text.to_owned(),
+                wrap,
+                sections: sections
+                    .map(|(leading_space, byte_range, format)| LayoutSection {
+                        leading_space,
+                        byte_range,
+                        format: format.clone(),
+                    })
+                    .collect(),
                 break_on_newline: job.break_on_newline,
                 halign: job.halign,
                 justify: job.justify,
-                first_row_min_height: if is_first_paragraph {
-                    job.first_row_min_height
-                } else {
-                    0.0
-                },
+                first_row_min_height: first_height,
                 round_output_to_gui: job.round_output_to_gui,
                 keep_trailing_whitespace: job.keep_trailing_whitespace,
             };
-
-            // Add overlapping sections:
-            for section in &job.sections[current_section..job.sections.len()] {
-                let LayoutSection {
-                    leading_space,
-                    byte_range: section_range,
-                    format,
-                } = section;
-
-                // `start` and `end` are the byte range of the current paragraph.
-                // How does the current section overlap with the paragraph range?
-
-                if section_range.end <= ByteIndex(start) {
-                    // The section is behind us
-                    current_section += 1;
-                } else if ByteIndex(end) < section_range.start {
-                    break; // Haven't reached this one yet.
-                } else {
-                    // Section range overlaps with paragraph range
-                    debug_assert!(
-                        section_range.start <= section_range.end,
-                        "Bad byte_range: {section_range:?}"
-                    );
-                    let new_range = section_range.start.saturating_sub(start)
-                        ..(section_range.end.min(ByteIndex(end))).saturating_sub(start);
-                    debug_assert!(
-                        new_range.start <= new_range.end,
-                        "Bad new section range: {new_range:?}"
-                    );
-                    paragraph_job.sections.push(LayoutSection {
-                        leading_space: if ByteIndex(start) <= section_range.start {
-                            *leading_space
-                        } else {
-                            0.0
-                        },
-                        byte_range: new_range,
-                        format: format.clone(),
-                    });
-                }
-            }
-
-            // TODO(emilk): we could lay out each paragraph in parallel to get a nice speedup on multicore machines.
             let (hash, galley) =
-                self.layout_internal(fonts, paragraph_job, pixels_per_point, false);
+                self.layout_internal(fonts, paragraph_job, pixels_per_point, false, &[]);
             child_hashes.push(hash);
 
             // This will prevent us from invalidating cache entries unnecessarily:

@@ -10,6 +10,7 @@ mod encoding_import;
 mod folder_tracking;
 mod formatting;
 mod history_restore;
+mod history_run;
 mod icon_sheet;
 pub(crate) mod icons;
 mod liquid;
@@ -1638,6 +1639,7 @@ pub struct EditorApp {
     lifecycle: DocumentLifecycle,
     background_activity: BackgroundActivity,
     reading: reading_mode::State,
+    history_run: history_run::State,
     parked_source: parked_surface::State,
     parked_source_status: Option<parked_panes::SourceStatus>,
     parked_explorer: parked_surface::State,
@@ -2009,6 +2011,7 @@ impl EditorApp {
             lifecycle,
             background_activity: BackgroundActivity::default(),
             reading: Default::default(),
+            history_run: Default::default(),
             parked_source: parked_surface::State::default(),
             parked_source_status: None,
             parked_explorer: parked_surface::State::default(),
@@ -3241,6 +3244,7 @@ impl EditorApp {
         }
         if LanguageSupport::for_document(self.document().kind()).language_service
             == Some(LanguageServiceKind::Tinymist)
+            && !self.history_run.deferring(self.document().key())
         {
             // Pausing freezes preview output, not the language server. Keep the
             // exact document version synchronized so completions, hover,
@@ -8579,11 +8583,22 @@ impl EditorApp {
         let target_cursor = clamp_cursor_range(next.cursor, next.source.chars().count());
         self.store_clamped_editor_cursor(context, target_cursor);
         let range = target_cursor.as_sorted_char_range();
-        self.pending_editor_selection = Some(EditorSelection::Focus(range.start.0..range.end.0));
-        self.document_mut().set_history_reset(false);
         let editor_id = source_editor_id(context);
+        let range = range.start.0..range.end.0;
+        self.pending_editor_selection =
+            Some(if context.memory(|memory| memory.has_focus(editor_id)) {
+                EditorSelection::History(range)
+            } else {
+                EditorSelection::Focus(range)
+            });
+        self.document_mut().set_history_reset(false);
         context.memory_mut(|memory| memory.request_focus(editor_id));
         if previous_key != self.document().key() {
+            self.history_run
+                .moved(previous_key, self.document().key(), Instant::now());
+            if self.history_run.deferring(self.document().key()) {
+                context.request_repaint_after(history_run::QUIET);
+            }
             self.find_bar.search.clear();
             self.mark_edited();
             self.queue_editor_particle_action(
@@ -11198,6 +11213,7 @@ impl EditorApp {
         self.poll_export_dialog(&context);
         self.poll_tool_picker(&context);
         self.poll_document_dialog(&context);
+        self.advance_history(&context);
         self.receive_tinymist_events(&context);
         self.tick_math_conversion_format();
         if !self.reading.asleep() || self.interactive_preview_requested() {
@@ -11476,7 +11492,7 @@ impl EditorApp {
         context.data_mut(|data| data.remove::<(PathBuf, Pos2)>(drop_id));
         self.poll_synctex(&context);
         self.symbol_drawing.poll();
-        if !self.reading.asleep() {
+        if !self.reading.asleep() && !self.history_run.deferring(self.document().key()) {
             self.update_writing_checks(&context);
             self.update_ltex_checks(&context);
         }
@@ -11533,11 +11549,15 @@ impl EditorApp {
         self.mark_edited();
         self.sync_preview_visibility();
         self.prepare_hidden_preview(&context, frame);
-        self.tick_preview_follow(&context);
+        if !self.history_run.deferring(self.document().key()) {
+            self.tick_preview_follow(&context);
+        }
         self.tick_autosave(&context);
         self.tick_disk_preview(&context);
         self.tick_history_restore(&context);
-        self.tick_compile(&context);
+        if !self.history_run.deferring(self.document().key()) {
+            self.tick_compile(&context);
+        }
         if self.snapshot_scene.is_none() {
             self.record_notice_transition();
             self.record_activity_failures();

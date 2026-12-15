@@ -369,6 +369,7 @@ impl EditorApp {
         self.refresh_diagnostic_tooltip(ui.ctx());
         let diagnostic_source = self.diagnostic_presentation();
         let diagnostic_tab = self.tabs.active_id();
+        let tex_structure = self.editor_data.tex_structure_for_layout();
         let source_metrics = self.editor_data.source_metrics();
         let line_diagnostics = self.editor_data.line_diagnostics();
         let available_width = ui.available_width();
@@ -406,7 +407,7 @@ impl EditorApp {
         let document_key = self.document().key();
         let source_snapshot = self.editor_data.source_snapshot();
         self.folding_mut()
-            .prepare(document_key, source_snapshot, &contexts);
+            .prepare(document_key, source_snapshot.clone(), &contexts);
         if !line_numbers {
             self.folding_mut().expand_all();
         }
@@ -557,6 +558,9 @@ impl EditorApp {
         let indentation_guides = self.settings.indentation_guides;
         let indentation_guide_character = &self.settings.indentation_guide_character;
         let highlighter = &mut self.highlighter;
+        if let Some(parsed) = self.editor_data.current_typst_parse() {
+            highlighter.reuse_editor_parse(parsed);
+        }
         let source_rows = &mut self.source_rows;
         let active_tab = self
             .tabs
@@ -696,6 +700,9 @@ impl EditorApp {
                             ui.visuals().error_fg_color,
                             &self.settings.comment_controls,
                         )),
+                        tex_structure
+                            .as_deref()
+                            .map(|index| (source_snapshot.as_ref(), index)),
                     )
                 };
                 let width = if line_wrap {
@@ -986,7 +993,17 @@ impl EditorApp {
                     .cursor
                     .rect(&output.galley, CCursor::new(range.start))
                     .translate(output.galley_pos.to_vec2());
-                ui.scroll_to_rect(cursor_rect, Some(Align::Center));
+                if matches!(selection, EditorSelection::History(_)) {
+                    if !visible_viewport.contains_rect(cursor_rect) {
+                        ui.scroll_to_rect_animation(
+                            cursor_rect,
+                            None,
+                            egui::style::ScrollAnimation::none(),
+                        );
+                    }
+                } else {
+                    ui.scroll_to_rect(cursor_rect, Some(Align::Center));
+                }
             }
 
             if let Some(reveal) = vim_reveal {

@@ -148,7 +148,7 @@ pub(crate) struct EditorDerivedData {
     regions_key: Option<DocumentKey>,
     regions: Arc<[ContextRegion]>,
     tex_structure_key: Option<DocumentKey>,
-    tex_structure: crate::delimiters::TexDelimiterIndex,
+    tex_structure: Arc<crate::delimiters::TexDelimiterIndex>,
     typst_structure_key: Option<DocumentKey>,
     typst_structure: crate::delimiters::TypstDelimiterIndex,
     tex_targets_key: Option<DocumentKey>,
@@ -207,7 +207,7 @@ impl Default for EditorDerivedData {
             regions_key: None,
             regions: Arc::from([]),
             tex_structure_key: None,
-            tex_structure: crate::delimiters::TexDelimiterIndex::new(""),
+            tex_structure: Arc::new(crate::delimiters::TexDelimiterIndex::new("")),
             typst_structure_key: None,
             typst_structure: Default::default(),
             tex_targets_key: None,
@@ -269,11 +269,23 @@ impl EditorDerivedData {
         }
     }
 
+    pub(crate) fn tex_structure_for_layout(
+        &mut self,
+    ) -> Option<Arc<crate::delimiters::TexDelimiterIndex>> {
+        if self.source_kind != crate::document::DocumentKind::Tex {
+            return None;
+        }
+        self.prepare_tex_structure();
+        Some(self.tex_structure.clone())
+    }
+
     fn prepare_tex_structure(&mut self) {
         if self.tex_structure_key == self.source_key {
             return;
         }
-        self.tex_structure = crate::delimiters::TexDelimiterIndex::new(&self.source_snapshot);
+        self.tex_structure = Arc::new(crate::delimiters::TexDelimiterIndex::new(
+            &self.source_snapshot,
+        ));
         self.tex_structure_key = self.source_key;
         #[cfg(test)]
         {
@@ -377,6 +389,13 @@ impl EditorDerivedData {
     pub(crate) fn embedded_tex_projection(&mut self) -> crate::embedded_tex::Projection {
         self.prepare_syntax();
         crate::embedded_tex::Projection::from_parsed(&self.parsed_source)
+    }
+
+    pub(crate) fn current_typst_parse(&self) -> Option<&Source> {
+        (self.source_kind.is_typst()
+            && self.source_key.is_some()
+            && self.parsed_key == self.source_key)
+            .then_some(&self.parsed_source)
     }
 
     fn prepare_syntax(&mut self) {
