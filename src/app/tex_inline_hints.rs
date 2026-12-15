@@ -574,9 +574,9 @@ fn collect_hints(
             }
         }
     }
-    if settings.citation_summaries && !index.tex_citation_summaries.is_empty() {
+    if settings.citation_summaries && !index.tex_citations.is_empty() {
         for target in data.tex_citation_hint_targets() {
-            if let Some(text) = citation_summary(target.keys, &index.tex_citation_summaries) {
+            if let Some(text) = citation_summary(target.keys, &index.tex_citations) {
                 hints.insert(
                     target.byte_end,
                     Draft {
@@ -611,12 +611,15 @@ fn collect_hints(
     hints
 }
 
-fn citation_summary(keys: &[String], bibliography: &HashMap<String, Arc<str>>) -> Option<String> {
+fn citation_summary(
+    keys: &[String],
+    bibliography: &HashMap<String, crate::project_index::Citation>,
+) -> Option<String> {
     let mut seen = HashSet::new();
     let mut resolved = keys
         .iter()
         .filter(|key| seen.insert(key.as_str()))
-        .filter_map(|key| bibliography.get(key));
+        .filter_map(|key| bibliography.get(key)?.summary.as_deref());
     let mut result = resolved.next()?.to_string();
     if let Some(second) = resolved.next() {
         result.push_str(" · ");

@@ -46,6 +46,11 @@ pub(crate) fn test_pdf_page(attributes: &str, content: &str) -> Vec<u8> {
         "<< /Type /Annot /Subtype /Link /Rect [10 20 100 40] /A << /S /URI /URI (https://example.com) >> >>",
         &stream,
     ];
+    test_pdf_objects(&objects)
+}
+
+#[cfg(test)]
+pub(crate) fn test_pdf_objects(objects: &[&str]) -> Vec<u8> {
     let mut pdf = String::from("%PDF-1.4\n");
     let mut offsets = vec![0];
     for (i, object) in objects.iter().enumerate() {

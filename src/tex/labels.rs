@@ -155,6 +155,7 @@ impl Prefixes {
 
 #[derive(Clone, Copy)]
 pub(crate) struct AuxLabel<'a> {
+    anchor: Option<&'a str>,
     number: Option<&'a str>,
     kind: Option<Kind>,
     manual_tag: bool,
@@ -162,6 +163,7 @@ pub(crate) struct AuxLabel<'a> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CompiledLabel {
+    pub(crate) anchor: Option<String>,
     pub(crate) number: String,
     pub(crate) kind: Option<Kind>,
     manual_tag: bool,
@@ -182,6 +184,7 @@ impl CompiledLabels {
             .or_insert_with(|| {
                 label.number.map(|number| CompiledLabel {
                     number: number.into(),
+                    anchor: label.anchor.map(str::to_owned),
                     kind: label.kind,
                     manual_tag: label.manual_tag,
                 })
@@ -329,14 +332,18 @@ pub(crate) fn aux_record(line: &str) -> Option<AuxRecord<'_>> {
             .chars()
             .any(|ch| ch.is_control() || "{}\\%\u{fffd}".contains(ch)))
     .then_some(number);
-    let kind = group(rest)
+    let anchor = group(rest)
         .and_then(|(_, rest)| group(rest))
         .and_then(|(_, rest)| group(rest))
-        .and_then(|(anchor, _)| anchor.split_once('.'))
+        .map(|(anchor, _)| anchor)
+        .filter(|anchor| !anchor.is_empty() && anchor.len() <= 512);
+    let kind = anchor
+        .and_then(|anchor| anchor.split_once('.'))
         .and_then(|(name, _)| Kind::heading(name).or_else(|| Kind::environment(name)));
     Some(AuxRecord::Label(
         key,
         AuxLabel {
+            anchor,
             number,
             kind,
             manual_tag: manual.is_some(),

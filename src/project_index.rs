@@ -1,4 +1,5 @@
 mod bibliography_summaries;
+pub(crate) use bibliography_summaries::Citation;
 mod magic;
 mod tex;
 mod tex_paths;
@@ -101,7 +102,7 @@ pub struct ProjectIndex {
     pub(crate) tex_resolved_path_hints: Arc<HashMap<PathBuf, TexPathHints>>,
     pub(crate) tex_label_definitions: Arc<HashMap<String, TexLabelDefinition>>,
     pub(crate) tex_label_previews: BTreeMap<String, Option<Arc<str>>>,
-    pub(crate) tex_citation_summaries: Arc<HashMap<String, Arc<str>>>,
+    pub(crate) tex_citations: Arc<HashMap<String, Citation>>,
     pub(crate) tag_references: Option<Arc<HashMap<String, Vec<usize>>>>,
     /// Import/include expressions which require Typst evaluation. The indexer
     /// deliberately reports rather than follows them.
@@ -527,7 +528,7 @@ pub(crate) fn analyze_project_cancellable(
         index.tex_resolved_path_hints = Arc::new(tex_path_hints.finish());
         if !index.completeness.file_limit_reached && index.completeness.unreadable_files.is_empty()
         {
-            index.tex_citation_summaries = Arc::new(citation_catalog.finish());
+            index.tex_citations = Arc::new(citation_catalog.finish());
         }
     }
     index.rebuild_tag_references(tex);

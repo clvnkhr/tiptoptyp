@@ -229,8 +229,10 @@ mod tests {
 @article{unknown, author={\unexpanded}, year=2021}
 @article{undated, author={Some Person}, date={n.d.}}
 "#;
-        let entries: std::collections::HashMap<_, _> =
-            super::super::citation_summaries(source).unwrap().collect();
+        let entries: std::collections::HashMap<_, _> = super::super::citation_summaries(source)
+            .unwrap()
+            .map(|(key, _, value)| (key, value))
+            .collect();
         for (key, expected) in [
             ("evans", Some("Evans, 2010")),
             ("hansen", Some("Brinch Hansen et al., 2020")),

@@ -22,15 +22,15 @@ fn tex_citation_metadata_uses_reachable_databases_overlays_and_unique_keys() {
         ],
     );
     assert_eq!(
-        indexed.tex_citation_summaries["evans"].as_ref(),
+        indexed.tex_citations["evans"].summary.as_deref().unwrap(),
         "Evans, 2010"
     );
     assert_eq!(
-        indexed.tex_citation_summaries["chapter"].as_ref(),
+        indexed.tex_citations["chapter"].summary.as_deref().unwrap(),
         "Cartan, 1920"
     );
-    assert!(!indexed.tex_citation_summaries.contains_key("duplicate"));
-    assert!(!indexed.tex_citation_summaries.contains_key("unreachable"));
+    assert!(!indexed.tex_citations.contains_key("duplicate"));
+    assert!(!indexed.tex_citations.contains_key("unreachable"));
 
     let root = directory.path();
     std::fs::write(root.join("main.tex"), r"\addbibresource{main.bib}").unwrap();
@@ -41,11 +41,19 @@ fn tex_citation_metadata_uses_reachable_databases_overlays_and_unique_keys() {
     .unwrap();
     let overlays = BTreeMap::from([(
         root.join("main.bib"),
-        "@book{evans,author={Lawrence C. Evans},year=2019}".into(),
+        "% comment\n@misc{undated,title={No year}}\n\n@book{evans,author={Lawrence C. Evans},year=2019}".into(),
     )]);
     let indexed = analyze_project(root, &root.join("main.tex"), &overlays);
+    let evans = &indexed.tex_citations["evans"];
     assert_eq!(
-        indexed.tex_citation_summaries["evans"].as_ref(),
+        evans.path.as_ref(),
+        root.join("main.bib").canonicalize().unwrap()
+    );
+    assert_eq!(evans.line, 4);
+    assert_eq!(indexed.tex_citations["undated"].line, 2);
+    assert!(indexed.tex_citations["undated"].summary.is_none());
+    assert_eq!(
+        indexed.tex_citations["evans"].summary.as_deref().unwrap(),
         "Evans, 2019"
     );
 }

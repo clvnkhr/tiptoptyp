@@ -1,6 +1,8 @@
 //! PDFium owns no UI state. One latest-wins worker per surface keeps the parsed
 //! document warm between nearby requests; the binding serializes native calls.
+mod named_destinations;
 use eframe::egui;
+use named_destinations::ParsedDocument;
 use pdfium_render::prelude::*;
 use std::{
     collections::BTreeSet,
@@ -398,6 +400,7 @@ pub(crate) enum LinkTarget {
     Page {
         page: usize,
         point: Option<egui::Pos2>,
+        name: Option<Arc<str>>,
     },
     Url(String),
     Local(String),
@@ -481,14 +484,16 @@ impl Mailbox {
 struct CachedDocument {
     bytes: Arc<[u8]>,
     catalog: Arc<Catalog>,
-    parsed: Option<PdfDocument<'static>>,
+    parsed: Option<ParsedDocument>,
 }
 
 impl CachedDocument {
-    fn open(&mut self) -> Result<(&PdfDocument<'static>, &Arc<Catalog>), String> {
+    fn open(&mut self) -> Result<(&ParsedDocument, &Arc<Catalog>), String> {
         let parsed = match &mut self.parsed {
             Some(document) => document,
-            slot => slot.insert(load_shared_document(self.bytes.clone())?),
+            slot => slot.insert(ParsedDocument::new(load_shared_document(
+                self.bytes.clone(),
+            )?)),
         };
         Ok((parsed, &self.catalog))
     }
@@ -635,7 +640,7 @@ impl Worker {
                                 .filter(|_| retained_revision == revision)
                                 .ok_or_else(|| "PDF document is unavailable".to_owned())
                                 .and_then(CachedDocument::open);
-                            let (doc, catalog) = match document {
+                            let (parsed, catalog) = match document {
                                 Ok(document) => document,
                                 Err(error) => {
                                     publish(Err(error));
@@ -648,7 +653,7 @@ impl Worker {
                                 current,
                                 || serial.load(Ordering::Acquire) != raster_serial,
                                 |index| {
-                                    doc.pages().get(index as i32).is_ok_and(|page| {
+                                    parsed.doc.pages().get(index as i32).is_ok_and(|page| {
                                         page.text().is_ok_and(|text| {
                                             text.all().to_lowercase().contains(&query)
                                         })
@@ -730,14 +735,15 @@ impl Worker {
                         retained = Some(CachedDocument {
                             bytes: request.bytes.clone(),
                             catalog: Arc::new(Catalog { sizes, outline }),
-                            parsed: Some(doc),
+                            parsed: Some(ParsedDocument::new(doc)),
                         });
                     }
                     retained_revision = request.key.revision;
                     let document = retained.as_mut().unwrap();
                     #[cfg(test)]
                     let parsed_new_document = changed || document.parsed.is_none();
-                    let (doc, catalog) = document.open()?;
+                    let (parsed, catalog) = document.open()?;
+                    let doc = &parsed.doc;
                     let mut pages = Vec::new();
                     let mut pixels = 0;
                     let mut seen = BTreeSet::new();
@@ -788,7 +794,8 @@ impl Worker {
                         let links = page
                             .links()
                             .iter()
-                            .filter_map(|link| {
+                            .enumerate()
+                            .filter_map(|(link_index, link)| {
                                 let rect = transform(link.rect().ok()?)?;
                                 let action = link.action();
                                 let destination = link.destination().or_else(|| {
@@ -799,6 +806,7 @@ impl Worker {
                                         .ok()
                                 });
                                 let target = if let Some(destination) = destination {
+                                    let name = parsed.link_name(&page, link_index);
                                     let page =
                                         usize::try_from(destination.page_index().ok()?).ok()?;
                                     let size = *catalog.sizes.get(page)?;
@@ -806,7 +814,7 @@ impl Worker {
                                         .view_settings()
                                         .ok()
                                         .and_then(|settings| destination_point(settings, size));
-                                    LinkTarget::Page { page, point }
+                                    LinkTarget::Page { page, point, name }
                                 } else {
                                     let uri = action.as_ref()?.as_uri_action()?.uri().ok()?;
                                     uri_target(uri)?
@@ -1589,6 +1597,41 @@ mod tests {
         assert!(reopened.parsed_new_document);
         assert!(Arc::ptr_eq(&first.catalog, &reopened.catalog));
         assert_eq!(*first.pages[0].image, *reopened.pages[0].image);
+    }
+
+    #[test]
+    #[ignore = "requires cargo run --manifest-path xtask/Cargo.toml -- fetch-pdfium"]
+    fn link_names_distinguish_citations_from_sections_at_identical_coordinates() {
+        let bytes = crate::pdf::test_pdf_objects(&[
+            "<< /Type /Catalog /Pages 2 0 R /Names << /Dests << /Names [(cite.0@Li:Energy) 6 0 R (section.4) 7 0 R] >> >> >>",
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R 5 0 R] >>",
+            "<< /Type /Annot /Subtype /Link /Rect [10 20 30 40] /A << /S /GoTo /D (cite.0@Li:Energy) >> >>",
+            "<< /Type /Annot /Subtype /Link /Rect [40 20 60 40] /Dest (section.4) >>",
+            "<< /D [3 0 R /XYZ 50 671 null] >>",
+            "<< /D [3 0 R /XYZ 50 671 null] >>",
+        ]);
+        let worker = Worker::start(crate::worker::RepaintTarget::test());
+        worker.request(Request {
+            resident_pages: Vec::new(),
+            key: RequestKey {
+                revision: 1,
+                pages: vec![0],
+                scale: 100,
+                palette: (egui::Color32::WHITE, egui::Color32::BLACK),
+            },
+            bytes: bytes.into(),
+        });
+        let batch = receive(&worker).result.unwrap();
+        let names: Vec<_> = batch.pages[0]
+            .links
+            .iter()
+            .map(|(_, link)| match link {
+                LinkTarget::Page { name, .. } => name.as_deref(),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(names, [Some("cite.0@Li:Energy"), Some("section.4")]);
     }
 
     #[test]

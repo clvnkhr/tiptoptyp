@@ -215,10 +215,20 @@ pub(super) fn parse_database(source: &str) -> Result<Vec<Entry>, String> {
 
 pub(crate) fn citation_summaries(
     source: &str,
-) -> Result<impl Iterator<Item = (String, Option<Arc<str>>)>, String> {
-    Ok(parse_database(source)?.into_iter().map(|entry| {
+) -> Result<impl Iterator<Item = (String, usize, Option<Arc<str>>)>, String> {
+    let mut previous = 0;
+    let mut line = 1;
+    let entries = layout(source).map_err(|(message, _)| message)?;
+    Ok(entries.into_iter().map(move |(entry, layout)| {
+        // Advance once through the database, including comments and multiline entries.
+        let start = layout.bytes.start;
+        line += source[previous..start]
+            .bytes()
+            .filter(|b| *b == b'\n')
+            .count();
+        previous = start;
         let summary = summary::of(&entry);
-        (entry.key, summary)
+        (entry.key, line, summary)
     }))
 }
 

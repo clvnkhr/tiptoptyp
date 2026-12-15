@@ -22,6 +22,7 @@ pub(super) struct Card {
     body: Body,
 }
 enum Jump {
+    Citation(String),
     File(PathBuf, Option<(usize, usize)>),
     Inverse(usize, Pos2),
 }
@@ -43,20 +44,9 @@ enum Content {
 }
 fn destination_crop(size: [f32; 2], point: Option<Pos2>) -> Rect {
     let [w, h] = size;
-    let width = if point.is_some() { w.min(420.) } else { w };
-    let height = (width * 0.4).min(h);
-    let (left, top) = point.map_or((0., 0.), |p| {
-        let left = if p.x < w * 0.25 {
-            p.x - 14.
-        } else {
-            p.x - width * 0.5
-        };
-        (left.clamp(0., w - width), (p.y - 30.).clamp(0., h - height))
-    });
-    Rect::from_min_max(
-        egui::pos2(left / w, top / h),
-        egui::pos2((left + width) / w, (top + height) / h),
-    )
+    let height = (w * 0.4).min(h);
+    let top = point.map_or(0., |p| (p.y - height * 0.2).clamp(0., h - height));
+    Rect::from_min_max(egui::pos2(0., top / h), egui::pos2(1., (top + height) / h))
 }
 fn local_contents(root: &Path, source: &Path, uri: &str) -> Result<Contents, String> {
     use std::io::Read;
@@ -149,21 +139,61 @@ fn local_contents(root: &Path, source: &Path, uri: &str) -> Result<Contents, Str
         content,
     })
 }
-fn unique_tag<'a>(
-    index: &'a crate::project_index::ProjectIndex,
-    labels: &crate::tex::labels::CompiledLabels,
-    text: &str,
-) -> Option<&'a crate::project_index::ReferenceEntry> {
-    let text = text.trim().trim_matches(['(', ')', '[', ']']);
-    if text.is_empty() {
+// hyperref uses cite.<key> for BibTeX and cite.<refsection>@<key> for
+// biblatex. In particular a printed "4" carries no source identity.
+fn citation_key(anchor: &str) -> Option<&str> {
+    let name = anchor.strip_prefix("cite.")?;
+    let key = match name.split_once('@') {
+        Some((section, key))
+            if !section.is_empty() && section.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            key
+        }
+        _ => name,
+    };
+    (!key.is_empty()).then_some(key)
+}
+
+fn destination_heading(
+    index: &crate::project_index::ProjectIndex,
+    labels: Option<&crate::tex::labels::CompiledLabels>,
+    anchor: &str,
+    page: usize,
+) -> Option<(String, Option<Jump>)> {
+    if let Some(key) = citation_key(anchor) {
+        let entry = index.tex_citations.get(key);
+        let file = entry
+            .and_then(|e| e.path.file_name())
+            .and_then(|s| s.to_str())
+            .unwrap_or("Bibliography");
+        return Some((
+            format!("{key} · {file} · p. {}", page + 1),
+            entry.map(|_| Jump::Citation(key.to_owned())),
+        ));
+    }
+    let labels = labels?;
+    let mut found = index.tags.iter().filter(|tag| {
+        labels
+            .get(&tag.label)
+            .and_then(|label| label.anchor.as_deref())
+            == Some(anchor)
+    });
+    let tag = found.next()?;
+    if found.next().is_some() {
         return None;
     }
-    let mut found = index
-        .tags
-        .iter()
-        .filter(|tag| index.tex_label_number(labels, &tag.label) == Some(text));
-    let tag = found.next()?;
-    found.next().is_none().then_some(tag)
+    let n = index.reference_indexes_for_label(&tag.label).len();
+    let title = format!(
+        "{} · {} ref{} · p. {}",
+        tag.label,
+        n,
+        if n == 1 { "" } else { "s" },
+        page + 1
+    );
+    Some((
+        title,
+        Some(Jump::File(tag.path.clone(), Some((tag.line, 1)))),
+    ))
 }
 impl EditorApp {
     fn pdf_card(
@@ -175,7 +205,7 @@ impl EditorApp {
         use_index: bool,
     ) -> Option<Card> {
         let resident = view.residents.get(&hit.page)?;
-        let (r, target) = resident.links.get(hit.link)?;
+        let (_, target) = resident.links.get(hit.link)?;
         let mut job = LatestJob::default();
         let mut jump = None;
         let mut title;
@@ -195,7 +225,7 @@ impl EditorApp {
                 .ok()?;
                 Body::Loading(job)
             }
-            LinkTarget::Page { page, point } => {
+            LinkTarget::Page { page, point, name } => {
                 let page = *page;
                 let size = *view.catalog.as_ref()?.sizes.get(page)?;
                 title = format!("Page {}", page + 1);
@@ -207,29 +237,15 @@ impl EditorApp {
                 }
                 if use_index
                     && self.tex_reference_index_is_current()
-                    && let Some(labels) = self.preview.compiled_tex_labels()
+                    && let Some(name) = name
+                    && let Some(header) = destination_heading(
+                        &self.project_index,
+                        self.preview.compiled_tex_labels(),
+                        name,
+                        page,
+                    )
                 {
-                    let text = resident
-                        .characters
-                        .iter()
-                        .filter(|c| c.rect.is_finite() && r.contains(c.rect.center()))
-                        .take(96)
-                        .map(|c| c.value)
-                        .collect::<String>();
-                    if let Some(tag) = unique_tag(&self.project_index, labels, &text) {
-                        let n = self
-                            .project_index
-                            .reference_indexes_for_label(&tag.label)
-                            .len();
-                        title = format!(
-                            "{} · {} ref{} · p. {}",
-                            tag.label,
-                            n,
-                            if n == 1 { "" } else { "s" },
-                            page + 1
-                        );
-                        jump = Some(Jump::File(tag.path.clone(), Some((tag.line, 1))));
-                    }
+                    (title, jump) = header;
                 }
                 let crop = destination_crop(size, *point);
                 if let Some(resident) = view.residents.get(&page) {
@@ -341,6 +357,19 @@ impl EditorApp {
     }
     fn jump_from_card(&mut self, jump: Jump) {
         match jump {
+            Jump::Citation(key) => {
+                // The project may have been reindexed while the card was open.
+                if self.tex_reference_index_is_current()
+                    && let Some(entry) = self.project_index.tex_citations.get(&key)
+                {
+                    self.navigate_file_location(
+                        entry.path.to_path_buf(),
+                        None,
+                        Some((entry.line, 1)),
+                        "opening a bibliography entry",
+                    );
+                }
+            }
             Jump::File(path, line) => {
                 self.navigate_file_location(path, None, line, "following a preview link")
             }
@@ -603,18 +632,44 @@ mod tests {
             Some("balance · 0 refs · Balance")
         );
         let mut labels = CompiledLabels::default();
-        for line in [r"\newlabel{balance}{{1}{1}}", r"\newlabel{section}{{1}{1}}"] {
+        for line in [
+            r"\newlabel{balance}{{4}{1}{}{section.4}{}}",
+            r"\newlabel{section}{{4}{1}{}{section.4}{}}",
+        ] {
             let Some(AuxRecord::Label(key, label)) = aux_record(line) else {
                 panic!("fixture")
             };
             labels.record(key, label);
         }
-        assert_eq!(unique_tag(&index, &labels, "(1)"), Some(&tag));
+        let title =
+            |i: &ProjectIndex, anchor: &str| destination_heading(i, Some(&labels), anchor, 0);
+        assert_eq!(
+            title(&index, "section.4").unwrap().0,
+            "balance · 0 refs · p. 1"
+        );
+        assert!(title(&index, "4").is_none());
+        assert!(title(&index, "[4]").is_none());
+        let (key, jump) = title(&index, "cite.0@Li:Energy").unwrap();
+        assert_eq!(key, "Li:Energy · Bibliography · p. 1");
+        assert!(jump.is_none());
+        Arc::make_mut(&mut index.tex_citations).insert(
+            "Li:Energy".into(),
+            crate::project_index::Citation {
+                path: Path::new("papers.bib").into(),
+                line: 5,
+                summary: None,
+            },
+        );
+        for name in ["cite.0@Li:Energy", "cite.123@Li:Energy", "cite.Li:Energy"] {
+            let (key, jump) = destination_heading(&index, None, name, 14).unwrap();
+            assert_eq!(key, "Li:Energy · papers.bib · p. 15");
+            assert!(matches!(jump,Some(Jump::Citation(s)) if s == "Li:Energy"));
+        }
         index.tags.push(ReferenceEntry {
             label: "section".into(),
             ..tag
         });
-        assert!(unique_tag(&index, &labels, "(1)").is_none());
+        assert!(title(&index, "section.4").is_none());
         assert!(heading_info(&index, "Balance").is_none());
     }
 
@@ -644,6 +699,14 @@ mod tests {
                 .unwrap();
             assert!(local_contents(&root, &source, "escape.tex").is_err());
         }
+    }
+    #[test]
+    fn initial_view_preserves_both_page_edges() {
+        let crop = destination_crop([612., 792.], Some(egui::pos2(50., 121.)));
+        assert!(
+            crop.contains(egui::pos2(0.03, 0.16)) && crop.contains(egui::pos2(0.97, 0.16)),
+            "{crop:?}"
+        );
     }
     #[test]
     fn crop_follows_actual_target_without_spilling_beyond_page() {

@@ -3,11 +3,18 @@ use std::{collections::HashMap, fs, io::Read, path::Path, sync::Arc};
 
 const MAX_PROJECT_BIB_BYTES: usize = 16 * 1024 * 1024;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Citation {
+    pub path: Arc<Path>,
+    pub line: usize,
+    pub summary: Option<Arc<str>>,
+}
+
 pub(super) struct Catalog {
     budget: usize,
     // An unparsed database might contain duplicate keys. Keep its path in
     // Explorer even when its contents prevent publishing citation hints.
-    entries: Option<HashMap<String, Option<Arc<str>>>>,
+    entries: Option<HashMap<String, Option<Citation>>>,
 }
 
 impl Default for Catalog {
@@ -43,20 +50,29 @@ impl Catalog {
         };
         self.budget = self.budget.checked_sub(source.len())?;
         let entries = self.entries.as_mut()?;
-        for (key, summary) in crate::citation_import::bibtex::citation_summaries(source).ok()? {
+        let path = Arc::<Path>::from(path);
+        for (key, line, summary) in
+            crate::citation_import::bibtex::citation_summaries(source).ok()?
+        {
             entries
                 .entry(key)
                 .and_modify(|value| *value = None)
-                .or_insert(summary);
+                .or_insert_with(|| {
+                    Some(Citation {
+                        path: path.clone(),
+                        line,
+                        summary,
+                    })
+                });
         }
         Some(())
     }
 
-    pub(super) fn finish(self) -> HashMap<String, Arc<str>> {
+    pub(super) fn finish(self) -> HashMap<String, Citation> {
         self.entries
             .unwrap_or_default()
             .into_iter()
-            .filter_map(|(key, summary)| Some((key, summary?)))
+            .filter_map(|(key, citation)| Some((key, citation?)))
             .collect()
     }
 }
