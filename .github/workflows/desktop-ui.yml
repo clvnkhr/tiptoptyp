@@ -28,6 +28,7 @@ on:
           "file_versions",
           "command_palette",
           "preview_jump",
+          "pdf_link_preview",
           "tex",
           "tex_magic",
           "tex_editing",

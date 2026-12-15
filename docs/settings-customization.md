@@ -68,12 +68,20 @@ preview** independently. Both default to two expanding accent-colored rings
 over 900 ms. TeX and Typst share these settings. Tinymist draws the preview
 rings in the web view, so their size and timing differ slightly from PDFium.
 
-In the PDF pane, hover over an external link to read its URL. Hover sends no
-web request. An internal link can show the destination and, when the target
-is unambiguous, its label and reference count. Click the heading to reveal
-the source when a mapping is available. Click the original link to navigate
-within the PDF. Links to supported files inside the workspace can show a
-small preview. Hidden paths, symbolic links and files over 8 MiB are skipped.
+In the PDF pane, hover over an internal link to see the destination at full
+page width in the current preview colors. Move into the popup and drag to
+pan, scroll to zoom around the pointer (up to 6×), or double-click to reset.
+Press Escape or move away to dismiss it. The main document stays in place.
+
+Click the popup heading to jump to the source. For a TeX citation with a
+named PDF destination and a unique bibliography entry, the heading shows the
+citation key and opens the matching line in the `.bib` file. A resolved label
+shows its name and reference count. Click the original link to navigate
+within the PDF.
+
+Hover over an external link to read its URL. Hover sends no web request.
+Links to supported files inside the workspace can show a small preview.
+Hidden paths, symbolic links and files over 8 MiB are skipped.
 
 **Pause editor services after 60 minutes in Preview layout** is on by default.
 The PDF remains interactive. Returning to Code or Split, including through a

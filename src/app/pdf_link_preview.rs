@@ -1,5 +1,7 @@
 //! Only an explicit heading click navigates. The URL variant cannot own a job.
 use super::*;
+#[path = "pdf_link_viewer.rs"]
+mod viewer;
 use crate::worker::{LatestJob, LatestJobPoll};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Hit {
@@ -15,6 +17,24 @@ pub(super) enum Hover {
     Waiting(Hit, f64),
     Open(Hit, Box<Card>),
 }
+impl Hover {
+    #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+    pub(super) fn inspected_window(&self) -> Option<[f32; 4]> {
+        if let Self::Open(_, card) = self
+            && let Body::Page(viewer) = &card.body
+        {
+            Some(viewer.inspected_window())
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn captures_input(&self, pos: Option<Pos2>) -> bool {
+        matches!(self, Self::Open(_,card) if matches!(&card.body, Body::Page(page)
+            if page.dragging || pos.is_some_and(|p|card.rect.contains(p))))
+    }
+}
+
 pub(super) struct Card {
     rect: Rect,
     title: String,
@@ -28,6 +48,7 @@ enum Jump {
 }
 enum Body {
     Url,
+    Page(viewer::Viewer),
     Loading(LatestJob<Contents>),
     Text(String),
     Image(egui::TextureHandle, Rect),
@@ -247,21 +268,7 @@ impl EditorApp {
                 {
                     (title, jump) = header;
                 }
-                let crop = destination_crop(size, *point);
-                if let Some(resident) = view.residents.get(&page) {
-                    Body::Image(resident.texture.clone(), crop)
-                } else {
-                    let bytes = view.bytes.clone()?;
-                    job.start_and_repaint("pdf-destination-preview", ctx, move || {
-                        let image = crate::pdfium::thumbnail_at(&bytes, page, 1152, || false)?;
-                        Ok(Contents {
-                            local: None,
-                            content: Content::Image(image, crop),
-                        })
-                    })
-                    .ok()?;
-                    Body::Loading(job)
-                }
+                Body::Page(viewer::Viewer::new(view, page, size, *point)?)
             }
         };
         Some(Card {
@@ -287,30 +294,23 @@ impl EditorApp {
         let hover = std::mem::take(&mut view.hover);
         let hit = view.hit.take();
         let Some(pos) = ui.input(|i| {
-            (i.focused
-                && !i.pointer.any_click()
-                && !i.key_pressed(egui::Key::Escape)
-                && i.smooth_scroll_delta == Vec2::ZERO)
+            (i.focused && !i.key_pressed(egui::Key::Escape))
                 .then(|| i.pointer.hover_pos())
                 .flatten()
         }) else {
-            // A click inside the card must still reach its button.
-            if let Hover::Open(h, mut card) = hover
-                && ui.input(|i| {
-                    i.focused
-                        && i.pointer.any_click()
-                        && i.pointer.hover_pos().is_some_and(|p| card.rect.contains(p))
-                })
-                && h.revision == view.active_revision
-                && view.active_revision == view.revision
-                && card.paint(ui, viewport, h.rect, asset)
-                && let Some(jump) = card.jump.take()
-            {
-                self.jump_from_card(jump)
-            }
             return;
         };
-        if view.active_revision != view.revision || !viewport.contains(pos) {
+        let on_card = matches!(&hover, Hover::Open(_, card) if card.rect.contains(pos));
+        let viewer_owns_input = hover.captures_input(Some(pos));
+        if view.active_revision != view.revision
+            || (!viewer_owns_input
+                && (!viewport.contains(pos)
+                    || ui.input(|i| {
+                        (!on_card && i.pointer.any_click())
+                            || i.smooth_scroll_delta != Vec2::ZERO
+                            || i.zoom_delta() != 1.
+                    })))
+        {
             return;
         }
         let now = ui.input(|i| i.time);
@@ -318,7 +318,8 @@ impl EditorApp {
         let (hit, mut card) = match hover {
             Hover::Open(h, card)
                 if h.revision == view.active_revision
-                    && (hit == Some(h)
+                    && (viewer_owns_input
+                        || hit == Some(h)
                         || card.rect.expand(4.).contains(pos)
                         || h.rect.expand(4.).contains(pos)) =>
             {
@@ -347,7 +348,12 @@ impl EditorApp {
                 (h, Box::new(card))
             }
         };
-        card.paint(ui, viewport, hit.rect, asset);
+        if card.paint(ui, viewport, hit.rect, asset)
+            && let Some(jump) = card.jump.take()
+        {
+            self.jump_from_card(jump);
+            return;
+        }
         let view = if asset {
             &mut self.pdfium_asset
         } else {
@@ -414,9 +420,24 @@ impl Card {
                 _ => {}
             }
         }
-        let width = (viewport.width() - 20.).clamp(42., 385.);
-        let below =
-            viewport.bottom() - anchor.bottom() >= 230. || anchor.top() < viewport.center().y;
+        let top_space = anchor.top() - viewport.top();
+        let bottom_space = viewport.bottom() - anchor.bottom();
+        let viewer = matches!(self.body, Body::Page(_));
+        let (width, below) = if viewer {
+            let width = (viewport.width() - 24.)
+                .min(620.)
+                .min((top_space.max(bottom_space) - 52.) / 0.4)
+                .max(42.);
+            (
+                width,
+                bottom_space >= width * 0.4 + 52. || bottom_space >= top_space,
+            )
+        } else {
+            (
+                (viewport.width() - 20.).clamp(42., 385.),
+                bottom_space >= 230. || bottom_space >= top_space,
+            )
+        };
         let (pivot, origin) = if below {
             (egui::Align2::LEFT_TOP, anchor.left_bottom())
         } else {
@@ -425,7 +446,7 @@ impl Card {
         let area = egui::Area::new(viewport_scoped_id(ui.ctx(), "pdf-hover").with(asset))
             .order(egui::Order::Foreground)
             .movable(false)
-            .interactable(self.jump.is_some())
+            .interactable(viewer || self.jump.is_some())
             .constrain_to(viewport)
             .pivot(pivot)
             .fixed_pos(origin)
@@ -433,15 +454,23 @@ impl Card {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     ui.set_max_width(width);
                     if self.jump.is_some() {
-                        clicked = ui.link(egui::RichText::new(&self.title).small()).clicked();
+                        let heading = ui.link(egui::RichText::new(&self.title).small());
+                        #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+                        if matches!(self.jump, Some(Jump::Citation(_))) {
+                            crate::desktop_test::observe("preview.link.bibliography", &heading);
+                        }
+                        clicked = heading.clicked();
                     } else {
                         ui.add(egui::Label::new(&self.title).wrap());
                     }
-                    match &self.body {
+                    match &mut self.body {
+                        Body::Page(page) => page.paint(ui, width),
                         Body::Text(text) => {
                             ui.add(
-                                egui::Label::new(egui::RichText::new(text).monospace().small())
-                                    .wrap(),
+                                egui::Label::new(
+                                    egui::RichText::new(text.as_str()).monospace().small(),
+                                )
+                                .wrap(),
                             );
                         }
                         Body::Image(texture, uv) => {

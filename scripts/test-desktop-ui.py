@@ -86,7 +86,7 @@ JOURNEY_NAMES = (
     "partial_preview", "partial_zoom_stress", "partial_cache_edges", "partial_dividers", "controls",
     "settings_search", "editor_preferences", *COMMENT_CONTROLS_JOURNEYS, "typing_particles", "effects_pacing", "background",
     "background_fades", "context_menu", *DIAGNOSTIC_FIX_JOURNEYS, *DIAGNOSTIC_FIX_SETUP_JOURNEYS,
-    *MARKDOWN_JOURNEYS, "window_restore", "parked_panes", "status_notifications", "dictionary_batch", "vim_mode", "save_conflict",
+    *MARKDOWN_JOURNEYS, "pdf_link_preview", "window_restore", "parked_panes", "status_notifications", "dictionary_batch", "vim_mode", "save_conflict",
 )
 
 
@@ -1291,6 +1291,9 @@ def main():
                 fixture = prepare_dictionary_batch_fixture(directory)
             elif args.journey == "vim_mode":
                 fixture = prepare_vim_fixture(directory)
+            elif args.journey == "pdf_link_preview":
+                from desktop_ui_jump_journeys import prepare_link_preview
+                fixture = prepare_link_preview(directory)
             elif args.journey == "save_conflict":
                 fixture = prepare_save_conflict_fixture(directory)
             elif args.journey == "window_restore":

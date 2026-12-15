@@ -851,13 +851,26 @@ the shell releases them. Restore resolves bookmarks before testing paths.
 
 ### Preview link hover
 
-A hit belongs to a particular PDF revision, link rectangle and page. Leaving
-before the configured delay cancels it. An open card keeps the pointer path
-from the link to the heading interactive. Moving away, scrolling, losing focus
-or changing the artifact releases it. Only internal and workspace file cards
-can start a worker. A web address is literal text. A card heading invokes source
-navigation independently of the original link. Tinymist uses the same delay,
-with request tokens to reject late file contents.
+In `src/app/pdf_link_preview.rs`, a hit belongs to one PDF revision, page and
+link rectangle. Leaving before the configured delay cancels `Waiting`.
+An `Open` card accepts the pointer from the link and retains it during a drag.
+Wheel and drag events inside the viewer change its own view of the destination.
+Leaving, scrolling the main document, Escape, focus loss or a change of PDF or
+palette releases the card. A web address is literal text.
+
+In `pdf_link_viewer.rs`, the initial view spans the page width. Double-click
+restores it. A resident texture remains visible if a higher resolution is
+needed. Each card can request one bounded raster in the current palette.
+Only the owning card can accept the result. The desktop test observes the
+visible page rectangle in `pdfium_render.link_window`. Tinymist uses a separate
+SVG view of the page in `src/preview_navigation.js` and request tokens to reject
+late file contents.
+
+A heading click navigates independently of the original link. PDFium resolves
+TeX names from the open PDF's destination handles. A unique auxiliary-file
+anchor identifies a label. A citation destination identifies a key whose
+current bibliography location is checked again on click. Printed numbers
+alone never identify a TeX source location.
 
 ### Repeated history navigation
 

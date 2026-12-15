@@ -203,6 +203,25 @@ pub(crate) fn thumbnail_at(
     Ok(result)
 }
 
+/// Rasterize an offscreen or enlarged destination with the exact same
+/// transfer as a resident page. Never copy the document into the UI thread.
+pub(crate) fn destination_image(
+    bytes: Arc<[u8]>,
+    index: usize,
+    max_edge: u32,
+    palette: (egui::Color32, egui::Color32),
+) -> Result<egui::ColorImage, String> {
+    let doc = load_shared_document(bytes)?;
+    let page = doc
+        .pages()
+        .get(index as PdfPageIndex)
+        .map_err(|e| e.to_string())?;
+    let size = crate::pdf::thumbnail_size([page.width().value, page.height().value], max_edge)?;
+    let mut image = render_display_pixels(&page, size, &display_config(size))?;
+    DisplayPalette::new(palette).apply(&mut image);
+    Ok(image)
+}
+
 fn render_pixels(
     page: &PdfPage<'_>,
     config: &PdfRenderConfig,
@@ -1672,6 +1691,8 @@ mod tests {
         assert_eq!(recolored.key, recolored_key);
         let recolored = recolored.result.unwrap();
         assert!(!recolored.parsed_new_document);
+        let card = destination_image(bytes.clone(), 0, 200, recolored_key.palette).unwrap();
+        assert_eq!(card, *recolored.pages[0].image);
         assert_eq!(
             recolored.pages[0].image.pixels[0],
             egui::Color32::from_rgb(20, 210, 220)

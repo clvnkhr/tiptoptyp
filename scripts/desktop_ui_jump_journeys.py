@@ -206,7 +206,97 @@ def reveal_retired(value):
                              and value.get("pending") is not True)
 
 
+def prepare_link_preview(directory):
+    """A citation and a section are both printed as 4. The bibliography is offscreen."""
+    paper = directory / "links.tex"
+    paper.write_text(r"""\documentclass{article}
+\usepackage[margin=0.7in]{geometry}
+\usepackage[colorlinks]{hyperref}
+\usepackage[backend=biber,sorting=none]{biblatex}
+\addbibresource{references.bib}
+\begin{document}
+\setcounter{section}{3}
+\section{The estimates}\label{sec:apriori}
+\nocite{Alpha,Beta,Gamma}
+See \cite{Li:Energy} for examples, and Section~\ref{sec:apriori}.
+\newpage
+Second page.
+\newpage
+Third page.
+\newpage
+\printbibliography
+\noindent Left boundary\hfill Right boundary
+\end{document}
+""")
+    (directory / "references.bib").write_text("""@article{Alpha, author={Alex, A.}, title={Geometry}, year={2000}}
+@article{Beta, author={Baker, B.}, title={Analysis}, year={2001}}
+@article{Gamma, author={Cook, C.}, title={Methods}, year={2002}}
+
+@article{Li:Energy, author={Li, D.},
+  title={The energy estimate across the whole width of a page, including important details at the very edge},
+  journal={A Journal of Mathematical Analysis}, year={2014}}
+""")
+    return paper
+
+
 class PreviewJumpJourneys:
+    def pdf_link_preview(self):
+        self.focus_document_window()
+        if self.snapshot()["document"]["view_mode"] != "Split":
+            self.key(20)
+        self.key(15)
+        self.wait("real TeX bibliography has compiled", lambda d:
+                  d["preview_backend"] == "PDFium" and d["preview_pdfium_ready"]
+                  and d["preview_pages"] == 4 and not d["compile_indicator_spinning"], timeout=65)
+        self.wait_target("preview.link.citation")
+        state = self.snapshot()
+        target = state["targets"]["preview.link.citation"]
+        geometry = state["document"]["pdfium_render"]["page_geometry"]
+        self.native("move", target["x"], target["y"])
+        self.wait_target("preview.link.viewer")
+        self.wait_target("preview.link.bibliography")
+        state = self.snapshot()
+        viewer = state["targets"]["preview.link.viewer"]
+        box = state["document"]["pdfium_render"]["link_window"]
+        if box[0] != 0 or box[2] != 1:
+            raise AssertionError("initial PDF link preview clips page edges")
+        # Zoom over the fourth entry, then drag it down and to the right.
+        x = viewer["x"] - viewer["width"] * .2
+        y = viewer["y"] - viewer["height"] * .28
+        self.native("move", x, y)
+        if self.capture_review:
+            self.capture_viewport("main")
+        self.native("wheel", x, y, 5)
+        def window(d):
+            return d["pdfium_render"].get("link_window") or []
+        zoom = self.wait("wheel zooms in the floating viewer", lambda d:
+                         window(d) and window(d)[2] < .97)["document"]
+        self.native("drag", x, y, x + 64, y + 45)
+
+        def moved(d):
+            view = window(d)
+            if not view:
+                return False
+            left, top, width, height = view
+            return (left < .3 * (1 - width) - .01
+                    and top < box[1] + .22 * (box[3] - height) - .01)
+
+        panned = self.wait("drag pans inside the floating viewer", moved)["document"]
+        if self.capture_review:
+            self.capture_viewport("main")
+        self.double_click("preview.link.viewer")
+        reset = self.wait("double-click fits full width again", lambda d: window(d) == box)["document"]
+        for d in (zoom, panned, reset):
+            page = d["pdfium_render"]["page_geometry"]
+            if any(page[k] != geometry[k] for k in ("page", "zoom", "rect")):
+                raise AssertionError("link preview interaction moved the underlying page")
+        self.click("preview.link.bibliography")
+        bib = self.directory / "references.bib"
+        offset = bib.read_text().index("@article{Li:Energy")
+        self.wait("citation heading opens the matching BibTeX entry", lambda d:
+                  d["path"] == str(bib) and d["cursor"] == [offset, offset]
+                  and not d["dirty"] and not window(d))
+
     def jump_reveal_feedback(self, backend, destination, arrival=None, page=None, region=None, options=None):
         options = options or {"enabled": True, "style": "Rings", "duration_ms": 900, "size_percent": 100}
         duration_ms = options["duration_ms"]

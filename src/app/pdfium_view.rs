@@ -432,6 +432,7 @@ impl PdfiumView {
             "requested_scale": self.rendering.requested().map(|key| key.scale),
             "desired_scale": self.rendering.target().map(|key| key.scale),
             "active_scale": self.active_scale,
+            "link_window": self.hover.inspected_window(),
             "resident_count": self.residents.len(),
             "requests": self.render_requests,
             "admissions": self.render_admissions,
@@ -565,6 +566,9 @@ impl PdfiumView {
 
     fn accept(&mut self, batch: Batch, key: &RequestKey, ui: &egui::Ui) {
         let changed = self.active_revision != key.revision;
+        if changed || self.palette != key.palette {
+            self.hover = links::Hover::Idle;
+        }
         if changed || self.active_scale != key.scale || self.palette != key.palette {
             self.residents.clear();
         }
@@ -721,8 +725,13 @@ impl PdfiumView {
                     self.navigation.restore();
                 }
             }
-            let pinch = ui.ctx().input(|i| i.zoom_delta());
             let pointer = ui.ctx().pointer_latest_pos();
+            let viewer_input = self.hover.captures_input(pointer);
+            let pinch = if viewer_input {
+                1.
+            } else {
+                ui.ctx().input(|i| i.zoom_delta())
+            };
             let scroll_id = pdfium_scroll_id(ui);
             if self.scroll_owner != Some(scroll_id) {
                 self.scroll_owner = Some(scroll_id);
@@ -795,6 +804,9 @@ impl PdfiumView {
             let mut scroll = egui::ScrollArea::both()
                 .id_salt("pdfium-scroll")
                 .auto_shrink([false, false]);
+            if viewer_input {
+                scroll = scroll.scroll_source(egui::scroll_area::ScrollSource::NONE);
+            }
             match self.navigation.take_scroll() {
                 Scroll::Page(page) => {
                     scroll =
@@ -904,13 +916,21 @@ impl PdfiumView {
                             crate::desktop_test::observe("preview.source_ink", &ink);
                         }
                     }
-                    if let Some(pointer)=response.hover_pos()
+                    #[cfg(all(feature="desktop-ui-tests", target_os="macos"))]
+                    for (bounds,target) in &resident.links {
+                        if let LinkTarget::Page {name:Some(name),..}=target && name.starts_with("cite.") {
+                            let mut citation=response.clone();
+                            citation.interact_rect=map(*bounds).intersect(clip);
+                            if citation.interact_rect.is_positive() { crate::desktop_test::observe("preview.link.citation",&citation); }
+                        }
+                    }
+                    if !viewer_input && let Some(pointer)=response.hover_pos()
                         && response.hovered() && !response.dragged()
                         && let Some((i,(bounds,_)))=resident.links.iter().enumerate().find(|(_, (bounds,_))|map(*bounds).contains(pointer)) {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                         self.hit=Some(links::Hit{revision:self.active_revision,page:index,link:i,rect:map(*bounds)});
                     }
-                    if let Some(pointer) = response.interact_pointer_pos() {
+                    if !viewer_input && let Some(pointer) = response.interact_pointer_pos() {
                         if can_reveal_source
                             && source_preview_jump_gesture(
                                 self.trigger, response.clicked(), response.double_clicked(),
@@ -1562,6 +1582,12 @@ impl EditorApp {
         ) {
             ui.painter()
                 .rect_stroke(viewport, 0.0, stroke, egui::StrokeKind::Inside);
+        }
+        if matches!(view.hover, links::Hover::Open(..))
+            && ui.input_mut(|i| i.consume_key(Modifiers::NONE, egui::Key::Escape))
+        {
+            view.hover = links::Hover::Idle;
+            view.hit = None;
         }
         // egui clears widget focus at the beginning of an Escape frame.
         // Consult the previous owner as well, before routing Escape to source.

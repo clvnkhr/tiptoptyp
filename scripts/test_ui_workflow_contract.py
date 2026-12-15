@@ -28,7 +28,7 @@ class UiWorkflowContract(unittest.TestCase):
     FOCUSED_ONLY = {
         'liquid_selection', 'liquid_streaming', 'diagnostic_fix', 'diagnostic_fix_setup', 'ltex', 'settings_links',
         'tex_documentation', 'citation_import', 'latexdiff',
-        'print_pdf', 'markdown_preview', 'window_restore',
+        'print_pdf', 'markdown_preview', 'pdf_link_preview', 'window_restore',
         'partial_zoom_stress', 'partial_cache_edges', 'partial_dividers',
         'rectangle', 'startup_preview', 'typing_particles', 'effects_pacing',
         'inactive_preview', 'workspace_switch', 'comment_controls', 'comment_controls_settings',
