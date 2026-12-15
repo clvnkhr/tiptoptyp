@@ -38,6 +38,7 @@ impl Lane {
 #[derive(Default)]
 pub(super) struct Overlay {
     held_since: Option<Instant>,
+    dismiss_row: Option<usize>,
 }
 
 impl Overlay {
@@ -127,17 +128,30 @@ impl Overlay {
             placed.push((index, galley, pos, color, age));
         }
 
-        let hovered = context.input(|input| {
-            input.focused
-                && input.pointer.hover_pos().is_some_and(|point| {
-                    hover_area
-                        .expand(theme::SPACE.small)
-                        .intersect(bounds)
-                        .contains(point)
-                })
+        // The gutter is also used by Explorer tree nodes. Arm a dismiss
+        // button only from its own text. The pointer can then move left to it
+        // without turning the rest of the gutter into invisible controls.
+        let pointer = context.input(|input| input.pointer.hover_pos().filter(|_| input.focused));
+        let hovered = pointer.is_some_and(|point| {
+            hover_area
+                .expand(theme::SPACE.small)
+                .intersect(bounds)
+                .contains(point)
+                && (point.x >= lane.rect.left() || self.dismiss_row.is_some())
         });
         if hovered {
             self.held_since = Some(now);
+            self.dismiss_row = pointer.and_then(|point| {
+                placed.iter().find_map(|(index, galley, pos, _, age)| {
+                    let mut row = Rect::from_min_size(*pos, galley.size());
+                    if self.dismiss_row == Some(*index) {
+                        row.min.x -= close_width;
+                        row.max.y += RISE * age.fade_fraction();
+                    }
+                    row = row.expand2(egui::vec2(0., theme::SPACE.small * 0.5));
+                    row.contains(point).then_some(*index)
+                })
+            });
         } else {
             self.release_hold(entries, now);
         }
@@ -147,6 +161,8 @@ impl Overlay {
             if hovered {
                 entries[index].overlay_since = Some(now);
                 pos.y += RISE * age.fade_fraction();
+            }
+            if self.dismiss_row == Some(index) {
                 let side = close_width.min(galley.size().y + theme::SPACE.small);
                 let left = (lane.rect.left() - close_width).max(bounds.left());
                 let button =
@@ -165,6 +181,7 @@ impl Overlay {
                     // Keep this paint contiguous. The requested next pass
                     // recomputes placement with the dismissed row removed.
                     entries[index].overlay_since = None;
+                    self.dismiss_row = None;
                     context.request_repaint();
                 }
             }
@@ -186,6 +203,7 @@ impl Overlay {
     }
 
     pub(super) fn release_hold(&mut self, entries: &mut VecDeque<StatusLogEntry>, now: Instant) {
+        self.dismiss_row = None;
         if let Some(paused_at) = self.held_since.take() {
             for since in entries
                 .iter_mut()
@@ -363,7 +381,10 @@ mod tests {
             assert_eq!(layout.wrap.max_width, message_width);
             assert_eq!(layout.wrap.max_rows, 1);
         }
-        harness.get_all_by_label("×").next().unwrap().click();
+        // A different row's dismiss button used to steal this click from
+        // whatever was underneath, e.g. another branch in Undo History.
+        assert_eq!(harness.get_all_by_label("×").count(), 1);
+        harness.get_by_label("×").click();
         harness.run();
         assert_eq!(
             harness
@@ -392,6 +413,7 @@ mod tests {
         ]);
         let mut overlay = Overlay {
             held_since: Some(paused_at),
+            ..Default::default()
         };
         overlay.release_hold(&mut entries, now);
         assert_eq!(entries[0].overlay_since, Some(now));
