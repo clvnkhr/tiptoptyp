@@ -63,6 +63,11 @@ Effects start off.
 Under **Preview**, **Preview → source gesture** applies to Typst and TeX.
 Click is the default. Set **Source → preview gesture** separately.
 
+Under **Appearance → Effects**, set **Reveal in source** and **Reveal in
+preview** independently. Both default to two expanding accent-colored rings
+over 900 ms. TeX and Typst share these settings. Tinymist draws the preview
+rings in the web view, so their size and timing differ slightly from PDFium.
+
 In the PDF pane, hover over an external link to read its URL. Hover sends no
 web request. An internal link can show the destination and, when the target
 is unambiguous, its label and reference count. Click the heading to reveal
