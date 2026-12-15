@@ -43,6 +43,7 @@ pub(super) enum SettingsMode {
 #[derive(Default)]
 pub(super) struct SettingsUiState {
     pub(super) category: SettingsSection,
+    pub(super) detached: Option<super::settings_window::ToolWindow>,
     pub(super) colors_open: bool,
     pub(super) mode: SettingsMode,
     pub(super) json_search: bool,
@@ -227,6 +228,7 @@ pub(super) enum SettingsAction {
     ShowSnippets,
     EditSnippet(super::settings_snippets::Selection),
     RefreshTools,
+    OpenToolWindow(super::settings_window::ToolWindow),
     ShowPackages,
     RetryTinymist,
     RestartLtex,
@@ -466,12 +468,14 @@ impl SettingsPanel<'_> {
             return;
         }
 
-        let wide = super::settings_navigation::uses_rail(ui.available_width());
+        let detached = self.state.detached;
+        let wide =
+            detached.is_none() && super::settings_navigation::uses_rail(ui.available_width());
         let results = &mut self.state.search_results;
-        let query_changed = results.update(&self.state.query);
+        let query_changed = results.update_for(&self.state.query, detached);
         let (search_focused, selection_changed, submit_search) = ui
             .horizontal(|ui| {
-                if !wide {
+                if !wide && detached.is_none() {
                     super::settings_navigation::selector(ui, &mut self.state.category);
                 }
                 let search_id = ui.make_persistent_id("settings-search");
@@ -498,7 +502,7 @@ impl SettingsPanel<'_> {
             })
             .inner;
         let scroll_selection =
-            results.update(&self.state.query) || query_changed || selection_changed;
+            results.update_for(&self.state.query, detached) || query_changed || selection_changed;
         if !self.state.query.trim().is_empty() {
             let selected = results.selected();
             let mut destination = selected
@@ -541,11 +545,15 @@ impl SettingsPanel<'_> {
         // Keep the fixed search area distinct from category navigation and forms.
         ui.separator();
         if let Some(target) = self.state.scroll_target {
-            super::settings_navigation::route_target(
-                &mut self.state.category,
-                &mut self.state.colors_open,
-                target,
-            );
+            if let Some(tool) = detached {
+                self.state.category = tool.section();
+            } else {
+                super::settings_navigation::route_target(
+                    &mut self.state.category,
+                    &mut self.state.colors_open,
+                    target,
+                );
+            }
         }
         let deterministic_settings = matches!(
             self.snapshot_scene,
@@ -697,7 +705,23 @@ impl SettingsPanel<'_> {
         mut settings_scroll_target: Option<SettingsTarget>,
         deterministic_settings: bool,
     ) -> Option<SettingsTarget> {
-        settings_heading(ui, self.state.category);
+        if self.state.detached.is_none() {
+            ui.horizontal_wrapped(|ui| {
+                settings_heading(ui, self.state.category);
+                use super::settings_window::ToolWindow;
+                if let Some(tool) = [ToolWindow::Typst, ToolWindow::Tex]
+                    .into_iter()
+                    .find(|tool| tool.section() == self.state.category)
+                {
+                    let open = ui.button("Open in separate window");
+                    #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+                    crate::desktop_test::observe("settings.tools.open", &open);
+                    if open.clicked() {
+                        self.actions.push(SettingsAction::OpenToolWindow(tool));
+                    }
+                }
+            });
+        }
         match self.state.category {
             SettingsSection::Appearance => {
                 let system_theme = ui.ctx().system_theme();
@@ -1801,245 +1825,255 @@ impl SettingsPanel<'_> {
                         });
                 });
             }
-            SettingsSection::Tools => {
-                ui.label(
-                    RichText::new(
-                        "Packaged builds use pinned sidecars. A custom path overrides one tool without changing the other.",
-                    )
-                    .size(theme::TYPE.supporting)
-                    .color(ui.visuals().weak_text_color()),
-                );
-                ui.strong("Typst tools");
-                let staged_typst = self.typst_tool;
-                settings_target_anchor(
-                    ui,
-                    SettingsTarget::TypstCompiler,
-                    &mut settings_scroll_target,
-                );
-                if tool_preference_editor(
-                    ui,
-                    SettingsTarget::TypstCompiler.label(),
-                    &mut edited.typst,
-                    staged_typst,
-                    deterministic_settings,
-                    self.settings,
-                ) {
-                    self.actions
-                        .push(SettingsAction::ChooseTool(ToolPickerTarget::Typst));
-                }
-                if !deterministic_settings && let Some(reason) = &staged_typst.fallback_reason {
-                    fallback_notice(ui, "Binary fallback active", reason);
-                }
-                ui.add_space(METRICS.settings.tool_gap);
-                let staged_tinymist = self.tinymist_tool;
-                settings_target_anchor(
-                    ui,
-                    SettingsTarget::TinymistLanguageServer,
-                    &mut settings_scroll_target,
-                );
-                if tool_preference_editor(
-                    ui,
-                    SettingsTarget::TinymistLanguageServer.label(),
-                    &mut edited.tinymist,
-                    staged_tinymist,
-                    deterministic_settings,
-                    self.settings,
-                ) {
-                    self.actions
-                        .push(SettingsAction::ChooseTool(ToolPickerTarget::Tinymist));
-                }
-                if !deterministic_settings && let Some(reason) = &staged_tinymist.fallback_reason {
-                    fallback_notice(ui, "Binary fallback active", reason);
-                }
-                configuration_editor(
-                    ui,
-                    crate::toolchain::ToolKind::Tinymist,
-                    &mut edited.tinymist_configuration,
-                    self.settings,
-                    None,
-                    &mut settings_scroll_target,
-                );
-                let reveal_markdown =
-                    settings_scroll_target == Some(SettingsTarget::MarkdownPreamble);
-                settings_target_anchor(
-                    ui,
-                    SettingsTarget::MarkdownPreamble,
-                    &mut settings_scroll_target,
-                );
-                show_markdown_preamble(
-                    ui,
-                    &mut edited.markdown_preamble,
-                    self.settings,
-                    reveal_markdown,
-                );
-                settings_target_anchor(
-                    ui,
-                    SettingsTarget::TexServices,
-                    &mut settings_scroll_target,
-                );
-                ui.scope(|ui| {
-                    ui.strong("TeX tools");
+            SettingsSection::TypstTools | SettingsSection::TexTools => {
+                let typst = self.state.category == SettingsSection::TypstTools;
+                if typst {
+                    let staged_typst = self.typst_tool;
                     settings_target_anchor(
                         ui,
-                        SettingsTarget::TexNumberHints,
+                        SettingsTarget::TypstCompiler,
                         &mut settings_scroll_target,
                     );
-                    show_tex_number_hint_placement(ui, &mut edited.tex_number_hint_placement);
-                    for (target, preference) in [
-                        (
-                            SettingsTarget::TexCitationSummaries,
-                            &mut edited.tex_inline_hints.citation_summaries,
-                        ),
-                        (
-                            SettingsTarget::TexLabelCounts,
-                            &mut edited.tex_inline_hints.label_counts,
-                        ),
-                        (
-                            SettingsTarget::TexResolvedPaths,
-                            &mut edited.tex_inline_hints.resolved_paths,
-                        ),
-                    ] {
-                        settings_target_anchor(ui, target, &mut settings_scroll_target);
-                        ui.checkbox(preference, target.label());
-                    }
-                    settings_disclosure(
+                    if tool_preference_editor(
                         ui,
-                        SettingsTarget::TexLabelPrefixes,
-                        &mut settings_scroll_target,
-                        |ui| {
-                            let prefixes = &mut edited.tex_label_prefixes;
-                            if ui.button("Reset label prefixes").clicked() {
-                                *prefixes = Default::default();
-                            }
-                            egui::Grid::new("tex-label-prefixes").show(ui, |ui| {
-                                for &kind in crate::tex::labels::Kind::ALL {
-                                    let label = ui.label(kind.title());
-                                    ui.add(
-                                        egui::TextEdit::singleline(prefixes.get_mut(kind))
-                                            .desired_width(100.0),
-                                    )
-                                    .labelled_by(label.id);
-                                    ui.end_row();
-                                }
-                            });
-                        },
-                    );
-                    settings_disclosure(
-                        ui,
-                        SettingsTarget::BibtexEditor,
-                        &mut settings_scroll_target,
-                        |ui| {
-                            ui.checkbox(
-                                &mut edited.bibliography.format_on_manual_save,
-                                "Format BibTeX on manual save",
-                            );
-                            ui.checkbox(
-                                &mut edited.bibliography.lint,
-                                "Check BibTeX syntax and citation keys",
-                            );
-                            ui.checkbox(
-                                &mut edited.bibliography.sort_entries,
-                                "Sort entries by citation key when formatting",
-                            );
-                            ui.checkbox(
-                                &mut edited.bibliography.sort_fields,
-                                "Sort fields by name when formatting",
-                            );
-                        },
-                    );
-                    if show_tex_preferences(
-                        ui,
-                        &mut edited.tex,
-                        self.tex_tools,
+                        SettingsTarget::TypstCompiler.label(),
+                        &mut edited.typst,
+                        staged_typst,
+                        deterministic_settings,
                         self.settings,
-                        &mut settings_scroll_target,
                     ) {
-                        self.actions.push(SettingsAction::ClearBiberCache);
+                        self.actions
+                            .push(SettingsAction::ChooseTool(ToolPickerTarget::Typst));
                     }
-                    for (kind, preference, resolution) in [
-                        (
-                            crate::toolchain::ToolKind::Tectonic,
-                            &mut edited.tex.tectonic,
-                            &self.tex_tools.tectonic,
-                        ),
-                        (
-                            crate::toolchain::ToolKind::Texlab,
-                            &mut edited.tex.texlab,
-                            &self.tex_tools.texlab,
-                        ),
-                        (
-                            crate::toolchain::ToolKind::Badness,
-                            &mut edited.tex.badness,
-                            &self.tex_tools.badness,
-                        ),
-                        (
-                            crate::toolchain::ToolKind::TexFmt,
-                            &mut edited.tex.tex_fmt,
-                            &self.tex_tools.tex_fmt,
-                        ),
-                    ] {
-                        if tool_preference_editor(
-                            ui,
-                            kind.label(),
-                            preference,
-                            resolution,
-                            deterministic_settings,
-                            self.settings,
-                        ) {
-                            self.actions
-                                .push(SettingsAction::ChooseTool(ToolPickerTarget::Tex(kind)));
-                        }
-                        if !deterministic_settings && let Some(reason) = &resolution.fallback_reason
-                        {
-                            fallback_notice(ui, kind.label(), reason);
-                        }
+                    if !deterministic_settings && let Some(reason) = &staged_typst.fallback_reason {
+                        fallback_notice(ui, "Binary fallback active", reason);
                     }
+                    ui.add_space(METRICS.settings.tool_gap);
+                    let staged_tinymist = self.tinymist_tool;
                     settings_target_anchor(
                         ui,
-                        SettingsTarget::LatexdiffSettings,
+                        SettingsTarget::TinymistLanguageServer,
                         &mut settings_scroll_target,
                     );
-                    ui.horizontal_wrapped(|ui| {
-                        super::tool_reference::controls(
+                    if tool_preference_editor(
+                        ui,
+                        SettingsTarget::TinymistLanguageServer.label(),
+                        &mut edited.tinymist,
+                        staged_tinymist,
+                        deterministic_settings,
+                        self.settings,
+                    ) {
+                        self.actions
+                            .push(SettingsAction::ChooseTool(ToolPickerTarget::Tinymist));
+                    }
+                    if !deterministic_settings
+                        && let Some(reason) = &staged_tinymist.fallback_reason
+                    {
+                        fallback_notice(ui, "Binary fallback active", reason);
+                    }
+                    configuration_editor(
+                        ui,
+                        crate::toolchain::ToolKind::Tinymist,
+                        &mut edited.tinymist_configuration,
+                        self.settings,
+                        None,
+                        &mut settings_scroll_target,
+                    );
+                    let reveal_markdown =
+                        settings_scroll_target == Some(SettingsTarget::MarkdownPreamble);
+                    settings_target_anchor(
+                        ui,
+                        SettingsTarget::MarkdownPreamble,
+                        &mut settings_scroll_target,
+                    );
+                    show_markdown_preamble(
+                        ui,
+                        &mut edited.markdown_preamble,
+                        self.settings,
+                        reveal_markdown,
+                    );
+                    settings_target_anchor(
+                        ui,
+                        SettingsTarget::BrowseTypstPackages,
+                        &mut settings_scroll_target,
+                    );
+                    if ui
+                        .button(SettingsTarget::BrowseTypstPackages.label())
+                        .clicked()
+                    {
+                        self.actions.push(SettingsAction::ShowPackages);
+                    }
+                } else {
+                    settings_target_anchor(
+                        ui,
+                        SettingsTarget::TexServices,
+                        &mut settings_scroll_target,
+                    );
+                    ui.scope(|ui| {
+                        settings_target_anchor(
                             ui,
-                            crate::tool_reference::ReferenceId::Latexdiff,
-                            false,
-                            self.settings,
+                            SettingsTarget::TexNumberHints,
+                            &mut settings_scroll_target,
                         );
-                        ui.strong("LaTeXdiff");
-                        super::tool_reference::button_named(
+                        show_tex_number_hint_placement(ui, &mut edited.tex_number_hint_placement);
+                        for (target, preference) in [
+                            (
+                                SettingsTarget::TexCitationSummaries,
+                                &mut edited.tex_inline_hints.citation_summaries,
+                            ),
+                            (
+                                SettingsTarget::TexLabelCounts,
+                                &mut edited.tex_inline_hints.label_counts,
+                            ),
+                            (
+                                SettingsTarget::TexResolvedPaths,
+                                &mut edited.tex_inline_hints.resolved_paths,
+                            ),
+                        ] {
+                            settings_target_anchor(ui, target, &mut settings_scroll_target);
+                            ui.checkbox(preference, target.label());
+                        }
+                        settings_disclosure(
                             ui,
-                            crate::tool_reference::ReferenceId::Texdoc,
-                            false,
-                            "TeXdoc reference",
+                            SettingsTarget::TexLabelPrefixes,
+                            &mut settings_scroll_target,
+                            |ui| {
+                                let prefixes = &mut edited.tex_label_prefixes;
+                                if ui.button("Reset label prefixes").clicked() {
+                                    *prefixes = Default::default();
+                                }
+                                egui::Grid::new("tex-label-prefixes").show(ui, |ui| {
+                                    for &kind in crate::tex::labels::Kind::ALL {
+                                        let label = ui.label(kind.title());
+                                        ui.add(
+                                            egui::TextEdit::singleline(prefixes.get_mut(kind))
+                                                .desired_width(100.0),
+                                        )
+                                        .labelled_by(label.id);
+                                        ui.end_row();
+                                    }
+                                });
+                            },
+                        );
+                        settings_disclosure(
+                            ui,
+                            SettingsTarget::BibtexEditor,
+                            &mut settings_scroll_target,
+                            |ui| {
+                                ui.checkbox(
+                                    &mut edited.bibliography.format_on_manual_save,
+                                    "Format BibTeX on manual save",
+                                );
+                                ui.checkbox(
+                                    &mut edited.bibliography.lint,
+                                    "Check BibTeX syntax and citation keys",
+                                );
+                                ui.checkbox(
+                                    &mut edited.bibliography.sort_entries,
+                                    "Sort entries by citation key when formatting",
+                                );
+                                ui.checkbox(
+                                    &mut edited.bibliography.sort_fields,
+                                    "Sort fields by name when formatting",
+                                );
+                            },
+                        );
+                        if show_tex_preferences(
+                            ui,
+                            &mut edited.tex,
+                            self.tex_tools,
+                            self.settings,
+                            &mut settings_scroll_target,
+                        ) {
+                            self.actions.push(SettingsAction::ClearBiberCache);
+                        }
+                        for (kind, preference, resolution) in [
+                            (
+                                crate::toolchain::ToolKind::Tectonic,
+                                &mut edited.tex.tectonic,
+                                &self.tex_tools.tectonic,
+                            ),
+                            (
+                                crate::toolchain::ToolKind::Texlab,
+                                &mut edited.tex.texlab,
+                                &self.tex_tools.texlab,
+                            ),
+                            (
+                                crate::toolchain::ToolKind::Badness,
+                                &mut edited.tex.badness,
+                                &self.tex_tools.badness,
+                            ),
+                            (
+                                crate::toolchain::ToolKind::TexFmt,
+                                &mut edited.tex.tex_fmt,
+                                &self.tex_tools.tex_fmt,
+                            ),
+                        ] {
+                            if tool_preference_editor(
+                                ui,
+                                kind.label(),
+                                preference,
+                                resolution,
+                                deterministic_settings,
+                                self.settings,
+                            ) {
+                                self.actions
+                                    .push(SettingsAction::ChooseTool(ToolPickerTarget::Tex(kind)));
+                            }
+                            if !deterministic_settings
+                                && let Some(reason) = &resolution.fallback_reason
+                            {
+                                fallback_notice(ui, kind.label(), reason);
+                            }
+                        }
+                        settings_target_anchor(
+                            ui,
+                            SettingsTarget::LatexdiffSettings,
+                            &mut settings_scroll_target,
+                        );
+                        ui.horizontal_wrapped(|ui| {
+                            super::tool_reference::controls(
+                                ui,
+                                crate::tool_reference::ReferenceId::Latexdiff,
+                                false,
+                                self.settings,
+                            );
+                            ui.strong("LaTeXdiff");
+                            super::tool_reference::button_named(
+                                ui,
+                                crate::tool_reference::ReferenceId::Texdoc,
+                                false,
+                                "TeXdoc reference",
+                            );
+                        });
+                        super::latexdiff::preferences(ui, &mut edited.latexdiff);
+                        configuration_editor(
+                            ui,
+                            crate::toolchain::ToolKind::Texlab,
+                            &mut edited.tex.texlab_configuration,
+                            self.settings,
+                            Some(&mut edited.tex.texlab_ignored_codes),
+                            &mut settings_scroll_target,
+                        );
+                        configuration_editor(
+                            ui,
+                            crate::toolchain::ToolKind::Badness,
+                            &mut edited.tex.badness_configuration,
+                            self.settings,
+                            Some(&mut edited.tex.badness_ignored_codes),
+                            &mut settings_scroll_target,
                         );
                     });
-                    super::latexdiff::preferences(ui, &mut edited.latexdiff);
-                    configuration_editor(
-                        ui,
-                        crate::toolchain::ToolKind::Texlab,
-                        &mut edited.tex.texlab_configuration,
-                        self.settings,
-                        Some(&mut edited.tex.texlab_ignored_codes),
-                        &mut settings_scroll_target,
-                    );
-                    configuration_editor(
-                        ui,
-                        crate::toolchain::ToolKind::Badness,
-                        &mut edited.tex.badness_configuration,
-                        self.settings,
-                        Some(&mut edited.tex.badness_ignored_codes),
-                        &mut settings_scroll_target,
-                    );
+                }
+                ui.separator();
+                ui.small(if typst {
+                    "Shared with TeX tools"
+                } else {
+                    "Shared with Typst tools"
                 });
                 settings_target_anchor(
                     ui,
                     SettingsTarget::RefreshBinaryStatus,
-                    &mut settings_scroll_target,
-                );
-                settings_target_anchor(
-                    ui,
-                    SettingsTarget::BrowseTypstPackages,
                     &mut settings_scroll_target,
                 );
                 if ui
@@ -2048,12 +2082,6 @@ impl SettingsPanel<'_> {
                 {
                     self.actions.push(SettingsAction::RefreshTools);
                     ui.ctx().request_repaint();
-                }
-                if ui
-                    .button(SettingsTarget::BrowseTypstPackages.label())
-                    .clicked()
-                {
-                    self.actions.push(SettingsAction::ShowPackages);
                 }
                 ui.separator();
                 ui.strong("Service status");
@@ -4141,7 +4169,7 @@ mod tests {
     #[test]
     fn tex_number_hint_placement_is_searchable_and_persists_the_chosen_mode() {
         let target = SettingsTarget::TexNumberHints;
-        assert_eq!(target.section(), SettingsSection::Tools);
+        assert_eq!(target.section(), SettingsSection::TexTools);
         for query in ["label numbers", "inlay hints", r"\eqref hover"] {
             assert!(settings_search_results(query).contains(&target), "{query}");
         }
@@ -4196,7 +4224,7 @@ mod tests {
     #[test]
     fn markdown_preamble_is_searchable_and_reset_restores_defaults() {
         let target = SettingsTarget::MarkdownPreamble;
-        assert_eq!(target.section(), SettingsSection::Tools);
+        assert_eq!(target.section(), SettingsSection::TypstTools);
         assert!(settings_search_results("markdown preamble").contains(&target));
 
         let settings = AppSettings::default();
@@ -4839,7 +4867,18 @@ mod tests {
             harness.run();
             assert_eq!(harness.state().0.category, section);
         }
-        category(&mut harness, SettingsSection::Tools);
+        category(&mut harness, SettingsSection::TypstTools);
+        harness.get_by_label("Shared with TeX tools");
+        harness.get_by_label("Browse Typst packages…");
+        assert!(
+            harness
+                .query_by_label("Keep existing TeX line breaks")
+                .is_none()
+        );
+        category(&mut harness, SettingsSection::TexTools);
+        harness.get_by_label("Shared with Typst tools");
+        harness.get_by_label("Keep existing TeX line breaks");
+        assert!(harness.query_by_label("Browse Typst packages…").is_none());
         for capability in ["Editing", "LSP", "Interactive", "PDF", "Rendering", "Links"] {
             harness.get_by_label(capability);
         }

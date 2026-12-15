@@ -1468,7 +1468,7 @@ mod tests {
         for theme in ["tiptop-light", "tiptop-dark"] {
             {
                 let mut window = app.settings_window.lock().unwrap();
-                window.ui.category = SettingsSection::Tools;
+                window.ui.category = SettingsSection::TypstTools;
                 window.ui.query = "prior scene".into();
                 window.ui.mode = super::settings_panel::SettingsMode::Json;
                 window.ui.scroll_target = Some(SettingsTarget::TypstCompiler);

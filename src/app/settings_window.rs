@@ -2,7 +2,28 @@
 //! The callback never borrows EditorApp or operates its workers/documents.
 use super::{settings_panel::*, *};
 
-#[derive(PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ToolWindow {
+    Typst,
+    Tex,
+}
+
+impl ToolWindow {
+    pub(super) const fn salt(self) -> &'static str {
+        match self {
+            Self::Typst => "tiptoptyp-typst-tools",
+            Self::Tex => "tiptoptyp-tex-tools",
+        }
+    }
+    pub(super) const fn section(self) -> SettingsSection {
+        match self {
+            Self::Typst => SettingsSection::TypstTools,
+            Self::Tex => SettingsSection::TexTools,
+        }
+    }
+}
+
+#[derive(Clone, PartialEq)]
 pub(super) struct SettingsWindowInput {
     pub(super) visible: bool,
     pub(super) retain_when_closed: bool,
@@ -27,6 +48,28 @@ mod tests {
         Harness,
         kittest::{Queryable as _, by},
     };
+
+    #[test]
+    fn separate_tool_windows_are_independent_and_search_only_their_own_controls() {
+        assert_ne!(ToolWindow::Typst.salt(), ToolWindow::Tex.salt());
+        for (tool, shared, other) in [
+            (ToolWindow::Typst, "Shared with TeX tools", "tex-fmt"),
+            (
+                ToolWindow::Tex,
+                "Shared with Typst tools",
+                "formatterProseWrap",
+            ),
+        ] {
+            let mut harness = settings_harness(SettingsWindow::tools(tool));
+            harness.get_by_label(shared);
+            assert!(harness.query_by_label("Open in separate window").is_none());
+            harness.state_mut().ui.query = other.to_owned();
+            harness.run();
+            harness.get_by_label("No settings found");
+            assert_eq!(harness.state().ui.category, tool.section());
+            assert!(!harness.state().has_actions());
+        }
+    }
 
     #[test]
     fn dormant_settings_is_registered_hidden_and_close_retains_it_for_logic_reopen() {
@@ -911,11 +954,11 @@ mod tests {
                 .role(egui::accesskit::Role::CheckBox),
         );
         assert!(harness.state().ui.scroll_target.is_none());
-        harness.state_mut().ui.category = SettingsSection::Tools;
+        harness.state_mut().ui.category = SettingsSection::TypstTools;
         harness.run();
         assert_eq!(
             harness.state().ui.category,
-            SettingsSection::Tools,
+            SettingsSection::TypstTools,
             "the consumed search jump must not force users back on later frames"
         );
         assert_eq!(harness.state().ui.query, "Hue shift");
@@ -1079,7 +1122,7 @@ mod tests {
     fn settings_invalid_tool_drafts_survive_wide_narrow_wide_navigation() {
         let mut harness = settings_harness(SettingsWindow::default());
         harness.set_size(Vec2::new(900.0, 4000.0));
-        harness.state_mut().ui.category = SettingsSection::Tools;
+        harness.state_mut().ui.category = SettingsSection::TypstTools;
         harness.run();
         let saved = harness.state().input.as_ref().unwrap().settings.clone();
         harness
@@ -1140,7 +1183,7 @@ mod tests {
     fn incomplete_form_values_stay_local_until_the_user_completes_them() {
         use crate::settings::ToolMode;
         let mut window = SettingsWindow::default();
-        window.ui.category = SettingsSection::Tools;
+        window.ui.category = SettingsSection::TypstTools;
         let mut harness = settings_harness(window);
         let mut active = (*harness.state().input.as_ref().unwrap().settings).clone();
         harness
@@ -1398,7 +1441,7 @@ mod tests {
         assert!(!window.synchronize_status(latest.clone()));
         assert_eq!(window.status.as_ref(), Some(&latest));
 
-        window.ui.category = SettingsSection::Tools;
+        window.ui.category = SettingsSection::TypstTools;
         latest.capabilities.lsp = ServiceState::Ready("ready".into());
         assert!(window.synchronize_status(latest.clone()));
         latest.backend_label = "PDFium";
@@ -1657,7 +1700,7 @@ impl SettingsWindow {
                     || previous.requested_backend != status.requested_backend
                     || previous.interactive_active != status.interactive_active
             }),
-            Some(SettingsSection::Tools) => {
+            Some(SettingsSection::TypstTools | SettingsSection::TexTools) => {
                 previous.is_none_or(|previous| previous.capabilities != status.capabilities)
             }
             Some(SettingsSection::Grammar) => previous.is_none_or(|previous| {
@@ -1756,6 +1799,19 @@ impl SettingsWindow {
         changed
     }
 
+    pub(super) fn tools(tool: ToolWindow) -> Self {
+        let mut window = Self::default();
+        window.ui.category = tool.section();
+        window.ui.detached = Some(tool);
+        window
+    }
+
+    fn salt(&self) -> &'static str {
+        self.ui
+            .detached
+            .map_or("tiptoptyp-settings", ToolWindow::salt)
+    }
+
     pub(super) fn show(
         shared: &Arc<Mutex<Self>>,
         context: &egui::Context,
@@ -1764,7 +1820,7 @@ impl SettingsWindow {
         status: SettingsStatus,
         fonts: &FontCatalog,
     ) {
-        let child = scoped_child_viewport_id(context, "tiptoptyp-settings");
+        let child = scoped_child_viewport_id(context, shared.lock().unwrap().salt());
         let changed = {
             let mut state = shared.lock().unwrap();
             let input_changed = state.synchronize(input, fonts);
@@ -1819,10 +1875,15 @@ impl SettingsWindow {
                     | UiSnapshotScene::SettingsStatus
             )
         );
+        let salt = state.salt();
+        let title = state
+            .ui
+            .detached
+            .map_or("tiptoptyp Settings", |tool| tool.section().title());
         drop(state);
         let spec = ChildViewSpec::persistent(
-            "tiptoptyp-settings",
-            "tiptoptyp Settings",
+            salt,
+            title,
             [
                 if narrow {
                     METRICS.chrome.settings_min_size.x
@@ -1832,7 +1893,11 @@ impl SettingsWindow {
                 METRICS.chrome.settings_height,
             ],
             METRICS.chrome.settings_min_size,
-            "settings",
+            if salt == "tiptoptyp-settings" {
+                "settings"
+            } else {
+                salt
+            },
         )
         .with_visible(visible)
         .with_dormant_hosting(true);
@@ -2111,7 +2176,14 @@ impl SettingsWindow {
                     #[cfg(target_os = "macos")]
                     theme::reserve_window_controls(ui);
                     crate::window_logo::show(ui, captures);
-                    ui.label(RichText::new("Settings").strong());
+                    ui.label(
+                        RichText::new(
+                            self.ui
+                                .detached
+                                .map_or("Settings", |tool| tool.section().title()),
+                        )
+                        .strong(),
+                    );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         #[cfg(not(target_os = "macos"))]
                         {

@@ -2996,8 +2996,18 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         self.wait("Settings search receives typed text", lambda d: d["settings_query_fingerprint"] == fingerprint("backend"))
         self.key(3)
         self.wait("repeated Cmd+F keeps Settings search focused", lambda d: d["settings_text_input_focused"] and not d["find_visible"])
-        for category in ("Appearance", "Editor", "Writing", "Grammar & spelling", "Tools"):
+        for category in ("Appearance", "Editor", "Writing", "Grammar & spelling", "Typst tools", "TeX tools"):
             self.settings_category(category, "backend", source, size)
+            if category in ("Typst tools", "TeX tools"):
+                self.click("settings.tools.open")
+                self.native_wait("independent " + category, lambda ws:
+                    any(w["AXTitle"] == category for w in ws) and
+                    any("Settings" in w["AXTitle"] for w in ws))
+                self.native("close", category)
+                self.native_wait("closed only " + category, lambda ws:
+                    not any(w["AXTitle"] == category for w in ws))
+                self.wait("parent Settings remains open", lambda d:
+                    settings_navigation_matches(d, category, "backend", source))
         self.key(3)
         self.wait_target("settings.search", focused=True)
         self.key(0)
@@ -3030,15 +3040,15 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         self.key(36, "none")
         self.wait("Return opens the top Settings result", lambda d:
                   d["settings_highlight"] == "TeX formatter"
-                  and settings_navigation_matches(d, "Tools", "tex-fmt", source))
+                  and settings_navigation_matches(d, "TeX tools", "tex-fmt", source))
         for query, label, category in (
             ("backend", "Typst preview backend", "Preview"),
             ("Harper", "Harper spelling and grammar", "Grammar & spelling"),
             ("LTeX", "LTeX+ spelling and grammar", "Grammar & spelling"),
             ("Liquid", "Liquid selection grammar", "Grammar & spelling"),
-            ("compiler", "Typst compiler", "Tools"),
-            ("label prefixes", "TeX label prefixes", "Tools"),
-            ("formatterProseWrap", "Tinymist configuration (JSON)", "Tools"),
+            ("compiler", "Typst compiler", "Typst tools"),
+            ("label prefixes", "TeX label prefixes", "TeX tools"),
+            ("formatterProseWrap", "Tinymist configuration (JSON)", "Typst tools"),
             ("appearance", "Appearance", "Appearance"),
         ):
             self.setting_section(query, label)
@@ -3083,7 +3093,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         self.click("settings.json.mode")
         self.wait("form navigation leaves the JSON draft parked", lambda d:
                   not d["settings_json"]["visible"])
-        for category in ("Editor", "Tools"):
+        for category in ("Editor", "TeX tools"):
             self.settings_category(category, "appearance", source, size)
         self.click("settings.json.mode")
         self.wait("JSON draft survives form category navigation", lambda d:

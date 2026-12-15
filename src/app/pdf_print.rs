@@ -100,7 +100,7 @@ impl EditorApp {
         {
             self.report_action(
                 NoticeKind::Info,
-                "Enable TeX builds in Settings → Tools to print",
+                "Enable TeX builds in Settings → TeX tools to print",
             );
         } else {
             let needs_request = !matches!(self.activity.build, crate::activity::Activity::Running)

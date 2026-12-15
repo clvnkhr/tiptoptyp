@@ -99,13 +99,29 @@ pub(super) struct SearchResults {
 }
 
 impl SearchResults {
-    pub(super) fn update(&mut self, query: &str) -> bool {
+    pub(super) fn update_for(
+        &mut self,
+        query: &str,
+        detached: Option<super::settings_window::ToolWindow>,
+    ) -> bool {
         if self.query == query {
             return false;
         }
         self.query.clear();
         self.query.push_str(query);
         self.matches = search(query);
+        if let Some(tool) = detached {
+            self.matches.retain(|target| {
+                target.section() == tool.section()
+                    || matches!(
+                        target,
+                        SettingsTarget::RefreshBinaryStatus
+                            | SettingsTarget::ToolchainStatus
+                            | SettingsTarget::ProjectRoot
+                            | SettingsTarget::UiScreenshots
+                    )
+            });
+        }
         self.selected = 0;
         true
     }

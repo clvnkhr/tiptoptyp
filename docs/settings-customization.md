@@ -1,7 +1,7 @@
 # Settings customization
 
 Settings uses compact categories: Appearance, Editor, Comment controls, Grammar & spelling, Autofixing, Writing,
-Preview, Tools, Shortcuts, Snippets and Templates. Wide windows show the categories beside the
+Preview, Typst tools, TeX tools, Shortcuts, Snippets and Templates. Wide windows show the categories beside the
 form; narrow windows use a selector next to search. Search spans every category
 and accepts names, tool names, and terms such as `tex-fmt`, `%ttt: off`, and
 `label number hints`. Press Cmd+F (Ctrl+F on Windows and Linux) to focus
@@ -91,8 +91,12 @@ jump to the source, wakes the editor and checks for disk changes.
 
 ## TeX formatting
 
-In **Tools → TeX formatter**, **Keep existing TeX line breaks** starts on
-and **Align columns at &** starts off. To let Badness reflow paragraphs,
+In **TeX tools → TeX formatter**, **Keep existing TeX line breaks** starts on
+by default. In aligned equations, first columns shorter than 10 characters
+use the formatter’s alignment. At the limit or above, each first ampersand
+starts an indented continuation. Set the limit to zero to always indent.
+**Align row endings at `\\`** and **Align table columns at &** are independent.
+To let Badness reflow paragraphs,
 turn off line preservation and set **Wrap at column**. Use zero to disable
 width wrapping. Project settings take precedence.
 
@@ -174,7 +178,11 @@ or ambiguous values show an error without changing the applied settings.
 
 ## Tool commands
 
-Under **Tools**, each binary's **Command customization** section shows its actual default arguments,
+Choose **Typst tools** or **TeX tools**, then **Open in separate window** to
+keep either or both open alongside Settings. Search in a separate tool window
+is limited to that page. Controls under **Shared with** affect both languages.
+
+On each tools page, each binary's **Command customization** section shows its actual default arguments,
 editable directly. Environment starts as `{}` and working directory is blank,
 meaning inherited environment and the operation's document/project directory.
 Reset restores that tool's defaults. Hover field labels for examples and links.
@@ -220,7 +228,7 @@ Tectonic progress output defaults to minimal, with plain text logs. The root opt
 defaults off; those messages remain in raw build output. Overfull boxes and compiler
 failures remain visible. External latexmk defaults to `-quiet -bibtex-cond` and
 BibTeX to `-terse`; final TeX and bibliography logs still supply Problems diagnostics.
-**Tools → TeX tools → Biber options** sets the executable and arguments for
+**TeX tools → Biber options** sets the executable and arguments for
 Tectonic and latexmk. An empty executable uses automatic discovery. Tectonic's
 default bundle supplies BibLaTeX 3.17, which pairs with Biber 2.17. When a newer
 Biber comes from TeX Live, Tectonic can use the matching installed BibLaTeX
@@ -249,7 +257,7 @@ toolbar button or **Cmd+R** to save the PDF beside it. Images with relative path
 resolved from the Markdown file’s directory. On the first build, Typst may need
 to fetch the packages used by the preamble.
 
-Search Settings for **Markdown preamble** or open **Settings → Tools → Markdown
+Search Settings for **Markdown preamble** or open **Settings → Typst tools → Markdown
 preamble**. Edit the default Typst `#set page` and `#set text` rules to change
 paper size, margins, or typography. Keep the `render-markdown(body)` function,
 which receives the Markdown source as text. The default function renders
@@ -351,7 +359,7 @@ Completion symbols distinguish language-server, snippet and built-in entries. Fo
 
 ## TeX label prefixes
 
-Open **Settings → Tools → TeX tools → TeX label prefixes** to change the
+Open **Settings → TeX tools → TeX label prefixes** to change the
 prefix used for each kind of label. For example, the first free section key is
 `sec:1` with the default prefix. Leave a prefix blank to use the number alone.
 Label generation skips keys already used in the source or project, including
@@ -369,7 +377,7 @@ before applying them.
 
 ## TeX reference and label numbers
 
-Open **Settings → Tools → TeX tools → TeX reference and label numbers**.
+Open **Settings → TeX tools → TeX reference and label numbers**.
 Choose **Inline** (the default) to show known numbers beside `\eqref`,
 `\ref`, and `\label`, or **On hover** to show the number when you hover over
 the command. The JSON setting is `tex_number_hint_placement` with values
@@ -439,7 +447,7 @@ or failed jobs leave no partial output. Save beside the newer document to retain
 relative graphics/bibliography paths.
 
 LaTeXdiff is discovered in PATH or MacTeX's `/Library/TeX/texbin`; it is not
-bundled. Defaults are editable under Settings → Tools → TeX tools and in settings
+bundled. Defaults are editable under Settings → TeX tools and in settings
 JSON at `latexdiff`. Arguments use shell-style quoting to split literal values,
 without shell expansion. Explicit arguments follow the preset options, so an
 option such as `--type=CFONT` can override the selected markup. Input paths are
@@ -469,7 +477,7 @@ section. Liquid suggestions remain a separate action with a diff review.
 
 ## BibTeX editing
 
-Open **Settings → Tools → BibTeX editor** to control syntax checks, formatting
+Open **Settings → TeX tools → BibTeX editor** to control syntax checks, formatting
 on manual save and alphabetical ordering of entries or fields. **Edit →
 Format Document** formats a `.bib` file on demand. Ordering preserves the
 position of directives, comments and entries with bibliography dependencies.

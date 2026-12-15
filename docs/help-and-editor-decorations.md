@@ -9,7 +9,7 @@ Find returns to settings search. The JSON button returns to the JSON editor.
 setting result to open its category and reveal the control. Choose a document
 action to run it in the current editor context.
 
-Under **Settings → Tools → TeX tools**, citation summaries show author and year
+Under **Settings → TeX tools**, citation summaries show author and year
 from resolved project bibliography entries. Label usage counts show indexed
 references across the project and open those references in Explorer on click.
 Resolved file paths show the workspace-relative target of literal inputs and

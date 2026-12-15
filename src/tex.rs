@@ -311,7 +311,7 @@ impl TexService {
             },
         };
         if !available {
-            return Err("This TeX feature is disabled, unavailable, or still starting; see Settings → Tools".into());
+            return Err("This TeX feature is disabled, unavailable, or still starting; see Settings → TeX tools".into());
         }
         self.worker
             .as_ref()

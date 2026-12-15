@@ -46,10 +46,10 @@ pub(super) fn show(
         }
         topic(ui, &query, "Workspaces and documents", "recent files open folder project root paths Markdown .md preamble renderer preview source tabs template new", |ui| {
             ui.label("File → Change Workspace Root opens an existing folder or creates a workspace. The eye on a tab selects the preview document.");
-            ui.label("Open a Markdown file to preview it as a PDF. Change its Typst preamble under Settings → Tools → Markdown preamble.");
+            ui.label("Open a Markdown file to preview it as a PDF. Change its Typst preamble under Settings → Typst tools → Markdown preamble.");
         });
         topic(ui, &query, "TeX labels and refactoring", r"\ref \eqref \label references numbers numbering inlay hints inline hover equation showonlyrefs extract newcommand arrow math convert Quick Fix", |ui| {
-            ui.label("Compile to assign reference numbers. Settings → Tools → TeX reference and label numbers switches between inline numbers and hover cards.");
+            ui.label("Compile to assign reference numbers. Settings → TeX tools → TeX reference and label numbers switches between inline numbers and hover cards.");
             ui.label("TeX tools also controls citation summaries, label usage counts and resolved file paths. Click a label's usage count to open its references in Explorer.");
             ui.label("Use Edit → TeX Quick Fix for applicable fixes, or right-click a formula, command, or selection to convert or refactor it. The review diff shows the edits before you apply them.");
             ui.label("File has the document-wide actions for generating labels, commenting out unused labels and unnumbering unused equations.");
@@ -72,7 +72,7 @@ pub(super) fn show(
         topic(ui, &query, "TeX tools & citations", "latex compiler engine tools packages TeXdoc root magic comments BibTeX BibLaTeX Biber bibliography citation DOI arXiv .bib", |ui| {
             ui.label("TeX headers support % !TeX root = ../main.tex, program = xelatex, encoding = UTF-8, spellcheck = en-GB (or none), and % !BIB program = biber. The root file controls its compiler; unsaved open TeX files are included in builds. These choices do not change Settings. Root paths stay inside the workspace; scripts and arbitrary command options are not run. Use texroot, texprogram, texencoding, texspellcheck or texbibprogram in a TeX header, or type % !TeX and open completions. Add TeX magic comments in the snippet editor adds missing presets without resetting your edits.");
             ui.label("Search TeXdoc in the command palette or choose File → TeXdoc · Package Documentation. Enter a package or class such as amsmath to open its installed manual in a tab. Online manual opens the official TeXdoc copy when local documentation is unavailable.");
-            ui.label("Settings → Tools → TeX tools keeps the compiler, build driver, Build bibliography toggle and Clear Biber cache together. System pdfLaTeX, XeLaTeX and LuaLaTeX use finite latexmk builds by default; latexmk chooses BibTeX or Biber from the document. Direct engine runs basic TeX passes without bibliography automation. Tectonic manages its own BibTeX passes. Install missing tools through your TeX distribution, then refresh tools.");
+            ui.label("Settings → TeX tools keeps the compiler, build driver, Build bibliography toggle and Clear Biber cache together. System pdfLaTeX, XeLaTeX and LuaLaTeX use finite latexmk builds by default; latexmk chooses BibTeX or Biber from the document. Direct engine runs basic TeX passes without bibliography automation. Tectonic manages its own BibTeX passes. Install missing tools through your TeX distribution, then refresh tools.");
             ui.label("File → Import Citation, also in the command palette, accepts a DOI or arXiv identifier/URL. Choose a .bib file, look up the entry, review its citation key and BibTeX, then Import. Existing DOI/arXiv entries are reused; conflicting keys and bibliographies changed since review are rejected. Insert citation at selection adds a TeX or Typst citation in one undo step. Your document still controls bibliography placement and style.");
         });
         topic(ui, &query, "Editor shortcuts", "keybindings hotkeys command palette find replace undo redo format line wrapping toggle comment", |ui| {
@@ -91,7 +91,7 @@ pub(super) fn show(
             ui.label(RichText::new("Pause formatting and diagnostics in a region").strong());
             ui.monospace("%ttt:off\nTeX kept as written, with diagnostics hidden\n%ttt:on\n\n//ttt:off\nTypst kept as written, with diagnostics hidden\n//ttt:on");
             ui.label("Use standalone comment lines: ttt:off pauses formatting and diagnostics together, and ttt:on resumes them. Whitespace is ignored. fmt:off/on controls formatting alone; diag:off/on controls diagnostics alone. An unmatched off continues to the end of the file. Settings → Comment controls customizes all three pairs; enter the text after % or //. Formatting preserves the marker lines and protected source exactly. Configured control comments are metadata; diagnostics on the marker lines are hidden as well. Located findings from every provider are hidden in Problems and the editor, while checks, compilation, build status and raw logs remain active. Findings without a source location stay visible.");
-            ui.label("The tool-specific directives below apply only to the named tool. Select your TeX formatter in Settings → Tools → TeX tools. Formatter comments do not stop compilation.");
+            ui.label("The tool-specific directives below apply only to the named tool. Select your TeX formatter in Settings → TeX tools. Formatter comments do not stop compilation.");
             ui.label(RichText::new("Typst formatter (Typstyle through Tinymist)").strong());
             ui.monospace("// @typstyle off\n#let carefully_aligned = (a: 1, b: 2)");
             ui.label("Protects the next syntax node, such as a definition. It is not an off/on region toggle.");
@@ -154,7 +154,7 @@ TeX:   The \emph{result} \(a=b\) hold. → The result x hold.");
             ui.label("Edit → Edit Table opens tables and mathematical grids, including TeX arrays, matrices, cases and aligned formulas, and Typst mat, vec and cases. Use Tab and Shift+Tab to move between cells. Computed cells show locked compiler samples. TeX edits add missing package imports automatically, and Undo restores both imports and inserted code.");
         });
         topic(ui, &query, "Compare TeX documents", "latexdiff latex diff compare two older newer documents generate compile", |ui| {
-            ui.label("File → Create LaTeX Diff compares two TeX files. Choose the older and newer files and an output path. Create opens the generated source in a tab and compiles a PDF using your TeX compiler and preview settings. Defaults are under Settings → Tools → TeX tools.");
+            ui.label("File → Create LaTeX Diff compares two TeX files. Choose the older and newer files and an output path. Create opens the generated source in a tab and compiles a PDF using your TeX compiler and preview settings. Defaults are under Settings → TeX tools.");
         });
         topic(ui, &query, "Symbols and Explorer", "draw handwriting Greek lookup package dependency file label reference contents Find explorer symbol", |ui| {
             ui.label("Search Commands for Show document outline, Show included files, Show document labels, or Draw a symbol. Focus an Explorer subpanel and use Find to search its contents. Drawing a TeX symbol adds its required package imports.");
@@ -258,7 +258,7 @@ mod tests {
                 String::new(),
             );
         let heading = "TeX labels and refactoring";
-        let answer = "Compile to assign reference numbers. Settings → Tools → TeX reference and label numbers switches between inline numbers and hover cards.";
+        let answer = "Compile to assign reference numbers. Settings → TeX tools → TeX reference and label numbers switches between inline numbers and hover cards.";
         harness.run();
         harness.get_by_label(heading);
         assert!(harness.query_by_label(answer).is_none());

@@ -460,7 +460,7 @@ pub(crate) fn compute(
             }
         } else {
             warning = Some(
-                "Additional autofixes need Badness. Enable or install it in Settings → Tools."
+                "Additional autofixes need Badness. Enable or install it in Settings → TeX tools."
                     .into(),
             );
         }

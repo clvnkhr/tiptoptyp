@@ -41,7 +41,7 @@ impl EditorApp {
         }
         if !self.tex_tools.tex_fmt.is_available() {
             self.show_file_error(
-                "Install tex-fmt in Settings → Tools to format TeX code blocks".into(),
+                "Install tex-fmt in Settings → TeX tools to format TeX code blocks".into(),
             );
             return;
         }

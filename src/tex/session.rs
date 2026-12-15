@@ -135,7 +135,7 @@ impl Session {
         };
         if !resolution.is_available() {
             return Err(format!(
-                "{} is unavailable; choose its executable in Settings → Tools",
+                "{} is unavailable; choose its executable in Settings → TeX tools",
                 provider.label()
             ));
         }

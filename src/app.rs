@@ -1063,14 +1063,15 @@ enum SettingsSection {
     Autofixing,
     Writing,
     Preview,
-    Tools,
+    TypstTools,
+    TexTools,
     Shortcuts,
     Snippets,
     Templates,
 }
 
 impl SettingsSection {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 12] = [
         Self::Appearance,
         Self::Editor,
         Self::CommentControls,
@@ -1078,7 +1079,8 @@ impl SettingsSection {
         Self::Autofixing,
         Self::Writing,
         Self::Preview,
-        Self::Tools,
+        Self::TypstTools,
+        Self::TexTools,
         Self::Shortcuts,
         Self::Snippets,
         Self::Templates,
@@ -1093,7 +1095,8 @@ impl SettingsSection {
             Self::Autofixing => "Autofixing",
             Self::Writing => "Writing",
             Self::Preview => "Preview",
-            Self::Tools => "Tools",
+            Self::TypstTools => "Typst tools",
+            Self::TexTools => "TeX tools",
             Self::Shortcuts => "Shortcuts",
             Self::Snippets => "Snippets",
             Self::Templates => "Templates",
@@ -1373,7 +1376,9 @@ impl SettingsTarget {
             Self::TypstCompiler
             | Self::MarkdownPreamble
             | Self::TinymistLanguageServer
-            | Self::TexServices
+            | Self::TinymistConfiguration
+            | Self::BrowseTypstPackages => SettingsSection::TypstTools,
+            Self::TexServices
             | Self::TexNumberHints
             | Self::TexCitationSummaries
             | Self::TexLabelCounts
@@ -1389,12 +1394,10 @@ impl SettingsTarget {
             | Self::LatexdiffSettings
             | Self::TexlabConfiguration
             | Self::BadnessConfiguration
-            | Self::TinymistConfiguration
             | Self::RefreshBinaryStatus
-            | Self::BrowseTypstPackages
             | Self::ToolchainStatus
             | Self::ProjectRoot
-            | Self::UiScreenshots => SettingsSection::Tools,
+            | Self::UiScreenshots => SettingsSection::TexTools,
             Self::PreviewBackend
             | Self::PreviewZoomSnapshot
             | Self::PreviewFollowEdits
@@ -1679,6 +1682,10 @@ pub struct EditorApp {
     settings_visible: bool,
     settings_open_request: Option<SettingsDestination>,
     settings_window: Arc<std::sync::Mutex<SettingsWindow>>,
+    tool_windows: Vec<(
+        settings_window::ToolWindow,
+        Arc<std::sync::Mutex<SettingsWindow>>,
+    )>,
     snippet_window: Arc<std::sync::Mutex<snippet_window::SnippetWindow>>,
     snippets_visible: bool,
     retain_settings_viewport: bool,
@@ -2051,6 +2058,7 @@ impl EditorApp {
             settings_visible: false,
             settings_open_request: None,
             settings_window: Arc::default(),
+            tool_windows: Vec::new(),
             snippet_window: Arc::default(),
             snippets_visible: false,
             retain_settings_viewport: false,
@@ -3670,6 +3678,8 @@ impl EditorApp {
         // controls and shortcuts; the document router must not read that input.
         if [
             "tiptoptyp-settings",
+            settings_window::ToolWindow::Typst.salt(),
+            settings_window::ToolWindow::Tex.salt(),
             "tiptoptyp-shortcuts",
             snippet_window::SALT,
             overleaf::SALT,
@@ -4583,31 +4593,18 @@ impl EditorApp {
                 context.request_repaint_of(focused_viewport);
                 continue;
             }
-            if focused_viewport == scoped_child_viewport_id(context, "tiptoptyp-settings") {
+            if let Some(window) = self.settings_owner(context, focused_viewport) {
+                let mut window = window.lock().unwrap();
                 match command {
-                    AppCommand::CloseTab => {
-                        self.settings_window.lock().unwrap().request_close();
-                        context.request_repaint_of(focused_viewport);
-                        continue;
-                    }
-                    AppCommand::Find | AppCommand::FindReplace => {
-                        self.settings_window.lock().unwrap().request_search_focus();
-                        context.request_repaint_of(focused_viewport);
-                        continue;
-                    }
+                    AppCommand::CloseTab => window.request_close(),
+                    AppCommand::Find | AppCommand::FindReplace => window.request_search_focus(),
                     _ if settings_window::is_widget_edit_command(command) => {
-                        if self
-                            .settings_window
-                            .lock()
-                            .unwrap()
-                            .queue_edit_command(command)
-                        {
-                            context.request_repaint_of(focused_viewport);
-                        }
-                        continue;
+                        window.queue_edit_command(command);
                     }
                     _ => continue,
                 }
+                context.request_repaint_of(focused_viewport);
+                continue;
             }
             if focused_viewport == scoped_child_viewport_id(context, "tiptoptyp-shortcuts") {
                 if command == AppCommand::CloseTab {
@@ -4686,12 +4683,9 @@ impl EditorApp {
         if self.route_terminal_edit_command(command, context, viewport) {
             return true;
         }
-        if viewport == scoped_child_viewport_id(context, "tiptoptyp-settings")
-            && self
-                .settings_window
-                .lock()
-                .unwrap()
-                .queue_edit_command(command)
+        if self
+            .settings_owner(context, viewport)
+            .is_some_and(|window| window.lock().unwrap().queue_edit_command(command))
         {
             // Input injected into the previous child pass would be discarded
             // before its next independent paint. Deliver inside that callback.
@@ -6409,7 +6403,8 @@ impl EditorApp {
             && !self.settings.tex.build_enabled
         {
             self.notice = Some(Notice {
-                message: "Enable TeX builds in Settings → Tools before creating this PDF".into(),
+                message: "Enable TeX builds in Settings → TeX tools before creating this PDF"
+                    .into(),
                 kind: NoticeKind::Info,
             });
             return;
@@ -13427,7 +13422,7 @@ pub(crate) fn clear_source_viewport_cache(context: &egui::Context) {
     tex_inline_hints::clear_viewport_cache(context);
 }
 
-fn owned_input_viewports(current: egui::ViewportId) -> [egui::ViewportId; 28] {
+fn owned_input_viewports(current: egui::ViewportId) -> [egui::ViewportId; 30] {
     use crate::child_view::child_viewport_id;
     [
         child_viewport_id(current, find_bar::VIEWPORT_SALT),
@@ -13453,6 +13448,8 @@ fn owned_input_viewports(current: egui::ViewportId) -> [egui::ViewportId; 28] {
         child_viewport_id(current, "tiptoptyp-workspace-chooser"),
         child_viewport_id(current, "tiptoptyp-modal-overlay"),
         child_viewport_id(current, "tiptoptyp-settings"),
+        child_viewport_id(current, settings_window::ToolWindow::Tex.salt()),
+        child_viewport_id(current, settings_window::ToolWindow::Typst.salt()),
         child_viewport_id(current, snippet_window::SALT),
         child_viewport_id(current, "tiptoptyp-shortcuts"),
         child_viewport_id(current, "tiptoptyp-typst-overrides"),

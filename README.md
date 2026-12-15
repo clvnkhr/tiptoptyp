@@ -108,7 +108,7 @@ Direct Cargo launches are named **tiptoptyp Dev**. Packaged production builds
 use **tiptoptyp**. Settings → Status and `tiptoptyp --version` identify the
 compiled version and build ID.
 
-Settings → Tools lets you select custom executables, arguments, environment
+Settings → Typst tools and Settings → TeX tools let you select custom executables, arguments, environment
 variables and working directories. Development builds can also resolve tools
 from `PATH` or `TIPTOPTYP_TYPST`, `TIPTOPTYP_TINYMIST`, `TIPTOPTYP_TECTONIC`,
 `TIPTOPTYP_TEXLAB`, `TIPTOPTYP_BADNESS` and `TIPTOPTYP_TEX_FMT`. The app reports
@@ -135,10 +135,10 @@ not silently switch renderers. macOS and Windows have native Tinymist webviews;
 Linux currently requires the PDFium choice for Typst.
 
 For `.md` and `.markdown` files, edit the page layout, typography and rendering
-under **Settings → Tools → Markdown preamble**.
+under **Settings → Typst tools → Markdown preamble**.
 [Markdown preamble settings](docs/settings-customization.md#markdown-preamble)
 
-For TeX, **Settings → Tools → TeX tools** groups the compiler, build driver,
+For TeX, **Settings → TeX tools** groups the compiler, build driver,
 bibliography options, Biber cache clearing and formatter settings:
 
 - **Tectonic** is bundled and selected by default. It manages its own TeX/BibTeX

@@ -1515,7 +1515,9 @@ fn tectonic_bibliography_diagnostics(log: &str) -> Vec<Diagnostic> {
             severity: DiagnosticSeverity::Error,
             source: DiagnosticSource::Global,
             location: None,
-            message: "Biber could not load its runtime. Clear Biber cache under Settings → Tools → TeX tools.".into(),
+            message:
+                "Biber could not load its runtime. Clear Biber cache under Settings → TeX tools."
+                    .into(),
             details: vec![detail.to_owned()],
         }];
     }
@@ -1544,7 +1546,7 @@ fn describe_biber_mismatch(error: &mut Diagnostic, log: &str) {
         }
     }
     error.message.push_str(&format!(
-        " Choose {executable} under Settings → Tools → TeX tools → Biber options."
+        " Choose {executable} under Settings → TeX tools → Biber options."
     ));
 }
 
