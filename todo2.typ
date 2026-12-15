@@ -182,3 +182,18 @@ which is great BUT my cursor went all the way to after `\end{document}`. Fix
 + [x] similarly if the settings window is open.
 + [x] escape/de-escape labels with all sorts of funny chars for texlab diagnostics
 + [x] add right click in Undo History tree to open a diff between versions
++ [x] intelligent folder movement detection?
++ [x] for tex docs, clicking on pdf should seek by default. currently it is a cmd+click. this makes it match typst. In settings both typst and tex seek keyboard shortcut should hopefully be managed by a single setting?
++ [x] investigate how to turn off the 'alignment at & symbols' feature.
++ [x] investigate what autofix/autoformat features we have that make git diffs hard to read. I think there is a default setting that makes lines at most 80? chars? this needs to be adjustable/optional, there should be a better way for source hygeine.
++ [x] something is wrong with the recent workspaces list - my csandisk/GitHub/tiptoptyp folder has not been saved into the
++ [x] holding down redo/undo (so many different undos/redos in succession) is very laggy.
++ [x] mousing over the floating text should reset its timer and vertical displacement, but also reveal a 'x' on the left for dismissing
++ [x] the box for the full message that appears in the window from double clicking the status bar, it should be on the right of the list (unless theres no space)
++ [x] the cross in the .typ -> pdf seek which does not appear in the reverse seek (or in tex) is ugly and should be removed
++ [x] would like some other afterburner effects for the cursor. See neovide
++ [x] add effects that scale with the size of the change.
++ [x] optionally (but by default) log out the user action (what keyboard shortcut, or mouse action, etc) that caused the particular line in the status bar.
++ [x] add pdf previewer mode for extra extra low resource usage: if we choose to use the preview layout then since there is very little user interaction possible without the code editor, we should after 60 mins in this layout we should turn off / pause / hibernate as many things as possible, e.g. diagnostics lsps things that watch source etc. Turn them back on when we switch to a different layout, or do something that causes a different layout e.g. if we say seek to a spot in the source
++ [x] for internal links, or links to local files that can be previewed (text, code, images,...) if we mouse over the link, then we should (at the same timing as our normal hover) open a little preview window for the thing that the link is pointing at. there should also be a (very compact) title for this tiny window which contains source-level information about this link which we already collect in the references/labels subpanel: what is the label/tag? how many references? which we can click and jumps to the appropriate point in source (distinct from clicking on the internal link which jumps to that point in source)
++ [x] for external links, hover should have a popup that displays the target url. might be long so allow linewrap
