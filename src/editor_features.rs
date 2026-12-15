@@ -477,6 +477,11 @@ fn collect_scope_regions(
     lines: &LineMap,
     regions: &mut Vec<ContextRegion>,
 ) {
+    // No descendant of a single-line node can establish a multi-line scope.
+    // Root heading ancestry is handled separately, before entering this walk.
+    if node.get().children().len() == 0 || !node_spans_multiple_lines(node, lines) {
+        return;
+    }
     let kind = match node.kind() {
         SyntaxKind::LetBinding => node
             .get()
@@ -503,8 +508,7 @@ fn collect_scope_regions(
         | SyntaxKind::Raw
         | SyntaxKind::Equation => Some(StickyContextKind::Block),
         _ => None,
-    }
-    .filter(|_| node_spans_multiple_lines(node, lines));
+    };
     if let Some(kind) = kind {
         let end_line = lines.line_index_at(node.range().end.saturating_sub(1)) + 2;
         let context = match node.kind() {

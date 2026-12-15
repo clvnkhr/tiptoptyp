@@ -120,9 +120,11 @@ impl Folding {
             BTreeSet::new()
         };
         let mut starts = vec![(0, 0)];
-        for (character, (byte, ch)) in source.char_indices().enumerate() {
-            if ch == '\n' {
-                starts.push((byte + 1, character + 1));
+        if !contexts.is_empty() {
+            for (character, (byte, ch)) in source.char_indices().enumerate() {
+                if ch == '\n' {
+                    starts.push((byte + 1, character + 1));
+                }
             }
         }
         let eof = (source.len(), source.chars().count());

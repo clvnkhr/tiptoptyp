@@ -90,11 +90,16 @@ struct BracketSpan {
 }
 
 fn spans(root: LinkedNode<'_>) -> Vec<BracketSpan> {
-    fn walk(node: LinkedNode<'_>, mut depth: [usize; 4], out: &mut Vec<BracketSpan>) {
+    fn walk(
+        node: &typst_syntax::SyntaxNode,
+        offset: usize,
+        mut depth: [usize; 4],
+        out: &mut Vec<BracketSpan>,
+    ) {
         let mut children = node.children();
         if let (Some(first), Some(last)) = (children.next(), children.next_back())
-            && !first.get().diagnosis().errors
-            && !last.get().diagnosis().errors
+            && !first.diagnosis().errors
+            && !last.diagnosis().errors
             && (node.kind() == SyntaxKind::MathDelimited
                 || matches!(
                     (first.kind(), last.kind()),
@@ -104,7 +109,8 @@ fn spans(root: LinkedNode<'_>) -> Vec<BracketSpan> {
                 ))
             && let Some(family) = BracketFamily::of(first.leaf_text(), last.leaf_text())
         {
-            for bytes in [first.range(), last.range()] {
+            let end = offset + node.len();
+            for bytes in [offset..offset + first.len(), end - last.len()..end] {
                 out.push(BracketSpan {
                     bytes,
                     family,
@@ -113,12 +119,16 @@ fn spans(root: LinkedNode<'_>) -> Vec<BracketSpan> {
             }
             depth[family as usize] += 1;
         }
+        let mut start = offset;
         for child in node.children() {
-            walk(child, depth, out);
+            if child.children().len() > 0 {
+                walk(child, start, depth, out);
+            }
+            start += child.len();
         }
     }
     let mut result = Vec::new();
-    walk(root, [0; 4], &mut result);
+    walk(root.get(), root.offset(), [0; 4], &mut result);
     result.sort_unstable_by_key(|span| span.bytes.start);
     result
 }

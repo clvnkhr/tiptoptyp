@@ -1,7 +1,7 @@
 //! Language-aware delimiter matching, without interpreting comments or literals.
 use std::ops::Range;
 
-use typst_syntax::{LinkedNode, Side, Source, SyntaxKind};
+use typst_syntax::{LinkedNode, Side, Source, SyntaxKind, SyntaxNode};
 
 mod tex;
 pub(crate) use tex::{TexDelimiterIndex, tex_ignored_ranges, tex_literal_block_at};
@@ -17,19 +17,25 @@ pub(crate) struct TypstDelimiterIndex {
 }
 impl TypstDelimiterIndex {
     pub(crate) fn new(source: &Source) -> Self {
-        let mut pending = vec![LinkedNode::new(source.root())];
+        // Only byte ranges are needed. Using borrowed syntax nodes avoids
+        // allocating parent chains for each child on every revision.
+        let mut pending = vec![(source.root(), 0)];
         let mut pairs = Vec::new();
         let mut unmatched = Vec::new();
-        while let Some(node) = pending.pop() {
-            if let Some(pair) = pair_for_node(&node) {
+        while let Some((node, offset)) = pending.pop() {
+            if let Some(pair) = pair_for_syntax(node, offset) {
                 pairs.push(pair);
             }
             if node.kind() == SyntaxKind::Error
                 && matches!(node.leaf_text().as_str(), "(" | ")" | "[" | "]" | "{" | "}")
             {
-                unmatched.push(node.range());
+                unmatched.push(offset..offset + node.len());
             }
-            pending.extend(node.children());
+            let mut start = offset;
+            for child in node.children() {
+                pending.push((child, start));
+                start += child.len();
+            }
         }
         let mut endpoints = Vec::with_capacity(pairs.len() * 2);
         for pair in &pairs {
@@ -153,10 +159,14 @@ pub(crate) fn pair_at(source: &Source, byte: usize) -> Option<[Range<usize>; 2]>
 }
 
 fn pair_for_node(node: &LinkedNode<'_>) -> Option<[Range<usize>; 2]> {
-    let range = node.range();
+    pair_for_syntax(node.get(), node.offset())
+}
+
+fn pair_for_syntax(node: &SyntaxNode, offset: usize) -> Option<[Range<usize>; 2]> {
+    let range = offset..offset + node.len();
     // These tokens contain their delimiters rather than separate leaves.
     if matches!(node.kind(), SyntaxKind::Str | SyntaxKind::Label) {
-        if node.get().diagnosis().errors {
+        if node.diagnosis().errors {
             return None;
         }
         let text = node.leaf_text();
@@ -173,7 +183,7 @@ fn pair_for_node(node: &LinkedNode<'_>) -> Option<[Range<usize>; 2]> {
     let mut children = node.children();
     let first = children.next()?;
     let last = children.next_back()?;
-    if first.get().diagnosis().errors || last.get().diagnosis().errors {
+    if first.diagnosis().errors || last.diagnosis().errors {
         return None;
     }
     let paired = matches!(
@@ -188,7 +198,12 @@ fn pair_for_node(node: &LinkedNode<'_>) -> Option<[Range<usize>; 2]> {
         && last.kind() == SyntaxKind::RawDelim
         && first.leaf_text() == last.leaf_text())
         || node.kind() == SyntaxKind::MathDelimited;
-    paired.then(|| [first.range(), last.range()])
+    paired.then(|| {
+        [
+            offset..offset + first.len(),
+            range.end - last.len()..range.end,
+        ]
+    })
 }
 
 #[cfg(test)]

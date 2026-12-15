@@ -1,5 +1,32 @@
 # Performance workflow
 
+## Repeated Undo and Redo (15 December 2026)
+
+Run `cargo test --locked --bin tiptoptyp -- editor_history_frames_probe --ignored --nocapture`.
+The test restores and verifies every source and galley, including the final
+character. On Apple silicon, macOS 14.6.1, we used the optimized test profile
+with debug info, the 850 × 500 egui test viewport, default theme and test
+fonts, a simulated 60 Hz clock, editor effects off and four warmup frames.
+The fixture contains 1,600 distinct lines of prose and inline math (92,180
+ASCII bytes). After 48 single-character edits, each run measures two passes
+of 48 undos followed by 48 redos, for 192 editor frames per language.
+
+| Language | Original median / p95 (ms) | Final medians (ms) | Final p95s (ms) |
+| --- | --- | --- | --- |
+| TeX | 9.783 / 11.679 | 7.732, 7.111, 7.699 | 9.385, 9.123, 9.464 |
+| Typst | 12.231 / 13.987 | 6.723, 6.718, 6.692 | 8.087, 8.202, 7.933 |
+
+These are local wall times from the history command through one editor frame.
+They exclude native event delivery, background services and PDF rendering.
+No build was active during the baseline or final measurements. The TeX maximum
+reached 21.961 ms in the second run. Intermediate versions still took about
+12.6 ms for TeX and 16.8 ms for Typst. Timing individual stages exposed
+whole-document directive matching and repeated syntax walks. The final
+version checks candidate comment lines, skips single-line scope subtrees
+and reads bracket offsets directly from borrowed syntax nodes. It also reuses
+unchanged paragraph layouts. During key repeat, only the current revision is
+sent to deferred services when the run settles.
+
 ## Application memory footprint (6 December 2026)
 
 The bundled grammar service releases Java after a check and its suggestions

@@ -290,8 +290,22 @@ impl Regions {
         settings: &Settings,
         feature: Feature,
     ) -> Self {
-        // Most documents have no directives. Skip syntax work and allocations.
-        if settings.validate().is_err() || !settings.occurs_in(source) {
+        // A directive must occupy its own line. Only run the whitespace-
+        // insensitive matchers on candidate comments, never on all the prose.
+        // The language parser below still rejects literals and block comments.
+        let prefix = match kind {
+            DocumentKind::Typst => "//",
+            DocumentKind::Tex => "%",
+            _ => return Self::default(),
+        };
+        if !source.contains(prefix)
+            || settings.validate().is_err()
+            || !source.lines().any(|line| {
+                line.trim_start()
+                    .strip_prefix(prefix)
+                    .is_some_and(|body| settings.recognizes(body))
+            })
+        {
             return Self::default();
         }
         let comments = match kind {
