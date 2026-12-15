@@ -197,3 +197,39 @@ which is great BUT my cursor went all the way to after `\end{document}`. Fix
 + [x] add pdf previewer mode for extra extra low resource usage: if we choose to use the preview layout then since there is very little user interaction possible without the code editor, we should after 60 mins in this layout we should turn off / pause / hibernate as many things as possible, e.g. diagnostics lsps things that watch source etc. Turn them back on when we switch to a different layout, or do something that causes a different layout e.g. if we say seek to a spot in the source
 + [x] for internal links, or links to local files that can be previewed (text, code, images,...) if we mouse over the link, then we should (at the same timing as our normal hover) open a little preview window for the thing that the link is pointing at. there should also be a (very compact) title for this tiny window which contains source-level information about this link which we already collect in the references/labels subpanel: what is the label/tag? how many references? which we can click and jumps to the appropriate point in source (distinct from clicking on the internal link which jumps to that point in source)
 + [x] for external links, hover should have a popup that displays the target url. might be long so allow linewrap
++ [x] improve the `&` and `//` handling better. Instead of the current "Align columns at &." behavior, basically, i want the normal badness alignment only if the first column is less than X (default to 10) chars. Otherwise, it should indent at &s like multiline args in a python function. For example, one badness output is
+```tex
+\begin{align}
+  \label{eq:temperature-energy}
+  \partial_t\nrm{\tilde\theta}_{H^{-1}}^2 & \leq
+        \frac12\norm{\tilde u}_{L^2}^2 \notag                                \\
+                                          & \quad + C(1 + \norm{A_1}_{L^\infty})
+        \nrm{\tilde\theta}_{H^{-1}}^2 \notag \\
+                                          & \quad + Cr\nrm{\tilde\theta}_{H^{-1}}^{2-2/r}, \qquad r \geq 4.
+\end{align}
+```
+I instead want it to be
+```tex
+\begin{align}
+  \label{eq:temperature-energy}
+  \partial_t\nrm{\tilde\theta}_{H^{-1}}^2
+    & \leq  \frac12\norm{\tilde u}_{L^2}^2 \notag \\
+    & \quad + C(1 + \norm{A_1}_{L^\infty}) \nrm{\tilde\theta}_{H^{-1}}^2 \notag \\
+    & \quad + Cr\nrm{\tilde\theta}_{H^{-1}}^{2-2/r}, \qquad r \geq 4.
+\end{align}
+```
+Also separately have the option to not align the `\\`s, I actually have no idea whats causing the example above to have such large whitespace before the `\\`?
+
++ [x] add previews for the effects in the settings window
++ [x] separate out tex and typst tools into two separate windows (if there are common settings add a small subtext saying (common with tex) or viceversa)
++ [x] fix the issue with command extraction/inlining. From chat:
+```
+Why they might be missing
+I've found a significant limitation in our implementation. The safety analysis examines the entire file. An unrelated, unrecognised command or environment can suppress these actions altogether.
+
+In particular, extraction understands your \mathtoolsset, \newtheorem and \DeclareFieldFormat declarations, whereas inlining lacks that same support. Definitions imported from other files are also unsupported.
+
+That makes availability unnecessarily restrictive for real mathematical papers, even when the specific expression is straightforward to refactor.
+```
+- [x] add a max opacity value (default = 80%) to the floating status logs as they are covering the work area. Also the 'x's should dismiss all the floats at once.
+- [x] add configurability to the floating status lines
