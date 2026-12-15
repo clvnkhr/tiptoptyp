@@ -149,6 +149,10 @@ pub(crate) fn validate(settings: &AppSettings) -> Result<(), String> {
             settings.theme_colors == settings.theme_colors.normalized(),
         ),
         (
+            "tex.align_first_column_limit (0–1000)",
+            settings.tex.align_first_column_limit <= 1000,
+        ),
+        (
             "tex.texlab_configuration (JSON object)",
             settings.tex.texlab_configuration.is_object(),
         ),

@@ -3115,7 +3115,20 @@ fn show_tex_preferences(
             &mut settings.preserve_line_breaks,
             "Keep existing TeX line breaks",
         );
-        ui.checkbox(&mut settings.align_ampersands, "Align columns at &");
+        ui.horizontal_wrapped(|ui| {
+            let label = ui.label("Align & when the first column is shorter than");
+            ui.add(
+                egui::DragValue::new(&mut settings.align_first_column_limit)
+                    .range(0..=1000)
+                    .suffix(" chars"),
+            )
+            .labelled_by(label.id)
+            .on_hover_text(
+                "Long equations break before & and indent one step. Set 0 to always indent.",
+            );
+        });
+        ui.checkbox(&mut settings.align_row_breaks, r"Align row endings at \\");
+        ui.checkbox(&mut settings.align_ampersands, "Align table columns at &");
         if settings.formatter == Formatter::Badness {
             ui.add_enabled_ui(!settings.preserve_line_breaks, |ui| {
                 ui.horizontal_wrapped(|ui| {

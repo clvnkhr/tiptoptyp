@@ -1560,7 +1560,7 @@ impl SettingsTarget {
                 "latex build compile compiler renderer Tectonic pdfLaTeX XeLaTeX LuaLaTeX MacTeX texlive latexmk direct driver bibliography bin cached packages"
             }
             Self::TexFormatter => {
-                "latex tex-fmt texfmt Badness formatting format indentation beautify pretty print disable wrap column width 80 line breaks align ampersand & git diff"
+                "latex tex-fmt texfmt Badness formatting format indentation beautify pretty print disable wrap column width 80 line breaks align ampersand & first column threshold hanging indent row endings padding git diff"
             }
             Self::TexDiagnostics => {
                 "latex warnings errors lint linting TexLab language server LSP Badness checks underfull box cosmetic suppress diagnostics completion hover SyncTeX"
@@ -8953,7 +8953,12 @@ impl EditorApp {
             return;
         }
         self.activity.format_error = None;
-        if edits.is_empty() {
+        // Badness can consider a heavily padded alignment already formatted.
+        if edits.is_empty()
+            && !(self.document().kind() == DocumentKind::Tex
+                && !self.is_bibliography()
+                && self.document().source().contains(r"\begin{"))
+        {
             self.report_formatting(intent, NoticeKind::Success, "No formatting changes");
             return;
         }
