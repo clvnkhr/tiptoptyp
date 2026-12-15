@@ -219,7 +219,7 @@ impl Overlay {
                 .filter_map(|entry| entry.overlay_since.as_mut())
             {
                 if Age::visible_at(*since, paused_at, options).is_some() {
-                    // Messages arriving during hover enter at full opacity.
+                    // Messages arriving during hover enter at the configured opacity.
                     *since = now;
                 }
             }
@@ -268,6 +268,12 @@ impl Age {
         }
     }
 }
+// Sixteen shifted copies form the outline. Giving each one the requested
+// alpha makes overlaps effectively opaque, even at a low setting. Share the
+// alpha across passes so even a fully overlapping outline respects the cap.
+fn outline_opacity(opacity: f32) -> f32 {
+    1.0 - (1.0 - opacity).powf(1.0 / 16.0)
+}
 
 fn outline_text(
     painter: &Painter,
@@ -284,6 +290,10 @@ fn outline_text(
         Color32::WHITE
     };
     let text = TextShape::new(pos, galley, color).with_opacity_factor(opacity);
+    let stroke = text
+        .clone()
+        .with_override_text_color(outline)
+        .with_opacity_factor(outline_opacity(opacity));
     let diagonal = std::f32::consts::FRAC_1_SQRT_2;
     for radius in [1.0, OUTLINE_RADIUS] {
         for (x, y) in [
@@ -296,7 +306,7 @@ fn outline_text(
             (0.0, -1.0),
             (diagonal, -diagonal),
         ] {
-            let mut edge = text.clone().with_override_text_color(outline);
+            let mut edge = stroke.clone();
             edge.pos += radius * egui::vec2(x, y);
             painter.add(edge);
         }
@@ -315,6 +325,14 @@ mod tests {
             detail: String::new(),
             kind: super::super::NoticeKind::Info,
             overlay_since: Some(since),
+        }
+    }
+
+    #[test]
+    fn stacked_outline_passes_fade_with_the_glyphs() {
+        for opacity in [0., 0.1, 0.5, 0.8, 1.] {
+            let combined = 1.0 - (1.0 - outline_opacity(opacity)).powi(16);
+            assert!((combined - opacity).abs() < 0.00001);
         }
     }
 
