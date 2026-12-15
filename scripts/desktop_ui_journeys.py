@@ -997,12 +997,24 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         self.wait("undo diff shows both exact branches", lambda d:
                   d["history_diff"] == {"earlier": fingerprint(earlier), "later": fingerprint(newer)})
         at_edit(newer, 3)
+        for side, index in (("earlier", 2), ("later", 3)):
+            self.wait_target(f"explorer.undo_history.{side}")
+            targets = self.snapshot()["targets"]
+            marker = targets[f"explorer.undo_history.{side}"]
+            node = targets[f"explorer.undo_history.{index}"]
+            if any(marker[k] != node[k] for k in ("viewport", "x", "y", "width", "height")):
+                raise AssertionError(f"{side} marker is on the wrong history node")
+        if self.capture_review:
+            self.capture_viewport("main")
         self.key(53, "none")
         self.wait("Undo History Diff closes without changing the current edit", lambda d:
                   d["history_diff"] is None and d["editor_keyboard_focused"])
         at_edit(newer, 3)
-        if self.capture_review:
-            self.capture_viewport("main")
+        state = self.snapshot()
+        for side in ("earlier", "later", "both"):
+            marker = state["targets"].get(f"explorer.undo_history.{side}")
+            if marker and marker["frame"] == state["document"]["frame"]:
+                raise AssertionError("history comparison marker survived closing the diff")
         self.click("explorer.undo_history.2")
         at_edit(earlier, 2)
         self.wait("restored edit focuses its original caret", lambda d:

@@ -9566,7 +9566,7 @@ impl EditorApp {
         }
     }
 
-    fn show_workspace(&mut self, ui: &mut egui::Ui) {
+    fn show_workspace(&mut self, ui: &mut egui::Ui) -> Option<f32> {
         let _span = crate::performance::span("ui.explorer");
         let remote = self.overleaf_explorer().map(|(workspace, name, status)| {
             (
@@ -9613,8 +9613,15 @@ impl EditorApp {
                 read_only,
                 index: &self.project_index,
                 tex_labels: self.preview.compiled_tex_labels(),
-                history: (!read_only && self.document().kind().is_editable())
-                    .then_some(&self.tabs.current_record().document),
+                history: (!read_only && self.document().kind().is_editable()).then_some(
+                    explorer_view::History {
+                        document: &self.tabs.current_record().document,
+                        comparison: self
+                            .history_diff
+                            .as_ref()
+                            .map(history_diff::Review::selection),
+                    },
+                ),
                 project_kind: self.preview_document_kind(),
                 active: self.tabs.current_record().document.path().as_deref(),
                 preview: preview.as_deref(),
@@ -9719,6 +9726,7 @@ impl EditorApp {
                 is_file: menu.is_file,
             });
         }
+        output.comparison_bottom
     }
 
     fn clear_editor_hover(&mut self) {
@@ -11312,7 +11320,7 @@ impl EditorApp {
         let status_panel = egui::Panel::bottom("status-bar")
             .exact_size(METRICS.chrome.status_height)
             .show(ui, |ui| self.show_status_bar(ui));
-        let above_status_bar = ui.available_rect_before_wrap().intersect(ui.clip_rect());
+        let mut above_status_bar = ui.available_rect_before_wrap().intersect(ui.clip_rect());
         let status_lane = status_panel.inner;
         self.terminal.sync_theme(ui);
         self.terminal
@@ -11355,6 +11363,12 @@ impl EditorApp {
                     .default_size(METRICS.chrome.explorer_default_width)
                     .min_size(METRICS.chrome.explorer_min_width)
                     .show(ui, |ui| self.show_workspace_or_snapshot(ui));
+                // Leave both comparison markers visible and clickable, including
+                // when hovering a status would put its dismiss button over one.
+                if let Some(bottom) = explorer_panel.inner {
+                    above_status_bar.min.y =
+                        above_status_bar.top().max(bottom + theme::SPACE.small);
+                }
                 let divider =
                     panel_handles::divider_rect(explorer_panel.response.rect, content_rect);
                 #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]

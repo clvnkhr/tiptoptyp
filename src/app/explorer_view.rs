@@ -54,6 +54,12 @@ pub(super) struct WorkspaceStatus<'a> {
 const WORKSPACE_STATUS_WIDTH: f32 = 12.0;
 const WORKSPACE_STATUS_RADIUS: f32 = 3.0;
 
+#[derive(Clone, Copy)]
+pub(super) struct History<'a> {
+    pub document: &'a DocumentSession,
+    pub comparison: Option<super::history_diff::Selection>,
+}
+
 pub(super) struct Input<'a> {
     pub root: &'a Path,
     pub label: &'a str,
@@ -61,7 +67,7 @@ pub(super) struct Input<'a> {
     pub snapshot: Option<&'a Arc<WorkspaceSnapshot>>,
     pub index: &'a ProjectIndex,
     pub tex_labels: Option<&'a crate::tex::labels::CompiledLabels>,
-    pub history: Option<&'a DocumentSession>,
+    pub history: Option<History<'a>>,
     pub project_kind: crate::document::DocumentKind,
     pub active: Option<&'a Path>,
     pub preview: Option<&'a Path>,
@@ -93,6 +99,7 @@ pub(super) struct Output {
     pub index_target: Option<(PathBuf, usize)>,
     pub history_target: Option<(DocumentKey, usize)>,
     pub history_diff: Option<super::history_diff::Selection>,
+    pub comparison_bottom: Option<f32>,
     pub context_menu: Option<ContextMenu>,
     pub git: Option<crate::git::view::Output>,
 }
@@ -448,6 +455,7 @@ pub(super) fn show(
                 let outcome = undo_history::show(ui, input.history);
                 output.history_target = outcome.restore;
                 output.history_diff = outcome.compare;
+                output.comparison_bottom = outcome.comparison_bottom;
                 if outcome.focused {
                     state.set_focused_section(Some(section));
                 }

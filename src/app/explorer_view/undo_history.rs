@@ -1,9 +1,6 @@
 //! Branching undo history as compact lanes of buttons, with no visible labels.
 use super::super::history_diff;
-use crate::{
-    document::{DocumentKey, DocumentSession},
-    theme,
-};
+use crate::{document::DocumentKey, theme};
 use eframe::egui::{self, Pos2, Rect, Sense, Stroke, Vec2};
 use std::{ops::Range, time::SystemTime};
 use tiptoptyp_core::editor_history::HistoryEntry;
@@ -170,11 +167,16 @@ fn reveal(ui: &egui::Ui, hit_rect: Rect, viewport: Rect, obscured: Vec2) {
 pub(super) struct Outcome {
     pub restore: Option<(DocumentKey, usize)>,
     pub compare: Option<history_diff::Selection>,
+    pub comparison_bottom: Option<f32>,
     pub focused: bool,
 }
 
-pub(super) fn show(ui: &mut egui::Ui, document: Option<&DocumentSession>) -> Outcome {
-    let Some(document) = document else {
+pub(super) fn show(ui: &mut egui::Ui, history: Option<super::History<'_>>) -> Outcome {
+    let Some(super::History {
+        document,
+        comparison,
+    }) = history
+    else {
         return empty(ui);
     };
     let entries: Vec<_> = document.history_entries().collect();
@@ -256,7 +258,8 @@ pub(super) fn show(ui: &mut egui::Ui, document: Option<&DocumentSession>) -> Out
     }
 
     let painter = ui.painter().with_clip_rect(viewport);
-    let accent = theme::palette(ui.ctx()).accent;
+    let palette = theme::palette(ui.ctx());
+    let accent = palette.accent;
     let regular = ui.visuals().widgets.inactive.fg_stroke.color;
     let branch = Stroke::new(1.25, regular.gamma_multiply(0.5));
     for entry in &entries {
@@ -326,7 +329,11 @@ pub(super) fn show(ui: &mut egui::Ui, document: Option<&DocumentSession>) -> Out
                         }
                     })
                     .is_some();
-            let timestamp = history_timestamp(entry.timestamp);
+            let side = comparison.and_then(|selection| selection.side(key, entry));
+            let mut timestamp = history_timestamp(entry.timestamp);
+            if let Some(side) = side {
+                timestamp = format!("{} · {timestamp}", side.title());
+            }
             response.widget_info(|| {
                 egui::WidgetInfo::selected(
                     egui::WidgetType::SelectableLabel,
@@ -341,16 +348,40 @@ pub(super) fn show(ui: &mut egui::Ui, document: Option<&DocumentSession>) -> Out
                 if entry.current {
                     crate::desktop_test::observe("explorer.undo_history.current", &response);
                 }
+                if let Some(side) = side {
+                    let name = match side {
+                        history_diff::Side::Earlier => "explorer.undo_history.earlier",
+                        history_diff::Side::Later => "explorer.undo_history.later",
+                        history_diff::Side::Both => "explorer.undo_history.both",
+                    };
+                    crate::desktop_test::observe(name, &response);
+                }
             }
-            paint_node(
-                &painter,
-                &response,
-                entry,
-                ancestry[index],
-                accent,
-                regular,
-                ui.visuals().panel_fill,
-            );
+            if let Some(side) = side {
+                let bottom = rect.intersect(viewport).bottom();
+                outcome.comparison_bottom =
+                    Some(outcome.comparison_bottom.map_or(bottom, |y| y.max(bottom)));
+                paint_comparison(
+                    &painter,
+                    &response,
+                    side,
+                    entry.current,
+                    palette,
+                    theme::syntax_palette(ui.ctx())
+                        .editor_background
+                        .to_opaque(),
+                );
+            } else {
+                paint_node(
+                    &painter,
+                    &response,
+                    entry,
+                    ancestry[index],
+                    accent,
+                    regular,
+                    ui.visuals().panel_fill,
+                );
+            }
             if !menu_visible && response.hovered() {
                 super::native_hover_text(response, timestamp);
             }
@@ -389,6 +420,41 @@ fn paint_segment(painter: &egui::Painter, segment: [Pos2; 2], stroke: Stroke) {
     }
 }
 
+// Keep the same hit area and connector center. The outside ring identifies
+// the live edit independently of either side of the read-only comparison.
+fn paint_comparison(
+    painter: &egui::Painter,
+    response: &egui::Response,
+    side: history_diff::Side,
+    current: bool,
+    palette: theme::Palette,
+    background: egui::Color32,
+) {
+    use history_diff::Side;
+    let center = response.rect.center();
+    let color = side.color(palette);
+    let active = response.hovered() || response.has_focus();
+    painter.circle(
+        center,
+        7.0,
+        background,
+        Stroke::new(if active { 2.5 } else { 1.75 }, color),
+    );
+    if current {
+        painter.circle_stroke(center, 9.6, Stroke::new(1.5, palette.accent));
+    }
+    let pen = Stroke::new(2.0, color);
+    let middle = center - Vec2::new(0., if side == Side::Both { 1.6 } else { 0. });
+    painter.hline(middle.x - 3.6..=middle.x + 3.6, middle.y, pen);
+    if side != Side::Earlier {
+        let half = if side == Side::Both { 2.4 } else { 3.6 };
+        painter.vline(middle.x, middle.y - half..=middle.y + half, pen);
+    }
+    if side == Side::Both {
+        painter.hline(center.x - 3.6..=center.x + 3.6, center.y + 3.4, pen);
+    }
+}
+
 fn paint_node(
     painter: &egui::Painter,
     response: &egui::Response,
@@ -417,7 +483,7 @@ fn paint_node(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::document::DocumentKind;
+    use crate::document::{DocumentKind, DocumentSession};
     use egui_kittest::Harness;
     use tiptoptyp_core::document::WindowSessionId;
 
@@ -501,7 +567,15 @@ mod tests {
                         .max_height(82.0)
                         .min_scrolled_height(0.0)
                         .auto_shrink([false, false])
-                        .show(ui, |ui| show(ui, Some(&state.0)));
+                        .show(ui, |ui| {
+                            show(
+                                ui,
+                                Some(super::super::History {
+                                    document: &state.0,
+                                    comparison: None,
+                                }),
+                            )
+                        });
                     state.1 = scroll.state.offset.y;
                     state.2 = scroll.inner_rect;
                 },

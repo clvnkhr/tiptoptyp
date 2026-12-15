@@ -145,7 +145,7 @@ impl EditorApp {
         }
     }
 
-    pub(super) fn show_workspace_or_snapshot(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn show_workspace_or_snapshot(&mut self, ui: &mut egui::Ui) -> Option<f32> {
         let available = self.allows_parked_pane(ui.ctx())
             && self.workspace.is_some()
             && self.explorer.focused_section().is_none()
@@ -165,15 +165,16 @@ impl EditorApp {
 
         if let Some(key) = key {
             if self.parked_explorer.paint(ui, key) {
-                return;
+                return None;
             }
-            self.show_workspace(ui);
+            let comparison_bottom = self.show_workspace(ui);
             if document == self.document().key() {
                 self.parked_explorer.capture(ui, key);
             }
+            comparison_bottom
         } else {
             self.parked_explorer.reset();
-            self.show_workspace(ui);
+            self.show_workspace(ui)
         }
     }
 }

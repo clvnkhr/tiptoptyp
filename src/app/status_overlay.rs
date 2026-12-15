@@ -113,7 +113,7 @@ impl Overlay {
                 next_bottom - galley.size().y - RISE * age.fade_fraction(),
             );
             let row_rect = Rect::from_min_size(pos, egui::vec2(lane.rect.width(), galley.size().y));
-            if !clip.intersects(row_rect) {
+            if row_rect.top() < clip.top() {
                 break;
             }
 
@@ -399,6 +399,34 @@ mod tests {
             harness.state().1[0].overlay_since.is_some(),
             "current status is not dismissible"
         );
+    }
+
+    #[test]
+    fn floating_rows_stay_below_comparison_markers_without_dismissing_history() {
+        let now = Instant::now();
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(320., 120.))
+            .build_ui_state(
+                |ui, (overlay, entries, limited)| {
+                    let mut bounds = ui.max_rect();
+                    let lane = Lane::from_status_bar(ui);
+                    if *limited {
+                        // Just enough space for one full row and part of another.
+                        let line = ui.fonts_mut(|fonts| fonts.row_height(&lane.font));
+                        bounds.min.y = bounds.bottom() - (line + theme::SPACE.small) * 1.5;
+                    }
+                    let (count, _) = overlay.show(ui.ctx(), &lane, bounds, entries, now);
+                    assert_eq!(count, if *limited { 1 } else { 2 });
+                },
+                (
+                    Overlay::default(),
+                    VecDeque::from([entry(now), entry(now)]),
+                    true,
+                ),
+            );
+        harness.run();
+        harness.state_mut().2 = false;
+        harness.step();
     }
 
     #[test]

@@ -9,7 +9,49 @@ pub(super) struct Selection {
     entries: [HistoryEntry; 2],
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Side {
+    Earlier,
+    Later,
+    Both,
+}
+
+impl Side {
+    pub(super) fn title(self) -> &'static str {
+        match self {
+            Self::Earlier => "− Earlier",
+            Self::Later => "+ Later",
+            Self::Both => "± Earlier and later",
+        }
+    }
+
+    pub(super) fn color(self, palette: theme::Palette) -> Color32 {
+        match self {
+            Self::Earlier => palette.error,
+            Self::Later => palette.success,
+            Self::Both => palette.accent,
+        }
+    }
+}
+
 impl Selection {
+    // Tree rows move when branches are compressed. Only the retained
+    // sequence in the review's own document revision identifies an endpoint.
+    pub(super) fn side(self, key: DocumentKey, entry: HistoryEntry) -> Option<Side> {
+        if self.key != key {
+            return None;
+        }
+        match self
+            .entries
+            .map(|selected| selected.sequence == entry.sequence)
+        {
+            [true, true] => Some(Side::Both),
+            [true, false] => Some(Side::Earlier),
+            [false, true] => Some(Side::Later),
+            [false, false] => None,
+        }
+    }
+
     pub(super) fn initial(
         key: DocumentKey,
         entries: &[HistoryEntry],
@@ -53,6 +95,10 @@ pub(super) struct Review {
 }
 
 impl Review {
+    pub(super) fn selection(&self) -> Selection {
+        self.selection
+    }
+
     fn loading(&self) -> bool {
         matches!(self.comparison, Comparison::Computing(_))
     }
@@ -242,7 +288,8 @@ fn show(
     ui.add_enabled_ui(!review.loading(), |ui| {
         ui.columns(2, |columns| {
             for (side, ui) in columns.iter_mut().enumerate() {
-                let title = ui.label(if side == 0 { "Earlier" } else { "Later" });
+                let role = [Side::Earlier, Side::Later][side];
+                let title = ui.colored_label(role.color(theme::palette(ui.ctx())), role.title());
                 let selected = review.selection.entries[side];
                 let id = ui.make_persistent_id(("undo-version", side));
                 let selector = egui::ComboBox::from_id_salt(id)
@@ -306,6 +353,27 @@ mod tests {
         document.edit(Default::default(), |source| source.push_str(" older"));
         document.history_step(false, Default::default()).unwrap();
         document.edit(Default::default(), |source| source.push_str(" newer"));
+    }
+
+    #[test]
+    fn tree_markers_follow_both_selectors_by_sequence_and_expire_with_the_document() {
+        let directory = tempfile::tempdir().unwrap();
+        let context = egui::Context::default();
+        let mut app = EditorApp::dormant_for_tests(&context, directory.path().into());
+        branch(&mut app);
+        let key = app.document().key();
+        let entries: Vec<_> = app.document().history_entries().collect();
+        let either = |a: usize, b: usize| Selection::new(key, [entries[a], entries[b]]);
+        let siblings = either(2, 1);
+        assert_eq!(siblings.side(key, entries[1]), Some(Side::Earlier));
+        assert_eq!(siblings.side(key, entries[2]), Some(Side::Later));
+        assert_eq!(siblings.side(key, entries[0]), None);
+        assert_eq!(siblings.side(key.after_edit(), entries[2]), None);
+        let moved = either(1, 0);
+        assert_eq!(moved.side(key, entries[0]), Some(Side::Earlier));
+        assert_eq!(moved.side(key, entries[1]), Some(Side::Later));
+        assert_eq!(moved.side(key, entries[2]), None);
+        assert_eq!(either(1, 1).side(key, entries[1]), Some(Side::Both));
     }
 
     #[test]
@@ -381,6 +449,8 @@ mod tests {
             );
         harness.run();
         harness.get_by_label("Undo History Diff");
+        harness.get_by_label("− Earlier");
+        harness.get_by_label("+ Later");
         harness.get_by_label("Older version contents");
         harness.get_by_label("Newer version contents");
         assert_eq!(

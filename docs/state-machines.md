@@ -571,8 +571,12 @@ each step. The editor publishes the final source and caret once per input
 batch. Native requests batch adjacent moves in the same direction, after
 other input owners have had their turn. Explorer's Undo History draws nodes
 and branches. The open panel reveals the active node on edits, navigation,
-and layout changes. Node controls use stable sequences for focus. Jump targets
-carry the document key and current layout index. A jump chooses the destination
+and layout changes. Node controls use stable sequences for focus. While a diff is
+open, the tree derives its − Earlier and + Later markers from the review's
+document key and checkpoint sequences. A single checkpoint selected on both
+sides shows ±. Closing the review removes the markers. The outer ring still
+identifies the active edit. Jump targets carry the document key and current
+layout index. A jump chooses the destination
 branch for future Redo, with one document update. A stale target leaves history
 intact.
 
