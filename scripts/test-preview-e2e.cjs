@@ -154,9 +154,12 @@ if (process.argv.includes('--large')) {
       window.tiptoptypSetPalette([255,255,255],[0,0,0],'1px solid transparent','1px solid transparent',[166,218,149]);
       const sameAnimations=beacon.getAnimations({subtree:true}).every((animation,index)=>animation===animations[index]&&animation.currentTime===300);
       const accent=getComputedStyle(beacon).color;
-      const wash=getComputedStyle(beacon.querySelector('.tiptoptyp-reveal-halo')).backgroundColor;
+      const strokes=[...beacon.children].map(child=>{
+        const style=getComputedStyle(child);
+        return [style.borderTopColor, style.boxShadow, style.backgroundColor];
+      });
       const legacy=[...document.querySelectorAll('.typst-jump-ripple')].map(node=>getComputedStyle(node).visibility);
-      return {state,projected,center:[bounds.x,bounds.y],animations:animations.length,legacy,initialColor,accent,wash,sameAnimations,
+      return {state,projected,center:[bounds.x,bounds.y],animations:animations.length,legacy,initialColor,accent,strokes,sameAnimations,
         pointerEvents:getComputedStyle(beacon).pointerEvents,pageDummy:node.getAttribute('data-dummy'),ink:!!node.querySelector('use,path,text')};
     },revealTarget);
     assert.equal(revealProbe.state.page,revealTarget.page);
@@ -166,10 +169,11 @@ if (process.argv.includes('--large')) {
     assert.ok(revealTarget.legacy.length>0,'actual pinned location handler must create its legacy ripple');
     assert.ok(revealTarget.legacy.every(visibility=>visibility==='hidden'),'legacy cue must be hidden from creation');
     assert.equal(revealProbe.pointerEvents,'none');
-    assert.equal(revealProbe.animations,3,'two rings and a halo without a cross');
+    assert.equal(revealProbe.animations,2,'only the two expanding ripples');
     assert.equal(revealProbe.initialColor,'rgb(79, 140, 255)');
     assert.equal(revealProbe.accent,'rgb(166, 218, 149)');
-    assert.equal(revealProbe.wash,'rgba(166, 218, 149, 0.2)');
+    assert.deepEqual(revealProbe.strokes,
+      Array(2).fill([revealProbe.accent,'none','rgba(0, 0, 0, 0)']));
     assert.equal(revealProbe.sameAnimations,true,'theme changes must not restart the active cue');
     for(let axis=0;axis<2;axis++) {
       assert.ok(Math.abs(revealProbe.state.center[axis]-revealProbe.projected[axis])<1,JSON.stringify(revealProbe));

@@ -171,7 +171,8 @@
       element.style.setProperty('--tiptoptyp-reveal-duration', `${revealOptions.duration_ms}ms`);
       element.style.setProperty('--tiptoptyp-reveal-second-duration', `${revealOptions.duration_ms * 74 / 90}ms`);
       element.style.setProperty('--tiptoptyp-reveal-second-delay', `${revealOptions.duration_ms * 16 / 90}ms`);
-      for (const name of ['halo', 'ring', 'ring second']) {
+      const parts = revealOptions.style === 'Rings' ? ['ring', 'ring second'] : ['halo'];
+      for (const name of parts) {
         const part = document.createElement('span');
         part.className = `tiptoptyp-reveal-${name.replace(' ', ' tiptoptyp-reveal-')}`;
         element.append(part);
@@ -1357,25 +1358,21 @@
       .typst-jump-ripple { visibility: hidden !important; pointer-events: none !important; }
       .tiptoptyp-reveal-beacon { position: fixed; width: 0; height: 0; z-index: 2147483645; pointer-events: none; color: var(--tiptoptyp-reveal-accent); transform-origin: 0 0; }
       .tiptoptyp-reveal-beacon span { position: absolute; box-sizing: border-box; pointer-events: none; }
-      .tiptoptyp-reveal-halo { width: 34px; height: 34px; left: -17px; top: -17px; border-radius: 50%;
-        border: 2px solid #fff; box-shadow: 0 0 0 2px #171717, inset 0 0 0 2px #171717;
-        background: var(--tiptoptyp-reveal-wash); animation: tiptoptyp-reveal-center var(--tiptoptyp-reveal-duration,900ms) ease-out both; }
       .tiptoptyp-reveal-ring { width: 18px; height: 18px; left: 0; top: 0; transform: translate(-50%, -50%); border: 3px solid currentColor; border-radius: 50%;
-        box-shadow: 0 0 0 1px #171717, inset 0 0 0 1px #fff; animation: tiptoptyp-reveal-ring var(--tiptoptyp-reveal-duration,900ms) ease-out both; }
-      .tiptoptyp-reveal-second { animation-duration: var(--tiptoptyp-reveal-second-duration,740ms); animation-delay: var(--tiptoptyp-reveal-second-delay,160ms); }
-      .tiptoptyp-reveal-beacon[data-style="Pulse"] .tiptoptyp-reveal-ring,
-      .tiptoptyp-reveal-beacon[data-style="Spotlight"] .tiptoptyp-reveal-ring { display: none; }
+        animation: tiptoptyp-reveal-ring var(--tiptoptyp-reveal-duration,900ms) ease-out both; }
+      .tiptoptyp-reveal-second { opacity: 0; animation-fill-mode: forwards; animation-duration: var(--tiptoptyp-reveal-second-duration,740ms); animation-delay: var(--tiptoptyp-reveal-second-delay,160ms); }
+      .tiptoptyp-reveal-halo { border-radius: 50%; animation: tiptoptyp-reveal-fade var(--tiptoptyp-reveal-duration,900ms) ease-out both; }
       .tiptoptyp-reveal-beacon[data-style="Pulse"] .tiptoptyp-reveal-halo {
-        width: 54px; height: 54px; left: -27px; top: -27px; border-color: currentColor;
-        animation-name: tiptoptyp-reveal-pulse;
+        width: 54px; height: 54px; left: -27px; top: -27px; border: 2px solid currentColor;
+        background: var(--tiptoptyp-reveal-wash); animation-name: tiptoptyp-reveal-pulse;
       }
       .tiptoptyp-reveal-beacon[data-style="Spotlight"] .tiptoptyp-reveal-halo {
-        width: 172px; height: 172px; left: -86px; top: -86px; border: none; box-shadow: none;
+        width: 172px; height: 172px; left: -86px; top: -86px;
         background: radial-gradient(circle,var(--tiptoptyp-reveal-wash),transparent 70%);
       }
       @keyframes tiptoptyp-reveal-pulse { 0% { opacity: 1; transform: scale(0.8); } 55% { opacity: 0.8; transform: scale(1.1); } 100% { opacity: 0; transform: scale(1); } }
       @keyframes tiptoptyp-reveal-ring { from { width: 18px; height: 18px; opacity: 1; } to { width: 126px; height: 126px; opacity: 0; } }
-      @keyframes tiptoptyp-reveal-center { 0%, 55% { opacity: 1; } 100% { opacity: 0; } }
+      @keyframes tiptoptyp-reveal-fade { 0%, 55% { opacity: 1; } 100% { opacity: 0; } }
       #typst-container-top { display: none !important; }
       body { background: var(--tiptoptyp-paper) !important; }
       #typst-container .typst-page-inner { fill: var(--tiptoptyp-paper); }

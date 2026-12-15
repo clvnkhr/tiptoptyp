@@ -23,7 +23,7 @@ pub(super) struct Ring {
 pub(super) struct Frame {
     pub(super) rings: [Ring; 2],
     pub(super) wash_opacity: f32,
-    pub(super) marker_opacity: f32,
+    pub(super) pulse_opacity: f32,
 }
 
 impl Frame {
@@ -53,7 +53,7 @@ impl Frame {
         Some(Self {
             rings: [ring(0.0), ring(SECOND_RING_DELAY)],
             wash_opacity: 0.12 * fade,
-            marker_opacity: fade.sqrt(),
+            pulse_opacity: fade.sqrt(),
         })
     }
 }
@@ -89,12 +89,32 @@ pub(super) fn paint(
     let painter = ui
         .painter()
         .with_clip_rect(viewport.intersect(ui.clip_rect()));
-    let mut wash = egui::epaint::Mesh::default();
     let (wash_radius, wash_strength) = match animation.style {
-        RevealStyle::Rings => (52.0, 1.0),
-        RevealStyle::Pulse => (28.0 + 6.0 * frame.marker_opacity, 2.0),
+        RevealStyle::Rings => {
+            // The center stays clear, even over a single glyph.
+            for ring in frame.rings {
+                if ring.opacity > 0.0 {
+                    painter.circle_stroke(
+                        center,
+                        ring.radius * scale,
+                        Stroke::new(2.0, with_opacity(accent, ring.opacity)),
+                    );
+                }
+            }
+            return true;
+        }
+        RevealStyle::Pulse => {
+            let radius = 28.0 + 6.0 * frame.pulse_opacity;
+            painter.circle_stroke(
+                center,
+                radius * scale,
+                Stroke::new(2.0, with_opacity(accent, frame.pulse_opacity)),
+            );
+            (radius, 2.0)
+        }
         RevealStyle::Spotlight => (86.0, 2.5),
     };
+    let mut wash = egui::epaint::Mesh::default();
     wash.colored_vertex(
         center,
         with_opacity(accent, frame.wash_opacity * wash_strength),
@@ -111,36 +131,6 @@ pub(super) fn paint(
         wash.add_triangle(0, index + 1, (index + 1) % SEGMENTS + 1);
     }
     painter.add(egui::Shape::mesh(wash));
-    for ring in frame.rings {
-        if animation.style == RevealStyle::Rings && ring.opacity > 0.0 {
-            for (width, color, strength) in [
-                (5.5, Color32::BLACK, 0.72),
-                (3.5, Color32::WHITE, 0.90),
-                (2.0, accent, 1.0),
-            ] {
-                painter.circle_stroke(
-                    center,
-                    ring.radius * scale,
-                    Stroke::new(width, with_opacity(color, ring.opacity * strength)),
-                );
-            }
-        }
-    }
-    let half_height = (target.height() * 0.55).clamp(8.0, 16.0) * scale;
-    let marker = [
-        Pos2::new(center.x, center.y - half_height),
-        Pos2::new(center.x, center.y + half_height),
-    ];
-    for (width, color, strength) in [
-        (5.5, Color32::BLACK, 0.72),
-        (3.5, Color32::WHITE, 0.90),
-        (2.0, accent, 1.0),
-    ] {
-        painter.line_segment(
-            marker,
-            Stroke::new(width, with_opacity(color, frame.marker_opacity * strength)),
-        );
-    }
     true
 }
 
@@ -512,9 +502,15 @@ mod tests {
             assert!(output.shapes.iter().any(|shape| {
                 matches!(&shape.shape, egui::Shape::Circle(circle) if circle.stroke.color == accent)
             }), "{id}: the ring must use the current theme accent");
-            assert!(output.shapes.iter().any(|shape| {
-                matches!(&shape.shape, egui::Shape::LineSegment { stroke, .. } if stroke.color == accent)
-            }), "{id}: the destination marker must use the same accent");
+            assert!(
+                !output.shapes.iter().any(|shape| {
+                    matches!(
+                        &shape.shape,
+                        egui::Shape::LineSegment { .. } | egui::Shape::Mesh(_)
+                    )
+                }),
+                "{id}: no center mark or fill may cover the destination"
+            );
             output.drop_without_applying_deltas();
         }
     }
@@ -733,12 +729,14 @@ mod tests {
                     })
                     .collect::<Vec<_>>();
                 if style == RevealStyle::Rings {
-                    assert_eq!(circles.len(), 3);
+                    assert_eq!(circles.len(), 1);
                     assert!(
                         circles
                             .iter()
                             .all(|radius| *radius == 12.0 * f32::from(size_percent) / 100.0)
                     );
+                } else if style == RevealStyle::Pulse {
+                    assert_eq!(circles.len(), 1);
                 } else {
                     assert!(circles.is_empty());
                 }
