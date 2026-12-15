@@ -50,6 +50,7 @@ impl EditorApp {
             }
             let original = self.settings_snapshot();
             let mut edited = original.clone();
+            let owner = scoped_child_viewport_id(context, tool.salt());
             let (actions, close) = window.lock().unwrap().take_actions(&mut edited);
             if close {
                 ChildViewHost::close(context, tool.salt());
@@ -58,7 +59,7 @@ impl EditorApp {
             if edited != original {
                 self.queue_settings(edited, context);
             }
-            self.apply_settings_actions(actions, context, frame);
+            self.apply_settings_actions(actions, context, frame, owner);
         }
         let close = if self.settings_window.lock().unwrap().has_actions() {
             let original = self.settings_snapshot();
@@ -71,7 +72,12 @@ impl EditorApp {
             if edited != original {
                 self.queue_settings(edited, context);
             }
-            self.apply_settings_actions(actions, context, frame);
+            self.apply_settings_actions(
+                actions,
+                context,
+                frame,
+                scoped_child_viewport_id(context, "tiptoptyp-settings"),
+            );
             close
         } else {
             false
@@ -748,13 +754,14 @@ impl EditorApp {
         actions: Vec<super::settings_panel::SettingsAction>,
         context: &egui::Context,
         frame: Option<&eframe::Frame>,
+        owner: egui::ViewportId,
     ) {
         use super::settings_panel::SettingsAction;
         for action in actions {
             match action {
                 SettingsAction::OpenDocumentation(url) => self.open_external_link(&url),
                 SettingsAction::ChooseTool(target) => {
-                    self.choose_tool_binary(target, frame, context)
+                    self.choose_tool_binary(target, frame, context, owner)
                 }
                 SettingsAction::ShowOverrides { dark } => {
                     self.typst_overrides_dark = dark;

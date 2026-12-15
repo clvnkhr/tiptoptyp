@@ -5678,15 +5678,13 @@ impl EditorApp {
         &mut self,
         _frame: Option<&eframe::Frame>,
         _context: &egui::Context,
+        _owner: egui::ViewportId,
     ) -> Option<AsyncFileDialog> {
         let dialog = AsyncFileDialog::new();
 
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         {
-            let Some(parent) = crate::native_window::for_viewport(
-                _context,
-                crate::child_view::child_viewport_id(egui::ViewportId::ROOT, "tiptoptyp-settings"),
-            ) else {
+            let Some(parent) = crate::native_window::for_viewport(_context, _owner) else {
                 self.show_file_error(
                     "The Settings window is not available yet; try again".to_owned(),
                 );
@@ -6142,6 +6140,7 @@ impl EditorApp {
         target: ToolPickerTarget,
         frame: Option<&eframe::Frame>,
         settings_context: &egui::Context,
+        owner: egui::ViewportId,
     ) {
         if self.document_flow_busy() {
             self.notice = Some(Notice {
@@ -6163,7 +6162,7 @@ impl EditorApp {
             ToolPickerTarget::UiFont => "Choose UI font",
             ToolPickerTarget::CodeFont => "Choose code font",
         };
-        let Some(dialog) = self.settings_file_dialog(frame, settings_context) else {
+        let Some(dialog) = self.settings_file_dialog(frame, settings_context, owner) else {
             return;
         };
         let mut dialog = dialog.set_title(title);
