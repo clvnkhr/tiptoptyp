@@ -813,9 +813,7 @@ mod tests {
         harness.get_by_label_contains(
             "In PDFium, the compiler button saves the PDF beside the source.",
         );
-        harness.get_by_label_contains(
-            "the same click gesture for Typst navigation and TeX SyncTeX navigation",
-        );
+        harness.get_by_label_contains("choose each direction’s gesture for both Typst and TeX");
         harness
             .get(
                 by().label("Help & tips")
