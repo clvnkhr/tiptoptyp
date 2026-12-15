@@ -37,12 +37,15 @@ impl Hover {
 
 pub(super) struct Card {
     rect: Rect,
-    title: String,
-    jump: Option<Jump>,
+    heading: Heading,
     body: Body,
 }
+enum Heading {
+    Fixed(String, Option<Jump>),
+    Citation { key: String, page: usize },
+}
+#[derive(Clone)]
 enum Jump {
-    Citation(String),
     File(PathBuf, Option<(usize, usize)>),
     Inverse(usize, Pos2),
 }
@@ -175,23 +178,40 @@ fn citation_key(anchor: &str) -> Option<&str> {
     (!key.is_empty()).then_some(key)
 }
 
+impl Heading {
+    // A citation key belongs to the PDF. Its file and line belong to the
+    // current index, which can be replaced while the viewer remains open.
+    fn resolve(&self, index: Option<&ProjectIndex>) -> (String, Option<Jump>) {
+        match self {
+            Self::Fixed(title, jump) => (title.clone(), jump.clone()),
+            Self::Citation { key, page } => {
+                let entry = index.and_then(|i| i.tex_citations.get(key));
+                let file = entry
+                    .and_then(|e| e.path.file_name())
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("Bibliography");
+                (
+                    format!("{key} · {file} · p. {}", page + 1),
+                    entry.map(|e| Jump::File(e.path.to_path_buf(), Some((e.line, 1)))),
+                )
+            }
+        }
+    }
+}
+
 fn destination_heading(
-    index: &crate::project_index::ProjectIndex,
+    index: Option<&ProjectIndex>,
     labels: Option<&crate::tex::labels::CompiledLabels>,
     anchor: &str,
     page: usize,
-) -> Option<(String, Option<Jump>)> {
+) -> Option<Heading> {
     if let Some(key) = citation_key(anchor) {
-        let entry = index.tex_citations.get(key);
-        let file = entry
-            .and_then(|e| e.path.file_name())
-            .and_then(|s| s.to_str())
-            .unwrap_or("Bibliography");
-        return Some((
-            format!("{key} · {file} · p. {}", page + 1),
-            entry.map(|_| Jump::Citation(key.to_owned())),
-        ));
+        return Some(Heading::Citation {
+            key: key.to_owned(),
+            page,
+        });
     }
+    let index = index?;
     let labels = labels?;
     let mut found = index.tags.iter().filter(|tag| {
         labels
@@ -211,7 +231,7 @@ fn destination_heading(
         if n == 1 { "" } else { "s" },
         page + 1
     );
-    Some((
+    Some(Heading::Fixed(
         title,
         Some(Jump::File(tag.path.clone(), Some((tag.line, 1)))),
     ))
@@ -227,16 +247,15 @@ impl EditorApp {
     ) -> Option<Card> {
         let resident = view.residents.get(&hit.page)?;
         let (_, target) = resident.links.get(hit.link)?;
-        let mut job = LatestJob::default();
-        let mut jump = None;
-        let mut title;
+        let heading;
         let body = match target {
             LinkTarget::Url(url) => {
-                title = url.clone();
+                heading = Heading::Fixed(url.clone(), None);
                 Body::Url
             }
             LinkTarget::Local(uri) => {
-                title = uri.clone();
+                heading = Heading::Fixed(uri.clone(), None);
+                let mut job = LatestJob::default();
                 let root = self.workspace_root.clone();
                 let path = view.path.clone();
                 let uri = uri.clone();
@@ -249,32 +268,31 @@ impl EditorApp {
             LinkTarget::Page { page, point, name } => {
                 let page = *page;
                 let size = *view.catalog.as_ref()?.sizes.get(page)?;
-                title = format!("Page {}", page + 1);
-                if can_seek {
-                    jump = Some(Jump::Inverse(
-                        page,
-                        point.unwrap_or(egui::pos2(size[0] / 2., 36.)),
-                    ));
-                }
-                if use_index
-                    && self.tex_reference_index_is_current()
-                    && let Some(name) = name
-                    && let Some(header) = destination_heading(
-                        &self.project_index,
-                        self.preview.compiled_tex_labels(),
-                        name,
-                        page,
-                    )
-                {
-                    (title, jump) = header;
-                }
+                heading = name
+                    .as_deref()
+                    .and_then(|name| {
+                        destination_heading(
+                            (use_index && self.tex_reference_index_is_current())
+                                .then_some(&self.project_index),
+                            self.preview.compiled_tex_labels(),
+                            name,
+                            page,
+                        )
+                    })
+                    .unwrap_or_else(|| {
+                        Heading::Fixed(
+                            format!("Page {}", page + 1),
+                            can_seek.then(|| {
+                                Jump::Inverse(page, point.unwrap_or(egui::pos2(size[0] / 2., 36.)))
+                            }),
+                        )
+                    });
                 Body::Page(viewer::Viewer::new(view, page, size, *point)?)
             }
         };
         Some(Card {
             rect: Rect::NOTHING,
-            title,
-            jump,
+            heading,
             body,
         })
     }
@@ -348,9 +366,12 @@ impl EditorApp {
                 (h, Box::new(card))
             }
         };
-        if card.paint(ui, viewport, hit.rect, asset)
-            && let Some(jump) = card.jump.take()
-        {
+        let index = (matches!(card.heading, Heading::Citation { .. })
+            && !asset
+            && live
+            && self.tex_reference_index_is_current())
+        .then_some(&self.project_index);
+        if let Some(jump) = card.paint(ui, viewport, hit.rect, asset, index) {
             self.jump_from_card(jump);
             return;
         }
@@ -363,19 +384,6 @@ impl EditorApp {
     }
     fn jump_from_card(&mut self, jump: Jump) {
         match jump {
-            Jump::Citation(key) => {
-                // The project may have been reindexed while the card was open.
-                if self.tex_reference_index_is_current()
-                    && let Some(entry) = self.project_index.tex_citations.get(&key)
-                {
-                    self.navigate_file_location(
-                        entry.path.to_path_buf(),
-                        None,
-                        Some((entry.line, 1)),
-                        "opening a bibliography entry",
-                    );
-                }
-            }
             Jump::File(path, line) => {
                 self.navigate_file_location(path, None, line, "following a preview link")
             }
@@ -391,18 +399,25 @@ impl EditorApp {
     }
 }
 impl Card {
-    fn paint(&mut self, ui: &egui::Ui, viewport: Rect, anchor: Rect, asset: bool) -> bool {
+    fn paint(
+        &mut self,
+        ui: &egui::Ui,
+        viewport: Rect,
+        anchor: Rect,
+        asset: bool,
+        index: Option<&ProjectIndex>,
+    ) -> Option<Jump> {
         let mut clicked = false;
         if let Body::Loading(job) = &mut self.body {
             match job.poll() {
                 LatestJobPoll::Ready(data) => {
                     if let Some((path, line)) = data.local {
-                        self.title = path
+                        let title = path
                             .file_name()
                             .unwrap_or_default()
                             .to_string_lossy()
                             .into_owned();
-                        self.jump = Some(Jump::File(path, line));
+                        self.heading = Heading::Fixed(title, Some(Jump::File(path, line)));
                     }
                     self.body = match data.content {
                         Content::Text(s) => Body::Text(s),
@@ -420,6 +435,7 @@ impl Card {
                 _ => {}
             }
         }
+        let (title, jump) = self.heading.resolve(index);
         let top_space = anchor.top() - viewport.top();
         let bottom_space = viewport.bottom() - anchor.bottom();
         let viewer = matches!(self.body, Body::Page(_));
@@ -446,22 +462,22 @@ impl Card {
         let area = egui::Area::new(viewport_scoped_id(ui.ctx(), "pdf-hover").with(asset))
             .order(egui::Order::Foreground)
             .movable(false)
-            .interactable(viewer || self.jump.is_some())
+            .interactable(viewer || jump.is_some())
             .constrain_to(viewport)
             .pivot(pivot)
             .fixed_pos(origin)
             .show(ui.ctx(), |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     ui.set_max_width(width);
-                    if self.jump.is_some() {
-                        let heading = ui.link(egui::RichText::new(&self.title).small());
+                    if jump.is_some() {
+                        let heading = ui.link(egui::RichText::new(title).small());
                         #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
-                        if matches!(self.jump, Some(Jump::Citation(_))) {
+                        if matches!(self.heading, Heading::Citation { .. }) {
                             crate::desktop_test::observe("preview.link.bibliography", &heading);
                         }
                         clicked = heading.clicked();
                     } else {
-                        ui.add(egui::Label::new(&self.title).wrap());
+                        ui.add(egui::Label::new(title).wrap());
                     }
                     match &mut self.body {
                         Body::Page(page) => page.paint(ui, width),
@@ -483,7 +499,7 @@ impl Card {
                 })
             });
         self.rect = area.response.rect;
-        clicked
+        if clicked { jump } else { None }
     }
 }
 
@@ -670,8 +686,9 @@ mod tests {
             };
             labels.record(key, label);
         }
-        let title =
-            |i: &ProjectIndex, anchor: &str| destination_heading(i, Some(&labels), anchor, 0);
+        let title = |i: &ProjectIndex, anchor: &str| {
+            destination_heading(Some(i), Some(&labels), anchor, 0).map(|h| h.resolve(Some(i)))
+        };
         assert_eq!(
             title(&index, "section.4").unwrap().0,
             "balance · 0 refs · p. 1"
@@ -690,9 +707,16 @@ mod tests {
             },
         );
         for name in ["cite.0@Li:Energy", "cite.123@Li:Energy", "cite.Li:Energy"] {
-            let (key, jump) = destination_heading(&index, None, name, 14).unwrap();
+            let heading = destination_heading(None, None, name, 14).unwrap();
+            let (key, jump) = heading.resolve(None);
+            assert_eq!(key, "Li:Energy · Bibliography · p. 15");
+            assert!(jump.is_none());
+            let (key, jump) = heading.resolve(Some(&index));
             assert_eq!(key, "Li:Energy · papers.bib · p. 15");
-            assert!(matches!(jump,Some(Jump::Citation(s)) if s == "Li:Energy"));
+            assert!(
+                matches!(jump,Some(Jump::File(path, Some((5, 1)))) if path == Path::new("papers.bib"))
+            );
+            assert!(heading.resolve(None).1.is_none());
         }
         index.tags.push(ReferenceEntry {
             label: "section".into(),
