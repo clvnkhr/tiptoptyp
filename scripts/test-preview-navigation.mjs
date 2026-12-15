@@ -2221,3 +2221,22 @@ for (const partial of [false, true]) test(`${partial ? 'partial' : 'full'} revea
   f.advance(900);
   assert.equal(f.revealState().phase, 'idle');
 });
+
+test('a stalled source jump recovers once unless scrolling already moved',()=>{
+  for (const moved of [true,false]) {
+    const f=revealFixture();
+    f.revealIntent(true);
+    f.locate(1,100,100);
+    f.flush();
+    assert.equal(f.scroll.scrollTop,0);
+    if (moved) f.scroll.scrollTop=7;
+    f.advance(200);
+    f.flush();
+    if (moved) assert.equal(f.scroll.scrollTop,7);
+    else assert.ok(f.scroll.scrollTop>0);
+    f.scroll.scrollTop=12;
+    f.advance(220);
+    f.flush();
+    assert.equal(f.scroll.scrollTop,12);
+  }
+});

@@ -152,6 +152,26 @@
     }
     if (state.arrival.phase !== 'awaiting-location') {
       const page = revealPage(state), geometry = page && sourcePageGeometry(page);
+      // A WebKit smooth scroll can be cancelled before its first pixel by
+      // a renderer update. Give normal motion priority, then recover once.
+      const origin = state.arrival.origin;
+      if (origin && state.arrival.phase === 'awaiting-visibility') {
+        const scroll = state.doc.hookedElem.parentElement;
+        if (scroll.scrollTop !== origin.top || scroll.scrollLeft !== origin.left) {
+          state.arrival.origin = null;
+        } else if (geometry && now-origin.since >= 180) {
+          state.arrival.origin = null;
+          const [, width, height, a,b,c,d,e,f] = geometry, {x,y} = state.arrival;
+          if (x>=0 && y>=0 && x<=width && y<=height) {
+            const rect = scroll.getBoundingClientRect();
+            const dx = a*x+c*y+e-rect.left, dy = b*x+d*y+f-rect.top;
+            if (dx<0 || dx>scroll.clientWidth || dy<0 || dy>scroll.clientHeight) {
+              scroll.scrollTo({left:Math.max(0,origin.left+dx-scroll.clientWidth/2),
+                top:Math.max(0,origin.top+dy-scroll.clientHeight*.4),behavior:'instant'});
+            }
+          }
+        }
+      }
       if (geometry && page.getAttribute('data-dummy') !== '1') {
         const [, width, height, a, b, c, d, e, f] = geometry;
         const point = [a * state.arrival.x + c * state.arrival.y + e, b * state.arrival.x + d * state.arrival.y + f];
@@ -204,7 +224,9 @@
       // This ownership rule also applies to automatic follow and hidden cues.
       doc?.clearSvgResizeAnchor?.();
       if (doc && state?.arrival.phase === 'awaiting-location' && (!state.doc || state.doc === doc)) {
-        state.doc = doc; state.arrival = { phase: 'awaiting-visibility', page: page - 1, x, y };
+        const scroll = doc.hookedElem.parentElement;
+        state.doc = doc; state.arrival = { phase: 'awaiting-visibility', page: page - 1, x, y,
+          origin: { top:scroll.scrollTop, left:scroll.scrollLeft, since:performance.now() } };
       }
       try {
         const invoke = () => original.call(this, elem, page, x, y, ...args);
@@ -1016,6 +1038,7 @@
     return true;
   };
   window.addEventListener('resize', event => {
+    hideLink();
     const doc = documentRenderer();
     if (!doc) return;
     event.stopImmediatePropagation();
@@ -1039,6 +1062,7 @@
     updateControls();
   }, true);
   window.addEventListener('scroll', event => {
+    if (linkHover && !linkHover.card?.contains(event.target)) hideLink();
     const doc = documentRenderer(), state = partialDocs.get(doc);
     const view = state && partialMode(doc) && event.target === doc.hookedElem.parentElement
       ? partialViewport(doc, state) : null;
@@ -1052,6 +1076,7 @@
     if (!requestPartialViewport(doc, false, false, view)) enqueue(doc, input => { input.demand = true; });
   }, true);
   window.addEventListener('wheel', event => {
+    if (reveal?.arrival.origin) reveal.arrival.origin=null;
     const doc = documentRenderer();
     if (!event.ctrlKey || !doc || !doc.windowElem.contains(event.target)) return;
     event.preventDefault();
@@ -1339,6 +1364,140 @@
     }).observe(container,{ childList:true, subtree:true });
   };
   let sourceTrigger = 'Click', linkDelay = 450;
+  // Resolve links using the pinned frontend's declarative location tuple.
+  // Never execute onclick, navigate, or create a resource with a document URL.
+  let linkHover = null, linkSerial = 0;
+  const hideLink = () => {
+    const active = linkHover;
+    if (!active) return;
+    linkHover = null;
+    clearTimeout(active.timer);
+    active.card?.remove();
+    if (active.local) window.ipc?.postMessage(JSON.stringify({type:'preview-link-dismiss',token:active.token}));
+  };
+  const linkPosition = active => {
+    const box = active.anchor.getBoundingClientRect(), card = active.card;
+    const left = Math.max(2, Math.min(box.left, innerWidth-card.offsetWidth-2));
+    const above = box.bottom+card.offsetHeight > innerHeight && box.top > card.offsetHeight;
+    const top = above ? box.top-card.offsetHeight : box.bottom;
+    Object.assign(card.style, { left:left+'px', top:Math.max(0,top)+'px' });
+  };
+  window.tiptoptypLinkInfo = (token, title, body) => {
+    const active = linkHover;
+    if (token !== active?.token || !active.heading || !active.anchor.isConnected) return;
+    active.heading.textContent = title;
+    if (body && active.local) {
+      active.heading.disabled = false;
+      const element = document.createElement(body.size?'canvas':'pre');
+      if (body.size) {
+        [element.width,element.height] = body.size;
+        const rgba = new Uint8ClampedArray(body.rgba);
+        element.getContext('2d').putImageData(new ImageData(rgba,...body.size),0,0);
+      } else {
+        element.textContent = body.text;
+      }
+      element.style.cssText = 'display:block;max-width:100%;max-height:215px;white-space:pre-wrap;overflow:hidden;margin:4px 0 0';
+      active.card.append(element);
+    }
+    linkPosition(active);
+  };
+  const showLink = active => {
+    const {anchor,token} = active;
+    const doc = documentRenderer(), hook = doc?.hookedElem;
+    if (linkHover !== active || !anchor.isConnected || !hook?.contains(anchor)) return;
+    const href = anchor.getAttribute('href') ?? anchor.getAttribute('xlink:href') ?? '';
+    const coords = href==='#' && /^handleTypstLocation\(this,\s*(\d+),\s*([-\d.e+]+),\s*([-\d.e+]+)\);?\s*(?:return false;?)?$/.exec(anchor.getAttribute('onclick') || '');
+    const local = href && !href.startsWith('#') && !href.startsWith('//') &&
+      (/^file:\/\/\//i.test(href) || !/^[a-z][a-z+.\d-]*:/i.test(href));
+    if (!coords && (!href || href.startsWith('#'))) return;
+    const card = document.createElement('div');
+    card.className = 'tiptoptyp-link-preview';
+    card.style.cssText = 'position:fixed;z-index:2147483646;padding:7px 9px;border-radius:6px;box-sizing:border-box;max-width:min(405px,96vw);max-height:min(50vh,265px);overflow:auto;font:13px/1.35 system-ui;text-align:left;white-space:normal;overflow-wrap:anywhere;box-shadow:0 2px 12px #0004;background:rgb('+palette[0]+');color:rgb('+palette[1]+');';
+    active.card = card;
+    if (!coords && !local) {
+      // All external targets stay literal. No anchor, rich HTML, IPC or fetch.
+      card.textContent = href;
+      card.style.pointerEvents = 'none';
+    } else {
+      const heading = document.createElement('button');
+      heading.type = 'button';
+      active.heading = heading;
+      heading.style.cssText = 'display:block;text-align:left;font:600 12px/1.25 system-ui;color:rgb('+accent+');border:none;background:none;padding:2px 0;overflow-wrap:anywhere;cursor:pointer';
+      card.append(heading);
+      if (local) {
+        active.local = true;
+        heading.disabled = true;
+        heading.textContent = href;
+        heading.onclick = () => {
+          window.ipc?.postMessage(JSON.stringify({type:'preview-link-open',token}));
+          hideLink();
+        };
+        window.ipc?.postMessage(JSON.stringify({type:'preview-link-local',token,href}));
+      } else {
+        const [,number,x,y] = coords.map(Number);
+        const page = pages()[number-1];
+        if (!page || !Number.isFinite(x+y)) return;
+        const matrix = page.getScreenCTM();
+        const width = Number(page.getAttribute('data-page-width'));
+        const height = Number(page.getAttribute('data-page-height'));
+        if (!matrix || !(width>0 && height>0)) return;
+        const ink = page.firstElementChild;
+        heading.textContent = 'Page '+number+' · Show source';
+        heading.onclick = event => {
+          event.stopPropagation();
+          if (!anchor.isConnected || page !== pages()[number-1] || doc !== documentRenderer()) return hideLink();
+          const m = page.getScreenCTM();
+          hideLink();
+          if (m) Promise.resolve(hook.sourceMappingHandler?.({target:page,
+            clientX:m.a*x+m.c*y+m.e,clientY:m.b*x+m.d*y+m.f})).catch(()=>{});
+        };
+        if (ink && page.getAttribute('data-dummy') !== '1') {
+          // Reuse resident SVG ink, never clone handlers or mutate the page tree.
+          const ns = 'http://www.w3.org/2000/svg';
+          const crop = document.createElementNS(ns,'svg');
+          const dx = Math.min(width,420), dy = Math.min(height,dx*.4);
+          const left = Math.max(0, Math.min(x < width*.25 ? x-14 : x-dx*.5, width-dx));
+          crop.setAttribute('viewBox',[left, Math.max(0,Math.min(y-30,height-dy)),dx,dy].join(' '));
+          crop.style.cssText = 'display:block;width:min(380px,85vw);overflow:hidden;pointer-events:none;background:white;margin-top:4px';
+          for (const group of page.children) {
+            if (group.tagName.toLowerCase()!=='g') continue;
+            if (!group.id) group.id = 'ttt-ink-'+(++linkSerial);
+            const use = document.createElementNS(ns,'use');
+            use.setAttribute('href','#'+group.id);
+            crop.append(use);
+          }
+          card.append(crop);
+          const destY = matrix.b*x+matrix.d*y+matrix.f;
+          const near = Array.from(page.querySelectorAll('.tsel')).find(n=>{
+            const r = n.getBoundingClientRect();
+            return r.bottom>=destY-2 && r.top<=destY+24*Math.abs(matrix.d);
+          });
+          const text = near?.textContent.trim().slice(0,180);
+          if (text) {
+            heading.textContent = text+' · p. '+number;
+            window.ipc?.postMessage(JSON.stringify({type:'preview-link-heading',token,text}));
+          }
+        }
+      }
+    }
+    document.body.append(card);
+    linkPosition(active);
+  };
+  document.addEventListener('pointermove', event => {
+    if (linkHover?.card?.contains(event.target)) return;
+    const anchor = event.target.closest?.('a');
+    if (anchor && linkHover?.anchor===anchor) return;
+    hideLink();
+    if (!anchor || event.buttons || !documentRenderer()?.hookedElem?.contains(anchor)) return;
+    const active = {anchor,token:++linkSerial};
+    linkHover = active;
+    active.timer = setTimeout(()=>showLink(active),linkDelay);
+  },true);
+  document.addEventListener('pointerout',event=>{if (!event.relatedTarget) hideLink();},true);
+  document.addEventListener('pointerdown',event=>{
+    if (reveal?.arrival.origin) reveal.arrival.origin=null;
+    if (!linkHover?.card?.contains(event.target)) hideLink();
+  },true);
   window.tiptoptypSetNavigation = (trigger, delay) => {
     sourceTrigger = trigger;
     if (Number.isFinite(delay)) linkDelay = Math.max(0, delay);
@@ -1378,8 +1537,9 @@
   };
   window.addEventListener('tiptoptyp-preview-zoom', event => command(event.detail));
   window.addEventListener('focus',()=>{reportOutline();updateControls();});
-  window.addEventListener('blur',()=>{reportOutline();updateControls();});
+  window.addEventListener('blur',()=>{hideLink();reportOutline();updateControls();});
   window.addEventListener('keydown', event => {
+    hideLink();
     if (!document.hasFocus()) return;
     if (event.key === 'Escape') {
       event.preventDefault(); event.stopImmediatePropagation();

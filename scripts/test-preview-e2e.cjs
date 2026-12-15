@@ -12,7 +12,7 @@ if (process.argv.includes('--large')) {
   const { chromium } = require(process.env.TIPTOPTYP_PLAYWRIGHT || 'playwright');
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ttt-preview-e2e-'));
   const file = path.join(directory, 'main.typ');
-  const source = '= First\n#link(<second>)[Continue]\n#pagebreak()\n= Second <second>\nSecond page.\n#pagebreak()\n= Third\nLast page.';
+  const source = '= First\n#link(<second>)[Continue] #link("https://example.invalid/long-destination")[Website]\n#pagebreak()\n= Second <second>\nSecond page.\n#pagebreak()\n= Third\nLast page.';
   fs.writeFileSync(file, source);
   const adapter = fs.readFileSync(path.join(__dirname, '../src/preview_navigation.js'), 'utf8');
   const partial=process.argv.includes('--partial');
@@ -166,7 +166,7 @@ if (process.argv.includes('--large')) {
     assert.ok(revealTarget.legacy.length>0,'actual pinned location handler must create its legacy ripple');
     assert.ok(revealTarget.legacy.every(visibility=>visibility==='hidden'),'legacy cue must be hidden from creation');
     assert.equal(revealProbe.pointerEvents,'none');
-    assert.equal(revealProbe.animations,4,'two rings, halo and center marker must be real WebAnimations');
+    assert.equal(revealProbe.animations,3,'two rings and a halo without a cross');
     assert.equal(revealProbe.initialColor,'rgb(79, 140, 255)');
     assert.equal(revealProbe.accent,'rgb(166, 218, 149)');
     assert.equal(revealProbe.wash,'rgba(166, 218, 149, 0.2)');
@@ -207,6 +207,36 @@ if (process.argv.includes('--large')) {
     await page.evaluate(()=>window.tiptoptypPreviewAction({action:'page',value:0}));
     await page.waitForFunction(()=>window.messages.at(-1)?.page===0);
     await page.waitForTimeout(500);
+    const requested = [];
+    page.on('request',request=>{ if (request.url().includes('example.invalid')) requested.push(request.url()); });
+    await page.evaluate(()=>window.tiptoptypSetNavigation('Click',25));
+    const web=page.locator('svg a[target="_blank"]').first();
+    await web.hover();
+    const popup=page.locator('.tiptoptyp-link-preview');
+    await popup.waitFor({timeout:2000});
+    assert.equal(await popup.textContent(), 'https://example.invalid/long-destination');
+    assert.equal(await popup.locator('*').count(),0);
+    assert.deepEqual(requested,[]);
+    await page.mouse.move(1,1);
+    await popup.waitFor({state:'detached',timeout:2000});
+    await page.locator('svg a').first().hover();
+    await popup.waitFor({timeout:2000});
+    assert.match(await popup.textContent(), /Second|Page 2/);
+    assert.ok(await popup.locator('svg use').count()>0);
+    assert.equal(await page.evaluate(()=>!!document.querySelector('.tiptoptyp-reveal-center')),false);
+    await page.evaluate(()=>{
+      const hook=document.getElementById('typst-container').documents[0].impl.hookedElem;
+      const handler=hook.sourceMappingHandler;
+      hook.sourceMappingHandler=event=>{
+        window.cardSourcePage=event.target.getAttribute('data-page-number');
+        hook.sourceMappingHandler=handler;
+      };
+    });
+    await popup.locator('button').click({timeout:2000});
+    assert.equal(await page.evaluate(()=>window.cardSourcePage),'1');
+    await popup.waitFor({state:'detached',timeout:2000});
+    assert.equal(await page.evaluate(()=>document.getElementById('typst-container').documents[0].impl.hookedElem.parentElement.scrollTop),0);
+    await page.mouse.move(1,1);
     // Actual document clicks exercise the capture handler and the pinned
     // frontend together; directly invoking our location action cannot do that.
     await page.locator('svg a').first().click();

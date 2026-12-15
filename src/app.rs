@@ -1830,6 +1830,8 @@ pub struct EditorApp {
     webview_navigation: Option<Arc<Mutex<PreviewNavigationContext>>>,
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     webview_applied: Option<native_views::WebviewAppliedState>,
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    web_hover: pdfium_view::WebHover,
     web_link_sender: mpsc::Sender<String>,
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     web_action_sender: mpsc::Sender<String>,
@@ -2197,6 +2199,8 @@ impl EditorApp {
             webview_navigation: None,
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             webview_applied: None,
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            web_hover: Default::default(),
             web_link_sender,
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             web_action_sender: _web_action_sender,
@@ -7608,11 +7612,20 @@ impl EditorApp {
         let dark = self.preview.dark;
         while let Ok(action) = self.web_action_receiver.try_recv() {
             let focused_before = self.preview_controls.web.focused;
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            if action.contains("preview-link-")
+                && let Ok(value) = serde_json::from_str(&action)
+            {
+                self.web_link_hover(context, &value);
+                continue;
+            }
             self.handle_web_action(&action);
             if self.preview_controls.web.focused && !focused_before {
                 self.claim_native_preview_keyboard(context);
             }
         }
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        self.poll_web_link_hover();
         if self.preview_source_popped_out()
             && (self.preview_controls.return_to_editor || self.preview.dark != dark)
         {
@@ -7662,6 +7675,7 @@ impl EditorApp {
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             {
                 self.webview_style = None;
+                self.web_hover = Default::default();
             }
             return;
         }

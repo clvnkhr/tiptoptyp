@@ -149,6 +149,15 @@ fn load_shared_document(bytes: Arc<[u8]>) -> Result<PdfDocument<'static>, String
 pub(crate) fn thumbnail(
     bytes: &[u8],
     max_dimension: u32,
+    cancelled: impl FnMut() -> bool,
+) -> Result<crate::pdf::PreviewPage, String> {
+    thumbnail_at(bytes, 0, max_dimension, cancelled)
+}
+
+pub(crate) fn thumbnail_at(
+    bytes: &[u8],
+    index: usize,
+    max_dimension: u32,
     mut cancelled: impl FnMut() -> bool,
 ) -> Result<crate::pdf::PreviewPage, String> {
     let mut check = || {
@@ -174,7 +183,13 @@ pub(crate) fn thumbnail(
     if count == 0 || count > MAX_PAGES {
         return Err("PDF must have 1–10,000 pages".into());
     }
-    let page = document.pages().get(0).map_err(|e| e.to_string())?;
+    if index >= count {
+        return Err("Invalid PDF destination page".into());
+    }
+    let page = document
+        .pages()
+        .get(index as PdfPageIndex)
+        .map_err(|e| e.to_string())?;
     let size =
         crate::pdf::thumbnail_size([page.width().value, page.height().value], max_dimension)?;
     let config = PdfRenderConfig::new()
@@ -378,10 +393,48 @@ pub(crate) fn prepared_image(
     Arc::new(image)
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum LinkTarget {
-    Page(usize),
+    Page {
+        page: usize,
+        point: Option<egui::Pos2>,
+    },
     Url(String),
+    Local(String),
+}
+
+// Retain coordinates in display points for both the crop and SyncTeX.
+fn destination_point(
+    settings: PdfDestinationViewSettings,
+    [width, height]: [f32; 2],
+) -> Option<egui::Pos2> {
+    use PdfDestinationViewSettings::*;
+    let (x, y) = match settings {
+        SpecificCoordinatesAndZoom(x, Some(y), _) => (x.map(|x| x.value), y.value),
+        FitPageHorizontallyToWindow(Some(y)) | FitBoundsHorizontallyToWindow(Some(y)) => {
+            (None, y.value)
+        }
+        _ => return None,
+    };
+    let pos = egui::pos2(x.unwrap_or(width * 0.5), height - y);
+    pos.is_finite()
+        .then(|| egui::pos2(pos.x.clamp(0., width), pos.y.clamp(0., height)))
+}
+
+fn uri_target(uri: String) -> Option<LinkTarget> {
+    if uri.is_empty() || uri.len() > 16384 || uri.chars().any(char::is_control) {
+        return None;
+    }
+    if safe_url(&uri) {
+        return Some(LinkTarget::Url(uri));
+    }
+    let file = url::Url::parse("file:///").ok()?.join(&uri).ok()?;
+    (file.scheme() == "file"
+        && file.host_str().is_none()
+        && !uri.starts_with(['#', '?'])
+        && !uri.starts_with("//")
+        && !uri.contains('\\'))
+    .then_some(LinkTarget::Local(uri))
 }
 
 pub(crate) struct Page {
@@ -737,17 +790,26 @@ impl Worker {
                             .iter()
                             .filter_map(|link| {
                                 let rect = transform(link.rect().ok()?)?;
-                                let target = if let Some(destination) = link.destination() {
-                                    LinkTarget::Page(
-                                        usize::try_from(destination.page_index().ok()?).ok()?,
-                                    )
+                                let action = link.action();
+                                let destination = link.destination().or_else(|| {
+                                    action
+                                        .as_ref()?
+                                        .as_local_destination_action()?
+                                        .destination()
+                                        .ok()
+                                });
+                                let target = if let Some(destination) = destination {
+                                    let page =
+                                        usize::try_from(destination.page_index().ok()?).ok()?;
+                                    let size = *catalog.sizes.get(page)?;
+                                    let point = destination
+                                        .view_settings()
+                                        .ok()
+                                        .and_then(|settings| destination_point(settings, size));
+                                    LinkTarget::Page { page, point }
                                 } else {
-                                    let action = link.action()?;
-                                    let uri = action.as_uri_action()?.uri().ok()?;
-                                    if !safe_url(&uri) {
-                                        return None;
-                                    }
-                                    LinkTarget::Url(uri)
+                                    let uri = action.as_ref()?.as_uri_action()?.uri().ok()?;
+                                    uri_target(uri)?
                                 };
                                 Some((rect, target))
                             })
@@ -1105,6 +1167,33 @@ mod tests {
         let size = raster_size([420.0, 550.0], 20000).unwrap();
         assert!(size[0] * size[1] <= 16 * 1024 * 1024 + 10000);
     }
+    #[test]
+    fn hover_targets_never_turn_external_urls_into_files_or_launch_actions() {
+        assert!(matches!(
+            uri_target("https://example.invalid/a".into()),
+            Some(LinkTarget::Url(_))
+        ));
+        for file in [
+            "file:///project/notes.tex",
+            "notes.tex#L3",
+            "figures/one.png",
+        ] {
+            assert!(matches!(
+                uri_target(file.into()),
+                Some(LinkTarget::Local(_))
+            ));
+        }
+        for other in [
+            "javascript:alert(1)",
+            "//host/name",
+            "file://remote/file",
+            "data:text/html,x",
+            "#foo",
+        ] {
+            assert!(uri_target(other.into()).is_none());
+        }
+    }
+
     #[test]
     fn external_links_are_allowlisted() {
         assert!(safe_url("https://example.com"));

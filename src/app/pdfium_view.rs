@@ -6,6 +6,10 @@ use crate::pdfium::{
 };
 use std::collections::BTreeMap;
 
+#[path = "pdf_link_preview.rs"]
+mod links;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(super) use links::WebHover;
 #[path = "pdfium_state.rs"]
 mod state;
 use state::{Navigation, PositionIntent, Rendering, Scroll, Searching};
@@ -147,6 +151,8 @@ impl PdfReveal {
 
 pub(super) struct PdfiumView {
     trigger: SourcePreviewTrigger,
+    hover: links::Hover,
+    hit: Option<links::Hit>,
     worker: Option<Worker>,
     path: PathBuf,
     bytes: Option<Arc<[u8]>>,
@@ -196,6 +202,8 @@ impl Default for PdfiumView {
     fn default() -> Self {
         Self {
             trigger: SourcePreviewTrigger::Click,
+            hover: Default::default(),
+            hit: None,
             worker: None,
             path: PathBuf::new(),
             bytes: None,
@@ -342,6 +350,8 @@ impl PdfiumView {
     }
 
     fn release_raster(&mut self) {
+        self.hover = Default::default();
+        self.hit = None;
         if self.rendering.target().is_none() && self.residents.is_empty() {
             return;
         }
@@ -641,6 +651,7 @@ impl PdfiumView {
         animation: crate::settings::RevealAnimation,
     ) -> Option<String> {
         self.prepare_path(path, &bytes);
+        self.hit = None;
         #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
         {
             self.reveal_observation = None;
@@ -893,6 +904,12 @@ impl PdfiumView {
                             crate::desktop_test::observe("preview.source_ink", &ink);
                         }
                     }
+                    if let Some(pointer)=response.hover_pos()
+                        && response.hovered() && !response.dragged()
+                        && let Some((i,(bounds,_)))=resident.links.iter().enumerate().find(|(_, (bounds,_))|map(*bounds).contains(pointer)) {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                        self.hit=Some(links::Hit{revision:self.active_revision,page:index,link:i,rect:map(*bounds)});
+                    }
                     if let Some(pointer) = response.interact_pointer_pos() {
                         if can_reveal_source
                             && source_preview_jump_gesture(
@@ -931,7 +948,7 @@ impl PdfiumView {
                             for (bounds, target) in &resident.links {
                                 if map(*bounds).contains(pointer) {
                                     match target {
-                                        LinkTarget::Page(page) => {
+                                        LinkTarget::Page{page,..} => {
                                             self.reveal = None;
                                             self.navigation.clear_position();
                                             push_history(&mut self.back, self.anchor);
@@ -939,6 +956,8 @@ impl PdfiumView {
                                             self.navigation.go_to_page(*page);
                                         }
                                         LinkTarget::Url(url) => link = Some(url.clone()),
+                                        // Only the vetted in-workspace destination on the card is actionable.
+                                        LinkTarget::Local(_) => {},
                                     }
                                 }
                             }
@@ -1567,6 +1586,7 @@ impl EditorApp {
         let location = ui
             .ctx()
             .data_mut(|data| data.remove_temp::<(usize, f32, f32)>(id));
+        self.show_pdf_link_preview(ui, asset, viewport, can_reveal_source, historical.is_none());
         if can_reveal_source && let Some((page, x, y)) = location {
             self.request_synctex(crate::synctex::Query::Page { page, x, y }, false);
         }
