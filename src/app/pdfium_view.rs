@@ -146,6 +146,7 @@ impl PdfReveal {
 }
 
 pub(super) struct PdfiumView {
+    trigger: SourcePreviewTrigger,
     worker: Option<Worker>,
     path: PathBuf,
     bytes: Option<Arc<[u8]>>,
@@ -194,6 +195,7 @@ pub(super) struct PdfiumView {
 impl Default for PdfiumView {
     fn default() -> Self {
         Self {
+            trigger: SourcePreviewTrigger::Click,
             worker: None,
             path: PathBuf::new(),
             bytes: None,
@@ -893,8 +895,11 @@ impl PdfiumView {
                     }
                     if let Some(pointer) = response.interact_pointer_pos() {
                         if can_reveal_source
-                            && response.clicked()
-                            && ui.input(|i| i.modifiers.command)
+                            && source_preview_jump_gesture(
+                                self.trigger, response.clicked(), response.double_clicked(),
+                                ui.input(|i| i.modifiers.command),
+                                resident.links.iter().any(|(bounds,_)| map(*bounds).contains(pointer)),
+                            )
                         {
                             let point = (pointer - rect.min) / self.zoom;
                             let id = viewport_scoped_id(ui.ctx(), "pdf-synctex");
@@ -1507,6 +1512,7 @@ impl EditorApp {
         } else {
             &mut self.pdfium_preview
         };
+        view.trigger = self.settings.preview_source_trigger;
         if std::mem::take(&mut view.controls_open) {
             self.preview_controls.select(target);
             self.preview_controls.open = true;

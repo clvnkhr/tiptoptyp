@@ -1736,6 +1736,23 @@ impl SettingsPanel<'_> {
                     SettingsTarget::PreviewJump,
                     &mut settings_scroll_target,
                 );
+                settings_control_row(ui, "Preview → source gesture", |ui| {
+                    egui::ComboBox::from_id_salt("preview-source-trigger")
+                        .width(
+                            ui.available_width()
+                                .min(METRICS.settings.source_preview_trigger_width),
+                        )
+                        .selected_text(edited.preview_source_trigger.label())
+                        .show_ui(ui, |ui| {
+                            for trigger in SourcePreviewTrigger::ALL {
+                                ui.selectable_value(
+                                    &mut edited.preview_source_trigger,
+                                    trigger,
+                                    trigger.label(),
+                                );
+                            }
+                        });
+                });
                 settings_control_row(ui, SettingsTarget::PreviewJump.label(), |ui| {
                     egui::ComboBox::from_id_salt("source-preview-trigger")
                         .width(

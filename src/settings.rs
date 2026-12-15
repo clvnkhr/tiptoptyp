@@ -150,6 +150,7 @@ pub(crate) enum PreviewPreference {
 /// require a modifier key.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum SourcePreviewTrigger {
+    Click,
     #[default]
     DoubleClick,
     ModifierClick,
@@ -157,10 +158,20 @@ pub(crate) enum SourcePreviewTrigger {
 }
 
 impl SourcePreviewTrigger {
-    pub(crate) const ALL: [Self; 3] = [Self::DoubleClick, Self::ModifierClick, Self::Disabled];
+    pub(crate) const ALL: [Self; 4] = [
+        Self::Click,
+        Self::DoubleClick,
+        Self::ModifierClick,
+        Self::Disabled,
+    ];
+
+    pub(crate) fn click() -> Self {
+        Self::Click
+    }
 
     pub(crate) fn label(self) -> &'static str {
         match self {
+            Self::Click => "Click",
             Self::DoubleClick => "Double-click",
             #[cfg(target_os = "macos")]
             Self::ModifierClick => "Command-click",
@@ -857,6 +868,8 @@ pub(crate) struct AppSettings {
     #[serde(default)]
     pub(crate) explorer_order: ExplorerOrder,
     pub(crate) source_preview_trigger: SourcePreviewTrigger,
+    #[serde(default = "SourcePreviewTrigger::click")]
+    pub(crate) preview_source_trigger: SourcePreviewTrigger,
     #[serde(default = "default_true")]
     pub(crate) preview_follow_edits: bool,
     #[serde(default)]
@@ -999,6 +1012,7 @@ impl Default for AppSettings {
             rainbow_brackets: crate::rainbow::RainbowBrackets::default(),
             explorer_order: ExplorerOrder::default(),
             source_preview_trigger: SourcePreviewTrigger::DoubleClick,
+            preview_source_trigger: SourcePreviewTrigger::Click,
             preview_follow_edits: true,
             tex_preview_follow_edits: false,
             auto_save: true,
@@ -1177,6 +1191,7 @@ impl AppSettings {
             rainbow_brackets,
             explorer_order,
             source_preview_trigger,
+            preview_source_trigger,
             preview_follow_edits,
             tex_preview_follow_edits,
             auto_save,
@@ -2192,6 +2207,7 @@ mod tests {
                 order
             },
             source_preview_trigger: SourcePreviewTrigger::ModifierClick,
+            preview_source_trigger: SourcePreviewTrigger::Disabled,
             preview_follow_edits: false,
             tex_preview_follow_edits: true,
             auto_save: false,

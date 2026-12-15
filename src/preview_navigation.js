@@ -128,7 +128,7 @@
       element.style.setProperty('--tiptoptyp-reveal-duration', `${revealOptions.duration_ms}ms`);
       element.style.setProperty('--tiptoptyp-reveal-second-duration', `${revealOptions.duration_ms * 74 / 90}ms`);
       element.style.setProperty('--tiptoptyp-reveal-second-delay', `${revealOptions.duration_ms * 16 / 90}ms`);
-      for (const name of ['halo', 'ring', 'ring second', 'center']) {
+      for (const name of ['halo', 'ring', 'ring second']) {
         const part = document.createElement('span');
         part.className = `tiptoptyp-reveal-${name.replace(' ', ' tiptoptyp-reveal-')}`;
         element.append(part);
@@ -1308,12 +1308,6 @@
       .tiptoptyp-reveal-ring { width: 18px; height: 18px; left: 0; top: 0; transform: translate(-50%, -50%); border: 3px solid currentColor; border-radius: 50%;
         box-shadow: 0 0 0 1px #171717, inset 0 0 0 1px #fff; animation: tiptoptyp-reveal-ring var(--tiptoptyp-reveal-duration,900ms) ease-out both; }
       .tiptoptyp-reveal-second { animation-duration: var(--tiptoptyp-reveal-second-duration,740ms); animation-delay: var(--tiptoptyp-reveal-second-delay,160ms); }
-      .tiptoptyp-reveal-center { width: 20px; height: 20px; left: -10px; top: -10px;
-        animation: tiptoptyp-reveal-center var(--tiptoptyp-reveal-duration,900ms) ease-out both; }
-      .tiptoptyp-reveal-center::before, .tiptoptyp-reveal-center::after { content: ''; position: absolute; background: currentColor;
-        box-shadow: 0 0 0 1px #171717, 0 0 0 2px #fff; border-radius: 1px; }
-      .tiptoptyp-reveal-center::before { width: 20px; height: 2px; left: 0; top: 9px; }
-      .tiptoptyp-reveal-center::after { width: 2px; height: 20px; left: 9px; top: 0; }
       .tiptoptyp-reveal-beacon[data-style="Pulse"] .tiptoptyp-reveal-ring,
       .tiptoptyp-reveal-beacon[data-style="Spotlight"] .tiptoptyp-reveal-ring { display: none; }
       .tiptoptyp-reveal-beacon[data-style="Pulse"] .tiptoptyp-reveal-halo {
@@ -1344,7 +1338,21 @@
       updateControls();
     }).observe(container,{ childList:true, subtree:true });
   };
+  let sourceTrigger = 'Click', linkDelay = 450;
+  window.tiptoptypSetNavigation = (trigger, delay) => {
+    sourceTrigger = trigger;
+    if (Number.isFinite(delay)) linkDelay = Math.max(0, delay);
+  };
   document.addEventListener('click', event => {
+    // Leave native links and controls alone. The frontend maps admitted clicks itself.
+    const svg = documentRenderer()?.hookedElem?.firstElementChild;
+    if (sourceTrigger !== 'Click' && svg?.contains?.(event.target) &&
+        !event.target.closest?.('a, .pseudo-link') &&
+        !(sourceTrigger === 'ModifierClick' && (event.metaKey || event.ctrlKey)) &&
+        !(sourceTrigger === 'DoubleClick' && event.detail === 2)) {
+      event.stopImmediatePropagation();
+      return;
+    }
     const anchor = event.target.closest?.('a');
     if (!anchor) return;
     const href = anchor.getAttribute('href') ?? anchor.getAttribute('xlink:href') ?? '';

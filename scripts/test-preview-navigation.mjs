@@ -1642,7 +1642,8 @@ for (const partial of [false,true]) {
     assert.deepEqual({...f.revealState(),debug:undefined},{active:true,pending:false,page:0,phase:'displaying',center:[123,117],viewport:[0,0,646,374],elapsed_ms:0,options:defaultRevealOptions,debug:undefined});
     assert.equal(f.beacon().style.left,'123px');
     assert.equal(f.beacon().style.top,'117px');
-    assert.equal(f.beacon().children.length,4);
+    assert.equal(f.beacon().children.length,3);
+    assert.ok(!f.beacon().children.some(child=>child.className==='tiptoptyp-reveal-center'));
     assert.equal(f.calls.length,1);
     assert.equal(f.calls[0].owner,f.doc.windowElem);
     assert.deepEqual(f.calls[0].args.slice(1),[1,100,80]);

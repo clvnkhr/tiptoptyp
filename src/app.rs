@@ -561,6 +561,7 @@ fn source_preview_jump_gesture(
         return false;
     }
     match trigger {
+        SourcePreviewTrigger::Click => clicked,
         SourcePreviewTrigger::DoubleClick => double_clicked,
         SourcePreviewTrigger::ModifierClick => clicked && command,
         SourcePreviewTrigger::Disabled => false,
@@ -1530,7 +1531,9 @@ impl SettingsTarget {
             Self::UiFontWeight => "editor interface bold variable",
             Self::CodeFont => "editor source monospace family choose",
             Self::CodeFontWeight => "editor source monospace bold variable",
-            Self::PreviewJump => "editor source sync tex synctex click double modifier",
+            Self::PreviewJump => {
+                "editor source sync tex synctex click double modifier seek inverse PDF preview → source gesture typst"
+            }
             Self::HoverDelay => "editor tooltip wait milliseconds timing",
             Self::TypstCompiler => "tools binary custom bundled path",
             Self::MarkdownPreamble => {

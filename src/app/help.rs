@@ -83,7 +83,7 @@ pub(super) fn show(
             ui.label("In PDFium, the compiler button saves the PDF beside the source. Export PDF lets you choose another destination. Automatic preview updates keep the saved PDF unchanged.");
             shortcut_table(ui, "help-preview-shortcuts", &bindings, &[A::PreviewPreviousPage, A::PreviewNextPage, A::PreviewFitWidth, A::PreviewZoomIn, A::PreviewZoomOut, A::PreviewZoomReset, A::SyncPreview, A::ComfyPreview]);
             ui.monospace("t   Switch Tinymist preview appearance (preview focused)\nEscape   Return focus to source");
-            ui.label("Tinymist also accepts Cmd/Ctrl with + / − / 0 for zoom while focused. Both Tinymist and PDFium have floating preview controls for Find, Outline and Back/Forward after internal links. Source → preview gesture in Settings → Preview chooses the same click gesture for Typst navigation and TeX SyncTeX navigation.");
+            ui.label("Tinymist also accepts Cmd/Ctrl with + / − / 0 for zoom while focused. Both Tinymist and PDFium have floating preview controls for Find, Outline and Back/Forward after internal links. Click the preview to jump to source. Settings → Preview lets you choose each direction’s gesture for both Typst and TeX.");
             ui.label("Typst defaults to Tinymist partial (experimental), keeping nearby pages ready and filling distant pages as you navigate. Select Tinymist (Typst only) for the complete renderer. This choice changes only the live viewer, not saved PDFs.");
             ui.label("On macOS, Smooth Tinymist zoom keeps a higher-resolution viewport image over the preview while it redraws. Toggle it in Settings → Preview; it works with both Tinymist viewers.");
         });

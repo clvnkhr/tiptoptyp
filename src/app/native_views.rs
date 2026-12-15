@@ -24,6 +24,8 @@ pub(super) struct WebviewStyle {
     focus: Stroke,
     zoom_snapshot: bool,
     reveal_animation: crate::settings::RevealAnimation,
+    source_trigger: SourcePreviewTrigger,
+    hover_delay_ms: u64,
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -40,13 +42,15 @@ impl WebviewStyle {
             )
         };
         format!(
-            "window.tiptoptypSetPalette?.({}, {}, {}, {}, {}); window.tiptoptypZoomSnapshot?.configure({}); window.tiptoptypSetRevealOptions?.({});",
+            "window.tiptoptypSetPalette?.({}, {}, {}, {}, {}); window.tiptoptypZoomSnapshot?.configure({}); window.tiptoptypSetNavigation?.({}, {}); window.tiptoptypSetRevealOptions?.({});",
             serde_json::json!([self.palette.0.r(), self.palette.0.g(), self.palette.0.b()]),
             serde_json::json!([self.palette.1.r(), self.palette.1.g(), self.palette.1.b()]),
             serde_json::json!(css(self.hover)),
             serde_json::json!(css(self.focus)),
             serde_json::json!([self.accent.r(), self.accent.g(), self.accent.b()]),
             self.zoom_snapshot,
+            serde_json::json!(self.source_trigger),
+            self.hover_delay_ms,
             serde_json::json!(self.reveal_animation),
         )
     }
@@ -64,6 +68,8 @@ impl EditorApp {
             focus: visuals.selection.stroke,
             zoom_snapshot: self.settings.preview_zoom_snapshot && cfg!(target_os = "macos"),
             reveal_animation: self.settings.preview_reveal_animation.normalized(),
+            source_trigger: self.settings.preview_source_trigger,
+            hover_delay_ms: self.settings.hover_delay_ms,
         }
     }
 }

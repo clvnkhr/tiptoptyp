@@ -12859,3 +12859,23 @@ fn invalid_queued_settings_fail_before_mutating_live_or_pending_preferences() {
 fn invalid_shared_settings_fail_before_mutating_live_or_pending_preferences() {
     assert_invalid_settings_publication_is_atomic(true);
 }
+
+#[test]
+fn preview_to_source_defaults_to_click_but_never_steals_a_link() {
+    let trigger = AppSettings::default().preview_source_trigger;
+    assert!(source_preview_jump_gesture(
+        trigger, true, false, false, false
+    ));
+    for trigger in SourcePreviewTrigger::ALL {
+        assert!(!source_preview_jump_gesture(
+            trigger, true, true, true, true
+        ));
+    }
+    assert!(!source_preview_jump_gesture(
+        SourcePreviewTrigger::Disabled,
+        true,
+        true,
+        true,
+        false
+    ));
+}
