@@ -1527,7 +1527,7 @@ impl SettingsTarget {
             }
             Self::StatusInput => "log user action keyboard mouse command notifications",
             Self::FloatingStatusHistory => {
-                "status bar messages notifications overlay fade fading chat log"
+                "status bar messages notifications overlay fade fading chat log floating lines rows maximum opacity transparency hold seconds duration rise movement"
             }
             Self::FixedTabWidth => "editor tabs documents fixed width size equal drag reorder",
             Self::UiFont => "editor interface family system choose",
@@ -11604,9 +11604,14 @@ impl EditorApp {
                     above_status_bar,
                     &mut self.status_log,
                     now,
+                    self.settings.floating_status,
                 )
             } else {
-                self.status_overlay.release_hold(&mut self.status_log, now);
+                self.status_overlay.release_hold(
+                    &mut self.status_log,
+                    now,
+                    self.settings.floating_status,
+                );
                 (0, None)
             };
         #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]

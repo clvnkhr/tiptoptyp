@@ -38,6 +38,7 @@ pub(crate) fn parse(text: &str) -> Result<AppSettings, String> {
 /// This must reject invalid values rather than silently applying new defaults.
 pub(crate) fn validate(settings: &AppSettings) -> Result<(), String> {
     settings.window_background.validate()?;
+    settings.floating_status.validate()?;
     crate::citation_import::bibtex::KeyPattern::parse(&settings.citation_key_pattern)
         .map_err(|error| format!("citation_key_pattern: {error}"))?;
     crate::app::vim::validate_bindings(&settings.vim_key_bindings)
@@ -280,6 +281,32 @@ impl Draft {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn floating_status_and_tex_alignment_ranges_are_checked_and_defaults_are_stable() {
+        let mut json = serde_json::to_value(AppSettings::default()).unwrap();
+        json.as_object_mut().unwrap().remove("floating_status");
+        let restored = parse(&json.to_string()).unwrap();
+        assert_eq!(restored.floating_status.max_opacity_percent, 80);
+        assert_eq!(restored.tex.align_first_column_limit, 10);
+        for (key, value) in [
+            ("max_lines", 0),
+            ("max_opacity_percent", 101),
+            ("fade_seconds", 0),
+            ("rise_px", 33),
+            ("hold_seconds", 61),
+        ] {
+            let mut invalid = json.clone();
+            invalid["floating_status"][key] = value.into();
+            assert!(parse(&invalid.to_string()).unwrap_err().contains(key));
+        }
+        json["tex"]["align_first_column_limit"] = 1001.into();
+        assert!(
+            parse(&json.to_string())
+                .unwrap_err()
+                .contains("align_first_column_limit")
+        );
+    }
+
     #[test]
     fn comment_controls_roundtrip_default_custom_and_partial_settings() {
         let defaults = AppSettings::default();

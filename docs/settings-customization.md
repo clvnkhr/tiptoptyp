@@ -20,9 +20,11 @@ one Layout menu. Turn it off to restore their separate title-bar buttons.
 The same choice is available as `compact_layout_controls` in JSON.
 
 Appearance → **Floating status history** stacks older action messages and
-errors above the status bar, aligned to its message area. Hover to reset a
-message’s position and fade timer. Click **×** to dismiss it from the overlay.
-The entry stays in **Status history**, with the full text on the right when
+errors above the status bar. Choose the number of lines, maximum opacity,
+hold time, fade time and vertical rise. The defaults are four lines at
+80% opacity, three seconds each for hold and fade, and eight pixels of rise.
+Hover to reset the position and timer. Click **×** to dismiss all floating
+messages. Entries stay in **Status history**, with the full text on the right when
 space allows. **Show shortcuts and clicks in status history** records the
 initiating action when available. This is on by default.
 

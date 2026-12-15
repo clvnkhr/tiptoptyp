@@ -766,6 +766,11 @@ Quit menu.
 
 ### Status history selection
 
+The floating overlay has a bounded line count and independent hold and fade
+times. Hover restarts the timer at the configured opacity cap. Dismiss clears
+all floating timestamps, including overflow, while preserving the current
+notice and the history log. No frames are scheduled after expiry.
+
 Opening status history captures the bounded log for that popup. The popup
 owns selection, initial row focus, and scrolling, so a background notice
 cannot change which message the user is reading or copying. Copy uses the

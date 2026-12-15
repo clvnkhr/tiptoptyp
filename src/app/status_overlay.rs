@@ -4,15 +4,10 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Color32, LayerId, Order, Painter, Pos2, Rect, epaint::TextShape};
 
 use super::{Notice, StatusLogEntry, notice_color, viewport_scoped_id};
-use crate::theme;
+use crate::{settings::FloatingStatus, theme};
 
-const MAX_ROWS: usize = 4;
 const MAX_MESSAGE_CHARS: usize = 512;
-const FULL_OPACITY: Duration = Duration::from_secs(3);
-const FADE_DURATION: Duration = Duration::from_secs(3);
-const LIFETIME: Duration = Duration::from_secs(6);
 const FADE_FRAME: Duration = Duration::from_millis(32);
-const RISE: f32 = 8.0;
 const OUTLINE_RADIUS: f32 = 2.0;
 
 /// The exact available width, font, and displayed notice of the status message.
@@ -49,7 +44,9 @@ impl Overlay {
         bounds: Rect,
         entries: &mut VecDeque<StatusLogEntry>,
         now: Instant,
+        options: FloatingStatus,
     ) -> (usize, Option<Rect>) {
+        let rise = f32::from(options.rise_px);
         let at = self.held_since.unwrap_or(now);
         let shown = lane.shown.as_ref().and_then(|notice| {
             entries
@@ -61,13 +58,17 @@ impl Overlay {
             .enumerate()
             .filter(|(index, _)| Some(*index) != shown)
             .filter_map(|(index, entry)| {
-                Some((index, entry, Age::visible_at(entry.overlay_since?, at)?))
+                Some((
+                    index,
+                    entry,
+                    Age::visible_at(entry.overlay_since?, at, options)?,
+                ))
             })
-            .take(MAX_ROWS)
+            .take(usize::from(options.max_lines))
             .collect::<Vec<_>>();
         let clip = Rect::from_x_y_ranges(lane.rect.x_range(), bounds.y_range()).intersect(bounds);
         if recent.is_empty() || !clip.is_positive() || clip.height() < lane.font.size {
-            self.release_hold(entries, now);
+            self.release_hold(entries, now, options);
             return (0, None);
         }
 
@@ -110,7 +111,7 @@ impl Overlay {
             let galley = painter.layout_job(job);
             let pos = egui::pos2(
                 lane.rect.left(),
-                next_bottom - galley.size().y - RISE * age.fade_fraction(),
+                next_bottom - galley.size().y - rise * age.fade_fraction(),
             );
             let row_rect = Rect::from_min_size(pos, egui::vec2(lane.rect.width(), galley.size().y));
             if row_rect.top() < clip.top() {
@@ -120,9 +121,9 @@ impl Overlay {
             hover_area = hover_area.union(Rect::from_min_max(
                 pos - egui::vec2(
                     close_width,
-                    if self.held_since.is_some() { RISE } else { 0.0 },
+                    if self.held_since.is_some() { rise } else { 0.0 },
                 ),
-                pos + galley.size() + egui::vec2(0.0, RISE),
+                pos + galley.size() + egui::vec2(0.0, rise),
             ));
             next_bottom -= galley.size().y + theme::SPACE.small;
             placed.push((index, galley, pos, color, age));
@@ -146,21 +147,22 @@ impl Overlay {
                     let mut row = Rect::from_min_size(*pos, galley.size());
                     if self.dismiss_row == Some(*index) {
                         row.min.x -= close_width;
-                        row.max.y += RISE * age.fade_fraction();
+                        row.max.y += rise * age.fade_fraction();
                     }
                     row = row.expand2(egui::vec2(0., theme::SPACE.small * 0.5));
                     row.contains(point).then_some(*index)
                 })
             });
         } else {
-            self.release_hold(entries, now);
+            self.release_hold(entries, now, options);
         }
 
         let painted = placed.len();
+        let mut dismiss_all = false;
         for (index, galley, mut pos, color, age) in placed {
             if hovered {
                 entries[index].overlay_since = Some(now);
-                pos.y += RISE * age.fade_fraction();
+                pos.y += rise * age.fade_fraction();
             }
             if self.dismiss_row == Some(index) {
                 let side = close_width.min(galley.size().y + theme::SPACE.small);
@@ -175,41 +177,48 @@ impl Overlay {
                         .show(context, |ui| {
                             ui.spacing_mut().interact_size = egui::vec2(side, side);
                             ui.add_sized([side, side], egui::Button::new("×").frame(false))
-                                .on_hover_text("Dismiss status")
+                                .on_hover_text("Dismiss all floating messages")
                         });
-                if button.inner.clicked() {
-                    // Keep this paint contiguous. The requested next pass
-                    // recomputes placement with the dismissed row removed.
-                    entries[index].overlay_since = None;
-                    self.dismiss_row = None;
-                    context.request_repaint();
-                }
+                dismiss_all |= button.inner.clicked();
             }
             newest_rect.get_or_insert(
                 Rect::from_min_size(pos, egui::vec2(lane.rect.width(), galley.size().y))
                     .intersect(clip),
             );
-            let opacity = if hovered {
-                1.0
-            } else {
-                1.0 - age.fade_fraction()
-            };
+            let opacity = age.opacity(hovered);
             outline_text(&painter, pos, galley, color, opacity);
             if !hovered {
                 context.request_repaint_after(age.next_frame());
             }
         }
+        if dismiss_all {
+            // Retire hidden overflow too, or it would fill the newly freed
+            // rows. The current status and full log remain accessible.
+            for (index, entry) in entries.iter_mut().enumerate() {
+                if Some(index) != shown {
+                    entry.overlay_since = None;
+                }
+            }
+            *self = Self::default();
+            context.request_repaint();
+            return (0, None);
+        }
         (painted, newest_rect)
     }
 
-    pub(super) fn release_hold(&mut self, entries: &mut VecDeque<StatusLogEntry>, now: Instant) {
+    pub(super) fn release_hold(
+        &mut self,
+        entries: &mut VecDeque<StatusLogEntry>,
+        now: Instant,
+        options: FloatingStatus,
+    ) {
         self.dismiss_row = None;
         if let Some(paused_at) = self.held_since.take() {
             for since in entries
                 .iter_mut()
                 .filter_map(|entry| entry.overlay_since.as_mut())
             {
-                if Age::visible_at(*since, paused_at).is_some() {
+                if Age::visible_at(*since, paused_at, options).is_some() {
                     // Messages arriving during hover enter at full opacity.
                     *since = now;
                 }
@@ -219,23 +228,43 @@ impl Overlay {
 }
 
 #[derive(Clone, Copy)]
-struct Age(Duration);
+struct Age {
+    elapsed: Duration,
+    hold: Duration,
+    fade: Duration,
+    maximum: f32,
+}
 
 impl Age {
-    fn visible_at(since: Instant, at: Instant) -> Option<Self> {
+    fn visible_at(since: Instant, at: Instant, options: FloatingStatus) -> Option<Self> {
         let elapsed = at.saturating_duration_since(since);
-        (elapsed < LIFETIME).then_some(Self(elapsed))
+        let hold = Duration::from_secs(options.hold_seconds.into());
+        let fade = Duration::from_secs(options.fade_seconds.into());
+        (elapsed < hold + fade).then_some(Self {
+            elapsed,
+            hold,
+            fade,
+            maximum: f32::from(options.max_opacity_percent) / 100.0,
+        })
     }
 
     fn fade_fraction(self) -> f32 {
-        self.0.saturating_sub(FULL_OPACITY).as_secs_f32() / FADE_DURATION.as_secs_f32()
+        self.elapsed.saturating_sub(self.hold).as_secs_f32() / self.fade.as_secs_f32()
+    }
+
+    fn opacity(self, hovered: bool) -> f32 {
+        if hovered {
+            self.maximum
+        } else {
+            self.maximum * (1.0 - self.fade_fraction())
+        }
     }
 
     fn next_frame(self) -> Duration {
-        if self.0 < FULL_OPACITY {
-            FULL_OPACITY - self.0
+        if self.elapsed < self.hold {
+            self.hold - self.elapsed
         } else {
-            (LIFETIME - self.0).min(FADE_FRAME)
+            (self.hold + self.fade - self.elapsed).min(FADE_FRAME)
         }
     }
 }
@@ -292,13 +321,24 @@ mod tests {
     #[test]
     fn status_fade_sleeps_until_needed_then_ends_at_the_deadline() {
         let since = Instant::now();
-        let first = Age::visible_at(since, since).unwrap();
-        assert_eq!(first.next_frame(), FULL_OPACITY);
-        assert_eq!(first.fade_fraction(), 0.0);
-        let fading = Age::visible_at(since, since + FULL_OPACITY + FADE_DURATION / 2).unwrap();
+        let options = FloatingStatus::default();
+        let first = Age::visible_at(since, since, options).unwrap();
+        assert_eq!(first.next_frame(), Duration::from_secs(3));
+        assert_eq!(first.opacity(false), 0.8);
+        let fading = Age::visible_at(since, since + Duration::from_millis(4500), options).unwrap();
         assert_eq!(fading.next_frame(), FADE_FRAME);
-        assert_eq!(fading.fade_fraction(), 0.5);
-        assert!(Age::visible_at(since, since + LIFETIME).is_none());
+        assert_eq!(fading.opacity(false), 0.4);
+        assert_eq!(fading.opacity(true), 0.8);
+        assert!(Age::visible_at(since, since + Duration::from_secs(6), options).is_none());
+        let custom = FloatingStatus {
+            hold_seconds: 0,
+            fade_seconds: 2,
+            max_opacity_percent: 50,
+            ..options
+        };
+        let mid = Age::visible_at(since, since + Duration::from_secs(1), custom).unwrap();
+        assert_eq!(mid.opacity(false), 0.25);
+        assert!(Age::visible_at(since, since + Duration::from_secs(2), custom).is_none());
     }
 
     #[test]
@@ -327,8 +367,19 @@ mod tests {
                             kind: super::super::NoticeKind::Info,
                         }),
                     };
-                    let (count, newest) = overlay.show(ui.ctx(), &lane, bounds, entries, now);
-                    assert!((1..=2).contains(&count));
+                    let (count, newest) = overlay.show(
+                        ui.ctx(),
+                        &lane,
+                        bounds,
+                        entries,
+                        now,
+                        FloatingStatus::default(),
+                    );
+                    if entries[1].overlay_since.is_none() {
+                        assert_eq!((count, newest), (0, None));
+                        return;
+                    }
+                    assert_eq!(count, 2);
                     let newest = newest.expect("the first floating row is visible");
                     assert_eq!(newest.x_range(), lane.rect.x_range());
                     assert_eq!(newest.bottom(), bounds.bottom() - theme::SPACE.small);
@@ -393,7 +444,7 @@ mod tests {
                 .iter()
                 .filter(|entry| entry.overlay_since.is_none())
                 .count(),
-            1
+            2
         );
         assert!(
             harness.state().1[0].overlay_since.is_some(),
@@ -415,7 +466,14 @@ mod tests {
                         let line = ui.fonts_mut(|fonts| fonts.row_height(&lane.font));
                         bounds.min.y = bounds.bottom() - (line + theme::SPACE.small) * 1.5;
                     }
-                    let (count, _) = overlay.show(ui.ctx(), &lane, bounds, entries, now);
+                    let (count, _) = overlay.show(
+                        ui.ctx(),
+                        &lane,
+                        bounds,
+                        entries,
+                        now,
+                        FloatingStatus::default(),
+                    );
                     assert_eq!(count, if *limited { 1 } else { 2 });
                 },
                 (
@@ -432,7 +490,7 @@ mod tests {
     #[test]
     fn releasing_hover_resets_live_rows_without_reviving_expired_rows() {
         let since = Instant::now();
-        let paused_at = since + LIFETIME;
+        let paused_at = since + Duration::from_secs(6);
         let now = paused_at + Duration::from_secs(30);
         let mut entries = VecDeque::from([
             entry(now - Duration::from_secs(1)),
@@ -443,11 +501,15 @@ mod tests {
             held_since: Some(paused_at),
             ..Default::default()
         };
-        overlay.release_hold(&mut entries, now);
+        overlay.release_hold(&mut entries, now, Default::default());
         assert_eq!(entries[0].overlay_since, Some(now));
         assert_eq!(entries[1].overlay_since, Some(now));
         assert_eq!(entries[2].overlay_since, Some(since));
-        overlay.release_hold(&mut entries, now + LIFETIME);
+        overlay.release_hold(
+            &mut entries,
+            now + Duration::from_secs(6),
+            Default::default(),
+        );
         assert_eq!(entries[0].overlay_since, Some(now));
     }
 }

@@ -679,6 +679,49 @@ impl Default for TexInlineHintSettings {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct FloatingStatus {
+    pub(crate) max_lines: u8,
+    pub(crate) max_opacity_percent: u8,
+    pub(crate) hold_seconds: u8,
+    pub(crate) fade_seconds: u8,
+    pub(crate) rise_px: u8,
+}
+
+impl Default for FloatingStatus {
+    fn default() -> Self {
+        Self {
+            max_lines: 4,
+            max_opacity_percent: 80,
+            hold_seconds: 3,
+            fade_seconds: 3,
+            rise_px: 8,
+        }
+    }
+}
+
+impl FloatingStatus {
+    pub(crate) fn validate(self) -> Result<(), String> {
+        for (key, value, range) in [
+            ("max_lines", self.max_lines, 1..=12),
+            ("max_opacity_percent", self.max_opacity_percent, 1..=100),
+            ("hold_seconds", self.hold_seconds, 0..=60),
+            ("fade_seconds", self.fade_seconds, 1..=30),
+            ("rise_px", self.rise_px, 0..=32),
+        ] {
+            if !range.contains(&value) {
+                return Err(format!(
+                    "floating_status.{key} must be between {} and {}",
+                    range.start(),
+                    range.end()
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Persisted user choices for the current settings schema.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum ToolbarStyle {
@@ -931,6 +974,8 @@ pub(crate) struct AppSettings {
     pub(crate) compact_layout_controls: bool,
     #[serde(default = "default_true")]
     pub(crate) floating_status_history: bool,
+    #[serde(default)]
+    pub(crate) floating_status: FloatingStatus,
     #[serde(default = "default_true")]
     pub(crate) status_input: bool,
     /// Give every document tab the same width instead of sizing it to its name.
@@ -1057,6 +1102,7 @@ impl Default for AppSettings {
             toolbar_style: ToolbarStyle::default(),
             compact_layout_controls: true,
             floating_status_history: true,
+            floating_status: Default::default(),
             status_input: true,
             fixed_tab_width: false,
             shortcut_overrides: ShortcutOverrides::default(),
@@ -1237,6 +1283,7 @@ impl AppSettings {
             toolbar_style,
             compact_layout_controls,
             floating_status_history,
+            floating_status,
             status_input,
             fixed_tab_width,
             shortcut_overrides,
@@ -2260,6 +2307,11 @@ mod tests {
             toolbar_style: ToolbarStyle::Icons,
             compact_layout_controls: false,
             floating_status_history: false,
+            floating_status: FloatingStatus {
+                max_lines: 8,
+                max_opacity_percent: 52,
+                ..Default::default()
+            },
             status_input: false,
             fixed_tab_width: true,
             shortcut_overrides: ShortcutOverrides::default(),

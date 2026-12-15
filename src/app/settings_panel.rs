@@ -1005,6 +1005,32 @@ impl SettingsPanel<'_> {
                 );
                 #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
                 crate::desktop_test::observe("settings.floating_status_history", &_floating_status);
+                if edited.floating_status_history {
+                    ui.indent("floating-status-options", |ui| {
+                        let options = &mut edited.floating_status;
+                        let field =
+                            |ui: &mut egui::Ui, label: &str, value: &mut u8, range, unit: &str| {
+                                let label = ui.label(label);
+                                ui.add(egui::DragValue::new(value).range(range).suffix(unit))
+                                    .labelled_by(label.id);
+                            };
+                        ui.horizontal_wrapped(|ui| {
+                            field(ui, "Lines", &mut options.max_lines, 1..=12, "");
+                            field(
+                                ui,
+                                "Max opacity",
+                                &mut options.max_opacity_percent,
+                                1..=100,
+                                "%",
+                            );
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            field(ui, "Hold", &mut options.hold_seconds, 0..=60, " s");
+                            field(ui, "Fade", &mut options.fade_seconds, 1..=30, " s");
+                            field(ui, "Rise", &mut options.rise_px, 0..=32, " px");
+                        });
+                    });
+                }
                 settings_target_anchor(
                     ui,
                     SettingsTarget::StatusInput,
