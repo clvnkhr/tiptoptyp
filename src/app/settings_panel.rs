@@ -2350,13 +2350,20 @@ fn editor_effect_controls(ui: &mut egui::Ui, effects: &mut EditorEffectSettings)
             );
         }
         let _ = (unified, afterburner);
+    });
+    ui.horizontal_wrapped(|ui| {
+        let trail_label = ui.label("Cursor trail");
         ui.add_enabled_ui(effects.cursor_afterburner, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.label("Cursor trail");
-                for trail in crate::settings::CursorTrail::ALL {
-                    ui.selectable_value(&mut effects.cursor_trail, trail, trail.label());
-                }
-            });
+            egui::ComboBox::from_id_salt("cursor-trail")
+                .selected_text(effects.cursor_trail.label())
+                .width(104.)
+                .show_ui(ui, |ui| {
+                    for trail in crate::settings::CursorTrail::ALL {
+                        ui.selectable_value(&mut effects.cursor_trail, trail, trail.label());
+                    }
+                })
+                .response
+                .labelled_by(trail_label.id);
         });
         ui.checkbox(
             &mut effects.scale_with_edit,
@@ -3976,7 +3983,9 @@ mod tests {
     fn narrow_effect_controls_keep_every_action_and_toggle_inside_the_window() {
         for font_size in [14.0, 20.0] {
             let mut harness = Harness::builder()
-                .with_size(Vec2::new(360.0, 1400.0))
+                // Include the extra trail and scaling row in this unscrolled
+                // harness. Production Settings scrolls vertically.
+                .with_size(Vec2::new(360.0, 1650.0))
                 .build_ui_state(
                     move |ui, settings: &mut AppSettings| {
                         for font in ui.style_mut().text_styles.values_mut() {
@@ -3987,6 +3996,19 @@ mod tests {
                     AppSettings::default(),
                 );
             harness.run();
+            for rect in [
+                harness
+                    .get_by_role_and_label(egui::accesskit::Role::ComboBox, "Cursor trail")
+                    .rect(),
+                harness
+                    .get_by_label("Scale particles with edit size")
+                    .rect(),
+            ] {
+                assert!(
+                    rect.left() >= 0. && rect.right() <= 360.,
+                    "{font_size}: {rect:?}"
+                );
+            }
             for action in EditorAction::ALL {
                 let particles = harness
                     .get_by_role_and_label(egui::accesskit::Role::ComboBox, action.label())

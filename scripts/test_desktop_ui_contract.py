@@ -264,7 +264,7 @@ class FixtureFingerprintContract(unittest.TestCase):
 
 class TypingParticleContract(unittest.TestCase):
     def document(self):
-        return {"editor_effects": {"enabled": True, "density": "Medium", "same_for_all": False, "cursor_afterburner": False, "actions": {
+        return {"editor_effects": {"enabled": True, "density": "Medium", "same_for_all": False, "cursor_afterburner": False, "cursor_trail": "Jet", "scale_with_edit": False, "actions": {
                     action.lower(): {"particles": "Explosion", "lingering": None, "shake": False, "flash": False, "glow": False}
                     for action in ("Typing", "Newline", "Indent", "Delete", "Comment", "Undo", "Redo", "Copy", "Cut", "Paste")}},
                 "typing_particles": {"active_count": 7, "burst_count": 1, "cursor_bursts": 0,
@@ -292,6 +292,8 @@ class TypingParticleContract(unittest.TestCase):
                      lambda d: d["editor_effects"].update(density="Ultra"),
                      lambda d: d["editor_effects"].pop("same_for_all"),
                      lambda d: d["editor_effects"].update(cursor_afterburner=1),
+                     lambda d: d["editor_effects"].update(cursor_trail="Unknown"),
+                     lambda d: d["editor_effects"].update(scale_with_edit=1),
                      lambda d: d["editor_effects"]["actions"]["typing"].update(lingering="Fog"),
                      lambda d: d["editor_effects"]["actions"].pop("paste"),
                      lambda d: d["editor_effects"]["actions"].update(save={}),

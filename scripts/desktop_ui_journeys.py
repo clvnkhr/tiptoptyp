@@ -130,7 +130,8 @@ def editor_effect_preferences(document):
     settings = document.get("editor_effects")
     if not isinstance(settings, dict) or type(settings.get("enabled")) is not bool \
             or settings.get("density") not in ("Low", "Medium", "High") \
-            or any(type(settings.get(field)) is not bool for field in ("same_for_all", "cursor_afterburner")):
+            or any(type(settings.get(field)) is not bool for field in ("same_for_all", "cursor_afterburner", "scale_with_edit")) \
+            or settings.get("cursor_trail") not in ("Jet", "Ribbon", "Stardust", "Ripple"):
         raise AssertionError("editor effect settings are unavailable or invalid")
     actions = settings.get("actions")
     if not isinstance(actions, dict) or set(actions) != {action.lower() for action in PARTICLE_ACTIONS}:
@@ -2785,7 +2786,8 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         state = typing_particle_state(document)
         typing_particle_gpu_state(document)
         if preferences != {"enabled": False, "density": "Medium", "same_for_all": False,
-                           "cursor_afterburner": False, "actions": {
+                           "cursor_afterburner": False, "cursor_trail": "Jet",
+                           "scale_with_edit": False, "actions": {
                 action.lower(): {"particles": "Explosion", "lingering": None, "shake": False, "flash": False, "glow": False}
                 for action in PARTICLE_ACTIONS}} or state["active_count"] or state["burst_count"]:
             raise AssertionError("editor effects must default off at medium density with Explosion for every action")
