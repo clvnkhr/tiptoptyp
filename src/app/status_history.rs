@@ -10,6 +10,59 @@ use crate::{
 use eframe::egui::{self, Align, Key, Modifiers, RichText, Sense};
 use std::collections::VecDeque;
 
+const SIDE_BY_SIDE_MIN: f32 = 560.0;
+
+/// Record shortcuts and gestures, never typed text, clipboard contents or coordinates.
+pub(super) fn gesture(context: &egui::Context) -> Option<String> {
+    let event = context.input(|input| {
+        input
+            .raw
+            .events
+            .iter()
+            .rev()
+            .find_map(|event| match *event {
+                egui::Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } if modifiers.command
+                    || modifiers.ctrl
+                    || modifiers.alt
+                    || matches!(
+                        key,
+                        Key::Enter
+                            | Key::Escape
+                            | Key::Tab
+                            | Key::Backspace
+                            | Key::Delete
+                            | Key::ArrowUp
+                            | Key::ArrowDown
+                            | Key::ArrowLeft
+                            | Key::ArrowRight
+                    ) =>
+                {
+                    Some(Ok(egui::KeyboardShortcut::new(modifiers, key)))
+                }
+                egui::Event::PointerButton {
+                    button,
+                    pressed: false,
+                    ..
+                } => Some(Err(match button {
+                    egui::PointerButton::Secondary => "Right-click",
+                    egui::PointerButton::Middle => "Middle-click",
+                    _ if input.pointer.button_double_clicked(button) => "Double-click",
+                    _ => "Click",
+                })),
+                egui::Event::Paste(_) => Some(Err("Paste")),
+                egui::Event::Cut => Some(Err("Cut")),
+                egui::Event::Copy => Some(Err("Copy")),
+                _ => None,
+            })
+    })?;
+    Some(event.map_or_else(str::to_owned, |shortcut| context.format_shortcut(&shortcut)))
+}
+
 pub(super) struct History {
     // A snapshot keeps the selected entry stable while background jobs add new statuses.
     entries: VecDeque<StatusLogEntry>,
@@ -149,9 +202,26 @@ impl History {
             }
         }
 
-        let list_height = (ui.available_height() * 0.52)
-            .max(STATUS_LOG_ROW_HEIGHT)
-            .min(self.len() as f32 * (STATUS_LOG_ROW_HEIGHT + ui.spacing().item_spacing.y));
+        if ui.available_width() >= SIDE_BY_SIDE_MIN {
+            ui.columns(2, |columns| {
+                let height = columns[0].available_height();
+                self.list(&mut columns[0], height, focus_row);
+                self.detail(&mut columns[1], focus_row, page_scroll);
+            });
+        } else {
+            let list_height = (ui.available_height() * 0.52)
+                .max(STATUS_LOG_ROW_HEIGHT)
+                .min(self.len() as f32 * (STATUS_LOG_ROW_HEIGHT + ui.spacing().item_spacing.y));
+            self.list(ui, list_height, focus_row);
+            ui.separator();
+            self.detail(ui, focus_row, page_scroll);
+        }
+        if copy {
+            self.copy_selected(ui.ctx());
+        }
+    }
+
+    fn list(&mut self, ui: &mut egui::Ui, list_height: f32, focus_row: bool) {
         egui::ScrollArea::vertical()
             .id_salt("status-entries")
             .max_height(list_height)
@@ -175,8 +245,9 @@ impl History {
                     }
                 }
             });
+    }
 
-        ui.separator();
+    fn detail(&mut self, ui: &mut egui::Ui, focus_row: bool, page_scroll: f32) {
         let entry = &self.entries[self.selected];
         let mut detail = egui::ScrollArea::vertical()
             .id_salt("status-detail")
@@ -189,14 +260,14 @@ impl History {
         }
         self.detail_scroll = detail
             .show(ui, |ui| {
+                if let Some(trigger) = &entry.input {
+                    ui.weak(trigger);
+                }
                 ui.add(egui::Label::new(&entry.detail).wrap().selectable(false));
             })
             .state
             .offset
             .y;
-        if copy {
-            self.copy_selected(ui.ctx());
-        }
     }
 }
 
@@ -310,22 +381,56 @@ mod tests {
     }
 
     #[test]
+    fn action_gestures_use_shortcuts_without_recording_text_or_paste_payloads() {
+        let ctx = egui::Context::default();
+        for (event, expected) in [
+            (egui::Event::Text("private".into()), None),
+            (egui::Event::Paste("private".into()), Some("Paste")),
+            (
+                egui::Event::Key {
+                    key: Key::A,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                },
+                None,
+            ),
+        ] {
+            ctx.run_ui(
+                egui::RawInput {
+                    events: vec![event],
+                    ..Default::default()
+                },
+                |ui| {
+                    assert_eq!(gesture(ui.ctx()).as_deref(), expected);
+                },
+            )
+            .textures_delta
+            .clear();
+        }
+    }
+
+    #[test]
     fn status_history_keyboard_navigation_copies_the_full_selected_message() {
         let full_message = "A long error message that wraps inside the detail pane. ".repeat(30);
         let entries = VecDeque::from([
             StatusLogEntry {
+                input: None,
                 timestamp: "09:41:12Z".into(),
                 detail: "Newest status".into(),
                 kind: NoticeKind::Info,
                 overlay_since: None,
             },
             StatusLogEntry {
+                input: None,
                 timestamp: "09:41:11Z".into(),
                 detail: "Another status".into(),
                 kind: NoticeKind::Success,
                 overlay_since: None,
             },
             StatusLogEntry {
+                input: None,
                 timestamp: "09:41:10Z".into(),
                 detail: full_message.clone(),
                 kind: NoticeKind::Error,
@@ -363,6 +468,7 @@ mod tests {
     #[test]
     fn status_history_copies_via_configured_accept_and_copy() {
         let entries = VecDeque::from([StatusLogEntry {
+            input: None,
             timestamp: "09:41:12Z".into(),
             detail: "Git status".into(),
             kind: NoticeKind::Info,

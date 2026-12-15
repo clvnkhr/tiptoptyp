@@ -59,7 +59,9 @@ impl Overlay {
             .iter()
             .enumerate()
             .filter(|(index, _)| Some(*index) != shown)
-            .filter_map(|(_, entry)| Some((entry, Age::visible_at(entry.overlay_since?, at)?)))
+            .filter_map(|(index, entry)| {
+                Some((index, entry, Age::visible_at(entry.overlay_since?, at)?))
+            })
             .take(MAX_ROWS)
             .collect::<Vec<_>>();
         let clip = Rect::from_x_y_ranges(lane.rect.x_range(), bounds.y_range()).intersect(bounds);
@@ -82,11 +84,22 @@ impl Overlay {
         let mut next_bottom = clip.bottom() - theme::SPACE.small;
         let mut newest_rect = None;
         let mut hover_area = Rect::NOTHING;
+        let close_width = 19.0;
         let mut placed = Vec::with_capacity(recent.len());
-        for (entry, age) in recent {
+        for (index, entry, age) in recent {
             let color = notice_color(entry.kind, context);
             let mut job = egui::text::LayoutJob::simple(
-                entry.detail.chars().take(MAX_MESSAGE_CHARS).collect(),
+                entry
+                    .detail
+                    .chars()
+                    .chain(
+                        entry
+                            .input
+                            .iter()
+                            .flat_map(|trigger| "  ·  ".chars().chain(trigger.chars())),
+                    )
+                    .take(MAX_MESSAGE_CHARS)
+                    .collect(),
                 lane.font.clone(),
                 Color32::PLACEHOLDER,
                 lane.rect.width(),
@@ -102,10 +115,13 @@ impl Overlay {
             if !clip.intersects(row_rect) {
                 break;
             }
-            newest_rect.get_or_insert(row_rect.intersect(clip));
-            hover_area = hover_area.union(Rect::from_min_size(pos, galley.size()));
+
+            hover_area = hover_area.union(Rect::from_min_max(
+                pos - egui::vec2(close_width, 0.0),
+                pos + galley.size() + egui::vec2(0.0, RISE),
+            ));
             next_bottom -= galley.size().y + theme::SPACE.small;
-            placed.push((galley, pos, color, age));
+            placed.push((index, galley, pos, color, age));
         }
 
         let hovered = context.input(|input| {
@@ -113,18 +129,45 @@ impl Overlay {
                 && input.pointer.hover_pos().is_some_and(|point| {
                     hover_area
                         .expand(theme::SPACE.small)
-                        .intersect(clip)
+                        .intersect(bounds)
                         .contains(point)
                 })
         });
         if hovered {
-            self.held_since.get_or_insert(now);
+            self.held_since = Some(now);
         } else {
             self.release_hold(entries, now);
         }
 
         let painted = placed.len();
-        for (galley, pos, color, age) in placed {
+        for (index, galley, mut pos, color, age) in placed {
+            if hovered {
+                entries[index].overlay_since = Some(now);
+                pos.y += RISE * age.fade_fraction();
+                let side = close_width.min(galley.size().y + theme::SPACE.small);
+                let left = (lane.rect.left() - close_width).max(bounds.left());
+                let button =
+                    egui::Area::new(viewport_scoped_id(context, "dismiss-status-row").with(index))
+                        .fixed_pos(egui::pos2(left, pos.y + (galley.size().y - side) * 0.5))
+                        .order(Order::Foreground)
+                        .movable(false)
+                        .fade_in(false)
+                        .constrain(false)
+                        .show(context, |ui| {
+                            ui.spacing_mut().interact_size = egui::vec2(side, side);
+                            ui.add_sized([side, side], egui::Button::new("×").frame(false))
+                                .on_hover_text("Dismiss status")
+                        });
+                if button.inner.clicked() {
+                    entries[index].overlay_since = None;
+                    context.request_repaint();
+                    continue;
+                }
+            }
+            newest_rect.get_or_insert(
+                Rect::from_min_size(pos, egui::vec2(lane.rect.width(), galley.size().y))
+                    .intersect(clip),
+            );
             let opacity = if hovered {
                 1.0
             } else {
@@ -146,7 +189,7 @@ impl Overlay {
             {
                 if Age::visible_at(*since, paused_at).is_some() {
                     // Messages arriving during hover enter at full opacity.
-                    *since += now.saturating_duration_since(paused_at.max(*since));
+                    *since = now;
                 }
             }
         }
@@ -216,6 +259,7 @@ mod tests {
 
     fn entry(since: Instant) -> StatusLogEntry {
         StatusLogEntry {
+            input: None,
             timestamp: String::new(),
             detail: String::new(),
             kind: super::super::NoticeKind::Info,
@@ -286,7 +330,8 @@ mod tests {
             .iter()
             .filter_map(|shape| match &shape.shape {
                 egui::Shape::Text(text)
-                    if !text.galley.job.text.eq("Open") && text.override_text_color.is_none() =>
+                    if text.galley.job.text.ends_with("status")
+                        && text.override_text_color.is_none() =>
                 {
                     Some(text)
                 }
@@ -317,7 +362,7 @@ mod tests {
     }
 
     #[test]
-    fn releasing_hover_preserves_the_remaining_time_and_never_revives_expired_rows() {
+    fn releasing_hover_resets_live_rows_without_reviving_expired_rows() {
         let since = Instant::now();
         let paused_at = since + LIFETIME;
         let now = paused_at + Duration::from_secs(30);
@@ -331,7 +376,7 @@ mod tests {
         };
         overlay.release_hold(&mut entries, now);
         assert_eq!(entries[0].overlay_since, Some(now));
-        assert_eq!(entries[1].overlay_since, Some(now - Duration::from_secs(4)));
+        assert_eq!(entries[1].overlay_since, Some(now));
         assert_eq!(entries[2].overlay_since, Some(since));
         overlay.release_hold(&mut entries, now + LIFETIME);
         assert_eq!(entries[0].overlay_since, Some(now));

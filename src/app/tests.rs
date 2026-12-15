@@ -5099,6 +5099,7 @@ fn status_log_keeps_the_newest_one_hundred_entries() {
         push_status_log_entry(
             &mut entries,
             StatusLogEntry {
+                input: None,
                 timestamp: format!("{index}Z"),
                 detail: format!("entry {index}"),
                 kind: NoticeKind::Info,

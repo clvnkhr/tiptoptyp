@@ -894,6 +894,8 @@ pub(crate) struct AppSettings {
     pub(crate) compact_layout_controls: bool,
     #[serde(default = "default_true")]
     pub(crate) floating_status_history: bool,
+    #[serde(default = "default_true")]
+    pub(crate) status_input: bool,
     /// Give every document tab the same width instead of sizing it to its name.
     #[serde(default)]
     pub(crate) fixed_tab_width: bool,
@@ -1016,6 +1018,7 @@ impl Default for AppSettings {
             toolbar_style: ToolbarStyle::default(),
             compact_layout_controls: true,
             floating_status_history: true,
+            status_input: true,
             fixed_tab_width: false,
             shortcut_overrides: ShortcutOverrides::default(),
             typst_overrides: TypstOverrideThemes::default(),
@@ -1193,6 +1196,7 @@ impl AppSettings {
             toolbar_style,
             compact_layout_controls,
             floating_status_history,
+            status_input,
             fixed_tab_width,
             shortcut_overrides,
             typst_overrides,
@@ -2207,6 +2211,7 @@ mod tests {
             toolbar_style: ToolbarStyle::Icons,
             compact_layout_controls: false,
             floating_status_history: false,
+            status_input: false,
             fixed_tab_width: true,
             shortcut_overrides: ShortcutOverrides::default(),
             typst_overrides,

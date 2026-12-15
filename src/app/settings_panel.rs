@@ -1007,6 +1007,15 @@ impl SettingsPanel<'_> {
                 crate::desktop_test::observe("settings.floating_status_history", &_floating_status);
                 settings_target_anchor(
                     ui,
+                    SettingsTarget::StatusInput,
+                    &mut settings_scroll_target,
+                );
+                ui.checkbox(
+                    &mut edited.status_input,
+                    SettingsTarget::StatusInput.label(),
+                );
+                settings_target_anchor(
+                    ui,
                     SettingsTarget::ToolbarStyle,
                     &mut settings_scroll_target,
                 );

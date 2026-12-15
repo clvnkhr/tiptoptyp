@@ -591,6 +591,7 @@ struct Notice {
 #[derive(Debug, Clone)]
 struct StatusLogEntry {
     timestamp: String,
+    input: Option<String>,
     detail: String,
     kind: NoticeKind,
     overlay_since: Option<Instant>,
@@ -1169,6 +1170,7 @@ settings_targets! {
     ToolbarStyle => "toolbar_style",
     CompactLayoutControls => "compact_layout_controls",
     FloatingStatusHistory => "floating_status_history",
+    StatusInput => "status_input",
     FixedTabWidth => "fixed_tab_width",
     UiFont => "ui_font",
     UiFontWeight => "ui_font_weight",
@@ -1263,6 +1265,7 @@ impl SettingsTarget {
             Self::ToolbarStyle => "Toolbar buttons",
             Self::CompactLayoutControls => "Compact layout controls",
             Self::FloatingStatusHistory => "Floating status history",
+            Self::StatusInput => "Show shortcuts and clicks in status history",
             Self::FixedTabWidth => "Fixed tab width",
             Self::UiFont => "UI font",
             Self::UiFontWeight => "UI font weight",
@@ -1320,6 +1323,7 @@ impl SettingsTarget {
             | Self::ToolbarStyle
             | Self::CompactLayoutControls
             | Self::FloatingStatusHistory
+            | Self::StatusInput
             | Self::FixedTabWidth
             | Self::UiFont
             | Self::UiFontWeight => SettingsSection::Appearance,
@@ -1517,6 +1521,7 @@ impl SettingsTarget {
             Self::CompactLayoutControls => {
                 "toolbar layout menu separate buttons old explorer code split preview bottom panel"
             }
+            Self::StatusInput => "log user action keyboard mouse command notifications",
             Self::FloatingStatusHistory => {
                 "status bar messages notifications overlay fade fading chat log"
             }
@@ -1792,6 +1797,7 @@ pub struct EditorApp {
     pending_tool_picker: Option<PendingDialog<ToolPickerTarget>>,
     notice: Option<Notice>,
     recent_action: Option<RecentAction>,
+    status_input: Option<String>,
     status_log: VecDeque<StatusLogEntry>,
     status_overlay: status_overlay::Overlay,
     recorded_status: Option<PreviewStatus>,
@@ -2158,6 +2164,7 @@ impl EditorApp {
             pending_tool_picker: None,
             notice: None,
             recent_action: None,
+            status_input: None,
             status_log: VecDeque::new(),
             status_overlay: status_overlay::Overlay::default(),
             recorded_status: None,
@@ -4154,6 +4161,25 @@ impl EditorApp {
     }
 
     fn execute_app_command_counted(
+        &mut self,
+        command: AppCommand,
+        context: &egui::Context,
+        frame: Option<&eframe::Frame>,
+        count: usize,
+    ) {
+        let input = self.status_input.take();
+        if self.settings.status_input {
+            let title = command_spec(command).title;
+            self.status_input = Some(input.as_ref().map_or_else(
+                || title.to_owned(),
+                |gesture| format!("{gesture} · {title}"),
+            ));
+        }
+        self.dispatch_editor_command(command, context, frame, count);
+        self.status_input = input;
+    }
+
+    fn dispatch_editor_command(
         &mut self,
         command: AppCommand,
         context: &egui::Context,
@@ -10518,6 +10544,11 @@ impl EditorApp {
             &mut self.status_log,
             StatusLogEntry {
                 timestamp: current_timestamp(),
+                input: if floating && self.settings.status_input {
+                    self.status_input.clone()
+                } else {
+                    None
+                },
                 detail,
                 kind,
                 overlay_since: (floating && self.settings.floating_status_history)
@@ -11011,6 +11042,7 @@ impl EditorApp {
     /// own retained platform parent, never the root's frame/window handle.
     pub(crate) fn ui_in_window(&mut self, ui: &mut egui::Ui, frame: Option<&eframe::Frame>) {
         let _span = crate::performance::span("ui.editor.pass");
+        self.status_input = None;
         let context = ui.ctx().clone();
         if let Some(appearance) = theme::window_appearance_for(&context, context.viewport_id()) {
             theme::activate_window_appearance(&context, &appearance);
@@ -11129,6 +11161,9 @@ impl EditorApp {
         if std::mem::take(&mut self.preview_controls.return_to_editor) {
             self.focus_source_editor(&context);
         }
+        if self.settings.status_input {
+            self.status_input = status_history::gesture(&context);
+        }
         self.handle_shortcuts(&context, frame);
         // Menu-driven TextEdit commands may inject semantic events. Process
         // them after shortcut normalization so they reach the focused widget
@@ -11146,6 +11181,7 @@ impl EditorApp {
             }
         }
         self.execute_pending_app_popup_action(&context, frame);
+        self.status_input = None;
         self.poll_hunk_action();
         self.poll_save(&context);
         self.poll_git_setup(&context);
@@ -11161,6 +11197,9 @@ impl EditorApp {
         self.update_title(&context);
         self.tick_workspace(&context);
         self.tick_project_index(&context);
+        if self.settings.status_input {
+            self.status_input = status_history::gesture(&context);
+        }
         self.prepare_qa_scene(&context);
         if self.snapshot_scene == Some(UiSnapshotScene::Icons) {
             self.hide_webview();
@@ -11466,6 +11505,7 @@ impl EditorApp {
             self.webview_snapshot.poll(&context);
         }
         let now = Instant::now();
+        self.status_input = None;
         let _floating_status =
             if self.settings.floating_status_history && self.snapshot_scene.is_none() {
                 self.status_overlay.show(

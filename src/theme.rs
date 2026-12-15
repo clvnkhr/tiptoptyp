@@ -1522,7 +1522,7 @@ pub const METRICS: ThemeMetrics = ThemeMetrics {
         workspace_width: 220.0,
         editor_width: 240.0,
         submenu_width: 170.0,
-        status_log_size: Vec2::new(360.0, 250.0),
+        status_log_size: Vec2::new(740.0, 310.0),
         font_selector_size: Vec2::new(360.0, 390.0),
     },
     settings: SettingsMetrics {
