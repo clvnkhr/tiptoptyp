@@ -144,7 +144,9 @@ fn align(text: &str, settings: &TexSettings) -> Option<String> {
         {
             continue;
         }
-        let body = &text[open.end..close.start];
+        let Some(body) = after_layout_arguments(&text[open.end..close.start], name) else {
+            continue;
+        };
         if body.contains(r"\begin{") {
             continue;
         }
@@ -161,7 +163,7 @@ fn align(text: &str, settings: &TexSettings) -> Option<String> {
             continue;
         };
         if replacement != body {
-            result.push_str(&text[copied..open.end]);
+            result.push_str(&text[copied..close.start - body.len()]);
             result.push_str(&replacement);
             copied = close.start;
         }
@@ -171,6 +173,26 @@ fn align(text: &str, settings: &TexSettings) -> Option<String> {
     }
     result.push_str(&text[copied..]);
     Some(result)
+}
+
+// Position and pair-count parameters are not part of the first cell.
+// Unrecognized or incomplete layout arguments belong to the formatter.
+fn after_layout_arguments<'a>(mut body: &'a str, name: &str) -> Option<&'a str> {
+    if matches!(name, "aligned" | "alignedat")
+        && let Some(rest) = body.trim_start().strip_prefix('[')
+    {
+        let (position, tail) = rest.split_once(']')?;
+        if !matches!(position.trim(), "b" | "c" | "t") {
+            return None;
+        }
+        body = tail;
+    }
+    if matches!(name, "alignat" | "alignedat") {
+        let (count, tail) = body.trim_start().strip_prefix('{')?.split_once('}')?;
+        count.trim().parse::<u32>().ok()?;
+        body = tail;
+    }
+    Some(body)
 }
 
 struct Row<'a> {
@@ -285,7 +307,10 @@ fn format_rows(
             result.push_str(row.text);
         }
         if !row.ending.is_empty() {
-            if !settings.align_row_breaks && !row.text.trim().is_empty() {
+            if !settings.align_row_breaks
+                && row.text.ends_with([' ', '\t'])
+                && !row.text.trim().is_empty()
+            {
                 let trimmed = result.trim_end_matches([' ', '\t']);
                 if !trimmed.ends_with('\n') {
                     result.truncate(trimmed.len());
@@ -354,6 +379,17 @@ mod tests {
         settings.align_first_column_limit = 10;
         let ten = source.replace("abcdefghi", "abcdefghij");
         assert!(formatted(&ten, &ten, &settings).contains("abcdefghij\n      & = c"));
+    }
+
+    #[test]
+    fn alignment_counts_the_column_without_layout_parameters_and_preserves_tight_table_cells() {
+        let source = r"\begin{alignedat}[t]{1}abcdefghi &=x\end{alignedat}
+\begin{tabular}{c}
+a\\
+b         \\
+\end{tabular}";
+        let expected = source.replace("b         ", "b ");
+        assert_eq!(formatted(source, source, &TexSettings::default()), expected);
     }
 
     #[test]
