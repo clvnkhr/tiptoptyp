@@ -834,3 +834,33 @@ backend. In reading mode the PDF remains available while editor services,
 indexing and workspace watches are parked. A source jump, target change or
 leaving that layout resumes the watches and checks disk state. A live Tinymist
 preview retains its server so scrolling and source mapping still work.
+
+### Folder identity
+
+An open workspace and each open document directory have a filesystem identity.
+Existing watcher notifications and verification events check for a changed
+location. macOS bookmarks resolve without UI or volume mounting. A confirmed
+move rebinds tab paths, preview ownership and history in one action. A missing
+or ambiguous directory stays unresolved. Active saves and pending document
+transitions prevent rebinding. Closing windows publish recent workspaces before
+the shell releases them. Restore resolves bookmarks before testing paths.
+
+### Preview link hover
+
+A hit belongs to a particular PDF revision, link rectangle and page. Leaving
+before the configured delay cancels it. An open card keeps the pointer path
+from the link to the heading interactive. Moving away, scrolling, losing focus
+or changing the artifact releases it. Only internal and workspace file cards
+can start a worker. A web address is literal text. A card heading invokes source
+navigation independently of the original link. Tinymist uses the same delay,
+with request tokens to reject late file contents.
+
+### Repeated history navigation
+
+Ordinary navigation applies its first change immediately. Another history move
+from the same revision within 125 ms starts a repeat run. The editor restores
+every destination and keeps a visible caret in place. Quiet, focus changes and
+unrelated input end the run. Only the current owner may publish the final
+revision to preview and language workers. The layout cache can reuse individual
+paragraphs across revisions after checking text, display scale, wrap, styling
+and every overlapping section. No extra document snapshots survive eviction.
