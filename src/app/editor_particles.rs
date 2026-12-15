@@ -15,6 +15,7 @@ pub(crate) use gpu::Renderer;
 mod clock;
 mod feedback;
 mod lingering;
+pub(super) mod sample;
 use lingering::{CursorSample, Secondary};
 #[cfg(test)]
 mod gpu_tests;
@@ -397,6 +398,10 @@ impl State {
         self.identity = Some(identity);
         self.last_frame = Some(frame);
         self.last_time = now;
+        self.advance(frame, now, caret, emission);
+    }
+
+    fn advance(&mut self, frame: u64, now: f64, caret: Option<Pos2>, emission: usize) {
         let previous_count = self.particles.len();
         self.particles.retain(|particle| particle.alive(now));
         if previous_count != self.particles.len() {

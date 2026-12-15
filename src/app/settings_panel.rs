@@ -2368,6 +2368,7 @@ fn reveal_animation_controls(ui: &mut egui::Ui, label: &str, animation: &mut Rev
             }
             let _ = (enabled, style, duration, size);
         });
+        super::editor_particles::sample::reveal(ui, label, *animation);
     });
 }
 
@@ -2424,6 +2425,7 @@ fn editor_effect_controls(ui: &mut egui::Ui, effects: &mut EditorEffectSettings)
             "Scale particles with edit size",
         );
     });
+    super::editor_particles::sample::editor(ui, *effects);
     let actions = if effects.same_for_all {
         &EditorAction::ALL[..1]
     } else {

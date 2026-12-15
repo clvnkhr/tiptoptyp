@@ -459,6 +459,16 @@ document contents. Idle checks inspect only the phase; active checks compare
 the closing token, and input receipts are bounded by the current event batch.
 This lifecycle adds no worker, timer, repaint loop or idle source scan.
 
+### Effects samples in Settings
+
+In `src/app/editor_particles/sample.rs` a click replaces the transient playback
+for that control. An editor sample owns a private particle pool and feedback
+envelope, with the selected action and preferences captured at the start.
+Moving the sample, hiding it, changing its action or options, or reaching
+expiry stops the playback. Reveal samples own only their start time. Only a
+visible live sample requests another frame. No sample posts editor input,
+changes preferences, or writes document or navigation history.
+
 ### TeX refactoring review
 
 `src/app/tex_refactor.rs` owns the local transformation lifecycle as
@@ -476,8 +486,8 @@ Only declaration-only imports are expanded for analysis. The projected diff
 belongs to the active file. Reviewing owns the exact imported sources used,
 and Accept rechecks open buffers or disk, retiring changed inputs as Stale.
 Unknown command arguments and package environments are opaque locally.
- Extraction starts
-in Naming, where the draft owns an editable command definition and any validation
+
+Extraction starts in Naming, where the draft owns an editable command definition and any validation
 message. Select All, clipboard commands and Undo/Redo target the draft in its
 focused child viewport. Its queued edit events retire with the draft. Make
 argument edits only the draft. Preview expands every proposed call

@@ -58,7 +58,9 @@ a draft does not change the app.
 In **Editor → Editor effects**, enable **Cursor afterburner** and choose
 Jet, Ribbon, Stardust or Ripple under **Cursor trail**. **Scale particles with
 edit size** makes larger edits produce a larger burst, up to a fixed limit.
-Effects start off.
+Effects start off. Choose an action or **Cursor movement** under **Preview
+action** and click **Preview effect** to play a sample without enabling effects
+or editing the document.
 
 ## PDF navigation and reading
 
@@ -66,7 +68,7 @@ Under **Preview**, **Preview → source gesture** applies to Typst and TeX.
 Click is the default. Set **Source → preview gesture** separately.
 
 Under **Appearance → Effects**, set **Reveal in source** and **Reveal in
-preview** independently. Both default to two expanding accent-colored rings
+preview** independently. Use each preview button to try its current style, duration and size. Both default to two expanding accent-colored rings
 over 900 ms. TeX and Typst share these settings. Tinymist draws the preview
 rings in the web view, so their size and timing differ slightly from PDFium.
 

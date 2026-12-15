@@ -2807,6 +2807,11 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         try:
             self.settings()
             self.setting_section("editor effects", "Editor effects")
+            self.click("settings.effects.preview")
+            self.stable_state(lambda d:
+                editor_effect_preferences(d) == preferences
+                and typing_particle_state(d)["burst_count"] == 0
+                and d["source_fingerprint"] == document["source_fingerprint"], frames=2)
             self.click("settings.editor.effects.enabled")
             self.wait("particle checkbox enables the real setting", lambda d: d["editor_effects"]["enabled"])
             if self.capture_review:
