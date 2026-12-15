@@ -9,6 +9,7 @@ use crate::{
 };
 use eframe::egui::{
     self, Color32, FontId, Galley, Pos2, Rect,
+    epaint::text::LayoutHandle,
     text::{ByteIndex, LayoutJob, LayoutSection},
 };
 use std::{
@@ -82,7 +83,9 @@ pub(super) struct InlineHints {
     source: Arc<str>,
     font: FontId,
     color: Color32,
-    pixels_per_point: f32,
+    // All hint meshes are laid out together. Renew one weak handle per frame
+    // to check the viewport, font atlas and scale without walking every hint.
+    layout_handle: Option<LayoutHandle>,
     hints: Vec<Hint>,
 }
 
@@ -217,7 +220,6 @@ impl EditorApp {
             .or_else(|| cached.as_ref()?.index_identity.clone());
         let font = theme::annotation_font();
         let color = ui.visuals().weak_text_color();
-        let pixels_per_point = ui.ctx().pixels_per_point();
         let project_changed = match (
             &index_identity,
             cached
@@ -235,7 +237,10 @@ impl EditorApp {
             && cached.settings == settings
             && cached.font == font
             && cached.color == color
-            && cached.pixels_per_point == pixels_per_point
+            && (cached.hints.is_empty()
+                || cached.layout_handle.as_ref().is_some_and(|handle| {
+                    ui.fonts_mut(|fonts| fonts.reuse_layout(handle).is_some())
+                }))
         {
             return (!cached.hints.is_empty()).then(|| cached.clone());
         }
@@ -291,13 +296,26 @@ impl EditorApp {
             }
         }
         let mut layouts = HashMap::new();
+        let mut layout_handle = None;
         let hints = drafts
             .into_iter()
             .map(|(byte_end, draft)| {
                 let display = draft.text();
                 let text = layouts
                     .entry(display.clone())
-                    .or_insert_with(|| ui.painter().layout_no_wrap(display, font.clone(), color))
+                    .or_insert_with(|| {
+                        ui.fonts_mut(|fonts| {
+                            let job =
+                                LayoutJob::simple(display, font.clone(), color, f32::INFINITY);
+                            if layout_handle.is_some() {
+                                fonts.layout_job(job)
+                            } else {
+                                let (text, handle) = fonts.layout_job_with_handle(job);
+                                layout_handle = Some(handle);
+                                text
+                            }
+                        })
+                    })
                     .clone();
                 Hint {
                     end: draft.end,
@@ -320,7 +338,7 @@ impl EditorApp {
             source,
             font,
             color,
-            pixels_per_point,
+            layout_handle,
             hints,
         });
         ui.ctx()
@@ -991,7 +1009,7 @@ mod tests {
                     source: r"See \ref{x}.".into(),
                     font,
                     color: Color32::WHITE,
-                    pixels_per_point: ui.ctx().pixels_per_point(),
+                    layout_handle: None,
                     hints: Vec::new(),
                 });
                 ui.ctx().data_mut(|data| {
@@ -1064,7 +1082,7 @@ mod tests {
                     source: source.into(),
                     font,
                     color: Color32::WHITE,
-                    pixels_per_point: ui.ctx().pixels_per_point(),
+                    layout_handle: None,
                     hints,
                 });
                 ui.memory_mut(|memory| memory.request_focus(editor));
@@ -1135,6 +1153,87 @@ mod tests {
                 )
                 .drop_without_applying_deltas();
         }
+    }
+
+    #[test]
+    fn pre_pdf_hints_use_current_glyphs_when_the_font_atlas_changes() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let main = root.join("paper.tex");
+        let source = r"\addbibresource{refs.bib}
+\section{The estimates}\label{sec:a}
+See \cite{Li:Energy} and Section~\ref{sec:a}.";
+        std::fs::write(&main, source).unwrap();
+        std::fs::write(
+            root.join("refs.bib"),
+            "@article{Li:Energy, author={Li, D.}, title={Energy}, year={2014}}",
+        )
+        .unwrap();
+        let context = egui::Context::default();
+        let mut app = EditorApp::dormant_for_tests(&context, root.clone());
+        app.document_mut().replace_loaded_unprojected(
+            source.into(),
+            main.clone(),
+            crate::document::DocumentKind::Tex,
+            None,
+        );
+        app.tabs.adopt_active_preview();
+        app.project_index = crate::project_index::analyze_project(&root, &main, &BTreeMap::new());
+        app.prepare_editor_source_data();
+        let frame = |app: &mut EditorApp, prime: bool| {
+            let mut prepared = None;
+            context
+                .run_ui(Default::default(), |ui| {
+                    let font = theme::annotation_font();
+                    let color = ui.visuals().weak_text_color();
+                    if prime {
+                        // A different first paint after startup assigns these texels
+                        // to other symbols, without changing font metrics or scale.
+                        let _ = ui.painter().layout_no_wrap(
+                            "αβγδεζηθικλμνξοπρστυφχψω".into(),
+                            font.clone(),
+                            color,
+                        );
+                    }
+                    let hints = app.prepare_tex_inline_hints(ui).unwrap();
+                    assert_eq!(hints.hints.len(), 3);
+                    for hint in &hints.hints {
+                        let fresh = ui.painter().layout_no_wrap(
+                            hint.text.text().to_owned(),
+                            font.clone(),
+                            color,
+                        );
+                        let texels = |g: &Galley| {
+                            g.rows[0]
+                                .visuals
+                                .mesh
+                                .vertices
+                                .iter()
+                                .map(|v| v.uv)
+                                .collect::<Vec<_>>()
+                        };
+                        assert_eq!(
+                            texels(&hint.text),
+                            texels(&fresh),
+                            "stale glyphs for {}",
+                            hint.text.text()
+                        );
+                    }
+                    prepared = Some(hints);
+                })
+                .drop_without_applying_deltas();
+            prepared.unwrap()
+        };
+        let initial = frame(&mut app, false);
+        assert!(initial.artifact.is_none());
+        assert_eq!(initial.hints[1].text.text(), "1 ref");
+        assert!(Arc::ptr_eq(&initial, &frame(&mut app, false)));
+        app.project_index_deadline
+            .schedule(std::time::Instant::now());
+        theme::recreate_test_font_atlas(&context);
+        let refreshed = frame(&mut app, true);
+        assert!(!Arc::ptr_eq(&initial, &refreshed));
+        assert!(Arc::ptr_eq(&refreshed, &frame(&mut app, false)));
     }
 
     #[test]

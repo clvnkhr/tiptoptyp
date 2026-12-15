@@ -505,11 +505,14 @@ an accepted compiler artifact. Pending or failed refreshes retain the last
 values for unchanged commands. Source edits discard affected command anchors
 and update surviving positions. The source widget maps those anchors onto the
 exact buffer it lays out during typing and paints only the matching layout.
-Bounded line alignment also preserves exact
-command bytes across disjoint formatting edits. Settings can retire individual
-hint kinds immediately. Replacing the source or its preview owner discards the
-retained hints. The desktop inspector reports visible numbers and details
-under `tex_number_hints` and `tex_inline_hints` as fingerprints.
+One weak layout handle covers the hint meshes built in the same pass. If the
+viewport's font atlas or scale changes, the next frame lays out the retained
+text again, even while the index or first PDF is pending. Bounded line
+alignment also preserves exact command bytes across disjoint formatting edits.
+Settings can retire individual hint kinds immediately. Replacing the source
+or its preview owner discards the retained hints. The desktop inspector
+reports visible numbers and details under `tex_number_hints` and
+`tex_inline_hints` as fingerprints.
 
 The complete Plan and Target stay intact while the displayed comparison trims
 only unchanged outer lines around the first/last change. Review presentation
