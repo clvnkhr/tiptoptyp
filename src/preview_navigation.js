@@ -118,6 +118,49 @@
     }
     return state.node;
   };
+  // A WebKit renderer update can stop a smooth jump anywhere along its
+  // path. Navigation owns this check even with animation disabled. Track one
+  // destination until motion settles, with no per-frame work of its own.
+  let scrollRecovery = null;
+  const cancelScrollRecovery = () => {
+    if (scrollRecovery?.phase === 'moving') clearTimeout(scrollRecovery.timer);
+    scrollRecovery = null;
+  };
+  const checkScrollArrival = state => {
+    if (scrollRecovery !== state) return;
+    const {doc, arrival, scroll, deadline} = state;
+    const now = performance.now();
+    if (now >= deadline || documentRenderer() !== doc || disposed(partialDocs.get(doc)) ||
+        doc.hookedElem.parentElement !== scroll || doc.hookedElem.isConnected === false) {
+      cancelScrollRecovery();
+      return;
+    }
+    const remaining = state.lastMotion + 180 - now;
+    if (remaining > 0) {
+      state.timer = setTimeout(() => checkScrollArrival(state), remaining);
+      return;
+    }
+    scrollRecovery = null;
+    const page = revealPage(state), geometry = page && sourcePageGeometry(page);
+    if (!geometry) return;
+    const [, width, height, a, b, c, d, e, f] = geometry, {x, y} = arrival;
+    if (x < 0 || y < 0 || x > width || y > height) return;
+    const rect = scroll.getBoundingClientRect();
+    const dx = a*x + c*y + e - rect.left, dy = b*x + d*y + f - rect.top;
+    if (dx >= 0 && dx <= scroll.clientWidth && dy >= 0 && dy <= scroll.clientHeight) return;
+    scroll.scrollTo({left: Math.max(0, scroll.scrollLeft + dx - scroll.clientWidth / 2),
+      top: Math.max(0, scroll.scrollTop + dy - scroll.clientHeight * .4), behavior: 'instant'});
+  };
+  const watchLocation = (doc, arrival) => {
+    const intent = scrollRecovery;
+    cancelScrollRecovery();
+    if (intent?.phase !== 'awaiting-location' || (intent.doc && intent.doc !== doc) ||
+        performance.now() >= intent.deadline) return;
+    const state = {phase: 'moving', doc, arrival, deadline: intent.deadline,
+      scroll: doc.hookedElem.parentElement, lastMotion: performance.now()};
+    scrollRecovery = state;
+    state.timer = setTimeout(() => checkScrollArrival(state), 180);
+  };
   const drawReveal = state => {
     if (!state.element) {
       const element = document.createElement('div');
@@ -152,28 +195,6 @@
     }
     if (state.arrival.phase !== 'awaiting-location') {
       const page = revealPage(state), geometry = page && sourcePageGeometry(page);
-      // WebKit can cancel a smooth scroll at any point during a renderer
-      // update. Recover once after motion stops, unless input took over.
-      const origin = state.arrival.origin;
-      if (origin && state.arrival.phase === 'awaiting-visibility') {
-        const scroll = state.doc.hookedElem.parentElement;
-        if (scroll.scrollTop !== origin.top || scroll.scrollLeft !== origin.left) {
-          origin.top = scroll.scrollTop;
-          origin.left = scroll.scrollLeft;
-          origin.since = now;
-        } else if (geometry && now - origin.since >= 180) {
-          state.arrival.origin = null;
-          const [, width, height, a,b,c,d,e,f] = geometry, {x,y} = state.arrival;
-          if (x>=0 && y>=0 && x<=width && y<=height) {
-            const rect = scroll.getBoundingClientRect();
-            const dx = a*x+c*y+e-rect.left, dy = b*x+d*y+f-rect.top;
-            if (dx<0 || dx>scroll.clientWidth || dy<0 || dy>scroll.clientHeight) {
-              scroll.scrollTo({left:Math.max(0,origin.left+dx-scroll.clientWidth/2),
-                top:Math.max(0,origin.top+dy-scroll.clientHeight*.4),behavior:'instant'});
-            }
-          }
-        }
-      }
       if (geometry && page.getAttribute('data-dummy') !== '1') {
         const [, width, height, a, b, c, d, e, f] = geometry;
         const point = [a * state.arrival.x + c * state.arrival.y + e, b * state.arrival.x + d * state.arrival.y + f];
@@ -225,16 +246,16 @@
       // cancelling even an unchanged-scale smooth jump before its first pixel.
       // This ownership rule also applies to automatic follow and hidden cues.
       doc?.clearSvgResizeAnchor?.();
+      if (doc && scrollRecovery) watchLocation(doc, {page: page - 1, x, y});
       if (doc && state?.arrival.phase === 'awaiting-location' && (!state.doc || state.doc === doc)) {
-        const scroll = doc.hookedElem.parentElement;
-        state.doc = doc; state.arrival = { phase: 'awaiting-visibility', page: page - 1, x, y,
-          origin: { top:scroll.scrollTop, left:scroll.scrollLeft, since:performance.now() } };
+        state.doc = doc;
+        state.arrival = {phase: 'awaiting-visibility', page: page - 1, x, y};
       }
       try {
         const invoke = () => original.call(this, elem, page, x, y, ...args);
         return trace && doc ? observeLocationScroll(trace, doc, invoke) : invoke();
       }
-      catch (error) { retireReveal(true, 'handler-error'); throw error; }
+      catch (error) { cancelScrollRecovery(); retireReveal(true, 'handler-error'); throw error; }
     };
     revealWindows.set(windowElem, handler);
     windowElem.handleTypstLocation = handler;
@@ -246,9 +267,11 @@
     revealDebug.explicit += explicit && revealDebug.explicit < Number.MAX_SAFE_INTEGER ? 1 : 0;
     revealDebug.last_intent = performance.now();
     retireReveal(false, explicit ? 'superseded' : 'automatic-follow');
-    if (!explicit || !revealOptions.enabled) { if (wasActive) window.tiptoptypZoomSnapshot?.settle(); return; }
-    const doc = documentRenderer();
+    cancelScrollRecovery();
+    const doc = explicit ? documentRenderer() : null;
     if (doc) installRevealWindow(doc.windowElem);
+    if (explicit) scrollRecovery = {phase: 'awaiting-location', doc, deadline: performance.now() + 3000};
+    if (!explicit || !revealOptions.enabled) { if (wasActive) window.tiptoptypZoomSnapshot?.settle(); return; }
     reveal = { doc, arrival: { phase: 'awaiting-location' }, armed: performance.now(), frame: 0, center: null, element: null, svg: null, node: null };
     if (navigationDiagnosticsEnabled) {
       revealDebug.navigation = { received: null, hooks: null, doc_scroll: null, native_scroll: null, rescales: 0, skipped_rescales: 0, rescale: [] };
@@ -723,6 +746,7 @@
         // scrollPreview also emits tiny diff-v1 cursor/span decorations after
         // its jump. Retain the real page point through incremental patches;
         // the next animation frame rebinds its geometry to the current SVG.
+        if (change[0] === 'new' && scrollRecovery?.doc === this) cancelScrollRecovery();
         if (change[0] === 'new' && reveal?.doc === this) retireReveal(true, 'source-replacement');
       }
       if (change[0] !== 'viewport-change') window.tiptoptypZoomSnapshot?.invalidate();
@@ -741,6 +765,7 @@
     const reset = doc.reset;
     if (typeof reset === 'function') doc.reset = function(...args) {
       if (sourceContextRequest?.doc === this) sourceContextRequest = null;
+      if (scrollRecovery?.doc === this) cancelScrollRecovery();
       if (reveal?.doc === this) retireReveal(false, 'reset');
       if (!window.tiptoptypZoomSnapshot?.retireDocument?.(this)) window.tiptoptypZoomSnapshot?.invalidate();
       if (partialMode(this)) { state.pages = null; state.coverage = null; state.offsets = null; }
@@ -749,6 +774,7 @@
     };
     doc.disposeList?.push(() => {
       if (sourceContextRequest?.doc === doc) sourceContextRequest = null;
+      if (scrollRecovery?.doc === doc) cancelScrollRecovery();
       if (reveal?.doc === doc) retireReveal(false, 'dispose');
       if (!window.tiptoptypZoomSnapshot?.retireDocument?.(doc)) window.tiptoptypZoomSnapshot?.invalidate();
       cancelPartialFrame(state); state.execution = { phase: 'disposed' };
@@ -1069,6 +1095,7 @@
     const view = state && partialMode(doc) && event.target === doc.hookedElem.parentElement
       ? partialViewport(doc, state) : null;
     if (event.target === scrollElement()) {
+      if (scrollRecovery?.scroll === event.target) scrollRecovery.lastMotion = performance.now();
       window.tiptoptypZoomSnapshot?.scrolled();
       recordNavigationScroll(view);
     }
@@ -1077,9 +1104,6 @@
     doc.clearSvgResizeAnchor();
     if (!requestPartialViewport(doc, false, false, view)) enqueue(doc, input => { input.demand = true; });
   }, true);
-  const cancelScrollRecovery = () => {
-    if (reveal?.arrival.origin) reveal.arrival.origin = null;
-  };
   window.addEventListener('wheel', event => {
     cancelScrollRecovery();
     const doc = documentRenderer();

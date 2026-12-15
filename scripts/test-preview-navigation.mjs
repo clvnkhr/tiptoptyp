@@ -352,12 +352,14 @@ function partialFixture({ pages = Array.from({length:48}, () => ({width:600, hei
   const body=element(),head=element();
   const messages=[];
   const window={innerWidth:646,innerHeight:374,addEventListener:(name,handler)=>handlers.set(name,handler),ipc:{postMessage:value=>messages.push(JSON.parse(value))},tiptoptypZoomSnapshot:zoomSnapshot};
+  const timers = new Map();
   const sandbox={window,
     document:{getElementById:()=>availableContainer,readyState:'loading',hasFocus:()=>true,documentElement:{...element(),classList:classes},body,head,
       createElement:element,createElementNS:element,addEventListener:(name,handler)=>handlers.set(name,handler)},
     MutationObserver:class {constructor(callback){observers.push(callback);}observe(){}disconnect(){observerDisconnects++;}},
     requestAnimationFrame,cancelAnimationFrame,performance:{now:()=>now},
-    setTimeout(){timeouts++;return timeouts;},clearTimeout(){},console:{error:e=>errors.push(e),log(){}}};
+    setTimeout(fn,ms){timers.set(++timeouts, {fn, at:now+ms});return timeouts;},
+    clearTimeout(id){timers.delete(id);},console:{error:e=>errors.push(e),log(){}}};
   if(nativeSnapshot){
     window.tiptoptypCaptureZoomSnapshot=message=>messages.push({type:'preview-zoom-snapshot',...message});
     runInNewContext(snapshotSource,sandbox);
@@ -371,7 +373,10 @@ function partialFixture({ pages = Array.from({length:48}, () => ({width:600, hei
   if(!startup)patch([0,0,600,600]);
   return {doc,scroll,windows,merges,errors,frames,container,messages,body,head,properties,window,
     palette:(...args)=>window.tiptoptypSetPalette(...args),get propertyWrites(){return propertyWrites;},
-    advance(ms){now+=ms;},
+    advance(ms){
+      now += ms;
+      for (const [id, timer] of [...timers]) if (timer.at <= now && timers.delete(id)) timer.fn();
+    },
     revealOptions:options=>window.tiptoptypSetRevealOptions(options),
     revealIntent:explicit=>window.tiptoptypPreviewRevealIntent(explicit),
     revealActive:()=>window.tiptoptypPreviewRevealActive(),
@@ -1737,6 +1742,7 @@ test('pending locations expire within three seconds, including absent callbacks 
   for (const callback of [false,true]) {
     const f=revealFixture();
     f.revealIntent(true);
+    f.scroll.scrollTo = () => {}; // An unscrollable viewport never reaches the requested point.
     if(callback)f.locate(1,100,280);
     f.advance(2999); f.flush();
     assert.equal(f.revealActive(),true);
@@ -2224,8 +2230,9 @@ for (const partial of [false, true]) test(`${partial ? 'partial' : 'full'} revea
 
 for (const partial of [false, true]) {
   test(`${partial ? 'partial' : 'full'} stalled jumps recover once, including partway through a scroll`, () => {
-    for (const moved of [true, false]) {
+    for (const enabled of [true, false]) for (const moved of [true, false]) {
       const f = revealFixture({partial});
+      f.revealOptions({...defaultRevealOptions, enabled});
       f.revealIntent(true);
       f.locate(1, 100, 100);
       f.flush();
@@ -2240,6 +2247,10 @@ for (const partial of [false, true]) {
       f.advance(200);
       f.flush();
       assert.ok(f.scroll.scrollTop > 22);
+      if (!enabled) {
+        assert.equal(f.revealActive(), false);
+        assert.equal(f.beacon(), undefined);
+      }
       f.scrollTo(12);
       f.advance(220);
       f.flush();
