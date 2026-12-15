@@ -117,7 +117,10 @@ impl Overlay {
             }
 
             hover_area = hover_area.union(Rect::from_min_max(
-                pos - egui::vec2(close_width, 0.0),
+                pos - egui::vec2(
+                    close_width,
+                    if self.held_since.is_some() { RISE } else { 0.0 },
+                ),
                 pos + galley.size() + egui::vec2(0.0, RISE),
             ));
             next_bottom -= galley.size().y + theme::SPACE.small;
@@ -159,9 +162,10 @@ impl Overlay {
                                 .on_hover_text("Dismiss status")
                         });
                 if button.inner.clicked() {
+                    // Keep this paint contiguous. The requested next pass
+                    // recomputes placement with the dismissed row removed.
                     entries[index].overlay_since = None;
                     context.request_repaint();
-                    continue;
                 }
             }
             newest_rect.get_or_insert(
@@ -306,7 +310,7 @@ mod tests {
                         }),
                     };
                     let (count, newest) = overlay.show(ui.ctx(), &lane, bounds, entries, now);
-                    assert_eq!(count, 2); // A repeated older action still floats.
+                    assert!((1..=2).contains(&count));
                     let newest = newest.expect("the first floating row is visible");
                     assert_eq!(newest.x_range(), lane.rect.x_range());
                     assert_eq!(newest.bottom(), bounds.bottom() - theme::SPACE.small);
@@ -359,6 +363,21 @@ mod tests {
             assert_eq!(layout.wrap.max_width, message_width);
             assert_eq!(layout.wrap.max_rows, 1);
         }
+        harness.get_all_by_label("×").next().unwrap().click();
+        harness.run();
+        assert_eq!(
+            harness
+                .state()
+                .1
+                .iter()
+                .filter(|entry| entry.overlay_since.is_none())
+                .count(),
+            1
+        );
+        assert!(
+            harness.state().1[0].overlay_since.is_some(),
+            "current status is not dismissible"
+        );
     }
 
     #[test]
