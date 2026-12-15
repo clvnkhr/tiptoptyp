@@ -27,6 +27,11 @@ impl super::EditorApp {
             .document()
             .canonical_snapshot()
             .map_err(|error| error.to_string())?;
+        let edits = if self.document().kind() == DocumentKind::Tex && !self.is_bibliography() {
+            crate::tex::whitespace::apply(snapshot.source(), edits, &self.settings.tex)?
+        } else {
+            Cow::Borrowed(edits)
+        };
         let edits = protect(
             snapshot.source(),
             if self.is_bibliography() {
@@ -35,7 +40,7 @@ impl super::EditorApp {
                 self.document().kind()
             },
             &self.settings.comment_controls,
-            edits,
+            &edits,
         )?;
         self.document()
             .prepare_canonical_edits(self.document().key(), &edits, cursors)

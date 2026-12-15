@@ -4,6 +4,7 @@ mod diagnostics;
 pub(crate) mod diff;
 pub(crate) mod documentation;
 mod formatter;
+pub(crate) mod whitespace;
 pub(crate) use formatter::{format_example, minimal_edits};
 pub(crate) mod imports;
 pub(crate) mod labels;

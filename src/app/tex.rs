@@ -511,6 +511,8 @@ impl EditorApp {
         let cursor = self.formatting_cursor(context);
         let result = (|| {
             let projection = self.embedded_tex.as_ref().ok_or("Math source changed")?;
+            let edits =
+                crate::tex::whitespace::apply(&projection.source, &edits, &self.settings.tex)?;
             let formatted = tiptoptyp_core::text::apply_text_edits(
                 &projection.source,
                 &edits,

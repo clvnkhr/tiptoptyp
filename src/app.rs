@@ -1554,7 +1554,7 @@ impl SettingsTarget {
                 "latex build compile compiler renderer Tectonic pdfLaTeX XeLaTeX LuaLaTeX MacTeX texlive latexmk direct driver bibliography bin cached packages"
             }
             Self::TexFormatter => {
-                "latex tex-fmt texfmt Badness formatting format indentation beautify pretty print disable"
+                "latex tex-fmt texfmt Badness formatting format indentation beautify pretty print disable wrap column width 80 line breaks align ampersand & git diff"
             }
             Self::TexDiagnostics => {
                 "latex warnings errors lint linting TexLab language server LSP Badness checks underfull box cosmetic suppress diagnostics completion hover SyncTeX"

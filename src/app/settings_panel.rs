@@ -3070,6 +3070,32 @@ fn show_tex_preferences(
             ui.selectable_value(&mut settings.formatter, choice, choice.label());
         }
     });
+    ui.add_enabled_ui(settings.formatter != Formatter::Disabled, |ui| {
+        ui.checkbox(
+            &mut settings.preserve_line_breaks,
+            "Keep existing TeX line breaks",
+        );
+        ui.checkbox(&mut settings.align_ampersands, "Align columns at &");
+        if settings.formatter == Formatter::Badness {
+            ui.add_enabled_ui(!settings.preserve_line_breaks, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    let label = ui.label("Wrap at column");
+                    let mut width = settings
+                        .badness_configuration
+                        .get("lineWidth")
+                        .and_then(|n| n.as_u64())
+                        .unwrap_or(80);
+                    let response = ui
+                        .add(egui::DragValue::new(&mut width).range(0..=1000))
+                        .labelled_by(label.id);
+                    if response.changed() {
+                        settings.badness_configuration["lineWidth"] = width.into();
+                    }
+                    ui.weak("0 disables width wrapping. Project settings take precedence.");
+                });
+            });
+        }
+    });
     ui.checkbox(&mut settings.lint, "Badness linting");
     settings_target_anchor(ui, SettingsTarget::EmbeddedTexTools, target);
     ui.checkbox(
