@@ -29,6 +29,57 @@ fn unrelated_package_commands_and_environments_do_not_hide_refactors() {
 }
 
 #[test]
+fn opaque_package_helpers_do_not_poison_independent_macros() {
+    let source = document(
+        r"\newcommand{\outside}[1]{\packagehelper{#1}}
+          \newcommand{\wrapper}[1]{\outside{#1}}
+          \newcommand{\term}[1]{#1^2}",
+        r"$\wrapper{x}$ and $\term{z}+u_i$",
+    );
+    let caret = source.find(r"\term{z}").unwrap();
+    assert_eq!(inline_actions(&source, caret), (true, true));
+    assert_eq!(
+        inline_actions(&source, source.rfind(r"\wrapper{x}").unwrap()),
+        (false, false)
+    );
+    let start = source.find("u_i").unwrap();
+    assert!(extract_named(&source, start..start + 3, "indexterm").is_ok());
+}
+
+#[test]
+fn nested_preamble_preserves_imports_and_checks_extracted_names() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path().canonicalize().unwrap();
+    let main = root.join("main.tex");
+    let header = root.join("header.tex");
+    let definitions = root.join("defs.tex");
+    let source = document(r"\input{header}", r"$\squareterm{z}+u_i$");
+    std::fs::write(&main, &source).unwrap();
+    std::fs::write(&header, "\\usepackage{mathtools}\n\\input{defs}").unwrap();
+    std::fs::write(&definitions, r"\newcommand{\squareterm}[1]{#1^2}").unwrap();
+    let index = crate::project_index::analyze_project(&root, &main, &Default::default());
+    let macros = inputs::Source::new(&source, Some(&main), &index);
+    let caret = macros
+        .offset(source.find(r"\squareterm{z}").unwrap())
+        .unwrap();
+    let plan = macros
+        .local(inline(&macros.text, caret, InlineScope::Occurrence).unwrap())
+        .unwrap();
+    assert_eq!(plan.preview(), source.replace(r"\squareterm{z}", "z^2"));
+    let start = source.find("u_i").unwrap();
+    let selection = macros.selection(start..start + 3).unwrap();
+    assert!(extract_named(&macros.text, selection.clone(), "squareterm").is_err());
+    let plan = macros
+        .local(extract_named(&macros.text, selection, "indexterm").unwrap())
+        .unwrap();
+    assert!(plan.preview().contains(r"\input{header}"));
+    assert!(!plan.preview().contains("mathtools"));
+    assert!(plan.preview().contains(r"\newcommand{\indexterm}{u_i}"));
+    assert!(!macros.dependencies.current(|p, _| p != definitions));
+    assert!(!macros.dependencies.current(|p, _| p != header));
+}
+
+#[test]
 fn unknown_consumers_still_protect_their_arguments_and_bodies() {
     for body in [
         r"\custom*[name]{\term}{\term}",

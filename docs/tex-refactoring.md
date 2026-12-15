@@ -16,7 +16,7 @@ An old review cannot apply to a newer source or another tab of the same file.
 
 ## Supported syntax
 
-The first implementation handles literal local `\newcommand`, `\renewcommand`
+The editor handles literal `\newcommand`, `\renewcommand`
 and simple undelimited `\def` definitions with zero to nine consecutive
 parameters. LaTeX optional first arguments are supported at the macro call.
 Definitions must be unambiguous, unconditional and at document scope. A
@@ -26,6 +26,19 @@ reset by begin-document hooks or environment setup. A fresh `\newcommand` can
 cross those boundaries within the supported subset. Inlining
 uses the definition's token body, substitutes argument tokens with only their
 original outer argument braces removed, and preserves every other group.
+
+The project index resolves literal preamble `\input` and `\include` paths,
+including nested declaration files. A shared header can load packages before
+defining commands. The index retains up to 1 MiB of relevant source, and a
+review can depend on up to 32 files. A direct, uniquely included first body
+fragment can also inherit the main file's preamble. When you accept the diff,
+ttt checks each imported source against its open tab or the file on disk.
+If one changed, reopen the review to use the new definitions.
+
+Both operations recognize ordinary `\mathtoolsset`, `\newtheorem` and
+`\DeclareFieldFormat` declarations. Unrecognized commands protect their
+arguments and unrecognized environments protect their bodies. For instance,
+a custom box elsewhere in the paper leaves a separate equation eligible.
 
 All uses means direct uses in the current file, outside comments, verbatim,
 definitions and other stored-token contexts. It does not edit an included file
@@ -95,9 +108,10 @@ Refactoring is refused for:
   its use, since it can change the command's meaning.
 - Hidden definitions, imports, environment wrappers, assignments, hooks or
   token-inspection effects in stored local macro bodies and optional defaults.
-  Unknown control words and symbols in those bodies are also refused.
-- Unknown executing commands or environments whose argument or execution
-  behavior is unavailable from the supported subset.
+  Unknown control symbols in a stored definition also stop analysis.
+- Calls to unknown commands, local helpers that depend on them, their possible
+  arguments, and the bodies of unknown environments. Unrelated expressions
+  remain eligible.
 - Raw token-reading fields such as labels, paths and `\detokenize`, moving
   arguments, optional `[…]` fields, and unbraced arguments to other commands.
   For example, `\textbf\term` is not interchangeable with `\textbf xy`.

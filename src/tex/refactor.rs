@@ -687,23 +687,23 @@ impl Analysis {
             .iter()
             .map(|d| (d.name.clone(), (d.arguments, d.default.is_some())))
             .collect();
-        // A stored macro can execute later, including through another helper.
-        // Reject hidden effects in every local body, not just the selected one.
+        // definition() has checked every body and default for hidden
+        // assignments, input and changes to tokenization. Keep an unknown
+        // package reader and its callers opaque, including indirect helpers.
+        let mut callers: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        let mut pending = Vec::new();
         for definition in &self.definitions {
             let body = self.tokens[definition.body.clone()]
                 .iter()
                 .map(|token| &token.kind);
-            let default = definition.default.iter().flatten();
-            for kind in body.chain(default) {
-                if let Some(name) = kind.word()
-                    && signature(name).is_none()
-                    && !signatures.contains_key(name)
-                {
-                    return Err(format!(
-                        "The behavior of \\{name} inside a stored macro is unknown."
-                    ));
-                }
-                if let Kind::Symbol(symbol) = kind
+            for kind in body.chain(definition.default.iter().flatten()) {
+                if let Some(name) = kind.word() {
+                    if signatures.contains_key(name) {
+                        callers.entry(name).or_default().push(&definition.name);
+                    } else if signature(name).is_none() {
+                        pending.push(definition.name.as_str());
+                    }
+                } else if let Kind::Symbol(symbol) = kind
                     && symbol_signature(*symbol).is_none()
                 {
                     return Err(format!(
@@ -712,6 +712,16 @@ impl Analysis {
                 }
             }
         }
+        let mut opaque = std::collections::BTreeSet::new();
+        while let Some(name) = pending.pop() {
+            if opaque.insert(name)
+                && let Some(uses) = callers.remove(name)
+            {
+                pending.extend(uses);
+            }
+        }
+        let opaque: std::collections::BTreeSet<String> =
+            opaque.into_iter().map(str::to_owned).collect();
         let mut at = 0;
         let mut metadata = 0;
         while at < self.tokens.len() {
@@ -742,6 +752,11 @@ impl Analysis {
                 at += 1;
                 continue;
             };
+            if opaque.contains(&name) {
+                self.protect_unknown(at)?;
+                at += 1;
+                continue;
+            }
             let local = signatures.contains_key(&name);
             let (count, optional, transparent) =
                 if let Some((count, optional)) = signatures.get(&name) {

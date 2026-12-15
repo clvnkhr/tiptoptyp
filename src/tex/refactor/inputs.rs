@@ -33,9 +33,16 @@ impl Files {
     ) {
         if self.bytes + source.len() > MAX_BYTES
             || (inputs.is_empty()
-                && ![r"\newcommand", r"\newtheorem", r"\def", r"\renewcommand"]
-                    .iter()
-                    .any(|word| source.contains(word)))
+                && ![
+                    r"\newcommand",
+                    r"\newtheorem",
+                    r"\def",
+                    r"\renewcommand",
+                    r"\usepackage",
+                    r"\RequirePackage",
+                ]
+                .iter()
+                .any(|word| source.contains(word)))
         {
             return;
         }
@@ -114,6 +121,33 @@ impl Dependencies {
                 .map(|d| d.tokens.clone())
                 .chain(declarations.preamble_metadata.iter().cloned())
                 .collect::<Vec<_>>();
+            // Literal package declarations may precede definitions in a
+            // shared header. Preserve them as redefinition barriers.
+            for &at in &declarations.imports {
+                if !matches!(
+                    declarations.tokens[at].kind.word(),
+                    Some("usepackage" | "RequirePackage")
+                ) {
+                    return None;
+                }
+                let options = declarations.optional(at + 1).ok()?;
+                let packages = declarations
+                    .argument(options.map_or(at + 1, |arg| arg.end))
+                    .ok()?;
+                if !packages.braced
+                    || declarations.tokens[at + 1..packages.end]
+                        .iter()
+                        .any(|token| {
+                            !matches!(
+                                token.kind,
+                                Kind::Character(_) | Kind::Open | Kind::Close | Kind::Space
+                            )
+                        })
+                {
+                    return None;
+                }
+                fields.push(at..packages.end);
+            }
             fields.sort_unstable_by_key(|r| r.start);
             let mut fields = fields.into_iter().peekable();
             for (i, t) in declarations.tokens.iter().enumerate() {
