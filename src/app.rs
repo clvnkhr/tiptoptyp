@@ -7,6 +7,7 @@ mod desktop_inspection;
 mod diagnostic_fix;
 mod disk_preview;
 mod encoding_import;
+mod folder_tracking;
 mod formatting;
 mod history_restore;
 mod icon_sheet;
@@ -1723,6 +1724,7 @@ pub struct EditorApp {
     encoding_import: Option<encoding_import::EncodingImport>,
     capabilities: CapabilityCache,
     workspace_root: PathBuf,
+    tracking: folder_tracking::Tracking,
     git: crate::git::GitPanel,
     git_setup: git_setup::State,
     // The default Git section should be visible even if an older session
@@ -2091,6 +2093,7 @@ impl EditorApp {
             encoding_import: None,
             capabilities,
             workspace_root,
+            tracking: Default::default(),
             git: crate::git::GitPanel::default(),
             git_setup: Default::default(),
             git_editor: crate::git::editor::GitEditorState::default(),
@@ -2261,6 +2264,8 @@ impl EditorApp {
             app.font_catalog_root = app.project_root();
         } else {
             app.request_font_catalog_scan(context);
+            app.track_folders();
+            app.tracking.history_changed = true;
         }
         app
     }
@@ -3164,7 +3169,9 @@ impl EditorApp {
         let (Some(key), Some(value)) = (root.to_str(), path.to_str()) else {
             return;
         };
+        self.remember_workspace(&root);
         self.record_workspace_document(key.to_owned(), value);
+        self.track_folders();
     }
 
     fn record_workspace_document(&mut self, key: String, value: &str) {
@@ -5778,7 +5785,10 @@ impl EditorApp {
         if self.is_overleaf_path(root) && !self.overleaf_persistent_path(root) {
             return;
         }
+        self.tracking.history_changed |=
+            self.settings.recent_workspaces.first().map(Path::new) != Some(root);
         self.settings.remember_workspace(root);
+        self.track_folders();
         if let Some(settings) = &mut self.pending_settings {
             settings.remember_workspace(root);
         }
@@ -6721,6 +6731,15 @@ impl EditorApp {
 
     fn poll_workspace_scan(&mut self, context: &egui::Context) {
         while let Some(event) = self.workspace_service.poll() {
+            if matches!(
+                &event,
+                WorkspaceEvent::PathsChanged(_)
+                    | WorkspaceEvent::Error(_)
+                    | WorkspaceEvent::VerifyActiveFile
+            ) && self.follow_folder_moves(context)
+            {
+                return;
+            }
             match event {
                 WorkspaceEvent::Watcher(state) => self.activity.watcher = state,
                 WorkspaceEvent::Activity(state) => self.activity.workspace = state,
@@ -9150,6 +9169,10 @@ impl EditorApp {
             return;
         }
         let new_path = new_path.canonicalize().unwrap_or(new_path);
+        if new_path.is_dir() {
+            self.relocate_folder(&old_path, &new_path, context);
+            return;
+        }
         self.rename_parked_tab(&old_path, &new_path);
         if reload_binary_document {
             // Reload from the renamed file so detection sees the real binary
@@ -10893,7 +10916,7 @@ impl EditorApp {
     }
 
     pub(crate) fn has_settings_update(&self) -> bool {
-        self.pending_settings.is_some()
+        self.tracking.history_changed || self.pending_settings.is_some()
     }
 
     pub(crate) fn has_shell_work(&self) -> bool {
@@ -10918,6 +10941,7 @@ impl EditorApp {
     }
 
     pub(crate) fn merge_settings_update(&mut self, target: &mut AppSettings) {
+        self.tracking.history_changed = false;
         if let Some(edited) = self.pending_settings.take() {
             target.apply_edits(&self.settings, edited);
         }

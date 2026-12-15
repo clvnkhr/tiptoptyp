@@ -100,6 +100,7 @@ impl EditorApp {
             Transition::Resume(old) => {
                 self.reset_parked_source();
                 if self.lifecycle.allows_document_work() {
+                    self.follow_folder_moves(context);
                     self.request_workspace_scan(self.project_root());
                     self.schedule_project_index();
                     self.git.request_refresh();

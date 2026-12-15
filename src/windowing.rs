@@ -442,7 +442,12 @@ impl AppShell {
         // A removal is an explicit global action. Apply it to every session
         // before MRU merging so a stale sibling list cannot resurrect it.
         self.synchronize_workspace_history_removals();
-        if !self.primary.borrow().has_settings_update()
+        let mut moves = self.primary.borrow_mut().take_folder_moves();
+        for window in &mut self.secondary {
+            moves.extend(window.editor.borrow_mut().take_folder_moves());
+        }
+        if moves.is_empty()
+            && !self.primary.borrow().has_settings_update()
             && !self
                 .secondary
                 .iter()
@@ -457,6 +462,9 @@ impl AppShell {
         let mut settings = self.shared_settings.clone();
         self.merge_pending_settings(&mut settings);
         self.merge_all_session_history(&mut settings, &active_settings);
+        for (old, new) in moves {
+            settings.relocate_folder(&old, &new);
+        }
         self.shared_settings = settings.clone();
         self.primary.queue_settings(settings.clone());
         context.request_repaint_of(egui::ViewportId::ROOT);
@@ -910,14 +918,17 @@ impl AppShell {
         busy
     }
 
-    fn collect_secondary_events(&mut self) {
+    fn collect_secondary_events(&mut self, context: &egui::Context) {
         for window in &mut self.secondary {
             Self::collect_window_request_from(
                 &mut self.pending_windows,
                 &mut window.editor.borrow_mut(),
             );
         }
-        self.secondary.retain(|window| !window.editor.closed());
+        if self.secondary.iter().any(|window| window.editor.closed()) {
+            self.synchronize_settings(context);
+            self.secondary.retain(|window| !window.editor.closed());
+        }
         self.active = surviving_active_session(
             self.active,
             self.primary_visible,
@@ -1024,7 +1035,7 @@ impl eframe::App for AppShell {
         // eframe skips ui entirely when the root and all children are hidden.
         // This path must neither paint nor consume the previous frame's input.
         self.primary.apply_settings(context);
-        self.collect_secondary_events();
+        self.collect_secondary_events(context);
         self.collect_settings_requests(context);
         self.refresh_settings_spelling_words(context);
         self.refresh_active_window(context);
@@ -1437,7 +1448,7 @@ mod tests {
         context
             .run_ui(raw, |ui| callback(ui))
             .drop_without_applying_deltas();
-        shell.collect_secondary_events();
+        shell.collect_secondary_events(&context);
         assert_eq!(shell.pending_windows.len(), 1);
         assert!(shell.primary.borrow_mut().take_window_request().is_none());
         assert!(
@@ -1447,7 +1458,7 @@ mod tests {
                 .take_window_request()
                 .is_none()
         );
-        shell.collect_secondary_events();
+        shell.collect_secondary_events(&context);
         assert_eq!(
             shell.pending_windows.len(),
             1,

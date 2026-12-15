@@ -36,6 +36,8 @@ mod explorer;
 mod file_icons;
 #[allow(unsafe_code)]
 mod file_versions;
+#[allow(unsafe_code)]
+mod folder_moves;
 mod folding;
 mod font_catalog;
 mod font_preview;

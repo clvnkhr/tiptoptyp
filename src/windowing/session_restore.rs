@@ -56,6 +56,19 @@ pub(super) fn restore(
             return Vec::new();
         }
     };
+    if let Some(storage) = storage {
+        for (old, new) in crate::folder_moves::stored_moves(storage) {
+            for window in &mut windows {
+                for path in std::iter::once(&mut window.workspace)
+                    .chain(&mut window.documents)
+                    .chain(&mut window.active_file)
+                    .chain(&mut window.preview_file)
+                {
+                    crate::folder_moves::rebase(path, &old, &new);
+                }
+            }
+        }
+    }
     windows.retain(|window| window.workspace.is_absolute() && window.workspace.is_dir());
     for window in &mut windows {
         if let Some(theme) = &window.theme

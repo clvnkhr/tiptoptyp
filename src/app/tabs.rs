@@ -695,9 +695,9 @@ impl EditorApp {
             tab.document
                 .path()
                 .as_ref()
-                .is_some_and(|path| path != old && path.starts_with(old))
+                .is_some_and(|path| !path.starts_with(old) && path.starts_with(new))
         }) {
-            return Err("Close files inside this folder before renaming it".into());
+            return Err("A file at the destination is already open".into());
         }
         if self.path_open_in_another_tab(new) {
             return Err("The destination is open in another tab".into());

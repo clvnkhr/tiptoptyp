@@ -770,3 +770,38 @@ fn a_new_edit_during_save_stays_dirty_and_prevents_the_switch() {
             .contains("Newer edit while saving")
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn folder_moves_follow_both_tabs_with_an_unsaved_edit_and_no_reopening() {
+    for external in [false, true] {
+        let mut f = fixture();
+        f.app
+            .document_mut()
+            .edit(Default::default(), |s| s.push_str("unsaved"));
+        let renamed = f.old.with_file_name("moved");
+        if external {
+            fs::rename(&f.old, &renamed).unwrap();
+            assert!(f.app.follow_folder_moves(&f.context));
+        } else {
+            f.app
+                .commit_rename(f.old.clone(), "moved".into(), &f.context);
+        }
+        assert_eq!(f.app.workspace_root, renamed);
+        assert_eq!(f.app.tabs.active_id(), Some(f.second_tab));
+        assert!(f.app.document().source().ends_with("unsaved") && f.app.is_dirty());
+        for (id, file) in [(f.first_tab, "first.txt"), (f.second_tab, "second.txt")] {
+            let r = f.app.tabs.pdf_record(Some(id));
+            assert_eq!(r.workspace, renamed);
+            assert_eq!(r.document.path().as_ref(), Some(&renamed.join(file)));
+        }
+        assert!(
+            f.app
+                .settings
+                .existing_recent_workspaces()
+                .contains(&renamed)
+        );
+        assert!(!f.app.follow_folder_moves(&f.context));
+        assert!(!f.old.exists());
+    }
+}

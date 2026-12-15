@@ -1367,6 +1367,11 @@ impl AppSettings {
             crate::settings_json::parse(&serialized).map_err(|message| SettingsLoadError {
                 message: format!("{STORAGE_KEY}.{message}"),
             })?;
+        if let Some(storage) = storage {
+            for (old, new) in crate::folder_moves::stored_moves(storage) {
+                settings.relocate_folder(&old, &new)
+            }
+        }
         settings.normalize_workspace_history();
         settings.shortcut_overrides.normalize();
         Ok(settings)
@@ -1413,6 +1418,7 @@ impl AppSettings {
         })?;
         Self::load(Some(storage))
             .map_err(|error| format!("Refusing to replace incompatible saved settings: {error}"))?;
+        crate::folder_moves::save(storage, &normalized.recent_workspaces);
         storage.set_string(STORAGE_KEY, serialized);
         Ok(())
     }
