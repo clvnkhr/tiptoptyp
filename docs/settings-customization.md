@@ -20,8 +20,13 @@ one Layout menu. Turn it off to restore their separate title-bar buttons.
 The same choice is available as `compact_layout_controls` in JSON.
 
 Appearance → **Floating status history** stacks older action messages and
-errors above the status bar, aligned to its message area. Hover to hold the
-messages in view. Open **Status history** from the command palette or with
+errors above the status bar, aligned to its message area. Hover to reset a
+message’s position and fade timer. Click **×** to dismiss it from the overlay.
+The entry stays in **Status history**, with the full text on the right when
+space allows. **Show shortcuts and clicks in status history** records the
+initiating action when available. This is on by default.
+
+Open **Status history** from the command palette or with
 Cmd+Option+Shift+H (Ctrl+Alt+H on Windows and Linux). Use Up, Down, Home, and End
 to select a message, Return to copy its full text, and Escape to close.
 Use **Focus Editor** (F6 by default) to return to the source. Configure
@@ -45,6 +50,36 @@ directories are rejected. Tool-specific configuration must be a JSON object. Kno
 types are checked before applying; app-owned preview keys and entry overrides
 are rejected. Other provider keys are validated by the receiving tool. Editing
 a draft does not change the app.
+
+## Cursor effects
+
+In **Editor → Editor effects**, enable **Cursor afterburner** and choose
+Jet, Ribbon, Stardust or Ripple under **Cursor trail**. **Scale particles with
+edit size** makes larger edits produce a larger burst, up to a fixed limit.
+Effects start off.
+
+## PDF navigation and reading
+
+Under **Preview**, **Preview → source gesture** applies to Typst and TeX.
+Click is the default. Set **Source → preview gesture** separately.
+
+In the PDF pane, hover over an external link to read its URL. Hover sends no
+web request. An internal link can show the destination and, when the target
+is unambiguous, its label and reference count. Click the heading to reveal
+the source when a mapping is available. Click the original link to navigate
+within the PDF. Links to supported files inside the workspace can show a
+small preview. Hidden paths, symbolic links and files over 8 MiB are skipped.
+
+**Pause editor services after 60 minutes in Preview layout** is on by default.
+The PDF remains interactive. Returning to Code or Split, including through a
+jump to the source, wakes the editor and checks for disk changes.
+
+## TeX formatting
+
+In **Tools → TeX formatter**, **Keep existing TeX line breaks** starts on
+and **Align columns at &** starts off. To let Badness reflow paragraphs,
+turn off line preservation and set **Wrap at column**. Use zero to disable
+width wrapping. Project settings take precedence.
 
 ## Vim mode
 
