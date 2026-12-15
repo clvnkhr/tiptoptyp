@@ -152,14 +152,16 @@
     }
     if (state.arrival.phase !== 'awaiting-location') {
       const page = revealPage(state), geometry = page && sourcePageGeometry(page);
-      // A WebKit smooth scroll can be cancelled before its first pixel by
-      // a renderer update. Give normal motion priority, then recover once.
+      // WebKit can cancel a smooth scroll at any point during a renderer
+      // update. Recover once after motion stops, unless input took over.
       const origin = state.arrival.origin;
       if (origin && state.arrival.phase === 'awaiting-visibility') {
         const scroll = state.doc.hookedElem.parentElement;
         if (scroll.scrollTop !== origin.top || scroll.scrollLeft !== origin.left) {
-          state.arrival.origin = null;
-        } else if (geometry && now-origin.since >= 180) {
+          origin.top = scroll.scrollTop;
+          origin.left = scroll.scrollLeft;
+          origin.since = now;
+        } else if (geometry && now - origin.since >= 180) {
           state.arrival.origin = null;
           const [, width, height, a,b,c,d,e,f] = geometry, {x,y} = state.arrival;
           if (x>=0 && y>=0 && x<=width && y<=height) {
@@ -1075,8 +1077,11 @@
     doc.clearSvgResizeAnchor();
     if (!requestPartialViewport(doc, false, false, view)) enqueue(doc, input => { input.demand = true; });
   }, true);
+  const cancelScrollRecovery = () => {
+    if (reveal?.arrival.origin) reveal.arrival.origin = null;
+  };
   window.addEventListener('wheel', event => {
-    if (reveal?.arrival.origin) reveal.arrival.origin=null;
+    cancelScrollRecovery();
     const doc = documentRenderer();
     if (!event.ctrlKey || !doc || !doc.windowElem.contains(event.target)) return;
     event.preventDefault();
@@ -1224,6 +1229,7 @@
     if (state !== lastState) { lastState = state; window.ipc?.postMessage(state); }
   };
   window.tiptoptypPreviewAction = ({ action, value }) => {
+    cancelScrollRecovery();
     if (action === 'zoom-in') command('in');
     else if (action === 'zoom-out') command('out');
     else if (action === 'fit') command('reset');
@@ -1495,7 +1501,7 @@
   },true);
   document.addEventListener('pointerout',event=>{if (!event.relatedTarget) hideLink();},true);
   document.addEventListener('pointerdown',event=>{
-    if (reveal?.arrival.origin) reveal.arrival.origin=null;
+    cancelScrollRecovery();
     if (!linkHover?.card?.contains(event.target)) hideLink();
   },true);
   window.tiptoptypSetNavigation = (trigger, delay) => {
@@ -1539,6 +1545,7 @@
   window.addEventListener('focus',()=>{reportOutline();updateControls();});
   window.addEventListener('blur',()=>{hideLink();reportOutline();updateControls();});
   window.addEventListener('keydown', event => {
+    cancelScrollRecovery();
     hideLink();
     if (!document.hasFocus()) return;
     if (event.key === 'Escape') {

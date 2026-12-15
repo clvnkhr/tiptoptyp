@@ -1615,7 +1615,7 @@ const defaultRevealOptions = Object.freeze({enabled:true,style:'Rings',duration_
 function revealFixture(options = {}) {
   const calls = [], snapshots = {invalidates:0, settles:0};
   const f = partialFixture({pages:[{width:600,height:300},{width:600,height:300}],
-    zoomSnapshot:{attach(){},invalidate(){snapshots.invalidates++;},settle(){snapshots.settles++;},rendered(){}},
+    zoomSnapshot:{attach(){},invalidate(){snapshots.invalidates++;},settle(){snapshots.settles++;},rendered(){},scrolled(){}},
     ...options,
     configure(doc) {
       doc.windowElem.handleTypstLocation = function(...args) { calls.push({owner:this,args}); };
@@ -2222,21 +2222,44 @@ for (const partial of [false, true]) test(`${partial ? 'partial' : 'full'} revea
   assert.equal(f.revealState().phase, 'idle');
 });
 
-test('a stalled source jump recovers once unless scrolling already moved',()=>{
-  for (const moved of [true,false]) {
-    const f=revealFixture();
-    f.revealIntent(true);
-    f.locate(1,100,100);
-    f.flush();
-    assert.equal(f.scroll.scrollTop,0);
-    if (moved) f.scroll.scrollTop=7;
-    f.advance(200);
-    f.flush();
-    if (moved) assert.equal(f.scroll.scrollTop,7);
-    else assert.ok(f.scroll.scrollTop>0);
-    f.scroll.scrollTop=12;
-    f.advance(220);
-    f.flush();
-    assert.equal(f.scroll.scrollTop,12);
-  }
-});
+for (const partial of [false, true]) {
+  test(`${partial ? 'partial' : 'full'} stalled jumps recover once, including partway through a scroll`, () => {
+    for (const moved of [true, false]) {
+      const f = revealFixture({partial});
+      f.revealIntent(true);
+      f.locate(1, 100, 100);
+      f.flush();
+      if (moved) {
+        for (const top of [7, 18, 22]) {
+          f.advance(100);
+          f.scrollTo(top);
+          f.flush();
+          assert.equal(f.scroll.scrollTop, top, 'leave smooth motion alone');
+        }
+      }
+      f.advance(200);
+      f.flush();
+      assert.ok(f.scroll.scrollTop > 22);
+      f.scrollTo(12);
+      f.advance(220);
+      f.flush();
+      assert.equal(f.scroll.scrollTop, 12);
+    }
+  });
+
+  test(`${partial ? 'partial' : 'full'} manual input owns scrolling even after a source jump stalls`, () => {
+    for (const event of ['wheel', 'pointerdown', 'keydown', 'page']) {
+      const f = revealFixture({partial});
+      f.revealIntent(true);
+      f.locate(1, 100, 100);
+      f.flush();
+      if (event === 'page') f.action({action:'page',value:0});
+      else f.event(event, {key:'ArrowDown'});
+      f.scrollTo(7);
+      f.flush();
+      f.advance(220);
+      f.flush();
+      assert.equal(f.scroll.scrollTop, 7, event);
+    }
+  });
+}
