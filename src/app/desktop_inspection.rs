@@ -224,6 +224,10 @@ impl EditorApp {
             Some(AppPopup::TexQuickFix { model, .. }) if model.checking()
         )
         .into();
+        observation["tex_quick_fix_rules"] = match &self.app_popup {
+            Some(AppPopup::TexQuickFix { model, .. }) => serde_json::json!(model.visible_rules()),
+            _ => serde_json::Value::Null,
+        };
         observation["latexdiff"] = self.latexdiff_inspection();
         observation["tex_documentation"] = self.tex_documentation_inspection();
         observation["citation"] = self.citation_inspection();

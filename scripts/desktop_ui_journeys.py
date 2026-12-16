@@ -854,8 +854,11 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         self.wait("scratch close either completes or asks for confirmation",
                   lambda d: d["tabs"] == count or d["modal_open"])
         if self.snapshot()["document"]["modal_open"]:
+            # AppKit may still be centering the dialog after the first
+            # layout. Wait for the final hover before the single click.
             self.wait_target("modal.discard")
-            self.click("modal.discard")
+            self.stable_state(lambda d: d["modal_open"], frames=3)
+            self.click("modal.discard", require_hover=True)
         self.wait("scratch tab closed once", lambda d: d["tabs"] == count and not d["modal_open"])
 
     def editing(self):
@@ -3001,8 +3004,10 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         self.wait("Settings search receives typed text", lambda d: d["settings_query_fingerprint"] == fingerprint("backend"))
         self.key(3)
         self.wait("repeated Cmd+F keeps Settings search focused", lambda d: d["settings_text_input_focused"] and not d["find_visible"])
-        for category in ("Appearance", "Editor", "Writing", "Grammar & spelling", "Typst tools", "TeX tools"):
+        for category in ("Appearance", "Editor", "Writing", "Grammar & spelling", "Typst tools", "TeX tools", "Autofixing", "Resources"):
             self.settings_category(category, "backend", source, size)
+            if getattr(self, "capture_review", False) and category in ("TeX tools", "Autofixing", "Resources"):
+                self.capture_viewport("settings")
         self.key(3)
         self.wait_target("settings.search", focused=True)
         self.key(0)

@@ -84,6 +84,7 @@ class ToolDefaultsJourneys:
                 ('ltex', 'LTeX', 'LTeX+ spelling and grammar'),
                 ('harper', 'Harper', 'Harper spelling and grammar')):
             self.setting_section(query, title)
+            self.wait_target(f'settings.profile.{provider}.Verbose')
             self.click(f'settings.profile.{provider}.Verbose')
             document = self.wait(provider + ' Verbose preset applies through Settings', lambda d:
                                  d['tool_profiles'][provider] == 'Verbose')['document']

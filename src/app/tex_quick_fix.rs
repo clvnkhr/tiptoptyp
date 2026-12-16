@@ -227,6 +227,17 @@ impl Model {
         matches!(self.availability, Availability::Checking(_))
     }
 
+    #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+    pub(super) fn visible_rules(&self) -> Vec<&'static str> {
+        self.action_rows()
+            .into_iter()
+            .filter_map(|row| match row.choice {
+                Choice::Autofix(rule) => Some(rule.id()),
+                _ => None,
+            })
+            .collect()
+    }
+
     fn applicable(&self, rule: Rule) -> bool {
         matches!(&self.availability, Availability::Ready(findings) if findings.rules.contains(&rule))
     }

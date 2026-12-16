@@ -111,9 +111,9 @@ class AutofixJourneys:
             reference_enabled(False)
             self.key(47)  # Cmd+. opens the TeX quick-fix panel.
             self.wait('TeX Quick Fix is visible', lambda d: d['tex_quick_fix_visible'])
-            self.wait('Quick Fix finishes checking enabled rules', lambda d:
+            checked = self.wait('Quick Fix finishes checking enabled rules', lambda d:
                       d['tex_quick_fix_visible'] and not d['tex_quick_fix_checking'])
-            if self.snapshot()['targets'].get('tex_quick_fix.reference-ties', {}).get('enabled'):
+            if 'reference-ties' in checked['document']['tex_quick_fix_rules']:
                 raise AssertionError('Quick Fix offered a disabled reference rule')
             self.key(15, 'none')  # R selects the reference spacing rule.
             self.stable_state(lambda d:
@@ -139,10 +139,11 @@ class AutofixJourneys:
                       and d['status_message']
                       == 'Applied 2 TeX autofixes · Non-breaking spaces before references', timeout=35)
             self.key(47)
-            self.wait('Quick Fix checks the corrected source', lambda d:
+            checked = self.wait('Quick Fix checks the corrected source', lambda d:
                       d['tex_quick_fix_visible'] and not d['tex_quick_fix_checking'])
-            target = self.snapshot()['targets'].get('tex_quick_fix.reference-ties')
-            if target and target['enabled'] and target['age_ms'] <= 500:
+            # Hit rectangles can outlive the previous native popup. Check
+            # the same ready model that supplied the corrected document.
+            if 'reference-ties' in checked['document']['tex_quick_fix_rules']:
                 raise AssertionError('Quick Fix offered reference spacing after it was fixed')
             self.key(53, 'none')
             self.wait('Closing Quick Fix preserves the corrected source', lambda d:

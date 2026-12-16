@@ -380,7 +380,7 @@ class TexJourneys(TexEditorFeaturesJourneys):
             self.wait_target("settings.json", focused=True)
             before = self.snapshot()["document"]["settings_json"]["fingerprint"]
             self.paste_source(new, lambda: self.wait("TeX settings edit validates", lambda d: d["settings_json"]["fingerprint"] != before and d["settings_json"]["valid"]))
-        self.click("settings.json.save")
+        self.click("settings.json.save", require_hover=True)
         self.wait("TeX settings saved", lambda d: d["settings_json"]["saved"])
         if not leave_open:
             self.close_settings()

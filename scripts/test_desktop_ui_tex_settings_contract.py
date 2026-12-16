@@ -49,8 +49,10 @@ class SettingsSelectionContracts(unittest.TestCase):
 
             def settings(self): pass
             def close_settings(self): pass
-            def click(self, name):
+            def click(self, name, *, require_hover=False):
                 if name == 'settings.json.save':
+                    if not require_hover:
+                        raise AssertionError('Saving needs the current button position')
                     self.state['document']['settings_json']['saved'] = True
             def snapshot(self):
                 if self.pending:
