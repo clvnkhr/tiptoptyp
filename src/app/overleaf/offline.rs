@@ -292,7 +292,7 @@ impl EditorApp {
             || self.overleaf.storage_job.is_running()
             || !self.overleaf.queued.is_empty()
             || self.overleaf.tree_pending.is_some()
-            || self.overleaf.downloads.has_pending()
+            || self.overleaf.browser.is_none()
             || self.overleaf_file_operation_pending()
             || self.document_flow_busy()
             || self.process_close_pending()
@@ -303,7 +303,6 @@ impl EditorApp {
             return;
         };
         if !connection.online()
-            || connection.hydration.pending()
             || connection.root != self.workspace_root
             || self.overleaf.mirror_profile() != self.overleaf.browser_profile
             || !connection

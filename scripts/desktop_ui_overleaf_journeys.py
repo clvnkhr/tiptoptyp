@@ -1077,8 +1077,8 @@ class OverleafJourneys:
                              and overleaf_state(d)['keep_local_copy'] is True,
                              timeout=20)['document']
             persistent = Path(kept['path']).parent
-            if persistent.parent != local_base or persistent.name == local_base.name:
-                raise AssertionError('The selected folder was not used as a namespaced project base')
+            if persistent != local_base:
+                raise AssertionError('The selected folder was not used directly as the project root')
             self.wait('The persistent project replaces every previous local-owned page', lambda d:
                       workspace_root_is(d, persistent)
                       and not set(workspace_tab_ids(d)).intersection(workspace_tab_ids(before)))
@@ -1458,7 +1458,7 @@ class OverleafJourneys:
             self.wait('Reconnect remains locked until its newly downloaded asset is written', lambda d:
                       overleaf_source_preserved(d, edited)
                       and overleaf_reconcile_state(d).get('online') is True
-                      and not overleaf_state(d)['sync_ready'] and overleaf_state(d)['source_locked'])
+                      and not overleaf_state(d)['sync_ready'] and not overleaf_state(d)['source_locked'])
         finally:
             fixture.release_assets.set()
         self.wait('The actual Reconnect control requires fresh hydration and preserves the unconfirmed draft', lambda d:
@@ -1632,10 +1632,10 @@ class OverleafJourneys:
             self.click('overleaf.connect')
             if not fixture.asset_requested.wait(5) or not fixture.document_requested.wait(1):
                 raise AssertionError('Reconnect with pending storage did not fetch fresh project files')
-            self.wait('Reconnect retains the original draft and workspace while hydration locks editing', lambda d:
+            self.wait('Reconnect retains the original draft and workspace while other files download', lambda d:
                       overleaf_session_preserved(d, before, reconnected=True)
                       and overleaf_state(d).get('online') is True
-                      and not overleaf_state(d)['sync_ready'] and overleaf_state(d)['source_locked'])
+                      and not overleaf_state(d)['sync_ready'] and not overleaf_state(d)['source_locked'])
         finally:
             fixture.release_assets.set()
         ready = self.wait('Reconnect succeeds in the existing workspace despite pending folder changes', lambda d:

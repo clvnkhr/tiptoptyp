@@ -321,13 +321,20 @@ impl EditorApp {
         if let Some(connection) = &self.overleaf.connection
             && path.starts_with(&connection.root)
         {
-            if self.overleaf.offline.active() {
-                return self.overleaf_file_operation_pending()
-                    || self.overleaf_entry_for_tab(tab).is_none_or(|entry| {
-                        entry.kind != EntryKind::Doc
-                            || connection.model.document(&entry.id).is_none()
-                            || self.overleaf.blocked.contains(&entry.id)
-                    });
+            if connection.persistent() || self.overleaf.offline.active() {
+                // Other files and network state cannot invalidate a committed
+                // file. A stale, replaced or conflicted entity still has no
+                // authority to write over an unrelated local file.
+                return self.overleaf_entry_for_tab(tab).is_none_or(|entry| {
+                    entry.kind != EntryKind::Doc
+                        || connection
+                            .model
+                            .document(&entry.id)
+                            .is_none_or(|d| d.checkpoint.is_none() || d.conflict().is_some())
+                        || self.overleaf.blocked.contains(&entry.id)
+                        || self.overleaf.offline.disk_untrusted.contains(&entry.id)
+                        || self.overleaf.rebases.contains_key(&entry.id)
+                });
             }
             return self.overleaf.authentication.required()
                 || !connection.online()
@@ -459,19 +466,7 @@ impl EditorApp {
                         self.restore_overleaf_pages(context);
                     }
                 }
-                if self.overleaf.offline.active() && restored {
-                    let connection = self.overleaf.connection.as_mut().unwrap();
-                    connection.hydration = Hydration::default();
-                    connection.status = "Offline".into();
-                    self.overleaf.browser.cancel_creation();
-                    self.overleaf.browser = BrowserLifecycle::Closed;
-                    self.overleaf.events = None;
-                    self.overleaf.sender = None;
-                    self.overleaf.cancel_adoption();
-                    self.hide_overleaf(context);
-                } else {
-                    self.prepare_overleaf_browser(context);
-                }
+                self.prepare_overleaf_browser(context);
             }
             LatestJobPoll::Failed(error) => {
                 self.overleaf.error = Some(error);

@@ -42,7 +42,7 @@ impl Command {
         Self::ReviewDiskChanges,
         Self::ShowExplorer(ExplorerSection::DrawSymbol),
         Self::Overleaf(ProjectAction::Refresh),
-        Self::Overleaf(ProjectAction::WorkOffline),
+        Self::Overleaf(ProjectAction::Disconnect),
         Self::Overleaf(ProjectAction::Reconnect),
         Self::NewFile,
         Self::Open,
@@ -129,9 +129,9 @@ impl Command {
                 "Refresh Overleaf project",
                 "reload sync update remote online synchronize cloud files",
             ),
-            Self::Overleaf(ProjectAction::WorkOffline) => (
-                "overleaf_offline",
-                "Work offline in Overleaf",
+            Self::Overleaf(ProjectAction::Disconnect) => (
+                "overleaf_disconnect",
+                "Disconnect from Overleaf",
                 "local copy disconnected store edit without internet",
             ),
             Self::Overleaf(ProjectAction::Reconnect) => (

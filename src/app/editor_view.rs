@@ -318,7 +318,7 @@ impl EditorApp {
         if self.overleaf_source_locked() {
             let open = ui
                 .horizontal(|ui| {
-                    ui.weak("Overleaf · read-only until synced");
+                    ui.weak("Overleaf · review file status");
                     ui.small_button("Open Overleaf").clicked()
                 })
                 .inner;

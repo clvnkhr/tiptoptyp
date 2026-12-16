@@ -108,8 +108,8 @@ class OverleafSessionJourneys:
 
     def overleaf_session_offline_save(self, fixture, root, source, profile):
         self.open_overleaf_connection()
-        self.click('overleaf.work_offline')
-        self.wait('Work offline unlocks only the retained local copy', lambda d:
+        self.click('overleaf.disconnect')
+        self.wait('An explicit disconnect keeps local editing available', lambda d:
                   overleaf_session_state(d)['offline_mode']
                   and not overleaf_state(d)['source_locked'])
         if overleaf_state(self.snapshot()['document'])['visible']:
@@ -125,7 +125,7 @@ class OverleafSessionJourneys:
         if fixture.source != server or fixture.save_count != writes:
             raise AssertionError('Offline Save sent a document to the remote server')
 
-    def overleaf_session_reopen(self, base, root, source, profile, *, offline):
+    def overleaf_session_reopen(self, base, root, source, profile, *, conflict=False):
         old = workspace_tab_ids(self.snapshot()['document'])
         local = self.directory.resolve()
         self.choose_workspace(local)
@@ -134,16 +134,13 @@ class OverleafSessionJourneys:
                   and not d['modal_open'], timeout=20)
         local_tabs = workspace_tab_ids(self.snapshot()['document'])
         self.choose_workspace(base)
-        if offline:
-            return self.wait('Reopening the selected storage base restores its saved offline session', lambda d:
-                             overleaf_offline_saved(d, root=root, source=source, profile=profile, restored=True)
-                             and not set(workspace_tab_ids(d)).intersection(local_tabs), timeout=25)['document']
         return self.wait('Reopening the selected storage base reconnects its own remembered login', lambda d:
                          workspace_root_is(d, root)
                          and d.get('source_fingerprint') == _fingerprint(source)
                          and overleaf_session_state(d)['profile_fingerprint'] == profile
                          and overleaf_session_state(d)['session_saved']
                          and overleaf_state(d)['sync_ready']
+                         and overleaf_state(d)['source_locked'] is conflict
                          and not overleaf_session_state(d)['offline_mode']
                          and not set(workspace_tab_ids(d)).intersection(local_tabs), timeout=25)['document']
 
@@ -164,19 +161,19 @@ class OverleafSessionJourneys:
             first = self.overleaf_session_connect(fixture, signin_count=1)
             first_root = Path(first['path']).parent
             first_profile = overleaf_session_state(first)['profile_fingerprint']
-            if first_root.parent != first_base:
+            if first_root != first_base:
                 raise AssertionError('Created workspace was not retained as the selected storage base')
             local = SESSION_SEED.replace('Opening baseline.', 'Opening local edit.')
             self.overleaf_session_offline_save(fixture, first_root, local, first_profile)
-            self.overleaf_session_reopen(first_base, first_root, local, first_profile, offline=True)
             remote = SESSION_SEED.replace('Closing baseline.', 'Closing remote edit.')
             merged = local.replace('Closing baseline.', 'Closing remote edit.')
             fixture.replace_remote(remote)
             writes = fixture.save_count
-            self.overleaf_session_connect(fixture)
+            self.overleaf_session_reopen(first_base, first_root, merged, first_profile)
             self.wait('Reconnect merges and syncs a previously saved offline draft', lambda d:
                       d['source_fingerprint'] == _fingerprint(merged) and not d['dirty']
                       and overleaf_reconcile_state(d)['blocked_count'] == 0
+                      and fixture.save_count == writes + 1
                       and overleaf_session_state(d)['session_saved'])
             if fixture.source != merged or fixture.save_count != writes + 1:
                 raise AssertionError('Reconnect did not publish exactly one conflict-free saved draft')
@@ -187,10 +184,9 @@ class OverleafSessionJourneys:
             overlapping_local = merged.replace('Middle baseline.', 'Middle local edit.')
             overlapping_remote = merged.replace('Middle baseline.', 'Middle remote edit.')
             self.overleaf_session_offline_save(fixture, first_root, overlapping_local, first_profile)
-            self.overleaf_session_reopen(first_base, first_root, overlapping_local, first_profile, offline=True)
             fixture.replace_remote(overlapping_remote)
             writes = fixture.save_count
-            self.overleaf_session_connect(fixture, conflict=True)
+            self.overleaf_session_reopen(first_base, first_root, overlapping_local, first_profile, conflict=True)
             self.wait('Overlapping durable edits require explicit review after reconnect', lambda d:
                       d['source_fingerprint'] == _fingerprint(overlapping_local)
                       and overleaf_reconcile_state(d)['blocked_count'] == 1
@@ -222,12 +218,12 @@ class OverleafSessionJourneys:
             second_base = self.overleaf_session_create_workspace('overleaf-workspace-b')
             second = self.overleaf_session_connect(fixture, signin_count=2)
             second_profile = overleaf_session_state(second)['profile_fingerprint']
-            if first_profile == second_profile or Path(second['path']).parent.parent != second_base:
+            if first_profile == second_profile or Path(second['path']).parent != second_base:
                 raise AssertionError('Distinct workspaces shared a browser profile or local storage root')
             counts = fixture.session_project_counts()
             if set(counts) != {1, 2}:
                 raise AssertionError('The real WebViews never used two distinct synthetic authenticated sessions')
-            self.overleaf_session_reopen(first_base, first_root, overlapping_local, first_profile, offline=False)
+            self.overleaf_session_reopen(first_base, first_root, overlapping_local, first_profile)
             after = fixture.session_project_counts()
             if (fixture.auth_observation()['signins'] != 2 or after.get(1, 0) <= counts[1]
                     or after.get(2) != counts[2]):

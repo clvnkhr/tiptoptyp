@@ -264,7 +264,7 @@ fn same_project_reconnect_resumes_its_lease_despite_unapplied_storage_choices() 
         assert_eq!(connection.model.epoch(), EPOCH + 1);
         assert!(!connection.online());
         assert!(connection.hydration.pending());
-        assert!(app.overleaf_source_locked());
+        assert!(!app.overleaf_source_locked());
         assert!(app.overleaf.error.is_none());
         assert!(app.overleaf.queued.is_empty());
         assert!(app.overleaf.tree_pending.is_none());

@@ -1,4 +1,4 @@
-//! Overleaf owns the saved version; local files are a compiler/LSP working mirror.
+//! Persistent projects commit locally, then publish verified snapshots to Overleaf.
 use super::*;
 mod activity;
 mod browsing;
@@ -14,6 +14,7 @@ mod reconcile;
 #[cfg(test)]
 mod reconnect_tests;
 pub(super) mod reopen;
+mod retry;
 mod review;
 mod storage_ui;
 mod workspace;
@@ -35,7 +36,7 @@ const CONFLICT_ERROR: &str =
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum ProjectAction {
     Refresh,
-    WorkOffline,
+    Disconnect,
     Reconnect,
 }
 
@@ -45,7 +46,6 @@ struct OverleafWindowActions {
     hide: bool,
     local_workspaces: bool,
     disconnect: bool,
-    work_offline: bool,
     refresh: bool,
     review_id: Option<String>,
     #[cfg(target_os = "macos")]
@@ -59,6 +59,7 @@ struct OverleafWindowActions {
 pub(super) struct State {
     pub(super) visible: bool,
     files: files::State,
+    retry: retry::Retry,
     query: String,
     browser_url: String,
     url_editing: bool,
@@ -273,6 +274,9 @@ struct Connection {
     hydration: Hydration,
 }
 impl Connection {
+    fn persistent(&self) -> bool {
+        self.storage.as_ref().is_some_and(|s| s.persistent())
+    }
     fn online(&self) -> bool {
         self.transport == Transport::Online
     }
@@ -505,10 +509,10 @@ impl State {
             ProjectAction::Refresh if self.offline.active() || self.browser.is_none() => {
                 Some("Reconnect to Overleaf to refresh the project.")
             }
-            ProjectAction::WorkOffline if self.offline.active() => {
+            ProjectAction::Disconnect if self.offline.active() => {
                 Some("This Overleaf project is already offline.")
             }
-            ProjectAction::WorkOffline
+            ProjectAction::Disconnect
                 if !connection
                     .storage
                     .as_ref()
@@ -517,7 +521,7 @@ impl State {
             {
                 Some("Keep a local copy of this project before working offline.")
             }
-            ProjectAction::WorkOffline if self.offline_transition_busy() => {
+            ProjectAction::Disconnect if self.offline_transition_busy() => {
                 Some("Wait for the current file operation before going offline.")
             }
             ProjectAction::Reconnect
@@ -621,8 +625,8 @@ impl EditorApp {
                 context.request_repaint();
                 return;
             }
-            ProjectAction::WorkOffline => self.overleaf_work_offline(context).map(|()| {
-                self.report_action(NoticeKind::Info, "Working offline in Overleaf");
+            ProjectAction::Disconnect => self.overleaf_work_offline(context).map(|()| {
+                self.report_action(NoticeKind::Info, "Overleaf disconnected · saving locally");
             }),
             ProjectAction::Reconnect => {
                 self.overleaf.authentication.allow_return();
@@ -641,9 +645,18 @@ impl EditorApp {
     pub(in crate::app) fn overleaf_local_copy_pending(&self) -> bool {
         self.overleaf.connection.as_ref().is_some_and(|connection| {
             connection.root == self.workspace_root
-                && (connection.hydration.pending()
-                    || self.overleaf.offline_transition_busy()
-                    || self.overleaf_file_operation_pending())
+                && if connection.persistent() {
+                    self.overleaf.io.is_running()
+                        || self.overleaf.tree_pending.is_some()
+                        || self.overleaf.save.operation().is_some()
+                        || !self.overleaf.queued.is_empty()
+                        || !self.overleaf.offline.checkpoint_waiting.is_empty()
+                        || self.overleaf_file_operation_pending()
+                } else {
+                    connection.hydration.pending()
+                        || self.overleaf.offline_transition_busy()
+                        || self.overleaf_file_operation_pending()
+                }
         })
     }
 
@@ -859,13 +872,15 @@ impl EditorApp {
             context,
             move || {
                 let storage = crate::overleaf::StorageLease::prepare(&project, &options, &base)?;
-                let session = crate::overleaf::workspace_session::WorkspaceSession::load(
+                let mut session = crate::overleaf::workspace_session::WorkspaceSession::load(
                     storage.root(),
                     &project,
                 )?
                 .unwrap_or_else(|| {
                     crate::overleaf::workspace_session::WorkspaceSession::new(&project, profile_id)
                 });
+                // Disconnect is scoped to this window. Launch always tries to sync.
+                session.offline = false;
                 session.write(storage.root(), &project)?;
                 let model = crate::overleaf::OfflineStore::load(storage.root(), &project, epoch)?;
                 Ok(PreparedStorage {
@@ -1284,7 +1299,12 @@ impl EditorApp {
     /// admissible. Inspect the exact tab, including parked document owners.
     pub(super) fn overleaf_autofix_save_admitted(&mut self, tab: u64) -> bool {
         let result = (|| -> Result<bool, String> {
-            let offline = self.overleaf.offline.active();
+            let offline = self.overleaf.offline.active()
+                || self
+                    .overleaf
+                    .connection
+                    .as_ref()
+                    .is_some_and(Connection::persistent);
             if self.document_workflow.save_in_flight()
                 || self.overleaf.save.active()
                 || self.overleaf_file_operation_pending()
@@ -1364,7 +1384,16 @@ impl EditorApp {
         _path: &Path,
         context: &egui::Context,
     ) -> bool {
-        if self.overleaf.offline.active() {
+        if self.overleaf.offline.active()
+            || self
+                .overleaf
+                .connection
+                .as_ref()
+                .is_some_and(Connection::persistent)
+        {
+            if self.overleaf_tab_source_locked(tab) {
+                return false;
+            }
             return self.submit_overleaf_local_save(tab, context);
         }
         let result = (|| -> Result<bool, String> {
@@ -1896,10 +1925,7 @@ impl EditorApp {
                     if let Err(error) = self.stage_overleaf_rebase(&id, &source) {
                         self.overleaf.error = Some(error);
                     }
-                    self.report_action(
-                        NoticeKind::Success,
-                        "Synced saved offline changes to Overleaf",
-                    );
+                    self.report_action(NoticeKind::Success, "Synced changes to Overleaf");
                 }
                 let connection = self.overleaf.connection.as_ref().unwrap();
                 if let Some(entry) = connection
@@ -1980,8 +2006,20 @@ impl EditorApp {
             ModelChange::Status { state, message } => {
                 self.overleaf.browser_status =
                     activity::BrowserStatus::from_event(&state, message.as_deref());
-                let connection = self.overleaf.connection.as_mut().unwrap();
                 let online = matches!(state.as_str(), "connected" | "saving");
+                let connection = self.overleaf.connection.as_mut().unwrap();
+                if !online && connection.persistent() {
+                    if connection.online() {
+                        self.notice = Some(Notice {
+                            kind: NoticeKind::Info,
+                            message: "Overleaf offline · saving locally until reconnected".into(),
+                        });
+                    }
+                    if matches!(self.overleaf.save, SavePhase::ForwardingOffline { .. }) {
+                        self.overleaf.save.retire_offline_forwarding();
+                        connection.model.reconnect(self.overleaf.epoch);
+                    }
+                }
                 if connection.online() != online && (!online || !connection.hydration.pending()) {
                     connection.hydration.restart();
                     self.overleaf.downloads.clear();
@@ -2057,7 +2095,16 @@ impl EditorApp {
         self.restore_overleaf_pages(context);
         if let Some(started) = self.overleaf.save.awaiting_since() {
             if started.elapsed() >= SAVE_TIMEOUT {
-                self.overleaf.error=Some("Overleaf has not confirmed this save. Your draft is retained; reconnect before retrying.".into());
+                if matches!(self.overleaf.save, SavePhase::ForwardingOffline { .. }) {
+                    self.overleaf.save.retire_offline_forwarding();
+                    if let Some(connection) = &mut self.overleaf.connection {
+                        connection.transport = Transport::Offline;
+                        connection.model.reconnect(self.overleaf.epoch);
+                        connection.status = "Saved locally · reconnecting".into();
+                    }
+                } else {
+                    self.overleaf.error=Some("Overleaf has not confirmed this save. Your draft is retained; reconnect before retrying.".into());
+                }
             } else {
                 context.request_repaint_after(SAVE_TIMEOUT.saturating_sub(started.elapsed()));
             }
@@ -2070,6 +2117,7 @@ impl EditorApp {
         self.retry_overleaf_downloads(context);
         self.finish_overleaf_hydration(context);
         self.poll_overleaf_session(context);
+        self.retry_overleaf_connection(context);
         self.forward_overleaf_offline_save(context);
         if self.overleaf.io.is_running() {
             return;
@@ -2398,7 +2446,14 @@ impl EditorApp {
                         && document.offline_save_queued()
                         && let Some(connection) = self.overleaf.connection.as_mut()
                     {
-                        connection.model.record_offline_save(&work.entry.id, saved);
+                        if connection.model.record_offline_save(&work.entry.id, saved)
+                            && connection.online()
+                        {
+                            self.overleaf
+                                .offline
+                                .publish_queue
+                                .insert(work.entry.id.clone());
+                        }
                     }
                 } else {
                     self.overleaf.offline.saved_sources.remove(&work.entry.id);
@@ -2622,7 +2677,7 @@ impl EditorApp {
     }
     #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
     pub(super) fn overleaf_inspection(&self) -> serde_json::Value {
-        serde_json::json!({"visible":self.overleaf.visible,"save_phase":self.overleaf.save.phase(),"browser_phase":self.overleaf.browser.phase(),"authentication_phase":self.overleaf.authentication.phase(),"hydration_phase":self.overleaf.connection.as_ref().map(|c|c.hydration.phase()),"restoration_phase":self.overleaf.offline.restoration_phase(),"blocked_count":self.overleaf.blocked.len(),"review":self.overleaf.review.as_ref().map_or_else(||serde_json::json!({"open":false,"loading":false,"left":null,"right":null,"error":null}),review::Dialog::inspection),"query_fingerprint":crate::desktop_test::fingerprint(&self.overleaf.query),"browser_url_fingerprint":self.overleaf.browser.as_ref().map(|browser|crate::desktop_test::fingerprint(&browser.current_url())),"browser_start_url_fingerprint":self.overleaf.browser.as_ref().map(|_|crate::desktop_test::fingerprint(&self.overleaf.browser_url)),"browser_keyboard":self.overleaf.browser.as_ref().map(crate::overleaf_browser::Browser::keyboard_inspection),"storage_controls_visible":self.overleaf.storage_controls_visible(),"needs_signin":self.overleaf.authentication.required(),"show_browser":self.overleaf.show_browser,"files":self.overleaf_files_inspection(),"error":self.overleaf.error,"offline_mode":self.overleaf.offline.active(),"profile_fingerprint":self.overleaf.browser_profile.map(|id|crate::desktop_test::fingerprint(&hex::encode(id))),"restored_session":self.overleaf.offline.restored,"session_saved":self.overleaf.offline.saved() && !self.overleaf.save.active() && !self.overleaf.io.is_running() && self.overleaf.queued.is_empty() && self.overleaf.tree_pending.is_none(),"local_save_pending":self.overleaf.offline.active() && self.overleaf.save.active(),"connection":self.overleaf.connection.is_some(),"online":self.overleaf.connection.as_ref().is_some_and(|connection|connection.online()),"sync_ready":self.overleaf.connection.as_ref().is_some_and(|c|c.online() && !c.hydration.pending()),"source_locked":self.overleaf_source_locked(),"storage_preparing":self.overleaf.storage_job.is_running(),"storage_keep_local_copy":self.overleaf.storage_draft.as_ref().is_none_or(|d|d.keep_local_copy),"storage_directory_fingerprint":crate::desktop_test::fingerprint(self.overleaf.storage_draft.as_ref().map_or("",|d|d.directory.as_str())),"storage_directory_visible":self.overleaf.visible && self.overleaf.storage_controls_visible() && self.overleaf.storage_draft.as_ref().is_none_or(|d|d.keep_local_copy),"keep_local_copy":self.overleaf.connection.as_ref().and_then(|c|c.storage.as_ref()).map(|s|s.persistent()),"browser":self.overleaf.browser.is_some(),"create_browser":self.overleaf.browser.creating(),"pending":self.overleaf.save.pending().is_some(),"epoch":self.overleaf.epoch,"following_peer":self.overleaf_following_peer(),"seeking_peer":self.overleaf.cursor_navigation.target.as_ref().filter(|t|!t.following()).map(|t|t.peer.as_str()),"following_head":self.overleaf.cursor_navigation.target.as_ref().filter(|t|t.following()).and_then(|t|t.last().map(|(_,head)|head)),"collaborator_count":self.overleaf_collaborators().len(),"cursor_count":self.overleaf.presence_cache.as_ref().filter(|cache|cache.key==self.document().key() && self.overleaf.connection.as_ref().is_some_and(|connection|connection.online() && connection.model.presence().generation()==cache.generation)).map_or(0,|cache|cache.cursors.len())})
+        serde_json::json!({"visible":self.overleaf.visible,"save_phase":self.overleaf.save.phase(),"browser_phase":self.overleaf.browser.phase(),"authentication_phase":self.overleaf.authentication.phase(),"hydration_phase":self.overleaf.connection.as_ref().map(|c|c.hydration.phase()),"restoration_phase":self.overleaf.offline.restoration_phase(),"blocked_count":self.overleaf.blocked.len(),"review":self.overleaf.review.as_ref().map_or_else(||serde_json::json!({"open":false,"loading":false,"left":null,"right":null,"error":null}),review::Dialog::inspection),"query_fingerprint":crate::desktop_test::fingerprint(&self.overleaf.query),"browser_url_fingerprint":self.overleaf.browser.as_ref().map(|browser|crate::desktop_test::fingerprint(&browser.current_url())),"browser_start_url_fingerprint":self.overleaf.browser.as_ref().map(|_|crate::desktop_test::fingerprint(&self.overleaf.browser_url)),"browser_keyboard":self.overleaf.browser.as_ref().map(crate::overleaf_browser::Browser::keyboard_inspection),"storage_controls_visible":self.overleaf.storage_controls_visible(),"needs_signin":self.overleaf.authentication.required(),"show_browser":self.overleaf.show_browser,"files":self.overleaf_files_inspection(),"error":self.overleaf.error,"offline_mode":self.overleaf.connection.as_ref().is_some_and(|c| c.persistent() && !c.online()),"profile_fingerprint":self.overleaf.browser_profile.map(|id|crate::desktop_test::fingerprint(&hex::encode(id))),"restored_session":self.overleaf.offline.restored,"session_saved":self.overleaf.offline.saved() && !self.overleaf.save.active() && !self.overleaf.io.is_running() && self.overleaf.queued.is_empty() && self.overleaf.tree_pending.is_none(),"local_save_pending":self.document_workflow.save_in_flight() && self.overleaf.connection.as_ref().is_some_and(Connection::persistent),"connection":self.overleaf.connection.is_some(),"online":self.overleaf.connection.as_ref().is_some_and(|connection|connection.online()),"sync_ready":self.overleaf.connection.as_ref().is_some_and(|c|c.online() && !c.hydration.pending()),"source_locked":self.overleaf_source_locked(),"storage_preparing":self.overleaf.storage_job.is_running(),"storage_keep_local_copy":self.overleaf.storage_draft.as_ref().is_none_or(|d|d.keep_local_copy),"storage_directory_fingerprint":crate::desktop_test::fingerprint(self.overleaf.storage_draft.as_ref().map_or("",|d|d.directory.as_str())),"storage_directory_visible":self.overleaf.visible && self.overleaf.storage_controls_visible() && self.overleaf.storage_draft.as_ref().is_none_or(|d|d.keep_local_copy),"keep_local_copy":self.overleaf.connection.as_ref().and_then(|c|c.storage.as_ref()).map(|s|s.persistent()),"browser":self.overleaf.browser.is_some(),"create_browser":self.overleaf.browser.creating(),"pending":self.overleaf.save.pending().is_some(),"epoch":self.overleaf.epoch,"following_peer":self.overleaf_following_peer(),"seeking_peer":self.overleaf.cursor_navigation.target.as_ref().filter(|t|!t.following()).map(|t|t.peer.as_str()),"following_head":self.overleaf.cursor_navigation.target.as_ref().filter(|t|t.following()).and_then(|t|t.last().map(|(_,head)|head)),"collaborator_count":self.overleaf_collaborators().len(),"cursor_count":self.overleaf.presence_cache.as_ref().filter(|cache|cache.key==self.document().key() && self.overleaf.connection.as_ref().is_some_and(|connection|connection.online() && connection.model.presence().generation()==cache.generation)).map_or(0,|cache|cache.cursors.len())})
     }
     pub(super) fn show_overleaf(&mut self, context: &egui::Context) {
         if !self.overleaf.visible && self.overleaf.browser.as_ref().is_none() {
@@ -2655,7 +2710,7 @@ impl EditorApp {
                 connection.hydration.pending(),
                 conflicts,
                 state.project_action_unavailable(ProjectAction::Refresh),
-                state.project_action_unavailable(ProjectAction::WorkOffline),
+                state.project_action_unavailable(ProjectAction::Disconnect),
             )
         });
         let settings = self.pending_settings.as_ref().unwrap_or(&self.settings);
@@ -2928,24 +2983,22 @@ impl EditorApp {
                     .on_disabled_hover_text(refresh_reason.unwrap_or(""));
                 observe("refresh", &reload);
                 actions.refresh |= reload.clicked();
-                let offline_reason = state.project_action_unavailable(ProjectAction::WorkOffline);
-                let offline = ui
-                    .add_enabled(offline_reason.is_none(), egui::Button::new("Work offline"))
-                    .on_disabled_hover_text(offline_reason.unwrap_or(""));
-                observe("work_offline", &offline);
-                actions.work_offline |= offline.clicked();
-                let stop = ui.button("Disconnect");
+                let reason = connection
+                    .persistent()
+                    .then(|| state.project_action_unavailable(ProjectAction::Disconnect))
+                    .flatten();
+                let stop = ui
+                    .add_enabled(reason.is_none(), egui::Button::new("Disconnect"))
+                    .on_disabled_hover_text(reason.unwrap_or(""));
                 observe("disconnect", &stop);
                 actions.disconnect |= stop.clicked();
-                let site = ui.button(if state.show_browser {
-                    "Hide browser"
-                } else {
-                    "Show Overleaf"
-                });
-                observe("show_browser", &site);
-                if site.clicked() {
-                    state.show_browser = !state.show_browser;
-                    ui.ctx().request_repaint();
+                if !state.show_browser {
+                    let site = ui.button("Show Overleaf");
+                    observe("show_browser", &site);
+                    if site.clicked() {
+                        state.show_browser = true;
+                        ui.ctx().request_repaint();
+                    }
                 }
             } else {
                 ui.label("Sign in to Overleaf to open its files here.");
@@ -3101,12 +3154,15 @@ impl EditorApp {
         if actions.refresh {
             self.refresh_overleaf();
         }
-        if actions.work_offline
-            && let Err(error) = self.overleaf_work_offline(context)
+        if actions.disconnect
+            && self
+                .overleaf
+                .connection
+                .as_ref()
+                .is_some_and(Connection::persistent)
         {
-            self.overleaf.error = Some(error);
-        }
-        if actions.disconnect {
+            self.run_overleaf_project_action(ProjectAction::Disconnect, context);
+        } else if actions.disconnect {
             self.overleaf.authentication.set_required(false);
             self.overleaf.browser_status = activity::BrowserStatus::Disconnected;
             self.overleaf.open_after = None;

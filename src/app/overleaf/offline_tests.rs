@@ -673,10 +673,10 @@ fn reopening_an_offline_workspace_restores_page_order_active_page_preview_and_pr
         Some("b")
     );
     assert_eq!(restored.overleaf.browser_profile, Some(saved.profile_id));
-    assert!(restored.overleaf.offline.active());
+    assert!(!restored.overleaf.offline.active());
     assert!(restored.overleaf.offline.restored);
     assert!(restored.overleaf.browser.is_none());
-    assert!(!restored.overleaf.browser.creating());
+    assert!(restored.overleaf.browser.creating());
     assert!(!restored.overleaf_source_locked());
 }
 
@@ -701,7 +701,7 @@ fn reopening_a_saved_workspace_with_all_pages_closed_keeps_it_empty() {
         restored.tabs.is_empty(),
         "closed pages must not reopen the main file"
     );
-    assert!(restored.overleaf.offline.active());
+    assert!(!restored.overleaf.offline.active());
     assert!(restored.overleaf.offline.restored);
 }
 
@@ -933,7 +933,7 @@ fn reopening_the_same_project_from_another_workspace_uses_its_root_and_account_p
         "Same project in a separately saved workspace\n"
     );
     assert!(fixture.app.overleaf.offline.saved_sources.is_empty());
-    assert!(fixture.app.overleaf.offline.active());
+    assert!(!fixture.app.overleaf.offline.active());
     assert_eq!(
         WorkspaceSession::load(fixture.lease.root(), &project)
             .unwrap()
@@ -1021,7 +1021,7 @@ fn saved_offline_work_can_leave_for_another_project_and_return_without_publishin
         "First workspace's pending offline changes\n"
     );
     assert!(!fixture.app.document().is_dirty());
-    assert!(fixture.app.overleaf.offline.active());
+    assert!(!fixture.app.overleaf.offline.active());
     assert!(
         fixture
             .app
@@ -1885,7 +1885,7 @@ fn discarded_typing_is_checkpointed_before_departure_and_stays_discarded_on_reop
     assert_eq!(fixture.app.workspace_root, fixture.lease.root());
     assert_eq!(fixture.app.document().source(), expected);
     assert!(!fixture.app.document().is_dirty());
-    assert!(fixture.app.overleaf.offline.active());
+    assert!(!fixture.app.overleaf.offline.active());
     assert!(fixture.app.overleaf.save.pending().is_none());
     assert!(fixture.app.overleaf.browser.is_none());
     assert_eq!(fixture.app.overleaf.offline.saved_sources["a"], expected);
@@ -1990,5 +1990,68 @@ fn restoring_many_pages_is_bounded_per_frame_and_finishes_with_saved_order_and_s
     assert_eq!(
         app.overleaf_entity_for_tab(app.tabs.preview_id().unwrap()),
         Some("doc02")
+    );
+}
+
+#[test]
+fn an_unexpected_link_drop_keeps_editing_git_and_durable_saves_available() {
+    let mut fixture = persistent_fixture();
+    let epoch = fixture.app.overleaf.epoch;
+    fixture
+        .app
+        .overleaf
+        .connection
+        .as_mut()
+        .unwrap()
+        .hydration
+        .restart();
+    assert!(!fixture.app.overleaf_source_locked());
+    save_main(&mut fixture, "first local save\n");
+    assert!(fixture.app.overleaf.offline.publish_queue.contains("a"));
+    fixture.app.overleaf.save = SavePhase::ForwardingOffline {
+        entity: "a".into(),
+        wire: 1,
+        started: Instant::now(),
+    };
+    fixture
+        .app
+        .update_overleaf_event(
+            BrowserEvent::Status {
+                epoch,
+                state: "disconnected".into(),
+                message: None,
+            },
+            &fixture.context,
+        )
+        .unwrap();
+    assert!(!fixture.app.overleaf_source_locked());
+    assert!(!fixture.app.overleaf.save.active());
+    assert!(
+        !fixture.app.overleaf.offline.active(),
+        "connection loss is not a manual disconnect"
+    );
+    assert!(!fixture.app.overleaf_local_copy_pending());
+    save_main(&mut fixture, "last local save\n");
+    let mut restored = reopen(&fixture);
+    assert_eq!(restored.document().source(), "last local save\n");
+    assert!(restored.overleaf.browser.creating());
+    assert!(!restored.overleaf_source_locked());
+    let connection = restored.overleaf.connection.as_mut().unwrap();
+    assert!(connection.model.publish("a").is_none());
+    let epoch = connection.model.epoch();
+    restored
+        .update_overleaf_event(
+            BrowserEvent::Document {
+                epoch,
+                id: "a".into(),
+                path: "main.tex".into(),
+                source: "Main old\n".into(),
+            },
+            &fixture.context,
+        )
+        .unwrap();
+    assert!(restored.overleaf.offline.publish_queue.contains("a"));
+    assert!(
+        matches!(restored.overleaf.connection.as_mut().unwrap().model.publish("a"),Some(BrowserCommand::Edit { source,.. }) if source=="last local save\n")
     );
 }
