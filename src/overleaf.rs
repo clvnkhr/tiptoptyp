@@ -2,6 +2,7 @@
 //!
 //! The browser owns Overleaf's collaborative protocol. This module never
 //! equates a local mirror write with acknowledgement from Overleaf.
+pub(crate) mod disk;
 mod mirror;
 mod model;
 mod offline;
@@ -22,7 +23,7 @@ pub(crate) use storage::{StorageLease, StorageOptions, StoredProject, finish_tem
 use unicode_normalization::UnicodeNormalization as _;
 
 pub(crate) const MAX_SOURCE_BYTES: usize = 4 * 1024 * 1024;
-pub(crate) const MAX_FILE_BYTES: usize = 8 * 1024 * 1024;
+pub(crate) const MAX_FILE_BYTES: usize = 50 * 1024 * 1024;
 pub(crate) const MAX_ENTRIES: usize = 10_000;
 const MAX_CONFLICT_MESSAGE_BYTES: usize = 8192;
 // The browser IPC envelope is capped at 16 MiB. A retained listing must be
@@ -282,6 +283,20 @@ pub(crate) enum FileAction {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "command", rename_all = "lowercase")]
 pub(crate) enum BrowserCommand {
+    UploadPart {
+        epoch: u64,
+        request: u64,
+        parent: String,
+        name: String,
+        offset: usize,
+        length: usize,
+        base64: String,
+    },
+    FileNext {
+        epoch: u64,
+        id: String,
+        offset: usize,
+    },
     Download {
         id: String,
         path: String,
@@ -329,6 +344,19 @@ pub(crate) enum BrowserCommand {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "lowercase")]
 pub(crate) enum BrowserEvent {
+    UploadNext {
+        epoch: u64,
+        request: u64,
+        offset: usize,
+    },
+    FilePart {
+        epoch: u64,
+        id: String,
+        path: String,
+        offset: usize,
+        length: usize,
+        base64: String,
+    },
     Project {
         epoch: u64,
         project_id: String,
@@ -400,6 +428,8 @@ impl BrowserEvent {
             | Self::Ack { epoch, .. }
             | Self::File { epoch, .. }
             | Self::Conflict { epoch, .. }
+            | Self::UploadNext { epoch, .. }
+            | Self::FilePart { epoch, .. }
             | Self::FileAccess { epoch, .. }
             | Self::FileAction { epoch, .. }
             | Self::Error { epoch, .. }

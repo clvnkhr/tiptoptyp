@@ -5351,8 +5351,8 @@ impl EditorApp {
                             ));
                         }
                     }
-                    Some(workspace_actions::FileFollowUp::Overleaf { profile, documents }) => {
-                        self.finish_overleaf_import(profile, documents, context);
+                    Some(workspace_actions::FileFollowUp::Overleaf { profile, paths }) => {
+                        self.finish_overleaf_import(profile, paths, context);
                         return;
                     }
                     Some(workspace_actions::FileFollowUp::RetryCreate(dialog)) => {
@@ -6763,6 +6763,9 @@ impl EditorApp {
             {
                 return;
             }
+            if matches!(&event, WorkspaceEvent::Snapshot { .. }) {
+                self.overleaf.folder_changed(context);
+            }
             match event {
                 WorkspaceEvent::Watcher(state) => self.activity.watcher = state,
                 WorkspaceEvent::Activity(state) => self.activity.workspace = state,
@@ -6792,6 +6795,7 @@ impl EditorApp {
                     }
                 }
                 WorkspaceEvent::PathsChanged(paths) => {
+                    self.overleaf.paths_changed(&paths, context);
                     self.editor_data.invalidate_asset_targets();
                     self.invalidate_parked_panes();
                     self.diagnostic_regions.invalidate_files();

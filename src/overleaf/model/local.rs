@@ -1,6 +1,6 @@
 //! New files have a local identity until a server listing gives them an
 //! Overleaf ID. The normal tree checkpoint and document journals are the
-//! durable outbox. No scan of arbitrary workspace files authorizes uploads.
+//! durable outbox. Only eligible entries in a linked folder are considered.
 use super::*;
 
 const PREFIX: &str = "ttt-local-";
@@ -17,33 +17,45 @@ impl Model {
         path: String,
         source: Option<String>,
     ) -> Result<Entry, String> {
+        let kind = if source.is_some() {
+            EntryKind::Doc
+        } else {
+            EntryKind::Folder
+        };
+        Ok(self.stage_local(vec![(path, kind, source)])?.remove(0))
+    }
+    pub(crate) fn stage_local(
+        &mut self,
+        changes: Vec<(String, EntryKind, Option<String>)>,
+    ) -> Result<Vec<Entry>, String> {
         let ProjectState::Ready { tree, .. } = &mut self.project else {
             return Err("Open an Overleaf project first.".into());
         };
-        let entry = Entry {
-            id: format!(
-                "{PREFIX}{}",
-                hex::encode(super::super::workspace_session::new_profile_id())
-            ),
-            path,
-            kind: if source.is_some() {
-                EntryKind::Doc
-            } else {
-                EntryKind::Folder
-            },
-        };
+        let mut added = Vec::new();
+        let mut documents = Vec::new();
         let mut entries = tree.entries().to_vec();
-        entries.push(entry.clone());
-        let next = Tree::new(tree.name.clone(), tree.main.clone(), entries)?;
-        if let Some(source) = source {
-            check_source(&source)?;
-            let mut document = Document::new(String::new());
-            document.edit(source.clone(), false);
-            document.queue_offline_save(&source);
-            self.documents.insert(entry.id.clone(), document);
+        for (path, kind, source) in changes {
+            let entry = Entry {
+                id: format!(
+                    "{PREFIX}{}",
+                    hex::encode(super::super::workspace_session::new_profile_id())
+                ),
+                path,
+                kind,
+            };
+            entries.push(entry.clone());
+            if let Some(source) = source {
+                check_source(&source)?;
+                let mut document = Document::new(String::new());
+                document.edit(source.clone(), false);
+                document.queue_offline_save(&source);
+                documents.push((entry.id.clone(), document));
+            }
+            added.push(entry);
         }
-        *tree = next;
-        Ok(entry)
+        *tree = Tree::new(tree.name.clone(), tree.main.clone(), entries)?;
+        self.documents.extend(documents);
+        Ok(added)
     }
 
     /// Reconcile a fresh server listing before committing the new indexes.
@@ -64,10 +76,10 @@ impl Model {
             .filter(|entry| entry.awaiting_creation())
         {
             if let Some(id) = remote.id_for_path(&local.path) {
-                if remote
-                    .entry(id)
-                    .is_none_or(|entry| entry.kind != local.kind)
-                    || self.documents.contains_key(id)
+                if remote.entry(id).is_none_or(|entry| {
+                    entry.kind != local.kind
+                        && !(local.kind == EntryKind::File && entry.kind == EntryKind::Doc)
+                }) || self.documents.contains_key(id)
                 {
                     return Err(format!(
                         "A different Overleaf entry now occupies {}. Your local copy is preserved.",

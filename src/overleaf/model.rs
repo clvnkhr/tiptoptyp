@@ -681,9 +681,10 @@ impl Model {
             return Ok(ModelChange::Ignored);
         }
         match event {
-            BrowserEvent::FileAccess { .. } | BrowserEvent::FileAction { .. } => {
-                Ok(ModelChange::Ignored)
-            }
+            BrowserEvent::UploadNext { .. }
+            | BrowserEvent::FilePart { .. }
+            | BrowserEvent::FileAccess { .. }
+            | BrowserEvent::FileAction { .. } => Ok(ModelChange::Ignored),
             BrowserEvent::Project {
                 project_id,
                 name,

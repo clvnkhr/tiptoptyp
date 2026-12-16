@@ -41,6 +41,7 @@ impl State {
         if epoch != *owner || request != *ticket {
             return None;
         }
+        self.transfer.finish();
         if error.is_some() || path != Some(expected) {
             self.delivery = Delivery::Reconcile { epoch };
             return Some(Err(format!(
@@ -291,7 +292,7 @@ impl EditorApp {
         };
         let Some(entry) = tree.entries().iter().find(|e| {
             e.awaiting_creation()
-                && (e.kind == EntryKind::Folder
+                && (e.kind != EntryKind::Doc
                     || connection
                         .model
                         .document(&e.id)
@@ -319,20 +320,38 @@ impl EditorApp {
         else {
             return;
         };
-        state.files.next_request = request;
-        let command = BrowserCommand::FileAction {
-            epoch,
-            request,
-            action: if entry.kind == EntryKind::Folder {
-                FileAction::CreateFolder
-            } else {
-                FileAction::CreateFile
-            },
-            id: None,
-            path: None,
-            parent: Some(parent.into()),
-            name: Some(name.into()),
+        let command = if entry.kind == EntryKind::File {
+            match state.files.transfer.prepare(
+                epoch,
+                &connection.root,
+                &entry.path,
+                request,
+                context,
+            ) {
+                Ok(Some(command)) => command,
+                Ok(None) => return,
+                Err(error) => {
+                    state.files.delivery = Delivery::Reconcile { epoch };
+                    state.error = Some(error);
+                    return;
+                }
+            }
+        } else {
+            BrowserCommand::FileAction {
+                epoch,
+                request,
+                action: if entry.kind == EntryKind::Folder {
+                    FileAction::CreateFolder
+                } else {
+                    FileAction::CreateFile
+                },
+                id: None,
+                path: None,
+                parent: Some(parent.into()),
+                name: Some(name.into()),
+            }
         };
+        state.files.next_request = request;
         match state.send(command) {
             Ok(()) => {
                 state.files.delivery = Delivery::Waiting {

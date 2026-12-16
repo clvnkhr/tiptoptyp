@@ -2,6 +2,7 @@
 mod deferred;
 mod import;
 mod outbox;
+mod transfer;
 use super::*;
 use crate::overleaf::FileAction;
 
@@ -12,6 +13,7 @@ const UNCONFIRMED_FILE_ACTION: &str =
 pub(super) struct State {
     access: FileAccess,
     delivery: outbox::Delivery,
+    transfer: transfer::Transfers,
     next_request: u64,
     operation: Operation,
 }
@@ -705,7 +707,7 @@ fn available_name(tree: &Tree, parent: &str, original: &str, copy: bool) -> Stri
     }
     original.into()
 }
-fn validate_name(name: &str) -> Result<(), String> {
+pub(super) fn validate_name(name: &str) -> Result<(), String> {
     crate::overleaf::validate_path(name)?;
     if name.contains('/')
         || name.trim() != name

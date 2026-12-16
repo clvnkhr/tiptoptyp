@@ -3,6 +3,7 @@
 Only HTTP/socket/store surfaces are provided. No native IPC or editor state is
 injected by the fixture. File writes require the same CSRF header as Overleaf.
 """
+from email.parser import BytesParser
 import json
 import re
 import threading
@@ -108,17 +109,21 @@ class FileProject:
                 source = entry['source'] if entry and entry['kind'] == 'doc' else None
             handler.reply(200 if source is not None else 404, (source or '').encode(), 'text/plain; charset=utf-8')
             return True
-        if path.path == '/project/' + PROJECT + '/file/' + ASSET:
+        match = re.fullmatch('/project/' + PROJECT + '/file/([a-f0-9]{24})', path.path)
+        if match:
             with self._lock:
-                exists = ASSET in self._entries
-            handler.reply(200 if exists else 404, ASSET_BYTES if exists else b'', 'application/octet-stream')
+                entry = self._entries.get(match[1])
+                exists = entry is not None and entry['kind'] == 'file'
+                data = entry.get('bytes', ASSET_BYTES) if exists else b''
+            handler.reply(200 if exists else 404, data, 'application/octet-stream')
             return True
         return False
 
     def mutate(self, handler):
         try:
             length = int(handler.headers.get('Content-Length', '0'))
-            if not 0 <= length <= 65536:
+            upload = urlsplit(handler.path).path == '/project/' + PROJECT + '/upload'
+            if not 0 <= length <= (51 * 1024 * 1024 if upload else 65536):
                 raise ValueError('Invalid body size')
             body = handler.rfile.read(length)
             source_match = re.fullmatch(r'/fixture/source/([a-f0-9]{24})', handler.path)
@@ -134,6 +139,23 @@ class FileProject:
                     return
                 if handler.headers.get('X-Csrf-Token') != CSRF:
                     self._json(handler, 403, dict(error='Missing CSRF token'))
+                    return
+                if upload:
+                    content_type = handler.headers['Content-Type']
+                    data = BytesParser().parsebytes(('Content-Type: ' + content_type + '\r\n\r\n').encode() + body)
+                    parts = {p.get_param('name', header='content-disposition'): p for p in data.get_payload()}
+                    parent = parts['targetFolderId'].get_payload()
+                    name = parts['name'].get_payload()
+                    if parent != parse_qs(urlsplit(handler.path).query)['folder_id'][0] or name != parts['qqfile'].get_filename():
+                        raise ValueError('Invalid upload')
+                    self._validate_name(parent, name)
+                    identity = f'{self._next_id:024x}'
+                    self._next_id += 1
+                    self._entries[identity] = dict(id=identity, name=name, parent=parent, kind='file',
+                                                   bytes=parts['qqfile'].get_payload(decode=True))
+                    self._emit('reciveNewFile', parent, dict(_id=identity, name=name))
+                    self.operations.append(dict(action='upload', id=identity))
+                    self._json(handler, 200, dict(success=True, entity_id=identity, entity_type='file'))
                     return
                 value = json.loads(body) if body else {}
                 if not isinstance(value, dict):
@@ -241,8 +263,8 @@ function updateTree(event,args){
  const roots=TREE.rootFolder;
  const locate=id=>roots.map(root=>find(root,id)).find(Boolean);
  const parent=id=>roots.map(root=>parentOf(root,id)).find(Boolean);
- if(event==='reciveNewDoc'||event==='reciveNewFolder'){
-  const target=locate(args[0]),kind=event==='reciveNewDoc'?'docs':'folders';if(target&&!target[kind].some(e=>e._id===args[1]._id))target[kind].push(args[1]);
+ if(event==='reciveNewDoc'||event==='reciveNewFolder'||event==='reciveNewFile'){
+  const target=locate(args[0]),kind=event==='reciveNewDoc'?'docs':event==='reciveNewFile'?'fileRefs':'folders';if(target&&!target[kind].some(e=>e._id===args[1]._id))target[kind].push(args[1]);
  }else if(event==='reciveEntityRename'){const at=parent(args[0]);if(at)at[0][at[1]].find(e=>e._id===args[0]).name=args[1];
  }else if(event==='removeEntity'){const at=parent(args[0]);if(at)at[0][at[1]]=at[0][at[1]].filter(e=>e._id!==args[0]);
  }else if(event==='reciveEntityMove'){const at=parent(args[0]),target=locate(args[1]);if(at&&target){const entity=at[0][at[1]].find(e=>e._id===args[0]);at[0][at[1]]=at[0][at[1]].filter(e=>e._id!==args[0]);target[at[1]].push(entity);}}

@@ -11,7 +11,7 @@
     catch (_) { /* Storage can be disabled; collaboration remains available. */ }
   }
   const MAX_SOURCE = 4 * 1024 * 1024;
-  const MAX_FILE = 8 * 1024 * 1024;
+  const MAX_FILE = 50 * 1024 * 1024;
   const MAX_MESSAGE = 16 * 1024 * 1024;
   const MAX_ENTRIES = 10000;
   const ID = /^[a-f0-9]{24}$/;
@@ -586,6 +586,11 @@
       const [id, value] = args;
       if (action === 'create') {
         const [parentId, item, kind] = args;
+        if (fileOperation?.staging?.name === item?.name && fileOperation?.staging?.parent === parentId) {
+          fileOperation.staging.id = item._id;
+          return;
+        }
+        if (/^ttt-upload-[a-f0-9]{32}(\.|$)/.test(item?.name) && entries.has(item?._id)) return;
         if (!rootIds.has(parentId) && entries.get(parentId)?.kind !== 'folder') throw new Error('Overleaf added a file to an unknown folder. Refresh the project.');
         const existing = entries.get(item?._id);
         const expectedPath = (entries.get(parentId)?.path ? entries.get(parentId).path + '/' : '') + item?.name;
@@ -982,6 +987,8 @@
           status('connected');
           drainQueuedOpen();
         } else post('document', { id: entry.id, path: entry.path, source });
+      } else if (length > 6 * 1024 * 1024) {
+        await sendFileParts(entry, chunks, length, tree);
       } else {
         let binary = '';
         for (const chunk of chunks) for (let start = 0; start < chunk.length; start += 8192) binary += String.fromCharCode(...chunk.subarray(start, start + 8192));
@@ -1102,8 +1109,8 @@
     operation.phase = 'sent';
     const response = await fetch('/project/' + project.project_id + suffix, {
       method, credentials: 'same-origin', redirect: 'error', signal: operation.controller.signal,
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Csrf-Token': csrf },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      headers: { ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), Accept: 'application/json', 'X-Csrf-Token': csrf },
+      ...(body === undefined ? {} : { body: body instanceof FormData ? body : JSON.stringify(body) }),
     });
     if (!response.ok) {
       if (response.status >= 400 && response.status < 500) operation.phase = 'rejected';
@@ -1144,6 +1151,101 @@
     for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   }
+  // The upload endpoint replaces same-name files. Give it an unpredictable
+  // staging name and let the server's non-replacing rename claim the final name.
+  // An interruption may leave a staging file. Never delete an uncertain result.
+  let upload = null;
+  async function uploadPart(command) {
+    const {request, parent, name, offset, length, base64} = command;
+    if (!Number.isSafeInteger(request) || request < 1) return;
+    const fail = error => post('fileaction', { request, error });
+    if (!isConnected() || !canManageFiles || fileAccess !== 'ready' || fileOperation || pending || opening || queuedEdit) {
+      upload = null;
+      fail('Overleaf is not ready for this upload. Refresh to check the project.');
+      return;
+    }
+    try {
+      if (!Number.isSafeInteger(length) || length < 0 || length > MAX_FILE ||
+          !Number.isSafeInteger(offset) || offset < 0 || typeof base64 !== 'string' ||
+          base64.length > 1024 * 1024) throw new Error('Invalid upload chunk.');
+      if (offset === 0) {
+        const folder = fileParent(parent);
+        vacantFileName(folder, fileName(name), undefined, 'file');
+        if (entries.size >= MAX_ENTRIES) throw new Error('This project already contains too many files.');
+        upload = { request, folder, name, length, offset: 0, generation: socketGeneration, chunks: [] };
+      }
+      if (!upload || upload.request !== request || upload.offset !== offset || upload.name !== name ||
+          upload.length !== length || upload.generation !== socketGeneration || upload.folder !== fileParent(parent)) {
+        throw new Error('The upload destination changed. Refresh before retrying.');
+      }
+      const decoded = atob(base64);
+      if ((!decoded.length && length) || decoded.length + offset > length) throw new Error('Invalid upload length.');
+      const bytes = new Uint8Array(decoded.length);
+      for (let i = 0; i < bytes.length; i++) bytes[i] = decoded.charCodeAt(i);
+      upload.chunks.push(bytes);
+      upload.offset += bytes.byteLength;
+      if (upload.offset < length) { post('uploadnext', { request, offset: upload.offset }); return; }
+      const file = new Blob(upload.chunks, { type: 'application/octet-stream' });
+      upload = null;
+      await manageFiles({request, action: 'upload', parent, name, file});
+    } catch (error) { upload = null; fail(error.message || 'The file could not be uploaded.'); }
+  }
+  async function uploadFile(operation, parent, name, file) {
+    if (!(file instanceof Blob) || file.size > MAX_FILE) throw new Error('Invalid file upload.');
+    const extension = name.match(/\.[a-zA-Z0-9]{1,20}$/)?.[0] || '';
+    const random = crypto.getRandomValues(new Uint8Array(16));
+    const staging = 'ttt-upload-' + Array.from(random, x => x.toString(16).padStart(2,'0')).join('') + extension;
+    vacantFileName(parent, name, undefined, 'file');
+    vacantFileName(parent, staging, undefined, 'file');
+    operation.staging = { parent, name: staging };
+    const body = new FormData();
+    body.append('name', staging);
+    body.append('targetFolderId', parent);
+    body.append('qqfile', file, staging);
+    const result = await fileJSON(operation, '/upload?folder_id=' + parent, 'POST', body);
+    const id = result?.entity_id;
+    const kind = result?.entity_type;
+    if (!result?.success || !ID.test(id || '') || !['doc','file'].includes(kind) ||
+        (operation.staging.id && operation.staging.id !== id) || entries.has(id)) {
+      throw new Error('Overleaf did not confirm the uploaded file. Refresh to check the project.');
+    }
+    operation.created = {path: staging};
+    const path = vacantFileName(parent, name, undefined, kind);
+    await fileJSON(operation, '/' + kind + '/' + id + '/rename', 'POST', {name});
+    if (vacantFileName(parent, name, id, kind) !== path) throw new Error('The upload folder changed.');
+    treeChanged('create', parent, {_id:id, name}, kind);
+    const entry = entries.get(id);
+    if (entry?.path !== path || entry.kind !== kind) throw new Error('Refresh to check the uploaded file.');
+    finishFileOperation(operation, null, entry);
+  }
+
+  // Wait for the native consumer between chunks so large images cannot flood
+  // the bounded event inbox or starve saves, presence and connection events.
+  const fileParts = new Map();
+  async function sendFileParts(entry, chunks, length, tree) {
+    const blob = new Blob(chunks);
+    const step = 768 * 1024; // multiple of three, no interior base64 padding
+    for (let offset = 0; offset < length; offset += step) {
+      const bytes = new Uint8Array(await blob.slice(offset, offset + step).arrayBuffer());
+      if (isStopped() || !isConnected() || treeRevision !== tree) {
+        if (entries.has(entry.id)) downloadQueue.add(entry.id);
+        return;
+      }
+      let text = '';
+      for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i+8192));
+      const fields = { id: entry.id, path: entry.path, offset, length, base64:btoa(text) };
+      if (offset + bytes.length === length) { post('filepart', fields); return; }
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          fileParts.delete(entry.id);
+          reject(new Error('Timed out transferring ' + entry.path));
+        }, 30000);
+        fileParts.set(entry.id,{ offset: offset + bytes.length, resume() {clearTimeout(timer); resolve();} });
+        post('filepart', fields);
+      });
+    }
+  }
+
   async function manageFiles(command) {
     if (!Number.isSafeInteger(command.request) || command.request < 1) { post('error', { message: 'Invalid Overleaf file-operation request.' }); return; }
     if (fileOperation) { post('fileaction', { request: command.request, error: 'Wait for the current Overleaf file operation to finish.' }); return; }
@@ -1158,12 +1260,13 @@
       if (!isConnected() || !canManageFiles) throw new Error('This Overleaf project does not allow file changes.');
       if (pending || opening || queuedEdit) throw new Error('Wait for the current Overleaf document to finish opening or saving.');
       const action = command.action;
-      if (!['createfile', 'createfolder', 'duplicate', 'rename', 'delete', 'move'].includes(action)) throw new Error('Unsupported Overleaf file operation.');
-      const creating = action === 'createfile' || action === 'createfolder';
+      if (!['createfile', 'createfolder', 'upload', 'duplicate', 'rename', 'delete', 'move'].includes(action)) throw new Error('Unsupported Overleaf file operation.');
+      const creating = action === 'createfile' || action === 'createfolder' || action === 'upload';
       const entry = creating ? null : entries.get(command.id);
       if (!creating && (!entry || entry.path !== command.path)) throw new Error('This Overleaf file changed. Reopen its menu before changing it.');
       const parent = creating ? fileParent(command.parent) : parents.get(entry.id);
       if (!ID.test(parent || '')) throw new Error('Overleaf did not identify the file’s parent folder. Reconnect before changing files.');
+      if (action === 'upload') { await uploadFile(operation, parent, fileName(command.name), command.file); return; }
       if (creating || action === 'duplicate') {
         const name = fileName(command.name);
         const kind = action === 'createfolder' ? 'folder' : 'doc';
@@ -1201,6 +1304,9 @@
   function stop() {
     if (isStopped()) return;
     link = { phase: LinkPhase.Stopped };
+    upload = null;
+    for (const part of fileParts.values()) part.resume();
+    fileParts.clear();
     clearTimeout(bootTimer); bootTimer = null;
     resetBootstrap();
     if (fileOperation) { clearTimeout(fileOperation.timer); cleanup(() => fileOperation.controller.abort()); fileOperation = null; }
@@ -1237,6 +1343,12 @@
         }
         activateProject();
         switch (command.command) {
+          case 'uploadpart': void uploadPart(command); break;
+          case 'filenext': {
+            const part = fileParts.get(command.id);
+            if (part?.offset === command.offset) { fileParts.delete(command.id); part.resume(); }
+            break;
+          }
           case 'fileaction': void manageFiles(command); break;
           case 'edit':
             if (fileOperation) throw new Error('Wait for the Overleaf file operation to finish.');

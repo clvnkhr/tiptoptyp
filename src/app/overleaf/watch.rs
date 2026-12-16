@@ -1,0 +1,294 @@
+//! Folder notifications are hints. Re-enumerate after the burst, then
+//! compare with the same session's tree before admitting a batch.
+use super::*;
+use crate::overleaf::{MAX_FILE_BYTES, MAX_SOURCE_BYTES, disk};
+const QUIET: Duration = Duration::from_millis(400);
+#[derive(Default)]
+pub(super) struct Watch {
+    owner: Option<(u64, PathBuf)>,
+    due: Option<Instant>,
+    changed: BTreeSet<PathBuf>,
+    job: LatestJob<Scan>,
+}
+#[derive(Default)]
+struct Scan {
+    additions: Vec<(String, EntryKind, Option<String>)>,
+    edits: Vec<(Entry, String)>,
+    warning: Option<String>,
+    more: bool,
+}
+fn inspect(root: &Path, tree: &Tree, changed: &BTreeSet<PathBuf>) -> Result<Scan, String> {
+    let mut result = Scan::default();
+    let mut budget = 16 * 1024 * 1024;
+    let mut skipped = BTreeSet::<String>::new();
+    for (path, folder) in disk::scan(root)? {
+        let (parent, name) = path.rsplit_once('/').unwrap_or(("", &path));
+        let existing = tree.id_for_path(&path).and_then(|id| tree.entry(id));
+        if let Some(entry) = existing
+            && (entry.kind != EntryKind::Doc || folder || !changed.contains(&root.join(&path)))
+        {
+            continue;
+        }
+        if skipped.contains(parent) || files::validate_name(name).is_err() {
+            result
+                .warning
+                .get_or_insert_with(|| format!("Unsupported Overleaf name: {path}"));
+            skipped.insert(path);
+            continue;
+        }
+        if folder {
+            result.additions.push((path, EntryKind::Folder, None));
+            continue;
+        }
+        let file = root.join(&path);
+        let Ok(meta) = file.symlink_metadata() else {
+            continue;
+        };
+        if !meta.is_file() || meta.len() > MAX_FILE_BYTES as u64 {
+            result.warning.get_or_insert_with(|| {
+                format!("{path} was not uploaded. Overleaf files must be at most 50 MiB.")
+            });
+            continue;
+        }
+        let document = meta.len() <= MAX_SOURCE_BYTES as u64
+            && (existing.is_some()
+                || file.extension().and_then(|s| s.to_str()).is_some_and(|s| {
+                    matches!(
+                        s.to_ascii_lowercase().as_str(),
+                        "tex"
+                            | "bib"
+                            | "sty"
+                            | "cls"
+                            | "bst"
+                            | "ltx"
+                            | "txt"
+                            | "md"
+                            | "typ"
+                            | "csv"
+                            | "tikz"
+                            | "def"
+                            | "cfg"
+                            | "bbx"
+                            | "cbx"
+                            | "lua"
+                            | "dtx"
+                            | "ins"
+                            | "rnw"
+                    )
+                }));
+        let source = if document {
+            if existing.is_none() && budget < meta.len() as usize {
+                result.more = true;
+                continue;
+            }
+            let bytes = disk::read(root, &path)?;
+            String::from_utf8(bytes).ok().filter(|s| !s.contains('\0'))
+        } else {
+            None
+        };
+        if let Some(entry) = existing {
+            if let Some(source) = source {
+                result.edits.push((entry.clone(), source));
+            }
+            continue;
+        }
+        if let Some(text) = &source {
+            budget = budget.saturating_sub(text.len());
+        }
+        result.additions.push((
+            path,
+            if source.is_some() {
+                EntryKind::Doc
+            } else {
+                EntryKind::File
+            },
+            source,
+        ));
+    }
+    Ok(result)
+}
+
+impl State {
+    pub(in crate::app) fn folder_changed(&mut self, ctx: &egui::Context) {
+        if self.connection.as_ref().is_some_and(|c| c.persistent()) {
+            self.watch.due = Some(Instant::now() + QUIET);
+            ctx.request_repaint_after(QUIET);
+        }
+    }
+    pub(in crate::app) fn paths_changed(&mut self, paths: &[PathBuf], ctx: &egui::Context) {
+        if let Some(c) = self.connection.as_ref().filter(|c| c.persistent())
+            && paths.iter().any(|p| {
+                p.strip_prefix(&c.root)
+                    .is_ok_and(|rel| !rel.starts_with(".tiptoptyp") && !rel.starts_with(".git"))
+            })
+        {
+            self.watch
+                .changed
+                .extend(paths.iter().take(crate::overleaf::MAX_ENTRIES).cloned());
+            self.folder_changed(ctx);
+        }
+    }
+}
+impl EditorApp {
+    pub(super) fn poll_overleaf_folder(&mut self, ctx: &egui::Context) {
+        let state = &mut self.overleaf;
+        let Some(connection) = state
+            .connection
+            .as_ref()
+            .filter(|c| c.persistent() && c.root == self.workspace_root && !state.offline.departed)
+        else {
+            state.watch = Watch::default();
+            return;
+        };
+        if !matches!(&state.watch.owner,Some((epoch,root)) if *epoch==state.epoch&&*root==connection.root)
+        {
+            state.watch = Watch {
+                owner: Some((state.epoch, connection.root.clone())),
+                due: Some(Instant::now()),
+                ..Default::default()
+            };
+        }
+        if state.storage_job.is_running()
+            || state.io.is_running()
+            || state.tree_pending.is_some()
+            || !state.queued.is_empty()
+            || state.save.active()
+            || connection.online() && connection.hydration.pending()
+        {
+            return;
+        }
+        let Some(tree) = connection.model.tree() else {
+            return;
+        };
+        match state.watch.job.poll() {
+            LatestJobPoll::Pending => return,
+            LatestJobPoll::Ready(scan) if state.watch.due.is_none() => {
+                state.watch.changed.clear();
+                if scan.more {
+                    state.folder_changed(ctx);
+                }
+                if let Err(error) = self.admit_overleaf_files(scan, ctx) {
+                    self.overleaf.error = Some(error);
+                }
+                return;
+            }
+            LatestJobPoll::Failed(error) => {
+                state.error = Some(error);
+            }
+            _ => {}
+        }
+        let Some(due) = state.watch.due else { return };
+        let wait = due.saturating_duration_since(Instant::now());
+        if !wait.is_zero() {
+            ctx.request_repaint_after(wait);
+            return;
+        }
+        state.watch.due = None;
+        let root = connection.root.clone();
+        let tree = tree.clone();
+        let changed = state.watch.changed.clone();
+        if let Err(error) =
+            state
+                .watch
+                .job
+                .start_and_repaint("Check Overleaf folder", ctx, move || {
+                    inspect(&root, &tree, &changed)
+                })
+        {
+            state.error = Some(error);
+        }
+    }
+    fn admit_overleaf_files(&mut self, mut scan: Scan, ctx: &egui::Context) -> Result<(), String> {
+        if let Some(error) = scan.warning {
+            self.overleaf.error = Some(error);
+        }
+        let state = &mut self.overleaf;
+        let connection = state.connection.as_mut().unwrap();
+        let Some(tree) = connection.model.tree() else {
+            return Ok(());
+        };
+        scan.additions
+            .retain(|(path, _, _)| tree.id_for_path(path).is_none());
+        if !scan.additions.is_empty() {
+            let entries = connection.model.stage_local(scan.additions)?;
+            let tree = connection.model.tree().unwrap().clone();
+            let snapshot = Arc::new(remote_snapshot(&connection.root, &tree));
+            if let Some(workspace) = &mut state.workspace {
+                workspace.apply_shared(snapshot);
+            } else {
+                state.workspace = Some(WorkspaceTree::from_shared(snapshot));
+            }
+            state.tree_pending = Some(tree);
+            let count = entries.len();
+            for entry in entries.into_iter().filter(|e| e.kind == EntryKind::Doc) {
+                let source = state
+                    .connection
+                    .as_ref()
+                    .unwrap()
+                    .model
+                    .document(&entry.id)
+                    .unwrap()
+                    .source()
+                    .to_owned();
+                if !source.is_empty() {
+                    state.offline.saved_sources.insert(entry.id.clone(), source);
+                }
+                state.queue(MirrorWork {
+                    checkpoint: true,
+                    entry,
+                    data: MirrorData::Document(String::new()),
+                    save: None,
+                });
+            }
+            self.report_action(
+                NoticeKind::Info,
+                format!(
+                    "Queued {} for Overleaf",
+                    count_label(count, "item", "items")
+                ),
+            );
+            ctx.request_repaint();
+        }
+        for (entry, after) in scan.edits {
+            let path = self.workspace_root.join(&entry.path);
+            let open = self.source_tab_for_path(&path).is_some();
+            let state = &mut self.overleaf;
+            let Some(before) = state.offline.recovery_sources.get(&entry.id).cloned() else {
+                continue;
+            };
+            if before == after || state.offline.disk_untrusted.contains(&entry.id) {
+                continue;
+            }
+            let model = &mut state.connection.as_mut().unwrap().model;
+            if model.tree().and_then(|tree| tree.entry(&entry.id)) != Some(&entry)
+                || model
+                    .document(&entry.id)
+                    .is_none_or(|d| d.conflict().is_some() || d.source() != before)
+            {
+                continue;
+            }
+            if open {
+                if state.save.active() || self.document_workflow.save_in_flight() {
+                    self.overleaf.paths_changed(&[path], ctx);
+                    continue;
+                }
+                self.update_overleaf_source(&path, &before, &after, ctx)?;
+            } else {
+                model.set_draft(&entry.id, after.clone())?;
+                model.record_offline_save(&entry.id, &after);
+                state
+                    .offline
+                    .saved_sources
+                    .insert(entry.id.clone(), after.clone());
+                state.queue(MirrorWork {
+                    checkpoint: true,
+                    entry,
+                    data: MirrorData::Document(after),
+                    save: None,
+                });
+                ctx.request_repaint();
+            }
+        }
+        Ok(())
+    }
+}

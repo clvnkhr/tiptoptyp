@@ -221,6 +221,21 @@ class OverleafFileJourneys:
                         new_folder=True, new_tex=True, edit_and_save=True, duplicate=True,
                         independent_ids=True, rename=True, language_switch=True, move=True, delete_file=True, delete_folder=True,
                         old_workspace_pages_closed=True, current_workspace_preview_preserved=True)
+            if keep:
+                dropped = root / 'figures'
+                dropped.mkdir()
+                image = b'%PDF-\0\xff' + b'x' * (7 * 1024 * 1024)
+                (dropped / 'image.pdf').write_bytes(image)
+                refs = '@book{new, title={Added in Finder}}'
+                (dropped / 'new.bib').write_text(refs)
+                (dropped / 'paper.aux').write_text('generated')
+                self.wait('Finder additions upload a nested binary and bibliography', lambda d:
+                          (fixture.files.entry('figures/image.pdf') or {}).get('bytes') == image
+                          and (fixture.files.entry('figures/new.bib') or {}).get('source') == refs
+                          and overleaf_state(d)['sync_ready'], timeout=40)
+                if fixture.files.entry('figures/paper.aux') or sum(o['action'] == 'upload' for o in fixture.files.operations) != 1:
+                    raise AssertionError('Unexpected duplicate or build output upload')
+                self.record('overleaf.finder_additions', files=2, binary_bytes=len(image))
             retired = workspace_tab_ids(self.snapshot()['document'])
             self.open_overleaf_connection()
             self.click('overleaf.disconnect')

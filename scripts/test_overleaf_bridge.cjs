@@ -72,7 +72,7 @@ function harness(options = {}) {
     window, document: { querySelector(selector) { if (selector === 'meta[name="ol-csrfToken"]') return options.noCsrf ? null : { content: 'test-csrf-token' }; if (selector === 'meta[name="ol-user_id"]') return options.selfUserId ? { content: options.selfUserId } : null; const match = selector.match(/data-file-id="([a-f0-9]+)"/); const node = nodes.get(match?.[1]); return node ? { closest() { return node; } } : null; } },
     setTimeout(fn, delay) { const timer = ++nextTimer; timers.set(timer, { fn, delay }); return timer; },
     clearTimeout(timer) { timers.delete(timer); },
-    URL, URLSearchParams, TextDecoder, TextEncoder, Uint8Array, AbortController,
+    URL, URLSearchParams, FormData, Blob, atob, crypto: require("node:crypto").webcrypto, TextDecoder, TextEncoder, Uint8Array, AbortController,
     btoa(value) { return Buffer.from(value, 'binary').toString('base64'); },
     async fetch(url, init) {
       requests.push({ url, init });
@@ -1379,4 +1379,43 @@ test('file action partial-copy errors remain bounded even for long supported pat
   assert.match(receipt.error, /copy.tex may be incomplete/);
   assert.ok(Buffer.byteLength(receipt.error, 'utf8') < 4096);
   assert.ok(!receipt.error.includes(fixture.path), 'do not expand a long full path into the error envelope');
+});
+
+test('binary upload is acknowledged in chunks and claims a vacant name without overwriting', async () => {
+  const entity = id('9');
+  const h = harness({ mutate: async (url, init, sources) => {
+    if (url.includes('/upload?')) {
+      sources.set(entity, new Uint8Array([0,255,254,0]));
+      return fileJSONResponse({success:true,entity_id:entity,entity_type:'file'});
+    }
+    return {ok:true,status:204,headers:{get(){return null;}}};
+  }});
+  h.project(); await h.settle();
+  const part = {command:'uploadpart',request:1,parent:'sections',name:'art.pdf',length:4,offset:0,base64:'AP8='};
+  h.command(part); await h.settle();
+  assert.equal(ofType(h,'uploadnext').at(-1)?.offset,2);
+  assert.equal(h.mutations.length,0);
+  h.command({...part,offset:2,base64:'/gA='}); await h.settle();
+  assert.equal(ofType(h,'fileaction').at(-1)?.error,undefined);
+  assert.equal(ofType(h,'fileaction').at(-1)?.path,'sections/art.pdf');
+  assert.equal(h.mutations.length,2);
+  const {url,init}=h.mutations[0];
+  assert.ok(url.endsWith('/upload?folder_id='+FOLDER));
+  assert.equal(init.headers['Content-Type'],undefined);
+  assert.equal(init.body.get('targetFolderId'),FOLDER);
+  assert.match(init.body.get('name'),/^ttt-upload-[0-9a-f]{32}\.pdf$/);
+  assert.deepEqual([...new Uint8Array(await init.body.get('qqfile').arrayBuffer())],[0,255,254,0]);
+  assert.deepEqual(JSON.parse(h.mutations[1].init.body),{name:'art.pdf'});
+  h.command({...part,request:2}); await h.settle();
+  assert.match(ofType(h,'fileaction').at(-1).error,/already exists/);
+  assert.equal(h.mutations.length,2);
+});
+test('read-only and oversized uploads do not send any bytes', async () => {
+  for (const access of ['owner','readOnly']) {
+    const h=harness(); h.project(access); await h.settle();
+    h.command({command:'uploadpart',request:2,parent:'',name:'picture.png',offset:0,length:access==='owner'?51*1024*1024:1,base64:'AA=='});
+    await h.settle();
+    assert.ok(ofType(h,'fileaction').at(-1)?.error);
+    assert.equal(h.mutations.length,0);
+  }
 });

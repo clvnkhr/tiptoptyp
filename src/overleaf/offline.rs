@@ -365,11 +365,14 @@ impl Mirror {
                     continue;
                 }
                 if entry.awaiting_creation()
-                    && entry.kind == EntryKind::Doc
                     && tree
                         .id_for_path(&entry.path)
                         .and_then(|id| tree.entry(id))
-                        .is_some_and(|next| next.kind == entry.kind && !next.awaiting_creation())
+                        .is_some_and(|next| {
+                            (next.kind == entry.kind
+                                || entry.kind == EntryKind::File && next.kind == EntryKind::Doc)
+                                && !next.awaiting_creation()
+                        })
                 {
                     // The same working file has just acquired a server ID.
                     // Never retire its bytes as a deletion. Its next checkpoint

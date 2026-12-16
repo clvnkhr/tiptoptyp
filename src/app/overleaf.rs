@@ -17,6 +17,7 @@ pub(super) mod reopen;
 mod retry;
 mod review;
 mod storage_ui;
+mod watch;
 mod workspace;
 use crate::overleaf::{
     BrowserCommand, BrowserEvent, Collaborator, Entry, EntryKind, Mirror, Model, ModelChange,
@@ -27,7 +28,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use workspace::{Hydration, PreparedStorage};
 
 pub(super) const SALT: &str = "tiptoptyp-overleaf";
-const MAX_PENDING_BYTES: usize = 64 * 1024 * 1024;
+const MAX_PENDING_BYTES: usize = 72 * 1024 * 1024;
 const SAVE_TIMEOUT: Duration = Duration::from_secs(45);
 const STORAGE_CHANGE_OPEN_TABS: &str = "Close this project's tabs before applying local-copy changes. Reconnect keeps the current folder.";
 const CONFLICT_ERROR: &str =
@@ -59,6 +60,7 @@ struct OverleafWindowActions {
 pub(super) struct State {
     pub(super) visible: bool,
     files: files::State,
+    watch: watch::Watch,
     retry: retry::Retry,
     query: String,
     browser_url: String,
@@ -1638,6 +1640,9 @@ impl EditorApp {
         if event.epoch() != connection.model.epoch() {
             return Ok(());
         }
+        let Some(event) = self.overleaf.transfer_event(event)? else {
+            return Ok(());
+        };
         if self.receive_overleaf_file_event(&event, context)? {
             return Ok(());
         }
@@ -2229,6 +2234,7 @@ impl EditorApp {
         self.finish_overleaf_hydration(context);
         self.poll_overleaf_session(context);
         self.retry_overleaf_connection(context);
+        self.poll_overleaf_folder(context);
         self.deliver_local_creations(context);
         self.deliver_file_intent(context);
         self.forward_overleaf_offline_save(context);

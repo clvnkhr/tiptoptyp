@@ -8,7 +8,7 @@ pub(super) enum FileFollowUp {
     RetryCreate(RenameDialog),
     Overleaf {
         profile: [u8; 16],
-        documents: Vec<(PathBuf, String)>,
+        paths: Vec<PathBuf>,
     },
 }
 
