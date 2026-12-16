@@ -1487,11 +1487,28 @@ impl EditorApp {
         }
     }
     pub(super) fn open_overleaf_path(&mut self, path: &Path) -> bool {
-        if self.overleaf.offline.active()
-            && let Some(context) = self.overleaf.context.clone()
+        // A click belongs to the native tab. Changing the hosted CodeMirror
+        // selection is not an acknowledgement and need not emit a new document.
+        if let Some(context) = self.overleaf.context.clone()
+            && let Some(entry) = self.overleaf_entry(path)
+            && let Some(connection) = &self.overleaf.connection
+            && connection.root == self.workspace_root
+            && !self.overleaf.offline.disk_untrusted.contains(&entry.id)
+            && (entry.kind == EntryKind::File
+                || connection
+                    .model
+                    .document(&entry.id)
+                    .is_some_and(|d| d.checkpoint.is_some()))
+            && path.is_file()
         {
+            self.overleaf.open_after = None;
+            self.overleaf.navigation = None;
             return self.open_cached_overleaf_path(path, &context);
         }
+        self.request_overleaf_path(path, false)
+    }
+
+    fn request_overleaf_path(&mut self, path: &Path, follow: bool) -> bool {
         let Some(entry) = self.overleaf_entry(path).cloned() else {
             return false;
         };
@@ -1505,11 +1522,20 @@ impl EditorApp {
             return true;
         }
         let epoch = self.overleaf.epoch;
-        if let Err(error) = self.overleaf.send(BrowserCommand::Open {
-            id: entry.id.clone(),
-            path: entry.path,
-            epoch,
-        }) {
+        let command = if follow {
+            BrowserCommand::Open {
+                id: entry.id.clone(),
+                path: entry.path,
+                epoch,
+            }
+        } else {
+            BrowserCommand::Download {
+                id: entry.id.clone(),
+                path: entry.path,
+                epoch,
+            }
+        };
+        if let Err(error) = self.overleaf.send(command) {
             self.overleaf.error = Some(error);
         } else {
             self.arm_overleaf_navigation();

@@ -308,7 +308,9 @@ impl EditorApp {
             let path = connection.root.join(&entry.path);
             let id = id.to_owned();
             self.overleaf.cursor_navigation.clear_reveal();
-            if self.open_overleaf_path(&path) && self.overleaf.open_after.as_deref() == Some(&id) {
+            if self.request_overleaf_path(&path, true)
+                && self.overleaf.open_after.as_deref() == Some(&id)
+            {
                 self.overleaf
                     .cursor_navigation
                     .target

@@ -247,7 +247,7 @@ impl EditorApp {
         if let Some(path) = path {
             // Approval may outlast the first mirror download. Ask for fresh
             // bytes again, with the newly committed workspace as owner.
-            self.open_overleaf_path(&path);
+            self.request_overleaf_path(&path, false);
         }
     }
     pub(in crate::app) fn resume_workspace_overleaf_connection(

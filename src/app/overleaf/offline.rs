@@ -882,7 +882,7 @@ impl EditorApp {
             self.overleaf.error = Some("The original Overleaf document is no longer available at this path. Save a local copy or close its tab before opening the replacement.".into());
             return true;
         }
-        if !path.is_file() {
+        if !path.is_file() || canonical_or_absolute(path) != path {
             self.overleaf.error = Some(
                 "This file is not available locally. Reconnect to Overleaf to refresh it.".into(),
             );

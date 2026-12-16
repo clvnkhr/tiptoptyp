@@ -8,15 +8,17 @@ use egui_kittest::{
 fn preview_source_types_follow_the_editor_document_language_policy() {
     for extension in crate::document::TEX_SOURCE_EXTENSIONS {
         let path = format!("/mirror/source.{}", extension.to_ascii_uppercase());
-        assert!(preview_source_path(Path::new(&path)));
+        assert!(LanguageSupport::path_can_build(Path::new(&path)));
     }
-    assert!(preview_source_path(Path::new("/mirror/main.TYP")));
+    assert!(LanguageSupport::path_can_build(Path::new(
+        "/mirror/main.TYP"
+    )));
     for path in [
         "/mirror/references.bib",
         "/mirror/figure.pdf",
         "/mirror/source.txt",
     ] {
-        assert!(!preview_source_path(Path::new(path)));
+        assert!(!LanguageSupport::path_can_build(Path::new(path)));
     }
 }
 
@@ -144,6 +146,7 @@ fn overleaf_menu_routes_new_and_duplicate_without_enabling_unsafe_binary_copies(
                         Path::new("/mirror/sections/file.tex"),
                         Path::new("/mirror/sections"),
                         Some(kind),
+                        false,
                         mutable,
                         action,
                     );
@@ -151,6 +154,17 @@ fn overleaf_menu_routes_new_and_duplicate_without_enabling_unsafe_binary_copies(
                 None::<AppPopupAction>,
             );
         harness.run();
+        harness.get_by_label_contains(reveal_label());
+        if kind != EntryKind::Folder {
+            for label in [
+                "Open in New Window",
+                "Copy File Name",
+                "Copy File Path",
+                "Copy Relative Path",
+            ] {
+                harness.get_by_label_contains(label);
+            }
+        }
         assert_eq!(
             !harness
                 .get_by_label_contains("Duplicate…")

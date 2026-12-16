@@ -9625,49 +9625,50 @@ impl EditorApp {
         };
         let preview = self.designated_preview_path();
         let dirty = self.tabs.has_unsaved_changes();
-        let output = explorer_view::show(
-            ui,
-            explorer_view::Input {
-                root: &explorer_root,
-                label,
-                status: remote
-                    .as_ref()
-                    .map(|(_, _, text, tone)| explorer_view::WorkspaceStatus { text, tone: *tone }),
-                snapshot: workspace.map(WorkspaceTree::shared_snapshot),
-                read_only,
-                index: &self.project_index,
-                tex_labels: self.preview.compiled_tex_labels(),
-                history: (!read_only && self.document().kind().is_editable()).then_some(
-                    explorer_view::History {
-                        document: &self.tabs.current_record().document,
-                        comparison: self
-                            .history_diff
-                            .as_ref()
-                            .map(history_diff::Review::selection),
-                    },
-                ),
-                project_kind: self.preview_document_kind(),
-                active: self.tabs.current_record().document.path().as_deref(),
-                preview: preview.as_deref(),
-                statuses: &self.git_editor.statuses,
-                error: self.workspace_error.as_deref(),
-                order: self.settings.explorer_order,
-                git_visible: self.git.visible,
-                handwriting: self.settings.handwriting,
-                tex: self.document().kind() == DocumentKind::Tex
-                    || self.document().config().is_some(),
-            },
-            &mut self.explorer,
-            &mut self.symbol_drawing,
-            |ui| {
-                self.git.show(
-                    ui,
-                    dirty,
-                    self.settings.git_diff_style,
-                    self.settings.toolbar_style,
-                )
-            },
-        );
+        let output =
+            explorer_view::show(
+                ui,
+                explorer_view::Input {
+                    root: &explorer_root,
+                    label,
+                    status: remote.as_ref().map(|(_, _, text, tone)| {
+                        explorer_view::WorkspaceStatus { text, tone: *tone }
+                    }),
+                    snapshot: workspace.map(WorkspaceTree::shared_snapshot),
+                    read_only,
+                    index: &self.project_index,
+                    tex_labels: self.preview.compiled_tex_labels(),
+                    history: self.document().kind().is_editable().then_some(
+                        explorer_view::History {
+                            document: &self.tabs.current_record().document,
+                            comparison: self
+                                .history_diff
+                                .as_ref()
+                                .map(history_diff::Review::selection),
+                        },
+                    ),
+                    project_kind: self.preview_document_kind(),
+                    active: self.tabs.current_record().document.path().as_deref(),
+                    preview: preview.as_deref(),
+                    statuses: &self.git_editor.statuses,
+                    error: self.workspace_error.as_deref(),
+                    order: self.settings.explorer_order,
+                    git_visible: self.git.visible,
+                    handwriting: self.settings.handwriting,
+                    tex: self.document().kind() == DocumentKind::Tex
+                        || self.document().config().is_some(),
+                },
+                &mut self.explorer,
+                &mut self.symbol_drawing,
+                |ui| {
+                    self.git.show(
+                        ui,
+                        dirty,
+                        self.settings.git_diff_style,
+                        self.settings.toolbar_style,
+                    )
+                },
+            );
         if let Some(symbol) = output.insert_symbol {
             self.insert_generated_symbol(ui.ctx(), &symbol);
         }
@@ -14176,31 +14177,7 @@ fn show_workspace_popup_ui(
     mutable: bool,
     action: &mut Option<AppPopupAction>,
 ) {
-    ui.spacing_mut().item_spacing.y = theme::SPACE.small;
-    if menu_item_enabled(ui, is_file, "Open", None).clicked() {
-        *action = Some(AppPopupAction::Workspace(WorkspaceMenuAction::Open(
-            path.to_path_buf(),
-        )));
-    }
-    if menu_item_enabled(ui, is_file, "Open in New Window", None).clicked() {
-        *action = Some(AppPopupAction::Workspace(
-            WorkspaceMenuAction::OpenInNewWindow(path.to_path_buf()),
-        ));
-    }
-    let can_preview = is_file && LanguageSupport::path_can_build(path);
-    let preview_label = if preview_selected {
-        "Preview source"
-    } else {
-        "Use for preview"
-    };
-    let preview = menu_item_enabled(ui, can_preview && !preview_selected, preview_label, None);
-    #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
-    crate::desktop_test::observe("menu.workspace.preview", &preview);
-    if preview.clicked() {
-        *action = Some(AppPopupAction::Workspace(
-            WorkspaceMenuAction::TogglePreview(path.to_path_buf()),
-        ));
-    }
+    workspace_open_menu(ui, path, is_file, preview_selected, action);
     let new_file = menu_item_enabled(
         ui,
         mutable,
@@ -14242,6 +14219,49 @@ fn show_workspace_popup_ui(
             path.to_path_buf(),
         )));
     }
+    workspace_location_menu(ui, path, is_file, action);
+}
+
+fn workspace_open_menu(
+    ui: &mut egui::Ui,
+    path: &Path,
+    is_file: bool,
+    preview_selected: bool,
+    action: &mut Option<AppPopupAction>,
+) {
+    ui.spacing_mut().item_spacing.y = theme::SPACE.small;
+    if menu_item_enabled(ui, is_file, "Open", None).clicked() {
+        *action = Some(AppPopupAction::Workspace(WorkspaceMenuAction::Open(
+            path.to_path_buf(),
+        )));
+    }
+    if menu_item_enabled(ui, is_file, "Open in New Window", None).clicked() {
+        *action = Some(AppPopupAction::Workspace(
+            WorkspaceMenuAction::OpenInNewWindow(path.to_path_buf()),
+        ));
+    }
+    let can_preview = is_file && LanguageSupport::path_can_build(path);
+    let preview_label = if preview_selected {
+        "Preview source"
+    } else {
+        "Use for preview"
+    };
+    let preview = menu_item_enabled(ui, can_preview && !preview_selected, preview_label, None);
+    #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
+    crate::desktop_test::observe("menu.workspace.preview", &preview);
+    if preview.clicked() {
+        *action = Some(AppPopupAction::Workspace(
+            WorkspaceMenuAction::TogglePreview(path.to_path_buf()),
+        ));
+    }
+}
+
+fn workspace_location_menu(
+    ui: &mut egui::Ui,
+    path: &Path,
+    is_file: bool,
+    action: &mut Option<AppPopupAction>,
+) {
     ui.add(egui::Separator::default().spacing(theme::SPACE.control));
     if is_file {
         for kind in [

@@ -174,29 +174,13 @@ impl EditorApp {
                 .ok()
                 .filter(|relative| !relative.as_os_str().is_empty() && !path.is_dir())
                 .map(Path::to_path_buf);
-            let current = self.overleaf.connection.as_ref().is_some_and(|c| {
-                c.project == project && c.root == root && c.online() && !c.hydration.pending()
-            });
             if root == self.workspace_root
                 && !self.overleaf.offline.departed
-                && self.overleaf.offline.disk_untrusted.is_empty()
-                && self.overleaf.offline.active()
                 && self
                     .overleaf
                     .connection
                     .as_ref()
-                    .is_some_and(|c| c.root == root)
-            {
-                if relative.is_some() && self.open_cached_overleaf_path(&path, context) {
-                    return true;
-                }
-                if root == self.workspace_root {
-                    return true;
-                }
-            }
-            if current
-                && root == self.workspace_root
-                && self.overleaf.offline.disk_untrusted.is_empty()
+                    .is_some_and(|c| c.root == root && c.project == project)
                 && relative.is_some()
                 && self.open_overleaf_path(&path)
             {

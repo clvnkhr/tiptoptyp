@@ -4542,3 +4542,46 @@ fn workspace_adoption_receipt_belongs_to_one_browser_epoch() {
     assert!(state.take_adoption());
     assert!(!state.take_adoption());
 }
+
+#[test]
+fn double_click_opens_a_cached_bibliography_in_ttt_without_a_browser_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let context = egui::Context::default();
+    let mut app = fixture(&root, &context);
+    app.overleaf.context = Some(context.clone());
+    let connection = app.overleaf.connection.as_mut().unwrap();
+    connection.hydration.restart();
+    connection
+        .model
+        .apply(BrowserEvent::Project {
+            epoch: EPOCH,
+            project_id: PROJECT.into(),
+            name: "Paper".into(),
+            entries: vec![
+                entry("a", "main.tex", EntryKind::Doc),
+                entry("b", "critpatch.bib", EntryKind::Doc),
+            ],
+            root_doc: Some("a".into()),
+        })
+        .unwrap();
+    fs::rename(root.join("chapter.tex"), root.join("critpatch.bib")).unwrap();
+    let path = root.join("critpatch.bib");
+    app.overleaf.open_after = Some("a".into());
+    app.lifecycle = DocumentLifecycle::Active;
+    assert!(app.open_overleaf_path(&path));
+    assert_eq!(
+        app.document().path().as_deref(),
+        Some(path.as_path()),
+        "{:?}",
+        app.overleaf.error
+    );
+    assert_eq!(app.document().source(), "Chapter old\n");
+    assert_eq!(
+        app.overleaf_entity_for_tab(app.tabs.active_id().unwrap()),
+        Some("b")
+    );
+    assert!(app.overleaf.open_after.is_none());
+    assert!(app.overleaf.error.is_none());
+    assert!(app.overleaf.browser.is_none());
+}

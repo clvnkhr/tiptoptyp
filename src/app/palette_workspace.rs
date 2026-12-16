@@ -329,7 +329,7 @@ impl Origin {
         };
         let supported = match command {
             C::Open | C::CopyName => selected.file(),
-            C::OpenInNewWindow => selected.file() && selected.local(),
+            C::OpenInNewWindow => selected.file(),
             C::UseForPreview => {
                 selected.file()
                     && LanguageSupport::path_can_build(&selected.path)
@@ -346,8 +346,7 @@ impl Origin {
                     | SelectionKind::Overleaf(EntryKind::Doc)
             ),
             C::Rename | C::Delete => selected.file() || !selected.local(),
-            C::CopyPath | C::Reveal => selected.local(),
-            C::CopyRelativePath => true,
+            C::CopyPath | C::Reveal | C::CopyRelativePath => true,
             _ => unreachable!("global workspace commands were handled earlier"),
         };
         if !supported {

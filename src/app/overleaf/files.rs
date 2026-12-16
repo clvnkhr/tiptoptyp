@@ -248,7 +248,7 @@ impl EditorApp {
                 .overleaf
                 .connection
                 .as_ref()
-                .is_some_and(|connection| connection.online() && !connection.hydration.pending())
+                .is_some_and(|connection| connection.online() && connection.model.tree().is_some())
     }
     pub(in crate::app) fn show_overleaf_file_menu(
         &self,
@@ -270,7 +270,11 @@ impl EditorApp {
             ui,
             path,
             directory,
-            entry.map(|entry| entry.kind),
+            entry
+                .map(|entry| entry.kind)
+                .or_else(|| is_file.then_some(EntryKind::File)),
+            self.designated_preview_path()
+                .is_some_and(|preview| same_path(&preview, path)),
             mutable,
             action,
         );
@@ -854,21 +858,12 @@ fn file_menu(
     path: &Path,
     directory: &Path,
     kind: Option<EntryKind>,
+    preview_selected: bool,
     mutable: bool,
     action: &mut Option<AppPopupAction>,
 ) {
     let file = kind.is_some_and(|kind| kind != EntryKind::Folder);
-    if menu_item_enabled(ui, file, "Open", None).clicked() {
-        *action = Some(AppPopupAction::Workspace(WorkspaceMenuAction::Open(
-            path.into(),
-        )));
-    }
-    let source = file && preview_source_path(path);
-    if menu_item_enabled(ui, source, "Use for preview", None).clicked() {
-        *action = Some(AppPopupAction::Workspace(
-            WorkspaceMenuAction::TogglePreview(path.into()),
-        ));
-    }
+    workspace_open_menu(ui, path, file, preview_selected, action);
     ui.separator();
     for (label, command, enabled, observation) in [
         (
@@ -918,20 +913,7 @@ fn file_menu(
             )));
         }
     }
-    ui.separator();
-    if menu_item(ui, "Copy Relative Path", None).clicked() {
-        *action = Some(AppPopupAction::Workspace(WorkspaceMenuAction::Copy {
-            path: path.into(),
-            kind: WorkspaceCopyKind::RelativePath,
-        }));
-    }
-}
-
-fn preview_source_path(path: &Path) -> bool {
-    crate::document::is_tex_path(path)
-        || path
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("typ"))
+    workspace_location_menu(ui, path, file, action);
 }
 
 #[cfg(test)]
