@@ -241,7 +241,7 @@ class GitSetupJourneys:
             base = self.overleaf_session_create_workspace('git-overleaf-workspace')
             connected = self.overleaf_session_connect(fixture)
             root = Path(connected['path']).parent
-            if root.parent != base or (root / '.git').exists():
+            if root != base or (root / '.git').exists():
                 raise AssertionError('Git setup must start from its own new Overleaf working copy')
             profile = overleaf_session_state(connected)['profile_fingerprint']
             self.overleaf_session_offline_save(fixture, root, GIT_SOURCE, profile)

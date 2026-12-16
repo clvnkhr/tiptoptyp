@@ -137,6 +137,8 @@ class GitHubJourneys:
         base = self.overleaf_session_create_workspace(name)
         connected = self.overleaf_session_connect(fixture)
         root = Path(connected['path']).parent
+        if root != base:
+            raise AssertionError('GitHub backup must use the chosen Overleaf workspace directly')
         profile = overleaf_session_state(connected)['profile_fingerprint']
         self.overleaf_session_offline_save(fixture, root, GIT_SOURCE, profile)
         (root / 'references.bib').write_text(GIT_NOTE, encoding='utf-8')
@@ -276,10 +278,20 @@ class GitHubJourneys:
                 raise AssertionError('Cancellation retried creation or forgot the single provider outcome')
             github_remote_empty(self.directory, departed_repository)
             repository_reads = observations['recovery_reads']
+            if overleaf.source != server_source or overleaf.save_count != server_saves:
+                raise AssertionError('GitHub setup published edits before reconnecting the workspace')
             self.choose_workspace(departed_base)
-            self.wait('Reopening restores the original offline workspace and saved source', lambda d:
-                      overleaf_offline_saved(d, root=departed_root, source=GIT_SOURCE,
-                                             profile=departed_profile, restored=True), timeout=25)
+            self.wait('Reopening restores the workspace and delivers its queued save exactly once', lambda d:
+                      workspace_root_is(d, departed_root)
+                      and d['path'] == str(departed_root / 'main.txt')
+                      and d['source_fingerprint'] == _fingerprint(GIT_SOURCE) and not d['dirty']
+                      and overleaf_session_state(d)['profile_fingerprint'] == departed_profile
+                      and overleaf_session_state(d)['restored_session']
+                      and overleaf_session_state(d)['sync_ready']
+                      and not overleaf_session_state(d)['source_locked']
+                      and not overleaf_session_state(d)['pending']
+                      and overleaf.source == GIT_SOURCE and overleaf.save_count == server_saves + 1, timeout=25)
+            server_source, server_saves = overleaf.source, overleaf.save_count
             self.github_open_form(departed_root, 'departed-private')
             self.github_use_saved_account(SECOND_ACCOUNT)
             self.wait('Reopening restores the durable uncertain creation without an automatic request', lambda d:
