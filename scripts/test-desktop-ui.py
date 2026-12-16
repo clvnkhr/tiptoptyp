@@ -1296,6 +1296,11 @@ def main():
                 fixture = prepare_link_preview(directory)
             elif args.journey == "save_conflict":
                 fixture = prepare_save_conflict_fixture(directory)
+            elif args.journey == "overleaf_link":
+                # Keep the test bundle, settings and driver socket outside the synced tree.
+                fixture = directory / "paper" / "journey.txt"
+                fixture.parent.mkdir()
+                fixture.write_text("Local manuscript.\n")
             elif args.journey == "window_restore":
                 fixture = directory / "restore-notes.txt"
                 fixture.write_text("Window one, selected notes.\n")

@@ -3,6 +3,7 @@
 //! The browser owns Overleaf's collaborative protocol. This module never
 //! equates a local mirror write with acknowledgement from Overleaf.
 pub(crate) mod disk;
+pub(crate) mod link;
 mod mirror;
 mod model;
 mod offline;

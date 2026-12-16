@@ -991,6 +991,9 @@ pub(crate) struct AppSettings {
     /// Verified Overleaf project URLs, newest first. Authentication stays in WebKit.
     #[serde(default, deserialize_with = "deserialize_overleaf_projects")]
     pub(crate) overleaf_projects: Vec<String>,
+    /// A previously app-managed copy explicitly detached by the user.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub(crate) detached_overleaf_copies: std::collections::BTreeSet<std::path::PathBuf>,
     /// Project-specific local copies. The default keeps a copy in Application Support.
     #[serde(default, deserialize_with = "deserialize_overleaf_storage")]
     pub(crate) overleaf_storage: BTreeMap<String, OverleafStoragePreference>,
@@ -1109,6 +1112,7 @@ impl Default for AppSettings {
             shortcut_overrides: ShortcutOverrides::default(),
             typst_overrides: TypstOverrideThemes::default(),
             overleaf_projects: Vec::new(),
+            detached_overleaf_copies: Default::default(),
             overleaf_storage: BTreeMap::new(),
             recent_workspaces: Vec::new(),
             last_opened_files: BTreeMap::new(),
@@ -1290,6 +1294,7 @@ impl AppSettings {
             shortcut_overrides,
             typst_overrides,
             overleaf_projects,
+            detached_overleaf_copies,
             recent_workspaces,
             last_opened_files,
             typst,
@@ -2363,6 +2368,7 @@ mod tests {
                 "/workspace".to_owned(),
                 "/workspace/main.typ".to_owned(),
             )]),
+            detached_overleaf_copies: Default::default(),
             overleaf_projects: vec![
                 "https://www.overleaf.com/project/0123456789abcdef01234567".into(),
             ],

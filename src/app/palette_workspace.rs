@@ -6,6 +6,8 @@ use crate::{explorer::ExplorerSection, overleaf::EntryKind, workspace::Workspace
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Command {
     NewWorkspace,
+    SyncWorkspace,
+    ForgetSync,
     SetUpGit,
     ShowExplorer(ExplorerSection),
     ToggleReferencePanel,
@@ -28,8 +30,10 @@ pub(super) enum Command {
 }
 
 impl Command {
-    pub(super) const ALL: [Self; 29] = [
+    pub(super) const ALL: [Self; 31] = [
         Self::NewWorkspace,
+        Self::SyncWorkspace,
+        Self::ForgetSync,
         Self::SetUpGit,
         Self::ShowExplorer(ExplorerSection::Files),
         Self::ShowExplorer(ExplorerSection::Contents),
@@ -62,6 +66,16 @@ impl Command {
 
     pub(super) fn metadata(self) -> (&'static str, &'static str, &'static str) {
         match self {
+            Self::SyncWorkspace => (
+                "overleaf_link",
+                "Sync workspace with Overleaf…",
+                "convert local folder link compare diff upload",
+            ),
+            Self::ForgetSync => (
+                "overleaf_forget",
+                "Forget Overleaf sync…",
+                "unlink detach stop syncing keep local folder",
+            ),
             Self::NewWorkspace => ("new", "New workspace…", "workspace folder create"),
             Self::SetUpGit => (
                 "setup_git",
@@ -287,6 +301,9 @@ impl Origin {
         }
         match command {
             C::NewWorkspace => return None,
+            C::SyncWorkspace | C::ForgetSync => {
+                return app.link_unavailable(command == C::ForgetSync);
+            }
             C::SetUpGit => {
                 return (app.git.operation_busy()
                     || app.git_setup.visible()
@@ -388,6 +405,10 @@ impl Origin {
             return None;
         }
         match command {
+            C::SyncWorkspace | C::ForgetSync => {
+                app.choose_workspace_sync(command == C::ForgetSync, context);
+                return None;
+            }
             C::NewWorkspace => {
                 app.open_workspace_chooser();
                 app.begin_workspace_creation();

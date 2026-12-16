@@ -16,12 +16,26 @@ struct Pending {
     workspace: PathBuf,
 }
 
+pub(in crate::app) fn managed_cache(settings: &AppSettings, path: &Path) -> bool {
+    is_mirror_path(path)
+        && !settings
+            .detached_overleaf_copies
+            .iter()
+            .any(|root| path.starts_with(root))
+}
+
 /// No filesystem reads: also recognize previous default folders after moving
 /// a project's copy, so those folders never become ordinary editable projects.
 pub(in crate::app) fn known_project_for_path(
     settings: &AppSettings,
     path: &Path,
 ) -> Option<(ProjectUrl, PathBuf)> {
+    if !settings.detached_overleaf_copies.is_empty()
+        && is_mirror_path(path)
+        && !managed_cache(settings, path)
+    {
+        return None;
+    }
     // Match the longest explicit workspace before considering the shared
     // application cache. A former child path still needs its relative suffix
     // stripped on the first open after moving to the flat layout.
@@ -145,7 +159,10 @@ impl EditorApp {
                 .known
                 .iter()
                 .any(|p| path.starts_with(&p.root))
-            || is_mirror_path(path)
+            || managed_cache(
+                self.pending_settings.as_ref().unwrap_or(&self.settings),
+                path,
+            )
             || temporary_root(path).is_some()
             || known_project_for_path(
                 self.pending_settings.as_ref().unwrap_or(&self.settings),

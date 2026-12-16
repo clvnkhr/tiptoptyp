@@ -92,6 +92,65 @@ class OverleafFileJourneys:
                   not overleaf_files_state(d)['dialog'] and not overleaf_files_state(d)['pending']
                   and overleaf_state(d)['sync_ready'] and overleaf_state(d)['error'] is None, timeout=25)
 
+    def overleaf_link(self):
+        from overleaf_storage_fixture import StorageFixture
+        root = self.directory.resolve() / 'paper'
+        local = root / 'main.txt'
+        local.write_text('Local working version.\n')
+        marker = root / '.tiptoptyp/overleaf-project.json'
+
+        def command(query):
+            self.focus_document_window()
+            self.palette_open()
+            palette = self.palette_query(query)
+            if palette['palette_selected'] not in palette['palette_enabled']:
+                raise AssertionError('Command unavailable: ' + query)
+            self.key(36, 'none')
+            self.wait('Command ran', lambda d: not d['palette_visible'])
+
+        def preview(fixture):
+            command('Sync workspace with Overleaf')
+            self.wait_target('overleaf.url', focused=True)
+            self.key(0)
+            self.native('text', fixture.url)
+            self.wait('Target loaded', lambda d: overleaf_state(d)['query_fingerprint'] == fingerprint(fixture.url))
+            self.click('overleaf.connect')
+            self.wait('Diff review is ready', lambda d: overleaf_state(d)['link_phase'] == 'review', timeout=15)
+            self.wait_target('overleaf.link.cancel')
+            if marker.exists():
+                raise AssertionError('The review changed the local workspace')
+
+        with StorageFixture(file_actions=True) as fixture:
+            preview(fixture)
+            self.click('overleaf.link.cancel')
+            self.wait('Cancel leaves the local workspace alone', lambda d:
+                      not overleaf_state(d)['connection'] and not marker.exists())
+            if fixture.files.operations or fixture.files.save_count or local.read_text() != 'Local working version.\n':
+                raise AssertionError('Cancel changed files')
+            preview(fixture)
+            self.click('overleaf.link.local')
+            self.wait_target('overleaf.link.accept')
+            self.click('overleaf.link.accept')
+            self.wait('Review applies local, remote and shared files', lambda d:
+                      marker.exists() and (root / 'fixture.bin').exists()
+                      and fixture.source == 'Local working version.\n'
+                      and (fixture.files.entry('journey.txt') or {}).get('source') == (root / 'journey.txt').read_text()
+                      and overleaf_state(d)['sync_ready'] and overleaf_state(d)['session_saved'], timeout=40)
+            before = (len(fixture.files.operations), fixture.files.save_count)
+            command('Forget Overleaf sync')
+            self.wait_target('overleaf.link.accept')
+            self.click('overleaf.link.accept')
+            self.wait('Forget detaches without removing files', lambda d:
+                      not marker.exists() and not overleaf_state(d)['connection'] and (root / 'fixture.bin').exists())
+            preview(fixture)
+            self.wait_target('overleaf.link.accept')
+            self.click('overleaf.link.accept')
+            self.wait('An unchanged project reconnects', lambda d:
+                      marker.exists() and overleaf_state(d)['sync_ready'] and overleaf_state(d)['session_saved'], timeout=25)
+            if before != (len(fixture.files.operations), fixture.files.save_count):
+                raise AssertionError('Reconnect issued additional writes')
+            self.record('overleaf.link_round_trip', reviewed=True, cancelled=True, duplicate_writes=0)
+
     def overleaf_local_files(self):
         self.overleaf_files(keep=True)
 

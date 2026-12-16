@@ -9,7 +9,7 @@ from desktop_ui_overleaf_journeys import (
 )
 from desktop_ui_workspace_switch_journeys import workspace_root_is, workspace_tab_ids
 
-OVERLEAF_SESSION_JOURNEYS = ('overleaf_session', 'overleaf_local_files')
+OVERLEAF_SESSION_JOURNEYS = ('overleaf_session', 'overleaf_local_files', 'overleaf_link')
 SESSION_SEED = 'Opening baseline.\nMiddle baseline.\nClosing baseline.\n'
 
 

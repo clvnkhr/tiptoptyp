@@ -184,7 +184,7 @@ impl EditorApp {
             &navigation,
             &self.overleaf.query,
             editing,
-            self.overleaf.storage_job.is_running(),
+            self.overleaf.storage_job.is_running() || self.overleaf.link.active(),
             self.overleaf.connection.as_ref().map(|connection| {
                 (
                     &connection.project,

@@ -1930,7 +1930,7 @@ impl EditorApp {
         let workspace_root = initial_workspace.root;
         let initial_document = initial_workspace.document;
         if invalid_initial_path.is_none()
-            && !overleaf::is_mirror_path(&workspace_root)
+            && !overleaf::reopen::managed_cache(&settings, &workspace_root)
             && overleaf::reopen::known_project_for_path(&settings, &workspace_root).is_none()
         {
             settings.remember_workspace(&workspace_root);
@@ -4888,6 +4888,7 @@ impl EditorApp {
                 || self.version_history.is_some()
                 || self.history_diff.is_some()
                 || self.overleaf.review.is_some()
+                || self.overleaf.sync_modal_open()
                 || self.overleaf_file_dialog_open()
                 || self.liquid.visible()
                 || self.diagnostic_fix.visible()
@@ -11567,6 +11568,7 @@ impl EditorApp {
         self.show_git_setup(&context);
         self.show_window_theme(&context);
         self.show_overleaf(&context);
+        self.show_workspace_sync(&context);
         self.poll_biber_cache(&context);
         self.show_liquid_review(&context);
         self.show_diagnostic_fix(&context);

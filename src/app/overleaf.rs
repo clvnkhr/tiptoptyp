@@ -7,6 +7,7 @@ pub(super) mod files;
 mod follow;
 #[cfg(test)]
 mod follow_tests;
+mod linking;
 mod offline;
 #[cfg(all(test, unix))]
 mod offline_tests;
@@ -46,6 +47,8 @@ struct OverleafWindowActions {
     connect: bool,
     hide: bool,
     local_workspaces: bool,
+    sync_workspace: bool,
+    forget_sync: bool,
     disconnect: bool,
     refresh: bool,
     review_id: Option<String>,
@@ -61,6 +64,7 @@ pub(super) struct State {
     pub(super) visible: bool,
     files: files::State,
     watch: watch::Watch,
+    link: linking::Flow,
     retry: retry::Retry,
     query: String,
     browser_url: String,
@@ -871,8 +875,12 @@ impl EditorApp {
             .pending_settings
             .clone()
             .unwrap_or_else(|| self.settings.clone());
-        settings.set_overleaf_storage_preference(project.url(), preference)?;
-        self.queue_settings(settings, context);
+        settings.set_overleaf_storage_preference(project.url(), preference.clone())?;
+        let explicit_workspace = options.directory.as_ref() == Some(&self.workspace_root)
+            && self.overleaf.pending_storage.is_some();
+        if same_storage {
+            self.queue_settings(settings, context);
+        }
         self.overleaf.authentication.allow_return();
         if same_storage && !self.overleaf.reopening_workspace {
             self.resume_overleaf(context)?;
@@ -897,6 +905,23 @@ impl EditorApp {
             "Prepare Overleaf workspace",
             context,
             move || {
+                let mut options = options;
+                let mut conversion = None;
+                let candidate = options.root_hint(&project, &base)?;
+                if let Some(folder) = candidate.as_ref()
+                    && folder.is_dir()
+                    && crate::overleaf::StoredProject::from_path(folder)?.is_none()
+                    && (explicit_workspace
+                        || fs::read_dir(folder)
+                            .map_err(|e| e.to_string())?
+                            .any(|e| e.is_ok_and(|f| f.file_name() != ".tiptoptyp")))
+                {
+                    conversion = Some(folder.clone());
+                    options = crate::overleaf::StorageOptions {
+                        keep_local_copy: false,
+                        directory: None,
+                    };
+                }
                 let storage = crate::overleaf::StorageLease::prepare(&project, &options, &base)?;
                 let mut session = crate::overleaf::workspace_session::WorkspaceSession::load(
                     storage.root(),
@@ -910,6 +935,8 @@ impl EditorApp {
                 session.write(storage.root(), &project)?;
                 let model = crate::overleaf::OfflineStore::load(storage.root(), &project, epoch)?;
                 Ok(PreparedStorage {
+                    conversion,
+                    preference,
                     epoch,
                     project,
                     storage,
@@ -954,7 +981,13 @@ impl EditorApp {
         self.overleaf.events = Some(inbox);
         self.overleaf.browser_status = activity::BrowserStatus::Connecting;
         self.overleaf.browser.begin();
-        self.overleaf.await_project();
+        if self.overleaf.link.active() {
+            self.overleaf.cancel_adoption();
+            self.overleaf.navigation = None;
+            self.overleaf.open_after = None;
+        } else {
+            self.overleaf.await_project();
+        }
         self.overleaf.show_browser = true;
         self.overleaf.error = None;
         self.overleaf.visible = true;
@@ -1952,7 +1985,8 @@ impl EditorApp {
                     .pending_settings
                     .clone()
                     .unwrap_or_else(|| self.settings.clone());
-                if settings.overleaf_projects.first() != Some(&url)
+                if !self.overleaf.link.active()
+                    && settings.overleaf_projects.first() != Some(&url)
                     && settings.remember_overleaf_project(&url).is_ok()
                 {
                     self.queue_settings(settings, context);
@@ -2196,6 +2230,9 @@ impl EditorApp {
         }
     }
     pub(super) fn poll_overleaf(&mut self, context: &egui::Context) {
+        if self.overleaf.link.committing() {
+            return;
+        }
         self.poll_overleaf_browsing(context);
         self.poll_overleaf_storage(context);
         self.prune_overleaf_bindings();
@@ -2819,7 +2856,7 @@ impl EditorApp {
     }
     #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
     pub(super) fn overleaf_inspection(&self) -> serde_json::Value {
-        serde_json::json!({"visible":self.overleaf.visible,"save_phase":self.overleaf.save.phase(),"browser_phase":self.overleaf.browser.phase(),"authentication_phase":self.overleaf.authentication.phase(),"hydration_phase":self.overleaf.connection.as_ref().map(|c|c.hydration.phase()),"restoration_phase":self.overleaf.offline.restoration_phase(),"blocked_count":self.overleaf.blocked.len(),"review":self.overleaf.review.as_ref().map_or_else(||serde_json::json!({"open":false,"loading":false,"left":null,"right":null,"error":null}),review::Dialog::inspection),"query_fingerprint":crate::desktop_test::fingerprint(&self.overleaf.query),"browser_url_fingerprint":self.overleaf.browser.as_ref().map(|browser|crate::desktop_test::fingerprint(&browser.current_url())),"browser_start_url_fingerprint":self.overleaf.browser.as_ref().map(|_|crate::desktop_test::fingerprint(&self.overleaf.browser_url)),"browser_keyboard":self.overleaf.browser.as_ref().map(crate::overleaf_browser::Browser::keyboard_inspection),"storage_controls_visible":self.overleaf.storage_controls_visible(),"needs_signin":self.overleaf.authentication.required(),"show_browser":self.overleaf.show_browser,"files":self.overleaf_files_inspection(),"error":self.overleaf.error,"offline_mode":self.overleaf.connection.as_ref().is_some_and(|c| c.persistent() && !c.online()),"profile_fingerprint":self.overleaf.browser_profile.map(|id|crate::desktop_test::fingerprint(&hex::encode(id))),"restored_session":self.overleaf.offline.restored,"session_saved":self.overleaf.offline.saved() && !self.overleaf.save.active() && !self.overleaf.io.is_running() && self.overleaf.queued.is_empty() && self.overleaf.tree_pending.is_none(),"local_save_pending":self.document_workflow.save_in_flight() && self.overleaf.connection.as_ref().is_some_and(Connection::persistent),"connection":self.overleaf.connection.is_some(),"online":self.overleaf.connection.as_ref().is_some_and(|connection|connection.online()),"sync_ready":self.overleaf.connection.as_ref().is_some_and(|c|c.online() && !c.hydration.pending()),"source_locked":self.overleaf_source_locked(),"storage_preparing":self.overleaf.storage_job.is_running(),"storage_keep_local_copy":self.overleaf.storage_draft.as_ref().is_none_or(|d|d.keep_local_copy),"storage_directory_fingerprint":crate::desktop_test::fingerprint(self.overleaf.storage_draft.as_ref().map_or("",|d|d.directory.as_str())),"storage_directory_visible":self.overleaf.visible && self.overleaf.storage_controls_visible() && self.overleaf.storage_draft.as_ref().is_none_or(|d|d.keep_local_copy),"keep_local_copy":self.overleaf.connection.as_ref().and_then(|c|c.storage.as_ref()).map(|s|s.persistent()),"browser":self.overleaf.browser.is_some(),"create_browser":self.overleaf.browser.creating(),"pending":self.overleaf.save.pending().is_some(),"epoch":self.overleaf.epoch,"following_peer":self.overleaf_following_peer(),"seeking_peer":self.overleaf.cursor_navigation.target.as_ref().filter(|t|!t.following()).map(|t|t.peer.as_str()),"following_head":self.overleaf.cursor_navigation.target.as_ref().filter(|t|t.following()).and_then(|t|t.last().map(|(_,head)|head)),"collaborator_count":self.overleaf_collaborators().len(),"cursor_count":self.overleaf.presence_cache.as_ref().filter(|cache|cache.key==self.document().key() && self.overleaf.connection.as_ref().is_some_and(|connection|connection.online() && connection.model.presence().generation()==cache.generation)).map_or(0,|cache|cache.cursors.len())})
+        serde_json::json!({"visible":self.overleaf.visible,"link_phase":self.overleaf.link.phase(),"save_phase":self.overleaf.save.phase(),"browser_phase":self.overleaf.browser.phase(),"authentication_phase":self.overleaf.authentication.phase(),"hydration_phase":self.overleaf.connection.as_ref().map(|c|c.hydration.phase()),"restoration_phase":self.overleaf.offline.restoration_phase(),"blocked_count":self.overleaf.blocked.len(),"review":self.overleaf.review.as_ref().map_or_else(||serde_json::json!({"open":false,"loading":false,"left":null,"right":null,"error":null}),review::Dialog::inspection),"query_fingerprint":crate::desktop_test::fingerprint(&self.overleaf.query),"browser_url_fingerprint":self.overleaf.browser.as_ref().map(|browser|crate::desktop_test::fingerprint(&browser.current_url())),"browser_start_url_fingerprint":self.overleaf.browser.as_ref().map(|_|crate::desktop_test::fingerprint(&self.overleaf.browser_url)),"browser_keyboard":self.overleaf.browser.as_ref().map(crate::overleaf_browser::Browser::keyboard_inspection),"storage_controls_visible":self.overleaf.storage_controls_visible(),"needs_signin":self.overleaf.authentication.required(),"show_browser":self.overleaf.show_browser,"files":self.overleaf_files_inspection(),"error":self.overleaf.error,"offline_mode":self.overleaf.connection.as_ref().is_some_and(|c| c.persistent() && !c.online()),"profile_fingerprint":self.overleaf.browser_profile.map(|id|crate::desktop_test::fingerprint(&hex::encode(id))),"restored_session":self.overleaf.offline.restored,"session_saved":self.overleaf.offline.saved() && !self.overleaf.save.active() && !self.overleaf.io.is_running() && self.overleaf.queued.is_empty() && self.overleaf.tree_pending.is_none(),"local_save_pending":self.document_workflow.save_in_flight() && self.overleaf.connection.as_ref().is_some_and(Connection::persistent),"connection":self.overleaf.connection.is_some(),"online":self.overleaf.connection.as_ref().is_some_and(|connection|connection.online()),"sync_ready":self.overleaf.connection.as_ref().is_some_and(|c|c.online() && !c.hydration.pending()),"source_locked":self.overleaf_source_locked(),"storage_preparing":self.overleaf.storage_job.is_running(),"storage_keep_local_copy":self.overleaf.storage_draft.as_ref().is_none_or(|d|d.keep_local_copy),"storage_directory_fingerprint":crate::desktop_test::fingerprint(self.overleaf.storage_draft.as_ref().map_or("",|d|d.directory.as_str())),"storage_directory_visible":self.overleaf.visible && self.overleaf.storage_controls_visible() && self.overleaf.storage_draft.as_ref().is_none_or(|d|d.keep_local_copy),"keep_local_copy":self.overleaf.connection.as_ref().and_then(|c|c.storage.as_ref()).map(|s|s.persistent()),"browser":self.overleaf.browser.is_some(),"create_browser":self.overleaf.browser.creating(),"pending":self.overleaf.save.pending().is_some(),"epoch":self.overleaf.epoch,"following_peer":self.overleaf_following_peer(),"seeking_peer":self.overleaf.cursor_navigation.target.as_ref().filter(|t|!t.following()).map(|t|t.peer.as_str()),"following_head":self.overleaf.cursor_navigation.target.as_ref().filter(|t|t.following()).and_then(|t|t.last().map(|(_,head)|head)),"collaborator_count":self.overleaf_collaborators().len(),"cursor_count":self.overleaf.presence_cache.as_ref().filter(|cache|cache.key==self.document().key() && self.overleaf.connection.as_ref().is_some_and(|connection|connection.online() && connection.model.presence().generation()==cache.generation)).map_or(0,|cache|cache.cursors.len())})
     }
     pub(super) fn show_overleaf(&mut self, context: &egui::Context) {
         if !self.overleaf.visible && self.overleaf.browser.as_ref().is_none() {
@@ -3134,6 +3171,11 @@ impl EditorApp {
                     .on_disabled_hover_text(reason.unwrap_or(""));
                 observe("disconnect", &stop);
                 actions.disconnect |= stop.clicked();
+                if connection.persistent() {
+                    let forget = ui.button("Forget sync…");
+                    observe("forget", &forget);
+                    actions.forget_sync |= forget.clicked();
+                }
                 if !state.show_browser {
                     let site = ui.button("Show Overleaf");
                     observe("show_browser", &site);
@@ -3143,7 +3185,11 @@ impl EditorApp {
                     }
                 }
             } else {
-                ui.label("Sign in to Overleaf to open its files here.");
+                if state.pending_storage.is_none() {
+                    let link = ui.button("Sync this workspace…");
+                    observe("sync_workspace", &link);
+                    actions.sync_workspace |= link.clicked();
+                }
             }
         });
         if let Some(error) = &state.error {
@@ -3254,6 +3300,10 @@ impl EditorApp {
             {
                 self.overleaf.error = Some(error);
             }
+        }
+        if actions.sync_workspace || actions.forget_sync {
+            self.choose_workspace_sync(actions.forget_sync, context);
+            return;
         }
         if actions.choose_directory {
             self.choose_overleaf_directory(context);

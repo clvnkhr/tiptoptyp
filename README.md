@@ -219,6 +219,15 @@ drops. ttt reconnects automatically and sends saved edits after checking for
 remote changes. Separate edits merge automatically. **Review changes** lets
 you compare overlapping edits before choosing a version.
 
+Use **Sync workspace with Overleaf…** in the command palette to compare an
+existing folder with a project. Review the Git diff and resolve conflicting
+files before accepting. **Forget Overleaf sync…** keeps the files on both sides.
+Linking the folder again skips identical files.
+
+Add files and folders in Finder or drop them into Explorer. Keep private
+material outside the linked workspace. Hidden files, symlinks, Git-ignored
+files and common build outputs are excluded from automatic uploads.
+
 You can create documents and folders offline. Changes to existing server paths
 wait for confirmation. Reopening restores the workspace's project, pages and
 preview. Temporary projects require a connection and are removed when released.

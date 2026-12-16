@@ -150,7 +150,12 @@ now exercised through the real app, and the lower-level coverage retained.
 The focused `overleaf_local_files` journey double-clicks a downloaded bibliography
 and checks the native file path, text and pinned preview. It creates and edits
 a document, duplicates it, renames and moves it, then removes the original and
-empty folder. The fixture records the independent server IDs and contents.
+empty folder. The fixture verifies a nested bibliography and 7 MiB binary dropped
+into the working folder and checks that generated TeX output stays local.
+
+The focused `overleaf_link` journey reviews a populated local workspace against
+a loopback server, cancels, links, forgets and relinks. It checks local bytes,
+remote writes and the project descriptor at each transition.
 
 The `overleaf` journey also exercises **Local folders → New Workspace…** with
 native input: Cancel leaves no folder, invalid names and existing folders are

@@ -115,8 +115,12 @@ the hosted editor. A missing download is requested by identity. Following
 a collaborator can still navigate the hosted view. The standard path, Finder,
 preview and window actions point to the actual local file.
 
-Retained copies create documents, folders and text duplicates locally. Explicit
-UTF-8 drops and bibliography imports use the same checkpoint path. New entries
+Retained copies watch the workspace and queue eligible new paths on opening
+and after filesystem changes. Explorer drops pass through a no-overwrite copy
+before entering the same queue. Hidden paths, symlinks, ignored files, nested
+repositories and common generated files stay local. Use the Explorer for
+intentional remote renames and deletions. A missing disk file alone never
+authorizes a remote deletion. New entries
 have temporary local IDs until a fresh listing supplies server identities.
 The server grants write access per epoch. The creation queue sends one request
 at a time, parents before children. A matching name does not authorize
@@ -132,10 +136,11 @@ occupants. Browser requests use the project's origin and CSRF token.
 
 A document copy first creates a fresh empty document ID, waits for its real
 hosted editor state, then saves the downloaded original through the existing
-OT/HTTP confirmation path. The original stays independent. Binary/folder copies
-are not offered: both upstream upload and linked-file routes upsert by name and
-provide no safe independent-copy endpoint. Rename, move and delete still apply
-to those entries. The compact prompts validate names and current ownership before
+OT/HTTP confirmation path. The original stays independent. Binary uploads use one acknowledged
+768 KiB chunk at a time. The multipart upload gets a random staging name
+because the endpoint replaces files by name. A separate rename claims the
+intended path after another vacancy check. A failed rename can leave a
+staged file on the server for inspection. The compact prompts validate names and current ownership before
 sending; later server rejection remains visible.
 
 ## Incremental incoming updates
@@ -262,9 +267,9 @@ only authenticated HTTP downloads publish authoritative document snapshots. Rena
 messages update the tree by ID. Downloads completed against an obsolete tree or
 document revision are discarded and refreshed. There are no periodic project
 polls after setup. Setup polling is bounded to 30 seconds; each download is bounded
-to 30 seconds, 4 MiB of UTF-8 source or 8 MiB of binary data. IPC is capped at
+to 30 seconds, 4 MiB of editable UTF-8 source or 50 MiB of file data. IPC is capped at
 16 MiB. Failed downloads are reported instead of retried indefinitely.
-The native write queue is bounded to 64 MiB. If a burst exceeds that budget,
+The native write queue is bounded to 72 MiB. If a burst exceeds that budget,
 only the affected file identities are retained; after writes drain, those files
 are downloaded again one at a time without activating the hosted editor. A
 second overflow or a 35-second retry timeout is reported rather than looping.
@@ -283,8 +288,12 @@ project in that window. The usual storage controls show the pending folder even
 on the login page, before a project is selected, and it stays selected while the
 project address changes. **Hide** retains this pending choice; **Reset** clears
 it and hides the storage row on a projectless login page. For a new connection,
-choose **Connect** to download the project into
-its own namespaced subfolder. For the already connected project, close its tabs
+choose **Connect**. Existing folders are compared against an isolated
+temporary download. The review lists uploads and downloads and requires
+a choice for every collision. The Git diff shows Overleaf on the left and
+local text on the right. No Git repository is required. A changed snapshot
+invalidates the review. **Forget sync** retires metadata under .tiptoptyp
+and leaves the working files and remote project in place. For the already connected project, close its tabs
 before using **Apply** to change the storage folder; **Reconnect** retains the
 active folder. On that project, **Reset** restores the active folder and discards
 the pending choice. Creating the folder alone makes no project connection or cloud changes

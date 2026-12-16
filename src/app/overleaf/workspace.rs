@@ -111,6 +111,8 @@ impl Hydration {
 }
 
 pub(super) struct PreparedStorage {
+    pub(super) preference: crate::settings::OverleafStoragePreference,
+    pub(super) conversion: Option<PathBuf>,
     pub(super) epoch: u64,
     pub(super) project: ProjectUrl,
     pub(super) storage: Arc<crate::overleaf::StorageLease>,
@@ -404,6 +406,26 @@ impl EditorApp {
         }
         match self.overleaf.storage_job.poll() {
             LatestJobPoll::Ready(prepared) if prepared.epoch == self.overleaf.epoch => {
+                if let Some(folder) = prepared.conversion {
+                    self.overleaf.link = linking::Flow::Download(folder);
+                } else {
+                    self.overleaf.link = linking::Flow::Idle;
+                    let mut settings = self
+                        .pending_settings
+                        .clone()
+                        .unwrap_or_else(|| self.settings.clone());
+                    if let Err(e) = settings.set_overleaf_storage_preference(
+                        prepared.project.url(),
+                        prepared.preference,
+                    ) {
+                        self.overleaf.error = Some(e);
+                        return;
+                    }
+                    settings
+                        .detached_overleaf_copies
+                        .remove(prepared.storage.root());
+                    self.queue_settings(settings, context);
+                }
                 let root = prepared.storage.root().to_owned();
                 let restored = prepared.model.is_some();
                 self.overleaf.browser_profile = Some(prepared.session.profile_id);
@@ -521,6 +543,9 @@ impl EditorApp {
         }
     }
     pub(in crate::app) fn retire_unused_overleaf(&mut self, context: &egui::Context) {
+        if self.overleaf.link.active() {
+            return;
+        }
         let Some(connection) = &self.overleaf.connection else {
             return;
         };

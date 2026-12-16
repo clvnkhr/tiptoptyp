@@ -839,7 +839,7 @@ impl EditorApp {
                         .existing_recent_workspaces()
                         .into_iter()
                         .filter(|root| {
-                            !overleaf::is_mirror_path(root)
+                            !overleaf::reopen::managed_cache(&self.settings, root)
                                 && overleaf::reopen::temporary_root(root).is_none()
                         })
                         .collect()
