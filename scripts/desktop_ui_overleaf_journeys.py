@@ -240,7 +240,7 @@ def overleaf_staged_workspace(document, before, *, query, directory_fingerprint,
             and actual_profile != original_profile
             and (profile is None or actual_profile == profile)
             and state.get('online') is False and state['sync_ready'] is False
-            and state['source_locked'] is True and not state['create_browser']
+            and state['source_locked'] is False and not state['create_browser']
             and state['error'] is None
             and state['browser_start_url_fingerprint'] == fingerprint(LOGIN_URL)
             and state['browser_url_fingerprint'] == fingerprint(LOGIN_URL)
@@ -330,8 +330,8 @@ def overleaf_authentication_state(document, before, *, url, phase, epoch_delta):
     if any(type(item.get(field)) is not bool for item in (state, previous)
            for field in ('needs_signin', 'online')):
         raise AssertionError('Overleaf authentication observation is unavailable')
-    expected = {'signin': (True, False, False, True),
-                'hydrating': (False, True, False, True),
+    expected = {'signin': (True, False, False, False),
+                'hydrating': (False, True, False, False),
                 'ready': (False, True, True, False)}[phase]
     actual = tuple(state[field] for field in ('needs_signin', 'online', 'sync_ready', 'source_locked'))
     return (previous['online'] and previous['sync_ready'] and not previous['source_locked']
@@ -358,14 +358,14 @@ def overleaf_native_browser_rect(document):
 
 
 def overleaf_page_departed(document, before):
-    """A committed departure must close editing without losing its bound draft."""
+    """A committed departure keeps the retained working copy editable."""
     state, previous = overleaf_reconcile_state(document), overleaf_reconcile_state(before)
     if any(type(value.get('online')) is not bool for value in (state, previous)):
         raise AssertionError('Overleaf online observation is unavailable')
     return (previous['connection'] and previous['browser'] and previous['online']
             and previous['sync_ready'] and not previous['source_locked']
             and state['connection'] and state['browser'] and not state['online']
-            and not state['sync_ready'] and state['source_locked'] and not state['pending']
+            and not state['sync_ready'] and not state['source_locked'] and not state['pending']
             and state['epoch'] == previous['epoch']
             and overleaf_source_preserved(document, before))
 
@@ -1431,14 +1431,13 @@ class OverleafJourneys:
         fixture.depart_page()
         if not fixture.page_requested.wait(5):
             raise AssertionError('The real browser never navigated to the isolated loopback sign-in page')
-        self.wait('Committed main-frame departure locks the exact draft and selection while marking it offline',
+        self.wait('Main-frame departure preserves the editable local draft and selection',
                   lambda d: overleaf_page_departed(d, edited), timeout=10)
         self.focus_document_window()
         self.wait_target('editor.source', focused=True)
-        self.native('text', 'MUST REMAIN LOCKED')
         self.stable_state(lambda d: overleaf_page_departed(d, edited))
         if fixture.source != baseline or fixture.save_count != writes:
-            raise AssertionError('Leaving the page or blocked typing unexpectedly published the local draft')
+            raise AssertionError('Leaving the page unexpectedly published the local draft')
         fixture.restore_page()
         fixture.asset_requested.clear()
         fixture.document_requested.clear()
@@ -1455,7 +1454,7 @@ class OverleafJourneys:
             self.click('overleaf.connect')
             if not fixture.asset_requested.wait(5) or not fixture.document_requested.wait(1):
                 raise AssertionError('Reconnect never requested fresh source and the held server asset')
-            self.wait('Reconnect remains locked until its newly downloaded asset is written', lambda d:
+            self.wait('Reconnect keeps the saved copy editable while assets download', lambda d:
                       overleaf_source_preserved(d, edited)
                       and overleaf_reconcile_state(d).get('online') is True
                       and not overleaf_state(d)['sync_ready'] and not overleaf_state(d)['source_locked'])
@@ -1520,12 +1519,11 @@ class OverleafJourneys:
             try:
                 self.click('overleaf.connect')
                 if phase != 'reuse':
-                    self.wait('A real project redirect requests sign-in and locks the retained source', lambda d:
+                    self.wait('A project redirect requests sign-in while leaving the retained source editable', lambda d:
                               overleaf_authentication_state(d, before, url=fixture.login_url,
                                                             phase='signin', epoch_delta=1), timeout=10)
                     self.focus_document_window()
                     self.wait_target('editor.source', focused=True)
-                    self.overleaf_blocked_typing(before)
                     self.stable_state(lambda d: overleaf_authentication_state(
                         d, before, url=fixture.login_url, phase='signin', epoch_delta=1))
                     self.open_overleaf_connection()
@@ -1670,10 +1668,10 @@ class OverleafJourneys:
         if not fixture.connection_requested.wait(2):
             raise AssertionError('The official fixture frontend has not opened its connection watch')
         fixture.lose_connection()
-        self.wait('Server-side transport loss retains the unsaved source and locks it', lambda d:
+        self.wait('Server-side transport loss keeps the unsaved local source editable', lambda d:
                   overleaf_source_preserved(d, edited)
                   and overleaf_reconcile_state(d)['connection']
-                  and not overleaf_state(d)['sync_ready'] and overleaf_state(d)['source_locked']
+                  and not overleaf_state(d)['sync_ready'] and not overleaf_state(d)['source_locked']
                   and not overleaf_state(d)['pending'])
         fixture.replace_remote(remote)
         if fixture.save_count != writes:

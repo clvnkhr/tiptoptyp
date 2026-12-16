@@ -209,18 +209,19 @@ diagnostics-only and combined off/on comment markers.
 Choose **File → Connect to Overleaf**, also available in the command palette,
 and open a project in the app's browser. Sign in there once; Safari's session
 is separate. Each retained workspace remembers its own browser login, so
-different workspaces can use different accounts. Hide the browser to keep the
-connection running while you edit source in the native editor.
+different workspaces can use different accounts. Close the connection window
+to keep editing in ttt. Double-click a file in Explorer to open it in a native tab.
 
-Overleaf remains the saved source of truth. With Auto-save enabled, edits are
-sent after a typing pause; saving completes only after server acknowledgement.
-The local workspace supplies the compiler copy. Choose whether to keep that
-copy and where it lives in the connection window. Temporary copies are removed
-when no longer in use. Reopening a retained workspace restores its project,
-open pages and preview. **Work offline** saves downloaded text files locally;
-the mode and saved drafts survive reopening. **Reconnect** refreshes files and
-merges separate edits; overlapping edits use the diff review. **Save** publishes
-the reconciled draft after the connection is ready.
+With **Keep local copy** enabled (the default), the selected folder is your
+project root. Sync records live in its hidden `.tiptoptyp` folder. Save and
+auto-save write to disk first. Keep editing downloaded documents if the network
+drops. ttt reconnects automatically and sends saved edits after checking for
+remote changes. Separate edits merge automatically. **Review changes** lets
+you compare overlapping edits before choosing a version.
+
+You can create documents and folders offline. Changes to existing server paths
+wait for confirmation. Reopening restores the workspace's project, pages and
+preview. Temporary projects require a connection and are removed when released.
 
 This integration is experimental and depends on Overleaf's internal frontend
 interfaces. Upstream changes or authentication requirements can interrupt it.

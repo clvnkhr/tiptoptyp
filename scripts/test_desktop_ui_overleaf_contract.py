@@ -584,7 +584,7 @@ class OverleafJourneyContracts(unittest.TestCase):
                                   storage_controls_visible=True,
                                   storage_directory_fingerprint=fingerprint('/private/tmp/current'))
         staged = deepcopy(before)
-        staged['overleaf'].update(visible=True, online=False, sync_ready=False, source_locked=True,
+        staged['overleaf'].update(visible=True, online=False, sync_ready=False, source_locked=False,
                                   profile_fingerprint=fingerprint('staged-profile'),
                                   browser_url_fingerprint=fingerprint(LOGIN_URL),
                                   browser_start_url_fingerprint=fingerprint(LOGIN_URL),
@@ -600,7 +600,7 @@ class OverleafJourneyContracts(unittest.TestCase):
         self.assertTrue(overleaf_staged_workspace(staged, before, profile=profile, **options))
         for field, value in [('profile_fingerprint', before['overleaf']['profile_fingerprint']),
                              ('epoch', before['overleaf']['epoch'] + 1), ('online', True),
-                             ('sync_ready', True), ('source_locked', False), ('pending', True),
+                             ('sync_ready', True), ('source_locked', True), ('pending', True),
                              ('browser_url_fingerprint', before['overleaf']['browser_url_fingerprint']),
                              ('browser_start_url_fingerprint', before['overleaf']['browser_start_url_fingerprint']),
                              ('storage_controls_visible', False),
@@ -721,14 +721,14 @@ class OverleafJourneyContracts(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, 'Painted read-only'):
             overleaf_edit_rejection(before, before, visible=False)
 
-    def test_authentication_requires_each_real_lock_hydration_and_ready_transition(self):
+    def test_authentication_keeps_cached_source_editable_through_hydration(self):
         before = self.connected_document()
         before['overleaf'].update(online=True, needs_signin=False, keep_local_copy=True)
         urls = dict(signin='http://127.0.0.1:1234/login',
                     hydrating='http://127.0.0.1:1234/project/' + 'a' * 24,
                     ready='http://127.0.0.1:1234/project/' + 'a' * 24)
-        phases = dict(signin=dict(needs_signin=True, online=False, sync_ready=False, source_locked=True),
-                      hydrating=dict(needs_signin=False, online=True, sync_ready=False, source_locked=True),
+        phases = dict(signin=dict(needs_signin=True, online=False, sync_ready=False, source_locked=False),
+                      hydrating=dict(needs_signin=False, online=True, sync_ready=False, source_locked=False),
                       ready=dict(needs_signin=False, online=True, sync_ready=True, source_locked=False))
         # Initial reconnect replaces the browser once. A real sign-in then
         # replaces it again to reopen the bound project; cookie reuse does not.
@@ -918,13 +918,13 @@ class OverleafJourneyContracts(unittest.TestCase):
         hidden['document']['overleaf'].update(visible=False, storage_directory_visible=False)
         self.assertFalse(overleaf_pending_storage_targets(hidden, pending=True))
 
-    def test_page_departure_requires_actual_offline_lock_and_every_preserved_owner_field(self):
+    def test_page_departure_requires_editable_offline_source_and_every_preserved_owner_field(self):
         before = self.connected_document()
         before['overleaf']['online'] = True
         departed = deepcopy(before)
-        departed['overleaf'].update(online=False, sync_ready=False, source_locked=True)
+        departed['overleaf'].update(online=False, sync_ready=False, source_locked=False)
         self.assertTrue(overleaf_page_departed(departed, before))
-        for field, value in (('online', True), ('sync_ready', True), ('source_locked', False),
+        for field, value in (('online', True), ('sync_ready', True), ('source_locked', True),
                              ('browser', False), ('pending', True), ('epoch', 3)):
             changed = deepcopy(departed)
             changed['overleaf'][field] = value

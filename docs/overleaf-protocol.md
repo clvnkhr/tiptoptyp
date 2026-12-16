@@ -110,13 +110,25 @@ and [WebView2's top-document message event](https://learn.microsoft.com/en-us/do
 
 ## Explorer file actions
 
-The managed Explorer supports new text documents and folders, editable-document
-duplication, rename, move and delete. These use authenticated, same-origin
-Overleaf requests with its CSRF token, exact server IDs and validated names and
-paths. Mirrors are written only after server tree/source confirmations. One
-file operation owns the browser at a time; unknown outcomes are not retried
-silently. Native source edits are held during that operation, and dirty originals
-cannot be duplicated or deleted without saving their draft first.
+Double-click opens a downloaded document in a native tab, independently of
+the hosted editor. A missing download is requested by identity. Following
+a collaborator can still navigate the hosted view. The standard path, Finder,
+preview and window actions point to the actual local file.
+
+Retained copies create documents, folders and text duplicates locally. Explicit
+UTF-8 drops and bibliography imports use the same checkpoint path. New entries
+have temporary local IDs until a fresh listing supplies server identities.
+The server grants write access per epoch. The creation queue sends one request
+at a time, parents before children. A matching name does not authorize
+publication. The app reconciles the actual remote text before uploading edits.
+A failed or uncertain request waits for a fresh listing and permission.
+
+Rename, move and delete target an exact entry ID and path. When disconnected,
+ttt records the request and keeps the original available until confirmation.
+On reconnect, ttt checks identity and destination again. Deletes also check
+the affected contents. Changed or unverifiable contents and requests restored
+from disk require review. Superseded paths cannot authorize actions on new
+occupants. Browser requests use the project's origin and CSRF token.
 
 A document copy first creates a fresh empty document ID, waits for its real
 hosted editor state, then saves the downloaded original through the existing
@@ -192,15 +204,16 @@ deduplication and reconnect logic. We deliberately do not implement a second OT
 engine. Omitting `supportsHistoryOT` does not request conversion to the older OT
 format: the real-time service rejects a history-OT document in that case.
 
-A file switch during a save is queued (only the last requested file is kept). A
-save for a parked native tab first activates its official browser document, waits
-for its new state, then checks the exact base. If safe activation fails, the local
-edit is retained rather than dispatched to another file.
+Switching between cached native tabs works while the browser publishes a save.
+A later local save has an independent write receipt. Confirming the first
+upload leaves the newer saved version queued. Publishing a parked tab activates
+the corresponding hosted document, waits for its new state and checks its base.
+If activation fails the edit stays local.
 
-Opening uses Overleaf's stable file IDs, not labels or file-name matching. It
-clicks the exact identified tree row, or uses the official `?doc=<id>` deep link
-when that row is not mounted. A changed exposed document ID is insufficient: the
-bridge also waits for the matching opened event and CodeMirror's new state.
+Hosted navigation for publication or following a collaborator uses the stable
+file ID. The bridge can click an identified tree row or use the official
+`?doc=<id>` deep link when the row is absent. It waits for the matching opened
+event and CodeMirror state. Native file opens use the working copy directly.
 
 Initial project startup never uses that deep link when the file tree is unmounted.
 Overleaf mounts its editor from asynchronous chunks, often after the project socket
@@ -280,9 +293,9 @@ and preserves the current source and unsaved work.
 The connection window has a project-specific **Keep local copy** choice. It is
 on by default. With no custom folder, macOS uses
 `~/Library/Application Support/dev.tiptoptyp.editor/overleaf/`; other platforms
-use their application-data directory. A chosen folder is a **base**, not the
-project root: the app appends `<origin-hash>-<project-id>` so projects from
-different Overleaf servers cannot share a mirror accidentally. Preparing folders
+use their application-data directory. A chosen folder is the **project root**.
+Only the private application-data store namespaces projects by origin and ID.
+Preparing folders
 and the file picker do not block the UI. Reconnect always resumes the current
 project's existing working copy, including unsaved tabs; unfinished storage
 fields do not change that destination. Changed storage fields expose Apply and
@@ -311,26 +324,24 @@ and reports an incomplete cleanup; forced termination can leave temporary files.
 
 Each managed root has a bounded version-1 descriptor at
 `.tiptoptyp/overleaf-project.json` containing its project URL and persistence
-mode, without credentials. A chosen workspace base also has
-`.tiptoptyp/overleaf-workspace.json`, which points only to its validated,
-project-specific child. Reopening either folder restores the association even
-when the global project storage preference now points to another workspace.
+mode, without credentials. When opening an older linked workspace, ttt checks
+its project descriptor and migrates the project from the generated child folder
+into the chosen directory. A collision stops migration without replacing files.
 Descriptor discovery is bounded and runs on an explicit-open worker. It cannot
 steal navigation from an editor that changed while discovery was running.
 
 `.tiptoptyp/overleaf-session.json` remembers the opaque browser profile ID,
-online/offline choice, open pages, active page and preview page. Closing every
-page restores an empty workspace. Metadata changes use a small exclusive worker;
-idle frames neither read nor rewrite metadata. Workspace departure checkpoints
-page IDs before closing the old pages. Browser passwords and cookies are never
-included in workspace files.
+open pages, active page, preview page and pending file requests. Closing every
+page restores an empty workspace. An exclusive worker checkpoints metadata
+changes. Workspace files contain no browser credentials.
 
-Choose **Work offline** in the Overleaf window to edit downloaded text documents
-and compile with the selected local compiler. **Save** and auto-save write the
-local file and its sync record, then mark the editor locally saved; the workspace
-still shows **Offline · unsynced changes**. Offline mode and saved edits survive
-workspace changes and app restarts. New/renamed/deleted remote files and binary
-asset uploads remain online operations. Undownloaded files require reconnecting.
+**Save** and auto-save commit the local file and sync journal first. The editor
+can show a locally saved file while Overleaf still has pending changes.
+After a dropped connection, downloaded files remain editable. The bridge can
+rejoin immediately. If needed, ttt retries after 5, 10, 20 and 40 seconds,
+then at most once per minute. Explicit **Disconnect** pauses retries for this
+session. Reopening a retained workspace tries to connect automatically.
+Closing the connection window leaves the session running.
 
 **Reconnect** restores that workspace's browser profile, downloads a fresh tree
 and files, and reconciles against the retained remote ancestor. Separate edits
@@ -355,12 +366,10 @@ overwritten. Some deletion/asset conflicts stop sync and name the affected path;
 restore or keep a separate local copy before refreshing. These cases do not
 pretend that a text merge can safely recreate or overwrite a remote entity.
 
-Connecting and reconnecting keep an editing barrier until the fresh tree,
-all files and the current generation's writes have completed. An authentication
-or sync failure can be followed by **Work offline** when a retained copy is
-available. Temporary copies retain the original online-only editing barrier.
-Native typing, paste, generated insertions and formatter replies respect these
-states; selection and ordinary widget editing remain available.
+A retained document becomes editable after its own checkpoint. Unrelated
+downloads, browser login and network loss do not lock it. Conflicted, replaced
+or unverified disk copies keep their individual safeguards. Temporary projects
+require fresh hydration and a connection before editing.
 
 ## Hosted frontend resource use
 

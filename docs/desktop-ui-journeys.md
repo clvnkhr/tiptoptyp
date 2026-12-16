@@ -147,6 +147,11 @@ they do not click the field to compensate for an incorrect Cmd+F handoff.
 See [the promotion audit](desktop-ui-audit.md) for the original tests, the portions
 now exercised through the real app, and the lower-level coverage retained.
 
+The focused `overleaf_local_files` journey double-clicks a downloaded bibliography
+and checks the native file path, text and pinned preview. It creates and edits
+a document, duplicates it, renames and moves it, then removes the original and
+empty folder. The fixture records the independent server IDs and contents.
+
 The `overleaf` journey also exercises **Local folders → New Workspace…** with
 native input: Cancel leaves no folder, invalid names and existing folders are
 rejected, and a new local folder is created. Changing to it asks about the dirty
@@ -795,7 +800,7 @@ window theme after they exchange viewport IDs.
 ### Overleaf workspace sessions
 
 `python3 scripts/test-desktop-ui.py --journey overleaf_session` uses a loopback
-fixture and native input to create two real workspaces, save offline, switch and
+fixture and native input to create two real workspaces, save during an unexpected connection loss, verify one automatic upload, then switch and
 reopen the selected base, confirm reconnect uploads one conflict-free saved
 offline draft after merging nonoverlapping changes, cancel and
 resolve an overlapping diff, and verify distinct synthetic logins in the same

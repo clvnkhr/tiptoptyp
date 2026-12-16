@@ -64,7 +64,7 @@ review the staged files, enter a commit message and choose **Commit staged chang
 A commit records the saved local files. **Push** sends those commits to the configured
 remote; the first push sets up branch tracking automatically.
 
-This also works after **Work offline**: save the downloaded text locally, then
+If the connection drops, save the downloaded text locally, then
 commit and push that copy. A Git backup can include local edits that have not
 yet been published to Overleaf. Git records downloaded, locally saved files;
 files unavailable in the offline cache require reconnecting to download them.

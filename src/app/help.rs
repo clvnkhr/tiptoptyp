@@ -60,7 +60,7 @@ pub(super) fn show(
             ui.label("File → Revert To opens saved versions for review.");
         });
         topic(ui, &query, "Overleaf", "online offline account login sync refresh reconnect workspaces conflict collaborator presence share remote", |ui| {
-            ui.label("File → Connect to Overleaf opens the connection window. Retained workspaces remember their project, pages, preview and browser login. Work offline saves downloaded text files locally. Reconnect refreshes files and merges separate edits; Review changes handles overlapping edits. Save publishes the reconciled draft after syncing is ready. Online auto-save waits for Overleaf's acknowledgement. Each workspace can use a different account; Safari's login is separate.");
+            ui.label("Use File → Connect to Overleaf and choose a folder for your project. Double-click a downloaded file to edit it in ttt. Save writes locally and queues changes for Overleaf. Reconnection is automatic. Use Review changes for overlapping edits. Each workspace remembers its pages, preview and separate browser login.");
             ui.label("Collaborator badges: click once to seek their cursor, twice to follow, or three times to stop. A double border marks the followed collaborator. Following moves the source view without changing your selection; editing, navigating or scrolling the source, Escape, or a lost connection stops it. The preview keeps its selected document.");
         });
         topic(ui, &query, "Git backups", "version control stage commit push pull revert GitHub repository branch remote origin backup diff SSH", |ui| {
