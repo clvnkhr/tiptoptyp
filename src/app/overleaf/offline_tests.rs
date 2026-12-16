@@ -2009,6 +2009,7 @@ fn an_unexpected_link_drop_keeps_editing_git_and_durable_saves_available() {
     save_main(&mut fixture, "first local save\n");
     assert!(fixture.app.overleaf.offline.publish_queue.contains("a"));
     fixture.app.overleaf.save = SavePhase::ForwardingOffline {
+        local: None,
         entity: "a".into(),
         wire: 1,
         started: Instant::now(),
@@ -2144,4 +2145,115 @@ fn create_folder_and_file_offline_survives_relaunch_and_rebinds_to_verified_remo
     .unwrap();
     assert!(saved.document("e").unwrap().offline_save_queued());
     assert!(saved.publish("e").is_none());
+}
+
+#[test]
+fn offline_delete_keeps_files_and_cannot_inherit_authority_from_session_json() {
+    let mut f = persistent_fixture();
+    go_offline(&mut f);
+    let path = f.lease.root().join("chapter.tex");
+    let data = fs::read(&path).unwrap();
+    f.app
+        .begin_overleaf_file_action(files::Action::Delete(path.clone()));
+    f.app.submit_overleaf_file_action();
+    assert!(!f.app.overleaf_file_dialog_open());
+    settle(&mut f.app, &f.context);
+    let offline = &f.app.overleaf.offline;
+    let intents = &offline.session.as_ref().unwrap().file_changes;
+    assert_eq!(intents.len(), 1);
+    assert_eq!(intents[0].entry.path, "chapter.tex");
+    assert_eq!(offline.approved_changes.get("b"), Some(&intents[0]));
+    assert_eq!(
+        f.app.overleaf_save_activity(),
+        crate::activity::Activity::Pending("Saved locally · offline")
+    );
+    let restored = reopen(&f);
+    assert_eq!(
+        &restored
+            .overleaf
+            .offline
+            .session
+            .as_ref()
+            .unwrap()
+            .file_changes,
+        intents
+    );
+    assert!(restored.overleaf.offline.approved_changes.is_empty());
+    assert_eq!(fs::read(&path).unwrap(), data);
+}
+
+#[test]
+fn a_second_local_save_and_the_previous_cloud_receipt_can_finish_in_either_order() {
+    for local_first in [true, false] {
+        let mut f = persistent_fixture();
+        let first = "First edit\n";
+        let next = "Later edit\n";
+        let tab = save_main(&mut f, first);
+        let epoch = f.app.overleaf.epoch;
+        let BrowserCommand::Edit { request, .. } = f
+            .app
+            .overleaf
+            .connection
+            .as_mut()
+            .unwrap()
+            .model
+            .publish("a")
+            .unwrap()
+        else {
+            unreachable!()
+        };
+        f.app.overleaf.offline.publish_queue.clear();
+        f.app.overleaf.save = SavePhase::ForwardingOffline {
+            entity: "a".into(),
+            wire: request,
+            started: Instant::now(),
+            local: None,
+        };
+        let path = f.lease.root().join("main.tex");
+        f.app
+            .document_mut()
+            .edit(CCursorRange::default(), |s| *s = next.into());
+        assert!(f.app.overleaf_autofix_save_admitted(tab));
+        assert!(f.app.submit_overleaf_save(tab, &path, &f.context));
+        if local_first {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while f.app.document_workflow.save_in_flight() {
+                f.app.poll_overleaf(&f.context);
+                assert!(Instant::now() < deadline, "{:?}", f.app.overleaf.error);
+                std::thread::yield_now();
+            }
+            assert_eq!(fs::read_to_string(&path).unwrap(), next);
+            assert!(f.app.overleaf.save.active());
+        }
+        f.app
+            .update_overleaf_event(
+                BrowserEvent::Ack {
+                    epoch,
+                    id: "a".into(),
+                    source: first.into(),
+                    request,
+                },
+                &f.context,
+            )
+            .unwrap();
+        settle(&mut f.app, &f.context);
+        assert_eq!(fs::read_to_string(&path).unwrap(), next);
+        assert_eq!(f.app.document().source(), next);
+        assert!(!f.app.document().is_dirty());
+        assert!(
+            f.app.overleaf.offline.publish_queue.contains("a"),
+            "local first: {local_first}"
+        );
+        let doc = f
+            .app
+            .overleaf
+            .connection
+            .as_ref()
+            .unwrap()
+            .model
+            .document("a")
+            .unwrap();
+        assert_eq!(doc.baseline, first);
+        assert!(doc.offline_save_queued());
+    }
 }

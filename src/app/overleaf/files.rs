@@ -1,4 +1,5 @@
 //! Local creation is durable. Server mutations require current permission and a verified target.
+mod deferred;
 mod outbox;
 use super::*;
 use crate::overleaf::FileAction;
@@ -36,6 +37,9 @@ enum Operation {
     },
 }
 impl State {
+    pub(super) fn delivering(&self, epoch: u64) -> bool {
+        matches!(self.delivery,outbox::Delivery::Waiting{epoch: owner,..} if owner==epoch)
+    }
     fn dialog(&self) -> Option<&Dialog> {
         match &self.operation {
             Operation::Idle => None,
@@ -405,6 +409,19 @@ impl EditorApp {
                 )
             {
                 return self.create_in_working_copy(&dialog);
+            }
+            if connection.persistent()
+                && (!connection.online()
+                    || !self.overleaf.files.remote_writable(dialog.epoch)
+                    || self.overleaf.files.delivering(dialog.epoch)
+                    || self.overleaf.save.active()
+                    || dialog
+                        .id
+                        .as_deref()
+                        .and_then(|id| tree.entry(id))
+                        .is_some_and(Entry::awaiting_creation))
+            {
+                return self.defer_overleaf_change(&dialog);
             }
             if !connection.online() || !self.overleaf.files.remote_writable(dialog.epoch) {
                 return Err(

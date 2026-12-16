@@ -292,14 +292,17 @@ struct RemoteSave {
     continuation: Option<tiptoptyp_core::workflow::SaveContinuationToken>,
     started: Instant,
 }
-/// One save owns publication through server acknowledgement and durable mirror
-/// completion. The same ticket also guards the shared document workflow gate.
+/// Temporary saves own one server-to-disk ticket. A retained workspace can
+/// checkpoint a new local edit during the preceding server publication.
 #[derive(Default)]
 enum SavePhase {
     #[default]
     Idle,
     AwaitingAcknowledgement(RemoteSave),
     ForwardingOffline {
+        // The browser and the local writer own independent receipts. Neither
+        // completing its request nor losing the network can retire the other.
+        local: Option<(String, crate::workflow::SaveOperationId)>,
         entity: String,
         wire: u64,
         started: Instant,
@@ -338,6 +341,10 @@ impl SavePhase {
     fn entity(&self) -> Option<&str> {
         match self {
             Self::AwaitingAcknowledgement(save) => Some(&save.id),
+            Self::ForwardingOffline {
+                local: Some((id, _)),
+                ..
+            } => Some(id),
             Self::WritingMirror { entity, .. } | Self::ForwardingOffline { entity, .. } => {
                 Some(entity)
             }
@@ -349,19 +356,32 @@ impl SavePhase {
         {
             return false;
         }
-        *self = Self::Idle;
+        self.retire_offline_forwarding();
         true
     }
     fn retire_offline_forwarding(&mut self) {
-        if matches!(self, Self::ForwardingOffline { .. }) {
-            *self = Self::Idle;
+        if let Self::ForwardingOffline { local, .. } = self {
+            *self = match local.take() {
+                Some((entity, operation)) => Self::WritingMirror { entity, operation },
+                None => Self::Idle,
+            };
+        }
+    }
+    fn begin_local_write(&mut self, entity: String, operation: crate::workflow::SaveOperationId) {
+        match self {
+            Self::Idle => *self = Self::WritingMirror { entity, operation },
+            Self::ForwardingOffline { local, .. } if local.is_none() => {
+                *local = Some((entity, operation))
+            }
+            _ => unreachable!("the shared save gate admits only one local writer"),
         }
     }
     fn operation(&self) -> Option<crate::workflow::SaveOperationId> {
         match self {
             Self::AwaitingAcknowledgement(save) => Some(save.operation),
             Self::WritingMirror { operation, .. } => Some(*operation),
-            Self::Idle | Self::ForwardingOffline { .. } => None,
+            Self::ForwardingOffline { local, .. } => local.as_ref().map(|(_, op)| *op),
+            Self::Idle => None,
         }
     }
     fn acknowledge(&mut self, entity: &str, wire: u64) -> Option<RemoteSave> {
@@ -384,7 +404,11 @@ impl SavePhase {
         if self.operation() != Some(operation) {
             return false;
         }
-        *self = Self::Idle;
+        if let Self::ForwardingOffline { local, .. } = self {
+            *local = None;
+        } else {
+            *self = Self::Idle;
+        }
         true
     }
     #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
@@ -976,7 +1000,8 @@ impl EditorApp {
         let tree = connection.model.tree()?;
         let workspace = self.overleaf.workspace.as_ref()?;
         let unsynced = || {
-            connection.model.has_unsynced()
+            self.overleaf.offline.has_file_changes()
+                || connection.model.has_unsynced()
                 || self.tabs.ids().any(|tab| {
                     self.document_for_tab(tab).is_some_and(|document| {
                         document.is_dirty()
@@ -1306,9 +1331,8 @@ impl EditorApp {
                     .as_ref()
                     .is_some_and(Connection::persistent);
             if self.document_workflow.save_in_flight()
-                || self.overleaf.save.active()
-                || self.overleaf_file_operation_pending()
-                || (offline && self.overleaf.io.is_running())
+                || self.overleaf.save.operation().is_some()
+                || (!offline && self.overleaf_file_operation_pending())
             {
                 return Ok(false);
             }
@@ -1721,6 +1745,14 @@ impl EditorApp {
                 let Some(id) = tree.id_for_path(&entry.path).filter(|id| *id != entry.id) else {
                     continue;
                 };
+                if let Some(session) = &mut self.overleaf.offline.session
+                    && let Some(intent) = session.file_changes.iter_mut().find(|i| i.entry == entry)
+                {
+                    // An adopted path may belong to a collaborator. A new
+                    // identity requires review before a destructive action.
+                    self.overleaf.offline.approved_changes.remove(&entry.id);
+                    intent.entry.id = id.to_owned();
+                }
                 for bound in self
                     .overleaf
                     .tab_entities
@@ -1959,8 +1991,35 @@ impl EditorApp {
             } => {
                 let save = self.overleaf.save.acknowledge(&id, request);
                 if self.overleaf.save.acknowledge_offline(&id, request) {
-                    self.overleaf.offline.saved_sources.remove(&id);
-                    if let Err(error) = self.stage_overleaf_rebase(&id, &source) {
+                    let next = self
+                        .overleaf
+                        .offline
+                        .saved_sources
+                        .get(&id)
+                        .filter(|saved| **saved != source);
+                    if let Some(next) = next {
+                        if self
+                            .overleaf
+                            .connection
+                            .as_mut()
+                            .is_some_and(|c| c.model.record_offline_save(&id, next))
+                        {
+                            self.overleaf.offline.publish_queue.insert(id.clone());
+                        }
+                    } else {
+                        self.overleaf.offline.saved_sources.remove(&id);
+                    }
+                    // An acknowledgement confirms the previous publication only.
+                    // Rebasing a later local save onto it would make the editor
+                    // dirty again even though the new bytes are already on disk.
+                    if self
+                        .overleaf
+                        .connection
+                        .as_ref()
+                        .and_then(|c| c.model.document(&id))
+                        .is_some_and(|d| d.source() == source)
+                        && let Err(error) = self.stage_overleaf_rebase(&id, &source)
+                    {
                         self.overleaf.error = Some(error);
                     }
                     self.report_action(NoticeKind::Success, "Synced changes to Overleaf");
@@ -2157,6 +2216,7 @@ impl EditorApp {
         self.poll_overleaf_session(context);
         self.retry_overleaf_connection(context);
         self.deliver_local_creations(context);
+        self.deliver_file_intent(context);
         self.forward_overleaf_offline_save(context);
         if self.overleaf.io.is_running() {
             return;
@@ -2476,7 +2536,10 @@ impl EditorApp {
                 } else {
                     document.baseline.as_str()
                 };
-                if saved != document.baseline {
+                // Undo to the previous baseline while a different snapshot is
+                // being published still represents a new local save.
+                let forwarding = matches!(&self.overleaf.save,SavePhase::ForwardingOffline{entity,..} if *entity==work.entry.id);
+                if saved != document.baseline || forwarding {
                     self.overleaf
                         .offline
                         .saved_sources

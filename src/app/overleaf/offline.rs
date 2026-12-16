@@ -86,6 +86,7 @@ mod state_tests {
 #[derive(Default)]
 pub(super) struct State {
     pub(super) session: Option<WorkspaceSession>,
+    pub(super) approved_changes: BTreeMap<String, crate::overleaf::workspace_session::FileIntent>,
     pub(super) restored: bool,
     pub(super) departed: bool,
     restoration: PageRestoration,
@@ -216,6 +217,7 @@ impl OperationSummary for SessionWritten {
 impl State {
     pub(super) fn install(&mut self, session: WorkspaceSession, restored: bool) {
         self.saved = Some(session.clone());
+        self.approved_changes.clear();
         self.session = Some(session);
         self.restored = restored;
         self.departed = false;
@@ -246,25 +248,20 @@ impl State {
             PageRestoration::Complete => "complete",
         }
     }
+    pub(super) fn has_file_changes(&self) -> bool {
+        self.session
+            .as_ref()
+            .is_some_and(|session| !session.file_changes.is_empty())
+    }
     pub(super) fn active(&self) -> bool {
         self.session.as_ref().is_some_and(|s| s.offline)
     }
-    #[cfg(any(test, feature = "desktop-ui-tests"))]
     pub(super) fn saved(&self) -> bool {
         !self.writer.running() && self.session == self.saved
     }
 }
 
 impl super::State {
-    pub(in crate::app) fn forwarding_root(&self) -> Option<&Path> {
-        if !matches!(self.save, SavePhase::ForwardingOffline { .. }) {
-            return None;
-        }
-        self.connection
-            .as_ref()
-            .map(|connection| connection.root.as_path())
-    }
-
     pub(super) fn offline_transition_busy(&self) -> bool {
         self.save.pending().is_some()
             || self.save.active()
@@ -294,6 +291,7 @@ impl EditorApp {
             || self.overleaf.tree_pending.is_some()
             || self.overleaf.browser.is_none()
             || self.overleaf_file_operation_pending()
+            || self.overleaf.files.delivering(self.overleaf.epoch)
             || self.document_flow_busy()
             || self.process_close_pending()
         {
@@ -359,6 +357,7 @@ impl EditorApp {
             return;
         }
         self.overleaf.save = SavePhase::ForwardingOffline {
+            local: None,
             entity: id,
             wire,
             started: Instant::now(),
@@ -520,11 +519,7 @@ impl EditorApp {
 
     pub(super) fn submit_overleaf_local_save(&mut self, tab: u64, context: &egui::Context) -> bool {
         let result = (|| -> Result<bool, String> {
-            if self.overleaf.io.is_running()
-                || self.overleaf.save.pending().is_some()
-                || self.overleaf.save.active()
-                || self.document_workflow.save_in_flight()
-            {
+            if self.overleaf.save.operation().is_some() || self.document_workflow.save_in_flight() {
                 return Ok(false);
             }
             let entry = self
@@ -564,10 +559,9 @@ impl EditorApp {
                 .document_workflow
                 .begin_save(key, crate::workflow::SaveDomain::Offline)
                 .map_err(str::to_owned)?;
-            self.overleaf.save = SavePhase::WritingMirror {
-                entity: entry.id.clone(),
-                operation,
-            };
+            self.overleaf
+                .save
+                .begin_local_write(entry.id.clone(), operation);
             self.set_tab_autosave(tab, None);
             self.overleaf.queue(MirrorWork {
                 checkpoint: false,

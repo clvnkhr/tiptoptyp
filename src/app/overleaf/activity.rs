@@ -94,18 +94,15 @@ impl EditorApp {
     }
 
     /// A native edit is dirty before the debounce publishes its model draft.
-    fn overleaf_has_unsaved_changes(&self) -> bool {
-        self.overleaf.connection.as_ref().is_some_and(|connection| {
-            connection.model.has_unsynced()
-                || self.tabs.ids().any(|tab| {
-                    self.document_for_tab(tab).is_some_and(|document| {
-                        document.is_dirty()
-                            && document.path().as_ref().is_some_and(|path| {
-                                self.overleaf_entry(path)
-                                    .is_some_and(|entry| entry.kind == EntryKind::Doc)
-                            })
+    fn overleaf_native_dirty(&self) -> bool {
+        self.tabs.ids().any(|tab| {
+            self.document_for_tab(tab).is_some_and(|document| {
+                document.is_dirty()
+                    && document.path().as_ref().is_some_and(|path| {
+                        self.overleaf_entry(path)
+                            .is_some_and(|entry| entry.kind == EntryKind::Doc)
                     })
-                })
+            })
         })
     }
 
@@ -126,7 +123,13 @@ impl EditorApp {
             }
             return Activity::Pending("Awaiting Overleaf confirmation");
         }
-        let dirty = self.overleaf_has_unsaved_changes();
+        let native_dirty = self.overleaf_native_dirty();
+        let queued = state.offline.has_file_changes()
+            || state
+                .connection
+                .as_ref()
+                .is_some_and(|c| c.model.has_unsynced());
+        let dirty = native_dirty || queued;
         if state.save.active() || dirty {
             if let Some(error) = &state.error {
                 return Activity::Failed(error.clone());
@@ -134,6 +137,28 @@ impl EditorApp {
             let mirror = state.io.activity();
             if matches!(mirror, Activity::Failed(_)) {
                 return mirror;
+            }
+            if !native_dirty
+                && queued
+                && let Some(connection) = state.connection.as_ref().filter(|c| c.persistent())
+                && !state.io.is_running()
+                && state.queued.is_empty()
+                && state.tree_pending.is_none()
+                && state.offline.saved()
+                && state.offline.checkpoint_failed.is_empty()
+                && state.offline.disk_untrusted.is_empty()
+            {
+                return Activity::Pending(
+                    if state.authentication.required()
+                        || matches!(state.browser_status, BrowserStatus::SignedOut)
+                    {
+                        "Saved locally · sign in to sync"
+                    } else if !connection.online() {
+                        "Saved locally · offline"
+                    } else {
+                        "Saved locally · syncing"
+                    },
+                );
             }
             let availability = state.connection_activity();
             match availability {

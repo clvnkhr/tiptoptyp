@@ -1,6 +1,6 @@
 //! Small workspace/session metadata. Source baselines live in the offline store.
 //! All filesystem operations run on explicit workers and use no-follow handles.
-use super::{ProjectUrl, StoredProject, mirror};
+use super::{Entry, FileAction, ProjectUrl, StoredProject, mirror};
 use serde::{Deserialize, Serialize};
 use std::{io, path::Path};
 
@@ -10,7 +10,19 @@ const MAX_BYTES: usize = 128 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct FileIntent {
+    pub(crate) action: FileAction,
+    pub(crate) entry: Entry,
+    pub(crate) parent: String,
+    pub(crate) name: String,
+    pub(crate) digest: Option<[u8; 32]>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct WorkspaceSession {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) file_changes: Vec<FileIntent>,
     version: u8,
     project_url: String,
     pub(crate) profile_id: [u8; 16],
@@ -27,6 +39,7 @@ impl WorkspaceSession {
             project_url: project.url().into(),
             profile_id,
             offline: false,
+            file_changes: Vec::new(),
             has_page_state: false,
             open_documents: Vec::new(),
             active_document: None,
@@ -44,10 +57,36 @@ impl WorkspaceSession {
         self.validate(project)?;
         write(root, SESSION_PATH, self)
     }
+    pub(crate) fn enqueue(&mut self, intent: FileIntent) -> Result<(), String> {
+        if self
+            .file_changes
+            .iter()
+            .any(|i| i.entry.id == intent.entry.id)
+        {
+            return Err("This file already has a change waiting for Overleaf.".into());
+        }
+        self.file_changes.push(intent);
+        if self.file_changes.len() > 128
+            || serde_json::to_vec(&self.file_changes).map_or(true, |v| v.len() > 48 * 1024)
+        {
+            self.file_changes.pop();
+            return Err("Wait for the queued file changes to sync first.".into());
+        }
+        Ok(())
+    }
     fn validate(&self, project: &ProjectUrl) -> Result<(), String> {
         if self.version != 1
             || self.project_url != project.url()
             || self.profile_id == [0; 16]
+            || self.file_changes.len() > 128
+            || self.file_changes.iter().any(|i| {
+                !matches!(
+                    i.action,
+                    FileAction::Rename | FileAction::Move | FileAction::Delete
+                ) || i.entry.relative_path().is_err()
+                    || i.entry.id.is_empty()
+                    || (!i.parent.is_empty() && super::validate_path(&i.parent).is_err())
+            })
             || self.open_documents.len() > 256
             || self
                 .open_documents
