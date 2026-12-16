@@ -176,22 +176,7 @@ pub(super) fn prepare(directory: &Path, cancel: &AtomicBool) -> Result<PathBuf, 
     ensure_directory(directory)?;
     let root = directory.join("foundation").join(MODEL_ID);
     ensure_directory(&root)?;
-    let lock_path = root.join("setup.lock");
-    if let Ok(metadata) = fs::symlink_metadata(&lock_path)
-        && (!metadata.is_file() || metadata.file_type().is_symlink())
-    {
-        return Err("The Liquid fix setup lock must be a regular file.".into());
-    }
-    let mut options = fs::OpenOptions::new();
-    options.create(true).read(true).write(true).truncate(false);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        options.custom_flags(nix::libc::O_NOFOLLOW).mode(0o600);
-    }
-    let lock = options
-        .open(lock_path)
-        .map_err(|_| "Cannot lock the Liquid fix setup folder.".to_owned())?;
+    let lock = setup_lock(&root)?;
     loop {
         check_cancelled(cancel)?;
         match lock.try_lock() {
@@ -207,6 +192,53 @@ pub(super) fn prepare(directory: &Path, cancel: &AtomicBool) -> Result<PathBuf, 
     write_notice(&root.join("LICENSE-model.txt"), MODEL_LICENSE)?;
     write_notice(&root.join("LICENSE-runtime.txt"), RUNTIME_LICENSE)?;
     Ok(root)
+}
+
+pub(crate) fn downloaded_files() -> Result<Vec<PathBuf>, String> {
+    let mut files = vec![
+        "model.gguf".into(),
+        "LICENSE-model.txt".into(),
+        "LICENSE-runtime.txt".into(),
+    ];
+    let catalog = Catalog::parse()?;
+    let runtime = catalog.runtime()?;
+    let directory = Path::new("runtime").join(&runtime.target);
+    files.extend(runtime.files.iter().map(|file| directory.join(&file.name)));
+    Ok(files)
+}
+
+pub(crate) fn while_unloaded(
+    root: &Path,
+    remove: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let client = super::shared_client();
+    let mut guard = client
+        .try_lock()
+        .map_err(|_| "Liquid is suggesting a fix. Try again when it finishes.")?;
+    let lock = setup_lock(root)?;
+    lock.try_lock()
+        .map_err(|_| "The Liquid fix model is busy. Try again when it finishes.")?;
+    *guard = super::Client::default();
+    remove()
+}
+
+fn setup_lock(root: &Path) -> Result<fs::File, String> {
+    let lock_path = root.join("setup.lock");
+    if let Ok(metadata) = fs::symlink_metadata(&lock_path)
+        && (!metadata.is_file() || metadata.file_type().is_symlink())
+    {
+        return Err("The Liquid fix setup lock must be a regular file.".into());
+    }
+    let mut options = fs::OpenOptions::new();
+    options.create(true).read(true).write(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(nix::libc::O_NOFOLLOW).mode(0o600);
+    }
+    options
+        .open(lock_path)
+        .map_err(|_| "Cannot lock the Liquid fix setup folder.".to_owned())
 }
 
 fn ensure_directory(path: &Path) -> Result<(), String> {

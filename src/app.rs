@@ -152,6 +152,7 @@ mod reading_mode;
 mod reveal;
 mod settings_navigation;
 mod settings_panel;
+mod settings_resources;
 mod settings_snippets;
 mod settings_view;
 mod settings_window;
@@ -1065,13 +1066,14 @@ enum SettingsSection {
     Preview,
     TypstTools,
     TexTools,
+    Resources,
     Shortcuts,
     Snippets,
     Templates,
 }
 
 impl SettingsSection {
-    const ALL: [Self; 12] = [
+    const ALL: [Self; 13] = [
         Self::Appearance,
         Self::Editor,
         Self::CommentControls,
@@ -1081,6 +1083,7 @@ impl SettingsSection {
         Self::Preview,
         Self::TypstTools,
         Self::TexTools,
+        Self::Resources,
         Self::Shortcuts,
         Self::Snippets,
         Self::Templates,
@@ -1097,6 +1100,7 @@ impl SettingsSection {
             Self::Preview => "Preview",
             Self::TypstTools => "Typst tools",
             Self::TexTools => "TeX tools",
+            Self::Resources => "Resources",
             Self::Shortcuts => "Shortcuts",
             Self::Snippets => "Snippets",
             Self::Templates => "Templates",
@@ -1159,6 +1163,7 @@ settings_targets! {
     LiquidFix => "liquid_fix",
     Autofix => "autofix",
     QuickFixKeys => "quick_fix_keys",
+    Downloads => "downloads",
     Handwriting => "handwriting",
     UnicodeWarnings => "unicode_warnings",
     MitexDollars => "mitex_dollars",
@@ -1256,6 +1261,7 @@ impl SettingsTarget {
             Self::LiquidFix => "Liquid fix suggestions",
             Self::Autofix => "TeX autofixing",
             Self::QuickFixKeys => "Quick Fix keys",
+            Self::Downloads => "Downloaded resources",
             Self::UnicodeWarnings => "Flag invisible and confusable characters",
             Self::Snippets => "Snippets",
             Self::Templates => "Document templates",
@@ -1366,6 +1372,7 @@ impl SettingsTarget {
             | Self::TexProseRules
             | Self::Ltex
             | Self::LiquidGrammar => SettingsSection::Grammar,
+            Self::Downloads => SettingsSection::Resources,
             Self::Autofix | Self::QuickFixKeys | Self::LiquidFix => SettingsSection::Autofixing,
             Self::AsciiPunctuation
             | Self::Handwriting
@@ -1470,6 +1477,9 @@ impl SettingsTarget {
             }
             Self::QuickFixKeys => {
                 "tex autofix quick fix menu numbers digits letters keybindings shortcuts remap swap math define extract command"
+            }
+            Self::Downloads => {
+                "download downloaded resources remove uninstall delete model files liquid foundation LFM3 fix grammar LTeX Java GitHub CLI Typst packages Biber cache storage disk space"
             }
             Self::Autofix => {
                 "autofix automatic fix fixes repair TeX latex quick fix document enabled rules diagnostic ref eqref nbsp nonbreaking space tilde shortcut undo on save saving manual autosave auto save LTeX+ unambiguous corrections spelling capitalization spacing punctuation grammar wording exclude rules"

@@ -427,8 +427,11 @@ mod tests {
     fn rail_is_left_aligned_and_fits_exactly_the_widest_label_at_each_font_scale() {
         for font_size in [12.0, 19.0, 28.0] {
             for scale in [1.0, 2.0] {
+                // This measures every painted label in the unscrolled rail.
+                // Include all rows even at the largest button font.
+                let height = scale * SettingsSection::ALL.len() as f32 * (font_size * 1.5 + 18.);
                 let mut harness = Harness::builder()
-                    .with_size(Vec2::new(350.0, 500.0))
+                    .with_size(Vec2::new(scale * 350.0, height))
                     .build_ui_state(rail, SettingsSection::Appearance);
                 harness.ctx.set_pixels_per_point(scale);
                 harness.ctx.style_mut_of(harness.ctx.theme(), |style| {
@@ -453,7 +456,12 @@ mod tests {
                                 None
                             }
                         })
-                        .expect("every category paints its complete label");
+                        .unwrap_or_else(|| {
+                            panic!(
+                                "{} missing at {font_size}px {scale}x, rect {button:?}",
+                                section.title()
+                            )
+                        });
                     assert!(
                         button
                             .contains_rect(egui::Rect::from_min_size(text.pos, text.galley.size())),

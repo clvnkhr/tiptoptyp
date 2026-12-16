@@ -25,6 +25,7 @@ mod diagnostic_fix_request;
 mod diagnostics;
 mod document;
 mod document_templates;
+mod downloads;
 mod editor_data;
 mod editor_decoration;
 mod editor_features;

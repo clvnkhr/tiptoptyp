@@ -43,6 +43,7 @@ pub(super) enum SettingsMode {
 #[derive(Default)]
 pub(super) struct SettingsUiState {
     pub(super) category: SettingsSection,
+    pub(super) resources: super::settings_resources::Resources,
     pub(super) colors_open: bool,
     pub(super) mode: SettingsMode,
     pub(super) json_search: bool,
@@ -228,6 +229,8 @@ pub(super) enum SettingsAction {
     EditSnippet(super::settings_snippets::Selection),
     RefreshTools,
     ShowPackages,
+    InstalledPackages,
+    ResourceNotice(Result<String, String>),
     RetryTinymist,
     RestartLtex,
     RedownloadLtex,
@@ -413,6 +416,11 @@ impl SettingsPanel<'_> {
     }
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui) {
+        self.state.resources.poll(
+            self.state.category == SettingsSection::Resources
+                && self.state.mode == SettingsMode::Form,
+            self.actions,
+        );
         self.show_contents(ui);
         super::tool_reference::show(ui, self.settings);
     }
@@ -2147,6 +2155,15 @@ impl SettingsPanel<'_> {
                         ),
                     );
                 });
+            }
+            SettingsSection::Resources => {
+                settings_target_anchor(ui, SettingsTarget::Downloads, &mut settings_scroll_target);
+                self.state.resources.show(
+                    ui,
+                    edited,
+                    self.status.resource_repair_busy,
+                    self.actions,
+                );
             }
             SettingsSection::Shortcuts => {
                 settings_target_anchor(

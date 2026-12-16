@@ -1663,7 +1663,9 @@ impl SettingsWindow {
             Some(SettingsSection::Grammar) => previous.is_none_or(|previous| {
                 previous.spelling_words != status.spelling_words || repair_changed(previous)
             }),
-            Some(SettingsSection::Autofixing) => previous.is_none_or(repair_changed),
+            Some(SettingsSection::Autofixing | SettingsSection::Resources) => {
+                previous.is_none_or(repair_changed)
+            }
             _ => false,
         };
         // Keep the latest data available for local navigation without painting
@@ -1714,6 +1716,7 @@ impl SettingsWindow {
 
     pub(super) fn suspend(&mut self) {
         self.clear_spelling_words();
+        self.ui.resources.leave();
         self.input = None;
         self.status = None;
         self.focused = false;
@@ -1732,6 +1735,7 @@ impl SettingsWindow {
         }
         let close = std::mem::take(&mut self.close_requested);
         if close {
+            self.ui.resources.leave();
             self.ui.staged_ui_font_weight = None;
             self.ui.staged_code_font_weight = None;
         }

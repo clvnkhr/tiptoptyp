@@ -137,6 +137,7 @@ also requires the matching live operation and durable synchronization.
 | `app/citation` | Query/PickerRequested/Picking/Searching/Results/LookingUp/Review/Importing/Imported owns separate search, lookup and import jobs. The picker owns either a bibliography selection or a citation file and its return destination. A submitted search owns its query and source through completion. Results carry ranked paper identities. Lookup loads the selected paper or a single downloaded BibTeX/RIS entry and captures the bibliography snapshot. Back, cancellation and lookup failure return to the same query or ranked results. Review identifies the BibTeX provider and supports Copy. Import writes through the exact reviewed bibliography snapshot and retains a receipt to prevent duplicate submission. |
 | `app/tex_documentation` | Idle/Searching/Loaded/Failed owns search/cancel; previous results and online fallback may remain visible after failure. |
 | `app/demo`, `app/workspace_creation` | Idle/Picking/Creating owns native picker or creation worker, retaining the originating workspace and editable form. Workspace creation retains its completed result until the active save retires, so an autosave admitted while the form is open keeps its account and completion owner. The deferred chooser retains draft input locally and hands the owner the draft with an explicit selection or submit action. |
+| `app/settings_resources`, `downloads` | Idle → Scanning → Ready. Delete enters Confirm for one inventory item. Cancel returns to Ready. Delete files enters Removing, takes the installer lock and checks the snapshot against disk before deleting. Completion refreshes the list. Failed retains the error until Refresh. A new folder or installation invalidates the confirmation. |
 | `app/settings_panel`, `windowing` | Form/Json/Help is one mode. A queued Settings destination carries the current view, Help or an exact control target and is consumed once by the root window. Secondary documents request navigation without creating a Settings viewport. JSON and form drafts are independently retained user work; an invalid draft never becomes applied preferences. |
 | `font_preview` | Empty/Loading/Ready/Failed owns request and worker. Bounded sample LRU is independent; identical failed requests cannot retry on idle frames, changed requests recover. |
 | `explorer` | Closed/Opening/Open owns one-shot width restoration. Queries, section/filter choices and startup-size policy remain independent. |
@@ -491,7 +492,8 @@ Extraction starts in Naming, where the draft owns an editable command definition
 message. Select All, clipboard commands and Undo/Redo target the draft in its
 focused child viewport. Its queued edit events retire with the draft. Make
 argument edits only the draft. Preview expands every proposed call
-and verifies that the TeX tokens match the original before admitting the diff.
+and verifies the original TeX tokens, allowing only the requested braces
+around individually matched, bare math script atoms.
 A rejected definition retains the draft for correction. Preview
 is admitted only in Naming and Accept only in Reviewing, so repeated or late UI
 actions cannot retire another phase. Accept rechecks the exact owner, writable
@@ -501,8 +503,7 @@ owner departure and a failed ownership check enter Stale, which never revives
 when old text is restored. Window teardown retires the review outright. Cancel
 is absorbing within one native input batch, including a concurrent Accept.
 The configurable Accept shortcut invokes the same review transition as the
-Accept button. Return still belongs to a focused control, including the definition
-field in Naming. Liquid and diagnostic reviews accept only a ready proposal,
+Accept button. In Naming the same shortcut previews the definition or rename. Liquid and diagnostic reviews accept only a ready proposal,
 version history requires exactly one restorable side for shortcut acceptance,
 and an Overleaf conflict review requires an active manual merge.
 

@@ -61,22 +61,36 @@ pub(crate) fn validate_settings(directory: &str, threads: u8) -> Result<(), Stri
     Ok(())
 }
 fn default_directory() -> Result<PathBuf, String> {
-    #[cfg(target_os = "macos")]
-    let base = std::env::var_os("HOME")
-        .map(|home| PathBuf::from(home).join("Library/Application Support"));
-    #[cfg(target_os = "windows")]
-    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let base = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")));
-    base.filter(|p| p.is_absolute())
-        .map(|p| p.join("dev.tiptoptyp.editor/liquid"))
-        .ok_or_else(|| {
-            "Cannot find the application data folder. Choose a Liquid folder in Settings → Grammar & spelling."
-                .into()
-        })
+    crate::downloads::application_data().map(|root| root.join("liquid"))
+}
+
+pub(crate) fn downloaded_files() -> Result<Vec<PathBuf>, String> {
+    let target = current_target();
+    let mut files = vec![
+        manifest::MANIFEST_NAME.into(),
+        "LICENSE.txt".into(),
+        "PROVENANCE.json".into(),
+        format!("licenses/{target}.txt").into(),
+    ];
+    files.extend(
+        trusted_manifest()?
+            .files_for_target(target)
+            .map(|asset| PathBuf::from(asset.relative_path())),
+    );
+    Ok(files)
+}
+
+pub(crate) fn while_unloaded(
+    root: &Path,
+    remove: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let client = shared_client();
+    let mut guard = client
+        .try_lock()
+        .map_err(|_| "Liquid is checking text. Try again when it finishes.")?;
+    let _lock = setup_lock(root)?;
+    *guard = Client::default();
+    remove()
 }
 
 #[derive(Default)]
@@ -775,12 +789,16 @@ impl Drop for SetupLock {
 fn setup_lock(directory: &Path) -> Result<SetupLock, String> {
     fs::create_dir_all(directory)
         .map_err(|error| format!("Cannot create Liquid's setup folder: {error}"))?;
+    let path = directory.join(".setup.lock");
+    if fs::symlink_metadata(&path).is_ok_and(|meta| !meta.is_file()) {
+        return Err("Liquid setup requires a regular lock file.".into());
+    }
     let file = fs::OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
-        .open(directory.join(".setup.lock"))
+        .open(path)
         .map_err(|error| format!("Cannot open Liquid's setup lock: {error}"))?;
     file.try_lock().map_err(|error| match error {
         fs::TryLockError::WouldBlock => {

@@ -723,7 +723,18 @@ impl EditorApp {
                 }
                 SettingsAction::ShowShortcuts => self.shortcut_editor_visible = true,
                 SettingsAction::RefreshTools => self.tool_refresh_requested = true,
-                SettingsAction::ShowPackages => {
+                SettingsAction::ResourceNotice(result) => {
+                    let (message, kind) = match result {
+                        Ok(message) => (message, NoticeKind::Success),
+                        Err(message) => (message, NoticeKind::Error),
+                    };
+                    self.notice = Some(Notice { message, kind });
+                }
+                SettingsAction::ShowPackages | SettingsAction::InstalledPackages => {
+                    if matches!(action, SettingsAction::InstalledPackages) {
+                        self.package_filter = PackageFilter::Installed;
+                        self.package_query.clear();
+                    }
                     self.settings_visible = false;
                     self.open_package_manager(context);
                 }

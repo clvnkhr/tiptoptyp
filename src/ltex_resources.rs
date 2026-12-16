@@ -788,7 +788,21 @@ fn valid_program(prepared: &Prepared) -> bool {
         })
     })
 }
-fn generation_name(name: &str) -> bool {
+pub(crate) fn with_setup_lock(
+    root: &Path,
+    remove: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let _lock = try_setup_lock(root)?.ok_or("LTeX+ is busy. Try again when setup finishes.")?;
+    remove()
+}
+
+pub(crate) fn active_generation(root: &Path) -> Option<String> {
+    let active: Active =
+        serde_json::from_slice(&read_regular(&root.join("active.json"), 4096).ok()?).ok()?;
+    generation_name(&active.generation).then_some(active.generation)
+}
+
+pub(crate) fn generation_name(name: &str) -> bool {
     name.starts_with("generation-")
         && name.len() < 128
         && name
@@ -796,12 +810,7 @@ fn generation_name(name: &str) -> bool {
             .all(|ch| ch.is_ascii_alphanumeric() || ch == b'-' || ch == b'_')
 }
 fn cached(root: &Path, catalog: &str, target: &str) -> Option<Prepared> {
-    let active: Active =
-        serde_json::from_slice(&read_regular(&root.join("active.json"), 4096).ok()?).ok()?;
-    if !generation_name(&active.generation) {
-        return None;
-    }
-    let directory = root.join(active.generation);
+    let directory = root.join(active_generation(root)?);
     if !fs::symlink_metadata(&directory).ok()?.file_type().is_dir() {
         return None;
     }

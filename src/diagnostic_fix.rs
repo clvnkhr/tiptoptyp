@@ -16,6 +16,7 @@ use std::{
 
 #[path = "diagnostic_fix/setup.rs"]
 mod setup;
+pub(crate) use setup::{downloaded_files, while_unloaded};
 
 pub(crate) const MODEL_ID: &str = "lfm3-1.7b-q4-k-m";
 pub(crate) const MODEL_LABEL: &str = "Liquid LFM3 1.7B";

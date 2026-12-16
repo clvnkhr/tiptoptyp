@@ -1,7 +1,7 @@
 # Settings customization
 
 Settings uses compact categories: Appearance, Editor, Comment controls, Grammar & spelling, Autofixing, Writing,
-Preview, Typst tools, TeX tools, Shortcuts, Snippets and Templates. Wide windows show the categories beside the
+Preview, Typst tools, TeX tools, Resources, Shortcuts, Snippets and Templates. Wide windows show the categories beside the
 form; narrow windows use a selector next to search. Search spans every category
 and accepts names, tool names, and terms such as `tex-fmt`, `%ttt: off`, and
 `label number hints`. Press Cmd+F (Ctrl+F on Windows and Linux) to focus
@@ -91,6 +91,20 @@ Hidden paths, symbolic links and files over 8 MiB are skipped.
 The PDF remains interactive. Returning to Code or Split, including through a
 jump to the source, wakes the editor and checks for disk changes.
 
+## Downloaded resources
+
+Open **Settings → Resources** to see the size and location of Liquid models,
+LTeX+ and Java installations and GitHub CLI downloads. **Delete…** shows the
+exact folder for confirmation. **Delete files** removes the selected copy.
+To delete the active LTeX+ installation, turn off LTeX+ first. Older copies can
+be removed independently. Enabling LTeX+ again prepares a fresh copy.
+
+The list checks the default and currently selected Liquid folders. Only model
+files in the installation catalog are removed. Your other files, GitHub sign-in
+and projects stay in place. Using a removed model or GitHub helper again can
+download it again. **Manage installed Typst packages…** opens the package browser
+filtered to installed versions. The Biber cache can be cleared separately.
+
 ## TeX Quick Fix
 
 In **Autofixing → Quick Fix keys**, choose a number or letter for each action.
@@ -103,7 +117,7 @@ In **TeX tools → TeX formatter**, **Keep existing TeX line breaks** starts on
 by default. In aligned equations, first columns shorter than 15 characters
 use the formatter’s alignment. At the limit or above, each first ampersand
 starts an indented continuation. The same limit applies to multiline
-display math continued with operators such as \lesssim, \leq and =.
+display math continued with operators such as `\lesssim`, `\leq` and `=`.
 Set the limit to zero to always indent.
 **Align row endings at `\\`** and **Align table columns at &** are independent.
 To let Badness reflow paragraphs,
