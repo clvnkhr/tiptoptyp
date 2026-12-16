@@ -26,6 +26,8 @@ fn excluded(path: &Path) -> bool {
         || name.starts_with('~')
         || name.ends_with('~')
         || name.starts_with("ttt-upload-")
+        || name.ends_with(".app")
+        || name.ends_with(".dsym")
         || matches!(
             name.as_str(),
             "target" | "node_modules" | "__pycache__" | "id_rsa" | "id_ed25519"
@@ -73,7 +75,13 @@ pub(crate) type Listing = BTreeMap<String, bool>; // true for a directory
 pub(crate) fn scan(root: &Path) -> Result<Listing, String> {
     let mut files = Listing::new();
     walk(root, root, 0, &mut files)?;
-    if !files.is_empty() && (root.join(".git").exists() || root.join(".gitignore").exists()) {
+    if !files.is_empty()
+        && (root.join(".git").exists()
+            || root.join(".gitignore").exists()
+            || files
+                .iter()
+                .any(|(p, dir)| *dir && root.join(p).join(".gitignore").exists()))
+    {
         exclude_ignored(root, &mut files)?;
     }
     Ok(files)
@@ -194,10 +202,12 @@ pub(crate) fn copy_drop(
         if root.join(&target).symlink_metadata().is_ok() {
             return Err(format!("{name} already exists."));
         }
-        let stage = PathBuf::from(".tiptoptyp").join(format!(
-            "import-{}",
-            hex::encode(workspace_session::new_profile_id())
-        ));
+        unix::directory(&dir, Path::new(".tiptoptyp"), true).map_err(|e| e.to_string())?;
+        let staging = tempfile::Builder::new()
+            .prefix("import-")
+            .tempdir_in(root.join(".tiptoptyp"))
+            .map_err(|e| e.to_string())?;
+        let stage = staging.path().strip_prefix(root).unwrap().join("item");
         let result = (|| -> Result<(), String> {
             if path.is_dir() {
                 if root.starts_with(&path) || path.join(".git").exists() {

@@ -235,7 +235,12 @@ class OverleafFileJourneys:
                           and overleaf_state(d)['sync_ready'], timeout=40)
                 if fixture.files.entry('figures/paper.aux') or sum(o['action'] == 'upload' for o in fixture.files.operations) != 1:
                     raise AssertionError('Unexpected duplicate or build output upload')
-                self.record('overleaf.finder_additions', files=2, binary_bytes=len(image))
+                updated = refs.replace('Added in Finder', 'Edited in Finder')
+                (dropped / 'new.bib').write_text(updated)
+                self.wait('An external edit updates the same bibliography', lambda d:
+                          (fixture.files.entry('figures/new.bib') or {}).get('source') == updated
+                          and overleaf_state(d)['sync_ready'], timeout=20)
+                self.record('overleaf.finder_additions', files=2, binary_bytes=len(image), external_edit=True)
             retired = workspace_tab_ids(self.snapshot()['document'])
             self.open_overleaf_connection()
             self.click('overleaf.disconnect')

@@ -1611,6 +1611,9 @@ impl EditorApp {
             self.overleaf.error = Some(reason.into());
             return;
         }
+        if let Some(context) = self.overleaf.context.clone() {
+            self.overleaf.folder_changed(&context);
+        }
         if let Err(error) = self.overleaf.send(BrowserCommand::Refresh {
             epoch: self.overleaf.epoch,
         }) {
@@ -2534,6 +2537,25 @@ impl EditorApp {
                     })
                 {
                     self.overleaf.offline.disk_untrusted.remove(&work.entry.id);
+                    // External edits have no native SaveRequest. Only publish
+                    // the exact saved draft after its checkpoint succeeded.
+                    if work.checkpoint
+                        && work.save.is_none()
+                        && !work.entry.awaiting_creation()
+                        && connection.online()
+                        && document.offline_save_queued()
+                        && self
+                            .overleaf
+                            .offline
+                            .saved_sources
+                            .get(&work.entry.id)
+                            .is_some_and(|s| s == document.source())
+                    {
+                        self.overleaf
+                            .offline
+                            .publish_queue
+                            .insert(work.entry.id.clone());
+                    }
                 }
                 if document.conflict().is_none()
                     && connection

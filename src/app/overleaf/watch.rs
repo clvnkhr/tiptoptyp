@@ -16,6 +16,7 @@ struct Scan {
     edits: Vec<(Entry, String)>,
     warning: Option<String>,
     more: bool,
+    deferred: BTreeSet<PathBuf>,
 }
 fn inspect(root: &Path, tree: &Tree, changed: &BTreeSet<PathBuf>) -> Result<Scan, String> {
     let mut result = Scan::default();
@@ -77,7 +78,10 @@ fn inspect(root: &Path, tree: &Tree, changed: &BTreeSet<PathBuf>) -> Result<Scan
                     )
                 }));
         let source = if document {
-            if existing.is_none() && budget < meta.len() as usize {
+            if budget < meta.len() as usize {
+                if existing.is_some() {
+                    result.deferred.insert(file);
+                }
                 result.more = true;
                 continue;
             }
@@ -86,14 +90,14 @@ fn inspect(root: &Path, tree: &Tree, changed: &BTreeSet<PathBuf>) -> Result<Scan
         } else {
             None
         };
+        if let Some(text) = &source {
+            budget = budget.saturating_sub(text.len());
+        }
         if let Some(entry) = existing {
             if let Some(source) = source {
                 result.edits.push((entry.clone(), source));
             }
             continue;
-        }
-        if let Some(text) = &source {
-            budget = budget.saturating_sub(text.len());
         }
         result.additions.push((
             path,
@@ -122,9 +126,14 @@ impl State {
                     .is_ok_and(|rel| !rel.starts_with(".tiptoptyp") && !rel.starts_with(".git"))
             })
         {
-            self.watch
-                .changed
-                .extend(paths.iter().take(crate::overleaf::MAX_ENTRIES).cloned());
+            let remaining = crate::overleaf::MAX_ENTRIES.saturating_sub(self.watch.changed.len());
+            self.watch.changed.extend(
+                paths
+                    .iter()
+                    .filter(|path| path.starts_with(&c.root))
+                    .take(remaining)
+                    .cloned(),
+            );
             self.folder_changed(ctx);
         }
     }
@@ -162,8 +171,8 @@ impl EditorApp {
         };
         match state.watch.job.poll() {
             LatestJobPoll::Pending => return,
-            LatestJobPoll::Ready(scan) if state.watch.due.is_none() => {
-                state.watch.changed.clear();
+            LatestJobPoll::Ready(mut scan) if state.watch.due.is_none() => {
+                state.watch.changed = std::mem::take(&mut scan.deferred);
                 if scan.more {
                     state.folder_changed(ctx);
                 }
