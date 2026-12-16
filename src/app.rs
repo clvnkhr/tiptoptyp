@@ -8966,7 +8966,7 @@ impl EditorApp {
         if edits.is_empty()
             && !(self.document().kind() == DocumentKind::Tex
                 && !self.is_bibliography()
-                && self.document().source().contains(r"\begin{"))
+                && crate::tex::whitespace::alignment_candidate(self.document().source()))
         {
             self.report_formatting(intent, NoticeKind::Success, "No formatting changes");
             return;

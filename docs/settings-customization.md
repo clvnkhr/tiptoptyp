@@ -102,7 +102,9 @@ keys. The Shortcuts page also supports combinations with modifiers.
 In **TeX tools → TeX formatter**, **Keep existing TeX line breaks** starts on
 by default. In aligned equations, first columns shorter than 15 characters
 use the formatter’s alignment. At the limit or above, each first ampersand
-starts an indented continuation. Set the limit to zero to always indent.
+starts an indented continuation. The same limit applies to multiline
+display math continued with operators such as \lesssim, \leq and =.
+Set the limit to zero to always indent.
 **Align row endings at `\\`** and **Align table columns at &** are independent.
 To let Badness reflow paragraphs,
 turn off line preservation and set **Wrap at column**. Use zero to disable

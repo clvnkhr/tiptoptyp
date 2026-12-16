@@ -4,12 +4,16 @@ use super::settings::TexSettings;
 use std::borrow::Cow;
 use tiptoptyp_core::text::{LspTextEdit, ScalarOffset, apply_text_edits};
 
+pub(crate) fn alignment_candidate(source: &str) -> bool {
+    source.contains(r"\[") || source.contains(r"\begin{")
+}
+
 pub(crate) fn apply<'a>(
     source: &str,
     edits: &'a [LspTextEdit],
     settings: &TexSettings,
 ) -> Result<Cow<'a, [LspTextEdit]>, String> {
-    let alignment = source.contains(r"\begin{") && (source.contains('&') || source.contains(r"\\"));
+    let alignment = alignment_candidate(source);
     if !alignment
         && (edits.is_empty()
             || (!settings.preserve_line_breaks
@@ -108,20 +112,36 @@ fn align(text: &str, settings: &TexSettings) -> Option<String> {
     let index = crate::delimiters::TexDelimiterIndex::new(text);
     let mut copied = 0;
     let mut result = String::new();
-    for (at, _) in text.match_indices(r"\begin{") {
-        if at < copied || !index.environment_start_at(at) {
+    for (at, _) in text.match_indices('\\') {
+        if at < copied
+            || !(text[at..].starts_with(r"\[")
+                || (text[at..].starts_with(r"\begin{") && index.environment_start_at(at)))
+        {
             continue;
         }
         let Some([open, close]) = index.pair_at(at) else {
             continue;
         };
+        if open.start != at {
+            continue;
+        }
         let name = text[open.clone()]
             .trim_start_matches(r"\begin{")
             .trim_end_matches('}')
             .trim_end_matches('*');
         let equations = matches!(
             name,
-            "align" | "aligned" | "flalign" | "split" | "alignat" | "alignedat"
+            r"\["
+                | "equation"
+                | "multline"
+                | "gather"
+                | "gathered"
+                | "align"
+                | "aligned"
+                | "flalign"
+                | "split"
+                | "alignat"
+                | "alignedat"
         );
         if !equations
             && !matches!(
@@ -130,8 +150,6 @@ fn align(text: &str, settings: &TexSettings) -> Option<String> {
                     | "tabular"
                     | "tabularx"
                     | "longtable"
-                    | "gather"
-                    | "gathered"
                     | "cases"
                     | "matrix"
                     | "pmatrix"
@@ -193,6 +211,157 @@ fn after_layout_arguments<'a>(mut body: &'a str, name: &str) -> Option<&'a str> 
         body = tail;
     }
     Some(body)
+}
+
+// Recognize top-level continuation operators only. A control word must
+// match in full, and scripts, parenthesized terms and grouped text are opaque.
+fn operators(text: &str) -> Vec<std::ops::Range<usize>> {
+    let mut depth = 0usize;
+    let mut found = Vec::new();
+    let mut chars = text.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        let mut end = at + c.len_utf8();
+        match c {
+            '(' | '[' | '{' => {
+                depth += 1;
+                continue;
+            }
+            ')' | ']' | '}' => {
+                depth = depth.saturating_sub(1);
+                continue;
+            }
+            '\\' => {
+                let Some((_, first)) = chars.next() else {
+                    break;
+                };
+                if !first.is_ascii_alphabetic() {
+                    continue;
+                }
+                end += 1;
+                while chars.next_if(|(_, ch)| ch.is_ascii_alphabetic()).is_some() {
+                    end += 1;
+                }
+                if !matches!(
+                    &text[at + 1..end],
+                    "le" | "leq"
+                        | "leqslant"
+                        | "ge"
+                        | "geq"
+                        | "geqslant"
+                        | "lesssim"
+                        | "gtrsim"
+                        | "lessapprox"
+                        | "gtrapprox"
+                        | "ll"
+                        | "gg"
+                        | "ne"
+                        | "neq"
+                        | "sim"
+                        | "simeq"
+                        | "approx"
+                        | "asymp"
+                        | "equiv"
+                        | "cong"
+                        | "propto"
+                        | "coloneqq"
+                        | "coloneq"
+                        | "in"
+                        | "notin"
+                        | "subset"
+                        | "subseteq"
+                        | "supset"
+                        | "supseteq"
+                        | "to"
+                        | "mapsto"
+                        | "implies"
+                        | "iff"
+                        | "Rightarrow"
+                        | "Leftrightarrow"
+                        | "pm"
+                        | "mp"
+                        | "times"
+                        | "cdot"
+                        | "cup"
+                        | "cap"
+                ) {
+                    continue;
+                }
+            }
+            '=' | '<' | '>' | '+' | '-' | '≤' | '≥' | '≈' | '≠' => {}
+            _ => continue,
+        }
+        if depth == 0 && !text[..at].trim_end().ends_with(['^', '_', '\\']) {
+            found.push(at..end);
+        }
+    }
+    found
+}
+
+fn align_operator_lines(text: &str, indent: &str, newline: &str, limit: u16) -> Option<String> {
+    let content = text.trim();
+    if !content.contains('\n') || content.lines().any(|l| l.trim().is_empty()) {
+        return None;
+    }
+    let at_boundary = |at: usize| text[..at].trim_end_matches([' ', '\t']).ends_with('\n');
+    let mut anchors = Vec::new();
+    let mut first = None;
+    for op in operators(text) {
+        let before = text[..op.start].trim_end();
+        if before.is_empty() {
+            continue;
+        }
+        let line_start = at_boundary(op.start);
+        let line_end = text[op.end..]
+            .trim_start_matches([' ', '\t', '\r'])
+            .starts_with('\n');
+        // An infix sign inside an operand (r - 1, x+y) never starts a new line.
+        let relation = !matches!(
+            &text[op.clone()],
+            "+" | "-" | r"\pm" | r"\mp" | r"\times" | r"\cdot"
+        );
+        if line_start || line_end {
+            if let Some(first) = first.take() {
+                anchors.push(first);
+            }
+            anchors.push(op);
+        } else if relation && first.is_none() && anchors.is_empty() {
+            first = Some(op);
+        }
+    }
+    let head = anchors.first()?;
+    let lhs = text[..head.start].trim_end();
+    let line = lhs.rsplit('\n').next()?;
+    let hanging = line.trim().chars().count() >= usize::from(limit) || lhs.trim().contains('\n');
+    let continuation = if hanging {
+        indent.into()
+    } else {
+        " ".repeat(line.chars().count() + 1)
+    };
+    let mut result = String::with_capacity(text.len());
+    let mut copied = 0;
+    for (i, op) in anchors.into_iter().enumerate() {
+        result.push_str(text[copied..op.start].trim_end());
+        if i > 0 || hanging {
+            result.push_str(newline);
+            result.push_str(&continuation);
+        } else {
+            result.push(' ');
+        }
+        result.push_str(&text[op.clone()]);
+        let rest = &text[op.end..];
+        let rhs = rest.trim_start();
+        if rhs.is_empty() {
+            result.push_str(rest);
+            return Some(result);
+        }
+        // Keep a separator after control words and remove alignment padding.
+        if rhs.len() != rest.len() {
+            result.push(' ');
+        }
+        copied = text.len() - rhs.len();
+    }
+    result.push_str(&text[copied..]);
+    Some(result)
 }
 
 struct Row<'a> {
@@ -264,6 +433,15 @@ fn format_rows(
     });
     let hanging = equations
         && rows.iter().any(|row| {
+            if !row.protected
+                && row.amp.is_none()
+                && row.text.trim_start().starts_with(r"\MoveEqLeft")
+            {
+                // Badness pads subsequent empty cells out to the *entire*
+                // unaligned row, even when that row spans many source lines.
+                return row.text.trim().chars().count()
+                    >= usize::from(settings.align_first_column_limit);
+            }
             row.amp.is_some_and(|amp| {
                 let lhs = row.text[..amp].trim_end();
                 let line = lhs.rsplit('\n').next().unwrap_or("").trim();
@@ -303,6 +481,13 @@ fn format_rows(
                 }
             }
             result.push_str(&rhs[content.len()..]);
+        } else if equations
+            && row.amp.is_none()
+            && !row.protected
+            && let Some(aligned) =
+                align_operator_lines(row.text, indent, newline, settings.align_first_column_limit)
+        {
+            result.push_str(&aligned);
         } else {
             result.push_str(row.text);
         }
@@ -332,6 +517,94 @@ mod tests {
         apply_text_edits(source, &edits, [ScalarOffset::new(0); 2])
             .unwrap()
             .text
+    }
+
+    #[test]
+    fn display_math_uses_the_same_hanging_indent_for_long_binary_operands() {
+        let source = r"  \[
+    \begin{aligned}
+      \MoveEqLeft\int_0^\infty
+          \norm{\la\nabla\ra^{1/p}\nabla_xF}_{L^2}^2\,dy =
+          \int_{\mathbb R^2} |\xi|^2\la\xi\ra^{2/p-2} |\widehat
+          f(\xi)|^2 \left( \int_0^\infty e^{-2y\la\xi\ra}\,dy
+          \right)d\xi
+          \\
+                                       & = \frac12\int_{\mathbb R^2} |\xi|^2\la\xi\ra^{2/p-3}
+          |\widehat f(\xi)|^2\,d\xi \leq \frac12\int_{\mathbb R^2}
+          \la\xi\ra^{-1+2/p} |\widehat f(\xi)|^2\,d\xi =
+          \frac12\norm{f}_{H^{-1/2+1/p}}^2.
+    \end{aligned}
+  \]
+\[
+  \norm{\mathcal T f}_{L^r} \lesssim (r - 1)\norm{f}_{L^r}
+                            \leq     r\norm{f}_{L^r}, \qquad r
+                            \geq     4,
+\]";
+        let expected = r"\[
+  \norm{\mathcal T f}_{L^r}
+    \lesssim (r - 1)\norm{f}_{L^r}
+    \leq r\norm{f}_{L^r}, \qquad r
+    \geq 4,
+\]";
+        let settings = TexSettings::default();
+        for newline in ["\n", "\r\n"] {
+            let source = source.replace('\n', newline);
+            let output = formatted(&source, &source, &settings);
+            assert!(
+                output.contains(&expected.replace('\n', newline)),
+                "{output}"
+            );
+            assert!(
+                output.contains(&format!("{newline}        & = \\frac12")),
+                "{output}"
+            );
+            assert!(!output.contains("                    &"));
+            assert_eq!(formatted(&output, &source, &settings), output);
+            assert_eq!(formatted(&output, &output, &settings), output);
+            assert!(
+                source
+                    .split_ascii_whitespace()
+                    .eq(output.split_ascii_whitespace())
+            );
+        }
+    }
+
+    #[test]
+    fn operators_respect_threshold_math_delimiters_and_groups() {
+        let settings = TexSettings::default();
+        for n in [14, 15] {
+            let x = "x".repeat(n);
+            let source = format!("\\[\n  {x} = y\n                     + z\n\\]");
+            let formatted_text = formatted(&source, &source, &settings);
+            if n == 14 {
+                assert!(
+                    formatted_text.contains(&format!("{x} = y\n                 + z")),
+                    "{formatted_text}"
+                );
+            } else {
+                assert!(
+                    formatted_text.contains(&format!("{x}\n    = y\n    + z")),
+                    "{formatted_text}"
+                );
+            }
+        }
+        let literal = r"% \[ fake = equation
+\[
+  \text{a = b
+                + c} + (b
+                - c)
+\]
+\[
+  \longcommand = x % protected
+                   \leq 2
+\]
+\[
+  x = y
+      \leqExtra u
+\]
+$abcdefghijklmno = y
+                      + z$";
+        assert_eq!(formatted(literal, literal, &settings), literal);
     }
 
     #[test]

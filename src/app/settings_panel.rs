@@ -3227,7 +3227,7 @@ fn show_tex_preferences(
             "Keep existing TeX line breaks",
         );
         ui.horizontal_wrapped(|ui| {
-            let label = ui.label("Align & when the first column is shorter than");
+            let label = ui.label("Align & and operators when the first column is shorter than");
             ui.add(
                 egui::DragValue::new(&mut settings.align_first_column_limit)
                     .range(0..=1000)
@@ -3235,7 +3235,7 @@ fn show_tex_preferences(
             )
             .labelled_by(label.id)
             .on_hover_text(
-                "Long equations break before & and indent one step. Set 0 to always indent.",
+                "Long equations indent at & or a continued binary operator. Set 0 to always indent.",
             );
         });
         ui.checkbox(&mut settings.align_row_breaks, r"Align row endings at \\");
