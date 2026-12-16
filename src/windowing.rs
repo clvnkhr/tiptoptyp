@@ -2245,7 +2245,12 @@ mod tests {
             &fixture_settings,
         )
         .unwrap();
-        assert_eq!(interactive_storage.0.len(), 1);
+        // Check what the interactive shell actually restores, independent
+        // of the number of settings metadata entries.
+        assert_eq!(
+            AppSettings::load(Some(&interactive_storage)).unwrap(),
+            fixture_settings
+        );
 
         assert!(!shell_persists_egui_memory(
             LaunchMode::DeterministicCapture,

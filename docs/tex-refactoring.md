@@ -60,8 +60,8 @@ using an existing, different definition. Inserted lines preserve CRLF files.
 The literal parts of the command body match TeX tokens. Each argument captures
 balanced tokens, with script arguments matching one token or group and repeated
 parameters requiring the same tokens. Changes skip comments, literal text and
-stored definitions. The review requires the proposed calls to expand to the
-original tokens.
+stored definitions. The review checks that every call expands to the original
+tokens, allowing only the requested braces around matched bare script atoms.
 
 ## Math notation and labels
 

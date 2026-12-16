@@ -340,7 +340,7 @@ fn align_operator_lines(text: &str, indent: &str, newline: &str, limit: u16) -> 
     let mut result = String::with_capacity(text.len());
     let mut copied = 0;
     for (i, op) in anchors.into_iter().enumerate() {
-        result.push_str(text[copied..op.start].trim_end());
+        result.push_str(text[copied..op.start].trim_ascii_end());
         if i > 0 || hanging {
             result.push_str(newline);
             result.push_str(&continuation);
@@ -349,7 +349,7 @@ fn align_operator_lines(text: &str, indent: &str, newline: &str, limit: u16) -> 
         }
         result.push_str(&text[op.clone()]);
         let rest = &text[op.end..];
-        let rhs = rest.trim_start();
+        let rhs = rest.trim_ascii_start();
         if rhs.is_empty() {
             result.push_str(rest);
             return Some(result);
