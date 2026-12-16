@@ -325,6 +325,43 @@ fn extraction_turns_selected_parts_into_arguments_and_reviews_matching_expressio
 }
 
 #[test]
+fn protected_script_parameters_accept_bare_and_grouped_math_atoms() {
+    let source = document(
+        "",
+        r"$B^s_{p,q}+B^{t+1}_{r,2}+B^\alpha_{p,q}+B^{\frac{1}{2}}_{p,1}$",
+    );
+    let at = source.find("B^s").unwrap();
+    let draft = r"\newcommand{\besov}[3]{B^{#1}_{#2,#3}}";
+    let plan = extract(&source, at..at + "B^s_{p,q}".len(), draft).unwrap();
+    assert_eq!(plan.occurrences(), 4, "{}", plan.preview());
+    assert!(plan.preview().contains(draft));
+    assert!(plan.preview().contains(
+        r"$\besov{s}{p}{q}+\besov{t+1}{r}{2}+\besov{\alpha}{p}{q}+\besov{\frac{1}{2}}{p}{1}$"
+    ));
+    let source = document("", r"$a^s_s + a^{t}_t + a^x_y$");
+    let at = source.find("a^s").unwrap();
+    let plan = extract(&source, at..at + 5, r"\newcommand{\paired}[1]{a^{#1}_{#1}}").unwrap();
+    assert!(
+        plan.preview()
+            .contains(r"$\paired{s} + \paired{t} + a^x_y$")
+    );
+}
+
+#[test]
+fn protected_arguments_do_not_regroup_arbitrary_tex() {
+    for (body, draft) in [
+        (r"B^\frac12", r"\newcommand{\besov}[1]{B^{#1}12}"),
+        ("B^st", r"\newcommand{\besov}[1]{B^{#1}}"),
+        ("Bs", r"\newcommand{\besov}[1]{B{#1}}"),
+        ("B^s", r"\newcommand{\besov}[1]{B^{{#1}}}"),
+    ] {
+        let source = document("", &format!("${body}$"));
+        let at = source.find(body).unwrap();
+        assert!(extract(&source, at..at + body.len(), draft).is_err());
+    }
+}
+
+#[test]
 fn extraction_checks_names_created_by_literal_preamble_declarations() {
     let source = document(r"\newtheorem{result}{Result}\newcounter{attempt}", "$x_i$");
     let at = source.find("x_i").unwrap();

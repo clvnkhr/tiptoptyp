@@ -105,6 +105,25 @@ fn pinned_tex_expansion_metrics_and_pixels_survive_refactoring() {
         after.preview(),
         true,
     );
+    let before = document("", r"$a^{B^s_{p,q}}_i+B^{t+1}_{2q,1}+B^\alpha_{v,2}$");
+    let start = before.find("B^s").unwrap();
+    let after = extract(
+        &before,
+        start..start + "B^s_{p,q}".len(),
+        r"\newcommand{\tttBesov}[3]{B^{#1}_{#2,#3}}",
+    )
+    .unwrap();
+    assert_eq!(after.occurrences(), 3);
+    // Token lists intentionally differ by protective braces. Compare actual output.
+    compare(
+        &engine,
+        &rasterizer,
+        workspace.path(),
+        5,
+        &before,
+        after.preview(),
+        false,
+    );
 }
 
 fn compare(

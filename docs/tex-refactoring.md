@@ -1,14 +1,19 @@
 # TeX command refactoring
 
 Right-click a TeX command and choose **Inline command…** or **Inline all uses in
-this file…**. For extraction, select an expression and choose **Extract selection
-to command…**. Edit the proposed `\newcommand` directly. For example, select
+this file…**. For extraction, select an expression and choose **Define command
+from selection…** in the context menu or TeX Quick Fix. Edit the proposed `\newcommand` directly. For example, select
 `B^s_{p,1}`, give the command a name such as `\besov`, then select `s` or `p` in
 the draft and click **Make argument**. You can also enter a definition such as
-`\newcommand{\besov}[2]{B^#1_{#2,1}}` directly. **Preview** opens a source diff
+`\newcommand{\besov}[2]{B^#1_{#2,1}}` directly. **Preview** or Return opens a source diff
 with the new definition and each matching call in the current file.
 Accept applies the complete proposal as one Undo step. Cancel closes the review.
 The original macro definition remains in place after inlining.
+
+A protected script parameter such as `^{#1}` matches one bare math atom or
+a braced script. For example, `B^s_{p,q}` becomes `\besov{s}{p}{q}` with
+`\newcommand{\besov}[3]{B^{#1}_{#2,#3}}`. Other groups retain their exact
+matching rules.
 
 The review owns the source document, stable tab, revision and exact source
 snapshot. Switching documents or editing the source invalidates that proposal.

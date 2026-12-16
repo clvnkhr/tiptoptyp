@@ -20,6 +20,7 @@ REFACTOR_SOURCE = (
     '$\\term x_i$\n'
     '$a^{x_i+\\alpha}+z$\n'
     '$B^s_{p,1}+B^t_{q,1}$\n'
+    '$B^s_{p,q}$\n'
     '% Protected \\sq{comment}\n'
     '\\verb|\\sq{raw}|\n'
     '\\end{document}\n'
@@ -283,6 +284,43 @@ class TexRefactorJourneys:
                 raise AssertionError('TeX refactoring bypassed disabled autosave')
 
         try:
+            fragment = 'B^s_{p,q}'
+            start = REFACTOR_WORKING.index(fragment)
+            for keyboard in (False, True):
+                self.refactor_cursor(REFACTOR_WORKING, start, start + len(fragment))
+                self.key(47)
+                button = 'tex_quick_fix.tex_refactor.extract'
+                self.wait_target(button)
+                if keyboard:
+                    self.key(20, 'none')  # 3
+                else:
+                    self.click(button)
+                self.wait('Quick Fix keeps the selected expression in an editable definition',
+                          lambda d: current(d) and refactor_draft(d, r'\newcommand{\newmacro}{B^s_{p,q}}'))
+                self.wait_target('tex_refactor.definition', focused=True)
+                self.native('text', r'\besov' if keyboard else 'besov')
+                self.wait('Typing replaces only the suggested command name',
+                          lambda d: refactor_draft(d, r'\newcommand{\besov}{B^s_{p,q}}'))
+                if keyboard:
+                    protected = r'\newcommand{\besov}[3]{B^{#1}_{#2,#3}}'
+                    expected = (REFACTOR_WORKING
+                                .replace('B^s_{p,q}', r'\besov{s}{p}{q}')
+                                .replace('B^s_{p,1}', r'\besov{s}{p}{1}')
+                                .replace('B^t_{q,1}', r'\besov{t}{q}{1}')
+                                .replace(r'\begin{document}', protected + '%\n\\begin{document}', 1))
+                    self.key(0)
+                    self.paste_source(protected, check=lambda: self.wait(
+                        'Protected script and tuple parameters', lambda d: refactor_draft(d, protected)))
+                    self.key(36, 'none')
+                    expect_review(owner, REFACTOR_WORKING, expected, 3)
+                    accept_and_undo(expected, keyboard=True)
+                    continue
+                else:
+                    self.click('tex_refactor.preview')
+                self.wait_refactor_controls(accepted=True)
+                self.key(53, 'none')
+                self.wait('Cancel Quick Fix extraction preserves the source', closed)
+
             caret = REFACTOR_WORKING.index(r'\sq{ab}') + 2
             admitted = review('inline', REFACTOR_INLINE, caret, 1)
             # The sentinel is a real prior edit. Cmd+Z in the review must not

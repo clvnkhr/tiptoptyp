@@ -303,13 +303,16 @@ pub(crate) fn make_argument(text: &str, selection: Range<usize>) -> Result<Strin
 enum Part {
     Literal(Vec<Kind>),
     Capture(usize),
+    ProtectedScript(usize),
 }
 
 fn pattern(declaration: &Declaration) -> Result<Vec<Part>, String> {
     let mut parts = Vec::new();
     let mut literal = Vec::new();
     let mut parameters = [false; 9];
-    let mut body = declaration.analysis.tokens[declaration.definition.body.clone()].iter();
+    let mut body = declaration.analysis.tokens[declaration.definition.body.clone()]
+        .iter()
+        .peekable();
     while let Some(token) = body.next() {
         if token.kind == Kind::Character('#') {
             let slot = match body.next().map(|token| &token.kind) {
@@ -322,10 +325,24 @@ fn pattern(declaration: &Declaration) -> Result<Vec<Part>, String> {
                         .into(),
                 );
             }
+            // Only an entire script parameter has optional outer braces.
+            // In particular, keep both braces around a tuple like _{#2,#3}.
+            let protected = matches!(
+                literal.as_slice(),
+                [.., Kind::Character('^' | '_'), Kind::Open]
+            ) && body.peek().is_some_and(|t| t.kind == Kind::Close);
+            if protected {
+                literal.pop();
+                body.next();
+            }
             if !literal.is_empty() {
                 parts.push(Part::Literal(std::mem::take(&mut literal)));
             }
-            parts.push(Part::Capture(slot));
+            parts.push(if protected {
+                Part::ProtectedScript(slot)
+            } else {
+                Part::Capture(slot)
+            });
             parameters[slot] = true;
         } else {
             literal.push(token.kind.clone());
@@ -346,7 +363,13 @@ fn pattern(declaration: &Declaration) -> Result<Vec<Part>, String> {
     Ok(parts)
 }
 
-type Captures = [Option<Range<usize>>; 9];
+#[derive(Default, Clone)]
+struct Captures {
+    arguments: [Option<Range<usize>>; 9],
+    // Bare atoms whose only permitted expansion change is adding one
+    // pair of script braces, checked in the round trip below.
+    protected: Vec<usize>,
+}
 
 /// Ordered token matching with balanced captures. A following literal bounds
 /// a variable capture, a script takes one token or group, and a trailing
@@ -414,10 +437,42 @@ impl Matcher<'_> {
                     at += tokens.len();
                     continue;
                 }
+                Part::ProtectedScript(slot) => {
+                    let Some(end) = self.atom_end(at, limit)? else {
+                        return Ok(None);
+                    };
+                    let tokens = &self.analysis.tokens;
+                    let argument = match &tokens[at].kind {
+                        Kind::Open if end > at + 2 => at + 1..end - 1,
+                        // Never group just the name of an argument-taking
+                        // command, for example the \frac in ^\frac12.
+                        kind if matches!(kind, Kind::Character(c) if c.is_alphanumeric())
+                            || matches!(kind, Kind::Word(word) if signature(word) == Some((0, false, true))) =>
+                        {
+                            captures.protected.push(at);
+                            at..end
+                        }
+                        _ => return Ok(None),
+                    };
+                    if let Some(previous) = &captures.arguments[*slot] {
+                        self.charge(argument.len())?;
+                        if !tokens[previous.clone()]
+                            .iter()
+                            .map(|t| &t.kind)
+                            .eq(tokens[argument.clone()].iter().map(|t| &t.kind))
+                        {
+                            return Ok(None);
+                        }
+                    } else {
+                        captures.arguments[*slot] = Some(argument);
+                    }
+                    at = end;
+                    continue;
+                }
                 Part::Capture(slot) => *slot,
             };
             let start = at;
-            if let Some(previous) = &captures[slot] {
+            if let Some(previous) = &captures.arguments[slot] {
                 let length = previous.len();
                 if length > limit.saturating_sub(at) {
                     return Ok(None);
@@ -470,7 +525,7 @@ impl Matcher<'_> {
             if start == at {
                 return Ok(None);
             }
-            captures[slot] = Some(start..at);
+            captures.arguments[slot] = Some(start..at);
         }
         Ok(Some((at, captures)))
     }
@@ -530,7 +585,7 @@ pub(crate) fn extract(
         );
         };
     let trailing_atoms = if let Some(Part::Capture(slot)) = pattern.last()
-        && let Some(range) = &sample_arguments[*slot]
+        && let Some(range) = &sample_arguments.arguments[*slot]
     {
         let mut at = range.start;
         let mut count = 0;
@@ -560,6 +615,8 @@ pub(crate) fn extract(
     let mut replacement = String::with_capacity(source.len());
     replacement.push_str(&source[..insertion]);
     replacement.push_str(&declaration);
+    let mut expected = replacement.clone();
+    let mut expected_at = insertion;
     let mut source_at = insertion;
     let mut at = document.start + 1;
     let mut occurrences = 0;
@@ -586,6 +643,7 @@ pub(crate) fn extract(
         let swallows_space =
             parsed.definition.arguments == 0 && next.is_some_and(|token| token.kind == Kind::Space);
         let blocked = before_sample
+            || (!in_math && !arguments.protected.is_empty())
             || !same_mode
             || swallows_space
             || start < source_at
@@ -603,7 +661,15 @@ pub(crate) fn extract(
             continue;
         }
         let mut invocation = format!("\\{name}");
-        for argument in &arguments[..parsed.definition.arguments] {
+        for at in arguments.protected {
+            let bytes = &analysis.tokens[at].bytes;
+            expected.push_str(&source[expected_at..bytes.start]);
+            expected.push('{');
+            expected.push_str(&source[bytes.clone()]);
+            expected.push('}');
+            expected_at = bytes.end;
+        }
+        for argument in &arguments.arguments[..parsed.definition.arguments] {
             let range = argument
                 .as_ref()
                 .expect("validated parameter has a bound capture");
@@ -645,8 +711,7 @@ pub(crate) fn extract(
         selection.start,
         InlineScope::AllOccurrences,
     )?;
-    let mut expected = source.to_owned();
-    expected.insert_str(insertion, &declaration);
+    expected.push_str(&source[expected_at..]);
     if kinds(&lex(expanded.preview())?) != kinds(&lex(&expected)?) {
         return Err("Extraction would change the document's TeX tokens.".into());
     }

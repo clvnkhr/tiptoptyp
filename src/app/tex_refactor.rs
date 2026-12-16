@@ -57,7 +57,7 @@ impl Operation {
         match self {
             Self::Inline => "Inline command…",
             Self::InlineAll => "Inline all uses in this file…",
-            Self::Extract => "Extract selection to command…",
+            Self::Extract => "Define command from selection…",
             Self::ToggleArrow => "Toggle arrow notation…",
             Self::UnusedLabels => "Comment out unused labels…",
             Self::UnnumberUnused => "Unnumber unused equations…",
@@ -72,7 +72,7 @@ impl Operation {
         match self {
             Self::Inline => "Inline command",
             Self::InlineAll => "Inline all uses",
-            Self::Extract => "Extract command",
+            Self::Extract => "Define command",
             Self::ToggleArrow => "Toggle arrow notation",
             Self::UnusedLabels => "Comment out unused labels",
             Self::UnnumberUnused => "Unnumber equations with unused labels",
@@ -880,9 +880,8 @@ impl EditorApp {
                 let mut paste_admitted = false;
                 let mut action = None;
                 handle_window_management_shortcuts(ui.ctx(), ui.ctx().viewport_id(), &shortcuts);
-                let rename_naming =
-                    matches!(&app.tex_refactor, State::Naming(draft) if draft.rename.is_some());
-                let allow_accept = rename_naming
+                let naming = matches!(&app.tex_refactor, State::Naming(_));
+                let allow_accept = naming
                     || (matches!(
                         app.tex_refactor,
                         State::Reviewing(_) | State::ReviewingRename(_)
@@ -909,7 +908,7 @@ impl EditorApp {
                 } else if shortcut == Some(ShortcutAction::AcceptDialog) {
                     action = Some(merge_action(
                         action,
-                        if rename_naming {
+                        if naming {
                             Action::Preview
                         } else {
                             Action::Accept
@@ -1141,6 +1140,20 @@ fn review_ui(
             }
             if definition.changed() {
                 draft.error = None;
+                // The suggested name is selected without its control-word
+                // prefix. Accept a typed or pasted leading slash as well.
+                if draft.declaration.starts_with(r"\newcommand{\\") {
+                    draft.declaration.remove(r"\newcommand{".len());
+                    if let Some(mut range) = output.state.cursor.char_range() {
+                        for cursor in [&mut range.primary, &mut range.secondary] {
+                            if cursor.index.0 > r"\newcommand{".len() {
+                                cursor.index.0 -= 1;
+                            }
+                        }
+                        output.state.cursor.set_char_range(Some(range));
+                        output.state.clone().store(ui.ctx(), definition.id);
+                    }
+                }
             }
             let selection = output
                 .state
@@ -1167,7 +1180,7 @@ fn review_ui(
                             draft.declaration = declaration;
                             draft.error = None;
                             output.state.cursor.set_char_range(None);
-                            output.state.store(ui.ctx(), definition.id);
+                            output.state.clone().store(ui.ctx(), definition.id);
                             definition.request_focus();
                         }
                         Err(error) => draft.error = Some(error),
