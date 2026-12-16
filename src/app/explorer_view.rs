@@ -191,7 +191,7 @@ pub(super) fn show(
     let mut output = Output::default();
     theme::panel_header(ui, "workspace-header", |ui| {
         let response = workspace_header_label(ui, input.label, input.status);
-        let hint = if input.read_only {
+        let hint = if input.status.is_some() {
             "Double-click to open the Overleaf manager"
         } else {
             "Double-click to choose a workspace folder"
@@ -214,7 +214,7 @@ pub(super) fn show(
                 is_file: false,
             });
         }
-        let refresh_label = if input.read_only {
+        let refresh_label = if input.status.is_some() {
             "Refresh Overleaf project"
         } else {
             "Refresh workspace files"

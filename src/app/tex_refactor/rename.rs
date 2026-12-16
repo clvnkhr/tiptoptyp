@@ -190,8 +190,8 @@ impl Input {
                 app.untitled_tab_path(target.tab)
             }
         });
-        if !active.starts_with(&root) || app.is_overleaf_path(&active) {
-            return Err("Open a local copy of the TeX project to rename its references.".into());
+        if !active.starts_with(&root) || !app.working_source_available(&active) {
+            return Err("Open an editable TeX project to rename its references.".into());
         }
         let entry =
             (app.preview_document_kind() == DocumentKind::Tex).then(|| app.preview_document_path());
@@ -470,7 +470,7 @@ impl Proposal {
                             .is_ok_and(|source| fingerprint(source.as_bytes()) == expected)
                 }
             };
-            if !valid || app.is_overleaf_path(&guard.path) {
+            if !valid || !app.working_source_available(&guard.path) {
                 return Err(format!(
                     "{} changed. Reopen the rename action.",
                     guard.path.display()

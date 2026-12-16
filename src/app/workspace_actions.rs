@@ -6,6 +6,10 @@ pub(super) enum FileFollowUp {
     Open(PathBuf),
     Rename(PathBuf),
     RetryCreate(RenameDialog),
+    Overleaf {
+        profile: [u8; 16],
+        documents: Vec<(PathBuf, String)>,
+    },
 }
 
 impl EditorApp {

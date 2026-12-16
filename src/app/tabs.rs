@@ -816,7 +816,7 @@ impl EditorApp {
     /// Apply an already validated project proposal to document sessions. New
     /// sessions start from the reviewed disk version, with an ordinary undo
     /// record and the disk fingerprint used by the next save transaction.
-    pub(super) fn apply_reference_rename(
+    pub(super) fn apply_reviewed_source_changes(
         &mut self,
         changes: Vec<tex_refactor::rename::Change>,
         context: &egui::Context,

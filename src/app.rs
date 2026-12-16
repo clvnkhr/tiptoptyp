@@ -5351,6 +5351,10 @@ impl EditorApp {
                             ));
                         }
                     }
+                    Some(workspace_actions::FileFollowUp::Overleaf { profile, documents }) => {
+                        self.finish_overleaf_import(profile, documents, context);
+                        return;
+                    }
                     Some(workspace_actions::FileFollowUp::RetryCreate(dialog)) => {
                         self.pending_workspace_dialog = Some((workspace.clone(), dialog));
                     }
@@ -5463,7 +5467,7 @@ impl EditorApp {
             }
             FileDropTarget::Folder(directory) => {
                 if self.is_overleaf_path(&directory) {
-                    self.show_file_error("Manage Overleaf files in Overleaf; the working copy cannot import local files.".into());
+                    self.import_overleaf_files(directory, paths, context);
                     return;
                 }
                 let root = self.workspace_root.clone();
@@ -9600,7 +9604,7 @@ impl EditorApp {
             .as_ref()
             .map(|(workspace, ..)| workspace.root().to_owned())
             .unwrap_or_else(|| self.workspace_root.clone());
-        let read_only = remote.is_some();
+        let read_only = remote.is_some() && !self.overleaf_persistent_path(&explorer_root);
         let fallback_label;
         let label = if self.snapshot_scene.is_some() {
             "Theme gallery workspace"
@@ -9672,14 +9676,14 @@ impl EditorApp {
             self.open_history_diff(ui.ctx(), selection);
         }
         if output.change_root {
-            if read_only {
+            if remote.is_some() {
                 self.begin_overleaf(ui.ctx());
             } else {
                 self.open_workspace_chooser();
             }
         }
         if output.refresh {
-            if read_only {
+            if remote.is_some() {
                 self.refresh_overleaf();
             } else {
                 self.refresh_workspace();

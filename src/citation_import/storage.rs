@@ -67,6 +67,57 @@ impl BibliographySnapshot {
         }
     }
 
+    pub(crate) fn original(&self) -> &str {
+        text(&self.bytes).expect("snapshots validate UTF-8")
+    }
+    fn suffix(&self, bibtex: &str) -> Result<String, String> {
+        let suffix = format!(
+            "{}{}\n",
+            if self.bytes.is_empty() || self.bytes.ends_with(b"\n\n") {
+                ""
+            } else if self.bytes.ends_with(b"\n") {
+                "\n"
+            } else {
+                "\n\n"
+            },
+            bibtex
+        );
+        if self.bytes.len() + suffix.len() > MAX_BIB_BYTES {
+            return Err("Import would exceed the 16 MiB bibliography limit.".into());
+        }
+        Ok(suffix)
+    }
+    pub(crate) fn with_entry(&self, bibtex: &str) -> Result<String, String> {
+        Ok(self.original().to_string() + &self.suffix(bibtex)?)
+    }
+    /// Managed files have their own checkpoint writer. Check for stale
+    /// identity and duplicates here, without performing a second disk write.
+    pub(crate) fn plan(&self, reviewed: &str) -> Result<ImportResult, String> {
+        let current = Self::read(&self.path)?;
+        if self.bytes != current.bytes
+            || match (&self.metadata, &current.metadata) {
+                (Some(a), Some(b)) => !same_file(a, b),
+                (None, None) => false,
+                _ => true,
+            }
+        {
+            return Err(changed());
+        }
+        let incoming = bibtex::parse_entry(reviewed)?;
+        if let Some(existing) = duplicate(&bibtex::parse_database(self.original())?, &incoming)? {
+            bibtex::validate_key(&existing.key)?;
+            return Ok(ImportResult {
+                key: existing.key,
+                bibtex: existing.bibtex,
+                added: false,
+            });
+        }
+        Ok(ImportResult {
+            key: incoming.key,
+            bibtex: incoming.bibtex,
+            added: true,
+        })
+    }
     pub(crate) fn import(
         &self,
         reviewed_bibtex: &str,
@@ -79,20 +130,7 @@ impl BibliographySnapshot {
 
     fn import_locked(&self, incoming: Entry, cancel: &AtomicBool) -> Result<ImportResult, String> {
         check_cancel(cancel)?;
-        let suffix = format!(
-            "{}{}\n",
-            if self.bytes.is_empty() || self.bytes.ends_with(b"\n\n") {
-                ""
-            } else if self.bytes.ends_with(b"\n") {
-                "\n"
-            } else {
-                "\n\n"
-            },
-            incoming.bibtex
-        );
-        if self.bytes.len() + suffix.len() > MAX_BIB_BYTES {
-            return Err("Import would exceed the 16 MiB bibliography limit.".into());
-        }
+        let suffix = self.suffix(&incoming.bibtex)?;
         if self.exists {
             let mut file = open_existing(&self.path, true)?;
             lock(&file, cancel)?;

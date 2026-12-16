@@ -42,6 +42,68 @@ enum PickerPurpose {
     CitationFile(Option<PaperResults>),
 }
 
+enum ImportWork {
+    Preparing {
+        task: Task<ImportResult>,
+        working_copy: bool,
+    },
+    Saving {
+        result: ImportResult,
+        expected: String,
+    },
+}
+
+impl ImportWork {
+    fn poll(
+        &mut self,
+        app: &mut EditorApp,
+        snapshot: &BibliographySnapshot,
+        context: &egui::Context,
+    ) -> LatestJobPoll<ImportResult> {
+        match self {
+            Self::Preparing { task, working_copy } => {
+                let outcome = task.job.poll();
+                if !*working_copy {
+                    return outcome;
+                }
+                let LatestJobPoll::Ready(result) = outcome else {
+                    return outcome;
+                };
+                if !result.added {
+                    return LatestJobPoll::Ready(result);
+                }
+                let source = match snapshot.with_entry(&result.bibtex) {
+                    Ok(source) => source,
+                    Err(e) => return LatestJobPoll::Failed(e),
+                };
+                let path = &snapshot.path;
+                let before = snapshot.original();
+                let saved = if snapshot.exists {
+                    app.update_overleaf_source(path, before, &source, context)
+                } else {
+                    app.create_overleaf_local_entry(path, Some(source.clone()), false)
+                };
+                if let Err(error) = saved {
+                    return LatestJobPoll::Failed(error);
+                }
+                *self = Self::Saving {
+                    result,
+                    expected: source,
+                };
+                context.request_repaint();
+                LatestJobPoll::Pending
+            }
+            Self::Saving { result, expected } => {
+                match app.overleaf_source_committed(&snapshot.path, expected) {
+                    Ok(true) => LatestJobPoll::Ready(result.clone()),
+                    Ok(false) => LatestJobPoll::Pending,
+                    Err(error) => LatestJobPoll::Failed(error),
+                }
+            }
+        }
+    }
+}
+
 enum Completion {
     CitationFile(PathBuf),
     Imported(ImportResult),
@@ -121,7 +183,7 @@ enum Phase {
         snapshot: Arc<BibliographySnapshot>,
         provider: &'static str,
         papers: Option<PaperResults>,
-        task: Task<ImportResult>,
+        task: ImportWork,
     },
     Imported {
         snapshot: Arc<BibliographySnapshot>,
@@ -407,7 +469,7 @@ impl Dialog {
         }
     }
 
-    fn import(&mut self, context: &egui::Context, dirty: Vec<PathBuf>) {
+    fn import(&mut self, context: &egui::Context, dirty: Vec<PathBuf>, working_copy: bool) {
         if self.primary_action() != Some(Action::Import) {
             return;
         }
@@ -432,20 +494,27 @@ impl Dialog {
         match job.start_and_repaint("Import citation", context, move || {
             reject_dirty_bibliography(&target.path, &dirty)?;
             let reviewed = citation_import::rekey(&bibtex, &key)?;
-            target.import(&reviewed, &token)
+            if working_copy {
+                target.plan(&reviewed)
+            } else {
+                target.import(&reviewed, &token)
+            }
         }) {
             Ok(()) => {
                 self.phase = Phase::Importing {
                     snapshot,
                     provider,
                     papers,
-                    task: Task { job, cancel },
+                    task: ImportWork::Preparing {
+                        task: Task { job, cancel },
+                        working_copy,
+                    },
                 }
             }
             Err(error) => self.error = Some(error),
         }
     }
-    fn poll(&mut self, context: &egui::Context) -> Option<Completion> {
+    fn poll(&mut self, context: &egui::Context, app: &mut EditorApp) -> Option<Completion> {
         if matches!(self.phase, Phase::Picking { .. }) {
             let Phase::Picking { purpose, picker } = std::mem::take(&mut self.phase) else {
                 unreachable!()
@@ -512,7 +581,7 @@ impl Dialog {
                 }
                 _ => {}
             },
-            Phase::Importing { task, .. } => match task.job.poll() {
+            Phase::Importing { task, snapshot, .. } => match task.poll(app, snapshot, context) {
                 LatestJobPoll::Ready(result) => {
                     let Phase::Importing {
                         snapshot, provider, ..
@@ -880,9 +949,11 @@ impl EditorApp {
             };
             self.pick_citation_file(context, frame, child, purpose);
         }
-        let dialog = self.citation.as_mut().unwrap();
+        let mut dialog = self.citation.take().unwrap();
         let was_searching = matches!(dialog.phase, Phase::Searching(_));
-        let completion = dialog.poll(context);
+        let completion = dialog.poll(context, self);
+        self.citation = Some(dialog);
+        let dialog = self.citation.as_mut().unwrap();
         if let Some(Completion::Imported(result)) = completion {
             let insert = dialog.insert.then(|| dialog.target.clone()).flatten();
             let added = result.added;
@@ -1056,11 +1127,17 @@ impl EditorApp {
                 }
             }
             Action::Import => {
-                let destination = PathBuf::from(self.citation.as_ref().unwrap().destination.trim());
-                if self.is_overleaf_path(&canonical_or_absolute(&destination)) {
-                    self.citation.as_mut().unwrap().error = Some(
-                        "Import citations into the bibliography on Overleaf; local working copies follow the server.".into(),
-                    );
+                let Some(snapshot) = self.citation.as_ref().and_then(|d| d.snapshot()) else {
+                    return;
+                };
+                let destination = canonical_or_absolute(&snapshot.path);
+                let working_copy = self.is_overleaf_path(&destination);
+                if working_copy
+                    && (!self.overleaf_persistent_path(&destination)
+                        || destination != snapshot.path)
+                {
+                    self.citation.as_mut().unwrap().error =
+                        Some("Choose a bibliography in the current saved workspace.".into());
                     return;
                 }
                 if self.overleaf_source_locked() {
@@ -1070,7 +1147,10 @@ impl EditorApp {
                     return;
                 }
                 let dirty = self.dirty_bibliographies();
-                self.citation.as_mut().unwrap().import(context, dirty);
+                self.citation
+                    .as_mut()
+                    .unwrap()
+                    .import(context, dirty, working_copy);
             }
             Action::Copy => {
                 let dialog = self.citation.as_mut().unwrap();
@@ -1784,7 +1864,9 @@ mod tests {
             purpose: PickerPurpose::CitationFile(Some(papers.clone())),
             picker: PendingDialog::new((), std::future::ready(None)),
         };
-        assert!(dialog.poll(&egui::Context::default()).is_none());
+        let context = egui::Context::default();
+        let mut app = EditorApp::dormant_for_tests(&context, PathBuf::from("/tmp"));
+        assert!(dialog.poll(&context, &mut app).is_none());
         assert!(matches!(&dialog.phase, Phase::Results(found) if Arc::ptr_eq(found, &papers)));
         assert_eq!(dialog.destination, destination);
         harness.run();

@@ -2148,6 +2148,52 @@ fn create_folder_and_file_offline_survives_relaunch_and_rebinds_to_verified_remo
 }
 
 #[test]
+fn reviewed_bibliography_uses_the_offline_journal_and_keeps_the_authoring_tab() {
+    use crate::citation_import::BibliographySnapshot;
+    let mut f = persistent_fixture();
+    go_offline(&mut f);
+    let active = f.app.tabs.active_id();
+    let path = f.lease.root().join("refs.bib");
+    let first = "@article{first, title={First}}\n";
+    let addition = "@article{second, title={Second}}";
+    f.app
+        .create_overleaf_local_entry(&path, Some(first.into()), false)
+        .unwrap();
+    settle(&mut f.app, &f.context);
+    assert_eq!(f.app.tabs.active_id(), active);
+    assert!(f.app.overleaf_source_committed(&path, first).unwrap());
+    let snapshot = BibliographySnapshot::read(&path).unwrap();
+    assert!(!snapshot.plan(first).unwrap().added);
+    let result = snapshot.plan(addition).unwrap();
+    assert!(result.added);
+    let after = snapshot.with_entry(&result.bibtex).unwrap();
+    f.app
+        .update_overleaf_source(&path, snapshot.original(), &after, &f.context)
+        .unwrap();
+    settle(&mut f.app, &f.context);
+    assert!(f.app.overleaf_source_committed(&path, &after).unwrap());
+    assert_eq!(f.app.tabs.active_id(), active);
+    assert_eq!(fs::read_to_string(&path).unwrap(), after);
+    assert!(snapshot.plan(addition).is_err());
+    assert!(
+        f.app
+            .update_overleaf_source(&path, first, "stale", &f.context)
+            .is_err()
+    );
+    let restored = reopen(&f);
+    let entry = restored.overleaf_entry(&path).unwrap();
+    let doc = restored
+        .overleaf
+        .connection
+        .as_ref()
+        .unwrap()
+        .model
+        .document(&entry.id)
+        .unwrap();
+    assert_eq!(doc.source(), after);
+    assert!(doc.offline_save_queued());
+}
+#[test]
 fn offline_delete_keeps_files_and_cannot_inherit_authority_from_session_json() {
     let mut f = persistent_fixture();
     go_offline(&mut f);

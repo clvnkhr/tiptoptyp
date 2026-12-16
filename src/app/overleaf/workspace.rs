@@ -308,6 +308,30 @@ impl EditorApp {
                 .active_id()
                 .is_some_and(|tab| self.overleaf_tab_source_locked(tab))
     }
+    pub(in crate::app) fn working_source_available(&self, path: &Path) -> bool {
+        if !self.is_overleaf_path(path) {
+            return true;
+        }
+        self.overleaf_persistent_path(path)
+            && self
+                .overleaf_entry(path)
+                .is_some_and(|entry| self.committed_source_available(entry))
+            && self
+                .source_tab_for_path(path)
+                .is_none_or(|tab| !self.overleaf_tab_source_locked(tab))
+    }
+    fn committed_source_available(&self, entry: &Entry) -> bool {
+        entry.kind == EntryKind::Doc
+            && self
+                .overleaf
+                .connection
+                .as_ref()
+                .and_then(|c| c.model.document(&entry.id))
+                .is_some_and(|d| d.checkpoint.is_some() && d.conflict().is_none())
+            && !self.overleaf.blocked.contains(&entry.id)
+            && !self.overleaf.offline.disk_untrusted.contains(&entry.id)
+            && !self.overleaf.rebases.contains_key(&entry.id)
+    }
     pub(in crate::app) fn overleaf_tab_source_locked(&self, tab: u64) -> bool {
         if self.overleaf_reopen_locked() {
             return true;
@@ -325,16 +349,9 @@ impl EditorApp {
                 // Other files and network state cannot invalidate a committed
                 // file. A stale, replaced or conflicted entity still has no
                 // authority to write over an unrelated local file.
-                return self.overleaf_entry_for_tab(tab).is_none_or(|entry| {
-                    entry.kind != EntryKind::Doc
-                        || connection
-                            .model
-                            .document(&entry.id)
-                            .is_none_or(|d| d.checkpoint.is_none() || d.conflict().is_some())
-                        || self.overleaf.blocked.contains(&entry.id)
-                        || self.overleaf.offline.disk_untrusted.contains(&entry.id)
-                        || self.overleaf.rebases.contains_key(&entry.id)
-                });
+                return self
+                    .overleaf_entry_for_tab(tab)
+                    .is_none_or(|entry| !self.committed_source_available(entry));
             }
             return self.overleaf.authentication.required()
                 || !connection.online()

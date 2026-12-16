@@ -1405,9 +1405,23 @@ impl EditorApp {
     pub(super) fn submit_overleaf_save(
         &mut self,
         tab: u64,
-        _path: &Path,
+        path: &Path,
         context: &egui::Context,
     ) -> bool {
+        if self.document_for_tab(tab).and_then(|d| d.path().as_deref()) != Some(path) {
+            let source = self
+                .document_for_tab(tab)
+                .and_then(|d| d.canonical_snapshot().ok())
+                .map(|s| s.source().to_owned());
+            if let Some(source) = source {
+                match self.create_overleaf_local_entry(path, Some(source), true) {
+                    Ok(()) => return true,
+                    Err(error) => self.show_file_error(error),
+                }
+            }
+            self.document_workflow.cancel_continuation();
+            return false;
+        }
         if self.overleaf.offline.active()
             || self
                 .overleaf

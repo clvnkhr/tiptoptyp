@@ -841,7 +841,7 @@ impl EditorApp {
         }
         let count = review.proposal.changes.len();
         let new_key = review.proposal.new_key;
-        self.apply_reference_rename(review.proposal.changes, context);
+        self.apply_reviewed_source_changes(review.proposal.changes, context);
         let files = count_label(count, "file", "files");
         self.report_action(
             NoticeKind::Success,

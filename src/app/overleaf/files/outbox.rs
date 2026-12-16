@@ -54,6 +54,90 @@ impl State {
 }
 
 impl EditorApp {
+    /// Apply a reviewed edit through the same document, undo and checkpoint
+    /// path as a typed edit. The current editor keeps focus and selection.
+    pub(in crate::app) fn update_overleaf_source(
+        &mut self,
+        path: &Path,
+        before: &str,
+        after: &str,
+        context: &egui::Context,
+    ) -> Result<(), String> {
+        if after.len() > crate::overleaf::MAX_SOURCE_BYTES {
+            return Err("The document is too large for Overleaf.".into());
+        }
+        let tab = self.source_tab_for_path(path);
+        if !self.overleaf_persistent_path(path)
+            || !self.working_source_available(path)
+            || self
+                .overleaf_entry(path)
+                .and_then(|entry| self.overleaf.connection.as_ref()?.model.document(&entry.id))
+                .is_none_or(|d| d.source() != before)
+            || tab.is_some_and(|id| {
+                self.document_for_tab(id)
+                    .is_none_or(|doc| doc.is_dirty() || doc.source() != before)
+            })
+        {
+            return Err(
+                "The working copy changed. Reopen the bibliography and review the entry again."
+                    .into(),
+            );
+        }
+        if self.document_workflow.save_in_flight() || self.overleaf.save.operation().is_some() {
+            return Err("A save is in progress. Try importing again when it finishes.".into());
+        }
+        self.apply_reviewed_source_changes(
+            vec![tex_refactor::rename::Change {
+                path: path.to_owned(),
+                before: before.into(),
+                after: after.into(),
+                count: 1,
+                new_key_bytes: before.len()..before.len(),
+                tab,
+            }],
+            context,
+        );
+        let id = self
+            .source_tab_for_path(path)
+            .ok_or("The bibliography tab was closed.")?;
+        if !self.submit_overleaf_save(id, path, context) {
+            return Err("The bibliography edit is open in ttt. Save that tab to finish.".into());
+        }
+        Ok(())
+    }
+
+    pub(in crate::app) fn overleaf_source_committed(
+        &self,
+        path: &Path,
+        expected: &str,
+    ) -> Result<bool, String> {
+        let error =
+            "The local bibliography save did not complete. Check the working copy before retrying.";
+        let entry = self.overleaf_entry(path).ok_or(error)?;
+        let state = &self.overleaf;
+        if state.offline.checkpoint_failed.contains(&entry.id)
+            || state.blocked.contains(&entry.id)
+            || state.offline.disk_untrusted.contains(&entry.id)
+        {
+            return Err(error.into());
+        }
+        if state
+            .offline
+            .recovery_sources
+            .get(&entry.id)
+            .is_some_and(|s| s == expected)
+        {
+            return Ok(true);
+        }
+        if state.io.is_running()
+            || state.queued.iter().any(|work| work.entry.id == entry.id)
+            || state.offline.checkpoint_waiting.contains(&entry.id)
+        {
+            return Ok(false);
+        }
+        Err(error.into())
+    }
+
     pub(super) fn create_in_working_copy(&mut self, dialog: &Dialog) -> Result<(), String> {
         let connection = self.overleaf.connection.as_mut().unwrap();
         let path = if dialog.parent.is_empty() {
@@ -61,12 +145,6 @@ impl EditorApp {
         } else {
             format!("{}/{}", dialog.parent, dialog.name)
         };
-        let target = connection.root.join(crate::overleaf::validate_path(&path)?);
-        if target.symlink_metadata().is_ok() {
-            return Err(format!(
-                "{path} already exists on disk. Choose a different name."
-            ));
-        }
         let source = match dialog.action {
             FileAction::CreateFolder => None,
             FileAction::CreateFile => Some(String::new()),
@@ -81,6 +159,47 @@ impl EditorApp {
             }
             _ => return Err("This operation requires a confirmed Overleaf entry.".into()),
         };
+        let target = connection.root.join(crate::overleaf::validate_path(&path)?);
+        self.create_overleaf_local_entry(&target, source, true)?;
+        self.overleaf.files.operation = Operation::Idle;
+        Ok(())
+    }
+
+    pub(in crate::app) fn create_overleaf_local_entry(
+        &mut self,
+        target: &Path,
+        source: Option<String>,
+        open: bool,
+    ) -> Result<(), String> {
+        let connection = self
+            .overleaf
+            .connection
+            .as_mut()
+            .filter(|c| c.persistent() && self.workspace_root == c.root)
+            .ok_or("Open the saved Overleaf workspace to create a file here.")?;
+        let path = target
+            .strip_prefix(&connection.root)
+            .ok()
+            .and_then(Path::to_str)
+            .ok_or("Choose a folder inside this project.")?
+            .to_owned();
+        crate::overleaf::validate_path(&path)?;
+        let (parent, name) = path.rsplit_once('/').unwrap_or(("", &path));
+        validate_name(name)?;
+        let tree = connection.model.tree().ok_or("Open the project first.")?;
+        if !parent.is_empty()
+            && tree
+                .id_for_path(parent)
+                .and_then(|id| tree.entry(id))
+                .is_none_or(|e| e.kind != EntryKind::Folder)
+        {
+            return Err("Choose an existing project folder.".into());
+        }
+        if !matches!(target.symlink_metadata(),Err(e) if e.kind()==std::io::ErrorKind::NotFound) {
+            return Err(format!(
+                "{path} already exists or is inaccessible. Choose a different name."
+            ));
+        }
         let entry = connection.model.create_locally(path, source.clone())?;
         let tree = connection.model.tree().unwrap().clone();
         let snapshot = Arc::new(remote_snapshot(&connection.root, &tree));
@@ -90,8 +209,9 @@ impl EditorApp {
             self.overleaf.workspace = Some(WorkspaceTree::from_shared(snapshot));
         }
         self.overleaf.tree_pending = Some(tree);
-        self.overleaf.files.operation = Operation::Idle;
-        self.explorer.select_path(target);
+        if open {
+            self.explorer.select_path(target.to_owned());
+        }
         if let Some(source) = source {
             if !source.is_empty() {
                 self.overleaf
@@ -99,8 +219,10 @@ impl EditorApp {
                     .saved_sources
                     .insert(entry.id.clone(), source.clone());
             }
-            self.arm_overleaf_navigation();
-            self.overleaf.open_after = Some(entry.id.clone());
+            if open {
+                self.arm_overleaf_navigation();
+                self.overleaf.open_after = Some(entry.id.clone());
+            }
             self.overleaf.queue(MirrorWork {
                 checkpoint: true,
                 entry,
@@ -110,7 +232,10 @@ impl EditorApp {
         }
         self.report_action(
             NoticeKind::Info,
-            format!("Creating {} locally", dialog.name),
+            format!(
+                "Creating {} locally",
+                target.file_name().unwrap().to_string_lossy()
+            ),
         );
         if let Some(context) = &self.overleaf.context {
             context.request_repaint();

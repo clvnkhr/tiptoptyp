@@ -139,7 +139,9 @@ impl EditorApp {
         }
         let path = crate::workflow::source_save_path(path, DocumentKind::Typst);
         if self.is_overleaf_path(&path) {
-            self.show_file_error("Choose a local folder outside the Overleaf working copy.".into());
+            if let Err(error) = self.create_overleaf_local_entry(&path, Some(SOURCE.into()), true) {
+                self.show_file_error(error);
+            }
             return;
         }
         let mut job = crate::worker::ExclusiveJob::default();
