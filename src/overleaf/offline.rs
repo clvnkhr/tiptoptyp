@@ -364,6 +364,18 @@ impl Mirror {
                 {
                     continue;
                 }
+                if entry.awaiting_creation()
+                    && entry.kind == EntryKind::Doc
+                    && tree
+                        .id_for_path(&entry.path)
+                        .and_then(|id| tree.entry(id))
+                        .is_some_and(|next| next.kind == entry.kind && !next.awaiting_creation())
+                {
+                    // The same working file has just acquired a server ID.
+                    // Never retire its bytes as a deletion. Its next checkpoint
+                    // compares them to the adopted source before writing.
+                    continue;
+                }
                 let local = read_optional_budget(
                     &self.directory,
                     &entry.relative_path()?,

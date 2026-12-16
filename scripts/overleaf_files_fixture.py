@@ -25,6 +25,8 @@ class FileProject:
             ASSET: dict(id=ASSET, parent=ROOT, name='fixture.bin', kind='file'),
         }
         if preview_source is not None:
+            self._entries["e" * 24] = dict(id="e" * 24, parent=ROOT, name="refs.bib",
+                                            kind="doc", source="@article{example, title={Example}}\n")
             self._entries[PREVIEW_DOCUMENT] = dict(id=PREVIEW_DOCUMENT, parent=ROOT, name='preview.typ',
                                                  kind='doc', source=preview_source)
         self._next_id, self._generation = 1, 0

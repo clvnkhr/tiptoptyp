@@ -1,5 +1,5 @@
-//! Explorer mutations are authenticated server operations. Mirror files are
-//! never edited directly, and an unknown outcome is never automatically retried.
+//! Local creation is durable. Server mutations require current permission and a verified target.
+mod outbox;
 use super::*;
 use crate::overleaf::FileAction;
 
@@ -9,6 +9,7 @@ const UNCONFIRMED_FILE_ACTION: &str =
 #[derive(Default)]
 pub(super) struct State {
     access: FileAccess,
+    delivery: outbox::Delivery,
     next_request: u64,
     operation: Operation,
 }
@@ -96,6 +97,9 @@ impl State {
         };
         // Only a fresh authenticated capability can release an uncertain form.
         if writable {
+            if matches!(self.delivery, outbox::Delivery::Reconcile { .. }) {
+                self.delivery = outbox::Delivery::Ready;
+            }
             self.operation = match std::mem::take(&mut self.operation) {
                 Operation::Uncertain { dialog, request } if epoch >= request.epoch => {
                     Operation::Editing(dialog)
@@ -243,12 +247,12 @@ impl EditorApp {
         self.overleaf.files.pending().is_some()
     }
     pub(in crate::app) fn overleaf_files_writable(&self) -> bool {
-        matches!(self.overleaf.files.access, FileAccess::Writable { epoch } if epoch == self.overleaf.epoch)
-            && self
-                .overleaf
-                .connection
-                .as_ref()
-                .is_some_and(|connection| connection.online() && connection.model.tree().is_some())
+        self.overleaf.connection.as_ref().is_some_and(|connection| {
+            connection.model.tree().is_some()
+                && (connection.persistent()
+                    || (self.overleaf.files.remote_writable(self.overleaf.epoch)
+                        && connection.online()))
+        })
     }
     pub(in crate::app) fn show_overleaf_file_menu(
         &self,
@@ -371,7 +375,7 @@ impl EditorApp {
             edit_events: Vec::new(),
         });
     }
-    fn submit_overleaf_file_action(&mut self) {
+    pub(super) fn submit_overleaf_file_action(&mut self) {
         let Some(dialog) = self.overleaf.files.dialog().cloned() else {
             return;
         };
@@ -393,6 +397,20 @@ impl EditorApp {
                 .tree()
                 .unwrap();
             validate_dialog(&dialog, tree)?;
+            let connection = self.overleaf.connection.as_ref().unwrap();
+            if connection.persistent()
+                && matches!(
+                    dialog.action,
+                    FileAction::CreateFile | FileAction::CreateFolder | FileAction::Duplicate
+                )
+            {
+                return self.create_in_working_copy(&dialog);
+            }
+            if !connection.online() || !self.overleaf.files.remote_writable(dialog.epoch) {
+                return Err(
+                    "Overleaf must confirm this file change before it can be applied.".to_string(),
+                );
+            }
             self.overleaf.files.next_request = self
                 .overleaf
                 .files
@@ -454,6 +472,21 @@ impl EditorApp {
                         .is_some_and(|path| crate::overleaf::validate_path(path).is_err())
                 {
                     return Err("Overleaf returned an invalid file-operation receipt.".into());
+                }
+                if let Some(outcome) = self.overleaf.files.delivery_result(
+                    *epoch,
+                    *request,
+                    path.as_deref(),
+                    error.as_deref(),
+                ) {
+                    if let Err(message) = outcome {
+                        self.overleaf.error = Some(message.clone());
+                        self.report_action(NoticeKind::Error, message);
+                    } else {
+                        self.report_action(NoticeKind::Success, "Created in Overleaf");
+                    }
+                    context.request_repaint();
+                    return Ok(true);
                 }
                 if self
                     .overleaf

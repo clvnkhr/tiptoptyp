@@ -9,7 +9,7 @@ from desktop_ui_overleaf_journeys import (
 )
 from desktop_ui_workspace_switch_journeys import workspace_root_is, workspace_tab_ids
 
-OVERLEAF_SESSION_JOURNEYS = ('overleaf_session',)
+OVERLEAF_SESSION_JOURNEYS = ('overleaf_session', 'overleaf_local_files')
 SESSION_SEED = 'Opening baseline.\nMiddle baseline.\nClosing baseline.\n'
 
 
@@ -163,9 +163,24 @@ class OverleafSessionJourneys:
             first_profile = overleaf_session_state(first)['profile_fingerprint']
             if first_root != first_base:
                 raise AssertionError('Created workspace was not retained as the selected storage base')
+            if not fixture.connection_requested.wait(2):
+                raise AssertionError('The fixture never started its connection watch')
+            fixture.lose_connection()
+            self.wait('Transport loss leaves the native source editable', lambda d:
+                      overleaf_session_state(d)['offline_mode'] and not overleaf_state(d)['source_locked'])
+            dropped = SESSION_SEED.replace('Opening baseline.', 'Saved during a drop.')
+            self.overleaf_replace_source(dropped)
+            writes = fixture.save_count
+            self.key(1)
+            self.wait('Save reaches disk while the server is unavailable', lambda d:
+                      overleaf_offline_saved(d, root=first_root, source=dropped, profile=first_profile)
+                      and (first_root / 'main.txt').read_text(encoding='utf-8') == dropped)
+            self.wait('Reconnect and publication need no manual click', lambda d:
+                      overleaf_state(d)['sync_ready'] and overleaf_session_state(d)['session_saved']
+                      and fixture.source == dropped and fixture.save_count == writes + 1, timeout=35)
             local = SESSION_SEED.replace('Opening baseline.', 'Opening local edit.')
             self.overleaf_session_offline_save(fixture, first_root, local, first_profile)
-            remote = SESSION_SEED.replace('Closing baseline.', 'Closing remote edit.')
+            remote = dropped.replace('Closing baseline.', 'Closing remote edit.')
             merged = local.replace('Closing baseline.', 'Closing remote edit.')
             fixture.replace_remote(remote)
             writes = fixture.save_count

@@ -84,7 +84,7 @@ impl Hydration {
             } => tree
                 .entries()
                 .iter()
-                .filter(|entry| entry.kind != EntryKind::Folder)
+                .filter(|entry| entry.kind != EntryKind::Folder && !entry.awaiting_creation())
                 .all(|entry| files.get(&entry.id) == Some(entry)),
             _ => false,
         }

@@ -1,6 +1,7 @@
 use super::*;
 
 use crate::text_merge as merge;
+mod local;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -501,6 +502,9 @@ impl Model {
     pub(crate) fn has_unsynced(&self) -> bool {
         self.publication.current().is_some()
             || self
+                .tree()
+                .is_some_and(|tree| tree.entries().iter().any(Entry::awaiting_creation))
+            || self
                 .documents
                 .values()
                 .any(|doc| doc.is_dirty() || doc.conflict().is_some())
@@ -699,7 +703,7 @@ impl Model {
                 {
                     return Err("Invalid Overleaf project ID.".into());
                 }
-                let tree = Tree::new(name, root_doc, entries)?;
+                let tree = self.overlay_creations(Tree::new(name, root_doc, entries)?)?;
                 for (id, document) in &mut self.documents {
                     if tree.entry(id).is_none()
                         && (document.is_dirty()

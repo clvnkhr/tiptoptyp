@@ -1703,7 +1703,45 @@ impl EditorApp {
                 }),
             _ => None,
         };
+        let local_entries: Vec<_> = if matches!(event, BrowserEvent::Project { .. }) {
+            connection
+                .model
+                .tree()
+                .into_iter()
+                .flat_map(Tree::entries)
+                .filter(|e| e.awaiting_creation())
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        };
         let change = connection.model.apply(event)?;
+        if let Some(tree) = connection.model.tree() {
+            for entry in local_entries {
+                let Some(id) = tree.id_for_path(&entry.path).filter(|id| *id != entry.id) else {
+                    continue;
+                };
+                for bound in self
+                    .overleaf
+                    .tab_entities
+                    .values_mut()
+                    .chain(self.overleaf.open_after.iter_mut())
+                {
+                    if *bound == entry.id {
+                        *bound = id.to_owned();
+                    }
+                }
+                for sources in [
+                    &mut self.overleaf.offline.saved_sources,
+                    &mut self.overleaf.offline.recovery_sources,
+                ] {
+                    if let Some(value) = sources.remove(&entry.id) {
+                        sources.insert(id.to_owned(), value);
+                    }
+                }
+                self.overleaf.offline.publish_queue.remove(&entry.id);
+            }
+        }
         if let Some((id, saved)) = saved_rebase {
             if connection
                 .model
@@ -2118,6 +2156,7 @@ impl EditorApp {
         self.finish_overleaf_hydration(context);
         self.poll_overleaf_session(context);
         self.retry_overleaf_connection(context);
+        self.deliver_local_creations(context);
         self.forward_overleaf_offline_save(context);
         if self.overleaf.io.is_running() {
             return;
@@ -2445,15 +2484,13 @@ impl EditorApp {
                     if save.wire == 0
                         && document.offline_save_queued()
                         && let Some(connection) = self.overleaf.connection.as_mut()
+                        && connection.model.record_offline_save(&work.entry.id, saved)
+                        && connection.online()
                     {
-                        if connection.model.record_offline_save(&work.entry.id, saved)
-                            && connection.online()
-                        {
-                            self.overleaf
-                                .offline
-                                .publish_queue
-                                .insert(work.entry.id.clone());
-                        }
+                        self.overleaf
+                            .offline
+                            .publish_queue
+                            .insert(work.entry.id.clone());
                     }
                 } else {
                     self.overleaf.offline.saved_sources.remove(&work.entry.id);

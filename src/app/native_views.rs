@@ -838,7 +838,10 @@ impl EditorApp {
                     self.settings
                         .existing_recent_workspaces()
                         .into_iter()
-                        .filter(|root| !self.is_overleaf_path(root))
+                        .filter(|root| {
+                            !overleaf::is_mirror_path(root)
+                                && overleaf::reopen::temporary_root(root).is_none()
+                        })
                         .collect()
                 };
                 let projects = if self.snapshot_scene.is_some() {

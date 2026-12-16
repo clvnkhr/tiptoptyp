@@ -92,7 +92,10 @@ class OverleafFileJourneys:
                   not overleaf_files_state(d)['dialog'] and not overleaf_files_state(d)['pending']
                   and overleaf_state(d)['sync_ready'] and overleaf_state(d)['error'] is None, timeout=25)
 
-    def overleaf_files(self):
+    def overleaf_local_files(self):
+        self.overleaf_files(keep=True)
+
+    def overleaf_files(self, *, keep=False):
         from overleaf_storage_fixture import SOURCE, StorageFixture
         from desktop_ui_journeys import PREVIEW_SOURCE
         from desktop_ui_workspace_switch_journeys import workspace_root_is, workspace_tab_ids
@@ -116,7 +119,7 @@ class OverleafFileJourneys:
             self.native('text', fixture.url)
             self.wait('Project URL is entered', lambda d:
                       overleaf_state(d)['query_fingerprint'] == fingerprint(fixture.url))
-            if overleaf_state(self.snapshot()['document'])['storage_keep_local_copy']:
+            if overleaf_state(self.snapshot()['document'])['storage_keep_local_copy'] != keep:
                 self.click('overleaf.keep_local_copy')
             self.click('overleaf.connect')
             loaded = self.wait('Authoritative Explorer files are editable after hydration', lambda d:
@@ -131,6 +134,13 @@ class OverleafFileJourneys:
             self.record('overleaf.explorer_workspace_handoff', local_offset=local_offset,
                         remote_files_visible=True, native_scroll_after_connection=False)
             project_preview = self.overleaf_pin_workspace_preview(root)
+            self.wait_target('explorer.file.refs.bib')
+            self.double_click('explorer.file.refs.bib')
+            self.wait('Double-click opens the cached bibliography inside ttt', lambda d:
+                      d['path'] == str(root / 'refs.bib')
+                      and d['source_fingerprint'] == fingerprint(fixture.files.entry('refs.bib')['source'])
+                      and d['preview_tab_id'] == project_preview['preview_tab_id']
+                      and not overleaf_state(d)['source_locked'])
             self.overleaf_file_menu('main.txt', 'new_folder')
             self.overleaf_file_name('notes')
             self.overleaf_file_submit()
@@ -144,6 +154,8 @@ class OverleafFileJourneys:
             self.wait('A new TeX document opens from the server tree', lambda d:
                       d['path'] == str(root / 'notes/draft.tex') and d['document_kind'] == 'Tex'
                       and d['source_bytes'] == 0, timeout=20)
+            self.wait('Overleaf assigns the local file an identity', lambda d:
+                      fixture.files.entry('notes/draft.tex') is not None and not overleaf_state(d)['source_locked'])
             created = fixture.files.entry('notes/draft.tex')
             if created is None or created['source'] != '':
                 raise AssertionError('New TeX document did not come from an empty server document')
@@ -155,6 +167,9 @@ class OverleafFileJourneys:
             self.overleaf_file_menu('notes/draft.tex', 'duplicate')
             self.overleaf_file_name('copy.tex')
             self.overleaf_file_submit()
+            self.wait('A confirmed copy contains the saved original', lambda d:
+                      (fixture.files.entry('notes/copy.tex') or {}).get('source') == TEX
+                      and overleaf_state(d)['sync_ready'] and not overleaf_state(d)['source_locked'])
             copied = fixture.files.entry('notes/copy.tex')
             if copied is None or copied['id'] == created['id'] or copied['source'] != TEX:
                 raise AssertionError('Duplicate did not create an independent server-confirmed document')

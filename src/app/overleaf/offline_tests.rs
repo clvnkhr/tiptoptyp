@@ -2055,3 +2055,93 @@ fn an_unexpected_link_drop_keeps_editing_git_and_durable_saves_available() {
         matches!(restored.overleaf.connection.as_mut().unwrap().model.publish("a"),Some(BrowserCommand::Edit { source,.. }) if source=="last local save\n")
     );
 }
+
+#[test]
+fn create_folder_and_file_offline_survives_relaunch_and_rebinds_to_verified_remote_ids() {
+    let mut f = persistent_fixture();
+    f.app.overleaf.context = Some(f.context.clone());
+    go_offline(&mut f);
+    let root = f.lease.root().to_owned();
+    assert!(f.app.overleaf_files_writable());
+    f.app
+        .begin_overleaf_file_action(files::Action::NewFolder(root.clone()));
+    f.app.submit_overleaf_file_action();
+    settle(&mut f.app, &f.context);
+    let folder = root.join("New folder");
+    assert!(folder.is_dir(), "{:?}", f.app.overleaf.error);
+    f.app
+        .begin_overleaf_file_action(files::Action::NewFile(folder.clone()));
+    f.app.submit_overleaf_file_action();
+    settle(&mut f.app, &f.context);
+    let path = folder.join("untitled.tex");
+    assert_eq!(f.app.document().path().as_deref(), Some(path.as_path()));
+    let id = f.app.overleaf_entry(&path).unwrap().id.clone();
+    assert!(f.app.overleaf_entry(&path).unwrap().awaiting_creation());
+    assert!(!f.app.overleaf_source_locked());
+    let source = "Offline text\n";
+    f.app
+        .document_mut()
+        .edit(CCursorRange::default(), |text| *text = source.into());
+    assert!(
+        f.app
+            .submit_overleaf_save(f.app.tabs.active_id().unwrap(), &path, &f.context)
+    );
+    settle(&mut f.app, &f.context);
+    assert_eq!(fs::read_to_string(&path).unwrap(), source);
+    let mut restored = reopen(&f);
+    assert_eq!(restored.overleaf_entry(&path).unwrap().id, id);
+    let epoch = restored.overleaf.epoch;
+    let mut entries = vec![
+        tests::entry("a", "main.tex", EntryKind::Doc),
+        tests::entry("b", "chapter.tex", EntryKind::Doc),
+    ];
+    for next in [
+        None,
+        Some(tests::entry("d", "New folder", EntryKind::Folder)),
+        Some(tests::entry("e", "New folder/untitled.tex", EntryKind::Doc)),
+    ] {
+        entries.extend(next);
+        restored
+            .update_overleaf_event(
+                BrowserEvent::Project {
+                    epoch,
+                    project_id: PROJECT.into(),
+                    name: "Paper".into(),
+                    root_doc: Some("a".into()),
+                    entries: entries.clone(),
+                },
+                &f.context,
+            )
+            .unwrap();
+        settle(&mut restored, &f.context);
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
+    }
+    assert_eq!(
+        restored.overleaf_entity_for_tab(restored.tabs.active_id().unwrap()),
+        Some("e")
+    );
+    restored
+        .update_overleaf_event(
+            BrowserEvent::Document {
+                epoch,
+                id: "e".into(),
+                path: "New folder/untitled.tex".into(),
+                source: String::new(),
+            },
+            &f.context,
+        )
+        .unwrap();
+    settle(&mut restored, &f.context);
+    assert!(restored.overleaf.offline.publish_queue.contains("e"));
+    assert_eq!(restored.document().source(), source);
+    assert_eq!(fs::read_to_string(&path).unwrap(), source);
+    let mut saved = OfflineStore::load(
+        &root,
+        &restored.overleaf.connection.as_ref().unwrap().project,
+        epoch + 1,
+    )
+    .unwrap()
+    .unwrap();
+    assert!(saved.document("e").unwrap().offline_save_queued());
+    assert!(saved.publish("e").is_none());
+}

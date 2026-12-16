@@ -1301,7 +1301,7 @@ def main():
                 fixture.write_text("Window one, selected notes.\n")
                 (directory / "restore-preview.typ").write_text("= First window preview\n")
             else:
-                fixture = directory / ("journey.tex" if args.journey == "tex" or args.journey in (*TEX_JOURNEYS, *AUTOFIX_JOURNEYS, *TEX_REFACTOR_JOURNEYS, *LTEX_JOURNEYS) else "journey.typ" if args.journey in ("all", *OVERLEAF_JOURNEYS, *LIQUID_JOURNEYS, *DIAGNOSTIC_FIX_JOURNEYS, *TEXDOC_JOURNEYS, *CITATION_JOURNEYS, *ASSET_LAYOUT_JOURNEYS, *INACTIVE_PREVIEW_JOURNEYS, *IMAGE_JOURNEYS, *NEWEST_JOURNEYS, "partial_preview", "partial_zoom_stress", "partial_cache_edges", "partial_dividers", "preview", "pdf_output", "preview_keyboard", "pdfium_resize", "controls", "file_versions", "tabs", "tab_drag", "dialogs", "startup_preview", "diagnostics", "completion", "layout", "explorer_toggle", "explorer_scroll", "background", "background_fades") else "journey.txt")
+                fixture = directory / ("journey.tex" if args.journey == "tex" or args.journey in (*TEX_JOURNEYS, *AUTOFIX_JOURNEYS, *TEX_REFACTOR_JOURNEYS, *LTEX_JOURNEYS) else "journey.typ" if args.journey in ("all", *OVERLEAF_JOURNEYS, "overleaf_local_files", *LIQUID_JOURNEYS, *DIAGNOSTIC_FIX_JOURNEYS, *TEXDOC_JOURNEYS, *CITATION_JOURNEYS, *ASSET_LAYOUT_JOURNEYS, *INACTIVE_PREVIEW_JOURNEYS, *IMAGE_JOURNEYS, *NEWEST_JOURNEYS, "partial_preview", "partial_zoom_stress", "partial_cache_edges", "partial_dividers", "preview", "pdf_output", "preview_keyboard", "pdfium_resize", "controls", "file_versions", "tabs", "tab_drag", "dialogs", "startup_preview", "diagnostics", "completion", "layout", "explorer_toggle", "explorer_scroll", "background", "background_fades") else "journey.txt")
                 fixture.write_text(
                     TEX_SOURCE
                     if fixture.suffix == ".tex"
@@ -1323,7 +1323,7 @@ def main():
                 # Large wrapped source, with the same small three-page preview.
                 with fixture.open("a") as stream:
                     stream.write("".join(f"// Long source row {index:04}: " + "layout transition coverage " * 6 + "\n" for index in range(1800)))
-            if selection.intersection(("explorer_scroll", *OVERLEAF_JOURNEYS)):
+            if selection.intersection(("explorer_scroll", *OVERLEAF_JOURNEYS, "overleaf_local_files")):
                 for index in range(80):
                     (directory / f"file-{index:03}.typ").write_text(f"= File {index:03}\n")
             if args.journey == "explorer_scroll":
