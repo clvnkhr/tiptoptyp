@@ -1158,6 +1158,7 @@ settings_targets! {
     LiquidGrammar => "liquid_grammar",
     LiquidFix => "liquid_fix",
     Autofix => "autofix",
+    QuickFixKeys => "quick_fix_keys",
     Handwriting => "handwriting",
     UnicodeWarnings => "unicode_warnings",
     MitexDollars => "mitex_dollars",
@@ -1254,6 +1255,7 @@ impl SettingsTarget {
             Self::LiquidGrammar => "Liquid selection grammar",
             Self::LiquidFix => "Liquid fix suggestions",
             Self::Autofix => "TeX autofixing",
+            Self::QuickFixKeys => "Quick Fix keys",
             Self::UnicodeWarnings => "Flag invisible and confusable characters",
             Self::Snippets => "Snippets",
             Self::Templates => "Document templates",
@@ -1364,7 +1366,7 @@ impl SettingsTarget {
             | Self::TexProseRules
             | Self::Ltex
             | Self::LiquidGrammar => SettingsSection::Grammar,
-            Self::Autofix | Self::LiquidFix => SettingsSection::Autofixing,
+            Self::Autofix | Self::QuickFixKeys | Self::LiquidFix => SettingsSection::Autofixing,
             Self::AsciiPunctuation
             | Self::Handwriting
             | Self::UnicodeWarnings
@@ -1465,6 +1467,9 @@ impl SettingsTarget {
             }
             Self::LiquidGrammar => {
                 "liquid local selected text selection grammar model machine learning native onnx threads cache input filtering placeholder math code links formatted emph strong textbf"
+            }
+            Self::QuickFixKeys => {
+                "tex autofix quick fix menu numbers digits letters keybindings shortcuts remap swap math define extract command"
             }
             Self::Autofix => {
                 "autofix automatic fix fixes repair TeX latex quick fix document enabled rules diagnostic ref eqref nbsp nonbreaking space tilde shortcut undo on save saving manual autosave auto save LTeX+ unambiguous corrections spelling capitalization spacing punctuation grammar wording exclude rules"
@@ -1682,10 +1687,6 @@ pub struct EditorApp {
     settings_visible: bool,
     settings_open_request: Option<SettingsDestination>,
     settings_window: Arc<std::sync::Mutex<SettingsWindow>>,
-    tool_windows: Vec<(
-        settings_window::ToolWindow,
-        Arc<std::sync::Mutex<SettingsWindow>>,
-    )>,
     snippet_window: Arc<std::sync::Mutex<snippet_window::SnippetWindow>>,
     snippets_visible: bool,
     retain_settings_viewport: bool,
@@ -2058,7 +2059,6 @@ impl EditorApp {
             settings_visible: false,
             settings_open_request: None,
             settings_window: Arc::default(),
-            tool_windows: Vec::new(),
             snippet_window: Arc::default(),
             snippets_visible: false,
             retain_settings_viewport: false,
@@ -3678,8 +3678,6 @@ impl EditorApp {
         // controls and shortcuts; the document router must not read that input.
         if [
             "tiptoptyp-settings",
-            settings_window::ToolWindow::Typst.salt(),
-            settings_window::ToolWindow::Tex.salt(),
             "tiptoptyp-shortcuts",
             snippet_window::SALT,
             overleaf::SALT,
@@ -4593,18 +4591,31 @@ impl EditorApp {
                 context.request_repaint_of(focused_viewport);
                 continue;
             }
-            if let Some(window) = self.settings_owner(context, focused_viewport) {
-                let mut window = window.lock().unwrap();
+            if focused_viewport == scoped_child_viewport_id(context, "tiptoptyp-settings") {
                 match command {
-                    AppCommand::CloseTab => window.request_close(),
-                    AppCommand::Find | AppCommand::FindReplace => window.request_search_focus(),
+                    AppCommand::CloseTab => {
+                        self.settings_window.lock().unwrap().request_close();
+                        context.request_repaint_of(focused_viewport);
+                        continue;
+                    }
+                    AppCommand::Find | AppCommand::FindReplace => {
+                        self.settings_window.lock().unwrap().request_search_focus();
+                        context.request_repaint_of(focused_viewport);
+                        continue;
+                    }
                     _ if settings_window::is_widget_edit_command(command) => {
-                        window.queue_edit_command(command);
+                        if self
+                            .settings_window
+                            .lock()
+                            .unwrap()
+                            .queue_edit_command(command)
+                        {
+                            context.request_repaint_of(focused_viewport);
+                        }
+                        continue;
                     }
                     _ => continue,
                 }
-                context.request_repaint_of(focused_viewport);
-                continue;
             }
             if focused_viewport == scoped_child_viewport_id(context, "tiptoptyp-shortcuts") {
                 if command == AppCommand::CloseTab {
@@ -4683,9 +4694,12 @@ impl EditorApp {
         if self.route_terminal_edit_command(command, context, viewport) {
             return true;
         }
-        if self
-            .settings_owner(context, viewport)
-            .is_some_and(|window| window.lock().unwrap().queue_edit_command(command))
+        if viewport == scoped_child_viewport_id(context, "tiptoptyp-settings")
+            && self
+                .settings_window
+                .lock()
+                .unwrap()
+                .queue_edit_command(command)
         {
             // Input injected into the previous child pass would be discarded
             // before its next independent paint. Deliver inside that callback.
@@ -5678,13 +5692,15 @@ impl EditorApp {
         &mut self,
         _frame: Option<&eframe::Frame>,
         _context: &egui::Context,
-        _owner: egui::ViewportId,
     ) -> Option<AsyncFileDialog> {
         let dialog = AsyncFileDialog::new();
 
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         {
-            let Some(parent) = crate::native_window::for_viewport(_context, _owner) else {
+            let Some(parent) = crate::native_window::for_viewport(
+                _context,
+                crate::child_view::child_viewport_id(egui::ViewportId::ROOT, "tiptoptyp-settings"),
+            ) else {
                 self.show_file_error(
                     "The Settings window is not available yet; try again".to_owned(),
                 );
@@ -6140,7 +6156,6 @@ impl EditorApp {
         target: ToolPickerTarget,
         frame: Option<&eframe::Frame>,
         settings_context: &egui::Context,
-        owner: egui::ViewportId,
     ) {
         if self.document_flow_busy() {
             self.notice = Some(Notice {
@@ -6162,7 +6177,7 @@ impl EditorApp {
             ToolPickerTarget::UiFont => "Choose UI font",
             ToolPickerTarget::CodeFont => "Choose code font",
         };
-        let Some(dialog) = self.settings_file_dialog(frame, settings_context, owner) else {
+        let Some(dialog) = self.settings_file_dialog(frame, settings_context) else {
             return;
         };
         let mut dialog = dialog.set_title(title);
@@ -13421,7 +13436,7 @@ pub(crate) fn clear_source_viewport_cache(context: &egui::Context) {
     tex_inline_hints::clear_viewport_cache(context);
 }
 
-fn owned_input_viewports(current: egui::ViewportId) -> [egui::ViewportId; 30] {
+fn owned_input_viewports(current: egui::ViewportId) -> [egui::ViewportId; 28] {
     use crate::child_view::child_viewport_id;
     [
         child_viewport_id(current, find_bar::VIEWPORT_SALT),
@@ -13447,8 +13462,6 @@ fn owned_input_viewports(current: egui::ViewportId) -> [egui::ViewportId; 30] {
         child_viewport_id(current, "tiptoptyp-workspace-chooser"),
         child_viewport_id(current, "tiptoptyp-modal-overlay"),
         child_viewport_id(current, "tiptoptyp-settings"),
-        child_viewport_id(current, settings_window::ToolWindow::Tex.salt()),
-        child_viewport_id(current, settings_window::ToolWindow::Typst.salt()),
         child_viewport_id(current, snippet_window::SALT),
         child_viewport_id(current, "tiptoptyp-shortcuts"),
         child_viewport_id(current, "tiptoptyp-typst-overrides"),

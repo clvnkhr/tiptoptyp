@@ -25,42 +25,11 @@ impl EditorApp {
             .update_spelling_words(sources, collect)
     }
 
-    pub(super) fn settings_owner(
-        &self,
-        context: &egui::Context,
-        id: egui::ViewportId,
-    ) -> Option<&Arc<std::sync::Mutex<SettingsWindow>>> {
-        if id == scoped_child_viewport_id(context, "tiptoptyp-settings") {
-            return Some(&self.settings_window);
-        }
-        self.tool_windows.iter().find_map(|(tool, window)| {
-            (id == scoped_child_viewport_id(context, tool.salt())).then_some(window)
-        })
-    }
-
     pub(super) fn consume_settings_actions(
         &mut self,
         context: &egui::Context,
         frame: Option<&eframe::Frame>,
     ) {
-        for i in (0..self.tool_windows.len()).rev() {
-            let (tool, window) = &self.tool_windows[i];
-            if !window.lock().unwrap().has_actions() {
-                continue;
-            }
-            let original = self.settings_snapshot();
-            let mut edited = original.clone();
-            let owner = scoped_child_viewport_id(context, tool.salt());
-            let (actions, close) = window.lock().unwrap().take_actions(&mut edited);
-            if close {
-                ChildViewHost::close(context, tool.salt());
-                self.tool_windows.remove(i);
-            }
-            if edited != original {
-                self.queue_settings(edited, context);
-            }
-            self.apply_settings_actions(actions, context, frame, owner);
-        }
         let close = if self.settings_window.lock().unwrap().has_actions() {
             let original = self.settings_snapshot();
             let mut edited = original.clone();
@@ -72,12 +41,7 @@ impl EditorApp {
             if edited != original {
                 self.queue_settings(edited, context);
             }
-            self.apply_settings_actions(
-                actions,
-                context,
-                frame,
-                scoped_child_viewport_id(context, "tiptoptyp-settings"),
-            );
+            self.apply_settings_actions(actions, context, frame);
             close
         } else {
             false
@@ -111,18 +75,10 @@ impl EditorApp {
         if !visible && !retain {
             self.settings_window.lock().unwrap().suspend();
             ChildViewHost::close(context, "tiptoptyp-settings");
-            if self.tool_windows.is_empty() {
-                return;
-            }
-        }
-        if !self.lifecycle.allows_document_work() {
-            for (tool, _) in self.tool_windows.drain(..) {
-                ChildViewHost::close(context, tool.salt());
-            }
+            return;
         }
         if !visible
             && retain
-            && self.tool_windows.is_empty()
             && SettingsWindow::retain_hidden(&self.settings_window, context, &self.captures)
         {
             return;
@@ -203,14 +159,7 @@ impl EditorApp {
         let interactive_active = preview_status.native_ready;
         let resource_status = crate::resource_repair::status();
         let (settings, spelling_words) = {
-            // A suspended Settings surface releases its input. Reuse the active
-            // child snapshot instead of cloning all preferences every frame.
-            let owner = if !visible && !retain {
-                &self.tool_windows[0].1
-            } else {
-                &self.settings_window
-            };
-            let window = owner.lock().unwrap();
+            let window = self.settings_window.lock().unwrap();
             let settings = self.pending_settings.as_ref().unwrap_or(&self.settings);
             (
                 window.settings_snapshot(settings),
@@ -233,41 +182,24 @@ impl EditorApp {
             appearance,
             style: context.style_of(appearance),
         };
-        let status = SettingsStatus {
-            spelling_words,
-            backend_label,
-            preview_failure,
-            requested_backend,
-            interactive_active,
-            capabilities,
-            resource_repair_component: resource_status.component,
-            resource_repair_busy: resource_status.busy,
-            resource_repair_status: resource_status.message,
-        };
-        for (_, child) in &self.tool_windows {
-            let mut tools = input.clone();
-            tools.visible =
-                self.document_workflow.modal().is_none() && self.rename_dialog.is_none();
-            tools.retain_when_closed = false;
-            SettingsWindow::show(
-                child,
-                context,
-                &self.captures,
-                tools,
-                status.clone(),
-                &self.font_catalog,
-            );
-        }
-        if visible || retain {
-            SettingsWindow::show(
-                &self.settings_window,
-                context,
-                &self.captures,
-                input,
-                status,
-                &self.font_catalog,
-            );
-        }
+        SettingsWindow::show(
+            &self.settings_window,
+            context,
+            &self.captures,
+            input,
+            SettingsStatus {
+                spelling_words,
+                backend_label,
+                preview_failure,
+                requested_backend,
+                interactive_active,
+                capabilities,
+                resource_repair_component: resource_status.component,
+                resource_repair_busy: resource_status.busy,
+                resource_repair_status: resource_status.message,
+            },
+            &self.font_catalog,
+        );
     }
 
     pub(super) fn show_snippet_editor_window(&mut self, context: &egui::Context) {
@@ -754,14 +686,13 @@ impl EditorApp {
         actions: Vec<super::settings_panel::SettingsAction>,
         context: &egui::Context,
         frame: Option<&eframe::Frame>,
-        owner: egui::ViewportId,
     ) {
         use super::settings_panel::SettingsAction;
         for action in actions {
             match action {
                 SettingsAction::OpenDocumentation(url) => self.open_external_link(&url),
                 SettingsAction::ChooseTool(target) => {
-                    self.choose_tool_binary(target, frame, context, owner)
+                    self.choose_tool_binary(target, frame, context)
                 }
                 SettingsAction::ShowOverrides { dark } => {
                     self.typst_overrides_dark = dark;
@@ -791,20 +722,6 @@ impl EditorApp {
                     );
                 }
                 SettingsAction::ShowShortcuts => self.shortcut_editor_visible = true,
-                SettingsAction::OpenToolWindow(tool) => {
-                    if self.tool_windows.iter().any(|(open, _)| *open == tool) {
-                        crate::window_host::focus(
-                            context,
-                            scoped_child_viewport_id(context, tool.salt()),
-                            crate::window_host::FocusCause::UserAction,
-                        );
-                    } else {
-                        self.tool_windows.push((
-                            tool,
-                            Arc::new(std::sync::Mutex::new(SettingsWindow::tools(tool))),
-                        ));
-                    }
-                }
                 SettingsAction::RefreshTools => self.tool_refresh_requested = true,
                 SettingsAction::ShowPackages => {
                     self.settings_visible = false;

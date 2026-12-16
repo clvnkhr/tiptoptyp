@@ -22,7 +22,7 @@ The same choice is available as `compact_layout_controls` in JSON.
 Appearance → **Floating status history** stacks older action messages and
 errors above the status bar. Choose the number of lines, maximum opacity,
 hold time, fade time and vertical rise. The defaults are four lines at
-80% opacity, three seconds each for hold and fade, and eight pixels of rise.
+90% opacity, three seconds each for hold and fade, and eight pixels of rise.
 Hover to reset the position and timer. Click **×** to dismiss all floating
 messages. Entries stay in **Status history**, with the full text on the right when
 space allows. **Show shortcuts and clicks in status history** records the
@@ -91,10 +91,16 @@ Hidden paths, symbolic links and files over 8 MiB are skipped.
 The PDF remains interactive. Returning to Code or Split, including through a
 jump to the source, wakes the editor and checks for disk changes.
 
+## TeX Quick Fix
+
+In **Autofixing → Quick Fix keys**, choose a number or letter for each action.
+Choosing an occupied key swaps the two actions. The math submenu has its own
+keys. The Shortcuts page also supports combinations with modifiers.
+
 ## TeX formatting
 
 In **TeX tools → TeX formatter**, **Keep existing TeX line breaks** starts on
-by default. In aligned equations, first columns shorter than 10 characters
+by default. In aligned equations, first columns shorter than 15 characters
 use the formatter’s alignment. At the limit or above, each first ampersand
 starts an indented continuation. Set the limit to zero to always indent.
 **Align row endings at `\\`** and **Align table columns at &** are independent.
@@ -180,9 +186,7 @@ or ambiguous values show an error without changing the applied settings.
 
 ## Tool commands
 
-Choose **Typst tools** or **TeX tools**, then **Open in separate window** to
-keep either or both open alongside Settings. Search in a separate tool window
-is limited to that page. Controls under **Shared with** affect both languages.
+Choose **Typst tools** or **TeX tools**. Controls under **Shared with** affect both languages.
 
 On each tools page, each binary's **Command customization** section shows its actual default arguments,
 editable directly. Environment starts as `{}` and working directory is blank,

@@ -338,7 +338,7 @@ mod tests {
     fn long_first_column_uses_hanging_indent_and_unpadded_row_endings() {
         let original = r"\begin{align}
   \label{eq:energy}
-  \partial_t E & \leq
+  \partial_t Energy & \leq
       A \notag                  \\
                & \quad + B
         + C \notag \\
@@ -346,7 +346,7 @@ mod tests {
 \end{align}";
         let expected = r"\begin{align}
   \label{eq:energy}
-  \partial_t E
+  \partial_t Energy
     & \leq A \notag \\
     & \quad + B + C \notag \\
     & \quad + D
@@ -397,12 +397,15 @@ b         \\
         let source = r"% \begin{align}a longer name & x     \\ \end{align}
 \verb|\begin{align}a longer name & x \\ \end{align}|
 \begin{align}
-  \text{a \& b} &= 2     \\[2pt]
+  \text{abc \& def} &= 2     \\[2pt]
          & = x
 \end{align}
 ordinary text       \\";
         let expected = source
-            .replace(r"\text{a \& b} &= 2     ", "\\text{a \\& b}\n    & = 2 ")
+            .replace(
+                r"\text{abc \& def} &= 2     ",
+                "\\text{abc \\& def}\n    & = 2 ",
+            )
             .replace("         & = x", "    & = x");
         for newline in ["\n", "\r\n"] {
             let source = source.replace('\n', newline);

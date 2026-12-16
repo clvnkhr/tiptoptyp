@@ -239,7 +239,7 @@ impl Default for TexSettings {
             formatter: Formatter::Badness,
             preserve_line_breaks: true,
             align_ampersands: false,
-            align_first_column_limit: 10,
+            align_first_column_limit: 15,
             align_row_breaks: false,
             lint: true,
             embedded_diagnostics: true,

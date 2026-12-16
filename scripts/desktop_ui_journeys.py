@@ -3003,16 +3003,6 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         self.wait("repeated Cmd+F keeps Settings search focused", lambda d: d["settings_text_input_focused"] and not d["find_visible"])
         for category in ("Appearance", "Editor", "Writing", "Grammar & spelling", "Typst tools", "TeX tools"):
             self.settings_category(category, "backend", source, size)
-            if category in ("Typst tools", "TeX tools"):
-                self.click("settings.tools.open")
-                self.native_wait("independent " + category, lambda ws:
-                    any(w["AXTitle"] == category for w in ws) and
-                    any("Settings" in w["AXTitle"] for w in ws))
-                self.native("close", category)
-                self.native_wait("closed only " + category, lambda ws:
-                    not any(w["AXTitle"] == category for w in ws))
-                self.wait("parent Settings remains open", lambda d:
-                    settings_navigation_matches(d, category, "backend", source))
         self.key(3)
         self.wait_target("settings.search", focused=True)
         self.key(0)

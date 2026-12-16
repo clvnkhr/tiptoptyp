@@ -2,28 +2,7 @@
 //! The callback never borrows EditorApp or operates its workers/documents.
 use super::{settings_panel::*, *};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum ToolWindow {
-    Typst,
-    Tex,
-}
-
-impl ToolWindow {
-    pub(super) const fn salt(self) -> &'static str {
-        match self {
-            Self::Typst => "tiptoptyp-typst-tools",
-            Self::Tex => "tiptoptyp-tex-tools",
-        }
-    }
-    pub(super) const fn section(self) -> SettingsSection {
-        match self {
-            Self::Typst => SettingsSection::TypstTools,
-            Self::Tex => SettingsSection::TexTools,
-        }
-    }
-}
-
-#[derive(Clone, PartialEq)]
+#[derive(PartialEq)]
 pub(super) struct SettingsWindowInput {
     pub(super) visible: bool,
     pub(super) retain_when_closed: bool,
@@ -48,28 +27,6 @@ mod tests {
         Harness,
         kittest::{Queryable as _, by},
     };
-
-    #[test]
-    fn separate_tool_windows_are_independent_and_search_only_their_own_controls() {
-        assert_ne!(ToolWindow::Typst.salt(), ToolWindow::Tex.salt());
-        for (tool, shared, other) in [
-            (ToolWindow::Typst, "Shared with TeX tools", "tex-fmt"),
-            (
-                ToolWindow::Tex,
-                "Shared with Typst tools",
-                "formatterProseWrap",
-            ),
-        ] {
-            let mut harness = settings_harness(SettingsWindow::tools(tool));
-            harness.get_by_label(shared);
-            assert!(harness.query_by_label("Open in separate window").is_none());
-            harness.state_mut().ui.query = other.to_owned();
-            harness.run();
-            harness.get_by_label("No settings found");
-            assert_eq!(harness.state().ui.category, tool.section());
-            assert!(!harness.state().has_actions());
-        }
-    }
 
     #[test]
     fn dormant_settings_is_registered_hidden_and_close_retains_it_for_logic_reopen() {
@@ -1799,19 +1756,6 @@ impl SettingsWindow {
         changed
     }
 
-    pub(super) fn tools(tool: ToolWindow) -> Self {
-        let mut window = Self::default();
-        window.ui.category = tool.section();
-        window.ui.detached = Some(tool);
-        window
-    }
-
-    fn salt(&self) -> &'static str {
-        self.ui
-            .detached
-            .map_or("tiptoptyp-settings", ToolWindow::salt)
-    }
-
     pub(super) fn show(
         shared: &Arc<Mutex<Self>>,
         context: &egui::Context,
@@ -1820,7 +1764,7 @@ impl SettingsWindow {
         status: SettingsStatus,
         fonts: &FontCatalog,
     ) {
-        let child = scoped_child_viewport_id(context, shared.lock().unwrap().salt());
+        let child = scoped_child_viewport_id(context, "tiptoptyp-settings");
         let changed = {
             let mut state = shared.lock().unwrap();
             let input_changed = state.synchronize(input, fonts);
@@ -1875,15 +1819,10 @@ impl SettingsWindow {
                     | UiSnapshotScene::SettingsStatus
             )
         );
-        let salt = state.salt();
-        let title = state
-            .ui
-            .detached
-            .map_or("tiptoptyp Settings", |tool| tool.section().title());
         drop(state);
         let spec = ChildViewSpec::persistent(
-            salt,
-            title,
+            "tiptoptyp-settings",
+            "tiptoptyp Settings",
             [
                 if narrow {
                     METRICS.chrome.settings_min_size.x
@@ -1893,11 +1832,7 @@ impl SettingsWindow {
                 METRICS.chrome.settings_height,
             ],
             METRICS.chrome.settings_min_size,
-            if salt == "tiptoptyp-settings" {
-                "settings"
-            } else {
-                salt
-            },
+            "settings",
         )
         .with_visible(visible)
         .with_dormant_hosting(true);
@@ -2176,14 +2111,7 @@ impl SettingsWindow {
                     #[cfg(target_os = "macos")]
                     theme::reserve_window_controls(ui);
                     crate::window_logo::show(ui, captures);
-                    ui.label(
-                        RichText::new(
-                            self.ui
-                                .detached
-                                .map_or("Settings", |tool| tool.section().title()),
-                        )
-                        .strong(),
-                    );
+                    ui.label(RichText::new("Settings").strong());
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         #[cfg(not(target_os = "macos"))]
                         {

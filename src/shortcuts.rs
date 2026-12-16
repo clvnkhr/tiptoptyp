@@ -67,7 +67,7 @@ impl QuickFixSlot {
     const OPTIONS: [(&'static str, &'static str); 11] = [
         ("quick_fix.inline", "Inline command"),
         ("quick_fix.inline_all", "Inline all occurrences"),
-        ("quick_fix.extract", "Extract into command"),
+        ("quick_fix.extract", "Define command from selection"),
         ("quick_fix.toggle_arrow", "Convert arrow"),
         ("quick_fix.add_label", "Add label"),
         ("quick_fix.convert_reference", "Convert reference command"),
@@ -1334,6 +1334,17 @@ impl ShortcutOverrides {
         displaced
     }
 
+    pub(crate) fn set_quick_fix_key(&mut self, action: ShortcutAction, key: Option<ShortcutChord>) {
+        let Some(key) = key else {
+            self.set(action, None);
+            return;
+        };
+        let old = ShortcutBindings::current(self).binding(action);
+        if let Some(other) = self.assign(action, key, ShortcutPlatform::current()) {
+            self.set(other, old);
+        }
+    }
+
     pub(crate) fn reset(&mut self, action: ShortcutAction) {
         self.entries.remove(action.id());
     }
@@ -1803,6 +1814,24 @@ mod tests {
             egui::Key::Enter,
             Modifiers::SHIFT
         ));
+    }
+
+    #[test]
+    fn changing_quick_fix_numbers_swaps_cards_and_leaves_the_submenu_alone() {
+        use egui::Key;
+        let mut overrides = ShortcutOverrides::default();
+        let define = ShortcutAction::QuickFixOption(QuickFixSlot::Three);
+        let inline = ShortcutAction::QuickFixOption(QuickFixSlot::One);
+        overrides.set_quick_fix_key(define, Some(ShortcutChord::key_only(Key::Num1)));
+        let bindings = ShortcutBindings::current(&overrides);
+        assert!(bindings.matches_exact(define, Key::Num1, Modifiers::NONE));
+        assert!(bindings.matches_exact(inline, Key::Num3, Modifiers::NONE));
+        assert!(bindings.matches_exact(
+            ShortcutAction::QuickFixMathOption(QuickFixSlot::One),
+            Key::Num1,
+            Modifiers::NONE
+        ));
+        assert!(bindings.conflicts().is_empty());
     }
 
     #[test]

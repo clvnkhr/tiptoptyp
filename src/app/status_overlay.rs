@@ -342,11 +342,11 @@ mod tests {
         let options = FloatingStatus::default();
         let first = Age::visible_at(since, since, options).unwrap();
         assert_eq!(first.next_frame(), Duration::from_secs(3));
-        assert_eq!(first.opacity(false), 0.8);
+        assert_eq!(first.opacity(false), 0.9);
         let fading = Age::visible_at(since, since + Duration::from_millis(4500), options).unwrap();
         assert_eq!(fading.next_frame(), FADE_FRAME);
-        assert_eq!(fading.opacity(false), 0.4);
-        assert_eq!(fading.opacity(true), 0.8);
+        assert_eq!(fading.opacity(false), 0.45);
+        assert_eq!(fading.opacity(true), 0.9);
         assert!(Age::visible_at(since, since + Duration::from_secs(6), options).is_none());
         let custom = FloatingStatus {
             hold_seconds: 0,

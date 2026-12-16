@@ -13,6 +13,7 @@ use crate::{
     syntax_theme::TypstOverrideThemes,
 };
 
+const UPDATED_LAYOUT_DEFAULTS: &str = "tiptoptyp.layout_defaults.v2";
 const STORAGE_KEY: &str = "tiptoptyp.settings.v1";
 pub(crate) const MAX_SETTINGS_JSON_BYTES: usize = 2_000_000;
 pub(crate) const INACTIVE_PARKING_MS: std::ops::RangeInclusive<u32> = 500..=3_600_000;
@@ -693,7 +694,7 @@ impl Default for FloatingStatus {
     fn default() -> Self {
         Self {
             max_lines: 4,
-            max_opacity_percent: 80,
+            max_opacity_percent: 90,
             hold_seconds: 3,
             fade_seconds: 3,
             rise_px: 8,
@@ -1415,6 +1416,18 @@ impl AppSettings {
                 message: format!("{STORAGE_KEY}.{message}"),
             })?;
         if let Some(storage) = storage {
+            // Earlier versions persisted even untouched defaults. Apply the new
+            // values once, without rewriting later choices or imported JSON.
+            if storage.get_string(UPDATED_LAYOUT_DEFAULTS).is_none() {
+                if settings.floating_status.max_opacity_percent == 80 {
+                    settings.floating_status.max_opacity_percent =
+                        FloatingStatus::default().max_opacity_percent;
+                }
+                if settings.tex.align_first_column_limit == 10 {
+                    settings.tex.align_first_column_limit =
+                        Self::default().tex.align_first_column_limit;
+                }
+            }
             for (old, new) in crate::folder_moves::stored_moves(storage) {
                 settings.relocate_folder(&old, &new)
             }
@@ -1467,6 +1480,7 @@ impl AppSettings {
             .map_err(|error| format!("Refusing to replace incompatible saved settings: {error}"))?;
         crate::folder_moves::save(storage, &normalized.recent_workspaces);
         storage.set_string(STORAGE_KEY, serialized);
+        storage.set_string(UPDATED_LAYOUT_DEFAULTS, "1".into());
         Ok(())
     }
 
@@ -1651,6 +1665,35 @@ mod tests {
 
     #[derive(Default)]
     struct MemoryStorage(HashMap<String, String>);
+
+    #[test]
+    fn previous_layout_defaults_change_once_and_preserve_custom_values() {
+        let mut storage = MemoryStorage::default();
+        let mut settings = AppSettings::default();
+        for (opacity, limit, expected) in [(80, 10, (90, 15)), (67, 25, (67, 25))] {
+            settings.floating_status.max_opacity_percent = opacity;
+            settings.tex.align_first_column_limit = limit;
+            settings.save(&mut storage).unwrap();
+            storage.0.remove(UPDATED_LAYOUT_DEFAULTS);
+            let updated = AppSettings::load(Some(&storage)).unwrap();
+            assert_eq!(
+                (
+                    updated.floating_status.max_opacity_percent,
+                    updated.tex.align_first_column_limit
+                ),
+                expected
+            );
+            settings.save(&mut storage).unwrap();
+            let saved = AppSettings::load(Some(&storage)).unwrap();
+            assert_eq!(
+                (
+                    saved.floating_status.max_opacity_percent,
+                    saved.tex.align_first_column_limit
+                ),
+                (opacity, limit)
+            );
+        }
+    }
 
     impl Storage for MemoryStorage {
         fn get_string(&self, key: &str) -> Option<String> {

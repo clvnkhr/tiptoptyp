@@ -43,7 +43,6 @@ pub(super) enum SettingsMode {
 #[derive(Default)]
 pub(super) struct SettingsUiState {
     pub(super) category: SettingsSection,
-    pub(super) detached: Option<super::settings_window::ToolWindow>,
     pub(super) colors_open: bool,
     pub(super) mode: SettingsMode,
     pub(super) json_search: bool,
@@ -228,7 +227,6 @@ pub(super) enum SettingsAction {
     ShowSnippets,
     EditSnippet(super::settings_snippets::Selection),
     RefreshTools,
-    OpenToolWindow(super::settings_window::ToolWindow),
     ShowPackages,
     RetryTinymist,
     RestartLtex,
@@ -468,14 +466,12 @@ impl SettingsPanel<'_> {
             return;
         }
 
-        let detached = self.state.detached;
-        let wide =
-            detached.is_none() && super::settings_navigation::uses_rail(ui.available_width());
+        let wide = super::settings_navigation::uses_rail(ui.available_width());
         let results = &mut self.state.search_results;
-        let query_changed = results.update_for(&self.state.query, detached);
+        let query_changed = results.update(&self.state.query);
         let (search_focused, selection_changed, submit_search) = ui
             .horizontal(|ui| {
-                if !wide && detached.is_none() {
+                if !wide {
                     super::settings_navigation::selector(ui, &mut self.state.category);
                 }
                 let search_id = ui.make_persistent_id("settings-search");
@@ -502,7 +498,7 @@ impl SettingsPanel<'_> {
             })
             .inner;
         let scroll_selection =
-            results.update_for(&self.state.query, detached) || query_changed || selection_changed;
+            results.update(&self.state.query) || query_changed || selection_changed;
         if !self.state.query.trim().is_empty() {
             let selected = results.selected();
             let mut destination = selected
@@ -545,15 +541,11 @@ impl SettingsPanel<'_> {
         // Keep the fixed search area distinct from category navigation and forms.
         ui.separator();
         if let Some(target) = self.state.scroll_target {
-            if let Some(tool) = detached {
-                self.state.category = tool.section();
-            } else {
-                super::settings_navigation::route_target(
-                    &mut self.state.category,
-                    &mut self.state.colors_open,
-                    target,
-                );
-            }
+            super::settings_navigation::route_target(
+                &mut self.state.category,
+                &mut self.state.colors_open,
+                target,
+            );
         }
         let deterministic_settings = matches!(
             self.snapshot_scene,
@@ -705,23 +697,7 @@ impl SettingsPanel<'_> {
         mut settings_scroll_target: Option<SettingsTarget>,
         deterministic_settings: bool,
     ) -> Option<SettingsTarget> {
-        if self.state.detached.is_none() {
-            ui.horizontal_wrapped(|ui| {
-                settings_heading(ui, self.state.category);
-                use super::settings_window::ToolWindow;
-                if let Some(tool) = [ToolWindow::Typst, ToolWindow::Tex]
-                    .into_iter()
-                    .find(|tool| tool.section() == self.state.category)
-                {
-                    let open = ui.button("Open in separate window");
-                    #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
-                    crate::desktop_test::observe("settings.tools.open", &open);
-                    if open.clicked() {
-                        self.actions.push(SettingsAction::OpenToolWindow(tool));
-                    }
-                }
-            });
-        }
+        settings_heading(ui, self.state.category);
         match self.state.category {
             SettingsSection::Appearance => {
                 let system_theme = ui.ctx().system_theme();
@@ -1596,6 +1572,14 @@ impl SettingsPanel<'_> {
             }
             SettingsSection::Autofixing => {
                 settings_target_anchor(ui, SettingsTarget::Autofix, &mut settings_scroll_target);
+                settings_disclosure(
+                    ui,
+                    SettingsTarget::QuickFixKeys,
+                    &mut settings_scroll_target,
+                    |ui| {
+                        quick_fix_keys(ui, edited);
+                    },
+                );
                 tex_autofix_preferences(ui, edited);
                 settings_target_anchor(ui, SettingsTarget::LiquidFix, &mut settings_scroll_target);
                 ui.separator();
@@ -2705,6 +2689,77 @@ const LIQUID_EXAMPLES: [(&str, crate::document::DocumentKind, &str); 2] = [
         "Before #emph[the result] is $u$.",
     ),
 ];
+fn quick_fix_keys(ui: &mut egui::Ui, edited: &mut AppSettings) {
+    use crate::shortcuts::QuickFixSlot;
+    let bindings = edited.effective_shortcuts();
+    let main = std::iter::once(ShortcutAction::QuickFixMath)
+        .chain(QuickFixSlot::ALL.map(ShortcutAction::QuickFixOption))
+        .chain(
+            crate::tex::autofix::Rule::ALL
+                .iter()
+                .copied()
+                .map(ShortcutAction::QuickFixRule),
+        );
+    ui.weak("Choosing a key already in use swaps the two shortcuts.");
+    for (name, actions) in [
+        ("Quick Fix", main.collect::<Vec<_>>()),
+        (
+            "Convert math submenu",
+            QuickFixSlot::MATH
+                .map(ShortcutAction::QuickFixMathOption)
+                .to_vec(),
+        ),
+    ] {
+        ui.horizontal_wrapped(|ui| {
+            ui.strong(name);
+            if ui.small_button("Reset keys").clicked() {
+                for &action in &actions {
+                    edited.shortcut_overrides.reset(action);
+                }
+            }
+        });
+        for &action in &actions {
+            ui.horizontal_wrapped(|ui| {
+                let current = bindings.binding(action);
+                let mut selected = current;
+                egui::ComboBox::from_id_salt(action.id())
+                    .width(90.)
+                    .selected_text(bindings.display(action).unwrap_or_else(|| "Unbound".into()))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut selected, None, "Unbound");
+                        for key in ('0'..='9').chain('A'..='Z') {
+                            quick_fix_key_option(ui, &bindings, &actions, &mut selected, key);
+                        }
+                    });
+                if selected != current {
+                    edited
+                        .shortcut_overrides
+                        .set_quick_fix_key(action, selected);
+                }
+                ui.label(action.label());
+            });
+        }
+    }
+}
+
+fn quick_fix_key_option(
+    ui: &mut egui::Ui,
+    bindings: &crate::shortcuts::ShortcutBindings,
+    actions: &[ShortcutAction],
+    selected: &mut Option<crate::shortcuts::ShortcutChord>,
+    key: char,
+) {
+    let Some(code) = egui::Key::from_name(&key.to_string()) else {
+        return;
+    };
+    let chord = crate::shortcuts::ShortcutChord::key_only(code);
+    let owner = actions
+        .iter()
+        .find(|&&a| bindings.binding(a) == Some(chord));
+    let label = owner.map_or_else(|| key.to_string(), |a| format!("{key}   {}", a.label()));
+    ui.selectable_value(selected, Some(chord), label);
+}
+
 fn tex_autofix_preferences(ui: &mut egui::Ui, edited: &mut AppSettings) {
     ui.strong(SettingsTarget::Autofix.label());
     ui.checkbox(&mut edited.autofix_ltex, "LTeX+ unambiguous corrections");

@@ -286,8 +286,8 @@ mod tests {
         let mut json = serde_json::to_value(AppSettings::default()).unwrap();
         json.as_object_mut().unwrap().remove("floating_status");
         let restored = parse(&json.to_string()).unwrap();
-        assert_eq!(restored.floating_status.max_opacity_percent, 80);
-        assert_eq!(restored.tex.align_first_column_limit, 10);
+        assert_eq!(restored.floating_status.max_opacity_percent, 90);
+        assert_eq!(restored.tex.align_first_column_limit, 15);
         for (key, value) in [
             ("max_lines", 0),
             ("max_opacity_percent", 101),
