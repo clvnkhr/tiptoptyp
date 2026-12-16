@@ -867,15 +867,6 @@ impl EditorApp {
                     crate::overleaf::workspace_session::WorkspaceSession::new(&project, profile_id)
                 });
                 session.write(storage.root(), &project)?;
-                if options.keep_local_copy
-                    && let Some(directory) = &options.directory
-                {
-                    crate::overleaf::workspace_session::bind_workspace(
-                        directory,
-                        storage.root(),
-                        &project,
-                    )?;
-                }
                 let model = crate::overleaf::OfflineStore::load(storage.root(), &project, epoch)?;
                 Ok(PreparedStorage {
                     epoch,

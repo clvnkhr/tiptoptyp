@@ -564,7 +564,7 @@ fn selecting_another_storage_folder_allocates_a_login_profile_instead_of_sharing
         .parent()
         .unwrap()
         .join("another-storage-choice");
-    let root = other.mirror_root(&base);
+    let root = base;
     fixture
         .app
         .open_stored_overleaf_project(&other, &root, None, &fixture.context)

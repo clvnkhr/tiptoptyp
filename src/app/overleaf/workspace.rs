@@ -146,16 +146,7 @@ impl EditorApp {
         {
             return Err("Close this project's pages before reopening its local copy. Save As keeps a separate copy of unsaved edits.".into());
         }
-        let base = root
-            .parent()
-            .ok_or("The saved project folder is invalid.")?;
-        if project.mirror_root(base) != root {
-            return self.open_overleaf_project_url(project.url(), relative, context);
-        }
-        let preference = crate::settings::OverleafStoragePreference {
-            keep_local_copy: true,
-            directory: Some(base.to_string_lossy().into_owned()),
-        };
+        let preference = reopen::preference_for_root(project, root)?;
         self.overleaf.query = project.url().into();
         self.overleaf.pending_storage = None;
         self.overleaf.storage_draft =

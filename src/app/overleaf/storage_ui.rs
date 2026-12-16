@@ -160,8 +160,9 @@ fn active_preference(
 ) -> Option<OverleafStoragePreference> {
     let storage = connection.storage.as_ref()?;
     let directory = if storage.persistent() {
-        let base = storage.root().parent()?;
-        (Some(base) != default_base).then(|| base.to_string_lossy().into_owned())
+        default_base
+            .is_none_or(|base| connection.project.mirror_root(base) != storage.root())
+            .then(|| storage.root().to_string_lossy().into_owned())
     } else {
         None
     };

@@ -81,9 +81,12 @@ struct WorkspaceLink {
     project_url: String,
     folder: String,
 }
-/// An explicitly selected workspace base reopens its project-specific child.
-/// The shared default cache is deliberately never linked to a single project.
+/// Only imported older workspaces have a child link. New roots carry their own descriptor.
+#[cfg(test)]
 pub(crate) fn bind_workspace(base: &Path, root: &Path, project: &ProjectUrl) -> Result<(), String> {
+    if base == root {
+        return Ok(());
+    }
     if project.mirror_root(base) != root {
         return Err("The Overleaf project folder does not belong to this workspace.".into());
     }

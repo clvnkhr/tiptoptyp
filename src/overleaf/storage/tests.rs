@@ -48,7 +48,7 @@ fn persistent_copy_defaults_to_a_stable_project_namespace_and_survives_release()
 }
 
 #[test]
-fn selected_folder_is_a_base_not_a_deletion_or_project_root() {
+fn chosen_directory_is_the_root_and_cannot_be_rebound_or_deleted() {
     let selected = base();
     let selected = selected.path().canonicalize().unwrap();
     fs::write(selected.join("unrelated.txt"), b"keep").unwrap();
@@ -57,23 +57,64 @@ fn selected_folder_is_a_base_not_a_deletion_or_project_root() {
         directory: Some(selected.clone()),
     };
     let lease = StorageLease::prepare(&project(), &options, Path::new("/unused")).unwrap();
-    assert_eq!(lease.root().parent(), Some(selected.as_path()));
+    assert_eq!(lease.root(), selected);
     let other =
         ProjectUrl::parse("https://latex.example.org/project/0123456789abcdef01234567").unwrap();
-    assert_ne!(
-        options
-            .root_hint(&other, Path::new("/unused"))
-            .unwrap()
-            .unwrap(),
-        lease.root()
-    );
+    assert!(StorageLease::prepare(&other, &options, Path::new("/unused")).is_err());
     drop(lease);
     assert_eq!(fs::read(selected.join("unrelated.txt")).unwrap(), b"keep");
-    assert!(
-        selected
-            .join(project().mirror_root(Path::new("")).file_name().unwrap())
-            .is_dir()
+    assert!(selected.join(MARKER).is_file());
+    assert!(!project().mirror_root(&selected).exists());
+}
+
+#[test]
+fn lifting_a_linked_project_preserves_the_git_repo_session_and_unsynced_files() {
+    let temp = base();
+    let selected = temp.path().canonicalize().unwrap();
+    let project = project();
+    let old = StorageLease::prepare(&project, &StorageOptions::default(), &selected).unwrap();
+    crate::overleaf::workspace_session::bind_workspace(&selected, old.root(), &project).unwrap();
+    for path in [
+        "main.tex",
+        ".git/config",
+        ".tiptoptyp/overleaf-sync/tree.json",
+        ".tiptoptyp/overleaf-session.json",
+        "figures/sample.pdf",
+    ] {
+        let file = old.root().join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, path).unwrap();
+    }
+    fs::write(selected.join("main.tex"), "other").unwrap();
+    let options = StorageOptions {
+        keep_local_copy: true,
+        directory: Some(selected.clone()),
+    };
+    let open = || StorageLease::prepare(&project, &options, Path::new("/unused"));
+    assert!(open().is_err());
+    assert_eq!(
+        fs::read_to_string(selected.join("main.tex")).unwrap(),
+        "other"
     );
+    assert!(old.root().join(".git/config").is_file());
+    fs::rename(selected.join("main.tex"), selected.join("other.tex")).unwrap();
+    for _ in 0..2 {
+        assert_eq!(open().unwrap().root(), selected);
+        assert!(!old.root().exists());
+        for path in [
+            "main.tex",
+            ".git/config",
+            ".tiptoptyp/overleaf-sync/tree.json",
+            ".tiptoptyp/overleaf-session.json",
+            "figures/sample.pdf",
+        ] {
+            assert_eq!(fs::read_to_string(selected.join(path)).unwrap(), path);
+        }
+        assert_eq!(
+            StoredProject::from_path(&selected).unwrap().unwrap().root,
+            selected
+        );
+    }
 }
 
 #[test]

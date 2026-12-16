@@ -22,8 +22,28 @@ pub(in crate::app) fn known_project_for_path(
     settings: &AppSettings,
     path: &Path,
 ) -> Option<(ProjectUrl, PathBuf)> {
-    // Ordinary editor frames never parse project URLs or hash origins. Only
-    // paths containing an actual namespaced project-folder shape can match.
+    // Match the longest explicit workspace before considering the shared
+    // application cache. A former child path still needs its relative suffix
+    // stripped on the first open after moving to the flat layout.
+    if let Some((url, folder)) = settings
+        .overleaf_storage
+        .iter()
+        .filter_map(|(url, pref)| {
+            let folder = Path::new(pref.directory.as_deref()?);
+            (pref.keep_local_copy && folder.parent().is_some() && path.starts_with(folder))
+                .then_some((url, folder))
+        })
+        .max_by_key(|(_, folder)| folder.as_os_str().len())
+    {
+        let project = ProjectUrl::parse(url).ok()?;
+        let legacy = project.mirror_root(folder);
+        let root = if path.starts_with(&legacy) {
+            legacy
+        } else {
+            folder.to_owned()
+        };
+        return Some((project, root));
+    }
     let candidates: Vec<_> = path
         .ancestors()
         .filter_map(|root| {
@@ -62,6 +82,30 @@ pub(in crate::app) fn known_project_for_path(
             let root = project.mirror_root(Path::new(directory));
             path.starts_with(&root).then_some((project, root))
         })
+}
+
+pub(super) fn preference_for_root(
+    project: &ProjectUrl,
+    root: &Path,
+) -> Result<crate::settings::OverleafStoragePreference, String> {
+    let parent = root
+        .parent()
+        .ok_or("The saved project folder is invalid.")?;
+    let default = cache_base()?;
+    let directory = if project.mirror_root(&default) == root {
+        None
+    } else {
+        let folder = if project.mirror_root(parent) == root {
+            parent
+        } else {
+            root
+        };
+        Some(folder.to_string_lossy().into_owned())
+    };
+    Ok(crate::settings::OverleafStoragePreference {
+        keep_local_copy: true,
+        directory,
+    })
 }
 
 pub(in crate::app) fn temporary_root(path: &Path) -> Option<&Path> {
@@ -250,15 +294,10 @@ impl EditorApp {
                 self.prune_overleaf_workspace_history();
                 if !owned { return; }
                 if stored.persistent {
-                    let Some(base) = stored.root.parent() else { return; };
-                    if stored.project.mirror_root(base) != stored.root {
-                        self.show_file_error("The Overleaf working-copy folder was renamed. Open the project from its URL and choose a local-copy folder.".into());
-                        return;
-                    }
                     let mut settings = self.pending_settings.clone().unwrap_or_else(|| self.settings.clone());
-                    let preference = crate::settings::OverleafStoragePreference {
-                        keep_local_copy: true,
-                        directory: Some(base.to_string_lossy().into_owned()),
+                    let preference = match preference_for_root(&stored.project,&stored.root) {
+                        Ok(value)=>value,
+                        Err(error)=>{ self.show_file_error(error);return; }
                     };
                     if let Err(error) = settings.set_overleaf_storage_preference(stored.project.url(), preference) {
                         self.show_file_error(error);

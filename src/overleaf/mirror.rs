@@ -284,6 +284,49 @@ pub(super) mod unix {
     pub(in crate::overleaf) struct SyncLock {
         _file: fs::File,
     }
+    /// Both parent handles reject symlinks. Exclusive rename also protects
+    /// against a destination created after the initial collision check.
+    pub(in crate::overleaf) fn relocate(
+        from: &fs::File,
+        to: &fs::File,
+        old: &Path,
+        new: &Path,
+    ) -> io::Result<()> {
+        let (a, x) = parent(from, old, false)?;
+        let (b, y) = parent(to, new, false)?;
+        // SAFETY: retained directory handles and NUL-terminated names.
+        #[cfg(target_os = "macos")]
+        let rc = unsafe {
+            libc::renameatx_np(
+                a.as_raw_fd(),
+                x.as_ptr(),
+                b.as_raw_fd(),
+                y.as_ptr(),
+                libc::RENAME_EXCL,
+            )
+        };
+        #[cfg(target_os = "linux")]
+        let rc = unsafe {
+            libc::renameat2(
+                a.as_raw_fd(),
+                x.as_ptr(),
+                b.as_raw_fd(),
+                y.as_ptr(),
+                libc::RENAME_NOREPLACE,
+            )
+        };
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        let rc = {
+            let _ = (a, b, x, y);
+            -1
+        };
+        if rc == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+
     pub(in crate::overleaf) fn sync_lock(root: &fs::File) -> io::Result<SyncLock> {
         sync_lock_for(root, Duration::from_secs(2))
     }

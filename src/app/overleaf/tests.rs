@@ -320,7 +320,7 @@ fn project_selected_after_workspace_creation_uses_its_folder_before_any_ui_paint
     finish_prepared_storage(&mut app, &context);
     let connection = app.overleaf.connection.as_ref().unwrap();
     assert_eq!(connection.project, project);
-    assert_eq!(connection.root, project.mirror_root(&folder));
+    assert_eq!(connection.root, folder);
     assert!(connection.storage.as_ref().unwrap().persistent());
     assert!(app.overleaf.pending_storage.is_none());
 }

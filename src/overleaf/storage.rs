@@ -11,6 +11,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(unix)]
+mod migrate;
+
 const MARKER: &str = ".tiptoptyp/overleaf-project.json";
 const MAX_MARKER_BYTES: usize = 8192;
 const MAX_ANCESTORS: usize = 128;
@@ -19,7 +22,7 @@ const MARKER_VERSION: u8 = 1;
 #[derive(Clone, Debug)]
 pub(crate) struct StorageOptions {
     pub(crate) keep_local_copy: bool,
-    /// The project-specific namespace is always appended to this base folder.
+    /// A chosen directory belongs to one project. The shared app cache is namespaced.
     pub(crate) directory: Option<PathBuf>,
 }
 impl Default for StorageOptions {
@@ -42,7 +45,14 @@ impl StorageOptions {
         }
         let base = self.directory.as_deref().unwrap_or(default_base);
         validate_root(base)?;
-        Ok(Some(project.mirror_root(base)))
+        if base.parent().is_none() {
+            return Err("Choose a project folder, not the filesystem root.".into());
+        }
+        Ok(Some(
+            self.directory
+                .clone()
+                .unwrap_or_else(|| project.mirror_root(base)),
+        ))
     }
 }
 
@@ -59,6 +69,10 @@ impl StorageLease {
         default_base: &Path,
     ) -> Result<Arc<Self>, String> {
         let (root, temporary) = if let Some(root) = options.root_hint(project, default_base)? {
+            #[cfg(unix)]
+            if options.directory.is_some() {
+                migrate::prepare(&root, project)?;
+            }
             (root, None)
         } else {
             let temporary = tempfile::Builder::new()
@@ -99,6 +113,7 @@ impl StorageLease {
         #[cfg(unix)]
         {
             let directory = mirror::unix::root_directory(&self.root).map_err(|e| e.to_string())?;
+            let _lock = mirror::unix::sync_lock(&directory).map_err(|e| e.to_string())?;
             if let Some(stored) = read_marker(&directory).map_err(|e| e.to_string())? {
                 if stored.project()? != *project || stored.persistent != self.persistent() {
                     return Err("This working-copy folder belongs to a different Overleaf project or storage mode.".into());
