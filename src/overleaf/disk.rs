@@ -17,6 +17,24 @@ pub(crate) fn read(root: &Path, path: &str) -> Result<Vec<u8>, String> {
     }
 }
 
+/// Revalidate the folder at the effect boundary. Another window may have
+/// detached the workspace or a different drive may now occupy its old path.
+pub(crate) fn verify_binding(
+    root: &Path,
+    project: &ProjectUrl,
+    profile: Option<[u8; 16]>,
+) -> Result<(), String> {
+    if StoredProject::from_path(root)?
+        .is_some_and(|p| p.persistent && p.root == root && p.project == *project)
+        && workspace_session::WorkspaceSession::load(root, project)?
+            .is_some_and(|s| Some(s.profile_id) == profile)
+    {
+        Ok(())
+    } else {
+        Err("The Overleaf link changed. Reopen the working folder before syncing.".into())
+    }
+}
+
 fn excluded(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
         return true;

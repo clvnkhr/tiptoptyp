@@ -273,6 +273,14 @@ impl AppShell {
         while let Ok(request) = self.native_menu_commands.try_recv() {
             match process_request_action(request) {
                 ProcessRequestAction::Editor(command) => {
+                    if self.primary.borrow().dispatch_browser_edit(command)
+                        || self
+                            .secondary
+                            .iter()
+                            .any(|w| w.editor.borrow().dispatch_browser_edit(command))
+                    {
+                        continue;
+                    }
                     if !self.command_available(context, command) {
                         continue;
                     }

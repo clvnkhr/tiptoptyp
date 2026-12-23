@@ -15,10 +15,17 @@ impl EditorApp {
             self.show_file_error("Keep a local copy to import files here.".into());
             return;
         };
-        let workspace = self.workspace_root.clone();
+        let connection = self.overleaf.connection.as_ref().unwrap();
+        if connection.root != self.workspace_root || self.overleaf.offline.departed {
+            self.show_file_error("The Overleaf workspace changed. Drop the files again.".into());
+            return;
+        }
+        let project = connection.project.clone();
+        let workspace = connection.root.clone();
         if let Err(error) =
             self.file_import
                 .start_and_repaint("Overleaf document import", ctx, move || {
+                    crate::overleaf::disk::verify_binding(&workspace, &project, Some(profile))?;
                     let paths = crate::overleaf::disk::copy_drop(&workspace, &directory, paths)?;
                     Ok(FileImportResult {
                         workspace,

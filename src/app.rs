@@ -6817,6 +6817,8 @@ impl EditorApp {
                     }
                 }
                 WorkspaceEvent::VerifyActiveFile => {
+                    // Includes the shared observer's periodic recovery pass and explicit refresh.
+                    self.overleaf.verify_folder(context);
                     self.poll_external_file_change(context, false);
                 }
                 WorkspaceEvent::Error(error) => {
@@ -11292,8 +11294,10 @@ impl EditorApp {
         self.handle_close_request(&context);
         self.update_title(&context);
         self.update_reading_mode(&context, Instant::now());
-        if !self.reading.asleep() {
+        if !self.reading.asleep() || self.overleaf_persistent_path(&self.workspace_root) {
             self.tick_workspace(&context);
+        }
+        if !self.reading.asleep() {
             self.tick_project_index(&context);
         }
         if self.settings.status_input {

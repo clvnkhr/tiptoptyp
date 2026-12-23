@@ -746,7 +746,7 @@ impl ToolbarStyle {
 pub(crate) const MAX_OVERLEAF_STORAGE_PREFERENCES: usize = 32;
 
 /// Storage belongs to a project, independently of its recent-project ordering.
-/// `directory` is a base folder; each project receives its own namespaced child.
+/// An explicit directory is the project root. Only the shared app cache has children.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct OverleafStoragePreference {
@@ -991,7 +991,7 @@ pub(crate) struct AppSettings {
     /// Verified Overleaf project URLs, newest first. Authentication stays in WebKit.
     #[serde(default, deserialize_with = "deserialize_overleaf_projects")]
     pub(crate) overleaf_projects: Vec<String>,
-    /// A previously app-managed copy explicitly detached by the user.
+    /// Detached destinations are local until a reviewed link is accepted.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub(crate) detached_overleaf_copies: std::collections::BTreeSet<std::path::PathBuf>,
     /// Project-specific local copies. The default keeps a copy in Application Support.

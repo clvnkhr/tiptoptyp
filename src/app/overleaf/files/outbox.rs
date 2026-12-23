@@ -79,10 +79,7 @@ impl EditorApp {
                     .is_none_or(|doc| doc.is_dirty() || doc.source() != before)
             })
         {
-            return Err(
-                "The working copy changed. Reopen the bibliography and review the entry again."
-                    .into(),
-            );
+            return Err("The working copy changed. Review the local edits before saving.".into());
         }
         if self.document_workflow.save_in_flight() || self.overleaf.save.operation().is_some() {
             return Err("A save is in progress. Try importing again when it finishes.".into());
@@ -93,16 +90,16 @@ impl EditorApp {
                 before: before.into(),
                 after: after.into(),
                 count: 1,
-                new_key_bytes: before.len()..before.len(),
+                new_key_bytes: after.len()..after.len(),
                 tab,
             }],
             context,
         );
         let id = self
             .source_tab_for_path(path)
-            .ok_or("The bibliography tab was closed.")?;
+            .ok_or("The document tab was closed.")?;
         if !self.submit_overleaf_save(id, path, context) {
-            return Err("The bibliography edit is open in ttt. Save that tab to finish.".into());
+            return Err("The edit is open in ttt. Save that tab to finish.".into());
         }
         Ok(())
     }

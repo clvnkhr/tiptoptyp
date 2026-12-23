@@ -875,7 +875,7 @@ impl EditorApp {
                     .and_then(|state| state.cursor.char_range())
                     .unwrap_or_default()
             };
-            if Some(id) == active {
+            if Some(id) == active && !change.new_key_bytes.is_empty() {
                 let start = change.after[..change.new_key_bytes.start].chars().count();
                 let end = start + change.after[change.new_key_bytes.clone()].chars().count();
                 self.pending_editor_selection = Some(EditorSelection::Focus(start..end));

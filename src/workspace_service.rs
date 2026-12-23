@@ -477,6 +477,10 @@ impl WorkspaceClient {
         }
     }
 
+    pub(crate) fn observes(&self, root: &Path) -> bool {
+        self.root.as_deref() == Some(root)
+    }
+
     pub(crate) fn is_subscribed(&self) -> bool {
         self.root.is_some()
     }

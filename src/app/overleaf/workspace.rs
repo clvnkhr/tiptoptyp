@@ -226,6 +226,7 @@ impl EditorApp {
             })
     }
     pub(in crate::app) fn resume_overleaf_workspace_open(&mut self, _context: &egui::Context) {
+        self.observe_overleaf_workspace();
         self.remember_workspace(&self.workspace_root.clone());
         if self.overleaf.offline.restoring_pages() {
             self.restore_overleaf_pages(_context);
@@ -414,6 +415,16 @@ impl EditorApp {
                         .pending_settings
                         .clone()
                         .unwrap_or_else(|| self.settings.clone());
+                    // A reviewed re-link can reuse a detached folder for a
+                    // different project. There can be only one live owner.
+                    if let Some(folder) = prepared.preference.directory.as_ref()
+                        && prepared.preference.keep_local_copy
+                    {
+                        settings.overleaf_storage.retain(|url, other| {
+                            url == prepared.project.url()
+                                || other.directory.as_ref() != Some(folder)
+                        });
+                    }
                     if let Err(e) = settings.set_overleaf_storage_preference(
                         prepared.project.url(),
                         prepared.preference,
@@ -505,6 +516,7 @@ impl EditorApp {
                         self.restore_overleaf_pages(context);
                     }
                 }
+                self.observe_overleaf_workspace();
                 self.prepare_overleaf_browser(context);
             }
             LatestJobPoll::Failed(error) => {

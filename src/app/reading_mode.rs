@@ -83,8 +83,10 @@ impl EditorApp {
                 self.park_tex_language_services();
                 self.park_writing_checker();
                 self.park_ltex_language_service();
-                self.workspace_service.unsubscribe();
-                self.activity.watcher = crate::activity::Activity::Idle;
+                if !self.overleaf_persistent_path(&self.workspace_root) {
+                    self.workspace_service.unsubscribe();
+                    self.activity.watcher = crate::activity::Activity::Idle;
+                }
                 self.activity.workspace = crate::activity::Activity::Idle;
                 self.project_index_job.supersede();
                 self.terminal.release_hidden_presentation_caches();

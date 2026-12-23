@@ -2303,3 +2303,108 @@ fn a_second_local_save_and_the_previous_cloud_receipt_can_finish_in_either_order
         assert!(doc.offline_save_queued());
     }
 }
+
+#[test]
+fn linked_folder_observation_belongs_to_the_workspace_even_without_open_tabs() {
+    let mut f = persistent_fixture();
+    f.app.empty_workspace(&f.context);
+    f.app.lifecycle = DocumentLifecycle::Active;
+    let origin = f.base.parent().unwrap().join("old");
+    fs::create_dir(&origin).unwrap();
+    f.app.request_workspace_scan(origin);
+    f.app.resume_overleaf_workspace_open(&f.context);
+    let root = f.lease.root();
+    assert!(f.app.workspace_service.observes(root));
+    fs::write(root.join("finder.bib"), "@book{finder}").unwrap();
+    let limit = Instant::now() + Duration::from_secs(5);
+    loop {
+        f.app.poll_workspace_scan(&f.context);
+        f.app.poll_overleaf(&f.context);
+        if f.app.overleaf_entry(&root.join("finder.bib")).is_some() {
+            break;
+        }
+        assert!(Instant::now() < limit, "{:?}", f.app.overleaf.error);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    settle(&mut f.app, &f.context);
+}
+
+#[test]
+fn finder_additions_are_visible_while_a_remote_asset_is_still_downloading() {
+    let mut f = persistent_fixture();
+    f.app
+        .overleaf
+        .connection
+        .as_mut()
+        .unwrap()
+        .hydration
+        .restart();
+    let file = f.lease.root().join("finder.bib");
+    fs::write(&file, "@article{first}").unwrap();
+    f.app.poll_overleaf_folder(&f.context);
+    let limit = Instant::now() + Duration::from_secs(2);
+    while f.app.overleaf_entry(&file).is_none() {
+        assert!(
+            Instant::now() < limit,
+            "Unrelated downloads blocked Finder additions"
+        );
+        f.app.poll_overleaf_folder(&f.context);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    settle(&mut f.app, &f.context);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_explorer_drop_and_a_finder_drop_use_the_same_persistent_folder() {
+    let mut f = persistent_fixture();
+    let root = f.lease.root();
+    let file = f.base.parent().unwrap().join("explorer.bib");
+    fs::write(&file, "@book{from_drop}").unwrap();
+    f.app
+        .import_overleaf_files(root.to_owned(), vec![file], &f.context);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while f.app.file_import.is_running() {
+        f.app.poll_file_import(&f.context);
+        assert!(Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    assert_eq!(
+        fs::read(root.join("explorer.bib")).unwrap(),
+        b"@book{from_drop}"
+    );
+    fs::write(root.join("finder.bin"), b"\0\xFFtest").unwrap();
+    let limit = Instant::now() + Duration::from_secs(5);
+    loop {
+        f.app.poll_overleaf(&f.context);
+        if f.app.overleaf_entry(&root.join("explorer.bib")).is_some()
+            && f.app.overleaf_entry(&root.join("finder.bin")).is_some()
+        {
+            break;
+        }
+        assert!(Instant::now() < limit, "{:?}", f.app.overleaf.error);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    settle(&mut f.app, &f.context);
+    let restored = reopen(&f);
+    assert!(
+        restored
+            .overleaf_entry(&root.join("explorer.bib"))
+            .is_some()
+    );
+    assert!(restored.overleaf_entry(&root.join("finder.bin")).is_some());
+}
+
+#[test]
+fn changing_a_document_to_shorter_unicode_text_keeps_selection_in_bounds() {
+    let mut f = persistent_fixture();
+    go_offline(&mut f);
+    let path = f.lease.root().join("main.tex");
+    let before = f.app.document().source().to_owned();
+    f.app
+        .update_overleaf_source(&path, &before, "λ", &f.context)
+        .unwrap();
+    settle(&mut f.app, &f.context);
+    assert_eq!(f.app.document().source(), "λ");
+    assert_eq!(fs::read_to_string(path).unwrap(), "λ");
+}

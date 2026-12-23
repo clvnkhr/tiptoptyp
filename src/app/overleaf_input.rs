@@ -12,24 +12,34 @@ enum Route {
 }
 
 fn route(command: AppCommand, visible: bool, focused: bool, browser_focused: bool) -> Route {
+    if visible && browser_focused && settings_window::is_widget_edit_command(command) {
+        return Route::BrowserEdit;
+    }
     if !visible || !focused {
         return Route::Elsewhere;
     }
     match command {
         AppCommand::CloseTab => Route::Hide,
         AppCommand::Find | AppCommand::FindReplace | AppCommand::Overleaf => Route::Address,
-        command if settings_window::is_widget_edit_command(command) => {
-            if browser_focused {
-                Route::BrowserEdit
-            } else {
-                Route::WidgetEdit
-            }
-        }
+        command if settings_window::is_widget_edit_command(command) => Route::WidgetEdit,
         _ => Route::Swallow,
     }
 }
 
 impl EditorApp {
+    // The native key window can change before egui observes its next focus
+    // event. Only the WebKit first responder may accept these menu actions.
+    pub(crate) fn dispatch_browser_edit(&self, command: AppCommand) -> bool {
+        if !self.overleaf.visible || !settings_window::is_widget_edit_command(command) {
+            return false;
+        }
+        let Some(browser) = self.overleaf.browser.as_ref().filter(|b| b.owns_keyboard()) else {
+            return false;
+        };
+        browser.edit_command(command);
+        true
+    }
+
     pub(super) fn route_overleaf_command(
         &mut self,
         command: AppCommand,
@@ -37,12 +47,11 @@ impl EditorApp {
     ) -> bool {
         let viewport = scoped_child_viewport_id(context, overleaf::SALT);
         let focused = focused_input_viewport(context) == viewport;
-        let browser_focused = focused
-            && self
-                .overleaf
-                .browser
-                .as_ref()
-                .is_some_and(crate::overleaf_browser::Browser::owns_keyboard);
+        let browser_focused = self
+            .overleaf
+            .browser
+            .as_ref()
+            .is_some_and(crate::overleaf_browser::Browser::owns_keyboard);
         match route(command, self.overleaf.visible, focused, browser_focused) {
             Route::Elsewhere => return false,
             Route::Hide => self.hide_overleaf(context),
@@ -99,6 +108,16 @@ mod tests {
         for spec in crate::native_menu::COMMAND_SPECS {
             for (visible, focused) in [(false, false), (false, true), (true, false)] {
                 for browser_focused in [false, true] {
+                    if visible
+                        && browser_focused
+                        && settings_window::is_widget_edit_command(spec.command)
+                    {
+                        assert_eq!(
+                            route(spec.command, visible, focused, browser_focused),
+                            Route::BrowserEdit
+                        );
+                        continue;
+                    }
                     assert_eq!(
                         route(spec.command, visible, focused, browser_focused),
                         Route::Elsewhere
@@ -119,6 +138,7 @@ mod tests {
             AppCommand::Redo,
         ] {
             assert_eq!(route(command, true, true, true), Route::BrowserEdit);
+            assert_eq!(route(command, true, false, true), Route::BrowserEdit);
             assert_eq!(route(command, true, true, false), Route::WidgetEdit);
         }
     }

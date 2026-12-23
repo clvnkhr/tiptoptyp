@@ -260,18 +260,9 @@ impl EditorApp {
                 .pending_settings
                 .clone()
                 .unwrap_or_else(|| self.settings.clone());
-            if settings
-                .overleaf_storage_preference(done.project.url())?
-                .directory
-                .as_deref()
-                .map(Path::new)
-                == Some(&done.root)
-            {
-                settings.set_overleaf_storage_preference(done.project.url(), Default::default())?;
-            }
-            if is_mirror_path(&done.root) {
-                settings.detached_overleaf_copies.insert(done.root.clone());
-            }
+            // Forget removes all sync authority. Keep the destination as a
+            // suggestion for the next explicit link, with a fresh review.
+            settings.detached_overleaf_copies.insert(done.root.clone());
             settings.remember_workspace(&done.root);
             self.queue_settings(settings, ctx);
             self.refresh_workspace();

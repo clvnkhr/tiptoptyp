@@ -875,9 +875,17 @@ impl EditorApp {
             .pending_settings
             .clone()
             .unwrap_or_else(|| self.settings.clone());
+        let candidate = options.root_hint(&project, &base)?;
+        let detached = candidate
+            .as_ref()
+            .is_some_and(|p| settings.detached_overleaf_copies.contains(p));
+        let remembered = options.directory.is_some()
+            && settings.overleaf_storage.get(project.url()) == Some(&preference)
+            && self.overleaf.pending_storage.is_none();
         settings.set_overleaf_storage_preference(project.url(), preference.clone())?;
-        let explicit_workspace = options.directory.as_ref() == Some(&self.workspace_root)
-            && self.overleaf.pending_storage.is_some();
+        let explicit_workspace = detached
+            || (options.directory.as_ref() == Some(&self.workspace_root)
+                && self.overleaf.pending_storage.is_some());
         if same_storage {
             self.queue_settings(settings, context);
         }
@@ -907,7 +915,12 @@ impl EditorApp {
             move || {
                 let mut options = options;
                 let mut conversion = None;
-                let candidate = options.root_hint(&project, &base)?;
+                if let Some(folder) = candidate.as_ref()
+                    && (remembered || detached)
+                    && !folder.is_dir()
+                {
+                    return Err(format!("The Overleaf folder {} is unavailable. Reconnect the drive or choose a folder.", folder.display()));
+                }
                 if let Some(folder) = candidate.as_ref()
                     && folder.is_dir()
                     && crate::overleaf::StoredProject::from_path(folder)?.is_none()
@@ -2266,7 +2279,10 @@ impl EditorApp {
             }
         }
         match self.overleaf.io.poll() {
-            LatestJobPoll::Ready(reply) => self.apply_overleaf_mirror(reply, context),
+            LatestJobPoll::Ready(reply) => {
+                self.overleaf.invalidate_folder_scan(context);
+                self.apply_overleaf_mirror(reply, context);
+            }
             LatestJobPoll::Failed(error) => self.overleaf.error = Some(error),
             _ => {}
         }
@@ -2831,6 +2847,7 @@ impl EditorApp {
                     if let Some(connection) = &self.overleaf.connection {
                         self.workspace_root = connection.root.clone();
                     }
+                    self.observe_overleaf_workspace();
                     if let Some(tab) = self.tabs.active_id() {
                         self.overleaf
                             .tab_entities
@@ -3069,7 +3086,13 @@ impl EditorApp {
                     );
                     observe("url", &url);
                     state.address_draft |= url.changed();
-                    address_focus_requested = url.clicked() || url.gained_focus() || state.focus;
+                    address_focus_requested = url.clicked()
+                        || state.focus
+                        || (url.gained_focus()
+                            && !state
+                                .browser
+                                .as_ref()
+                                .is_some_and(crate::overleaf_browser::Browser::owns_keyboard));
                     state.url_editing = url.has_focus();
                     if state.focus {
                         state.url_editing = true;
@@ -3172,6 +3195,19 @@ impl EditorApp {
                 observe("disconnect", &stop);
                 actions.disconnect |= stop.clicked();
                 if connection.persistent() {
+                    let folder = ui
+                        .button(if cfg!(target_os = "macos") {
+                            "Show in Finder"
+                        } else {
+                            "Show folder"
+                        })
+                        .on_hover_text(connection.root.display().to_string());
+                    observe("reveal_root", &folder);
+                    if folder.clicked()
+                        && let Err(error) = reveal_in_file_manager(&connection.root)
+                    {
+                        state.error = Some(error);
+                    }
                     let forget = ui.button("Forget sync…");
                     observe("forget", &forget);
                     actions.forget_sync |= forget.clicked();

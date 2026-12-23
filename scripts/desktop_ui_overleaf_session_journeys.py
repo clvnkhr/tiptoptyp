@@ -82,6 +82,19 @@ class OverleafSessionJourneys:
             raise AssertionError('Workspace creation did not create its real folder')
         return base
 
+    def overleaf_paste_signin(self, fixture, signin_count):
+        self.wait('This workspace requires its own real HTTP sign-in', lambda d:
+                  overleaf_browser_at(d, fixture.login_url)
+                  and not overleaf_state(d)['sync_ready'], timeout=15)
+        self.overleaf_fixture_button(80)
+        self.wait('The HTML password field owns native input', lambda d:
+                  (overleaf_state(d).get('browser_keyboard') or {}).get('browser_first_responder'))
+        def submit():
+            self.overleaf_fixture_button(34)
+            self.wait('Cmd+V filled the password field exactly once', lambda d:
+                      fixture.auth_observation()['signins'] == signin_count, timeout=5)
+        self.paste_source('fixture-v-829', check=submit)
+
     def overleaf_session_connect(self, fixture, *, signin_count=None, conflict=False):
         self.open_overleaf_connection()
         self.click('overleaf.url')
@@ -92,10 +105,7 @@ class OverleafSessionJourneys:
                   overleaf_state(d)['query_fingerprint'] == _fingerprint(fixture.url))
         self.click('overleaf.connect')
         if signin_count is not None:
-            self.wait('This workspace requires its own real HTTP sign-in', lambda d:
-                      overleaf_browser_at(d, fixture.login_url)
-                      and not overleaf_state(d)['sync_ready'], timeout=15)
-            self.overleaf_fixture_button(34)
+            self.overleaf_paste_signin(fixture, signin_count)
         ready = self.wait('Authenticated project reaches a durable fresh working copy', lambda d:
                           overleaf_session_state(d)['sync_ready']
                           and overleaf_session_state(d)['session_saved']
@@ -153,7 +163,7 @@ class OverleafSessionJourneys:
             raise AssertionError('Autosave observation is unavailable')
         if initial_auto_save:
             self.tex_settings([('"auto_save": true', '"auto_save": false')])
-        with AuthStorageFixture(connection_events=True, multi_sessions=True) as fixture:
+        with AuthStorageFixture(connection_events=True, multi_sessions=True, test_paste=True) as fixture:
             fixture.replace_remote(SESSION_SEED)
             fixture.release_assets.set()
             fixture.enable_auth()

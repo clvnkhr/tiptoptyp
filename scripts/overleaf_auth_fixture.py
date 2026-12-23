@@ -16,7 +16,7 @@ from overleaf_storage_fixture import ASSET, DOCUMENT, PROJECT, StorageFixture
 
 
 class AuthStorageFixture(StorageFixture):
-    def __init__(self, *, multi_sessions=False, **kwargs):
+    def __init__(self, *, multi_sessions=False, test_paste=False, **kwargs):
         if type(multi_sessions) is not bool:
             raise ValueError('Fixture multi-session mode must be a boolean')
         super().__init__(**kwargs)
@@ -80,6 +80,12 @@ class AuthStorageFixture(StorageFixture):
                                 '<input type="hidden" name="csrf" value="' + html.escape(fixture._csrf) + '">'
                                 '<button type="submit" style="position:fixed;left:16px;top:16px;'
                                 'width:200px;height:36px">Sign in to fixture</button></form>')
+                        if test_paste:
+                            # Browser-only validation. This field has no name and never leaves WebKit.
+                            page = page.replace('</form>', '<input type="password" required '
+                                                'pattern="fixture-v-829" autocomplete="off" '
+                                                'style="position:fixed;left:16px;top:62px;width:200px;'
+                                                'height:36px"></form>')
                         self.reply(200, page.encode(), 'text/html; charset=utf-8')
                     return
                 if route.path == '/fixture/auth/attack-attempt':

@@ -93,7 +93,7 @@ class OverleafFileJourneys:
                   and overleaf_state(d)['sync_ready'] and overleaf_state(d)['error'] is None, timeout=25)
 
     def overleaf_link(self):
-        from overleaf_storage_fixture import StorageFixture
+        from overleaf_auth_fixture import AuthStorageFixture
         root = self.directory.resolve() / 'paper'
         local = root / 'main.txt'
         local.write_text('Local working version.\n')
@@ -108,19 +108,25 @@ class OverleafFileJourneys:
             self.key(36, 'none')
             self.wait('Command ran', lambda d: not d['palette_visible'])
 
-        def preview(fixture):
-            command('Sync workspace with Overleaf')
+        def preview(fixture, reconnect=False):
+            if reconnect:
+                self.open_overleaf_connection()
+                self.click('overleaf.url')
+            else:
+                command('Sync workspace with Overleaf')
             self.wait_target('overleaf.url', focused=True)
             self.key(0)
             self.native('text', fixture.url)
             self.wait('Target loaded', lambda d: overleaf_state(d)['query_fingerprint'] == fingerprint(fixture.url))
             self.click('overleaf.connect')
+            if reconnect:
+                self.overleaf_paste_signin(fixture, 1)
             self.wait('Diff review is ready', lambda d: overleaf_state(d)['link_phase'] == 'review', timeout=15)
             self.wait_target('overleaf.link.cancel')
             if marker.exists():
                 raise AssertionError('The review changed the local workspace')
 
-        with StorageFixture(file_actions=True) as fixture:
+        with AuthStorageFixture(file_actions=True, test_paste=True) as fixture:
             preview(fixture)
             self.click('overleaf.link.cancel')
             self.wait('Cancel leaves the local workspace alone', lambda d:
@@ -142,7 +148,8 @@ class OverleafFileJourneys:
             self.click('overleaf.link.accept')
             self.wait('Forget detaches without removing files', lambda d:
                       not marker.exists() and not overleaf_state(d)['connection'] and (root / 'fixture.bin').exists())
-            preview(fixture)
+            fixture.enable_auth()
+            preview(fixture, reconnect=True)
             self.wait_target('overleaf.link.accept')
             self.click('overleaf.link.accept')
             self.wait('An unchanged project reconnects', lambda d:
@@ -150,6 +157,11 @@ class OverleafFileJourneys:
             if before != (len(fixture.files.operations), fixture.files.save_count):
                 raise AssertionError('Reconnect issued additional writes')
             self.record('overleaf.link_round_trip', reviewed=True, cancelled=True, duplicate_writes=0)
+            external = root / 'finder.bib'
+            external.write_text('@book{finder, title={Added from Finder}}\n')
+            self.wait('The original Finder folder publishes new files after relinking', lambda d:
+                      (fixture.files.entry(external.name) or {}).get('source') == external.read_text(), timeout=25)
+            self.wait_target('explorer.file.finder.bib')
 
     def overleaf_local_files(self):
         self.overleaf_files(keep=True)
@@ -180,12 +192,23 @@ class OverleafFileJourneys:
                       overleaf_state(d)['query_fingerprint'] == fingerprint(fixture.url))
             if overleaf_state(self.snapshot()['document'])['storage_keep_local_copy'] != keep:
                 self.click('overleaf.keep_local_copy')
+            destination = self.directory.resolve() / 'chosen-working-folder'
+            if keep:
+                destination.mkdir()
+                self.click('overleaf.directory')
+                self.wait_target('overleaf.directory', focused=True)
+                self.key(0)
+                self.native('text', str(destination))
+                self.wait('The user-selected folder is staged', lambda d:
+                          overleaf_state(d)['storage_directory_fingerprint'] == fingerprint(str(destination)))
             self.click('overleaf.connect')
             loaded = self.wait('Authoritative Explorer files are editable after hydration', lambda d:
                                d['source_fingerprint'] == fingerprint(SOURCE)
                                and overleaf_state(d)['sync_ready'] and overleaf_files_state(d)['writable'],
                                timeout=25)['document']
             root = Path(loaded['path']).parent
+            if keep and root != destination:
+                raise AssertionError('The editor silently changed the chosen Finder folder')
             self.wait('Adopting the remote root retires the previous local file and preview', lambda d:
                       workspace_root_is(d, root)
                       and not set(workspace_tab_ids(d)).intersection(workspace_tab_ids(before)))

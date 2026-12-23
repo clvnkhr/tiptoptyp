@@ -8,17 +8,27 @@ pub(super) struct Watch {
     owner: Option<(u64, PathBuf)>,
     due: Option<Instant>,
     changed: BTreeSet<PathBuf>,
-    job: LatestJob<Scan>,
+    // File metadata is a cheap fallback for coalesced/lost OS events. A
+    // positive notification always wins, even when timestamps are identical.
+    stamps: BTreeMap<String, Stamp>,
+    job: LatestJob<(Tree, Scan)>,
 }
+type Stamp = (u64, Option<std::time::SystemTime>);
 #[derive(Default)]
 struct Scan {
+    stamps: BTreeMap<String, Stamp>,
     additions: Vec<(String, EntryKind, Option<String>)>,
     edits: Vec<(Entry, String)>,
     warning: Option<String>,
     more: bool,
     deferred: BTreeSet<PathBuf>,
 }
-fn inspect(root: &Path, tree: &Tree, changed: &BTreeSet<PathBuf>) -> Result<Scan, String> {
+fn inspect(
+    root: &Path,
+    tree: &Tree,
+    changed: &BTreeSet<PathBuf>,
+    previous: &BTreeMap<String, Stamp>,
+) -> Result<Scan, String> {
     let mut result = Scan::default();
     let mut budget = 16 * 1024 * 1024;
     let mut skipped = BTreeSet::<String>::new();
@@ -26,7 +36,7 @@ fn inspect(root: &Path, tree: &Tree, changed: &BTreeSet<PathBuf>) -> Result<Scan
         let (parent, name) = path.rsplit_once('/').unwrap_or(("", &path));
         let existing = tree.id_for_path(&path).and_then(|id| tree.entry(id));
         if let Some(entry) = existing
-            && (entry.kind != EntryKind::Doc || folder || !changed.contains(&root.join(&path)))
+            && (entry.kind != EntryKind::Doc || folder)
         {
             continue;
         }
@@ -49,6 +59,11 @@ fn inspect(root: &Path, tree: &Tree, changed: &BTreeSet<PathBuf>) -> Result<Scan
             result.warning.get_or_insert_with(|| {
                 format!("{path} was not uploaded. Overleaf files must be at most 50 MiB.")
             });
+            continue;
+        }
+        let stamp = (meta.len(), meta.modified().ok());
+        result.stamps.insert(path.clone(), stamp);
+        if existing.is_some() && !changed.contains(&file) && previous.get(&path) == Some(&stamp) {
             continue;
         }
         let document = meta.len() <= MAX_SOURCE_BYTES as u64
@@ -85,7 +100,14 @@ fn inspect(root: &Path, tree: &Tree, changed: &BTreeSet<PathBuf>) -> Result<Scan
                 result.more = true;
                 continue;
             }
-            let bytes = disk::read(root, &path)?;
+            let bytes = match disk::read(root, &path) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    result.stamps.remove(&path);
+                    result.warning.get_or_insert(error);
+                    continue;
+                }
+            };
             String::from_utf8(bytes).ok().filter(|s| !s.contains('\0'))
         } else {
             None
@@ -119,6 +141,20 @@ impl State {
             ctx.request_repaint_after(QUIET);
         }
     }
+    // Scans can outlive the write that supersedes their bytes. Retire any
+    // pending observation before the new recovery baseline becomes visible.
+    pub(super) fn invalidate_folder_scan(&mut self, ctx: &egui::Context) {
+        if self.watch.job.is_running() {
+            self.folder_changed(ctx);
+        }
+    }
+
+    pub(in crate::app) fn verify_folder(&mut self, ctx: &egui::Context) {
+        if self.watch.due.is_none() && !self.watch.job.is_running() {
+            self.folder_changed(ctx);
+        }
+    }
+
     pub(in crate::app) fn paths_changed(&mut self, paths: &[PathBuf], ctx: &egui::Context) {
         if let Some(c) = self.connection.as_ref().filter(|c| c.persistent())
             && paths.iter().any(|p| {
@@ -139,6 +175,17 @@ impl State {
     }
 }
 impl EditorApp {
+    // Workspace adoption, including an empty or restored session, owns
+    // observation. Opening a source tab is neither necessary nor sufficient.
+    pub(super) fn observe_overleaf_workspace(&mut self) {
+        if self.overleaf.connection.as_ref().is_some_and(|c| {
+            c.persistent() && c.root == self.workspace_root && !self.overleaf.offline.departed
+        }) && !self.workspace_service.observes(&self.workspace_root)
+        {
+            self.request_workspace_scan(self.workspace_root.clone());
+        }
+    }
+
     pub(super) fn poll_overleaf_folder(&mut self, ctx: &egui::Context) {
         let state = &mut self.overleaf;
         let Some(connection) = state
@@ -161,8 +208,8 @@ impl EditorApp {
             || state.io.is_running()
             || state.tree_pending.is_some()
             || !state.queued.is_empty()
-            || state.save.active()
-            || connection.online() && connection.hydration.pending()
+            || state.save.operation().is_some()
+            || state.link.active()
         {
             return;
         }
@@ -171,7 +218,14 @@ impl EditorApp {
         };
         match state.watch.job.poll() {
             LatestJobPoll::Pending => return,
-            LatestJobPoll::Ready(mut scan) if state.watch.due.is_none() => {
+            LatestJobPoll::Ready((scanned, _)) if scanned != *tree => {
+                // A remote refresh, rename or local creation overtook this scan.
+                // Never resurrect an old path as a new upload.
+                state.folder_changed(ctx);
+                return;
+            }
+            LatestJobPoll::Ready((_, mut scan)) if state.watch.due.is_none() => {
+                state.watch.stamps = std::mem::take(&mut scan.stamps);
                 state.watch.changed = std::mem::take(&mut scan.deferred);
                 if scan.more {
                     state.folder_changed(ctx);
@@ -196,12 +250,17 @@ impl EditorApp {
         let root = connection.root.clone();
         let tree = tree.clone();
         let changed = state.watch.changed.clone();
+        let stamps = std::mem::take(&mut state.watch.stamps);
+        let project = connection.project.clone();
+        let profile = state.mirror_profile();
         if let Err(error) =
             state
                 .watch
                 .job
                 .start_and_repaint("Check Overleaf folder", ctx, move || {
-                    inspect(&root, &tree, &changed)
+                    disk::verify_binding(&root, &project, profile)?;
+                    let scan = inspect(&root, &tree, &changed, &stamps)?;
+                    Ok((tree, scan))
                 })
         {
             state.error = Some(error);
@@ -281,7 +340,10 @@ impl EditorApp {
                     self.overleaf.paths_changed(&[path], ctx);
                     continue;
                 }
-                self.update_overleaf_source(&path, &before, &after, ctx)?;
+                if let Err(error) = self.update_overleaf_source(&path, &before, &after, ctx) {
+                    // One modified tab cannot block the rest of the folder.
+                    self.overleaf.error = Some(format!("{}: {error}", entry.path));
+                }
             } else {
                 model.set_draft(&entry.id, after.clone())?;
                 model.record_offline_save(&entry.id, &after);

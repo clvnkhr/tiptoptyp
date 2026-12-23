@@ -30,12 +30,8 @@ pub(in crate::app) fn known_project_for_path(
     settings: &AppSettings,
     path: &Path,
 ) -> Option<(ProjectUrl, PathBuf)> {
-    if !settings.detached_overleaf_copies.is_empty()
-        && is_mirror_path(path)
-        && !managed_cache(settings, path)
-    {
-        return None;
-    }
+    // A detached folder is just a local folder. Its last destination is a
+    // proposal for an explicit reconnect, never authority to open or publish.
     // Match the longest explicit workspace before considering the shared
     // application cache. A former child path still needs its relative suffix
     // stripped on the first open after moving to the flat layout.
@@ -44,8 +40,11 @@ pub(in crate::app) fn known_project_for_path(
         .iter()
         .filter_map(|(url, pref)| {
             let folder = Path::new(pref.directory.as_deref()?);
-            (pref.keep_local_copy && folder.parent().is_some() && path.starts_with(folder))
-                .then_some((url, folder))
+            (pref.keep_local_copy
+                && folder.parent().is_some()
+                && path.starts_with(folder)
+                && !settings.detached_overleaf_copies.contains(folder))
+            .then_some((url, folder))
         })
         .max_by_key(|(_, folder)| folder.as_os_str().len())
     {
@@ -58,14 +57,21 @@ pub(in crate::app) fn known_project_for_path(
         };
         return Some((project, root));
     }
+    if settings
+        .detached_overleaf_copies
+        .iter()
+        .any(|p| path.starts_with(p))
+    {
+        return None;
+    }
     let candidates: Vec<_> = path
         .ancestors()
         .filter_map(|root| {
             let name = root.file_name()?.to_str()?;
             (name.len() == 41
                 && name.as_bytes()[16] == b'-'
-                && name[..16].bytes().all(|byte| byte.is_ascii_hexdigit())
-                && name[17..].bytes().all(|byte| byte.is_ascii_hexdigit()))
+                && name.as_bytes()[..16].iter().all(u8::is_ascii_hexdigit)
+                && name.as_bytes()[17..].iter().all(u8::is_ascii_hexdigit))
             .then(|| &name[17..])
         })
         .collect();
@@ -86,7 +92,15 @@ pub(in crate::app) fn known_project_for_path(
         .find_map(|project| {
             let default = project.mirror_root(&base);
             if path.starts_with(&default) {
-                return Some((project, default));
+                // A stale recent, restored window, or file URL under the old
+                // cache must never replace a chosen working folder.
+                let selected = settings
+                    .overleaf_storage
+                    .get(project.url())
+                    .filter(|pref| pref.keep_local_copy)
+                    .and_then(|pref| pref.directory.as_deref())
+                    .map(PathBuf::from);
+                return Some((project, selected.unwrap_or(default)));
             }
             let directory = settings
                 .overleaf_storage
@@ -233,6 +247,10 @@ impl EditorApp {
             let relative = path
                 .strip_prefix(&root)
                 .ok()
+                .or_else(|| {
+                    let cache = project.mirror_root(&cache_base().ok()?);
+                    path.strip_prefix(cache).ok()
+                })
                 .filter(|relative| !relative.as_os_str().is_empty() && !path.is_dir())
                 .map(Path::to_path_buf);
             if root == self.workspace_root
@@ -242,8 +260,8 @@ impl EditorApp {
                     .connection
                     .as_ref()
                     .is_some_and(|c| c.root == root && c.project == project)
-                && relative.is_some()
-                && self.open_overleaf_path(&path)
+                && let Some(relative) = &relative
+                && self.open_overleaf_path(&root.join(relative))
             {
                 return true;
             }
@@ -606,4 +624,25 @@ mod tests {
         );
         assert_eq!(app.settings.overleaf_projects, [URL]);
     }
+}
+
+#[test]
+fn an_old_cache_recent_does_not_override_the_chosen_working_folder() {
+    let mut settings = AppSettings::default();
+    let project =
+        ProjectUrl::parse("https://www.overleaf.com/project/0123456789abcdef01234567").unwrap();
+    let explicit = PathBuf::from("/Users/test/Documents/paper");
+    settings
+        .set_overleaf_storage_preference(
+            project.url(),
+            preference_for_root(&project, &explicit).unwrap(),
+        )
+        .unwrap();
+    let stale = project
+        .mirror_root(&cache_base().unwrap())
+        .join("notes.tex");
+    assert_eq!(
+        known_project_for_path(&settings, &stale),
+        Some((project, explicit))
+    );
 }
