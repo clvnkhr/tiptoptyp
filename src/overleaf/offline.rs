@@ -155,6 +155,12 @@ impl OfflineStore {
                 };
                 let mut checkpoint = source_hash(&journal);
                 let saved: SavedDocument = parse_json(&journal)?;
+                // A Finder edit to a clean, tracked document is a saved local
+                // edit even when no watcher was running. Neither a prior draft
+                // nor an interrupted rename grants publication authority.
+                let clean = saved.entry == *entry
+                    && saved.document.draft().is_none()
+                    && saved.document.conflict().is_none();
                 let Some(mut saved) = resolve_document(&directory, entry, saved, &mut remaining)?
                 else {
                     continue;
@@ -200,7 +206,16 @@ impl OfflineStore {
                 if let Some(source) = disk {
                     let changed = saved.document.source() != source;
                     if changed {
+                        let queue = clean
+                            && renamed_from.is_none()
+                            && saved.document.draft().is_none()
+                            && saved.document.conflict().is_none();
                         saved.document.edit(source.clone(), false);
+                        if queue {
+                            // The ordinary verified remote snapshot and merge
+                            // must succeed before the outbox can forward it.
+                            saved.document.queue_offline_save(&source);
+                        }
                     }
                     if changed || saved.entry != *entry {
                         saved.entry = entry.clone();

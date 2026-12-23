@@ -321,6 +321,16 @@ fn external_text_edits_are_drafts_and_not_a_new_remote_baseline() {
     assert_eq!(saved.baseline, "base");
     assert_eq!(saved.source(), "edited while app closed");
     assert!(model.has_unsynced());
+    assert!(saved.offline_save_queued());
+    let mut restored = OfflineStore::load(&mirror.root, &project(), 11)
+        .unwrap()
+        .unwrap();
+    assert!(
+        restored.publish(&entry.id).is_none(),
+        "wait for the remote baseline"
+    );
+    restored.apply(snapshot(11, &entry, "base")).unwrap();
+    assert!(restored.document(&entry.id).unwrap().offline_save_queued());
     // Loading acknowledged these exact local bytes for the next guarded write.
     mirror.sync_document(&entry, saved).unwrap();
 }
