@@ -25,10 +25,11 @@ pub(crate) enum QuickFixSlot {
     Nine,
     RenameLabel,
     RenameCitation,
+    SizeBrackets,
 }
 
 impl QuickFixSlot {
-    pub(crate) const ALL: [Self; 11] = [
+    pub(crate) const ALL: [Self; 12] = [
         Self::One,
         Self::Two,
         Self::Three,
@@ -40,6 +41,7 @@ impl QuickFixSlot {
         Self::Nine,
         Self::RenameLabel,
         Self::RenameCitation,
+        Self::SizeBrackets,
     ];
     pub(crate) const MATH: [Self; 7] = [
         Self::One,
@@ -51,7 +53,7 @@ impl QuickFixSlot {
         Self::Seven,
     ];
 
-    const KEYS: [egui::Key; 11] = [
+    const KEYS: [egui::Key; 12] = [
         egui::Key::Num1,
         egui::Key::Num2,
         egui::Key::Num3,
@@ -63,8 +65,9 @@ impl QuickFixSlot {
         egui::Key::Num9,
         egui::Key::H,
         egui::Key::Y,
+        egui::Key::G,
     ];
-    const OPTIONS: [(&'static str, &'static str); 11] = [
+    const OPTIONS: [(&'static str, &'static str); 12] = [
         ("quick_fix.inline", "Inline command"),
         ("quick_fix.inline_all", "Inline all occurrences"),
         ("quick_fix.extract", "Define command from selection"),
@@ -76,8 +79,9 @@ impl QuickFixSlot {
         ("quick_fix.add_labels", "Add missing labels"),
         ("quick_fix.rename_label", "Rename LaTeX label"),
         ("quick_fix.rename_citation", "Rename citation key"),
+        ("quick_fix.size_brackets", "Convert brackets"),
     ];
-    const MATH_OPTIONS: [(&'static str, &'static str); 11] = [
+    const MATH_OPTIONS: [(&'static str, &'static str); 12] = [
         ("quick_fix.math.option_1", "Math conversion option 1"),
         ("quick_fix.math.option_2", "Math conversion option 2"),
         ("quick_fix.math.option_3", "Math conversion option 3"),
@@ -89,6 +93,7 @@ impl QuickFixSlot {
         ("quick_fix.math.option_9", "Math conversion option 9"),
         ("quick_fix.math.option_10", "Math conversion option 10"),
         ("quick_fix.math.option_11", "Math conversion option 11"),
+        ("quick_fix.math.option_12", "Math conversion option 12"),
     ];
 }
 

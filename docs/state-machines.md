@@ -381,7 +381,10 @@ tool and source. A refactor opens the same guarded review as the editor menu.
 Applicable refactors and rules show their configured shortcuts. The math
 conversion page owns the same source-bound formula target used by the editor
 menu and accepts only the conversion choices it displays. Back or Cancel
-returns from that page to the main choices. Cancel on the main page or the
+returns from that page to the main choices. Bracket conversion owns a
+snapshot-bound list of sizing commands. It shares the math option keys and
+returns to Quick Fix on Back when opened there. A direct menu or palette
+invocation dismisses on Cancel. Cancel on the main page or the
 opening shortcut dismisses the panel. An in-app selection returns focus to
 the editor. Focus loss dismisses without requesting activation.
 
@@ -413,7 +416,7 @@ there is no polling repaint loop or idle disk work.
 
 ### Dialog keyboard ownership
 
-`src/shortcuts.rs` resolves application, dialog, and both Quick Fix pages as
+`src/shortcuts.rs` resolves application, dialog, Quick Fix actions and conversion pages as
 separate shortcut scopes. The Quick Fix pages can share keys because only one
 page is active. Dialog and Quick Fix keys are routed by the active window and
 leave editor input alone. A held dialog key cannot accept a later phase.

@@ -1,5 +1,6 @@
 //! Dispatch a single TeX autofix from an owned keyboard popup.
 use super::{tex_refactor::Operation, *};
+use crate::delimiters::sizing::{Pair, Size};
 use crate::{math_conversion, shortcuts::QuickFixSlot, tex::autofix::Rule};
 use egui::Key;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,7 +11,7 @@ const ACTION_HEIGHT: f32 = 46.0;
 const KEYCAP_HEIGHT: f32 = 24.0;
 const MIN_COLUMN_WIDTH: f32 = 184.0;
 
-const REFACTOR_SLOTS: [Operation; 11] = [
+const REFACTOR_SLOTS: [Operation; 12] = [
     Operation::Inline,
     Operation::InlineAll,
     Operation::Extract,
@@ -22,6 +23,7 @@ const REFACTOR_SLOTS: [Operation; 11] = [
     Operation::AddLabels,
     Operation::RenameLabel,
     Operation::RenameCitation,
+    Operation::SizeBrackets,
 ];
 
 #[derive(Clone, Copy, Debug)]
@@ -37,6 +39,7 @@ pub(super) enum Action {
     Autofix(Rule),
     Refactor(tex_refactor::Target, Operation),
     Math(math_conversion::Target, &'static str),
+    Resize(Pair, Size),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +48,7 @@ pub(super) enum Choice {
     Refactor(Operation),
     OpenMath,
     Math(&'static str),
+    Resize(Size),
     Back,
     Dismiss,
 }
@@ -69,7 +73,7 @@ impl ActionRow {
             Choice::OpenMath => "tex_quick_fix.convert_math".to_owned(),
             Choice::Refactor(operation) => format!("tex_quick_fix.{}", operation.target()),
             Choice::Autofix(rule) => format!("tex_quick_fix.{}", rule.id()),
-            Choice::Math(_) => {
+            Choice::Math(_) | Choice::Resize(_) => {
                 let ShortcutAction::QuickFixMathOption(slot) = self.shortcut else {
                     unreachable!("math choices have math shortcuts");
                 };
@@ -77,7 +81,12 @@ impl ActionRow {
                     .iter()
                     .position(|candidate| *candidate == slot)
                     .expect("the math slot belongs to the shortcut registry");
-                format!("tex_quick_fix.math.{}", index + 1)
+                let page = if matches!(self.choice, Choice::Resize(_)) {
+                    "brackets"
+                } else {
+                    "math"
+                };
+                format!("tex_quick_fix.{page}.{}", index + 1)
             }
             Choice::Back | Choice::Dismiss => return,
         };
@@ -94,6 +103,7 @@ pub(super) struct Model {
 enum Page {
     Actions(Option<MathChoices>),
     Math(MathChoices),
+    Brackets(Pair, Option<MathChoices>),
 }
 
 struct MathChoices {
@@ -253,6 +263,11 @@ impl Model {
                     .contains(&operation)
                     .then(|| Action::Refactor(target.clone(), operation))
             }
+            (Page::Brackets(pair, _), Choice::Resize(size))
+                if Size::ALL.contains(&size) && pair.changes(size) =>
+            {
+                Some(Action::Resize(pair.clone(), size))
+            }
             (Page::Math(math), Choice::Math(choice)) => math
                 .choices
                 .contains(&choice)
@@ -267,6 +282,21 @@ impl Model {
         }
         let page = std::mem::replace(&mut self.page, Page::Actions(None));
         self.page = match (page, choice) {
+            (Page::Actions(math), Choice::Refactor(Operation::SizeBrackets)) => {
+                let pair = self
+                    .refactors
+                    .as_ref()
+                    .filter(|(_, ops)| ops.contains(&Operation::SizeBrackets))
+                    .and_then(|(target, _)| target.bracket_pair());
+                let Some(pair) = pair else {
+                    self.page = Page::Actions(math);
+                    return Outcome::Stay;
+                };
+                Page::Brackets(pair, math)
+            }
+            (Page::Brackets(_, math), Choice::Back) if self.refactors.is_some() => {
+                Page::Actions(math)
+            }
             (Page::Actions(Some(math)), Choice::OpenMath) => Page::Math(math),
             (Page::Math(math), Choice::Back) => Page::Actions(Some(math)),
             (page, _) => {
@@ -313,6 +343,26 @@ impl Model {
                         }),
                 );
             }
+            Page::Brackets(pair, _) => {
+                if self.refactors.is_some() {
+                    rows.push(ActionRow {
+                        label: "Back",
+                        shortcut: ShortcutAction::BackDialog,
+                        choice: Choice::Back,
+                    });
+                }
+                rows.extend(
+                    QuickFixSlot::MATH
+                        .into_iter()
+                        .zip(Size::ALL)
+                        .filter(|(_, size)| pair.changes(*size))
+                        .map(|(slot, size)| ActionRow {
+                            label: size.label(),
+                            shortcut: ShortcutAction::QuickFixMathOption(slot),
+                            choice: Choice::Resize(size),
+                        }),
+                );
+            }
             Page::Math(math) => {
                 rows.push(ActionRow {
                     label: "Back",
@@ -345,7 +395,8 @@ impl Model {
             if matches(ShortcutAction::CancelDialog) {
                 return Some(match &self.page {
                     Page::Actions(_) => Choice::Dismiss,
-                    Page::Math(_) => Choice::Back,
+                    Page::Brackets(..) if self.refactors.is_none() => Choice::Dismiss,
+                    Page::Math(_) | Page::Brackets(..) => Choice::Back,
                 });
             }
             available
@@ -411,6 +462,9 @@ pub(super) fn show(
                     }
                 }
             }
+        }
+        Page::Brackets(..) => {
+            ui.heading("Convert brackets");
         }
         Page::Math(_) => {
             ui.heading("Convert math");
@@ -603,6 +657,14 @@ impl EditorApp {
     }
 
     pub(super) fn open_tex_quick_fix(&mut self, context: &egui::Context) {
+        self.open_fix_panel(context, None);
+    }
+
+    pub(super) fn open_bracket_sizes(&mut self, context: &egui::Context, pair: Pair) {
+        self.open_fix_panel(context, Some(pair));
+    }
+
+    fn open_fix_panel(&mut self, context: &egui::Context, pair: Option<Pair>) {
         if !self.tex_quick_fix_available()
             || self.workspace_chooser_visible
             || self.typst_overrides_visible
@@ -618,7 +680,14 @@ impl EditorApp {
             generation: self.app_popup_generation.wrapping_add(1),
             focus: context.memory(|memory| memory.focused()),
         };
-        let model = Model::new(self, context, tab);
+        let model = match pair {
+            Some(pair) => Model {
+                refactors: None,
+                availability: Availability::Ready(Findings::default()),
+                page: Page::Brackets(pair, None),
+            },
+            None => Model::new(self, context, tab),
+        };
         let anchor = egui::pos2(
             (context.content_rect().width() - SIZE.x) * 0.5,
             METRICS.chrome.toolbar_height + 16.0,
@@ -667,6 +736,21 @@ impl EditorApp {
             Action::Autofix(_) => {}
             Action::Refactor(target, operation) => {
                 self.begin_tex_refactor(target, operation, context)
+            }
+            Action::Resize(pair, size) => {
+                let cursor = self.editor_snapshot(context).cursor;
+                let mut caret = cursor.primary.index.0;
+                self.document_mut().edit(cursor, |source| {
+                    caret = pair.apply(source, caret, size);
+                });
+                self.pending_editor_selection = Some(EditorSelection::Focus(caret..caret));
+                self.find_bar.search.clear();
+                self.mark_edited();
+                self.report_action(
+                    NoticeKind::Success,
+                    format!("Converted brackets to {}", size.label()),
+                );
+                context.request_repaint();
             }
             Action::Math(target, choice) => self.convert_math_from_menu(target, choice, context),
         }
@@ -1052,6 +1136,46 @@ mod tests {
         );
         app.run_tex_quick_fix(panel, action, &context);
         assert_eq!(app.document().source(), "See \\[x.\\]\n");
+    }
+
+    #[test]
+    fn bracket_sizing_accepts_only_the_current_pair_and_returns_to_the_owner() {
+        let root = tempfile::tempdir().unwrap();
+        let context = egui::Context::default();
+        let mut app = EditorApp::dormant_for_tests(&context, root.path().into());
+        let source = r"$a+(x)^2$";
+        app.document_mut().replace_loaded_unprojected(
+            source.into(),
+            root.path().join("math.tex"),
+            DocumentKind::Tex,
+            None,
+        );
+        app.settings.autofix.enabled.clear();
+        app.store_editor_cursor(&context, CCursorRange::one(CCursor::new(4)));
+        app.open_tex_quick_fix(&context);
+        let shortcuts = app.settings.effective_shortcuts();
+        let Some(AppPopup::TexQuickFix { panel, model, .. }) = &mut app.app_popup else {
+            panic!("expected Quick Fix");
+        };
+        let choose =
+            |model: &Model, code| model.keyboard_choice(&[key(code, Modifiers::NONE)], &shortcuts);
+        let resize = Choice::Refactor(Operation::SizeBrackets);
+        assert_eq!(choose(model, Key::G), Some(resize));
+        assert!(matches!(model.choose(resize), Outcome::PageChanged));
+        assert_eq!(choose(model, Key::Num1), None);
+        assert_eq!(choose(model, Key::Escape), Some(Choice::Back));
+        assert!(matches!(model.choose(Choice::Back), Outcome::PageChanged));
+        assert!(matches!(model.choose(resize), Outcome::PageChanged));
+        let choice = choose(model, Key::Num2).unwrap();
+        let Outcome::Apply(action) = model.choose(choice) else {
+            panic!("expected automatic sizing")
+        };
+        let panel = *panel;
+        app.close_tex_quick_fix(panel, &context, true);
+        app.run_tex_quick_fix(panel, action.clone(), &context);
+        assert_eq!(app.document().source(), r"$a+\left(x\right)^2$");
+        app.run_tex_quick_fix(panel, action, &context);
+        assert_eq!(app.document().source(), r"$a+\left(x\right)^2$");
     }
 
     #[test]

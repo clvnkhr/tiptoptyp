@@ -2721,7 +2721,7 @@ fn quick_fix_keys(ui: &mut egui::Ui, edited: &mut AppSettings) {
     for (name, actions) in [
         ("Quick Fix", main.collect::<Vec<_>>()),
         (
-            "Convert math submenu",
+            "Math and bracket conversion submenus",
             QuickFixSlot::MATH
                 .map(ShortcutAction::QuickFixMathOption)
                 .to_vec(),

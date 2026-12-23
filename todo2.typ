@@ -233,3 +233,5 @@ That makes availability unnecessarily restrictive for real mathematical papers, 
 ```
 - [x] add a max opacity value (default = 80%) to the floating status logs as they are covering the work area. Also the 'x's should dismiss all the floats at once.
 - [x] add configurability to the floating status lines
+- [x] add bracket conversion (\left\right, \big\big, plain brackets, etc)
+- [x] add rangle/langle to the our bracket detecting stuff for detecting orphaned delimiters. Also impl the bra-ket style brackets, we are currently highlighting them wrongly.

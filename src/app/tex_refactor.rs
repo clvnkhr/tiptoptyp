@@ -20,6 +20,7 @@ pub(super) enum Operation {
     ConvertReference,
     RenameLabel,
     RenameCitation,
+    SizeBrackets,
 }
 impl Operation {
     const FILE_COMMANDS: [(AppCommand, Self); 3] = [
@@ -40,7 +41,7 @@ impl Operation {
             .find_map(|&(candidate, operation)| (candidate == command).then_some(operation))
     }
 
-    pub(super) const ALL: [Self; 11] = [
+    pub(super) const ALL: [Self; 12] = [
         Self::Inline,
         Self::InlineAll,
         Self::Extract,
@@ -52,6 +53,7 @@ impl Operation {
         Self::ConvertReference,
         Self::RenameLabel,
         Self::RenameCitation,
+        Self::SizeBrackets,
     ];
     pub(super) fn label(self) -> &'static str {
         match self {
@@ -59,6 +61,7 @@ impl Operation {
             Self::InlineAll => "Inline all uses in this file…",
             Self::Extract => "Define command from selection…",
             Self::ToggleArrow => "Toggle arrow notation…",
+            Self::SizeBrackets => "Convert brackets…",
             Self::UnusedLabels => "Comment out unused labels…",
             Self::UnnumberUnused => "Unnumber unused equations…",
             Self::AddLabel => "Add label at cursor…",
@@ -74,6 +77,7 @@ impl Operation {
             Self::InlineAll => "Inline all uses",
             Self::Extract => "Define command",
             Self::ToggleArrow => "Toggle arrow notation",
+            Self::SizeBrackets => "Convert brackets",
             Self::UnusedLabels => "Comment out unused labels",
             Self::UnnumberUnused => "Unnumber equations with unused labels",
             Self::AddLabel => "Add label",
@@ -89,6 +93,7 @@ impl Operation {
             Self::InlineAll => "tex_refactor.inline_all",
             Self::Extract => "tex_refactor.extract",
             Self::ToggleArrow => "tex_refactor.arrow",
+            Self::SizeBrackets => "tex_refactor.brackets",
             Self::UnusedLabels => "tex_refactor.labels",
             Self::UnnumberUnused => "tex_refactor.unnumber",
             Self::AddLabel => "tex_refactor.add_label",
@@ -177,6 +182,10 @@ impl Target {
         byte_offset(self.snapshot.source(), self.caret_character)
             .ok_or_else(|| "The source position changed. Reopen the menu.".into())
     }
+    pub(super) fn bracket_pair(&self) -> Option<crate::delimiters::sizing::Pair> {
+        crate::delimiters::sizing::Pair::at(self.snapshot.source(), self.caret_byte().ok()?)
+    }
+
     fn selection_bytes(&self) -> Result<Range<usize>, String> {
         let source = self.snapshot.source();
         let start = byte_offset(source, self.selection_characters.start);
@@ -422,6 +431,7 @@ impl EditorApp {
                 Operation::UnnumberUnused => {
                     source.contains(r"\label") && self.unused_label_plan(source, true).is_ok()
                 }
+                Operation::SizeBrackets => target.bracket_pair().is_some(),
                 Operation::AddLabel => label_here,
                 Operation::AddLabels => labels_in_file,
                 Operation::ConvertReference => self.project_refactoring(target, *operation).is_ok(),
@@ -450,6 +460,12 @@ impl EditorApp {
         self.find_bar.close();
         ChildViewHost::close(context, find_bar::VIEWPORT_SALT);
         self.tex_refactor = match operation {
+            Operation::SizeBrackets => {
+                if let Some(pair) = target.bracket_pair() {
+                    self.open_bracket_sizes(context, pair);
+                }
+                return;
+            }
             Operation::RenameLabel | Operation::RenameCitation => {
                 let kind = if operation == Operation::RenameLabel {
                     rename::Kind::Label

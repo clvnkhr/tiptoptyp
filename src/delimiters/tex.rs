@@ -3,6 +3,8 @@ use std::ops::Range;
 
 use crate::rainbow::BracketFamily;
 
+pub(crate) mod sizing;
+
 #[derive(Debug, Clone)]
 struct Endpoint {
     bytes: Range<usize>,
@@ -31,6 +33,7 @@ pub(crate) struct TexDelimiterIndex {
     ignored: Vec<Range<usize>>,
     ignored_ends: Vec<usize>,
     math_regions: Vec<Range<usize>>,
+    text_groups: Vec<Range<usize>>,
     enclosing: super::EnclosingPairs,
     environment_starts: Vec<usize>,
     environment_closers_needed: Vec<usize>,
@@ -49,6 +52,7 @@ impl TexDelimiterIndex {
                 .map(|region| region.bytes.end)
                 .collect(),
             math_regions: Vec::new(),
+            text_groups: Vec::new(),
             enclosing: Default::default(),
             environment_starts: Vec::new(),
             environment_closers_needed: Vec::new(),
@@ -110,6 +114,9 @@ impl TexDelimiterIndex {
                         for open in scanner.math.drain(group.math..) {
                             index.math_regions.push(open.bytes.end..at);
                             index.unmatched.push(open.bytes);
+                        }
+                        if group.text && !scanner.in_text_group() {
+                            index.text_groups.push(group.bytes.end..at);
                         }
                         index.pair(group.bytes, at..at + 1, Some(BracketFamily::Curly));
                     } else {
@@ -252,7 +259,7 @@ impl TexDelimiterIndex {
                                 continue;
                             }
                         }
-                        "middle" if scanner.in_math() => {
+                        "middle" | "bigm" | "Bigm" | "biggm" | "Biggm" if scanner.in_math() => {
                             if let Some((_, range)) =
                                 printed_delimiter(source, skip_trivia(source, end))
                             {
@@ -786,14 +793,45 @@ impl Scanner {
             interval_separator: false,
         });
     }
+    // A single bar after an opening angle can close a bra or separate
+    // the two halves of an inner product. Defer that choice until the
+    // enclosing group closes or a matching right angle arrives.
+    fn pending_bra(&self, floor: usize) -> bool {
+        self.visible.len() >= floor + 2
+            && matches!(
+                self.visible.as_slice(),
+                [
+                    ..,
+                    Visible {
+                        shape: Shape::Angle,
+                        sized: false,
+                        ..
+                    },
+                    Visible {
+                        shape: Shape::Bar,
+                        sized: false,
+                        ..
+                    }
+                ]
+            )
+    }
+
+    fn finish_bra(&mut self, index: &mut TexDelimiterIndex) {
+        let bar = self.visible.pop().unwrap();
+        let angle = self.visible.pop().unwrap();
+        index.pair(angle.bytes, bar.bytes, Some(BracketFamily::Mixed));
+    }
+
     fn truncate_visible(&mut self, length: usize, index: &mut TexDelimiterIndex) {
-        if length < self.visible.len() {
-            index.unmatched.extend(
-                self.visible
-                    .drain(length..)
-                    .filter(|open| open.required)
-                    .map(|open| open.bytes),
-            );
+        while self.visible.len() > length {
+            if self.pending_bra(length) {
+                self.finish_bra(index);
+            } else {
+                let open = self.visible.pop().unwrap();
+                if open.required {
+                    index.unmatched.push(open.bytes);
+                }
+            }
         }
         while self.sized.last().is_some_and(|at| *at >= length) {
             self.sized.pop();
@@ -801,13 +839,26 @@ impl Scanner {
     }
     fn close(&mut self, shape: Shape, bytes: Range<usize>, index: &mut TexDelimiterIndex) {
         let floor = self.floor();
+        while self.pending_bra(floor) && shape != Shape::Bar {
+            if shape == Shape::Angle {
+                self.visible.pop();
+                break;
+            }
+            self.finish_bra(index);
+        }
         if self.visible.len() <= floor || self.visible.last().is_some_and(|open| open.sized) {
             if self.in_math() {
                 index.unmatched.push(bytes);
             }
             return;
         }
-        if self.visible.last().is_some_and(|open| open.shape == shape) {
+        if self.visible.last().is_some_and(|open| {
+            open.shape == shape
+                || matches!(
+                    (open.shape, shape),
+                    (Shape::Bar, Shape::Angle) | (Shape::Angle, Shape::Bar)
+                )
+        }) {
             let open = self.visible.pop().unwrap();
             index.pair(open.bytes, bytes, Some(shape.family()));
         } else if self.in_math()
@@ -1420,5 +1471,43 @@ mod tests {
         assert!(index.pair_at(source.find("{comment}").unwrap()).is_none());
         let option = source.find('[').unwrap();
         assert!(index.pair_at(option).is_some());
+    }
+}
+
+#[test]
+fn math_dirac_notation_and_angle_orphans() {
+    for (source, left, right) in [
+        (r"$\langle x|$", r"\langle", "|"),
+        (r"$|x\rangle$", "|", r"\rangle"),
+        (r"$\langle x|y\rangle$", r"\langle", r"\rangle"),
+        (r"$\langle x|A|y\rangle$", r"\langle", r"\rangle"),
+        (r"$\langle x\rvert$", r"\langle", r"\rvert"),
+        (r"$\lvert x\rangle$", r"\lvert", r"\rangle"),
+    ] {
+        let index = TexDelimiterIndex::new(source);
+        assert!(
+            index.unmatched().is_empty(),
+            "{source} {:?}",
+            index.unmatched()
+        );
+        let [a, b] = index
+            .pair_at(1)
+            .unwrap_or_else(|| panic!("no pair in {source}"));
+        assert_eq!((&source[a], &source[b]), (left, right));
+    }
+    for source in [
+        r"$(\langle x|)$",
+        r"$|x\rangle\langle x|$",
+        r"$\left\langle x\middle|y\right\rangle$",
+        r"$\langle \vert x\vert \rangle$",
+        r"$\langle x\vert y\rangle$",
+    ] {
+        assert!(
+            TexDelimiterIndex::new(source).unmatched().is_empty(),
+            "{source}"
+        );
+    }
+    for source in [r"$\langle x$", r"$x\rangle$"] {
+        assert_eq!(TexDelimiterIndex::new(source).unmatched().len(), 1);
     }
 }

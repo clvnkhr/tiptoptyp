@@ -86,6 +86,7 @@ impl EditorContext {
         Some(match operation {
             Op::Inline | Op::InlineAll => "Place the cursor on a command that can be inlined.",
             Op::Extract => "Select TeX source to extract into a command.",
+            Op::SizeBrackets => "Place the cursor on or inside a pair of math brackets.",
             Op::ToggleArrow => "Place the cursor on supported arrow notation.",
             Op::UnusedLabels => "No unused labels can be commented out.",
             Op::UnnumberUnused => "No unused labels can be unnumbered safely.",
@@ -163,6 +164,7 @@ fn refactor_aliases(operation: tex_refactor::Operation) -> &'static str {
         Op::Inline => "macro expand definition refactor",
         Op::InlineAll => "macro expand occurrences usages refactor",
         Op::Extract => "selection newcommand macro define refactor",
+        Op::SizeBrackets => "resize delimiters parentheses left right big bigg plain angle bra ket",
         Op::ToggleArrow => {
             "vector arrow notation xrightarrow xleftarrow overrightarrow vec refactor"
         }

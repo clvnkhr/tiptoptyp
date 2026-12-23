@@ -256,7 +256,7 @@ class AutofixJourneys:
         auto_save = self.snapshot()['document']['auto_save']
         if auto_save:
             self.tex_settings([('"auto_save": true', '"auto_save": false')])
-        source = 'Before \\(α\\)  , after.\n'
+        source = 'Before \\((α)\\)  , after.\n'
         path, before = self.autofix_fixture('math-conversion-native.tex', source)
         fixture_owner = self.snapshot()['document']
         owner_fields = ('path', 'tabs', 'active_tab_id', 'preview_tab_id', 'preview_path', 'document_kind')
@@ -278,7 +278,7 @@ class AutofixJourneys:
                     self.wait('TeX source owns the keyboard after Settings', lambda d:
                               owns_source(d) and d['editor_keyboard_focused'])
                     self.key(126, 'cmd')
-                    # Scalar 10 is inside either form, after the Unicode alpha.
+                    # Scalar 10 is inside either form, before the Unicode alpha.
                     for _ in range(10):
                         self.key(124, 'none')
                     self.wait('Caret enters the selected formula', lambda d:
@@ -304,12 +304,26 @@ class AutofixJourneys:
                     self.wait_target('menu.' + label)
                     self.click('menu.' + label)
                 menu_choice(r'Display math \[...\]')
-                display = 'Before \\[α,\\] after.\n'
+                display = 'Before \\[(α),\\] after.\n'
                 source_is_owned(display, 'Converted to display math and moved punctuation inside')
                 menu_choice(r'Inline math \(...\)', quick_fix=True)
-                source_is_owned('Before \\(α\\), after.\n', 'Converted to inline math')
+                source_is_owned('Before \\((α)\\), after.\n', 'Converted to inline math')
                 self.key(6)
                 source_is_owned(display, 'Undid to ', timestamp_suffix=True)
+                self.key(6)
+                source_is_owned(source, 'Undid to ', timestamp_suffix=True)
+                self.click('editor.source')
+                self.key(126, 'cmd')
+                for _ in range(10):
+                    self.key(124, 'none')
+                self.wait('Caret enters the inner parentheses', lambda d:
+                          owns_source(d) and d['cursor'] == [10, 10])
+                self.key(47)
+                self.wait_target('tex_quick_fix.tex_refactor.brackets')
+                self.key(5, 'none')  # G
+                self.wait_target('tex_quick_fix.brackets.2')
+                self.key(19, 'none')  # 2 selects automatic sizing
+                source_is_owned(source.replace('(α)', r'\left(α\right)'), r'Converted brackets to \left … \right')
                 self.key(6)
                 source_is_owned(source, 'Undid to ', timestamp_suffix=True)
                 if path.read_text(encoding='utf-8') != source:

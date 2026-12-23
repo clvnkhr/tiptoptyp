@@ -4,7 +4,7 @@ use std::ops::Range;
 use typst_syntax::{LinkedNode, Side, Source, SyntaxKind, SyntaxNode};
 
 mod tex;
-pub(crate) use tex::{TexDelimiterIndex, tex_ignored_ranges, tex_literal_block_at};
+pub(crate) use tex::{TexDelimiterIndex, sizing, tex_ignored_ranges, tex_literal_block_at};
 
 /// Typst's AST identifies valid pairs once per edited revision. Flat markup
 /// can contain many siblings, so warm caret queries use interval/end-point
