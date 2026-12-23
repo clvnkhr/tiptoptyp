@@ -222,9 +222,13 @@ you compare overlapping edits before choosing a version.
 Use **Sync workspace with Overleaf…** in the command palette to compare an
 existing folder with a project. Review the Git diff and resolve conflicting
 files before accepting. **Forget Overleaf sync…** keeps the files on both sides.
-Linking the folder again skips identical files.
+When you reconnect, ttt suggests the last folder and shows the comparison
+again. Identical files need no upload.
 
-Add files and folders in Finder or drop them into Explorer. Keep private
+Use **Show in Finder** in the Overleaf window to see the active folder.
+Add files there or drop them into Explorer. Both routes use the same folder.
+Changes made while ttt is closed are checked when you reopen the workspace.
+Use Explorer for remote renames and deletions. Keep private
 material outside the linked workspace. Hidden files, symlinks, Git-ignored
 files and common build outputs are excluded from automatic uploads.
 

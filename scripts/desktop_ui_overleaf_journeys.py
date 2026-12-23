@@ -637,6 +637,7 @@ class OverleafJourneys:
         selected = palette['palette_selected']
         if selected != 'file.overleaf' or selected not in palette['palette_enabled']:
             raise AssertionError('The Overleaf palette command is unavailable or selects another action')
+        self.wait_target('palette.search', focused=True)
         self.key(36, 'none')
         self.wait('Overleaf opens from the actual command palette', lambda d:
                   not d['palette_visible'] and overleaf_state(d)['visible'])
@@ -1304,7 +1305,8 @@ class OverleafJourneys:
         type_field('workspace.parent', str(local_root), 'parent_fingerprint')
         escaped = local_root.parent / (local_root.name + '-escaped-workspace')
         type_field('workspace.name', '../' + escaped.name, 'name_fingerprint')
-        self.click('workspace.create')
+        self.wait_target('workspace.name', focused=True)
+        self.key(36, 'none')  # Validate from the name field. The next submits exercise the button.
         self.wait('An invalid workspace name stays in the form with an explicit error', lambda d:
                   unchanged(d) and workspace_creation_state(d)['visible']
                   and not workspace_creation_state(d)['busy']

@@ -147,15 +147,19 @@ they do not click the field to compensate for an incorrect Cmd+F handoff.
 See [the promotion audit](desktop-ui-audit.md) for the original tests, the portions
 now exercised through the real app, and the lower-level coverage retained.
 
-The focused `overleaf_local_files` journey double-clicks a downloaded bibliography
+The focused `overleaf_local_files` journey selects an explicit working folder,
+verifies its exact path after hydration, double-clicks a downloaded bibliography
 and checks the native file path, text and pinned preview. It creates and edits
 a document, duplicates it, renames and moves it, then removes the original and
 empty folder. The fixture verifies a nested bibliography and 7 MiB binary dropped
 into the working folder and checks that generated TeX output stays local.
 
 The focused `overleaf_link` journey reviews a populated local workspace against
-a loopback server, cancels, links, forgets and relinks. It checks local bytes,
-remote writes and the project descriptor at each transition.
+a loopback server, cancels, links, forgets and relinks through the ordinary
+connection window. It checks the password paste with native Cmd+V and an
+unnamed HTML input whose value stays in WebKit. Reconnection must enter review
+without duplicating writes. Adding a bibliography to the original folder must
+then update both Explorer and the server.
 
 The `overleaf` journey also exercises **Local folders → New Workspace…** with
 native input: Cancel leaves no folder, invalid names and existing folders are
@@ -264,7 +268,7 @@ sharing.
 | markdown_preview | Opens a Markdown document with a relative PNG, checks that unsaved source edits render fresh pages in PDFium, edits and resets the preamble through Settings, and verifies exported PDF text and the embedded PNG. Live updates preserve the source and adjacent PDF. Requires Poppler's `pdftotext` and `pdfimages`, plus cached Typst packages or network access. Run separately from `all`. |
 | tex_autofix | TeX rule search and real Settings toggles, Cmd+. opens TeX Quick Fix, R applies the reference spacing rule, and disabled rules and Escape preserve source. Enabled bulk shortcut, cross-line reference whitespace, diagnostics-off and verbatim exclusions, idempotent repeat, single Undo/Redo and disabled-autosave disk preservation. The manual-save and autosave autofix checkboxes are toggled independently through Settings: native edits, manual Save and the actual autosave scheduler verify each off preserves spacing and each on writes corrected source while the other option has the opposite value, with clean completed save state and exact source ownership. Records both original default-off observations and restores original preferences; formatter is temporarily disabled through Settings to isolate exact autofix bytes. Status feedback verifies the applied count and the no-change outcome. |
 | tex_refactor | Real TeX context-menu Inline command, Inline all uses and Define command from selection via the context menu, Quick Fix card and shortcut. Full-document diff checks cover exact token boundaries, comments and literal text. Inline is absent inside a literal, and Add label at cursor appears inside an unlabeled theorem and is absent in ordinary prose. Context menu, Command Palette search for `label`, and the Quick Fix number key all produce the same theorem label review. File → Add missing labels in this file reviews numbered section and theorem labels together. Escape, Cmd+Z and Cmd+W preserve the source revision and original tab. Return and the Accept button apply one Undo/Redo transaction, preserve an earlier edit and leave disk bytes unchanged with autosave disabled. `--capture-review` captures fresh inline/extraction child framebuffers for separate inspection (`tex-refactor`, modal salt `tiptoptyp-tex-refactor`). |
-| tex_math_conversion | Actual TeX math context flyout and numbered TeX Quick Fix conversion submenu, dynamic inline/display choices, immediately adjacent punctuation moved into display, one-step Undo and disabled-autosave disk preservation. Status feedback verifies the conversion direction, punctuation move, and repeated Undo. |
+| tex_math_conversion | Actual TeX math context flyout and numbered TeX Quick Fix conversion submenu, dynamic inline/display choices, immediately adjacent punctuation moved into display, one-step Undo and disabled-autosave disk preservation. Status feedback verifies the conversion direction, punctuation move, and repeated Undo. The bracket submenu resizes a nested Unicode expression and undoes it in one step. |
 | context_menu | Right-click on math opens the editor menu with a direct Convert row (Typst offers the other form; TeX keeps the side submenu on hover); choosing it rewrites the source and undo restores it; a plain-text line offers the standard rows with no Convert row; selected text survives right-click for Copy |
 
 Find is a real native child viewport. The focus journey uses native Accessibility

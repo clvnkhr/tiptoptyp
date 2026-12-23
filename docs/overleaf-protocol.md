@@ -116,8 +116,14 @@ a collaborator can still navigate the hosted view. The standard path, Finder,
 preview and window actions point to the actual local file.
 
 Retained copies watch the workspace and queue eligible new paths on opening
-and after filesystem changes. Explorer drops pass through a no-overwrite copy
-before entering the same queue. Hidden paths, symlinks, ignored files, nested
+and after filesystem changes. The workspace owns the subscription even
+with no open tabs or while reading a preview. The periodic workspace check
+also compares file stamps to recover missed notifications. A newer tree,
+local checkpoint or change notification supersedes an in-flight scan.
+Explorer drops verify the current project and profile before copying to
+this same folder without overwriting. Previously clean, tracked text changed
+while closed enters the saved-edit queue on reopen. A fresh remote version
+must authorize any publication. Hidden paths, symlinks, ignored files, nested
 repositories and common generated files stay local. Use the Explorer for
 intentional remote renames and deletions. A missing disk file alone never
 authorizes a remote deletion. New entries
@@ -293,7 +299,11 @@ temporary download. The review lists uploads and downloads and requires
 a choice for every collision. The Git diff shows Overleaf on the left and
 local text on the right. No Git repository is required. A changed snapshot
 invalidates the review. **Forget sync** retires metadata under .tiptoptyp
-and leaves the working files and remote project in place. For the already connected project, close its tabs
+and leaves the working files and remote project in place. Its last folder
+remains a suggestion for a new comparison on explicit reconnect. A detached
+folder stays local until the user accepts. A stale recent under the default
+cache cannot replace a selected folder, even when its drive is unavailable.
+For the already connected project, close its tabs
 before using **Apply** to change the storage folder; **Reconnect** retains the
 active folder. On that project, **Reset** restores the active folder and discards
 the pending choice. Creating the folder alone makes no project connection or cloud changes

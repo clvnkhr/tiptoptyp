@@ -326,6 +326,9 @@ class OverleafFileJourneys:
             retired = workspace_tab_ids(self.snapshot()['document'])
             self.open_overleaf_connection()
             self.click('overleaf.disconnect')
+            self.wait('Disconnect releases the hosted browser before closing the manager', lambda d:
+                      not overleaf_state(d)['browser'] and not overleaf_state(d)['sync_ready'])
             self.click('overleaf.hide')
-            self.focus_document_window()
+            self.wait('The manager closes before the local chooser takes focus', lambda d:
+                      not overleaf_state(d)['visible'] and d['focused'])
             self.overleaf_restore_local_workspace(before, retired)
