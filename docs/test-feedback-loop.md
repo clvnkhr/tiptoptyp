@@ -1,33 +1,37 @@
-# Test feedback-loop audit — 20 November 2026
+# Local verification
 
-This audit inventories the Rust targets, script/CI lanes and all registered
-native journeys. Changes concentrate on repeated setup, oversized fixtures,
-fixed sleeps and duplicated responsibility. A typed phase does not prove that
-an external reply belongs to it, or that the OS delivered an input event.
-Stale-result, cancellation, owner-departure and real native-boundary evidence
-therefore remain.
+`sh scripts/check-local.sh all` runs these checks in order and stops at the
+first failure. The runner uses the repository's pinned Rust toolchain.
+
+| Mode | Coverage |
+| --- | --- |
+| `audit` | Syntax-aware repository lint and its regression tests |
+| `fast` (default) | Python harnesses, browser scripts and native probe self-tests |
+| `rust` | Formatting, strict Clippy, workspace and packaging tests |
+| `features` | Packaging format, profiling and macOS desktop test builds and focused tests |
+
+Use Python 3.13, Node and Ruby with its standard YAML library. With `uv` the
+audit runs in an isolated environment. Otherwise install
+`scripts/requirements-lint.txt` in a Python environment first.
+
+## Repository lint
+
+Run `sh scripts/check-local.sh audit` before committing. To check a whole
+branch set `AUDIT_BASE` to its base commit. CI supplies the pre-push commit
+or pull-request base. The default is `HEAD`. The comparison includes staged,
+unstaged and untracked source files outside ignored paths, vendor and output.
+
+Parsers distinguish comments from strings and doc comments. Disabled code,
+task tags, step labels and repeated long comments use a per-file count for
+each normalized finding. Deleting an occurrence retires its allowance at
+the next baseline. Source-spelling checks, reserved event fields and desktop
+capture calls have no allowance. Review still determines whether a comment
+explains a necessary constraint and whether a test covers that constraint.
+
+Use `cargo deny check -D advisory-not-detected -D unknown-advisory` for the
+dependency policy. A removed dependency must also retire its exception.
 
 ## Pick the owning target while iterating
-
-Local execution is the primary validation path. GitHub mirrors the same runner;
-no hosted run is required to use or verify it:
-
-```sh
-./scripts/check-local.sh fast      # complete script/browser lane; also the default
-./scripts/check-local.sh rust      # the four required Rust/package checks
-./scripts/check-local.sh features  # strict compilation + feature-owned contracts
-./scripts/check-local.sh all       # all three local lanes, stopping on failure
-```
-
-Run with the repository's pinned Rust toolchain; the runner uses a locked
-dependency graph. It resolves the repository from its own location, so it also works when
-called from another directory. Native journeys remain explicit local commands
-because they require a logged-in desktop and, for some cases, real sidecars or
-optional models. Instrumentation changes still require the additional full
-profiling checks specified in the working agreement.
-Every supplemental feature owner must actually pass a test; stale filters and
-zero-test selections fail the local gate. Dependency policy is also available
-locally with `cargo deny check`.
 
 ```sh
 # Document, text, identity and other core policies; no application test binary.
@@ -37,7 +41,7 @@ cargo test -p tiptoptyp-core
 cargo test --lib
 
 # Application unit/semantic tests without the separate CLI executable build.
-# Multiple libtest filters are ORed by the pinned Rust 1.98.1 harness.
+# Multiple libtest filters select the union of matching tests.
 cargo test --bin tiptoptyp -- tex:: editor_data::
 cargo test --bin tiptoptyp -- writing::cache:: tinymist::tests::pending_deadlines
 
@@ -179,51 +183,6 @@ does not establish visual composition.
 
 ## Native journey inventory
 
-The inventory below records every registered leaf at audit time. All are retained;
-the dialog protocol and specified comment/math matrices are consolidated as
-described above. `all` and `tex` are selectors, not additional journeys. Treat
-the source registry as authoritative when adding new coverage.
-
-<!-- Journey inventory generated from the executable registry at audit time. -->
-
-| Source under `scripts/` | Native journeys retained |
-| --- | --- |
-| `desktop_ui_autofix_journeys.py` | `tex_autofix`, `tex_math_conversion` |
-| `desktop_ui_tex_refactor_journeys.py` | `tex_refactor` |
-| `desktop_ui_explorer_journeys.py` | `explorer_files` |
-| `desktop_ui_overleaf_journeys.py` | `overleaf` |
-| `desktop_ui_overleaf_session_journeys.py` | `overleaf_session` |
-| `desktop_ui_git_journeys.py` | `git_setup` |
-| `desktop_ui_github_journeys.py` | `git_github` |
-| `desktop_ui_activity_journeys.py` | `activity` |
-| `desktop_ui_indentation_journeys.py` | `indentation` |
-| `desktop_ui_tool_defaults_journeys.py` | `tool_defaults` |
-| `desktop_ui_settings_links_journeys.py` | `settings_links` |
-| `desktop_ui_ltex_journeys.py` | `ltex` |
-| `desktop_ui_liquid_journeys.py` | `liquid_selection`, `liquid_streaming` |
-| `desktop_ui_latexdiff_journeys.py` | `latexdiff` |
-| `desktop_ui_texdoc_journeys.py` | `tex_documentation` |
-| `desktop_ui_citation_journeys.py` | `citation_import` |
-| `desktop_ui_asset_layout_journeys.py` | `pdf_layout` |
-| `desktop_ui_inactive_preview_journeys.py` | `inactive_preview` |
-| `desktop_ui_version_journeys.py` | `file_versions` |
-| `desktop_ui_palette_journeys.py` | `command_palette` |
-| `desktop_ui_jump_journeys.py` | `preview_jump`, `tex_preview_scroll` |
-| `desktop_ui_tex_journeys.py` | `tex_editing`, `tex_intelligence`, `tex_save`, `harper_math_prose`, `harper_settings` |
-| `desktop_ui_tex_editor_features.py` | `tex_backslash_closers` |
-| `desktop_ui_tex_magic_journeys.py` | `tex_magic` |
-| `desktop_ui_image_journeys.py` | `images` |
-| `desktop_ui_newest_journeys.py` | `problems_focus`, `preview_find`, `tables`, `arxiv_tables` |
-| `desktop_ui_math_grid_journeys.py` | `math_grids` |
-| `desktop_ui_journeys.py` | `drawing`, `rectangle`, `pdf_output`, `editing`, `search`, `tabs`, `tab_drag`, `dialogs`, `startup_preview`, `diagnostics`, `completion`, `layout`, `explorer_toggle`, `explorer_scroll`, `folding`, `selection_wrap`, `git_hunks`, `preview_keyboard`, `pdfium_resize`, `closing`, `controls`, `settings_search`, `editor_preferences`, `typing_particles`, `background`, `background_fades`, `context_menu` |
-| `desktop_ui_snippet_journeys.py` | `snippets` |
-| `desktop_ui_ime_journeys.py` | `ime` |
-| `test-desktop-ui.py` | `panels`, `terminal_find`, `terminal_load`, `find`, `empty`, `focus`, `preview` |
-| `desktop_ui_terminal_theme.py` | `terminal_theme` |
-| `desktop_ui_workspace_switch_journeys.py` | `workspace_switch` |
-| `desktop_ui_partial_journeys.py` | `partial_preview`, `partial_zoom_stress`, `partial_cache_edges`, `partial_dividers` |
-| `desktop_ui_comment_controls_journeys.py` | `comment_controls`, `comment_controls_settings` |
-| `desktop_ui_effects_journeys.py` | `effects_pacing` |
-| `desktop_ui_diagnostic_fix_journeys.py` | `diagnostic_fix`, `diagnostic_fix_setup` |
-
-Snapshot: 84 leaf journeys; 60 in the shared default session.
+Run `python3 scripts/test-desktop-ui.py --help` to list current selectors.
+The [journey guide](desktop-ui-journeys.md) describes the fixtures and evidence.
+The workflow tests compare the native registry with the parsed CI choices.
