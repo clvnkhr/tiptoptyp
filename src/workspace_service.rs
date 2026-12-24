@@ -15,13 +15,6 @@ use crate::{worker::RepaintTarget, workspace::WorkspaceSnapshot};
 const EVENT_QUIET_PERIOD: Duration = Duration::from_millis(120);
 const VERIFICATION_INTERVAL: Duration = Duration::from_secs(30);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum EventImpact {
-    Ignore,
-    Content,
-    Structure,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum QueuedImpact {
     Content,
@@ -34,71 +27,50 @@ struct ChangeBatch {
     deadline: Instant,
 }
 
-/// A quiet deadline always owns the exact paths and scan requirement it will
-/// flush. Content events can upgrade the batch to structure but never demote it.
 #[derive(Default)]
-enum PendingChanges {
-    #[default]
-    Idle,
-    Queued(ChangeBatch),
-}
+struct PendingChanges(Option<ChangeBatch>);
 
 impl PendingChanges {
     fn deadline(&self) -> Option<Instant> {
-        match self {
-            Self::Idle => None,
-            Self::Queued(batch) => Some(batch.deadline),
-        }
+        self.0.as_ref().map(|batch| batch.deadline)
     }
 
-    /// Returns true only for a newly queued structural batch, preserving the
-    /// existing activity announcement policy while coalescing later events.
     fn queue(
         &mut self,
         paths: impl IntoIterator<Item = PathBuf>,
         impact: QueuedImpact,
         deadline: Instant,
     ) -> bool {
-        let first_structure = matches!(self, Self::Idle) && impact == QueuedImpact::Structure;
-        match self {
-            Self::Idle => {
-                *self = Self::Queued(ChangeBatch {
-                    paths: paths.into_iter().collect(),
-                    impact,
-                    deadline,
-                })
-            }
-            Self::Queued(batch) => {
-                batch.paths.extend(paths);
-                if impact == QueuedImpact::Structure {
-                    batch.impact = QueuedImpact::Structure;
-                }
-                batch.deadline = deadline;
-            }
+        let announce = self.0.is_none() && impact == QueuedImpact::Structure;
+        let batch = self.0.get_or_insert_with(|| ChangeBatch {
+            paths: BTreeSet::new(),
+            impact,
+            deadline,
+        });
+        batch.paths.extend(paths);
+        if impact == QueuedImpact::Structure {
+            batch.impact = impact;
         }
-        first_structure
+        batch.deadline = deadline;
+        announce
     }
 
     fn take_due(&mut self, now: Instant) -> Option<ChangeBatch> {
-        if !self.deadline().is_some_and(|deadline| deadline <= now) {
-            return None;
-        }
-        let Self::Queued(batch) = std::mem::take(self) else {
-            unreachable!()
-        };
-        Some(batch)
+        self.0.take_if(|batch| batch.deadline <= now)
     }
 }
 
-fn event_impact(kind: &EventKind) -> EventImpact {
+fn event_impact(kind: &EventKind) -> Option<QueuedImpact> {
     match kind {
-        EventKind::Access(_) => EventImpact::Ignore,
-        EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Metadata(_)) => EventImpact::Content,
+        EventKind::Access(_) => None,
+        EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Metadata(_)) => {
+            Some(QueuedImpact::Content)
+        }
         EventKind::Create(_)
         | EventKind::Remove(_)
         | EventKind::Modify(ModifyKind::Name(_) | ModifyKind::Any | ModifyKind::Other)
         | EventKind::Any
-        | EventKind::Other => EventImpact::Structure,
+        | EventKind::Other => Some(QueuedImpact::Structure),
     }
 }
 
@@ -292,27 +264,16 @@ fn root_worker(
                         WorkspaceEvent::Watcher(watcher_state.clone())
                     });
                 }
-                let impact = event_impact(&event.kind);
                 event.paths.retain(|path| observed_path(&root, path));
-                if impact != EventImpact::Ignore && !event.paths.is_empty() {
-                    let queued_impact = match impact {
-                        EventImpact::Content => QueuedImpact::Content,
-                        EventImpact::Structure => QueuedImpact::Structure,
-                        EventImpact::Ignore => {
-                            unreachable!("ignored events are excluded before admission")
-                        }
-                    };
-                    if changes.queue(
-                        event.paths,
-                        queued_impact,
-                        Instant::now() + EVENT_QUIET_PERIOD,
-                    ) {
-                        publish(&subscribers, || {
-                            WorkspaceEvent::Activity(crate::activity::Activity::Pending(
-                                "Changes queued",
-                            ))
-                        });
-                    }
+                if !event.paths.is_empty()
+                    && let Some(impact) = event_impact(&event.kind)
+                    && changes.queue(event.paths, impact, Instant::now() + EVENT_QUIET_PERIOD)
+                {
+                    publish(&subscribers, || {
+                        WorkspaceEvent::Activity(crate::activity::Activity::Pending(
+                            "Changes queued",
+                        ))
+                    });
                 }
             }
             Ok(RootCommand::Notification(Err(error))) => {
@@ -378,16 +339,14 @@ fn scan_and_publish(
             publish(subscribers, || {
                 WorkspaceEvent::Activity(crate::activity::Activity::Idle)
             });
-            let unchanged = current
-                .as_ref()
-                .is_some_and(|snapshot| snapshot.as_ref() == &next);
-            if unchanged && !publish_unchanged {
-                return;
-            }
-            let next = if unchanged {
-                current.as_ref().unwrap().clone()
-            } else {
-                Arc::new(next)
+            let next = match current {
+                Some(old) if **old == next => {
+                    if !publish_unchanged {
+                        return;
+                    }
+                    old.clone()
+                }
+                _ => Arc::new(next),
             };
             *current = Some(next.clone());
             publish(subscribers, || WorkspaceEvent::Snapshot {
@@ -610,15 +569,19 @@ mod tests {
     #[test]
     fn event_classification_filters_content_but_keeps_atomic_save_delete_and_rename() {
         assert_eq!(
+            event_impact(&EventKind::Access(notify::event::AccessKind::Any)),
+            None
+        );
+        assert_eq!(
             event_impact(&EventKind::Modify(ModifyKind::Data(DataChange::Content))),
-            EventImpact::Content
+            Some(QueuedImpact::Content)
         );
         for kind in [
             EventKind::Create(CreateKind::File),
             EventKind::Remove(RemoveKind::File),
             EventKind::Modify(ModifyKind::Name(RenameMode::Both)),
         ] {
-            assert_eq!(event_impact(&kind), EventImpact::Structure);
+            assert_eq!(event_impact(&kind), Some(QueuedImpact::Structure));
         }
     }
 

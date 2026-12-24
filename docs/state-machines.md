@@ -74,7 +74,7 @@ also requires the matching live operation and durable synchronization.
 | `worker::LatestJob` | Idle/Running/Failed owns replaceable completion; supersession drops old acceptance, failure is delivered once. |
 | `worker::ExclusiveJob` | Idle/Running/Failed owns originating name, shell and completion. Shared Working/Ready/Detached states serialize owner-close/completion races; effects retain a receipt after the owner leaves. |
 | `worker/latest_queue` | Open/ SenderClosed/ReceiverClosed owns latest payload. Closing the sender drains one latest item; closing the receiver drops queued data and rejects later sends. |
-| `index_jobs` | Idle/Pending owns request+source identity; terminal replies consume that identity once. FIFO/coalesced queue and active cancellation are separate scheduler owners. |
+| `index_jobs` | Each window has at most one queued index request. Check the byte budget before replacing it or cancelling active work. A completion retires only its own request and source. |
 | `workspace_service` | Subscription root+generation owns routing; a pending change batch owns its deadline and content/structural payload. One structural scan per flush. |
 | `save_transaction`, `save_io` | ExpectedDiskState, SaveIntent, WriteDurability and committed/precommit Result separate failure from committed-but-uncertain writes. Validated paths and leases protect IO. |
 | `private_workspace`, `process`, `resource_lock` | Owned temporary directories, child/process-group handles and resource leases define linear cleanup obligations, including partial construction. |

@@ -1,8 +1,4 @@
-//! Process-wide, bounded execution for replaceable project-index reads.
-//!
-//! This is deliberately not a general executor: the only admitted payload is
-//! a project-index request, and protected mutations and protocol supervisors
-//! remain on their existing workers.
+//! Bounded, cancellable project-index reads.
 use std::{
     collections::{HashMap, VecDeque},
     path::PathBuf,
@@ -21,6 +17,8 @@ use crate::{project_index::ProjectIndex, worker::RepaintTarget};
 const CONCURRENCY: usize = 2;
 const MAX_PENDING_BYTES: usize = 64 * 1024 * 1024;
 const MAX_REQUEST_BYTES: usize = 32 * 1024 * 1024;
+
+const _: () = assert!(CONCURRENCY == 2 && MAX_REQUEST_BYTES <= MAX_PENDING_BYTES);
 
 #[derive(Debug)]
 pub(crate) struct ProjectIndexInput {
@@ -71,27 +69,20 @@ struct ActiveJob {
 
 #[derive(Default)]
 struct Queue {
-    order: VecDeque<JobKey>,
-    pending: HashMap<JobKey, Job>,
+    pending: VecDeque<Job>,
     active: HashMap<JobKey, ActiveJob>,
-    pending_bytes: usize,
 }
 
 impl Queue {
     fn cancel_owner(&mut self, owner: WindowSessionId) {
-        let pending = self
-            .pending
-            .keys()
-            .filter(|key| key.owner == owner)
-            .cloned()
-            .collect::<Vec<_>>();
-        for key in pending {
-            if let Some(job) = self.pending.remove(&key) {
-                self.pending_bytes = self.pending_bytes.saturating_sub(job.bytes);
+        self.pending.retain(|job| {
+            if job.key.owner == owner {
                 job.cancelled.store(true, Ordering::Release);
+                false
+            } else {
+                true
             }
-        }
-        self.order.retain(|key| key.owner != owner);
+        });
         for (key, active) in &self.active {
             if key.owner == owner {
                 active.cancelled.store(true, Ordering::Release);
@@ -99,44 +90,6 @@ impl Queue {
         }
     }
 
-    fn push(&mut self, job: Job) -> Result<(), String> {
-        if job.bytes > MAX_REQUEST_BYTES {
-            return Err(format!(
-                "project index input is too large ({} bytes; limit {MAX_REQUEST_BYTES})",
-                job.bytes
-            ));
-        }
-        let replaced_bytes = self
-            .pending
-            .get(&job.key)
-            .map_or(0, |replaced| replaced.bytes);
-        let projected_bytes = self
-            .pending_bytes
-            .saturating_sub(replaced_bytes)
-            .saturating_add(job.bytes);
-        if projected_bytes > MAX_PENDING_BYTES {
-            return Err(format!(
-                "project index queue is full ({} byte limit)",
-                MAX_PENDING_BYTES
-            ));
-        }
-        if let Some(active) = self.active.get(&job.key) {
-            active.cancelled.store(true, Ordering::Release);
-        }
-        if let Some(replaced) = self.pending.remove(&job.key) {
-            self.pending_bytes = self.pending_bytes.saturating_sub(replaced.bytes);
-            replaced.cancelled.store(true, Ordering::Release);
-        } else {
-            self.order.push_back(job.key.clone());
-        }
-        self.pending_bytes = self.pending_bytes.saturating_add(job.bytes);
-        self.pending.insert(job.key.clone(), job);
-        Ok(())
-    }
-
-    /// Atomically replace all queued/running work for one window. Admission is
-    /// checked before any existing work is cancelled, so a rejected request
-    /// cannot destroy the last usable index update for that window.
     fn replace_owner(&mut self, job: Job) -> Result<(), String> {
         if job.bytes > MAX_REQUEST_BYTES {
             return Err(format!(
@@ -144,42 +97,33 @@ impl Queue {
                 job.bytes
             ));
         }
-        let reclaimable = self
+        let retained = self
             .pending
             .iter()
-            .filter(|(key, _)| key.owner == job.key.owner)
-            .map(|(_, pending)| pending.bytes)
+            .filter(|pending| pending.key.owner != job.key.owner)
+            .map(|pending| pending.bytes)
             .sum::<usize>();
-        let projected_bytes = self
-            .pending_bytes
-            .saturating_sub(reclaimable)
-            .saturating_add(job.bytes);
-        if projected_bytes > MAX_PENDING_BYTES {
+        if retained > MAX_PENDING_BYTES - job.bytes {
             return Err(format!(
                 "project index queue is full ({} byte limit)",
                 MAX_PENDING_BYTES
             ));
         }
         self.cancel_owner(job.key.owner);
-        self.push(job)
+        self.pending.push_back(job);
+        Ok(())
     }
 
     fn pop(&mut self) -> Option<Job> {
-        while let Some(key) = self.order.pop_front() {
-            let Some(job) = self.pending.remove(&key) else {
-                continue;
-            };
-            self.pending_bytes = self.pending_bytes.saturating_sub(job.bytes);
-            self.active.insert(
-                key,
-                ActiveJob {
-                    request: job.request,
-                    cancelled: job.cancelled.clone(),
-                },
-            );
-            return Some(job);
-        }
-        None
+        let job = self.pending.pop_front()?;
+        self.active.insert(
+            job.key.clone(),
+            ActiveJob {
+                request: job.request,
+                cancelled: job.cancelled.clone(),
+            },
+        );
+        Some(job)
     }
 
     fn finish(&mut self, key: &JobKey, request: u64) {
@@ -235,10 +179,12 @@ fn worker_loop(shared: &Arc<(Mutex<Queue>, Condvar)>) {
         let job = {
             let (queue, ready) = &**shared;
             let mut queue = queue.lock().unwrap();
-            while queue.order.is_empty() {
+            loop {
+                if let Some(job) = queue.pop() {
+                    break job;
+                }
                 queue = ready.wait(queue).unwrap();
             }
-            queue.pop().expect("non-empty order has a pending job")
         };
         let output = crate::project_index::analyze_project_cancellable(
             &job.input.root,
@@ -482,34 +428,34 @@ mod tests {
     fn one_hundred_superseding_requests_leave_one_pending_job() {
         let mut queue = Queue::default();
         for request in 1..=100 {
-            queue.push(job(1, "main.typ", request, 128)).unwrap();
+            queue
+                .replace_owner(job(1, "main.typ", request, 128))
+                .unwrap();
         }
         assert_eq!(queue.pending.len(), 1);
-        assert_eq!(queue.order.len(), 1);
-        assert_eq!(queue.pending_bytes, 128);
         assert_eq!(queue.pop().unwrap().request, 100);
     }
 
     #[test]
     fn admission_is_fifo_between_source_keys_and_owner_close_cancels_work() {
         let mut queue = Queue::default();
-        queue.push(job(1, "a.typ", 1, 20)).unwrap();
-        queue.push(job(2, "b.typ", 2, 30)).unwrap();
-        queue.push(job(3, "c.typ", 3, 40)).unwrap();
+        queue.replace_owner(job(1, "a.typ", 1, 20)).unwrap();
+        queue.replace_owner(job(2, "b.typ", 2, 30)).unwrap();
+        queue.replace_owner(job(3, "c.typ", 3, 40)).unwrap();
         assert_eq!(queue.pop().unwrap().key.source, PathBuf::from("a.typ"));
         let active = queue.active.values().next().unwrap().cancelled.clone();
         queue.cancel_owner(WindowSessionId::new(1));
         assert!(active.load(Ordering::Acquire));
         assert_eq!(queue.pop().unwrap().key.source, PathBuf::from("b.typ"));
         assert_eq!(queue.pop().unwrap().key.source, PathBuf::from("c.typ"));
-        assert_eq!(queue.pending_bytes, 0);
+        assert!(queue.pending.is_empty());
     }
 
     #[test]
     fn payload_limits_are_enforced_before_work_starts() {
         let mut queue = Queue::default();
         let error = queue
-            .push(job(1, "large.typ", 1, MAX_REQUEST_BYTES + 1))
+            .replace_owner(job(1, "large.typ", 1, MAX_REQUEST_BYTES + 1))
             .unwrap_err();
         assert!(error.contains("too large"));
         assert!(queue.pending.is_empty());
@@ -517,14 +463,33 @@ mod tests {
     }
 
     #[test]
-    fn rejected_same_key_replacement_preserves_the_queued_job() {
+    fn replacement_reclaims_only_its_window_and_keeps_fifo_for_other_windows() {
         let mut queue = Queue::default();
-        queue.push(job(1, "main.typ", 1, 1)).unwrap();
+        let old = job(1, "a.typ", 1, MAX_REQUEST_BYTES);
+        let cancelled = old.cancelled.clone();
+        queue.replace_owner(old).unwrap();
         queue
-            .push(job(2, "other.typ", 2, MAX_REQUEST_BYTES))
+            .replace_owner(job(2, "other.typ", 2, MAX_REQUEST_BYTES))
             .unwrap();
         queue
-            .push(job(
+            .replace_owner(job(1, "b.typ", 3, MAX_REQUEST_BYTES))
+            .unwrap();
+        assert!(cancelled.load(Ordering::Acquire));
+        assert_eq!(queue.pop().unwrap().request, 2);
+        assert_eq!(queue.pop().unwrap().request, 3);
+        assert!(queue.pop().is_none());
+        assert!(queue.pending.is_empty());
+    }
+
+    #[test]
+    fn rejected_same_key_replacement_preserves_the_queued_job() {
+        let mut queue = Queue::default();
+        queue.replace_owner(job(1, "main.typ", 1, 1)).unwrap();
+        queue
+            .replace_owner(job(2, "other.typ", 2, MAX_REQUEST_BYTES))
+            .unwrap();
+        queue
+            .replace_owner(job(
                 3,
                 "third.typ",
                 3,
@@ -532,33 +497,30 @@ mod tests {
             ))
             .unwrap();
 
-        assert!(queue.push(job(1, "main.typ", 4, 2)).is_err());
-        assert_eq!(
-            queue.pending[&JobKey {
-                owner: WindowSessionId::new(1),
-                source: PathBuf::from("main.typ"),
-            }]
-                .request,
-            1
-        );
-        assert_eq!(queue.pending_bytes, MAX_PENDING_BYTES);
+        assert!(queue.replace_owner(job(1, "main.typ", 4, 2)).is_err());
+        assert_eq!(queue.pop().unwrap().request, 1);
+        assert_eq!(queue.pop().unwrap().request, 2);
+        assert_eq!(queue.pop().unwrap().request, 3);
+        assert!(queue.pop().is_none());
     }
 
     #[test]
     fn rejected_owner_replacement_does_not_cancel_active_work() {
         let mut queue = Queue::default();
-        queue.push(job(1, "main.typ", 1, 1)).unwrap();
+        queue.replace_owner(job(1, "main.typ", 1, 1)).unwrap();
         let active = queue.pop().unwrap().cancelled;
         queue
-            .push(job(2, "other.typ", 2, MAX_REQUEST_BYTES))
+            .replace_owner(job(2, "other.typ", 2, MAX_REQUEST_BYTES))
             .unwrap();
         queue
-            .push(job(3, "third.typ", 3, MAX_REQUEST_BYTES))
+            .replace_owner(job(3, "third.typ", 3, MAX_REQUEST_BYTES))
             .unwrap();
 
         assert!(queue.replace_owner(job(1, "main.typ", 4, 1)).is_err());
         assert!(!active.load(Ordering::Acquire));
-        assert_eq!(queue.pending_bytes, MAX_PENDING_BYTES);
+        assert_eq!(queue.pop().unwrap().request, 2);
+        assert_eq!(queue.pop().unwrap().request, 3);
+        assert!(queue.pop().is_none());
     }
 
     #[test]
