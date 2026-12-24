@@ -63,6 +63,7 @@ from desktop_ui_parked_panes_journey import ParkedPanesJourney, prepare_parked_p
 from desktop_ui_dictionary_batch_journey import DictionaryBatchJourney, prepare_dictionary_batch_fixture
 from desktop_ui_vim_journey import VimModeJourney, prepare_vim_fixture
 from desktop_ui_save_conflict_journey import SaveConflictJourney, prepare_save_conflict_fixture
+from desktop_ui_keys import Key
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -385,8 +386,6 @@ class Journey(EditorJourneys, OverleafFileJourneys, OverleafSessionJourneys, Git
         self.native("right-click", x, y)
 
     def double_click_at(self, x, y):
-        # Raw-coordinate double-click mirroring right_click_at: used to
-        # select the word under a caret point before right-clicking it.
         self.native("move", x, y)
         time.sleep(0.2)
         self.record("target", name="<point>", target={"x": x, "y": y})
@@ -470,7 +469,7 @@ class Journey(EditorJourneys, OverleafFileJourneys, OverleafSessionJourneys, Git
 
     def panels(self):
         source = self.snapshot()["document"]["source_fingerprint"]
-        self.key(23)  # Cmd+5: bottom panel, initially Problems
+        self.key(Key.DIGIT_5)
         state = self.wait("Problems opens", lambda d: d["panel"] == "Problems")
         baseline = height(state["document"])
         self.stable(baseline)
@@ -480,7 +479,7 @@ class Journey(EditorJourneys, OverleafFileJourneys, OverleafSessionJourneys, Git
             self.wait_target("terminal.input")
             self.click("terminal.input")
             self.native("text", f"echo $$ > '{destination}'")
-            self.key(36, "none")  # Return executes ordinary terminal input.
+            self.key(Key.RETURN, "none")
             self.wait("terminal command writes its shell PID", lambda d: destination.exists()
                       and destination.stat().st_size > 0 and not d["terminal_off"])
             pid = int(destination.read_text().strip())
@@ -523,9 +522,9 @@ class Journey(EditorJourneys, OverleafFileJourneys, OverleafSessionJourneys, Git
             self.click("panel.terminal")
             self.wait("Terminal remains off when reopened",
                       lambda d: d["panel"] == "Terminal" and stopped(d))
-            self.key(23)
+            self.key(Key.DIGIT_5)
             self.wait("panel hidden without restarting the shell", lambda d: d["panel"] is None and stopped(d))
-            self.key(23)
+            self.key(Key.DIGIT_5)
             self.wait("Terminal restored without restarting the shell",
                       lambda d: d["panel"] == "Terminal" and stopped(d))
             self.stable_state(stopped, frames=30)
@@ -539,14 +538,14 @@ class Journey(EditorJourneys, OverleafFileJourneys, OverleafSessionJourneys, Git
         self.wait("off reaps the restarted shell", lambda d: stopped(d) and shell_gone(restarted_pid))
         self.click("panel.problems")
         self.wait("Problems selected", lambda d: d["panel"] == "Problems" and stopped(d))
-        self.key(23)
+        self.key(Key.DIGIT_5)
         self.wait("panel hidden", lambda d: d["panel"] is None and stopped(d))
 
         # Multiple shells: the add button opens further terminals, the
         # numbered switcher moves between them, and each pane owns its shell.
         # Off closes the shown pane; closing the last one clears the window.
         # The earlier flow leaves the terminal empty, so counting starts at 0.
-        self.key(23)
+        self.key(Key.DIGIT_5)
         self.wait("panel restored", lambda d: d["panel"] is not None)
         self.click("panel.terminal")
         self.wait("Terminal restored for multi-shell checks",
@@ -584,14 +583,14 @@ class Journey(EditorJourneys, OverleafFileJourneys, OverleafSessionJourneys, Git
             proof.unlink()
         self.click("terminal.input")
         self.native("text", f"vim -u NONE -N -n -i NONE -c 'set mouse=a' '{target}'")
-        self.key(36, "none")
+        self.key(Key.RETURN, "none")
         time.sleep(1.5)
         self.click("terminal.input")
         time.sleep(0.3)
         self.native("text", f":call writefile([string(getcurpos())], '{proof}')")
-        self.key(36, "none")
+        self.key(Key.RETURN, "none")
         self.native("text", ":q!")
-        self.key(36, "none")
+        self.key(Key.RETURN, "none")
         deadline = time.monotonic() + 15
         while not proof.exists():
             if time.monotonic() >= deadline:
@@ -608,7 +607,7 @@ class Journey(EditorJourneys, OverleafFileJourneys, OverleafSessionJourneys, Git
         # matches the shell_pid pattern and avoids the race.
         self.click("terminal.input")
         self.native("text", "exit")
-        self.key(36, "none")
+        self.key(Key.RETURN, "none")
         self.wait("exiting one shell leaves the other panes alone",
                   lambda d: "exited" in (d["terminal_status"] or "")
                   and d["terminal_count"] == count + 2, timeout=15)
@@ -619,13 +618,13 @@ class Journey(EditorJourneys, OverleafFileJourneys, OverleafSessionJourneys, Git
         self.click("terminal.off")
         self.wait("off closes the second pane",
                   lambda d: d["terminal_count"] == count, timeout=15)
-        self.key(23)
+        self.key(Key.DIGIT_5)
         self.wait("panel hidden with all terminals closed", lambda d: d["panel"] is None)
 
     def terminal_find(self):
         source = self.snapshot()["document"]["source_fingerprint"]
         if self.snapshot()["document"]["panel"] is None:
-            self.key(23)  # Cmd+5
+            self.key(Key.DIGIT_5)
             self.wait("bottom panel opens", lambda d: d["panel"] is not None)
         self.click("panel.terminal")
         self.wait("Terminal selected for scrollback search", lambda d: d["panel"] == "Terminal")
@@ -657,7 +656,7 @@ class Journey(EditorJourneys, OverleafFileJourneys, OverleafSessionJourneys, Git
             self.wait_target("terminal.input")
             self.click("terminal.input")
             self.native("text", f"/bin/zsh '{script}'")
-            self.key(36, "none")
+            self.key(Key.RETURN, "none")
             self.wait("isolated shell finishes its search fixture", lambda d: receipt.exists()
                       and receipt.read_text() == "ready" and unchanged(d), timeout=15)
 
@@ -669,7 +668,7 @@ class Journey(EditorJourneys, OverleafFileJourneys, OverleafSessionJourneys, Git
         filler = [f"scrollback filler {index:03}" for index in range(160)]
         print_fixture("search-output.zsh", ["NATIVE-FIND-MARKER first", *filler,
                       "Native-Find-Marker middle", *filler, "native-find-marker last"])
-        self.key(3)  # Cmd+F belongs to the focused terminal, not document Find.
+        self.key(Key.F)
         self.wait("terminal Find opens with its field focused", lambda d: unchanged(d)
                   and d["terminal_find"]["open"] and d["terminal_find"]["focused"])
         query = "native-find-marker"
@@ -693,44 +692,44 @@ class Journey(EditorJourneys, OverleafFileJourneys, OverleafSessionJourneys, Git
         wait_find("next button wraps to the first match", query, 3, 0, visible=True)
         self.click("terminal.find.previous")
         wait_find("previous button wraps to the last match", query, 3, 2, True, visible=True)
-        self.key(5)
+        self.key(Key.G)
         wait_find("match button retains terminal shortcut ownership", query, 3, 0, True, visible=True)
-        self.key(5, "cmd+shift")
+        self.key(Key.G, "cmd+shift")
         wait_find("backward shortcut still belongs to terminal search", query, 3, 2, True, visible=True)
         if self.capture_review:
             self.capture_viewport("main")
 
         self.click("terminal.find.query")
         self.wait("terminal query owns typing", lambda d: d["terminal_find"]["focused"])
-        self.key(0)  # Cmd+A selects only the query.
+        self.key(Key.A)
         self.native("text", "absent-search-token")
         wait_find("replacing the query leaves the source alone", "absent-search-token", 0,
                   focused=True)
-        self.key(0)
+        self.key(Key.A)
         self.native("text", query)
         wait_find("query replacement restores the real matches", query, 3, 0, True)
 
         self.click("terminal.input")
         self.wait("grid takes focus away from search", lambda d: unchanged(d)
                   and d["terminal_find"]["open"] and not d["terminal_find"]["focused"])
-        self.key(53, "none")  # Escape belongs to the idle shell in this state.
+        self.key(Key.ESCAPE, "none")
         self.stable_state(lambda d: unchanged(d) and d["terminal_find"]["open"]
                           and not d["terminal_find"]["focused"])
-        self.key(3)
+        self.key(Key.F)
         wait_find("grid Cmd+F refocuses the existing terminal query", query, 3, 0, True)
-        self.key(3)
+        self.key(Key.F)
         self.wait("focused Cmd+F closes terminal Find", lambda d: unchanged(d)
                   and not d["terminal_find"]["open"])
         self.stable_state(lambda d: unchanged(d) and not d["terminal_find"]["open"])
         self.click("terminal.input")
-        self.key(3)
+        self.key(Key.F)
         wait_find("terminal query survives closing and reopening", query, 3, 0, True)
-        self.key(53, "none")
+        self.key(Key.ESCAPE, "none")
         self.wait("focused Escape closes terminal Find", lambda d: unchanged(d)
                   and not d["terminal_find"]["open"])
         self.stable_state(lambda d: unchanged(d) and not d["terminal_find"]["open"])
         self.click("terminal.input")
-        self.key(3)
+        self.key(Key.F)
         wait_find("terminal search is ready before switching panes", query, 3, 0, True)
 
         self.click("terminal.new")
@@ -740,7 +739,7 @@ class Journey(EditorJourneys, OverleafFileJourneys, OverleafSessionJourneys, Git
                   and not d["terminal_find"]["open"] and d["terminal_find"]["query"] == "",
                   timeout=15)
         print_fixture("second-output.zsh", ["independent search result"])
-        self.key(3)
+        self.key(Key.F)
         self.wait("second query receives keyboard focus", lambda d: d["terminal_find"]["focused"])
         self.native("text", "independent")
         wait_find("second pane searches its own shell", "independent", 1, 0, True)
@@ -759,7 +758,7 @@ class Journey(EditorJourneys, OverleafFileJourneys, OverleafSessionJourneys, Git
         self.click("terminal.off")
         self.wait("search panes close without changing the document", lambda d: unchanged(d)
                   and d["terminal_count"] == initial_count)
-        self.key(23)
+        self.key(Key.DIGIT_5)
         self.wait("terminal search journey leaves the bottom panel hidden", lambda d: unchanged(d)
                   and d["panel"] is None)
 
@@ -770,7 +769,7 @@ class Journey(EditorJourneys, OverleafFileJourneys, OverleafSessionJourneys, Git
         text = "Terminal load fixture.\n\n"
         tab_count = self.scratch(text)
         if self.snapshot()["document"]["panel"] is None:
-            self.key(23)
+            self.key(Key.DIGIT_5)
             self.wait("bottom panel opens for terminal load", lambda d: d["panel"] is not None)
         self.click("panel.terminal")
         self.wait("Terminal selected for redraw workload", lambda d: d["panel"] == "Terminal")
@@ -810,7 +809,7 @@ stop.write_text(json.dumps({"pid": os.getpid(), "rate": rate, "frames": frames, 
             command = "exec " + " ".join(map(shlex.quote, (sys.executable, "-u", str(producer), str(rate), str(start), str(stop))))
             self.click("terminal.input")
             self.native("text", command)
-            self.key(36, "none")
+            self.key(Key.RETURN, "none")
             self.wait("bounded full-screen redraw producer starts", lambda d: start.exists()
                       and start.stat().st_size > 0 and d["terminal_status"] is None,
                       timeout=15)
@@ -820,7 +819,7 @@ stop.write_text(json.dumps({"pid": os.getpid(), "rate": rate, "frames": frames, 
             os.kill(started["pid"], 0)
             self.record("terminal.load.start", **started)
             self.click("editor.source")
-            self.key(125)  # Cmd+Down places the caret at the end of the scratch.
+            self.key(Key.DOWN)
             before = self.wait("editor owns keyboard during terminal output",
                                lambda d: d["editor_keyboard_focused"] and not d["terminal_find"]["focused"])["document"]
             revision = before["terminal_content_revision"]
@@ -867,18 +866,18 @@ stop.write_text(json.dumps({"pid": os.getpid(), "rate": rate, "frames": frames, 
             self.wait("redraw pane closes and reaps its process without altering source",
                       lambda d: d["terminal_count"] == initial_count and producer_gone()
                       and d["source_fingerprint"] == fingerprint(text))
-        self.key(23)
+        self.key(Key.DIGIT_5)
         self.wait("terminal load leaves bottom panel hidden", lambda d: d["panel"] is None)
         self.close_scratch(tab_count)
 
     def find(self):
         for _ in range(3):
-            self.key(3)  # Cmd+F
+            self.key(Key.F)
             self.wait("Find visible", lambda d: d["find_visible"] and d["find_focused"])
-            self.key(3)
+            self.key(Key.F)
             self.wait("focused Cmd+F closes Find", lambda d: not d["find_visible"])
             self.stable_state(lambda d: not d["find_visible"])
-        self.key(3)
+        self.key(Key.F)
         self.wait("Find reopens", lambda d: d["find_visible"] and d["find_focused"])
         owner = next(window["AXTitle"] for window in self.native("windows")["windows"] if window["AXTitle"].endswith(" — tiptoptyp"))
         before = self.snapshot()["document"]["native_size"]
@@ -894,7 +893,7 @@ stop.write_text(json.dumps({"pid": os.getpid(), "rate": rate, "frames": frames, 
         self.native("raise", owner)
         self.native_wait("owner restores", lambda ws: any(w["AXTitle"] == owner and w.get("AXFocused") and not w.get("AXMinimized") for w in ws))
         if not self.snapshot()["document"]["find_visible"]:
-            self.key(3)
+            self.key(Key.F)
         self.wait("Find survives or reopens after minimize", lambda d: d["find_visible"])
         for expected in (True, False, True, False):
             self.click("find.replace")
@@ -911,7 +910,7 @@ stop.write_text(json.dumps({"pid": os.getpid(), "rate": rate, "frames": frames, 
         # the final-tab contract rather than depending on journey ordering.
         while self.snapshot()["document"]["tabs"]:
             before = self.snapshot()["document"]["tabs"]
-            self.key(13)  # Cmd+W closes the active tab.
+            self.key(Key.W)
             self.wait("tab closes or asks for confirmation",
                       lambda d: d["tabs"] < before or d["modal_open"])
             if self.snapshot()["document"]["modal_open"]:
@@ -920,7 +919,7 @@ stop.write_text(json.dumps({"pid": os.getpid(), "rate": rate, "frames": frames, 
                 self.wait("dirty tab discarded", lambda d: d["tabs"] < before and not d["modal_open"])
         self.wait("window remains empty after final tab closes", empty_workspace_ready)
         self.make_demo_file()
-        self.key(45)  # Cmd+N
+        self.key(Key.N)
         self.wait("New creates an empty document", lambda d: d["tabs"] == 1 and d["source_bytes"] == 0 and d["path"] is None)
 
     def make_demo_file(self):
@@ -932,7 +931,7 @@ stop.write_text(json.dumps({"pid": os.getpid(), "rate": rate, "frames": frames, 
             raise AssertionError('Demo creation needs unused private fixture destinations')
 
         def open_picker():
-            self.key(122, 'cmd+alt')  # Open the actual File popup.
+            self.key(Key.F1, 'cmd+alt')  # Open the actual File popup.
             self.wait_target('menu.Make Demo File…')
             self.click('menu.Make Demo File…')
             self.wait('Make Demo File opens its native destination picker without adding a tab', lambda d:
@@ -947,11 +946,11 @@ stop.write_text(json.dumps({"pid": os.getpid(), "rate": rate, "frames": frames, 
                 time.sleep(.05)
 
         def fill_picker(path):
-            self.key(5, 'cmd+shift')  # Native Go to Folder.
+            self.key(Key.G, 'cmd+shift')
             time.sleep(.3)
-            self.key(0)
+            self.key(Key.A)
             self.native('text', str(path.parent))
-            self.key(36, 'none')
+            self.key(Key.RETURN, 'none')
             time.sleep(.5)
             self.native('ax-set-text', path.name)
 
@@ -973,7 +972,7 @@ stop.write_text(json.dumps({"pid": os.getpid(), "rate": rate, "frames": frames, 
         if ('= Welcome to tiptoptyp' not in contents or len(contents.encode()) != created['source_bytes']
                 or fingerprint(contents) != created['source_fingerprint']):
             raise AssertionError('The named demo bytes differ from the opened source')
-        self.key(13)
+        self.key(Key.W)
         self.wait('Closing the explicit demo returns to the original empty workspace', lambda d:
                   empty_workspace_ready(d)
                   and d['workspace_root_fingerprint'] == before['workspace_root_fingerprint'])
@@ -984,7 +983,7 @@ stop.write_text(json.dumps({"pid": os.getpid(), "rate": rate, "frames": frames, 
                     empty_workspace_restored=True)
 
     def settings(self):
-        self.key(43)
+        self.key(Key.COMMA)
         return self.native_wait("Settings focused", lambda ws: any("Settings" in w["AXTitle"] and w.get("AXFocused") for w in ws))
 
     def close_settings(self):
@@ -1000,7 +999,7 @@ stop.write_text(json.dumps({"pid": os.getpid(), "rate": rate, "frames": frames, 
             self.wait("Settings form ready", lambda d: not d["settings_json"]["visible"])
         self.click("settings.search")
         self.wait_target("settings.search", focused=True)
-        self.key(0)
+        self.key(Key.A)
         self.native("text", query)
         self.wait_target("settings.result." + title)
         self.click("settings.result." + title)
@@ -1029,15 +1028,15 @@ stop.write_text(json.dumps({"pid": os.getpid(), "rate": rate, "frames": frames, 
                 raise AssertionError("preview fixture has no designated tab")
             self.click(f"tab.{preview_tab}")
         self.wait("Typst fixture opened", lambda d: d["path"] == str(fixture), timeout=20)
-        self.key(35, "cmd+alt")  # Pin this tab for preview.
-        self.key(15)  # Compile.
+        self.key(Key.P, "cmd+alt")  # Pin this tab for preview.
+        self.key(Key.R)
         for backend in ("Pdfium", "Interactive"):
             self.settings()
             self.setting_section("backend", "Typst preview backend")
             self.wait_target("settings.backend." + backend)
             self.click("settings.backend." + backend)
             self.close_settings()
-            self.key(15)
+            self.key(Key.R)
             self.wait("requested renderer actually ready", lambda d: d["preview_path"] == str(fixture)
                       and d["preview_requested_backend"] == backend
                       and d["preview_backend"] == ("PDFium" if backend == "Pdfium" else "Tinymist")
@@ -1088,7 +1087,7 @@ stop.write_text(json.dumps({"pid": os.getpid(), "rate": rate, "frames": frames, 
         original_viewport = owner_before['viewport']
         original = self.native_wait("original window focused", lambda ws: any(w.get("AXFocused") for w in ws))
         original = next(w["AXTitle"] for w in original if w.get("AXFocused"))
-        self.key(45, "cmd+shift")
+        self.key(Key.N, "cmd+shift")
         windows = self.native_wait("second document focused", lambda ws: any(w.get("AXFocused") and w["AXTitle"] != original for w in ws))
         second = next(w["AXTitle"] for w in windows if w.get("AXFocused"))
         second_state = self.wait('New Window starts with an empty workspace rather than a demo', lambda d:
@@ -1099,14 +1098,14 @@ stop.write_text(json.dumps({"pid": os.getpid(), "rate": rate, "frames": frames, 
         for title in (original, second, original):
             self.native("raise", title)
             self.native_wait("document raised", lambda ws: any(w["AXTitle"] == title and w.get("AXFocused") for w in ws))
-            self.key(43)  # Cmd+, opens Settings from the most recently used owner.
+            self.key(Key.COMMA)
             windows = self.native_wait("Settings focused", lambda ws: any("Settings" in w["AXTitle"] and w.get("AXFocused") for w in ws))
             settings = next(w["AXTitle"] for w in windows if "Settings" in w["AXTitle"] and w.get("AXFocused"))
             self.native("close", settings)
             self.native_wait("Settings returns focus to its last owner", lambda ws: not any("Settings" in w["AXTitle"] for w in ws) and any(w["AXTitle"] == title and w.get("AXFocused") for w in ws))
             if not empty_workspace_ready(self.snapshot(second_viewport)['document']):
                 raise AssertionError('The new window acquired an implicit document during focus transitions')
-        self.key(46)  # Cmd+M
+        self.key(Key.M)
         self.native_wait("document minimized", lambda ws: any(w["AXTitle"] == original and w.get("AXMinimized") for w in ws))
         self.native("restore", original)
         self.native("raise", original)

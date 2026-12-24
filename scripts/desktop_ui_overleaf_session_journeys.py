@@ -256,7 +256,6 @@ class OverleafSessionJourneys:
             self.record('overleaf.session_profile_isolation', separate_profile_ids=True,
                         two_real_http_signins=True, original_login_reused=True,
                         cookie_material_observed=False, remote_account=False)
-            # Leave only fixture-owned local files active and return preferences.
             self.choose_workspace(self.directory.resolve())
             self.wait('The completed session journey returns to its original local workspace', lambda d:
                       workspace_root_is(d, self.directory.resolve()) and not d['modal_open'])

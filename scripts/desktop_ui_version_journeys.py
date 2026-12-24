@@ -158,7 +158,6 @@ class VersionJourneys:
         first = "= Version fixture\nFirst saved paragraph.\n#pagebreak()\nFirst saved appendix.\n"
         second = "= Version fixture\nSecond saved paragraph.\n#pagebreak()\nSecond saved appendix.\n#pagebreak()\nThird saved page.\n"
         path.write_text(initial)
-        # The existing helper drives macOS's Open panel by full path.
         self.open_native_file(path)
         loaded = self.snapshot()["document"]
         tabs, tab = loaded["tabs"], loaded["active_tab_id"]

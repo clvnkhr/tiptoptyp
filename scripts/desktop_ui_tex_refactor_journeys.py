@@ -2,6 +2,7 @@
 import math
 import sys
 import time
+from desktop_ui_keys import Key
 
 TEX_REFACTOR_JOURNEYS = ('tex_refactor',)
 REFACTOR_OWNER_FIELDS = ('path', 'document_kind', 'tabs', 'active_tab_id',
@@ -164,7 +165,7 @@ class TexRefactorJourneys:
                       and first <= d['cursor'][0] <= last)
 
         self.click('editor.source')
-        self.key(126, 'cmd')
+        self.key(Key.UP, 'cmd')
         wait_caret(0, 0)
         # The fixture has short, unwrapped rows. Acknowledge each move before
         # posting the next one so a dropped event cannot select another command.
@@ -172,20 +173,20 @@ class TexRefactorJourneys:
         for row in source.split('\n'):
             row_end = row_start + len(row)
             if row_start:
-                self.key(125, 'none')
+                self.key(Key.DOWN, 'none')
                 wait_caret(row_start, row_end)
             if start <= row_end:
                 break
             row_start = row_end + 1
         if row_start:
-            self.key(123, 'cmd')
+            self.key(Key.LEFT, 'cmd')
             wait_caret(row_start, row_start)
         for offset in range(row_start + 1, start + 1):
-            self.key(124, 'none')
+            self.key(Key.RIGHT, 'none')
             wait_caret(offset, offset)
         if end is not None:
             for offset in range(start + 1, end + 1):
-                self.key(124, 'shift')
+                self.key(Key.RIGHT, 'shift')
                 self.wait('Native keys extend the TeX fragment selection', lambda d:
                           d['editor_keyboard_focused'] and sorted(d['cursor']) == [start, offset])
 
@@ -215,7 +216,7 @@ class TexRefactorJourneys:
         candidate = targets.get('tex_refactor.' + action)
         if candidate and candidate['viewport'] == menu['viewport'] and candidate['frame'] == menu['frame']:
             raise AssertionError(f'TeX menu offered an unavailable {action} action')
-        self.key(53, 'none')
+        self.key(Key.ESCAPE, 'none')
         self.wait('Closing the context menu leaves the refactoring review closed and source unchanged', lambda d:
                   refactor_state(d)['phase'] == 'closed' and d['revision'] == owner['revision'])
 
@@ -241,7 +242,7 @@ class TexRefactorJourneys:
         path.write_text(REFACTOR_SOURCE, encoding='utf-8')
         self.open_native_file(path)
         self.source_is(REFACTOR_SOURCE)
-        self.key(125, 'cmd')
+        self.key(Key.DOWN, 'cmd')
         self.wait('Sentinel insertion owns the collapsed document-end caret', lambda d:
                   d['cursor'] == [len(REFACTOR_SOURCE), len(REFACTOR_SOURCE)]
                   and d['editor_keyboard_focused'])
@@ -268,17 +269,17 @@ class TexRefactorJourneys:
 
         def accept_and_undo(after, source=REFACTOR_WORKING, *, keyboard=False):
             if keyboard:
-                self.key(36, 'none')
+                self.key(Key.RETURN, 'none')
             else:
                 self.click('tex_refactor.accept')
             self.wait('Accept applies one TeX source transaction to the original owner', lambda d:
                       closed(d, after) and d['editor_keyboard_focused'] and d['dirty'])
-            self.key(6)
+            self.key(Key.Z)
             self.wait('One Undo restores the full original TeX source including the earlier edit',
                       lambda d: closed(d, source))
-            self.key(6, 'cmd+shift')
+            self.key(Key.Z, 'cmd+shift')
             self.wait('One Redo restores the complete TeX refactoring', lambda d: closed(d, after))
-            self.key(6)
+            self.key(Key.Z)
             self.wait('Final Undo preserves the independent sentinel edit', lambda d: closed(d, source))
             if path.read_text(encoding='utf-8') != REFACTOR_SOURCE:
                 raise AssertionError('TeX refactoring bypassed disabled autosave')
@@ -288,11 +289,11 @@ class TexRefactorJourneys:
             start = REFACTOR_WORKING.index(fragment)
             for keyboard in (False, True):
                 self.refactor_cursor(REFACTOR_WORKING, start, start + len(fragment))
-                self.key(47)
+                self.key(Key.PERIOD)
                 button = 'tex_quick_fix.tex_refactor.extract'
                 self.wait_target(button)
                 if keyboard:
-                    self.key(20, 'none')  # 3
+                    self.key(Key.DIGIT_3, 'none')
                 else:
                     self.click(button)
                 self.wait('Quick Fix keeps the selected expression in an editable definition',
@@ -308,35 +309,35 @@ class TexRefactorJourneys:
                                 .replace('B^s_{p,1}', r'\besov{s}{p}{1}')
                                 .replace('B^t_{q,1}', r'\besov{t}{q}{1}')
                                 .replace(r'\begin{document}', protected + '%\n\\begin{document}', 1))
-                    self.key(0)
+                    self.key(Key.A)
                     self.paste_source(protected, check=lambda: self.wait(
                         'Protected script and tuple parameters', lambda d: refactor_draft(d, protected)))
-                    self.key(36, 'none')
+                    self.key(Key.RETURN, 'none')
                     expect_review(owner, REFACTOR_WORKING, expected, 3)
                     accept_and_undo(expected, keyboard=True)
                     continue
                 else:
                     self.click('tex_refactor.preview')
                 self.wait_refactor_controls(accepted=True)
-                self.key(53, 'none')
+                self.key(Key.ESCAPE, 'none')
                 self.wait('Cancel Quick Fix extraction preserves the source', closed)
 
             caret = REFACTOR_WORKING.index(r'\sq{ab}') + 2
             admitted = review('inline', REFACTOR_INLINE, caret, 1)
             # The sentinel is a real prior edit. Cmd+Z in the review must not
             # undo it or close the source tab behind the child window.
-            self.key(6)
+            self.key(Key.Z)
             self.stable_state(lambda d:
                               refactor_review(d, admitted, REFACTOR_WORKING, REFACTOR_INLINE, 1))
             if getattr(self, 'capture_review', False):
                 self.capture_viewport('tex-refactor')
-            self.key(53, 'none')
+            self.key(Key.ESCAPE, 'none')
             self.wait('Escape cancels and preserves source, revision and tab ownership', lambda d:
                       closed(d) and d['revision'] == admitted['revision']
                       and d['dirty'] is admitted['dirty'])
 
             review('inline', REFACTOR_INLINE, caret, 1)
-            self.key(13)  # Cmd+W closes the review, not its source tab.
+            self.key(Key.W)
             self.wait('The close shortcut leaves the original TeX tab open', closed)
 
             review('inline', REFACTOR_INLINE, caret, 1)
@@ -365,7 +366,7 @@ class TexRefactorJourneys:
                       current(d) and refactor_draft(d, REFACTOR_DEFAULT_DEFINITION)
                       and d['revision'] == admitted['revision'])
             self.wait_target('tex_refactor.definition', focused=True)
-            self.key(0)
+            self.key(Key.A)
             self.paste_source(REFACTOR_NAMED_DEFINITION, check=lambda: self.wait(
                 'Select All and Paste replace the complete command definition', lambda d:
                 refactor_draft(d, REFACTOR_NAMED_DEFINITION) and d['revision'] == admitted['revision']))
@@ -375,9 +376,9 @@ class TexRefactorJourneys:
                     (REFACTOR_ONE_ARGUMENT, REFACTOR_ONE_ARGUMENT.index('_{p') + 2,
                      REFACTOR_DEFINITION)):
                 self.wait_target('tex_refactor.definition', focused=True)
-                self.key(124)  # Cmd+Right moves to the end of the definition.
+                self.key(Key.RIGHT)
                 self.native('key-burst', 123, 'none', len(definition) - position - 1, 40)
-                self.key(123, 'shift')
+                self.key(Key.LEFT, 'shift')
                 self.wait_target('tex_refactor.argument')
                 self.click('tex_refactor.argument')
                 self.wait('Make argument updates the definition and argument count', lambda d:
@@ -391,7 +392,7 @@ class TexRefactorJourneys:
             accept_and_undo(REFACTOR_EXTRACTED)
 
             self.click('editor.source')
-            self.key(0)
+            self.key(Key.A)
             self.paste_source(REFACTOR_THEOREM)
             self.wait('Project index is ready for theorem label generation',
                       lambda d: d.get('project_index', {}).get('pending') is False)
@@ -414,10 +415,10 @@ class TexRefactorJourneys:
                       closed(d, REFACTOR_THEOREM) and d['editor_keyboard_focused']
                       and d['cursor'] == [theorem_caret, theorem_caret])
 
-            self.key(47)  # Cmd+.
+            self.key(Key.PERIOD)
             target = 'tex_quick_fix.tex_refactor.add_label'
             self.wait_target(target)
-            self.key(23, 'none')  # 5 chooses Add label at cursor.
+            self.key(Key.DIGIT_5, 'none')  # 5 chooses Add label at cursor.
             expect_review(admitted, REFACTOR_THEOREM, REFACTOR_THEOREM_LABEL, 1)
             self.click('tex_refactor.cancel')
             self.wait('Cancel from Quick Fix leaves the theorem unchanged', lambda d:
@@ -426,7 +427,7 @@ class TexRefactorJourneys:
             self.refactor_action_absent('add_labels', REFACTOR_THEOREM, theorem_caret)
             admitted = self.snapshot()['document']
             self.focus_document_window()
-            self.key(122, 'cmd+alt')  # The app's File-menu shortcut.
+            self.key(Key.F1, 'cmd+alt')  # The app's File-menu shortcut.
             self.wait_target('menu.Add missing labels in this file…')
             self.click('menu.Add missing labels in this file…')
             both_labels = REFACTOR_THEOREM_LABEL.replace(
@@ -435,7 +436,7 @@ class TexRefactorJourneys:
             self.click('tex_refactor.cancel')
             self.wait('Cancel from File leaves both prospective labels unapplied', lambda d:
                       closed(d, REFACTOR_THEOREM) and d['editor_keyboard_focused'])
-            self.key(6)
+            self.key(Key.Z)
             self.wait('The theorem test edit is independently undoable', closed)
             self.record('tex_refactor', inline_parameter=True, script_attachment_preserved=True,
                         control_word_boundary_preserved=True, all_uses_atomic=True,
@@ -453,12 +454,12 @@ class TexRefactorJourneys:
                     # Cleanup remains possible when the original failure is
                     # an unreachable button. The journey above still requires
                     # its actual Cancel click to work before it can pass.
-                    self.key(53, 'none')
+                    self.key(Key.ESCAPE, 'none')
                     try:
                         self.wait('Escape cleanup closes only the refactor review', lambda d:
                                   refactor_state(d)['phase'] == 'closed')
                     except AssertionError:
-                        self.key(13)
+                        self.key(Key.W)
                         self.wait('Close shortcut cleans up only the refactor review', lambda d:
                                   refactor_state(d)['phase'] == 'closed')
                 self.close_scratch(before['tabs'])

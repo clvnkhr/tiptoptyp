@@ -5,6 +5,7 @@ from pathlib import Path
 from desktop_ui_settings_links_journeys import (
     SOURCE_FIELDS, assert_preferences_preserved,
 )
+from desktop_ui_keys import Key
 
 INDENTATION_JOURNEYS = ('indentation',)
 INDENT_PREFERENCES = ('auto_save', 'auto_pair_delimiters', 'indent_spaces')
@@ -102,7 +103,7 @@ class IndentationJourneys:
                 return False
             return True
 
-        self.key(1)
+        self.key(Key.S)
         self.wait('Saving the original fixture restores its file history', saved, timeout=20)
         self.record('editor.indentation.original_save', durable_write_observed=True,
                     original_source_preserved=True, save_and_formatting_idle=True)
@@ -122,28 +123,28 @@ class IndentationJourneys:
         path.write_bytes(disk)
         self.open_native_file(path)
         self.source_is(case['source'])
-        self.key(125)  # Cmd+Down: place a real caret at the end of the file.
+        self.key(Key.DOWN)
         for _ in range(len(case['source']) - case['cursor']):
-            self.key(123, 'none')
+            self.key(Key.LEFT, 'none')
         document = self.wait('Named ' + suffix + ' fixture has the exact pre-Return caret', lambda d:
                              d['path'] == str(path) and d['cursor'] == [case['cursor']] * 2
                              and d['editor_keyboard_focused'] and not d['dirty'])['document']
         assert_indentation_result(document, path, case['source'], case['cursor'], False)
-        self.key(36, 'none')  # One native Return, not a pasted newline.
+        self.key(Key.RETURN, 'none')
         self.source_is(case['expected'])
         document = self.wait('Return leaves the caret after its exact indentation', lambda d:
                              d['cursor'] == [case['expected_cursor']] * 2)['document']
         assert_indentation_result(document, path, case['expected'], case['expected_cursor'], True)
-        self.key(6)  # Cmd+Z must undo the entire Return and its generated spaces.
+        self.key(Key.Z)
         self.source_is(case['source'])
         self.wait('Undo restores the saved fixture without partial indentation', lambda d:
                   not d['dirty'] and d['editor_keyboard_focused'])
-        self.key(6, 'cmd+shift')
+        self.key(Key.Z, 'cmd+shift')
         self.source_is(case['expected'])
         document = self.wait('Redo restores Return and its generated caret together', lambda d:
                              d['cursor'] == [case['expected_cursor']] * 2)['document']
         assert_indentation_result(document, path, case['expected'], case['expected_cursor'], True)
-        self.key(6)
+        self.key(Key.Z)
         self.source_is(case['source'])
         self.wait('Fixture is clean before closing', lambda d: not d['dirty'])
         if path.read_bytes() != disk:
@@ -162,15 +163,15 @@ class IndentationJourneys:
         document = self.wait('Multiline paste stays verbatim with automatic pairing enabled', lambda d:
                              d['cursor'] == [len(pasted)] * 2)['document']
         assert_indentation_result(document, path, pasted, len(pasted), True)
-        self.key(6)
+        self.key(Key.Z)
         self.source_is('')
         self.wait('Undo removes the whole multiline paste', lambda d: not d['dirty'])
-        self.key(6, 'cmd+shift')
+        self.key(Key.Z, 'cmd+shift')
         self.source_is(pasted)
         document = self.wait('Redo restores the verbatim paste caret', lambda d:
                              d['cursor'] == [len(pasted)] * 2)['document']
         assert_indentation_result(document, path, pasted, len(pasted), True)
-        self.key(6)
+        self.key(Key.Z)
         self.source_is('')
         self.wait('Paste fixture is clean before closing', lambda d: not d['dirty'])
         if path.read_bytes() != b'':

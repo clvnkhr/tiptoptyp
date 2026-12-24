@@ -38,6 +38,7 @@ from desktop_ui_explorer_journeys import ExplorerJourneys
 from desktop_ui_native_scroll import native_scroll_advance
 from desktop_ui_autofix_journeys import AutofixJourneys
 from desktop_ui_tex_refactor_journeys import TexRefactorJourneys
+from desktop_ui_keys import Key
 
 PARTICLE_STYLES = ("Explosion", "Shotgun", "Flamethrower", "Railgun", "Plasma")
 LINGERING_STYLES = ("Smoke", "Embers")
@@ -808,7 +809,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         import time
         directory = self.directory / ".tiptoptyp/screenshots"
         before = set(directory.rglob("*.png"))
-        self.key(111, "cmd+shift")
+        self.key(Key.F12, "cmd+shift")
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             fresh = set(directory.rglob("*.png")) - before
@@ -829,7 +830,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         if (self.snapshot()["document"]["path"] or "").endswith((".typ", ".tex")):
             return
         for _ in range(4):
-            self.key(48, "ctrl+shift")
+            self.key(Key.TAB, "ctrl+shift")
             if (self.snapshot()["document"]["path"] or "").endswith((".typ", ".tex")):
                 break
         self.wait("journey selects a typesetting document", lambda d: (d["path"] or "").endswith((".typ", ".tex")))
@@ -837,7 +838,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
     def scratch(self, text=""):
         self.focus_document_window()
         count = self.snapshot()["document"]["tabs"]
-        self.key(45)
+        self.key(Key.N)
         self.wait("new empty scratch tab", lambda d: d["tabs"] == count + 1 and d["path"] is None and d["source_bytes"] == 0)
         self.wait_target("editor.source")
         self.click("editor.source")
@@ -850,7 +851,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         return count
 
     def close_scratch(self, count):
-        self.key(13)
+        self.key(Key.W)
         self.wait("scratch close either completes or asks for confirmation",
                   lambda d: d["tabs"] == count or d["modal_open"])
         if self.snapshot()["document"]["modal_open"]:
@@ -872,70 +873,70 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
                   and d["cursor"] == [3, 3] and d["dirty"])
         self.stable_state(lambda d: d["source_fingerprint"] == fingerprint("zzz") and d["cursor"] == [3, 3])
         self.click("editor.source")
-        self.key(6)  # Undo
+        self.key(Key.Z)
         self.source_is("")
         self.wait("undo to saved contents clears unsaved state", lambda d: not d["dirty"])
         self.click("editor.source")
-        self.key(123, "cmd")  # Move caret before replaying the edit.
+        self.key(Key.LEFT, "cmd")
         self.click("editor.source")
-        self.key(6, "cmd+shift")
+        self.key(Key.Z, "cmd+shift")
         self.source_is("zzz")
         self.wait("redo restores unsaved state", lambda d: d["dirty"])
         self.wait("redo restores post-edit caret", lambda d: d["cursor"] == [3, 3])
         self.native("text", "!")
         self.source_is("zzz!")
-        self.key(0)
+        self.key(Key.A)
         self.native("text", "é🙂z")
         self.source_is("é🙂z")
         self.wait("Unicode scalar caret", lambda d: d["cursor"] == [3, 3])
-        self.key(6)
+        self.key(Key.Z)
         self.source_is("zzz!")
-        self.key(6, "cmd+shift")
+        self.key(Key.Z, "cmd+shift")
         self.source_is("é🙂z")
         self.wait("Unicode redo caret", lambda d: d["cursor"] == [3, 3])
-        self.key(0)
+        self.key(Key.A)
         self.paste_source("  alpha\n\tbeta")
         self.source_is("  alpha\n\tbeta")
-        self.key(0)
-        self.key(44)  # Toggle comment without moving the indentation.
+        self.key(Key.A)
+        self.key(Key.SLASH)
         self.source_is("  // alpha\n\t// beta")
-        self.key(44)
+        self.key(Key.SLASH)
         self.source_is("  alpha\n\tbeta")
-        self.key(0)
+        self.key(Key.A)
         self.paste_source("one\ntwo\nthree")
-        self.key(126, "cmd")  # Start of document.
-        self.key(125, "shift")  # Caret at column zero of line two.
+        self.key(Key.UP, "cmd")
+        self.key(Key.DOWN, "shift")
         self.wait("downward selection ends on next line", lambda d: d["cursor"] == [4, 0])
-        self.key(44)
+        self.key(Key.SLASH)
         self.source_is("// one\n// two\nthree")
         self.wait("comment preserves downward selection", lambda d: d["cursor"] == [10, 3])
-        self.key(44)
+        self.key(Key.SLASH)
         self.source_is("one\ntwo\nthree")
         self.wait("uncomment preserves downward selection", lambda d: d["cursor"] == [4, 0])
-        self.key(124, "none")  # Collapse at line two's start.
-        self.key(126, "shift")
+        self.key(Key.RIGHT, "none")
+        self.key(Key.UP, "shift")
         self.wait("upward selection includes preceding newline", lambda d: d["cursor"] == [0, 4])
-        self.key(44)
+        self.key(Key.SLASH)
         self.source_is("// one\ntwo\nthree")
         self.wait("comment preserves upward selection", lambda d: d["cursor"] == [3, 7])
-        self.key(44)
+        self.key(Key.SLASH)
         self.source_is("one\ntwo\nthree")
         self.wait("uncomment preserves upward selection", lambda d: d["cursor"] == [0, 4])
         self.wait_target("editor.line_start.1")
         self.drag("editor.line_start.1", "editor.line_start.0")
         self.wait("upward mouse selection includes preceding newline", lambda d: d["cursor"] == [0, 4])
-        self.key(51, "none")
+        self.key(Key.DELETE, "none")
         self.source_is("two\nthree")  # Deleting the selection removes its newline too.
-        self.key(6)
+        self.key(Key.Z)
         self.source_is("one\ntwo\nthree")
-        self.key(0)
+        self.key(Key.A)
         self.paste_source("one\n")
-        self.key(126, "cmd")
-        self.key(125, "shift")
+        self.key(Key.UP, "cmd")
+        self.key(Key.DOWN, "shift")
         self.wait("blank endpoint selected", lambda d: d["cursor"] == [4, 0])
-        self.key(44)
+        self.key(Key.SLASH)
         self.source_is("// one\n// ")
-        self.key(44)
+        self.key(Key.SLASH)
         self.source_is("one\n")
         self.close_scratch(count)
 
@@ -975,19 +976,19 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
             raise AssertionError(f"Undo History did not show the current node {index} with its exact source")
 
         if not initial["explorer_visible"]:
-            self.key(18)
+            self.key(Key.DIGIT_1)
             self.wait("Explorer opens for Undo History", lambda d: d["explorer_visible"])
         self.wait_target(header)
         self.click(header)
         self.click("editor.source")
         self.native("key-burst", 0, "none", len(first), 120)
         at_edit(first, 1)
-        self.key(6)
+        self.key(Key.Z)
         at_edit("", 0)
-        self.key(6, "cmd+shift")
+        self.key(Key.Z, "cmd+shift")
         at_edit(first, 1)
         self.paste_source(" earlier branch", check=lambda: at_edit(earlier, 2))
-        self.key(6)
+        self.key(Key.Z)
         at_edit(first, 1)
         self.paste_source(" newer branch", check=lambda: at_edit(newer, 3))
 
@@ -1009,7 +1010,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
                 raise AssertionError(f"{side} marker is on the wrong history node")
         if self.capture_review:
             self.capture_viewport("main")
-        self.key(53, "none")
+        self.key(Key.ESCAPE, "none")
         self.wait("Undo History Diff closes without changing the current edit", lambda d:
                   d["history_diff"] is None and d["editor_keyboard_focused"])
         at_edit(newer, 3)
@@ -1031,16 +1032,16 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         at_edit(earlier, 2)
         self.click("explorer.undo_history.3")
         at_edit(newer, 3)
-        self.key(6)
+        self.key(Key.Z)
         at_edit(first, 1)
-        self.key(6, "cmd+shift")
+        self.key(Key.Z, "cmd+shift")
         at_edit(newer, 3)
 
         self.click("explorer.undo_history.0")
         at_edit("", 0)
         self.click(header)
         if not initial["explorer_visible"]:
-            self.key(18)
+            self.key(Key.DIGIT_1)
             self.wait("restores Explorer visibility", lambda d: not d["explorer_visible"])
         self.close_scratch(count)
         self.record("undo_history", earlier_branch_restored=True, newer_branch_preserved=True,
@@ -1050,64 +1051,64 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
     def search(self):
         text = "alpha beta alpha ALPHA"
         count = self.scratch(text)
-        self.key(3)
+        self.key(Key.F)
         self.wait("Find focused", lambda d: d["find_focused"])
         # A previous journey can have used both fields. Closing Find retains them.
         self.wait_target("find.query", focused=True)
-        self.key(0)
+        self.key(Key.A)
         self.native("text", "alpha")
         self.wait("query received", lambda d: d["find_query_fingerprint"] == fingerprint("alpha") and d["find_selected"] is not None)
         self.source_is(text)
-        self.key(0)  # Select All must affect the query, never the source.
+        self.key(Key.A)
         self.native("text", "beta")
         self.wait("query replacement isolated", lambda d: d["find_query_fingerprint"] == fingerprint("beta"))
         self.source_is(text)
-        self.key(0)
+        self.key(Key.A)
         self.native("text", "alpha")
         self.wait("search reset", lambda d: d["find_query_fingerprint"] == fingerprint("alpha") and d["find_selected"] is not None)
         first = self.snapshot()["document"]["find_selected"]
-        self.key(36, "none")
+        self.key(Key.RETURN, "none")
         self.wait("Enter advances match", lambda d: d["find_selected"] is not None and d["find_selected"] != first)
-        self.key(36, "shift")
+        self.key(Key.RETURN, "shift")
         self.wait("Shift+Enter returns match", lambda d: d["find_selected"] == first)
-        self.key(8, "cmd+alt")
+        self.key(Key.C, "cmd+alt")
         self.wait("case toggle", lambda d: not d["find_case"])
-        self.key(8, "cmd+alt")
+        self.key(Key.C, "cmd+alt")
         self.wait("case restores", lambda d: d["find_case"])
-        self.key(7, "cmd+alt")
+        self.key(Key.X, "cmd+alt")
         self.wait("regex toggle", lambda d: d["find_regex"])
-        self.key(7, "cmd+alt")
+        self.key(Key.X, "cmd+alt")
         self.wait("regex restores", lambda d: not d["find_regex"])
         self.click("find.replace")
         self.wait("replace fields open", lambda d: d["replace_visible"])
         self.click("find.replacement")
         self.wait_target("find.replacement", focused=True)
-        self.key(0)
+        self.key(Key.A)
         self.native("text", "omega")
         self.click("find.replace_one")
         self.wait("replace one edits only one occurrence", lambda d: d["source_fingerprint"] in
                   (fingerprint("omega beta alpha ALPHA"), fingerprint("alpha beta omega ALPHA")))
         self.click("find.replace_all")
         self.source_is("omega beta omega ALPHA")
-        self.key(53, "none")
+        self.key(Key.ESCAPE, "none")
         self.wait("Escape closes Find", lambda d: not d["find_visible"])
-        self.key(6)
+        self.key(Key.Z)
         self.wait("replace all undoes once", lambda d: d["source_fingerprint"] in
                   (fingerprint("omega beta alpha ALPHA"), fingerprint("alpha beta omega ALPHA")))
-        self.key(6)
+        self.key(Key.Z)
         self.source_is(text)
         self.close_scratch(count)
 
     def tabs(self):
         original = self.snapshot()["document"]
         count = self.scratch("first scratch")
-        self.key(123, "none")
+        self.key(Key.LEFT, "none")
         self.wait("caret moved", lambda d: d["cursor"] == [12, 12])
         self.scratch("second scratch")
-        self.key(48, "ctrl+shift")
+        self.key(Key.TAB, "ctrl+shift")
         self.source_is("first scratch")
         self.wait("previous tab restores caret", lambda d: d["cursor"] == [12, 12])
-        self.key(48, "ctrl")
+        self.key(Key.TAB, "ctrl")
         self.source_is("second scratch")
         self.wait("next tab restores caret", lambda d: d["cursor"] == [14, 14])
         self.close_scratch(count + 1)
@@ -1138,7 +1139,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         opened.write_text("\\documentclass{article}\n\\begin{document}\nOpened.\n\\end{document}\n")
         self.open_native_file(opened)
 
-        self.key(45)  # New empty document.
+        self.key(Key.N)
         self.wait("dialog journey gets an empty tab", lambda d: d["path"] is None and d["source_bytes"] == 0)
         destination = self.directory / "saved.arbitrary"
         self.save_to_fixture(destination)
@@ -1160,16 +1161,16 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
             # tab active. Move back to the original Typst owner before
             # asking the compiler for diagnostics.
             for _ in range(2):
-                self.key(48, "ctrl+shift")
+                self.key(Key.TAB, "ctrl+shift")
             self.wait("diagnostic journey selects a typesetting tab", lambda d: (d["path"] or "").endswith(".typ"))
-        self.key(35, "cmd+alt")
+        self.key(Key.P, "cmd+alt")
         self.wait("diagnostic source owns the preview", lambda d: d["preview_tab_id"] == d["active_tab_id"])
         self.choose_backend("Pdfium", save_pdf=False)
         before = self.snapshot()["document"]
         self.click("editor.source")
-        self.key(0)
+        self.key(Key.A)
         self.paste_source("#let broken = {\n")
-        self.key(23)  # Problems
+        self.key(Key.DIGIT_5)
         self.wait("Problems exposes compiler diagnostics", lambda d: d["panel"] == "Problems" and d["compiler_diagnostic_count"] > 0, timeout=30)
         self.wait_target("problem.0")
         self.double_click("problem.0")
@@ -1178,9 +1179,9 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
                   and d["path"] == before["path"] and d["active_tab_id"] == before["active_tab_id"]
                   and d["tabs"] == before["tabs"])
         self.stable_state(lambda d: d["path"] == before["path"] and d["active_tab_id"] == before["active_tab_id"] and d["tabs"] == before["tabs"])
-        self.key(6, "cmd")
+        self.key(Key.Z, "cmd")
         self.wait("diagnostic fixture undo restores the prior source", lambda d: d["source_fingerprint"] == before["source_fingerprint"] and d["source_bytes"] == before["source_bytes"])
-        self.key(23)
+        self.key(Key.DIGIT_5)
         self.wait("diagnostic journey closes its panel", lambda d: d["panel"] is None)
 
     def rectangle(self):
@@ -1190,7 +1191,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         import subprocess
         subprocess.run(["pgrep", "-x", "Rectangle"], check=True, capture_output=True)
         preferences = plistlib.loads((pathlib.Path.home() / "Library/Preferences/com.knollsoft.Rectangle.plist").read_bytes())
-        self.key(3)
+        self.key(Key.F)
         self.wait("Find focused before Rectangle shortcuts", lambda d: d["find_visible"] and d["find_focused"])
         for name in ("almostMaximize", "bottomLeftSixth"):
             binding = preferences[name]
@@ -1206,7 +1207,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
     def drawing(self):
         count = self.scratch()
         if not self.snapshot()["document"]["explorer_visible"]:
-            self.key(18)
+            self.key(Key.DIGIT_1)
         self.click("explorer.maximize.Draw symbol")
         self.wait("drawing panel maximized", lambda d: d["explorer_maximized"] == "Draw symbol")
         self.wait_target("drawing.canvas")
@@ -1228,7 +1229,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         prediction = next(p for p in self.snapshot()["document"]["drawing"]["predictions"] if p["typst"] is not None)
         self.click("drawing.prediction." + str(prediction["index"]))
         self.source_is(prediction["typst"])
-        self.key(6)
+        self.key(Key.Z)
         self.source_is("")
         self.settings()
         self.setting_section("handwriting", "Handwriting recognition")
@@ -1253,32 +1254,32 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
 
     def completion(self):
         count = self.scratch("#mi(`\\alp`)")
-        self.key(123, "none")
-        self.key(123, "none")
-        self.key(49, "ctrl")  # Explicit completion request.
+        self.key(Key.LEFT, "none")
+        self.key(Key.LEFT, "none")
+        self.key(Key.SPACE, "ctrl")
         self.wait("completion popup receives a real response", lambda d: d["completion_visible"] and d["completion_count"] > 0, timeout=30)
         self.wait("embedded TeX completion has a built-in provider symbol", lambda d: set(d["completion_origins"]) == {"Built-in completion"})
         self.wait_target("completion.item.0")
         if self.capture_review:
             self.capture_viewport("main")
-        self.key(53, "none")  # Escape dismisses without editing the source.
+        self.key(Key.ESCAPE, "none")
         self.wait("completion dismisses without changing source", lambda d: not d["completion_visible"])
         self.source_is("#mi(`\\alp`)")
         self.close_scratch(count)
         count = self.scratch("#rect")
         self.wait("real Tinymist editor session is ready", lambda d: d["editor_lsp_ready"], timeout=30)
-        self.key(49, "ctrl")
+        self.key(Key.SPACE, "ctrl")
         self.wait("Tinymist completion has a language-server provider symbol", lambda d: d["completion_visible"] and "Language server" in d["completion_origins"], timeout=30)
         if self.capture_review:
             self.capture_viewport("main")
-        self.key(53, "none")
+        self.key(Key.ESCAPE, "none")
         self.source_is("#rect")
         self.close_scratch(count)
 
         count = self.scratch('#set text(font: "Times")')
-        self.key(123, "none")
-        self.key(123, "none")
-        self.key(49, "ctrl")
+        self.key(Key.LEFT, "none")
+        self.key(Key.LEFT, "none")
+        self.key(Key.SPACE, "ctrl")
         state = self.wait("installed-font names are rendered in their actual font", lambda d:
                           d["completion_visible"] and set(d["completion_origins"]) == {"Installed font"}
                           and d["completion_font_name_ready"], timeout=30)
@@ -1286,7 +1287,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         self.wait_target("completion.item.0")
         if self.capture_review:
             self.capture_viewport("main")
-        self.key(36, "none")
+        self.key(Key.RETURN, "none")
         escaped = name.replace("\\", "\\\\").replace('"', '\\"')
         self.source_is('#set text(font: "' + escaped + '")')
         self.close_scratch(count)
@@ -1319,7 +1320,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
             self.record("explorer_toggle.frames", visible=expected_visible,
                         independent=independent, sampled=len(sampled))
         self.ensure_typesetting_tab()
-        self.key(20)
+        self.key(Key.DIGIT_3)
         initial = self.wait("split layout ready", lambda d: d["view_mode"] == "Split")["document"]
         source = initial["source_fingerprint"]
         for backend in ("Interactive", "Pdfium"):
@@ -1366,27 +1367,27 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
                         if mode == "Code":
                             self.wait("Code command retires Explorer keyboard focus", lambda d:
                                       d["editor_keyboard_focused"] and d["explorer_focused"] is None)
-                            self.key(3)
+                            self.key(Key.F)
                             self.wait("Find follows explicit source focus", lambda d: d["find_visible"])
                             self.click("find.close")
                             files = self.snapshot()["scrolls"]["Files"]
                             self.native("click", files["x"], files["y"])
                             self.wait("Files owns focus before closing Explorer", lambda d:
                                       d["explorer_focused"] == "Files")
-                        self.key(18)
+                        self.key(Key.DIGIT_1)
                         self.wait("Explorer closes while split is hidden", lambda d:
                                   not d["explorer_visible"] and d["explorer_focused"] is None)
                         if mode == "Code":
-                            self.key(3)
+                            self.key(Key.F)
                             self.wait("hidden Explorer cannot swallow Find", lambda d: d["find_visible"])
                             self.click("find.close")
-                        self.key(20)
+                        self.key(Key.DIGIT_3)
                         self.wait("Split returns after Explorer closes", lambda d: d["view_mode"] == "Split")
                         self.wait_target("divider.editor")
                         assert_explorer_frame(self.snapshot(), True, edge)
                         self.key(key)
                         self.wait("split hides again in " + mode, lambda d: d["view_mode"] == mode)
-                        self.key(18)
+                        self.key(Key.DIGIT_1)
                         self.wait("Explorer reopens while split is hidden", lambda d: d["explorer_visible"])
                         self.wait_target("divider.explorer")
                         before = self.snapshot()
@@ -1399,23 +1400,23 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
                             if self.capture_review:
                                 self.capture_viewport("main")
                             self.review_native_preview("Explorer-preview")
-                        self.key(20)
+                        self.key(Key.DIGIT_3)
                         self.wait("Split returns after hidden Explorer resize", lambda d: d["view_mode"] == "Split")
                         self.wait_target("divider.editor")
                         for _ in range(8):
                             assert_explorer_frame(self.snapshot(), True, edge)
                         self.record("explorer_toggle.hidden_split", mode=mode, backend=backend)
                 self.click("editor.source")
-                self.key(125, "cmd")
+                self.key(Key.DOWN, "cmd")
                 self.native("text", "x")
                 self.wait("editor typing still works after layout transitions", lambda d:
                           d["editor_keyboard_focused"] and d["source_fingerprint"] != source)
-                self.key(6)
+                self.key(Key.Z)
                 self.wait("undo preserves document after layout transitions", lambda d: d["source_fingerprint"] == source)
 
         # A nearly full-height bottom panel leaves a shorter vertical divider.
         # Its paint-only grip must fit that span instead of leaking into the toolbar.
-        self.key(23)
+        self.key(Key.DIGIT_5)
         self.wait("bottom panel opens for short-divider coverage", lambda d: d["panel"] is not None)
         self.click("panel.activity")
         self.wait_target("divider.bottom")
@@ -1451,14 +1452,12 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         for key, mode in ((19, "Code"), (21, "Preview"), (20, "Split")):
             self.key(key)
             self.wait("view mode " + mode, lambda d: d["view_mode"] == mode)
-        # The compact Layout picker uses the real native popup above a live
-        # Tinymist child; exercise every row rather than only its shortcuts.
         self.choose_backend("Interactive", save_pdf=False)
         self.wait("Layout picker has a live native preview behind it", lambda d:
                   d["preview_backend"] == "Tinymist" and d["preview_native_ready"], timeout=40)
         self.click("toolbar.layout")
         self.wait_target("layout.code")
-        self.key(53, "none")
+        self.key(Key.ESCAPE, "none")
         self.wait("Escape returns Layout focus to its document", lambda d: d["focused"])
         for mode in ("Code", "Preview", "Split"):
             self.click("toolbar.layout")
@@ -1471,7 +1470,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         self.click("toolbar.layout")
         self.click("layout.explorer")
         self.wait("Layout picker hides Explorer", lambda d: not d["explorer_visible"])
-        self.key(18)
+        self.key(Key.DIGIT_1)
         self.wait("Explorer shortcut still restores the same sections", lambda d: d["explorer_visible"])
         for section in ("Labels", "Files"):
             self.wait_target("explorer.maximize." + section)
@@ -1490,12 +1489,12 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
             self.wait("editor setting toggled", lambda d: d[field] != initial[field])
             self.key(code, "cmd+alt")
             self.wait("editor setting restored", lambda d: d[field] == initial[field])
-        self.key(23)
+        self.key(Key.DIGIT_5)
         document = self.wait("panel opens", lambda d: d["panel"] is not None)["document"]
         baseline = document["panel_rect"][3] - document["panel_rect"][1]
         self.click("panel.maximize")
         self.wait("maximize button", lambda d: d["panel_maximized"] and d["panel_rect"][3] - d["panel_rect"][1] > baseline)
-        self.key(23, "cmd+alt")
+        self.key(Key.DIGIT_5, "cmd+alt")
         self.wait("maximize shortcut restores", lambda d: not d["panel_maximized"])
         self.stable(baseline)
         self.click("panel.activity")
@@ -1510,7 +1509,6 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         self.stable(baseline)
         self.click("panel.close")
         self.wait("close panel button", lambda d: d["panel"] is None)
-        # The Appearance setting restores the original one-click controls.
         self.settings()
         self.setting_section("compact layout", "Compact layout controls")
         self.click("settings.compact_layout")
@@ -1566,7 +1564,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
             files = self.snapshot()["scrolls"]["Files"]
             self.native("click", files["x"], files["y"])
             self.wait("Files receives focus", lambda d: d["explorer_focused"] == "Files")
-            self.key(3)  # Cmd+F exposes the sticky Files search.
+            self.key(Key.F)
             scroll_stays("Files", sticky=True)
             if getattr(self, "capture_review", False):
                 self.capture_viewport("main")
@@ -1574,16 +1572,16 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
     def folding(self):
         text = "#let block = {\n  let a = 1\n  a + 2\n}\n\nEnd."
         count = self.scratch(text)
-        self.key(126, "cmd")
+        self.key(Key.UP, "cmd")
         self.wait("fold header available", lambda d: len(d["fold_headers"]) > 0 and d["cursor"] == [0, 0])
         headers = self.snapshot()["document"]["fold_headers"]
         for _ in range(3):
-            self.key(37, "cmd+alt")
+            self.key(Key.L, "cmd+alt")
             self.wait("fold collapses", lambda d: len(d["fold_collapsed"]) == 1 and d["fold_headers"] == headers)
             self.stable_state(lambda d: len(d["fold_collapsed"]) == 1 and d["fold_headers"] == headers)
-            self.key(37, "cmd+alt")
+            self.key(Key.L, "cmd+alt")
             self.wait("fold expands", lambda d: not d["fold_collapsed"] and d["fold_headers"] == headers)
-        self.key(125, "cmd")
+        self.key(Key.DOWN, "cmd")
         self.wait("caret at document end", lambda d: d["cursor"] == [len(text), len(text)])
         target = "fold." + str(headers[0])
         self.wait_target(target)
@@ -1602,7 +1600,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         suffix = "\n".join(f"Following prose {i}." for i in range(100))
         text = prefix + block + suffix
         count = self.scratch(text)
-        self.key(125, "cmd")
+        self.key(Key.DOWN, "cmd")
         self.wait("large document caret at end", lambda d: d["cursor"] == [len(text), len(text)])
         self.stable_state(lambda d: d["cursor"] == [len(text), len(text)])
         target = "fold.8"
@@ -1622,10 +1620,9 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         assert self.snapshot()["scrolls"]["editor"]["offset"] < 1, "fold must not scroll to the distant caret"
         self.click(target)
         self.wait("large block expands without moving caret", lambda d: not d["fold_collapsed"] and d["cursor"] == [len(text), len(text)])
-        # Put the caret inside the block through ordinary keyboard navigation.
         self.click("editor.source")
-        self.key(126, "cmd")
-        for _ in range(18): self.key(125, "none")
+        self.key(Key.UP, "cmd")
+        for _ in range(18): self.key(Key.DOWN, "none")
         inside = self.snapshot()["document"]["cursor"][0]
         assert len(prefix) < inside < len(prefix + block)
         scroll_to_header()
@@ -1640,14 +1637,14 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         text = "α🦀 words"
         count = self.scratch(text)
         for opening, closing in (("(", ")"), ("[", "]"), ("{", "}"), ("$", "$"), ('"', '"'), ("*", "*"), ("_", "_"), ("`", "`")):
-            self.key(0)
+            self.key(Key.A)
             self.native("text", opening)
             self.source_is(opening + text + closing)
-            self.key(6)
+            self.key(Key.Z)
             self.source_is(text)
-            self.key(6, "cmd+shift")
+            self.key(Key.Z, "cmd+shift")
             self.source_is(opening + text + closing)
-            self.key(6)
+            self.key(Key.Z)
             self.source_is(text)
         self.close_scratch(count)
 
@@ -1657,19 +1654,19 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         sticky = original["sticky_context"]
         try:
             if not wrap:
-                self.key(6, "cmd+alt")
+                self.key(Key.Z, "cmd+alt")
                 self.wait("Git overview uses wrapped source", lambda d: d["line_wrap"])
             if not sticky:
-                self.key(17, "cmd+alt")
+                self.key(Key.T, "cmd+alt")
                 self.wait("Git overview uses sticky context", lambda d: d["sticky_context"])
             with self.exact_math_conversion():
                 self._git_hunks()
         finally:
             if self.snapshot()["document"]["sticky_context"] != sticky:
-                self.key(17, "cmd+alt")
+                self.key(Key.T, "cmd+alt")
                 self.wait("Git overview restores sticky context", lambda d: d["sticky_context"] == sticky)
             if self.snapshot()["document"]["line_wrap"] != wrap:
-                self.key(6, "cmd+alt")
+                self.key(Key.Z, "cmd+alt")
                 self.wait("Git overview restores wrapping", lambda d: d["line_wrap"] == wrap)
 
     def settled_git_diff_caret(self):
@@ -1724,11 +1721,11 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         lines = source.read_text().splitlines(keepends=True)
         original = "".join(lines)
         self.choose_backend("Pdfium")
-        self.key(20)  # Split: the docked editor must preserve this resizable pane.
+        self.key(Key.DIGIT_3)  # Split: the docked editor must preserve this resizable pane.
         self.wait("split editor shown", lambda d: d["view_mode"] == "Split" and d["editor_panel_width"] is not None)
         self.wait("three separated Git hunks", lambda d: d["git_hunk_count"] == 3)
         self.click("editor.source")
-        self.key(126, "cmd")
+        self.key(Key.UP, "cmd")
         initial = self.wait("overview ready at the start of the large document", lambda d:
                             d["cursor"] == [0, 0] and isinstance(d.get("git_overview"), dict))
         overview = assert_git_overview(initial["document"])
@@ -1787,7 +1784,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
                     rendered_hunk_visible=True)
         if getattr(self, "capture_review", False): self.capture_viewport("main")
         self.click("editor.source")
-        self.key(126, "cmd")
+        self.key(Key.UP, "cmd")
         initial = self.wait("overview returns to the document start", lambda d:
                             d["cursor"] == [0, 0] and d.get("git_overview", {}).get("offset", 1) < 1)
         scroll = initial["scrolls"]["editor"]
@@ -1860,9 +1857,9 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         self.stable_state(lambda d: abs(d["editor_panel_width"] - width) < 1)
 
         self.click("editor.source")
-        self.key(126, "cmd")
+        self.key(Key.UP, "cmd")
         for line in (5, 85, 165, 5):
-            self.key(125, "cmd+alt")
+            self.key(Key.DOWN, "cmd+alt")
             self.wait("keyboard hunk jump keeps normal editor focused", lambda d: d["editor_keyboard_focused"]
                       and not d["git_diff_open"] and d["cursor"][0] == sum(map(len, lines[:line])))
         # A keyboard jump can publish its cursor before its scroll settles.
@@ -1885,14 +1882,12 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         self.wait("full document diff opens at clicked change", lambda d: d["git_diff_open"] and d["git_diff_lines"] == [180, 180]
                   and d["cursor"][0] == sum(map(len, lines[:5])))
         assert_git_overview(self.snapshot()["document"])
-        # The diff is the same editor: its context menu must preserve selected
-        # text for Copy and offer the direct Typst math conversion as well.
         import subprocess
         import time
         before_selection = self.settled_git_diff_caret()
         start = sum(map(len, lines[:5]))
         end = start + len(lines[5].rstrip("\n"))
-        self.key(124, "cmd+shift")
+        self.key(Key.RIGHT, "cmd+shift")
         self.wait("docked editor selects the changed line", lambda d: sorted(d["cursor"]) == [start, end])
         self.right_click_git_diff_selection(before_selection, (start, end))
         self.wait_target("menu.Copy")
@@ -1900,25 +1895,25 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
                   and sorted(d["cursor"]) == [start, end])
         self.copy_from_menu(lines[5].rstrip("\n"))
         self.wait("Copy keeps the docked editor focused", lambda d: d["git_diff_open"] and d["editor_keyboard_focused"])
-        self.key(126, "cmd")
+        self.key(Key.UP, "cmd")
         prefixed = "$x$ " + original
         self.paste_source("$x$ ", check=lambda: self.source_is(prefixed))
-        self.key(126, "cmd")
-        self.key(124, "none")
+        self.key(Key.UP, "cmd")
+        self.key(Key.RIGHT, "none")
         before_selection = self.settled_git_diff_caret()
-        self.key(124, "shift")
+        self.key(Key.RIGHT, "shift")
         self.wait("docked editor selects the formula", lambda d: sorted(d["cursor"]) == [1, 2])
         self.right_click_git_diff_selection(before_selection, (1, 2))
         self.wait_target("menu.Convert to display math")
         self.click("menu.Convert to display math")
         self.source_is("$\nx\n$ " + original)
         self.wait("conversion keeps the full diff open", lambda d: d["git_diff_open"])
-        self.key(6)
+        self.key(Key.Z)
         self.source_is(prefixed)
-        self.key(6)
+        self.key(Key.Z)
         self.source_is(original)
-        self.key(126, "cmd")
-        self.key(125, "cmd+alt")
+        self.key(Key.UP, "cmd")
+        self.key(Key.DOWN, "cmd+alt")
         self.wait("hunk navigation resumes after menu actions", lambda d: d["cursor"][0] == start and d["git_diff_open"])
         for button, line in (("Next",85), ("Next",165), ("Next",5), ("Previous",165)):
             self.click("git.hunk." + button)
@@ -1937,33 +1932,33 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         expected = original.replace("005 changed", "005 original")
         self.source_is(expected)
         self.wait("line revert immediately refreshes live diff", lambda d: d["git_diff_open"] and len(d["git_diff_hunks"]) == 2)
-        self.key(6)
+        self.key(Key.Z)
         self.source_is(original)
         self.wait("undo restores live highlights", lambda d: len(d["git_diff_hunks"]) == 3)
         builds = self.snapshot()["document"]["git_diff_builds"]
-        self.key(126, "cmd")
+        self.key(Key.UP, "cmd")
         self.native("text", "Prefix ")
         self.source_is("Prefix " + original)
         self.wait("editing outside original hunk refreshes full diff", lambda d: d["git_diff_open"] and d["git_diff_changed_pairs"] == [0, 5, 85, 165] and d["git_diff_hunks"] == [0, 85, 165] and d["git_diff_builds"] > builds)
-        self.key(6)
+        self.key(Key.Z)
         self.source_is(original)
-        self.key(6, "cmd+shift")
+        self.key(Key.Z, "cmd+shift")
         self.source_is("Prefix " + original)
-        self.key(6)
+        self.key(Key.Z)
         self.source_is(original)
-        self.key(125, "cmd")
+        self.key(Key.DOWN, "cmd")
         self.native("text", "Extra line")
         self.source_is(original + "Extra line")
         self.wait("last line is editable and not hidden", lambda d: d["git_diff_lines"] == [180, 181])
         if getattr(self, "capture_review", False): self.capture_viewport("main")
-        self.key(6)
+        self.key(Key.Z)
         self.source_is(original)
         width = self.snapshot()["document"]["editor_panel_width"]
-        self.key(53, "none")
+        self.key(Key.ESCAPE, "none")
         self.wait("Escape returns to code without resizing pane", lambda d: not d["git_diff_open"] and d["editor_keyboard_focused"] and abs(d["editor_panel_width"] - width) < 1)
         self.stable_state(lambda d: abs(d["editor_panel_width"] - width) < 1)
         self.wait("original gutter markers refreshed", lambda d: d["git_hunk_count"] == 3)
-        self.key(126, "cmd")
+        self.key(Key.UP, "cmd")
         self.wait("source cursor returned to start", lambda d: d["cursor"] == [0, 0])
         self.wait_target("git.file.hunks.typ")
         before = self.snapshot()["document"]
@@ -1978,14 +1973,14 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
                           and d["source_fingerprint"] == before["source_fingerprint"]
                           and abs(d["editor_panel_width"] - before["editor_panel_width"]) < 1)
         self.source_is(original)
-        self.key(3)
+        self.key(Key.F)
         self.wait("Find owns keyboard while document diff stays open", lambda d: d["find_focused"] and d["git_diff_open"])
         self.wait_target("find.query", focused=True)
-        self.key(0)
+        self.key(Key.A)
         self.native("text", "Line 085")
         self.wait("Find query updates without stealing focus", lambda d: d["find_focused"] and d["find_query_fingerprint"] == fingerprint("Line 085") and d["find_selected"] is not None)
         self.source_is(original)
-        self.key(3)
+        self.key(Key.F)
         self.wait("closing Find preserves document diff", lambda d: not d["find_visible"] and d["git_diff_open"] and d["editor_keyboard_focused"])
         self.choose_backend("Interactive")
         self.wait_target("git.hunk.Next")
@@ -1995,18 +1990,18 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         if getattr(self, "capture_review", False): self.capture_viewport("main")
         # Action shortcuts must target the live caret, not the initially opened hunk.
         self.click("git.hunk.editor")
-        self.key(126, "cmd")
-        self.key(125, "cmd+alt")
-        self.key(125, "cmd+alt")
+        self.key(Key.UP, "cmd")
+        self.key(Key.DOWN, "cmd+alt")
+        self.key(Key.DOWN, "cmd+alt")
         at = sum(len(line) for line in original.splitlines(keepends=True)[:85])
         self.wait("diff cursor reaches second hunk", lambda d: d["cursor"] == [at, at])
-        self.key(1, "cmd+alt")  # Stage the second hunk.
+        self.key(Key.S, "cmd+alt")
         import subprocess
         expected_index = original.replace("005 changed", "005 original").replace("165 changed", "165 original")
         self.wait("keyboard stages only the hunk under the diff caret", lambda d:
             subprocess.run(["git", "-C", str(self.directory), "show", ":hunks.typ"],
                            capture_output=True, text=True, check=True).stdout == expected_index)
-        self.key(32, "cmd+alt")  # Unstage the same hunk (U).
+        self.key(Key.U, "cmd+alt")
         committed = expected_index.replace("085 changed", "085 original")
         self.wait("keyboard unstages the caret hunk", lambda d:
             subprocess.run(["git", "-C", str(self.directory), "show", ":hunks.typ"],
@@ -2084,11 +2079,11 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         fixture.write_text(source)
         opened = self.open_native_file(fixture)
         fixture_tab = opened["document"]["active_tab_id"]
-        self.key(35, "cmd+alt")
+        self.key(Key.P, "cmd+alt")
         self.wait("resize fixture is designated for preview", lambda d:
                   d["preview_tab_id"] == fixture_tab and d["preview_path"] == str(fixture))
-        self.key(20)
-        self.key(15)
+        self.key(Key.DIGIT_3)
+        self.key(Key.R)
         self.wait("TeX compiles into the effective PDFium resize preview", lambda d:
                   pdfium_resize_settled(d) and d["preview_pages"] == 3
                   and not d["compile_indicator_spinning"], timeout=60)
@@ -2157,9 +2152,9 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         for backend in ("Pdfium", "Interactive"):
             self.choose_backend(backend)
             self.click("editor.source")
-            self.key(125, "cmd")
+            self.key(Key.DOWN, "cmd")
             before = self.snapshot()["document"]
-            self.key(15)  # Compile/reload must preserve the source keyboard owner.
+            self.key(Key.R)
             self.wait("preview ready after compile", lambda d: d["preview_pdfium_ready" if backend == "Pdfium" else "preview_native_ready"])
             target = self.snapshot()["targets"]["preview.page"]
             self.native("move", target["x"], target["y"])
@@ -2167,7 +2162,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
             self.stable_state(lambda d: d["editor_keyboard_focused"] and not d["preview_keyboard_focused"])
             self.native("text", "t")
             self.wait("typing stays in source after preview build", lambda d: d["source_fingerprint"] != before["source_fingerprint"] and d["page_dark"] == before["page_dark"])
-            self.key(6)
+            self.key(Key.Z)
             self.wait("undo restores source", lambda d: d["source_fingerprint"] == before["source_fingerprint"])
             for iteration in range(3):
                 self.click("preview.page")
@@ -2179,38 +2174,38 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
                     self.wait("second inversion restores page", lambda d: d["page_dark"] == before["page_dark"])
                 if getattr(self, "capture_review", False) and backend == "Pdfium" and iteration == 0:
                     self.capture_viewport("main")
-                self.key(53, "none")
+                self.key(Key.ESCAPE, "none")
                 self.wait("Escape returns to source", lambda d: d["editor_keyboard_focused"] and not d["preview_keyboard_focused"])
                 self.native("text", "t")
                 self.wait("t edits source instead of inverting preview", lambda d: d["source_fingerprint"] != before["source_fingerprint"] and d["page_dark"] == before["page_dark"])
-                self.key(6)
+                self.key(Key.Z)
                 self.wait("source restored after focus roundtrip", lambda d: d["source_fingerprint"] == before["source_fingerprint"])
 
             self.click("preview.page")
             self.wait("preview focused before hiding", lambda d: d["preview_keyboard_focused"])
-            self.key(19)  # Cmd+2: hiding a focused preview must hand keyboard ownership to source.
+            self.key(Key.DIGIT_2)  # Cmd+2: hiding a focused preview must hand keyboard ownership to source.
             self.wait("code-only view selected", lambda d: d["view_mode"] == "Code")
             self.native("text", "t")
             self.wait("hidden preview cannot retain keyboard input", lambda d: d["source_fingerprint"] != before["source_fingerprint"] and d["page_dark"] == before["page_dark"])
-            self.key(6)
-            self.key(20)  # Cmd+3 restores split view for the next backend.
+            self.key(Key.Z)
+            self.key(Key.DIGIT_3)
             self.wait("split view restored", lambda d: d["view_mode"] == "Split")
 
     def closing(self):
         text = "Unsaved fixture must survive cancellation."
         count = self.scratch(text)
-        self.key(13)
+        self.key(Key.W)
         self.wait("dirty close asks first", lambda d: d["modal_open"] and d["tabs"] == count + 1)
         self.wait_target("modal.cancel")
         self.click("modal.cancel")
         self.wait("Cancel preserves dirty tab", lambda d: not d["modal_open"] and d["dirty"] and d["tabs"] == count + 1)
         self.source_is(text)
-        self.key(13)
+        self.key(Key.W)
         self.wait("close asks again", lambda d: d["modal_open"])
-        self.key(53, "none")
+        self.key(Key.ESCAPE, "none")
         self.wait("Escape cancels dirty close", lambda d: not d["modal_open"] and d["tabs"] == count + 1)
         self.source_is(text)
-        self.key(13)
+        self.key(Key.W)
         self.wait("explicit discard required", lambda d: d["modal_open"])
         self.wait_target("modal.discard")
         self.click("modal.discard")
@@ -2229,7 +2224,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
                   d["settings_visible"] and d["preview_requested_backend"] == backend)
         self.close_settings()
         if save_pdf:
-            self.key(15)
+            self.key(Key.R)
         elif backend in ("Interactive", "InteractivePartial"):
             # Tinymist refresh is preview-only. The CLI gear saves a public PDF,
             # so a PDFium backend-switch check must let the background build run.
@@ -2258,9 +2253,9 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         # The aggregate run can already have a journey.pdf from other tests.
         # A new document path isolates output ownership without deleting files.
         self.open_native_file(fixture)
-        self.key(35, "cmd+alt")
+        self.key(Key.P, "cmd+alt")
         self.wait("PDF source is designated for preview", lambda d: d["preview_tab_id"] == d["active_tab_id"] and d["preview_path"] == str(fixture), timeout=30)
-        self.key(20)  # Split view so readiness refers to a visible renderer.
+        self.key(Key.DIGIT_3)  # Split view so readiness refers to a visible renderer.
         self.tex_settings([('"auto_save": true', '"auto_save": false')])
         self.choose_backend("Interactive", save_pdf=False)
         self.wait("Tinymist preview settles without a disk export", lambda d: d["preview_backend"] == "Tinymist" and d["preview_native_ready"] and d["preview_pages"] == 3 and not d["compile_indicator_spinning"], timeout=60)
@@ -2280,7 +2275,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
 
         edited = PREVIEW_SOURCE.replace("Black text on white paper.", "A changed paragraph awaiting PDF export.")
         self.click("editor.source")
-        self.key(0)
+        self.key(Key.A)
         self.paste_source(edited)
         self.wait("typing marks the saved PDF stale", lambda d: d["pdf_output_state"] == "Stale" and not d["pdf_output_pending"])
         generation = self.snapshot()["document"]["preview_generation"]
@@ -2288,7 +2283,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         self.wait("updated Tinymist preview settles", lambda d: d["preview_backend"] == "Tinymist" and d["preview_native_ready"] and d["preview_pages"] == 3 and not d["compile_indicator_spinning"] and d["preview_generation"] != "None" and d["preview_generation"] != generation, timeout=60)
         self.stable_state(lambda d: d["pdf_output_state"] == "Stale" and not d["pdf_output_pending"] and destination.read_bytes() == first_pdf and destination.stat().st_mtime_ns == first_mtime)
 
-        self.key(15)  # Cmd+R explicitly saves PDF; engine refresh above did not.
+        self.key(Key.R)  # Cmd+R explicitly saves PDF; engine refresh above did not.
         self.wait("Cmd+R updates the PDF to the new source revision", lambda d: d["pdf_output_state"] == "Saved" and not d["pdf_output_pending"] and str(d["pdf_output_revision"]) == d["revision"], timeout=60)
         second_pdf = destination.read_bytes()
         if not second_pdf.startswith(b"%PDF-") or second_pdf == first_pdf:
@@ -2296,7 +2291,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         second_mtime = destination.stat().st_mtime_ns
         self.stable_state(lambda d: d["pdf_output_state"] == "Saved" and not d["pdf_output_pending"] and destination.read_bytes() == second_pdf and destination.stat().st_mtime_ns == second_mtime, frames=30)
         self.click("editor.source")
-        self.key(0)
+        self.key(Key.A)
         self.paste_source("#let broken = {\n")
         self.click("build.pdf")
         self.wait("failed PDF creation is visible and not queued", lambda d: d["pdf_output_state"] == "Failed" and not d["pdf_output_pending"] and not d["compile_indicator_spinning"], timeout=60)
@@ -2304,7 +2299,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
 
         recovered = PREVIEW_SOURCE.replace("Black text on white paper.", "Recovered after a deliberate syntax error.")
         self.click("editor.source")
-        self.key(0)
+        self.key(Key.A)
         self.paste_source(recovered)
         self.wait_target("build.pdf")
         self.click("build.pdf")
@@ -2323,7 +2318,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         # output must not satisfy the check for the newly edited source.
         cli_source = recovered.replace("Recovered after a deliberate syntax error.", "Saved through the Typst compiler gear.")
         self.click("editor.source")
-        self.key(0)
+        self.key(Key.A)
         self.paste_source(cli_source)
         self.wait("CLI edit refreshes only its private preview", lambda d: d["pdf_output_state"] == "Stale" and d["preview_pdfium_ready"] and not d["compile_indicator_spinning"] and not d["pdf_output_pending"], timeout=60)
         self.stable_state(lambda d: d["source_fingerprint"] == fingerprint(cli_source) and destination.read_bytes() == recovered_pdf and destination.stat().st_mtime_ns == recovered_mtime)
@@ -2334,11 +2329,11 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         if not cli_pdf.startswith(b"%PDF-") or cli_pdf == recovered_pdf:
             raise AssertionError("Typst gear did not save the edited PDF")
         cli_mtime = destination.stat().st_mtime_ns
-        self.key(15, "cmd+shift")
+        self.key(Key.R, "cmd+shift")
         self.wait("CLI automatic builds pause", lambda d: d["compilation_paused"] and not d["compile_indicator_spinning"])
         paused_source = cli_source.replace("Saved through the Typst compiler gear.", "Saved once while automatic preview is paused.")
         self.click("editor.source")
-        self.key(0)
+        self.key(Key.A)
         self.paste_source(paused_source)
         self.wait("paused edits retain the saved PDF", lambda d: d["compilation_paused"] and d["pdf_output_state"] == "Stale" and not d["pdf_output_pending"] and not d["compile_indicator_spinning"])
         self.stable_state(lambda d: d["compilation_paused"] and d["source_fingerprint"] == fingerprint(paused_source) and destination.read_bytes() == cli_pdf and destination.stat().st_mtime_ns == cli_mtime)
@@ -2350,11 +2345,11 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         paused_mtime = destination.stat().st_mtime_ns
         still_paused_source = paused_source.replace("Saved once while automatic preview is paused.", "This later edit must remain paused.")
         self.click("editor.source")
-        self.key(0)
+        self.key(Key.A)
         self.paste_source(still_paused_source)
         self.wait("later edit remains paused after manual build", lambda d: d["compilation_paused"] and d["pdf_output_state"] == "Stale" and not d["pdf_output_pending"])
         self.stable_state(lambda d: d["compilation_paused"] and not d["compile_indicator_spinning"] and d["source_fingerprint"] == fingerprint(still_paused_source) and destination.read_bytes() == paused_pdf and destination.stat().st_mtime_ns == paused_mtime, frames=30)
-        self.key(15, "cmd+shift")
+        self.key(Key.R, "cmd+shift")
         self.wait("automatic preview resumes explicitly", lambda d: not d["compilation_paused"])
         self.record("pdf.cli-gear", fresh_while_paused=True, remains_paused_after_build=True)
 
@@ -2364,7 +2359,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         self.close_scratch(before["tabs"])
         if before["preview_tab_id"] is not None:
             self.click("tab." + str(before["preview_tab_id"]))
-            self.key(35, "cmd+alt")
+            self.key(Key.P, "cmd+alt")
         if before["active_tab_id"] is not None:
             self.click("tab." + str(before["active_tab_id"]))
         if before["view_mode"] != "Split":
@@ -2431,9 +2426,9 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
             self.click("preview.Fit page width")
             self.wait("fit restores zoom", lambda d: abs(d["preview_zoom"] - before) < 0.01)
             self.click("preview.query")
-            self.key(0)
+            self.key(Key.A)
             self.native("text", "Final needle")
-            self.key(36, "none")
+            self.key(Key.RETURN, "none")
             self.wait("preview text search", lambda d: d["preview_page"] == 2)
             self.click("preview.Minimize controls")
             self.wait("controls minimized", lambda d: not d["preview_controls_open"])
@@ -2485,7 +2480,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         self.help_tool_options(original)
         if self.capture_review:
             self.capture_viewport("settings")
-        self.key(3)
+        self.key(Key.F)
         self.wait_target("settings.search")
         self.wait("Find returns to Settings search", lambda d: not d["settings_help_visible"] and d["settings_text_input_focused"])
         for query, title, target, field in [
@@ -2506,7 +2501,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
             self.capture_viewport("settings")
         self.click("settings.highlight.1", require_hover=True)
         self.wait_target("settings.highlight.1", focused=True)
-        self.key(0)
+        self.key(Key.A)
         self.native("text", "FIXME:")
         self.wait("rule typing belongs to Settings", lambda d: d["settings_text_input_focused"] and d["source_fingerprint"] == original)
         self.close_settings()
@@ -2555,7 +2550,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
             self.editor_effect_choose(action, particles=style)
         def eof():
             self.click("editor.source")
-            self.key(125)
+            self.key(Key.DOWN)
             self.wait("editor action caret is at EOF", lambda d:
                       d["editor_keyboard_focused"] and d["cursor"] == [len(expected), len(expected)])
 
@@ -2563,13 +2558,13 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
             eof()
             whole_line = length == len(expected.rsplit("\n", 1)[-1])
             if whole_line:
-                self.key(123, "cmd+shift")
+                self.key(Key.LEFT, "cmd+shift")
                 steps = (length,)
             else:
                 steps = range(1, length + 1)
             for selected in steps:
                 if not whole_line:
-                    self.key(123, "shift")
+                    self.key(Key.LEFT, "shift")
                 self.wait("editor action confirms each native selection step", lambda d:
                           d["editor_keyboard_focused"]
                           and d["source_fingerprint"] == fingerprint(expected)
@@ -2588,15 +2583,15 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         eof()
         prefix, line = expected.rsplit("\n", 1)
         commented = prefix + "\n// " + line
-        self.editor_particle_action("Comment", commented, lambda: self.key(44), capture=self.capture_review)
-        self.editor_particle_action("Comment", expected, lambda: self.key(44), capture=self.capture_review)
+        self.editor_particle_action("Comment", commented, lambda: self.key(Key.SLASH), capture=self.capture_review)
+        self.editor_particle_action("Comment", expected, lambda: self.key(Key.SLASH), capture=self.capture_review)
         select_tail(len(line))
-        self.editor_particle_action("Copy", expected, lambda: self.key(8), copy_text=line, capture=self.capture_review)
+        self.editor_particle_action("Copy", expected, lambda: self.key(Key.C), copy_text=line, capture=self.capture_review)
         popup()
         self.editor_particle_action("Copy", expected, lambda: self.click("menu.Copy"), copy_text=line, capture=self.capture_review)
         popup()
         self.editor_particle_action("Comment", commented, lambda: self.click("menu.Toggle Comment"), capture=self.capture_review)
-        self.editor_particle_action("Comment", expected, lambda: self.key(44), capture=self.capture_review)
+        self.editor_particle_action("Comment", expected, lambda: self.key(Key.SLASH), capture=self.capture_review)
         eof()
         suffix = " pasted"
         pasted = expected + suffix
@@ -2604,18 +2599,18 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         expected = pasted
         select_tail(len(suffix))
         expected = pasted[:-len(suffix)]
-        self.editor_particle_action("Cut", expected, lambda: self.key(7), copy_text=suffix, capture=self.capture_review)
-        self.editor_particle_action("Undo", pasted, lambda: self.key(6), capture=self.capture_review)
-        self.editor_particle_action("Redo", expected, lambda: self.key(6, "cmd+shift"), capture=self.capture_review)
+        self.editor_particle_action("Cut", expected, lambda: self.key(Key.X), copy_text=suffix, capture=self.capture_review)
+        self.editor_particle_action("Undo", pasted, lambda: self.key(Key.Z), capture=self.capture_review)
+        self.editor_particle_action("Redo", expected, lambda: self.key(Key.Z, "cmd+shift"), capture=self.capture_review)
         eof()
-        self.editor_particle_action("Indent", expected + "  ", lambda: self.key(48, "none"), capture=self.capture_review)
-        self.editor_particle_action("Undo", expected, lambda: self.key(6), capture=self.capture_review)
+        self.editor_particle_action("Indent", expected + "  ", lambda: self.key(Key.TAB, "none"), capture=self.capture_review)
+        self.editor_particle_action("Undo", expected, lambda: self.key(Key.Z), capture=self.capture_review)
         eof()
-        self.editor_particle_action("Newline", expected + "\n", lambda: self.key(36, "none"), capture=self.capture_review)
-        self.editor_particle_action("Delete", expected, lambda: self.key(51, "none"), capture=self.capture_review)
+        self.editor_particle_action("Newline", expected + "\n", lambda: self.key(Key.RETURN, "none"), capture=self.capture_review)
+        self.editor_particle_action("Delete", expected, lambda: self.key(Key.DELETE, "none"), capture=self.capture_review)
         # Opening/dismissing a command popup does not execute an editor action.
         popup()
-        self.key(53, "none")
+        self.key(Key.ESCAPE, "none")
         self.source_is(expected)
         return expected
 
@@ -2658,11 +2653,11 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         from concurrent.futures import ThreadPoolExecutor
         for action, effect, text, perform in (
                 ("Typing", "Shake", "s", lambda: self.native("text", "s")),
-                ("Indent", "Flash", "  ", lambda: self.key(48, "none")),
-                ("Newline", "Glow", "\n", lambda: self.key(36, "none"))):
+                ("Indent", "Flash", "  ", lambda: self.key(Key.TAB, "none")),
+                ("Newline", "Glow", "\n", lambda: self.key(Key.RETURN, "none"))):
             self.editor_effect_choose(action, **{effect.lower(): True})
             self.click("editor.source")
-            self.key(125)
+            self.key(Key.DOWN)
             self.wait("nonparticle action caret is at EOF", lambda d:
                       d["editor_keyboard_focused"] and d["cursor"] == [len(expected), len(expected)])
             before = self.snapshot()["document"]
@@ -2687,10 +2682,9 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
             self.stable_state(lambda d: not editor_feedback_state(d)["active_effects"]
                               and editor_feedback_state(d)["burst_count"] == burst_count
                               and typing_particle_gpu_state(d)["draws"] == draws, frames=3)
-        # All individual effects Off must be a true no-op, including no GPU work.
         self.editor_effect_choose("Typing")
         self.click("editor.source")
-        self.key(125)
+        self.key(Key.DOWN)
         before = self.snapshot()["document"]
         expected += "o"
         self.native("text", "o")
@@ -2714,18 +2708,17 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         self.close_settings()
 
     def editor_extended_particles(self, expected):
-        # Unified mode edits a shared row without overwriting stored action choices.
         self.editor_effect_choose("Copy", particles="Railgun")
         separate = deepcopy(editor_effect_preferences(self.snapshot()["document"]))
         self.editor_effect_toggle("same_for_all", True)
         self.editor_effect_choose("Copy", particles="Plasma")
         self.click("editor.source")
-        self.key(125)
-        self.key(123, "cmd+shift")
+        self.key(Key.DOWN)
+        self.key(Key.LEFT, "cmd+shift")
         tail = expected.rsplit("\n", 1)[-1]
         self.wait("unified Copy selects its real source text", lambda d:
                   sorted(d["cursor"]) == [len(expected) - len(tail), len(expected)])
-        self.editor_particle_action("Copy", expected, lambda: self.key(8), copy_text=tail)
+        self.editor_particle_action("Copy", expected, lambda: self.key(Key.C), copy_text=tail)
         self.editor_effect_toggle("same_for_all", False)
         restored = editor_effect_preferences(self.snapshot()["document"])
         if any(restored["actions"][action] != effects for action, effects in separate["actions"].items()
@@ -2736,7 +2729,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         for linger, primary in (("Smoke", "Flamethrower"), ("Embers", None)):
             self.editor_effect_choose("Typing", particles=primary, lingering=linger)
             self.click("editor.source")
-            self.key(125)
+            self.key(Key.DOWN)
             self.wait("lingering effect caret is at EOF", lambda d:
                       d["editor_keyboard_focused"] and d["cursor"] == [len(expected), len(expected)])
             before = self.snapshot()["document"]
@@ -2756,21 +2749,21 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         self.editor_effect_choose("Typing")
         self.editor_effect_toggle("cursor_afterburner", True)
         self.click("editor.source")
-        self.key(125)
+        self.key(Key.DOWN)
         self.wait("afterburner navigation starts at EOF", lambda d: d["cursor"] == [len(expected), len(expected)])
         self.wait("positioning trail has retired", lambda d: typing_particle_state(d)["active_count"] == 0, timeout=2)
         before = self.snapshot()["document"]
-        self.key(123, "none")
+        self.key(Key.LEFT, "none")
         active = self.wait("native arrow navigation renders only the cursor afterburner", lambda d:
                            cursor_afterburner_rendered(d, before, [len(expected) - 1] * 2, expected))["document"]
         self.record("typing_particles.afterburner", observation=active["typing_particles"])
         self.wait("cursor afterburner retires without input", lambda d: typing_particle_state(d)["active_count"] == 0, timeout=2)
         self.editor_effect_toggle("cursor_afterburner", False)
         self.click("editor.source")
-        self.key(125)
+        self.key(Key.DOWN)
         self.wait("disabled afterburner navigation starts at EOF", lambda d: d["cursor"] == [len(expected), len(expected)])
         before = self.snapshot()["document"]
-        self.key(123, "none")
+        self.key(Key.LEFT, "none")
         self.wait("disabled trail still permits normal arrow navigation", lambda d: d["cursor"] == [len(expected) - 1] * 2)
         self.stable_state(lambda d:
                           d["source_fingerprint"] == fingerprint(expected)
@@ -2823,7 +2816,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
             for style, text in zip(PARTICLE_STYLES, "esfrp"):
                 self.editor_effect_choose("Typing", particles=style)
                 self.click("editor.source")
-                self.key(125)  # Cmd+Down reaches EOF even after clicking a blank line.
+                self.key(Key.DOWN)
                 self.wait("source owns particle input at EOF", lambda d:
                           d["editor_keyboard_focused"] and d["cursor"] == [len(expected), len(expected)])
                 expected += text
@@ -2836,7 +2829,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
                           d["interface_theme"] == theme and d["dark"] is dark)
                 self.close_settings()
                 self.click("editor.source")
-                self.key(125)
+                self.key(Key.DOWN)
                 expected += text
                 self.typing_particle_burst(text, expected, capture=self.capture_review)
             expected = self.editor_particle_commands(expected)
@@ -2855,19 +2848,19 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
                 return (state["burst_count"] == before and state["active_count"] == 0
                         and feedback["burst_count"] == feedback_bursts and not feedback["active_effects"]
                         and gpu["draws"] == idle_draws)
-            self.key(123, "none")  # Moving a caret must not emit another burst.
+            self.key(Key.LEFT, "none")
             self.stable_state(remains_quiet, frames=3)
             self.settings()
             self.click("settings.search")
-            self.key(0)
+            self.key(Key.A)
             self.native("text", "particle focus check")
             self.wait("Settings typing stays outside the source editor", lambda d:
                       d["settings_text_input_focused"]
                       and d["settings_query_fingerprint"] == fingerprint("particle focus check")
                       and d["source_fingerprint"] == fingerprint(expected))
             self.stable_state(remains_quiet, frames=3)
-            self.key(6)
-            self.key(6, "cmd+shift")
+            self.key(Key.Z)
+            self.key(Key.Z, "cmd+shift")
             self.stable_state(lambda d: remains_quiet(d)
                               and d["source_fingerprint"] == fingerprint(expected), frames=3)
             self.close_settings()
@@ -2877,8 +2870,8 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
             empty_bursts = typing_particle_state(empty)["burst_count"]
             empty_draws = typing_particle_gpu_state(empty)["draws"]
             empty_feedback = editor_feedback_state(empty)["burst_count"]
-            self.key(6)
-            self.key(6, "cmd+shift")
+            self.key(Key.Z)
+            self.key(Key.Z, "cmd+shift")
             self.stable_state(lambda d: d["source_fingerprint"] == fingerprint("")
                               and typing_particle_state(d)["burst_count"] == empty_bursts
                               and typing_particle_state(d)["active_count"] == 0
@@ -2900,7 +2893,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
             self.wait("particle checkbox disables the real setting", lambda d: not d["editor_effects"]["enabled"])
             self.close_settings()
             self.click("editor.source")
-            self.key(125)
+            self.key(Key.DOWN)
             self.native("text", "z")
             self.source_is(expected + "z")
             self.stable_state(remains_quiet, frames=3)
@@ -2944,7 +2937,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         # An already selected draft needs no duplicate asynchronous menu command.
         if selection is not None and min(selection) == 0 and max(selection) > 0:
             return draft, max(selection)
-        self.key(0)
+        self.key(Key.A)
         deadline = time.monotonic() + 6
         while time.monotonic() < deadline:
             selection = settings_json_editor_selection(self.snapshot(), draft)
@@ -2957,7 +2950,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         """Prove selection collapse before typing, then observe the changed valid draft."""
         import time
         draft, end = self.settings_json_select_all()
-        self.key(124, "none")
+        self.key(Key.RIGHT, "none")
         deadline = time.monotonic() + 6
         while time.monotonic() < deadline:
             if settings_json_editor_selection(self.snapshot(), draft) == [end, end]:
@@ -2993,51 +2986,51 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         before = self.snapshot()["document"]
         tabs, panel, source = before["tabs"], before["panel"], before["source_fingerprint"]
         size = settings_window_size(self.native("windows")["windows"])
-        self.key(45)  # Cmd+N belongs to Settings; it must not create a document.
+        self.key(Key.N)
         self.stable_state(lambda d: d["settings_visible"] and d["tabs"] == tabs)
-        self.key(23)  # Cmd+5 must not toggle the document's bottom panel.
+        self.key(Key.DIGIT_5)
         self.stable_state(lambda d: d["settings_visible"] and d["panel"] == panel)
-        self.key(3)  # Cmd+F focuses the Settings search, not document Find.
+        self.key(Key.F)
         self.wait("Settings search receives its shortcut", lambda d: d["settings_text_input_focused"] and not d["find_visible"])
-        self.key(0)
+        self.key(Key.A)
         self.native("text", "backend")
         self.wait("Settings search receives typed text", lambda d: d["settings_query_fingerprint"] == fingerprint("backend"))
-        self.key(3)
+        self.key(Key.F)
         self.wait("repeated Cmd+F keeps Settings search focused", lambda d: d["settings_text_input_focused"] and not d["find_visible"])
         for category in ("Appearance", "Editor", "Writing", "Grammar & spelling", "Typst tools", "TeX tools", "Autofixing", "Resources"):
             self.settings_category(category, "backend", source, size)
             if getattr(self, "capture_review", False) and category in ("TeX tools", "Autofixing", "Resources"):
                 self.capture_viewport("settings")
-        self.key(3)
+        self.key(Key.F)
         self.wait_target("settings.search", focused=True)
-        self.key(0)
+        self.key(Key.A)
         self.native("text", "line")
         self.wait_target("settings.result.Line numbers")
         self.wait_target("settings.result.Wrap lines")
-        self.key(125, "none")  # Down moves from Line numbers to Wrap lines.
-        self.key(36, "none")
+        self.key(Key.DOWN, "none")
+        self.key(Key.RETURN, "none")
         self.wait("Return opens the selected Settings result", lambda d:
                   d["settings_highlight"] == "Wrap lines"
                   and settings_navigation_matches(d, "Editor", "line", source))
         self.wait_target("settings.editor.wrap", focused=True)
         wrap = self.snapshot()["document"]["line_wrap"]
-        self.key(49, "none")  # Space toggles the focused checkbox.
+        self.key(Key.SPACE, "none")
         self.wait("form edit applies before category navigation", lambda d: d["line_wrap"] != wrap)
         for category in ("Writing", "Editor"):
             self.settings_category(category, "line", source, size)
             self.stable_state(lambda d: d["line_wrap"] != wrap, frames=3)
-        self.key(3)
+        self.key(Key.F)
         self.wait_target("settings.search", focused=True)
-        self.key(36, "none")  # The search retains its selected result across categories.
+        self.key(Key.RETURN, "none")  # The search retains its selected result across categories.
         self.wait_target("settings.editor.wrap", focused=True)
-        self.key(49, "none")
+        self.key(Key.SPACE, "none")
         self.wait("form edit restores after category navigation", lambda d: d["line_wrap"] == wrap)
-        self.key(3)
+        self.key(Key.F)
         self.wait_target("settings.search", focused=True)
-        self.key(0)
+        self.key(Key.A)
         self.native("text", "tex-fmt")
         self.wait_target("settings.result.TeX formatter")
-        self.key(36, "none")
+        self.key(Key.RETURN, "none")
         self.wait("Return opens the top Settings result", lambda d:
                   d["settings_highlight"] == "TeX formatter"
                   and settings_navigation_matches(d, "TeX tools", "tex-fmt", source))
@@ -3112,13 +3105,13 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         self.native_wait("Settings maximizes independently", lambda ws: any(w.get("AXTitle") == settings_window["AXTitle"] and w.get("size") != size for w in ws))
         self.native("zoom-focused")
         self.native_wait("Settings restores its previous size", lambda ws: any(w.get("AXTitle") == settings_window["AXTitle"] and w.get("size") == size for w in ws))
-        self.key(3)
+        self.key(Key.F)
         self.wait("Cmd+F stays in JSON", lambda d: d["settings_json"]["visible"] and not d["find_visible"])
         self.wait_target("settings.json.find", focused=True)
-        self.key(0)
+        self.key(Key.A)
         self.native("text", "writing_language")
         self.wait("JSON find receives typing", lambda d: d["settings_json"]["query"] == "writing_language")
-        self.key(13)  # Cmd+W closes Settings, not the document tab.
+        self.key(Key.W)
         self.wait("Cmd+W closes Settings but preserves the document", lambda d:
                   not d["settings_visible"] and d["tabs"] == tabs
                   and d["source_fingerprint"] == source)
@@ -3127,7 +3120,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
     def background(self):
         self.ensure_typesetting_tab()
         self.choose_backend("Pdfium")
-        self.key(19)
+        self.key(Key.DIGIT_2)
         self.wait("preview pane hidden", lambda d: d["view_mode"] == "Code")
         self.choose_backend("Interactive")
         self.wait("hidden frontend created", lambda d: d["preview_surface_exists"] and not d["preview_surface_visible"])
@@ -3142,7 +3135,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
                 raise AssertionError("hidden Tinymist frontend did not finish loading")
             time.sleep(0.05)
         generation = state["renderer_generation"]
-        self.key(20)
+        self.key(Key.DIGIT_3)
         self.wait("prepared preview revealed", lambda d: d["view_mode"] == "Split" and d["preview_surface_visible"])
         # WebKit may defer animation-frame painting for a hidden NSView; loading
         # the frontend must finish before reveal, without requiring hidden pixels.
@@ -3206,14 +3199,14 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
                 self.capture_viewport("settings")
             self.close_settings()
             self.click("editor.source")
-            self.key(3)
+            self.key(Key.F)
             self.wait("Find gets keyboard ownership with blur", lambda d: d["find_visible"] and d["find_focused"])
             self.wait("Find focus preserves the document blur controller and accepted radius", lambda d:
                       retained_blur(d, before_theme["native_background"]))
-            self.key(0)  # Find retains its query across both backend checks.
+            self.key(Key.A)  # Find retains its query across both backend checks.
             self.native("text", "Desktop")
             self.wait("Find receives native typing with blur", lambda d: d["find_query_fingerprint"] == fingerprint("Desktop"))
-            self.key(53, "none")
+            self.key(Key.ESCAPE, "none")
             self.wait("Find closes once", lambda d: not d["find_visible"])
             before_state = self.snapshot()["document"]
             before = before_state["native_background"]
@@ -3232,7 +3225,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
             if backend == "Interactive":
                 self.native("zoom-focused")
             else:
-                self.key(3, "cmd+ctrl")
+                self.key(Key.F, "cmd+ctrl")
             self.wait("fullscreen disables transparency and removes blur", lambda d:
                       d["fullscreen"] and not d["native_background"]["translucent"]
                       and d["native_background"]["blur"] is None and d["window_background"] == preferences)
@@ -3242,7 +3235,7 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
             if backend == "Interactive":
                 self.native("zoom-focused")
             else:
-                self.key(3, "cmd+ctrl")
+                self.key(Key.F, "cmd+ctrl")
             self.wait("leaving fullscreen restores saved transparency and blur", lambda d:
                       not d["fullscreen"] and d["native_background"]["translucent"]
                       and blur_applied(d) and d["window_background"] == preferences)
@@ -3337,14 +3330,14 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
             self.wait("document focus retains both directional controllers", lambda d:
                       d["focused"] and d["settings_visible"] and background_blur_unchanged(d, baseline))
             self.click("editor.source")
-            self.key(3)
+            self.key(Key.F)
             self.wait("Find owns typing above the directional background", lambda d: d["find_visible"] and d["find_focused"])
-            self.key(0)
+            self.key(Key.A)
             self.native("text", "First")
             self.wait("Find typing cannot edit source or reapply blur", lambda d:
                       d["find_query_fingerprint"] == fingerprint("First")
                       and d["source_fingerprint"] == source and background_blur_unchanged(d, baseline))
-            self.key(53, "none")
+            self.key(Key.ESCAPE, "none")
             self.wait("Find closes without changing directional backgrounds", lambda d:
                       not d["find_visible"] and background_blur_unchanged(d, baseline))
             self.native("raise", settings_title)
@@ -3416,9 +3409,9 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
 
         # Home the caret, then step into the math on line 1. Keyboard
         # navigation from a known state keeps the click point deterministic.
-        self.key(126, "cmd")
-        self.key(124, "none")
-        self.key(124, "none")
+        self.key(Key.UP, "cmd")
+        self.key(Key.RIGHT, "none")
+        self.key(Key.RIGHT, "none")
         self.wait_target("editor.caret")
         math_point = caret_point()
         self.right_click_at(*math_point)
@@ -3427,16 +3420,16 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         converted = "$\nx\n$\n\nBody text here.\n"
         self.wait("display-math conversion rewrites the source",
                   lambda d: d["source_fingerprint"] == fingerprint(converted), timeout=15)
-        self.key(6)
+        self.key(Key.Z)
         self.wait("undo restores the inline math",
                   lambda d: d["source_fingerprint"] == fingerprint(original), timeout=15)
 
         # A plain-text line offers the standard rows but no Convert row. The
         # absent target can only be asserted once the new menu has painted
         # fresh rows while the old entry keeps aging.
-        self.key(126, "cmd")
-        self.key(125, "none")
-        self.key(125, "none")
+        self.key(Key.UP, "cmd")
+        self.key(Key.DOWN, "none")
+        self.key(Key.DOWN, "none")
         self.wait_target("editor.caret")
         self.right_click_at(*caret_point())
         # Paste is always enabled, unlike Undo right after an undo.
@@ -3452,16 +3445,13 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
             if time.monotonic() >= deadline:
                 raise AssertionError("plain-text menu kept a fresh Convert row")
             time.sleep(0.05)
-        self.key(53, "none")
+        self.key(Key.ESCAPE, "none")
         self.wait("dismissed menu leaves the source alone",
                   lambda d: d["source_fingerprint"] == fingerprint(original), timeout=15)
 
-        # Selected text survives a right-click for Copy. Double-click the
-        # first word on the plain-text line, then right-click the same point:
-        # the press lands inside the selection and the Copy row stays enabled.
-        self.key(126, "cmd")
-        self.key(125, "none")
-        self.key(125, "none")
+        self.key(Key.UP, "cmd")
+        self.key(Key.DOWN, "none")
+        self.key(Key.DOWN, "none")
         self.wait_target("editor.caret")
         word_point = caret_point()
         self.double_click_at(*word_point)
@@ -3476,13 +3466,13 @@ class EditorJourneys(TexRefactorJourneys, AutofixJourneys, ExplorerJourneys, Ove
         # The converse action must follow the syntax, not newline presence.
         display = "$ x $\n\nBody text here.\n"
         self.click("editor.source")
-        self.key(0)
+        self.key(Key.A)
         self.paste_source(display)
         self.wait("same-line display fixture replaces only the source",
                   lambda d: d["source_fingerprint"] == fingerprint(display), timeout=15)
-        self.key(126, "cmd")
-        self.key(124, "none")
-        self.key(124, "none")
+        self.key(Key.UP, "cmd")
+        self.key(Key.RIGHT, "none")
+        self.key(Key.RIGHT, "none")
         self.wait_target("editor.caret")
         self.right_click_at(*caret_point())
         self.wait_target("menu.Convert to inline math")

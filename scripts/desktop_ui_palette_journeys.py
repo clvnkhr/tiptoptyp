@@ -4,18 +4,19 @@ import math
 import shlex
 import time
 from pathlib import Path
+from desktop_ui_keys import Key
 
 
 class PaletteJourneys:
     def palette_open(self):
-        self.key(35, "cmd+shift")  # Cmd+Shift+P
+        self.key(Key.P, "cmd+shift")
         self.wait("command palette opens", lambda d: d["palette_visible"])
         self.wait_target("palette.search", focused=True)
 
     def palette_query(self, query):
         from desktop_ui_journeys import fingerprint
         self.wait_target("palette.search", focused=True)
-        self.key(0)
+        self.key(Key.A)
         self.native("text", query)
         return self.wait("palette receives the complete query", lambda d:
                          d["palette_visible"] and d["palette_query_fingerprint"] == fingerprint(query))["document"]
@@ -52,9 +53,9 @@ class PaletteJourneys:
         from desktop_ui_journeys import fingerprint
         unchanged = lambda d: self.palette_source_unchanged(d, before)
         self.click("editor.source")
-        self.key(3)
+        self.key(Key.F)
         self.wait_target("find.query", focused=True)
-        self.key(0)
+        self.key(Key.A)
         self.native("text", "Palette")
         self.wait("Find query is ready before palette handoff", lambda d:
                   d["find_query_fingerprint"] == fingerprint("Palette") and unchanged(d))
@@ -62,7 +63,7 @@ class PaletteJourneys:
         self.wait("Replace is expanded", lambda d: d["replace_visible"] and unchanged(d))
         self.click("find.replacement")
         self.wait_target("find.replacement", focused=True)
-        self.key(0)
+        self.key(Key.A)
         self.native("text", "palette-before")
         self.palette_open()
         self.palette_query("Explorer")
@@ -71,7 +72,7 @@ class PaletteJourneys:
         time.sleep(0.3)
         self.stable_state(lambda d: d["palette_visible"] and d["find_visible"]
                           and d["replace_visible"] and unchanged(d))
-        self.key(53, "none")
+        self.key(Key.ESCAPE, "none")
         self.wait("palette cancellation returns native focus to Find", lambda d:
                   not d["palette_visible"] and d["find_visible"] and d["find_focused"]
                   and d["replace_visible"] and unchanged(d))
@@ -89,7 +90,7 @@ class PaletteJourneys:
                   not d["find_visible"] and d["source_fingerprint"] == fingerprint(replaced))
         self.click("editor.source")
         self.wait("source owns Undo after Find closes", lambda d: d["editor_keyboard_focused"])
-        self.key(6)
+        self.key(Key.Z)
         self.wait("Undo restores the unchanged palette source", unchanged)
 
     def command_palette(self):
@@ -114,7 +115,7 @@ class PaletteJourneys:
         empty = self.palette_query("unmatched-palette-zzzz")
         if empty["palette_results"] or empty["palette_selected"] is not None:
             raise AssertionError("unmatched palette query retained a selectable command")
-        self.key(36, "none")
+        self.key(Key.RETURN, "none")
         self.stable_state(lambda d: d["palette_visible"] and not d["palette_results"]
                           and d["palette_selected"] is None and unchanged(d))
         mixed = self.palette_query("LiNe")
@@ -127,10 +128,10 @@ class PaletteJourneys:
         lower = self.palette_query("line")
         if lower["palette_results"] != results:
             raise AssertionError("palette filtering is not case-insensitive")
-        self.key(125, "none")
+        self.key(Key.DOWN, "none")
         self.wait("Down selects exactly the next enabled command", lambda d:
                   d["palette_selected"] == enabled[1] and unchanged(d))
-        self.key(126, "none")
+        self.key(Key.UP, "none")
         self.wait("Up returns to the first enabled command", lambda d:
                   d["palette_selected"] == enabled[0] and unchanged(d))
         selected = self.palette_query("line wrapping")
@@ -138,7 +139,7 @@ class PaletteJourneys:
             raise AssertionError("line wrapping query did not select its enabled command")
         if getattr(self, "capture_review", False):
             self.capture_viewport("popup")
-        self.key(36, "none")
+        self.key(Key.RETURN, "none")
         self.wait("Enter executes line wrapping once and closes palette", lambda d:
                   not d["palette_visible"] and d["line_wrap"] != wrap and unchanged(d))
         self.stable_state(lambda d: not d["palette_visible"] and d["line_wrap"] != wrap and unchanged(d), frames=16)
@@ -149,7 +150,7 @@ class PaletteJourneys:
                   not d["palette_visible"] and d["line_wrap"] == wrap and unchanged(d))
         self.stable_state(lambda d: not d["palette_visible"] and d["line_wrap"] == wrap and unchanged(d))
 
-        for cancel in (lambda: self.key(53, "none"), self.palette_cancel_outside):
+        for cancel in (lambda: self.key(Key.ESCAPE, "none"), self.palette_cancel_outside):
             self.palette_open()
             pending = self.palette_query("Explorer")
             if "view.explorer" not in pending["palette_enabled"]:
@@ -164,7 +165,7 @@ class PaletteJourneys:
         self.palette_discovery(unchanged)
         self.palette_terminal(before)
         self.settings()
-        self.key(35, "cmd+shift")
+        self.key(Key.P, "cmd+shift")
         self.stable_state(lambda d: d["settings_visible"] and not d["palette_visible"]
                           and d["line_wrap"] == wrap and unchanged(d), frames=16)
         self.native_wait("Settings retains native focus after palette shortcut", lambda windows:
@@ -200,11 +201,11 @@ class PaletteJourneys:
 
         self.palette_open()
         self.palette_query("Help & Tips")
-        self.key(36, "none")
+        self.key(Key.RETURN, "none")
         self.wait("Help command opens Settings Help", lambda d:
                   d["settings_visible"] and d["settings_help_visible"] and not d["palette_visible"] and unchanged(d))
         self.wait_target("settings.help.search", focused=True)
-        self.key(0)
+        self.key(Key.A)
         self.native("text", "label numbers")
         self.wait_target("settings.help.topic.TeX labels and refactoring")
         if getattr(self, "capture_review", False):
@@ -241,14 +242,14 @@ class PaletteJourneys:
         self.wait("terminal owns keyboard before palette", lambda d: d["terminal_keyboard_focused"] and unchanged(d))
         self.palette_open()
         self.palette_query("Explorer")
-        self.key(53, "none")
+        self.key(Key.ESCAPE, "none")
         self.wait("palette Escape restores terminal focus", lambda d:
                   not d["palette_visible"] and d["terminal_keyboard_focused"] and unchanged(d))
         wrap = self.snapshot()["document"]["line_wrap"]
         for expected in (not wrap, wrap):
             self.palette_open()
             self.palette_query("line wrapping")
-            self.key(36, "none")
+            self.key(Key.RETURN, "none")
             self.wait("executing a palette command retains terminal ownership", lambda d:
                       not d["palette_visible"] and d["line_wrap"] == expected
                       and d["terminal_keyboard_focused"] and unchanged(d))
@@ -257,14 +258,14 @@ class PaletteJourneys:
         for expected in (not comfy, comfy):
             self.palette_open()
             self.palette_query("comfy preview")
-            self.key(36, "none")
+            self.key(Key.RETURN, "none")
             self.wait("palette Comfy Preview runs while the terminal keeps focus", lambda d:
                       not d["palette_visible"] and d["comfy"] == expected
                       and d["terminal_keyboard_focused"] and unchanged(d))
             self.stable_state(lambda d: d["comfy"] == expected and unchanged(d))
         receipt = self.directory / "palette-terminal.receipt"
         self.native("text", "printf '%s' palette > " + shlex.quote(str(receipt)))
-        self.key(36, "none")
+        self.key(Key.RETURN, "none")
         self.wait("native typing still reaches the terminal shell", lambda d:
                   receipt.exists() and receipt.read_text() == "palette" and unchanged(d), timeout=15)
         self.palette_open()
@@ -279,7 +280,7 @@ class PaletteJourneys:
         self.wait("terminal Find query receives palette handoff typing", lambda d:
                   d["terminal_find"]["query"] == "palette-terminal-search"
                   and d["terminal_find"]["focused"] and unchanged(d))
-        self.key(53, "none")
+        self.key(Key.ESCAPE, "none")
         self.wait("terminal Find closes after palette handoff", lambda d: not d["terminal_find"]["open"] and unchanged(d))
         self.click("terminal.off")
         self.wait("palette terminal pane is reaped", lambda d: d["terminal_count"] == terminal_count and unchanged(d))
@@ -299,7 +300,7 @@ class PaletteJourneys:
             raise AssertionError("empty palette check requires its clean launch fixture")
         path = Path(before["path"])
         disk = path.read_bytes()
-        self.key(13)
+        self.key(Key.W)
         self.wait("closing the final clean tab keeps the window alive", lambda d: d["tabs"] == 0)
         self.palette_open()
         document = self.palette_query("New document")
@@ -310,7 +311,7 @@ class PaletteJourneys:
                   not d["palette_visible"] and d["tabs"] == 1 and d["path"] is None and d["source_bytes"] == 0)
         self.stable_state(lambda d: not d["palette_visible"] and d["tabs"] == 1
                           and d["path"] is None and d["source_bytes"] == 0, frames=16)
-        self.key(13)
+        self.key(Key.W)
         self.wait("clean palette document closes", lambda d: d["tabs"] == 0)
         self.open_native_file(path)
         self.wait("original palette fixture reopens unchanged", lambda d:

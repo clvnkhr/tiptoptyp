@@ -1,5 +1,7 @@
 """Native TeX conversion and opt-in autofixes; observation never dispatches edits."""
 
+from desktop_ui_keys import Key
+
 AUTOFIX_JOURNEYS = ('tex_autofix', 'tex_math_conversion')
 
 AUTOFIX_SOURCE = (
@@ -109,62 +111,62 @@ class AutofixJourneys:
             on_save_enabled('manual', False)
             on_save_enabled('auto', True)
             reference_enabled(False)
-            self.key(47)  # Cmd+. opens the TeX quick-fix panel.
+            self.key(Key.PERIOD)  # Cmd+. opens the TeX quick-fix panel.
             self.wait('TeX Quick Fix is visible', lambda d: d['tex_quick_fix_visible'])
             checked = self.wait('Quick Fix finishes checking enabled rules', lambda d:
                       d['tex_quick_fix_visible'] and not d['tex_quick_fix_checking'])
             if 'reference-ties' in checked['document']['tex_quick_fix_rules']:
                 raise AssertionError('Quick Fix offered a disabled reference rule')
-            self.key(15, 'none')  # R selects the reference spacing rule.
+            self.key(Key.R, 'none')  # R selects the reference spacing rule.
             self.stable_state(lambda d:
                       d['tex_quick_fix_visible'] and d['autofix']['phase'] == 'idle'
                       and d['source_fingerprint'] == fingerprint(AUTOFIX_SOURCE))
-            self.key(53, 'none')
+            self.key(Key.ESCAPE, 'none')
             self.wait('Escape closes the quick-fix panel without an edit', lambda d:
                       not d['tex_quick_fix_visible']
                       and d['source_fingerprint'] == fingerprint(AUTOFIX_SOURCE))
-            self.key(3, 'cmd+alt+shift')
+            self.key(Key.F, 'cmd+alt+shift')
             self.wait('Disabled reference rule leaves source and issue unchanged', lambda d:
                       d['source_fingerprint'] == fingerprint(AUTOFIX_SOURCE)
                       and d['autofix']['phase'] == 'idle'
                       and d['status_message'].startswith('No enabled TeX autofixes found.'), timeout=35)
             reference_enabled(True)
-            self.key(47)
+            self.key(Key.PERIOD)
             self.wait('Enabling a rule exposes it in TeX Quick Fix', lambda d: d['tex_quick_fix_visible'])
             self.wait_target('tex_quick_fix.reference-ties')
-            self.key(15, 'none')
+            self.key(Key.R, 'none')
             self.wait('One key applies the selected quick-fix and restores the source', lambda d:
                       not d['tex_quick_fix_visible'] and d['autofix']['phase'] == 'idle'
                       and d['source_fingerprint'] == fingerprint(AUTOFIX_EXPECTED)
                       and d['status_message']
                       == 'Applied 2 TeX autofixes · Non-breaking spaces before references', timeout=35)
-            self.key(47)
+            self.key(Key.PERIOD)
             checked = self.wait('Quick Fix checks the corrected source', lambda d:
                       d['tex_quick_fix_visible'] and not d['tex_quick_fix_checking'])
             # Hit rectangles can outlive the previous native popup. Check
             # the same ready model that supplied the corrected document.
             if 'reference-ties' in checked['document']['tex_quick_fix_rules']:
                 raise AssertionError('Quick Fix offered reference spacing after it was fixed')
-            self.key(53, 'none')
+            self.key(Key.ESCAPE, 'none')
             self.wait('Closing Quick Fix preserves the corrected source', lambda d:
                       not d['tex_quick_fix_visible'] and d['source_fingerprint'] == fingerprint(AUTOFIX_EXPECTED))
-            self.key(6)
+            self.key(Key.Z)
             self.source_is(AUTOFIX_SOURCE)
-            self.key(3, 'cmd+alt+shift')
+            self.key(Key.F, 'cmd+alt+shift')
             self.wait('One shortcut fixes every enabled reference spacing issue', lambda d:
                       d['source_fingerprint'] == fingerprint(AUTOFIX_EXPECTED)
                       and d['autofix']['phase'] == 'idle'
                       and d['status_message'].startswith('Applied 2 TeX autofixes'), timeout=35)
             revision = self.snapshot()['document']['revision']
-            self.key(3, 'cmd+alt+shift')
+            self.key(Key.F, 'cmd+alt+shift')
             self.wait('Repeated autofix reaches an unchanged idle document', lambda d:
                       d['autofix']['phase'] == 'idle' and d['revision'] == revision
                       and d['status_message'].startswith('No enabled TeX autofixes found.'), timeout=35)
-            self.key(6)
+            self.key(Key.Z)
             self.source_is(AUTOFIX_SOURCE)
-            self.key(6, 'cmd+shift')
+            self.key(Key.Z, 'cmd+shift')
             self.source_is(AUTOFIX_EXPECTED)
-            self.key(6)
+            self.key(Key.Z)
             self.source_is(AUTOFIX_SOURCE)
             if path.read_text(encoding='utf-8') != AUTOFIX_SOURCE:
                 raise AssertionError('Autofix bypassed disabled autosave')
@@ -177,12 +179,12 @@ class AutofixJourneys:
             save_owner = self.snapshot()['document']
             off_source = AUTOFIX_SOURCE.replace('α Figure', 'β Figure')
             self.click('editor.source')
-            self.key(0)
+            self.key(Key.A)
             self.paste_source(off_source)
             self.wait('Native edit is unsaved while manual-save autofix is off', lambda d:
                       d['dirty'] and d['autofix_on_manual_save'] is False
                       and d['autofix_on_autosave'] is True)
-            self.key(1)
+            self.key(Key.S)
             self.wait('Saving with autofix off preserves the reference spacing', lambda d:
                       autofix_saved(d, save_owner, off_source, 'manual', False), timeout=35)
             if path.read_text(encoding='utf-8') != off_source:
@@ -192,23 +194,21 @@ class AutofixJourneys:
             on_source = AUTOFIX_SOURCE.replace('α Figure', 'γ Figure')
             on_expected = AUTOFIX_EXPECTED.replace('α Figure', 'γ Figure')
             self.click('editor.source')
-            self.key(0)
+            self.key(Key.A)
             self.paste_source(on_source)
             self.wait('Typing does not trigger the opted-in save fix', lambda d:
                       d['dirty'] and d['autofix_on_manual_save'] is True
                       and d['autofix_on_autosave'] is False
                       and d['source_fingerprint'] == fingerprint(on_source))
-            self.key(1)
+            self.key(Key.S)
             self.wait('Save fixes the source before finishing its owned write', lambda d:
                       autofix_saved(d, save_owner, on_expected, 'manual', True), timeout=35)
             if path.read_text(encoding='utf-8') != on_expected:
                 raise AssertionError('Autofix on manual save did not write the corrected source')
-            # Exercise the actual autosave scheduler, with the manual option
-            # opposite each automatic option so one cannot stand in for the other.
             global_autosave(True)
             auto_off_source = AUTOFIX_SOURCE.replace('α Figure', 'δ Figure')
             self.click('editor.source')
-            self.key(0)
+            self.key(Key.A)
             self.paste_source(auto_off_source)
             self.wait('Autosave with only manual fixes enabled preserves source spacing', lambda d:
                       d['auto_save'] is True and d['autofix_on_manual_save'] is True
@@ -220,7 +220,7 @@ class AutofixJourneys:
             auto_on_source = AUTOFIX_SOURCE.replace('α Figure', 'ε Figure')
             auto_on_expected = AUTOFIX_EXPECTED.replace('α Figure', 'ε Figure')
             self.click('editor.source')
-            self.key(0)
+            self.key(Key.A)
             self.paste_source(auto_on_source)
             self.wait('Autosave independently corrects its source before completing', lambda d:
                       d['auto_save'] is True and d['autofix_on_manual_save'] is False
@@ -277,23 +277,23 @@ class AutofixJourneys:
                     self.click('editor.source')
                     self.wait('TeX source owns the keyboard after Settings', lambda d:
                               owns_source(d) and d['editor_keyboard_focused'])
-                    self.key(126, 'cmd')
+                    self.key(Key.UP, 'cmd')
                     # Scalar 10 is inside either form, before the Unicode alpha.
                     for _ in range(10):
-                        self.key(124, 'none')
+                        self.key(Key.RIGHT, 'none')
                     self.wait('Caret enters the selected formula', lambda d:
                               owns_source(d) and d['editor_keyboard_focused']
                               and d['cursor'] == [10, 10])
                     if quick_fix:
-                        self.key(47)  # Cmd+.
+                        self.key(Key.PERIOD)
                         self.wait_target('tex_quick_fix.convert_math')
                         if self.capture_review:
                             self.capture_viewport('popup')
-                        self.key(29, 'none')  # 0 opens the conversion submenu.
+                        self.key(Key.DIGIT_0, 'none')  # 0 opens the conversion submenu.
                         self.wait_target('tex_quick_fix.math.1')
                         if self.capture_review:
                             self.capture_viewport('popup')
-                        self.key(18, 'none')  # 1 selects the other math form.
+                        self.key(Key.DIGIT_1, 'none')  # 1 selects the other math form.
                         return
                     self.wait_target('editor.caret')
                     caret = self.snapshot()['targets']['editor.caret']
@@ -308,23 +308,23 @@ class AutofixJourneys:
                 source_is_owned(display, 'Converted to display math and moved punctuation inside')
                 menu_choice(r'Inline math \(...\)', quick_fix=True)
                 source_is_owned('Before \\((α)\\), after.\n', 'Converted to inline math')
-                self.key(6)
+                self.key(Key.Z)
                 source_is_owned(display, 'Undid to ', timestamp_suffix=True)
-                self.key(6)
+                self.key(Key.Z)
                 source_is_owned(source, 'Undid to ', timestamp_suffix=True)
                 self.click('editor.source')
-                self.key(126, 'cmd')
+                self.key(Key.UP, 'cmd')
                 for _ in range(10):
-                    self.key(124, 'none')
+                    self.key(Key.RIGHT, 'none')
                 self.wait('Caret enters the inner parentheses', lambda d:
                           owns_source(d) and d['cursor'] == [10, 10])
-                self.key(47)
+                self.key(Key.PERIOD)
                 self.wait_target('tex_quick_fix.tex_refactor.brackets')
-                self.key(5, 'none')  # G
+                self.key(Key.G, 'none')
                 self.wait_target('tex_quick_fix.brackets.2')
-                self.key(19, 'none')  # 2 selects automatic sizing
+                self.key(Key.DIGIT_2, 'none')  # 2 selects automatic sizing
                 source_is_owned(source.replace('(α)', r'\left(α\right)'), r'Converted brackets to \left … \right')
-                self.key(6)
+                self.key(Key.Z)
                 source_is_owned(source, 'Undid to ', timestamp_suffix=True)
                 if path.read_text(encoding='utf-8') != source:
                     raise AssertionError('Math conversion bypassed disabled autosave')

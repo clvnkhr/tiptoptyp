@@ -10,6 +10,7 @@ import math
 import platform
 from pathlib import Path
 import time
+from desktop_ui_keys import Key
 
 LIQUID_JOURNEYS = ('liquid_selection', 'liquid_streaming')
 LIQUID_MENU = 'menu.Check selection with Liquid'
@@ -315,16 +316,16 @@ class LiquidJourneys:
         if first_use and self.liquid_preparation_cache.exists():
             raise AssertionError('First-use cache already exists before requesting Liquid')
         self.click('editor.source')
-        self.key(126, 'cmd')
+        self.key(Key.UP, 'cmd')
         for _ in range(fixture['line']):
-            self.key(125, 'none')
+            self.key(Key.DOWN, 'none')
         self.wait('keyboard reaches the logical prose-line start', lambda d:
                   d['cursor'] == [fixture['start'], fixture['start']]
                   and d['editor_keyboard_focused'])
         # Cmd+Right is a visual-row boundary under word wrap. Select through
         # document EOF instead, then trim only the known outside suffix.
         end = len(fixture['working'])
-        self.key(125, 'cmd+shift')
+        self.key(Key.DOWN, 'cmd+shift')
         self.wait('keyboard selects from the prose line through document EOF', lambda d:
                   d['cursor'] == [end, fixture['start']]
                   and d['editor_keyboard_focused'])
@@ -429,7 +430,7 @@ class LiquidJourneys:
         path = self.directory / ('liquid-selection-' + style.lower() + '.' + suffix)
         path.write_text(fixture['base'])
         self.open_native_file(path)
-        self.key(125, 'cmd')
+        self.key(Key.DOWN, 'cmd')
         self.native('text', fixture['marker'])
         self.source_is(fixture['working'])
         opened = self.snapshot()['document']
@@ -438,24 +439,22 @@ class LiquidJourneys:
 
         # No selection cannot launch a grammar request. The row must be
         # present but disabled, rather than a stale target from another menu.
-        self.key(126, 'cmd')
+        self.key(Key.UP, 'cmd')
         self.wait('Liquid negative check has a collapsed cursor', lambda d: d['cursor'] == [0, 0])
         self.wait_target('editor.caret')
         self.right_click('editor.caret')
         self.wait_liquid_menu(False)
-        self.key(53, 'none')
+        self.key(Key.ESCAPE, 'none')
         self.stable_state(lambda d: same(d) and not liquid_state(d)['visible'])
 
         self.select_liquid_fixture_line(fixture, style, first_use=first_use)
         self.stable_state(lambda d: same(d) and liquid_comparison(d, fixture, style))
         # A preparation edit exists in the undo stack. This catches a modal
         # Cmd+Z escaping into the source, rather than a harmless empty undo.
-        self.key(6)
+        self.key(Key.Z)
         self.stable_state(lambda d: same(d) and liquid_comparison(d, fixture, style))
         if self.capture_review and kind == 'typst' and style == LIQUID_DIFF_STYLES[0]:
             self.capture_viewport('liquid')
-        # Open the real disclosure and verify it contains the exact submitted
-        # prose, including unchanged context but excluding formatting wrappers.
         if liquid_state(self.snapshot()['document'])['sent_open']:
             self.click('liquid.sent')
             self.wait('sent-input disclosure closes', lambda d: liquid_sent(d, fixture, opened=False))
@@ -474,7 +473,7 @@ class LiquidJourneys:
                   same(d) and not liquid_state(d)['visible'])
 
         self.select_liquid_fixture_line(fixture, style)
-        self.key(13)  # Cmd+W belongs to the review, never the document tab.
+        self.key(Key.W)
         self.wait('Cmd+W closes only the Liquid review', lambda d:
                   same(d) and not liquid_state(d)['visible'])
 
@@ -484,7 +483,7 @@ class LiquidJourneys:
         self.wait('Apply changes only the selected prose and preserves its wrapper', lambda d:
                   liquid_source(d, fixture['corrected'], path, tabs, tab)
                   and not liquid_state(d)['visible'])
-        self.key(6)
+        self.key(Key.Z)
         self.wait('one Undo restores the whole Liquid application, preserving the earlier edit', same)
         self.stable_state(same)
         if path.read_text() != fixture['base']:
@@ -501,7 +500,7 @@ class LiquidJourneys:
         path = self.directory / ('liquid-streaming-' + style.lower() + '.' + suffix)
         path.write_text(fixture['base'])
         self.open_native_file(path)
-        self.key(125, 'cmd')
+        self.key(Key.DOWN, 'cmd')
         self.native('text', fixture['marker'])
         self.source_is(fixture['working'])
         opened = self.snapshot()['document']
@@ -518,7 +517,7 @@ class LiquidJourneys:
         self.wait('streamed Apply preserves math, formatting, and outside source', lambda d:
                   liquid_source(d, fixture['corrected'], path, tabs, tab)
                   and not liquid_state(d)['visible'])
-        self.key(6)
+        self.key(Key.Z)
         self.wait('one Undo restores all streamed model chunks', same)
         self.stable_state(same)
         if path.read_text() != fixture['base']:

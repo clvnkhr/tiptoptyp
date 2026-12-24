@@ -3,6 +3,7 @@
 import time
 
 from desktop_ui_tex_journeys import TEX_SOURCE
+from desktop_ui_keys import Key
 
 
 PARKED_PANES_SOURCE = "% Parking fixture\n" + TEX_SOURCE
@@ -26,8 +27,6 @@ def same_pdf(document, before):
 
 class ParkedPanesJourney:
     def parked_panes(self):
-        # Change genuine preferences through the normal settings editor. The
-        # app/session are isolated for this focused journey.
         self.tex_settings([
             ('"park_inactive_after_ms": 60000',
              f'"park_inactive_after_ms": {PARKED_PANES_DELAY_MS}'),
@@ -38,23 +37,23 @@ class ParkedPanesJourney:
                   d["preview_pdfium_ready"] and d["preview_pages"] > 0
                   and d["preview_path"] == str(path), timeout=25)
         if not self.snapshot()["document"]["explorer_visible"]:
-            self.key(18)  # Cmd+1 toggles Explorer.
+            self.key(Key.DIGIT_1)
             self.wait("Explorer is visible before it can be parked", lambda d: d["explorer_visible"])
         if self.snapshot()["document"]["panel"] is None:
-            self.key(23)  # Cmd+5 toggles the bottom panel.
+            self.key(Key.DIGIT_5)
             self.wait("bottom panel is visible", lambda d: d["panel"] is not None)
         self.click("panel.terminal")
         self.wait("Terminal publishes its first content", lambda d:
                   d["panel"] == "Terminal" and d["terminal_content_revision"], timeout=8)
         self.click("editor.source")
-        self.key(126)  # Cmd+Up moves to the start of the source.
+        self.key(Key.UP)
         self.wait("the source editor owns the first caret", lambda d:
                   d["editor_keyboard_focused"] and d["cursor"] == [0, 0])
-        self.repeat_key(124, 2)  # Put the caret inside the leading TeX comment.
+        self.repeat_key(Key.RIGHT, 2)
         self.wait("caret is after the comment prefix", lambda d: d["cursor"] == [2, 2])
-        self.key(7, "none")  # x
+        self.key(Key.X, "none")
         self.source_is(PARKED_PANES_DRAFT)
-        self.key(123, "shift")
+        self.key(Key.LEFT, "shift")
         before = self.wait("one unsaved character is selected in the source", lambda d:
                            d["focused"] is True and d["editor_keyboard_focused"]
                            and d["cursor"] == [2, 3] and d["dirty"] and not d["auto_save"]
@@ -86,12 +85,12 @@ class ParkedPanesJourney:
         self.native("activate")
         self.native("raise", title)
         # Send a real key without clicking or moving the caret after thaw.
-        self.key(0, "none")  # a
+        self.key(Key.A, "none")
         self.source_is(PARKED_PANES_EDITED)
         self.wait("the first key replaces the preserved selection", lambda d:
                   d["focused"] is True and d["editor_keyboard_focused"] and d["cursor"] == [3, 3]
                   and all(not d[field] for field in SNAPSHOTS))
-        self.key(6)  # Cmd+Z
+        self.key(Key.Z)
         self.source_is(PARKED_PANES_DRAFT)
         self.wait("Undo preserves the original draft and its preview", lambda d:
                   d["dirty"] and d["active_tab_id"] == before["active_tab_id"] and same_pdf(d, before))

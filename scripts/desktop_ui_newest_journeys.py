@@ -7,6 +7,7 @@ import shlex
 import time
 
 from desktop_ui_problems_journeys import ProblemsJourneys
+from desktop_ui_keys import Key
 
 NEWEST_JOURNEYS = ("problems_focus", "preview_find", "tables", "arxiv_tables", "math_grids")
 
@@ -260,9 +261,9 @@ class NewestJourneys(ProblemsJourneys):
         if state["find_visible"]:
             self.click("find.close")
             self.wait("previous source Find closes", lambda d: not d["find_visible"])
-        self.key(20)  # Split, with an explicit pinned source.
+        self.key(Key.DIGIT_3)
         self.click("editor.source")
-        self.key(35, "cmd+alt")
+        self.key(Key.P, "cmd+alt")
         self.wait("Typst source owns preview", lambda d: d["preview_tab_id"] == d["active_tab_id"])
 
     def problems_focus(self):
@@ -275,7 +276,7 @@ class NewestJourneys(ProblemsJourneys):
             # tab as Terminal, so prepare Problems before testing the shortcut
             # from preview focus; a compensating click afterward would mask it.
             if self.snapshot()["document"]["panel"] is None:
-                self.key(23)
+                self.key(Key.DIGIT_5)
                 self.wait("bottom panel opens for Problems preparation", lambda d: d["panel"] is not None)
             if self.snapshot()["document"]["panel"] != "Problems":
                 self.click("panel.problems")
@@ -285,7 +286,7 @@ class NewestJourneys(ProblemsJourneys):
             self.click("preview.page")
             self.wait("preview owns keyboard before Problems", lambda d: d["preview_keyboard_focused"])
             original = self.snapshot()["document"]
-            self.key(23)
+            self.key(Key.DIGIT_5)
             self.wait("Problems claims keyboard from preview", lambda d: d["panel"] == "Problems"
                       and d["problems_keyboard_focused"] and not d["preview_keyboard_focused"]
                       and not d["editor_keyboard_focused"] and d["explorer_focused"] is None)
@@ -301,22 +302,22 @@ class NewestJourneys(ProblemsJourneys):
                 return unchanged(document) and document["cursor"] == original["cursor"]
 
             self.native("text", "t")
-            self.key(17, "none")  # A physical preview-invert key, with no modifiers.
+            self.key(Key.T, "none")  # A physical preview-invert key, with no modifiers.
             for code, modifiers in [(0, "cmd"), (44, "cmd"), (6, "cmd"), (6, "cmd+shift")]:
                 self.key(code, modifiers)
                 self.stable_state(source_selection_unchanged, frames=4)
             self.paste_source("must stay out of source", check=lambda: self.stable_state(source_selection_unchanged))
-            self.key(3)
+            self.key(Key.F)
             self.wait_target("problems.search", focused=True)
             self.replace_problems_query("problem-filter-focus")
             self.wait("Problems Find edits its filter without changing source or preview", lambda d:
                       d["problems_keyboard_focused"] and not d["find_visible"]
                       and d["problems"]["query"] == "problem-filter-focus"
                       and not d["preview_controls_open"] and source_selection_unchanged(d))
-            self.key(3, "cmd+alt")
+            self.key(Key.F, "cmd+alt")
             self.stable_state(lambda d: source_selection_unchanged(d) and not d["find_visible"]
                               and d["problems"]["query"] == "problem-filter-focus", frames=4)
-            self.key(3)
+            self.key(Key.F)
             self.replace_problems_query("")
             if getattr(self, "capture_review", False) and backend == "Pdfium":
                 self.capture_viewport("main")
@@ -339,7 +340,7 @@ class NewestJourneys(ProblemsJourneys):
             self.native("text", "t")
             self.wait("source typing resumes after Problems", lambda d:
                       d["source_fingerprint"] != original["source_fingerprint"])
-            self.key(6)
+            self.key(Key.Z)
             self.wait("source fixture restored once", unchanged)
             self.preview_terminal_handoff(backend, unchanged)
         self.problems_filters()
@@ -348,7 +349,7 @@ class NewestJourneys(ProblemsJourneys):
         # Off remains off when its panel reopens. Prepare a fresh isolated pane
         # before focusing the preview, including on the second backend run.
         if self.snapshot()["document"]["terminal_off"]:
-            self.key(50, "ctrl")
+            self.key(Key.GRAVE, "ctrl")
             self.wait("off Terminal opens for preparation", lambda d: d["panel"] == "Terminal")
             self.click("terminal.new")
             self.wait("isolated terminal pane prepared", lambda d: not d["terminal_off"] and unchanged(d))
@@ -358,7 +359,7 @@ class NewestJourneys(ProblemsJourneys):
         # the terminal grid to compensate for a failed WebView handoff.
         self.click("preview.page")
         self.wait("preview owns keyboard before Terminal", lambda d: d["preview_keyboard_focused"])
-        self.key(50, "ctrl")
+        self.key(Key.GRAVE, "ctrl")
         self.wait("Terminal shortcut claims keyboard from preview", lambda d:
                   d["panel"] == "Terminal" and d["terminal_keyboard_focused"]
                   and not d["preview_keyboard_focused"] and not d["editor_keyboard_focused"]
@@ -366,12 +367,12 @@ class NewestJourneys(ProblemsJourneys):
         self.wait_target("terminal.input")
         if getattr(self, "capture_review", False) and backend == "Pdfium":
             self.capture_viewport("main")
-        self.key(17, "none")  # A physical 't' must reach the shell, not invert the preview.
+        self.key(Key.T, "none")  # A physical 't' must reach the shell, not invert the preview.
         self.stable_state(unchanged, frames=4)
-        self.key(32, "ctrl")  # Clear the shell input before writing an isolated receipt.
+        self.key(Key.U, "ctrl")  # Clear the shell input before writing an isolated receipt.
         receipt = self.directory / f"preview-terminal-{backend}.receipt"
         self.native("text", f"printf '%s' tiptoptyp > {shlex.quote(str(receipt))}")
-        self.key(36, "none")
+        self.key(Key.RETURN, "none")
         self.wait("native typing reaches the terminal shell", lambda d:
                   receipt.exists() and receipt.read_text() == "tiptoptyp" and unchanged(d))
         self.click("terminal.off")
@@ -449,11 +450,11 @@ class NewestJourneys(ProblemsJourneys):
             self.wait("preview owns keyboard for Find", lambda d: d["preview_keyboard_focused"])
             original = self.snapshot()["document"]
             raster = dict(original["pdfium_render"]) if backend == "Pdfium" else None
-            self.key(3)
+            self.key(Key.F)
             self.wait("Find opens preview controls", lambda d: d["preview_controls_open"]
                       and not d["find_visible"])
             self.wait_preview_query_focus()
-            self.key(0)
+            self.key(Key.A)
             query = "preview typing t " + backend
             self.native("text", query)
             self.wait("Find typing goes directly to preview query", lambda d:
@@ -465,8 +466,8 @@ class NewestJourneys(ProblemsJourneys):
                                       d["pdfium_render"].get("search_pending") is False)["document"]
                 assert_pdfium_find_keeps_raster(completed, raster)
                 self.record("preview_find.no-raster", phase="typed", before=raster, after=completed["pdfium_render"])
-            self.key(3)
-            self.key(0)
+            self.key(Key.F)
+            self.key(Key.A)
             replacement = "second preview query " + backend
             self.native("text", replacement)
             self.wait("Find stays with its focused preview field", lambda d:
@@ -477,8 +478,8 @@ class NewestJourneys(ProblemsJourneys):
                 completed = self.wait("replacement PDFium Find query finishes without a raster", lambda d:
                                       d["pdfium_render"].get("search_pending") is False)["document"]
                 assert_pdfium_find_keeps_raster(completed, raster)
-                self.key(0)
-                self.key(51, "none")
+                self.key(Key.A)
+                self.key(Key.DELETE, "none")
                 completed = self.wait("clearing PDFium Find keeps ready resident pixels", lambda d:
                                       d["preview_query_fingerprint"] == fingerprint("")
                                       and d["pdfium_render"].get("search_pending") is False)["document"]
@@ -497,9 +498,9 @@ class NewestJourneys(ProblemsJourneys):
                 self.click("preview.Minimize controls")
                 self.wait("detached controls hidden before Find", lambda d: not d["preview_controls_open"])
             self.native("raise", "tiptoptyp Preview")
-            self.key(3)
+            self.key(Key.F)
             self.wait_preview_query_focus()
-            self.key(0)
+            self.key(Key.A)
             detached_query = "detached preview query " + backend
             self.native("text", detached_query)
             self.wait("detached viewer Find edits preview query", lambda d:
@@ -527,11 +528,11 @@ class NewestJourneys(ProblemsJourneys):
 
     def open_table_workbench(self, line=0):
         self.click("editor.source")
-        self.key(126, "cmd")
+        self.key(Key.UP, "cmd")
         for _ in range(line):
-            self.key(125, "none")
-        self.key(124, "none")
-        self.key(124, "none")
+            self.key(Key.DOWN, "none")
+        self.key(Key.RIGHT, "none")
+        self.key(Key.RIGHT, "none")
         self.wait_target("editor.caret")
         old = {name: target["frame"] for name, target in self.snapshot()["targets"].items()
                if name.startswith("table.")}
@@ -603,11 +604,11 @@ class NewestJourneys(ProblemsJourneys):
             raise AssertionError("unsupported table fixture has no intended caret location")
         expected_cursor = sum(len(row) + 1 for row in lines[:line]) + 2
         self.click("editor.source")
-        self.key(126, "cmd")
+        self.key(Key.UP, "cmd")
         for _ in range(line):
-            self.key(125, "none")
-        self.key(124, "none")
-        self.key(124, "none")
+            self.key(Key.DOWN, "none")
+        self.key(Key.RIGHT, "none")
+        self.key(Key.RIGHT, "none")
         self.wait_target("editor.caret")
         self.wait("caret reaches the unsupported table fixture", lambda document:
                   document.get("cursor") == [expected_cursor, expected_cursor]
@@ -631,7 +632,7 @@ class NewestJourneys(ProblemsJourneys):
                 last_marker = marker
                 if stable_samples >= 3:
                     self.record("table.unsupported", fixture=name, stable_samples=stable_samples)
-                    self.key(53, "none")
+                    self.key(Key.ESCAPE, "none")
                     return
             else:
                 stable_samples, last_marker = 0, None
@@ -642,7 +643,7 @@ class NewestJourneys(ProblemsJourneys):
         from desktop_ui_journeys import fingerprint
         self.focus_document_window()
         view_mode = self.snapshot()["document"]["view_mode"]
-        self.key(19)
+        self.key(Key.DIGIT_2)
         if self.snapshot()["document"]["find_visible"]:
             self.click("find.close")
         if self.snapshot()["document"]["preview_controls_open"]:
@@ -668,7 +669,7 @@ class NewestJourneys(ProblemsJourneys):
                 target = f"table.cell.{row}.{column}"
                 self.reveal_table_cell(target, previous_frame=old.get(target))
                 self.click(target)
-                self.key(0)
+                self.key(Key.A)
                 self.type_table_cell_text(case["edited_editor_text"])
                 self.source_is(original)
                 self.stable_state(lambda d: d["source_fingerprint"] == fingerprint(original), frames=3)
@@ -682,7 +683,7 @@ class NewestJourneys(ProblemsJourneys):
                 self.source_is(expected)
                 if disposition == "apply":
                     self.click("editor.source")
-                    self.key(6)
+                    self.key(Key.Z)
                     self.source_is(original)
                 self.record("table.arxiv", fixture=case["file"], disposition=disposition,
                             mode="grid",
@@ -709,7 +710,7 @@ class NewestJourneys(ProblemsJourneys):
         target = "table.cell.1.13"
         self.reveal_table_cell(target, previous_frame=old.get(target), require_offscreen=True)
         self.click(target)
-        self.key(0)
+        self.key(Key.A)
         self.native("text", "1.1")
         self.source_is(original)
         self.stable_state(lambda d: d["source_fingerprint"] == fingerprint(original), frames=3)
@@ -720,7 +721,7 @@ class NewestJourneys(ProblemsJourneys):
         self.wait("rightmost optimizer grid edit closes once", lambda d: not d["table_editor_open"])
         self.source_is(original.replace(before, after, 1))
         self.click("editor.source")
-        self.key(6)
+        self.key(Key.Z)
         self.source_is(original)
         self.record("table.arxiv_rightmost", fixture=case["file"], cell=[1, 13],
                     was_offscreen=True, exact_undo=True)
@@ -728,7 +729,7 @@ class NewestJourneys(ProblemsJourneys):
     def tables(self):
         from desktop_ui_journeys import fingerprint
         self.focus_document_window()
-        self.key(19)  # Keep the source visible while a separate draft is open.
+        self.key(Key.DIGIT_2)  # Keep the source visible while a separate draft is open.
         if self.snapshot()["document"]["find_visible"]:
             self.click("find.close")
         if self.snapshot()["document"]["preview_controls_open"]:
@@ -749,7 +750,7 @@ class NewestJourneys(ProblemsJourneys):
         old = self.open_table_workbench()
         self.table_target("table.cell.0.0", previous_frame=old.get("table.cell.0.0"))
         self.click("table.cell.0.0")
-        self.key(0)  # Cmd+A selects only this cell's text.
+        self.key(Key.A)
         self.native("text", "Cancelled")
         unchanged(typst)
         close_draft("cancel", typst)
@@ -757,7 +758,7 @@ class NewestJourneys(ProblemsJourneys):
         old = self.open_table_workbench()
         self.table_target("table.cell.0.0", previous_frame=old.get("table.cell.0.0"))
         self.click("table.cell.0.0")
-        self.key(0)
+        self.key(Key.A)
         self.native("text", "Changed")
         unchanged(typst)
         applied = '#table(\n  columns: (40%, auto),\n  inset: 3pt,\n  table.hline(y: 0, stroke: 1pt + blue),\n  [Changed],\n  [Beta],\n  [Gamma],\n  [Delta],\n)'
@@ -767,11 +768,11 @@ class NewestJourneys(ProblemsJourneys):
             self.capture_viewport("table-editor")
             self.click("table.format")
         close_draft("apply", applied)
-        self.key(6)
+        self.key(Key.Z)
         self.source_is(typst)
-        self.key(6, "cmd+shift")
+        self.key(Key.Z, "cmd+shift")
         self.source_is(applied)
-        self.key(6)
+        self.key(Key.Z)
         self.source_is(typst)
         self.close_scratch(count)
 
@@ -795,13 +796,13 @@ class NewestJourneys(ProblemsJourneys):
         self.native("text", "must stay locked")
         unchanged(computed)
         self.click("table.cell.0.0")
-        self.key(0)
+        self.key(Key.A)
         self.native("text", "Income")
         if getattr(self, "capture_review", False):
             self.capture_viewport("table-editor")
         applied = '#let price = 60\n#table(\n  columns: 2,\n  [Income],\n  [#price],\n)'
         close_draft("apply", applied)
-        self.key(6)
+        self.key(Key.Z)
         self.source_is(computed)
         self.close_scratch(count)
 
@@ -817,34 +818,34 @@ class NewestJourneys(ProblemsJourneys):
         old = self.open_table_workbench(line=2)
         self.table_target("table.cell.0.0", previous_frame=old.get("table.cell.0.0"))
         self.click("table.cell.0.0")
-        self.key(0)
+        self.key(Key.A)
         self.native("text", "Changed")
         unchanged(tex)
         applied = tex.replace("Alpha", "Changed", 1)
         close_draft("apply", applied)
-        self.key(6)
+        self.key(Key.Z)
         self.source_is(tex)
-        self.key(6, "cmd+shift")
+        self.key(Key.Z, "cmd+shift")
         self.source_is(applied)
-        self.key(6)
+        self.key(Key.Z)
         self.source_is(tex)
 
         old = self.open_table_workbench(line=2)
         self.table_target("table.cell.0.0", previous_frame=old.get("table.cell.0.0"))
         self.click("table.cell.0.0")
-        self.key(0)
+        self.key(Key.A)
         self.native("text", "X & Y")
         self.table_target("table.apply", enabled=False)
         unchanged(tex)
         assert_table_grid_only(self.snapshot(), valid=False)
         self.click("table.cell.0.0")
-        self.key(0)
+        self.key(Key.A)
         self.native("text", "Repaired")
         self.table_target("table.apply")
         repaired = environment.replace("Alpha", "Repaired")
         changed = tex.replace(environment, repaired)
         close_draft("apply", changed)
-        self.key(6)
+        self.key(Key.Z)
         self.source_is(tex)
         self.close_scratch(count)
 
@@ -870,27 +871,26 @@ class NewestJourneys(ProblemsJourneys):
         self.open_table_workbench(line=2)
         self.table_target("table.cell.0.0")
         self.click("table.cell.0.0")
-        self.key(0)
+        self.key(Key.A)
         self.native("text", "Cancelled")
         unchanged(tex)
         close_draft("cancel", tex)
         self.open_table_workbench(line=2)
         self.table_target("table.cell.0.0")
         self.click("table.cell.0.0")
-        self.key(0)
+        self.key(Key.A)
         self.native("text", "Changed")
         unchanged(tex)
         applied = tex.replace("\\begin{document}", "\\usepackage{siunitx}\n\\begin{document}").replace("Alpha & 60", "Changed & 60")
         close_draft("apply", applied)
-        self.key(6)
+        self.key(Key.Z)
         self.source_is(tex)
-        self.key(6, "cmd+shift")
+        self.key(Key.Z, "cmd+shift")
         self.source_is(applied)
-        # Applying again preserves the single import and existing source.
         self.open_table_workbench(line=3)
         self.table_target("table.apply")
         close_draft("apply", applied)
-        self.key(6)
+        self.key(Key.Z)
         self.source_is(tex)
         self.close_scratch(count)
 
@@ -913,16 +913,14 @@ class NewestJourneys(ProblemsJourneys):
         self.native("text", "must stay locked")
         unchanged(tex)
         self.click("table.cell.0.0")
-        self.key(0)
+        self.key(Key.A)
         self.native("text", "Income")
         if getattr(self, "capture_review", False):
             self.capture_viewport("table-editor")
         close_draft("apply", tex.replace("Revenue &", "Income &"))
-        self.key(6)
+        self.key(Key.Z)
         self.source_is(tex)
         self.close_scratch(count)
-        # Exercise both newly supported column dialects with real clicks and
-        # compiler-backed locks. Header options must survive Apply and undo.
         for name, package, environment in [
             ("tabularray", "tabularray", r"\begin{tblr}[baseline=T]{colspec={Q[l]X[2,r]},hlines,vlines}Revenue & \revenue\\\end{tblr}"),
             ("siunitx", "siunitx", r"\begin{tabular}{lS[table-format=2.0]}Revenue & \revenue\\\end{tabular}"),
@@ -946,17 +944,17 @@ class NewestJourneys(ProblemsJourneys):
             self.native("text", "must stay locked")
             unchanged(tex)
             self.click("table.cell.0.0")
-            self.key(0)
+            self.key(Key.A)
             self.native("text", "Income")
             if getattr(self, "capture_review", False):
                 self.capture_viewport("table-editor")
             close_draft("apply", tex.replace("Revenue &", "Income &"))
-            self.key(6)
+            self.key(Key.Z)
             self.source_is(tex)
             self.close_scratch(count)
         self.compact_table_grid("typst")
         self.compact_table_grid("tex")
-        self.key(20)
+        self.key(Key.DIGIT_3)
         self.wait("table journey restores the split editor", lambda d: d["view_mode"] == "Split")
 
     def scroll_table_grid_to_top(self, language, disposition, *, require_overflow=True):
@@ -1046,15 +1044,15 @@ class NewestJourneys(ProblemsJourneys):
             self.scroll_table_grid_to_top(language, action)
             self.table_target("table.cell.0.0")
             self.click("table.cell.0.0")
-            self.key(0)
+            self.key(Key.A)
             self.type_table_cell_text(edited_long)
             if language == "typst":
-                self.key(48, "none")
+                self.key(Key.TAB, "none")
                 self.wait_target("table.cell.0.1", focused=True)
             else:
                 # TeX's code cells keep Tab available for source indentation.
                 self.click("table.cell.0.1")
-            self.key(0)
+            self.key(Key.A)
             self.native("text", "Edited neighbour")
             self.source_is(source)
             self.stable_state(lambda d: d["source_fingerprint"] == fingerprint(source))
@@ -1090,6 +1088,6 @@ class NewestJourneys(ProblemsJourneys):
             self.source_is(source if action == "cancel" else applied)
             self.click("editor.source")
             if action == "apply":
-                self.key(6)
+                self.key(Key.Z)
                 self.source_is(source)
         self.close_scratch(count)

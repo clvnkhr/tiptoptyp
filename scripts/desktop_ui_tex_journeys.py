@@ -1,5 +1,6 @@
 """Native TeX journeys; fixtures are real files and tools are never mocked."""
 from desktop_ui_tex_editor_features import TexEditorFeaturesJourneys, tex_editor_disk_receipt
+from desktop_ui_keys import Key
 
 TEX_JOURNEYS = ("tex_editing", "tex_backslash_closers", "tex_intelligence", "tex_reference_hover", "tex_save", "tex_preview_scroll", "harper_math_prose", "harper_settings")
 TEX_SOURCE = "\\documentclass{article}\n\\begin{document}\nA sample with $\\alpha + \\alpha$.\n\\end{document}\n"
@@ -364,7 +365,7 @@ class TexJourneys(TexEditorFeaturesJourneys):
             self.click("settings.json.mode", require_hover=True)
         self.wait("JSON settings ready", lambda d: d["settings_json"]["visible"])
         for old, new in replacements:
-            self.key(3)
+            self.key(Key.F)
             self.wait_target("settings.json.find", focused=True)
             state = self.snapshot()
             query = state["document"]["settings_json"]["query"]
@@ -372,11 +373,11 @@ class TexJourneys(TexEditorFeaturesJourneys):
             # the existing query's selection confirms Cmd+A was consumed.
             # Empty/already-selected queries need no additional command.
             if query and not settings_json_query_selected(state):
-                self.key(0)
+                self.key(Key.A)
                 self.wait_settings_json_query_selection()
             self.native("text", old)
             self.wait("settings query entered", lambda d: d["settings_json"]["query"] == old)
-            self.key(36, "none")
+            self.key(Key.RETURN, "none")
             self.wait_target("settings.json", focused=True)
             before = self.snapshot()["document"]["settings_json"]["fingerprint"]
             self.paste_source(new, lambda: self.wait("TeX settings edit validates", lambda d: d["settings_json"]["fingerprint"] != before and d["settings_json"]["valid"]))
@@ -408,14 +409,14 @@ class TexJourneys(TexEditorFeaturesJourneys):
     def open_native_file(self, path, *, focus_source=True):
         """Open an exact path using native readiness instead of fixed sleeps."""
         self.focus_document_window()
-        self.key(31)
+        self.key(Key.O)
         # No selected file is required yet; the Open button may be disabled.
         self.wait_native_button("Open", require_enabled=False)
-        self.key(5, "cmd+shift")
+        self.key(Key.G, "cmd+shift")
         self.wait_native_path_entry()
-        self.key(0)
+        self.key(Key.A)
         self.native("text", str(path))
-        self.key(36, "none")
+        self.key(Key.RETURN, "none")
         self.wait_native_button("Open")
         self.native("ax-press-title", "Open")
         opened = self.wait("native file opened", lambda d: d["path"] == str(path), timeout=15)
@@ -430,9 +431,9 @@ class TexJourneys(TexEditorFeaturesJourneys):
         source, active, locations = diagnostic_suppression_fixture(suffix)
         panel = self.snapshot()["document"]["panel"]
         if panel is None:
-            self.key(23)
+            self.key(Key.DIGIT_5)
         self.click("panel.problems")
-        self.key(3)
+        self.key(Key.F)
         self.wait_target("problems.search", focused=True)
         layout = self.snapshot()["document"]["problems"]
         if layout["query"] or any(layout[key] is not None for key in ("source", "type", "category")):
@@ -443,7 +444,7 @@ class TexJourneys(TexEditorFeaturesJourneys):
                                      ("excluded", active, locations[:2] + locations[4:]),
                                      ("restored", source, locations)):
             self.click("editor.source")
-            self.key(0)
+            self.key(Key.A)
             self.paste_source(text)
             predicate = lambda d: harper_suppression_result(d, text, path, locations, visible)
             state = self.wait("Real " + suffix + " diagnostics " + phase + " around ttt markers",
@@ -457,12 +458,12 @@ class TexJourneys(TexEditorFeaturesJourneys):
             if path.read_text() != original:
                 raise AssertionError("Diagnostic exclusions changed the saved source document")
         self.click("editor.source")
-        self.key(0)
+        self.key(Key.A)
         self.paste_source(original)
         self.wait("Original " + suffix + " grammar fixture restores after exclusion checks",
                   lambda d: harper_fresh(d, original, path, []), timeout=30)
         if panel is None:
-            self.key(23)
+            self.key(Key.DIGIT_5)
             self.wait("Exclusion checks restore the closed bottom panel", lambda d: d["panel"] is None)
         elif panel != "Problems":
             self.click("panel." + panel.lower())
@@ -484,13 +485,13 @@ class TexJourneys(TexEditorFeaturesJourneys):
             self.wait("correct " + suffix + " sentences survive display math and compounds",
                       lambda d: harper_fresh(d, source, path, []), timeout=30)
             self.stable_state(lambda d: harper_fresh(d, source, path, []))
-            self.key(125, "cmd")
+            self.key(Key.DOWN, "cmd")
             typos = HARPER_TYPOS + (HARPER_FORMATTED_REPETITION if suffix == "typ" else "")
             if suffix == "tex":
                 # The final newline leaves the caret below \end{document}.
                 # Move to that line's beginning before typing ordinary prose.
-                self.key(126, "none")
-                self.key(123, "cmd")
+                self.key(Key.UP, "none")
+                self.key(Key.LEFT, "cmd")
                 prefix = source.removesuffix("\\end{document}\n")
                 # Smart Return keeps an extra blank line before the closing environment.
                 expected = prefix + typos + "\n\\end{document}\n"
@@ -501,7 +502,7 @@ class TexJourneys(TexEditorFeaturesJourneys):
                       lambda d: d["cursor"] == [len(prefix), len(prefix)])
             for line in typos.splitlines():
                 self.native("text", line)
-                self.key(36, "none")  # Return is a real editor key, not pasted text.
+                self.key(Key.RETURN, "none")
             self.source_is(expected)
             first_line = prefix.count("\n") + 1
             locations = [[first_line, 26], [first_line + 1, 9]]
@@ -513,7 +514,7 @@ class TexJourneys(TexEditorFeaturesJourneys):
             self.record("harper.math-prose", language=suffix, source_fingerprint=errors["source_fingerprint"],
                         writing_fingerprint=errors["writing_fingerprint"], locations=locations,
                         original_paths=errors["writing_paths"])
-            self.key(0)
+            self.key(Key.A)
 
             def corrected_with_stale_diagnostics():
                 stale = self.source_is(source)["document"]
@@ -556,7 +557,7 @@ class TexJourneys(TexEditorFeaturesJourneys):
         source = "This is the the result.\nThis is an useful result.\n"
         locations = [[1, 9], [2, 9]]
         self.click("editor.source")
-        self.key(0)
+        self.key(Key.A)
         self.paste_source(source)
         self.wait("Both real Harper grammar corrections are current", lambda d:
                   harper_fresh(d, source, path, locations), timeout=30)
@@ -576,7 +577,7 @@ class TexJourneys(TexEditorFeaturesJourneys):
         self.wait("One row fix changes only the selected real grammar problem", lambda d:
                   harper_fresh(d, single, path, [locations[1]]), timeout=30)
         self.click("editor.source")
-        self.key(6)
+        self.key(Key.Z)
         self.wait("One Undo restores the individual correction", lambda d:
                   harper_fresh(d, source, path, locations), timeout=30)
         self.wait_target("problems.fix_all")
@@ -586,7 +587,7 @@ class TexJourneys(TexEditorFeaturesJourneys):
                   harper_fresh(d, fixed, path, []), timeout=30)
         self.stable_state(lambda d: harper_fresh(d, fixed, path, []))
         self.click("editor.source")
-        self.key(6)
+        self.key(Key.Z)
         self.wait("One Undo restores both bulk corrections together", lambda d:
                   harper_fresh(d, source, path, locations), timeout=30)
         self.record("harper.problem_fixes", individual_undo=True, bulk_undo=True,
@@ -614,9 +615,9 @@ class TexJourneys(TexEditorFeaturesJourneys):
                   lambda d: harper_fresh(d, source, path, locations), timeout=30)
         panel = self.snapshot()["document"]["panel"]
         if panel is None:
-            self.key(23)
+            self.key(Key.DIGIT_5)
         self.click("panel.problems")
-        self.key(3)
+        self.key(Key.F)
         self.wait_target("problems.search", focused=True)
         layout = self.snapshot()["document"]["problems"]
         if layout["query"] or any(layout[key] is not None for key in ("source", "type", "category")):
@@ -645,11 +646,11 @@ class TexJourneys(TexEditorFeaturesJourneys):
             self.setting_section("Personal dictionary", "Personal dictionary")
             self.click("settings.harper.dictionary")
             self.wait_target("settings.harper.dictionary", focused=True)
-            self.key(0)
+            self.key(Key.A)
             if value:
                 self.native("text", value)
             else:
-                self.key(51, "none")
+                self.key(Key.DELETE, "none")
             self.wait("personal dictionary form applies without editing source", lambda d:
                       harper_settings_applied(d, value, ignore_names)
                       and d["source_fingerprint"] == fingerprint(source))
@@ -673,8 +674,6 @@ class TexJourneys(TexEditorFeaturesJourneys):
             self.stable_state(lambda d: harper_fresh(d, source, path, expected))
 
         toggle_names(True, "qzorthal", locations[2:])
-        # The word added from Problems remains editable in Settings, including
-        # removal, re-adding, and restoring the original empty dictionary.
         without_name = [locations[0], *locations[2:]]
         dictionary_edit("", True, without_name)
         dictionary_edit("qzorthal", True, locations[2:])
@@ -713,79 +712,78 @@ class TexJourneys(TexEditorFeaturesJourneys):
         from desktop_ui_journeys import fingerprint
         path = self.tex_document()
         self.tex_settings([('"auto_save": true', '"auto_save": false')])
-        self.key(0)
+        self.key(Key.A)
         self.paste_source(TEX_SOURCE)
         self.tex_editor_features()
-        self.key(125, "cmd")
+        self.key(Key.DOWN, "cmd")
         suffix = "% café 🙂"
         self.native("text", suffix)
         typed = TEX_SOURCE + suffix
         self.wait("TeX typing preserves Unicode caret", lambda d: d["source_fingerprint"] == fingerprint(typed) and d["cursor"] == [len(typed), len(typed)] and d["dirty"])
-        self.key(6)
+        self.key(Key.Z)
         self.source_is(TEX_SOURCE)
-        self.key(6, "cmd+shift")
+        self.key(Key.Z, "cmd+shift")
         self.wait("TeX redo restores post-edit caret", lambda d: d["source_fingerprint"] == fingerprint(typed) and d["cursor"] == [len(typed), len(typed)])
         self.native("text", "!")
         self.source_is(typed + "!")
-        # Exercise TeX's incremental highlighter and services past the viewport.
         long_text = TEX_SOURCE.replace("\\end{document}", "".join(f"% α long source line {index:03}\n" for index in range(320)) + "\\end{document}")
-        self.key(0)
+        self.key(Key.A)
         self.paste_source(long_text)
-        self.key(125, "cmd")
+        self.key(Key.DOWN, "cmd")
         self.native("text", "% long edit")
         self.wait("long TeX edit keeps the caret at the input", lambda d: d["source_fingerprint"] == fingerprint(long_text + "% long edit") and d["cursor"] == [len(long_text) + 11, len(long_text) + 11])
-        self.key(6)
+        self.key(Key.Z)
         self.source_is(long_text)
-        self.key(6, "cmd+shift")
+        self.key(Key.Z, "cmd+shift")
         self.source_is(long_text + "% long edit")
-        self.key(0)
+        self.key(Key.A)
         self.paste_source("  α sample\n\tbeta\nlast")
-        self.key(0)
-        self.key(44)
+        self.key(Key.A)
+        self.key(Key.SLASH)
         self.source_is("  % α sample\n\t% beta\n% last")
-        self.key(44)
+        self.key(Key.SLASH)
         self.source_is("  α sample\n\tbeta\nlast")
-        self.key(126, "cmd")
-        self.key(125, "shift")
-        self.key(44)
+        self.key(Key.UP, "cmd")
+        self.key(Key.DOWN, "shift")
+        self.key(Key.SLASH)
         self.source_is("  % α sample\n\t% beta\nlast")
-        self.key(44)
+        self.key(Key.SLASH)
         self.source_is("  α sample\n\tbeta\nlast")
-        self.key(0)
+        self.key(Key.A)
         self.paste_source("α sample")
         for opener, closer in (("$", "$"), ("{", "}"), ("(", ")"), ("[", "]")):
-            self.key(0)
+            self.key(Key.A)
             self.native("text", opener)
             wrapped = opener + "α sample" + closer
             self.source_is(wrapped)
-            self.key(6)
+            self.key(Key.Z)
             self.source_is("α sample")
-            self.key(6, "cmd+shift")
+            self.key(Key.Z, "cmd+shift")
             self.source_is(wrapped)
-            self.key(6)
+            self.key(Key.Z)
             self.source_is("α sample")
-        self.key(0)
+        self.key(Key.A)
         self.paste_source(TEX_SOURCE)
-        self.key(3)
+        self.key(Key.F)
         self.wait("TeX Find focused", lambda d: d["find_focused"])
         self.click("find.query")
-        self.key(0)
+        self.key(Key.A)
         self.native("text", "\\alpha")
         self.wait("TeX command found", lambda d: d["find_selected"] is not None and d["find_query_fingerprint"] == fingerprint("\\alpha"))
         self.click("find.replace")
         self.wait("TeX Replace open", lambda d: d["replace_visible"])
         self.click("find.replacement")
-        self.key(0)
+        self.key(Key.A)
         self.native("text", "\\beta")
         self.click("find.replace_all")
         self.source_is(TEX_SOURCE.replace("\\alpha", "\\beta"))
-        self.key(53, "none")
+        self.key(Key.ESCAPE, "none")
         self.wait("TeX Find closes", lambda d: not d["find_visible"])
-        self.key(6)
+        self.key(Key.Z)
         self.source_is(TEX_SOURCE)
-        self.key(6, "cmd+shift")
+        self.key(Key.Z, "cmd+shift")
         self.source_is(TEX_SOURCE.replace("\\alpha", "\\beta"))
-        self.key(6)
+        self.key(Key.Z)
         self.source_is(TEX_SOURCE)
         self.stable_state(lambda d: d["path"] == str(path) and d["source_fingerprint"] == fingerprint(TEX_SOURCE))
         if path.read_text() != TEX_SOURCE:
@@ -798,7 +796,7 @@ class TexJourneys(TexEditorFeaturesJourneys):
         result = self.palette_query(query)
         if result["palette_selected"] != action or action not in result["palette_enabled"]:
             raise AssertionError("TeX palette command is missing or disabled: " + action)
-        self.key(36, "none")
+        self.key(Key.RETURN, "none")
         self.wait("TeX palette command closes the palette", lambda d: not d["palette_visible"])
 
     def tex_parity(self, path):
@@ -815,10 +813,10 @@ class TexJourneys(TexEditorFeaturesJourneys):
         main.write_text(TEX_PARITY_SOURCE)
         bibliography.write_text(TEX_PARITY_BIBLIOGRAPHY)
         self.click("editor.source")
-        self.key(0)
+        self.key(Key.A)
         self.paste_source(TEX_PARITY_SOURCE)
-        self.key(35, "cmd+alt")
-        self.key(20)
+        self.key(Key.P, "cmd+alt")
+        self.key(Key.DIGIT_3)
         self.wait("active native TeX source owns preview before indexing", lambda d:
                   d["path"] == str(path) and d["document_kind"] == "Tex"
                   and d["preview_tab_id"] == d["active_tab_id"]
@@ -826,7 +824,7 @@ class TexJourneys(TexEditorFeaturesJourneys):
         self.wait("TeX index includes real included-file headings and cross references",
                   lambda d: tex_parity_index_ready(d, path, child), timeout=20)
         if not explorer:
-            self.key(18)
+            self.key(Key.DIGIT_1)
             self.wait("Explorer is visible for native preview selection", lambda d: d["explorer_visible"])
         before = self.snapshot()["document"]
         self.explorer_menu(main.name, "preview")
@@ -847,15 +845,15 @@ class TexJourneys(TexEditorFeaturesJourneys):
         self.tex_parity_new_tab()
         self.tex_parity_templates(path)
         self.click("editor.source")
-        self.key(0)
+        self.key(Key.A)
         self.paste_source(TEX_SOURCE)
-        self.key(35, "cmd+alt")
+        self.key(Key.P, "cmd+alt")
         self.wait("TeX parity restores source and its preview owner", lambda d:
                   d["path"] == str(path) and d["document_kind"] == "Tex"
                   and d["source_fingerprint"] == fingerprint(TEX_SOURCE)
                   and d["preview_tab_id"] == d["active_tab_id"])
         if not explorer:
-            self.key(18)
+            self.key(Key.DIGIT_1)
             self.wait("TeX parity restores Explorer visibility", lambda d: not d["explorer_visible"])
         self.key({"Code": 19, "Split": 20, "Preview": 21}[view])
         self.wait("TeX parity restores the original layout", lambda d: d["view_mode"] == view)
@@ -883,7 +881,7 @@ class TexJourneys(TexEditorFeaturesJourneys):
                   and d["source_fingerprint"] == fingerprint(TEX_PARITY_BIBLIOGRAPHY)
                   and d["source_bytes"] == len(TEX_PARITY_BIBLIOGRAPHY.encode("utf-8"))
                   and not d["dirty"] and d["active_tab_id"] != before["active_tab_id"])
-        self.key(13)
+        self.key(Key.W)
         closed = self.wait("bibliography closes without disturbing the pinned preview", lambda d:
                            d["tabs"] == before["tabs"] and d["path"] != str(bibliography)
                            and d["preview_tab_id"] == before["preview_tab_id"]
@@ -914,9 +912,9 @@ class TexJourneys(TexEditorFeaturesJourneys):
         from desktop_ui_newest_journeys import assert_table_grid_only
         for disposition in ("cancel", "apply"):
             self.click("editor.source")
-            self.key(126, "cmd")
+            self.key(Key.UP, "cmd")
             for _ in range(source.splitlines().index("% table insertion") + 1):
-                self.key(125, "none")
+                self.key(Key.DOWN, "none")
             before = self.snapshot()["document"]
             old = {name: target["frame"] for name, target in self.snapshot()["targets"].items()
                    if name.startswith("table.")}
@@ -932,7 +930,7 @@ class TexJourneys(TexEditorFeaturesJourneys):
                 raise AssertionError("New Table chose Typst syntax or a nonempty TeX grid")
             self.click("table.cell.0.0")
             self.wait_target("table.cell.0.0", focused=True)
-            self.key(0)
+            self.key(Key.A)
             self.native("text", "Native parity table")
             self.wait("native TeX cell editing changes only the table draft", lambda d:
                       d["table_draft"] is not None and d["table_draft"]["valid"]
@@ -956,9 +954,9 @@ class TexJourneys(TexEditorFeaturesJourneys):
                                     and all(d[field] == before[field] for field in
                                             ("active_tab_id", "path", "preview_tab_id", "preview_path")))["document"]
                 self.click("editor.source")
-                self.key(3)
+                self.key(Key.F)
                 self.wait_target("find.query", focused=True)
-                self.key(0)
+                self.key(Key.A)
                 self.native("text", "Native parity table")
                 self.wait("inserted TeX table contains the edited literal cell", lambda d:
                           d["find_selected"] is not None
@@ -967,13 +965,13 @@ class TexJourneys(TexEditorFeaturesJourneys):
                 self.click("find.close")
                 self.wait("Find closes before TeX table Undo", lambda d: not d["find_visible"])
                 self.click("editor.source")
-                self.key(6)
+                self.key(Key.Z)
                 self.source_is(source)
-                self.key(6, "cmd+shift")
+                self.key(Key.Z, "cmd+shift")
                 self.wait("one Redo restores the complete inserted TeX table", lambda d:
                           d["source_fingerprint"] == changed["source_fingerprint"]
                           and d["source_bytes"] == changed["source_bytes"])
-                self.key(6)
+                self.key(Key.Z)
                 self.source_is(source)
             self.record("tex.new_table", disposition=disposition, kind="tabular",
                         grid=[2, 2], exact_undo=disposition == "apply")
@@ -982,7 +980,7 @@ class TexJourneys(TexEditorFeaturesJourneys):
         from desktop_ui_journeys import fingerprint
         self.click("editor.source")
         before = self.snapshot()["document"]
-        self.key(45)  # Cmd+N inherits the active source's language.
+        self.key(Key.N)  # Cmd+N inherits the active source's language.
         self.wait("New creates a clean blank TeX tab without replacing its pinned preview", lambda d:
                   d["document_kind"] == "Tex" and d["path"] is None and not d["dirty"]
                   and d["tabs"] == before["tabs"] + 1
@@ -995,7 +993,7 @@ class TexJourneys(TexEditorFeaturesJourneys):
                     pinned_preview_preserved=True, original_source_restored=True)
 
     def tex_close_created_tab(self, before, created_id):
-        self.key(13)
+        self.key(Key.W)
         self.wait("new TeX tab closes cleanly and preserves the pinned preview", lambda d:
                   not d["modal_open"] and d["tabs"] == before["tabs"]
                   and d["active_tab_id"] != created_id
@@ -1077,7 +1075,7 @@ class TexJourneys(TexEditorFeaturesJourneys):
             source = TEX_SOURCE.replace('A sample with $\\alpha + \\alpha$.\n',
                                         '\\[\nx + y\n' + spacing + '\\]\n')
             self.click('editor.source')
-            self.key(0)
+            self.key(Key.A)
             self.paste_source(source)
             self.source_is(source)
             self.wait('Badness reports only the actual display-math paragraph issue', lambda d:
@@ -1086,7 +1084,7 @@ class TexJourneys(TexEditorFeaturesJourneys):
             if invalid and spacing == '\n' and self.capture_review:
                 self.capture_viewport('main')
         self.click('editor.source')
-        self.key(0)
+        self.key(Key.A)
         self.paste_source(TEX_SOURCE)
         self.source_is(TEX_SOURCE)
         self.wait('Paragraph regression restores clean Badness results', lambda d:
@@ -1104,9 +1102,9 @@ class TexJourneys(TexEditorFeaturesJourneys):
         self.wait("real TeX providers ready", lambda d: d["texlab_ready"] and d["badness_ready"], timeout=30)
         body = "This is is a sentnce.\n\\[ nonwordxyz + nonwordxyz \\]\n\\[ \\text{This is is readable.} \\]\n$x^{2}$\n\\ref{missing-fixture-label}\n"
         text = TEX_SOURCE.replace("A sample with $\\alpha + \\alpha$.\n", body)
-        self.key(0)
+        self.key(Key.A)
         self.paste_source(text)
-        self.key(23)
+        self.key(Key.DIGIT_5)
         self.wait("TeX Problems and Harper refresh", lambda d: d["panel"] == "Problems" and not d["writing_pending"] and d["writing_count"] >= 2, timeout=30)
         self.wait("Badness keeps a real reference problem and hides brace-style advice", quiet_badness_result, timeout=30)
         before = self.snapshot()["document"]
@@ -1117,7 +1115,7 @@ class TexJourneys(TexEditorFeaturesJourneys):
         self.wait_target("problem.0")
         self.double_click("problem.0")
         self.wait("TeX problem navigates to source", lambda d: d["editor_keyboard_focused"] and d["cursor"] is not None)
-        self.key(0)
+        self.key(Key.A)
         corrected = TEX_SOURCE
         self.paste_source(corrected)
         stale = self.snapshot()["document"]
@@ -1128,27 +1126,27 @@ class TexJourneys(TexEditorFeaturesJourneys):
         self.wait("fresh TeX prose replaces stale warnings", lambda d: not d["writing_pending"] and d["writing_count"] == 0, timeout=30)
         self.stable_state(lambda d: d["writing_count"] == 0)
         self.tex_display_paragraph_regression()
-        self.key(23)
+        self.key(Key.DIGIT_5)
         self.wait("TeX Problems closes", lambda d: d["panel"] is None)
         self.click("editor.source")
-        self.key(0)
+        self.key(Key.A)
         completion_source = "\\documentclass{article}\n\\newcommand{\\journeycommand}{Test}\n\\begin{document}\n\\jour\n\\end{document}"
         self.paste_source(completion_source)
-        self.key(126, "none")
-        self.key(124, "cmd")
+        self.key(Key.UP, "none")
+        self.key(Key.RIGHT, "cmd")
         command_end = completion_source.index("\n\\jour\n") + 6
         self.wait("TeX completion caret in document body", lambda d: d["cursor"] == [command_end, command_end])
-        self.key(49, "ctrl")
+        self.key(Key.SPACE, "ctrl")
         self.wait("TexLab command completions arrive", lambda d: d["completion_visible"] and d["completion_count"] > 0, timeout=30)
-        self.key(48, "none")
+        self.key(Key.TAB, "none")
         completed = completion_source.replace("\\jour\n", "\\journeycommand\n")
         self.source_is(completed)
         self.wait("TeX completion restores source keyboard ownership", lambda d: not d["completion_visible"] and d["editor_keyboard_focused"])
-        self.key(6)
+        self.key(Key.Z)
         self.source_is(completion_source)
-        self.key(6, "cmd+shift")
+        self.key(Key.Z, "cmd+shift")
         self.source_is(completed)
-        self.key(0)
+        self.key(Key.A)
         self.paste_source(TEX_SOURCE)
         self.tex_settings([('"english_grammar": true', '"english_grammar": false'),
                            ('"auto_save": false', '"auto_save": true'),
@@ -1216,8 +1214,8 @@ $\Gamma$.
             restore_formatter = [('"formatter": "disabled"', f'"formatter": "{formatter}"')]
 
         self.open_native_file(main, focus_source=False)
-        self.key(35, "cmd+alt")
-        self.key(20)
+        self.key(Key.P, "cmd+alt")
+        self.key(Key.DIGIT_3)
         # Prepare the unchanged-source Save while the PDF and project index build.
         if initial_number_hints != "Inline":
             choose_number_hints("Inline", disable_formatter)
@@ -1237,7 +1235,7 @@ $\Gamma$.
                   and {row["name"]: row["number"] for row in d["project_index"]["labels"]} == numbers,
                   timeout=60)["document"]
         if not fixture["explorer_visible"]:
-            self.key(18)
+            self.key(Key.DIGIT_1)
             fixture = self.wait("Explorer opens for the Labels panel", lambda d: d["explorer_visible"])["document"]
         previous = fixture["explorer_maximized"]
         if previous not in (None, "Labels"):
@@ -1276,7 +1274,7 @@ $\Gamma$.
 
         self.wait("Closing the label disclosure hides its reference", reference_collapsed)
         self.click("explorer.maximize.Labels")
-        self.key(19)
+        self.key(Key.DIGIT_2)
         self.wait("Source is visible for native pointer hovers", lambda d: d["view_mode"] == "Code")
 
         label_call = r"\label{sec:numbers}"
@@ -1322,7 +1320,7 @@ $\Gamma$.
 
         self.wait("Citations, references and resolved paths draw beside their source calls", visible_hints)
         disk_before_save = tex_editor_disk_receipt(main)
-        self.key(1)
+        self.key(Key.S)
 
         def save_keeps_hints(document):
             if not visible_hints(document):
@@ -1350,7 +1348,7 @@ $\Gamma$.
         # Use line navigation for hover placement. The layout checks above
         # already exercise the incoming wrapping preference.
         def toggle_wrapping(expected):
-            self.key(6, "cmd+alt")
+            self.key(Key.Z, "cmd+alt")
             self.wait("TeX line wrapping changed", lambda d: d["line_wrap"] is expected)
 
         if before["line_wrap"]:
@@ -1415,20 +1413,20 @@ $\Gamma$.
             if previous:
                 self.click("explorer.maximize." + previous)
         else:
-            self.key(18)
+            self.key(Key.DIGIT_1)
             self.wait("Reference hover journey restores Explorer visibility", lambda d: not d["explorer_visible"])
         self.key({"Code": 19, "Split": 20, "Preview": 21}[before["view_mode"]])
         self.wait("Reference hover journey restores the original layout", lambda d: d["view_mode"] == before["view_mode"])
 
     def save_to_fixture(self, destination):
         """Native Save panels choose their own directory; never assume the cwd."""
-        self.key(1)
+        self.key(Key.S)
         self.wait_native_button("Save", require_enabled=False)
-        self.key(5, "cmd+shift")  # Native Go to Folder.
+        self.key(Key.G, "cmd+shift")
         self.wait_native_path_entry()
-        self.key(0)
+        self.key(Key.A)
         self.native("text", str(destination.parent))
-        self.key(36, "none")
+        self.key(Key.RETURN, "none")
         self.wait_native_button("Save", require_enabled=False)
         self.native("ax-set-text", destination.name)
         self.wait_native_button("Save")
@@ -1439,7 +1437,7 @@ $\Gamma$.
         self.tex_document()
         self.tex_settings([('"auto_save": true', '"auto_save": false'),
                            ('"formatter": "badness"', '"formatter": "disabled"')])
-        self.key(45)
+        self.key(Key.N)
         self.wait("new TeX save starts with an empty untyped document", lambda d: d["path"] is None and d["source_bytes"] == 0)
         self.click("editor.source")
         self.paste_source(TEX_SOURCE)
@@ -1449,22 +1447,22 @@ $\Gamma$.
         self.source_is(TEX_SOURCE)
         if destination.read_text() != TEX_SOURCE:
             raise AssertionError("TeX Save wrote different contents")
-        self.key(125, "cmd")
+        self.key(Key.DOWN, "cmd")
         self.native("text", "% saved edit")
         edited = TEX_SOURCE + "% saved edit"
         self.source_is(edited)
-        self.key(1)
+        self.key(Key.S)
         self.wait("TeX manual Save finishes", lambda d: not d["dirty"], timeout=15)
         if destination.read_text() != edited:
             raise AssertionError("TeX manual Save lost the last edit")
-        self.key(13)
+        self.key(Key.W)
         self.wait("saved TeX tab closes without a discard prompt", lambda d: d["path"] != str(destination) and not d["modal_open"])
         self.open_native_file(destination)
         self.source_is(edited)
         # TeX uses its single engine gear for both building and saving a PDF.
         # Pin this tab so an aggregate run cannot build a previous Typst entry.
-        self.key(35, "cmd+alt")
-        self.key(20)
+        self.key(Key.P, "cmd+alt")
+        self.key(Key.DIGIT_3)
         self.wait("saved TeX owns the PDFium preview", lambda d: d["preview_path"] == str(destination) and d["preview_tab_id"] == d["active_tab_id"] and d["preview_backend"] == "PDFium" and d["preview_pdfium_ready"] and not d["compile_indicator_spinning"], timeout=60)
         pdf_path = destination.with_suffix(".pdf")
         if pdf_path.exists():
@@ -1479,10 +1477,10 @@ $\Gamma$.
         if not first_pdf.startswith(b"%PDF-"):
             raise AssertionError("TeX gear produced no public PDF")
         first_mtime = pdf_path.stat().st_mtime_ns
-        self.key(15, "cmd+shift")
+        self.key(Key.R, "cmd+shift")
         self.wait("TeX live compilation pauses", lambda d: d["compilation_paused"] and not d["compile_indicator_spinning"])
         self.click("editor.source")
-        self.key(0)
+        self.key(Key.A)
         paused_source = edited.replace("A sample with", "A fresh manually compiled sample with")
         self.paste_source(paused_source)
         self.wait("paused TeX edit marks PDF stale", lambda d: d["compilation_paused"] and d["pdf_output_state"] == "Stale" and not d["pdf_output_pending"])
@@ -1495,10 +1493,10 @@ $\Gamma$.
         if destination.read_text() != edited:
             raise AssertionError("TeX build unexpectedly saved unsaved source changes")
         self.source_is(paused_source)
-        self.key(15, "cmd+shift")
+        self.key(Key.R, "cmd+shift")
         self.wait("TeX live compilation resumes only on request", lambda d: not d["compilation_paused"])
         self.click("editor.source")
-        self.key(0)
+        self.key(Key.A)
         self.paste_source(edited)
         self.tex_settings([('"auto_save": false', '"auto_save": true'),
                            ('"formatter": "disabled"', '"formatter": "badness"')])

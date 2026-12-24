@@ -2,6 +2,7 @@
 from pathlib import Path
 import re
 import time
+from desktop_ui_keys import Key
 
 CITATION_JOURNEYS = ('citation_import',)
 CITATION_DOI = '10.5555/tiptoptyp-desktop-test'
@@ -93,7 +94,7 @@ class CitationJourneys:
         selected = palette['palette_selected']
         if selected is None or selected not in palette['palette_enabled']:
             raise AssertionError('Citation import palette command is unavailable')
-        self.key(36, 'none')
+        self.key(Key.RETURN, 'none')
         self.wait('Citation import opens from the real palette', lambda d:
                   not d['palette_visible'] and citation_state(d)['visible'])
         self.wait_target('citation.query', focused=True)
@@ -141,7 +142,7 @@ class CitationJourneys:
         if not focused:
             self.click(target)
             self.wait_target(target, focused=True)
-        self.key(0)
+        self.key(Key.A)
         def received():
             self.wait('Citation field receives the exact native input', lambda d:
                       citation_state(d)[field] == fingerprint(value))
@@ -154,11 +155,11 @@ class CitationJourneys:
     def open_citation_file(self, path):
         self.click('citation.open_file')
         self.wait_native_button('Open', require_enabled=False)
-        self.key(5, 'cmd+shift')
+        self.key(Key.G, 'cmd+shift')
         self.wait_native_path_entry()
-        self.key(0)
+        self.key(Key.A)
         self.native('text', str(path))
-        self.key(36, 'none')
+        self.key(Key.RETURN, 'none')
         self.wait_native_button('Open')
         self.native('ax-press-title', 'Open')
 
@@ -179,12 +180,12 @@ class CitationJourneys:
         self.open_citation_import()
         self.citation_type('citation.query', CITATION_DOI, 'query_fingerprint', focused=True)
         self.citation_app_switch(before, previous_windows)
-        self.key(36, 'none')
+        self.key(Key.RETURN, 'none')
         self.wait('A DOI goes directly to reviewed metadata', lambda d:
                   citation_review(d) and citation_state(d)['provider'] == 'Crossref BibTeX'
                   and citation_state(d)['bibtex_fingerprint'] == fingerprint(CITATION_METADATA.strip())
                   and unchanged(d))
-        self.key(51, 'none')
+        self.key(Key.DELETE, 'none')
         self.wait('Backspace returns to the original DOI query', lambda d:
                   citation_state(d)['visible'] and citation_state(d)['phase'] == 'query'
                   and citation_state(d)['query_fingerprint'] == fingerprint(CITATION_DOI))
@@ -193,7 +194,7 @@ class CitationJourneys:
                   citation_review(d) and citation_state(d)['provider'] == 'BibTeX file'
                   and citation_state(d)['bibtex_fingerprint'] == fingerprint(CITATION_METADATA.strip())
                   and unchanged(d))
-        self.key(13)
+        self.key(Key.W)
         self.wait('Cmd+W closes only citation import without editing source', lambda d:
                   not citation_state(d)['visible'] and unchanged(d))
         if path.read_text(encoding='utf-8') != CITATION_EXISTING:
@@ -201,9 +202,9 @@ class CitationJourneys:
         self.record('citation.close_preserves_owner', source_fingerprint=before['source_fingerprint'])
 
         self.click('editor.source')
-        self.key(126)  # Cmd+Up, then select only the placeholder in the first line.
-        self.repeat_key(124, 4)
-        self.repeat_key(124, 8, 'shift')
+        self.key(Key.UP)
+        self.repeat_key(Key.RIGHT, 4)
+        self.repeat_key(Key.RIGHT, 8, 'shift')
         self.wait('The original citation placeholder is selected', lambda d:
                   sorted(d['cursor']) == [4, 12] and unchanged(d))
         self.open_citation_import()
@@ -255,13 +256,13 @@ class CitationJourneys:
                   citation_state(d)['key_fingerprint'] == fingerprint(CITATION_CANONICAL_KEY))
         self.record('citation.file_import_review', formats=['BibTeX', 'RIS'])
         self.citation_type('citation.key', CITATION_KEY + 'x', 'key_fingerprint')
-        self.key(51, 'none')
+        self.key(Key.DELETE, 'none')
         self.wait('Backspace edits the focused citation key without navigating back', lambda d:
                   citation_review(d)
                   and citation_state(d)['key_fingerprint'] == fingerprint(CITATION_KEY)
                   and unchanged(d))
         self.citation_type('citation.bibtex', CITATION_EDITED, 'bibtex_fingerprint')
-        self.key(36, 'shift')
+        self.key(Key.RETURN, 'shift')
         self.wait('Shift+Enter inserts a BibTeX newline without importing', lambda d:
                   citation_review(d)
                   and citation_state(d)['bibtex_fingerprint'] == fingerprint(CITATION_EDITED + '\n')
@@ -271,7 +272,7 @@ class CitationJourneys:
             raise AssertionError('Copy BibTeX modified the bibliography')
         self.click('citation.bibtex')
         self.wait_target('citation.bibtex', focused=True)
-        self.key(36, 'none')
+        self.key(Key.RETURN, 'none')
         self.wait('Enter imports the edited BibTeX and replaces only selected text', lambda d:
                   citation_state(d)['completed'] and citation_state(d)['added'] is True
                   and citation_state(d)['error'] is None
@@ -280,10 +281,10 @@ class CitationJourneys:
                   and d['preview_tab_id'] == before['preview_tab_id'], timeout=15)
         citation_artifact(path, CITATION_EXISTING)
         self.record('citation.imported_reviewed_entry', source_fingerprint=fingerprint(CITATION_APPLIED))
-        self.key(53, 'none')
+        self.key(Key.ESCAPE, 'none')
         self.wait('Escape closes completed citation review', lambda d: not citation_state(d)['visible'])
         self.click('editor.source')
-        self.key(6)
+        self.key(Key.Z)
         self.wait('One native Undo restores the complete original selection and source', lambda d:
                   unchanged(d) and not citation_state(d)['visible'])
         citation_artifact(path, CITATION_EXISTING)

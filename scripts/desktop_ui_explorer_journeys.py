@@ -139,7 +139,6 @@ class ExplorerJourneys:
             self.explorer_wait_visibility(child, True, owner)
         self.record('explorer.selected_folder_disclosure', owner=before['active_tab_id'])
 
-        # Cancel a typed filename before creating anything.
         self.explorer_menu(EXPLORER_FOLDER, 'new_file', folder=True)
         self.explorer_file_dialog(create=True, path=folder, before=before)
         self.explorer_type_name('cancelled.typ', before)
@@ -166,7 +165,6 @@ class ExplorerJourneys:
         self.wait('Collision prompt closes', lambda d: file_dialog(d) is None and owner(d))
         self.record('explorer.new_file_cancel_and_collision')
 
-        # Both folder-relative and file-relative creation use the native prompt.
         for relative, is_folder, name in ((EXPLORER_FOLDER, True, 'created.typ'),
                                           (EXPLORER_FOLDER + '/seed.txt', False, 'beside.txt')):
             self.explorer_menu(relative, 'new_file', folder=is_folder)
@@ -193,7 +191,6 @@ class ExplorerJourneys:
             self.explorer_wait_row(EXPLORER_FOLDER + '/' + name)
             self.record('explorer.new_file', relative=name)
 
-        # Duplicate copies first, then the native Rename prompt chooses its name.
         for relative, is_folder, default, renamed in (
                 (EXPLORER_FOLDER + '/seed.txt', False, folder / 'seed copy.txt', folder / 'renamed-seed.txt'),
                 (EXPLORER_FOLDER, True, self.directory / (EXPLORER_FOLDER + ' copy'), self.directory / 'explorer-duplicated')):

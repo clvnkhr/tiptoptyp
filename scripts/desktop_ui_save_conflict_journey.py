@@ -1,6 +1,7 @@
 """Review a dirty local save against a real external file change."""
 
 from desktop_ui_journeys import fingerprint
+from desktop_ui_keys import Key
 
 SOURCE = "Opening line.\nEditor paragraph.\nBetween changes.\nDisk paragraph.\nClosing line.\n"
 FILENAME = "save-conflict.txt"
@@ -18,16 +19,16 @@ class SaveConflictJourney:
         before = self.source_is(SOURCE)["document"]
 
         self.settings()
-        self.key(3)  # Cmd+F in Settings.
+        self.key(Key.F)
         self.wait_target("settings.search", focused=True)
         self.native("text", "Auto-save")
         self.wait_target("settings.result.Auto-save")
-        self.key(36, "none")
+        self.key(Key.RETURN, "none")
         settings = self.wait(
             "Auto-save control is focused", lambda d: d["settings_highlight"] == "Auto-save"
         )["document"]
         if settings["auto_save"]:
-            self.key(49, "none")
+            self.key(Key.SPACE, "none")
         self.wait("Auto-save is off for guarded writes", lambda d: not d["auto_save"])
         self.close_settings()
 
@@ -46,11 +47,11 @@ class SaveConflictJourney:
             self.focus_document_window()
             self.click("editor.source")
             self.wait_target("editor.source", focused=True)
-            self.key(0)
+            self.key(Key.A)
             self.paste_source(source)
 
         def review(editor, disk):
-            self.key(1)  # Cmd+S.
+            self.key(Key.S)
             self.wait(
                 "Save opens the disk comparison and leaves both versions intact",
                 lambda d: matches(d, editor, disk, dirty=True, modal=True),
@@ -67,7 +68,7 @@ class SaveConflictJourney:
         )
         path.write_text(disk, encoding="utf-8")
         review(editor, disk)
-        self.key(53, "none")  # Escape cancels without saving either side.
+        self.key(Key.ESCAPE, "none")
         self.wait(
             "Escape retains the draft and the external file",
             lambda d: matches(d, editor, disk, dirty=True, modal=False),
@@ -100,7 +101,7 @@ class SaveConflictJourney:
         review(editor, newer_disk)
         self.click("save_conflict.edit")
         self.wait_target("save_conflict.editor", focused=True)
-        self.key(126)  # Cmd+Up moves to the beginning of the merge draft.
+        self.key(Key.UP)
         self.native("text", "Reviewed: ")
         self.wait_target("save_conflict.save_merge")
         self.click("save_conflict.save_merge")

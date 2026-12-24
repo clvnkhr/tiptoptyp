@@ -3,6 +3,7 @@
 from base64 import b64decode
 import shutil
 import subprocess
+from desktop_ui_keys import Key
 
 
 MARKDOWN_JOURNEYS = ("markdown_preview",)
@@ -47,7 +48,7 @@ class MarkdownJourneys:
         destination = path.with_suffix(".pdf")
         tab = start["active_tab_id"]
         if start["view_mode"] != "Split":
-            self.key(20)  # Cmd+3
+            self.key(Key.DIGIT_3)
 
         def owns_source(document, source):
             return (tab is not None and document["tabs"] == start["tabs"]
@@ -101,7 +102,7 @@ class MarkdownJourneys:
 
         edited = SOURCE.replace("A distinctive default phrase", "An unsaved Markdown change")
         self.click("editor.source")
-        self.key(0)
+        self.key(Key.A)
         self.paste_source(edited)
         live_preview(edited, initial_revision)
         if destination.exists() or path.read_bytes() != SOURCE.encode():
@@ -114,7 +115,7 @@ class MarkdownJourneys:
         self.wait_target("settings.markdown.preamble")
         self.click("settings.markdown.preamble")
         self.wait_target("settings.markdown.preamble", focused=True)
-        self.key(0)
+        self.key(Key.A)
         self.paste_source(CUSTOM_PREAMBLE, lambda: self.wait("custom Markdown preamble applies",
                           lambda d: d["markdown_preamble_fingerprint"] == fingerprint(CUSTOM_PREAMBLE)))
         self.close_settings()

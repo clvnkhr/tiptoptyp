@@ -601,7 +601,6 @@ class TexEditorFeaturesJourneys:
         self.source_is(TEX_EDITOR_SOURCE + '$$$$')
         self.wait('The second dollar creates an empty TeX display pair', lambda d:
                   d['cursor'] == [end + 2] * 2)
-        # Both adjacent keystrokes belong to one typing run.
         self.key(6)
         self.source_is(TEX_EDITOR_SOURCE)
         self.key(6, 'cmd+shift')

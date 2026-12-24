@@ -2,6 +2,7 @@
 from pathlib import Path
 import math
 import time
+from desktop_ui_keys import Key
 
 
 def assert_partial_coverage(renderer, pages=48):
@@ -206,12 +207,12 @@ class PartialPreviewJourneys:
                     total_ms=(time.monotonic()-started)*1000,
                     vector_requests=vector_requests,
                     native_before=native_before, native_after=native)
-        self.key(29, "cmd")
+        self.key(Key.DIGIT_0, "cmd")
         self.wait("burst fit restores scale", lambda d: abs(d["preview_zoom"]-1) < .001)
 
     def cached_edge_wheel(self, mode):
         self.click("preview.page")
-        self.key(115)  # Home: the first document edge.
+        self.key(Key.HOME)
         self.wait("preview reaches top edge", lambda d: d["preview_page"] == 0)
         deadline = time.monotonic() + 15
         stable = None
@@ -287,7 +288,7 @@ class PartialPreviewJourneys:
             self.record("partial.cursor-wheel.unavailable", mode=mode, reason=reason)
             raise RuntimeError("Native cursor-wheel check unavailable: " + reason + ". No zoom input was posted.")
         self.click("preview.page")
-        self.key(115)
+        self.key(Key.HOME)
         self.wait("cursor zoom starts on page one",lambda d:d["preview_page"]==0)
         deadline=time.monotonic()+15
         while True:
@@ -318,7 +319,7 @@ class PartialPreviewJourneys:
         if not anchor or abs(anchor["clientX"]-client[0])>1 or abs(anchor["clientY"]-client[1])>1:raise AssertionError("native wheel anchor used the center instead of the cursor")
         if overlay["hits"]<=native["hits"]:raise AssertionError("positioned wheel did not use cached pixels")
         self.record("partial.cursor-wheel",mode=mode,client=client,source_point=point,anchor_error_css_pixels=error,native_before=native,native_after=overlay)
-        self.key(29,"cmd")
+        self.key(Key.DIGIT_0,"cmd")
         self.wait("cursor zoom restores fit",lambda d:abs(d["preview_zoom"]-1)<.001)
 
     def cached_divider_resize(self, mode):
@@ -428,8 +429,8 @@ class PartialPreviewJourneys:
         self.wait("editor owns keyboard before native Open", lambda d: d["editor_keyboard_focused"])
         self.open_native_file(fixture)
         created_tabs = [self.snapshot()["document"]["active_tab_id"]]
-        self.key(35, "cmd+alt")  # Designate this tab as the preview entry.
-        self.key(20)  # Split view.
+        self.key(Key.P, "cmd+alt")  # Designate this tab as the preview entry.
+        self.key(Key.DIGIT_3)
         self.choose_backend("InteractivePartial", save_pdf=False)
         self.wait("large partial preview has all page skeletons", lambda d:
                   d["preview_path"] == str(fixture) and d["preview_pages"] == 48, timeout=60)
@@ -478,7 +479,7 @@ class PartialPreviewJourneys:
         cached_state("reenabled-captures", lambda cache: cache.get("enabled") and cache.get("cached"))
         self.click("preview.page")
         self.wait("native partial preview owns keyboard", lambda d: d["preview_keyboard_focused"])
-        self.key(119, "none")  # End: far outside the original buffer.
+        self.key(Key.END, "none")
         self.wait("End reaches last page", lambda d: d["preview_page"] == 47, timeout=15)
         covered("end")
         self.click("preview.open")
@@ -513,7 +514,7 @@ class PartialPreviewJourneys:
         native_before = self.snapshot()["document"]["preview_zoom_overlay"]
         # Native keyboard events exercise the native owner rather than JS calls.
         for step in range(4):
-            self.key(24, "cmd")
+            self.key(Key.EQUAL, "cmd")
             expected = 1.1 ** (step + 1)
             self.wait("native partial keyboard zoom accumulates", lambda d: abs(d["preview_zoom"] - expected) < 0.001)
             covered("keyboard-zoom-" + str(step), expected)
@@ -522,7 +523,7 @@ class PartialPreviewJourneys:
         if native_after["inputs"] < native_before["inputs"] + 4 or native_after["hits"] <= native_before["hits"]:
             raise AssertionError("keyboard zoom did not pass through the native cached-image compositor")
         self.record("partial.native-zoom", before=native_before, after=native_after)
-        self.key(29, "cmd")
+        self.key(Key.DIGIT_0, "cmd")
         self.wait("native partial fit restores scale", lambda d: abs(d["preview_zoom"] - 1) < 0.001)
         covered("keyboard-fit", 1)
         if stress:
@@ -546,8 +547,7 @@ class PartialPreviewJourneys:
             self.wait("editor owns keyboard before full fixture Open", lambda d: d["editor_keyboard_focused"])
             self.open_native_file(full_fixture)
             created_tabs.append(self.snapshot()["document"]["active_tab_id"])
-            self.key(35, "cmd+alt")
-        # Both Tinymist modes remain independently selectable and effective.
+            self.key(Key.P, "cmd+alt")
         self.choose_backend("Interactive", save_pdf=False)
         self.wait("complete renderer remains available", lambda d:
                   d["preview_backend"] == "Tinymist" and d["preview_pages"] == 48, timeout=60)
@@ -570,7 +570,7 @@ class PartialPreviewJourneys:
         self.wait("full preview owns keyboard", lambda d: d["preview_keyboard_focused"])
         full_native_before = self.snapshot()["document"]["preview_zoom_overlay"]
         for step in range(3):
-            self.key(24, "cmd")
+            self.key(Key.EQUAL, "cmd")
             expected = 1.1 ** (step + 1)
             self.wait("full keyboard zoom accumulates", lambda d: abs(d["preview_zoom"] - expected) < 0.001)
             deadline = time.monotonic() + 15
@@ -591,7 +591,7 @@ class PartialPreviewJourneys:
         if full_native_after["inputs"] < full_native_before["inputs"] + 3 or full_native_after["hits"] <= full_native_before["hits"]:
             raise AssertionError("full keyboard zoom did not pass through the native cached-image compositor")
         self.record("partial.full-native-zoom", before=full_native_before, after=full_native_after)
-        self.key(29, "cmd")
+        self.key(Key.DIGIT_0, "cmd")
         self.wait("full fit restores scale", lambda d: abs(d["preview_zoom"] - 1) < 0.001)
         if stress:
             self.zoom_burst(full_baseline, "full")
@@ -601,13 +601,13 @@ class PartialPreviewJourneys:
         # the preview before sending a viewer-only navigation shortcut.
         self.click("preview.page")
         self.wait("full preview owns keyboard after divider drag", lambda d: d["preview_keyboard_focused"])
-        self.key(119, "none")
+        self.key(Key.END, "none")
         self.wait("full page tracker reaches last paper", lambda d: d["preview_page"] == 47, timeout=15)
         self.record("partial.full-page-tracker", page=47)
         self.choose_backend("InteractivePartial", save_pdf=False)
         if stress_tab is not None:
             self.click("tab." + str(stress_tab))
-            self.key(35, "cmd+alt")
+            self.key(Key.P, "cmd+alt")
             self.wait("dense entry returns after full mode", lambda d:
                       d["preview_path"] == str(fixture) and d["preview_pages"] == 48, timeout=60)
         covered("reopened-partial")
@@ -624,7 +624,7 @@ class PartialPreviewJourneys:
             self.close_scratch(self.snapshot()["document"]["tabs"] - 1)
         if before["preview_tab_id"] is not None:
             self.click("tab." + str(before["preview_tab_id"]))
-            self.key(35, "cmd+alt")
+            self.key(Key.P, "cmd+alt")
         if before["active_tab_id"] is not None:
             self.click("tab." + str(before["active_tab_id"]))
         # Restore the backend only after the original entry is selected. Do not

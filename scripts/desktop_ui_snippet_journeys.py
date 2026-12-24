@@ -296,8 +296,6 @@ class SnippetJourneys:
         self.source_is(original[:-5] + "\\frac{alpha}{beta}")
         self.close_scratch(count)
 
-        # Every bundled entry is editable, temporarily disableable and removable.
-        # Filtering exposes the exact language/provider rather than a combo box.
         self.open_snippet_manager()
         self.select_snippet("preset", "typst", "frac")
         frac = saved_snippet(self.snapshot()["document"], "preset", "typst", "frac")["body"]

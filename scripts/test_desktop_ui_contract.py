@@ -315,8 +315,6 @@ class TypingParticleContract(unittest.TestCase):
         case = self
 
         class FakeJourney(EditorJourneys):
-            # Exercise the runner's real event writer/signature, rather than a
-            # permissive **kwargs stub that can hide argument-name collisions.
             record = runner.Journey.record
 
             def __init__(self, mutate=None):

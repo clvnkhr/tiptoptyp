@@ -5,6 +5,7 @@ import select
 import subprocess
 import time
 from contextlib import contextmanager
+from desktop_ui_keys import Key
 
 PINYIN = "com.apple.inputmethod.SCIM.ITABC"
 
@@ -144,7 +145,7 @@ class ImeJourneys:
         lines = [f"L{index:03}.\n" for index in range(200)]
         source = "".join(lines)
         count = self.scratch(source)
-        self.key(126, "cmd")
+        self.key(Key.UP, "cmd")
         self.wait("IME fixture caret starts at document top", lambda d: d["cursor"] == [0, 0])
         # Scroll explicitly after the large paste; source/caret agreement alone
         # is insufficient if both describe a position outside the viewport.
@@ -170,7 +171,7 @@ class ImeJourneys:
             self.wait_native_ime("pinyin-composing", composing=True)
             if self.review_preview:
                 self.review_native_preview("cjk-ime-candidates")
-            self.key(49, "none")  # Space chooses the first Pinyin candidate.
+            self.key(Key.SPACE, "none")
             self.wait("Space converts Pinyin into the exact Chinese candidate", lambda d:
                       pinyin_source_matches(d, source[:offset], source[offset:], committed=True))
             self.wait_native_ime("pinyin-committed")

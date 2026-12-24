@@ -163,8 +163,6 @@ def terminal_theme(self):
         raise AssertionError("dark transition reported inconsistent palette and scheme")
     self.record("terminal.theme.dark", receipt=dark)
 
-    # Use the Settings JSON editor, including validation/save, to change the
-    # host palette while retaining dark mode. Theme drafts are not test hooks.
     before = '"value": "tiptop-dark"'
     after = '"value": "gruvbox-dark"'
     self.tex_settings([(before, after)])

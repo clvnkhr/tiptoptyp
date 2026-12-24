@@ -71,7 +71,6 @@ class ImageJourneys:
         self.ensure_typesetting_tab()
         original_document = self.snapshot()["document"]
         self.image_page_choice("Dark")
-        # Exercise original colors explicitly, independent of the factory default.
         if self.snapshot()["document"]["dark_images"]:
             self.settings()
             self.setting_section("dark images", "Apply dark page appearance to images")

@@ -4,6 +4,7 @@ import time
 
 from desktop_ui_journeys import fingerprint
 from desktop_ui_tex_journeys import harper_fresh
+from desktop_ui_keys import Key
 
 
 PRIMARY_SOURCE = "We inspect qzorthal today.\n"
@@ -45,13 +46,13 @@ class DictionaryBatchJourney:
                   harper_fresh(d, PRIMARY_SOURCE, first, [[1, 12]]), timeout=20)
 
         self.multiple_windows = True
-        self.key(31, "cmd+alt")
+        self.key(Key.O, "cmd+alt")
         self.wait_native_button("Open", require_enabled=False)
-        self.key(5, "cmd+shift")
+        self.key(Key.G, "cmd+shift")
         self.wait_native_path_entry()
-        self.key(0)
+        self.key(Key.A)
         self.native("text", str(second))
-        self.key(36, "none")
+        self.key(Key.RETURN, "none")
         self.wait_native_button("Open")
         self.native("ax-press-title", "Open")
         opened = self.wait("the second window reports both spelling and grammar", lambda d:
@@ -66,12 +67,12 @@ class DictionaryBatchJourney:
         settings_windows = self.settings()
         settings_title = next(window["AXTitle"] for window in settings_windows
                               if "Settings" in window["AXTitle"] and window.get("AXFocused"))
-        self.key(3)  # Cmd+F focuses the Settings search.
+        self.key(Key.F)
         self.wait_target("settings.search", focused=True)
-        self.key(0)
+        self.key(Key.A)
         self.native("text", "Personal dictionary")
         self.wait_target("settings.result.Personal dictionary")
-        self.key(36, "none")  # Reveal the result and focus its editor.
+        self.key(Key.RETURN, "none")
         editor = "settings.harper.dictionary"
         rows = ("settings.dictionary.word.0", "settings.dictionary.word.1")
         self.wait_target(editor, focused=True)
@@ -92,21 +93,21 @@ class DictionaryBatchJourney:
 
         self.wait_target(editor, focused=True)
         for _ in range(4):
-            self.key(48, "none")
+            self.key(Key.TAB, "none")
             if self.snapshot()["targets"][rows[0]]["focused"]:
                 break
         else:
             raise AssertionError("The first spelling word could not be reached with Tab")
-        self.key(49, "none")
-        self.key(125, "none")
+        self.key(Key.SPACE, "none")
+        self.key(Key.DOWN, "none")
         self.wait_target(rows[1], focused=True)
-        self.key(49, "none")
+        self.key(Key.SPACE, "none")
         unchanged = self.snapshot(first_viewport)["document"]
         if unchanged["harper_dictionary_fingerprint"] != fingerprint(""):
             raise AssertionError("Checking words changed the live dictionary before submitting")
 
         self.wait_target("settings.dictionary.add")
-        self.key(36, "none")
+        self.key(Key.RETURN, "none")
         self.wait_dictionary_owner(first_viewport, "first window accepted the complete batch", lambda d:
                                    d["harper_dictionary_fingerprint"] == fingerprint(DICTIONARY)
                                    and harper_fresh(d, PRIMARY_SOURCE, first, []))

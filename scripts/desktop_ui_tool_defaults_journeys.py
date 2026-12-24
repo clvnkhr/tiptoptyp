@@ -5,6 +5,7 @@ from pathlib import Path
 from desktop_ui_settings_links_journeys import (
     assert_document_preserved, assert_preferences_preserved,
 )
+from desktop_ui_keys import Key
 
 TOOL_DEFAULTS_JOURNEYS = ('tool_defaults',)
 TOOL_IDS = frozenset(('typst', 'tinymist', 'tectonic', 'texlab', 'badness', 'tex-fmt',
@@ -67,11 +68,11 @@ class ToolDefaultsJourneys:
         query, find_visible = document['settings_query_fingerprint'], document['find_visible']
         if self.capture_review:
             self.capture_viewport('settings')
-        self.key(3)  # Cmd+F cannot search the form or document behind the modal.
+        self.key(Key.F)
         self.stable_state(lambda d: d['tool_reference'] == 'ltex' and d['settings_visible']
                           and d['settings_query_fingerprint'] == query
                           and d['find_visible'] == find_visible, frames=5)
-        self.key(13)  # Cmd+W closes only the reference, retaining Settings.
+        self.key(Key.W)
         document = self.wait('Cmd+W closes only the local reference', lambda d:
                              d['tool_reference'] is None and d['settings_visible'])['document']
         assert_local_reference(document, before, self.native('foreground'), self.process.pid, None)
@@ -104,9 +105,9 @@ class ToolDefaultsJourneys:
         self.close_settings()
         initial_panel = self.snapshot()['document']['panel']
         if initial_panel is None:
-            self.key(23)
+            self.key(Key.DIGIT_5)
         self.click('panel.problems')
-        self.key(3)
+        self.key(Key.F)
         self.wait_target('problems.search', focused=True)
         baseline_filters = deepcopy(self.snapshot()['document']['problems'])
         verbose_tools = ('tinymist', 'tectonic', 'tex-engine', 'texlab', 'badness', 'ltex', 'harper')
@@ -134,7 +135,7 @@ class ToolDefaultsJourneys:
         assert_preferences_preserved(preferences, self.documentation_settings_fingerprint())
         self.close_settings()
         if initial_panel is None:
-            self.key(23)
+            self.key(Key.DIGIT_5)
             self.wait('Originally hidden bottom panel returns', lambda d: d['panel'] is None)
         self.record('problems.diagnostic_detail.round_trip', complete_preferences_restored=True,
                     source_unchanged=True, filters_unchanged=True)

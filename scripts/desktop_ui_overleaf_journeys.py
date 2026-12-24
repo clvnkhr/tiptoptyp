@@ -1061,7 +1061,6 @@ class OverleafJourneys:
             self.record('overleaf.temporary_hydration_and_cleanup', remote_account=False,
                         asset_bytes=len(ASSET_BYTES), blocked_edit=True, native_edit=True)
 
-            # The same official bridge path now exercises retained custom storage.
             self.open_overleaf_connection()
             type_field('overleaf.url', fixture.url, 'query_fingerprint')
             self.wait_target('overleaf.keep_local_copy')
