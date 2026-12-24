@@ -1,14 +1,9 @@
 [advisories]
 version = 2
-# These are transitive advisories in the current GUI/toolchain dependency graph.
-# Keep the IDs explicit so a newly introduced advisory still fails this check;
-# remove each exception when its upstream dependency can be upgraded without
-# breaking the pinned platform stack.
 ignore = [
-    "RUSTSEC-2025-0141", # bincode is pulled by the native GUI stack
-    "RUSTSEC-2024-0370", # proc-macro-error is pulled by a transitive macro
-    # Remove when the pinned wrapper can omit its dates dependency and chrono leaves Cargo.lock.
-    { id = "RUSTSEC-2026-0543", reason = "pdfium-render 0.9.6 still requires chrono for PDF annotation timestamps. This informational advisory reports the crate is unmaintained." },
+    { id = "RUSTSEC-2025-0141", reason = "syntect uses bincode 1 and burn-core uses bincode 2." },
+    { id = "RUSTSEC-2024-0370", reason = "GTK 3 and GLib macros still require proc-macro-error on Linux." },
+    { id = "RUSTSEC-2026-0543", reason = "pdfium-render 0.9.6 still requires chrono for PDF annotation timestamps." },
 ]
 
 [licenses]
