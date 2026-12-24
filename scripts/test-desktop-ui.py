@@ -250,7 +250,9 @@ class Journey(EditorJourneys, OverleafFileJourneys, OverleafSessionJourneys, Git
         self.log = (evidence / "events.jsonl").open("w")
         self.record_lock = threading.Lock()
 
-    def record(self, action, **detail):
+    def record(self, action, /, **detail):
+        if detail.keys() & {"time", "action"}:
+            raise ValueError("Event details cannot replace the timestamp or action")
         # Native input and frame observation can run concurrently. Keep each
         # complete evidence line and its flush together in the shared stream.
         with self.record_lock:

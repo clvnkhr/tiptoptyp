@@ -234,7 +234,7 @@ class UiWorkflowContract(unittest.TestCase):
     def test_independent_fast_lane_and_native_builds_share_the_local_runner(self):
         jobs = workflow()["jobs"]
         self.assertNotIn("needs", jobs["fast"])
-        for job, modes in [("fast", ["fast"]), ("rust", ["rust", "features"])]:
+        for job, modes in [("fast", ["audit", "fast"]), ("rust", ["rust", "features"])]:
             commands = [shlex.split(step["run"]) for step in jobs[job]["steps"]
                         if "run" in step and "check-local.sh" in step["run"]]
             self.assertEqual(commands, [["sh", "scripts/check-local.sh", mode] for mode in modes])

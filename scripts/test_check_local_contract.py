@@ -107,14 +107,16 @@ else:
     def test_all_runs_each_local_lane_once(self):
         result, commands = self.run_checks('all')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(commands), 11)
-        self.assertEqual([command['args'][0] for command in commands[4:]],
+        self.assertEqual(len(commands), 13)
+        self.assertEqual([command['args'] for command in commands[:2]],
+                         [['scripts/lint_contracts.py'], ['scripts/repository_lint.py']])
+        self.assertEqual([command['args'][0] for command in commands[6:]],
                          ['fmt', 'clippy', 'test', 'test', 'fmt', 'clippy', 'test'])
 
     def test_failures_stop_later_lanes_and_preserve_the_error(self):
         result, commands = self.run_checks('all', CHECK_TEST_FAIL='cargo:clippy')
         self.assertEqual(result.returncode, 23, result.stderr)
-        self.assertEqual(len(commands), 6)
+        self.assertEqual(len(commands), 8)
         self.assertFalse(any(command['args'][0] == 'test' for command in commands))
 
     def test_help_and_invalid_modes_never_run_tools(self):

@@ -2684,17 +2684,19 @@ class MathGridJourneyContract(unittest.TestCase):
                 assert_math_grid(state, case)
 
 
-class TableJourneyRecordingContract(unittest.TestCase):
-    def test_record_details_cannot_collide_with_the_event_action_argument(self):
-        import ast
-        source = Path(__file__).with_name("desktop_ui_newest_journeys.py")
-        tree = ast.parse(source.read_text(), filename=str(source))
-        collisions = [call.lineno for call in ast.walk(tree)
-                      if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
-                      and isinstance(call.func.value, ast.Name) and call.func.value.id == "self"
-                      and call.func.attr == "record"
-                      and any(keyword.arg == "action" for keyword in call.keywords)]
-        self.assertEqual(collisions, [], "record(action, ...) already owns the action parameter")
+class JourneyRecordingContract(unittest.TestCase):
+    def test_record_rejects_dynamic_details_that_replace_the_envelope(self):
+        from io import StringIO
+        journey = object.__new__(runner.Journey)
+        journey.log, journey.record_lock = StringIO(), threading.Lock()
+        for key in ("time", "action"):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                journey.record("resize", **{key: "override"})
+        self.assertEqual(journey.log.getvalue(), "")
+        journey.record("resize", width=9)
+        event = runner.json.loads(journey.log.getvalue())
+        self.assertGreater(event.pop("time"), 0)
+        self.assertEqual(event, {"action": "resize", "width": 9})
 
 
 class TableTypingBudgetContract(unittest.TestCase):
