@@ -21,10 +21,12 @@ if sys.platform != 'darwin':
     parser.error('This native regression requires macOS, Swift and WindowServer')
 
 ROOT = Path(__file__).resolve().parent.parent
+PALETTE = ROOT / 'scripts/probes/native-palette.js'
 OUTPUT = ROOT / '.tiptoptyp/screenshots/agent-review/native-preview-palette'
 OUTPUT.mkdir(parents=True, exist_ok=True)
 (OUTPUT / 'metadata.json').write_text(json.dumps({
     'platform': platform.platform(), 'viewport': [800, 600], 'pages': 32,
+    'palette_sha256': hashlib.sha256(PALETTE.read_bytes()).hexdigest(),
     'adapter_sha256': hashlib.sha256((ROOT / 'src/preview_navigation.js').read_bytes()).hexdigest(),
     'replay_after_load': not args.without_load_replay,
     'evidence': 'WKWebView snapshots; on-screen composition requires separate app observation'
@@ -58,7 +60,7 @@ with tempfile.TemporaryDirectory(prefix='ttt-native-palette-') as directory:
             else:
                 raise TimeoutError('Tinymist preview did not start')
             subprocess.run([str(executable),
-                            'http://' + match[1], str(ROOT / 'src/preview_navigation.js'), str(OUTPUT),
+                            'http://' + match[1], str(ROOT / 'src/preview_navigation.js'), str(OUTPUT), str(PALETTE),
                             *sys.argv[1:]], check=True, timeout=100 if "--hold" in sys.argv else 45)
         finally:
             server.terminate()

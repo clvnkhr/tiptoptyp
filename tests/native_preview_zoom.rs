@@ -105,6 +105,7 @@ fn run() {
     );
     let mut builder = wry::WebViewBuilder::new();
     if let Some(url) = &live_url {
+        let palette = include_str!("../scripts/probes/native-palette.js");
         let adapter = include_str!("../src/preview_navigation.js");
         let dark = std::env::args().any(|arg| arg == "--dark");
         let setup = format!(
@@ -167,6 +168,7 @@ fn run() {
                     cache,request:window.tiptoptypLastNativeZoom}});
             }};
             {adapter}
+            {palette}
             const zoom=window.tiptoptypNativeZoom;
             window.tiptoptypNativeZoom=req=>{{requests++;window.tiptoptypLastNativeZoom=req;return zoom(req);}};
             window.tiptoptypZoomSnapshot.configure(true);
@@ -184,7 +186,7 @@ fn run() {
             }};
             const ready=()=>{{const doc=document.getElementById('typst-container')?.documents?.[0]?.impl;
                 if(doc?.moduleInitialized){{
-                    if({dark})window.tiptoptypSetPalette([40,40,40],[235,219,178],'1px solid transparent','1px solid transparent',[250,189,47]);
+                    if({dark})window.tttProbeDarkZoom();
                     send({{type:'loaded',partial:doc.partialRendering}});
                 }}
                 else{{if(performance.now()-lastDiagnostic>500){{lastDiagnostic=performance.now();diagnostic('waiting');}}setTimeout(ready,25);}}

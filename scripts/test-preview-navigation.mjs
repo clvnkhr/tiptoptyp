@@ -76,18 +76,13 @@ function fixture() {
   };
 }
 
-// Execute the JS embedded by native harnesses against the current adapter,
-// rather than mirroring its parameter list in a separate test implementation.
-function nativePaletteScripts(path) {
-  return [...readFileSync(new URL(path, import.meta.url), 'utf8')
-    .matchAll(/window\.tiptoptypSetPalette(?:\?\.)?\([^;\n]*?\);/g)]
-    .map(match => match[0]);
-}
+const probePalette = readFileSync(new URL('./probes/native-palette.js', import.meta.url), 'utf8');
 
 function assertHarnessPalette(script, paper, ink) {
   const f = fixture();
   f.event('DOMContentLoaded');
-  assert.doesNotThrow(() => f.paletteScript(script), script);
+  f.paletteScript(probePalette);
+  f.paletteScript(script);
   assert.equal(f.properties.get('--tiptoptyp-paper'), `rgb(${paper.join(',')})`);
   assert.equal(f.properties.get('--tiptoptyp-ink'), `rgb(${ink.join(',')})`);
   assert.equal(f.properties.get('--tiptoptyp-hover-border'), '1px solid transparent');
@@ -98,18 +93,12 @@ function assertHarnessPalette(script, paper, ink) {
 }
 
 test('native palette harness creation and reload scripts execute the production palette contract', () => {
-  const calls = nativePaletteScripts('./test-preview-palette.swift');
-  assert.equal(calls.length, 2, 'cover both creation-time and current-palette replay');
-  assertHarnessPalette(calls[0], [255,255,255], [0,0,0]);
-  assertHarnessPalette(calls[1]
-    .replaceAll(String.raw`\(bg)`, '[24,31,42]')
-    .replaceAll(String.raw`\(fg)`, '[200,210,220]'), [24,31,42], [200,210,220]);
+  assertHarnessPalette('window.tttProbePalette()', [255,255,255], [0,0,0]);
+  assertHarnessPalette('window.tttProbePalette([24,31,42],[200,210,220])', [24,31,42], [200,210,220]);
 });
 
 test('native zoom harness dark-ready script executes the production palette contract', () => {
-  const calls = nativePaletteScripts('../tests/native_preview_zoom.rs');
-  assert.equal(calls.length, 1, 'cover the ready callback before it reports loaded');
-  assertHarnessPalette(calls[0], [40,40,40], [235,219,178]);
+  assertHarnessPalette('window.tttProbeDarkZoom()', [40,40,40], [235,219,178]);
 });
 
 test('resize bursts rescale once per frame, never rerender or keep idle frames alive', () => {

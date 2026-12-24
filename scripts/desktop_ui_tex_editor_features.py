@@ -533,42 +533,22 @@ class TexEditorFeaturesJourneys:
         return self.wait('TeX fixture caret has exact scalar ownership', lambda d:
                          d['cursor'] == [position, position] and d['editor_keyboard_focused'])
 
-    def tex_editor_features(self):
+    def tex_editor_link_menu(self):
         from desktop_ui_journeys import fingerprint
-        from desktop_ui_settings_links_journeys import assert_preferences_preserved
 
-        self.focus_document_window()
-        before = deepcopy(self.snapshot()['document'])
-        if before.get('document_kind') != 'Tex' or before.get('dirty') is not False:
-            raise AssertionError('TeX editor parity starts on its clean named journey fixture')
-        original_path = Path(before['path'])
-        original_bytes = original_path.read_bytes()
-        original_source = original_bytes.decode('utf-8')
-        if before['source_fingerprint'] != fingerprint(original_source):
-            raise AssertionError('Original source fixture does not match its saved bytes')
-        original_preferences = {field: before[field] for field in TEX_EDITOR_PREFERENCES}
-        original_pause = before.get('compilation_paused')
-        if type(original_pause) is not bool:
-            raise AssertionError('Automatic-compilation state is unavailable')
-        self.settings()
-        preferences = self.documentation_settings_fingerprint()
-        self.close_settings()
-        self.tex_editor_preferences(dict(auto_save=False, auto_pair_delimiters=True,
-                                         line_numbers=True, line_wrap=False, sticky_context=True))
-        if needs_tex_pause(before):
-            self.key(15, 'cmd+shift')
-            self.wait('Compilation pauses for the source-only TeX fixture', lambda d: d['compilation_paused'])
-        self.key(19)
-        self.wait('The private TeX editor fixture has the full code viewport', lambda d: d['view_mode'] == 'Code')
+        link = TEX_EDITOR_SOURCE.index('https://') + len('https://example')
+        self.tex_editor_caret(TEX_EDITOR_SOURCE, link)
+        self.wait_target('editor.caret')
+        target = self.snapshot()['targets']['editor.caret']
+        self.right_click_at(target['x'], target['y'])
+        self.wait_target('menu.Open Link in Browser')
+        self.key(53, 'none')
+        self.wait('Dismissing the TeX link menu preserves its source and focus', lambda d:
+                  d['editor_keyboard_focused'] and d['source_fingerprint'] == fingerprint(TEX_EDITOR_SOURCE))
+        self.record('tex.editor.link', native_context_menu=True, browser_not_opened=True)
 
-        path = self.directory / 'tex-editor-features.tex'
-        path.write_text(TEX_EDITOR_SOURCE, encoding='utf-8')
-        count = before['tabs']
-        self.open_native_file(path)
-        self.source_is(TEX_EDITOR_SOURCE)
-        self.wait('Native TeX uses the actual TeX highlighter', tex_editor_render_ready)
-        if self.snapshot()['document']['preview_tab_id'] != before['preview_tab_id']:
-            raise AssertionError('Opening the editor fixture changed the pinned preview')
+    def tex_editor_pairs(self):
+        from desktop_ui_journeys import fingerprint
 
         end = len(TEX_EDITOR_SOURCE)
         orphan_source = TEX_EDITOR_SOURCE + '$\n\n$x$'
@@ -629,6 +609,44 @@ class TexEditorFeaturesJourneys:
         self.key(6)
         self.source_is(TEX_EDITOR_SOURCE)
 
+    def tex_editor_features(self):
+        from desktop_ui_journeys import fingerprint
+        from desktop_ui_settings_links_journeys import assert_preferences_preserved
+
+        self.focus_document_window()
+        before = deepcopy(self.snapshot()['document'])
+        if before.get('document_kind') != 'Tex' or before.get('dirty') is not False:
+            raise AssertionError('TeX editor parity starts on its clean named journey fixture')
+        original_path = Path(before['path'])
+        original_bytes = original_path.read_bytes()
+        original_source = original_bytes.decode('utf-8')
+        if before['source_fingerprint'] != fingerprint(original_source):
+            raise AssertionError('Original source fixture does not match its saved bytes')
+        original_preferences = {field: before[field] for field in TEX_EDITOR_PREFERENCES}
+        original_pause = before.get('compilation_paused')
+        if type(original_pause) is not bool:
+            raise AssertionError('Automatic-compilation state is unavailable')
+        self.settings()
+        preferences = self.documentation_settings_fingerprint()
+        self.close_settings()
+        self.tex_editor_preferences(dict(auto_save=False, auto_pair_delimiters=True,
+                                         line_numbers=True, line_wrap=False, sticky_context=True))
+        if needs_tex_pause(before):
+            self.key(15, 'cmd+shift')
+            self.wait('Compilation pauses for the source-only TeX fixture', lambda d: d['compilation_paused'])
+        self.key(19)
+        self.wait('The private TeX editor fixture has the full code viewport', lambda d: d['view_mode'] == 'Code')
+
+        path = self.directory / 'tex-editor-features.tex'
+        path.write_text(TEX_EDITOR_SOURCE, encoding='utf-8')
+        count = before['tabs']
+        self.open_native_file(path)
+        self.source_is(TEX_EDITOR_SOURCE)
+        self.wait('Native TeX uses the actual TeX highlighter', tex_editor_render_ready)
+        if self.snapshot()['document']['preview_tab_id'] != before['preview_tab_id']:
+            raise AssertionError('Opening the editor fixture changed the pinned preview')
+
+        self.tex_editor_pairs()
         self.tex_editor_math_commands()
         self.tex_editor_environment_enter()
         self.tex_editor_enclosing_pairs()
@@ -661,17 +679,7 @@ class TexEditorFeaturesJourneys:
         self.record('tex.editor.structure', folds=headers, repeated_shortcut=True,
                     palette_collapse_expand=True, sticky_shortcut_palette=True)
 
-        link = TEX_EDITOR_SOURCE.index('https://') + len('https://example')
-        self.tex_editor_caret(TEX_EDITOR_SOURCE, link)
-        self.wait_target('editor.caret')
-        target = self.snapshot()['targets']['editor.caret']
-        self.right_click_at(target['x'], target['y'])
-        self.wait_target('menu.Open Link in Browser')
-        self.key(53, 'none')  # Inspect the real action; do not launch an external browser.
-        self.wait('Dismissing the TeX link menu preserves its source and focus', lambda d:
-                  d['editor_keyboard_focused'] and d['source_fingerprint'] == fingerprint(TEX_EDITOR_SOURCE))
-        self.record('tex.editor.link', native_context_menu=True, browser_not_opened=True)
-
+        self.tex_editor_link_menu()
         if path.read_bytes() != TEX_EDITOR_SOURCE.encode('utf-8'):
             raise AssertionError('TeX editor parity wrote edits despite disabled autosave')
         self.close_scratch(count)

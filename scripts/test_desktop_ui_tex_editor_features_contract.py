@@ -1,6 +1,6 @@
 """Deterministic evidence guards for the native TeX editor-parity helper."""
 from copy import deepcopy
-import inspect
+from unittest.mock import Mock, call
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -181,15 +181,20 @@ class TexEditorFeatureContract(unittest.TestCase):
         self.assertIn('\\newcommand', TEX_EDITOR_SOURCE)
         self.assertIn('\\begin{align}', TEX_EDITOR_SOURCE)
         self.assertTrue(TEX_EDITOR_SOURCE.endswith('\n'))
-        source = inspect.getsource(TexEditorFeaturesJourneys.tex_editor_features)
-        self.assertIn("self.native('text', '{')", source)
-        self.assertIn("self.native('text', '}')", source)
-        self.assertIn("self.key(51, 'none')", source)
-        self.assertIn("self.key(6, 'cmd+shift')", source)
-        self.assertIn("self.wait_target('menu.Open Link in Browser')", source)
-        self.assertNotIn("self.click('menu.Open Link in Browser')", source)
-        self.assertIn('assert_preferences_preserved', source)
-        self.assertIn('tex_editor_owner_restored', source)
+        driver = Mock(capture_review=False)
+        driver.wait.return_value = {'document': {'revision': '1'}}
+        TexEditorFeaturesJourneys.tex_editor_pairs(driver)
+        self.assertEqual(driver.native.call_args_list, [
+            call('text', '{'), call('text', '}'), call('text', '$'), call('text', '$')])
+        driver.key.assert_has_calls([call(51, 'none'), call(6), call(6),
+                                     call(6, 'cmd+shift'), call(6, 'cmd+shift')])
+
+        driver.snapshot.return_value = {'targets': {'editor.caret': {'x': 12, 'y': 17}}}
+        TexEditorFeaturesJourneys.tex_editor_link_menu(driver)
+        driver.right_click_at.assert_called_once_with(12, 17)
+        driver.wait_target.assert_called_with('menu.Open Link in Browser')
+        driver.key.assert_called_with(53, 'none')
+        driver.click.assert_not_called()
 
     def test_unchanged_original_save_observes_disk_receipt_despite_replaced_notice(self):
         class Driver(TexEditorFeaturesJourneys):

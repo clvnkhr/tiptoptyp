@@ -6,8 +6,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 
-const swift = readFileSync(new URL('./test-preview-partial-native.swift', import.meta.url), 'utf8');
-const source = swift.match(/static let observation = """\n([\s\S]*?)\n    """/)[1];
+const source = readFileSync(new URL('./probes/native-observation.js', import.meta.url), 'utf8');
 function fixture() {
   let time = 0, next = 1;
   const pending = new Map(), cancelled = new Map();

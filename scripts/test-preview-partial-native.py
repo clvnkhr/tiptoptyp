@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCENE = ROOT / "scripts/fixtures/tinymist-partial-large.typ"
 STRESS_SCENE = ROOT / "scripts/fixtures/tinymist-zoom-stress.typ"
 SOURCE = ROOT / "scripts/test-preview-partial-native.swift"
+OBSERVATION = ROOT / "scripts/probes/native-observation.js"
 NATIVE_BUILD_TIMEOUT = 240
 PROCESS_STOP_TIMEOUT = 5
 PHASES = ("resize", "scroll", "zoom", "drain")
@@ -358,7 +359,7 @@ def run(arguments):
     fixture = (STRESS_SCENE if arguments.stress else arguments.fixture).resolve()
     after_adapter = arguments.adapter.resolve()
     baseline_adapter = arguments.baseline_adapter.resolve()
-    for path in [program, fixture, after_adapter, baseline_adapter, SOURCE,
+    for path in [program, fixture, after_adapter, baseline_adapter, SOURCE, OBSERVATION,
                  *([arguments.snapshot_buffer] if arguments.snapshot_buffer else []),
                  *([arguments.baseline_buffer] if arguments.baseline_buffer else [])]:
         if not path.is_file():
@@ -403,6 +404,7 @@ def run(arguments):
         "baseline_buffer_sha256": sha256(arguments.baseline_buffer) if arguments.baseline_buffer else None,
         "stress_fixture": arguments.stress, "max_svg_nodes": 320000 if arguments.stress else 30000,
         "baseline_adapter": str(baseline_adapter), "baseline_adapter_sha256": sha256(baseline_adapter),
+        "observation_sha256": sha256(OBSERVATION),
         "after_adapter": str(after_adapter), "after_adapter_sha256": sha256(after_adapter),
         "native_probe_sha256": sha256(SOURCE), "runner_sha256": sha256(Path(__file__)),
         "native_probe_binary_sha256": sha256(executable), "native_probe_binary": str(executable),
@@ -436,7 +438,7 @@ def run(arguments):
         lane.mkdir()
         server, log, url, server_arguments = start_server(program, fixture, mode, lane)
         try:
-            config = {"url": url, "adapter": str(baseline_adapter if mode == "full" else after_adapter),
+            config = {"url": url, "observation": str(OBSERVATION), "adapter": str(baseline_adapter if mode == "full" else after_adapter),
                 "result": str(lane / "result.json"), "snapshots": str(snapshots), "mode": mode,
                 "warmupSeconds": arguments.warmup, "measuredSamples": arguments.samples, "pageCount": 48,
                 "phaseDiagnostics": arguments.phase_diagnostics, "maxSvgNodes": metadata["max_svg_nodes"]}
