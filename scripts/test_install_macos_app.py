@@ -76,7 +76,7 @@ class MacAppInstallerTests(unittest.TestCase):
         shutil.copy2(SCRIPT, self.root / "scripts/install-macos-app.sh")
         self.commands = self.directory / "commands"
         self.commands.mkdir()
-        for name in ["cargo", "cargo-packager", "uname", "ditto"]:
+        for name in ["cargo", "cargo-packager", "uname", "ditto", "pgrep", "open", "osascript"]:
             command = self.commands / name
             command.write_text("#!" + sys.executable + "\n" + MOCK)
             command.chmod(0o755)
@@ -236,6 +236,20 @@ class MacAppInstallerTests(unittest.TestCase):
             self.assertEqual(event["target"], "x86_64-apple-darwin")
         self.assertEqual(self.cargo_events()[0]["arguments"][-2:], ["--target", "x86_64-apple-darwin"])
         self.assertEqual(self.cargo_events()[1]["arguments"][-2:], ["--target", "x86_64-apple-darwin"])
+
+    def test_target_environment_applies_to_build_and_verification(self):
+        target = "aarch64-apple-darwin"
+        result = self.run_install(TIPTOPTYP_PACKAGE_TARGET=target)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([step["arguments"][-2:] for step in self.cargo_events()],
+                         [["--target", target]] * 2)
+
+    def test_missing_target_and_unknown_flags_preserve_the_install(self):
+        for flag in ("--target", "--typo"):
+            with self.subTest(flag=flag):
+                self.assertEqual(self.run_install(flag).returncode, 2)
+                self.assertEqual(self.events(), [])
+                self.assertEqual((self.installed / "old-app").read_text(), "keep until verified")
 
     def test_invalid_target_fails_before_any_external_command(self):
         result = self.run_install("--target", "unknown-target")

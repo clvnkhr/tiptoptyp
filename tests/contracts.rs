@@ -14,8 +14,6 @@ mod build_identity_inputs;
 mod builtin_themes;
 #[path = "contracts/harper_archive.rs"]
 mod harper_archive;
-#[path = "contracts/install_macos.rs"]
-mod install_macos;
 #[path = "contracts/launch_cli.rs"]
 mod launch_cli;
 #[path = "contracts/locked_versions.rs"]
