@@ -3,6 +3,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import subprocess
 import tarfile
 import tempfile
 import unittest
@@ -108,6 +109,13 @@ class ExportContracts(unittest.TestCase):
 
 
 class BuildContracts(unittest.TestCase):
+    def test_native_wire_protocol(self):
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / "protocol-tests"
+            subprocess.run(["c++", "-std=c++20", "-Wall", "-Wextra", "-Werror",
+                            HERE / "liquid-onnx-helper/protocol_tests.cpp", "-o", binary], check=True)
+            subprocess.run([binary], check=True)
+
     def test_download_stops_after_pinned_size_plus_one_byte(self):
         class Source(io.BytesIO):
             consumed = 0

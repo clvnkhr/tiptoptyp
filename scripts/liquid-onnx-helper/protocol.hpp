@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <istream>
 #include <optional>
+#include <ostream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -69,7 +70,7 @@ inline bool parse_integer(std::string_view word, Integer& output) {
   return result.ec == std::errc() && result.ptr == word.data() + word.size();
 }
 
-enum class Error { None, LineTooLong, InvalidId, InvalidTokens };
+enum class Error { None, LineTooLong, InvalidId, InvalidTokens, Inference };
 
 struct Request {
   std::optional<std::uint64_t> id;
@@ -118,10 +119,26 @@ inline const char* message(Error error) {
       return "Invalid Liquid request ID.";
     case Error::InvalidTokens:
       return "Invalid Liquid token sequence.";
+    case Error::Inference:
+      return "Liquid inference failed.";
     case Error::None:
       return "Invalid Liquid request.";
   }
   return "Invalid Liquid request.";
+}
+
+inline void write_identifier(std::ostream& output, std::optional<std::uint64_t> id) {
+  if (id) {
+    output << *id;
+  } else {
+    output << "null";
+  }
+}
+
+inline void write_error(std::ostream& output, std::optional<std::uint64_t> id, Error error) {
+  output << "{\"id\":";
+  write_identifier(output, id);
+  output << ",\"ok\":false,\"error\":\"" << message(error) << "\"}" << std::endl;
 }
 
 }  // namespace liquid::protocol

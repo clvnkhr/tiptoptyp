@@ -6,6 +6,7 @@
 #include <cmath>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 
 namespace {
@@ -20,21 +21,6 @@ constexpr const char* kTarget = "x86_64-apple-darwin";
 
 constexpr std::array<const char*, 2> kInputNames{"input_ids", "attention_mask"};
 constexpr std::array<const char*, 2> kOutputNames{"best_tags", "error_probs"};
-
-void write_identifier(std::optional<std::uint64_t> identifier) {
-  if (identifier) {
-    std::cout << *identifier;
-  } else {
-    std::cout << "null";
-  }
-}
-
-// Never forward model exceptions, source text, token IDs, or filesystem paths.
-void write_error(std::optional<std::uint64_t> identifier, const char* message) {
-  std::cout << "{\"id\":";
-  write_identifier(identifier);
-  std::cout << ",\"ok\":false,\"error\":\"" << message << "\"}" << std::endl;
-}
 
 void validate_schema(const Ort::Session& session) {
   if (session.GetInputCount() != 2 || session.GetOutputCount() != 2) {
@@ -93,17 +79,17 @@ void predict(Ort::Session& session, const Ort::MemoryInfo& memory,
     }
   }
   std::cout << "{\"id\":";
-  write_identifier(request.id);
+  liquid::protocol::write_identifier(std::cout, request.id);
   std::cout << ",\"ok\":true,\"best_tags\":[";
   for (std::int64_t i = 0; i < length; ++i) {
     if (i != 0) std::cout << ',';
     std::cout << tag_data[i];
   }
-  std::cout << "],\"error_probs\":[";
+  std::cout << "],\"error_probs\":["
+            << std::setprecision(std::numeric_limits<float>::max_digits10);
   for (std::int64_t i = 0; i < length; ++i) {
     if (i != 0) std::cout << ',';
-    // Nine significant digits round-trip a float32 without extra payload.
-    std::cout << std::setprecision(9) << probability_data[i];
+    std::cout << probability_data[i];
   }
   std::cout << "]}" << std::endl;
 }
@@ -142,14 +128,14 @@ int main(int argc, char** argv) {
     while (liquid::protocol::read_line(std::cin, line, too_long)) {
       auto request = liquid::protocol::parse_request(line, too_long);
       if (request.error != liquid::protocol::Error::None) {
-        write_error(request.id, liquid::protocol::message(request.error));
+        liquid::protocol::write_error(std::cout, request.id, request.error);
         if (!std::cout) return 1;
         continue;
       }
       try {
         predict(session, memory, request);
       } catch (...) {
-        write_error(request.id, "Liquid inference failed.");
+        liquid::protocol::write_error(std::cout, request.id, liquid::protocol::Error::Inference);
         return 1;
       }
       if (!std::cout) return 1;

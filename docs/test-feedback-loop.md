@@ -10,8 +10,8 @@ first failure. The runner uses the repository's pinned Rust toolchain.
 | `rust` | Formatting, strict Clippy, workspace and packaging tests |
 | `features` | Packaging format, profiling and macOS desktop test builds and focused tests |
 
-Use Python 3.13, Node and Ruby with its standard YAML library. With `uv` the
-audit runs in an isolated environment. Otherwise install
+Use Python 3.13, Node, a C++20 compiler and Ruby with its standard YAML library.
+With `uv` the audit runs in an isolated environment. Otherwise install
 `scripts/requirements-lint.txt` in a Python environment first.
 
 ## Repository lint

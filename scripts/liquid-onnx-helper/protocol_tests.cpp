@@ -41,6 +41,21 @@ void check_requests() {
           "129-token request was accepted");
 }
 
+void check_error_payloads() {
+  using namespace liquid::protocol;
+  std::ostringstream output;
+  for (auto input : {"secret.tex 17", "42 9 64400"}) {
+    const auto request = parse_request(input, false);
+    write_error(output, request.id, request.error);
+  }
+  write_error(output, 9, Error::Inference);
+  require(output.str() ==
+              "{\"id\":null,\"ok\":false,\"error\":\"Invalid Liquid request ID.\"}\n"
+              "{\"id\":42,\"ok\":false,\"error\":\"Invalid Liquid token sequence.\"}\n"
+              "{\"id\":9,\"ok\":false,\"error\":\"Liquid inference failed.\"}\n",
+          "errors should disclose only the request ID and a fixed reason");
+}
+
 void check_bounded_lines() {
   using liquid::protocol::Error;
   using liquid::protocol::parse_request;
@@ -78,6 +93,7 @@ int main() {
   require(!liquid::protocol::valid_model_shape({1, 128}, false));
   require(!liquid::protocol::valid_model_shape({1}, false));
   check_requests();
+  check_error_payloads();
   check_bounded_lines();
   return 0;
 }
