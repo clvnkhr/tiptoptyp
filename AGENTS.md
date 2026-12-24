@@ -5,7 +5,7 @@ push verified checkpoints to the tracking branch. Remove obsolete behavior
 and names unless the user requests migration support. Preserve existing
 persistence contracts outside the requested change.
 
-## Verification
+## Required checks before handoff
 
 - Reproduce regressions first. Choose focused tests from
   [the local test guide](docs/test-feedback-loop.md) while iterating.
@@ -23,13 +23,16 @@ persistence contracts outside the requested change.
   `TIPTOPTYP_UI_TRACE=1`. Viewport images omit native siblings. Report any
   unverified composition and prefer repeated transitions over a settled frame.
 
-## Design and performance
+## Design
 
 - Give mutually exclusive phases their own data, request identity and
   cancellation handle. Keep independent preferences, retained results and
   concurrent jobs separate. Admit replies against the exact owner before
   consuming work. Test cancellation, stale and repeated events, owner
   departure and recovery. Update the [lifecycle map](docs/state-machines.md).
+
+## Performance working agreement
+
 - Keep tracing opt-in, bounded and free of document contents. Avoid idle
   polling, per-frame I/O and duplicate work. Keep automatic macOS Cargo
   cache cleanup enabled.

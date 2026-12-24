@@ -16,8 +16,12 @@ LANGUAGES = {suffix: name for name, suffixes in dict(
     rust="rs", python="py", javascript="js mjs cjs", bash="sh", swift="swift",
     toml="toml", yaml="yml yaml", cpp="cpp hpp c h vert frag",
 ).items() for suffix in suffixes.split()}
-TASK = re.compile(r"\b(?:TODO|FIXME|HACK|XXX)\b")
-CODE = re.compile(r"(?:let (?:mut )?\w+|(?:const|var) \w+)\s*=|(?:return|use) .+;|(?:pub )?fn \w+\(")
+TASK = re.compile(r"\b(?:TODO|FIXME|HACK|XXX)\b", re.I)
+CODE = re.compile(
+    r"(?:let (?:mut )?\w+|(?:const|var) \w+)\s*=|(?:return|use) .+;|(?:pub )?fn \w+\("
+    r"|(?:async )?def \w+\(.*\).*:$|(?:if|for|while) .+:$|(?:async )?function \w+\(.*\)\s*\{"
+)
+SOURCE_PATH = re.compile(rb"""[.](rs|swift|py)['"]""")
 NARRATION = re.compile(r"(?:arrange|act|assert|setup|teardown|step \d+|end (?:if|for|while))[:.!]?$", re.I)
 PROTECTED = re.compile(r"(?://[!/](?!/)|/\*[!*]|#!|# (?:type:|noqa|shellcheck|pragma|fmt:)|//\s*(?:SAFETY:|swiftlint))")
 
@@ -28,16 +32,20 @@ def parser(language):
     names = {grammar.node_kind_for_id(i) for i in range(grammar.node_kind_count)
              if grammar.node_kind_is_named(i)}
     kinds = {n for n in names if n == "comment" or n.endswith("_comment") and n != "doc_comment"}
-    kinds.update(names & {"macro_invocation", "call_expression", "command"})
+    kinds.update(names & {"macro_invocation", "call_expression", "command", "token_tree"})
     return Parser(grammar), Query(grammar, " ".join(f"({kind}) @node" for kind in sorted(kinds)))
 
 
 def python_issues(source):
-    for node in ast.walk(ast.parse(source)):
+    tree = ast.parse(source)
+    parsed_inputs = {arg for call in ast.walk(tree) if isinstance(call, ast.Call)
+                     and isinstance(call.func, ast.Attribute) and call.func.attr == "parse"
+                     for arg in call.args}
+    for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
         name = node.func
-        if isinstance(name, ast.Attribute) and name.attr == "read_text" and any(
+        if node not in parsed_inputs and isinstance(name, ast.Attribute) and name.attr == "read_text" and any(
                 isinstance(part, ast.Constant) and isinstance(part.value, str)
                 and part.value.endswith((".rs", ".swift", ".py")) for part in ast.walk(name.value)):
             yield node.lineno, "source inspection", name.attr
@@ -66,6 +74,13 @@ def issues(language, source):
     seen = set()
     for node in sorted(QueryCursor(query).captures(root).get("node", []), key=lambda n: n.start_byte):
         line = node.start_point.row + 1
+        if node.type == "token_tree":
+            parts = node.named_children
+            for function, arguments in zip(parts, parts[1:]):
+                if (function.type == "identifier" and function.text in {b"include_str", b"read_to_string"}
+                        and arguments.type == "token_tree" and SOURCE_PATH.search(arguments.text)):
+                    yield function.start_point.row + 1, "source inspection", function.text.decode()
+            continue
         if node.type in {"call_expression", "macro_invocation", "command"}:
             target = node.child_by_field_name("function" if node.type == "call_expression" else
                                               "macro" if node.type == "macro_invocation" else "name")
@@ -80,7 +95,7 @@ def issues(language, source):
             if name in {"CGWindowListCreateImage", "CGDisplayCreateImage", "screencapture", "/usr/sbin/screencapture"}:
                 yield line, "desktop capture", name
             if name in {"include_str", "read_to_string", "readFileSync"}:
-                if re.search(rb"""[.](rs|swift|py)['"]""", node.text):
+                if SOURCE_PATH.search(node.text):
                     parent = node.parent.parent if node.parent else None
                     function = parent.child_by_field_name("function") if parent else None
                     if not function or function.text.split(b"::")[-1] != b"parse_file":

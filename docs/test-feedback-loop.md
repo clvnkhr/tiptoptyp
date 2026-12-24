@@ -100,15 +100,7 @@ under the local journey evidence directory. A separate driver-only check took
 1.23 s to build and 0.13 s to verify and reuse the cached executable on the
 same toolchain. These are individual paired runs.
 
-On the same development binary, the citation journey went from 23.3 to 16.4
-seconds and the TeX reference journey from 73.6 to 35.0 seconds. These are
-single local pairs measured from the start of each journey to its passing
-assertion. The receipt records the window sizes and raw evidence locations.
 [Native journey timing receipt](performance-results/native-journey-handover-2026-12-04.json)
-
-Run the complete [required checks](../AGENTS.md#required-checks-before-handoff)
-before handoff. Focused commands accelerate iteration; they do not replace that
-gate. Automatic macOS Cargo cache cleanup remains enabled and lock-safe.
 
 ## Changes and coverage ownership
 

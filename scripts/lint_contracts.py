@@ -37,7 +37,10 @@ fn f() {}""")))
         source = b'include_str!("test.rs")'
         self.assertTrue(list(issues("rust", b'fn x(){let s = ' + source + b'.contains("x");}')))
         self.assertFalse(list(issues("rust", b'fn x(){let s = syn::parse_file(' + source + b');}')))
+        self.assertFalse(list(issues("python", b"ast.parse(Path('script.py').read_text())")))
+        self.assertEqual(len(list(issues("python", b"# def old_feature():"))), 1)
         for language, expression in [
+            ("rust", b'fn x(){assert!(include_str!("mod.rs").contains("x"));}'),
             ("python", b"inspect.getsource(f)"),
             ("python", b"Path('view.rs').read_text()"),
             ("swift", b"CGDisplayCreateImage(0)"),
