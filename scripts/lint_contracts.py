@@ -33,6 +33,13 @@ fn f() {}""")))
         self.assertEqual([rule for _, rule, _ in issues("rust", b"// let mut dead = 1;\n// Arrange")],
                          ["disabled code", "step narration"])
 
+    def test_font_name_is_not_a_task_marker(self):
+        self.assertFalse(list(issues("rust", b"// Bundled Hack faces keep fixed advances.")))
+        for marker in ("HACK", "Hack:", "hack(owner)", "fixme", "Todo:", "XXX"):
+            with self.subTest(marker=marker):
+                source = f"// {marker} replace after migration".encode()
+                self.assertEqual(list(issues("rust", source)), [(1, "untracked task", source[3:].decode())])
+
     def test_parsed_source_is_distinct_from_source_spelling_checks(self):
         source = b'include_str!("test.rs")'
         self.assertTrue(list(issues("rust", b'fn x(){let s = ' + source + b'.contains("x");}')))

@@ -16,7 +16,7 @@ LANGUAGES = {suffix: name for name, suffixes in dict(
     rust="rs", python="py", javascript="js mjs cjs", bash="sh", swift="swift",
     toml="toml", yaml="yml yaml", cpp="cpp hpp c h vert frag",
 ).items() for suffix in suffixes.split()}
-TASK = re.compile(r"\b(?:TODO|FIXME|HACK|XXX)\b", re.I)
+TASK = re.compile(r"\b(?i:TODO|FIXME|XXX)\b|\bHACK\b|\b(?i:hack)\b(?=\s*[:(]|$)")
 CODE = re.compile(
     r"(?:let (?:mut )?\w+|(?:const|var) \w+)\s*=|(?:return|use) .+;|(?:pub )?fn \w+\("
     r"|(?:async )?def \w+\(.*\).*:$|(?:if|for|while) .+:$|(?:async )?function \w+\(.*\)\s*\{"
