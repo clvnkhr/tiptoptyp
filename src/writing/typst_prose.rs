@@ -529,22 +529,14 @@ fn equation_punctuation(
     }
     let row_start = punctuation.len();
     row_tail(&row, offsets, &mut punctuation);
-    let terminal = (punctuation.len() > row_start).then(|| punctuation.last().unwrap().span.end);
+    let terminal = punctuation[row_start..].last().map(|token| token.span.end);
     (punctuation, terminal)
 }
 
 fn replace_regions(mut tokens: Vec<Token>, regions: Vec<Region>) -> Vec<Token> {
-    // Harper 2.11 emits ignored function arguments before admitted arguments
-    // and set-rule conditions before arguments, even when they occur later in
-    // the source. The region sweep needs source order to exclude every payload.
-    // Leave the normal already-ordered stream untouched; stable sorting also
-    // retains paragraph-boundary ordering for equal scalar starts.
-    if tokens
-        .windows(2)
-        .any(|pair| pair[0].span.start > pair[1].span.start)
-    {
-        tokens.sort_by_key(|token| token.span.start);
-    }
+    // Harper groups ignored arguments and set-rule conditions ahead of earlier
+    // prose. Stable ordering preserves paragraph boundaries at equal offsets.
+    tokens.sort_by_key(|token| token.span.start);
     let mut original = tokens.into_iter().peekable();
     let mut result = Vec::new();
     for region in regions {

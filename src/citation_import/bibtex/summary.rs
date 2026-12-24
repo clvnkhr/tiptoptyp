@@ -31,18 +31,15 @@ pub(super) fn author_names(entry: &Entry) -> Option<impl Iterator<Item = &str>> 
         "editor"
     };
     let names = entry.fields.get(field)?.as_deref()?;
-    let mut separators = name_words(names)
+    let separators = name_words(names)
         .filter(|&(_, word)| word.eq_ignore_ascii_case("and"))
-        .map(|(at, _)| at);
+        .map(|(at, word)| at..at + word.len())
+        .chain(std::iter::once(names.len()..names.len()));
     let mut start = 0;
-    Some(std::iter::from_fn(move || {
-        if start > names.len() {
-            return None;
-        }
-        let end = separators.next().unwrap_or(names.len());
-        let name = names[start..end].trim();
-        start = end + 3; // length of the unbraced BibTeX delimiter "and"
-        Some(name)
+    Some(separators.map(move |separator| {
+        let name = names[start..separator.start].trim();
+        start = separator.end;
+        name
     }))
 }
 
@@ -223,6 +220,7 @@ mod tests {
         let source = r#"
 @article{evans, author={Lawrence C. Evans}, year=2010}
 @article{hansen, author={Brinch Hansen, Per and Lee, Han}, date={2020-03-11}}
+@article{mixed, author={{École and Institute} AnD Louis Dupont AND 陈 明}, year=2024}
 @article{poussin, author={Charles de la Vall{\'e}e Poussin}, year=1899}
 @misc{corp, author={{Research and Development Council}}, year={2022}}
 @misc{editor, editor={Smith, Jr., John and others}, year=2026}
@@ -236,6 +234,7 @@ mod tests {
         for (key, expected) in [
             ("evans", Some("Evans, 2010")),
             ("hansen", Some("Brinch Hansen et al., 2020")),
+            ("mixed", Some("École and Institute et al., 2024")),
             ("poussin", Some("de la Vallée Poussin, 1899")),
             ("corp", Some("Research and Development Council, 2022")),
             ("editor", Some("Smith et al., 2026")),

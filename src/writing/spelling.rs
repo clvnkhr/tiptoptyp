@@ -365,7 +365,6 @@ fn compound_separator(source: &[char], token: &Token) -> bool {
     }
     match source[token.span.start] {
         '-' => token.kind.is_hyphen(),
-        // Harper 2.11 lexes these two hyphens as Unlintable characters.
         '\u{2010}' | '\u{2011}' => token.kind.is_unlintable(),
         _ => false,
     }
