@@ -1,3 +1,6 @@
+#[path = "../../build_support/package_pins.rs"]
+mod package_pins;
+
 use std::{collections::BTreeMap, path::Path};
 
 fn resources(value: &toml::Value) -> BTreeMap<String, String> {
@@ -21,19 +24,12 @@ fn production_and_cargo_packages_include_all_font_licenses_and_the_same_resource
     let production: toml::Value = toml::from_str(include_str!("../../packager-prod.toml")).unwrap();
     let cargo = resources(&cargo["package"]["metadata"]["packager"]["resources"]);
     let production = resources(&production["resources"]);
-    for entry in std::fs::read_dir(root.join("assets/fonts")).unwrap() {
-        let directory = entry.unwrap().path();
-        for name in ["OFL.txt", "LICENSE.md"] {
-            let license = directory.join(name);
-            if license.is_file() {
-                let source = license.strip_prefix(root).unwrap().to_str().unwrap();
-                for (name, manifest) in
-                    [("Cargo.toml", &cargo), ("packager-prod.toml", &production)]
-                {
-                    assert!(manifest.contains_key(source), "{name} omits {source}");
-                }
-            }
-        }
+    for &(source, target) in package_pins::FONT_LICENSES {
+        assert_eq!(
+            production.get(source).map(String::as_str),
+            Some(target),
+            "{source}"
+        );
     }
     assert_eq!(
         cargo, production,
@@ -45,22 +41,11 @@ fn production_and_cargo_packages_include_all_font_licenses_and_the_same_resource
         "packaged apps must include the first-party license"
     );
     assert!(root.join("LICENSE").is_file());
-    assert!(
-        production
-            .values()
-            .any(|target| target == "licenses/NotoSans-OFL.txt")
-    );
     assert_eq!(
         production
             .get("assets/liquid/SACREMOSES-LICENSE")
             .map(String::as_str),
         Some("licenses/Sacremoses-MIT.txt"),
-    );
-    assert_eq!(
-        production
-            .get("assets/fonts/hack/LICENSE.md")
-            .map(String::as_str),
-        Some("licenses/Hack-LICENSE.md"),
     );
     assert!(
         production
@@ -291,6 +276,27 @@ fn liquid_measurements_use_the_production_engine_and_optimized_profile() {
         assert_eq!(
             app["profile"]["release"][setting], probe["profile"]["release"][setting],
             "unmatched optimized profile: {setting}"
+        );
+    }
+}
+
+#[test]
+fn packaged_pdfium_matches_the_binding_and_threading_policy() {
+    let cargo: toml::Value = toml::from_str(include_str!("../../Cargo.toml")).unwrap();
+    let binding = &cargo["dependencies"]["pdfium-render"];
+    assert_eq!(
+        binding["version"].as_str().unwrap(),
+        format!("={}", package_pins::PDFIUM_BINDING_VERSION)
+    );
+    assert_eq!(binding["default-features"].as_bool(), Some(false));
+    let features = binding["features"].as_array().unwrap();
+    for feature in [
+        format!("pdfium_{}", package_pins::PDFIUM_VERSION),
+        "thread_safe".into(),
+    ] {
+        assert!(
+            features.iter().any(|v| v.as_str() == Some(&feature)),
+            "missing {feature}"
         );
     }
 }

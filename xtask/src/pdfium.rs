@@ -1,8 +1,7 @@
 //! Pinned native renderer; no runtime downloads or system-library fallback.
 use super::*;
 
-const VERSION: &str = "7881";
-const BINDING_VERSION: &str = "0.9.6";
+use package_pins::{PDFIUM_BINDING_VERSION as BINDING_VERSION, PDFIUM_VERSION as VERSION};
 const TARGETS: &[(&str, &str, &str)] = &[
     (
         "aarch64-apple-darwin",
@@ -126,18 +125,6 @@ mod tests {
                 "fetching another target must not replace the host library"
             );
         }
-    }
-
-    #[test]
-    fn packaged_release_matches_the_app_binding() {
-        let dependency = include_str!("../../Cargo.toml")
-            .lines()
-            .find(|line| line.starts_with("pdfium-render = "))
-            .expect("app manifest has a pdfium-render dependency");
-        assert!(dependency.contains(&format!(r#"version = "={BINDING_VERSION}""#)));
-        assert!(dependency.contains(&format!(r#""pdfium_{VERSION}""#)));
-        assert!(dependency.contains("default-features = false"));
-        assert!(dependency.contains(r#""thread_safe""#));
     }
 
     #[test]

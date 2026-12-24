@@ -27,35 +27,9 @@ const TYPST_NOTICE_SHA256: &str =
 const PACKAGE_TARGET_ENV: &str = "TIPTOPTYP_PACKAGE_TARGET";
 const MACOS_APP_ICON: &str = "tiptoptyp.icns";
 const PRODUCTION_MACOS_APP_BUNDLE: &str = "tiptoptyp.app";
-// One registry feeds both aggregate notices and packaged-resource validation.
-const FONT_LICENSES: &[(&str, &str)] = &[
-    (
-        "assets/fonts/notoemoji/OFL.txt",
-        "licenses/NotoEmoji-OFL.txt",
-    ),
-    (
-        "assets/fonts/notosanssymbols/OFL.txt",
-        "licenses/NotoSansSymbols-OFL.txt",
-    ),
-    (
-        "assets/fonts/notosansmath/OFL.txt",
-        "licenses/NotoSansMath-OFL.txt",
-    ),
-    (
-        "assets/fonts/notosanssymbols2/OFL.txt",
-        "licenses/NotoSansSymbols2-OFL.txt",
-    ),
-    (
-        "assets/fonts/notosanshebrew/OFL.txt",
-        "licenses/NotoSansHebrew-OFL.txt",
-    ),
-    ("assets/fonts/notosans/OFL.txt", "licenses/NotoSans-OFL.txt"),
-    ("assets/fonts/hack/LICENSE.md", "licenses/Hack-LICENSE.md"),
-    (
-        "assets/fonts/nerd/LICENSE.md",
-        "licenses/NerdFont-LICENSE.md",
-    ),
-];
+#[path = "../../build_support/package_pins.rs"]
+mod package_pins;
+use package_pins::FONT_LICENSES;
 const HACK_LICENSE_SHA256: &str =
     "1f61bb7c790c59b4b0ecdf304628b94e42ae4c8020094a8c3da73381ab212623";
 
@@ -984,17 +958,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn both_packaging_configurations_bundle_ltex_and_leave_liquid_on_demand() {
-        for config in [
-            include_str!("../../Cargo.toml"),
-            include_str!("../../packager-prod.toml"),
-        ] {
-            assert!(config.contains(r#"src = "toolchain/ltex", target = "ltex""#));
-            assert!(!config.contains(r#"src = "toolchain/liquid""#));
-        }
-    }
-
-    #[test]
     fn on_demand_liquid_verification_rejects_stale_payloads() {
         let resources = tempfile::tempdir().unwrap();
         verify_liquid_is_on_demand(resources.path()).unwrap();
@@ -1037,16 +1000,6 @@ mod tests {
             actual, registered,
             "a bundled font is missing from notices or verification"
         );
-        for manifest in [
-            include_str!("../../Cargo.toml"),
-            include_str!("../../packager-prod.toml"),
-        ] {
-            for (source, destination) in FONT_LICENSES {
-                assert!(
-                    manifest.contains(&format!(r#"src = "{source}", target = "{destination}""#))
-                );
-            }
-        }
         verify_hash(
             &root.join("assets/fonts/hack/LICENSE.md"),
             HACK_LICENSE_SHA256,
