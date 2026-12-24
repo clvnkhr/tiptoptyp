@@ -2066,26 +2066,48 @@ mod tests {
         }
     }
 
-    #[test]
-    fn mouse_reporting_pane_clicks_do_not_start_a_local_selection() {
-        use egui_kittest::{Harness, kittest::Queryable as _};
-        let mut pane = TerminalPane::default();
-        pane.prepare_fixture(b"\x1b[?1002;1006hreporting", Path::new("/project"));
-        let mut configured = false;
-        let mut harness = Harness::builder()
-            .with_size(Vec2::new(500.0, 220.0))
+    fn pane_harness(
+        pane: TerminalPane,
+        size: Vec2,
+    ) -> egui_kittest::Harness<'static, TerminalPane> {
+        egui_kittest::Harness::builder()
+            .with_size(size)
             .build_ui_state(
-                move |ui, pane: &mut TerminalPane| {
-                    if !configured {
+                |ui, pane: &mut TerminalPane| {
+                    if ui.ctx().cumulative_frame_nr() == 0 {
                         crate::theme::configure_test_fonts(ui.ctx());
-                        configured = true;
-                        // Definitions apply next frame; painting now panics.
                         return;
+                    }
+                    if pane.session.is_some() {
+                        pane.sync_snapshot();
                     }
                     pane.show(ui, Path::new("/project"));
                 },
                 pane,
-            );
+            )
+    }
+
+    #[cfg(unix)]
+    fn grid_text(harness: &egui_kittest::Harness<'_, TerminalPane>) -> String {
+        harness
+            .state()
+            .grid
+            .as_ref()
+            .map(|grid| {
+                grid.rows
+                    .iter()
+                    .flat_map(|row| row.iter().map(|cell| cell.text.as_str()))
+                    .collect::<String>()
+            })
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn mouse_reporting_pane_clicks_do_not_start_a_local_selection() {
+        use egui_kittest::kittest::Queryable as _;
+        let mut pane = TerminalPane::default();
+        pane.prepare_fixture(b"\x1b[?1002;1006hreporting", Path::new("/project"));
+        let mut harness = pane_harness(pane, Vec2::new(500.0, 220.0));
         harness.run_steps(2);
         assert!(
             harness
@@ -2217,7 +2239,7 @@ mod tests {
     #[cfg(unix)]
     fn reporting_pane_click_reaches_a_live_tracking_program() {
         use crate::terminal::session::Session;
-        use egui_kittest::{Harness, kittest::Queryable as _};
+        use egui_kittest::kittest::Queryable as _;
         use portable_pty::CommandBuilder;
         use std::time::{Duration, Instant};
         let root = tempfile::tempdir().unwrap();
@@ -2247,36 +2269,8 @@ mod tests {
             session: Some(session),
             ..TerminalPane::default()
         };
-        let mut configured = false;
-        let mut harness = Harness::builder()
-            .with_size(Vec2::new(700.0, 200.0))
-            .build_ui_state(
-                move |ui, pane: &mut TerminalPane| {
-                    if !configured {
-                        crate::theme::configure_test_fonts(ui.ctx());
-                        configured = true;
-                        // Definitions apply next frame; painting now panics.
-                        return;
-                    }
-                    pane.sync_snapshot();
-                    pane.show(ui, Path::new("/project"));
-                },
-                pane,
-            );
+        let mut harness = pane_harness(pane, Vec2::new(700.0, 200.0));
         let deadline = Instant::now() + Duration::from_secs(10);
-        let grid_text = |harness: &Harness<'_, TerminalPane>| {
-            harness
-                .state()
-                .grid
-                .as_ref()
-                .map(|grid| {
-                    grid.rows
-                        .iter()
-                        .flat_map(|row| row.iter().map(|cell| cell.text.as_str()))
-                        .collect::<String>()
-                })
-                .unwrap_or_default()
-        };
         loop {
             harness.run_steps(2);
             if grid_text(&harness).contains("READY") {
@@ -2312,7 +2306,7 @@ mod tests {
     #[cfg(unix)]
     fn shift_mid_drag_releases_the_button_to_the_program() {
         use crate::terminal::session::Session;
-        use egui_kittest::{Harness, kittest::Queryable as _};
+        use egui_kittest::kittest::Queryable as _;
         use portable_pty::CommandBuilder;
         use std::time::{Duration, Instant};
         let root = tempfile::tempdir().unwrap();
@@ -2343,36 +2337,8 @@ mod tests {
             session: Some(session),
             ..TerminalPane::default()
         };
-        let mut configured = false;
-        let mut harness = Harness::builder()
-            .with_size(Vec2::new(700.0, 200.0))
-            .build_ui_state(
-                move |ui, pane: &mut TerminalPane| {
-                    if !configured {
-                        crate::theme::configure_test_fonts(ui.ctx());
-                        configured = true;
-                        // Definitions apply next frame; painting now panics.
-                        return;
-                    }
-                    pane.sync_snapshot();
-                    pane.show(ui, Path::new("/project"));
-                },
-                pane,
-            );
+        let mut harness = pane_harness(pane, Vec2::new(700.0, 200.0));
         let deadline = Instant::now() + Duration::from_secs(10);
-        let grid_text = |harness: &Harness<'_, TerminalPane>| {
-            harness
-                .state()
-                .grid
-                .as_ref()
-                .map(|grid| {
-                    grid.rows
-                        .iter()
-                        .flat_map(|row| row.iter().map(|cell| cell.text.as_str()))
-                        .collect::<String>()
-                })
-                .unwrap_or_default()
-        };
         loop {
             harness.run_steps(2);
             if grid_text(&harness).contains("READY") {
@@ -2793,24 +2759,10 @@ mod tests {
 
     #[test]
     fn find_bar_counts_steps_and_closes() {
-        use egui_kittest::{Harness, kittest::Queryable as _};
+        use egui_kittest::kittest::Queryable as _;
         let mut pane = TerminalPane::default();
         pane.prepare_fixture(b"error one\nok\nerror two\n", Path::new("/project"));
-        let mut configured = false;
-        let mut harness = Harness::builder()
-            .with_size(Vec2::new(500.0, 220.0))
-            .build_ui_state(
-                move |ui, pane: &mut TerminalPane| {
-                    if !configured {
-                        crate::theme::configure_test_fonts(ui.ctx());
-                        configured = true;
-                        return;
-                    }
-                    pane.show(ui, Path::new("/project"));
-                    let _ = ui.ctx().read_response(terminal_find_id(ui.ctx()));
-                },
-                pane,
-            );
+        let mut harness = pane_harness(pane, Vec2::new(500.0, 220.0));
         harness.run_steps(2);
         harness.state_mut().open_find();
         harness.run_steps(1);
@@ -2837,23 +2789,10 @@ mod tests {
 
     #[test]
     fn terminal_find_bounds_large_unicode_pastes_without_losing_focus() {
-        use egui_kittest::{Harness, kittest::Queryable as _};
+        use egui_kittest::kittest::Queryable as _;
         let mut pane = TerminalPane::default();
         pane.prepare_fixture(b"DO NOT MODIFY", Path::new("/project"));
-        let mut configured = false;
-        let mut harness = Harness::builder()
-            .with_size(Vec2::new(500.0, 220.0))
-            .build_ui_state(
-                move |ui, pane: &mut TerminalPane| {
-                    if !configured {
-                        crate::theme::configure_test_fonts(ui.ctx());
-                        configured = true;
-                        return;
-                    }
-                    pane.show(ui, Path::new("/project"));
-                },
-                pane,
-            );
+        let mut harness = pane_harness(pane, Vec2::new(500.0, 220.0));
         harness.run_steps(2);
         harness.state_mut().open_find();
         harness.run_steps(2);

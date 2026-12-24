@@ -1486,6 +1486,39 @@ fn completion_item(insert_text: &str) -> CompletionItem {
     }
 }
 
+#[test]
+fn borrowed_popup_payload_does_not_copy_documentation_on_repaint() {
+    let root = tempfile::tempdir().unwrap();
+    let mut app = EditorApp::dormant_for_tests(&egui::Context::default(), root.path().into());
+    let mut item = completion_item("alpha");
+    item.documentation = Some("d".repeat(1024 * 1024));
+    app.editor_completion = Some(EditorCompletionState {
+        key: app.document().key(),
+        provenance: CompletionProvenance::Local,
+        version: 0,
+        cursor: 0,
+        source_cursor: 0,
+        anchor: Rect::from_min_size(Pos2::new(40.0, 40.0), Vec2::splat(12.0)),
+        explicit: true,
+        is_incomplete: false,
+        selected: 0,
+        items: vec![item],
+        all_items: vec![],
+        source: String::new(),
+    });
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size(Vec2::new(700.0, 500.0))
+        .build_ui_state(
+            |ui, app: &mut EditorApp| app.show_editor_completion_popup(ui.ctx(), ui.max_rect()),
+            app,
+        );
+    harness.run_steps(5);
+    use egui_kittest::kittest::Queryable as _;
+    harness.get_by_label("alpha · Language server");
+    let (_, bytes) = crate::test_allocations::allocated(|| harness.run_steps(1));
+    assert!(bytes < 1024 * 1024, "repainting allocated {bytes} bytes");
+}
+
 fn run_shortcut<T>(
     modifiers: Modifiers,
     key: egui::Key,

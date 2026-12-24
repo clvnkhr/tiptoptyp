@@ -20,41 +20,6 @@ fn fixture() -> Vec<protocol::CompletionItem> {
 }
 
 #[test]
-fn borrowed_popup_payload_has_no_documentation_sized_allocations() {
-    let items = fixture();
-    let (_, before) = allocated(|| {
-        black_box(items.clone());
-    });
-    let (_, after) = allocated(|| {
-        black_box(items.as_slice());
-    });
-    assert!(before > 1_000_000);
-    assert_eq!(after, 0);
-    // Enforce that the actual view keeps using the borrowed handoff measured here.
-    let renderer = include_str!("../app/completion_popup.rs")
-        .split("#[cfg(test)]")
-        .next()
-        .unwrap();
-    let adapter = include_str!("../app/editor_view.rs");
-    let adapter = adapter
-        .split("fn show_editor_completion_popup")
-        .nth(1)
-        .unwrap()
-        .split("fn search_match_color")
-        .next()
-        .unwrap();
-    assert!(renderer.contains("&'a [CompletionItem]"));
-    for source in [renderer, adapter] {
-        for owned in [".clone()", ".cloned()", ".to_vec()", ".to_owned()"] {
-            assert!(
-                !source.contains(owned),
-                "popup payload handoff copies via {owned}"
-            );
-        }
-    }
-}
-
-#[test]
 #[ignore = "optimized local payload-allocation probe, not a UI timing assertion"]
 fn completion_payload_cost_probe() {
     let items = fixture();
