@@ -1,6 +1,6 @@
 name: Desktop UI
 
-on:
+"on":
   workflow_dispatch:
     inputs:
       journey:
@@ -10,6 +10,8 @@ on:
           "all",
           "overleaf",
           "overleaf_session",
+          "overleaf_local_files",
+          "overleaf_link",
           "git_setup",
           "git_github",
           "indentation",

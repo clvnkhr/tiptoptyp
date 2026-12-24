@@ -1,0 +1,19 @@
+name: Configure Zig
+description: Select the compatible macOS SDK and verify libc linking
+runs:
+  using: composite
+  steps:
+    # Zig 0.15.2 cannot read Xcode 26.4 arm64e-only libc stubs (ziglang/zig#31658).
+    - if: runner.os == 'macOS'
+      shell: bash
+      env:
+        SDK: /Applications/Xcode_26.3.app/Contents/Developer
+      run: |
+        test -d "$SDK" || { echo "::error::Missing $SDK for Zig 0.15.2"; exit 1; }
+        echo "DEVELOPER_DIR=$SDK" >> "$GITHUB_ENV"
+    - uses: mlugg/setup-zig@v2
+      with:
+        version: 0.15.2
+    - if: runner.os == 'macOS'
+      shell: bash
+      run: sh scripts/check-macos-zig.sh

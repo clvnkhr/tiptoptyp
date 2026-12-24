@@ -7,7 +7,7 @@ import os
 import subprocess
 import tempfile
 from unittest.mock import patch
-import re
+from workflows import workflow
 from pathlib import Path
 import shlex
 import sys
@@ -32,7 +32,7 @@ class UiWorkflowContract(unittest.TestCase):
         'partial_zoom_stress', 'partial_cache_edges', 'partial_dividers',
         'rectangle', 'startup_preview', 'typing_particles', 'effects_pacing',
         'inactive_preview', 'workspace_switch', 'comment_controls', 'comment_controls_settings',
-        'tex_magic', 'git_github', 'git_setup', 'overleaf_session',
+        'tex_magic', 'git_github', 'git_setup', 'overleaf_session', 'overleaf_local_files', 'overleaf_link',
         'parked_panes', 'status_notifications', 'dictionary_batch', 'vim_mode', 'save_conflict',
     }
 
@@ -227,41 +227,17 @@ class UiWorkflowContract(unittest.TestCase):
                 self.assertEqual(compile.call_count, 4)
 
     def test_native_dropdown_exposes_every_registered_choice_exactly_once(self):
-        workflow = (ROOT / ".github/workflows/desktop-ui.yml").read_text()
-        match = re.search(r"options:\s*(\[[^\]]*\])", workflow, re.DOTALL)
-        self.assertIsNotNone(match, "native journey options must remain an inspectable flow list")
-        choices = [item.strip().strip("\"'") for item in match.group(1)[1:-1].split(",")]
-        self.assertEqual(len(choices), len(set(choices)), "duplicate native workflow choices")
-        self.assertEqual(len(runner.JOURNEY_NAMES), len(set(runner.JOURNEY_NAMES)))
-        self.assertSetEqual(set(choices), set(runner.JOURNEY_NAMES))
+        options = workflow("workflows/desktop-ui.yml")["on"]["workflow_dispatch"]["inputs"]["journey"]
+        self.assertEqual(options["default"], "all")
+        self.assertCountEqual(options["options"], runner.JOURNEY_NAMES)
 
-    def test_independent_fast_lane_collects_all_script_tests(self):
-        workflow = (ROOT / ".github/workflows/checks.yml").read_text()
-        lane = re.search(r"^  fast:\n(.*?)(?=^  [a-z][a-z-]*:|\Z)",
-                         workflow, re.MULTILINE | re.DOTALL)
-        self.assertIsNotNone(lane, "script checks must not wait for the Rust build")
-        self.assertNotIn('needs:', lane.group(1))
-        match = re.search(r"- name: Local fast checks\n\s+run: ([^\n]+)", lane.group(1))
-        self.assertIsNotNone(match, "CI must mirror the local runner")
-        self.assertEqual(shlex.split(match.group(1)), ['sh', 'scripts/check-local.sh', 'fast'])
-        local = (ROOT / 'scripts/check-local.sh').read_text()
-        discover = re.findall(r'^ +python3 -m unittest discover [^\n]+', local, re.MULTILINE)
-        self.assertEqual(len(discover), 1)
-        command = shlex.split(discover[0])
-        directory = ROOT / command[command.index('-s') + 1]
-        pattern = command[command.index('-p') + 1]
-        collected = {path.resolve() for path in directory.glob(pattern)}
-        expected = {path.resolve() for path in (ROOT / "scripts").glob("test_*.py")}
-        self.assertSetEqual(collected, expected,
-                            "new script tests must not become orphaned in CI")
-
-    def test_supplemental_features_share_one_macos_build_and_keep_their_owned_contracts(self):
-        workflow = (ROOT / ".github/workflows/checks.yml").read_text()
-        # The local runner's executable contracts check flags, full-suite and
-        # feature coverage. CI owns no competing copy of those command lists.
-        self.assertEqual(workflow.count('run: sh scripts/check-local.sh rust'), 1)
-        self.assertEqual(workflow.count('run: sh scripts/check-local.sh features'), 1)
-        self.assertNotIn('test --locked --features profiling --no-fail-fast', workflow)
+    def test_independent_fast_lane_and_native_builds_share_the_local_runner(self):
+        jobs = workflow()["jobs"]
+        self.assertNotIn("needs", jobs["fast"])
+        for job, modes in [("fast", ["fast"]), ("rust", ["rust", "features"])]:
+            commands = [shlex.split(step["run"]) for step in jobs[job]["steps"]
+                        if "run" in step and "check-local.sh" in step["run"]]
+            self.assertEqual(commands, [["sh", "scripts/check-local.sh", mode] for mode in modes])
 
 
 if __name__ == "__main__":

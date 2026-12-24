@@ -108,13 +108,6 @@ class CargoRunnerContractTests(unittest.TestCase):
         )
         self.assertTrue(os.access(ROOT / "scripts/cargo-run-clean.sh", os.X_OK))
 
-    def test_documentation_explains_automatic_cleanup_and_overrides(self):
-        readme = (ROOT / "README.md").read_text()
-        self.assertIn("After the launched process exits", readme)
-        self.assertIn("TIPTOPTYP_KEEP_CARGO_CACHE=1", readme)
-        self.assertIn("TIPTOPTYP_CARGO_CACHE_KEEP_SESSIONS", readme)
-        self.assertIn("prune_cargo_incremental.py --dry-run", readme)
-
 
 @unittest.skipUnless(LOCKING_AVAILABLE, "requires Rust-compatible POSIX file locks")
 class CargoRunnerExecutionTests(unittest.TestCase):

@@ -38,4 +38,9 @@ pub fn main() void {
 ZIG
 
 zig build --build-file "$work_dir/build.zig" --cache-dir "$work_dir/local-cache" \
-    --global-cache-dir "$work_dir/global-cache" --summary all
+    --global-cache-dir "$work_dir/global-cache" --summary all > "$work_dir/stdout"
+cat "$work_dir/stdout"
+if ! grep -Fxq 'Zig libc link check passed' "$work_dir/stdout"; then
+    echo "Zig did not run the libc executable" >&2
+    exit 1
+fi
