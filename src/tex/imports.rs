@@ -1088,14 +1088,19 @@ mod preset_tests {
             .unwrap()
             .text;
         let required = Requirements::fragment(&body);
-        let body = if snippet.scope == Scope::Math {
-            format!("${body}$")
+        let header = crate::tex::magic::parse(&body).unwrap();
+        let (preamble, content) = if header != crate::tex::magic::Directives::default() {
+            (format!("{body}\n"), "Sample text.".to_owned())
+        } else if snippet.scope == Scope::Math {
+            (String::new(), format!("${body}$"))
         } else {
-            body
+            (String::new(), body)
         };
-        let mut source =
-            format!("\\documentclass{{article}}\n\\begin{{document}}\n{body}\n\\end{{document}}\n");
+        let mut source = format!(
+            "{preamble}\\documentclass{{article}}\n\\begin{{document}}\n{content}\n\\end{{document}}\n"
+        );
         ensure(&mut source, &mut [], &required).unwrap();
+        assert_eq!(crate::tex::magic::parse(&source).unwrap(), header);
         (source, required)
     }
 
@@ -1212,13 +1217,10 @@ mod preset_tests {
             );
             let pdf = directory.path().join(format!("{}.pdf", snippet.prefix));
             assert!(
-                std::fs::metadata(pdf).unwrap().len() > 0,
-                "{}",
-                snippet.prefix
-            );
-            eprintln!(
-                "TeX preset {}: compiled with automatically planned imports",
-                snippet.prefix
+                std::fs::read(pdf).is_ok_and(|bytes| bytes.starts_with(b"%PDF-")),
+                "{} produced no valid PDF: {}",
+                snippet.prefix,
+                String::from_utf8_lossy(&output.stdout)
             );
         }
     }

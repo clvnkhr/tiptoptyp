@@ -487,45 +487,31 @@ $
     ),
 ];
 
-pub(crate) fn defaults() -> Vec<Snippet> {
-    [
-        (Language::Tex, TEX),
-        (Language::Tex, TEX_MAGIC),
-        (Language::Typst, TYPST),
-    ]
-    .into_iter()
-    .flat_map(|(language, presets)| {
-        presets.iter().map(
-            move |&(prefix, description, scope, line_start, body)| Snippet {
-                prefix: prefix.into(),
-                description: description.into(),
-                language,
-                body: body.into(),
-                enabled: true,
-                placeholder_open: crate::snippets::default_placeholder_open(),
-                placeholder_close: crate::snippets::default_placeholder_close(),
-                scope,
-                line_start,
-            },
-        )
-    })
-    .collect()
-}
-
-pub(crate) fn tex_magic_defaults() -> impl Iterator<Item = Snippet> {
-    TEX_MAGIC
-        .iter()
-        .map(|&(prefix, description, scope, line_start, body)| Snippet {
+fn presets(language: Language, entries: &'static [Preset]) -> impl Iterator<Item = Snippet> {
+    entries.iter().map(
+        move |&(prefix, description, scope, line_start, body)| Snippet {
             prefix: prefix.into(),
             description: description.into(),
-            language: Language::Tex,
+            language,
             body: body.into(),
             enabled: true,
             placeholder_open: crate::snippets::default_placeholder_open(),
             placeholder_close: crate::snippets::default_placeholder_close(),
             scope,
             line_start,
-        })
+        },
+    )
+}
+
+pub(crate) fn tex_magic_defaults() -> impl Iterator<Item = Snippet> {
+    presets(Language::Tex, TEX_MAGIC)
+}
+
+pub(crate) fn defaults() -> Vec<Snippet> {
+    presets(Language::Tex, TEX)
+        .chain(tex_magic_defaults())
+        .chain(presets(Language::Typst, TYPST))
+        .collect()
 }
 
 #[cfg(test)]
