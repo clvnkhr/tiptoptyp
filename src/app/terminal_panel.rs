@@ -1276,7 +1276,6 @@ mod tests {
             .with_size(Vec2::new(800.0, 720.0))
             .build_ui_state(
                 move |ui, app: &mut EditorApp| {
-                    // A user-resized height above the former 320-point cap.
                     if !initialized {
                         theme::configure_editor_fonts(
                             ui.ctx(),
@@ -1517,7 +1516,6 @@ mod tests {
             assert_eq!(height, initial_height);
         }
         assert_eq!(harness.state().problems.model.total_count(), 80);
-        // The nonzero count rides inside the tab label.
         assert!(harness.query_by_label("Problems (80)").is_some());
     }
 
@@ -1808,13 +1806,11 @@ mod tests {
         assert_eq!(off.top(), restart.bottom() + 3.0);
         assert_eq!(add.top(), off.bottom() + 3.0);
         assert!(off.left() > input.right());
-        // A single pane shows no switcher numbers.
         assert!(harness.query_by_label("Terminal 1").is_none());
         harness.get_by_label("Terminal input").click();
         harness.run();
         harness.get_by_label("Turn off terminal").click();
         harness.run();
-        // Closing the only pane clears the window and parks the buttons.
         assert!(harness.state().terminal.is_off());
         assert!(harness.query_by_label("Terminal input").is_none());
         assert!(
@@ -1885,7 +1881,6 @@ mod tests {
                 app,
             );
         single.run();
-        // A single pane shows no switcher, only the new-terminal button.
         assert!(single.query_by_label("New terminal").is_some());
         assert!(single.query_by_label("Terminal 1").is_none());
         assert!(single.get_by_label("Terminal input").rect().width() > 100.0);
@@ -1922,7 +1917,6 @@ mod tests {
         for label in ["Terminal 1", "Terminal 2", "Terminal 3"] {
             assert!(harness.query_by_label(label).is_some(), "{label}");
         }
-        // The column reads restart, off, switcher numbers, then add.
         let restart = harness.get_by_label("Restart terminal").rect();
         let off = harness.get_by_label("Turn off terminal").rect();
         let first = harness.get_by_label("Terminal 1").rect();
@@ -1935,7 +1929,6 @@ mod tests {
         harness.get_by_label("Terminal 2").click();
         harness.run();
         assert_eq!(harness.state().terminal.active_index(), 1);
-        // Switching hands keyboard focus to the newly shown surface.
         let grid_id = terminal_id(&harness.ctx);
         assert!(harness.ctx.memory(|memory| memory.has_focus(grid_id)));
         // Closing the shown pane drops it from the column; the next pane
@@ -1949,7 +1942,6 @@ mod tests {
         harness.get_by_label("Turn off terminal").click();
         harness.run();
         assert_eq!(harness.state().terminal.len(), 1);
-        // A lone pane needs no switcher number.
         assert!(harness.query_by_label("Terminal 1").is_none());
         assert!(harness.query_by_label("Terminal input").is_some());
         harness.get_by_label("Turn off terminal").click();
@@ -2015,7 +2007,6 @@ mod tests {
                         Some("needle"),
                     );
                 }
-                // A disabled/rebound capture must not retain the old chord.
                 if override_binding.is_some() {
                     harness
                         .key_press_modifiers(default.egui().modifiers, default.egui().logical_key);
@@ -2207,7 +2198,6 @@ mod tests {
         app.execute_app_command(AppCommand::Panel, &context, None);
         assert!(!app.bottom_panel.is_visible());
         app.execute_app_command(AppCommand::Panel, &context, None);
-        // The shared container remains available and remembers its tab.
         assert_eq!(app.bottom_panel.selected(), Some(PanelTab::Terminal));
         app.execute_app_command(AppCommand::Terminal, &context, None);
         assert!(!app.bottom_panel.is_visible());

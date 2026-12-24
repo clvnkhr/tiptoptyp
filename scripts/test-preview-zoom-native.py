@@ -66,7 +66,6 @@ def run(binary, mode, output, refresh_race=False, transitions=False, fixture=Non
                         raise RuntimeError(f"Tinymist startup failed: {output / f'tinymist-{mode}.log'}")
                     time.sleep(.05)
                 receipt = output / f"native-{mode}.json"
-                # A reused output directory cannot supply a stale pass.
                 receipt.unlink(missing_ok=True)
                 image_dir = ROOT / ".tiptoptyp/screenshots/agent-review/zoom-edge"
                 image_dir.mkdir(parents=True, exist_ok=True)

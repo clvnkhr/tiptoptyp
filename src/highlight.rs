@@ -1325,7 +1325,6 @@ mod tests {
         assert_exact_mapping(&light, source);
         assert_ne!(format_at(&dark, 1).color, format_at(&light, 1).color);
 
-        // A repeat call exercises the completed LayoutJob cache.
         assert_eq!(highlighter.highlight(source, false, &syntect).text, source);
     }
 

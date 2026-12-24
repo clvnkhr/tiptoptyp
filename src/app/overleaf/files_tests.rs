@@ -251,7 +251,7 @@ fn managed_create_rename_and_duplicate_never_start_local_filesystem_work() {
         let original = fs::read(root.join("main.tex")).unwrap();
         app.begin_overleaf_file_action(action);
         assert!(app.overleaf_file_dialog_open());
-        app.submit_overleaf_file_action(); // No browser in this fixture: fail safely.
+        app.submit_overleaf_file_action();
         assert!(app.overleaf.files.dialog().unwrap().error.is_some());
         assert!(!app.file_import.is_running());
         assert_eq!(fs::read(root.join("main.tex")).unwrap(), original);

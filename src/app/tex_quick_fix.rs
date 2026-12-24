@@ -1,4 +1,3 @@
-//! Dispatch a single TeX autofix from an owned keyboard popup.
 use super::{tex_refactor::Operation, *};
 use crate::delimiters::sizing::{Pair, Size};
 use crate::{math_conversion, shortcuts::QuickFixSlot, tex::autofix::Rule};

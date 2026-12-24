@@ -242,7 +242,6 @@ pub(super) fn show(
                     #[cfg(all(feature = "desktop-ui-tests", target_os = "macos"))]
                     crate::desktop_test::observe("overleaf.directory", &directory);
                     action.changed |= directory.changed();
-                    // Use the shared vector glyph without adding a hover popup.
                     let folder =
                         ui.add(egui::Button::new("").min_size(egui::Vec2::splat(button_size)));
                     folder.widget_info(|| {

@@ -177,7 +177,7 @@ fn new_file_prompt_does_not_touch_disk_until_submit_and_rejects_invalid_or_exist
     assert_eq!(app.rename_dialog.as_ref().unwrap().name, "untitled.tex");
     assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
     let dialog = app.rename_dialog.take().unwrap();
-    drop(dialog); // Cancel leaves no empty file behind.
+    drop(dialog);
     fs::write(folder.join("existing.tex"), "keep me").unwrap();
     for name in ["existing.tex", "../escape.typ", "", ".", "sub/new.typ"] {
         app.begin_workspace_new_file(folder.clone(), true);

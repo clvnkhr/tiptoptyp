@@ -495,10 +495,6 @@ mod tests {
 
     #[test]
     fn generated_coordinate_and_batch_edits_match_scalar_splices_and_bookmarks() {
-        // Exhaustive 259 documents (at most six scalars), all legal pairs of
-        // boundaries, three replacement pairs, and every selection endpoint.
-        // Reverse Vec<char> splices are independent of UTF-16 indexing and
-        // the production ascending edit/delta algorithm.
         for source in short_sources() {
             let original = source.chars().collect::<Vec<_>>();
             let boundaries = protocol_boundaries(&source);

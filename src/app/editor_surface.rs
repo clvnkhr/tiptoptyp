@@ -1,5 +1,3 @@
-//! Visible editor-surface geometry and retained overlay contracts.
-
 use eframe::egui::{Pos2, Rect};
 
 /// A logical row reaches both visible edges, regardless of the text's own

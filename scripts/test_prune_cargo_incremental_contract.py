@@ -450,7 +450,6 @@ class PruneCargoIncrementalTests(CacheFixture):
                     self.assertEqual(
                         prune_cargo_incremental.prune_target(self.target), (1, 3, 0)
                     )
-                    # Each owner starts from a distinct cache fixture.
                     shutil.rmtree(self.crate)
 
     def test_exclusive_lock_is_held_during_deletion_and_inode_survives(self):

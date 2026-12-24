@@ -4245,7 +4245,6 @@ fn convert_submenu_hides_until_hovered_and_places_choices_beside_the_parent() {
         (choice.top() - parent.top()).abs() < METRICS.menu.row_height * 2.0,
         "the flyout anchors at the parent row: {parent:?} {choice:?}"
     );
-    // Leaving both rows closes the flyout without selecting anything.
     harness.get_by_label_contains("Undo").hover();
     harness.run();
     assert!(harness.query_by_label_contains("Inline math \\(").is_none());
@@ -4443,9 +4442,6 @@ fn menu_item_rows_highlight_their_background_on_hover() {
         egui::Color32::TRANSPARENT,
         "the theme must offer a visible hover fill"
     );
-    // The hover fill must differ from the menu card surface itself: the old
-    // code painted `hovered.weak_bg_fill`, which the theme sets to the same
-    // elevated surface as the card, making hover invisible.
     assert!(
         output.shapes.iter().any(|shape| match &shape.shape {
             egui::Shape::Rect(rect) =>

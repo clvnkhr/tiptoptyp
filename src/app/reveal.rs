@@ -91,7 +91,6 @@ pub(super) fn paint(
         .with_clip_rect(viewport.intersect(ui.clip_rect()));
     let (wash_radius, wash_strength) = match animation.style {
         RevealStyle::Rings => {
-            // The center stays clear, even over a single glyph.
             for ring in frame.rings {
                 if ring.opacity > 0.0 {
                     painter.circle_stroke(

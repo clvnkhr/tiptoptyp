@@ -1,4 +1,3 @@
-//! Workbench focus routing for Vim window commands.
 use super::*;
 use crate::explorer::ExplorerSection;
 use vim::{Pane, PanelKey};

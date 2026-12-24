@@ -1,4 +1,3 @@
-//! Compiler-backed reference replacement and literal label insertion.
 use std::{
     collections::{HashMap, HashSet},
     ops::Range,

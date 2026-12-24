@@ -751,7 +751,6 @@ mod tests {
                                 language: TypesettingLanguage::Typst,
 
                                 source: "".into(),
-                                // Resolve fails deterministically before starting a process.
                                 source_dir: project.path().join("missing"),
                                 project_root: project.path().to_path_buf(),
                                 display_name: "main.typ".to_owned(),

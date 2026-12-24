@@ -209,7 +209,6 @@ fn editor_backspace_burst_cost_probe() {
             assert_eq!(harness.state().document().source(), remaining);
             assert_eq!(source_selection(&harness).primary.index.0, source_len - 6);
             assert_current_text(&harness);
-            // Release the key outside the timed frame.
             harness.event(egui::Event::Key {
                 key: egui::Key::Backspace,
                 physical_key: None,

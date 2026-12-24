@@ -7,7 +7,6 @@ pub struct Asset {
     pub source: &'static str,
 }
 
-// A single list also generates the runtime's enum and development includes.
 macro_rules! shared_asset_registry {
     ($consumer:ident) => {
         $consumer! {

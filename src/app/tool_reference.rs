@@ -1,4 +1,3 @@
-//! On-demand local reference cards and explicit tool-preset actions.
 use crate::{
     settings::AppSettings,
     shortcuts::{ShortcutAction, ShortcutBindings},

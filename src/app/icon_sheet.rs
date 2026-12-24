@@ -1,4 +1,3 @@
-//! Deterministic visual inventory of production icon painters.
 use super::icons::{UiIcon, paint_ui_icon};
 use crate::theme::METRICS;
 use eframe::egui::{self, Color32, Pos2, Rect, Vec2};

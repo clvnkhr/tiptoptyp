@@ -5228,7 +5228,6 @@ impl EditorApp {
                     DocumentKind::Typst | DocumentKind::Markdown
                 )
             {
-                // This settings phase precedes receiving worker completions.
                 let _ = self.compiler.pause(self.preview_document_revision());
                 self.preview.content.invalidate();
                 self.pdf_output_record_mut().pdf_output.invalidate();
@@ -5920,7 +5919,6 @@ impl EditorApp {
         };
         let disk_fingerprint = kind.is_editable().then(|| fingerprint(&bytes));
         let source = if kind.is_editable() {
-            // DocumentKind::detect already validated UTF-8.
             String::from_utf8(bytes).expect("validated UTF-8 document")
         } else {
             String::new()

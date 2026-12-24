@@ -1939,7 +1939,6 @@ fn restoring_many_pages_is_bounded_per_frame_and_finishes_with_saved_order_and_s
     session.has_page_state = true;
     session.open_documents = expected.clone();
     session.active_document = Some(entries[9].id.clone());
-    // The designated preview is deliberately in the final batch.
     session.preview_document = Some(entries[2].id.clone());
     session.write(&root, &project).unwrap();
     let mut app = EditorApp::dormant_for_tests(&context, root.clone());

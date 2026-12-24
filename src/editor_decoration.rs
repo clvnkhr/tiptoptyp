@@ -645,7 +645,6 @@ mod tests {
                 );
             }
         }
-        // Triggered sources keep their walked guides.
         let guides = guide_columns("$\n  x & = 1\n$\n", 2, crate::document::DocumentKind::Typst);
         assert!(guides.iter().any(|row| !row.is_empty()));
     }

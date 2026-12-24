@@ -3353,7 +3353,6 @@ mod tests {
             pixel_rounded: false,
             pages: vec![],
         };
-        // No AppKit objects are required for this cache/state invariant.
         let mut native = Native::default();
         native.token = Some("idle-raster".into());
         native.geometry = Some(geometry);

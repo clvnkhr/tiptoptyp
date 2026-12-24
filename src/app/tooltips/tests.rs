@@ -80,7 +80,7 @@ fn tooltip_delay_finishes_at_full_opacity_and_settles() {
         }
     });
     harness.get_by_label("Hover target").hover();
-    harness.run(); // fails if animations keep requesting paints
+    harness.run();
 }
 
 #[test]

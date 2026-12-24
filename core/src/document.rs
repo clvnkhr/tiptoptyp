@@ -1018,8 +1018,6 @@ mod tests {
 
     #[test]
     fn dirty_state_matches_contents_across_document_transitions() {
-        // Exhaust short transition sequences, comparing against the contents
-        // rather than revision numbers (undo and manual reverts can be clean).
         for sequence in 0..9usize.pow(4) {
             let mut document =
                 DocumentSession::new(WindowSessionId::new(1), "αβ", DocumentKind::Text);
@@ -1100,8 +1098,6 @@ mod tests {
 
     #[test]
     fn unicode_edit_sequences_match_history_and_snapshot_identity() {
-        // Exhaust all four-step edit/no-op/undo/redo sequences without a GUI,
-        // filesystem, random seed, or clock.
         for sequence in 0..256usize {
             let mut document =
                 DocumentSession::new(WindowSessionId::new(1), String::new(), DocumentKind::Text);

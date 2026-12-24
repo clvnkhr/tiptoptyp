@@ -1,5 +1,4 @@
 #!/bin/sh
-# Canonical local checks. CI mirrors these commands; it is not a prerequisite.
 set -eu
 
 usage() {

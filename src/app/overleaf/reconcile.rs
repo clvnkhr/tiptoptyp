@@ -2029,7 +2029,6 @@ mod tests {
                         let mut after = original.clone();
                         after.splice(start..end, replacement.chars());
                         let after = after.iter().collect::<String>();
-                        // An empty insertion is a no-op, preserving both endpoints.
                         let expected = |offset: usize| {
                             if offset < start || (offset == start && start != end) {
                                 offset

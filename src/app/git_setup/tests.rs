@@ -207,7 +207,7 @@ fn unrelated_reply_cannot_retire_a_pending_setup_or_change_its_form() {
 #[test]
 fn late_old_workspace_failure_retains_an_outcome_without_reopening_or_overwriting_a_dialog() {
     let mut state = pending(3, "/old", Phase::Apply);
-    state.dialog = None; // The user closed the modal and changed workspace.
+    state.dialog = None;
     let outcome = state
         .accept(
             Reply {

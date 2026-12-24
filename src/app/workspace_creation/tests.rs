@@ -96,7 +96,7 @@ fn new_workspace_submit_never_overwrites_and_leaves_creation_errors_editable() {
     let mut app = EditorApp::dormant_for_tests(&context, parent.clone());
     app.workspace_creation.draft = Some(draft(&parent));
     assert!(!parent.join("Research notes").exists());
-    app.workspace_creation.draft = None; // Cancel has no filesystem effect.
+    app.workspace_creation.draft = None;
     assert!(!parent.join("Research notes").exists());
     fs::create_dir(parent.join("Research notes")).unwrap();
     fs::write(parent.join("Research notes/keep.txt"), "keep").unwrap();

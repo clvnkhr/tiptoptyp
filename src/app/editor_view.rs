@@ -1,4 +1,3 @@
-//! Source editor widgets and completion rendering.
 use super::*;
 
 use eframe::egui::text::{ByteIndex, LayoutJob, LayoutSection};

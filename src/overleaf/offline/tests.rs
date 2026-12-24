@@ -1121,7 +1121,6 @@ fn restore_budget_and_source_limits_reject_before_writing_sources() {
         .is_err()
     );
     assert_eq!(remaining, 3);
-    // Malicious IDs never become path components.
     assert_eq!(document_path("../../etc/passwd").components().count(), 4);
     assert!(
         !document_path("../../etc/passwd")

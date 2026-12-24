@@ -1,4 +1,3 @@
-//! Visible, editable defaults for mathematical prose.
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 

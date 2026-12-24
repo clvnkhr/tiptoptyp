@@ -194,7 +194,7 @@ mod tests {
             Rc::new(())
         });
         let identity = Rc::downgrade(&first);
-        drop(first); // Work offline removes the last WebView, not its store.
+        drop(first);
         assert!(identity.upgrade().is_some());
         for _ in 0..1000 {
             let reopened =

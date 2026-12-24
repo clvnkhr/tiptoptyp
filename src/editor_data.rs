@@ -1586,7 +1586,6 @@ mod tests {
                 "guard must walk {source:?}"
             );
         }
-        // Triggered sources still complete.
         let mut data = EditorDerivedData::default();
         let source = "#mi(`\\newcommand{\\custom}{x} \\cu`)";
         data.prepare_source(&DocumentSnapshot::fixture(revision(1), source));

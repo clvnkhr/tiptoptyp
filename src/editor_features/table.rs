@@ -671,7 +671,6 @@ fn rule_details(source: &str, kind: TableKind, at: usize, rows: usize) -> Option
             _ => result.simple = false,
         }
     }
-    // Refuse malformed future helper signatures.
     if call.args().items().count() == 0 && axis == TableAxis::Vertical {
         result.simple = false;
     }

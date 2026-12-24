@@ -356,7 +356,6 @@ fn gpu_explosion_framebuffer_review() {
                     scale as u32,
                 ))
             };
-            // Warm the same framebuffer/context before the matched pair.
             render_frame(
                 &mut framebuffer,
                 &context,

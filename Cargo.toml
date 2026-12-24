@@ -86,7 +86,6 @@ serde_json = "1.0.157"
 toml = "1.2.1"
 
 [dev-dependencies]
-# Parse architecture-test inputs instead of guessing where test-only code starts.
 syn = { version = "2", features = ["full", "visit"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }
 tiptoptyp-core = { path = "core", features = ["test-support"] }

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Use the production icon painters and the native framebuffer capture path.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cargo build --release --locked

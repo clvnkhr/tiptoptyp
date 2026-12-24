@@ -1,4 +1,3 @@
-//! Source-editor integration for the Vim key interpreter.
 mod panels;
 #[cfg(test)]
 mod tests;

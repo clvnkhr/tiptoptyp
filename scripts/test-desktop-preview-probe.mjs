@@ -1,4 +1,3 @@
-// Regression checks for read-only observations of buffered Tinymist pages.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

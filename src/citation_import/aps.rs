@@ -1,4 +1,3 @@
-//! Public APS Harvest article metadata.
 use super::{
     Citation, Identifier, check_cancel, identifier,
     network::{LookupHttp, citation, doi_url},

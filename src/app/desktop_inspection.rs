@@ -1,4 +1,3 @@
-//! Read-only observations for externally driven desktop journeys.
 use super::*;
 impl EditorApp {
     pub(super) fn publish_desktop_inspection(

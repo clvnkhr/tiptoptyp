@@ -1,4 +1,3 @@
-//! Owned child-window views and native preview composition.
 use super::*;
 
 #[cfg(all(

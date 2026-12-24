@@ -275,7 +275,7 @@ mod tests {
             Arc::from(b"tex PDF".as_slice()),
             Some(Arc::new(labels)),
         );
-        preview.clear_for_document(4, true); // Switching source tabs preserves the pinned PDF.
+        preview.clear_for_document(4, true);
         assert_eq!(
             preview
                 .compiled_tex_labels()

@@ -1,4 +1,3 @@
-//! Compact grouped service indicators with scroll-away filters.
 use super::*;
 
 fn controls_contents(ui: &mut egui::Ui, state: &mut State, rows: &[Indicator]) -> bool {

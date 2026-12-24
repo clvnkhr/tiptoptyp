@@ -12,9 +12,6 @@ fn pinned_tex_expansion_metrics_and_pixels_survive_refactoring() {
         .expect("Set TIPTOPTYP_REFACTOR_TECTONIC to the pinned Tectonic executable");
     let rasterizer = std::env::var_os("TIPTOPTYP_REFACTOR_PDFTOPPM")
         .expect("Set TIPTOPTYP_REFACTOR_PDFTOPPM to pdftoppm");
-    // This exact argument-reader case previously failed the independent TeX
-    // proof: \'{macro->ab} emitted ab plus a combining accent, whereas \'{ab}
-    // emitted just á. The production planner must refuse that transformation.
     for body in ["\\'{\\tttLetters}", "$\\hat{\\tttLetters}$"] {
         let source = document("\\newcommand{\\tttLetters}{ab}", body);
         assert!(

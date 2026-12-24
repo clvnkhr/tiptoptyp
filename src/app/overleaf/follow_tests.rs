@@ -354,7 +354,6 @@ fn leaving_the_remote_workspace_clears_follow_and_rejects_its_late_open_receipt(
     remote_cursor(&mut app, &context, "a", "Main old\n", 4);
     app.overleaf_presence_action(BadgeAction::Follow("remote".into()), &context);
     remote_cursor(&mut app, &context, "b", "Chapter old\n", 3);
-    // Admit a browser Open before its mirror receipt arrives.
     app.arm_overleaf_navigation();
     app.overleaf.open_after = Some("b".into());
     app.overleaf

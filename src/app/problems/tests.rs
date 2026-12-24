@@ -893,7 +893,6 @@ fn fix_all_respects_filters_and_stale_problems_and_can_be_undone_once() {
         harness.state().document().source(),
         "first\nteh\nthird\nfourth"
     );
-    // Even after Undo, the old revision's suggestions stay stale.
     assert!(
         harness
             .get_by_label("Fix all fixable problems in this file")

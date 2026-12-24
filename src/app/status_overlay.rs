@@ -450,8 +450,6 @@ mod tests {
             assert_eq!(layout.wrap.max_width, message_width);
             assert_eq!(layout.wrap.max_rows, 1);
         }
-        // A different row's dismiss button used to steal this click from
-        // whatever was underneath, e.g. another branch in Undo History.
         assert_eq!(harness.get_all_by_label("×").count(), 1);
         harness.get_by_label("×").click();
         harness.run();

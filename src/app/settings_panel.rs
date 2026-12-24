@@ -5008,7 +5008,6 @@ mod tests {
             assert!(harness.state().2.iter().any(|action| matches!(action,
                 SettingsAction::Update(settings) if !settings.preview_zoom_snapshot)));
         } else {
-            // Native snapshot support is disabled on other platforms.
             harness.get_by_label("Smooth Tinymist zoom");
             assert!(harness.state().2.is_empty());
         }

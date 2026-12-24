@@ -335,7 +335,6 @@ mod tests {
         app.document_mut()
             .edit(CCursorRange::default(), |source| source.push('!'));
         app.mark_edited();
-        // Source commands can place the caret after mark_edited.
         app.store_editor_cursor(&context, CCursorRange::one(CCursor::new(10)));
         let focus = egui::Id::new("editor-focus-test");
         context.memory_mut(|memory| memory.request_focus(focus));
@@ -350,7 +349,7 @@ mod tests {
         );
 
         app.store_editor_cursor(&context, CCursorRange::one(CCursor::new(1)));
-        app.mark_edited(); // No transaction: cursor movement must not requeue.
+        app.mark_edited();
         app.tick_preview_follow(&context);
         assert_eq!(
             app.preview_follow

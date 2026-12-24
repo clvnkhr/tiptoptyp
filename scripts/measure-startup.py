@@ -152,7 +152,7 @@ def main():
                             "version": subprocess.check_output([str(binary), "--version"], text=True).strip(), "runs": []}
                            for binary in binaries]}
     save_measurements(args.output, result)
-    for ordinal in range(args.runs + 1):  # First launch is retained separately as warmup.
+    for ordinal in range(args.runs + 1):
         # Counterbalance launch order to reduce systematic cache/order bias.
         order = range(len(binaries)) if ordinal % 2 == 0 else reversed(range(len(binaries)))
         for index in order:

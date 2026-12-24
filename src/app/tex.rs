@@ -1,4 +1,3 @@
-//! Window-owned TeX service admission and editor transactions.
 use super::*;
 use crate::tex::{Event, Identity, Provider, RequestKind, Snapshot};
 
@@ -574,7 +573,6 @@ impl EditorApp {
             self.report_formatting(intent, NoticeKind::Info, "Waiting for the TeX formatter…");
             return;
         }
-        // Refuse to format an out-of-date service snapshot.
         if !synchronized {
             self.report_formatting(
                 intent,

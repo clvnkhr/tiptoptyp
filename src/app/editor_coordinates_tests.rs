@@ -29,7 +29,6 @@ fn status_coordinates_follow_edits_and_clamp_stale_carets_without_source_scans()
 fn visible_row_selection_matches_full_walk_and_skips_large_folded_runs() {
     let mut rows = Vec::new();
     for line in 0..100_000 {
-        // A long collapsed body lies between two groups of visible rows.
         let (y, height) = if line < 400 {
             (line as f32 * 17.0, 17.0)
         } else if line < 99_600 {

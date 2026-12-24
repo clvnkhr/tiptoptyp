@@ -1,4 +1,3 @@
-//! Read-only comparisons between retained undo checkpoints.
 use super::*;
 use crate::git::editor::{document_diff::DocumentDiff, full_view};
 use tiptoptyp_core::editor_history::HistoryEntry;

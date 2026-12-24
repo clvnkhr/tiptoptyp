@@ -125,7 +125,6 @@ class AuthStorageFixtureTests(unittest.TestCase):
             self.assertEqual(observations['authenticated_project_requests'], 0)
             self.assertEqual(observations['authenticated_documents'], 0)
             self.assertEqual(observations['authenticated_assets'], 0)
-            # Verify the actual HTTP status rather than only urllib's final page.
             _, direct = browser(follow_redirects=False)
             with self.assertRaises(HTTPError) as redirect:
                 direct.open(fixture.url, timeout=2)

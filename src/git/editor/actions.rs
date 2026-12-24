@@ -1,4 +1,3 @@
-//! UI labels and shortcuts for repository hunk actions.
 use crate::git::repository::hunks::Action;
 
 impl Action {

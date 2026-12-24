@@ -567,7 +567,6 @@ mod tests {
             .terminal
             .on_pty_write(move |_, bytes| sink.borrow_mut().extend_from_slice(bytes))
             .unwrap();
-        // Black fixture background reports dark.
         assert!(
             query_scheme(&mut engine, &replies).contains("?997;1"),
             "{:?}",
@@ -704,7 +703,6 @@ mod tests {
             engine.terminal.vt_write(b"\x1b]4;2;?\x1b\\");
             String::from_utf8(replies.borrow().clone()).unwrap()
         };
-        // Black background, dark-theme green.
         let dark = query(&mut engine);
         assert!(dark.contains("]11;rgb:0000/0000/0000"), "{dark:?}");
         assert!(dark.contains("]4;2;rgb:5050/fafa/7b7b"), "{dark:?}");

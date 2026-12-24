@@ -844,7 +844,6 @@ mod tests {
                     .contains("Unstaged new files will be deleted")
             );
             assert!(root.join("new.typ").exists());
-            // Cancelling drops the request without starting a worker.
             drop(request);
         }
         harness.get_by_label("Revert all").click();

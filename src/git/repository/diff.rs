@@ -1,4 +1,3 @@
-//! UI-independent unified-diff models and codecs.
 use super::{Snapshot, args, private_artifact, run};
 #[cfg(test)]
 use super::{diff_args, run_command};

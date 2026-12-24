@@ -2766,7 +2766,6 @@ mod tests {
         harness.run_steps(2);
         harness.state_mut().open_find();
         harness.run_steps(1);
-        // The bar is visible with an empty query and no count yet.
         assert!(harness.query_by_label_contains("Find").is_some());
         // A query fills matches from the scrollback dump; stepping moves the
         // count and Escape closes the bar.
@@ -2776,7 +2775,6 @@ mod tests {
         harness.run_steps(2);
         harness.get_by_label_contains("1/2");
         harness.run_steps(1);
-        // Next steps the selection; the close button dismisses the bar.
         harness.get_by_label("Next terminal match").click();
         harness.run_steps(2);
         harness.get_by_label_contains("2/2");
@@ -2843,7 +2841,6 @@ mod tests {
         };
         pane.open_find();
         frame(&mut pane, Vec::new());
-        // Opening focuses the field, so Escape closes the bar.
         let field_id = super::super::terminal_id(&context).with("find");
         context.memory_mut(|memory| memory.request_focus(field_id));
         frame(&mut pane, Vec::new());
@@ -2858,7 +2855,6 @@ mod tests {
             }],
         );
         assert!(!pane.find_open());
-        // With focus elsewhere the shell keeps Escape and the bar stays.
         pane.open_find();
         frame(&mut pane, Vec::new());
         context.memory_mut(|memory| memory.surrender_focus(field_id));

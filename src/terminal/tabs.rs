@@ -279,7 +279,6 @@ impl TerminalTabs {
 
     pub(crate) fn show(&mut self, ui: &mut egui::Ui, cwd: &Path) {
         let Some(pane) = self.pane_mut() else {
-            // A cleared window keeps the panel background and nothing else.
             let colors = super::view::terminal_panel_colors(ui);
             let (_, outer) = ui.allocate_space(ui.available_size().max(egui::Vec2::ZERO));
             ui.painter().rect_filled(outer, 0.0, colors.background);
@@ -467,7 +466,6 @@ mod tests {
         assert_eq!(tabs.active_index(), 2);
         tabs.select(0);
         assert_eq!(tabs.active_index(), 0);
-        // Re-selecting the shown pane is harmless and still focuses it.
         assert!(tabs.pane_focus_requested(0));
     }
 

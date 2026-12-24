@@ -1026,7 +1026,6 @@ build_app
 backup_requested_outputs
 capture_gallery
 
-# Revalidate the complete requested set after all app processes have exited.
 validate_manifest
 validate_visual_smoke
 
