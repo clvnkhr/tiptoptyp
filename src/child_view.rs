@@ -268,6 +268,15 @@ impl ChildViewSpec {
         self
     }
 
+    fn for_window(self, context: &egui::Context, captures: &CaptureController) -> Self {
+        let capture_requested =
+            captures.closes_after_captures() && captures.has_pending_for(self.capture_target);
+        self.suspend_when_inactive(
+            crate::native_window::application_active(context),
+            capture_requested,
+        )
+    }
+
     fn suspend_when_inactive(mut self, active: Option<bool>, automated_capture: bool) -> Self {
         if self.role == ChildViewRole::Persistent
             && matches!(self.bounds, ChildViewBounds::Fixed { .. })
@@ -527,14 +536,7 @@ impl ChildViewHost {
         style: &std::sync::Arc<egui::Style>,
         body: impl Fn(&mut egui::Ui, ChildViewInput) + Send + Sync + 'static,
     ) {
-        // An automated framebuffer request must be able to paint its target even
-        // while another app is foreground. Ordinary interaction still hides it.
-        let automated_capture =
-            captures.closes_after_captures() && captures.has_pending_for(spec.capture_target);
-        let spec = spec.suspend_when_inactive(
-            crate::native_window::application_active(context),
-            automated_capture,
-        );
+        let spec = spec.for_window(context, captures);
         let id = scoped_child_viewport_id(context, spec.id_salt);
         let Some(token) = begin_lifecycle(context, id, spec) else {
             return;
@@ -571,14 +573,7 @@ impl ChildViewHost {
         style: &std::sync::Arc<egui::Style>,
         mut body: impl FnMut(&mut egui::Ui, ChildViewInput),
     ) {
-        // An automated framebuffer request must be able to paint its target even
-        // while another app is foreground. Ordinary interaction still hides it.
-        let automated_capture =
-            captures.closes_after_captures() && captures.has_pending_for(spec.capture_target);
-        let spec = spec.suspend_when_inactive(
-            crate::native_window::application_active(context),
-            automated_capture,
-        );
+        let spec = spec.for_window(context, captures);
         debug_assert!(matches!(
             (spec.role, spec.role.focus_policy()),
             (ChildViewRole::Persistent, FocusPolicy::Preserve)

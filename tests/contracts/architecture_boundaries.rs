@@ -197,6 +197,21 @@ impl<'ast> Visit<'ast> for Dependencies {
 
     fn visit_item_struct(&mut self, item: &'ast syn::ItemStruct) {
         if !test_only(&item.attrs) {
+            if item.ident == "Tabs" {
+                for field in &item.fields {
+                    if let Some(id) = &field.ident
+                        && matches!(
+                            id.to_string().as_str(),
+                            "records" | "active" | "preview" | "order"
+                        )
+                    {
+                        assert!(
+                            matches!(field.vis, syn::Visibility::Inherited),
+                            "Tabs::{id} must only change through tab transitions"
+                        );
+                    }
+                }
+            }
             self.symbols.insert(format!("struct {}", item.ident));
             visit::visit_item_struct(self, item);
         }

@@ -745,6 +745,12 @@ mod tests {
     const LOCAL: &str = "Opening local.\nMiddle baseline.\nClosing baseline.\n";
     const REMOTE: &str = "Opening baseline.\nMiddle baseline.\nClosing remote.\n";
     const MERGED: &str = "Opening local.\nMiddle baseline.\nClosing remote.\n";
+    fn live_preview_fixture(root: &Path, context: &egui::Context) -> EditorApp {
+        let mut app = fixture(root, context);
+        app.snapshot_scene = None;
+        app
+    }
+
     fn fixture(root: &Path, context: &egui::Context) -> EditorApp {
         let mut app = EditorApp::dormant_for_tests(context, root.into());
         let project =
@@ -999,9 +1005,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().canonicalize().unwrap();
         let context = egui::Context::default();
-        let mut app = fixture(&root, &context);
-        // Live document routing must not use Main's fixed screenshot preview.
-        app.snapshot_scene = None;
+        let mut app = live_preview_fixture(&root, &context);
         let pinned_path = root.join("pinned.typ");
         app.document_mut().replace_loaded_unprojected(
             "= Pinned preview\n".into(),
@@ -1050,9 +1054,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().canonicalize().unwrap();
         let context = egui::Context::default();
-        let mut app = fixture(&root, &context);
-        // Live document routing must not use Main's fixed screenshot preview.
-        app.snapshot_scene = None;
+        let mut app = live_preview_fixture(&root, &context);
         app.document_mut().replace_loaded_unprojected(
             "Launch notes\n".into(),
             root.join("notes.txt"),

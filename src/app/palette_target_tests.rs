@@ -129,77 +129,54 @@ fn palette_window_management_uses_the_original_windows_state_and_owner() {
                 )
                 .drop_without_applying_deltas();
             let root_fullscreen = if detached { !fullscreen } else { fullscreen };
-            let output = context.run_ui(palette_input(&context, root_fullscreen), |ui| {
-                // A real persistent preview is registered by its owner every
-                // pass. Otherwise egui retires it and drops targeted commands.
-                ui.ctx().show_viewport_deferred(
-                    preview,
-                    egui::ViewportBuilder::default(),
-                    |_, _| {},
-                );
-                assert_eq!(
-                    ui.ctx()
-                        .input_for(preview, |input| input.viewport().fullscreen),
-                    Some(if detached { fullscreen } else { !fullscreen })
-                );
-                app.execute_palette_action(
+            let mut run_action = |action| {
+                context.run_ui(palette_input(&context, root_fullscreen), |ui| {
+                    // A real persistent preview is registered by its owner every
+                    // pass. Otherwise egui retires it and drops targeted commands.
+                    ui.ctx().show_viewport_deferred(
+                        preview,
+                        egui::ViewportBuilder::default(),
+                        |_, _| {},
+                    );
+                    assert_eq!(
+                        ui.ctx()
+                            .input_for(preview, |input| input.viewport().fullscreen),
+                        Some(if detached { fullscreen } else { !fullscreen })
+                    );
+                    app.execute_palette_action(action, origin(from, None), ui.ctx(), None);
+                })
+            };
+            for (action, expected_command) in [
+                (
                     ShortcutAction::ToggleFullscreen,
-                    origin(from, None),
-                    ui.ctx(),
-                    None,
-                );
-            });
-            let commands: Vec<_> = output
-                .viewport_output
-                .iter()
-                .flat_map(|(id, viewport)| {
-                    viewport
-                        .commands
-                        .iter()
-                        .filter_map(move |command| match command {
-                            egui::ViewportCommand::Fullscreen(value) => Some((*id, *value)),
-                            _ => None,
-                        })
-                })
-                .collect();
-            assert_eq!(commands, vec![(target, !fullscreen)]);
-            output.drop_without_applying_deltas();
-
-            let output = context.run_ui(palette_input(&context, root_fullscreen), |ui| {
-                // A real persistent preview is registered by its owner every
-                // pass. Otherwise egui retires it and drops targeted commands.
-                ui.ctx().show_viewport_deferred(
-                    preview,
-                    egui::ViewportBuilder::default(),
-                    |_, _| {},
-                );
-                assert_eq!(
-                    ui.ctx()
-                        .input_for(preview, |input| input.viewport().fullscreen),
-                    Some(if detached { fullscreen } else { !fullscreen })
-                );
-                app.execute_palette_action(
+                    egui::ViewportCommand::Fullscreen(!fullscreen),
+                ),
+                (
                     ShortcutAction::Minimize,
-                    origin(from, None),
-                    ui.ctx(),
-                    None,
-                );
-            });
-            let commands: Vec<_> = output
-                .viewport_output
-                .iter()
-                .flat_map(|(id, viewport)| {
-                    viewport
-                        .commands
-                        .iter()
-                        .filter_map(move |command| match command {
-                            egui::ViewportCommand::Minimized(value) => Some((*id, *value)),
-                            _ => None,
-                        })
-                })
-                .collect();
-            assert_eq!(commands, vec![(target, true)]);
-            output.drop_without_applying_deltas();
+                    egui::ViewportCommand::Minimized(true),
+                ),
+            ] {
+                let output = run_action(action);
+                let commands: Vec<_> = output
+                    .viewport_output
+                    .iter()
+                    .flat_map(|(id, viewport)| {
+                        viewport
+                            .commands
+                            .iter()
+                            .filter(|command| {
+                                matches!(
+                                    command,
+                                    egui::ViewportCommand::Fullscreen(_)
+                                        | egui::ViewportCommand::Minimized(_)
+                                )
+                            })
+                            .map(move |command| (*id, command))
+                    })
+                    .collect();
+                assert_eq!(commands, vec![(target, &expected_command)]);
+                output.drop_without_applying_deltas();
+            }
         }
     }
 }

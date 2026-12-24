@@ -2663,6 +2663,8 @@ mod workspace_handoff_tests {
             )
     }
 
+    const WHEEL_SETTLE_FRAMES: usize = 120;
+
     #[test]
     fn overleaf_workspace_handoff_reveals_small_tree_after_local_scrolling() {
         let mut harness = harness();
@@ -2677,8 +2679,7 @@ mod workspace_handoff_tests {
             phase: egui::TouchPhase::Move,
             modifiers: egui::Modifiers::NONE,
         });
-        // Advance the fixed test clock through the wheel's kinetic tail.
-        harness.run_steps(120);
+        harness.run_steps(WHEEL_SETTLE_FRAMES);
         assert!(
             harness.query_by_label(&first).is_none(),
             "old tree must actually scroll"
@@ -2732,8 +2733,7 @@ mod workspace_handoff_tests {
             phase: egui::TouchPhase::Move,
             modifiers: egui::Modifiers::NONE,
         });
-        // Advance the fixed test clock through the wheel's kinetic tail.
-        harness.run_steps(120);
+        harness.run_steps(WHEEL_SETTLE_FRAMES);
         assert_eq!(
             harness.get_by_label("main.tex").rect(),
             initial_rect,
