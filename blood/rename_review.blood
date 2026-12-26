@@ -1,0 +1,199 @@
+namespace tiptoptyp
+
+struct RenameTicket { token:u64,key:Key,range:Span,root:str,pin:Option<u64>,symbol:RefTarget,replacement:str }
+struct RenameChange {
+    path:str
+    original:str
+    proposal:str
+    selection:Span
+    edits:u64
+}
+fn RenameTicket.current(ticket:RenameTicket,w:Workspace) -> bool {
+    w.current()==.Some(ticket.key) && w.tabs[w.active].selection==ticket.range && w.pinned==ticket.pin &&
+        w.root==ticket.root && w.table.is_none()
+}
+fn InspectedFile.current(file:InspectedFile,w:Workspace) -> bool needs { Native } {
+    if w.for_path(file.path) is .Some(i) { return file.owner==.Some(w.tabs[i].key()) }
+    file.owner.is_none() && !file.stamp.is_empty() && file.stamp!="missing" && file.stamp==send("fileStamp",file.path)
+}
+fn RenameProposal.current(plan:RenameProposal,w:Workspace) -> bool needs { Native } {
+    for file in plan.files { if !file.current(w) { return false } }
+    true
+}
+fn InspectedFile.change(file:InspectedFile,s:str,ticket:RenameTicket) -> Option<RenameChange> {
+    let edits:Vec<Replacement>=[]
+    if file.matches.is_empty() { return .None }
+    for span in file.matches {
+        if !span.valid(s) || span.text(s)!=ticket.symbol.key { return .None }
+        edits.push(Replacement { span,text:ticket.replacement.clone() })
+    }
+    let next=apply_replacements(s,edits)?
+    if s==next { return .None }
+    let at=file.matches[0].start
+    .Some(RenameChange { path:file.path.clone(),original:s.clone(),proposal:move next,edits:edits.len(),
+        selection:Span { start:at,end:at+ticket.replacement.len() } })
+}
+fn RenameProposal.changes(plan:RenameProposal,w:Workspace,ticket:RenameTicket) -> Option<Vec<RenameChange>> needs { Native } {
+    let result:Vec<RenameChange>=[]
+    for file in plan.files {
+        if !file.current(w) { return .None }
+        if file.matches.is_empty() { continue }
+        let text=if w.for_path(file.path) is .Some(i) { w.tabs[i].source.clone() } else { file_text(file.path)? }
+        result.push(file.change(text,ticket)?)
+    }
+    if result.is_empty() || !plan.current(w) { return .None }
+    .Some(move result)
+}
+fn Workspace.reject_rename(mut w:Workspace,text:str) needs { Native } {
+    w.fixed.state="failed"
+    w.fixed.error=text.clone()
+    w.message(text)
+    w.chrome()
+}
+fn Workspace.cancel_rename(mut w:Workspace) needs { Native } {
+    let .Some(job)=std.mem.replace(mut w.renaming,.None) else { return }
+    cancel(job.token)
+    w.fixed.state="cancelled"
+    w.message("Rename cancelled")
+    w.chrome()
+}
+fn Workspace.start_rename(mut w:Workspace,id:str) needs { Native } {
+    let .Some(key)=w.current() else { return }
+    w.cancel_rename()
+    let i=w.active
+    let .Some(symbol)=w.tabs[i].rename_target() else { w.reject_rename("Choose a literal label or citation key.");return }
+    if (id=="refactor.rename.label")!=(symbol.kind==.Label) { return }
+    let token=w.fresh()
+    let ticket=RenameTicket { key,token,range:w.tabs[i].selection,root:w.root.clone(),pin:w.pinned,symbol:symbol.clone(),replacement:"" }
+    let prompt_data=Prompt { title:symbol.kind.title(),text:symbol.key.clone(),apply:"Preview",hint:"Review every change before editing the project." }
+    if w.tabs[i].lang==.Bib {
+        let s:view str=w.tabs[i].source
+        let db=bibliography(s)
+        for entry in db.entries {
+            if entry.key.text(s)!=symbol.key { continue }
+            let title=entry.field(s,"title")
+            if !title.is_empty() {
+                let text=title.replace("\n"," ")
+                prompt_data.hint=text[0..text.floor_char_boundary(std.num.min(text.len(),160u64))].clone()
+            }
+            break
+        }
+    }
+    loop {
+        let answer=ask("prompt",prompt_data)
+        if answer.is_empty() || !ticket.current(w) { w.fixed=FixReport { token,state:"cancelled" };return }
+        let error=symbol.validate(answer)
+        if error.is_empty() { ticket.replacement=move answer;break }
+        prompt_data.text=move answer
+        prompt_data.hint=move error
+    }
+    let root=w.build_root(w.tabs[i].path)
+    let req=RenameRequest { root,active:w.tabs[i].path.clone(),entry:"",symbol:move symbol,replacement:ticket.replacement.clone() }
+    if w.tabs[i].lang==.TeX {
+        let doc=w.resolve_root(i)
+        if !doc.failure.is_empty() { w.reject_rename(doc.failure);return }
+        req.fallback=move doc.path
+    }
+    if w.preview_index() is .Some(j) && w.tabs[j].lang==.TeX {
+        let doc=w.resolve_root(j)
+        if doc.failure.is_empty() && project_source(doc.path,req.root) { req.entry=move doc.path }
+    }
+    let bytes=0u64
+    for d in w.tabs {
+        if d.lang!=.TeX && d.lang!=.Bib || !project_source(d.path,req.root) { continue }
+        bytes+=d.source.len()
+        if bytes>33554432 { w.reject_rename("Open TeX buffers exceed the project scan limit.");return }
+        req.buffers.push(RenameBuffer { path:d.path.clone(),key:d.key(),source:d.source.clone() })
+    }
+    let task=Process { token,tool:send("executable",""),args:["--rename-worker"],cwd:req.root.clone(),seconds:45 }
+    let error=task.launch(std.json.encode(req))
+    if !error.is_empty() { w.reject_rename(error);return }
+    w.renaming=.Some(move ticket)
+    w.fixed=FixReport { token,state:"running" }
+    w.message("Checking project references…   Esc cancels")
+    w.chrome()
+}
+fn Workspace.review_rename(w:Workspace,changes:Vec<RenameChange>,ticket:RenameTicket) -> bool needs { Native } {
+    let count=changes.len()
+    let split=w.prefs.text("git_diff_style","Unified")=="SideBySide"
+    let n=0u64
+    loop {
+        let file:view RenameChange=changes[n]
+        let name=std.path.relative(ticket.root,file.path)
+        let edits=if file.edits==1 { "1 replacement" } else { "${file.edits} replacements" }
+        let caption="${n+1} of $count   ·   $name   ·   $edits   ·   ${ticket.symbol.key} → ${ticket.replacement}"
+        let review=ReviewText { title:"Review rename",caption:move caption,original:file.original.clone(),proposal:file.proposal.clone(),
+            split,accept:"Apply all",files:count }
+        let answer=ask("review",review)
+        split=answer.ends_with(".split")
+        match answer.strip_suffix(".split") ?? answer.clone() {
+            "Apply all"=>return true,
+            "review.next_file"=>n=(n+1)%count,
+            "review.previous_file"=>n=(n+count-1)%count,
+            _=>return false,
+        }
+    }
+}
+fn Workspace.apply_rename(mut w:Workspace,move changes:Vec<RenameChange>) needs { Native } {
+    let active=w.active
+    for change in move changes {
+        let i=if w.for_path(change.path) is .Some(j) { j } else {
+            w.add(change.path,language(change.path),move change.original)
+            w.active
+        }
+        w.tabs[i].session=.None
+        w.tabs[i].history.group=0
+        let _=w.tabs[i].update(move change.proposal,change.selection)
+        if i!=active { w.queue_autosave(i) }
+    }
+    w.active=active
+    w.show(true)
+    w.after_edit()
+    w.render_explorer()
+}
+fn Workspace.rename_result(mut w:Workspace,e:Event) -> bool needs { Native } {
+    if !(w.renaming is .Some(job) && job.token==e.token) { return false }
+    let .Some(ticket)=std.mem.replace(mut w.renaming,.None) else { return false }
+    let outdated="A project source changed. Reopen the rename action."
+    if !ticket.current(w) { w.fixed.state="cancelled";return true }
+    let raw=parse(send("payload",""))
+    let .Ok(plan)=try std.json.decode<RenameProposal>(string(raw,"out")) else {
+        w.reject_rename("Could not finish the project scan. Check project size and permissions.")
+        return true
+    }
+    if e.value!="0" || !plan.error.is_empty() { w.reject_rename(if plan.error.is_empty() { "The project scan failed." } else { plan.error.clone() });return true }
+    let .Some(files)=plan.changes(w,ticket) else { w.reject_rename(outdated);return true }
+    if !w.review_rename(files,ticket) { w.fixed.state="cancelled";w.message("Rename cancelled");w.chrome();return true }
+    // Validate even unchanged files. A new declaration in one of them
+    // would invalidate a previously unique target.
+    if !ticket.current(w) || !plan.current(w) { w.reject_rename(outdated);return true }
+    let n=files.len()
+    w.apply_rename(move files)
+    w.fixed=FixReport { token:ticket.token,state:"done",fixes:plan.count }
+    let label=if n==1 { "1 file" } else { "$n files" }
+    w.message("Renamed to ${ticket.replacement} in $label")
+    w.chrome()
+    true
+}
+test "rename scan ownership excludes changed buffers, departed documents and repinned previews" {
+    let w=Workspace { id:1,prefs:Preferences {} }
+    w.add("/paper/main.tex",.TeX,"\\ref{α}")
+    let job=RenameTicket { token:9,key:w.tabs[0].key(),range:w.tabs[0].selection,root:w.root.clone(),pin:w.pinned,
+        symbol:RefTarget { kind:.Label,key:"α" },replacement:"sec:a" }
+    assert job.current(w)
+    let file=InspectedFile { path:"/paper/main.tex",owner:.Some(job.key),matches:[Span { start:5,end:7 }] }
+    let .Some(change)=file.change(w.tabs[0].source,job) else { assert false;return }
+    assert change.proposal=="\\ref{sec:a}" && change.selection.text(change.proposal)=="sec:a"
+    assert file.change("\\ref{β}",job).is_none()
+    w.pinned=.Some(job.key.owner)
+    assert !job.current(w)
+    w.pinned=.None
+    w.tabs[0].selection=Span.caret(2)
+    assert !job.current(w)
+    w.tabs[0].selection=job.range
+    w.add("/paper/body.tex",.TeX,"body")
+    assert !job.current(w)
+    w.active=0
+    w.tabs[0].revision+=1
+    assert !job.current(w)
+}

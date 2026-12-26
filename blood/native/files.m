@@ -4,7 +4,7 @@
 #import <sys/fcntl.h>
 #import <unistd.h>
 
-static NSString *gitStamp(NSString *path) {
+static NSString *fileStamp(NSString *path) {
     if (![path.stringByResolvingSymlinksInPath isEqual:path]) return @"";
     struct stat st;
     if (lstat(path.fileSystemRepresentation,&st)) return errno == ENOENT ? @"missing" : @"";
@@ -210,10 +210,11 @@ NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
         if (lstat(body.fileSystemRepresentation,&st) || !S_ISDIR(st.st_mode)) return @"";
         return [NSString stringWithFormat:@"%d-%llu",st.st_dev,(unsigned long long)st.st_ino];
     }
+    if ([op isEqual:@"fileStamp"]) return fileStamp(body);
     if ([op isEqual:@"gitStamps"]) {
         NSMutableDictionary *stamps = [NSMutableDictionary new];
         for (NSString *path in (NSArray *)spec) @autoreleasepool {
-            stamps[path] = gitStamp([body stringByAppendingPathComponent:path]);
+            stamps[path] = fileStamp([body stringByAppendingPathComponent:path]);
         }
         return TTJSON(stamps);
     }
@@ -227,7 +228,7 @@ NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
     }
     if ([op isEqual:@"gitRemove"]) {
         NSString *stamp = (NSString *)spec;
-        if (!stamp.length || [stamp isEqual:@"missing"] || ![stamp isEqual:gitStamp(body)]) return @"";
+        if (!stamp.length || [stamp isEqual:@"missing"] || ![stamp isEqual:fileStamp(body)]) return @"";
         return !unlink(body.fileSystemRepresentation) ? @"ok" : @"";
     }
     if ([op isEqual:@"createProfile"]) {

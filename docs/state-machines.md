@@ -1118,6 +1118,20 @@ language provider still permits local snippets.
 Accepting a choice consumes the ticket before applying its changes.
 Snippet fields and additional edits are rebased together. Undo restores
 the original source including any generated TeX package imports.
+### Blood project renames
+
+Quick Fix owns the naming prompt. The project scanner runs as a separate
+Blood process. Its ticket binds the process to the initiating document,
+revision, selection, workspace and pinned tab. Cancellation drops the
+ticket before stopping the child. Stale, duplicate and unrelated results
+cannot consume another request.
+
+A successful scan returns literal byte ranges and an owner key or file
+stamp for each inspected input. Review keeps the proposals private and
+changes only its displayed file or layout. Apply rechecks the complete
+set, including unaffected files, before opening or editing any tab.
+Each edited tab has an independent history entry and autosave token.
+
 ### Blood numbered references
 
 Quick Fix associates the selected prose range with the current source key.

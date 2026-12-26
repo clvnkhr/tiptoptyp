@@ -55,6 +55,7 @@ fn Screen.menu(mut s:Screen,x:f32,y:f32,point:bool) {
     ids.push("edit.paste")
     ids.push("edit.select_all")
     ids.push("edit.toggle_comment")
+    if s.lang=="BibTeX" { ids.push("edit.tex_quick_fix") }
     if s.lang=="LaTeX" { ids.push("edit.tex_quick_fix");ids.push("file.texdoc") }
     if s.lang=="Typst" || s.lang=="LaTeX" {
         let lang:Language=if s.lang=="Typst" { .Typst } else { .TeX }

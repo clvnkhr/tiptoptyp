@@ -43,6 +43,7 @@ python3 tests/labels.py
 python3 tests/macros.py
 python3 tests/equations.py
 python3 tests/references.py --mactex
+python3 tests/rename.py
 python3 -B tests/live.py
 sh tests/boundary.sh
 ```
@@ -135,6 +136,17 @@ and right arrows to jump between blocks, Return to apply, or Escape to
 cancel. One undo reverses the entire operation. Label checks use literal
 TeX declarations and references, including current buffers from input
 files. Manually check uses hidden behind dynamically generated commands.
+
+## Project renames
+
+Place the caret on a label or citation key and press Command-Period.
+Use H for a LaTeX label or Y for a citation, including in a BibTeX tab.
+For a shared bibliography, pin the intended paper with **Use for Preview**.
+The scan follows literal project inputs and includes unsaved buffers.
+Escape cancels scanning. Choose **Previous file** or **Next file** in the
+review, or press Shift-Tab or Tab. **Apply all** opens changed files as
+editable tabs. Each has one undo entry and follows the ordinary autosave
+setting. A collision or changed project file prevents the entire edit.
 
 ## TeX fixes
 

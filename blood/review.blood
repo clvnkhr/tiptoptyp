@@ -8,6 +8,7 @@ struct ReviewText {
     proposal:str
     split:bool=false
     accept:str="Apply"
+    files:u64=1
 }
 @derive(Copy)
 struct ReviewPart { number:u64,first:bool,span:Span }
@@ -111,12 +112,20 @@ fn Dialog.review_draw(mut d:Dialog,mut frame:Frame,mut sheet:Sheet,p:Swatches,w:
         sheet.button(mut frame,rect(62.0,h-45.0,38.0,28.0),"review.next","↓",p,false)
         sheet.text(rect(110.0,h-45.0,130.0,28.0),"${d.selected+1} of ${v.blocks.len()}",p.muted,12.0)
     }
+    if v.text.files>1 && box.w>=650.0 {
+        sheet.button(mut frame,rect(245.0,h-45.0,105.0,28.0),"review.previous_file","Previous file",p,false)
+        sheet.button(mut frame,rect(358.0,h-45.0,90.0,28.0),"review.next_file","Next file",p,false)
+    }
     if box.w>=650.0 {
         sheet.button(mut frame,rect(w-152.0,12.0,134.0,27.0),"review.style",if v.split { "Unified" } else { "Side by side" },p,false)
     }
     d.kind=.Review(move v)
 }
 fn Dialog.review_pick(mut d:Dialog,action:str) {
+    if action=="review.next_file" || action=="review.previous_file" {
+        d.answer=.Some(if d.kind is .Review(v) && v.text.split { "$action.split" } else { action.clone() })
+        return
+    }
     if action=="review.style" {
         if std.mem.replace(mut d.kind,.Confirm) is .Review(state) {
             let v=move state

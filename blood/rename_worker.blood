@@ -1,0 +1,149 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct RenameBuffer { path:str,key:Key,source:str }
+@derive(std.Json)
+struct RenameRequest {
+    root:str
+    active:str
+    entry:str
+    fallback:str=""
+    symbol:RefTarget
+    replacement:str
+    buffers:Vec<RenameBuffer>=[]
+}
+@derive(std.Json)
+struct InspectedFile {
+    path:str
+    owner:Option<Key>=.None
+    stamp:str=""
+    matches:Vec<Span>=[]
+}
+@derive(std.Json)
+struct RenameProposal {
+    files:Vec<InspectedFile>=[]
+    found:bool=false
+    declarations:u64=0
+    count:u64=0
+    error:str=""
+}
+fn RenameProposal.collect(mut plan:RenameProposal,mut file:InspectedFile,req:RenameRequest,s:str,index:KeyIndex) {
+    if !index.error.is_empty() { plan.error="${basename(file.path)} · ${index.error}";return }
+    for mark in index.keys {
+        if mark.kind!=req.symbol.kind { continue }
+        let name=mark.span.text(s)
+        if name==req.replacement {
+            plan.error="The key ${req.replacement} already occurs in ${basename(file.path)}."
+            return
+        }
+        if name==req.symbol.key {
+            if mark.declaration { plan.declarations+=1 }
+            plan.count+=1
+            if plan.count>100000 { plan.error="Too many matching keys for a single review";return }
+            file.matches.push(mark.span)
+        }
+    }
+}
+fn RenameProposal.check(mut plan:RenameProposal,req:RenameRequest) {
+    if !plan.error.is_empty() { return }
+    if plan.declarations==0 { plan.error="No declaration for ${req.symbol.key} was found in this project." }
+    else if plan.declarations!=1 { plan.error="More than one declaration for ${req.symbol.key} was found in this project." }
+    else if !plan.files.any({ f=>f.path==req.active && !f.matches.is_empty() }) {
+        plan.error="The source key changed. Reopen the rename action."
+    }
+}
+fn RenameRequest.inspect(req:RenameRequest,entry:str) -> RenameProposal needs { Native } {
+    let plan=RenameProposal {}
+    let base=dirname(entry)
+    let queue:Vec<str>=[entry.clone()]
+    let seen=Set.new<str>()
+    let bytes=0u64
+    let cursor=0u64
+    while cursor<queue.len() {
+        let path=queue[cursor].clone()
+        cursor+=1
+        if !seen.insert(path.clone()) { continue }
+        let lang=language(path)
+        if seen.len()>512 || queue.len()>4096 { plan.error="The project exceeds the rename file limit.";break }
+        if !project_source(path,req.root) || lang!=.TeX && lang!=.Bib {
+            plan.error="A project source is outside the workspace or has an unsupported extension."
+            break
+        }
+        if path==req.active { plan.found=true }
+        let file=InspectedFile { path:path.clone() }
+        let source=if req.buffers.find_index({ b=>b.path==path }) is .Some(i) {
+            file.owner=.Some(req.buffers[i].key)
+            req.buffers[i].source.clone()
+        } else {
+            file.stamp=send("fileStamp",path)
+            let raw=send("texRoot",path)
+            if !raw.starts_with("+") || file.stamp.is_empty() || file.stamp=="missing" || send("fileStamp",path)!=file.stamp {
+                plan.error="Could not read a stable copy of ${basename(path)}."
+                break
+            }
+            raw[1..raw.len()].clone()
+        }
+        bytes+=source.len()
+        if source.len()>8388608 || bytes>33554432 { plan.error="Rename supports 8 MiB per file and 32 MiB per project.";break }
+        let index=if lang==.TeX { tex_keys(source) } else if req.symbol.kind==.Citation { bib_keys(source) } else { KeyIndex {} }
+        for link in index.links {
+            let dest=send("path",if link.name.starts_with("/") { link.name.clone() } else { std.path.join(base,link.name) })
+            if language(dest)!=link.lang || !project_source(dest,req.root) {
+                plan.error="Check project input ${basename(link.name)} before renaming."
+                break
+            }
+            queue.push(move dest)
+            if queue.len()>4096 { plan.error="Too many TeX inputs for a single rename";break }
+        }
+        if !plan.error.is_empty() { break }
+        plan.collect(mut file,req,source,index)
+        plan.files.push(move file)
+        if !plan.error.is_empty() { break }
+    }
+    plan.check(req)
+    move plan
+}
+fn rename_scan(req:RenameRequest) -> RenameProposal needs { Native } {
+    let error=req.symbol.validate(req.replacement)
+    if !error.is_empty() { return RenameProposal { error:move error } }
+    if !project_source(req.active,req.root) { return RenameProposal { error:"Open the source in its TeX project first." } }
+    if !req.entry.is_empty() {
+        let plan=req.inspect(req.entry)
+        if plan.found || req.entry==req.fallback { return move plan }
+    }
+    if !req.fallback.is_empty() { return req.inspect(req.fallback) }
+    // An independently opened bibliography may have several top-level
+    // papers. Only a unique parent can own the rename without a pinned tab.
+    let parent:Option<RenameProposal>=.None
+    let count=0u64
+    for item in list(req.root) {
+        if item.directory || language(item.name)!=.TeX { continue }
+        count+=1
+        if count>16 { parent=.None;break }
+        let path=send("path",std.path.join(req.root,item.name))
+        let candidate=req.inspect(path)
+        if !candidate.found { continue }
+        if parent.is_some() { parent=.None;break }
+        parent=.Some(move candidate)
+    }
+    parent ?? RenameProposal { error:"Choose a TeX project for preview before renaming from this bibliography." }
+}
+fn rename_entry() -> u8 needs { Native,std.sys.Stdio } {
+    let .Ok(input)=try std.sys.Stdio.read_all_bytes(67108864) else { return 1 }
+    let .Ok(json)=try std.bytes.Bytes.into_str(move input) else { return 1 }
+    let .Ok(req)=try std.json.decode<RenameRequest>(json) else { return 1 }
+    let result=rename_scan(req)
+    print_line(std.json.encode(result))
+    0
+}
+test "rename review rejects colliding uses and duplicate declarations before changing files" {
+    let req=RenameRequest { root:"/paper",active:"main",entry:"main",symbol:RefTarget { key:"old",kind:.Label },replacement:"new" }
+    for s in ["\\ref{old}","\\label{old}\\label{old}","\\ref{new}\\label{old}","\\label{new}\\label{old}"] {
+        let plan=RenameProposal {}
+        let file=InspectedFile { path:"main" }
+        plan.collect(mut file,req,s,tex_keys(s))
+        plan.files.push(move file)
+        plan.check(req)
+        assert !plan.error.is_empty()
+    }
+}

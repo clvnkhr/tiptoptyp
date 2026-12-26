@@ -118,6 +118,7 @@ fn Desktop.event(mut app: Desktop, mut sessions: Sessions, move e: Event) -> boo
             else if e.action.starts_with("terminal.") { app.windows[i].terminal_event(mut sessions,e) }
             else { app.windows[i].route(e) }
             if app.windows[i].documentation is .Some(job) && job.key!=app.windows[i].current() { app.windows[i].stop_texdoc() }
+            if app.windows[i].renaming is .Some(job) && !job.current(app.windows[i]) { app.windows[i].cancel_rename() }
             if !app.windows[i].fix_jobs.is_empty() { app.windows[i].prune_fixes() }
             if app.windows[i].completion.is_some() { app.windows[i].check_completion() }
             if app.windows[i].format_work.is_some() { app.windows[i].check_format() }
@@ -188,6 +189,7 @@ fn interactive(path: str, capture: bool, can_autosave: bool, scene: str, move pr
 }
 
 fn run(args: Vec<str>) -> u8 needs { Native, std.sys.Stdio, ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Process } {
+    if args.len()==1 && args[0]=="--rename-worker" { return rename_entry() }
     if args.len() == 1 && args[0] == "--git-worker" { return git_entry() }
     let drive = !args.is_empty() && args[0] == "drive"
     let path = ""

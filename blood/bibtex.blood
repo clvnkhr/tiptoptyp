@@ -1,0 +1,133 @@
+namespace tiptoptyp
+
+// Offsets always refer to the supplied UTF-8 buffer. Keep field expressions
+// intact so string macros, quoting and capitalization survive source edits.
+struct BibField { name:Span,value:Span,literal:Option<Span>=.None }
+struct BibEntry { span:Span,kind:Span,key:Span,fields:Vec<BibField>=[],open:u8 }
+struct Bibliography { entries:Vec<BibEntry>=[],invalid:Option<u64>=.None }
+fn bib_key(key:str) -> bool {
+    if key.is_empty() || key.len()>128 { return false }
+    for i in 0..key.len() {
+        let b=key.byte(i)
+        if !is_alpha(b) && !is_digit(b) && b!=95 && b!=45 && b!=58 && b!=46 && b!=43 { return false }
+    }
+    true
+}
+fn bib_name(s:str,start:u64) -> Span {
+    let end=start
+    while end<s.len() {
+        let b=s.byte(end)
+        if !is_alpha(b) && !is_digit(b) && b!=95 && b!=45 && b!=58 && b!=46 { break }
+        end+=1
+    }
+    Span { start,end }
+}
+fn bib_quoted(s:str,at:u64) -> Option<Span> {
+    let open=s.byte(at)
+    let i=at+1
+    let depth=0u64
+    while i<s.len() {
+        let b=s.byte(i)
+        if b==92 {
+            i+=1
+            if i<s.len() { i+=s.decode_char(i).len }
+            continue
+        }
+        if depth==0 && (open==34 && b==34 || open==123 && b==125 || open==40 && b==41) {
+            return .Some(Span { start:at+1,end:i })
+        }
+        if b==123 { depth+=1 }
+        if b==125 {
+            if depth==0 { return .None }
+            depth-=1
+        }
+        i+=1
+    }
+    .None
+}
+fn bib_field(s:str,start:u64) -> Option<BibField> {
+    let name=bib_name(s,start)
+    let eq=tex_space(s,name.end)
+    if name.empty() || eq>=s.len() || s.byte(eq)!=61 { return .None }
+    let pos=tex_space(s,eq+1)
+    let field=BibField { name,value:Span.caret(pos) }
+    loop {
+        if pos>=s.len() { return .None }
+        let b=s.byte(pos)
+        if b==123 || b==34 {
+            let body=bib_quoted(s,pos)?
+            if pos==field.value.start { field.literal=.Some(body) }
+            pos=body.end+1
+        } else {
+            let atom=bib_name(s,pos)
+            if atom.empty() { return .None }
+            pos=atom.end
+        }
+        field.value.end=pos
+        pos=tex_space(s,pos)
+        if pos>=s.len() || s.byte(pos)!=35 { break }
+        pos=tex_space(s,pos+1)
+        field.literal=.None
+    }
+    .Some(move field)
+}
+fn bib_entry(s:str,start:u64) -> Option<BibEntry> {
+    let kind=bib_name(s,start+1)
+    let at=tex_space(s,kind.end)
+    if kind.empty() || at>=s.len() || s.byte(at)!=123 && s.byte(at)!=40 { return .None }
+    let open=s.byte(at)
+    let close=if open==123 { 125u8 } else { 41u8 }
+    let result=BibEntry { span:Span.caret(start),kind,key:Span {},open }
+    if matches_name(kind.text(s).ascii_lower_str(),"string comment preamble") {
+        let block=bib_quoted(s,at)?
+        result.span.end=block.end+1
+        return .Some(move result)
+    }
+    let pos=tex_space(s,at+1)
+    result.key.start=pos
+    while pos<s.len() && !grid_space(s.byte(pos)) && s.byte(pos)!=44 && s.byte(pos)!=close && s.byte(pos)!=37 { pos+=1 }
+    result.key.end=pos
+    if !literal_label(result.key.text(s)) { return .None }
+    pos=tex_space(s,pos)
+    while pos<s.len() && s.byte(pos)==44 {
+        pos=tex_space(s,pos+1)
+        if pos>=s.len() || s.byte(pos)==close { break }
+        let field=bib_field(s,pos)?
+        pos=tex_space(s,field.value.end)
+        result.fields.push(move field)
+    }
+    if pos>=s.len() || s.byte(pos)!=close { return .None }
+    result.span.end=pos+1
+    .Some(move result)
+}
+fn bibliography(s:str) -> Bibliography {
+    let db=Bibliography {}
+    let i=0u64
+    while i<s.len() {
+        if s.byte(i)==37 { i=line_end(s,i);continue }
+        if s.byte(i)!=64 { i+=1;continue }
+        let .Some(entry)=bib_entry(s,i) else { db.invalid=.Some(i);break }
+        i=entry.span.end
+        if !entry.key.empty() { db.entries.push(move entry) }
+    }
+    move db
+}
+fn BibEntry.field(e:BibEntry,s:str,name:str) -> str {
+    for f in e.fields {
+        if f.name.text(s).ascii_lower_str()==name && f.literal is .Some(span) { return span.text(s).trim() }
+    }
+    ""
+}
+test "bibliography parser retains field expressions with nested braces, quoted commas, escaped quotes and macros" {
+    let text="% @book{skip, title={xx}}\n@string{j=\"Journal\"}\n@comment{ignored @misc{x}}\n@article(é, title={A {TeX} book, 10%},year=2026, pages=\"4, 5\", journal=j # \" series\",)\n@Book{b, title=\"A \\\"{u} book\"}"
+    let db=bibliography(text)
+    assert db.invalid.is_none() && db.entries.len()==2
+    assert db.entries[0].key.text(text)=="é" && db.entries[0].field(text,"title")=="A {TeX} book, 10%"
+    assert db.entries[0].field(text,"pages")=="4, 5" && db.entries[0].field(text,"journal").is_empty()
+    assert db.entries[0].fields[3].value.text(text)=="j # \" series\""
+    assert db.entries[1].field(text,"title")=="A \\\"{u} book"
+    for invalid in ["@article{,year=2020}","@book{x, no value}","@a{x, title=\"open}","@a{x, title={A} # }"] {
+        assert bibliography(invalid).invalid==.Some(0u64)
+    }
+    assert bib_key("Smith:2026.a_B+c-1") && !bib_key("alpha beta") && !bib_key("a\\bad")
+}

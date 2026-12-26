@@ -185,7 +185,11 @@ fn Dialog.text(mut d:Dialog,text:str) {
 }
 fn Dialog.key(mut d:Dialog,k:Chord,mut clipboard:str) needs { Platform } {
     if k.code==27 || (k.code==119 && k.mods==1) { d.answer=.Some("");return }
-    if d.kind is .Review(_) {
+    if d.kind is .Review(v) {
+        if v.text.files>1 && k.code==9 {
+            d.review_pick(if k.mods&2u64==0 { "review.next_file" } else { "review.previous_file" })
+            return
+        }
         match k.code {
             63232=>d.scroll_rows(-25.0),63233=>d.scroll_rows(25.0),
             63276=>d.scroll_rows(-25.0*d.visible.to_f32()),63277=>d.scroll_rows(25.0*d.visible.to_f32()),

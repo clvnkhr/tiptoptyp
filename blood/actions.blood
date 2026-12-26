@@ -236,14 +236,18 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
         _ => w.message("Unavailable command · $action"),
     }
 }
+fn Workspace.queue_autosave(mut w:Workspace,i:u64) needs { Native } {
+    if w.can_autosave && !w.tabs[i].path.is_empty() && w.prefs.enabled("auto_save", true) {
+        let key=w.tabs[i].key()
+        let token = w.fresh()
+        w.tabs[i].autosave = .Some((token, key))
+        schedule("autosave.${key.owner}", std.num.clamp(w.prefs.count("auto_save_delay_ms", 750), 250u64, 5000u64), token)
+    }
+}
 fn Workspace.after_edit(mut w: Workspace) needs { Native } {
     if w.tabs.is_empty() { return }
     let key = w.tabs[w.active].key()
-    if w.can_autosave && !w.tabs[w.active].path.is_empty() && w.prefs.enabled("auto_save", true) {
-        let token = w.fresh()
-        w.tabs[w.active].autosave = .Some((token, key))
-        schedule("autosave.${key.owner}", std.num.clamp(w.prefs.count("auto_save_delay_ms", 750), 250u64, 5000u64), token)
-    }
+    w.queue_autosave(w.active)
     if w.find.panel.visible && w.find.key != .Some(key) { schedule("find.refresh", 140, key.revision) }
     w.sync_preview()
     if w.tabs[w.active].lang is .Typst | .TeX && w.prefs.enabled("preview_follow_edits", true) {
@@ -280,6 +284,8 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     if a=="escape" && w.printing.preparing() { w.cancel_print();w.message("Print cancelled");w.chrome();return }
     if a=="done" && w.manual_result(e) { return }
     if a=="escape" && w.documentation.is_some() { w.stop_texdoc();return }
+    if a=="done" && w.rename_result(e) { return }
+    if a=="escape" && w.renaming.is_some() { w.cancel_rename();return }
     if a=="done" && w.fix_result(e) { return }
     if a=="done" && w.format_tool(e) { return }
     if a=="table.cancel" || a=="table.apply" || a=="done" && w.table is .Some(draft) && draft.token==e.token && draft.samples.is_some() {

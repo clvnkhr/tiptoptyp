@@ -25,6 +25,10 @@ fn Workspace.label_options(w:Workspace,i:u64,mut items:Vec<Choice>) needs { Nati
 fn Workspace.refactor_choices(w:Workspace,i:u64) -> Vec<Choice> needs { Native } {
     let items:Vec<Choice>=[]
     let d:view Document=w.tabs[i]
+    if d.lang==.Bib {
+        if d.rename_target().is_some() { items.push(choice("Rename citation key…","refactor.rename.citation","Y")) }
+        return move items
+    }
     let formula=equation_at(d.source,d.lang,d.selection.start)
     if formula.is_some() { items.push(choice("Convert math…","refactor.math","0")) }
     w.macro_options(i,mut items)
@@ -32,6 +36,10 @@ fn Workspace.refactor_choices(w:Workspace,i:u64) -> Vec<Choice> needs { Native }
         items.push(choice("Toggle arrow notation…","refactor.arrow","4"))
     }
     w.label_options(i,mut items)
+    if d.rename_target() is .Some(symbol) {
+        if symbol.kind==.Label { items.push(choice("Rename LaTeX label…","refactor.rename.label","H")) }
+        else { items.push(choice("Rename citation key…","refactor.rename.citation","Y")) }
+    }
     if formula is .Some(q) && bracket_pair(d.source,q.inner,d.selection.start).is_some() {
         items.push(choice("Convert brackets…","refactor.brackets","G"))
     }

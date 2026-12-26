@@ -23,15 +23,17 @@ fn Workspace.prune_fixes(mut w:Workspace,owner:u64=0,all:bool=false) needs { Nat
     }
 }
 fn Workspace.autofix(mut w:Workspace,i:u64,intent:FixIntent) needs { Native } {
-    if i>=w.tabs.len() || w.tabs[i].lang!=.TeX || i==w.active && w.table.is_some() {
+    if i>=w.tabs.len() || w.tabs[i].lang!=.TeX && !(intent==.Quick && w.tabs[i].lang==.Bib) || i==w.active && w.table.is_some() {
         w.message("Open TeX source to use autofixing")
         return
     }
+    if intent!=.Automatic { w.cancel_rename() }
     let key=w.tabs[i].key()
     w.prune_fixes(key.owner)
     if i==w.active { w.cancel_format() }
     let token=w.fresh()
     let job=FixJob { key,token,intent,selection:w.tabs[i].selection }
+    if w.tabs[i].lang==.Bib { w.finish_fixes(job,.Null,"");return }
     let rules=enabled_fixes(w.prefs)
     w.fixed=FixReport { state:"running",token }
     let tool=w.prefs.process("badness",token,w.build_root(w.tabs[i].path),"")
@@ -77,7 +79,7 @@ fn quick_options(fixes:Vec<Correction>) -> Vec<Choice> {
 fn Workspace.finish_fixes(mut w:Workspace,job:FixJob,provider:std.json.Value,warning:str) needs { Native } {
     if !job.current(w) { return }
     let .Some(i)=w.index(job.key.owner) else { return }
-    let fixes=tex_corrections(w.tabs[i].source,w.prefs,provider)
+    let fixes:Vec<Correction>=if w.tabs[i].lang==.Bib { [] } else { tex_corrections(w.tabs[i].source,w.prefs,provider) }
     let rule=""
     let report=FixReport { state:"done",token:job.token,error:warning.clone() }
     if !warning.is_empty() { w.message("Badness unavailable · $warning");report.state="partial" }
@@ -109,6 +111,7 @@ fn Workspace.finish_fixes(mut w:Workspace,job:FixJob,provider:std.json.Value,war
             w.fixed=move report
             return
         }
+        if rule.starts_with("refactor.rename.") { w.start_rename(rule);return }
         if rule.starts_with("refactor.") {
             if w.refactor_choice(rule[9..rule.len()]) {
                 report.fixes=1

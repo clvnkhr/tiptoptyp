@@ -1,0 +1,180 @@
+namespace tiptoptyp
+
+@derive(Copy,Eq,std.Json)
+enum RefKind { Label, Citation }
+@derive(std.Json)
+struct RefTarget { kind:RefKind,key:str }
+struct KeyLocation { kind:RefKind,span:Span,command:Span,declaration:bool=false }
+struct SourceLink { name:str,lang:Language }
+struct KeyIndex { keys:Vec<KeyLocation>=[],links:Vec<SourceLink>=[],error:str="" }
+
+fn RefKind.title(kind:RefKind) -> str {
+    if kind==.Label { "Rename LaTeX label" } else { "Rename citation key" }
+}
+fn RefTarget.validate(target:RefTarget,name:str) -> str {
+    if name==target.key { return "Enter a different key." }
+    if target.kind==.Citation && !bib_key(name) { return "Use 1 to 128 ASCII letters, digits, _, -, :, . or +." }
+    if name=="*" || !literal_label(name) { return "Choose a literal key without spaces, commas or TeX markup." }
+    ""
+}
+fn KeyIndex.add_list(mut index:KeyIndex,s:str,body:Span,command:Span,kind:RefKind,declaration:bool,list:bool) {
+    let pos=body.start
+    let first=index.keys.len()
+    while pos<body.end {
+        let start=tex_space(s,pos)
+        if start>=body.end { break }
+        let end=start
+        while end<body.end && s.byte(end)!=44 && s.byte(end)!=37 && !grid_space(s.byte(end)) { end+=1 }
+        let next=tex_space(s,end)
+        let span=Span { start,end }
+        if (next==body.end || next<body.end && s.byte(next)==44) && span.text(s)!="*" && literal_label(span.text(s)) {
+            index.keys.push(KeyLocation { kind,span,command,declaration })
+            pos=next
+        } else {
+            // Dynamic items can contain their own lists and comments.
+            pos=start
+            while pos<body.end && s.byte(pos)!=44 {
+                let skip=tex_skip(s,pos)
+                if skip>pos { pos=skip }
+                else if s.byte(pos)==123 && tex_group(s,pos) is .Some(arg) { pos=arg.end+1 }
+                else { pos+=1 }
+            }
+        }
+        if pos>=body.end { break }
+        if !list {
+            while index.keys.len()>first { if (try index.keys.pop()) is .Err(_) { break } }
+            break
+        }
+        pos+=1
+    }
+}
+fn bib_keys(s:str) -> KeyIndex {
+    let db=bibliography(s)
+    let index=KeyIndex {}
+    if db.invalid is .Some(at) { return KeyIndex { error:"Malformed BibTeX entry at byte $at" } }
+    for entry in db.entries {
+        index.keys.push(KeyLocation { kind:.Citation,span:entry.key,command:entry.key,declaration:true })
+        for field in entry.fields {
+            let name=field.name.text(s).ascii_lower_str()
+            if !matches_name(name,"ids crossref xref related xdata entryset") { continue }
+            if field.literal is .Some(body) { index.add_list(s,body,Span {},.Citation,name=="ids",true) }
+        }
+    }
+    move index
+}
+fn KeyIndex.target(index:KeyIndex,s:str,at:u64) -> Option<RefTarget> {
+    let key=""
+    let kind:RefKind=.Label
+    let ambiguous=false
+    for mark in index.keys {
+        if mark.span.start<=at && at<=mark.span.end { return .Some(RefTarget { key:mark.span.text(s),kind:mark.kind }) }
+        if mark.command.start<=at && at<mark.command.end {
+            let text=mark.span.text(s)
+            if !key.is_empty() && (kind!=mark.kind || key!=text) { ambiguous=true }
+            key=move text
+            kind=mark.kind
+        }
+    }
+    if key.is_empty() || ambiguous { return .None }
+    .Some(RefTarget { key:move key,kind })
+}
+fn is_citation(name:str) -> bool {
+    matches_name(name,"cite Cite citet Citet citep Citep citealt Citealt citealp Citealp citeauthor Citeauthor citeyear citeyearpar parencite Parencite textcite Textcite autocite Autocite footcite Footcite footcitetext smartcite Smartcite supercite fullcite footfullcite citenum citefullauthor nocite")
+}
+fn plural_citation(name:str) -> bool {
+    matches_name(name,"cites Cites parencites Parencites textcites Textcites autocites Autocites footcites Footcites footcitetexts smartcites Smartcites supercites")
+}
+fn KeyIndex.citation(mut index:KeyIndex,s:str,start:u64,end:u64,multi:bool) -> u64 {
+    let pos=end
+    if multi {
+        for _ in 0..2 { pos=tex_optional(s,pos,40) ?? pos }
+    }
+    loop {
+        for _ in 0..2 { pos=tex_optional(s,pos) ?? pos }
+        let .Some(body)=tex_argument(s,pos) else { break }
+        pos=body.end+1
+        index.add_list(s,body,Span { start,end:pos },.Citation,false,true)
+        if !multi { break }
+    }
+    pos
+}
+fn KeyIndex.reference(mut index:KeyIndex,s:str,start:u64,end:u64,name:str) -> u64 {
+    let list=matches_name(name,"cref Cref cpageref Cpageref labelcref labelcpageref")
+    let pos=end
+    let count=if name.ends_with("range") { 2u64 } else { 1u64 }
+    for _ in 0..count {
+        let at=tex_space(s,pos)
+        if at>=s.len() || s.byte(at)!=if name=="hyperref" { 91u8 } else { 123u8 } { break }
+        let .Some(body)=tex_group(s,at) else { break }
+        pos=body.end+1
+        index.add_list(s,body,Span { start,end:pos },.Label,name=="label",list)
+    }
+    pos
+}
+fn KeyIndex.link(mut index:KeyIndex,s:str,start:u64,bib:bool) -> u64 {
+    let pos=tex_optional(s,start) ?? start
+    let .Some(group)=tex_argument(s,pos) else { index.error="Use literal braced file names to scan this project";return pos }
+    for part in group.text(s).split(",") {
+        let name=part.trim()
+        if name.is_empty() || name.contains("\\") || name.contains("%") || name.contains("#") || name.contains("\n") || name.len()>4096 || name.contains("://") {
+            index.error="A project input cannot be resolved locally"
+            continue
+        }
+        if extension(name).is_empty() { name.push(if bib { ".bib" } else { ".tex" }) }
+        index.links.push(SourceLink { name:move name,lang:if bib { .Bib } else { .TeX } })
+    }
+    group.end+1
+}
+fn tex_keys(s:str) -> KeyIndex {
+    let index=KeyIndex {}
+    let pos=0u64
+    while pos<s.len() {
+        let start=pos
+        let next=tex_skip(s,pos)
+        if next==pos { pos+=1;continue }
+        pos=next
+        if s.byte(start)!=92 { continue }
+        let cmd=tex_name(s,start)
+        if cmd.end!=next { continue }
+        let name=cmd.text(s)
+        let end=command_star(s,next)
+        if matches_name(name,"string meaning") {
+            let at=tex_space(s,next)
+            if at<s.len() { pos=std.num.max(tex_skip(s,at),at+1) }
+        } else if matches_name(name,"detokenize url nolinkurl path") {
+            if tex_argument(s,next) is .Some(r) { pos=r.end+1 }
+        } else if name=="label" || reference_command(name) || matches_name(name,"refeq cpagerefrange Cpagerefrange") {
+            pos=index.reference(s,start,end,name)
+        } else if is_citation(name) || plural_citation(name) {
+            pos=index.citation(s,start,end,plural_citation(name))
+        } else if matches_name(name,"bibliography addbibresource addglobalbib addsectionbib") {
+            pos=index.link(s,end,true)
+        } else if matches_name(name,"input include subfile") {
+            pos=index.link(s,end,false)
+        }
+    }
+    move index
+}
+fn Document.rename_target(d:Document) -> Option<RefTarget> {
+    if d.source.len()>8388608 || d.path.is_empty() { return .None }
+    let index=match d.lang { .TeX=>tex_keys(d.source),.Bib=>bib_keys(d.source),_=>return .None }
+    index.target(d.source,d.selection.start)
+}
+
+test "project keys use exact comma fields and skip dynamic keys, literal commands and comments" {
+    let s="α \\citep*[see][p. 3]{evans,% comment\n cartan} \\textcites(pre)(post){a}[p. 4]{b}\n% \\cite{comment}\n\\verb|\\cite{literal}| \\\\cite{escaped} \\string\\cite{string} \\detokenize{\\cite{detokenized}} \\nocite{hidden} \\cite{\\generated{a,b}, real} \\citeauthor{末}\n\\crefrange{sec:a}{sec:b} \\hyperref[sec:a]{name} \\ref{bad,bad}"
+    let data=tex_keys(s)
+    let keys:Vec<str>=[]
+    for k in data.keys { keys.push(k.span.text(s)) }
+    assert std.text.join(keys,",")=="evans,cartan,a,b,hidden,real,末,sec:a,sec:b,sec:a"
+    assert data.target(s,s.find("citep")?).is_none()
+    let .Some(at)=data.target(s,s.find("nocite")?) else { assert false;return }
+    assert at.kind==.Citation && at.key=="hidden"
+}
+test "project keys distinguish BibTeX declarations and links from plain field text" {
+    let s="@article{old, ids={alias, alias2}, title={old}, note=\"old\"}\n@inbook{new, xdata={foo, old},crossref=\"old\", related=j # {old}}"
+    let index=bib_keys(s)
+    assert index.keys.len()==7 && index.keys[2].declaration && !index.keys[6].declaration
+    assert index.keys[2].span.text(s)=="alias2" && index.keys[6].span.text(s)=="old"
+    assert index.target(s,s.find("title")?+8).is_none()
+}
