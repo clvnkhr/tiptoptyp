@@ -30,6 +30,7 @@ fn Workspace.settings_changed(mut w: Workspace) needs { Native } {
     w.apply_theme()
     w.defer_style()
     post("menus", w.prefs.commands())
+    if send("settingsVisible","") == "yes" { w.settings_form("") }
 }
 
 fn Workspace.file_action(mut w: Workspace, action: str, value: str) needs { Native } {
@@ -98,6 +99,11 @@ fn Workspace.file_action(mut w: Workspace, action: str, value: str) needs { Nati
 }
 fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Native } {
     match action {
+        "application.settings" => w.settings_form("Appearance"),
+        "application.shortcuts" => w.settings_form("Shortcuts"),
+        "settings.patch" => w.settings_patch(value, send("payload","")),
+        _ if action.starts_with("library.") => w.library_action(action),
+        _ if action.starts_with("shortcut.") => w.shortcuts(action.strip_prefix("shortcut.") ?? ""),
         "view.code" => w.layout = .Code,
         "view.split" => w.layout = .Split,
         "view.preview" => w.layout = .Preview,
@@ -167,7 +173,7 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
             }
             w.message(if w.paused { "Preview paused" } else { "Automatic preview enabled" })
         },
-        _ if action == "application.shortcuts" || action.starts_with("settings.") => w.configure(action),
+        _ if action.starts_with("settings.") => w.configure(action),
         "application.about" => alert("tiptoptyp", "Typst and LaTeX editor · Blood edition"),
         "developer.capture_ui" => {
             let file = send("capture", "")

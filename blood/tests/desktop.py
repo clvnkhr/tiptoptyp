@@ -204,6 +204,43 @@ class Session:
         self.key(13, "cmd")
         wait_for("return to original", lambda: self.focused(self.path.name))
 
+    def library(self):
+        store = self.path.parent / "profile/app.ron"
+
+        def field(key):
+            if not store.exists():
+                return None
+            return json.loads(json.loads(store.read_text())["tiptoptyp.settings.v1"]).get(key)
+
+        def search(name):
+            self.key(43, "cmd")
+            wait_for("settings window", lambda: self.focused("Settings", visible_only=True))
+            self.key(0, "cmd")
+            self.post("text", name)
+            self.key(36)
+
+        search("library.snippets.new")
+        wait_for("snippet form", lambda: self.focused("Add snippet", visible_only=True))
+        self.key(0, "cmd")
+        self.post("text", "journeytest")
+        self.key(36)
+        wait_for("stored snippet",lambda: (field("snippets") or [{}])[0].get("prefix") == "journeytest")
+        self.key(13, "cmd")
+        wait_for("return from library", lambda: not self.focused("Settings", visible_only=True))
+        self.key(0, "cmd")
+        self.post("text", "journeytest")
+        self.key(48)
+        self.save("text")
+        self.key(53)
+        search("library.templates.new")
+        wait_for("template form",lambda: self.focused("Document template",visible_only=True))
+        self.key(0, "cmd")
+        self.post("text","New Journey")
+        self.key(36)
+        wait_for("template persistence",lambda: (field("templates") or [{}])[-1].get("name") == "New Journey")
+        self.key(13, "cmd")
+        wait_for("return from templates", lambda: not self.focused("Settings", visible_only=True))
+
     def profile(self):
         file = self.path.parent / "profile/app.ron"
 
@@ -222,6 +259,8 @@ class Session:
         self.post("text", "1250")
         self.key(36)
         wait_for("settings search and edit", lambda: stored("auto_save_delay_ms", 1250))
+        self.key(13, "cmd")
+        wait_for("settings closed",lambda: not self.focused("Settings", visible_only=True))
         self.key(35, "cmd+alt")
 
     def tabs(self):
@@ -244,7 +283,7 @@ class Session:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", type=Path, default=ROOT / "blood/out/tiptoptyp-dev")
-    parser.add_argument("--only", action="append", choices=["editing", "tabs", "find_replace", "language", "pdf_output", "explorer", "toolbar", "folding", "snippets", "profile"])
+    parser.add_argument("--only", action="append", choices=["editing", "tabs", "find_replace", "language", "pdf_output", "explorer", "toolbar", "folding", "snippets", "library", "profile"])
     parser.add_argument("--interactive", action="store_true")
     args = parser.parse_args()
     EVIDENCE.mkdir(exist_ok=True, parents=True)
@@ -269,7 +308,7 @@ def main():
             session.trace("web.painted" if args.interactive else "pdf.painted")
             session.trace("ui.window.key window=1")
             print("Renderer", "Tinymist" if args.interactive else "PDFium", flush=True)
-            for name in args.only or ["editing", "tabs", "find_replace", "language", "pdf_output", "explorer", "toolbar", "folding", "snippets", "profile"]:
+            for name in args.only or ["editing", "tabs", "find_replace", "language", "pdf_output", "explorer", "toolbar", "folding", "snippets", "library", "profile"]:
                 getattr(session, name)()
                 print(f"PASS {name}", flush=True)
             session.key(12, "cmd")

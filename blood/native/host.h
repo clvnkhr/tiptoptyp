@@ -2,7 +2,7 @@
 #import <PDFKit/PDFKit.h>
 #import <WebKit/WebKit.h>
 
-@class TTViewer, TTWindow, TTEditor, TTPicker, TTList;
+@class TTViewer, TTWindow, TTEditor, TTPicker, TTList, TTSettings;
 
 typedef NSDictionary<NSString *, id> *TTDict;
 NSString *TTJSON(id value);
@@ -27,6 +27,7 @@ NSString *TTFile(NSString *op, TTDict data, NSString *body);
 @property NSMutableSet<NSString *> *scratch;
 @property NSUInteger identifier, owner;
 @property TTViewer *viewer;
+@property TTSettings *settings;
 @property NSWindow *window;
 @property TTEditor *editor;
 @property NSTextView *comparison;
@@ -86,7 +87,18 @@ NSString *TTFile(NSString *op, TTDict data, NSString *body);
 - (void)titleMenu:(NSString *)name;
 @end
 
+@interface TTWindow (Form)
+- (NSString *)form:(TTDict)data;
+@end
+
+@interface TTWindow (Settings)
+- (NSString *)settingsCommand:(NSString *)op data:(TTDict)data;
+- (void)closeSettings;
+- (NSWindow *)settingsWindow;
+@end
+
 @interface TTWindow (Appearance)
+- (void)skinPanel:(NSWindow *)panel;
 - (void)applyBackground;
 - (void)removeBlur;
 - (void)applyPalette:(TTDict)theme;

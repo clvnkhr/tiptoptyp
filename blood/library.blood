@@ -1,0 +1,152 @@
+namespace tiptoptyp
+
+fn library_rows(w: Workspace, mut rows: Vec<PrefRow>) needs { Native } {
+    for name in ["snippets","snippet_presets"] {
+        let user = name == "snippets"
+        rows.push(PrefRow { group:"Snippets",name:"library.$name.new",label:if user { "User snippets" } else { "Snippet presets" },value:"Add snippet…" })
+        let entries: view Vec<Snippet> = if user { w.library.custom } else { w.library.presets }
+        for i in 0..entries.len() {
+            let s: view Snippet = entries[i]
+            let status = if s.enabled { s.language.clone() } else { "Disabled" }
+            rows.push(PrefRow { group:"Snippets",name:"library.$name.$i",label:"${s.prefix}   ·   $status   ·   ${s.description}",value:"Edit…" })
+        }
+        if !user {
+            rows.push(PrefRow { group:"Snippets",name:"library.$name.restore",label:"Restore default presets",value:"Restore…" })
+        }
+    }
+    let items = template_list(w.prefs.get("templates")) ?? default_templates()
+    rows.push(PrefRow { group:"Templates",name:"library.templates.new",label:"Document templates",value:"Add template…" })
+    for i in 0..items.len() {
+        rows.push(PrefRow { group:"Templates",name:"library.templates.$i",label:items[i].name.clone(),value:items[i].lang().name() })
+    }
+    rows.push(PrefRow { group:"Templates",name:"library.templates.restore",label:"Restore default templates",value:"Restore…" })
+}
+fn rewrite_markers(s: Snippet, open: str, close: str) -> Option<str> {
+    let body: view str = s.body
+    let i = 0u64
+    let result = ""
+    while i < body.len() {
+        let next = i + body.decode_char(i).len
+        if !prefix_at(body,i,s.placeholder_open) || prefix_at(body,next,s.placeholder_open) {
+            result.push(body[i..next])
+            i = next
+            continue
+        }
+        let f = source_field(body,i,s.placeholder_open,s.placeholder_close,false)?
+        result.push(open)
+        result.push(body[i+s.placeholder_open.len()..f.end-s.placeholder_close.len()])
+        result.push(close)
+        i = f.end
+    }
+    let original = s.expand()?
+    let converted = parse_snippet(result,open,close,false)?
+    if converted.text != original.text || converted.slots != original.slots { return .None }
+    .Some(move result)
+}
+fn Workspace.edit_snippet(mut w: Workspace, key: str, idx: u64) needs { Native } {
+    let entries = if key == "snippets" { w.library.custom.clone() } else { w.library.presets.clone() }
+    let exists = idx < entries.len()
+    let mut_draft = if exists { entries[idx].clone() } else {
+        Snippet { prefix:"new",description:"New snippet",language:"typst",body:"{{1:text}}{{0}}" }
+    }
+    let buttons: Vec<str> = if exists { ["Save","Preview","Duplicate","Remove"] } else { ["Add","Preview"] }
+    loop {
+        let draft: view Snippet = mut_draft
+        let .Some(reply) = form(Form {
+            title: if exists { "Edit snippet" } else { "Add snippet" },
+            hint: "Use numbered fields such as {{1:default}}. Repeating the number links the fields. Tab finishes at {{0}}.",
+            width:650,buttons:buttons.clone(),
+            inputs: [
+                input("prefix","Prefix",draft.prefix),input("description","Description",draft.description),
+                dropdown("language","Language",draft.language,["typst","tex","both"]),
+                dropdown("scope","Scope",draft.scope,["anywhere","text","math","code"]),
+                checkbox("enabled","Enabled",draft.enabled),checkbox("line_start","Only at the start of a line",draft.line_start),
+                input("open","Opening delimiter",draft.placeholder_open),input("close","Closing delimiter",draft.placeholder_close),
+                multiline("body","Snippet body",draft.body),
+            ],
+        }) else { return }
+        if reply.action == "Remove" {
+            if confirm("Remove this snippet?",mut_draft.prefix,["Cancel","Remove"]) != "Remove" { continue }
+            let _ = entries.try_remove(idx)
+            break
+        }
+        let body = reply.value("body")
+        let open = reply.value("open")
+        let close = reply.value("close")
+        if body == draft.body && (open != draft.placeholder_open || close != draft.placeholder_close) {
+            let .Some(converted) = rewrite_markers(draft,open,close) else {
+                alert("Invalid delimiters","Use distinct punctuation that does not conflict with the body.")
+                continue
+            }
+            body = move converted
+        }
+        mut_draft = Snippet { prefix:reply.value("prefix"),description:reply.value("description"),language:reply.value("language"),
+            scope:reply.value("scope"),enabled:reply.checked("enabled"),line_start:reply.checked("line_start"),
+            placeholder_open:move open,placeholder_close:move close,body:move body }
+        if Snippet.read(parse(std.json.encode(mut_draft))).is_none() {
+            alert("Invalid prefix","Use letters, numbers, underscores or hyphens."); continue
+        }
+        let .Some(expanded) = mut_draft.expand() else {
+            alert("Check the snippet fields","Use separate numbered fields, distinct delimiters and at most one editable slot at an empty position.")
+            continue
+        }
+        if reply.action == "Preview" {
+            let _ = form(Form { title:"Snippet preview",buttons:["Back"],inputs:[
+                Input { key:"preview",label:"Expanded source",kind:"read",value:expanded.text.clone() }
+            ] })
+            continue
+        }
+        if exists && reply.action != "Duplicate" { entries[idx] = move mut_draft }
+        else {
+            if exists && entries[idx].prefix == mut_draft.prefix { mut_draft.prefix.push("-copy") }
+            entries.push(move mut_draft)
+        }
+        break
+    }
+    let p = w.prefs.clone()
+    p.set(key,parse(std.json.encode(entries)))
+    let _ = w.install_preferences(move p)
+}
+fn Workspace.edit_template(mut w: Workspace, idx: u64) needs { Native } {
+    let templates = template_list(w.prefs.get("templates")) ?? default_templates()
+    let exists = idx < templates.len()
+    let t = if exists { templates[idx].clone() } else { Template { name:"New template",language:"typst",source:"" } }
+    let buttons: Vec<str> = if exists { ["Save","Move up","Move down","Duplicate","Remove"] } else { ["Add"] }
+    let .Some(reply) = form(Form {
+        title:"Document template",width:720,buttons:move buttons,
+        inputs:[input("name","Name",t.name),dropdown("language","Language",t.language,["typst","tex"]),multiline("source","Source",t.source)],
+    }) else { return }
+    if reply.action == "Remove" {
+        if confirm("Remove this template?",t.name,["Cancel","Remove"]) != "Remove" { return }
+        let _ = templates.try_remove(idx)
+    } else {
+        let new = Template { name:reply.value("name"),language:reply.value("language"),source:reply.value("source") }
+        if new.name.trim().is_empty() { alert("Name required","Give the template a name."); return }
+        if !exists || reply.action == "Duplicate" {
+            if exists && t.name == new.name { new.name.push(" copy") }
+            templates.push(move new)
+        } else {
+            templates[idx] = move new
+            if reply.action == "Move up" && idx > 0 { templates.swap(idx,idx-1) }
+            if reply.action == "Move down" && idx+1 < templates.len() { templates.swap(idx,idx+1) }
+        }
+    }
+    let p = w.prefs.clone()
+    p.set("templates",parse(std.json.encode(templates)))
+    let _ = w.install_preferences(move p)
+}
+fn Workspace.library_action(mut w: Workspace, action: str) needs { Native } {
+    let name = action.strip_prefix("library.") ?? ""
+    let .Ok(pair) = try name.split_once(".") else { return }
+    if pair.before != "templates" && pair.before != "snippet_presets" && pair.before != "snippets" { return }
+    if pair.after == "restore" {
+        if confirm("Restore the defaults?", "This replaces the current list.",["Cancel","Restore"]) != "Restore" { return }
+        let p = w.prefs.clone()
+        let _ = p.values.remove(pair.before)
+        let _ = w.install_preferences(move p)
+        return
+    }
+    let idx = integer(pair.after,99999999)
+    if pair.before == "templates" { w.edit_template(idx) }
+    else { w.edit_snippet(pair.before,idx) }
+}

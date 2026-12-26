@@ -194,6 +194,31 @@ static id blurFilter(NSInteger a, NSInteger b, NSString *direction) {
     [self applyBlur:p];
     [CATransaction commit];
 }
+- (void)skinPanel:(NSWindow *)panel {
+    TTDict p = self.prefs[@"window_background"];
+    NSView *root = panel.contentView;
+    NSView *tint = nil;
+    for (NSView *v in root.subviews) if ([v.identifier isEqual:@"window-tint"]) { tint = v; break; }
+    if (!tint) {
+        tint = [[NSView alloc] initWithFrame:root.bounds];
+        tint.identifier = @"window-tint";
+        tint.layer = [CAGradientLayer layer];
+        tint.wantsLayer = YES;
+        tint.autoresizingMask = NSViewWidthSizable|NSViewHeightSizable;
+        [root addSubview:tint positioned:NSWindowBelow relativeTo:nil];
+    }
+    BOOL enabled = !p[@"enabled"] || [p[@"enabled"] boolValue];
+    CGFloat a = enabled ? [p[@"opacity_percent"] ?: @80 doubleValue]/100 : 1;
+    CGFloat b = enabled ? [p[@"opacity_end_percent"] ?: @100 doubleValue]/100 : 1;
+    panel.opaque = !(a < 1 || (b < 1 && p[@"transparency_fade"] && ![p[@"transparency_fade"] isEqual:@"none"]));
+    NSColor *base = self.colors[@"background"] ?: NSColor.windowBackgroundColor;
+    panel.backgroundColor = panel.opaque ? base : NSColor.clearColor;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    gradient((CAGradientLayer *)tint.layer,p[@"transparency_fade"],[base colorWithAlphaComponent:a],[base colorWithAlphaComponent:b]);
+    [CATransaction commit];
+    if (panel.visible) blurRadius(panel,!panel.opaque && (!p[@"blur"] || [p[@"blur"] boolValue]) ? [p[@"blur_radius"] ?: @8 intValue] : 0);
+}
 - (void)applyPalette:(TTDict)theme {
     NSMutableDictionary *colors = [NSMutableDictionary dictionary];
     for (NSString *key in theme[@"colors"]) {

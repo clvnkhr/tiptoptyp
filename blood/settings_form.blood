@@ -1,0 +1,149 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct PrefRow {
+    group: str
+    name: str
+    label: str
+    kind: str = "action"
+    value: str = ""
+    choices: Vec<str> = []
+    labels: Vec<str> = []
+    low: u64 = 0
+    high: u64 = 0
+}
+@derive(std.Json)
+struct SettingsForm { group: str, sections: Vec<str>, rows: Vec<PrefRow> }
+fn settings_section(f: Setting) -> str {
+    let key = f.name
+    if key == "snippets" || key == "snippet_presets" { return "Snippets" }
+    if key == "templates" { return "Templates" }
+    if key == "comment_controls" { return "Comment controls" }
+    if key.starts_with("autofix") { return "Autofixing" }
+    if key.starts_with("harper") || key == "english_grammar" || key == "writing_language" ||
+        key == "tex_prose_rules" || key == "ltex" { return "Grammar & spelling" }
+    if key == "editor_effects" { return "Appearance" }
+    match f.group {
+        "Files" => "Editor",
+        "Typst" | "TeX" => "Tools",
+        "Citations" => "Writing",
+        _ => f.group.clone(),
+    }
+}
+fn pref_row(f: Setting, p: Preferences) -> PrefRow {
+    let raw = p.read(f.name)
+    let row = PrefRow { name: f.name.clone(), label: f.label.clone(), group: settings_section(f), value: f.display(raw) }
+    match f.kind {
+        .Toggle(_) => row.kind = "check",
+        .Count { min, max, .. } => { row.kind = "number"; row.low = min; row.high = max },
+        .Select(items) => {
+            row.kind = "choice"
+            row.choices = items.clone()
+            row.labels = items.clone()
+            if f.name == "interface_theme" {
+                row.kind = "segment"
+                row.label = "Interface"
+                row.labels = ["Follow system","Light","Dark"]
+            } else if f.name == "document_theme" {
+                row.kind = "segment"
+                row.labels = ["Follow interface","Light pages","Dark pages"]
+            } else if f.name.ends_with("_fade") {
+                row.labels = ["Uniform","Left","Right","Up","Down"]
+            }
+        },
+        _ => {},
+    }
+    row
+}
+fn appearance_rank(key: str) -> u64 {
+    match key {
+        "interface_theme" => 0,
+        "window_background.enabled" => 1,
+        "window_background.blur" => 2,
+        "window_background.blur_radius" => 3,
+        "window_background.blur_fade" => 4,
+        "window_background.blur_end_radius" => 5,
+        "window_background.opacity_percent" => 6,
+        "window_background.transparency_fade" => 7,
+        "window_background.opacity_end_percent" => 8,
+        "editor_effects" => 9,
+        "typst_overrides" => 10,
+        "light_theme" => 11, "dark_theme" => 12,
+        "theme_invert" => 13,
+        "document_theme" => 14, "comfy_background" => 15, "comfy_text" => 16, "dark_images" => 17,
+        "ui_scale_percent" => 18,
+        _ => 19,
+    }
+}
+fn theme_row(p: Preferences, dark: bool, themes: Vec<Theme>) -> PrefRow {
+    let name = if dark { "dark_theme" } else { "light_theme" }
+    let id = string(p.get(name),"value")
+    if id.is_empty() { id = if dark { "tiptop-dark" } else { "tiptop-light" } }
+    let row = PrefRow { group:"Appearance", name:move name, label:if dark { "Dark theme" } else { "Light theme" },
+        kind:"choice",value:id.clone() }
+    for theme in themes {
+        if theme.dark != dark { continue }
+        row.choices.push(theme.id.clone())
+        row.labels.push(theme.name.clone())
+    }
+    if !row.choices.contains(id) { row.choices.push(id.clone()); row.labels.push(basename(id)) }
+    row.choices.push("import")
+    row.labels.push("Import color scheme…")
+    row
+}
+fn Workspace.settings_form(w: Workspace, group: str) needs { Native } {
+    let sections: Vec<str> = ["Appearance","Editor","Comment controls","Grammar & spelling","Autofixing",
+        "Writing","Preview","Tools","Shortcuts","Snippets","Templates"]
+    let rows: Vec<PrefRow> = []
+    let appearance: Vec<PrefRow> = []
+    for f in settings_fields() {
+        let row = pref_row(f,w.prefs)
+        if row.group == "Snippets" || row.group == "Templates" { continue }
+        if row.group == "Appearance" { appearance.push(move row) }
+        else { rows.push(move row) }
+    }
+    library_rows(w,mut rows)
+    let all = palettes()
+    appearance.push(theme_row(w.prefs,false,all))
+    appearance.push(theme_row(w.prefs,true,all))
+    appearance.sort_by_key { row => appearance_rank(row.name) }
+    rows.append_move(move appearance)
+    for c in w.prefs.commands() {
+        rows.push(PrefRow { name: "shortcut.${c.id}", label: "${c.group}  ·  ${c.label}", group: "Shortcuts",
+            value: if c.key.is_empty() { "Unassigned" } else { c.key.clone() } })
+    }
+    rows.push(PrefRow { name: "settings.reset",label: "Reset shared preferences…",group: "Tools", value:"Reset…" })
+    rows.push(PrefRow { name: "settings.json",label: "Edit settings JSON",group: "Tools", value:"Open…" })
+    post("settingsForm",SettingsForm { group: group.clone(),sections:move sections,rows:move rows })
+}
+fn Workspace.settings_patch(mut w: Workspace, key: str, value: str) needs { Native } {
+    let new = w.prefs.clone()
+    if key == "light_theme" || key == "dark_theme" {
+        let choice = if value == "import" {
+            let path = send("open","file")
+            if path.is_empty() { w.settings_form(""); return }
+            color_choice("sublime",path)
+        } else { color_choice("builtin",value) }
+        if resolve_theme(choice,palettes()).is_none() {
+            alert("Could not load the theme","Choose a scheme with foreground and background colors.")
+            w.settings_form("")
+            return
+        }
+        new.set(key,move choice)
+        w.theme = .None
+        let _ = w.install_preferences(move new)
+        return
+    }
+    for f in settings_fields() {
+        if f.name != key { continue }
+        let v = match f.kind {
+            .Toggle(_) => std.json.Value.Bool(value == "On"),
+            .Count { .. } => std.json.Value.from_u64(integer(value,999999999)),
+            .Select(_) => std.json.Value.Str(value.clone()),
+            _ => return,
+        }
+        new.put(key,move v)
+        if !w.install_preferences(move new) { w.settings_form("") }
+        return
+    }
+}

@@ -79,7 +79,6 @@ fn Workspace.install_preferences(mut w: Workspace, move new: Preferences) -> boo
     true
 }
 fn Workspace.configure(mut w: Workspace, action: str) needs { Native } {
-    if action == "application.shortcuts" { w.shortcuts(); return }
     if action == "settings.json" {
         let text = std.json.encode_pretty(w.prefs.values)
         loop {
@@ -110,11 +109,8 @@ fn Workspace.configure(mut w: Workspace, action: str) needs { Native } {
     }
 }
 
-fn Workspace.shortcuts(mut w: Workspace) needs { Native } {
+fn Workspace.shortcuts(mut w: Workspace, key: str) needs { Native } {
     let commands = w.prefs.commands()
-    let rows = commands.map { c => Choice { label: c.label.clone(), group: c.group.clone(), value: c.id.clone(),
-        detail: if c.key.is_empty() { "Unassigned" } else { c.key.clone() } } }
-    let key = choose("Keyboard shortcuts", move rows)
     let .Some(i) = commands.find_index({ c => c.id == key }) else { return }
     let label = commands[i].label.clone()
     let new = w.prefs.clone()

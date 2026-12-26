@@ -59,7 +59,6 @@ fn Desktop.share(mut app: Desktop, index: u64) needs { Native } {
         app.windows[i].chrome()
     }
     post("target", app.windows[index].id)
-    app.windows[index].settings_changed()
     let error = app.storage.flush(app.prefs, .None)
     if !error.is_empty() { alert("Could not save preferences", error) }
 }
@@ -89,10 +88,6 @@ fn Desktop.event(mut app: Desktop, move e: Event) -> bool needs { Native } {
         e.action = command_picker(app.windows[i].prefs)
         if e.action.is_empty() || e.action == "application.command_palette" { return true }
     }
-    if e.action == "application.settings" {
-        e.action = choose("Search settings", app.windows[i].prefs.settings_list())
-        if e.action.is_empty() { return true }
-    }
     match e.action {
         "quit" => return !app.quit(),
         "file.new_window" => app.open("", .None),
@@ -118,7 +113,7 @@ fn Desktop.event(mut app: Desktop, move e: Event) -> bool needs { Native } {
     !app.windows.is_empty()
 }
 
-fn interactive(path: str, capture: bool, move prefs: Preferences, move storage: Storage) -> u8 needs { Native, std.sys.Stdio } {
+fn interactive(path: str, capture: bool, scene: str, move prefs: Preferences, move storage: Storage) -> u8 needs { Native, std.sys.Stdio } {
     let app = Desktop { capture, prefs: move prefs, storage: move storage }
     tell("start", "")
     if path.is_empty() && !capture {
@@ -129,6 +124,9 @@ fn interactive(path: str, capture: bool, move prefs: Preferences, move storage: 
         }
     }
     if app.windows.is_empty() { app.open(path, .None) }
+    if capture && scene.starts_with("settings") {
+        app.windows[0].settings_form(if scene == "settings-editor" { "Editor" } else { "Appearance" })
+    }
     if capture { schedule("snapshot", if app.windows[0].preview_index().is_some() { 6500u64 } else { 650u64 }, 1) }
     loop {
         let wire = send("next", "")
@@ -139,7 +137,7 @@ fn interactive(path: str, capture: bool, move prefs: Preferences, move storage: 
         if app.capture && e.action == "pdf.painted" { schedule("snapshot", 300, 1) }
         if e.action == "snapshot" && app.capture {
             std.sys.Stdio.eprintln(send("previewInfo", ""))
-            let name = send("capture", "")
+            let name = send("capture", scene)
             tell("close", "")
             if name.is_empty() { std.sys.Stdio.eprintln("Viewport capture failed"); return 1 }
             let _ = try std.sys.Stdio.write_out("$name\n")
@@ -154,6 +152,7 @@ fn run(args: Vec<str>) -> u8 needs { Native, std.sys.Stdio } {
     let path = ""
     let capture = false
     let literal_path = false
+    let scene = "main"
     let viewer = ""
     let dark = false
     let theme = ""
@@ -197,6 +196,11 @@ fn run(args: Vec<str>) -> u8 needs { Native, std.sys.Stdio } {
                     storage.path = std.path.join(send("path", args[i]), "app.ron")
                     i += 1
                 },
+                "--ui-snapshot-scene" => {
+                    if i >= args.len() { return 2 }
+                    scene = args[i].clone()
+                    i += 1
+                },
                 "--ui-theme" => {
                     if i >= args.len() { return 2 }
                     theme = args[i].clone()
@@ -227,7 +231,7 @@ fn run(args: Vec<str>) -> u8 needs { Native, std.sys.Stdio } {
         prefs.set("interface_theme", .Str(move mode))
         prefs.set(if all[pos].dark { "dark_theme" } else { "light_theme" }, color_choice("builtin", theme))
     }
-    interactive(path, capture, move prefs, move storage)
+    interactive(path, capture, scene, move prefs, move storage)
 }
 pub fn main() -> u8 {
     provide { std.sys.Host, Native } { run(std.os.args()) }

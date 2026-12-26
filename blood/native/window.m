@@ -146,6 +146,8 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
 }
 - (void)installMenus:(NSArray *)commands {
     self.menuCommands = commands;
+    if (NSApp.mainWindow && NSApp.mainWindow != self.window && NSApp.keyWindow != self.settingsWindow &&
+            NSApp.keyWindow != self.window && self.window.visible) return;
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"tiptoptyp"];
     NSMenu *group;
     for (NSDictionary *c in commands) {
@@ -169,10 +171,16 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     NSString *action = item.representedObject;
     NSDictionary *selectors = @{@"edit.cut":@"cut:", @"edit.copy":@"copy:", @"edit.paste":@"paste:", @"edit.select_all":@"selectAll:",
                                 @"edit.undo":@"undo:", @"edit.redo":@"redo:"};
+    NSWindow *key = NSApp.keyWindow;
+    if (key && key == self.settingsWindow && !selectors[action]) {
+        if ([action isEqual:@"file.close_tab"]) { [key performClose:nil]; return; }
+        if (![action isEqual:@"application.settings"] && ![action isEqual:@"application.shortcuts"] &&
+            ![action hasPrefix:@"view.scale"] && ![action isEqual:@"developer.capture_ui"]) return;
+    }
     BOOL history = [action isEqual:@"edit.undo"] || [action isEqual:@"edit.redo"];
-    if (selectors[action] && (!history || self.window.firstResponder != self.editor)) {
-        if (history && [self.window.firstResponder isKindOfClass:NSTextView.class]) {
-            NSUndoManager *manager = [self.window.firstResponder undoManager];
+    if (selectors[action] && (!history || key.firstResponder != self.editor)) {
+        if (history && [key.firstResponder isKindOfClass:NSTextView.class]) {
+            NSUndoManager *manager = [key.firstResponder undoManager];
             if ([action isEqual:@"edit.undo"]) [manager undo]; else [manager redo];
         } else {
             [NSApp sendAction:NSSelectorFromString(selectors[action]) to:nil from:item];
@@ -207,6 +215,7 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     [self removeBlur];
     [self.viewer close];
     [self closeSections];
+    [self closeSettings];
     TTStopTasks(self);
     self.window.delegate = nil;
     for (NSTimer *timer in self.timers.allValues) [timer invalidate];
@@ -309,6 +318,8 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
         if (!self.viewer) self.viewer = [[TTViewer alloc] initWithHost:self];
         return [self.viewer handle:op data:data body:body];
     }
+    if ([op isEqual:@"form"]) return [self form:data];
+    if ([op hasPrefix:@"settings"]) return [self settingsCommand:op data:data];
     if ([op isEqual:@"command"]) { [self perform:body value:nil]; return @""; }
     if ([op isEqual:@"section"]) { [self showSection:body]; return @""; }
     if ([op isEqual:@"shelves"]) { [self updateSections:data]; return @""; }
@@ -326,7 +337,9 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
         }
         NSString *name = [NSString stringWithFormat:@"%@.png", NSUUID.UUID.UUIDString];
         NSString *file = [dir stringByAppendingPathComponent:name];
-        NSView *v = self.window.contentView;
+        BOOL settings = [body hasPrefix:@"settings"] || (!body.length && self.settingsWindow.keyWindow);
+        NSView *v = settings ? self.settingsWindow.contentView : self.window.contentView;
+        if (!v || !v.window.visible) return @"";
         [v layoutSubtreeIfNeeded];
         if (getenv("TIPTOPTYP_UI_TRACE")) {
             fprintf(stderr, "ui.capture.chrome bar=%s sidebar=%s hidden=%d/%d\n",

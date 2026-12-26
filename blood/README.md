@@ -52,3 +52,5 @@ The editor shares tiptoptyp’s built-in theme palettes and Hack fonts. Click th
 Toggle a Typst fold with Command-Option-L. Add Shift to collapse all and use Command-Option-Shift-E to expand all. Type a snippet prefix such as `mk`, then Tab to expand it. Tab and Shift-Tab move between numbered fields. Escape ends linked editing. Presets and custom entries have separate lists. An enabled matching custom prefix takes precedence in the same context.
 
 For the standard split fixture, `tests/alpha.m` compares alpha in the title, sidebar, source, status and preview against the maintained app-only gallery. The blur effect belongs to the compositor and is not part of the captured framebuffer.
+
+Settings is a separate window. Search by label or JSON key and press Return to edit the first match. The Snippets and Templates sections support adding, editing, duplicating and removing entries, and restoring the bundled lists. The braces button edits the shared settings JSON. For an isolated Settings viewport, add `--ui-snapshot-scene settings-window` to the screenshot command.

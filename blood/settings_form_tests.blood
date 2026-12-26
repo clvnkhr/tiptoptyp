@@ -1,0 +1,28 @@
+namespace tiptoptyp
+
+test "the settings panel and shortcuts use the same nested values and defaults" {
+    let p = Preferences {}
+    p.put("window_background.opacity_percent", .from_u64(73))
+    let keys = Set.new<str>()
+    for f in settings_fields() {
+        let row = pref_row(f,p)
+        assert keys.insert(row.name.clone())
+        if row.name == "window_background.opacity_percent" {
+            assert row.value == "73" && row.kind == "number"
+            assert row.low == 0 && row.high == 100 && row.group == "Appearance"
+        }
+        if row.name == "interface_theme" {
+            assert row.value == "System" && row.choices.len() == row.labels.len()
+        }
+        if row.name == "tex.formatter" { assert row.group == "Tools" }
+        if row.name == "snippet_presets" { assert row.group == "Snippets" }
+    }
+}
+
+test "delimiter editing preserves literal TeX groups and rejects ambiguous conversions" {
+    let s = Snippet { language:"tex",prefix:"frac",description:"Fraction",body:"\\frac{{{1:α}}}{{{2:b}}}{{0}}" }
+    assert rewrite_markers(s,"⟨","⟩") == .Some("\\frac{⟨1:α⟩}{⟨2:b⟩}⟨0⟩")
+    assert rewrite_markers(s,"aa","bb").is_none()
+    let literal = Snippet { language:"both",prefix:"test",description:"test",body:"[[1:hello]] {{2}}" }
+    assert rewrite_markers(literal,"[[","]]").is_none()
+}

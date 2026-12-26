@@ -1,0 +1,40 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct Input {
+    key: str
+    label: str
+    value: str
+    kind: str = "text"
+    choices: Vec<str> = []
+}
+@derive(std.Json)
+struct Form {
+    title: str
+    inputs: Vec<Input>
+    hint: str = ""
+    buttons: Vec<str> = ["Apply"]
+    width: u64 = 610
+}
+struct Answer { action: str, fields: Map<str,str> }
+fn Answer.value(a: Answer, key: str) -> str { a.fields.get(key) ?? "" }
+fn Answer.checked(a: Answer, key: str) -> bool { a.value(key) == "On" }
+fn input(key: str, label: str, value: str) -> Input {
+    Input { key:key.clone(),label:label.clone(),value:value.clone() }
+}
+fn multiline(key: str, label: str, value: str) -> Input {
+    Input { key:key.clone(),label:label.clone(),value:value.clone(),kind:"area" }
+}
+fn checkbox(key: str, label: str, enabled: bool) -> Input {
+    Input { key:key.clone(),label:label.clone(),value:if enabled { "On" } else { "Off" },kind:"check" }
+}
+fn dropdown(key: str, label: str, value: str, move choices: Vec<str>) -> Input {
+    Input { key:key.clone(),label:label.clone(),value:value.clone(),kind:"choice",choices:move choices }
+}
+fn form(move prompt: Form) -> Option<Answer> needs { Native } {
+    let response = ask("form",prompt)
+    let .Ok(values) = try std.json.decode<Map<str,str>>(response) else { return .None }
+    let action = values.get("_action") ?? ""
+    if !prompt.buttons.contains(action) { return .None }
+    .Some(Answer { fields:move values, action:move action })
+}
