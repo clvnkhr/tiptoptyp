@@ -1,0 +1,211 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct MapPoint { point:PaperPoint,pdf:str }
+enum MapDirection { Forward { automatic:bool }, Reverse(PaperPoint) }
+struct MapRequest {
+    displayed:Key
+    inputs:BuildInputs
+    tab:Key
+    selection:Span
+    direction:MapDirection
+}
+enum MapWork {
+    Idle,
+    Waiting(MapRequest),
+    Searching { request:MapRequest,token:u64,pdf:str },
+}
+struct TexPosition { path:str,line:u64,column:u64 }
+fn map_fields(text:str) -> Map<str,str> {
+    let fields=Map.new<str,str>()
+    if text.len()>1048576 { return fields }
+    let began=false
+    for raw in text.lines() {
+        let row=raw.trim()
+        if row=="SyncTeX result begin" { began=true;continue }
+        if !began { continue }
+        if row=="SyncTeX result end" { return move fields }
+        let .Ok(pair)=try row.split_once(":") else { continue }
+        if matches_name(pair.before,"Page x y Input Line Column") && !fields.contains(pair.before) {
+            fields.insert(pair.before.clone(),pair.after.clone())
+        }
+    }
+    Map.new<str,str>()
+}
+fn map_page(text:str) -> Option<PaperPoint> {
+    let fields=map_fields(text)
+    let page=fields.get("Page") ?? ""
+    let x=fields.get("x") ?? ""
+    let y=fields.get("y") ?? ""
+    if page.contains(",") || x.contains(",") || y.contains(",") { return .None }
+    jump_point("$page $x $y")
+}
+fn map_file(text:str) -> Option<TexPosition> {
+    let fields=map_fields(text)
+    let path=fields.get("Input") ?? ""
+    let line=integer(fields.get("Line") ?? "",0)
+    let column=integer(fields.get("Column") ?? "",1)
+    if line==0 || line>134217728 || path.is_empty() || path.len()>8192 || path.contains("\u{0}") { return .None }
+    .Some(TexPosition { path:move path,line,column:std.num.max(column,1u64) })
+}
+fn TexPosition.offset(p:TexPosition,text:str) -> u64 {
+    let at=line_offset(text,p.line-1)
+    let end=line_end(text,at)
+    let count=1u64
+    while count<p.column && at<end {
+        at+=text.decode_char(at).len
+        count+=1
+    }
+    at
+}
+fn MapRequest.automatic(r:MapRequest) -> bool { r.direction is .Forward { automatic:true } }
+fn MapRequest.current(r:MapRequest,w:Workspace) -> bool {
+    w.current()==.Some(r.tab) && w.tabs[w.active].selection==r.selection &&
+        w.preview_index()==w.index(r.displayed.owner) && w.valid_inputs(r.displayed,r.inputs) &&
+        w.layout!=.Code && !w.paused
+}
+fn Workspace.stop_map(mut w:Workspace) needs { Native } {
+    if std.mem.replace(mut w.map_work,.Idle) is .Searching { token,.. } { cancel(token) }
+}
+fn Workspace.check_map(mut w:Workspace) needs { Native } {
+    let valid=match w.map_work {
+        .Idle=>true,.Waiting(r)=>r.current(w),
+        .Searching { request,pdf,.. }=>request.current(w) && w.builds.retained is .Some(a) && a.pdf==pdf,
+    }
+    if !valid { w.stop_map() }
+}
+fn Workspace.request_map(mut w:Workspace,move direction:MapDirection,clicked:str) needs { Native } {
+    let .Some(tab)=w.current() else { return }
+    let .Some(i)=w.preview_index() else { return }
+    if w.tabs[i].lang!=.TeX { return }
+    let forward=direction is .Forward { .. }
+    let explicit=direction is .Forward { automatic:false }
+    if !(w.prefs.read("tex.synctex").as_bool() ?? true) {
+        if explicit { w.message("Enable SyncTeX in TeX settings to navigate from the source") }
+        return
+    }
+    if w.paused || !explicit && w.layout==.Code {
+        if explicit { w.message("Resume compilation to navigate with SyncTeX") }
+        return
+    }
+    if forward && w.tabs[w.active].path.is_empty() {
+        if explicit { w.message("Save the TeX source to navigate by line") }
+        return
+    }
+    if !forward && !(w.builds.retained is .Some(a) && a.pdf==clicked && w.valid_inputs(a.source,a.inputs)) { return }
+    if explicit { schedule("follow",0,0) }
+    if w.layout==.Code { w.layout=.Split;w.chrome();w.sync_preview() }
+    w.stop_map()
+    let r=MapRequest { displayed:w.tabs[i].key(),inputs:w.build_inputs(i),tab,selection:w.tabs[w.active].selection,direction:move direction }
+    if !r.current(w) { return }
+    w.map_work=.Waiting(move r)
+    w.run_map()
+}
+fn Workspace.run_map(mut w:Workspace) needs { Native } {
+    if !(w.map_work is .Waiting(_)) { return }
+    w.check_map()
+    let .Waiting(r)=std.mem.replace(mut w.map_work,.Idle) else { return }
+    if !(w.builds.retained is .Some(a) && a.source==r.displayed && a.inputs==r.inputs) {
+        if w.builds.live.is_some() || w.builds.delayed.is_some() { w.map_work=.Waiting(move r) }
+        else if !r.automatic() { w.message("Compile the current TeX source to create a SyncTeX map") }
+        return
+    }
+    let .Some(a)=w.builds.retained else { return }
+    let args:Vec<str>=[]
+    if r.direction is .Reverse(pt) {
+        args=["edit","-o","${pt.page_no}:${pt.x}:${pt.y}:${a.pdf}"]
+    } else {
+        let d:view Document=w.tabs[w.active]
+        if !project_source(d.path,a.root) { return }
+        let path=std.path.join(a.mirror,std.path.relative(a.root,d.path))
+        let line=line_index(d.source,r.selection.start)+1
+        let col=d.source[line_start(d.source,r.selection.start)..r.selection.start].char_count()+1
+        args=["view","-i","$line:$col:$path","-o",a.pdf.clone()]
+    }
+    let pdf=a.pdf.clone()
+    let cwd=dirname(std.path.join(a.mirror,a.entry))
+    let token=w.fresh()
+    let task=Process { token,tool:"synctex",cwd:move cwd,args:move args,seconds:5,source_output:true }
+    let err=task.launch("")
+    if !err.is_empty() { if !r.automatic() { w.message(err) };return }
+    w.map_work=.Searching { request:move r,token,pdf:move pdf }
+}
+fn source_from_map(a:Artifact,target:TexPosition) -> Option<str> needs { Native } {
+    let dir=dirname(std.path.join(a.mirror,a.entry))
+    let resolved=send("path",if target.path.starts_with("/") { target.path.clone() } else { std.path.join(dir,target.path) })
+    let mirror=send("path",a.mirror)
+    if !project_source(resolved,mirror) { return .None }
+    let path=send("path",std.path.join(a.root,std.path.relative(mirror,resolved)))
+    if !project_source(path,a.root) || language(path)!=.TeX { return .None }
+    .Some(move path)
+}
+fn Workspace.map_result(mut w:Workspace,e:Event) -> bool needs { Native } {
+    if !(w.map_work is .Searching { token,.. } && token==e.token) { return false }
+    let .Searching { request,pdf,.. }=std.mem.replace(mut w.map_work,.Idle) else { return true }
+    if !request.current(w) { return true }
+    let .Some(a)=w.builds.retained else { return true }
+    if a.pdf!=pdf || request.displayed!=a.source || request.inputs!=a.inputs { return true }
+    let response=parse(send("payload",""))
+    let text=string(response,"out")
+    if request.direction is .Forward { automatic } && e.value=="0" && map_page(text) is .Some(point) {
+        post(if automatic { "previewFollow" } else { "previewJump" },point)
+        tell("trace","synctex.forward")
+        if !automatic { w.message("Revealed source on PDF page ${point.page_no}");w.chrome() }
+        return true
+    }
+    if request.direction is .Reverse(_) && e.value=="0" && map_file(text) is .Some(target) && source_from_map(a,target) is .Some(path) {
+        let owner=a.source.owner
+        if w.for_path(path).is_none() && send("kind",path)!="file" { return true }
+        if w.layout==.Preview { w.layout=.Split }
+        if w.for_path(path).is_none() { w.open(path) }
+        let .Some(i)=w.for_path(path) else { return true }
+        if w.tabs[i].owner!=owner { w.pinned=.Some(owner) }
+        if i!=w.active { w.visit(i) }
+        let offset=target.offset(w.tabs[i].source)
+        w.select(Span.caret(offset))
+        tell("focus","")
+        tell("trace","synctex.reverse")
+        w.message("${basename(path)} · line ${target.line}")
+        w.chrome()
+        w.sync_preview()
+        return true
+    }
+    if !request.automatic() {
+        let detail=string(response,"err")
+        w.message(if e.value=="127" { "Install SyncTeX with a TeX distribution to navigate the PDF" }
+            else if e.value!="0" && !detail.is_empty() { "SyncTeX could not find this location" }
+            else { "No SyncTeX location for this position" })
+        w.chrome()
+    }
+    true
+}
+test "SyncTeX returns the first complete result with Unicode columns and rejects invalid coordinates" {
+    let page=map_page("SyncTeX result begin\nPage:2\nx:41.12\ny:101.7\nPage:8\nx:188\ny:164\nSyncTeX result end")
+    assert page is .Some(p) && p.page_no==2 && p.x>41.0 && p.x<42.0
+    assert map_page("Page:1\nx:0\ny:0").is_none()
+    assert map_page("SyncTeX result begin\nPage:0\nx:0\ny:0\nSyncTeX result end").is_none()
+    let file=map_file("SyncTeX result begin\nInput:/a path/part.tex\nLine:2\nColumn:-1\nSyncTeX result end")
+    assert file is .Some(f) && f.path=="/a path/part.tex" && f.offset("a\n🍁à")==2
+    let pos=TexPosition { path:"",line:2,column:3 }
+    assert pos.offset("a\n🍁à end")==8
+}
+test "source map requests are tied to the displayed file, active selection and all project revisions" {
+    let w=Workspace { id:1,prefs:Preferences {} }
+    w.add("/work/main.tex",.TeX,"First\n")
+    let owner=w.tabs[0].key()
+    w.pinned=.Some(owner.owner)
+    w.add("/work/part.tex",.TeX,"Hello\n")
+    let job=MapRequest { displayed:owner,inputs:w.build_inputs(0),tab:w.tabs[1].key(),selection:Span {},direction:.Forward { automatic:false } }
+    assert job.current(w)
+    w.tabs[1].selection=Span.caret(2)
+    assert !job.current(w)
+    w.tabs[1].selection=Span {}
+    w.pinned=.None
+    assert !job.current(w)
+    w.pinned=.Some(owner.owner)
+    w.paused=true
+    assert !job.current(w)
+    w.paused=false
+    w.tabs[0].revision+=1
+    assert !job.current(w)
+}

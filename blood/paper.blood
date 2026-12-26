@@ -131,9 +131,9 @@ fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform
         s.preview_dirty()
         return "ok"
     }
-    if op=="previewJump" {
+    if op=="previewJump" || op=="previewFollow" {
         if (try std.json.decode<PaperPoint>(json)) is .Ok(point) {
-            s.paper.jump_to(point.page_no,true)
+            s.paper.jump_to(point.page_no,op=="previewJump")
             s.paper.marker=.Some(move point)
             s.preview_dirty()
         }
@@ -219,6 +219,18 @@ fn Paper.page_texture(mut p:Paper,index:u64,r:ui.Rect,bg:Vec<u64>,fg:Vec<u64>,mu
     if p.pixels.find_index({ b=>b.index==index }) is .Some(i) { return p.pixels[i].texture }
     ui.ImageId.none()
 }
+// The preceding page can still occupy a narrow strip at the bottom of a
+// document. Use visible height and prefer the requested page on a tie.
+struct PageCoverage { preferred:u64,visible:f32=0.0,page:u64=0,painted:bool=false }
+fn PageCoverage.consider(mut pick:PageCoverage,page:u64,top:f32,bottom:f32,height:f32,painted:bool) {
+    let extent=std.num.min(bottom,height)-std.num.max(0.0,top)
+    if extent<=0.0 { return }
+    if pick.page==0 || extent>pick.visible+0.5 || page==pick.preferred && extent+0.5>=pick.visible {
+        pick.page=page
+        pick.visible=extent
+        pick.painted=painted
+    }
+}
 fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.Window,mut frame:Frame,focused:bool) needs { Platform,ui.WindowHost } {
     p.visible.clear()
     p.missing=0
@@ -246,7 +258,7 @@ fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.
     p.pan=std.num.clamp(p.pan,0.0,ui.nonneg_f32(widest*factor-box.w))
     y=if image { std.num.max(0.0,(box.h-y+8.0)/2.0) } else { 0.0 }
     y-=p.scroll
-    let first=true
+    let pick=PageCoverage { preferred:p.page }
     p.painted=false
     let used=0u64
     for tex in p.pixels { used+=tex.width*tex.height }
@@ -265,9 +277,10 @@ fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.
         if b.y>=box.h { break }
         p.visible.push(VisiblePage { page:i+1,box:b,scale:factor })
         let img=p.page_texture(i,b,bg,fg,mut host)
-        if first { p.page=i+1; first=false;p.painted= !img.is_none() }
+        pick.consider(i+1,b.y,b.bottom(),box.h,!img.is_none())
         if !img.is_none() { sheet.image(b,img) }
     }
+    if pick.page>0 { p.page=pick.page;p.painted=pick.painted }
     frame.sheets.push(move sheet)
     let overlay=Sheet { bounds:box }
     if p.marker is .Some(m) {
@@ -297,7 +310,7 @@ fn Paper.point(p:Paper,x:f32,y:f32) -> Option<PaperPoint> {
 fn Screen.paper_click(mut s:Screen,x:f32,y:f32) needs { Platform } {
     s.focus="preview"
     if s.reading_asset() {
-        if s.asset.point(x,y) is .Some(point) { s.asset.pdf_click(point);s.stage.dirty=true }
+        if s.asset.point(x,y) is .Some(point) { let _=s.asset.pdf_click(point);s.stage.dirty=true }
         return
     }
     s.document_click(x,y)
@@ -306,13 +319,29 @@ fn Screen.document_click(mut s:Screen,x:f32,y:f32) needs { Platform } {
     let .Some(point)=s.paper.point(x,y) else { return }
     if s.paper.token!=0 {
         s.emit("tinymist.point",std.json.encode(point),0,s.paper.generation,s.paper.token)
-    } else { s.paper.pdf_click(point);s.preview_dirty() }
+    } else {
+        if !s.paper.pdf_click(point) && s.paper.renderer=="PDFium" && !s.paper.path.is_empty() {
+            s.emit("synctex.point",std.json.encode(MapPoint {point:move point,pdf:s.paper.path.clone()}))
+        }
+        s.preview_dirty()
+    }
 }
-fn Paper.pdf_click(mut p:Paper,point:PaperPoint) needs { Platform } {
+fn Paper.pdf_click(mut p:Paper,point:PaperPoint) -> bool needs { Platform } {
     if p.renderer=="PDFium" {
         let target=platform("pageLink","{\"asset\":${p.asset},\"index\":${point.page_no-1},\"x\":${point.x},\"y\":${point.y}}","")
         let page=integer(target,0)
-        if page>0 { p.jump_to(page,true) }
-        else if target.starts_with("https://") || target.starts_with("http://") { let _=platform("externalURL","",target) }
+        if page>0 { p.jump_to(page,true);return true }
+        else if target.starts_with("https://") || target.starts_with("http://") { let _=platform("externalURL","",target);return true }
     }
+    false
+}
+test "a clipped strip on redocking cannot take page navigation away from the final page" {
+    let pick=PageCoverage { preferred:3 }
+    pick.consider(2,-755.0,36.0,834.0,true)
+    pick.consider(3,44.0,834.0,834.0,false)
+    assert pick.page==3 && !pick.painted
+    pick=PageCoverage { preferred:4 }
+    pick.consider(3,0.0,390.0,834.0,true)
+    pick.consider(4,398.0,788.0,834.0,true)
+    assert pick.page==4 && pick.painted
 }

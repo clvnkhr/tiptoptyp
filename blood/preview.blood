@@ -14,6 +14,7 @@ fn Workspace.sync_preview(mut w: Workspace) needs { Native } {
             }
         } else if d.lang.compiles() { w.last_source=.Some(d.owner) }
     }
+    w.check_map()
     w.sync_servers()
     let .Some(i) = w.preview_index() else {
         w.builds.stop(false)
@@ -92,12 +93,14 @@ fn Workspace.job_event(mut w: Workspace, e: Event) needs { Native } {
                 w.preview_index() == w.index(ticket.1.owner) && !w.paused {
             w.builds.delayed=.None
             w.start_build("", false)
+            w.run_map()
         }
         return
     }
     let .Some(job) = w.builds.take(e.token) else { return }
     let reply = std.json.decode<Output>(send("payload", "")) ?? Output { err: "Invalid tool result", out: "" }
     let _ = w.finish_build(move job, e.value, reply)
+    w.run_map()
     w.chrome()
     w.render_panel()
 }

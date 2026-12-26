@@ -31,6 +31,7 @@ make test
 make dev
 python3 tests/compile.py
 python3 tests/projects.py
+python3 tests/synctex.py
 python3 tests/desktop.py
 python3 tests/formatting.py
 python3 tests/tex.py
@@ -65,6 +66,12 @@ root selects the build program with `% !TeX program = xelatexmk`, for example.
 TeXShop `TS-program` is supported. Roots must stay inside the open workspace.
 Header options, scripts and executable paths are rejected. Adjust the engine
 and driver in Settings for projects without directives.
+
+For TeX navigation, enable SyncTeX and install a TeX distribution with
+`synctex` on PATH or in `/Library/TeX/texbin`. Command-Shift-J reveals
+the caret in the PDF. Click a location on a rendered page to jump back
+to the source. Clicking into a chapter keeps the main source pinned so
+that subsequent edits still build the whole document.
 
 ## Formatting
 

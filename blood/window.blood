@@ -46,6 +46,7 @@ struct Workspace {
     completion:Option<CompletionJob>=.None
     issues: Vec<Diagnostic> = []
     servers: Vec<Server> = []
+    map_work:MapWork=.Idle
     printing: PrintPhase = .Idle
     builds: Builds = Builds {}
     exports: Set<str> = Set.new<str>()

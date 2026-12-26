@@ -71,6 +71,7 @@ fn Workspace.goto_location(mut w: Workspace, value: std.json.Value) needs { Nati
 }
 fn Workspace.reveal(mut w: Workspace, automatic: bool) needs { Native } {
     if w.tabs.is_empty() { return }
+    if w.tabs[w.active].lang==.TeX { w.request_map(.Forward { automatic },"");return }
     let d: view Document = w.tabs[w.active]
     if d.lang == .Typst {
         let .Some(i) = w.servers.find_index({ s => s.name == "tinymist" }) else { return }
