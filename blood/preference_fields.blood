@@ -2,7 +2,7 @@ namespace tiptoptyp
 
 enum Kind {
     Toggle { fallback: bool }
-    Count { min: u64, max: u64, initial: u64 }
+    Count { min: i64, max: i64, initial: i64 }
     Select { choices: Vec<str> }
     Text
     Json { example: str }
@@ -19,6 +19,11 @@ fn settings_fields() -> Vec<Setting> {
         setting("Appearance", "ui_scale_percent", "Interface scale (%)", .Count { min: 75, max: 150, initial: 100 }),
         setting("Appearance", "typst_overrides", "Typst syntax", .Json("{}")),
         setting("Appearance", "theme_invert", "Invert theme", .Toggle(false)),
+        setting("Appearance", "theme_hue_shift_degrees", "Hue shift (°)", .Count { min: -180, max: 180, initial: 0 }),
+        setting("Appearance", "theme_colors.luminosity", "Luminosity", .Count { min: -100, max: 100, initial: 0 }),
+        setting("Appearance", "theme_colors.brightness", "Brightness", .Count { min: -50, max: 50, initial: 0 }),
+        setting("Appearance", "theme_colors.contrast", "Contrast", .Count { min: 50, max: 150, initial: 100 }),
+        setting("Appearance", "theme_colors.saturation", "Saturation", .Count { min: 0, max: 200, initial: 100 }),
         setting("Appearance", "document_theme", "Page appearance", .Select(["FollowInterface","Light","Dark"])),
         setting("Appearance", "dark_images", "Apply dark page appearance to images", .Toggle(true)),
         setting("Appearance", "comfy_background", "Comfy background", .Toggle(true)),
@@ -122,6 +127,11 @@ fn Preferences.read(p: Preferences, path: str) -> std.json.Value {
 fn Preferences.put(mut p: Preferences, path: str, move value: std.json.Value) {
     if (try path.split_once(".")) is .Ok(pair) {
         let sub = preferences(p.get(pair.before).encode()) ?? Preferences {}
+        if pair.before=="theme_colors" {
+            for name in ["brightness","luminosity","contrast","saturation"] {
+                if !sub.values.contains(name) { sub.set(name,.from_i64(if name=="contrast" || name=="saturation" { 100 } else { 0 })) }
+            }
+        }
         sub.set(pair.after, move value)
         p.set(pair.before, parse(sub.json()))
     } else { p.set(path, move value) }
@@ -130,7 +140,7 @@ fn Setting.error(f: Setting, v: std.json.Value) -> str {
     match f.kind {
         .Toggle(_) => { if v.as_bool().is_none() { return "Expected true or false" } },
         .Count { min, max, .. } => {
-            let n = v.as_u64() ?? max + 1
+            let n = v.as_i64() ?? max + 1
             if n < min || n > max { return "Expected an integer between $min and $max" }
         },
         .Select(choices) => {
@@ -146,7 +156,7 @@ fn Setting.error(f: Setting, v: std.json.Value) -> str {
     ""
 }
 fn Preferences.validate(p: Preferences) -> str {
-    for key in ["window_background","tex"] {
+    for key in ["window_background","theme_colors","tex"] {
         if p.values.contains(key) && !p.get(key).is_object() { return "Expected an object for $key" }
     }
     if p.json().len() > 2000000 { return "Settings exceed 2 MB" }
@@ -167,7 +177,8 @@ fn Preferences.validate(p: Preferences) -> str {
     for key in ["snippets","snippet_presets"] {
         if p.values.contains(key) && snippet_list(p.get(key)).is_none() { return "Invalid $key · check prefixes, languages, delimiters and numbered fields" }
     }
-    if p.get("highlight_rules").len() > 100 { return "Use at most 100 highlight rules" }
+    let highlight=highlight_error(p.get("highlight_rules"))
+    if !highlight.is_empty() { return highlight }
     let .Some(t) = preferences(p.get("tinymist_configuration").encode()) else { return p.validate_shortcuts() }
     for f in [
         setting("", "formatterMode", "", .Select(["disable","typstyle","typstfmt"])),

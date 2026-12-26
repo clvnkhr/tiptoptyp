@@ -61,7 +61,15 @@ fn SyntaxView.ink(v:SyntaxView,theme:Theme,role:str) -> ui.Color {
         if family>=v.palettes.len() { return theme.ink("foreground") }
         return rainbow_color(theme.dark,v.palettes[family],role.byte(9).to_u64()-48)
     }
-    theme.ink(role)
+    match role {
+        "math_delimiter"=>theme.ink("keyword"),
+        "math_operator"|"escape"|"punctuation"=>theme.ink("operator"),
+        "function"=>theme.ink("interpolated"),
+        "strong"=>theme.ink("emphasis"),
+        "reference"=>theme.ink("link"),
+        "raw"=>theme.ink("string"),
+        _=>theme.ink(role),
+    }
 }
 fn Decorations.structure(mut style:Decorations,source:str,lang:Language,options:Preferences,index:UnitIndex,
                          tokens:Vec<Token>,visible:Span) {

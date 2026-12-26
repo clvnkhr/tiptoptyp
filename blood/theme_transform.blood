@@ -1,0 +1,91 @@
+namespace tiptoptyp
+
+// Theme colors are stored in unpremultiplied sRGB. Keep alpha separate when
+// applying the shared inversion, hue and tone settings.
+@derive(Copy)
+struct Tone {
+    invert:bool=false
+    degrees:i64=0
+    light:i64=0
+    brightness:i64=0
+    contrast:i64=100
+    saturation:i64=100
+}
+fn Preferences.tone(p:Preferences) -> Tone {
+    Tone { invert:p.enabled("theme_invert",false),
+        degrees:std.num.clamp(p.get("theme_hue_shift_degrees").as_i64() ?? 0i64,-180i64,180i64),
+        light:std.num.clamp(p.read("theme_colors.luminosity").as_i64() ?? 0i64,-100i64,100i64),
+        brightness:std.num.clamp(p.read("theme_colors.brightness").as_i64() ?? 0i64,-50i64,50i64),
+        contrast:std.num.clamp(p.read("theme_colors.contrast").as_i64() ?? 100i64,50i64,150i64),
+        saturation:std.num.clamp(p.read("theme_colors.saturation").as_i64() ?? 100i64,0i64,200i64) }
+}
+fn Tone.flat(t:Tone) -> bool { t.light==0 && t.brightness==0 && t.contrast==100 && t.saturation==100 }
+fn channel(value:f32) -> u64 { std.f32.round(std.num.clamp(value,0.0,1.0)*255.0).to_u64() }
+fn Tone.change(t:Tone,value:f32,grey:f32,gamma:f32) -> u64 {
+    let saturated=grey+(value-grey)*t.saturation.to_f32()/100.0
+    let light=std.f32.pow(std.num.clamp(saturated,0.0,1.0),gamma)
+    channel((light-0.5)*t.contrast.to_f32()/100.0+0.5+t.brightness.to_f32()/100.0)
+}
+fn Tone.rotate(t:Tone,rgb:u64) -> u64 {
+    let v=if t.invert { 16777215u64-rgb } else { rgb }
+    if t.degrees==0 && t.flat() { return v }
+    let red=(v>>16u64).to_f32()/255.0
+    let green=((v>>8u64)&255u64).to_f32()/255.0
+    let blue=(v&255u64).to_f32()/255.0
+    let lo=std.num.min(red,std.num.min(green,blue))
+    let hi=std.num.max(red,std.num.max(green,blue))
+    let c=hi-lo
+    if c>0.0 && t.degrees!=0 {
+        let sector=if hi==red { (green-blue)/c } else if hi==green { (blue-red)/c+2.0 } else { (red-green)/c+4.0 }
+        let raw=sector+t.degrees.to_f32()/60.0
+        let h=raw-std.f32.floor(raw/6.0)*6.0
+        let x=c*(1.0-(h-2.0*std.f32.floor(h/2.0)-1.0).abs())+lo
+        let rotated=match std.f32.floor(h).to_u64() {
+            0=>(hi,x,lo),1=>(x,hi,lo),2=>(lo,hi,x),3=>(lo,x,hi),4=>(x,lo,hi),_=>(hi,lo,x),
+        }
+        red=channel(rotated.0).to_f32()/255.0
+        green=channel(rotated.1).to_f32()/255.0
+        blue=channel(rotated.2).to_f32()/255.0
+    }
+    if t.flat() { return (channel(red)<<16u64)+(channel(green)<<8u64)+channel(blue) }
+    let grey=red*0.2126+green*0.7152+blue*0.0722
+    let gamma=std.f32.pow(2.0,-t.light.to_f32()/100.0)
+    (t.change(red,grey,gamma)<<16u64)+(t.change(green,grey,gamma)<<8u64)+t.change(blue,grey,gamma)
+}
+fn Tone.hex(t:Tone,color:str) -> str {
+    if !color.starts_with("#") || color.len()!=7 && color.len()!=9 { return color.clone() }
+    let parsed:Option<u64>=try std.num.parse_u64_radix(color[1..7],16)
+    let .Some(n)=parsed else { return color.clone() }
+    let rgb=t.rotate(n)
+    if rgb==n { return color.clone() }
+    let digits="0123456789abcdef"
+    let out="#"
+    for i in 0..6 {
+        let value=(rgb>>((5u64-i)*4u64))&15u64
+        out.push(digits[value..value+1])
+    }
+    out.push(color[7..color.len()])
+    move out
+}
+fn Theme.adjust(mut t:Theme,settings:Tone) {
+    if settings.flat() && !settings.invert && settings.degrees==0 { return }
+    let items=t.colors.entries()
+    for item in items { t.colors.insert(item.0.clone(),settings.hex(item.1)) }
+    if (try t.colors.get("background")) is .Ok(color) { t.dark=dark_color(color) }
+}
+test "theme inversion, hue and tone retain alpha and leave greys neutral" {
+    let t=Tone { invert:true }
+    assert t.hex("#ff000042")=="#00ffff42"
+    assert t.hex(t.hex("#29368a99"))=="#29368a99"
+    assert t.rotate(0)==16777215
+    t.invert=false
+    t.degrees=120
+    assert t.hex("#ff0000")=="#00ff00" && t.hex("#888888")=="#888888"
+    t.degrees= -120
+    assert t.hex("#ff0000")=="#0000ff"
+    t.invert=true
+    assert t.hex("#ff0000")=="#ffff00"
+    assert Tone { saturation:0 }.hex("#ff0000")=="#363636"
+    assert Tone { light:100 }.hex("#404040")=="#808080"
+    assert Tone { brightness:50 }.hex("#000000")=="#808080"
+}

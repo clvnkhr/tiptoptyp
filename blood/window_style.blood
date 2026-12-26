@@ -33,6 +33,7 @@ fn Screen.apply_palette(mut s:Screen,move t:Theme) needs { Platform,ui.WindowHos
     let _=s.stage.host.font(ui.FACE_USER,path,4u8)
     let _=s.stage.host.font(ui.FACE_USER+1u8,"${platform("base","","")}/assets/fonts/hack/Hack-Bold.ttf",7u8)
     let _=s.stage.host.font(ui.FACE_USER+2u8,"${platform("base","","")}/assets/fonts/hack/Hack-Italic.ttf",4u8)
+    let _=s.stage.host.font(ui.FACE_USER+3u8,"${platform("base","","")}/assets/fonts/hack/Hack-BoldItalic.ttf",7u8)
     s.paper.invalidate(mut s.stage.host)
     s.reflow()
 }

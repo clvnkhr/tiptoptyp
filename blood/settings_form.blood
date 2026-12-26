@@ -9,8 +9,8 @@ struct PrefRow {
     value: str = ""
     choices: Vec<str> = []
     labels: Vec<str> = []
-    low: u64 = 0
-    high: u64 = 0
+    low: i64 = 0
+    high: i64 = 0
 }
 @derive(std.Json)
 struct SettingsForm { group: str, sections: Vec<str>, rows: Vec<PrefRow> }
@@ -71,8 +71,9 @@ fn appearance_rank(key: str) -> u64 {
         "light_theme" => 11, "dark_theme" => 12,
         "theme_invert" => 13,
         "document_theme" => 14, "comfy_background" => 15, "comfy_text" => 16, "dark_images" => 17,
-        "ui_scale_percent" => 18,
-        _ => 19,
+        "ui_scale_percent" => 18, "theme_hue_shift_degrees"=>19, "theme_colors.luminosity"=>20,
+        "theme_colors.brightness"=>21, "theme_colors.contrast"=>22, "theme_colors.saturation"=>23,
+        _ => 24,
     }
 }
 fn theme_row(p: Preferences, dark: bool, themes: Vec<Theme>) -> PrefRow {
@@ -138,7 +139,7 @@ fn Workspace.settings_patch(mut w: Workspace, key: str, value: str) needs { Nati
         if f.name != key { continue }
         let v = match f.kind {
             .Toggle(_) => std.json.Value.Bool(value == "On"),
-            .Count { .. } => std.json.Value.from_u64(integer(value,999999999)),
+            .Count { .. } => std.json.Value.from_i64(std.num.parse_i64(value) ?? 999999999),
             .Select(_) => std.json.Value.Str(value.clone()),
             _ => return,
         }

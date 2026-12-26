@@ -1,0 +1,126 @@
+namespace tiptoptyp
+
+@derive(Copy)
+struct Brush {
+    fg:Option<ui.Color>=.None
+    bg:Option<ui.Color>=.None
+    bold:Option<bool>=.None
+    italic:Option<bool>=.None
+    underline:bool=false
+    strike:bool=false
+}
+fn rgba_ink(value:std.json.Value) -> Option<ui.Color> {
+    let r=field(value,"r").as_u64()?
+    let g=field(value,"g").as_u64()?
+    let b=field(value,"b").as_u64()?
+    let a=field(value,"a").as_u64() ?? 255
+    if r>255 || g>255 || b>255 || a>255 { return .None }
+    .Some(ui.Color.srgb(r.to_u8(),g.to_u8(),b.to_u8(),a.to_f32()/255.0))
+}
+fn brush(style:std.json.Value) -> Brush {
+    let b=Brush { fg:rgba_ink(field(style,"foreground")),bg:rgba_ink(field(style,"background")),
+        italic:field(style,"italic").as_bool(),underline:flag(style,"underline"),strike:flag(style,"strikethrough") }
+    if field(style,"weight").as_u64() is .Some(n) { b.bold=.Some(n>=600) }
+    b
+}
+fn Brush.face(b:Brush,role:str) -> u8 {
+    let bold=b.bold ?? (role=="heading" || role=="strong")
+    let italic=b.italic ?? (role=="comment" || role=="emphasis")
+    ui.FACE_USER+if bold && italic { 3u8 } else if bold { 1u8 } else if italic { 2u8 } else { 0u8 }
+}
+fn highlight_error(rules:std.json.Value) -> str {
+    if rules.len()>100 { return "Use at most 100 highlight rules" }
+    for i in 0..rules.len() {
+        let .Some(rule)=rules.at_view(i) else { return "Expected a list of highlight rules" }
+        let .Some(text)=field(rule,"text").as_str() else { return "A highlight rule needs text" }
+        if text.char_count()>256 || text.contains("\r") || text.contains("\n") { return "Match a single line of up to 256 characters" }
+        let style=field(rule,"style")
+        if !field(style,"weight").is_null() {
+            let n=number(style,"weight")
+            if n==0 || n>1000 { return "Use a font weight between 1 and 1000" }
+        }
+        for k in ["background","foreground"] {
+            if !field(style,k).is_null() && rgba_ink(field(style,k)).is_none() { return "Use RGBA channels between 0 and 255" }
+        }
+    }
+    ""
+}
+struct Literal { text:str,ink:Brush }
+fn literal_rules(options:Preferences) -> Vec<Literal> {
+    let items=options.get("highlight_rules")
+    if items.is_null() {
+        let default_style=Brush { bold:.Some(true),underline:true }
+        return [Literal { text:"TODO:",ink:default_style },Literal { text:"FIXME:",ink:default_style }]
+    }
+    let out:Vec<Literal>=[]
+    for i in 0..std.num.min(items.len(),100u64) {
+        let .Some(row)=items.at_view(i) else { continue }
+        if !(field(row,"enabled").as_bool() ?? true) { continue }
+        let text=string(row,"text")
+        if !text.is_empty() && text.len()<=1024 { out.push(Literal { text:move text,ink:brush(field(row,"style")) }) }
+    }
+    move out
+}
+fn Decorations.customize(mut d:Decorations,s:str,lang:Language,settings:Preferences) {
+    let overrides=if lang==.Typst { field(settings.get("typst_overrides"),"styles") } else { std.json.Value.Null }
+    let rules=literal_rules(settings)
+    let ids:Vec<u8>=[]
+    let budget=262144u64
+    for i in 0..rules.len() {
+        let text:view str=rules[i].text
+        let pos=0u64
+        let seen=0u64
+        while pos<s.len() && budget>0 {
+            let .Ok(hit)=try s.find_from(text,pos) else { break }
+            if ids.is_empty() { ids=Vec.zeroed_u8(d.range.end-d.range.start) }
+            let start=seen+units(s[pos..hit])
+            let stop=start+units(text)
+            if stop>ids.len() { break }
+            for j in start..stop { ids[j]=(i+1).to_u8() }
+            budget-=std.num.min(budget,stop-start)
+            pos=hit+text.len()
+            seen=stop
+        }
+    }
+    if ids.is_empty() && overrides.len()==0 { return }
+    // A compact per-unit rule index gives later matches precedence. Splits
+    // coincide with token or literal boundaries, including UTF-16 pairs.
+    let runs:Vec<Mark>=[]
+    let i=0u64
+    let at=d.range.start
+    while at<d.range.end {
+        while i<d.marks.len() && d.marks[i].end<=at { i+=1 }
+        let next=d.range.end
+        let role="foreground"
+        let ink=Brush {}
+        if i<d.marks.len() {
+            let m:view Mark=d.marks[i]
+            if at>=m.start { role=m.role.clone();next=std.num.min(next,m.end);ink=m.ink }
+            else { next=std.num.min(next,m.start) }
+        }
+        if overrides.len()>0 {
+            let key=if role=="foreground" { "plain" } else if role.starts_with("bracket") { "punctuation" } else { role.clone() }
+            if overrides.get_view(key) is .Some(raw) { ink=brush(raw) }
+        }
+        if !ids.is_empty() {
+            let id=ids[at-d.range.start]
+            if id>0 { ink=rules[id.to_u64()-1].ink }
+            let stop=at+1
+            while stop<next && ids[stop-d.range.start]==id { stop+=1 }
+            next=stop
+        }
+        runs.push(Mark { start:at,end:next,role:move role,ink })
+        at=next
+    }
+    d.marks=move runs
+}
+
+test "literal styles preserve later priority and UTF-16 spans while ignoring disabled matches" {
+    let prefs=Preferences {}
+    prefs.set("highlight_rules",parse("[{\"text\":\"🍎ab\",\"enabled\":true,\"style\":{\"weight\":700}},{\"text\":\"bc\",\"enabled\":true,\"style\":{\"italic\":true}},{\"text\":\"a\",\"enabled\":false,\"style\":{}}]"))
+    let result=highlight_source("🍎abc",.Typst,Span {start:0,end:7},0,prefs,Span {})
+    assert result.marks.len()==2 && result.marks[0].end==3 && result.marks[0].ink.bold==.Some(true)
+    assert result.marks[1].start==3 && result.marks[1].end==5 && result.marks[1].ink.italic==.Some(true)
+    assert !highlight_error(parse("[{\"text\":\"a\\nb\"}]")).is_empty()
+    assert !highlight_error(parse("[{\"text\":\"a\",\"style\":{\"weight\":1001}}]")).is_empty()
+}

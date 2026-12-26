@@ -7,13 +7,8 @@ fn Sheet.highlight(mut s:Sheet,a:TextArea,row:ScreenRow,y:f32,start:u64,end:u64,
     let right=byte_at(line,end-row.offset) ?? line.len()
     if left>=right { return }
     let x=a.gutter-a.pan+display_width(line[0..left],a.tab).to_f32()*a.width
-    let w=a.width*display_width(line[left..right],a.tab).to_f32()
+    let w=a.width*(display_width(line[0..right],a.tab)-display_width(line[0..left],a.tab)).to_f32()
     s.fill(rect(x,if underline { y+a.height-2.0 } else { y },w,if underline { 1.5 } else { a.height }),ink)
-}
-fn style_face(role:str) -> u8 {
-    if role=="heading" { ui.FACE_USER+1u8 }
-    else if role=="comment" || role=="emphasis" { ui.FACE_USER+2u8 }
-    else { ui.FACE_USER }
 }
 fn display_run(mut sheet:Sheet,a:TextArea,line:str,from:u64,end:u64,col:u64,y:f32,ink:ui.Color,pt:f32,face:u8) -> u64 {
     if end<=from || end>line.len() { return col }
@@ -66,7 +61,14 @@ fn TextArea.paint_line(a:TextArea,mut sheet:Sheet,row:ScreenRow,y:f32,theme:Them
         let right=pos+(byte_at(t[pos..t.len()],mark.end-u) ?? (t.len()-pos))
         if right<=left { continue }
         col=display_run(mut sheet,a,t,pos,left,col,y,normal,pt,ui.FACE_USER)
-        col=display_run(mut sheet,a,t,left,right,col,y,a.styles.syntax.ink(theme,role),pt,style_face(role))
+        let ink=mark.ink.fg ?? a.styles.syntax.ink(theme,role)
+        let x=a.gutter+col.to_f32()*a.width-a.pan
+        let start=col
+        col=display_run(mut sheet,a,t,left,right,col,y,ink,pt,mark.ink.face(role))
+        let w=(col-start).to_f32()*a.width
+        if mark.ink.bg is .Some(color) { sheet.fill(rect(x,y,w,a.height),color) }
+        if mark.ink.underline { sheet.fill(rect(x,y+a.height-2.0,w,1.0),ink) }
+        if mark.ink.strike { sheet.fill(rect(x,y+a.height*0.52,w,1.0),ink) }
         pos=right
         u=mark.end
     }

@@ -103,7 +103,7 @@ fn lex(s: str, lang: Language) -> Lexed {
             } else {
                 i += 1
                 if i < s.len() { i += s.decode_char(i).len }
-                role = "operator"
+                role = "escape"
             }
         } else if c == 96 && !tex {
             let n = 1u64
@@ -117,11 +117,11 @@ fn lex(s: str, lang: Language) -> Lexed {
         } else if c == 36 {
             result.math = !result.math
             i += if tex && next == 36 { 2u64 } else { 1u64 }
-            role = "keyword"
+            role = "math_delimiter"
         } else if typst && c == 35 || c == 64 {
             i += 1
             while i < s.len() && (is_ident(s.byte(i)) || s.byte(i) == 46 || s.byte(i) == 58) { i += 1 }
-            role = if c == 64 { "link" } else { "keyword" }
+            role = if c == 64 { "reference" } else { "keyword" }
         } else if typst && c == 60 && is_ident(next) {
             i += 1
             while i < s.len() && (is_ident(s.byte(i)) || s.byte(i) == 58 || s.byte(i) == 46) { i += 1 }
@@ -143,7 +143,7 @@ fn lex(s: str, lang: Language) -> Lexed {
             i += 1
             while i < s.len() && is_ident(s.byte(i)) { i += 1 }
             if result.math { role = "interpolated" }
-            else if i < s.len() && s.byte(i) == 40 && typst { role = "interpolated" }
+            else if i < s.len() && s.byte(i) == 40 && typst { role = "function" }
             else if i < s.len() && s.byte(i) == 58 && typst { role = "label" }
             else if result.depth > 0 && typst {
                 match s[begin..i] {
@@ -158,8 +158,8 @@ fn lex(s: str, lang: Language) -> Lexed {
             if !result.math && !tex && (c == 42 || c == 95) && first && next == 32 { role = "operator" }
             else if !result.math && !tex && (c == 42 || c == 95) {
                 let end = quoted_end(s, i, c)
-                if end > i && s.byte(end - 1) == c { i = end; role = "emphasis" }
-            } else if ":=+-*/,;^_&~!|".contains(s[begin..i]) { role = "operator" }
+                if end > i && s.byte(end - 1) == c { i = end; role = if c==42 && typst { "strong" } else { "emphasis" } }
+            } else if ":=+-*/,;^_&~!|".contains(s[begin..i]) { role=if result.math { "math_operator" } else { "operator" } }
         }
         first = false
         if !role.is_empty() { result.tokens.push(Token { span: Span { start: begin, end: i }, role: move role }) }
@@ -167,8 +167,7 @@ fn lex(s: str, lang: Language) -> Lexed {
     result
 }
 
-@derive(std.Json)
-struct Mark { start: u64, end: u64, role: str }
+struct Mark { start:u64,end:u64,role:str,ink:Brush=Brush {} }
 
 fn marks(source: str, start: u64, tokens: Vec<Token>) -> Vec<Mark> {
     let out: Vec<Mark> = []

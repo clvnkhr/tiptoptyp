@@ -37,7 +37,11 @@ struct Swatches {
 }
 fn Theme.ink(t: Theme, key: str) -> ui.Color {
     let rgb = terminal_color(t,key,ui.terminal.Srgb { r:60u8,g:65u8,b:75u8 })
-    ui.Color.srgb(rgb.r,rgb.g,rgb.b,1.0)
+    let alpha:f32=1.0
+    if (try t.colors.get(key)) is .Ok(hex) && hex.len()==9 && hex.is_char_boundary(7) {
+        alpha=(std.num.parse_u64_radix(hex[7..9],16) ?? 255).to_f32()/255.0
+    }
+    ui.Color.srgb(rgb.r,rgb.g,rgb.b,alpha)
 }
 fn Theme.swatches(t: Theme) -> Swatches {
     Swatches { ink:t.ink("foreground"),muted:t.ink("muted"),accent:t.ink("accent"),surface:t.ink("surface"),line:t.ink("border"),bg:t.ink("background") }

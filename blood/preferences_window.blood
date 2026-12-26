@@ -85,7 +85,7 @@ fn SettingsPane.pick(mut p:SettingsPane,hit:Hot,x:f32) {
     if hit.name=="settings.slider" && hit.owner<p.data.rows.len() {
         let row=p.data.rows[hit.owner].clone()
         let t=std.num.clamp((x-hit.box.x)/hit.box.w,0.0,1.0)
-        let value=row.low+std.f32.round(t*(row.high-row.low).to_f32()).to_u64()
+        let value=row.low+std.f32.round(t*(row.high-row.low).to_f32()).to_i64()
         p.activate(hit.owner,"$value")
         return
     }
@@ -219,10 +219,10 @@ fn pref_control(mut sheet:Sheet,mut frame:Frame,f:PrefRow,index:u64,y:f32,p:Swat
     }
     frame.hit(abs,"settings.item","",label,index)
     if f.kind=="number" {
-        let value=integer(f.value,f.low)
+        let value=std.num.parse_i64(f.value) ?? f.low
         let length=std.num.clamp(w-origin-82.0,34.0,100.0)
         let percent=f.name.ends_with("percent")
-        let fraction=(std.num.clamp(value,f.low,f.high)-f.low).to_f32()/std.num.max(1u64,f.high-f.low).to_f32()
+        let fraction=(std.num.clamp(value,f.low,f.high)-f.low).to_f32()/std.num.max(1i64,f.high-f.low).to_f32()
         sheet.fill(rect(origin,y+6.0,length,9.0),p.surface,2.0)
         let thumb=rect(origin+fraction*(length-10.0),y+4.0,10.0,13.0)
         sheet.fill(thumb,p.bg,2.0);sheet.stroke(thumb,p.ink,2.0)
