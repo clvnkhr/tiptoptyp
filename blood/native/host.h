@@ -9,6 +9,9 @@ NSString *TTJSON(id value);
 id TTParse(NSString *text);
 NSString *TTBase(void);
 NSFont *TTMono(CGFloat size);
+NSColor *TTColor(id value);
+NSFont *TTFont(TTDict p, NSString *key, CGFloat size, BOOL mono);
+NSArray *TTRGB(NSColor *color);
 NSTextField *TTLabel(NSString *title, CGFloat size, NSFontWeight weight);
 NSButton *TTButton(NSString *title, NSString *symbol, id target, SEL selector);
 NSScrollView *TTScroll(NSView *view);
@@ -32,17 +35,22 @@ NSString *TTFile(NSString *op, TTDict data, NSString *body);
 @property NSView *split, *horizontal, *vertical, *documents;
 @property CGFloat sidebarWidth, panelHeight, splitFraction, diffFraction;
 @property BOOL comparing;
-@property NSPopUpButton *sections;
+@property NSArray *shelves;
+@property NSButton *folderName, *refreshButton;
 @property NSButton *dismissDiff;
-@property NSView *landing;
+@property NSView *landing, *gutter;
+@property NSTextField *context;
 @property NSString *lastBounds;
 @property NSUInteger traces;
 @property NSView *tabStrip;
 @property NSTextField *status, *info, *welcome, *placeholder;
 @property TTList *list, *events;
-@property NSSegmentedControl *layouts, *panels;
-@property NSButton *sidebarButton, *panelButton, *playButton;
-@property TTDict chrome, prefs;
+@property NSSegmentedControl *panels;
+@property NSButton *playButton;
+@property TTDict chrome, prefs, colors;
+@property BOOL dark;
+@property NSVisualEffectView *blur;
+@property NSView *tint;
 @property NSString *language;
 @property BOOL changing, arranging;
 @property NSMutableDictionary<NSString *, NSTimer *> *timers;
@@ -60,9 +68,36 @@ NSString *TTFile(NSString *op, TTDict data, NSString *body);
 - (NSString *)handle:(NSString *)op data:(id)data body:(NSString *)body;
 @end
 
+@interface TTWindow (Sidebar)
+- (void)buildSidebar;
+- (void)showSection:(NSString *)name;
+- (void)updateSections:(TTDict)values;
+- (void)closeSections;
+- (void)layoutSidebar;
+@end
+
+@interface TTWindow (TitleBar)
+- (void)buildTitleBar;
+- (CGFloat)layoutTitleBar:(CGSize)size;
+- (void)refreshTabs;
+- (void)titleMenu:(NSString *)name;
+@end
+
+@interface TTWindow (Appearance)
+- (void)applyBackground;
+- (void)applyPalette:(TTDict)theme;
+- (NSString *)importTheme:(NSString *)path;
+@end
+
 @interface TTWindow (Search)
 - (void)layoutSearch;
 - (NSString *)search:(NSString *)op data:(id)data body:(NSString *)body;
+@end
+
+@interface TTWindow (Decorations)
+- (void)watchViewport;
+- (NSString *)visibleEditor;
+- (void)applyDecorations:(TTDict)data;
 @end
 
 @interface TTWindow (Editor)
@@ -84,7 +119,7 @@ NSString *TTFile(NSString *op, TTDict data, NSString *body);
 @property NSScrollView *scroll;
 @property NSArray<NSDictionary *> *rows, *filtered;
 @property NSString *action;
-@property BOOL modal;
+@property BOOL modal, compact;
 @property NSString *answer;
 - (instancetype)initWithTitle:(NSString *)title;
 - (void)layout:(NSRect)frame;

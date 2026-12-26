@@ -21,6 +21,7 @@ fn Workspace.diagnostics(mut w: Workspace, service: u64, params: std.json.Value)
         }
     }
     if w.panel == "Problems" { w.render_panel() }
+    w.defer_style()
 }
 fn Workspace.issue_rows(w: Workspace) -> Vec<Choice> {
     let rows: Vec<Choice> = []

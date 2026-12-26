@@ -1,0 +1,32 @@
+namespace tiptoptyp
+
+test "token spans preserve graphemes and UTF16 offsets through math and nested comments" {
+    let text = "🌍 α /* a /*$$*/ #let */ \"#aabbcc\" $$ x_1 $$\n= Heading\n#rgb(1)"
+    let result = lex(text, .Typst)
+    let styles = marks(text, 0, result.tokens)
+    assert styles.len() == result.tokens.len() && !result.math
+    for i in 0..styles.len() {
+        let range = result.tokens[i].span
+        assert range.valid(text)
+        assert native_span(text, styles[i].start, styles[i].end - styles[i].start) == .Some(range)
+    }
+    assert styles[0].role == "comment" && styles[0].start == 5
+    assert styles[1].role == "string"
+    assert result.depth == 0
+    assert word_range(text, 5).text(text) == "α"
+    assert mark_uses("near nearby #near", "near").len() == 2
+}
+test "TeX commands preserve escaped percent, math environments and active context" {
+    let s = "\\section{A}\n\\% % not $$\n\\[ x"
+    let parsed = lex(s,.TeX)
+    assert parsed.math && parsed.depth == 0
+    assert sticky_title(s, s.len(), .TeX) == "\\section{A}"
+    assert !lex("`$$` /* $$ */ \\$$",.Typst).math
+    assert !lex("$$$$ x $$$$", .TeX).math
+}
+test "decorations cap work for huge lines and reject invalid viewport offsets" {
+    let d = Document { owner: 8, lang: .Typst, source: "🍎".repeat(50000) }
+    assert decorations(d, Span.caret(1), Preferences {}, []).is_none()
+    let .Some(viewport) = decorations(d, Span { start: 20, end: 100 }, Preferences {}, []) else { assert false; return }
+    assert viewport.range.end < 70000
+}

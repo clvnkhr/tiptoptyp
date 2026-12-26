@@ -1,0 +1,14 @@
+namespace tiptoptyp
+
+test "scheme imports distinguish legacy scopes, variable references and cycles" {
+    let variables = parse("{\"a\":\"var(b)\",\"b\":\"#39f\",\"bad\":\"var(bad)\"}")
+    assert scheme_color("var(a)", variables) == .Some("#3399ff")
+    assert scheme_color("var(bad)", variables).is_none()
+    assert scheme_color("#xyz", variables).is_none()
+    assert dark_color("#222222ee") && !dark_color("#ffffcc")
+    let palettes: Vec<Theme> = [Theme { id: "d", name: "Dark", family: "Core", dark: true, colors: Map.new<str,str>() }]
+    let old = parse("{\"settings\":[{\"settings\":{\"background\":\"#000\",\"foreground\":\"#fff\"}},{\"scope\":\"entity.name.function\",\"settings\":{\"foreground\":\"#345678\"}}]}")
+    let .Some(t) = import_theme(old, "/tmp/Test.tmTheme", palettes) else { assert false; return }
+    assert t.dark && t.colors.get("interpolated")? == "#345678"
+    assert import_theme(parse("{}"), "broken", palettes).is_none()
+}

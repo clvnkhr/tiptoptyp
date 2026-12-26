@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import re
 import subprocess
 import tempfile
 import time
@@ -115,6 +116,18 @@ class Session:
         self.key(6, "cmd")
         self.save(text)
 
+    def toolbar(self):
+        trace = (EVIDENCE / "desktop.log").read_text()
+        marker = re.search(r"ui\.control\.application\.command_palette x=([\d.]+) y=([\d.]+)", trace)
+        assert marker, "missing app toolbar bounds"
+        self.post("click", *marker.groups())
+        wait_for("command palette from the toolbar", lambda: self.focused("Commands", visible_only=True), 4)
+        self.post("text", "New document")
+        self.key(36)
+        wait_for("new document from palette", lambda: self.focused("Untitled-"))
+        self.key(13, "cmd")
+        wait_for("original window", lambda: self.focused(self.path.name))
+
     def explorer(self):
         other = self.path.parent / "other.typ"
         other.write_text("secondary")
@@ -174,7 +187,7 @@ class Session:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", type=Path, default=ROOT / "blood/out/tiptoptyp-dev")
-    parser.add_argument("--only", action="append", choices=["editing", "tabs", "find_replace", "language", "pdf_output", "explorer", "profile"])
+    parser.add_argument("--only", action="append", choices=["editing", "tabs", "find_replace", "language", "pdf_output", "explorer", "toolbar", "profile"])
     parser.add_argument("--interactive", action="store_true")
     args = parser.parse_args()
     EVIDENCE.mkdir(exist_ok=True, parents=True)
@@ -198,7 +211,7 @@ def main():
             wait_for("native focus", lambda: session.focused(path.name))
             session.trace("web.painted" if args.interactive else "pdf.painted")
             print("Renderer", "Tinymist" if args.interactive else "PDFium", flush=True)
-            for name in args.only or ["editing", "tabs", "find_replace", "language", "pdf_output", "explorer", "profile"]:
+            for name in args.only or ["editing", "tabs", "find_replace", "language", "pdf_output", "explorer", "toolbar", "profile"]:
                 getattr(session, name)()
                 print(f"PASS {name}", flush=True)
             session.key(12, "cmd")

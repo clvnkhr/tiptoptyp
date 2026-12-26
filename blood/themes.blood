@@ -1,0 +1,139 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct Theme { id: str, name: str, family: str, dark: bool, colors: Map<str,str> }
+
+fn resources(file: str) -> str needs { Native } {
+    file_text(std.path.join(send("base", ""), "blood/resources/$file")) ?? ""
+}
+fn palettes() -> Vec<Theme> needs { Native } {
+    std.json.decode<Vec<Theme>>(resources("themes.json")) ?? []
+}
+fn color_choice(source: str, id: str) -> std.json.Value {
+    parse("{\"source\":${quote(source)},\"value\":${quote(id)}}")
+}
+fn scheme_color(text: str, variables: std.json.Value) -> Option<str> {
+    let value = text.trim()
+    for _ in 0..16 {
+        if !value.starts_with("var(") || !value.ends_with(")") { break }
+        value = string(variables, value[4..value.len() - 1].trim())
+    }
+    if !value.starts_with("#") { return .None }
+    let digits = value[1..value.len()].clone()
+    let parsed: Option<u64> = try std.num.parse_u64_radix(digits, 16)
+    if parsed.is_none() { return .None }
+    if digits.len() == 3 {
+        let r = digits[0..1].clone()
+        let g = digits[1..2].clone()
+        let b = digits[2..3].clone()
+        return .Some("#$r$r$g$g$b$b")
+    }
+    if digits.len() == 6 || digits.len() == 8 { return .Some(move value) }
+    .None
+}
+fn scheme_role(scope: str) -> str {
+    for key in ["comment","string","keyword","operator","number","heading","link","label","emphasis"] {
+        if scope.contains(key) { return key.clone() }
+    }
+    if scope.contains("constant.numeric") { return "number" }
+    if scope.contains("variable") || scope.contains("function") { return "interpolated" }
+    if scope.contains("entity.name") { return "label" }
+    if scope.contains("storage") { return "keyword" }
+    ""
+}
+fn dark_color(hex: str) -> bool {
+    if hex.len() < 7 || !hex.starts_with("#") { return false }
+    let rgb = std.num.parse_u64_radix(hex[1..7], 16) ?? 0
+    ((rgb >> 16) * 299 + ((rgb >> 8) & 255) * 587 + (rgb & 255) * 114) < 140000
+}
+fn import_theme(raw: std.json.Value, path: str, all: Vec<Theme>) -> Option<Theme> {
+    let vars = field(raw, "variables")
+    let rules = field(raw, "rules")
+    let root = field(raw, "globals")
+    let old = field(raw, "settings")
+    if old.is_array() {
+        rules = old.clone()
+        root = field(old.at_view(0)?, "settings")
+    }
+    let bg = scheme_color(string(root, "background"), vars)?
+    let fg = scheme_color(string(root, "foreground"), vars)?
+    let dark = dark_color(bg)
+    let index = all.find_index({ theme => theme.dark == dark })?
+    let result = all[index].clone()
+    result.id = path.clone()
+    result.family = "Imported"
+    result.name = field(raw, "name").as_str() ?? basename(path)
+    result.colors.insert("background", bg.clone())
+    result.colors.insert("foreground", fg.clone())
+    result.colors.insert("surface", bg.clone())
+    result.colors.insert("elevated_surface", bg.clone())
+    for key in ["caret", "accent", "selection", "line_highlight", "gutter", "gutter_foreground"] {
+        if scheme_color(string(root, key), vars) is .Some(color) {
+            let role = match key { "gutter" => "surface", "gutter_foreground" => "muted", "line_highlight" => "current_line", _ => key.clone() }
+            result.colors.insert(move role, move color)
+        }
+    }
+    for i in 0..std.num.min(5000u64, rules.len()) {
+        let .Some(rule) = rules.at_view(i) else { continue }
+        let scope = string(rule, "scope").ascii_lower_str()
+        let key = scheme_role(scope)
+        if key.is_empty() { continue }
+        let props = if old.is_array() { field(rule, "settings") } else { rule.to_owned() }
+        if scheme_color(string(props, "foreground"), vars) is .Some(color) { result.colors.insert(move key, move color) }
+    }
+    .Some(move result)
+}
+fn resolve_theme(choice: std.json.Value, all: Vec<Theme>) -> Option<Theme> needs { Native } {
+    let id = string(choice, "value")
+    if string(choice,"source") == "sublime" {
+        return import_theme(parse(send("importTheme", id)), id, all)
+    }
+    let i = all.find_index({ t => t.id == id })?
+    .Some(all[i].clone())
+}
+fn Workspace.apply_theme(w: Workspace) needs { Native } {
+    let all = palettes()
+    if all.len() < 2 { return }
+    let mode = w.prefs.text("interface_theme","System")
+    let dark = mode == "Dark" || mode == "System" && send("appearance", "") == "Dark"
+    let choice = w.theme ?? field(w.prefs.get("workspace_themes"), w.root)
+    if choice.is_null() { choice = w.prefs.get(if dark { "dark_theme" } else { "light_theme" }) }
+    let selected = resolve_theme(choice, all) ?? all[if dark { 1u64 } else { 0u64 }].clone()
+    post("palette", selected)
+}
+fn Workspace.theme_picker(mut w: Workspace, shared: bool) needs { Native } {
+    let all = palettes()
+    let rows: Vec<Choice> = [item("Follow shared settings", "reset"), item("Import Sublime or TextMate scheme…", "import")]
+    for t in all {
+        rows.push(Choice { group: if t.dark { "Dark" } else { "Light" }, label: t.name.clone(), detail: t.id.clone(), value: t.id.clone() })
+    }
+    let name = choose(if shared { "Interface theme" } else { "Window theme" }, move rows)
+    if name.is_empty() { return }
+    if name == "reset" {
+        w.theme = .None
+        let mut_prefs = w.prefs.clone()
+        let choices = preferences(mut_prefs.get("workspace_themes").encode()) ?? Preferences {}
+        let _ = choices.values.remove(w.root)
+        mut_prefs.set("workspace_themes",parse(choices.json()))
+        if shared { mut_prefs.set("interface_theme", .Str("System")) }
+        let _ = w.install_preferences(move mut_prefs)
+        return
+    }
+    let choice = if name == "import" {
+        let path = send("open", "file")
+        if path.is_empty() { return }
+        color_choice("sublime", path)
+    } else { color_choice("builtin", name) }
+    let .Some(selected) = resolve_theme(choice, all) else { alert("Could not load the theme","Choose a readable scheme with background and foreground colors."); return }
+    if shared {
+        let p = w.prefs.clone()
+        p.set(if selected.dark { "dark_theme" } else { "light_theme" }, move choice)
+        p.set("interface_theme", .Str(if selected.dark { "Dark" } else { "Light" }))
+        w.theme = .None
+        let _ = w.install_preferences(move p)
+    } else {
+        w.theme = .Some(move choice)
+        w.apply_theme()
+    }
+    w.message("Theme · ${selected.name}")
+}

@@ -14,6 +14,20 @@ static void collectOutline(PDFOutline *outline, PDFDocument *doc, NSUInteger dep
     }
 }
 
+@interface TTPreviewHost : NSView
+@property (weak) NSView *controls;
+@end
+@implementation TTPreviewHost
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    for (NSTrackingArea *a in self.trackingAreas) if (a.owner == self) [self removeTrackingArea:a];
+    [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSMakeRect(0, MAX(0,NSHeight(self.bounds)-45), NSWidth(self.bounds),45)
+        options:NSTrackingMouseEnteredAndExited|NSTrackingActiveInKeyWindow owner:self userInfo:nil]];
+}
+- (void)mouseEntered:(NSEvent *)e { self.controls.hidden = NO; }
+- (void)mouseExited:(NSEvent *)e { self.controls.hidden = YES; }
+@end
+
 @interface TTViewer () <WKNavigationDelegate, WKScriptMessageHandler, NSWindowDelegate>
 @property TTPaper *paper;
 @property NSImageView *image;
@@ -32,8 +46,12 @@ static void collectOutline(PDFOutline *outline, PDFDocument *doc, NSUInteger dep
 - (instancetype)initWithHost:(TTWindow *)host {
     if (!(self = [super init])) return nil;
     _host = host;
-    _view = [NSView new];
+    _view = [TTPreviewHost new];
     _bar = [NSView new];
+    _bar.wantsLayer = YES;
+    _bar.layer.cornerRadius = 5;
+    _bar.hidden = YES;
+    ((TTPreviewHost *)_view).controls = _bar;
     [_view addSubview:_bar];
     NSArray *controls = @[
         @[@"preview.back", @"chevron.backward", @"Back"], @[@"preview.forward", @"chevron.forward", @"Forward"],
@@ -55,7 +73,7 @@ static void collectOutline(PDFOutline *outline, PDFDocument *doc, NSUInteger dep
     _scroll.drawsBackground = YES;
     _scroll.contentView.postsBoundsChangedNotifications = YES;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(scrolled:) name:NSViewBoundsDidChangeNotification object:_scroll.contentView];
-    [_view addSubview:_scroll];
+    [_view addSubview:_scroll positioned:NSWindowBelow relativeTo:_bar];
     return self;
 }
 - (void)scrolled:(NSNotification *)n {
@@ -76,13 +94,14 @@ static void collectOutline(PDFOutline *outline, PDFDocument *doc, NSUInteger dep
     CGFloat w = NSWidth(root.bounds), h = NSHeight(root.bounds);
     CGFloat cell = MIN(33, MAX(18, floor((w - 58) / 10)));
     CGFloat start = MAX(0, floor((w - 10*cell - 58) / 2));
-    self.bar.frame = NSMakeRect(0, h - 34, w, 34);
+    self.bar.frame = NSMakeRect(start, h - 40, w - 2*start, 34);
+    start = 0;
     for (NSButton *b in self.bar.subviews) {
         CGFloat size = [b.identifier isEqual:@"preview.goto"] ? 58 : cell;
         b.frame = NSMakeRect(start, 3, size, 28);
         start += size;
     }
-    NSRect frame = NSMakeRect(0, 0, w, MAX(0, h - 34));
+    NSRect frame = NSMakeRect(0, 0, w, MAX(0,h));
     self.scroll.frame = self.web.frame = frame;
     self.scroll.hidden = self.web != nil;
     if (!NSEqualSizes(self.viewport, frame.size)) {
@@ -152,7 +171,11 @@ static void collectOutline(PDFOutline *outline, PDFDocument *doc, NSUInteger dep
     BOOL comfy = [prefs[@"comfy_text"] boolValue];
     NSArray *bg = dark ? @[@31,@34,@43] : comfy ? @[@248,@245,@237] : @[@255,@255,@255];
     NSArray *fg = dark ? @[@226,@230,@242] : comfy ? @[@42,@47,@55] : @[@0,@0,@0];
-    self.palette = dark || comfy ? @[bg,fg] : @[];
+    BOOL useScheme = self.host.colors.count && dark == self.host.dark;
+    self.bar.layer.backgroundColor = [self.host.colors[@"surface"] colorWithAlphaComponent:0.96].CGColor;
+    if (useScheme && (dark || comfy)) bg = TTRGB(self.host.colors[@"background"]);
+    if (useScheme && (dark || comfy)) fg = TTRGB(self.host.colors[@"foreground"]);
+    self.palette = @[bg,fg];
     self.paper.palette = self.palette;
     NSString *script = [NSString stringWithFormat:@"window.tiptoptypSetPalette?.(%@,%@,'1px solid transparent','1px solid transparent',[62,123,225]);window.tiptoptypSetNavigation?.(%@,%.0f);",
         TTJSON(bg), TTJSON(fg), TTJSON(prefs[@"preview_source_trigger"] ?: @"Click"), [prefs[@"hover_delay_ms"] doubleValue] ?: 300];
@@ -205,7 +228,7 @@ static void collectOutline(PDFOutline *outline, PDFDocument *doc, NSUInteger dep
     [config.userContentController addUserScript:[[WKUserScript alloc] initWithSource:code injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
     self.web = [[WKWebView alloc] initWithFrame:self.view.bounds configuration:config];
     self.web.navigationDelegate = self;
-    [self.view addSubview:self.web];
+    [self.view addSubview:self.web positioned:NSWindowBelow relativeTo:self.bar];
     [self layout];
     [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:url]]];
 }

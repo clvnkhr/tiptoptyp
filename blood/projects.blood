@@ -78,7 +78,7 @@ fn Workspace.tree(w: Workspace, path: str, depth: u64, mut rows: Vec<Choice>) ne
     for dir in [true, false] {
         for entry in files {
             if rows.len() >= 20000 { return }
-            if entry.directory != dir || entry.name.starts_with(".") { continue }
+            if entry.directory != dir || entry.name == ".git" || entry.name == ".tiptoptyp" || entry.name == ".DS_Store" { continue }
             let p = std.path.join(path, entry.name)
             if dir {
                 let opened = w.expanded.contains(p)
@@ -91,8 +91,8 @@ fn Workspace.tree(w: Workspace, path: str, depth: u64, mut rows: Vec<Choice>) ne
 }
 fn Workspace.tree_rows(w: Workspace) -> Vec<Choice> needs { Native } {
     if w.root.is_empty() { return [item("Open a folder…", "folder")] }
-    let rows: Vec<Choice> = [item("▾  ${basename(w.root)}", "root:${w.root}")]
-    w.tree(w.root, 1, mut rows)
+    let rows: Vec<Choice> = []
+    w.tree(w.root, 0, mut rows)
     rows
 }
 fn copy_name(path: str, directory: bool, number: u64) -> str {

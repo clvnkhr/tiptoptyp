@@ -5,6 +5,7 @@ struct Entry {
     label: str
     offset: u64
     level: u64 = 0
+    line: u64 = 0
 }
 fn balanced_body(s: str, start: u64, open: u8, close: u8) -> Option<Span> {
     if start >= s.len() || s.byte(start) != open { return .None }
@@ -93,31 +94,58 @@ fn index_line(s: str, lang: Language, offset: u64) -> Vec<Entry> {
 fn outline(source: str, lang: Language) -> Vec<Entry> {
     let entries: Vec<Entry> = []
     let offset = 0u64
+    let number = 1u64
     while offset < source.len() && entries.len() < 10000 {
         let end = line_end(source, offset)
         let line = source[offset..end].trim_view()
         if !line.is_empty() {
             let more = index_line(line, lang, offset)
+            for e in mut more { e.line = number }
             entries.append_move(move more)
         }
+        number += 1
         offset = end + 1
     }
     entries
 }
+fn Workspace.render_index(w: Workspace) needs { Native } {
+    if !w.sidebar { return }
+    let rows = Map.new<str,Vec<Choice>>()
+    let points: Vec<Entry> = []
+    if !w.tabs.is_empty() { points = outline(w.tabs[w.active].source, w.tabs[w.active].lang) }
+    for kind in ["Contents", "Subfiles", "Symbols", "Packages", "Labels", "References"] {
+        let matches: Vec<Choice> = []
+        for e in points {
+            if e.kind != kind { continue }
+            let pad = if e.level > 1 { "   ".repeat(std.num.min(12u64, e.level - 1)) } else { "" }
+            let value = if kind == "Subfiles" { "include:${e.label}" } else { "at:${e.offset}" }
+            let detail = "${e.line}"
+            matches.push(choice("$pad${e.label}", value, detail))
+        }
+        rows.insert(kind.clone(), move matches)
+    }
+    let versions: Vec<Choice> = []
+    if !w.tabs.is_empty() {
+        let h: view History = w.tabs[w.active].history
+        for n in 0..std.num.min(1000u64, h.nodes.len()) {
+            let version = h.nodes.len() - n
+            let patch: view Patch = h.nodes[version - 1]
+            let prefix = if h.cursor == version { "● " } else { "" }
+            versions.push(choice("${prefix}Edit $version", "undo:$version", "+${patch.added.len()} −${patch.removed.len()}"))
+        }
+        versions.push(item("Original", "undo:0"))
+    }
+    rows.insert("Undo History", move versions)
+    rows.insert("Draw symbol", [item("Draw a symbol…", "run:editor.handwriting")])
+    post("shelves", rows)
+}
 fn Workspace.render_explorer(w: Workspace) needs { Native } {
     if !w.sidebar { return }
-    if w.explorer == "Files" { post("explorer", w.tree_rows()); return }
-    let rows: Vec<Choice> = []
-    if !w.tabs.is_empty() {
-        let d: view Document = w.tabs[w.active]
-        for e in outline(d.source, d.lang) {
-            if e.kind != w.explorer { continue }
-            let pad = if e.level > 1 { "  ".repeat(std.num.min(12u64, e.level - 1)) } else { "" }
-            let value = if e.kind == "Subfiles" { "include:${e.label}" } else { "at:${e.offset}" }
-            rows.push(item("$pad${e.label}", value))
-        }
-    }
-    post("explorer", rows)
+    let rows = Map.new<str,Vec<Choice>>()
+    rows.insert("Files", w.tree_rows())
+    rows.insert("Git", [item("Git actions…","run:view.git")])
+    post("shelves", rows)
+    w.render_index()
 }
 fn Workspace.folder(w: Workspace) -> str {
     if inside(w.directory, w.root) { w.directory.clone() } else { w.root.clone() }
@@ -132,6 +160,10 @@ fn Workspace.explore(mut w: Workspace, value: str) needs { Native } {
             if !inside(pair.after, w.root) { return }
             if w.expanded.remove(pair.after) { w.directory = dirname(pair.after) }
             else { let _ = w.expanded.insert(pair.after.clone()); w.directory = pair.after.clone() }
+        },
+        "run" => tell("command", pair.after),
+        "undo" => {
+            if !w.tabs.is_empty() && w.tabs[w.active].restore(integer(pair.after, 0)) { w.show(true) }
         },
         "at" => { w.select(Span.caret(integer(pair.after, 0))); tell("focus", "") },
         "include" => {

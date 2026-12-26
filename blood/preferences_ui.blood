@@ -17,6 +17,7 @@ fn Preferences.settings_list(p: Preferences) -> Vec<Choice> {
     let rows: Vec<Choice> = [
         choice("Keyboard shortcuts", "application.shortcuts", "Change, disable or reset"),
         choice("Edit settings JSON", "settings.json", "All shared preferences"),
+        choice("Interface color theme", "settings.theme", "Light and dark palettes"),
         choice("Window theme", "window.theme", "Choose a theme or import a color scheme"),
     ]
     for f in settings_fields() {

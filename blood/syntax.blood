@@ -1,0 +1,193 @@
+namespace tiptoptyp
+
+struct Token { span: Span, role: str }
+struct Lexed { tokens: Vec<Token> = [], math: bool = false, depth: u64 = 0 }
+
+fn escaped_at(s: str, pos: u64) -> bool {
+    let i = pos
+    while i > 0 && s.byte(i - 1) == 92 { i -= 1 }
+    (pos - i) % 2 == 1
+}
+fn is_digit(b: u8) -> bool { b >= 48 && b <= 57 }
+fn is_alpha(b: u8) -> bool { b >= 65 && b <= 90 || b >= 97 && b <= 122 }
+fn is_ident(b: u8) -> bool { is_alpha(b) || is_digit(b) || b == 95 || b == 45 || b >= 128 }
+fn word_range(s: str, pos: u64) -> Span {
+    let start = std.num.min(s.len(), pos)
+    let end = start
+    while start > 0 && is_ident(s.byte(start-1)) { start -= 1 }
+    while end < s.len() && is_ident(s.byte(end)) { end += 1 }
+    Span { start, end }
+}
+fn bracket(b: u8) -> u8 {
+    match b { 40 | 41 => 1, 91 | 93 => 2, 123 | 125 => 3, _ => 0 }
+}
+fn opener(b: u8) -> bool { b == 40 || b == 91 || b == 123 }
+fn closing(b: u8) -> bool { b == 41 || b == 93 || b == 125 }
+fn quoted_end(s: str, start: u64, close: u8) -> u64 {
+    let i = start
+    while i < s.len() {
+        if s.byte(i) == close && !escaped_at(s, i) { return i + 1 }
+        if s.byte(i) == 10 { break }
+        i += 1
+    }
+    i
+}
+fn block_comment_end(s: str, start: u64) -> u64 {
+    let i = start + 2
+    let depth = 1u64
+    while i + 1 < s.len() {
+        let a = s.byte(i)
+        let b = s.byte(i + 1)
+        if a == 47 && b == 42 { depth += 1; i += 2 }
+        else if a == 42 && b == 47 { depth -= 1; i += 2; if depth == 0 { return i } }
+        else { i += 1 }
+    }
+    s.len()
+}
+fn tex_command_end(s: str, start: u64) -> u64 {
+    let end = start + 1
+    while end < s.len() && (is_alpha(s.byte(end)) || s.byte(end) == 64) { end += 1 }
+    if end == start + 1 && end < s.len() { end += s.decode_char(end).len }
+    end
+}
+fn tex_keyword(name: str) -> str {
+    match name {
+        "\\section" | "\\chapter" | "\\part" | "\\subsection" | "\\subsubsection" | "\\paragraph" => "heading",
+        "\\begin" | "\\end" | "\\usepackage" | "\\documentclass" | "\\def" | "\\newcommand" | "\\renewcommand" => "keyword",
+        "\\label" | "\\cite" | "\\ref" | "\\pageref" | "\\autoref" | "\\eqref" | "\\url" | "\\href" => "link",
+        _ => "interpolated",
+    }
+}
+fn line_marker(s: str, at: u64, lang: Language) -> u64 {
+    if lang != .Typst && lang != .Markdown { return 0 }
+    let mark = if lang == .Typst { 61u8 } else { 35u8 }
+    let i = at
+    while i < s.len() && s.byte(i) == mark { i += 1 }
+    if i == at || i == s.len() || s.byte(i) != 32 { 0 } else { i - at }
+}
+fn lex(s: str, lang: Language) -> Lexed {
+    let result = Lexed {}
+    if lang.asset() || lang == .Text { return result }
+    let typst = lang == .Typst
+    let tex = lang is .TeX | .Bib
+    let i = 0u64
+    let first = true
+    let family: Vec<u64> = [0,0,0,0]
+    while i < s.len() {
+        let begin = i
+        let c = s.byte(i)
+        let next = if i+1 < s.len() { s.byte(i+1) } else { 0u8 }
+        if c <= 32 { if c == 10 { first = true }; i += 1; continue }
+        let role = ""
+        if typst && c == 47 && next == 47 || tex && c == 37 {
+            i = line_end(s, i)
+            role = "comment"
+        } else if typst && c == 47 && next == 42 {
+            i = block_comment_end(s, i)
+            role = "comment"
+        } else if first && line_marker(s, i, lang) > 0 {
+            i = line_end(s, i)
+            role = "heading"
+        } else if c == 92 {
+            if tex || result.math {
+                i = tex_command_end(s, i)
+                let command = s[begin..i].clone()
+                if command == "\\[" || command == "\\(" { result.math = true }
+                if command == "\\]" || command == "\\)" { result.math = false }
+                role = tex_keyword(command)
+            } else {
+                i += 1
+                if i < s.len() { i += s.decode_char(i).len }
+                role = "operator"
+            }
+        } else if c == 96 && !tex {
+            let n = 1u64
+            while i+n < s.len() && s.byte(i+n) == 96 { n += 1 }
+            let marker = s[i..i+n].clone()
+            i = if (try s.find_from(marker, i + n)) is .Ok(end) { end + n } else { s.len() }
+            role = "string"
+        } else if c == 34 && (typst || lang == .Bib) {
+            i = quoted_end(s, i+1, 34)
+            role = "string"
+        } else if c == 36 {
+            result.math = !result.math
+            i += if tex && next == 36 { 2u64 } else { 1u64 }
+            role = "keyword"
+        } else if typst && c == 35 || c == 64 {
+            i += 1
+            while i < s.len() && (is_ident(s.byte(i)) || s.byte(i) == 46 || s.byte(i) == 58) { i += 1 }
+            role = if c == 64 { "link" } else { "keyword" }
+        } else if typst && c == 60 && is_ident(next) {
+            i += 1
+            while i < s.len() && (is_ident(s.byte(i)) || s.byte(i) == 58 || s.byte(i) == 46) { i += 1 }
+            if i < s.len() && s.byte(i) == 62 { i += 1; role = "label" }
+        } else if opener(c) || closing(c) {
+            let b = bracket(c).to_u64()
+            if closing(c) {
+                if family[b] > 0 { family[b] -= 1 }
+                if result.depth > 0 { result.depth -= 1 }
+            }
+            role = "bracket$b.${family[b] % 4}"
+            if opener(c) { family[b] += 1; result.depth += 1 }
+            i += 1
+        } else if is_digit(c) {
+            i += 1
+            while i < s.len() && (is_digit(s.byte(i)) || s.byte(i) == 46 || is_alpha(s.byte(i))) { i += 1 }
+            role = "number"
+        } else if is_alpha(c) || c >= 128 {
+            i += 1
+            while i < s.len() && is_ident(s.byte(i)) { i += 1 }
+            if result.math { role = "interpolated" }
+            else if i < s.len() && s.byte(i) == 40 && typst { role = "interpolated" }
+            else if i < s.len() && s.byte(i) == 58 && typst { role = "label" }
+            else if result.depth > 0 && typst {
+                match s[begin..i] {
+                    "if" | "else" | "let" | "in" | "show" | "set" | "for" | "return" | "while" | "break" |
+                    "as" | "and" | "or" | "not" | "import" | "include" | "context" => role = "keyword",
+                    "true" | "false" | "auto" | "none" => role = "number",
+                    _ => {},
+                }
+            }
+        } else {
+            i += 1
+            if !result.math && !tex && (c == 42 || c == 95) && first && next == 32 { role = "operator" }
+            else if !result.math && !tex && (c == 42 || c == 95) {
+                let end = quoted_end(s, i, c)
+                if end > i && s.byte(end - 1) == c { i = end; role = "emphasis" }
+            } else if ":=+-*/,;^_&~!|".contains(s[begin..i]) { role = "operator" }
+        }
+        first = false
+        if !role.is_empty() { result.tokens.push(Token { span: Span { start: begin, end: i }, role: move role }) }
+    }
+    result
+}
+
+@derive(std.Json)
+struct Mark { start: u64, end: u64, role: str }
+
+fn marks(source: str, start: u64, tokens: Vec<Token>) -> Vec<Mark> {
+    let out: Vec<Mark> = []
+    let bytes = 0u64
+    let u = start
+    for token in tokens {
+        let span = token.span
+        if span.start < bytes || !span.valid(source) { continue }
+        let at = u + units(source[bytes..span.start])
+        u = at + units(source[span.start..span.end])
+        bytes = span.end
+        out.push(Mark { start: at, end: u, role: token.role.clone() })
+    }
+    out
+}
+fn mark_uses(s: str, name: str) -> Vec<Token> {
+    let result: Vec<Token> = []
+    if name.is_empty() || name.len() > 128 { return result }
+    let i = 0u64
+    while i < s.len() {
+        let .Ok(a) = try s.find_from(name, i) else { break }
+        i = a + name.len()
+        if a > 0 && is_ident(s.byte(a-1)) || i < s.len() && is_ident(s.byte(i)) { continue }
+        result.push(Token { span: Span { start: a, end: i }, role: "usage" })
+    }
+    result
+}

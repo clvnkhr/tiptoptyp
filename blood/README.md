@@ -44,3 +44,7 @@ Preferences live in `~/Library/Application Support/tiptoptyp-Blood/app.ron`. The
 Use Command-Comma to search settings, Command-Option-Comma to change shortcuts and Command-Shift-P to search both. Finder-style file actions are available from the Explorer context menu. Command-Option-F opens replacement fields. The regex option accepts ICU expressions and numbered replacements such as `$1`. Option-Shift-F asks the language server to format. Select a Tinymist mode with `--partial` or `--interactive` or use `--pdfium` for local PDF rendering.
 
 Run `python3 tests/settings.py` for startup validation and `python3 tests/desktop.py --interactive` to repeat the native journeys with Tinymist.
+
+## Appearance
+
+The editor shares tiptoptyp’s built-in theme palettes and Hack fonts. Click the small ttt button to switch the current window’s color scheme or import a Sublime or TextMate scheme. Use `--ui-theme catppuccin-latte` or `--ui-theme catppuccin-mocha` for reproducible light and dark launches. The preview controls appear along the upper edge of the document. Each sidebar header can collapse, resize or open in a separate window.

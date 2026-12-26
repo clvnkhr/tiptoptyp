@@ -2,22 +2,13 @@
 #import <sys/stat.h>
 #import <unistd.h>
 
-@interface TTBackground : NSView
-@end
-@implementation TTBackground
-- (void)drawRect:(NSRect)dirty {
-    [NSColor.windowBackgroundColor setFill];
-    NSRectFill(dirty);
-}
-@end
-
 @interface TTGrip : NSView
 @property (weak) TTWindow *host;
 @property NSInteger axis;
 @end
 @implementation TTGrip
 - (void)drawRect:(NSRect)rect {
-    [NSColor.separatorColor setFill];
+    [(self.host.colors[@"border"] ?: NSColor.separatorColor) setFill];
     NSRectFill(self.axis == 1 ? NSMakeRect(0, 2, NSWidth(self.bounds), 1) : NSMakeRect(2, 0, 1, NSHeight(self.bounds)));
 }
 - (void)resetCursorRects {
@@ -89,56 +80,26 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     _jobs = [NSMutableDictionary dictionary];
     _scratch = [NSMutableSet set];
     _timers = [NSMutableDictionary dictionary];
-    _sidebarWidth = 222;
-    _splitFraction = _diffFraction = 0.5;
+    _sidebarWidth = 227;
+    _splitFraction = 0.52;
+    _diffFraction = 0.5;
     _panelHeight = 210;
-    _window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1260, 796)
-        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable
+    NSRect available = NSScreen.mainScreen.visibleFrame;
+    _window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, MIN(1512, NSWidth(available)), MIN(887, NSHeight(available)))
+        styleMask:NSWindowStyleMaskFullSizeContentView | NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable
         backing:NSBackingStoreBuffered defer:NO];
     _window.title = @"tiptoptyp";
     _window.minSize = NSMakeSize(640, 420);
     _window.releasedWhenClosed = NO;
     [_window center];
     if (identifier > 1) [_window cascadeTopLeftFromPoint:NSMakePoint(NSMinX(NSApp.keyWindow.frame) + 20, NSMaxY(NSApp.keyWindow.frame) - 20)];
-    _window.contentView = [[TTBackground alloc] initWithFrame:_window.contentView.bounds];
+    _window.contentView = [[NSView alloc] initWithFrame:_window.contentView.bounds];
     NSView *root = _window.contentView;
-    _toolbar = [NSView new];
-    [root addSubview:_toolbar];
-    _sidebarButton = [self button:@"view.explorer" title:@"Explorer" icon:@"sidebar.left" parent:_toolbar];
-    [self button:@"file.open" title:@"Open" icon:@"folder" parent:_toolbar];
-    [self button:@"file.new" title:@"New document" icon:@"plus" parent:_toolbar];
-    [self button:@"file.save" title:@"Save" icon:@"square.and.arrow.down" parent:_toolbar];
-    [self button:@"view.git" title:@"Git" icon:@"point.3.connected.trianglepath.dotted" parent:_toolbar];
-    _layouts = [NSSegmentedControl segmentedControlWithLabels:@[@"Code", @"Split", @"Preview"]
-        trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(layoutClicked:)];
-    _layouts.identifier = @"layout";
-    [_toolbar addSubview:_layouts];
-    _panelButton = [self button:@"view.panel" title:@"Panel" icon:@"rectangle.bottomthird.inset.filled" parent:_toolbar];
-    [self button:@"edit.find" title:@"Find" icon:@"magnifyingglass" parent:_toolbar];
-    _playButton = [self button:@"build.toggle_automatic_compilation" title:@"Pause or resume preview" icon:@"pause" parent:_toolbar];
-    [self button:@"build.compile" title:@"Compile PDF" icon:@"doc.badge.gearshape" parent:_toolbar];
-    [self button:@"application.command_palette" title:@"Commands" icon:nil parent:_toolbar];
-    [self button:@"application.settings" title:@"Settings" icon:@"gearshape" parent:_toolbar];
-
-    _tabStrip = [NSView new];
-    _tabs = TTScroll(_tabStrip);
-    _tabs.hasVerticalScroller = NO;
-    _tabs.hasHorizontalScroller = YES;
-    _tabs.scrollerStyle = NSScrollerStyleOverlay;
-    [root addSubview:_tabs];
+    root.wantsLayer = YES;
+    [self buildTitleBar];
     _workspace = [NSView new];
     [root addSubview:_workspace];
-    _rail = [NSView new];
-    [_workspace addSubview:_rail];
-    _sections = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
-    [_sections addItemsWithTitles:@[@"Files", @"Contents", @"Subfiles", @"Symbols", @"Packages", @"Labels", @"References", @"Git"]];
-    _sections.target = self;
-    _sections.action = @selector(sectionClicked:);
-    [_rail addSubview:_sections];
-    _list = [[TTList alloc] initWithTitle:@"Search Explorer"];
-    _list.host = self;
-    _list.action = @"explore";
-    [_rail addSubview:_list.view];
+    [self buildSidebar];
     _bottom = [NSView new];
     [_workspace addSubview:_bottom];
     _panels = [NSSegmentedControl segmentedControlWithLabels:@[@"Problems", @"Terminal", @"Activity"]
@@ -179,6 +140,7 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     _info.textColor = NSColor.secondaryLabelColor;
     [root addSubview:_status];
     [root addSubview:_info];
+    for (NSView *region in @[_toolbar, _workspace, _rail, _documents, _preview, _bottom]) region.clipsToBounds = YES;
     _window.delegate = self;
     return self;
 }
@@ -223,11 +185,8 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     if (action.length) TTEnqueue(self, action, value, nil, self.editor.selectedRange, 0);
 }
 - (void)clicked:(NSControl *)control {
+    if ([control.identifier isEqual:@"view.layout"] || [control.identifier isEqual:@"build.options"]) { [self titleMenu:control.identifier]; return; }
     [self perform:control.identifier value:control.tag ? [@(control.tag) stringValue] : nil];
-}
-- (void)sectionClicked:(NSPopUpButton *)sender { [self perform:@"section" value:sender.titleOfSelectedItem]; }
-- (void)layoutClicked:(NSSegmentedControl *)sender {
-    [self perform:@[@"view.code", @"view.split", @"view.preview"][sender.selectedSegment] value:nil];
 }
 - (void)panelClicked:(NSSegmentedControl *)sender {
     [self perform:@[@"view.problems", @"view.terminal", @"view.activity"][sender.selectedSegment] value:nil];
@@ -238,9 +197,12 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     [self perform:@"active" value:nil];
 }
 - (void)windowDidResignKey:(NSNotification *)note { [self perform:@"inactive" value:nil]; }
-- (void)windowDidResize:(NSNotification *)note { [self arrange]; }
+- (void)windowDidEnterFullScreen:(NSNotification *)n { [self applyBackground]; }
+- (void)windowDidExitFullScreen:(NSNotification *)n { [self applyBackground]; }
+- (void)windowDidResize:(NSNotification *)note { [self arrange]; if (self.owner) [self perform:@"viewport" value:nil]; }
 - (void)close {
     [self.viewer close];
+    [self closeSections];
     TTStopTasks(self);
     self.window.delegate = nil;
     for (NSTimer *timer in self.timers.allValues) [timer invalidate];
@@ -258,29 +220,14 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     BOOL asset = [@[@"Image", @"PDF"] containsObject:self.language ?: @""];
     BOOL code = !empty && !asset && !full && (self.comparing || ![self.chrome[@"layout"] isEqual:@"Preview"]);
     BOOL preview = !self.viewer.detached && !empty && !full && !self.comparing && (asset || ![self.chrome[@"layout"] isEqual:@"Code"]);
-    self.toolbar.frame = rect(0, height - 42, width, 42);
-    CGFloat x = 10;
-    NSArray *buttons = self.toolbar.subviews;
-    for (NSUInteger i = 0; i < buttons.count; i++) {
-        NSControl *b = buttons[i];
-        CGFloat size = b == self.layouts ? 188 : [b.identifier isEqual:@"application.command_palette"] ? 94 : 32;
-        if (b == self.layouts) x = MAX(x + 10, round((width - 188) / 2) - 30);
-        if (b == self.panelButton) x = MAX(x + 10, width - 288);
-        BOOL show = !([b.identifier isEqual:@"view.git"] && width < 740);
-        visibility(b, show, rect(x, 7, size, 28));
-        if (show) x += size + 4;
-    }
-    visibility(self.tabs, !empty, rect(0, height - 75, width, 32));
-    CGFloat h = MAX(1, height - (empty ? 70 : 103));
-    self.workspace.frame = rect(0, 26, width, h);
-    self.status.frame = rect(12, 4, width - 295, 18);
-    self.info.frame = rect(width - 288, 4, 276, 18);
+    CGFloat top = [self layoutTitleBar:CGSizeMake(width,height)];
+    CGFloat h = MAX(1, height - top - 23);
+    self.workspace.frame = rect(0, 23, width, h);
+    self.status.frame = rect(12, 2, MAX(35, width - 360), 18);
+    self.info.frame = rect(MAX(55,width - 348),2,338,18);
     CGFloat side = sidebar ? MIN(width - 330, self.sidebarWidth) : 0;
     visibility(self.rail, sidebar, rect(0, 0, side, h));
-    if (sidebar) {
-        self.sections.frame = rect(7, h - 30, side - 14, 26);
-        [self.list layout:rect(0, 0, side, h - 31)];
-    }
+    if (sidebar) [self layoutSidebar];
     visibility(self.vertical, sidebar, rect(side, 0, 5, h));
     CGFloat left = sidebar ? side + 5 : 0;
     CGFloat body = width - left;
@@ -295,7 +242,7 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     visibility(self.horizontal, panel && !full, rect(left, ph, body, 5));
     CGFloat y = panel ? ph + 5 : 0;
     CGFloat content = h - y;
-    CGFloat docWidth = code && preview ? round((body - 5) * self.splitFraction) : (code ? body : 0);
+    CGFloat docWidth = code && preview ? round((body - 5) * self.splitFraction) - 3 : (code ? body : 0);
     BOOL find = self.findBar && !self.findBar.hidden;
     CGFloat findHeight = find ? (self.replaceField.hidden ? 35 : 66) : 0;
     if (find) { self.findBar.frame = rect(left, h - findHeight, body, findHeight); [self layoutSearch]; }
@@ -303,7 +250,10 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     visibility(self.documents, code, rect(left, y, docWidth, content));
     CGFloat old = self.comparing ? round(docWidth * self.diffFraction) : 0;
     visibility(self.oldSource, self.comparing, rect(0, 0, old - 1, content));
-    self.source.frame = rect(old, 0, docWidth - old, content);
+    CGFloat gutter = self.gutter.hidden ? 0 : MAX(36,round(self.editor.font.pointSize*2.35));
+    self.gutter.frame = rect(old,0,gutter,content);
+    self.source.frame = rect(old+gutter, 0, docWidth - old - gutter, content);
+    self.context.frame = rect(old+gutter,content-20,docWidth-old-gutter,20);
     visibility(self.dismissDiff, self.comparing, rect(old - 38, content - 35, 30, 26));
     visibility(self.split, code && preview, rect(left + docWidth, y, 5, content));
     CGFloat px = left + (code ? docWidth + 5 : 0);
@@ -327,32 +277,6 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     [self.window invalidateCursorRectsForView:self.vertical];
     self.arranging = NO;
 }
-- (void)refreshTabs {
-    for (NSView *v in self.tabStrip.subviews.copy) [v removeFromSuperview];
-    CGFloat x = 7;
-    NSUInteger index = 0;
-    NSRect reveal = NSZeroRect;
-    for (NSDictionary *tab in self.chrome[@"tabs"]) {
-        NSString *name = [NSString stringWithFormat:@"%@%@%@", [tab[@"pinned"] boolValue] ? @"◆ " : @"",
-                          tab[@"name"], [tab[@"dirty"] boolValue] ? @" •" : @""];
-        BOOL selected = [self.chrome[@"active"] unsignedIntegerValue] == index++;
-        NSButton *b = [self button:@"tabs.select" title:name icon:nil parent:self.tabStrip];
-        b.tag = [tab[@"owner"] integerValue];
-        b.toolTip = tab[@"path"];
-        b.bordered = selected;
-        b.font = [NSFont systemFontOfSize:12 weight:selected ? NSFontWeightSemibold : NSFontWeightRegular];
-        CGFloat width = MIN(206, MAX(62, b.fittingSize.width + 12));
-        b.frame = rect(x, 2, width, 28);
-        NSButton *close = [self button:@"tabs.close" title:@"Close" icon:@"xmark" parent:self.tabStrip];
-        close.tag = b.tag;
-        close.bordered = NO;
-        close.frame = rect(x + width, 4, 23, 24);
-        if (selected) reveal = NSUnionRect(b.frame, close.frame);
-        x += width + 30;
-    }
-    self.tabStrip.frame = rect(0, 0, x, 32);
-    if (!NSIsEmptyRect(reveal)) [self.tabStrip scrollRectToVisible:reveal];
-}
 - (void)applyChrome:(TTDict)data {
     BOOL refresh = ![self.chrome[@"tabs"] isEqual:data[@"tabs"]] || ![self.chrome[@"active"] isEqual:data[@"active"]];
     self.chrome = data;
@@ -363,14 +287,16 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
                          root.length ? [root stringByAppendingString:@"   ·   "] : @""];
     self.window.documentEdited = [d[@"dirty"] boolValue];
     self.info.stringValue = data[@"info"];
-    self.status.stringValue = data[@"status"];
+    NSString *message = data[@"status"];
+    BOOL ready = [message containsString:@"Connected"] || [message containsString:@"up to date"];
+    BOOL bad = [message localizedCaseInsensitiveContainsString:@"fail"] || [message localizedCaseInsensitiveContainsString:@"error"];
+    self.status.stringValue = [NSString stringWithFormat:@"%@   %@",bad ? @"!" : @"✓", ready ? @"Preview ready" : message];
+    self.status.textColor = self.colors[bad ? @"error" : @"success"] ?: NSColor.labelColor;
     self.status.toolTip = data[@"status"];
-    self.layouts.selectedSegment = [@[@"Code", @"Split", @"Preview"] indexOfObject:data[@"layout"]];
     self.panels.selectedSegment = [data[@"panel"] length] ? (NSInteger)[@[@"Problems", @"Terminal", @"Activity"] indexOfObject:data[@"panel"]] : -1;
-    [self.sections selectItemWithTitle:data[@"explorer"]];
-    self.playButton.image = [NSImage imageWithSystemSymbolName:[data[@"paused"] boolValue] ? @"play" : @"pause" accessibilityDescription:nil];
-    self.sidebarButton.contentTintColor = [data[@"sidebar"] boolValue] ? NSColor.controlAccentColor : nil;
-    self.panelButton.contentTintColor = [data[@"panel"] length] ? NSColor.controlAccentColor : nil;
+    self.folderName.title = root.length ? root : @"Open workspace…";
+    self.folderName.toolTip = data[@"root"];
+    self.playButton.image = [NSImage imageWithSystemSymbolName:[data[@"paused"] boolValue] ? @"play.fill" : @"pause.fill" accessibilityDescription:nil];
     [self arrange];
     if (refresh) [self refreshTabs];
 }
@@ -379,6 +305,12 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
         if (!self.viewer) self.viewer = [[TTViewer alloc] initWithHost:self];
         return [self.viewer handle:op data:data body:body];
     }
+    if ([op isEqual:@"command"]) { [self perform:body value:nil]; return @""; }
+    if ([op isEqual:@"section"]) { [self showSection:body]; return @""; }
+    if ([op isEqual:@"shelves"]) { [self updateSections:data]; return @""; }
+    if ([op isEqual:@"palette"]) { [self applyPalette:data]; return @""; }
+    if ([op isEqual:@"appearance"]) return [[NSApp.effectiveAppearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameDarkAqua,NSAppearanceNameAqua]] isEqual:NSAppearanceNameDarkAqua] ? @"Dark" : @"Light";
+    if ([op isEqual:@"importTheme"]) return [self importTheme:body];
     if ([op hasPrefix:@"find"]) return [self search:op data:data body:body];
     if ([op isEqual:@"capture"]) {
         NSString *dir = [NSFileManager.defaultManager currentDirectoryPath];
@@ -392,6 +324,14 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
         NSString *file = [dir stringByAppendingPathComponent:name];
         NSView *v = self.window.contentView;
         [v layoutSubtreeIfNeeded];
+        if (getenv("TIPTOPTYP_UI_TRACE")) {
+            fprintf(stderr, "ui.capture.chrome bar=%s sidebar=%s hidden=%d/%d\n",
+                NSStringFromRect(self.toolbar.frame).UTF8String, NSStringFromRect(self.rail.frame).UTF8String,
+                self.toolbar.isHiddenOrHasHiddenAncestor,self.rail.isHiddenOrHasHiddenAncestor);
+            fprintf(stderr, "ui.capture.visible bar=%s sidebar=%s rows=%ld\n", NSStringFromRect(self.toolbar.visibleRect).UTF8String,
+                NSStringFromRect(self.rail.visibleRect).UTF8String,(long)self.list.table.numberOfRows);
+        }
+        self.toolbar.needsDisplay = self.rail.needsDisplay = YES;
         [v displayIfNeeded];
         NSBitmapImageRep *rep = [v bitmapImageRepForCachingDisplayInRect:v.bounds];
         [v.effectiveAppearance performAsCurrentDrawingAppearance:^{ [v cacheDisplayInRect:v.bounds toBitmapImageRep:rep]; }];
@@ -412,8 +352,11 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
         self.list.search.stringValue = @"";
         self.events.search.stringValue = @"";
     } else if ([op isEqual:@"searchExplorer"]) {
+        self.list.search.hidden = NO;
+        [self showSection:@"Files"];
         [self.window makeFirstResponder:self.list.search];
         [self.list.search selectText:nil];
+        [self.list filter];
     } else if ([op isEqual:@"minimize"]) [self.window miniaturize:nil];
     else if ([op isEqual:@"fullscreen"]) [self.window toggleFullScreen:nil];
     else if ([op isEqual:@"menu"]) {

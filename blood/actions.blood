@@ -21,6 +21,8 @@ fn command_picker(prefs: Preferences) -> str needs { Native } {
 
 fn Workspace.settings_changed(w: Workspace) needs { Native } {
     post("prefs", w.prefs.values)
+    w.apply_theme()
+    w.defer_style()
     post("menus", w.prefs.commands())
 }
 
@@ -83,6 +85,13 @@ fn Workspace.file_action(mut w: Workspace, action: str, value: str) needs { Nati
         "tabs.close" => w.close_tab(integer(value, 0)),
         "file.close_tab" => { if w.current() is .Some(key) { w.close_tab(key.owner) } },
         "tabs.previous" | "tabs.next" => { w.cycle(action == "tabs.next"); w.show(false) },
+        "tabs.pin" => {
+            if w.index(integer(value, 0)) is .Some(n) && w.tabs[n].lang.compiles() {
+                let owner = w.tabs[n].owner
+                w.pinned = if w.pinned == .Some(owner) { .None } else { .Some(owner) }
+                w.sync_preview()
+            }
+        },
         "tabs.use_for_preview" => {
             if i < w.tabs.len() && w.tabs[i].lang.compiles() { w.pinned = .Some(w.tabs[i].owner); w.message("Preview pinned") }
         },
@@ -126,6 +135,7 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
                 "view.contents" => "Contents", "view.symbols" => "Symbols", "view.git" => "Git",
                 "view.packages" => "Packages", _ => value.clone(),
             }
+            tell("section", w.explorer)
         },
         "view.status_history" => {
             let history = w.activity.clone()
@@ -133,6 +143,8 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
             let result = options("Status history", history)
             if !result.is_empty() { tell("copy", result) }
         },
+        "window.color" | "window.theme" => w.theme_picker(false),
+        "settings.theme" => w.theme_picker(true),
         "window.minimize" => tell("minimize", ""),
         "window.toggle_fullscreen" => tell("fullscreen", ""),
         "window.interface_scale_in" | "window.interface_scale_out" | "window.interface_scale_reset" => {
@@ -143,7 +155,7 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
             w.settings_dirty = true
             w.settings_changed()
         },
-        "menu.file" => tell("menu", "File"), "menu.edit" => tell("menu", "Edit"), "menu.view" => tell("menu", "View"),
+        "menu.help" => tell("menu", "Help"), "menu.file" => tell("menu", "File"), "menu.edit" => tell("menu", "Edit"), "menu.view" => tell("menu", "View"),
         "editor.line_wrap" | "editor.line_numbers" | "editor.sticky_context" | "view.comfy_preview" => {
             let name = match action {
                 "editor.line_wrap" => "line_wrap", "editor.line_numbers" => "line_numbers",
@@ -175,6 +187,7 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
 fn Workspace.after_edit(mut w: Workspace) needs { Native } {
     if w.tabs.is_empty() { return }
     let key = w.tabs[w.active].key()
+    w.defer_style()
     if !w.tabs[w.active].path.is_empty() && w.prefs.enabled("auto_save", true) {
         let token = w.fresh()
         w.tabs[w.active].autosave = .Some((token, key))
@@ -185,7 +198,7 @@ fn Workspace.after_edit(mut w: Workspace) needs { Native } {
     if w.tabs[w.active].lang == .Typst && w.prefs.enabled("preview_follow_edits", true) {
         schedule("follow", 360, key.revision)
     }
-    if w.sidebar && w.explorer != "Files" { schedule("reindex", 210, 0) }
+    if w.sidebar { schedule("reindex", 210, 0) }
     w.chrome()
 }
 
@@ -193,6 +206,8 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     let i = w.active
     let a = e.action.clone()
     let current = w.current()
+    if a == "style" { if current is .Some(k) && k.owner == e.token { w.decorate() }; return }
+    if a == "viewport" { w.defer_style(); return }
     if a == "selection" || a == "typed" || a == "changed" || a == "newline" || a == "indent" || a == "outdent" || a == "backspace" {
         if current.is_none() || w.tabs[i].owner != e.owner { return }
         if a == "changed" {
@@ -201,7 +216,11 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
         }
         let .Some(r) = native_span(w.tabs[i].source, e.start, e.length) else { return }
         w.tabs[i].selection = r
-        if a == "selection" { tell("info", w.tabs[i].info()); return }
+        if a == "selection" {
+            tell("info", w.tabs[i].info())
+            if w.prefs.enabled("highlight_local_uses", false) { w.defer_style() }
+            return
+        }
         if w.tabs[i].input(a, e.value, w.prefs) { w.show(true); w.after_edit() }
         else { let at = w.tabs[i].selection; w.select(at) }
         return
@@ -232,7 +251,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
         }
         return
     }
-    if a == "reindex" { w.render_explorer(); return }
+    if a == "reindex" { w.render_index(); return }
     if a == "source.click" {
         if current is .Some(k) && k.owner == e.owner && w.prefs.text("source_preview_trigger", "DoubleClick") == e.value { w.reveal(false) }
         return

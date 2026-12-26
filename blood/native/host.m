@@ -39,6 +39,10 @@ void TTEnqueue(TTWindow *w, NSString *action, NSString *value, NSString *body, N
     NSCAssert(NSThread.isMainThread, @"UI queue has one writer");
     if (!w || windows[@(w.identifier)] != w) return;
     BOOL wake = !queue.count;
+    if (getenv("TIPTOPTYP_UI_TRACE") && w.traces < 128 && ([@[@"workspace.search",@"workspace.refresh",@"explore"] containsObject:action])) {
+        fprintf(stderr,"ui.workspace.action %s window=%lu\n",action.UTF8String,(unsigned long)w.identifier);
+        w.traces++;
+    }
     TTDict previous = queue.lastObject[@"header"];
     if ([action isEqual:@"selection"] && [previous[@"action"] isEqual:action] &&
         [previous[@"window"] isEqual:@(w.identifier)] && [previous[@"owner"] isEqual:@(w.owner)])
@@ -121,6 +125,15 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
     if ([op isEqual:@"present"]) {
         [current.window makeKeyAndOrderFront:nil];
         [NSApp activateIgnoringOtherApps:YES];
+        if (getenv("TIPTOPTYP_UI_TRACE") && current.identifier <= 32) {
+            [current arrange];
+            for (NSView *v in current.toolbar.subviews) {
+                if (![v.identifier isEqual:@"application.command_palette"] && ![v.identifier isEqual:@"view.layout"]) continue;
+                NSRect frame = [current.window convertRectToScreen:[v convertRect:v.bounds toView:nil]];
+                fprintf(stderr, "ui.control.%s x=%.1f y=%.1f\n",v.identifier.UTF8String,NSMidX(frame),
+                    NSMaxY(NSScreen.screens.firstObject.frame)-NSMidY(frame));
+            }
+        }
         return @"";
     }
     if ([op isEqual:@"close"]) {

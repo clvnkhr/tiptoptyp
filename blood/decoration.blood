@@ -1,0 +1,64 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct Decorations {
+    range: Span
+    marks: Vec<Mark>
+    context: str
+}
+
+fn sticky_title(source: str, at: u64, lang: Language) -> str {
+    let offset = line_start(source, at)
+    let budget = 400u64
+    while offset > 0 && budget > 0 {
+        budget -= 1
+        let end = offset - 1
+        offset = line_start(source, end)
+        let line = source[offset..end].trim_view()
+        if line.is_empty() { continue }
+        if line_marker(line, 0, lang) > 0 || lang == .Typst && (line.starts_with("#let ") || line.starts_with("#show ")) ||
+                lang == .TeX && (line.starts_with("\\section") || line.starts_with("\\chapter") ||
+                    line.starts_with("\\subsection") || line.starts_with("\\begin{")) {
+            return line[0..line.floor_char_boundary(std.num.min(256u64, line.len()))].clone()
+        }
+    }
+    ""
+}
+fn decorations(d: Document, viewport: Span, options: Preferences, issues: Vec<Diagnostic>) -> Option<Decorations> {
+    if viewport.end < viewport.start { return .None }
+    let visible = native_span(d.source, viewport.start, viewport.end - viewport.start)?
+    let start = line_start(d.source, visible.start)
+    if visible.start - start > 2048 { start = d.source.floor_char_boundary(visible.start - 2048) }
+    let end = line_end(d.source, visible.end)
+    if end - start > 131072 { end = d.source.floor_char_boundary(std.num.min(d.source.len(), visible.start + 131072)) }
+    if end > d.source.len() { end = d.source.len() }
+    let base = viewport.start - units(d.source[start..visible.start])
+    let slice: view str = d.source[start..end]
+    let tokens = lex(slice, d.lang)
+    let styles = marks(slice, base, tokens.tokens)
+    if options.enabled("highlight_local_uses", false) {
+        let name = word_range(d.source, d.selection.start).text(d.source)
+        let extra = marks(slice, base, mark_uses(slice, name))
+        styles.append_move(move extra)
+    }
+    for issue in issues {
+        if issue.key != d.key() || issue.span.start >= end || issue.span.end <= start { continue }
+        let a = std.num.max(start, issue.span.start)
+        let b = std.num.min(end, issue.span.end)
+        if a < b {
+            let from = base + units(d.source[start..a])
+            let role = if issue.severity == 1 { "error" } else if issue.severity == 2 { "warning" } else { "info" }
+            styles.push(Mark { start: from, end: from + units(d.source[a..b]), role: move role })
+        }
+    }
+    let context = if options.enabled("sticky_context_rows", true) { sticky_title(d.source, visible.start, d.lang) } else { "" }
+    .Some(Decorations { range: Span { start: base, end: base + units(slice) }, marks: move styles, context: move context })
+}
+fn Workspace.decorate(w: Workspace) needs { Native } {
+    if w.tabs.is_empty() || w.layout == .Preview || w.tabs[w.active].lang.asset() { return }
+    let .Ok(visible) = try std.json.decode<Span>(send("viewport", "")) else { return }
+    if decorations(w.tabs[w.active], visible, w.prefs, w.issues) is .Some(styles) { post("styles", styles) }
+}
+fn Workspace.defer_style(w: Workspace) needs { Native } {
+    if w.current() is .Some(k) { schedule("style", 35, k.owner) }
+}

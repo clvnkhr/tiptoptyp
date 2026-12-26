@@ -156,6 +156,7 @@ fn run(args: Vec<str>) -> u8 needs { Native, std.sys.Stdio } {
     let literal_path = false
     let viewer = ""
     let dark = false
+    let theme = ""
     let prefs = Preferences {}
     let storage = Storage { path: send("profilePath", "") }
     if args.len() == 3 && args[0] == "--compile" { return compile_file(args[1], args[2], prefs) }
@@ -196,6 +197,12 @@ fn run(args: Vec<str>) -> u8 needs { Native, std.sys.Stdio } {
                     storage.path = std.path.join(send("path", args[i]), "app.ron")
                     i += 1
                 },
+                "--ui-theme" => {
+                    if i >= args.len() { return 2 }
+                    theme = args[i].clone()
+                    i += 1
+                },
+                _ if arg.starts_with("--ui-theme=") => theme = arg.strip_prefix("--ui-theme=") ?? "",
                 "--pdfium" => viewer = "Pdfium",
                 "--interactive" => viewer = "Interactive",
                 "--partial" => viewer = "InteractivePartial",
@@ -213,6 +220,13 @@ fn run(args: Vec<str>) -> u8 needs { Native, std.sys.Stdio } {
     }
     if !viewer.is_empty() { prefs.set("preview_preference", .Str(move viewer)) }
     if dark { prefs.set("interface_theme", .Str("Dark")) }
+    if !theme.is_empty() {
+        let all = palettes()
+        let .Some(pos) = all.find_index({ t => t.id == theme }) else { std.sys.Stdio.eprintln("Unknown theme $theme"); return 2 }
+        let mode = if all[pos].dark { "Dark" } else { "Light" }
+        prefs.set("interface_theme", .Str(move mode))
+        prefs.set(if all[pos].dark { "dark_theme" } else { "light_theme" }, color_choice("builtin", theme))
+    }
     interactive(path, capture, move prefs, move storage)
 }
 pub fn main() -> u8 {

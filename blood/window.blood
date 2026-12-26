@@ -109,7 +109,8 @@ fn Document.info(d: Document) -> str {
     let suffix = if d.selection.empty() { "" } else {
         "   ${d.source[offset..d.selection.end].char_count()} selected"
     }
-    "${d.lang.name()}    Ln $row, Col $col$suffix"
+    let lines = d.source.count("\n") + 1
+    "Ln $row, Col $col$suffix   │   $lines lines · ${d.source.char_count()} chars"
 }
 fn Workspace.chrome(w: Workspace) needs { Native } {
     let tabs = w.tabs.map { d => TabInfo {
@@ -135,6 +136,7 @@ fn Workspace.show(w: Workspace, reveal: bool) needs { Native } {
         lang: d.lang.name(), path: d.path.clone(), reveal,
     }
     let _ = invoke("source", std.json.encode(data), d.source)
+    w.defer_style()
 }
 fn Workspace.select(mut w: Workspace, r: Span) needs { Native } {
     if w.tabs.is_empty() || !r.valid(w.tabs[w.active].source) { return }

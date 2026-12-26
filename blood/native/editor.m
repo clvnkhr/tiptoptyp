@@ -1,24 +1,29 @@
 #import "host.h"
 
-@interface TTGutter : NSRulerView
+@interface TTGutter : NSView
 @property (weak) TTWindow *host;
 @end
 
 @implementation TTGutter
 - (BOOL)isFlipped { return YES; }
-- (void)drawHashMarksAndLabelsInRect:(NSRect)rect {
+- (void)drawRect:(NSRect)rect {
+    [(self.host.colors[@"background"] ?: NSColor.textBackgroundColor) setFill];
+    NSRectFill(NSIntersectionRect(rect,self.bounds));
+    [(self.host.colors[@"border"] ?: NSColor.separatorColor) setFill];
+    NSRectFill(NSMakeRect(NSWidth(self.bounds)-0.5, 0, 0.5, NSHeight(self.bounds)));
     TTEditor *editor = self.host.editor;
     NSLayoutManager *layout = editor.layoutManager;
     NSString *source = editor.string;
-    if (!layout || !source) return;
+    if (!layout || !source.length) return;
     NSRect visible = editor.visibleRect;
     visible.origin.y -= editor.textContainerInset.height;
     NSRange glyphs = [layout glyphRangeForBoundingRect:visible inTextContainer:editor.textContainer];
+    if (!glyphs.length) return;
     NSUInteger start = [layout characterIndexForGlyphAtIndex:glyphs.location];
     NSUInteger row = 1;
     for (NSUInteger i = 0; i < MIN(start, source.length); i++) if ([source characterAtIndex:i] == '\n') row++;
-    NSDictionary *style = @{ NSFontAttributeName:TTMono(MAX(10, editor.font.pointSize - 2)),
-                             NSForegroundColorAttributeName:NSColor.secondaryLabelColor };
+    NSDictionary *style = @{ NSFontAttributeName:editor.font,
+                             NSForegroundColorAttributeName:self.host.colors[@"muted"] ?: NSColor.secondaryLabelColor };
     NSUInteger stop = NSMaxRange(glyphs);
     for (NSUInteger i = glyphs.location; i < stop;) {
         NSRange fragment;
@@ -26,7 +31,17 @@
         NSUInteger at = [layout characterIndexForGlyphAtIndex:fragment.location];
         if (at == 0 || (at <= source.length && [source characterAtIndex:at - 1] == '\n')) {
             NSString *num = @(row++).stringValue;
-            [num drawAtPoint:NSMakePoint(self.ruleThickness - 10 - [num sizeWithAttributes:style].width, NSMinY(line) - visible.origin.y + 1)
+            NSUInteger end = NSMaxRange([source lineRangeForRange:NSMakeRange(at,0)]);
+            NSString *text = [source substringWithRange:NSMakeRange(at, MIN(end-at, 512))];
+            NSString *trim = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            if ([trim hasPrefix:@"="] || [trim hasPrefix:@"\\section"] || [trim hasPrefix:@"\\begin{"] ||
+                [trim hasSuffix:@"["] || [trim hasSuffix:@"("] || [trim hasSuffix:@"{"] || [trim hasPrefix:@"\x60\x60\x60"] || [trim hasSuffix:@"…"]) {
+                NSString *arrow = [trim hasSuffix:@"…"] ? @"▸" : @"▾";
+                [arrow drawAtPoint:NSMakePoint(3, NSMinY(line)-visible.origin.y)
+                    withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:12],
+                    NSForegroundColorAttributeName:self.host.colors[@"foreground"] ?: NSColor.labelColor}];
+            }
+            [num drawAtPoint:NSMakePoint(NSWidth(self.bounds) - 3 - [num sizeWithAttributes:style].width, NSMinY(line) - visible.origin.y + 1)
              withAttributes:style];
         }
         if (NSMaxRange(fragment) <= i) break;
@@ -45,6 +60,43 @@
 @end
 
 @implementation TTEditor
+- (void)drawViewBackgroundInRect:(NSRect)dirty {
+    [super drawViewBackgroundInRect:dirty];
+    NSLayoutManager *layout = self.layoutManager;
+    if (!layout || !self.string.length) return;
+    NSPoint origin = self.textContainerOrigin;
+    NSUInteger caret = self.selectedRange.location;
+    if (caret < self.string.length && !self.selectedRange.length) {
+        NSUInteger glyph = [layout glyphIndexForCharacterAtIndex:caret];
+        NSRect line = [layout lineFragmentRectForGlyphAtIndex:glyph effectiveRange:NULL];
+        line.origin.y += origin.y;
+        [[self.host.colors[@"current_line"] colorWithAlphaComponent:self.host.dark ? 0.10 : 0.08] setFill];
+        NSRectFillUsingOperation(NSIntersectionRect(dirty, line), NSCompositingOperationSourceOver);
+    }
+    if (self.host.prefs[@"indentation_guides"] && ![self.host.prefs[@"indentation_guides"] boolValue]) return;
+    NSRange visible = [layout glyphRangeForBoundingRect:NSOffsetRect(dirty,-origin.x,-origin.y) inTextContainer:self.textContainer];
+    NSUInteger spaces = [self.host.prefs[@"indent_spaces"] ?: @2 unsignedIntegerValue];
+    NSColor *color = [self.host.colors[@"muted"] ?: NSColor.secondaryLabelColor colorWithAlphaComponent:0.46];
+    NSDictionary *attrs = @{NSFontAttributeName:self.font,NSForegroundColorAttributeName:color};
+    NSString *guide = self.host.prefs[@"indentation_guide_character"] ?: @"│";
+    for (NSUInteger g = visible.location; g < NSMaxRange(visible);) {
+        NSRange range;
+        NSRect line = [layout lineFragmentRectForGlyphAtIndex:g effectiveRange:&range];
+        if (NSMaxRange(range) <= g) break;
+        g = NSMaxRange(range);
+        NSUInteger pos = [layout characterIndexForGlyphAtIndex:range.location];
+        if (pos && [self.string characterAtIndex:pos-1] != 10) continue;
+        for (NSUInteger j = pos; j < MIN(pos+256, self.string.length); j++) {
+            unichar c = [self.string characterAtIndex:j];
+            if (c != 9 && c != 32) break;
+            if (c == 32 && (j-pos+1) % MAX(1,spaces)) continue;
+            NSUInteger i = [layout glyphIndexForCharacterAtIndex:j];
+            if (i >= g) break;
+            CGFloat x = [layout locationForGlyphAtIndex:i].x;
+            [guide drawAtPoint:NSMakePoint(origin.x+x,origin.y+NSMinY(line)) withAttributes:attrs];
+        }
+    }
+}
 - (void)keyDown:(NSEvent *)event {
     NSEventModifierFlags mods = event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagOption |
                                                        NSEventModifierFlagShift | NSEventModifierFlagControl);
@@ -125,7 +177,8 @@ static void setup(NSTextView *text, BOOL editable) {
     text.continuousSpellCheckingEnabled = NO;
     text.smartInsertDeleteEnabled = NO;
     text.usesFindBar = NO;
-    text.textContainerInset = NSMakeSize(9, 13);
+    text.textContainerInset = NSMakeSize(1, 2);
+    text.textContainer.lineFragmentPadding = 0;
     text.minSize = NSZeroSize;
     text.maxSize = NSMakeSize(CGFLOAT_MAX, CGFLOAT_MAX);
     text.verticallyResizable = YES;
@@ -142,12 +195,11 @@ static void setup(NSTextView *text, BOOL editable) {
     [self.editor registerForDraggedTypes:@[NSPasteboardTypeFileURL, NSPasteboardTypeString]];
     self.source = TTScroll(self.editor);
     self.source.frame = self.editor.frame;
-    TTGutter *gutter = [[TTGutter alloc] initWithScrollView:self.source orientation:NSVerticalRuler];
+    TTGutter *gutter = [TTGutter new];
     gutter.host = self;
-    gutter.clientView = self.editor;
-    gutter.ruleThickness = 46;
-    self.source.verticalRulerView = gutter;
-    self.source.hasVerticalRuler = YES;
+    gutter.clipsToBounds = YES;
+    self.gutter = gutter;
+    [self.documents addSubview:self.gutter];
     self.source.hasHorizontalRuler = NO;
     [self.documents addSubview:self.source];
     self.comparison = [[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, 500, 600)];
@@ -155,38 +207,42 @@ static void setup(NSTextView *text, BOOL editable) {
     self.oldSource = TTScroll(self.comparison);
     [self.documents addSubview:self.oldSource];
     [self configureEditor];
+    [self watchViewport];
 }
 - (void)configureEditor {
     NSString *mode = self.prefs[@"interface_theme"];
     self.window.appearance = [mode isEqual:@"Dark"] ? [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua] :
         [mode isEqual:@"Light"] ? [NSAppearance appearanceNamed:NSAppearanceNameAqua] : nil;
     CGFloat scale = [self.prefs[@"ui_scale_percent"] doubleValue] ?: 100;
-    CGFloat size = 14.0 * MAX(50, MIN(300, scale)) / 100.0;
-    NSString *face = self.prefs[@"code_font_family"];
-    NSFont *font = [face isKindOfClass:NSString.class] ? [NSFont fontWithName:face size:size] : nil;
+    CGFloat size = 15.0 * MAX(50, MIN(300, scale)) / 100.0;
+    NSFont *font = TTFont(self.prefs, @"code", size, YES);
     BOOL wrap = !self.prefs[@"line_wrap"] || [self.prefs[@"line_wrap"] boolValue];
-    self.source.rulersVisible = !self.prefs[@"line_numbers"] || [self.prefs[@"line_numbers"] boolValue];
+    self.gutter.hidden = self.prefs[@"line_numbers"] && ![self.prefs[@"line_numbers"] boolValue];
     for (NSTextView *view in @[self.editor, self.comparison]) {
         view.font = font ?: TTMono(size);
-        view.backgroundColor = NSColor.textBackgroundColor;
-        view.textColor = NSColor.textColor;
+        view.backgroundColor = self.colors[@"background"] ?: NSColor.textBackgroundColor;
+        view.textColor = self.colors[@"foreground"] ?: NSColor.textColor;
+        view.insertionPointColor = self.colors[@"caret"] ?: NSColor.controlAccentColor;
+        NSColor *selection = self.colors[@"selection"] ?: NSColor.selectedTextBackgroundColor;
+        view.selectedTextAttributes = @{ NSBackgroundColorAttributeName:[selection colorWithAlphaComponent:0.36],
+                                          NSForegroundColorAttributeName:view.textColor };
         view.enclosingScrollView.hasHorizontalScroller = !wrap;
         view.horizontallyResizable = !wrap;
         view.autoresizingMask = wrap ? NSViewWidthSizable : NSViewNotSizable;
         view.textContainer.widthTracksTextView = wrap;
-        view.textContainer.containerSize = NSMakeSize(wrap ? MAX(1, view.enclosingScrollView.contentSize.width - 18) : CGFLOAT_MAX, CGFLOAT_MAX);
+        view.textContainer.containerSize = NSMakeSize(wrap ? MAX(1, view.enclosingScrollView.contentSize.width - 2) : CGFLOAT_MAX, CGFLOAT_MAX);
         if (wrap) [view setFrameSize:NSMakeSize(view.enclosingScrollView.contentSize.width, view.frame.size.height)];
         NSMutableParagraphStyle *para = [NSMutableParagraphStyle new];
-        para.lineSpacing = 2.5;
+        para.lineSpacing = 0;
         para.tabStops = @[];
         para.defaultTabInterval = [@"    " sizeWithAttributes:@{NSFontAttributeName:view.font}].width;
         view.defaultParagraphStyle = para;
-        view.typingAttributes = @{NSFontAttributeName:view.font, NSForegroundColorAttributeName:NSColor.textColor,
+        view.typingAttributes = @{NSFontAttributeName:view.font, NSForegroundColorAttributeName:view.textColor,
                                   NSParagraphStyleAttributeName:para};
     }
 }
 - (void)refreshEditor {
-    [self.source.verticalRulerView setNeedsDisplay:YES];
+    [self.gutter setNeedsDisplay:YES];
 }
 - (void)textDidChange:(NSNotification *)notification {
     if (self.changing || !self.owner || notification.object != self.editor || self.editor.hasMarkedText) return;
@@ -195,9 +251,12 @@ static void setup(NSTextView *text, BOOL editable) {
 }
 - (void)textViewDidChangeSelection:(NSNotification *)notification {
     if (self.changing || !self.owner || notification.object != self.editor || self.editor.hasMarkedText) return;
+    [self.editor setNeedsDisplayInRect:self.editor.visibleRect];
     TTEnqueue(self, @"selection", nil, nil, self.editor.selectedRange, 0);
 }
 - (NSString *)edit:(NSString *)op data:(id)data body:(NSString *)body {
+    if ([op isEqual:@"viewport"]) return [self visibleEditor];
+    if ([op isEqual:@"styles"]) { [self applyDecorations:data]; return @""; }
     if ([op isEqual:@"source"]) {
         self.changing = YES;
         BOOL switched = self.owner != [data[@"owner"] unsignedIntegerValue];

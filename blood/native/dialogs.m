@@ -107,7 +107,7 @@ NSScrollView *TTScroll(NSView *view) {
 - (void)layout:(NSRect)frame {
     self.view.frame = frame;
     self.search.frame = NSMakeRect(9, frame.size.height - 33, MAX(30, frame.size.width - 18), 24);
-    self.scroll.frame = NSMakeRect(2, 0, MAX(30, frame.size.width - 4), MAX(0, frame.size.height - 40));
+    self.scroll.frame = NSMakeRect(2, 0, MAX(30, frame.size.width - 4), MAX(0, frame.size.height - (self.search.hidden ? 0 : 38)));
     self.table.tableColumns.firstObject.width = MAX(20, self.scroll.contentSize.width - 6);
 }
 - (void)filter {
@@ -118,6 +118,7 @@ NSScrollView *TTScroll(NSView *view) {
         return YES;
     }]];
     [self.table reloadData];
+    if (self.compact && self.search.hidden) { [self.table deselectAll:nil]; return; }
     if (self.filtered.count) {
         [self.table selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
         [self.table scrollRowToVisible:0];
@@ -145,7 +146,12 @@ NSScrollView *TTScroll(NSView *view) {
                                 NSFontAttributeName:[NSFont systemFontOfSize:11]};
     [label addAttributes:secondary range:NSMakeRange(0, leading.length)];
     [label addAttributes:secondary range:NSMakeRange(title.length - trailing.length, trailing.length)];
-    cell.textField.frame = NSMakeRect(6, 1, MAX(1, column.width - 12), MAX(0, table.rowHeight - 5));
+    if (self.compact) {
+        BOOL directory = [item[@"value"] hasPrefix:@"dir:"];
+        NSColor *color = self.host.colors[directory ? @"accent" : @"foreground"] ?: NSColor.labelColor;
+        [label addAttribute:NSForegroundColorAttributeName value:color range:NSMakeRange(0,title.length-trailing.length)];
+    }
+    cell.textField.frame = NSMakeRect(4, self.compact ? 0 : 1, MAX(1, column.width - 12), MAX(0, table.rowHeight - (self.compact ? 0 : 5)));
     cell.textField.attributedStringValue = label;
     cell.toolTip = title;
     return cell;
@@ -154,13 +160,16 @@ NSScrollView *TTScroll(NSView *view) {
     NSInteger i = self.table.clickedRow;
     if (self.modal || i < 0 || i >= self.filtered.count) return;
     NSString *value = self.filtered[i][@"value"];
-    if ([value hasPrefix:@"dir:"]) [self.host perform:self.action value:value];
+    if ([value hasPrefix:@"dir:"] || (self.compact && ![value hasPrefix:@"open:"])) [self.host perform:self.action value:value];
 }
 - (void)pick:(id)sender {
     NSInteger i = self.table.selectedRow;
+    if (self.compact && getenv("TIPTOPTYP_UI_TRACE") && self.host.traces++ < 128)
+        fprintf(stderr,"ui.shelf.pick selected=%ld total=%lu\n",(long)i,(unsigned long)self.filtered.count);
     if (i < 0 || i >= self.filtered.count) return;
     NSString *answer = self.filtered[i][@"value"];
-    if ([answer hasPrefix:@"dir:"] && sender && NSApp.currentEvent.clickCount > 1) return;
+    if (self.compact && ![answer hasPrefix:@"open:"] && sender && NSApp.currentEvent.clickCount > 1) return;
+    if (self.compact && !self.search.hidden) { self.search.hidden = YES; self.search.stringValue = @""; [self filter]; [self.host arrange]; }
     if (self.modal) { self.answer = answer; [NSApp stopModal]; }
     else [self.host perform:self.action value:answer];
 }
@@ -169,7 +178,10 @@ NSScrollView *TTScroll(NSView *view) {
     if (sel == @selector(insertNewline:)) { [self pick:nil]; return YES; }
     if (sel == @selector(cancelOperation:)) {
         if (self.modal) [NSApp abortModal];
-        else [self.host perform:@"view.focus_editor" value:nil];
+        else {
+            if (self.compact) { self.search.hidden = YES; self.search.stringValue = @""; [self filter]; [self.host arrange]; }
+            [self.host perform:@"view.focus_editor" value:nil];
+        }
         return YES;
     }
     if (sel != @selector(moveDown:) && sel != @selector(moveUp:)) return NO;
