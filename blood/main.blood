@@ -83,7 +83,7 @@ fn Desktop.quit(mut app: Desktop) -> bool needs { Native } {
     true
 }
 
-fn Desktop.event(mut app: Desktop, move e: Event) -> bool needs { Native } {
+fn Desktop.event(mut app: Desktop, mut sessions: Sessions, move e: Event) -> bool needs { Native,ui.WindowHost,pty.PtySys,std.os.Libc } {
     let .Some(i) = app.windows.find_index { win => win.id == e.window } else { return true }
     if e.action == "application.command_palette" {
         e.action = command_picker(app.windows[i].prefs)
@@ -99,6 +99,8 @@ fn Desktop.event(mut app: Desktop, move e: Event) -> bool needs { Native } {
         "window.close" => {
             if app.windows[i].approve_all() {
                 if app.windows.len() == 1 && !app.persist() { return true }
+                sessions.stop(app.windows[i].id,0)
+                app.windows[i].console.release()
                 tell("close", "")
                 let _ = app.windows.try_remove(i)
             }
@@ -106,6 +108,7 @@ fn Desktop.event(mut app: Desktop, move e: Event) -> bool needs { Native } {
         _ => {
             let owner = if app.windows[i].current() is .Some(k) { k.owner } else { 0u64 }
             if e.action.starts_with("drive.") { app.windows[i].drive_request(e) }
+            else if e.action.starts_with("terminal.") { app.windows[i].terminal_event(mut sessions,e) }
             else { app.windows[i].route(e) }
             if app.windows[i].pending_read.is_some() { app.windows[i].check_read() }
             if app.windows[i].current() is .Some(k) && k.owner != owner ||
@@ -116,7 +119,9 @@ fn Desktop.event(mut app: Desktop, move e: Event) -> bool needs { Native } {
     !app.windows.is_empty()
 }
 
-fn interactive(path: str, capture: bool, can_autosave: bool, scene: str, move prefs: Preferences, move storage: Storage) -> u8 needs { Native, std.sys.Stdio } {
+fn interactive(path: str, capture: bool, can_autosave: bool, scene: str, move prefs: Preferences, move storage: Storage) -> u8 needs { Native, std.sys.Stdio, ui.WindowHost, pty.PtySys, std.os.Libc } {
+    let sessions = Sessions {}
+    defer Sessions.close(move sessions)
     let app = Desktop { capture, can_autosave, prefs: move prefs, storage: move storage }
     tell("start", "")
     if path.is_empty() && !capture {
@@ -127,6 +132,10 @@ fn interactive(path: str, capture: bool, can_autosave: bool, scene: str, move pr
         }
     }
     if app.windows.is_empty() { app.open(path, .None) }
+    if capture && scene == "terminal-panel" {
+        app.windows[0].console.fixture = true
+        tell("command","view.terminal")
+    }
     if capture && scene.starts_with("settings") {
         app.windows[0].settings_form(if scene == "settings-editor" { "Editor" } else { "Appearance" })
     }
@@ -140,18 +149,21 @@ fn interactive(path: str, capture: bool, can_autosave: bool, scene: str, move pr
         if app.capture && e.action == "pdf.painted" { schedule("snapshot", 300, 1) }
         if e.action == "snapshot" && app.capture {
             std.sys.Stdio.eprintln(send("previewInfo", ""))
+            let _ = app.windows[0].console.draw()
             let name = send("capture", scene)
+            app.windows[0].console.release()
             tell("close", "")
             if name.is_empty() { std.sys.Stdio.eprintln("Viewport capture failed"); return 1 }
-            let _ = try std.sys.Stdio.write_out("$name\n")
+            if (try std.sys.Stdio.write_out("$name\n")) is .Err(_) { return 1 }
             return 0
         }
-        if !app.event(move e) { break }
+        if !app.event(mut sessions,move e) { break }
     }
+    for w in mut app.windows { w.console.release() }
     0
 }
 
-fn run(args: Vec<str>) -> u8 needs { Native, std.sys.Stdio } {
+fn run(args: Vec<str>) -> u8 needs { Native, std.sys.Stdio, ui.WindowHost, pty.PtySys, std.os.Libc } {
     let drive = !args.is_empty() && args[0] == "drive"
     let path = ""
     let capture = false
@@ -190,7 +202,7 @@ fn run(args: Vec<str>) -> u8 needs { Native, std.sys.Stdio } {
             match arg {
                 "--" => literal_path = true,
                 "--version" | "-V" => {
-                    print_line("tiptoptyp Blood 0.1.0 (AppKit)")
+                    print_line("tiptoptyp Blood 0.1.0 (Blood UI and AppKit)")
                     return 0
                 },
                 "--help" | "-h" => {
@@ -255,5 +267,5 @@ fn run(args: Vec<str>) -> u8 needs { Native, std.sys.Stdio } {
     interactive(path, capture, autosave, scene, move prefs, move storage)
 }
 pub fn main() -> u8 {
-    provide { std.sys.Host, Native } { run(std.os.args()) }
+    provide { std.sys.Host, Native, ui.WindowHost, pty.PtySys, std.os.Libc } { run(std.os.args()) }
 }

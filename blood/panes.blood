@@ -49,6 +49,7 @@ fn Workspace.focus_pane(mut w: Workspace, command: str) needs { Native } {
     if target.starts_with("rail.") { w.sidebar = true }
     if target == "Problems" || target == "Terminal" || target == "Activity" {
         w.panel = target.clone()
+        w.last_panel = target.clone()
         w.render_panel()
     } else { w.maximized = false }
     w.chrome()

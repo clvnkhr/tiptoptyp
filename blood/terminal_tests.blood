@@ -1,0 +1,64 @@
+namespace tiptoptyp
+
+fn test_terminal() -> Shell {
+    let palette = Theme { id:"",name:"",family:"",dark:false,colors:Map.new<str,str>() }
+    new_shell(99,"/",400,164,palette)
+}
+fn terminal_key(code: u64, mods: u64) -> Event {
+    Event { window:1,owner:1,action:"terminal.key",token:99,start:code,length:mods,value:"" }
+}
+test "BTerm retains combining and wide text across partial reads, ignores OSC links without input" {
+    let t = test_terminal()
+    let a: Vec<ui.terminal.PaneAction> = []
+    t.pane.feed_deferred("\u{1b}[31",1,mut a)
+    t.pane.feed_deferred("mBold\u{1b}[0m é 漢字 👩‍💻\r\n",2,mut a)
+    t.pane.feed_deferred("\u{1b}]8;;https://example.com\u{7}url\u{1b}]8;;\u{7}",3,mut a)
+    t.pane.flush_snapshot()
+    assert t.text().contains("Bold é 漢字 👩‍💻")
+    assert t.text().contains("url")
+    for action in a { assert !(action is .OpenLink(_)) }
+    t.all()
+    t.pane.handle_input(.Copy,4,mut a)
+    assert a.any { m => m is .CopyText(s) && s.contains("漢字") }
+}
+test "BTerm encodes literal control keys, terminal replies and application cursor mode" {
+    let t = test_terminal()
+    let a: Vec<ui.terminal.PaneAction> = []
+    let .Some(input) = terminal_input(t.pane,terminal_key(99,8)) else { assert false; return }
+    t.pane.handle_input(input,1,mut a)
+    assert a.len() == 1
+    let .SendBytes(b) = a[0] else { assert false; return }
+    assert std.text.from_utf8_lossy(b.view_of()) == "\u{3}"
+    a.clear()
+    t.pane.feed("\u{1b}[?1h\u{1b}[6n",2,mut a)
+    assert a.len() == 1
+    let .Some(up) = terminal_input(t.pane,terminal_key(63232,0)) else { assert false; return }
+    t.pane.handle_input(up,3,mut a)
+    let .SendBytes(arrow) = a[1] else { assert false; return }
+    assert std.text.from_utf8_lossy(arrow.view_of()) == "\u{1b}OA"
+}
+test "BTerm requires confirmation for multiple commands and guards cancellation" {
+    let t = test_terminal()
+    let a: Vec<ui.terminal.PaneAction> = []
+    t.pane.handle_input(.Paste("one\ntwo"),10,mut a)
+    assert t.pane.overlay is .SafePaste(_)
+    assert a.is_empty()
+    t.pane.cancel_overlay()
+    t.pane.handle_input(.Paste("single\n"),11,mut a)
+    let .SendBytes(b) = a[0] else { assert false; return }
+    assert std.text.from_utf8_lossy(b.view_of()) == "single"
+}
+test "BTerm resize coalesces to one request and idle panes schedule no cursor blink" {
+    let t = test_terminal()
+    let a: Vec<ui.terminal.PaneAction> = []
+    t.pane.handle_input(.Focus(true),1,mut a)
+    t.pane.handle_input(.Resize { width_pt:900.0,height_pt:200.0 },2,mut a)
+    t.pane.handle_input(.Resize { width_pt:640.0,height_pt:115.0 },3,mut a)
+    assert a.is_empty()
+    t.pane.tick(50000004,mut a)
+    assert a.len() == 1
+    assert a[0] is .ResizePty { size,.. } && size.rows == 6
+    // Allow the one-shot trim of cold scrollback after three seconds.
+    t.pane.tick(4000000000,mut a)
+    assert t.pane.next_tick_deadline_ns(4000000000).is_none()
+}

@@ -1,0 +1,60 @@
+namespace tiptoptyp
+
+// Blood UI owns drawing and layout. Only the finished BGRA texture crosses
+// the platform boundary, and only when a visible surface has been invalidated.
+@derive(Copy, Eq)
+enum ViewEvent { Redraw }
+struct MetalView {
+    host: ui.Window
+    scene: ui.Scene<ViewEvent>
+    width: u64
+    height: u64
+    bytes: Vec<u8> = []
+}
+fn MetalView.open(width: u64, height: u64, dark: bool) -> Option<MetalView> needs { ui.WindowHost } {
+    let w = width.to_f32()
+    let h = height.to_f32()
+    let host = ui.Window.open(w,h,"tiptoptyp",if dark { .Dark } else { .Light },.Headless {})
+    if !host.is_open() { host.close(); return .None }
+    let scene = ui.Scene.open<ViewEvent>(1024,w,h)
+    scene.set_pixel_scale(2.0)
+    .Some(MetalView { host:move host,scene:move scene,width,height })
+}
+fn MetalView.close(mut v: MetalView) needs { ui.WindowHost } {
+    v.scene.close()
+    v.host.close()
+}
+fn MetalView.draw<A>(mut v: MetalView, target: u64, model: A, draw: |A,mut ui.View<ViewEvent>| -> () from { draw }) -> bool needs { Native,ui.WindowHost } {
+    v.scene.invalidate()
+    let kind = v.scene.step_host_with(model,mut v.host,draw)
+    let _ = v.host.present_offscreen(mut v.scene,kind,false)
+    let size = v.host.pixel_size()
+    let n = size.byte_len()
+    if n == 0 || n > 128 * 1024 * 1024 { return false }
+    if v.bytes.len() != n { v.bytes = Vec.zeroed_u8(n) }
+    if v.host.read_pixels(mut v.bytes.view_of_mut()) != n { return false }
+    Native.paint(target,size.w.to_u64(),size.h.to_u64(),v.bytes.view_of())
+    true
+}
+fn terminal_view(state: ui.terminal.PaneState, mut v: ui.View<ViewEvent>) {
+    ui.terminal.view_pane(state,mut v)
+}
+fn Console.release(mut c: Console) needs { ui.WindowHost } {
+    let saved = move c.surface
+    c.surface = .None
+    if move saved is .Some(v) { v.close() }
+}
+fn Console.draw(mut c: Console) -> bool needs { Native,ui.WindowHost } {
+    if !c.visible || c.current() == 0 || c.width == 0 || c.height == 0 { return true }
+    if c.surface is .Some(old) && (old.width != c.width || old.height != c.height) { c.release() }
+    if c.surface.is_none() { c.surface = MetalView.open(c.width,c.height,c.palette.dark) }
+    let previous = move c.surface
+    c.surface = .None
+    let .Some(v) = move previous else { return false }
+    let i = c.active
+    c.panes[i].pane.sync_gpu_media(mut v.host)
+    let ok = v.draw(1,c.panes[i].pane,terminal_view)
+    if ok { c.panes[i].pane.mark_presented() }
+    c.surface = .Some(move v)
+    ok
+}

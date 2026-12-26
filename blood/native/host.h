@@ -36,11 +36,24 @@ void TTStopTasks(TTWindow *w);
 NSString *TTProcess(TTWindow *w, NSString *op, id data, NSString *body);
 NSString *TTFile(NSString *op, TTDict data, NSString *body);
 
+@interface TTBloodView : NSView
+@property (weak) TTWindow *host;
+- (void)acceptPixels:(const uint8_t *)bytes width:(size_t)width height:(size_t)height;
+@end
+@interface TTTerminal : TTBloodView <NSTextInputClient>
+@property NSUInteger token;
+- (BOOL)command:(NSString *)action;
+@end
+
 @interface TTWindow : NSObject <NSWindowDelegate, NSTextViewDelegate, NSSplitViewDelegate, NSMenuDelegate, NSSearchFieldDelegate>
 @property NSMutableDictionary *jobs;
 @property NSMutableSet<NSString *> *scratch;
 @property NSUInteger identifier, owner;
 @property TTViewer *viewer;
+@property TTTerminal *terminal;
+@property NSView *shellButtons;
+@property NSButton *restart;
+@property NSString *shellHome;
 @property TTSettings *settings;
 @property NSWindow *window;
 @property TTEditor *editor;
@@ -85,6 +98,12 @@ NSString *TTFile(NSString *op, TTDict data, NSString *body);
 - (void)close;
 - (void)installMenus:(NSArray *)commands;
 - (NSString *)handle:(NSString *)op data:(id)data body:(NSString *)body;
+@end
+
+@interface TTWindow (Terminal)
+- (void)layoutTerminal:(BOOL)visible;
+- (void)terminalHeader:(TTDict)header;
+- (NSString *)shellPlan:(NSString *)root;
 @end
 
 @interface TTWindow (Sidebar)

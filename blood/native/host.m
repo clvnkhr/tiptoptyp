@@ -1,4 +1,6 @@
 #import "host.h"
+#import <fcntl.h>
+#import <unistd.h>
 
 static NSMutableDictionary<NSNumber *, TTWindow *> *windows;
 static NSMutableArray<NSDictionary *> *queue;
@@ -94,6 +96,12 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
     if ([op isEqual:@"driveReply"]) { TTDriveReply(TTParse(body)); return @""; }
     if ([op isEqual:@"isolate"]) { TTIsolate(body); return @""; }
     if ([op isEqual:@"base"]) return TTBase();
+    if ([op isEqual:@"externalURL"]) {
+        NSURL *url = [NSURL URLWithString:body];
+        if (!TTIsolated() && [@[@"http",@"https"] containsObject:url.scheme.lowercaseString] && url.host.length)
+            [NSWorkspace.sharedWorkspace openURL:url];
+        return @"";
+    }
     if ([op isEqual:@"trace"]) {
         static NSUInteger count;
         const char *flag = getenv("TIPTOPTYP_UI_TRACE");
@@ -195,4 +203,65 @@ void ttt_read(uint8_t *out, size_t len) {
     if (len != response.length) abort();
     if (len) memcpy(out, response.bytes, len);
     response = nil;
+}
+uint64_t ttt_nanos(void) { return clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW); }
+
+void ttt_paint(uint64_t target, uint64_t w, uint64_t h, const uint8_t *pixels, size_t len) {
+    @autoreleasepool {
+        if (!w || !h || w > 16384 || h > 16384 || w*h*4 != len) return;
+        if (target == 1) [current.terminal acceptPixels:pixels width:w height:h];
+    }
+}
+
+// Readiness notifications are one-shot. The main thread rearms a channel
+// after consuming the event or drops it when the matching PTY departs.
+@interface TTReadiness : NSObject
+@property dispatch_source_t source;
+@property BOOL parked;
+@end
+@implementation TTReadiness
+- (void)cancel {
+    dispatch_source_cancel(_source);
+    if (_parked) dispatch_resume(_source);
+}
+@end
+
+uint64_t ttt_watch(uint64_t window, uint64_t owner, int32_t fd, uint64_t mask) {
+    @autoreleasepool {
+        static NSMutableDictionary<NSString *,TTReadiness *> *channels;
+        if (!channels) channels = [NSMutableDictionary dictionary];
+        __weak TTWindow *host = windows[@(window)];
+        for (int i=0; i<2; i++) {
+            NSString *key = [NSString stringWithFormat:@"%llu/%llu/%d",window,owner,i];
+            TTReadiness *channel = channels[key];
+            if (!(mask & (1ULL << i))) {
+                [channel cancel];
+                [channels removeObjectForKey:key];
+                continue;
+            }
+            if (!host || fd < 0) return 0;
+            if (channel) {
+                if (channel.parked) { channel.parked = NO; dispatch_resume(channel.source); }
+                continue;
+            }
+            int copy = fcntl(fd, F_DUPFD_CLOEXEC, 3);
+            if (copy < 0) return 0;
+            channel = [TTReadiness new];
+            channel.source = dispatch_source_create(i ? DISPATCH_SOURCE_TYPE_WRITE : DISPATCH_SOURCE_TYPE_READ,
+                copy,0,dispatch_get_main_queue());
+            if (!channel.source) { close(copy); return 0; }
+            channels[key] = channel;
+            __weak TTReadiness *weak = channel;
+            dispatch_source_set_cancel_handler(channel.source,^{ close(copy); });
+            dispatch_source_set_event_handler(channel.source,^{
+                TTReadiness *ch = weak;
+                if (!ch || ch != channels[key] || ch.parked) return;
+                ch.parked = YES;
+                dispatch_suspend(ch.source);
+                TTEnqueue(host,i ? @"terminal.write" : @"terminal.read",nil,nil,NSMakeRange(0,0),owner);
+            });
+            dispatch_resume(channel.source);
+        }
+        return 1;
+    }
 }

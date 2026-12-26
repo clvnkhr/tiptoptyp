@@ -193,6 +193,7 @@ static TTDict press(NSControl *control) {
 }
 static TTDict privateEdit(NSWindow *window, NSString *action) {
     id responder = window.firstResponder;
+    if ([responder isKindOfClass:TTTerminal.class] && [responder command:action]) return @{};
     if (![responder isKindOfClass:NSTextView.class]) {
         if ([responder isKindOfClass:TTPaper.class] && [action isEqual:@"edit.copy"]) { [responder copy:nil]; return @{}; }
         return failure(@"Focus a text control");
@@ -303,7 +304,7 @@ static TTDict handleRequest(TTWindow *host, NSWindow *window, NSArray<NSString *
     if (!cmd.length) return failure(@"Expected a command or a JSON array");
     if ([cmd isEqual:@"help"]) return @{@"commands":@[@"state",@"windows",@"commands",@"command ID",
         @"open PATH",@"text TEXT",@"select START LENGTH",@"key cmd+s",@"button TITLE",@"focus ID",
-        @"click X Y",@"resize WIDTH HEIGHT",@"source",@"display",@"problems",@"wait preview [milliseconds]",@"wait export [milliseconds]",@"clipboard",@"paste TEXT",@"snapshot",@"save",@"save-as PATH",@"quit"]};
+        @"click X Y",@"resize WIDTH HEIGHT",@"source",@"display",@"problems",@"wait preview [milliseconds]",@"wait export [milliseconds]",@"terminal",@"await TEXT [milliseconds]",@"clipboard",@"paste TEXT",@"snapshot",@"save",@"save-as PATH",@"quit"]};
     if ([cmd isEqual:@"windows"]) {
         NSMutableArray *rows = [NSMutableArray new];
         for (NSWindow *w in stack.reverseObjectEnumerator) if (w.visible) [rows addObject:details(w)];
@@ -408,7 +409,7 @@ BOOL TTInputEvent(NSEvent *event, TTWindow *host) {
     NSArray *args = readCommand(line);
     NSString *cmd = args.firstObject;
     waiting = YES;
-    if (!panelOpen && mainHost && [@[@"wait",@"source",@"problems"] containsObject:cmd]) {
+    if (!panelOpen && mainHost && [@[@"wait",@"source",@"problems",@"terminal",@"await"] containsObject:cmd]) {
         NSInteger timeout = args.count > 2 ? [args[2] integerValue] : 30000;
         TTEnqueue(mainHost,[@"drive." stringByAppendingString:cmd],args.count > 1 ? args[1] : nil,nil,NSMakeRange(0,0),MAX(timeout,1));
     } else TTDriveReply(handleRequest(mainHost,window,args));

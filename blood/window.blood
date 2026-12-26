@@ -23,6 +23,8 @@ struct Workspace {
     pinned: Option<u64> = .None
     layout: Layout = .Split
     sidebar: bool = true
+    console: Console = Console {}
+    last_panel: str = "Problems"
     panel: str = ""
     maximized: bool = false
     explorer: str = "Files"

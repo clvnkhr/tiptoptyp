@@ -114,11 +114,11 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
         "view.preview" => w.layout = .Preview,
         "view.explorer" => w.sidebar = !w.sidebar,
         "view.panel" => {
-            w.panel = if w.panel.is_empty() { "Problems" } else { "" }
+            w.panel = if w.panel.is_empty() { w.last_panel.clone() } else { "" }
             w.maximized = false
         },
         "view.maximize_panel" => {
-            if w.panel.is_empty() { w.panel = "Problems" }
+            if w.panel.is_empty() { w.panel = w.last_panel.clone() }
             w.maximized = !w.maximized
         },
         "view.terminal" => w.panel = if w.panel == "Terminal" { "" } else { "Terminal" },
@@ -339,6 +339,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
         _ if a.starts_with("file.") || a.starts_with("tabs.") || a == "open" || a == "drop" || a == "preview.unpin" => w.file_action(a, e.value),
         _ => w.view_action(a, e.value),
     }
+    if !w.panel.is_empty() { w.last_panel = w.panel.clone() }
     if current is .Some(k) && w.current() is .Some(after) && k.owner == after.owner && k != after { w.after_edit() }
     if a == "view.split" || a == "view.preview" { tell("previewDock", "") }
     if current != w.current() && current is .Some(old) && (w.current().is_none() || w.tabs[w.active].owner != old.owner) {

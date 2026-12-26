@@ -4,15 +4,56 @@ namespace tiptoptyp
 // the normal event loop, never by spinning or sleeping the main thread.
 @derive(Copy, Eq)
 enum WaitFor { Preview, Export }
-@derive(Copy)
-struct PendingRead { ticket: u64, what: WaitFor, doc: Key }
+enum PendingRead {
+    Render { ticket: u64, what: WaitFor, doc: Key },
+    Terminal { ticket: u64, owner: u64, contains: str },
+}
+fn PendingRead.ticket(r: PendingRead) -> u64 {
+    match r { .Render { ticket,.. } | .Terminal { ticket,.. } => ticket }
+}
+@derive(std.Json)
+struct TerminalReport {
+    id: u64, index: u64, count: u64, exited: bool, rows: u64, columns: u64,
+    text: str, query: str, matches: u64, overlay: str,
+}
+fn Console.report(c: Console) -> TerminalReport {
+    let id = c.current()
+    let report = TerminalReport {
+        id,index:c.active+1,count:c.panes.len(),exited:false,rows:0,columns:0,
+        text:"",query:"",matches:0,overlay:"",
+    }
+    if id == 0 { report.index = 0; return move report }
+    let t: view Shell = c.panes[c.active]
+    report.text = t.text()
+    report.exited = t.exited
+    report.rows = t.pane.snap.size.rows
+    report.columns = t.pane.snap.size.cols
+    match t.pane.overlay {
+        .Find(f) => { report.query = f.query.clone(); report.matches = f.matches.len(); report.overlay = "find" },
+        .SafePaste(_) => report.overlay = "paste",
+        _ => {},
+    }
+    move report
+}
 fn drive_error(message: str) needs { Native } { tell("driveReply","{\"error\":${quote(message)}}") }
 fn Workspace.drive_request(mut w: Workspace, e: Event) needs { Native } {
     if e.action == "drive.timeout" {
-        if w.pending_read is .Some(p) && p.ticket == e.token {
+        if w.pending_read is .Some(p) && p.ticket() == e.token {
             w.pending_read = .None
             drive_error("The requested result was not ready before the timeout")
         }
+        return
+    }
+    if e.action == "drive.terminal" {
+        tell("driveReply","{\"terminal\":${std.json.encode(w.console.report())}}")
+        return
+    }
+    if e.action == "drive.await" {
+        let owner = w.console.current()
+        if owner == 0 || e.value.is_empty() { drive_error("Open a terminal and supply the expected output"); return }
+        let ticket = w.fresh()
+        w.pending_read = .Some(.Terminal { ticket,owner,contains:e.value.clone() })
+        schedule("drive.timeout",std.num.clamp(e.token,1u64,300000u64),ticket)
         return
     }
     if e.action == "drive.source" {
@@ -31,18 +72,32 @@ fn Workspace.drive_request(mut w: Workspace, e: Event) needs { Native } {
         _ => { drive_error("Choose preview or export"); return },
     }
     let ticket = w.fresh()
-    w.pending_read = .Some(PendingRead { ticket,what,doc:w.tabs[i].key() })
+    w.pending_read = .Some(.Render { ticket,what,doc:w.tabs[i].key() })
     schedule("drive.timeout",std.num.clamp(e.token,1u64,300000u64),ticket)
 }
 fn Workspace.check_read(mut w: Workspace) needs { Native } {
     let .Some(p) = w.pending_read else { return }
     let error = ""
     let result = ""
-    if !w.owns(p.doc) || w.preview_index() != w.index(p.doc.owner) {
+    if p is .Terminal { owner,contains,.. } {
+        if w.console.current() != owner { error = "Terminal owner changed" }
+        else {
+            let report = w.console.report()
+            if report.text.contains(contains) { result = "{\"terminal\":${std.json.encode(report)}}" }
+            else if report.exited { error = "Shell exited before the expected output" }
+            else { return }
+        }
+        schedule("drive.timeout",0,0)
+        w.pending_read = .None
+        if error.is_empty() { tell("driveReply",result) } else { drive_error(error) }
+        return
+    }
+    let .Render { doc,what,.. } = p else { return }
+    if !w.owns(doc) || w.preview_index() != w.index(doc.owner) {
         error = "Preview owner changed"
-    } else if p.what == .Export {
+    } else if what == .Export {
         if w.builds.export.is_some() { return }
-        if w.builds.published == .Some(p.doc) { result = "{\"exported\":true}" }
+        if w.builds.published == .Some(doc) { result = "{\"exported\":true}" }
         else { error = "No successful export for this revision" }
     } else if w.layout == .Code || w.paused {
         error = "Enable preview first"
@@ -51,7 +106,7 @@ fn Workspace.check_read(mut w: Workspace) needs { Native } {
         let preview = send("previewInfo","")
         let raw = parse(preview)
         if string(raw,"renderer") == "PDFium" && w.tabs[w.preview_index() ?? 0].lang.compiles() &&
-            !(w.builds.retained is .Some(paper) && paper.source == p.doc) {
+            !(w.builds.retained is .Some(paper) && paper.source == doc) {
             if w.problems.is_empty() { return }
             error = "Compilation failed"
         } else if flag(raw,"painted") { result = "{\"preview\":$preview}" }

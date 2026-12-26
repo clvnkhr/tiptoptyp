@@ -3,6 +3,9 @@ namespace tiptoptyp
 // The bridge is synchronous on the UI thread. A response buffer belongs to one
 // call, so services can enqueue messages but never re-enter a mutating action.
 extern service Native {
+    fn watch(window: u64, owner: u64, fd: i32, mask: u64) -> u64 = "ttt_watch"
+    fn paint(target: u64, width: u64, height: u64, pixels: [u8]) = "ttt_paint"
+    fn nanos() -> u64 = "ttt_nanos"
     fn invoke(op: [u8], json: [u8], body: [u8]) -> u64 = "ttt_invoke"
     fn read(mut buffer: [u8]) = "ttt_read"
 }

@@ -91,7 +91,7 @@ fn resolve_theme(choice: std.json.Value, all: Vec<Theme>) -> Option<Theme> needs
     let i = all.find_index({ t => t.id == id })?
     .Some(all[i].clone())
 }
-fn Workspace.apply_theme(w: Workspace) needs { Native } {
+fn Workspace.apply_theme(mut w: Workspace) needs { Native } {
     let all = palettes()
     if all.len() < 2 { return }
     let mode = w.prefs.text("interface_theme","System")
@@ -100,6 +100,9 @@ fn Workspace.apply_theme(w: Workspace) needs { Native } {
     if choice.is_null() { choice = w.prefs.get(if dark { "dark_theme" } else { "light_theme" }) }
     let selected = resolve_theme(choice, all) ?? all[if dark { 1u64 } else { 0u64 }].clone()
     post("palette", selected)
+    for shell in mut w.console.panes { shell.paint_theme(selected) }
+    w.console.palette = move selected
+    w.console.invalidate()
 }
 fn Workspace.theme_picker(mut w: Workspace, shared: bool) needs { Native } {
     let all = palettes()

@@ -1,0 +1,168 @@
+namespace tiptoptyp
+
+// PTYs are linear resources. Keep their owners separate from copyable
+// editor state and consume each one exactly once, also on early exits.
+struct Child {
+    window: u64
+    id: u64
+    child: ui.terminal.LocalSession
+}
+struct Sessions { tabs: Vec<Child> = [] }
+
+fn Child.finish(move taken: Child) needs { Native, pty.PtySys, std.os.Libc } {
+    let Child { window, id, child } = move taken
+    let _ = Native.watch(window, id, -1i32, 0u64)
+    let _ = ui.terminal.LocalSession.kill_and_close(move child)
+}
+fn Sessions.stop(mut c: Sessions, window: u64, id: u64) needs { Native, pty.PtySys, std.os.Libc } {
+    let i = c.tabs.len()
+    while i > 0 {
+        i -= 1
+        if c.tabs[i].window != window || id != 0 && c.tabs[i].id != id { continue }
+        let which = c.tabs.try_remove(i)
+        match move which {
+            .None => {},
+            .Some(taken) => Child.finish(move taken),
+        }
+    }
+}
+fn Sessions.close(move c: Sessions) needs { Native, pty.PtySys, std.os.Libc } {
+    for t in move c.tabs { Child.finish(move t) }
+}
+fn Child.arm(t: Child) -> bool needs { Native } {
+    let .Some(fd) = t.child.wait_handle().as_raw_fd() else { return false }
+    Native.watch(t.window,t.id,fd,if t.child.has_pending_tx() { 3u64 } else { 1u64 }) != 0
+}
+
+@derive(std.Json)
+struct ShellPlan { program: str, cwd: str, isolated: bool, home: str }
+fn Sessions.start(mut c: Sessions, window: u64, id: u64, plan: ShellPlan, grid: vt.GridSize) -> bool needs { Native, pty.PtySys, std.os.Libc } {
+    let args: Vec<str> = if plan.isolated { ["-i"] } else { ["-l"] }
+    let env: Vec<(str,str)> = [("TERM_PROGRAM","tiptoptyp")]
+    if plan.isolated {
+        env.push(("HOME",plan.home.clone()))
+        env.push(("HISTFILE","/dev/null"))
+        env.push(("ENV",""))
+        env.push(("BASH_ENV",""))
+        env.push(("PS1","ttt> "))
+    }
+    let started = try ui.terminal.LocalSession.spawn_with_env(plan.program, args.view_of(), plan.cwd, grid, env.view_of())
+    match move started {
+        .Ok(child) => {
+            let t = Child { window,id,child:move child }
+            if !t.arm() { Child.finish(move t); return false }
+            c.tabs.push(move t)
+            true
+        },
+        .Err(_) => false,
+    }
+}
+
+struct Shell {
+    id: u64
+    cwd: str
+    pane: ui.terminal.PaneState
+    exited: bool = false
+    wake: Option<u64> = .None
+}
+
+struct Console {
+    panes: Vec<Shell> = []
+    active: u64 = 0
+    width: u64 = 0
+    height: u64 = 0
+    surface: Option<MetalView> = .None
+    visible: bool = false
+    paint: Option<u64> = .None
+    fixture: bool = false
+    palette: Theme = Theme { id:"",name:"",family:"",dark:false,colors:Map.new<str,str>() }
+}
+
+fn Console.current(c: Console) -> u64 {
+    if c.active >= c.panes.len() { 0u64 } else { c.panes[c.active].id }
+}
+fn terminal_color(t: Theme, key: str, fallback: ui.terminal.Srgb) -> ui.terminal.Srgb {
+    let .Ok(s) = try t.colors.get(key) else { return fallback }
+    if s.len() < 7 { return fallback }
+    let parsed: Option<u64> = try std.num.parse_u64_radix(s[1..7],16)
+    let .Some(rgb) = parsed else { return fallback }
+    ui.terminal.Srgb { r: (rgb >> 16u64).to_u8(), g: ((rgb >> 8u64) & 255u64).to_u8(), b: (rgb & 255u64).to_u8() }
+}
+fn terminal_theme(t: Theme) -> ui.terminal.ThemeKind { if t.dark { .Dark } else { .Light } }
+fn Shell.paint_theme(mut t: Shell, palette: Theme) {
+    let kind = terminal_theme(palette)
+    let p = ui.terminal.Theme.for_kind(kind)
+    p.bg = terminal_color(palette,"background",p.bg)
+    p.fg = terminal_color(palette,"foreground",p.fg)
+    p.cursor = terminal_color(palette,"caret",p.cursor)
+    p.cursor_text = p.bg
+    p.selection_bg = terminal_color(palette,"selection",p.selection_bg)
+    p.link_color = terminal_color(palette,"accent",p.link_color)
+    p.ansi[1] = terminal_color(palette,"error",p.ansi[1])
+    p.ansi[2] = terminal_color(palette,"success",p.ansi[2])
+    p.ansi[3] = terminal_color(palette,"warning",p.ansi[3])
+    p.ansi[4] = terminal_color(palette,"accent",p.ansi[4])
+    t.pane.set_custom_theme(move p,kind)
+}
+fn new_shell(id: u64, cwd: str, width: u64, height: u64, palette: Theme) -> Shell {
+    let metrics = ui.terminal.CellMetrics { cell_w:7.83,cell_h:16.0,ascent:12.0,descent:4.0,pad_x:7.0,pad_y:5.0,scale_factor:2.0 }
+    let grid = metrics.grid_for(width.to_f32(),height.to_f32())
+    let pane = ui.terminal.PaneState.with_scrollback(grid.rows,grid.cols,terminal_theme(palette),4096,.MacOs)
+    pane.set_metrics(metrics,13.0)
+    pane.cursor_blink_enabled = false
+    pane.bg_alpha = 0.0
+    pane.color_emoji_icons = true
+    let shell = Shell { id,cwd:cwd.clone(),pane:move pane }
+    shell.paint_theme(palette)
+    shell
+}
+fn Shell.text(t: Shell) -> str {
+    let rows: Vec<str> = []
+    for row in t.pane.snap.rows {
+        let line = ""
+        let col = 0u64
+        for run in row.runs {
+            while col < run.start_col { line.push(" "); col += 1 }
+            line.push(run.text)
+            col = run.end_col
+        }
+        rows.push(move line)
+    }
+    std.text.join(rows,"\n")
+}
+fn Shell.read(mut t: Shell, mut child: ui.terminal.LocalSession, now: u64, mut actions: Vec<ui.terminal.PaneAction>) needs { pty.PtySys,std.os.Libc } {
+    // Let the run loop service unrelated input between bursts. The kernel
+    // applies backpressure while this owner's readiness source is paused.
+    let out = std.bytes.Bytes.new()
+    for _ in 0..4 {
+        match try child.poll_read(mut out) {
+            .Ok(.Pending) => break,
+            .Ok(.Ready(_)) => {
+                t.pane.feed_deferred(out.view_of(),now,mut actions)
+                out.clear()
+            },
+            _ => { t.exited = true; break },
+        }
+    }
+    t.pane.flush_snapshot()
+}
+fn Shell.schedule(mut t: Shell, now: u64) needs { Native } {
+    let deadline = t.pane.next_tick_deadline_ns(now)
+    if deadline == t.wake { return }
+    t.wake = deadline
+    let ms = if deadline is .Some(ns) {
+        if ns <= now { 1u64 } else { (ns-now+999999)/1000000 }
+    } else { 0u64 }
+    schedule("terminal.tick.${t.id}",ms,t.id)
+}
+fn Shell.all(mut t: Shell) {
+    let size = t.pane.snap.size
+    if size.rows == 0 || size.cols == 0 { return }
+    let scroll = t.pane.snap.scroll
+    let top = scroll.scrollback_len - std.num.min(scroll.viewport_offset,scroll.scrollback_len)
+    let selection = vt.Selection {
+        anchor:vt.AbsPoint.new(top,0),focus:vt.AbsPoint.new(top+size.rows-1,size.cols-1),kind:.Char,
+    }
+    t.pane.term.set_selection(selection)
+    t.pane.selection = .Some(selection)
+}

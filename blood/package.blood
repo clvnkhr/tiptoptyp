@@ -2,10 +2,23 @@ Package {
     name: "tiptoptyp"
     version: "0.1.0"
     entry: "tiptoptyp.main"
+    deps: [
+        Dep { name:"ui",source:.Blood,allow_ffi:true,allow_callbacks:["blood_ui_live_relayout_cb"] }
+        Dep { name:"ui.tokens",source:.Blood }
+        Dep { name:"vt",source:.Blood }
+        Dep { name:"pty",source:.Blood,allow_ffi:true }
+        Dep { name:"ui.terminal",source:.Blood,allow_ffi:true,caps:[.Clock,.Fs,.Net,.Process,.Random,.Scheduler] }
+    ]
+    grants: [
+        Grant { via:["ui.terminal","http"],caps:[.Clock,.Fs,.Net,.Process,.Random,.Scheduler] }
+        Grant { via:["ui.terminal","http","schedule"],caps:[.Clock] }
+        Grant { via:["ui.terminal","http","tls"],caps:[.Fs] }
+        Grant { via:["ui.terminal","http","tls.io"],caps:[.Fs,.Net] }
+    ]
     ffi: Ffi {
         symbols: ["ttt_*"]
         macos: Link {
-            c_sources: ["native/host.m", "native/process.m", "native/pdf.m", "native/viewer.m", "native/files.m", "native/dialogs.m", "native/window.m", "native/editor.m", "native/find.m", "native/appearance.m", "native/titlebar.m", "native/sidebar.m", "native/decorations.m", "native/settings.m", "native/form.m", "native/vim.m", "native/control.m"]
+            c_sources: ["native/host.m", "native/process.m", "native/pdf.m", "native/viewer.m", "native/files.m", "native/dialogs.m", "native/window.m", "native/editor.m", "native/find.m", "native/appearance.m", "native/titlebar.m", "native/sidebar.m", "native/decorations.m", "native/settings.m", "native/form.m", "native/vim.m", "native/control.m", "native/terminal.m"]
             c_flags: ["-fobjc-arc"]
             frameworks: ["AppKit", "Foundation", "WebKit", "PDFKit", "QuartzCore", "CoreText"]
         }

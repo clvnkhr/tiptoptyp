@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import signal
 import select
@@ -247,6 +248,89 @@ class Session:
         self.post("text", " after")
         self.save(source + " after")
 
+    def terminal(self):
+        def report():
+            return self.post("terminal")["terminal"]
+
+        def output(needle):
+            return self.post("await", needle, 5000)["terminal"]
+
+        def run(line):
+            self.post("text", line)
+            self.post("key", "enter")
+
+        def foreground():
+            run("sh -c 'printf \"worker-%s\\n\" \"$$\"; exec sleep 30'")
+            wait_for("foreground child", lambda: re.search(r"worker-\d+", report()["text"]))
+            return int(re.findall(r"worker-(\d+)", report()["text"])[-1])
+
+        def gone(pid):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return True
+            return False
+
+        before = self.post("source")["source"]
+        assert report()["count"] == 0
+        self.post("key", "ctrl+backtick")
+        first = output("ttt> ")
+        assert first["rows"] > 1 and first["columns"] >= 40
+        assert self.post("state")["window"]["responder"] == "TTTerminal"
+        run("pwd")
+        output(str(self.path.parent.resolve()))
+        run(r"""printf '\033[1;34m%s-%d\033[0m 漢字 🍎\n' Shell 41""")
+        output("Shell-41 漢字 🍎")
+        self.post("key", "cmd+f")
+        self.post("text", "sHELl-41")
+        wait_for("case-insensitive shell search", lambda: report()["matches"] == 1)
+        self.post("key", "cmd+g")
+        self.post("key", "shift+cmd+g")
+        self.post("button", "terminal.new")
+        second = output("ttt> ")
+        assert second["id"] != first["id"] and second["count"] == 2
+        assert not second["query"] and "Shell-41" not in second["text"]
+        self.post("button", "terminal.1")
+        assert report()["query"] == "sHELl-41"
+        self.post("key", "esc")
+        self.post("key", "cmd+a")
+        self.post("key", "cmd+c")
+        assert "Shell-41 漢字 🍎" in self.post("clipboard")["clipboard"]
+        self.post("key", "cmd+5")
+        assert not self.post("state")["chrome"]["panel"]
+        self.post("key", "cmd+5")
+        assert report()["id"] == first["id"]
+        self.post("key", "cmd+alt+5")
+        wait_for("full height grid", lambda: report()["rows"] > first["rows"])
+        self.post("key", "cmd+alt+5")
+        wait_for("restored grid", lambda: report()["rows"] == first["rows"])
+        self.post("button", "terminal.2")
+        self.post("paste", "echo nope\necho unsafe")
+        assert report()["overlay"] == "paste"
+        self.post("key", "esc")
+        assert "unsafe" not in report()["text"]
+        self.post("paste", "echo pasted'42'\n")
+        self.post("key", "enter")
+        output("pasted42")
+        pid = foreground()
+        self.post("key", "ctrl+c")
+        wait_for("interrupt foreground job", lambda: gone(pid))
+        self.post("key", "ctrl+d")
+        wait_for("completed shell", lambda: report()["exited"])
+        assert "pasted42" in report()["text"]
+        self.post("button", "terminal.restart")
+        restarted = output("ttt> ")
+        assert restarted["id"] != second["id"] and "pasted42" not in restarted["text"]
+        pid = foreground()
+        self.post("button", "terminal.close")
+        wait_for("reaped job", lambda: gone(pid))
+        assert report()["id"] == first["id"]
+        self.post("button", "terminal.close")
+        assert report()["count"] == 0
+        self.post("key", "ctrl+backtick")
+        assert self.post("source")["source"] == before
+        assert self.post("state")["window"]["responder"] == "TTEditor"
+
     def toolbar(self):
         self.post("button", "application.command_palette")
         wait_for("command palette from the toolbar", lambda: self.focused("Commands", visible_only=True), 4)
@@ -356,7 +440,7 @@ class Session:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", type=Path, default=ROOT / "blood/out/tiptoptyp-dev")
-    parser.add_argument("--only", action="append", choices=["editing", "tabs", "find_replace", "language", "pdf_output", "explorer", "toolbar", "folding", "snippets", "vim", "vim_mappings", "library", "profile"])
+    parser.add_argument("--only", action="append", choices=["editing", "tabs", "find_replace", "language", "pdf_output", "explorer", "toolbar", "folding", "snippets", "vim", "vim_mappings", "library", "terminal", "profile"])
     parser.add_argument("--interactive", action="store_true")
     args = parser.parse_args()
     EVIDENCE.mkdir(exist_ok=True, parents=True)
@@ -378,7 +462,7 @@ def main():
             session.trace("web.painted" if args.interactive else "pdf.painted")
             session.trace("ui.window.isolated active=0 ignoresMouse=1 alpha=0")
             print("Renderer", "Tinymist" if args.interactive else "PDFium", flush=True)
-            for name in args.only or ["editing", "tabs", "find_replace", "language", "pdf_output", "explorer", "toolbar", "folding", "snippets", "vim", "vim_mappings", "library", "profile"]:
+            for name in args.only or ["editing", "tabs", "find_replace", "language", "pdf_output", "explorer", "toolbar", "folding", "snippets", "vim", "vim_mappings", "library", "terminal", "profile"]:
                 getattr(session, name)()
                 print(f"PASS {name}", flush=True)
             session.key(12, "cmd")

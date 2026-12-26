@@ -74,7 +74,6 @@ fn catalog() -> Vec<Command> {
         command("Editor", "editor.references", "Find references", "Shift+F12"),
         command("Editor", "editor.convert_math", "Convert math…", ""),
         command("Editor", "editor.handwriting", "Draw a symbol…", ""),
-        command("Editor", "editor.liquid", "Check selection with Liquid…", ""),
         command("View", "view.comfy_preview", "Toggle comfy preview", ""),
         command("View", "view.packages", "Typst packages", "Primary+Alt+Shift+P"),
         command("View", "view.git", "Git", "Primary+Alt+G"),

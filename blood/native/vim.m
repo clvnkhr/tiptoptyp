@@ -92,7 +92,8 @@ static NSString *stroke(NSEvent *event) {
     NSView *view = self.editor;
     if ([target hasPrefix:@"rail."]) view = [self shelfHeader:[target.pathExtension integerValue]];
     if ([target isEqual:@"preview"]) view = self.viewer.focusView;
-    if ([@[@"Problems",@"Terminal",@"Activity"] containsObject:target]) view = self.events.table;
+    if ([@[@"Problems",@"Activity"] containsObject:target]) view = self.events.table;
+    if ([target isEqual:@"Terminal"]) view = self.terminal;
     if (view && !view.isHiddenOrHasHiddenAncestor && [self.window makeFirstResponder:view]) {
         if (getenv("TIPTOPTYP_UI_TRACE") && self.traces++ < 128)
             fprintf(stderr,"ui.vim.focus target=%s\n",self.vimPane.UTF8String);

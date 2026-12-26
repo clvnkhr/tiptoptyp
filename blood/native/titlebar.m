@@ -104,9 +104,9 @@
     self.tabStrip = [NSView new];
     self.tabs = TTScroll(self.tabStrip);
     self.tabs.hasVerticalScroller = NO;
-    self.tabs.hasHorizontalScroller = YES;
-    self.tabs.scrollerStyle = NSScrollerStyleOverlay;
-    self.tabs.horizontalScroller.hidden = YES;
+    self.tabs.hasHorizontalScroller = NO;
+    self.tabs.automaticallyAdjustsContentInsets = NO;
+    self.tabs.contentInsets = NSEdgeInsetsZero;
     self.tabs.drawsBackground = NO;
     [top addSubview:self.tabs];
 }

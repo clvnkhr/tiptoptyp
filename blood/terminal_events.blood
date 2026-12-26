@@ -1,0 +1,240 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct TerminalHeader { id: u64, active: u64, count: u64, exited: bool, cwd: str, focus: bool }
+
+fn Console.header(c: Console, focus: bool) needs { Native } {
+    let id = c.current()
+    let cwd = if id == 0 { "" } else { c.panes[c.active].cwd.clone() }
+    post("terminalHeader", TerminalHeader {
+        id,active:c.active,count:c.panes.len(),exited:id == 0 || c.panes[c.active].exited,cwd:move cwd,focus,
+    })
+}
+fn Console.invalidate(mut c: Console) needs { Native } {
+    let id = c.current()
+    if !c.visible || id == 0 || c.paint == .Some(id) { return }
+    c.paint = .Some(id)
+    schedule("terminal.paint",12,id)
+}
+fn Console.detach(mut c: Console, index: u64) needs { Native, ui.WindowHost } {
+    let id = c.panes[index].id
+    schedule("terminal.tick.$id",0,id)
+    c.panes[index].wake = .None
+    let prev = move c.surface
+    c.surface = .None
+    if move prev is .Some(v) {
+        c.panes[index].pane.release_gpu_media(mut v.host)
+        c.surface = .Some(move v)
+    }
+}
+fn Workspace.shell(mut w: Workspace, mut sessions: Sessions, replace: bool) needs { Native, pty.PtySys, std.os.Libc, ui.WindowHost } {
+    if w.console.panes.len() >= 8 && !replace { w.message("This window has eight terminals"); w.chrome(); return }
+    let .Ok(plan) = try std.json.decode<ShellPlan>(send("shellPlan",w.root)) else {
+        w.message("Cannot find a shell or working directory")
+        w.chrome()
+        return
+    }
+    let id = w.fresh()
+    let t = new_shell(id,plan.cwd,w.console.width,w.console.height,w.console.palette)
+    if w.console.fixture {
+        let actions: Vec<ui.terminal.PaneAction> = []
+        t.pane.feed("tiptoptyp  ·  terminal\r\n\u{1b}[1;34m$$ \u{1b}[0mtypst --version\r\ntypst 0.14.2\r\n\u{1b}[32m✓\u{1b}[0m  ANSI  \u{1b}[1mbold\u{1b}[0m  \u{1b}[4munderline\u{1b}[0m  \u{1b}[38;2;227;97;155mtruecolor\u{1b}[0m  漢字  🍎  🏳️‍🌈  👩‍💻\r\n$$ ",Native.nanos(),mut actions)
+        t.exited = true
+    } else if !sessions.start(w.id,id,plan,t.pane.term.size()) {
+        w.message("Could not start the terminal in this workspace")
+        w.chrome()
+        return
+    }
+    if replace && w.console.current() != 0 {
+        let i = w.console.active
+        sessions.stop(w.id,w.console.current())
+        w.console.detach(i)
+        w.console.panes[i] = move t
+    } else {
+        w.console.active = w.console.panes.len()
+        w.console.panes.push(move t)
+    }
+}
+fn Workspace.manage_terminal(mut w: Workspace, mut sessions: Sessions, e: Event) needs { Native, pty.PtySys, std.os.Libc, ui.WindowHost } {
+    if e.action == "terminal.hidden" {
+        w.console.visible = false
+        w.console.paint = .None
+        schedule("terminal.paint",0,0)
+        return
+    }
+    if w.panel != "Terminal" { return }
+    let id = w.console.current()
+    if e.action != "terminal.resize" && e.token != 0 && e.token != id { return }
+    let focus = true
+    match e.action {
+        "terminal.resize" => {
+            let first = !w.console.visible
+            w.console.width = std.num.clamp(e.start,40u64,3900u64)
+            w.console.height = std.num.clamp(e.length,30u64,3200u64)
+            w.console.visible = true
+            if id == 0 && first { w.shell(mut sessions,false) }
+            focus = first
+        },
+        "terminal.new" => w.shell(mut sessions,false),
+        "terminal.restart" => w.shell(mut sessions,true),
+        "terminal.close" if id != 0 => {
+            sessions.stop(w.id,id)
+            let i = w.console.active
+            w.console.detach(i)
+            let _ = w.console.panes.try_remove(i)
+            if i > 0 && i >= w.console.panes.len() { w.console.active -= 1 }
+            if w.console.panes.is_empty() { w.console.release() }
+        },
+        "terminal.select" => {
+            let i = integer(e.value,99)
+            if i >= w.console.panes.len() { return }
+            w.console.active = i
+        },
+        _ => return,
+    }
+    w.console.header(focus)
+    if w.console.current() != 0 {
+        let i = w.console.active
+        let now = Native.nanos()
+        let actions: Vec<ui.terminal.PaneAction> = []
+        w.console.panes[i].pane.handle_input(.Resize { width_pt:w.console.width.to_f32(),height_pt:w.console.height.to_f32() },now,mut actions)
+        if focus || id != w.console.current() {
+            w.console.panes[i].pane.handle_input(.Focus(true),now,mut actions)
+        }
+        w.terminal_actions(mut sessions,i,move actions,now,false)
+    }
+}
+fn terminal_input(pane: ui.terminal.PaneState, e: Event) -> Option<ui.terminal.PaneInput> {
+    match e.action {
+        "terminal.text" => .Some(.Commit { text:e.value.clone(),composed:true }),
+        "terminal.ime" => .Some(.Preedit { text:e.value.clone(),cursor:e.start }),
+        "terminal.paste" => .Some(.Paste(e.value.clone())),
+        "terminal.copy" => .Some(.Copy),
+        "terminal.focus" => .Some(.Focus(e.start != 0)),
+        "terminal.find" => if pane.overlay is .Find(_) { .Some(.CloseOverlay) } else { .Some(.OpenFind) },
+        "terminal.key" | "terminal.repeat" => {
+            let mods = ui.terminal.mods_from_host(e.length.to_u32())
+            let key = ui.terminal.key_from_host(e.start.to_i32(),mods)?
+            .Some(.Key(vt.KeyEvent { key,mods,action:if e.action == "terminal.repeat" { .Repeat } else { .Press },text:e.value.clone() }))
+        },
+        "terminal.down" | "terminal.up" | "terminal.move" | "terminal.wheel" => {
+            let mouse = parse(e.value)
+            let x_pt = e.start.to_f32() / 16.0
+            let y_pt = e.length.to_f32() / 16.0
+            let (col,row) = pane.metrics.hit_cell(x_pt,y_pt,pane.snap.size)
+            let mods = ui.terminal.mods_from_host(number(mouse,"mods").to_u32())
+            let button = vt.MouseButton.Left
+            match e.action {
+                "terminal.down" => {
+                    let clicks: ui.terminal.ClickKind = match number(mouse,"clicks") { 2 => .Double,3 => .Triple,_ => .Single }
+                    .Some(.PointerDown { button,col,row,x_pt,y_pt,clicks,mods })
+                },
+                "terminal.up" => .Some(.PointerUp { button,col,row,x_pt,y_pt,mods }),
+                "terminal.wheel" => {
+                    let delta_lines = field(mouse,"delta").as_i64() ?? 0i64
+                    .Some(.Scroll { delta_lines,mods,col,row,x_pt,y_pt })
+                },
+                _ => .Some(.PointerMove { col,row,x_pt,y_pt,mods }),
+            }
+        },
+        _ => .None,
+    }
+}
+
+fn Workspace.terminal_link(mut w: Workspace, i: u64, link: ui.terminal.LinkTarget) needs { Native } {
+    match link {
+        .Url(value) => if value.starts_with("https://") || value.starts_with("http://") { tell("externalURL",value) },
+        .File { path,line,col } => {
+            let file = send("path",if path.starts_with("/") || path.starts_with("~/") { path.clone() } else { std.path.join(w.console.panes[i].cwd,path) })
+            if send("kind",file) != "file" { return }
+            w.open(file)
+            if w.for_path(file) is .Some(n) && n == w.active && !w.tabs[n].lang.asset() && line is .Some(row) {
+                let pos = Position { line: std.num.max(1u64,row)-1,character:std.num.max(1u64,col ?? 1)-1 }
+                w.select(Span.caret(pos.offset(w.tabs[n].source) ?? line_offset(w.tabs[n].source,pos.line)))
+            }
+            w.sync_preview()
+        },
+    }
+}
+fn Workspace.terminal_actions(mut w: Workspace, mut sessions: Sessions, i: u64, move actions: Vec<ui.terminal.PaneAction>, now: u64, gesture: bool) needs { Native, pty.PtySys, std.os.Libc } {
+    let id = w.console.panes[i].id
+    let slot = sessions.tabs.find_index { t => t.id == id && t.window == w.id }
+    let live = i == w.console.active && w.console.visible
+    for action in move actions {
+        match move action {
+            .SendBytes(b) => {
+                if slot is .Some(at) && (try sessions.tabs[at].child.send(b.view_of())) is .Err(_) {
+                    w.message("Terminal input queue is full or closed")
+                    w.chrome()
+                }
+            },
+            .ResizePty { size,pixels } => if slot is .Some(at) && (try sessions.tabs[at].child.resize(size,pixels)) is .Err(_) {
+                if live { w.message("Could not resize this terminal"); w.chrome() }
+            },
+            // An escape sequence alone must never access the system clipboard
+            // or open a link. Only the current pane's input gestures may do so.
+            .CopyText(text) if live && gesture => tell("copy",text),
+            .OpenLink(link) if live && gesture => w.terminal_link(i,link),
+            _ => {},
+        }
+    }
+    if w.console.panes[i].exited && slot.is_some() {
+        sessions.stop(w.id,id)
+        if live { w.console.header(false) }
+    } else if slot is .Some(at) && !sessions.tabs[at].arm() {
+        sessions.stop(w.id,id)
+        w.console.panes[i].exited = true
+        if live { w.console.header(false) }
+    }
+    w.console.panes[i].schedule(now)
+    if live { w.console.invalidate() }
+}
+fn Workspace.terminal_event(mut w: Workspace, mut sessions: Sessions, e: Event) needs { Native, pty.PtySys, std.os.Libc, ui.WindowHost } {
+    match e.action {
+        "terminal.resize" | "terminal.hidden" | "terminal.restart" | "terminal.new" | "terminal.close" | "terminal.select" => {
+            w.manage_terminal(mut sessions,e)
+            return
+        },
+        "terminal.paint" => {
+            if w.console.paint == .Some(e.token) {
+                w.console.paint = .None
+                if !w.console.draw() { w.message("Blood UI could not render the terminal"); w.chrome() }
+            }
+            return
+        },
+        _ => {},
+    }
+    let .Some(i) = w.console.panes.find_index({ p => p.id == e.token }) else { return }
+    let active = w.console.current() == e.token && w.console.visible
+    let now = Native.nanos()
+    let actions: Vec<ui.terminal.PaneAction> = []
+    let gesture = false
+    if e.action == "terminal.read" || e.action == "terminal.write" {
+        let .Some(at) = sessions.tabs.find_index({ s => s.id == e.token && s.window == w.id }) else { return }
+        if e.action == "terminal.read" {
+            w.console.panes[i].read(mut sessions.tabs[at].child,now,mut actions)
+        } else if (try sessions.tabs[at].child.flush_tx()) is .Err(_) {
+            w.console.panes[i].exited = true
+        }
+    } else if e.action.starts_with("terminal.tick.") {
+        w.console.panes[i].wake = .None
+        w.console.panes[i].pane.tick(now,mut actions)
+    } else if active || e.action == "terminal.focus" && e.start == 0 {
+        if e.action == "terminal.all" && !(w.console.panes[i].pane.overlay is .Find(_)) {
+            w.console.panes[i].all()
+        } else if e.action == "terminal.all" {
+            w.console.panes[i].pane.handle_input(.Key(vt.KeyEvent { key:.Char(97u32),mods:vt.KeyMods { super_key:true } }),now,mut actions)
+        } else if e.action == "terminal.next" || e.action == "terminal.previous" {
+            w.console.panes[i].pane.find_next(if e.action == "terminal.next" { 1i64 } else { -1i64 })
+        } else if e.action == "terminal.paste" && e.value.len() > 262144 {
+            w.message("Terminal pastes are limited to 256 KiB")
+            w.chrome()
+            return
+        } else {
+            let .Some(input) = terminal_input(w.console.panes[i].pane,e) else { return }
+            gesture = e.action == "terminal.copy" || e.action == "terminal.down" || e.action == "terminal.up"
+            w.console.panes[i].pane.handle_input(input,now,mut actions)
+        }
+    } else { return }
+    w.terminal_actions(mut sessions,i,move actions,now,gesture)
+}

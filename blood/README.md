@@ -1,13 +1,14 @@
 # tiptoptyp in Blood
 
-This package builds a separate native editor for macOS. Blood owns the workspace, document history, input rules, menus, tool plans and admission of results. The Objective-C files in `native/` connect it to AppKit, WebKit, PDFium, system file coordination and subprocesses. The app does not load a tiptoptyp Rust library or launch the Rust editor.
+This package builds a separate native editor for macOS. Blood owns the workspace, document history, input rules, menus, tool plans and admission of results. The terminal runs Anomaly’s BTerm through `ui.terminal`, `vt` and `pty`. A native Blood UI scene renders the terminal to a Metal texture. The Objective-C files in `native/` connect it to AppKit, WebKit, PDFium, system file coordination and subprocesses. The app does not load a tiptoptyp Rust library or launch the Rust editor.
 
 ## Build and run
 
-Use Blood 0.0.19 on Apple Silicon, Xcode Command Line Tools and Homebrew LLVM. Install Blood on PATH or set `BLOOD` to its absolute path. The makefile also finds an installation in `.toolchain/bin` in this directory. The compiler wrapper selects Apple Clang for Objective-C and Homebrew Clang for Blood’s generated code.
+Use Blood 0.0.23 on Apple Silicon with recent Command Line Tools for Xcode and Homebrew LLVM. A full Xcode installation in `/Applications` is selected for this build when available. Install Blood on PATH or set `BLOOD` to its absolute path. The makefile also finds an installation in `.toolchain/bin` in this directory. The compiler wrapper selects Apple Clang for C and Objective-C and Homebrew Clang for Blood’s generated code.
 
 ```sh
 cd blood
+blood pkg fetch
 make dev
 out/tiptoptyp-dev --check-runtime
 out/tiptoptyp-dev --check-toolchain
@@ -56,3 +57,16 @@ For the standard split fixture, `tests/alpha.m` compares alpha in the title, sid
 Settings is a separate window. Search by label or JSON key and press Return to edit the first match. The Snippets and Templates sections support adding, editing, duplicating and removing entries, and restoring the bundled lists. The braces button edits the shared settings JSON. For an isolated Settings viewport, add `--ui-snapshot-scene settings-window` to the screenshot command.
 
 Enable Vim in Settings or use Toggle Vim Mode. See the [modal commands](../docs/keyboard-shortcuts.md#vim-mode). Typing a mapped prefix waits 750 ms for the next key. Vim mappings and other multiline JSON fields apply with Command-Return. Control-W followed by a direction moves between the sidebar, editor, preview and bottom panel.
+## Terminal
+
+Open View → Terminal with Control-Backtick. Command-5 hides or restores the
+panel. Command-Option-5 maximizes it. The first pane opens a login shell in
+the current workspace. Numbered buttons switch panes, plus adds one, power
+closes the current shell and refresh replaces it. Each window has up to eight
+sessions. Command-F searches scrollback, Enter steps through results and Escape
+closes the search. Control-C interrupts a foreground process. Command-C copies
+a selection. A multiline paste requires confirmation.
+
+For a screenshot with synthetic terminal output, use
+`--ui-snapshot-scene terminal-panel --ui-screenshot-exit`. For real PTY
+input and output, see [Terminal sessions](CLI.md#terminal-sessions).

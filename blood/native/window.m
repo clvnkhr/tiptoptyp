@@ -173,6 +173,7 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     NSDictionary *selectors = @{@"edit.cut":@"cut:", @"edit.copy":@"copy:", @"edit.paste":@"paste:", @"edit.select_all":@"selectAll:",
                                 @"edit.undo":@"undo:", @"edit.redo":@"redo:"};
     NSWindow *key = TTFocusedWindow();
+    if (key && self.terminal && key.firstResponder == self.terminal && [self.terminal command:action]) return;
     if (key && key == self.settingsWindow && !selectors[action]) {
         if ([action isEqual:@"file.close_tab"]) { [key performClose:nil]; return; }
         if (![action isEqual:@"application.settings"] && ![action isEqual:@"application.shortcuts"] &&
@@ -232,7 +233,10 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     BOOL empty = ![self.chrome[@"tabs"] count];
     BOOL sidebar = [self.chrome[@"sidebar"] boolValue];
     BOOL panel = [self.chrome[@"panel"] length] > 0;
+    NSResponder *focus = self.window.firstResponder;
+    BOOL restoreEditor = !panel && [focus isKindOfClass:NSView.class] && [(NSView *)focus isDescendantOf:self.bottom];
     BOOL full = panel && [self.chrome[@"maximized"] boolValue];
+    if (full) sidebar = NO;
     BOOL asset = [@[@"Image", @"PDF"] containsObject:self.language ?: @""];
     BOOL code = !empty && !asset && !full && (self.comparing || ![self.chrome[@"layout"] isEqual:@"Preview"]);
     BOOL preview = !self.viewer.detached && !empty && !full && !self.comparing && (asset || ![self.chrome[@"layout"] isEqual:@"Code"]);
@@ -257,6 +261,7 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
             b.frame = rect(body - ([b.identifier isEqual:@"view.panel"] ? 36 : 70), ph - 30, 31, 26);
         [self.events layout:rect(0, 0, body, ph - 32)];
     }
+    [self layoutTerminal:[self.chrome[@"panel"] isEqual:@"Terminal"]];
     visibility(self.horizontal, panel && !full, rect(left, ph, body, 5));
     CGFloat y = panel ? ph + 5 : 0;
     CGFloat content = h - y;
@@ -292,6 +297,7 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
             self.traces++;
         }
     }
+    if (restoreEditor) [self.window makeFirstResponder:code ? self.editor : preview ? self.viewer.focusView : nil];
     [self.window invalidateCursorRectsForView:self.vertical];
     self.arranging = NO;
 }
@@ -324,6 +330,13 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
         if (!self.viewer) self.viewer = [[TTViewer alloc] initWithHost:self];
         return [self.viewer handle:op data:data body:body];
     }
+    if ([op isEqual:@"terminalWord"]) {
+        if (self.terminal && self.window.firstResponder == self.terminal)
+            TTEnqueue(self,@"terminal.key",nil,nil,NSMakeRange('w',8),self.terminal.token);
+        return @"";
+    }
+    if ([op isEqual:@"shellPlan"]) return [self shellPlan:body];
+    if ([op isEqual:@"terminalHeader"]) { [self terminalHeader:data]; return @""; }
     if ([op isEqual:@"vimPane"]) return self.vimPane;
     if ([op isEqual:@"vimScroll"]) return [self vimScroll:body];
     if ([op isEqual:@"vimFocus"]) { [self vimFocus:body]; return @""; }

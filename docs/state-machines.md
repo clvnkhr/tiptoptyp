@@ -963,3 +963,18 @@ and build replies use the ordinary ownership checks before the session can
 observe them. Timeout revokes only that ticket. Closing a window cancels
 timers, jobs and its private scratch space. The session never takes control
 of an existing window in a different process.
+### Blood terminal and Metal surfaces
+
+A window allocates a pane ID when it opens a shell. A linear session owns the
+PTY until EOF, replacement or window departure. Read and write readiness each
+park after one notification. Blood matches window and pane ID, drains up to
+four read buffers and rearms the descriptor. Pending writes use BTerm's
+bounded queue. EOF retires the PTY but retains the last grid, search state
+and selection. Refresh installs a new ID only after successful startup.
+
+The active visible pane alone schedules a Metal presentation. Input and PTY
+output share one pending frame. Search, resize and scrollback maintenance
+use the next deadline from the pane. Hiding the panel cancels presentation.
+Removing a pane cancels its deadline. The desktop consumes all remaining
+linear processes before shutdown. Screenshots use a fixed transcript without
+a shell. A CLI terminal wait owns one pane ID, substring and timer ticket.

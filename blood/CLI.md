@@ -59,6 +59,8 @@ END
 | `paste TEXT`, `clipboard` | Paste or inspect text held in this process only |
 | `state`, `windows` | Inspect active tabs, selection, mode, status, renderer, panel or dialogs |
 | `source`, `display` | Read the current source or the projected editor string with fold markers |
+| `terminal` | Read the active pane's visible grid, shell state, dimensions and search results |
+| `await TEXT [ms]` | Wait for visible terminal output. Send a JSON array when the expected text contains spaces |
 | `problems` | List diagnostics and compiler output |
 | `wait preview [ms]` | Wait for a painted renderer. Interactive rendering can keep an earlier page visible during edits |
 | `wait export [ms]` | Wait for a successful explicit export of the current revision |
@@ -86,3 +88,29 @@ profiles and projects.
 Foreground activation, physical input methods, OS file pickers, print dialogs,
 WindowServer composition and system clipboard integration require separate
 manual checks. A viewport does not include every native WebKit layer.
+## Terminal sessions
+
+The terminal in drive mode starts interactive `/bin/sh` in the workspace
+with a temporary home and disabled shell history. It has the same access to
+files as the editor. The CLI isolates user input and the clipboard. It
+does not sandbox shell commands. For example, the following request waits
+for the result of a calculation before inspecting the visible cells.
+
+```sh
+blood/out/ttt drive --pdfium <<'END'
+key ctrl+backtick
+await ttt> 5000
+text printf "sum=%s\n" "$((17+25))"
+key enter
+await sum=42 5000
+terminal
+button terminal.new
+button terminal.1
+button terminal.close
+quit
+END
+```
+
+`await` belongs to the selected pane. It ends if that shell exits before
+the expected text appears. Use `button terminal.restart` to start a new
+shell in the current workspace. A hidden pane keeps processing output.

@@ -111,9 +111,6 @@ fn settings_fields() -> Vec<Setting> {
         setting("Writing", "harper_rule_overrides", "Harper rules", .Json("{}")),
         setting("Writing", "tex_prose_rules", "TeX prose rules", .Json("{}")),
         setting("Writing", "ltex", "LTeX+ settings", .Json("{}")),
-        setting("Writing", "liquid_threads", "Liquid CPU threads", .Count { min: 1, max: 64, initial: 4 }),
-        setting("Writing", "liquid_cache_directory", "Liquid cache directory", .Text),
-        setting("Writing", "liquid_input", "Liquid input", .Json("{}")),
         setting("Writing", "handwriting", "Handwriting recognition", .Json("{}")),
     ]
 }
