@@ -1,0 +1,85 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct Process {
+    token: u64
+    tool: str
+    args: Vec<str> = []
+    cwd: str = ""
+    env: Map<str, str> = Map.new<str, str>()
+    seconds: u64 = 60
+    passes: u64 = 1
+    lsp: bool = false
+    mirror: str = ""
+    stage: str = ""
+    entry: str = ""
+}
+@derive(std.Json)
+struct Output { out: str, err: str }
+
+fn Process.launch(job: Process, text: str) -> str needs { Native } {
+    invoke("run", std.json.encode(job), text)
+}
+
+fn argv(line: str) -> Option<Vec<str>> {
+    let args: Vec<str> = []
+    let current = ""
+    let quoting = 0u64
+    let escape = false
+    let started = false
+    for c in line.chars() {
+        if c == 0 { return .None }
+        if escape { current.push(std.text.from_scalar(c)); escape = false; continue }
+        if c == 92 && quoting != 39 { escape = true; started = true; continue }
+        if quoting != 0 {
+            if c.to_u64() == quoting { quoting = 0 } else { current.push(std.text.from_scalar(c)) }
+        } else if c == 34 || c == 39 {
+            quoting = c.to_u64()
+            started = true
+        } else if c == 9 || c == 32 || c == 10 {
+            if started { args.push(move current); current = ""; started = false }
+        } else { current.push(std.text.from_scalar(c)); started = true }
+    }
+    if escape || quoting != 0 { return .None }
+    if started { args.push(move current) }
+    .Some(move args)
+}
+
+fn Preferences.tool(p: Preferences, name: str) -> std.json.Value {
+    if name == "typst" || name == "tinymist" { return p.get(name) }
+    field(p.get("tex"), name.replace("-", "_"))
+}
+fn Preferences.process(p: Preferences, name: str, token: u64, cwd: str, defaults: str) -> Process {
+    let tool = p.tool(name)
+    let command = field(tool, "command")
+    let path = if string(tool, "mode") == "Custom" { string(tool, "custom_path") } else { name.clone() }
+    let args = field(command, "argv").as_str() ?? defaults.clone()
+    let env = std.json.decode<Map<str, str>>(string(command, "environment")) ?? Map.new<str, str>()
+    let directory = string(command, "directory")
+    Process {
+        token, tool: move path, env: move env, args: argv(args) ?? [],
+        cwd: if directory.is_empty() { cwd.clone() } else { directory.clone() },
+    }
+}
+fn Preferences.viewer(p: Preferences) -> str {
+    p.text("preview_preference", "InteractivePartial")
+}
+fn Workspace.build_root(w: Workspace, path: str) -> str {
+    if inside(path, w.root) || path.is_empty() && !w.root.is_empty() { w.root.clone() }
+    else if path.is_empty() { "" }
+    else { dirname(path) }
+}
+fn pdf_path(path: str) -> str {
+    let pos = path.rfind(".") ?? path.len()
+    if path[pos..path.len()].contains("/") { return "$path.pdf" }
+    "${path[0..pos]}.pdf"
+}
+fn Workspace.activity_error(mut w: Workspace, summary: str, text: str) {
+    for line in text.lines() {
+        if !line.trim().is_empty() {
+            w.message(line[0..line.floor_char_boundary(std.num.min(2048u64, line.len()))].clone())
+        }
+    }
+    w.message(summary)
+}
+fn cancel(token: u64) needs { Native } { post("cancel", token) }

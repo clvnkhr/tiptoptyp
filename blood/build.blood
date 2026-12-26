@@ -1,0 +1,216 @@
+namespace tiptoptyp
+
+struct Build {
+    source: Key
+    job: Process
+    temp: str
+    pdf: str
+    destination: str
+    force: bool = false
+    engine: str
+}
+struct Artifact {
+    source: Key
+    pdf: str
+    temp: str
+    mirror: str
+    root: str
+}
+struct Builds {
+    live: Option<Build> = .None
+    export: Option<Build> = .None
+    retained: Option<Artifact> = .None
+    delayed: Option<(u64, Key)> = .None
+}
+fn Builds.take(mut b: Builds, token: u64) -> Option<Build> {
+    if b.live is .Some(active) && active.job.token == token {
+        let work = move b.live
+        b.live = .None
+        return move work
+    }
+    if b.export is .Some(active) && active.job.token == token {
+        let work = move b.export
+        b.export = .None
+        return move work
+    }
+    .None
+}
+fn Builds.stop(mut b: Builds, explicit: bool) needs { Native } {
+    if b.live is .Some(work) {
+        cancel(work.job.token)
+        tell("release", work.temp)
+    }
+    b.live = .None
+    b.delayed = .None
+    if explicit {
+        if b.export is .Some(work) {
+            cancel(work.job.token)
+            tell("release", work.temp)
+        }
+        b.export = .None
+    }
+}
+fn markdown_source(preamble: str, md: str) -> str {
+    let out = "$preamble\n#render-markdown(\""
+    for c in md.chars() {
+        match c {
+            92 => out.push("\\\\"), 34 => out.push("\\\""), 10 => out.push("\\n"),
+            13 => out.push("\\r"), 9 => out.push("\\t"),
+            8232 => out.push("\\u{2028}"), 8233 => out.push("\\u{2029}"),
+            _ if c < 32 || (c >= 127 && c <= 159) => out.push("\\u{${std.text.fmt_hex_u64_upper(c.to_u64(), 2)}}"),
+            _ => out.push(std.text.from_scalar(c)),
+        }
+    }
+    out.push("\")\n")
+    out
+}
+
+fn build_plan(d: Document, root: str, temp: str, prefs: Preferences, token: u64, destination: str, force: bool) -> Build {
+    let cwd = if d.path.is_empty() { root.clone() } else { dirname(d.path) }
+    let base = if root.is_empty() { temp.clone() } else { root.clone() }
+    if d.lang != .TeX {
+        let pdf = "$temp/output.pdf"
+        let job = prefs.process("typst", token, if cwd.is_empty() { base.clone() } else { cwd.clone() }, "compile --diagnostic-format short")
+        for arg in mut job.args { if arg == "watch" { arg = "compile" } }
+        job.args.push("--root")
+        job.args.push(base.clone())
+        job.args.push("-")
+        job.args.push(pdf.clone())
+        return Build { source: d.key(), job: move job, temp: temp.clone(), pdf: move pdf, destination: destination.clone(), force, engine: "Typst" }
+    }
+    let tex = prefs.get("tex")
+    let engine = field(tex, "build_engine").as_str() ?? "tectonic"
+    let mirror = "$temp/project"
+    let entry = if d.path.is_empty() { d.name() } else { std.path.relative(base, d.path) }
+    let source_path = std.path.join(mirror, entry)
+    let name = basename(entry)
+    let working = dirname(source_path)
+    let sync = field(tex, "synctex").as_bool() ?? true
+    let job = prefs.process("tectonic", token, working, "--untrusted --keep-logs --keep-intermediates --color never")
+    if engine == "tectonic" {
+        if flag(tex, "only_cached") { job.args.push("--only-cached") }
+        if sync { job.args.push("--synctex") }
+        job.args.push("--outdir")
+        job.args.push(temp.clone())
+        job.args.push("./$name")
+    } else {
+        let family = match engine { "xe-latex" | "xelatex" => "xelatex", "lua-latex" | "lualatex" => "lualatex", _ => "pdflatex" }
+        let auto = string(tex, "build_driver") != "direct"
+        let tool = if auto { "latexmk" } else { family.clone() }
+        job = Process { token, tool, cwd: working.clone() }
+        if auto {
+            job.args.push("-norc")
+            job.args.push("-quiet")
+            job.args.push(match family { "xelatex" => "-xelatex", "lualatex" => "-lualatex", _ => "-pdf" })
+            job.args.push(if field(tex, "bibliography_enabled").as_bool() ?? true { "-bibtex-cond" } else { "-bibtex-" })
+            job.args.push("-outdir=$temp")
+        } else {
+            job.args.push("-output-directory=$temp")
+            job.passes = 2
+        }
+        job.args.push("-interaction=nonstopmode")
+        job.args.push("-file-line-error")
+        job.args.push("-halt-on-error")
+        job.args.push("-no-shell-escape")
+        if sync { job.args.push("-synctex=1") }
+        job.args.push("./$name")
+    }
+    job.mirror = base.clone()
+    job.stage = mirror.clone()
+    job.entry = entry.clone()
+    job.seconds = 180
+    Build {
+        source: d.key(), job: move job, temp: temp.clone(), pdf: "$temp/${pdf_path(name)}",
+        destination: destination.clone(), force, engine: move engine,
+    }
+}
+fn Workspace.start_build(mut w: Workspace, destination: str, force: bool) needs { Native } {
+    let .Some(i) = w.preview_index() else { w.message("Select a typesetting document"); return }
+    if !w.tabs[i].lang.compiles() { return }
+    if w.tabs[i].lang == .TeX && !(field(w.prefs.get("tex"), "build_enabled").as_bool() ?? true) {
+        w.message("TeX builds are disabled")
+        return
+    }
+    if destination.is_empty() { w.builds.stop(false) }
+    else if w.builds.export.is_some() { w.message("A PDF export is already running"); return }
+    let dir = send("scratch", "")
+    if dir.is_empty() { w.message("Could not create private build directory"); return }
+    let token = w.fresh()
+    let root = w.build_root(w.tabs[i].path)
+    let build = build_plan(w.tabs[i], root, dir, w.prefs, token, destination, force)
+    let err = if w.tabs[i].lang == .Markdown {
+        let preamble = w.prefs.get("markdown_preamble").as_str() ?? (file_text("${send("base", "")}/src/compiler/markdown.typ") ?? "")
+        build.job.launch(markdown_source(preamble, w.tabs[i].source))
+    } else { build.job.launch(w.tabs[i].source) }
+    if !err.is_empty() { tell("release", dir); w.message(err); return }
+    let name = w.tabs[i].name()
+    w.message("${build.engine} · Compiling $name…")
+    if destination.is_empty() { w.builds.live = .Some(move build) }
+    else { w.builds.export = .Some(move build) }
+    w.chrome()
+}
+
+fn Workspace.request_pdf(mut w: Workspace, export: bool) needs { Native } {
+    let .Some(i) = w.preview_index() else { return }
+    if !w.tabs[i].lang.compiles() { return }
+    let path = w.tabs[i].path.clone()
+    let destination = if export || path.is_empty() {
+        send("saveAs", pdf_path(w.tabs[i].name()))
+    } else { pdf_path(path) }
+    if destination.is_empty() { return }
+    if extension(destination) != "pdf" || w.for_path(destination).is_some() {
+        alert("Cannot write the PDF", "Choose a PDF destination that is not open in another tab.")
+        return
+    }
+    let force = send("kind", destination) == "file"
+    if force && !export && !path.is_empty() && !w.exports.contains(destination) {
+        if confirm("Replace ${basename(destination)}?", "An existing PDF is here.", ["Replace", "Cancel"]) != "Replace" { return }
+    }
+    w.start_build(destination, force)
+}
+@derive(std.Json)
+struct Publish { path: str, force: bool }
+
+fn Workspace.finish_build(mut w: Workspace, move b: Build, status: str, output: Output) -> bool needs { Native } {
+    let live = b.destination.is_empty()
+    if !w.owns(b.source) || (live && w.preview_index() != w.index(b.source.owner)) {
+        tell("release", b.temp)
+        if !live { w.message("The document changed. Compile again to save the current revision.") }
+        return false
+    }
+    if status != "0" || send("verifyPdf", b.pdf) != "ok" {
+        let errors = if output.err.trim().is_empty() { output.out.clone() } else { output.err.clone() }
+        w.activity_error("${b.engine} build failed · see Problems", errors)
+        w.problems = errors.lines()
+        if w.problems.is_empty() { w.problems.push("Compiler did not produce a readable PDF.") }
+        tell("release", b.temp)
+        if !live { w.panel = "Problems" }
+        return false
+    }
+    w.problems.clear()
+    if !live {
+        let spec = Publish { path: b.destination.clone(), force: b.force }
+        let result = invoke("publish", std.json.encode(spec), b.pdf)
+        if result != "ok" {
+            tell("release", b.temp)
+            w.message("PDF save failed · $result")
+            return false
+        }
+        let _ = w.exports.insert(b.destination.clone())
+        w.message("Saved ${basename(b.destination)}")
+    } else { w.message("${b.engine} · Preview up to date") }
+    if !live && b.engine == "Typst" && w.prefs.viewer() != "Pdfium" {
+        tell("release", b.temp)
+        return true
+    }
+    if send("pdf", b.pdf) != "ok" {
+        w.message("Could not open PDFium preview")
+        tell("release", b.temp)
+        return !live
+    }
+    if w.builds.retained is .Some(old) { tell("release", old.temp) }
+    w.builds.retained = .Some(Artifact {
+        source: b.source, pdf: move b.pdf, temp: move b.temp, mirror: move b.job.stage, root: move b.job.mirror,
+    })
+    true
+}

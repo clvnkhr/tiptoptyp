@@ -1,0 +1,42 @@
+namespace tiptoptyp
+
+test "native selection never splits a surrogate or a UTF-8 codepoint" {
+    let s = "a🍎水é\nz"
+    assert byte_at(s, 2).is_none()
+    assert native_span(s, 1, 2) == .Some(Span { start: 1, end: 5 })
+    for i in 0..=s.len() {
+        if s.is_char_boundary(i) { assert byte_at(s, units(s[0..i])) == .Some(i) }
+    }
+    assert line_offset(s, 1) == s.len() - 1
+    assert !Span { start: 3, end: 4 }.valid(s)
+}
+
+test "branching history restores cursors while revisions stay monotonic" {
+    let d = Document { owner: 4, lang: .Typst, source: "☀", saved: "☀" }
+    assert d.update("☃", Span.caret(3))
+    let first = d.key()
+    assert d.dirty()
+    assert d.undo()
+    assert !d.dirty()
+    assert d.selection == Span {}
+    assert d.update("☂", Span.caret(3))
+    assert d.undo()
+    assert d.redo(true)
+    assert d.source == "☃"
+    assert d.key() != first
+    assert d.selection == Span.caret(3)
+    assert d.history.materialize(d.source, 2) == .Some("☂")
+    assert d.source == "☃"
+    assert d.undo()
+    assert d.redo(false)
+    assert d.source == "☃"
+}
+
+test "language and path admission" {
+    assert language("DIR/Style.STY") == .TeX
+    assert language("abc.md") == .Markdown
+    assert language("photo.png").asset()
+    assert !inside("/p2/b", "/p")
+    assert !inside("/p/../b", "/p")
+    assert inside("/p/note.typ", "/p")
+}

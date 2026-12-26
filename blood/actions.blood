@@ -1,0 +1,247 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct Delay { action: str, ms: u64, token: u64 }
+
+fn schedule(action: str, ms: u64, token: u64) needs { Native } {
+    post("delay", Delay { action: action.clone(), ms, token })
+}
+fn command_picker(prefs: Preferences) -> str needs { Native } {
+    let items = prefs.commands().map { c => Choice {
+        label: c.label.clone(), detail: c.key.clone(), value: c.id.clone(), group: c.group.clone(),
+    } }
+    choose("Commands", move items)
+}
+
+fn Workspace.settings_changed(w: Workspace) needs { Native } {
+    post("prefs", w.prefs.values)
+    post("menus", w.prefs.commands())
+}
+
+fn Workspace.configure(mut w: Workspace) needs { Native } {
+    let original = std.json.encode_pretty(w.prefs.values)
+    let .Some(text) = edit_text("Settings", original, "Edit the JSON and apply to this window.") else { return }
+    let .Some(new) = preferences(text) else {
+        alert("Invalid settings", "Enter a JSON object.")
+        return
+    }
+    w.prefs = move new
+    w.settings_changed()
+}
+
+fn Workspace.template(mut w: Workspace, demo: bool) needs { Native } {
+    let path = if demo { "docs/ui-snapshots/theme-fixture.typ" } else {
+        let name = choose("New from template", [
+            item("Typst — Article", "article.typ"), item("Typst — Letter", "letter.typ"), item("Typst — Notes", "notes.typ"),
+            item("LaTeX — Article", "article.tex"), item("LaTeX — Letter", "letter.tex"),
+        ])
+        if name.is_empty() { return }
+        "manual-tests/templates/$name"
+    }
+    let .Some(text) = file_text(std.path.join(send("base", ""), path)) else { alert("Template unavailable", path); return }
+    w.add("", language(path), move text)
+    w.show(false)
+    if demo { let i = w.active; let _ = w.save(i, true, false) }
+}
+fn Workspace.file_action(mut w: Workspace, action: str, value: str) needs { Native } {
+    let i = w.active
+    let path = if i < w.tabs.len() { w.tabs[i].path.clone() } else { "" }
+    match action {
+        "file.new" | "file.new_tex" | "file.new_md" => {
+            let lang: Language = match action { "file.new_tex" => .TeX, "file.new_md" => .Markdown, _ => .Typst }
+            w.add("", lang, "")
+            w.show(false)
+        },
+        "file.new_from_template" | "file.make_demo_file" => w.template(action == "file.make_demo_file"),
+        "file.open" => w.open(send("open", w.root)),
+        "open" => w.open(value),
+        "file.encoding" => {
+            let p = send("open", "file")
+            if !p.is_empty() { w.import_encoded(p) }
+        },
+        "file.change_workspace_root" => w.open(send("folder", w.root)),
+        "file.save" | "file.save_as" => { let _ = w.save(i, action == "file.save_as", false) },
+        "file.save_all" => {
+            for n in 0..w.tabs.len() {
+                if w.tabs[n].dirty() && !w.save(n, false, false) { break }
+            }
+        },
+        "file.reveal" => { if !path.is_empty() { tell("reveal", path) } },
+        "file.revert_to" => w.versions(),
+        "file.new_folder" => {
+            if w.root.is_empty() { return }
+            let name = prompt("New folder", "")
+            if !safe_name(name) { return }
+            let result = send("mkdir", std.path.join(w.folder(), name))
+            if result != "ok" { alert("Could not create folder", result) }
+        },
+        "file.duplicate" | "file.rename" => {
+            if path.is_empty() { return }
+            let copy = action == "file.duplicate"
+            let name = prompt(if copy { "Duplicate file" } else { "Rename file" }, basename(path))
+            if safe_name(name) { w.rename(path, std.path.join(dirname(path), name), copy) }
+        },
+        "tabs.reopen" => { if (try w.closed.pop()) is .Ok(p) { w.open(p) } },
+        "tabs.select" => { if w.index(integer(value, 0)) is .Some(n) { w.visit(n) } },
+        "tabs.close" => w.close_tab(integer(value, 0)),
+        "file.close_tab" => { if w.current() is .Some(key) { w.close_tab(key.owner) } },
+        "tabs.previous" | "tabs.next" => { w.cycle(action == "tabs.next"); w.show(false) },
+        "tabs.use_for_preview" => {
+            if i < w.tabs.len() && w.tabs[i].lang.compiles() { w.pinned = .Some(w.tabs[i].owner); w.message("Preview pinned") }
+        },
+        "preview.unpin" => { w.pinned = .None; w.message("Following active source") },
+        "drop" => {
+            let base = if path.is_empty() { w.root.clone() } else { dirname(path) }
+            let insert = if inside(value, base) { std.path.relative(base, value) } else { value.clone() }
+            let _ = w.insert(insert)
+        },
+        _ => w.message("Unavailable command · $action"),
+    }
+}
+fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Native } {
+    match action {
+        "view.code" => w.layout = .Code,
+        "view.split" => w.layout = .Split,
+        "view.preview" => w.layout = .Preview,
+        "view.explorer" => w.sidebar = !w.sidebar,
+        "view.panel" => {
+            w.panel = if w.panel.is_empty() { "Problems" } else { "" }
+            w.maximized = false
+        },
+        "view.maximize_panel" => {
+            if w.panel.is_empty() { w.panel = "Problems" }
+            w.maximized = !w.maximized
+        },
+        "view.terminal" => w.panel = if w.panel == "Terminal" { "" } else { "Terminal" },
+        "view.problems" => w.panel = "Problems",
+        "view.activity" => w.panel = "Activity",
+        "view.focus_editor" => {
+            if w.layout == .Preview { w.layout = .Split }
+            w.maximized = false
+            w.chrome()
+            tell("focus", "")
+        },
+        "workspace.search" => { w.sidebar = true; w.chrome(); tell("searchExplorer", "") },
+        "workspace.refresh" => w.check_disk(),
+        "view.contents" | "view.symbols" | "view.git" | "view.packages" | "section" => {
+            w.sidebar = true
+            w.explorer = match action {
+                "view.contents" => "Contents", "view.symbols" => "Symbols", "view.git" => "Git",
+                "view.packages" => "Packages", _ => value.clone(),
+            }
+        },
+        "view.status_history" => {
+            let history = w.activity.clone()
+            history.reverse()
+            let result = options("Status history", history)
+            if !result.is_empty() { tell("copy", result) }
+        },
+        "window.minimize" => tell("minimize", ""),
+        "window.toggle_fullscreen" => tell("fullscreen", ""),
+        "window.interface_scale_in" | "window.interface_scale_out" | "window.interface_scale_reset" => {
+            let old = std.num.clamp(w.prefs.count("ui_scale_percent", 100), 50u64, 300u64)
+            let new = if action.ends_with("_in") { std.num.min(300u64, old + 10) }
+                else if action.ends_with("_out") { std.num.max(50u64, old - 10) } else { 100u64 }
+            w.prefs.set("ui_scale_percent", std.json.Value.from_u64(new))
+            w.settings_changed()
+        },
+        "menu.file" => tell("menu", "File"), "menu.edit" => tell("menu", "Edit"), "menu.view" => tell("menu", "View"),
+        "editor.line_wrap" | "editor.line_numbers" | "editor.sticky_context" | "view.comfy_preview" => {
+            let name = match action {
+                "editor.line_wrap" => "line_wrap", "editor.line_numbers" => "line_numbers",
+                "editor.sticky_context" => "sticky_context_rows", _ => "comfy_text",
+            }
+            w.prefs.toggle(name, name != "comfy_text")
+            w.settings_changed()
+        },
+        "build.toggle_automatic_compilation" => {
+            w.paused = !w.paused
+            w.message(if w.paused { "Preview paused" } else { "Automatic preview enabled" })
+        },
+        "application.settings" | "application.shortcuts" => w.configure(),
+        "application.about" => alert("tiptoptyp", "Typst and LaTeX editor · Blood edition"),
+        "developer.capture_ui" => {
+            let file = send("capture", "")
+            w.message(if file.is_empty() { "Capture failed" } else { "Saved $file" })
+        },
+        _ => w.message("Unavailable command · $action"),
+    }
+}
+fn Workspace.after_edit(mut w: Workspace) needs { Native } {
+    if w.tabs.is_empty() { return }
+    let key = w.tabs[w.active].key()
+    if !w.tabs[w.active].path.is_empty() && w.prefs.enabled("auto_save", true) {
+        let token = w.fresh()
+        w.autosave = .Some((token, key))
+        schedule("autosave", std.num.clamp(w.prefs.count("auto_save_delay_ms", 750), 100u64, 3600000u64), token)
+    }
+    w.sync_preview()
+    if w.sidebar && w.explorer != "Files" { schedule("reindex", 210, 0) }
+    w.chrome()
+}
+
+fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
+    let i = w.active
+    let a = e.action.clone()
+    let current = w.current()
+    if a == "selection" || a == "typed" || a == "changed" || a == "newline" || a == "indent" || a == "outdent" || a == "backspace" {
+        if current.is_none() || w.tabs[i].owner != e.owner { return }
+        if a == "changed" {
+            if w.event_source(e, send("payload", "")) { w.after_edit() }
+            return
+        }
+        let .Some(r) = native_span(w.tabs[i].source, e.start, e.length) else { return }
+        w.tabs[i].selection = r
+        if a == "selection" { tell("info", w.tabs[i].info()); return }
+        if w.tabs[i].input(a, e.value, w.prefs) { w.show(true); w.after_edit() }
+        else { let at = w.tabs[i].selection; w.select(at) }
+        return
+    }
+    if a == "compile" || a == "done" { w.job_event(e); return }
+    if a == "preview.error" { w.message(e.value); w.chrome(); return }
+    if a == "pdf.painted" || a == "web.loaded" { return }
+    if a == "autosave" {
+        if w.autosave is .Some(ticket) && ticket.0 == e.token && w.owns(ticket.1) {
+            let idx = w.index(ticket.1.owner) ?? 0
+            w.autosave = .None
+            if w.tabs[idx].dirty() { let _ = w.save(idx, false, true); w.chrome() }
+        }
+        return
+    }
+    if a == "reindex" { w.render_explorer(); return }
+    if a == "inactive" || a == "source.click" { return }
+    if a == "active" { w.check_disk(); w.chrome(); return }
+    if current.is_some() { w.tabs[i].scroll = integer(send("scroll", ""), 0) }
+    match a {
+        "edit.undo" | "edit.redo" | "edit.redo_alternate" | "view.undo_history" | "view.compare_undo_versions" => {
+            if w.history_action(a) { w.show(true) }
+        },
+        "edit.toggle_comment" => {
+            if current.is_some() && w.tabs[i].input(a, "", w.prefs) { w.show(true) }
+        },
+        "editor.goto_line" => {
+            if current.is_none() { return }
+            let line = integer(prompt("Go to line", ""), 0)
+            if line > 0 { let at = line_offset(w.tabs[i].source, line - 1); w.select(Span.caret(at)) }
+        },
+        "build.compile" | "file.export_pdf" => w.request_pdf(a == "file.export_pdf"),
+        "build.cancel" => { w.builds.stop(true); w.message("Build cancelled") },
+        _ if a.starts_with("preview.") && a != "preview.unpin" || a == "file.print_pdf" => w.preview_command(a),
+        "explore" => w.explore(e.value),
+        "event" => tell("copy", e.value),
+        "compare.close" | "escape" => tell("compare.close", ""),
+        _ if a.starts_with("file.") || a.starts_with("tabs.") || a == "open" || a == "drop" || a == "preview.unpin" => w.file_action(a, e.value),
+        _ => w.view_action(a, e.value),
+    }
+    if current is .Some(k) && w.current() is .Some(after) && k.owner == after.owner && k != after { w.after_edit() }
+    if a == "view.split" || a == "view.preview" { tell("previewDock", "") }
+    if current != w.current() || a == "view.split" || a == "view.preview" || a == "view.code" ||
+        a == "build.toggle_automatic_compilation" || a == "tabs.use_for_preview" || a == "preview.unpin" ||
+        a == "application.settings" || a == "workspace.refresh" { w.sync_preview() }
+    w.chrome()
+    w.render_panel()
+    if a.starts_with("file.") || a.starts_with("tabs.") || a.starts_with("view.") ||
+        a.starts_with("workspace.") || a == "explore" || a == "open" || a == "section" {
+        w.render_explorer()
+    }
+}

@@ -1,0 +1,41 @@
+namespace tiptoptyp
+test "pairing preserves selected text and undo restores its selection" {
+    let prefs = Preferences {}
+    let d = Document { owner: 1, lang: .Typst, source: "🍎", selection: Span { start: 0, end: 4 } }
+    assert d.type_text("[", prefs)
+    assert d.source == "[🍎]"
+    assert d.selection.text(d.source) == "🍎"
+    d.selection = Span.caret(5)
+    assert !d.type_text("]", prefs)
+    assert d.selection == Span.caret(6)
+    assert d.undo()
+    assert d.selection.text(d.source) == "🍎"
+    assert d.source == "🍎"
+}
+
+test "TeX display pairs and an environment newline are single edits" {
+    let p = Preferences {}
+    let d = Document { owner: 1, lang: .TeX }
+    assert d.type_text("$$", p)
+    assert d.type_text("$$", p)
+    assert d.source == "$$$$$$$$"
+    assert d.selection == Span.caret(2)
+    assert d.undo()
+    assert d.backspace()
+    assert d.source.is_empty()
+    assert d.update("\\begin{align}", Span.caret(13))
+    assert next_line(mut d, p.indent())
+    assert d.source == "\\begin{align}\n  \n\\end{align}"
+    assert d.selection == Span.caret(16)
+}
+
+test "comment and outdent preserve Unicode and exclude the next line" {
+    let d = Document { owner: 3, lang: .TeX, source: "  α\nβ\nc", selection: Span { start: 0, end: 8 } }
+    assert multiline_edit(mut d, "comment", "  ")
+    assert d.source == "  % α\n% β\nc"
+    assert multiline_edit(mut d, "comment", "  ")
+    assert d.source == "  α\nβ\nc"
+    assert multiline_edit(mut d, "outdent", "  ")
+    assert d.source == "α\nβ\nc"
+    assert convert_punctuation("Ｔｅｘｔ。（中），") == "Ｔｅｘｔ.(中),"
+}

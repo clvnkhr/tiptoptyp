@@ -914,3 +914,16 @@ unrelated input end the run. Only the current owner may publish the final
 revision to preview and language workers. The layout cache can reuse individual
 paragraphs across revisions after checking text, display scale, wrap, styling
 and every overlapping section. No extra document snapshots survive eviction.
+
+## Blood desktop implementation
+
+The [Blood package](../blood/README.md) has its own event loop. A native event
+names the owning window and document. Closing a window unregisters it before
+teardown. Late native events for that window cannot reach a replacement.
+
+| Owner | Transition and admission |
+| --- | --- |
+| `window.blood`, `document.blood` | A window mints never-reused document identities. Revisions increase on edits and history navigation. Undo branches hold byte-range patches with both selections. Dirty state compares the current text with the saved snapshot. A pinned preview refers to an owner, independent of the active tab. |
+| `files.blood`, `native/files.m` | A synchronous coordinated save admits one exact document key. It stages bytes beside the target and compares the disk baseline before exchanging files. Conflict, precommit failure, committed and durability-uncertain outcomes have separate close behavior. Cancelled close approval leaves the batch open. |
+| `build.blood`, `preview.blood` | A delayed preview ticket and live compiler job are supersedable. An explicit PDF job has its own token and destination. Completion consumes only its exact token, checks the revision and validates the PDF. Failed refreshes retain the prior artifact. |
+| `native/process.m`, `native/pdf.m` | Each process belongs to its window and token. Cancellation revokes delivery and terminates the child. PDFium serializes raster work. Visible page demand is bounded, one render is active per surface, and a scale or palette change revokes acceptance of old pixels. |

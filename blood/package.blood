@@ -1,0 +1,13 @@
+Package {
+    name: "tiptoptyp"
+    version: "0.1.0"
+    entry: "tiptoptyp.main"
+    ffi: Ffi {
+        symbols: ["ttt_*"]
+        macos: Link {
+            c_sources: ["native/host.m", "native/process.m", "native/pdf.m", "native/viewer.m", "native/files.m", "native/dialogs.m", "native/window.m", "native/editor.m"]
+            c_flags: ["-fobjc-arc"]
+            frameworks: ["AppKit", "Foundation", "WebKit", "PDFKit", "QuartzCore"]
+        }
+    }
+}

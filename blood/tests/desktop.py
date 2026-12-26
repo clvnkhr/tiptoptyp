@@ -1,0 +1,137 @@
+"""Send guarded macOS input to disposable Blood windows and verify effects."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[2]
+EVIDENCE = ROOT / ".tiptoptyp" / "blood"
+DRIVER = ROOT / ".tiptoptyp" / "desktop-ui-tests" / "desktop-ui-driver"
+
+
+def wait_for(description, predicate, timeout=10):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if predicate():
+            return
+        time.sleep(0.08)
+    raise AssertionError(f"Timed out waiting for {description}")
+
+
+class Session:
+    def __init__(self, app, path):
+        self.app = app
+        self.path = path
+        self.last = None
+
+    def post(self, action, *args):
+        if self.app.poll() is not None:
+            raise RuntimeError(f"App exited with {self.app.returncode}")
+        result = subprocess.run(
+            [DRIVER, action, str(self.app.pid), *map(str, args)],
+            text=True, capture_output=True, timeout=15,
+        )
+        if action == "windows" and result.returncode and self.app.poll() is None and (
+            "target process is not running" in result.stderr or "cannot inspect native windows" in result.stderr
+        ):
+            return {"windows": []}
+        if result.returncode:
+            raise RuntimeError(f"Native {action} failed: {result.stderr.strip()}")
+        return json.loads(result.stdout) if result.stdout.strip().startswith("{") else {}
+
+    def key(self, code, flags="none"):
+        self.post("key", code, flags)
+
+    def focused(self, title, *, visible_only=False):
+        rows = self.post("windows")["windows"]
+        if self.last != rows:
+            print("windows", rows, flush=True)
+            self.last = rows
+        return any(
+            title in row.get("AXTitle", "") and (visible_only or (row.get("AXMain") and self.post("foreground")["pid"] == self.app.pid))
+            for row in rows
+        )
+
+    def save(self, expected):
+        self.key(1, "cmd")
+        wait_for("saved source bytes", lambda: self.path.read_text() == expected, 5)
+
+    def editing(self):
+        self.key(0, "cmd")
+        self.post("text", "Blood café")
+        self.save("Blood café")
+        self.key(6, "cmd")
+        self.save("Initial document\n")
+        self.key(6, "cmd+shift")
+        self.save("Blood café")
+        self.key(0, "cmd")
+        self.post("text", "(")
+        self.save("(Blood café)")
+        self.key(0, "cmd")
+        self.key(44, "cmd")
+        self.save("// (Blood café)")
+        self.key(44, "cmd")
+        self.save("(Blood café)")
+
+    def tabs(self):
+        self.key(45, "cmd")
+        wait_for("untitled tab", lambda: self.focused("Untitled-"))
+        self.key(48, "ctrl+shift")
+        wait_for("first tab", lambda: self.focused(self.path.name))
+        self.key(48, "ctrl")
+        wait_for("second tab", lambda: self.focused("Untitled-"))
+        self.key(13, "cmd")
+        wait_for("remaining document", lambda: self.focused(self.path.name))
+
+    def pdf_output(self):
+        target = self.path.with_suffix(".pdf")
+        assert not target.exists(), "automatic preview wrote adjacent PDF"
+        self.key(15, "cmd")
+        wait_for("explicit PDF export", lambda: target.is_file() and target.read_bytes().startswith(b"%PDF-"))
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--binary", type=Path, default=ROOT / "blood/out/tiptoptyp-dev")
+    parser.add_argument("--only", action="append", choices=["editing", "tabs", "pdf_output"])
+    args = parser.parse_args()
+    EVIDENCE.mkdir(exist_ok=True, parents=True)
+    if not DRIVER.exists():
+        DRIVER.parent.mkdir(exist_ok=True, parents=True)
+        subprocess.run(["swiftc", ROOT / "scripts/desktop-ui-driver.swift", "-o", DRIVER], check=True)
+    subprocess.run([DRIVER, "preflight"], check=True)
+    executable = args.binary.resolve()
+    print("Build", hashlib.sha256(executable.read_bytes()).hexdigest(), flush=True)
+    with tempfile.TemporaryDirectory(dir=EVIDENCE) as work, (EVIDENCE / "desktop.log").open("w") as log:
+        path = Path(work) / "journey.typ"
+        path.write_text("Initial document\n")
+        app = subprocess.Popen(
+            [executable, "--pdfium", path], stdout=log, stderr=log, start_new_session=True,
+            env={**os.environ, "TIPTOPTYP_UI_TRACE":"1"},
+        )
+        try:
+            session = Session(app, path)
+            wait_for("native editor window", lambda: session.focused(path.name, visible_only=True))
+            session.post("activate")
+            wait_for("native focus", lambda: session.focused(path.name))
+            for name in args.only or ["editing", "tabs", "pdf_output"]:
+                getattr(session, name)()
+                print(f"PASS {name}", flush=True)
+            session.key(12, "cmd")
+            assert app.wait(timeout=6) == 0
+        finally:
+            if app.poll() is None:
+                os.killpg(app.pid, signal.SIGTERM)
+                app.wait(timeout=5)
+
+
+if __name__ == "__main__":
+    main()

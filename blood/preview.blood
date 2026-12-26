@@ -1,0 +1,88 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct Control { action: str, value: u64 = 0, text: str = "" }
+
+fn Workspace.sync_preview(mut w: Workspace) needs { Native } {
+    let .Some(i) = w.preview_index() else {
+        w.builds.stop(false)
+        tell("previewClear", "")
+        return
+    }
+    let key = w.tabs[i].key()
+    let lang = w.tabs[i].lang
+    if lang.asset() {
+        w.builds.stop(false)
+        let op = if lang == .Image { "image" } else { "pdf" }
+        if send(op, w.tabs[i].path) != "ok" {
+            w.message("Could not load ${lang.name()} · ${w.tabs[i].name()}")
+            w.chrome()
+        }
+        return
+    }
+    if w.paused || w.layout == .Code { w.builds.stop(false); return }
+    if w.builds.retained is .Some(pdf) && pdf.source == key {
+        tell("pdf", pdf.pdf)
+        return
+    }
+    if w.builds.live is .Some(job) && job.source == key { return }
+    if w.builds.delayed is .Some(ticket) && ticket.1 == key { return }
+    w.builds.stop(false)
+    let token = w.fresh()
+    w.builds.delayed = .Some((token, key))
+    schedule("compile", 260, token)
+}
+fn Workspace.preview_command(mut w: Workspace, action: str) needs { Native } {
+    match action {
+        "preview.popout" => tell("previewPop", ""),
+        "preview.outline" => {
+            let rows = std.json.decode<Vec<Choice>>(send("previewOutline", "")) ?? []
+            if rows.is_empty() {
+                w.explorer = "Contents"
+                w.sidebar = true
+                w.render_explorer()
+                return
+            }
+            let page = integer(choose("Outline", move rows), 0)
+            if page > 0 { post("previewControl", Control { action: "page", value: page }) }
+        },
+        "preview.find" => {
+            let value = prompt("Find in preview", w.preview_query)
+            if !value.is_empty() {
+                w.preview_query = value.clone()
+                post("previewControl", Control { action: "find", text: move value })
+            }
+        },
+        "preview.goto" => {
+            let page = integer(prompt("Go to page", ""), 0)
+            if page > 0 { post("previewControl", Control { action: "page", value: page }) }
+        },
+        "file.print_pdf" => {
+            if send("print", "") == "unavailable" { w.message("Compile or open a PDF to print") }
+        },
+        _ => {
+            let control = match action {
+                "preview.previous_page" => "previous", "preview.next_page" => "next",
+                "preview.zoom_in" => "zoom-in", "preview.zoom_out" => "zoom-out",
+                "preview.back" => "back", "preview.forward" => "forward",
+                "preview.fit_width" | "preview.zoom_reset" => "fit",
+                _ => "",
+            }
+            if !control.is_empty() { post("previewControl", Control { action: control }) }
+        },
+    }
+}
+fn Workspace.job_event(mut w: Workspace, e: Event) needs { Native } {
+    if e.action == "compile" {
+        if w.builds.delayed is .Some(ticket) && ticket.0 == e.token && w.owns(ticket.1) &&
+                w.preview_index() == w.index(ticket.1.owner) && !w.paused {
+            w.start_build("", false)
+        }
+        return
+    }
+    let .Some(job) = w.builds.take(e.token) else { return }
+    let reply = std.json.decode<Output>(send("payload", "")) ?? Output { err: "Invalid tool result", out: "" }
+    let _ = w.finish_build(move job, e.value, reply)
+    w.chrome()
+    w.render_panel()
+}

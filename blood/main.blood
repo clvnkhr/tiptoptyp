@@ -1,0 +1,118 @@
+namespace tiptoptyp
+
+struct Desktop {
+    windows: Vec<Workspace> = []
+    sequence: u64 = 0
+    prefs: Preferences = Preferences {}
+    capture: bool = false
+}
+
+fn Desktop.open(mut app: Desktop, path: str) needs { Native } {
+    app.sequence += 1
+    let id = app.sequence
+    let w = Workspace { id, prefs: app.prefs.clone() }
+    post("window", id)
+    w.settings_changed()
+    if !path.is_empty() { w.open(path) }
+    w.show(false)
+    w.render_explorer()
+    tell("present", "")
+    w.sync_preview()
+    app.windows.push(move w)
+}
+
+fn Desktop.quit(mut app: Desktop) -> bool needs { Native } {
+    for w in mut app.windows {
+        post("target", w.id)
+        if !w.approve_all() { return false }
+    }
+    for w in app.windows { post("target", w.id); tell("close", "") }
+    true
+}
+
+fn Desktop.event(mut app: Desktop, move e: Event) -> bool needs { Native } {
+    let .Some(i) = app.windows.find_index { win => win.id == e.window } else { return true }
+    if e.action == "application.command_palette" {
+        e.action = command_picker(app.windows[i].prefs)
+        if e.action.is_empty() || e.action == "application.command_palette" { return true }
+    }
+    match e.action {
+        "quit" => return !app.quit(),
+        "file.new_window" => app.open(""),
+        "file.open_in_new_window" => {
+            let p = send("open", "")
+            if !p.is_empty() { app.open(p) }
+        },
+        "window.close" => {
+            if app.windows[i].approve_all() {
+                tell("close", "")
+                let _ = app.windows.try_remove(i)
+            }
+        },
+        _ => app.windows[i].route(e),
+    }
+    !app.windows.is_empty()
+}
+
+fn interactive(path: str, capture: bool, prefs: Preferences) -> u8 needs { Native, std.sys.Stdio } {
+    let app = Desktop { capture, prefs: prefs.clone() }
+    tell("start", "")
+    app.open(path)
+    if capture { schedule("snapshot", if app.windows[0].preview_index().is_some() { 6500u64 } else { 650u64 }, 1) }
+    loop {
+        let wire = send("next", "")
+        let .Ok(e) = try std.json.decode<Event>(wire) else {
+            std.sys.Stdio.eprintln("tiptoptyp: invalid native event")
+            return 1
+        }
+        if app.capture && e.action == "pdf.painted" { schedule("snapshot", 300, 1) }
+        if e.action == "snapshot" && app.capture {
+            std.sys.Stdio.eprintln(send("previewInfo", ""))
+            let name = send("capture", "")
+            tell("close", "")
+            if name.is_empty() { std.sys.Stdio.eprintln("Viewport capture failed"); return 1 }
+            let _ = try std.sys.Stdio.write_out("$name\n")
+            return 0
+        }
+        if !app.event(move e) { break }
+    }
+    0
+}
+
+fn run(args: Vec<str>) -> u8 needs { Native, std.sys.Stdio } {
+    let path = ""
+    let capture = false
+    let literal_path = false
+    let prefs = Preferences {}
+    if args.len() == 3 && args[0] == "--compile" { return compile_file(args[1], args[2], prefs) }
+    for arg in args {
+        if !literal_path && arg.starts_with("-") {
+            match arg {
+                "--" => literal_path = true,
+                "--version" | "-V" => {
+                    let _ = try std.sys.Stdio.write_out("tiptoptyp Blood 0.1.0 (AppKit)\n")
+                    return 0
+                },
+                "--help" | "-h" => {
+                    let _ = try std.sys.Stdio.write_out("Usage: tiptoptyp [--ui-screenshot-exit] [--] [file or workspace]\n")
+                    return 0
+                },
+                "--ui-screenshot-exit" => capture = true,
+                "--check-runtime" => {
+                    let result = send("runtime", "")
+                    print_line("PDFium $result")
+                    return if result == "ok" { 0 } else { 1 }
+                },
+                "--check-toolchain" => return check_tools(),
+                "--pdfium" => prefs.set("preview_preference", .Str("Pdfium")),
+                "--dark" => prefs.set("interface_theme", .Str("Dark")),
+                _ => { std.sys.Stdio.eprintln("Unknown option $arg"); return 2 },
+            }
+        } else if path.is_empty() { path = arg.clone() }
+        else { std.sys.Stdio.eprintln("Only one startup file or folder is supported"); return 2 }
+    }
+    interactive(path, capture, prefs)
+}
+pub fn main() -> u8 {
+    provide { std.sys.Host, Native } { run(std.os.args()) }
+}

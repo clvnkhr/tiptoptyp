@@ -1,0 +1,14 @@
+namespace tiptoptyp
+
+test "outline keeps exact UTF8 offsets, nested arguments and package lists" {
+    let s = "α\n\\section{A {proof}}\n\\input{lemma}\n\\usepackage{a,b}\n% \\label{ignored}"
+    let e = outline(s, .TeX)
+    assert e.len() == 4
+    assert e[0].offset == 3 && e[0].label == "A {proof}"
+    assert e[1].kind == "Subfiles" && e[1].label == "lemma"
+    assert e[3].label == "b"
+    let t = outline("= Test\n== Inner\n#let foo(x) = x\n#include \"other.typ\"", .Typst)
+    assert t.len() == 4
+    assert t[1].level == 2 && t[2].label == "foo"
+    assert t[3].label == "other.typ"
+}

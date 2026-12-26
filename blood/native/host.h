@@ -1,0 +1,116 @@
+#import <AppKit/AppKit.h>
+#import <PDFKit/PDFKit.h>
+#import <WebKit/WebKit.h>
+
+@class TTViewer, TTWindow, TTEditor, TTPicker, TTList;
+
+typedef NSDictionary<NSString *, id> *TTDict;
+NSString *TTJSON(id value);
+id TTParse(NSString *text);
+NSString *TTBase(void);
+NSFont *TTMono(CGFloat size);
+NSTextField *TTLabel(NSString *title, CGFloat size, NSFontWeight weight);
+NSButton *TTButton(NSString *title, NSString *symbol, id target, SEL selector);
+NSScrollView *TTScroll(NSView *view);
+NSRange TTRange(TTDict dict, NSUInteger limit);
+void TTEnqueue(TTWindow *w, NSString *action, NSString *value, NSString *payload, NSRange range, uint64_t token);
+NSString *TTDialog(NSString *op, id data, NSString *body);
+void TTStopTasks(TTWindow *w);
+NSString *TTProcess(TTWindow *w, NSString *op, id data, NSString *body);
+NSString *TTFile(NSString *op, TTDict data, NSString *body);
+
+@interface TTWindow : NSObject <NSWindowDelegate, NSTextViewDelegate, NSSplitViewDelegate, NSMenuDelegate>
+@property NSMutableDictionary *jobs;
+@property NSMutableSet<NSString *> *scratch;
+@property NSUInteger identifier, owner;
+@property TTViewer *viewer;
+@property NSWindow *window;
+@property TTEditor *editor;
+@property NSTextView *comparison;
+@property NSScrollView *source, *oldSource, *tabs;
+@property NSView *workspace, *preview, *rail, *bottom, *toolbar;
+@property NSView *split, *horizontal, *vertical, *documents;
+@property CGFloat sidebarWidth, panelHeight, splitFraction, diffFraction;
+@property BOOL comparing;
+@property NSPopUpButton *sections;
+@property NSButton *dismissDiff;
+@property NSView *landing;
+@property NSString *lastBounds;
+@property NSUInteger traces;
+@property NSView *tabStrip;
+@property NSTextField *status, *info, *welcome, *placeholder;
+@property TTList *list, *events;
+@property NSSegmentedControl *layouts, *panels;
+@property NSButton *sidebarButton, *panelButton, *playButton;
+@property TTDict chrome, prefs;
+@property NSString *language;
+@property BOOL changing, arranging;
+@property NSMutableDictionary<NSString *, NSTimer *> *timers;
+@property NSView *findBar;
+@property NSSearchField *findField;
+@property NSTextField *replaceField, *counter;
+@property NSButton *regex, *matchCase;
+@property NSArray *menuCommands;
+- (instancetype)initWithID:(NSUInteger)identifier;
+- (void)perform:(NSString *)action value:(NSString *)value;
+- (void)clicked:(NSControl *)control;
+- (void)arrange;
+- (void)close;
+- (void)installMenus:(NSArray *)commands;
+- (NSString *)handle:(NSString *)op data:(id)data body:(NSString *)body;
+@end
+
+@interface TTWindow (Editor)
+- (void)configureEditor;
+- (void)buildEditor;
+- (void)refreshEditor;
+- (NSString *)edit:(NSString *)op data:(id)data body:(NSString *)body;
+@end
+
+@interface TTEditor : NSTextView
+@property (weak) TTWindow *host;
+@end
+
+@interface TTList : NSObject <NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate>
+@property (weak) TTWindow *host;
+@property NSView *view;
+@property NSTableView *table;
+@property NSSearchField *search;
+@property NSScrollView *scroll;
+@property NSArray<NSDictionary *> *rows, *filtered;
+@property NSString *action;
+@property BOOL modal;
+@property NSString *answer;
+- (instancetype)initWithTitle:(NSString *)title;
+- (void)layout:(NSRect)frame;
+- (void)filter;
+- (void)pick:(id)sender;
+@end
+
+BOOL TTPDFReady(void);
+@interface TTPaper : NSView
+@property (weak) TTWindow *host;
+@property PDFDocument *document;
+@property CGFloat zoom;
+@property BOOL fit, painted;
+@property (nonatomic) NSArray *palette;
+@property (readonly) NSUInteger currentPage;
+- (instancetype)initWithPDF:(NSData *)data;
+- (void)reflow;
+- (void)visit:(NSUInteger)oneBased;
+- (void)jump:(NSUInteger)page x:(CGFloat)x y:(CGFloat)y;
+- (void)history:(BOOL)forward;
+- (void)search:(NSString *)text backwards:(BOOL)backwards;
+@end
+
+@interface TTViewer : NSObject
+@property (weak) TTWindow *host;
+@property NSView *view;
+@property NSString *path;
+@property (readonly) BOOL detached;
+- (instancetype)initWithHost:(TTWindow *)host;
+- (void)layout;
+- (void)close;
+- (void)applyAppearance;
+- (NSString *)handle:(NSString *)op data:(TTDict)data body:(NSString *)body;
+@end

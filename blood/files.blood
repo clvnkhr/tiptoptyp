@@ -1,0 +1,209 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct Write {
+    path: str
+    expected: Option<str> = .None
+    force: bool = false
+    version: bool = false
+}
+
+@derive(std.Json)
+struct FileEntry { name: str, directory: bool, bytes: u64 }
+fn list(path: str) -> Vec<FileEntry> needs { Native } {
+    std.json.decode<Vec<FileEntry>>(send("list", path)) ?? []
+}
+fn file_text(path: str) -> Option<str> needs { Native } {
+    let result = send("read", path)
+    if !result.starts_with("+") { return .None }
+    .Some(result[1..result.len()].clone())
+}
+fn commit(spec: Write, text: str) -> str needs { Native } {
+    invoke("write", std.json.encode(spec), text)
+}
+
+@derive(std.Json)
+struct Encoding { encoding: str }
+
+fn Workspace.import_encoded(mut w: Workspace, path: str) needs { Native } {
+    let encoding = options("Import as an unsaved copy", [
+        "windows-1252", "ISO-8859-1", "UTF-16", "UTF-16LE", "UTF-16BE", "GB18030", "GB2312", "Big5", "Shift_JIS", "EUC-KR",
+    ])
+    if encoding.is_empty() { return }
+    let result = invoke("decode", std.json.encode(Encoding { encoding: encoding.clone() }), path)
+    if !result.starts_with("+") { alert("Could not decode this file", "Check the selected encoding."); return }
+    let preview = result[1..result.floor_char_boundary(std.num.min(1401u64, result.len()))].clone()
+    if confirm("Import ${basename(path)} as $encoding?", preview, ["Import copy", "Cancel"]) != "Import copy" { return }
+    let lang = language(path)
+    w.add("", if lang.asset() { .Text } else { lang }, result[1..result.len()].clone())
+    w.message("Imported a new unsaved copy")
+    w.show(false)
+}
+fn Workspace.open(mut w: Workspace, path: str) needs { Native } {
+    if path.is_empty() { return }
+    let p = send("path", path)
+    if w.for_path(p) is .Some(i) { w.visit(i); return }
+    match send("kind", p) {
+        "directory" => {
+            w.root = p.clone()
+            w.sidebar = true
+            w.explorer = "Files"
+            w.chrome()
+            return
+        },
+        "missing" => { alert("Cannot open ${basename(p)}", "The file or folder does not exist."); return },
+        _ => {},
+    }
+    let lang = language(p)
+    if lang.asset() {
+        w.add(p, lang, "")
+    } else {
+        let result = send("read", p)
+        if result == "encoding" { w.import_encoded(p); return }
+        if !result.starts_with("+") { alert("Cannot open ${basename(p)}", result); return }
+        w.add(p, lang, result[1..result.len()].clone())
+    }
+    w.message("Opened ${basename(p)}")
+    w.show(false)
+}
+
+fn Workspace.saved(mut w: Workspace, key: Key, path: str, durable: bool) -> bool {
+    if !w.owns(key) { return false }
+    let i = w.index(key.owner) ?? 0
+    w.tabs[i].saved = w.tabs[i].source.clone()
+    if w.tabs[i].path != path {
+        w.tabs[i].path = path.clone()
+        w.tabs[i].lang = language(path)
+        w.tabs[i].revision += 1
+        if w.root.is_empty() { w.root = dirname(path) }
+    }
+    if durable { w.message("Saved ${basename(path)}") }
+    else { w.message("File replaced, but directory sync failed") }
+    durable
+}
+fn Workspace.save(mut w: Workspace, i: u64, save_as: bool, automatic: bool) -> bool needs { Native } {
+    if i >= w.tabs.len() || w.tabs[i].lang.asset() { return false }
+    let key = w.tabs[i].key()
+    let previous = w.tabs[i].path.clone()
+    let path = previous.clone()
+    if path.is_empty() || save_as {
+        if automatic { return false }
+        path = send("saveAs", w.tabs[i].name())
+        if path.is_empty() { return false }
+    }
+    if language(path).asset() {
+        alert("Choose a source extension", "Use Export PDF for typeset output.")
+        return false
+    }
+    if w.for_path(path) is .Some(other) && other != i {
+        alert("File already open", "Close the other tab before saving to this file.")
+        return false
+    }
+    let spec = Write { path: path.clone(), version: true }
+    if path == previous { spec.expected = .Some(w.tabs[i].saved.clone()) }
+    let reply = commit(spec, w.tabs[i].source)
+    if reply == "conflict" {
+        if automatic { w.message("Disk contents changed. Save manually to review."); return false }
+        let decision = confirm("${basename(path)} has changed on disk", "Your edits are still in memory.",
+            ["Compare", "Cancel", "Overwrite", "Save a copy"])
+        if decision == "Save a copy" { return w.save(i, true, false) }
+        if decision == "Compare" {
+            if file_text(path) is .Some(text) { w.visit(i); tell("compare", text) }
+            return false
+        }
+        if decision != "Overwrite" { return false }
+        spec.force = true
+        reply = commit(spec, w.tabs[i].source)
+    }
+    if reply != "ok" && reply != "uncertain" {
+        if !automatic { alert("Save failed", reply) }
+        w.message("Failed to save ${basename(path)}")
+        return false
+    }
+    let ok = w.saved(key, path, reply == "ok")
+    if !ok && !automatic { alert("Could not verify save", w.status) }
+    if path != previous { w.show(false) } else { w.chrome() }
+    ok
+}
+fn Workspace.approve(mut w: Workspace, i: u64) -> bool needs { Native } {
+    if i >= w.tabs.len() { return false }
+    if !w.tabs[i].dirty() { return true }
+    match confirm("Save changes to ${w.tabs[i].name()}?", "Unsaved changes will be lost if discarded.", ["Save", "Cancel", "Discard"]) {
+        "Save" => w.save(i, false, false),
+        "Discard" => true,
+        _ => false,
+    }
+}
+fn Workspace.approve_all(mut w: Workspace) -> bool needs { Native } {
+    for i in 0..w.tabs.len() {
+        if !w.approve(i) { return false }
+    }
+    true
+}
+fn Workspace.close_tab(mut w: Workspace, owner: u64) needs { Native } {
+    let .Some(i) = w.index(owner) else { return }
+    if !w.approve(i) { return }
+    let key = w.tabs[i].key()
+    if w.retire(key) { w.show(false) }
+}
+
+fn Workspace.check_disk(mut w: Workspace) needs { Native } {
+    if w.tabs.is_empty() { return }
+    let i = w.active
+    if w.tabs[i].path.is_empty() || w.tabs[i].lang.asset() { return }
+    let .Some(text) = file_text(w.tabs[i].path) else {
+        w.message("Original file is unavailable. Use Save As to keep a copy.")
+        return
+    }
+    if text == w.tabs[i].saved { return }
+    if w.tabs[i].dirty() {
+        w.message("File changed on disk. Save manually to review.")
+    } else {
+        let r = w.tabs[i].selection
+        let selection = if r.valid(text) { r } else { Span {} }
+        w.tabs[i].saved = text.clone()
+        let _ = w.tabs[i].update(move text, selection)
+        w.message("Reloaded changed file")
+        w.show(false)
+    }
+}
+
+fn safe_name(name: str) -> bool {
+    !name.trim().is_empty() && name != "." && name != ".." && !name.contains("/") && !name.contains("\u{0}")
+}
+@derive(std.Json)
+struct FromPath { from: str }
+
+fn Workspace.rename(mut w: Workspace, old: str, new: str, copy: bool) needs { Native } {
+    if old.is_empty() || new.is_empty() || old == new { return }
+    if w.for_path(new).is_some() || send("kind", new) != "missing" {
+        alert("Already exists", "Choose a different name."); return
+    }
+    let op = if copy { "copy" } else { "rename" }
+    let result = invoke(op, std.json.encode(FromPath { from: old.clone() }), new)
+    if result != "ok" { alert("File operation failed", result); return }
+    if copy { w.open(new); return }
+    for d in mut w.tabs {
+        if d.path == old || inside(d.path, old) {
+            let suffix = d.path[old.len()..d.path.len()].clone()
+            d.path = "$new$suffix"
+            d.lang = language(d.path)
+            d.revision += 1
+        }
+    }
+    w.show(false)
+}
+fn Workspace.versions(mut w: Workspace) needs { Native } {
+    if w.tabs.is_empty() { return }
+    let i = w.active
+    let rows = std.json.decode<Vec<Choice>>(send("versions", w.tabs[i].path)) ?? []
+    if rows.is_empty() { alert("No local versions", "This file has no saved versions available on this volume."); return }
+    let path = choose("Local versions", move rows)
+    if path.is_empty() { return }
+    let .Some(text) = file_text(path) else { alert("Unavailable version", "Could not read the earlier file."); return }
+    match confirm("Use this version?", "Restoring changes the editor. Save to write the restored text.", ["Compare", "Cancel", "Restore"]) {
+        "Compare" => tell("compare", text),
+        "Restore" => { let _ = w.tabs[i].update(move text, Span {}); w.show(true) },
+        _ => {},
+    }
+}

@@ -1,0 +1,120 @@
+namespace tiptoptyp
+
+// Source coordinates are UTF-8 bytes. Only the AppKit and LSP boundaries use UTF-16.
+@derive(Copy, Eq, std.Json)
+struct Span { start: u64 = 0, end: u64 = 0 }
+
+fn Span.caret(at: u64) -> Span { Span { start: at, end: at } }
+fn Span.empty(s: Span) -> bool { s.start == s.end }
+fn Span.valid(s: Span, source: str) -> bool {
+    s.start <= s.end && s.end <= source.len() &&
+        source.is_char_boundary(s.start) && source.is_char_boundary(s.end)
+}
+fn Span.text(s: Span, source: str) -> str {
+    if s.valid(source) { source[s.start..s.end].clone() } else { "" }
+}
+fn Span.utf16(s: Span, source: str) -> Span {
+    if !s.valid(source) { return Span {} }
+    let start = units(source[0..s.start])
+    Span { start, end: start + units(source[s.start..s.end]) }
+}
+fn units(s: str) -> u64 {
+    if s.is_ascii() { return s.len() }
+    let n = 0u64
+    for c in s.chars() { n += if c > 65535 { 2u64 } else { 1u64 } }
+    n
+}
+fn byte_at(s: str, offset: u64) -> Option<u64> {
+    if offset > s.len() { return .None }
+    if offset == 0 || s.is_ascii() { return .Some(offset) }
+    let bytes = 0u64
+    let n = 0u64
+    while n < offset && bytes < s.len() {
+        let c = s.decode_char(bytes)
+        n += if c.c > 65535 { 2u64 } else { 1u64 }
+        bytes += c.len
+    }
+    if n == offset { .Some(bytes) } else { .None }
+}
+fn native_span(s: str, start: u64, length: u64) -> Option<Span> {
+    let a = byte_at(s, start)?
+    let b = byte_at(s[a..s.len()], length)?
+    .Some(Span { start: a, end: a + b })
+}
+
+fn line_start(s: str, pos: u64) -> u64 {
+    let i = std.num.min(pos, s.len())
+    while i > 0 && s.byte(i - 1) != 10 { i -= 1 }
+    i
+}
+fn line_end(s: str, pos: u64) -> u64 {
+    let i = std.num.min(pos, s.len())
+    while i < s.len() && s.byte(i) != 10 { i += 1 }
+    i
+}
+fn line_offset(s: str, index: u64) -> u64 {
+    let i = 0u64
+    for _ in 0..index {
+        i = line_end(s, i)
+        if i == s.len() { break }
+        i += 1
+    }
+    i
+}
+fn line_index(s: str, pos: u64) -> u64 {
+    s[0..s.floor_char_boundary(std.num.min(pos, s.len()))].count("\n")
+}
+fn whole_lines(s: str, selection: Span) -> Span {
+    let last = if !selection.empty() && s.byte(selection.end - 1) == 10 {
+        selection.end - 1
+    } else { selection.end }
+    Span { start: line_start(s, selection.start), end: line_end(s, last) }
+}
+fn splice(s: str, r: Span, replacement: str) -> str {
+    if !r.valid(s) { return s.clone() }
+    let out = s[0..r.start].clone()
+    out.push(replacement)
+    out.push(s[r.end..s.len()])
+    out
+}
+fn after_edit(r: Span, replacement: str) -> Span { Span.caret(r.start + replacement.len()) }
+
+fn basename(path: str) -> str { std.path.file_name(path) ?? path.clone() }
+fn dirname(path: str) -> str { std.path.parent(path) ?? "." }
+fn extension(path: str) -> str { (std.path.extension(path) ?? "").ascii_lower_str() }
+fn inside(path: str, root: str) -> bool {
+    if root.is_empty() || !path.starts_with("/") { return false }
+    let p = std.path.normalize(path)
+    p == root || p.starts_with(if root == "/" { "/" } else { "$root/" })
+}
+
+@derive(Copy, Eq)
+enum Language { Typst, TeX, Markdown, Bib, Text, Pdf, Image }
+fn language(path: str) -> Language {
+    match extension(path) {
+        "typ" | "typst" => .Typst,
+        "tex" | "latex" | "ltx" | "sty" | "cls" | "dtx" => .TeX,
+        "md" | "markdown" | "mdown" => .Markdown,
+        "bib" | "bibtex" => .Bib,
+        "pdf" => .Pdf,
+        "png" | "jpeg" | "jpg" | "gif" | "webp" | "tiff" | "tif" | "bmp" | "heic" | "svg" | "ico" | "avif" => .Image,
+        _ => .Text,
+    }
+}
+fn Language.name(lang: Language) -> str {
+    match lang {
+        .Typst => "Typst", .TeX => "LaTeX", .Markdown => "Markdown", .Bib => "BibTeX",
+        .Text => "Text", .Pdf => "PDF", .Image => "Image",
+    }
+}
+fn Language.ext(lang: Language) -> str {
+    match lang {
+        .Typst => "typ", .TeX => "tex", .Markdown => "md", .Bib => "bib",
+        .Text => "txt", .Pdf => "pdf", .Image => "png",
+    }
+}
+fn Language.asset(lang: Language) -> bool { lang is .Pdf | .Image }
+fn Language.compiles(lang: Language) -> bool { lang is .Typst | .TeX | .Markdown }
+fn Language.comment(lang: Language) -> str {
+    match lang { .TeX | .Bib => "%", .Typst => "//", _ => "#" }
+}

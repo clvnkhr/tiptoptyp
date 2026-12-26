@@ -1,0 +1,186 @@
+namespace tiptoptyp
+
+@derive(Copy, Eq)
+enum Layout { Code, Split, Preview }
+
+fn Layout.name(x: Layout) -> str {
+    match x { .Code => "Code", .Split => "Split", .Preview => "Preview" }
+}
+
+struct Workspace {
+    id: u64
+    prefs: Preferences
+    root: str = ""
+    directory: str = ""
+    tabs: Vec<Document> = []
+    active: u64 = 0
+    serial: u64 = 0
+    closed: Vec<str> = []
+    pinned: Option<u64> = .None
+    layout: Layout = .Split
+    sidebar: bool = true
+    panel: str = ""
+    maximized: bool = false
+    explorer: str = "Files"
+    status: str = ""
+    activity: Vec<str> = []
+    paused: bool = false
+    preview_query: str = ""
+    builds: Builds = Builds {}
+    exports: Set<str> = Set.new<str>()
+    problems: Vec<str> = []
+    autosave: Option<(u64, Key)> = .None
+}
+
+fn Workspace.fresh(mut w: Workspace) -> u64 {
+    w.serial += 1
+    w.serial
+}
+fn Workspace.index(w: Workspace, owner: u64) -> Option<u64> {
+    w.tabs.find_index { d => d.owner == owner }
+}
+fn Workspace.for_path(w: Workspace, path: str) -> Option<u64> {
+    if path.is_empty() { return .None }
+    w.tabs.find_index { d => d.path == path }
+}
+fn Workspace.current(w: Workspace) -> Option<Key> {
+    if w.tabs.is_empty() { .None } else { .Some(w.tabs[w.active].key()) }
+}
+fn Workspace.owns(w: Workspace, key: Key) -> bool {
+    if w.index(key.owner) is .Some(i) { return w.tabs[i].key() == key }
+    false
+}
+fn Workspace.preview_index(w: Workspace) -> Option<u64> {
+    if w.tabs.is_empty() { return .None }
+    if w.tabs[w.active].lang.asset() { return .Some(w.active) }
+    if w.pinned is .Some(owner) { return w.index(owner) }
+    if w.tabs[w.active].lang.compiles() { return .Some(w.active) }
+    .None
+}
+fn Workspace.add(mut w: Workspace, path: str, lang: Language, move text: str) {
+    if w.for_path(path) is .Some(i) { w.active = i; return }
+    let owner = w.fresh()
+    let saved = if path.is_empty() { "" } else { text.clone() }
+    if !path.is_empty() && w.root.is_empty() { w.root = dirname(path) }
+    w.active = w.tabs.len()
+    w.tabs.push(Document { owner, path: path.clone(), lang, source: move text, saved: move saved })
+}
+fn Workspace.retire(mut w: Workspace, key: Key) -> bool {
+    let .Some(i) = w.index(key.owner) else { return false }
+    if w.tabs[i].key() != key { return false }
+    if w.pinned == .Some(key.owner) { w.pinned = .None }
+    if !w.tabs[i].path.is_empty() {
+        if w.closed.len() >= 20 { w.closed.drop_front(1) }
+        w.closed.push(w.tabs[i].path.clone())
+    }
+    let _ = w.tabs.try_remove(i)
+    if w.active > 0 && (i < w.active || w.active == w.tabs.len()) { w.active -= 1 }
+    true
+}
+fn Workspace.cycle(mut w: Workspace, next: bool) {
+    let n = w.tabs.len()
+    if n > 1 { w.active = (w.active + if next { 1u64 } else { n - 1 }) % n }
+}
+fn Workspace.message(mut w: Workspace, s: str) {
+    if s.is_empty() || w.status == s { return }
+    if w.activity.len() >= 256 { w.activity.drop_front(1) }
+    w.activity.push(s.clone())
+    w.status = s.clone()
+}
+
+@derive(std.Json)
+struct TabInfo { owner: u64, name: str, path: str, dirty: bool, pinned: bool }
+@derive(std.Json)
+struct Chrome {
+    root: str, tabs: Vec<TabInfo>, active: u64, layout: str, sidebar: bool, panel: str, maximized: bool,
+    status: str, info: str, paused: bool, explorer: str,
+}
+
+fn Document.info(d: Document) -> str {
+    if d.lang.asset() { return d.lang.name() }
+    let offset = d.selection.start
+    let row = line_index(d.source, offset) + 1
+    let col = d.source[line_start(d.source, offset)..offset].char_count() + 1
+    let suffix = if d.selection.empty() { "" } else {
+        "   ${d.source[offset..d.selection.end].char_count()} selected"
+    }
+    "${d.lang.name()}    Ln $row, Col $col$suffix"
+}
+fn Workspace.chrome(w: Workspace) needs { Native } {
+    let tabs = w.tabs.map { d => TabInfo {
+        owner: d.owner, name: d.name(), path: d.path.clone(), dirty: d.dirty(), pinned: w.pinned == .Some(d.owner),
+    } }
+    let info = if w.tabs.is_empty() { "" } else { w.tabs[w.active].info() }
+    post("chrome", Chrome {
+        root: w.root.clone(), tabs: move tabs, active: w.active, layout: w.layout.name(), sidebar: w.sidebar,
+        panel: w.panel.clone(), maximized: w.maximized, status: w.status.clone(), info: move info,
+        paused: w.paused, explorer: w.explorer.clone(),
+    })
+}
+
+@derive(std.Json)
+struct Surface { owner: u64, selection: Span, scroll: u64, lang: str, path: str, reveal: bool }
+
+fn Workspace.show(w: Workspace, reveal: bool) needs { Native } {
+    w.chrome()
+    if w.tabs.is_empty() { tell("empty", ""); return }
+    let d: view Document = w.tabs[w.active]
+    let data = Surface {
+        owner: d.owner, selection: d.selection.utf16(d.source), scroll: d.scroll,
+        lang: d.lang.name(), path: d.path.clone(), reveal,
+    }
+    let _ = invoke("source", std.json.encode(data), d.source)
+}
+fn Workspace.select(mut w: Workspace, r: Span) needs { Native } {
+    if w.tabs.is_empty() || !r.valid(w.tabs[w.active].source) { return }
+    w.tabs[w.active].selection = r
+    post("select", r.utf16(w.tabs[w.active].source))
+    tell("info", w.tabs[w.active].info())
+}
+fn Workspace.change(mut w: Workspace, r: Span, replacement: str, next: Span) -> bool needs { Native } {
+    if w.tabs.is_empty() { return false }
+    if !w.tabs[w.active].edit(r, replacement, next) { return false }
+    w.show(true)
+    true
+}
+fn Workspace.insert(mut w: Workspace, value: str) -> bool needs { Native } {
+    if w.tabs.is_empty() { return false }
+    let r = w.tabs[w.active].selection
+    w.change(r, value, after_edit(r, value))
+}
+
+fn Workspace.visit(mut w: Workspace, idx: u64) needs { Native } {
+    if idx >= w.tabs.len() { return }
+    w.active = idx
+    w.show(false)
+}
+
+fn Workspace.event_source(mut w: Workspace, e: Event, move text: str) -> bool {
+    let .Some(key) = w.current() else { return false }
+    if e.owner != key.owner { return false }
+    let .Some(r) = native_span(text, e.start, e.length) else { return false }
+    w.tabs[w.active].update(move text, r)
+}
+
+fn Workspace.history_action(mut w: Workspace, action: str) -> bool needs { Native } {
+    if w.tabs.is_empty() { return false }
+    let i = w.active
+    if action == "edit.undo" { return w.tabs[i].undo() }
+    if action.starts_with("edit.redo") { return w.tabs[i].redo(action == "edit.redo_alternate") }
+    let rows: Vec<Choice> = [item("Initial text", "0")]
+    for n in 0..w.tabs[i].history.nodes.len() {
+        let p: view Patch = w.tabs[i].history.nodes[n]
+        let label = "Revision ${n + 1}    +${p.added.char_count()}  −${p.removed.char_count()}"
+        rows.push(choice(label, "${n + 1}", "From ${p.parent}"))
+    }
+    rows.reverse()
+    let id = choose("Undo history", move rows)
+    if id.is_empty() { return false }
+    let target = integer(id, 0)
+    if action == "view.compare_undo_versions" {
+        let .Some(base) = w.tabs[i].history.materialize(w.tabs[i].source, target) else { return false }
+        tell("compare", base)
+        return false
+    }
+    w.tabs[i].restore(target)
+}

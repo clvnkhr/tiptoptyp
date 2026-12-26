@@ -1,0 +1,140 @@
+namespace tiptoptyp
+
+fn first_indent(s: str) -> str {
+    let i = 0u64
+    while i < s.len() && (s.byte(i) == 9 || s.byte(i) == 32) { i += 1 }
+    s[0..i].clone()
+}
+fn multiline_edit(mut d: Document, op: str, indent: str) -> bool {
+    let block = whole_lines(d.source, d.selection)
+    let rows = block.text(d.source).split("\n")
+    let marker = d.lang.comment()
+    let remove = true
+    for row in rows {
+        let s = row.trim_start_view()
+        if !s.is_empty() && !s.starts_with(marker) { remove = false; break }
+    }
+    let rewritten: Vec<str> = []
+    for row in rows {
+        let space = first_indent(row)
+        let rest: view str = row[space.len()..row.len()]
+        if op == "indent" { rewritten.push("$indent$row") }
+        else if op == "outdent" {
+            let count = if space.starts_with("\t") { 1u64 } else { std.num.min(space.len(), indent.len()) }
+            rewritten.push(row[count..row.len()].clone())
+        } else if remove && rest.starts_with(marker) {
+            let tail = rest[marker.len()..rest.len()].clone()
+            rewritten.push("$space${tail.strip_prefix(" ") ?? tail.clone()}")
+        } else if row.trim().is_empty() && rows.len() > 1 { rewritten.push(row.clone()) }
+        else { rewritten.push("$space$marker $rest") }
+    }
+    let new = std.text.join(rewritten, "\n")
+    let next = Span { start: block.start, end: block.start + new.len() }
+    if d.selection.empty() {
+        let tail = block.end - d.selection.start
+        next = Span.caret(next.end - std.num.min(new.len(), tail))
+    } else if d.selection.end > block.end { next.end += 1 }
+    d.edit(block, new, next)
+}
+fn next_line(mut d: Document, indent: str) -> bool {
+    let r = d.selection
+    let left = d.source[line_start(d.source, r.start)..r.start].clone()
+    let right = d.source[r.end..line_end(d.source, r.end)].clone()
+    let space = first_indent(left)
+    let before = left.trim_end()
+    let body = "\n$space"
+    let tail = ""
+    if d.lang == .TeX && before.ends_with("}") && before.contains("\\begin{") {
+        let at = (before.rfind("\\begin{") ?? 0) + 7
+        let end = before.find_from("}", at) ?? before.len()
+        let name = before[at..end].clone()
+        let closer = "\\end{$name}"
+        if !name.is_empty() && !d.source[r.end..d.source.len()].contains(closer) { tail = "\n$space$closer" }
+        body.push(indent)
+    } else if before.ends_with("{") || before.ends_with("[") || before.ends_with("(") {
+        body.push(indent)
+        if right.starts_with("}") || right.starts_with("]") || right.starts_with(")") { tail = "\n$space" }
+    } else if before.trim_start().starts_with(d.lang.comment()) {
+        body.push("${d.lang.comment()} ")
+    }
+    let next = after_edit(r, body)
+    body.push(tail)
+    d.edit(r, body, next)
+}
+fn convert_punctuation(text: str) -> str {
+    let converted = ""
+    for c in text.chars() {
+        if c == 12290 { converted.push(".") }
+        else if (c >= 65281 && c <= 65295) || (c >= 65306 && c <= 65312) ||
+                (c >= 65339 && c <= 65344) || (c >= 65371 && c <= 65374) {
+            converted.push(std.text.from_scalar(c - 65248))
+        } else { converted.push(std.text.from_scalar(c)) }
+    }
+    converted
+}
+fn mate(open: str, lang: Language) -> str {
+    match open {
+        "{" => "}", "(" => ")", "[" => "]",
+        "<" if lang == .Typst => ">",
+        "\"" | "$$" => open.clone(),
+        "*" if lang is .Markdown | .Typst => "*",
+        _ => "",
+    }
+}
+fn Document.type_text(mut d: Document, text: str, prefs: Preferences) -> bool {
+    let typed = if prefs.enabled("ascii_punctuation", false) { convert_punctuation(text) } else { text.clone() }
+    let r = d.selection
+    if prefs.enabled("auto_pair_delimiters", true) && typed.len() == 1 {
+        let left: view str = d.source[0..r.start]
+        let right: view str = d.source[r.end..d.source.len()]
+        let escaped = left.ends_with("\\") && !left.ends_with("\\\\")
+        let tex = d.lang == .TeX
+        if tex && r.empty() && typed == "$$" && left.ends_with("$$") && right.starts_with("$$") &&
+                !left.ends_with("$$$$") && !left.ends_with("\\$$") {
+            return d.edit(r, "$$$$", Span.caret(r.start + 1))
+        }
+        if r.empty() && right.starts_with(typed) && ")]}>$$\"*".contains(typed) {
+            d.selection = Span.caret(r.start + 1)
+            return false
+        }
+        let close = mate(typed, d.lang)
+        if tex && escaped && (typed == "[" || typed == "(") { close = "\\$close" }
+        else if escaped { close = "" }
+        if !close.is_empty() {
+            let middle = r.text(d.source)
+            let next = Span { start: r.start + 1, end: r.end + 1 }
+            return d.edit(r, "$typed$middle$close", next)
+        }
+    }
+    d.edit(r, typed, after_edit(r, typed))
+}
+fn Document.backspace(mut d: Document) -> bool {
+    let r = d.selection
+    if !r.empty() { return d.edit(r, "", Span.caret(r.start)) }
+    if r.start == 0 { return false }
+    let from = d.source.prev_grapheme(r.start)
+    let open = d.source[from..r.start].clone()
+    let close = mate(open, d.lang)
+    let to = r.end
+    if !close.is_empty() && d.source[r.end..d.source.len()].starts_with(close) { to += close.len() }
+    else if d.lang == .TeX && from > 0 && d.source.byte(from - 1) == 92 && (open == "(" || open == "[") &&
+            d.source[r.end..d.source.len()].starts_with("\\$close") {
+        to += 2
+        from -= 1
+    }
+    d.edit(Span { start: from, end: to }, "", Span.caret(from))
+}
+fn Document.input(mut d: Document, op: str, value: str, prefs: Preferences) -> bool {
+    if d.lang.asset() { return false }
+    match op {
+        "typed" => d.type_text(value, prefs),
+        "newline" => next_line(mut d, prefs.indent()),
+        "backspace" => d.backspace(),
+        "indent" if d.selection.empty() => {
+            let unit = prefs.indent()
+            let sel = d.selection; d.edit(sel, unit, after_edit(sel, unit))
+        },
+        "indent" | "outdent" | "edit.toggle_comment" => multiline_edit(mut d, op, prefs.indent()),
+        _ => false,
+    }
+}

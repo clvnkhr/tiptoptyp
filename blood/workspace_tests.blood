@@ -1,0 +1,37 @@
+namespace tiptoptyp
+test "pinned owner follows tab reorder and is retired only on exact close" {
+    let w = Workspace { id: 1, prefs: Preferences {} }
+    assert w.current().is_none()
+    w.add("/p/master.tex", .TeX, "a")
+    let k = w.tabs[0].key()
+    w.pinned = .Some(k.owner)
+    w.add("/p/other.typ", .Typst, "b")
+    assert w.preview_index() == .Some(0)
+    w.add("/p/n.pdf", .Pdf, "")
+    assert w.preview_index() == .Some(2)
+    assert w.retire(w.tabs[2].key())
+    assert w.preview_index() == .Some(0)
+    assert w.tabs[0].update("changed", Span {})
+    assert !w.retire(k)
+    assert w.pinned == .Some(k.owner)
+    assert w.retire(w.tabs[0].key())
+    assert !w.retire(k)
+    assert w.pinned.is_none()
+    assert w.active == 0
+    w.add("/other/dir/out.typ", .Typst, "x")
+    assert w.root == "/p"
+    w.add("/p/other.typ", .Typst, "disk text")
+    assert w.tabs.len() == 2
+    assert w.tabs[w.active].source == "b"
+}
+
+test "native edit events from a departed owner cannot edit a reopened path" {
+    let w = Workspace { id: 1, prefs: Preferences {} }
+    w.add("/p/a.typ", .Typst, "a")
+    let key = w.tabs[0].key()
+    assert w.retire(key)
+    w.add("/p/a.typ", .Typst, "a")
+    let e = Event { window: 1, owner: key.owner, action: "changed", value: "", start: 0, length: 0, token: 0 }
+    assert !w.event_source(e, "old")
+    assert w.tabs[0].source == "a"
+}

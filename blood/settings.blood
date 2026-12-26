@@ -1,0 +1,42 @@
+namespace tiptoptyp
+
+struct Preferences {
+    values: Map<str, std.json.Value> = Map.new<str, std.json.Value>()
+}
+
+fn preferences(text: str) -> Option<Preferences> {
+    let .Ok(values) = try std.json.decode<Map<str, std.json.Value>>(text) else { return .None }
+    .Some(Preferences { values: move values })
+}
+fn Preferences.json(p: Preferences) -> str { std.json.encode(p.values) }
+fn Preferences.get(p: Preferences, name: str) -> std.json.Value { p.values.get(name) ?? .Null }
+fn Preferences.enabled(p: Preferences, name: str, fallback: bool) -> bool {
+    p.get(name).as_bool() ?? fallback
+}
+fn Preferences.text(p: Preferences, name: str, fallback: str) -> str {
+    p.get(name).as_str() ?? fallback.clone()
+}
+fn Preferences.count(p: Preferences, name: str, fallback: u64) -> u64 {
+    p.get(name).as_u64() ?? fallback
+}
+fn Preferences.set(mut p: Preferences, name: str, move value: std.json.Value) {
+    p.values.insert(name.clone(), move value)
+}
+fn Preferences.commands(p: Preferences) -> Vec<Command> {
+    let entries = catalog()
+    let bindings = p.get("shortcut_overrides")
+    for row in mut entries {
+        if bindings.get_view(row.id) is .Some(binding) {
+            row.key = binding.as_str() ?? ""
+        }
+    }
+    entries
+}
+fn Preferences.toggle(mut p: Preferences, name: str, default_on: bool) {
+    let value = !p.enabled(name, default_on)
+    p.set(name, .Bool(value))
+}
+fn Preferences.indent(p: Preferences) -> str {
+    let count = std.num.min(16u64, p.count("indent_spaces", 2))
+    if count == 0 { "\t" } else { " ".repeat(count) }
+}

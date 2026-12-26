@@ -1,0 +1,17 @@
+namespace tiptoptyp
+
+test "settings preserve unrelated values and disabled shortcuts" {
+    let .Some(p) = preferences("{\"shortcut_overrides\":{\"file.new\":null},\"x\":[\"☃\",5]}") else { assert false; return }
+    let table = p.commands()
+    let mut_found = false
+    let ids = Set.new<str>()
+    let keys = Set.new<str>()
+    for row in table {
+        assert ids.insert(row.id.clone())
+        if !row.key.is_empty() { assert keys.insert(row.key.clone()) }
+        if row.id == "file.new" { assert row.key == ""; mut_found = true }
+    }
+    assert mut_found
+    assert field(parse(p.json()), "x") == parse("[\"☃\",5]")
+    assert p.indent() == "  "
+}

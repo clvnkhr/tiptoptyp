@@ -1,0 +1,140 @@
+namespace tiptoptyp
+
+@derive(Copy, Eq, std.Json)
+struct Key { owner: u64, revision: u64 }
+
+struct Patch {
+    parent: u64
+    preferred: Option<u64> = .None
+    at: u64
+    removed: str
+    added: str
+    before: Span
+    after: Span
+}
+
+fn difference(old: str, new: str, before: Span, after: Span, parent: u64) -> Patch {
+    let prefix = 0u64
+    let n = std.num.min(old.len(), new.len())
+    while prefix < n && old.byte(prefix) == new.byte(prefix) { prefix += 1 }
+    prefix = old.floor_char_boundary(prefix)
+    let suffix = 0u64
+    while suffix < n - prefix && old.byte(old.len() - 1 - suffix) == new.byte(new.len() - 1 - suffix) {
+        suffix += 1
+    }
+    while suffix > 0 && !old.is_char_boundary(old.len() - suffix) { suffix -= 1 }
+    Patch {
+        parent, at: prefix, before, after,
+        removed: old[prefix..old.len() - suffix].clone(),
+        added: new[prefix..new.len() - suffix].clone(),
+    }
+}
+
+struct History {
+    nodes: Vec<Patch> = []
+    cursor: u64 = 0
+    root_choice: Option<u64> = .None
+    bytes: u64 = 0
+}
+
+fn History.record(mut h: History, old: str, new: str, before: Span, after: Span) {
+    if h.nodes.len() >= 20000 || h.bytes >= 32000000 { h = History {} }
+    let delta = difference(old, new, before, after, h.cursor)
+    h.bytes += delta.added.len() + delta.removed.len()
+    let index = h.nodes.len() + 1
+    if h.cursor == 0 { h.root_choice = .Some(index) }
+    else { h.nodes[h.cursor - 1].preferred = .Some(index) }
+    h.nodes.push(move delta)
+    h.cursor = index
+}
+fn History.redo_target(h: History, alternate: bool) -> Option<u64> {
+    let chosen = if h.cursor == 0 { h.root_choice } else { h.nodes[h.cursor - 1].preferred }
+    if !alternate { return chosen }
+    let mut_id = chosen ?? 0
+    for i in 0..h.nodes.len() {
+        let target = (mut_id + i) % h.nodes.len()
+        if h.nodes[target].parent == h.cursor && target + 1 != mut_id { return .Some(target + 1) }
+    }
+    .None
+}
+fn History.materialize(h: History, current: str, target: u64) -> Option<str> {
+    if target > h.nodes.len() { return .None }
+    let base = current.clone()
+    let at = h.cursor
+    let goal = target
+    let branch: Vec<u64> = []
+    while at != goal {
+        if goal > at {
+            branch.push(goal)
+            goal = h.nodes[goal - 1].parent
+        } else {
+            let p = h.nodes[at - 1]
+            base = splice(base, Span { start: p.at, end: p.at + p.added.len() }, p.removed)
+            at = p.parent
+        }
+    }
+    branch.reverse()
+    for node in branch {
+        let p = h.nodes[node - 1]
+        base = splice(base, Span { start: p.at, end: p.at + p.removed.len() }, p.added)
+    }
+    .Some(move base)
+}
+
+struct Document {
+    owner: u64
+    revision: u64 = 1
+    lang: Language
+    path: str = ""
+    source: str = ""
+    saved: str = ""
+    selection: Span = Span {}
+    history: History = History {}
+    scroll: u64 = 0
+}
+
+fn Document.key(d: Document) -> Key { Key { owner: d.owner, revision: d.revision } }
+fn Document.dirty(d: Document) -> bool { d.source != d.saved }
+fn Document.name(d: Document) -> str {
+    if d.path.is_empty() { "Untitled-${d.owner}.${d.lang.ext()}" } else { basename(d.path) }
+}
+fn Document.update(mut d: Document, move text: str, selection: Span) -> bool {
+    if d.lang.asset() || !selection.valid(text) { return false }
+    if d.source == text { d.selection = selection; return false }
+    d.history.record(d.source, text, d.selection, selection)
+    d.source = move text
+    d.selection = selection
+    d.revision += 1
+    true
+}
+fn Document.edit(mut d: Document, r: Span, replacement: str, selection: Span) -> bool {
+    if !r.valid(d.source) { return false }
+    let new = splice(d.source, r, replacement)
+    d.update(move new, selection)
+}
+fn Document.restore(mut d: Document, target: u64) -> bool {
+    let cur = d.history.cursor
+    if target == cur { return false }
+    let .Some(s) = d.history.materialize(d.source, target) else { return false }
+    if cur != 0 && d.history.nodes[cur - 1].parent == target {
+        d.selection = d.history.nodes[cur - 1].before
+    } else if target > 0 {
+        d.selection = d.history.nodes[target - 1].after
+        let parent = d.history.nodes[target - 1].parent
+        if parent == 0 { d.history.root_choice = .Some(target) }
+        else { d.history.nodes[parent - 1].preferred = .Some(target) }
+    } else { d.selection = Span {} }
+    d.history.cursor = target
+    d.source = move s
+    d.revision += 1
+    true
+}
+fn Document.undo(mut d: Document) -> bool {
+    if d.history.cursor == 0 { return false }
+    let parent = d.history.nodes[d.history.cursor - 1].parent
+    d.restore(parent)
+}
+fn Document.redo(mut d: Document, alternate: bool) -> bool {
+    let .Some(target) = d.history.redo_target(alternate) else { return false }
+    d.restore(target)
+}

@@ -1,0 +1,27 @@
+namespace tiptoptyp
+
+test "argv is literal, handles empty arguments and rejects unterminated quotes" {
+    let .Some(words) = argv("compile 'a b' \"\" \\# $$(pwd)") else { assert false; return }
+    assert words.len() == 5
+    assert words[1] == "a b" && words[2] == "" && words[3] == "#" && words[4] == "$$(pwd)"
+    assert argv("'").is_none()
+}
+
+test "automatic builds stay private and direct engines never enable shell escape" {
+    let d = Document { owner: 4, lang: .TeX, path: "/w/chapters/main.tex" }
+    let p = preferences("{\"tex\":{\"build_engine\":\"xe-latex\",\"build_driver\":\"direct\"}}") ?? Preferences {}
+    let plan = build_plan(d, "/w", "/tmp/sample", p, 1, "", false)
+    assert plan.job.tool == "xelatex"
+    assert plan.job.cwd == "/tmp/sample/project/chapters"
+    assert plan.job.passes == 2
+    assert plan.job.args.contains("-no-shell-escape")
+    assert plan.job.entry == "chapters/main.tex"
+    assert plan.pdf == "/tmp/sample/main.pdf" && plan.destination.is_empty()
+    let b = Builds { live: .Some(move plan) }
+    assert b.take(2).is_none()
+    assert b.take(1).is_some()
+    assert b.take(1).is_none()
+}
+test "markdown is a single escaped Typst string" {
+    assert markdown_source("p", "a\n\"\\\u{2028}") == "p\n#render-markdown(\"a\\n\\\"\\\\\\u{2028}\")\n"
+}

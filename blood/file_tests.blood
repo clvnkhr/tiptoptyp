@@ -1,0 +1,20 @@
+namespace tiptoptyp
+
+test "save receipts need the live document revision and do not clear a later edit" {
+    let w = Workspace { id: 1, prefs: Preferences {} }
+    w.add("/p/a.typ", .Typst, "A")
+    let key = w.tabs[0].key()
+    assert w.tabs[0].update("B", Span {})
+    assert !w.saved(key, "/p/a.typ", true)
+    assert w.tabs[0].dirty()
+    let next = w.tabs[0].key()
+    assert w.saved(next, "/p/a.typ", true)
+    assert !w.tabs[0].dirty()
+    assert w.tabs[0].undo()
+    assert w.tabs[0].dirty()
+}
+test "workspace names cannot escape their containing directory" {
+    assert !safe_name("../file")
+    assert !safe_name("..")
+    assert safe_name("文章.tex")
+}

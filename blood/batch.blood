@@ -1,0 +1,44 @@
+namespace tiptoptyp
+
+fn print_line(text: str) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_out("$text\n") }
+fn check_tools() -> u8 needs { Native, std.sys.Stdio } {
+    let ok = true
+    let names: Vec<str> = ["typst", "tinymist", "tectonic", "texlab", "badness", "tex-fmt"]
+    for name in names {
+        let path = send("tool", name)
+        if path.is_empty() { ok = false; print_line("$name unavailable") }
+        else { print_line("$name  $path") }
+    }
+    if ok { 0 } else { 1 }
+}
+fn compile_file(path: str, output: str, prefs: Preferences) -> u8 needs { Native, std.sys.Stdio } {
+    let p = send("path", path)
+    let lang = language(p)
+    let .Some(source) = file_text(p) else { std.sys.Stdio.eprintln("Cannot read $path"); return 2 }
+    let target = send("path", output)
+    if !lang.compiles() || extension(target) != "pdf" || send("kind", target) != "missing" {
+        std.sys.Stdio.eprintln("Select a Typst, TeX or Markdown file and a new PDF destination.")
+        return 2
+    }
+    let w = Workspace { id: 1, prefs: prefs.clone() }
+    tell("start", "")
+    post("window", w.id)
+    defer tell("close", "")
+    w.add(p, lang, move source)
+    w.start_build(target, false)
+    if w.builds.export.is_none() { std.sys.Stdio.eprintln(w.status); return 1 }
+    loop {
+        let .Ok(e) = try std.json.decode<Event>(send("next", "")) else { return 1 }
+        if e.action != "done" { continue }
+        let .Some(build) = w.builds.take(e.token) else { continue }
+        let reply = std.json.decode<Output>(send("payload", "")) ?? Output { err: "Invalid tool response", out: "" }
+        if !w.finish_build(move build, e.value, reply) {
+            std.sys.Stdio.eprintln(w.status)
+            for message in w.problems { std.sys.Stdio.eprintln(message) }
+            return 1
+        }
+        print_line(w.status)
+        break
+    }
+    0
+}

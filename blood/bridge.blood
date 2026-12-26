@@ -1,0 +1,95 @@
+namespace tiptoptyp
+
+// The bridge is synchronous on the UI thread. A response buffer belongs to one
+// call, so services can enqueue messages but never re-enter a mutating action.
+extern service Native {
+    fn invoke(op: [u8], json: [u8], body: [u8]) -> u64 = "ttt_invoke"
+    fn read(mut buffer: [u8]) = "ttt_read"
+}
+
+fn invoke(op: str, json: str, body: str) -> str needs { Native } {
+    let n = Native.invoke(op, json, body)
+    if n == 0 { return "" }
+    let b = Vec.zeroed_u8(n)
+    Native.read(mut b.view_of_mut())
+    Vec.into_str(move b) ?? ""
+}
+fn send(op: str, body: str) -> str needs { Native } { invoke(op, "", body) }
+fn ask<T: std.Json>(op: str, data: T) -> str needs { Native } {
+    invoke(op, std.json.encode(data), "")
+}
+fn post<T: std.Json>(op: str, data: T) needs { Native } { let _ = ask(op, data) }
+fn tell(op: str, body: str) needs { Native } { let _ = send(op, body) }
+
+@derive(std.Json)
+struct Event {
+    window: u64
+    owner: u64
+    action: str
+    value: str
+    start: u64
+    length: u64
+    token: u64
+}
+
+@derive(std.Json)
+struct Choice {
+    label: str
+    detail: str = ""
+    value: str
+    group: str = ""
+}
+
+fn item(label: str, value: str) -> Choice { Choice { label: label.clone(), value: value.clone() } }
+fn choice(label: str, value: str, detail: str) -> Choice {
+    Choice { label: label.clone(), value: value.clone(), detail: detail.clone() }
+}
+@derive(std.Json)
+struct Picker { title: str, items: Vec<Choice>, query: str = "" }
+
+fn choose(title: str, move items: Vec<Choice>) -> str needs { Native } {
+    if items.is_empty() { return "" }
+    ask("picker", Picker { title: title.clone(), items: move items })
+}
+fn options(title: str, items: Vec<str>) -> str needs { Native } {
+    choose(title, items.map { row => item(row, row) })
+}
+
+@derive(std.Json)
+struct Question { title: str, message: str = "", buttons: Vec<str> = ["OK"] }
+
+fn confirm(title: str, message: str, move buttons: Vec<str>) -> str needs { Native } {
+    ask("confirm", Question { title: title.clone(), message: message.clone(), buttons: move buttons })
+}
+
+fn alert(title: str, message: str) needs { Native } {
+    post("confirm", Question { title: title.clone(), message: message.clone() })
+}
+
+@derive(std.Json)
+struct Prompt { title: str, text: str, hint: str = "", multiline: bool = false, apply: str = "OK" }
+
+fn prompt(title: str, text: str) -> str needs { Native } {
+    ask("prompt", Prompt { title: title.clone(), text: text.clone() })
+}
+fn edit_text(title: str, text: str, hint: str) -> Option<str> needs { Native } {
+    let response = ask("prompt", Prompt { title: title.clone(), text: text.clone(), hint: hint.clone(), multiline: true, apply: "Apply" })
+    if response.is_empty() { .None } else { .Some(response[1..response.len()].clone()) }
+}
+
+fn parse(s: str) -> std.json.Value { std.json.Value.parse(s) ?? .Null }
+fn field(v: std.json.Value, key: str) -> std.json.Value { v.get(key) ?? .Null }
+fn string(v: std.json.Value, key: str) -> str {
+    if v.get_view(key) is .Some(x) { return x.as_str() ?? "" }
+    ""
+}
+fn number(v: std.json.Value, key: str) -> u64 {
+    if v.get_view(key) is .Some(x) { return x.as_u64() ?? 0 }
+    0
+}
+fn flag(v: std.json.Value, key: str) -> bool {
+    if v.get_view(key) is .Some(x) { return x.as_bool() ?? false }
+    false
+}
+fn quote(s: str) -> str { std.json.encode(s) }
+fn integer(s: str, fallback: u64) -> u64 { std.num.parse_u64(s) ?? fallback }
