@@ -3,13 +3,16 @@ namespace tiptoptyp
 fn Workspace.label_options(w:Workspace,i:u64,mut items:Vec<Choice>) needs { Native } {
     let d:view Document=w.tabs[i]
     if d.source.len()>4194304 { return }
-    let data=analyze_labels(d.source,w.prefs)
+    let data=analyze_labels(d.source,w.prefs,.Some(d.selection.start))
     let missing=data.anchors.any({ a=> !a.existing })
-    if !missing && data.data.labels.is_empty() { return }
-    let project=w.label_project(i,data.data)
+    if !missing && data.data.labels.is_empty() && data.reference.is_none() { return }
+    let project=w.label_project(i,data.data,data.reference.is_some())
     if !project.failure.is_empty() { return }
     if data.here(d.selection.start) is .Some(n) && !data.anchors[n].existing {
         items.push(choice("Add label at cursor…","refactor.label.here","5"))
+    }
+    if data.reference is .Some(r) && reference_edit(d.source,r,project,w.prefs).error.is_empty() {
+        items.push(choice("Convert numbered reference…","refactor.label.reference","6"))
     }
     if unused_edits(d.source,data,project,false).count>0 {
         items.push(choice("Comment out unused labels…","refactor.file.comment_unused_tex_labels","7"))
@@ -39,6 +42,6 @@ fn Workspace.refactor_choice(mut w:Workspace,id:str) -> bool needs { Native } {
     if id.starts_with("brackets.") { return w.resize_brackets(id[9..id.len()]) }
     if id.starts_with("math.") { return w.convert_equation(id[5..id.len()]) }
     if matches_name(id,"inline inline_all extract") { return w.macro_action(id) }
-    if id=="label.here" || id.starts_with("file.") { return w.label_action(id) }
+    if id.starts_with("label.") || id.starts_with("file.") { return w.label_action(id) }
     false
 }

@@ -8,6 +8,10 @@ struct LabelInventory {
     names:Vec<str>=[]
     references:Vec<str>=[]
     inputs:Vec<str>=[]
+    amsmath:bool=false
+    only_refs:bool=false
+    manual:bool=false
+    kinds:Map<str,str>=Map.new<str,str>()
     guarded:Guards=Guards {}
     failure:str=""
 }
@@ -96,7 +100,17 @@ fn label_inventory(s:str,ctx:TexRegions) -> LabelInventory {
             if conditional==0 { data.guarded.add(blocked,at) }
         }
         let end=command_star(s,at)
-        if name=="label" && tex_argument(s,end) is .Some(r) {
+        if !definition && conditional==0 && matches_name(name,"usepackage RequirePackage") && tex_optional(s,end) is .Some(after) && tex_argument(s,after) is .Some(packages) {
+            for package in packages.text(s).split(",") {
+                if matches_name(package.trim(),"amsmath mathtools") { data.amsmath=true }
+            }
+        } else if !definition && conditional==0 && name=="mathtoolsset" && tex_argument(s,end) is .Some(opts) {
+            for pair in opts.text(s).split(",") {
+                let value=pair.trim().replace(" ","")
+                if value.starts_with("showonlyrefs=") { data.only_refs=value=="showonlyrefs=true" }
+                if value.starts_with("showmanualtags=") { data.manual=value=="showmanualtags=true" }
+            }
+        } else if name=="label" && tex_argument(s,end) is .Some(r) {
             let key=r.text(s).trim()
             if !literal_label(key) { continue }
             data.names.push(key.clone())
@@ -129,10 +143,19 @@ fn label_inventory(s:str,ctx:TexRegions) -> LabelInventory {
 }
 struct LabelProject {
     reserved:Set<str>=Set.new<str>()
+    numbers:NumberIndex=NumberIndex {}
+    auxiliaries:Vec<str>=[]
     used:Set<str>=Set.new<str>()
     failure:str=""
 }
 fn LabelProject.include(mut project:LabelProject,data:LabelInventory) {
+    project.numbers.amsmath=project.numbers.amsmath || data.amsmath
+    project.numbers.only_refs=project.numbers.only_refs || data.only_refs
+    project.numbers.manual=project.numbers.manual || data.manual
+    for mark in data.labels {
+        if (try project.numbers.declared.get(mark.key)) is .Ok(_) { let _=project.numbers.repeated.insert(mark.key.clone()) }
+        project.numbers.declared.insert(mark.key.clone(),data.kinds.get(mark.key) ?? "")
+    }
     for key in data.names { let _=project.reserved.insert(key.clone()) }
     for key in data.references { let _=project.used.insert(key.clone()) }
     if !data.failure.is_empty() { project.failure=data.failure.clone() }
@@ -140,14 +163,21 @@ fn LabelProject.include(mut project:LabelProject,data:LabelInventory) {
 fn LabelProject.compiled(mut project:LabelProject,text:str) {
     for line in text.lines() {
         let s=line.trim()
-        if !s.starts_with("\\newlabel{") { continue }
-        if tex_argument(s,9) is .Some(r) {
+        if s.starts_with("\\@input{") && tex_argument(s,7) is .Some(r) {
+            let file=r.text(s)
+            if project.auxiliaries.len()<512 && file.ends_with(".aux") && !file.starts_with("/") &&
+                !file.contains("\\") && !file.contains("..") && file.len()<1024 { project.auxiliaries.push(move file) }
+        } else if s.starts_with("\\MT@newlabel{") && tex_argument(s,12) is .Some(r) && r.end+1==s.len() {
+            let _=project.numbers.printed.insert(r.text(s))
+        } else if s.starts_with("\\newlabel{") && tex_argument(s,9) is .Some(r) {
             let name=r.text(s)
-            if literal_label(name) { let _=project.reserved.insert(move name) }
+            if !literal_label(name) || name.ends_with("@cref") { continue }
+            project.numbers.record(name,aux_number(s,r.end+1))
+            let _=project.reserved.insert(move name)
         }
     }
 }
-fn Workspace.label_project(w:Workspace,i:u64,data:LabelInventory) -> LabelProject needs { Native } {
+fn Workspace.label_project(w:Workspace,i:u64,data:LabelInventory,numbered:bool=false) -> LabelProject needs { Native } {
     let project=LabelProject {}
     project.include(data)
     let root=w.build_root(w.tabs[i].path)
@@ -157,6 +187,7 @@ fn Workspace.label_project(w:Workspace,i:u64,data:LabelInventory) -> LabelProjec
     let queue:Vec<str>=[]
     if doc.path!=w.tabs[i].path { queue.push(doc.path.clone()) }
     let base=dirname(doc.path)
+    let linked=doc.path==w.tabs[i].path
     let seen=Set.new<str>()
     let _=seen.insert(w.tabs[i].path.clone())
     for item in data.inputs { queue.push(item.clone()) }
@@ -169,6 +200,7 @@ fn Workspace.label_project(w:Workspace,i:u64,data:LabelInventory) -> LabelProjec
         let path=if item.starts_with("/") { item.clone() } else { std.path.join(base,item) }
         if extension(path).is_empty() { path.push(".tex") }
         path=send("path",path)
+        if path==w.tabs[i].path { linked=true }
         if !seen.insert(path.clone()) { continue }
         if !project_source(path,root) || language(path)!=.TeX { project.failure="Check references in TeX inputs outside this project first";break }
         let source=if w.for_path(path) is .Some(n) { w.tabs[n].source.clone() }
@@ -179,13 +211,27 @@ fn Workspace.label_project(w:Workspace,i:u64,data:LabelInventory) -> LabelProjec
             }
         size+=source.len()
         if size>16777216 { project.failure="Included TeX sources exceed 16 MiB";break }
-        let info=label_inventory(source,tex_regions(source,w.prefs))
+        let info=if numbered { analyze_labels(source,w.prefs).data } else { label_inventory(source,tex_regions(source,w.prefs)) }
         project.include(info)
         for value in info.inputs { queue.push(value.clone()) }
     }
-    if w.builds.retained is .Some(a) && a.source==w.tabs[entry].key() && w.valid_inputs(a.source,a.inputs) {
+    if linked && w.builds.retained is .Some(a) && a.source==w.tabs[entry].key() && w.valid_inputs(a.source,a.inputs) {
         let file="${a.pdf[0..a.pdf.len()-4]}.aux"
-        if file_text(file) is .Some(aux) && aux.len()<4194304 { project.compiled(aux) }
+        project.auxiliaries.push(basename(file))
+        let directory=send("path",dirname(file))
+        let cursor=0u64
+        let total=0u64
+        while cursor<project.auxiliaries.len() && cursor<128 {
+            let path=send("path",std.path.join(directory,project.auxiliaries[cursor]))
+            cursor+=1
+            if !project_source(path,directory) || extension(path)!="aux" || !seen.insert(path.clone()) { continue }
+            let raw=send("texRoot",path)
+            if !raw.starts_with("+") { continue }
+            total+=raw.len()
+            if total>4194304 { project.failure="Compiled labels exceed the review limit";break }
+            project.compiled(raw[1..raw.len()])
+        }
+        if cursor<project.auxiliaries.len() { project.failure="Too many compiled inputs for a label review" }
     }
     move project
 }

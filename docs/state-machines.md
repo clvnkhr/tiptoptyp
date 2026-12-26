@@ -1118,6 +1118,15 @@ language provider still permits local snippets.
 Accepting a choice consumes the ticket before applying its changes.
 Snippet fields and additional edits are rebased together. Undo restores
 the original source including any generated TeX package imports.
+### Blood numbered references
+
+Quick Fix associates the selected prose range with the current source key.
+Only the preview owner's retained artifact and matching build inputs can
+supply label numbers. Auxiliary inputs are confined to the build directory.
+The source kind takes precedence over a compiler anchor and configured
+prefixes. Repeated keys, multiple candidates and suppressed equations cannot
+authorize a change. The reviewed plan includes any required preamble edit.
+
 ### Blood math conversion
 
 The source key and selection own Quick Fix and its nested choices. Escape

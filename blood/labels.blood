@@ -87,10 +87,13 @@ fn Workspace.label_action(mut w:Workspace,action:str) -> bool needs { Native } {
     let i=w.active
     if w.tabs[i].lang!=.TeX { w.message("Select a LaTeX source document");return false }
     if w.tabs[i].source.len()>4194304 { w.message("Label review supports source files up to 4 MiB");return false }
-    let data=analyze_labels(w.tabs[i].source,w.prefs)
-    let project=w.label_project(i,data.data)
+    let data=analyze_labels(w.tabs[i].source,w.prefs,.Some(w.tabs[i].selection.start))
+    let project=w.label_project(i,data.data,action=="label.reference")
     if !project.failure.is_empty() { w.message(project.failure);return false }
-    let plan=if action=="file.add_missing_tex_labels" || action=="label.here" {
+    let plan=if action=="label.reference" {
+        let .Some(r)=data.reference else { return false }
+        reference_edit(w.tabs[i].source,r,project,w.prefs)
+    } else if action=="file.add_missing_tex_labels" || action=="label.here" {
         let where_at:Option<u64>=if action=="label.here" { .Some(w.tabs[i].selection.start) } else { .None }
         label_edits(data,project,w.prefs,where_at)
     } else { unused_edits(w.tabs[i].source,data,project,action=="file.unnumber_unused_tex_equations") }

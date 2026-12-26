@@ -2,7 +2,7 @@ namespace tiptoptyp
 
 struct LabelAnchor { kind:str,scope:Span,position:u64,existing:bool }
 struct EquationRow { scope:Span,environment:DelimiterPair,kind:str,suppressed:bool,tagged:bool }
-struct LabelAnalysis { data:LabelInventory,anchors:Vec<LabelAnchor>=[],rows:Vec<EquationRow>=[] }
+struct LabelAnalysis { data:LabelInventory,reference:Option<NumberedReference>=.None,anchors:Vec<LabelAnchor>=[],rows:Vec<EquationRow>=[] }
 fn LabelInventory.range(data:LabelInventory,r:Span) -> Span {
     let lo=0u64
     let hi=data.labels.len()
@@ -111,7 +111,7 @@ fn float_title(s:str,pair:DelimiterPair,ctx:TexRegions) -> Option<u64> {
     }
     pos
 }
-fn analyze_labels(s:str,p:Preferences) -> LabelAnalysis {
+fn analyze_labels(s:str,p:Preferences,caret:Option<u64>=.None) -> LabelAnalysis {
     let ctx=tex_regions(s,p)
     let analysis=LabelAnalysis { data:label_inventory(s,ctx) }
     let envs=Map.new<u64,DelimiterPair>()
@@ -177,6 +177,22 @@ fn analyze_labels(s:str,p:Preferences) -> LabelAnalysis {
         }
     }
     analysis.anchors.sort_by_key { a=>a.position }
+    if caret is .Some(where_at) {
+        analysis.reference=numbered_at(s,where_at,ctx,analysis.data.guarded)
+    }
+    for a in analysis.anchors {
+        if !a.existing { continue }
+        let after=tex_space(s,a.position)
+        let scope=a.scope
+        if starts_at(s,after,"\\label") && tex_argument(s,after+6) is .Some(body) {
+            scope.end=std.num.max(scope.end,body.end+1)
+        }
+        let markers=analysis.data.range(scope)
+        for index in markers.start..markers.end {
+            let mark:view LabelMark=analysis.data.labels[index]
+            analysis.data.kinds.insert(mark.key.clone(),a.kind.clone())
+        }
+    }
     move analysis
 }
 fn LabelAnalysis.here(data:LabelAnalysis,caret:u64) -> Option<u64> {

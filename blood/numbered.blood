@@ -1,0 +1,209 @@
+namespace tiptoptyp
+
+struct NumberedReference { kind:str,number:str,range:Span,equation:bool }
+struct AuxNumber { number:str="",kind:str="",tagged:bool=false }
+struct NumberIndex {
+    values:Map<str,AuxNumber>=Map.new<str,AuxNumber>()
+    printed:Set<str>=Set.new<str>()
+    declared:Map<str,str>=Map.new<str,str>()
+    repeated:Set<str>=Set.new<str>()
+    only_refs:bool=false
+    manual:bool=false
+    amsmath:bool=false
+}
+fn counter_kind(s:str) -> str {
+    let kind=s.ascii_lower_str()
+    if !label_prefix(kind).is_empty() { move kind } else { label_environment(kind) }
+}
+fn prefixed_counter(key:str,p:Preferences) -> str {
+    let all=p.get("tex_label_prefixes")
+    let result=""
+    for kind in ["part","chapter","section","subsection","subsubsection","paragraph","subparagraph","theorem","lemma","definition","corollary","proposition","remark","example","exercise","assumption","claim","conjecture","figure","table","equation"] {
+        let prefix=field(all,kind).as_str() ?? label_prefix(kind)
+        if !prefix.is_empty() && key.starts_with(prefix) {
+            if !result.is_empty() { return "" }
+            result=kind.clone()
+        }
+    }
+    move result
+}
+fn number_end(s:str,start:u64,roman:bool) -> Option<u64> {
+    let pos=start
+    let limit=std.num.min(s.len(),start+128)
+    while pos<limit && is_alpha(s.byte(pos)) { pos+=1 }
+    if pos>start {
+        if pos+1<limit && s.byte(pos)==46 && is_digit(s.byte(pos+1)) { pos+=1 }
+        else {
+            if !roman { return .None }
+            for k in start..pos { if !"ivxlcdmIVXLCDM".contains(s[k..k+1]) { return .None } }
+            return .Some(pos)
+        }
+    }
+    if pos>=limit || !is_digit(s.byte(pos)) { return .None }
+    while pos<limit {
+        if is_digit(s.byte(pos)) { pos+=1 }
+        else if pos+1<limit && s.byte(pos)==46 && is_digit(s.byte(pos+1)) { pos+=2 }
+        else { break }
+    }
+    .Some(pos)
+}
+fn ref_word(s:str,at:u64) -> bool {
+    at<s.len() && (std.text.is_alphanumeric(s.decode_char(at).c) || s.byte(at)==95)
+}
+fn numbered_at(s:str,caret:u64,ctx:TexRegions,guarded:Guards) -> Option<NumberedReference> {
+    if caret>s.len() { return .None }
+    // Avoid rescanning the whole document when the caret is ordinary text.
+    let start=caret-std.num.min(caret,384u64)
+    for at in start..std.num.min(caret+1,s.len()) {
+        let equation=s.byte(at)==40
+        let pos=at+1
+        let kind="equation"
+        if !equation {
+            if !is_alpha(s.byte(at)) || at>0 && ref_word(s,s.floor_char_boundary(at-1)) { continue }
+            while pos<s.len() && is_alpha(s.byte(pos)) && pos-at<18 { pos+=1 }
+            kind=s[at..pos].clone().ascii_lower_str()
+            if label_prefix(kind).is_empty() { continue }
+            let gap=pos
+            while pos<s.len() && (s.byte(pos)==32 || s.byte(pos)==9 || s.byte(pos)==126) { pos+=1 }
+            if pos==gap { continue }
+        }
+        let .Some(end)=number_end(s,pos,!equation) else { continue }
+        if equation && (end>=s.len() || s.byte(end)!=41) || !equation && ref_word(s,end) { continue }
+        let whole=Span { start:at,end:if equation { end+1 } else { end } }
+        if caret>whole.end || ctx.math.intersects(whole) || !ctx.editable(whole) || guarded.intersects(whole) { continue }
+        let depth=0u64
+        let i=0u64
+        while i<at {
+            let next=tex_skip(s,i)
+            if next>i { i=next;continue }
+            let b=s.byte(i)
+            if b==123 || b==91 { depth+=1 }
+            if (b==125 || b==93) && depth>0 { depth-=1 }
+            i+=1
+        }
+        if i!=at || depth!=0 { continue }
+        let range=if equation { whole } else { Span { start:pos,end } }
+        return .Some(NumberedReference { kind:move kind,number:s[pos..end].clone(),range,equation })
+    }
+    .None
+}
+fn aux_number(s:str,end:u64) -> AuxNumber {
+    let result=AuxNumber {}
+    let .Some(fields)=tex_argument(s,end) else { return move result }
+    let .Some(n)=tex_argument(s,fields.start) else { return move result }
+    if n.end>=fields.end { return move result }
+    let raw=n.text(s).trim()
+    let literal=(raw.strip_suffix("\\relax") ?? raw.clone()).trim()
+    if literal.starts_with("{") && tex_group(literal,0) is .Some(group) && group.end+1==literal.len() {
+        result.tagged=true
+        literal=group.text(literal).trim()
+    }
+    if literal.is_empty() || literal.len()>128 { return move result }
+    for c in literal.chars() { if c<32 || c==123 || c==125 || c==92 || c==37 || c==65533 { return move result } }
+    result.number=move literal
+    let pos=n.end+1
+    for _ in 0..2 {
+        let .Some(field_span)=tex_argument(s,pos) else { return move result }
+        pos=field_span.end+1
+    }
+    if tex_argument(s,pos) is .Some(anchor) && anchor.end<fields.end && anchor.end-anchor.start<=512 {
+        let value=anchor.text(s)
+        if (try value.find(".")) is .Ok(dot) { result.kind=counter_kind(value[0..dot].clone()) }
+    }
+    move result
+}
+fn NumberIndex.record(mut index:NumberIndex,key:str,value:AuxNumber) {
+    if index.values.contains(key) { let _=index.repeated.insert(key.clone());return }
+    index.values.insert(key.clone(),value.clone())
+}
+fn NumberIndex.resolve(index:NumberIndex,reference:NumberedReference,p:Preferences) -> Option<str> {
+    let result:Option<str>=.None
+    for (key,record) in index.values.entries() {
+        if record.number!=reference.number || index.repeated.contains(key) { continue }
+        let kind=index.declared.get(key) ?? ""
+        if kind.is_empty() { kind=record.kind.clone() }
+        if kind.is_empty() { kind=prefixed_counter(key,p) }
+        if kind!=reference.kind { continue }
+        if kind=="equation" && index.only_refs && !index.printed.contains(key) && !(index.manual && record.tagged) { continue }
+        if result.is_some() { return .None }
+        result=.Some(key.clone())
+    }
+    move result
+}
+fn reference_edit(s:str,r:NumberedReference,project:LabelProject,p:Preferences) -> RefactorPlan {
+    let .Some(name)=project.numbers.resolve(r,p) else { return RefactorPlan { error:"No unique compiled label for ${r.kind} ${r.number}" } }
+    let fragment=if r.equation { "\\eqref{$name}" } else { "\\ref{$name}" }
+    let plan=RefactorPlan { label:"Convert numbered reference",count:1 }
+    let pos=r.range.start
+    if r.equation && !project.numbers.amsmath {
+        let import=TexNeeds { packages:["amsmath"] }.plan(s)
+        if !import.error.is_empty() { plan.error=move import.error;return move plan }
+        if !import.insert.is_empty() {
+            if import.at>pos { return RefactorPlan { error:"Move the reference below the document preamble" } }
+            pos+=import.insert.len()
+            plan.edits.push(Replacement { span:Span.caret(import.at),text:move import.insert })
+        }
+    }
+    plan.selection=.Some(Span.caret(pos))
+    plan.edits.push(Replacement { span:r.range,text:move fragment })
+    move plan
+}
+test "numbered prose uses the source kind before shared theorem numbers and prefix guesses" {
+    let p=Preferences {}
+    let s="See Lemma 3.12 and (4.1). Also Section~A.2 and Part IV."
+    let labels=analyze_labels("\\begin{lemma}\\label{result}X\\end{lemma}\n\\begin{equation}x=y\\label{arbitrary}\\end{equation}",p)
+    let full=LabelProject {}
+    full.include(labels.data)
+    full.compiled("\\newlabel{result}{{3.12}{1}{A {nested} name}{theorem.3.12}{}}\n\\newlabel{arbitrary}{{4.1}{1}}\n\\newlabel{sec:n}{{A.2}{1}}\n\\newlabel{part:first}{{IV\\relax}{1}}")
+    for (needle,key) in [("Lemma","result"),("3.12","result"),("(4.1)","arbitrary"),("A.2","sec:n"),("Part","part:first")] {
+        let analysis=analyze_labels(s,p,.Some(s.find(needle)?+1))
+        let .Some(r)=analysis.reference else { assert false;return }
+        assert full.numbers.resolve(r,p)==.Some(key.clone())
+    }
+    let .Some(lemma)=analyze_labels(s,p,.Some(5u64)).reference else { assert false;return }
+    let plan=reference_edit(s,lemma,full,p)
+    assert apply_replacements(s,plan.edits)==.Some(s.replace("3.12","\\ref{result}"))
+    full.compiled("\\newlabel{lem:b}{{3.12}{2}}")
+    assert full.numbers.resolve(lemma,p).is_none()
+}
+test "numbered references require a unique visible, literal and current compiled record" {
+    let p=Preferences {}
+    let project=LabelProject {}
+    let s="\\documentclass{article}\n\\begin{document}\nSee (1).\n\\end{document}"
+    let .Some(r)=analyze_labels(s,p,.Some(s.find("(1)")?)).reference else { assert false;return }
+    assert project.numbers.resolve(r,p).is_none()
+    project.compiled("\\newlabel{eq:only}{{1}{1}}\n\\newlabel{eq:only@cref}{{1}{1}}\n\\newlabel{eq:macro}{{\\secret}{1}}")
+    let plan=reference_edit(s,r,project,p)
+    let expected=s.replace("(1)","\\eqref{eq:only}").replace("\\begin","\\usepackage{amsmath}\n\\begin")
+    assert apply_replacements(s,plan.edits)==.Some(expected.clone()) && plan.selection==.Some(Span.caret(expected.find("\\eqref")?))
+    project.numbers.only_refs=true
+    assert project.numbers.resolve(r,p).is_none()
+    project.compiled("\\MT@newlabel{eq:only}")
+    assert project.numbers.resolve(r,p)==.Some("eq:only")
+    project.compiled("\\newlabel{eq:only}{{1}{1}}")
+    assert project.numbers.resolve(r,p).is_none()
+}
+test "numbered references ignore text in literal examples, commands, groups, conditions and formulas" {
+    for s in ["% Lemma 1","\\verb|Lemma 1|","$$\\text{Lemma 1}$$","\\iffalse Lemma 1 \\fi","\\item[Lemma 1]","\\emph{Lemma 1}","Lemma 1st","\\Lemma 1","NoLemma 1","Lemma 1_2"] {
+        assert analyze_labels(s,Preferences {},.Some(s.find("Lemma")?+1)).reference.is_none()
+    }
+}
+test "numbered section can have an arbitrary label with the same value as another counter" {
+    let p=Preferences {}
+    let s="\\documentclass{article}\n\\newtheorem{theorem}{Theorem}\n\\newtheorem{lemma}[theorem]{Lemma}\n\\begin{document}\n\\section{Work}\\label{heading}\n\\input{body}\nSee Lemma 1, (1) and Section 1.\n% See Lemma 1\n\\verb|Section 1|\n\\end{document}\n"
+    let data=analyze_labels(s,p,.Some(s.find("Section 1")?+1))
+    let .Some(r)=data.reference else { assert false;return }
+    assert r.kind=="section" && r.number=="1"
+    let project=LabelProject {}
+    assert data.anchors.len()==1
+    assert data.anchors[0].kind=="section"
+    assert data.anchors[0].existing
+    assert data.data.labels.len()==1
+    assert data.data.labels[0].key=="heading"
+    assert data.anchors[0].position==s.find("\\label")?
+    assert (data.data.kinds.get("heading") ?? "")=="section"
+    project.include(data.data)
+    assert (project.numbers.declared.get("heading") ?? "")=="section"
+    project.compiled("\\newlabel{heading}{{1}{1}}")
+    assert project.numbers.resolve(r,p)==.Some("heading")
+}

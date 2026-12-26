@@ -42,6 +42,7 @@ python3 tests/autofix.py
 python3 tests/labels.py
 python3 tests/macros.py
 python3 tests/equations.py
+python3 tests/references.py --mactex
 python3 -B tests/live.py
 sh tests/boundary.sh
 ```
@@ -117,8 +118,14 @@ extract a new command. Name it in the definition window, then select
 tokens in the body and click **Make argument** for each parameter.
 **Preview** shows the declaration and proposed replacements together.
 
-Press 5 to add a
-label at the caret or 9 to add missing labels throughout the file. Press 7
+Press 6 on a numbered reference such as `Lemma 3.12` or `(4.1)` to review
+a replacement with `\ref` or `\eqref`. This requires a current build and
+a unique matching label. The editor reads the compiler's literal auxiliary
+records and checks the counter kind in the project sources, including
+included files and shared theorem counters.
+
+Press 5 to add a label at the caret or 9 to add missing labels throughout
+the file. Press 7
 to comment out unused labels or 8 to unnumber unused equations. The same
 file-wide actions are available from the TeX menu. Adjust label prefixes
 in Settings, for example `{"section":"heading:","equation":"eq:"}`.
