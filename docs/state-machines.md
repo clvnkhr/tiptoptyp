@@ -978,3 +978,13 @@ use the next deadline from the pane. Hiding the panel cancels presentation.
 Removing a pane cancels its deadline. The desktop consumes all remaining
 linear processes before shutdown. Screenshots use a fixed transcript without
 a shell. A CLI terminal wait owns one pane ID, substring and timer ticket.
+### Blood UI controls
+
+The title bar, panel header and landing page each own a Blood UI scene.
+A size, theme or control change increments that scene's revision. Blood
+publishes the presented rectangles, keyed by action and tab or pane ID.
+AppKit exposes those rectangles for accessibility, help and CLI queries.
+Pointer events and activation return to the matching Blood scene. A stale
+revision cannot trigger a command. Cancelling a press or reordering a tab
+clears capture. Reordering preserves the active buffer and preview owner.
+Closing the window releases all of its Metal surfaces.

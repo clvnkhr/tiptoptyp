@@ -209,7 +209,8 @@ uint64_t ttt_nanos(void) { return clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW); }
 void ttt_paint(uint64_t target, uint64_t w, uint64_t h, const uint8_t *pixels, size_t len) {
     @autoreleasepool {
         if (!w || !h || w > 16384 || h > 16384 || w*h*4 != len) return;
-        if (target == 1) [current.terminal acceptPixels:pixels width:w height:h];
+        TTBloodView *v = target == 1 ? (TTBloodView *)current.terminal : [current surface:target];
+        [v acceptPixels:pixels width:w height:h];
     }
 }
 

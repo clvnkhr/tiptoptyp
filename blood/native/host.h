@@ -40,6 +40,13 @@ NSString *TTFile(NSString *op, TTDict data, NSString *body);
 @property (weak) TTWindow *host;
 - (void)acceptPixels:(const uint8_t *)bytes width:(size_t)width height:(size_t)height;
 @end
+@interface TTControlView : TTBloodView
+@property NSUInteger surface;
+- (instancetype)initWithHost:(TTWindow *)host surface:(NSUInteger)surface;
+- (void)refresh:(NSArray *)keys;
+- (void)publish:(TTDict)data;
+- (BOOL)pressAt:(NSPoint)p;
+@end
 @interface TTTerminal : TTBloodView <NSTextInputClient>
 @property NSUInteger token;
 - (BOOL)command:(NSString *)action;
@@ -51,32 +58,31 @@ NSString *TTFile(NSString *op, TTDict data, NSString *body);
 @property NSUInteger identifier, owner;
 @property TTViewer *viewer;
 @property TTTerminal *terminal;
-@property NSView *shellButtons;
+@property TTDict shellState;
+@property NSUInteger paletteID;
 @property NSButton *restart;
 @property NSString *shellHome;
 @property TTSettings *settings;
 @property NSWindow *window;
 @property TTEditor *editor;
 @property NSTextView *comparison;
-@property NSScrollView *source, *oldSource, *tabs;
-@property NSView *workspace, *preview, *rail, *bottom, *toolbar;
+@property NSScrollView *source, *oldSource;
+@property NSView *workspace, *preview, *rail, *bottom;
+@property TTControlView *toolbar, *panelBar, *landing;
 @property NSView *split, *horizontal, *vertical, *documents;
 @property CGFloat sidebarWidth, panelHeight, splitFraction, diffFraction;
 @property BOOL comparing;
 @property NSArray *shelves;
 @property NSButton *folderName, *refreshButton;
 @property NSButton *dismissDiff;
-@property NSView *landing, *gutter;
+@property NSView *gutter;
 @property NSArray<TTDict> *foldMarks;
 @property NSTextField *context;
 @property NSString *lastBounds;
 @property NSUInteger traces;
-@property NSView *tabStrip;
 @property NSTextField *mode;
-@property NSTextField *status, *info, *welcome, *placeholder;
+@property NSTextField *status, *info, *placeholder;
 @property TTList *list, *events;
-@property NSSegmentedControl *panels;
-@property NSButton *playButton;
 @property TTDict chrome, prefs, colors;
 @property BOOL dark;
 @property CALayer *backdrop;
@@ -119,7 +125,8 @@ NSString *TTFile(NSString *op, TTDict data, NSString *body);
 @interface TTWindow (TitleBar)
 - (void)buildTitleBar;
 - (CGFloat)layoutTitleBar:(CGSize)size;
-- (void)refreshTabs;
+- (TTControlView *)surface:(NSUInteger)target;
+- (void)controlCommand:(TTDict)data;
 - (void)titleMenu:(NSString *)name;
 @end
 

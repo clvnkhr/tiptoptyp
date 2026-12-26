@@ -3,7 +3,7 @@ namespace tiptoptyp
 // Blood UI owns drawing and layout. Only the finished BGRA texture crosses
 // the platform boundary, and only when a visible surface has been invalidated.
 @derive(Copy, Eq)
-enum ViewEvent { Redraw }
+enum ViewEvent { Press(u64) }
 struct MetalView {
     host: ui.Window
     scene: ui.Scene<ViewEvent>

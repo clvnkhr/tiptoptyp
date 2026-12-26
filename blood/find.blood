@@ -126,7 +126,7 @@ fn Workspace.find_command(mut w: Workspace, action: str, value: str) needs { Nat
     if w.tabs[i].lang.asset() || w.layout == .Preview {
         if action == "edit.find" || w.preview_query.is_empty() { w.preview_command("preview.find") }
         else if action == "edit.find_next" || action == "edit.find_previous" {
-            post("previewControl", Control { action: "find", text: w.preview_query.clone(), value: if action == "edit.find_previous" { 1 } else { 0 } })
+            post("previewControl", PreviewControl { action: "find", text: w.preview_query.clone(), value: if action == "edit.find_previous" { 1 } else { 0 } })
         }
         return
     }

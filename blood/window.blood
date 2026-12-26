@@ -24,6 +24,7 @@ struct Workspace {
     layout: Layout = .Split
     sidebar: bool = true
     console: Console = Console {}
+    strips: Vec<Strip> = []
     last_panel: str = "Problems"
     panel: str = ""
     maximized: bool = false

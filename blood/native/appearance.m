@@ -99,7 +99,7 @@ static id blurFilter(NSInteger a, NSInteger b, NSString *direction) {
     BOOL flip = [direction isEqual:@"left"] || [direction isEqual:@"up"];
     size_t width = alongX ? 256 : 2, height = alongX ? 2 : 256;
     CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
-    CGContextRef ctx = CGBitmapContextCreate(NULL,width,height,8,width*4,rgb,kCGImageAlphaPremultipliedLast);
+    CGContextRef ctx = CGBitmapContextCreate(NULL,width,height,8,width*4,rgb,(CGBitmapInfo)kCGImageAlphaPremultipliedLast);
     CGColorSpaceRelease(rgb);
     if (!ctx) return nil;
     uint8_t *bytes = CGBitmapContextGetData(ctx);
@@ -229,20 +229,19 @@ static id blurFilter(NSInteger a, NSInteger b, NSString *direction) {
     [self configureEditor];
     self.dark = [theme[@"dark"] boolValue] != [self.prefs[@"theme_invert"] boolValue];
     self.window.appearance = [NSAppearance appearanceNamed:self.dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
-    self.status.textColor = self.welcome.textColor = colors[@"foreground"];
+    self.status.textColor = colors[@"foreground"];
     self.info.textColor = colors[@"muted"];
     CGFloat scale = ([self.prefs[@"ui_scale_percent"] doubleValue] ?: 100)/100;
     BOOL mono = [self.prefs[@"ui_font_monospace"] boolValue];
     self.status.font = TTFont(self.prefs, @"ui", 12*scale, mono);
     self.info.font = TTFont(self.prefs, @"ui", 11*scale, mono);
-    for (NSControl *item in self.toolbar.subviews) if ([item isKindOfClass:NSControl.class]) item.font = TTFont(self.prefs, @"ui", 12*scale, mono);
+    self.paletteID++;
     [self applyBackground];
     [self.viewer applyAppearance];
     [self refreshEditor];
     [self.list.table reloadData];
     [self.events.table reloadData];
     [self arrange];
-    if (self.chrome) [self refreshTabs];
 }
 - (NSString *)importTheme:(NSString *)path {
     NSFileManager *fm = NSFileManager.defaultManager;

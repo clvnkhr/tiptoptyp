@@ -302,7 +302,7 @@ static TTDict handleRequest(TTWindow *host, NSWindow *window, NSArray<NSString *
     NSString *cmd = args.firstObject;
     NSString *value = args.count > 1 ? args[1] : nil;
     if (!cmd.length) return failure(@"Expected a command or a JSON array");
-    if ([cmd isEqual:@"help"]) return @{@"commands":@[@"state",@"windows",@"commands",@"command ID",
+    if ([cmd isEqual:@"help"]) return @{@"commands":@[@"state",@"controls",@"windows",@"commands",@"command ID",
         @"open PATH",@"text TEXT",@"select START LENGTH",@"key cmd+s",@"button TITLE",@"focus ID",
         @"click X Y",@"resize WIDTH HEIGHT",@"source",@"display",@"problems",@"wait preview [milliseconds]",@"wait export [milliseconds]",@"terminal",@"await TEXT [milliseconds]",@"clipboard",@"paste TEXT",@"snapshot",@"save",@"save-as PATH",@"quit"]};
     if ([cmd isEqual:@"windows"]) {
@@ -318,6 +318,18 @@ static TTDict handleRequest(TTWindow *host, NSWindow *window, NSArray<NSString *
             @"chrome":host.chrome ?: @{},@"selection":@[@(sel.location),@(sel.length)],
             @"preview":preview ?: @{},@"compare":@(host.comparing),@"pane":host.vimPane ?: @"",
             @"modal":@(panelOpen),@"jobs":@(host.jobs.count)};
+    }
+    if ([cmd isEqual:@"controls"] && window == host.window) {
+        NSMutableArray *items = [NSMutableArray new];
+        for (TTControlView *view in @[host.toolbar,host.panelBar,host.landing]) {
+            if (view.isHiddenOrHasHiddenAncestor) continue;
+            for (NSView *v in view.subviews) {
+                NSRect f = [v convertRect:v.bounds toView:window.contentView];
+                [items addObject:@{@"name":v.identifier,@"hint":v.toolTip ?: @"",@"x":@(NSMidX(f)),
+                    @"y":@(NSHeight(window.contentView.bounds)-NSMidY(f)),@"width":@(NSWidth(f)),@"height":@(NSHeight(f))}];
+            }
+        }
+        return @{@"controls":items};
     }
     if ([cmd isEqual:@"commands"]) return @{@"commands":host.menuCommands ?: @[]};
     if ([cmd isEqual:@"display"]) return @{@"display":host.editor.string ?: @""};
@@ -352,6 +364,10 @@ static TTDict handleRequest(TTWindow *host, NSWindow *window, NSArray<NSString *
         NSView *root = window.contentView;
         NSPoint point = NSMakePoint(args[1].doubleValue,NSHeight(root.bounds)-args[2].doubleValue);
         NSView *view = [root hitTest:point];
+        if ([view isKindOfClass:TTControlView.class]) {
+            NSPoint pt = [view convertPoint:point fromView:root];
+            return [(TTControlView *)view pressAt:pt] ? @{} : failure(@"No control at that point");
+        }
         while (view && ![view isKindOfClass:NSControl.class]) view = view.superview;
         return press((NSControl *)view);
     }

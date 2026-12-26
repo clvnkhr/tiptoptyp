@@ -78,6 +78,17 @@ fn Workspace.file_action(mut w: Workspace, action: str, value: str) needs { Nati
             let name = prompt(if copy { "Duplicate file" } else { "Rename file" }, basename(path))
             if safe_name(name) { w.rename(path, std.path.join(dirname(path), name), copy) }
         },
+        "tabs.rename" => {
+            let .Some(n) = w.index(integer(value,0)) else { return }
+            w.visit(n)
+            if w.tabs[n].path.is_empty() { let _ = w.save(n,true,false) }
+            else { tell("command","file.rename") }
+        },
+        "tabs.list" => {
+            let rows = w.tabs.map { tab => choice(tab.name(),"${tab.owner}",tab.path) }
+            let owner = integer(choose("All tabs",move rows),0)
+            if w.index(owner) is .Some(n) { w.visit(n) }
+        },
         "tabs.reopen" => { if (try w.closed.pop()) is .Ok(p) { w.open(p) } },
         "tabs.select" => { if w.index(integer(value, 0)) is .Some(n) { w.visit(n) } },
         "tabs.close" => w.close_tab(integer(value, 0)),

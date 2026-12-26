@@ -1,0 +1,275 @@
+namespace tiptoptyp
+
+// All coordinates here and in the UI event stream are logical points.
+// Presented rectangles drive accessibility, tooltips and CLI activation.
+@derive(Copy, Eq)
+enum Treatment { Flat, Raised, Selected, Accent, Logo, Space, Flexible, Rule, Text, Note }
+
+struct Control {
+    key: str
+    action: str = ""
+    label: str = ""
+    symbol: str = ""
+    hint: str = ""
+    owner: u64 = 0
+    width: f32
+    size: f32 = 12.0
+    look: Treatment = .Raised
+}
+fn control(action: str, label: str, symbol: str, width: f32, hint: str) -> Control {
+    Control { key:action.clone(),action:action.clone(),label:label.clone(),symbol:symbol.clone(),width,hint:hint.clone() }
+}
+fn Control.owner_id(move b: Control, id: u64) -> Control {
+    b.owner = id
+    b.key = "${b.action}.$id"
+    move b
+}
+fn Control.styled(move b: Control, look: Treatment) -> Control { b.look = look; move b }
+
+@derive(Copy, Eq)
+struct Swatches {
+    ink: ui.Color
+    muted: ui.Color
+    accent: ui.Color
+    surface: ui.Color
+    line: ui.Color
+    bg: ui.Color
+}
+fn Theme.ink(t: Theme, key: str) -> ui.Color {
+    let rgb = terminal_color(t,key,ui.terminal.Srgb { r:60u8,g:65u8,b:75u8 })
+    ui.Color.srgb(rgb.r,rgb.g,rgb.b,1.0)
+}
+fn Theme.swatches(t: Theme) -> Swatches {
+    Swatches { ink:t.ink("foreground"),muted:t.ink("muted"),accent:t.ink("accent"),surface:t.ink("surface"),line:t.ink("border"),bg:t.ink("background") }
+}
+struct Controls {
+    items: Vec<Control> = []
+    revision: u64
+    colors: Swatches
+    scale: f32
+    mono: bool
+    vertical: bool = false
+    activated: Option<u64> = .None
+}
+fn Controls.add(mut b: Controls, move item: Control) { b.items.push(move item) }
+fn Controls.space(mut b: Controls, width: f32) {
+    b.items.push(Control { key:"space.${b.items.len()}",width,look:if width == 0.0 { .Flexible } else { .Space } })
+}
+fn Controls.rule(mut b: Controls) { b.add(Control { key:"rule.${b.items.len()}",width:1.0,look:.Rule }) }
+
+fn Workspace.controls(w: Workspace, revision: u64) -> Controls {
+    let scale = std.num.clamp(w.prefs.count("ui_scale_percent",100),75u64,150u64).to_f32()/100.0
+    Controls { colors:w.console.palette.swatches(),revision,scale,mono:w.prefs.enabled("ui_font_monospace",false) }
+}
+
+fn paint_cell(mut v: ui.View<ViewEvent>, b: Controls, i: u64) {
+    let c: view Control = b.items[i]
+    let scale = b.scale
+    let w = std.f32.round(c.width*scale)
+    let h = std.f32.round(if b.vertical { 29.0*scale } else { 20.0*scale })
+    if c.look == .Flexible { v.spacer(c.key,.Fill,.Fixed(1.0)); return }
+    if c.look == .Space { v.spacer(c.key,.Fixed(w),.Fixed(1.0)); return }
+    let p = b.colors
+    if c.look == .Rule {
+        let divider = v.style(ui.Style { bg:.Some(p.line) })
+        v.rect(c.key, ui.Box { w:.Fixed(1.0),h:.Fixed(h),style:divider })
+        return
+    }
+    let fill = match c.look {
+        .Raised => p.surface,
+        .Selected => p.line.with_alpha(0.37),
+        _ => ui.Color.clear(),
+    }
+    let font = ui.Font {
+        face:if c.look == .Logo || b.mono { ui.FACE_MONO } else if c.look == .Text { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR },
+        explicit_face:true,size_pt:c.size*scale,
+    }
+    let ink = match c.look { .Accent => p.accent, .Note => p.muted, _ => p.ink }
+    let backdrop = v.style(ui.Style {
+        radius:2.0,bg:.Some(fill),hover_bg:.Some(p.line.with_alpha(0.42)),
+        pressed_bg:.Some(p.accent.with_alpha(0.25)),clip_children:true,
+    })
+    let body = v.style(ui.Style { color:.Some(ink),font })
+    let box = ui.Box { style:backdrop,w:.Fixed(w),h:.Fixed(h),gap:if c.look == .Logo { 0.0 } else { 4.0*scale },align:.Center,justify:.Center,snap:true }
+    v.row(c.key,box) { mut v =>
+        if !c.action.is_empty() { v.on_click(.Press(i)) }
+        if c.look == .Logo {
+            let accent = v.style(ui.Style { color:.Some(p.accent),font })
+            v.text("letters","tt",body)
+            v.text("accent","t",accent)
+        } else {
+            if !c.symbol.is_empty() {
+                let pt = (if c.action == "tabs.close" { 9.0 } else { 12.0 })*scale
+                v.icon_styled("icon",c.symbol,ui.Size { w:pt+2.0,h:pt+2.0 },ui.IconSpec { pt_size:pt },body)
+            }
+            if !c.label.is_empty() { v.text("label",c.label,body) }
+        }
+    }
+}
+fn paint_controls(b: Controls, mut v: ui.View<ViewEvent>) {
+    let layout = ui.Box { h:.Fill,align:.Center,justify:if b.vertical { .Center } else { .Start },gap:if b.vertical { 7.0*b.scale } else { 0.0 },snap:true }
+    if b.vertical {
+        v.col("controls",layout) { mut v =>
+            for i in 0..b.items.len() { paint_cell(mut v,b,i) }
+        }
+    } else {
+        v.row("controls",layout) { mut v =>
+            for i in 0..b.items.len() { paint_cell(mut v,b,i) }
+        }
+    }
+}
+fn activate_control(mut b: Controls, move message: ViewEvent, move cmds: ui.Cmds<ViewEvent>) -> ui.Cmds<ViewEvent> {
+    match move message { .Press(index) => b.activated = .Some(index) }
+    move cmds
+}
+
+fn tab_width(d: Document, uniform: bool) -> f32 {
+    if uniform { return 184.0 }
+    let len = d.name().char_count().to_f32()
+    std.num.clamp(81.0+len*6.7,121.0,234.0)
+}
+fn tab_display(name: str, width: f32, dirty: bool) -> str {
+    let max = std.num.max(2u64,(width/7.5).to_u64())
+    let limit = if dirty && max > 2 { max-2 } else { max }
+    let label = name.clone()
+    if name.char_count() > limit {
+        let n = 0u64
+        for _ in 0..limit-1 { if n < name.len() { n = name.next_grapheme(n) } }
+        label = "${name[0..n]}…"
+    }
+    if dirty { label.push(" •") }
+    move label
+}
+fn Workspace.tab_controls(w: Workspace, mut b: Controls, room: f32) {
+    if w.tabs.is_empty() || room < 40.0 { b.space(0.0); return }
+    let uniform = w.prefs.enabled("fixed_tab_width",false)
+    let start = w.active
+    let end = start+1
+    let used = tab_width(w.tabs[start],uniform)
+    let all = w.tabs.len()
+    let remaining = room - if all > 1 { 31.0 } else { 0.0 }
+    while start > 0 {
+        let extra = tab_width(w.tabs[start-1],uniform)+5.0
+        if used+extra > remaining { break }
+        start -= 1
+        used += extra
+    }
+    while end < all {
+        let extra = tab_width(w.tabs[end],uniform)+5.0
+        if used+extra > remaining { break }
+        used += extra
+        end += 1
+    }
+    if remaining > 95.0 {
+        for i in start..end {
+            let d: view Document = w.tabs[i]
+            let width = std.num.min(remaining,tab_width(d,uniform))
+            let pinned = w.pinned == .Some(d.owner)
+            let shown = pinned || w.pinned.is_none() && i == w.active
+            let look: Treatment = if i == w.active { .Selected } else { .Flat }
+            let name = tab_display(d.name(),width-62.0,d.dirty())
+            let hint = if d.path.is_empty() { d.name() } else { d.path.clone() }
+            let symbol = match d.lang { .Typst => "textformat", .TeX => "function", .Markdown => "text.alignleft", _ => "doc" }
+            b.add(control("tabs.select",name,symbol,width-42.0,hint).styled(look).owner_id(d.owner))
+            b.add(control("tabs.pin","",if shown { "eye" } else { "eye.slash" },22.0,"Use for preview").styled(if pinned { .Accent } else { look }).owner_id(d.owner))
+            b.add(control("tabs.close","","xmark",20.0,"Close tab").styled(look).owner_id(d.owner))
+            if i+1 < end { b.space(5.0) }
+        }
+    }
+    if remaining <= 95.0 || start > 0 || end < all {
+        b.add(control("tabs.list","","chevron.down",27.0,"All tabs").styled(.Flat))
+    }
+    b.space(0.0)
+}
+fn Workspace.title_controls(w: Workspace, rev: u64, width: u64, fullscreen: bool) -> Controls {
+    let b = w.controls(rev)
+    let reserved = if fullscreen { 7.0 } else { 86.0 }
+    let available = (width.to_f32()-reserved)/b.scale
+    let compact = available < 865.0
+    let tiny = available < 460.0
+    b.space(reserved/b.scale)
+    let logo = control("window.color","ttt","",30.0,"Window color").styled(.Logo)
+    logo.size = 14.0
+    b.add(move logo)
+    if !compact && w.prefs.enabled("titlebar_menus",true) {
+        for name in ["File","Edit","View","Help"] {
+            b.add(control("menu.${name.ascii_lower_str()}",name,"",if name == "View" { 40.0 } else { 35.0 },name).styled(.Flat))
+        }
+    }
+    b.space(4.0); b.rule(); b.space(4.0)
+    b.add(control("application.command_palette",if compact { "" } else { "Commands" },"magnifyingglass",if compact { 26.0 } else { 98.0 },"Commands"))
+    b.space(6.0)
+    let tail: Vec<Control> = []
+    if !w.tabs.is_empty() {
+        let lang = w.tabs[w.active].lang
+        if !tiny { tail.push(control("editor.line_wrap","","text.alignleft",26.0,"Line wrapping")) }
+        tail.push(control("edit.find","","magnifyingglass",26.0,"Find"))
+        if !tiny { tail.push(control("build.toggle_automatic_compilation","",if w.paused { "play.fill" } else { "pause.fill" },26.0,"Pause or resume preview")) }
+        let title = if compact { "" } else { match lang { .TeX => "TeX",.Markdown => "Markdown",_ => "Typst" } }
+        tail.push(control("build.options",title,"gearshape",if compact { 26.0 } else if lang == .Markdown { 97.0 } else { 65.0 },"Compiler and preview"))
+    }
+    tail.push(control("application.settings","","wrench",26.0,"Settings"))
+    tail.push(control("view.layout",if compact { "" } else { "Layout" },"rectangle.split.2x1",if compact { 26.0 } else { 72.0 },"Layout"))
+    let room = width.to_f32()/b.scale-16.0
+    for item in b.items { room -= item.width }
+    for item in tail { room -= item.width+4.0 }
+    w.tab_controls(mut b,room)
+    for item in move tail {
+        if item.action == "application.settings" { b.space(4.0); b.rule() }
+        b.space(4.0)
+        b.add(move item)
+    }
+    b.space(7.0)
+    move b
+}
+
+fn Workspace.panel_controls(w: Workspace, rev: u64, width: u64) -> Controls {
+    let b = w.controls(rev)
+    b.scale = std.num.min(b.scale,width.to_f32()/268.0)
+    let narrow = width.to_f32()/b.scale < 600.0
+    b.space(7.0)
+    for name in ["Problems","Terminal","Activity"] {
+        let count = w.issues.len()+w.problems.len()
+        let label = if name == "Problems" && count > 0 { "Problems ($count)" } else { name.clone() }
+        let size = if narrow { 27.0 } else if label.len() > 8 { 108.0 } else { 74.0 }
+        let icon = if !narrow { "" } else if name == "Problems" { "exclamationmark.triangle" } else if name == "Terminal" { "terminal" } else { "clock" }
+        b.add(control("panel.${name.ascii_lower_str()}",if narrow { "" } else { label.clone() },icon,size,label).styled(if name == w.panel { .Selected } else { .Flat }))
+        b.space(2.0)
+    }
+    if w.panel == "Terminal" {
+        b.space(4.0); b.rule(); b.space(4.0)
+        let room = width.to_f32()/b.scale-217.0
+        let n = w.console.panes.len()
+        let each = if narrow { std.num.clamp(room/std.num.max(1u64,n).to_f32(),15.0,24.0) } else { 24.0 }
+        for i in 0..n {
+            if narrow && room < 16.0*n.to_f32() && i != w.console.active { continue }
+            let pane: view Shell = w.console.panes[i]
+            let button = control("terminal.select","${i+1}","",each,"Terminal ${i+1}").owner_id(pane.id)
+            button.key = "terminal.${i+1}"
+            b.add(button.styled(if i == w.console.active { .Selected } else { .Flat }))
+        }
+        if n < 8 { b.add(control("terminal.new","","plus",24.0,"New terminal").styled(.Flat)) }
+        if n > 0 {
+            b.add(control("terminal.close","","power",24.0,"Close terminal").styled(.Flat))
+            if w.console.panes[w.console.active].exited && !narrow {
+                b.add(Control { key:"exit",label:"Exited",width:54.0,look:.Note })
+            }
+        }
+    }
+    b.space(0.0)
+    b.add(control("view.maximize_panel","",if w.maximized { "rectangle.on.rectangle" } else { "square.on.square" },26.0,"Maximize or restore panel").styled(.Flat))
+    b.add(control("view.panel","","xmark",26.0,"Close panel").styled(.Flat))
+    b.space(5.0)
+    move b
+}
+
+fn Workspace.landing_controls(w: Workspace, rev: u64) -> Controls {
+    let b = w.controls(rev)
+    b.vertical = true
+    b.add(Control { key:"welcome",label:"tiptoptyp",width:250.0,size:24.0,look:.Text })
+    b.add(control("file.new","New Typst document","doc",224.0,"New Typst document"))
+    b.add(control("file.new_tex","New LaTeX document","function",224.0,"New LaTeX document"))
+    b.add(control("file.open","Open file or folder…","folder",224.0,"Open file or folder…"))
+    b.add(control("file.new_from_template","Start from template…","doc.on.doc",224.0,"Start from template…"))
+    move b
+}

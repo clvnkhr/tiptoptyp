@@ -151,11 +151,9 @@ class Session:
             ("h", "rail.0"), ("j", "rail.1"), ("l", "source"),
             ("j", "Problems"), ("k", "source"), ("l", "preview"), ("h", "source"),
         ]:
-            marker = f"ui.vim.focus target={target}"
-            count = (EVIDENCE / "desktop.log").read_text().count(marker)
             self.key(13, "ctrl")
             self.key({"h":4, "j":38, "k":40, "l":37}[direction])
-            wait_for(marker, lambda: (EVIDENCE / "desktop.log").read_text().count(marker) > count)
+            wait_for(f"Vim focus on {target}", lambda: self.post("state")["pane"] == target)
         self.command("Toggle Vim Mode")
 
     def vim_mappings(self):
@@ -332,7 +330,20 @@ class Session:
         assert self.post("state")["window"]["responder"] == "TTEditor"
 
     def toolbar(self):
-        self.post("button", "application.command_palette")
+        def hit(name):
+            boxes = self.post("controls")["controls"]
+            point = next(item for item in boxes if item["name"] == name)
+            self.post("click", point["x"], point["y"])
+
+        self.post("resize", 740, 580)
+        hit("view.layout")
+        wait_for("Layout picker", lambda: self.focused("Layout"))
+        self.post("text", "Code view")
+        self.post("key", "enter")
+        assert self.post("state")["chrome"]["layout"] == "Code"
+        self.post("key", "cmd+3")
+        self.post("resize", 1350, 800)
+        hit("application.command_palette")
         wait_for("command palette from the toolbar", lambda: self.focused("Commands", visible_only=True), 4)
         self.post("text", "New document")
         self.key(36)

@@ -100,7 +100,7 @@ fn Desktop.event(mut app: Desktop, mut sessions: Sessions, move e: Event) -> boo
             if app.windows[i].approve_all() {
                 if app.windows.len() == 1 && !app.persist() { return true }
                 sessions.stop(app.windows[i].id,0)
-                app.windows[i].console.release()
+                app.windows[i].release_ui()
                 tell("close", "")
                 let _ = app.windows.try_remove(i)
             }
@@ -108,6 +108,7 @@ fn Desktop.event(mut app: Desktop, mut sessions: Sessions, move e: Event) -> boo
         _ => {
             let owner = if app.windows[i].current() is .Some(k) { k.owner } else { 0u64 }
             if e.action.starts_with("drive.") { app.windows[i].drive_request(e) }
+            else if e.action.starts_with("ui.") { app.windows[i].user_interface(e) }
             else if e.action.starts_with("terminal.") { app.windows[i].terminal_event(mut sessions,e) }
             else { app.windows[i].route(e) }
             if app.windows[i].pending_read.is_some() { app.windows[i].check_read() }
@@ -151,7 +152,7 @@ fn interactive(path: str, capture: bool, can_autosave: bool, scene: str, move pr
             std.sys.Stdio.eprintln(send("previewInfo", ""))
             let _ = app.windows[0].console.draw()
             let name = send("capture", scene)
-            app.windows[0].console.release()
+            app.windows[0].release_ui()
             tell("close", "")
             if name.is_empty() { std.sys.Stdio.eprintln("Viewport capture failed"); return 1 }
             if (try std.sys.Stdio.write_out("$name\n")) is .Err(_) { return 1 }
@@ -159,7 +160,7 @@ fn interactive(path: str, capture: bool, can_autosave: bool, scene: str, move pr
         }
         if !app.event(mut sessions,move e) { break }
     }
-    for w in mut app.windows { w.console.release() }
+    for w in mut app.windows { w.release_ui() }
     0
 }
 

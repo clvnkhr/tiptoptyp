@@ -1,6 +1,6 @@
 # tiptoptyp in Blood
 
-This package builds a separate native editor for macOS. Blood owns the workspace, document history, input rules, menus, tool plans and admission of results. The terminal runs Anomaly’s BTerm through `ui.terminal`, `vt` and `pty`. A native Blood UI scene renders the terminal to a Metal texture. The Objective-C files in `native/` connect it to AppKit, WebKit, PDFium, system file coordination and subprocesses. The app does not load a tiptoptyp Rust library or launch the Rust editor.
+This package builds a separate native editor for macOS. Blood owns the workspace, document history, input rules, menus, tool plans and admission of results. The terminal runs Anomaly’s BTerm through `ui.terminal`, `vt` and `pty`. Blood UI computes layout, hit testing and Metal rendering for the title bar, document tabs, empty workspace, panel controls and terminal. The editor uses native text input and a separate PDFium or WebKit preview. The Objective-C files in `native/` connect it to AppKit, WebKit, PDFium, system file coordination and subprocesses. The app does not load a tiptoptyp Rust library or launch the Rust editor.
 
 ## Build and run
 

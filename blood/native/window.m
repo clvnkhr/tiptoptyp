@@ -103,11 +103,8 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     [self buildSidebar];
     _bottom = [NSView new];
     [_workspace addSubview:_bottom];
-    _panels = [NSSegmentedControl segmentedControlWithLabels:@[@"Problems", @"Terminal", @"Activity"]
-        trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(panelClicked:)];
-    [_bottom addSubview:_panels];
-    [self button:@"view.maximize_panel" title:@"Maximize or restore" icon:@"arrow.up.left.and.arrow.down.right" parent:_bottom];
-    [self button:@"view.panel" title:@"Close panel" icon:@"xmark" parent:_bottom];
+    _panelBar = [[TTControlView alloc] initWithHost:self surface:3];
+    [_bottom addSubview:_panelBar];
     _events = [[TTList alloc] initWithTitle:@"Filter"];
     _events.host = self;
     _events.action = @"event";
@@ -122,15 +119,8 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     _placeholder.textColor = NSColor.secondaryLabelColor;
     _placeholder.alignment = NSTextAlignmentCenter;
     [_preview addSubview:_placeholder];
-    _landing = [NSView new];
+    _landing = [[TTControlView alloc] initWithHost:self surface:4];
     [_workspace addSubview:_landing];
-    _welcome = TTLabel(@"tiptoptyp", 28, NSFontWeightSemibold);
-    _welcome.alignment = NSTextAlignmentCenter;
-    [_landing addSubview:_welcome];
-    [self button:@"file.new" title:@"New Typst document" icon:nil parent:_landing];
-    [self button:@"file.new_tex" title:@"New LaTeX document" icon:nil parent:_landing];
-    [self button:@"file.open" title:@"Open file or folder…" icon:nil parent:_landing];
-    [self button:@"file.new_from_template" title:@"Start from template…" icon:nil parent:_landing];
     _vertical = [self grip:0];
     _horizontal = [self grip:1];
     _split = [self grip:2];
@@ -200,9 +190,6 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     if ([control.identifier isEqual:@"view.layout"] || [control.identifier isEqual:@"build.options"]) { [self titleMenu:control.identifier]; return; }
     [self perform:control.identifier value:control.tag ? [@(control.tag) stringValue] : nil];
 }
-- (void)panelClicked:(NSSegmentedControl *)sender {
-    [self perform:@[@"view.problems", @"view.terminal", @"view.activity"][sender.selectedSegment] value:nil];
-}
 - (BOOL)windowShouldClose:(NSWindow *)window { [self perform:@"window.close" value:nil]; return NO; }
 - (void)windowDidBecomeKey:(NSNotification *)note {
     if (self.menuCommands) [self installMenus:self.menuCommands];
@@ -256,9 +243,8 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     CGFloat ph = full ? h : MIN(h - 95, self.panelHeight);
     visibility(self.bottom, panel, rect(left, 0, body, ph));
     if (panel) {
-        self.panels.frame = rect(7, ph - 30, MIN(246, body - 80), 26);
-        for (NSView *b in self.bottom.subviews) if ([b isKindOfClass:NSButton.class])
-            b.frame = rect(body - ([b.identifier isEqual:@"view.panel"] ? 36 : 70), ph - 30, 31, 26);
+        self.panelBar.frame = rect(0,ph-32,body,32);
+        [self.panelBar refresh:@[self.chrome[@"panel"],@(self.paletteID),@(full),@(self.events.rows.count),self.shellState ?: @{}]];
         [self.events layout:rect(0, 0, body, ph - 32)];
     }
     [self layoutTerminal:[self.chrome[@"panel"] isEqual:@"Terminal"]];
@@ -284,10 +270,7 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     if (preview) [self.viewer layout];
     self.placeholder.frame = rect(0, content / 2 - 10, width - px, 22);
     visibility(self.landing, empty && !full, rect(left, y, body, content));
-    self.welcome.frame = rect(0, content / 2 + 70, body, 42);
-    NSInteger index = 0;
-    for (NSView *v in self.landing.subviews) if (v != self.welcome)
-        v.frame = rect((body - 224) / 2, content / 2 + 18 - 37 * index++, 224, 32);
+    if (empty && !full) [self.landing refresh:@[@(self.paletteID)]];
     if (preview && self.traces < 128 && getenv("TIPTOPTYP_UI_TRACE")) {
         NSString *bounds = NSStringFromRect([self.preview convertRect:self.preview.bounds toView:nil]);
         if (![bounds isEqual:self.lastBounds]) {
@@ -302,7 +285,6 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     self.arranging = NO;
 }
 - (void)applyChrome:(TTDict)data {
-    BOOL refresh = ![self.chrome[@"tabs"] isEqual:data[@"tabs"]] || ![self.chrome[@"active"] isEqual:data[@"active"]];
     self.chrome = data;
     NSArray *tabs = data[@"tabs"];
     TTDict d = tabs.count ? tabs[[data[@"active"] unsignedIntegerValue]] : nil;
@@ -318,18 +300,17 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     self.status.stringValue = [NSString stringWithFormat:@"%@   %@",bad ? @"!" : @"✓", ready ? @"Preview ready" : message];
     self.status.textColor = self.colors[bad ? @"error" : @"success"] ?: NSColor.labelColor;
     self.status.toolTip = data[@"status"];
-    self.panels.selectedSegment = [data[@"panel"] length] ? (NSInteger)[@[@"Problems", @"Terminal", @"Activity"] indexOfObject:data[@"panel"]] : -1;
     self.folderName.title = root.length ? root : @"Open workspace…";
     self.folderName.toolTip = data[@"root"];
-    self.playButton.image = [NSImage imageWithSystemSymbolName:[data[@"paused"] boolValue] ? @"play.fill" : @"pause.fill" accessibilityDescription:nil];
     [self arrange];
-    if (refresh) [self refreshTabs];
 }
 - (NSString *)handle:(NSString *)op data:(id)data body:(NSString *)body {
     if ([@[@"image", @"pdf", @"web", @"print"] containsObject:op] || [op hasPrefix:@"preview"]) {
         if (!self.viewer) self.viewer = [[TTViewer alloc] initWithHost:self];
         return [self.viewer handle:op data:data body:body];
     }
+    if ([op isEqual:@"uiRegions"]) { [[self surface:[data[@"surface"] unsignedIntegerValue]] publish:data]; return @""; }
+    if ([op isEqual:@"uiCommand"]) { [self controlCommand:data]; return @""; }
     if ([op isEqual:@"terminalWord"]) {
         if (self.terminal && self.window.firstResponder == self.terminal)
             TTEnqueue(self,@"terminal.key",nil,nil,NSMakeRange('w',8),self.terminal.token);
@@ -346,7 +327,18 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     if ([op isEqual:@"command"]) { [self perform:body value:nil]; return @""; }
     if ([op isEqual:@"section"]) { [self showSection:body]; return @""; }
     if ([op isEqual:@"shelves"]) { [self updateSections:data]; return @""; }
-    if ([op isEqual:@"palette"]) { [self applyPalette:data]; return @""; }
+    if ([op isEqual:@"palette"]) {
+        [self applyPalette:data];
+        NSMutableDictionary *adjusted = [data mutableCopy];
+        NSMutableDictionary *colors = [NSMutableDictionary new];
+        for (NSString *key in self.colors) {
+            NSArray *rgb = TTRGB(self.colors[key]);
+            colors[key] = [NSString stringWithFormat:@"#%02x%02x%02x",[rgb[0] intValue],[rgb[1] intValue],[rgb[2] intValue]];
+        }
+        adjusted[@"colors"] = colors;
+        adjusted[@"dark"] = @(self.dark);
+        return TTJSON(adjusted);
+    }
     if ([op isEqual:@"appearance"]) return [[NSApp.effectiveAppearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameDarkAqua,NSAppearanceNameAqua]] isEqual:NSAppearanceNameDarkAqua] ? @"Dark" : @"Light";
     if ([op isEqual:@"importTheme"]) return [self importTheme:body];
     if ([op hasPrefix:@"find"]) return [self search:op data:data body:body];
@@ -388,6 +380,7 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
         TTList *list = [op isEqual:@"events"] ? self.events : self.list;
         list.rows = data;
         [list filter];
+        if (list == self.events) [self arrange];
     } else if ([op isEqual:@"resetSearch"]) {
         self.list.search.stringValue = @"";
         self.events.search.stringValue = @"";

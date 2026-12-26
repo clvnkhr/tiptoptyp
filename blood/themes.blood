@@ -99,7 +99,7 @@ fn Workspace.apply_theme(mut w: Workspace) needs { Native } {
     let choice = w.theme ?? field(w.prefs.get("workspace_themes"), w.root)
     if choice.is_null() { choice = w.prefs.get(if dark { "dark_theme" } else { "light_theme" }) }
     let selected = resolve_theme(choice, all) ?? all[if dark { 1u64 } else { 0u64 }].clone()
-    post("palette", selected)
+    if (try std.json.decode<Theme>(ask("palette", selected))) is .Ok(actual) { selected = move actual }
     for shell in mut w.console.panes { shell.paint_theme(selected) }
     w.console.palette = move selected
     w.console.invalidate()

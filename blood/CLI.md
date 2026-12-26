@@ -57,6 +57,7 @@ END
 | `text TEXT` | Insert committed text through the focused responder |
 | `select START LENGTH` | Select a range in UTF-16 units in the focused native text view |
 | `paste TEXT`, `clipboard` | Paste or inspect text held in this process only |
+| `controls` | List the visible Blood UI controls with their identifiers, labels, center points and dimensions |
 | `state`, `windows` | Inspect active tabs, selection, mode, status, renderer, panel or dialogs |
 | `source`, `display` | Read the current source or the projected editor string with fold markers |
 | `terminal` | Read the active pane's visible grid, shell state, dimensions and search results |

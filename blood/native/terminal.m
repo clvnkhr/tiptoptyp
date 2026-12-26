@@ -45,7 +45,7 @@
     if (!visible) {
         if (self.terminal && !self.terminal.hidden) {
             if (self.window.firstResponder == self.terminal) [self.window makeFirstResponder:self.editor];
-            self.terminal.hidden = self.shellButtons.hidden = self.restart.hidden = YES;
+            self.terminal.hidden = self.restart.hidden = YES;
             TTEnqueue(self,@"terminal.hidden",nil,nil,NSMakeRange(0,0),self.terminal.token);
         }
         return;
@@ -54,21 +54,17 @@
         self.terminal = [TTTerminal new];
         self.terminal.identifier = @"terminal";
         self.terminal.host = self;
-        self.shellButtons = [NSView new];
         self.restart = TTButton(@"Restart terminal",@"arrow.clockwise",self,@selector(terminalButton:));
         self.restart.identifier = @"terminal.restart";
         [self.bottom addSubview:self.terminal];
-        [self.bottom addSubview:self.shellButtons];
         [self.bottom addSubview:self.restart];
         self.terminal.hidden = YES;
     }
     CGFloat w = NSWidth(self.bottom.bounds), h = NSHeight(self.bottom.bounds);
-    CGFloat left = NSMaxX(self.panels.frame)+6;
-    self.shellButtons.frame = NSMakeRect(left,h-30,MAX(0,w-left-74),26);
     self.restart.frame = NSMakeRect(w-30,h-61,28,26);
     NSRect rect = NSMakeRect(0,0,MAX(40,w-31),MAX(30,h-33));
     BOOL resize = !NSEqualRects(rect,self.terminal.frame) || self.terminal.hidden;
-    self.terminal.hidden = self.shellButtons.hidden = self.restart.hidden = NO;
+    self.terminal.hidden = self.restart.hidden = NO;
     self.terminal.frame = rect;
     if (resize) TTEnqueue(self,@"terminal.resize",nil,nil,NSMakeRange(NSWidth(rect),NSHeight(rect)),0);
 }
@@ -77,28 +73,8 @@
     NSUInteger count = [d[@"count"] unsignedIntegerValue];
     self.restart.toolTip = count ? [NSString stringWithFormat:@"(start: %@)",d[@"cwd"]] : @"Start terminal";
     self.terminal.needsDisplay = YES;
-    for (NSView *v in self.shellButtons.subviews.copy) [v removeFromSuperview];
-    CGFloat width = MIN(29,floor(NSWidth(self.shellButtons.bounds)/(count+2)));
-    for (NSUInteger i=0;i<count+2;i++) {
-        BOOL add = i==count, stop = i==count+1;
-        NSString *title = add ? @"New terminal" : stop ? @"Close terminal" : [@(i+1) stringValue];
-        NSButton *b = TTButton(title,add ? @"plus" : stop ? @"power" : nil,self,@selector(terminalButton:));
-        b.identifier = add ? @"terminal.new" : stop ? @"terminal.close" : [@"terminal." stringByAppendingString:title];
-        b.tag = add || stop ? 0 : i+1;
-        b.enabled = add ? count < 8 : !stop || count;
-        if (!stop && !add) {
-            b.title = title;
-            b.imagePosition = NSNoImage;
-            b.bordered = NO;
-            if (i == [d[@"active"] unsignedIntegerValue]) {
-                b.font = [NSFont boldSystemFontOfSize:13];
-                b.contentTintColor = self.colors[[d[@"exited"] boolValue] ? @"muted" : @"accent"];
-                if ([d[@"exited"] boolValue]) b.toolTip = @"Shell exited";
-            }
-        }
-        b.frame = NSMakeRect(i*width,0,width,26);
-        [self.shellButtons addSubview:b];
-    }
+    self.shellState = @{@"id":d[@"id"],@"count":d[@"count"],@"exited":d[@"exited"]};
+    [self arrange];
     if ([d[@"focus"] boolValue] && !self.terminal.isHiddenOrHasHiddenAncestor) [self.window makeFirstResponder:self.terminal];
 }
 @end

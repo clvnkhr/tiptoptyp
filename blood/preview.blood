@@ -1,7 +1,7 @@
 namespace tiptoptyp
 
 @derive(std.Json)
-struct Control { action: str, value: u64 = 0, text: str = "" }
+struct PreviewControl { action: str, value: u64 = 0, text: str = "" }
 
 fn Workspace.sync_preview(mut w: Workspace) needs { Native } {
     w.sync_servers()
@@ -53,18 +53,18 @@ fn Workspace.preview_command(mut w: Workspace, action: str) needs { Native } {
                 return
             }
             let page = integer(choose("Outline", move rows), 0)
-            if page > 0 { post("previewControl", Control { action: "page", value: page }) }
+            if page > 0 { post("previewControl", PreviewControl { action: "page", value: page }) }
         },
         "preview.find" => {
             let value = prompt("Find in preview", w.preview_query)
             if !value.is_empty() {
                 w.preview_query = value.clone()
-                post("previewControl", Control { action: "find", text: move value })
+                post("previewControl", PreviewControl { action: "find", text: move value })
             }
         },
         "preview.goto" => {
             let page = integer(prompt("Go to page", ""), 0)
-            if page > 0 { post("previewControl", Control { action: "page", value: page }) }
+            if page > 0 { post("previewControl", PreviewControl { action: "page", value: page }) }
         },
         "file.print_pdf" => {
             if send("print", "") == "unavailable" { w.message("Compile or open a PDF to print") }
@@ -77,7 +77,7 @@ fn Workspace.preview_command(mut w: Workspace, action: str) needs { Native } {
                 "preview.fit_width" | "preview.zoom_reset" => "fit",
                 _ => "",
             }
-            if !control.is_empty() { post("previewControl", Control { action: control }) }
+            if !control.is_empty() { post("previewControl", PreviewControl { action: control }) }
         },
     }
 }

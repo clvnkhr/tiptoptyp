@@ -1,0 +1,130 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct HitBox { key: str, hint: str, x: u64, y: u64, width: u64, height: u64, owner: u64 }
+@derive(std.Json)
+struct Regions { surface: u64, revision: u64, boxes: Vec<HitBox> }
+@derive(std.Json)
+struct Pressed { action: str, value: str, owner: u64 }
+struct Strip {
+    target: u64
+    view: MetalView
+    model: Controls
+}
+
+fn surface_rect(scene: ui.Scene<ViewEvent>, key: str) -> Option<ui.Rect> {
+    scene.rect_of(ui.key("controls").child(key))
+}
+fn Strip.publish(s: Strip) needs { Native } {
+    let boxes: Vec<HitBox> = []
+    for control in s.model.items {
+        if control.action.is_empty() { continue }
+        if surface_rect(s.view.scene,control.key) is .Some(r) && r.w > 0.0 && r.h > 0.0 {
+            let key = if control.action == "terminal.select" { control.key.clone() } else { control.action.clone() }
+            boxes.push(HitBox { key:move key,hint:control.hint.clone(),owner:control.owner,
+                x:ui.nonneg_f32(r.x).to_u64(),y:ui.nonneg_f32(r.y).to_u64(),width:r.w.to_u64(),height:r.h.to_u64() })
+        }
+    }
+    post("uiRegions",Regions { surface:s.target,revision:s.model.revision,boxes:move boxes })
+}
+fn Workspace.release_ui(mut w: Workspace) needs { ui.WindowHost } {
+    w.console.release()
+    for bar in mut w.strips { bar.view.close() }
+    w.strips.clear()
+}
+fn Workspace.draw_strip(mut w: Workspace, target: u64, e: Event) needs { ui.WindowHost,Native } {
+    let width = e.start
+    let height = e.length
+    if width < 10 || height < 10 || width > 8192 || height > 4096 { return }
+    let old = w.strips.find_index { s => s.target == target }
+    let model = match target {
+        2 => w.title_controls(e.token,width,e.value == "full"),
+        3 => w.panel_controls(e.token,width),
+        4 => w.landing_controls(e.token),
+        _ => return,
+    }
+    let index = w.strips.len()
+    if old is .Some(i) {
+        index = i
+        w.strips[i].model = move model
+    } else {
+        let .Some(viewport) = MetalView.open(width,height,w.console.palette.dark) else {
+            w.message("Blood UI could not create the control surface"); w.chrome(); return
+        }
+        w.strips.push(Strip { target,view:move viewport,model:move model })
+    }
+    w.strips[index].present(width,height)
+}
+fn Strip.present(mut s: Strip, width: u64, height: u64) needs { ui.WindowHost,Native } {
+    if s.view.width != width || s.view.height != height {
+        s.view.width = width
+        s.view.height = height
+        s.view.host.set_logical_size(width.to_u32(),height.to_u32())
+        s.view.scene.input_with(mut s.model,.Resize { width:width.to_f32(),height:height.to_f32() },paint_controls,activate_control)
+    } else {
+        s.view.scene.input_with(mut s.model,.Cancel,paint_controls,activate_control)
+    }
+    if s.view.draw(s.target,s.model,paint_controls) { s.publish() }
+}
+fn Strip.pointer(mut s: Strip, e: Event) -> Option<Pressed> needs { Native, ui.WindowHost } {
+    if e.token != s.model.revision { return .None }
+    let (x,y) = (e.start.to_f32()/16.0,e.length.to_f32()/16.0)
+    let event: ui.Input = match e.value {
+        "move" => .Move { x,y },
+        "exit" => .Move { x:-1.0,y:-1.0 },
+        "down" => .Down { x,y },
+        "up" => .Up { x,y },
+        "cancel" => .Cancel,
+        _ if e.value.starts_with("activate:") => {
+            let key = e.value.strip_prefix("activate:") ?? ""
+            .Activate { id:ui.key("controls").child(key) }
+        },
+        _ => return .None,
+    }
+    s.model.activated = .None
+    s.view.scene.input_with(mut s.model,event,paint_controls,activate_control)
+    let _ = s.view.draw(s.target,s.model,paint_controls)
+    let index = s.model.activated?
+    if index >= s.model.items.len() { return .None }
+    let control: view Control = s.model.items[index]
+    let value = if control.owner == 0 { "" } else { "${control.owner}" }
+    .Some(Pressed { action:control.action.clone(),value:move value,owner:control.owner })
+}
+
+fn Workspace.user_interface(mut w: Workspace, e: Event) needs { Native, ui.WindowHost } {
+    if e.action.starts_with("ui.draw.") {
+        w.draw_strip(integer(e.action.strip_prefix("ui.draw.") ?? "",0),e)
+        return
+    }
+    if e.action == "ui.reorder" {
+        if w.strips.any({ s => s.target == 2 && s.model.revision == e.token }) && w.reorder(e.start,e.length) {
+            w.chrome()
+        }
+        return
+    }
+    let target = integer(e.action.strip_prefix("ui.pointer.") ?? "",0)
+    let .Some(i) = w.strips.find_index({ s => s.target == target }) else { return }
+    let .Some(p) = w.strips[i].pointer(e) else { return }
+    if p.action == "terminal.select" {
+        let .Some(at) = w.console.panes.find_index({ t => t.id == p.owner }) else { return }
+        p.value = "$at"
+    }
+    if p.action == "panel.terminal" && w.panel == "Terminal" { tell("vimFocus","Terminal"); return }
+    if p.action.starts_with("panel.") { p.action = "view.${p.action.strip_prefix("panel.") ?? ""}" }
+    post("uiCommand",p)
+}
+
+fn Workspace.reorder(mut w: Workspace, owner: u64, before: u64) -> bool {
+    let .Some(a) = w.index(owner) else { return false }
+    let .Some(b) = w.index(before) else { return false }
+    if a == b { return false }
+    let active = w.tabs[w.active].owner
+    let i = a
+    while i != b {
+        let next = if i < b { i+1 } else { i-1 }
+        w.tabs.swap(i,next)
+        i = next
+    }
+    w.active = w.index(active) ?? 0
+    true
+}
