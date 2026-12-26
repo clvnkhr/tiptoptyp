@@ -1038,6 +1038,7 @@ and canonical URLs. Only that confirmed repository can be connected. The
 receipt is removed after connection, or after the user explicitly clears a
 missing request and a new lookup confirms absence. Restart and cancellation
 keep uncertain requests recoverable.
+
 ### Blood table drafts
 
 A document owns at most one table ticket. It records the opening revision,
@@ -1053,3 +1054,19 @@ token, temporary project, log and target cells. The opening ticket and
 revision must still match before its result updates locked cells. Apply,
 Cancel and owner departure retire the job. A late or repeated result
 cannot populate another window. Failed samples leave expressions locked.
+### Blood source input and decoration
+
+The document owns canonical UTF-8 text, the revision and the folded ranges.
+The editor owns the visible UTF-16 selection, marked text and a bounded
+syntax view. Edits replace that view before the first new draw. Scrolling
+recomputes it when the visible rows change. Diagnostics and snippet fields
+are a separate layer. Each requires a matching document key and maps through
+the current projection before it can be drawn. Composition updates the
+candidate location. Only a commit edits the document.
+
+Typing a backslash over a TeX math or environment closer records a provisional
+step with the owner, revision, full closer and current caret. Each matching
+character advances that step without history. A different character starts
+a new command immediately before the original closer. Backspace rewinds
+the step. Selection changes, paste, an edit, leaving the tab and losing
+focus retire the step. Returning to the same byte position cannot revive it.

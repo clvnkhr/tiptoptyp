@@ -79,7 +79,6 @@ fn Workspace.git_diff(mut w: Workspace) needs { Native } {
     }
     w.git.diff = move diff
     post("git.marks",data)
-    if w.git.comparison.is_some() { w.defer_style() }
 }
 fn Workspace.git_compare(mut w: Workspace) needs { Native } {
     if w.git_changed() || w.tabs.is_empty() { return }

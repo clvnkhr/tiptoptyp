@@ -95,6 +95,7 @@ struct Document {
     history: History = History {}
     scroll: u64 = 0
     folds: Vec<Fold> = []
+    closer: Option<CloserStep> = .None
     session: Option<Session> = .None
     autosave: Option<(u64, Key)> = .None
 }
@@ -120,6 +121,7 @@ fn Document.update(mut d: Document, move text: str, next: Span) -> bool {
     d.source = move text
     d.selection = selection
     d.autosave = .None
+    d.closer = .None
     d.revision += 1
     true
 }
@@ -146,6 +148,7 @@ fn Document.restore(mut d: Document, target: u64) -> bool {
     d.folds.clear()
     d.session = .None
     d.autosave = .None
+    d.closer = .None
     d.revision += 1
     true
 }

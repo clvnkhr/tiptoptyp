@@ -116,6 +116,10 @@ fn ShellRoot.dispatch(mut r:ShellRoot,op:str,json:str,body:str) -> str needs { P
     }
     if r.active>=r.windows.len() { return platform(op,json,body) }
     let i=r.active
+    if op=="command" {
+        r.windows[i].command(body,"",mut r.clipboard)
+        return ""
+    }
     if op=="prompt" || op=="picker" || op=="form" || op=="confirm" || op=="open" || op=="folder" || op=="saveAs" {
         let .Some(d)=dialog(op,json,body,r.windows[i].chrome.root) else { return "" }
         return r.dialogue(move d)

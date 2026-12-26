@@ -1,0 +1,47 @@
+namespace tiptoptyp
+
+fn TextArea.ime(a:TextArea,b:ui.Rect) -> ui.ImeCursor {
+    if a.lines.is_empty() || b.w<1.0 || b.h<1.0 { return ui.ImeCursor.inactive() }
+    let row=a.row(a.caret())
+    let span=a.lines[row].span
+    let before=a.value[span.start..std.num.min(span.end,a.caret())].clone()
+    let marked=a.preedit.floor_char_boundary(std.num.min(a.preedit.len(),a.clause))
+    let columns=display_width(before,a.tab)+display_width(a.preedit[0..marked],a.tab)
+    let sel=a.selection.utf16(a.value)
+    let left=std.num.clamp(a.gutter+columns.to_f32()*a.width-a.pan,0.0,b.w)
+    let top=std.num.clamp(row.to_f32()*a.height-a.scroll,0.0,ui.nonneg_f32(b.h-a.height))
+    ui.ImeCursor.at(rect(b.x+left,b.y+top,1.5,a.height),sel.start.to_u32(),sel.end.to_u32())
+}
+fn Screen.ime(mut s:Screen) needs { ui.WindowHost } {
+    let cursor=if s.focus=="source" && s.owner>0 && s.context_menu.is_none() && !s.blurred { s.code.ime(s.layout.code) }
+        else { ui.ImeCursor.inactive() }
+    if cursor!=s.ime_cursor {
+        if s.stage.host.set_ime_cursor(cursor) || s.stage.headless { s.ime_cursor=cursor }
+    }
+}
+fn Screen.compose(mut s:Screen,text:str,clause:u64) {
+    if s.focus=="Terminal" { s.emit("terminal.ime",text,clause,0,s.terminal);return }
+    if s.focus!="source" || s.blurred || s.context_menu.is_some() { return }
+    s.code.preedit=text.clone()
+    s.code.clause=text.floor_char_boundary(std.num.min(text.len(),clause))
+    s.stage.dirty=true
+}
+fn Screen.commit_text(mut s:Screen,text:str) needs { Platform } {
+    s.code.preedit=""
+    s.code.clause=0
+    s.stage.dirty=true
+    if !s.blurred && s.context_menu.is_none() && !text.is_empty() { s.insert_text(text) }
+}
+fn TextArea.composition(a:TextArea,mut frame:Frame,b:ui.Rect,theme:Theme,pt:f32) {
+    if a.preedit.is_empty() || a.lines.is_empty() { return }
+    let c=a.ime(b)
+    let w=std.num.min(b.w,display_width(a.preedit,a.tab).to_f32()*a.width+4.0)
+    let left=display_width(a.preedit[0..std.num.min(a.preedit.len(),a.clause)],a.tab).to_f32()*a.width
+    let overlay=Sheet { bounds:rect(std.num.clamp(c.x-left,b.x,b.right()-w),c.y,w,a.height),overlay:true }
+    let p=theme.swatches()
+    overlay.fill(rect(0.0,0.0,w,a.height),p.surface)
+    overlay.fill(rect(0.0,a.height-1.5,w,1.5),p.accent)
+    overlay.fill(rect(left,0.0,1.0,a.height),p.accent)
+    overlay.text(rect(0.0,0.0,w,a.height),a.preedit,p.ink,pt,ui.FACE_USER)
+    frame.sheets.push(move overlay)
+}

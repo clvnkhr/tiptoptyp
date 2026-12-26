@@ -1,0 +1,144 @@
+namespace tiptoptyp
+
+struct EditorMenu { x:f32,y:f32,rows:Vec<Choice>,index:u64=0 }
+fn url_char(c:u8) -> bool {
+    c>32 && c!=34 && c!=39 && c!=60 && c!=62 && c!=92 && c!=96 && c!=123 && c!=125
+}
+fn url_at(s:str,at:u64) -> str {
+    if at>s.len() { return "" }
+    let lo=at
+    let hi=at
+    while lo>0 && at-lo<4096 && url_char(s.byte(lo-1)) { lo-=1 }
+    while hi<s.len() && hi-lo<4096 && url_char(s.byte(hi)) { hi+=1 }
+    if hi-lo>=4096 { return "" }
+    while lo<hi && !starts_at(s,lo,"https://") && !starts_at(s,lo,"http://") { lo+=1 }
+    if lo==hi || lo>at { return "" }
+    let parens=0u64
+    let square=0u64
+    for i in lo..hi {
+        let c=s.byte(i)
+        if c==40 { parens+=1 }
+        if c==91 { square+=1 }
+        if c==41 {
+            if parens==0 { hi=i;break }
+            parens-=1
+        }
+        if c==93 {
+            if square==0 { hi=i;break }
+            square-=1
+        }
+    }
+    while hi>lo && (s.byte(hi-1)==46 || s.byte(hi-1)==44 || s.byte(hi-1)==59) { hi-=1 }
+    if hi<at || hi<=lo+7 || !s.is_char_boundary(hi) { return "" }
+    let url=s[lo..hi].clone()
+    if url=="https://" { return "" }
+    move url
+}
+fn Screen.menu(mut s:Screen,x:f32,y:f32,point:bool) {
+    let b=s.layout.code
+    if b.w<1.0 || s.owner==0 { return }
+    if point {
+        let pos=s.code.point(x-b.x,y-b.y)
+        if pos<s.code.selection.start || pos>=s.code.selection.end { s.code.highlight(pos,false) }
+    }
+    s.focus="source"
+    s.code.preedit=""
+    s.selected("selection")
+    let rows:Vec<Choice>=[]
+    let url=url_at(s.code.value,s.code.caret())
+    if !url.is_empty() {
+        rows.push(choice("Open URL","open",url))
+        rows.push(choice("Copy URL","copy",url))
+    }
+    let ids:Vec<str>=[]
+    if !s.code.selection.empty() { ids.push("edit.cut");ids.push("edit.copy") }
+    ids.push("edit.paste")
+    ids.push("edit.select_all")
+    ids.push("edit.toggle_comment")
+    if s.lang=="LaTeX" { ids.push("edit.tex_quick_fix");ids.push("file.texdoc") }
+    if s.lang=="Typst" || s.lang=="LaTeX" {
+        ids.push("editor.definition")
+        ids.push("editor.references")
+        ids.push("editor.caret_tooltip")
+        ids.push("edit.sync_preview")
+        ids.push("editor.toggle_fold")
+    }
+    ids.push("edit.edit_table")
+    ids.push("edit.format")
+    for id in ids {
+        if s.commands.find_index({ c=>c.id==id }) is .Some(i) {
+            let title=if id=="editor.caret_tooltip" { "Show documentation" } else { s.commands[i].label.clone() }
+            rows.push(choice(title,id,s.commands[i].key))
+        }
+    }
+    if rows.is_empty() { return }
+    s.context_menu=.Some(EditorMenu { x,y,rows:move rows })
+    s.stage.down=.None
+    s.stage.dirty=true
+}
+fn Screen.menu_at_caret(mut s:Screen) {
+    let cursor=s.code.ime(s.layout.code)
+    s.menu(cursor.x,cursor.y+cursor.h,false)
+}
+fn Screen.menu_choose(mut s:Screen,index:u64,mut clipboard:str) needs { Platform,ui.WindowHost } {
+    let .Some(menu)=std.mem.replace(mut s.context_menu,.None) else { return }
+    s.stage.dirty=true
+    if index>=menu.rows.len() { return }
+    let row:view Choice=menu.rows[index]
+    match row.value {
+        "open"=>{ let _=platform("externalURL","",row.detail) },
+        "copy"=>{
+            if s.stage.headless { clipboard=row.detail.clone() }
+            else { let _=s.stage.host.clipboard_write(row.detail) }
+        },
+        _=>s.command(row.value,"",mut clipboard),
+    }
+}
+fn Screen.menu_key(mut s:Screen,code:i32,mut clipboard:str) needs { Platform,ui.WindowHost } {
+    let .Some(menu)=std.mem.replace(mut s.context_menu,.None) else { return }
+    s.stage.dirty=true
+    let n=menu.rows.len()
+    match code {
+        27=>return,
+        63232=>menu.index=(menu.index+n-1)%n,
+        63233|9=>menu.index=(menu.index+1)%n,
+        13|32=>{
+            let index=menu.index
+            s.context_menu=.Some(move menu)
+            s.menu_choose(index,mut clipboard)
+            return
+        },
+        _=>{},
+    }
+    s.context_menu=.Some(move menu)
+}
+fn Frame.draw_context(mut frame:Frame,menu:EditorMenu,p:Swatches,w:f32,h:f32,scale:f32) {
+    let k=std.num.min(scale,(h-20.0)/(menu.rows.len().to_f32()*24.0))
+    let width=std.num.min(w-16.0,342.0*k)
+    let height=menu.rows.len().to_f32()*24.0*k+10.0
+    let x=std.num.clamp(menu.x,5.0,w-width-5.0)
+    let y=std.num.clamp(menu.y,5.0,h-height-5.0)
+    let sheet=Sheet { bounds:rect(x,y,width,height),overlay:true }
+    sheet.fill(rect(0.0,0.0,width,height),p.surface,8.0)
+    sheet.stroke(rect(0.0,0.0,width,height),p.line,8.0)
+    for i in 0..menu.rows.len() {
+        let row:view Choice=menu.rows[i]
+        let top=5.0+i.to_f32()*24.0*k
+        let active=i==menu.index
+        if active { sheet.fill(rect(4.0,top,width-8.0,24.0*k),p.accent.with_alpha(0.23),5.0) }
+        sheet.text(rect(12.0,top,width-24.0,24.0*k),row.label,p.ink,13.0*k)
+        frame.hit(rect(x+4.0,y+top,width-8.0,24.0*k),"context.${row.value}","$i",row.label)
+        if row.detail.is_empty() || row.detail.contains("://") { continue }
+        let key=row.detail.replace("Primary+","⌘").replace("Shift+","⇧").replace("Alt+","⌥").replace("Ctrl+","⌃")
+        sheet.text(rect(width-110.0*k,top,98.0*k,24.0*k),key,p.muted,12.0*k,ui.FACE_REGULAR,.Right)
+    }
+    frame.sheets.push(move sheet)
+}
+
+test "context link picks balanced URL punctuation in TeX, Markdown, and Typst" {
+    assert url_at("\\href{https://example.test/abc}{description}",15)=="https://example.test/abc"
+    assert url_at("[link](http://localhost:1337/a_(1)).",15)=="http://localhost:1337/a_(1)"
+    assert url_at("🙂 #link(\"https://example.org/\")",18)=="https://example.org/"
+    assert url_at("word (https://example.org)",0).is_empty()
+    assert url_at("file:///tmp/no",6).is_empty()
+}

@@ -68,7 +68,7 @@ fn Workspace.drive_request(mut w: Workspace, e: Event) needs { Native } {
     }
     if e.action == "drive.source" {
         if w.tabs.is_empty() { drive_error("No open document"); return }
-        tell("driveReply","{\"source\":${quote(w.tabs[w.active].source)}}")
+        tell("driveReply","{\"source\":${quote(w.tabs[w.active].source)},\"revision\":${w.tabs[w.active].revision}}")
         return
     }
     if e.action == "drive.problems" {

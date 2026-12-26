@@ -39,3 +39,59 @@ test "comment and outdent preserve Unicode and exclude the next line" {
     assert d.source == "α\nβ\nc"
     assert convert_punctuation("Ｔｅｘｔ。（中），") == "Ｔｅｘｔ.(中),"
 }
+test "TeX typed command before a math closer preserves its backslash until the command is resolved" {
+    let p=Preferences {}
+    for open in ["(","["] {
+        let close=mate(open,.TeX)
+        let pair="\\$open\\$close"
+        let d=Document { owner:7,lang:.TeX,source:pair.clone(),selection:Span.caret(2) }
+        let key=d.key()
+        assert !d.type_text("\\",p) && d.selection==Span.caret(3) && d.key()==key
+        assert !d.backspace() && d.selection==Span.caret(2) && d.key()==key
+        assert !d.type_text("\\",p) && !d.type_text(close,p) && d.selection==Span.caret(4)
+        assert d.key()==key
+        d.selection=Span.caret(2)
+        assert !d.type_text(close,p) && d.selection==Span.caret(4)
+        d.selection=Span.caret(2)
+        assert !d.type_text("\\",p) && d.type_text("a",p) && d.type_text("lpha",p)
+        assert d.source=="\\$open\\alpha\\$close" && d.selection==Span.caret(8)
+        assert d.undo() && d.undo() && d.source==pair && d.selection==Span.caret(2)
+        assert !d.type_text("\\",p)
+        assert d.input("paste","a",p) && d.source=="\\$open\\a$close" && d.closer.is_none()
+    }
+}
+test "TeX closing environments admit a typed prefix only on the same revision" {
+    let p=Preferences {}
+    let d=Document { owner:7,lang:.TeX,source:"\\end{equation}" }
+    let k=d.key()
+    for t in ["\\","e","nd{eq","uation}"] { assert !d.type_text(t,p) }
+    assert d.selection==Span.caret(d.source.len()) && d.key()==k && d.closer.is_none()
+    d.selection=Span.caret(0)
+    for t in ["\\","e"] { assert !d.type_text(t,p) }
+    assert d.type_text("psilon",p) && d.source=="\\epsilon\\end{equation}"
+    assert d.undo()
+    assert !d.type_text("\\",p)
+    d.revision+=1
+    assert d.type_text("a",p) && d.source=="\\aend{equation}"
+}
+test "TeX document, nested environments and comments respect the auto-pair preference" {
+    let p=Preferences {}
+    let d=Document { owner:7,lang:.TeX }
+    for name in ["document","verbatim","align","aligned"] {
+        let opener="  \\begin{$name}"
+        let space=if name=="document" { "  " } else { "    " }
+        assert d.update(opener.clone(),Span.caret(opener.len()))
+        assert d.input("newline","",p)
+        assert d.source=="$opener\n$space\n  \\end{$name}"
+        assert d.undo() && d.source==opener && d.redo(false)
+        d.selection=Span.caret(opener.len())
+        assert d.input("newline","",p)
+        assert d.source=="$opener\n$space\n$space\n  \\end{$name}"
+    }
+    p.set("auto_pair_delimiters",.Bool(false))
+    assert d.update("\\begin{align}",Span.caret(13))
+    assert d.input("newline","",p) && d.source=="\\begin{align}\n  "
+    assert tex_newline("% \\begin{align}").is_none()
+    assert !tex_has_end("% \\end{x}\n\\begin{x}\\end{x}",0,"x")
+    assert tex_has_end("\\begin{x}\\end{x}\\end{x}",0,"x")
+}

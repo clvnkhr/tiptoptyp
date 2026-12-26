@@ -33,7 +33,6 @@ fn Workspace.settings_changed(mut w: Workspace) needs { Native } {
     }
     post("prefs", w.prefs.values)
     w.apply_theme()
-    w.defer_style()
     post("menus", w.prefs.commands())
     if send("settingsVisible","") == "yes" { w.settings_form("") }
 }
@@ -226,7 +225,6 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
 fn Workspace.after_edit(mut w: Workspace) needs { Native } {
     if w.tabs.is_empty() { return }
     let key = w.tabs[w.active].key()
-    w.defer_style()
     if w.can_autosave && !w.tabs[w.active].path.is_empty() && w.prefs.enabled("auto_save", true) {
         let token = w.fresh()
         w.tabs[w.active].autosave = .Some((token, key))
@@ -246,6 +244,11 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     let i = w.active
     let a = e.action.clone()
     let current = w.current()
+    if current is .Some(k) && w.tabs[i].closer.is_some() && (
+        a=="inactive" || a=="escape" || a.starts_with("edit.") || a.starts_with("editor.") ||
+        e.owner==k.owner && (a=="selection" || a=="paste" || a=="indent" || a=="outdent" || a=="newline" || a=="changed")) {
+        w.tabs[i].closer=.None
+    }
     if a=="table.cancel" || a=="table.apply" || a=="done" && w.table is .Some(draft) && draft.token==e.token && draft.samples.is_some() {
         w.table_event(e)
         return
@@ -253,8 +256,6 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     if w.table.is_some() && !table_permits(a) { w.message("Read-only · Apply or cancel the table first");w.chrome();return }
     if a == "vim.panel" { if w.prefs.enabled("vim_mode",false) { w.panel_key(e.value) }; return }
     if a == "vim.key" || a == "vim.text" || a == "vim.flush" { w.vim_input(e); return }
-    if a == "style" { if current is .Some(k) && k.owner == e.token { w.decorate() }; return }
-    if a == "viewport" { w.defer_style(); return }
     if a == "selection" || a == "typed" || a == "paste" || a == "changed" || a == "newline" || a == "indent" || a == "outdent" || a == "backspace" {
         if current.is_none() || w.tabs[i].owner != e.owner { return }
         if a == "changed" {
@@ -273,14 +274,13 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
         w.tabs[i].selection = r
         if a == "selection" {
             tell("info", w.tabs[i].info())
-            if w.prefs.enabled("highlight_local_uses", false) { w.defer_style() }
             return
         }
         if a == "indent" || a == "outdent" {
             if w.tabs[i].advance(a == "outdent") {
                 let target = w.tabs[i].selection
                 w.select(target)
-                w.defer_style()
+                w.annotations()
                 return
             }
             if a == "indent" && w.insert_snippet(false) { w.after_edit(); return }
@@ -340,11 +340,11 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
             if w.history_action(a) { w.show(true) }
         },
         "editor.insert_snippet" => { let _ = w.insert_snippet(true) },
-        "escape" if current.is_some() && w.tabs[i].session.is_some() => { w.tabs[i].session = .None; w.defer_style() },
+        "escape" if current.is_some() && w.tabs[i].session.is_some() => { w.tabs[i].session = .None; w.annotations() },
         "editor.collapse_all" | "editor.expand_all" | "editor.toggle_fold" => {
             if current.is_none() { return }
-            if !w.prefs.enabled("line_numbers",true) || w.tabs[i].lang != .Typst {
-                w.message("Folding requires a Typst editor with line numbers")
+            if !w.prefs.enabled("line_numbers",true) || !w.tabs[i].lang.compiles() {
+                w.message("Enable line numbers to fold Typst, TeX or Markdown")
             } else {
                 if w.find.panel.visible { w.close_search() }
                 if w.tabs[i].fold(a) { w.show(true) } else { w.message("No enclosing fold") }
@@ -396,7 +396,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     if current is .Some(k) && w.current() is .Some(after) && k.owner == after.owner && k != after { w.after_edit() }
     if a == "view.split" || a == "view.preview" { tell("previewDock", "") }
     if current != w.current() && current is .Some(old) && (w.current().is_none() || w.tabs[w.active].owner != old.owner) {
-        if w.index(old.owner) is .Some(j) { w.tabs[j].history.group = 0 }
+        if w.index(old.owner) is .Some(j) { w.tabs[j].history.group = 0; w.tabs[j].closer = .None }
         w.vim.focus(0)
         schedule("vim.flush",0,0)
     }

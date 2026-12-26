@@ -25,7 +25,31 @@ fn add_fold(mut out: Vec<Fold>, lines: Vec<Span>, row: u64, last: u64) {
     let end = lines[last].end
     if end > start + 1 { out.push(Fold { header: lines[row].start, body: Span { start, end } }) }
 }
-fn fold_ranges(source: str) -> Vec<Fold> {
+@derive(Copy,Eq,std.Json)
+struct DelimiterPair { left:Span,right:Span }
+struct Structure { folds:Vec<Fold>, pairs:Vec<DelimiterPair> }
+struct Opening { row:u64, span:Span, kind:str, fold:bool }
+fn tex_title(s:str) -> u64 {
+    match s {
+        "\\part"=>1, "\\chapter"=>2, "\\section"=>3, "\\subsection"=>4,
+        "\\subsubsection"=>5, "\\paragraph"=>6, "\\subparagraph"=>7, _=>0,
+    }
+}
+fn nearest_pair(pairs:Vec<DelimiterPair>,at:u64) -> Option<DelimiterPair> {
+    let result:Option<DelimiterPair>=.None
+    for pair in pairs {
+        if pair.left.start>at || pair.right.end<at { continue }
+        if result is .Some(prev) && prev.left.start>pair.left.start { continue }
+        result=.Some(pair)
+    }
+    result
+}
+fn fold_ranges(source:str,lang:Language=.Typst) -> Vec<Fold> {
+    let parsed=lex(source,lang)
+    structure(source,lang,parsed.tokens).folds
+}
+fn structure(source:str,lang:Language,tokens:Vec<Token>) -> Structure {
+    let pairs:Vec<DelimiterPair>=[]
     let result: Vec<Fold> = []
     let lines: Vec<Span> = []
     let pos = 0u64
@@ -35,32 +59,75 @@ fn fold_ranges(source: str) -> Vec<Fold> {
         pos = end+1
     }
     let titles: Vec<(u64,u64)> = []
-    let brackets: Vec<(u64,u8)> = []
-    let tokens = lex(source,.Typst)
-    for token in tokens.tokens {
+    let brackets: Vec<Opening> = []
+    let skip=0u64
+    let tex=lang==.TeX
+    for token in tokens {
+        if token.span.start<skip { continue }
         let at = token.span.start
         let row = line_for(lines,at)
         if token.role == "heading" {
-            let level = line_marker(source,at,.Typst)
+            let level = if tex { tex_title(token.span.text(source)) } else { line_marker(source,at,lang) }
             while !titles.is_empty() && titles[titles.len()-1].1 >= level {
                 let prev = titles.pop() ?? (row,level)
                 if row > 0 { add_fold(mut result, lines, prev.0, row - 1) }
             }
             titles.push((row,level))
-        } else if token.role.starts_with("bracket") {
-            let c = source.byte(at)
-            if opener(c) { brackets.push((row,bracket(c))) }
-            else if !brackets.is_empty() && brackets[brackets.len()-1].1 == bracket(c) {
-                let prev = brackets.pop() ?? (row,bracket(c))
-                add_fold(mut result, lines, prev.0,row)
-            }
-        } else if token.role == "string" || token.role == "comment" {
-            add_fold(mut result,lines,row,line_for(lines,token.span.end-1))
+            continue
         }
+        if token.role == "string" || token.role == "comment" {
+            add_fold(mut result,lines,row,line_for(lines,token.span.end-1))
+            continue
+        }
+        let c=source.byte(at)
+        let span=token.span
+        let open=false
+        let kind=""
+        let fold=true
+        if token.role.starts_with("bracket") {
+            open=opener(c)
+            kind="bracket${bracket(c)}"
+            fold=!tex || c==123
+        } else if c==36 && (tex || lang==.Typst) {
+            kind=span.text(source)
+            open=brackets.is_empty() || brackets[brackets.len()-1].kind!=kind
+            fold=span.end-span.start==2 || !tex
+        } else if tex && c==92 {
+            let name=span.text(source)
+            if name=="\\begin" || name=="\\end" {
+                let .Some(group)=tex_argument(source,span.end) else { continue }
+                if group.empty() || group.end-group.start>128 { continue }
+                open=name=="\\begin"
+                kind="env:${group.text(source)}"
+                span.end=group.end+1
+                skip=span.end
+            } else if name=="\\[" || name=="\\]" || name=="\\(" || name=="\\)" {
+                open=name=="\\[" || name=="\\("
+                fold=name=="\\[" || name=="\\]"
+                kind=if fold { "display" } else { "inline" }
+            } else { continue }
+        } else { continue }
+        if open {
+            brackets.push(Opening { row,span,kind:move kind,fold })
+            continue
+        }
+        let n=brackets.len()
+        // Recover a surrounding environment when a partially typed inner
+        // group has no closer. Bound work on malformed inputs.
+        let budget=64u64
+        while n>0 && brackets[n-1].kind!=kind && budget>0 { n-=1;budget-=1 }
+        if n==0 || brackets[n-1].kind!=kind { continue }
+        while brackets.len()>n { if (try brackets.pop()) is .Err(_) { break } }
+        let .Ok(prev)=try brackets.pop() else { continue }
+        pairs.push(DelimiterPair { left:prev.span,right:span })
+        if prev.fold { add_fold(mut result,lines,prev.row,row) }
     }
     let last = lines.len() - 1
     while last > 0 && lines[last].empty() { last -= 1 }
     for title in titles { add_fold(mut result, lines, title.0,last) }
+    if tex {
+        for start in brackets { if start.fold { add_fold(mut result,lines,start.row,last) } }
+    }
     result.sort_by_key { f => f.header }
     let unique: Vec<Fold> = []
     for f in result {
@@ -69,7 +136,7 @@ fn fold_ranges(source: str) -> Vec<Fold> {
             unique[i].body.end = std.num.max(f.body.end,unique[i].body.end)
         } else { unique.push(f) }
     }
-    unique
+    Structure { folds:move unique,pairs:move pairs }
 }
 
 fn project(source: str, folds: Vec<Fold>) -> Projection {
@@ -160,8 +227,8 @@ fn Document.uncover(mut d: Document, r: Span) -> bool {
 }
 fn Document.fold(mut d: Document, action: str) -> bool {
     if action == "editor.expand_all" { d.folds.clear(); return true }
-    if d.lang != .Typst { return false }
-    let all = fold_ranges(d.source)
+    if !d.lang.compiles() { return false }
+    let all = fold_ranges(d.source,d.lang)
     if action == "editor.collapse_all" { d.folds = move all }
     else {
         let target: Option<Fold> = .None

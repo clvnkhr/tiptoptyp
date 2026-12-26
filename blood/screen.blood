@@ -6,6 +6,9 @@ fn empty_chrome() -> Chrome {
 fn default_palette() -> Theme { Theme { id:"",name:"",family:"",dark:false,colors:Map.new<str,str>() } }
 struct Screen {
     id:u64
+    context_menu:Option<EditorMenu>=.None
+    ime_cursor:ui.ImeCursor=ui.ImeCursor.inactive()
+    blurred:bool=false
     table:Option<TablePane> = .None
     settings:Option<SettingsPane> = .None
     stage:Stage
@@ -45,7 +48,7 @@ struct Screen {
     paper:Paper = Paper {}
 }
 fn Screen.emit(mut s:Screen,action:str,value:str = "",start:u64 = 0u64,length:u64 = 0u64,token:u64 = 0u64) {
-    if action=="selection" || action=="viewport" {
+    if action=="selection" {
         s.pending.retain { m=>m.event.action!=action || m.event.owner!=s.owner }
     }
     s.pending.push(Note { event:Event { window:s.id,owner:s.owner,action:action.clone(),value:value.clone(),start,length,token } })
@@ -59,6 +62,8 @@ fn Screen.close(mut s:Screen) needs { ui.WindowHost } {
 }
 fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform } {
     let switched=s.owner!=model.owner
+    s.context_menu=.None
+    s.code.preedit=""
     if switched {
         s.comparing=false
         s.git_compare=false
@@ -70,6 +75,7 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
         let _=platform("owner","${s.owner}","")
         s.code=TextArea { scroll:model.scroll.to_f32() }
     }
+    if s.lang!=model.lang { s.code.seen=.None;s.before.seen=.None }
     s.lang=move model.lang
     if s.code.value!=body { s.code.set(body) }
     s.code.folds=move model.folds
@@ -100,6 +106,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "info"=>s.chrome.info=body.clone(),
         "menus"=>s.commands=std.json.decode<Vec<Command>>(json) ?? [],
         "prefs"=>{
+            s.code.seen=.None;s.before.seen=.None
             s.prefs=preferences(json) ?? Preferences {}
             s.scale=std.num.clamp(s.prefs.count("ui_scale_percent",100),75u64,150u64).to_f32()/100.0
             s.reflow()
@@ -113,12 +120,9 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "vimFocus"=>{ s.focus=body.clone();let _=platform("trace","","vim.focus target=$body") },
         "scroll"=>return "${s.code.scroll.to_u64()}",
         "vimScroll"=>{ s.stage.dirty=true;return s.code.page(body,s.layout.code.h) },
-        "viewport"=>return std.json.encode(s.code.visible(s.layout.code.h)),
-        "git.viewport"=>return std.json.encode(s.before.visible(s.layout.before.h)),
-        "styles"|"git.styles"=>{
-            if (try std.json.decode<Decorations>(json)) is .Ok(d) {
-                if op=="styles" { s.code.styles=move d } else { s.before.styles=move d }
-            }
+        "annotations"=>{
+            s.code.annotations=std.json.decode<Vec<Token>>(json) ?? []
+            s.code.mark_annotations()
         },
         "select"=>{ if (try std.json.decode<Span>(json)) is .Ok(r) { s.code.select(r,true) } },
         "git.clear"=>s.markers.clear(),
@@ -169,7 +173,6 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             s.reflow()
         },
         "findMarks"=>s.matches=std.json.decode<Vec<Span>>(json) ?? [],
-        "command"=>s.emit(body),
         "openPath"=>s.emit("open",body),
         "tableClose"|"tableSamples"|"tableError"=>return s.table_response(op,json,body),
         "capture" if s.table.is_some()=>return s.table_response(op,json,body),

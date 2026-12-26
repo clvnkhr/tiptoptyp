@@ -66,7 +66,7 @@ fn TextArea.paint_line(a:TextArea,mut sheet:Sheet,row:ScreenRow,y:f32,theme:Them
         let right=pos+(byte_at(t[pos..t.len()],mark.end-u) ?? (t.len()-pos))
         if right<=left { continue }
         col=display_run(mut sheet,a,t,pos,left,col,y,normal,pt,ui.FACE_USER)
-        col=display_run(mut sheet,a,t,left,right,col,y,theme.ink(role),pt,style_face(role))
+        col=display_run(mut sheet,a,t,left,right,col,y,a.styles.syntax.ink(theme,role),pt,style_face(role))
         pos=right
         u=mark.end
     }
@@ -81,6 +81,7 @@ fn TextArea.paint(a:TextArea,mut frame:Frame,b:ui.Rect,theme:Theme,pt:f32,focuse
     let ink=theme.ink("caret")
     let numbers=a.gutter>10.0
     let active=a.row(a.caret())
+    let paired:Option<DelimiterPair>=if old { .None } else { a.matching() }
     let selection=a.selection.utf16(a.value)
     sheet.fill(rect(0.0,0.0,b.w,b.h),p.bg.with_alpha(0.10))
     frame.hit(b,if old { "comparison" } else { "source" })
@@ -111,11 +112,17 @@ fn TextArea.paint(a:TextArea,mut frame:Frame,b:ui.Rect,theme:Theme,pt:f32,focuse
                 if row.line==lo && row.first { frame.hit(rect(b.x,b.y+y,6.0,a.height),"git.marker","${m.index}",m.hint) }
             }
         }
+        a.guides(mut sheet,row,y,p,pt)
+        if paired is .Some(pair) {
+            for endpoint in [pair.left,pair.right] {
+                sheet.highlight(a,row,y,endpoint.start,endpoint.end,p.accent.with_alpha(0.26))
+                sheet.highlight(a,row,y,endpoint.start,endpoint.end,p.accent,true)
+            }
+        }
         if numbers && row.first {
             sheet.text(rect(1.0,y,a.gutter-5.0,a.height),"${row.line+1}",p.muted,pt*0.94,ui.FACE_USER,.Right)
-            let trim=a.value[r.start..r.end].trim_view()
-            let collapsed=a.folds.any { m=> m.at>=row.offset && m.at<row.offset+r.end-r.start }
-            if collapsed || trim.starts_with("=") || trim.ends_with("[") || trim.ends_with("{") || trim.starts_with("```") {
+            let collapsed=a.folds.any { m=> m.at>=row.offset && m.at<row.offset+units(a.value[r.start..r.end]) }
+            if !old && (collapsed || a.styles.syntax.folds.contains(row.offset)) {
                 sheet.text(rect(4.0,y,10.0,a.height),if collapsed { "▸" } else { "▾" },p.ink,12.0)
                 frame.hit(rect(b.x+4.0,b.y+y,12.0,a.height),"gutter.fold","${r.start}")
             }
@@ -127,10 +134,6 @@ fn TextArea.paint(a:TextArea,mut frame:Frame,b:ui.Rect,theme:Theme,pt:f32,focuse
             if selection.empty() {
                 sheet.fill(rect(x,y,if block { a.width } else { 1.5 },a.height),if block { ink.with_alpha(0.45) } else { ink })
             }
-            if !a.preedit.is_empty() {
-                sheet.text(rect(x,y,b.w-x,a.height),a.preedit,ink,pt,ui.FACE_USER)
-                sheet.fill(rect(x,y+a.height-1.0,a.preedit.char_count().to_f32()*a.width,1.0),ink)
-            }
         }
         a.paint_line(mut sheet,row,y,theme,pt)
     }
@@ -140,4 +143,13 @@ fn TextArea.paint(a:TextArea,mut frame:Frame,b:ui.Rect,theme:Theme,pt:f32,focuse
         sheet.fill(rect(b.w-5.0,(b.h-h)*a.scroll/(extent-b.h+a.height),4.0,h),p.muted.with_alpha(0.50),2.0)
     }
     frame.sheets.push(move sheet)
+    if focused && !old { a.composition(mut frame,b,theme,pt) }
+    if !a.styles.context.is_empty() && a.first()>0 && active!=a.first() && b.h>4.0*a.height {
+        let bar=Sheet { bounds:rect(b.x,b.y,b.w,a.height+1.0),overlay:true }
+        bar.fill(rect(0.0,0.0,b.w,a.height),p.surface)
+        bar.fill(rect(0.0,a.height,b.w,1.0),p.line)
+        bar.text(rect(a.gutter,0.0,b.w-a.gutter,a.height),a.styles.context,theme.ink("heading"),pt,ui.FACE_USER+1u8)
+        if !old { frame.hit(bar.bounds,"editor.sticky","${a.styles.syntax.sticky}","Jump to enclosing section") }
+        frame.sheets.push(move bar)
+    }
 }

@@ -20,13 +20,14 @@ test "TeX commands preserve escaped percent, math environments and active contex
     let s = "\\section{A}\n\\% % not $$\n\\[ x"
     let parsed = lex(s,.TeX)
     assert parsed.math && parsed.depth == 0
-    assert sticky_title(s, s.len(), .TeX) == "\\section{A}"
+    assert highlight_source(s,.TeX,Span.caret(s.len()),units(s),Preferences {},Span {}).context=="\\section{A}"
     assert !lex("`$$` /* $$ */ \\$$",.Typst).math
     assert !lex("$$$$ x $$$$", .TeX).math
 }
 test "decorations cap work for huge lines and reject invalid viewport offsets" {
     let d = Document { owner: 8, lang: .Typst, source: "🍎".repeat(50000) }
-    assert decorations(d, Span.caret(1), Preferences {}, []).is_none()
-    let .Some(viewport) = decorations(d, Span { start: 20, end: 100 }, Preferences {}, []) else { assert false; return }
+    assert native_span(d.source,1,0).is_none()
+    let .Some(visible)=native_span(d.source,20,80) else { assert false;return }
+    let viewport=highlight_source(d.source,d.lang,visible,20,Preferences {},Span {})
     assert viewport.range.end < 70000
 }

@@ -1,5 +1,6 @@
 namespace tiptoptyp
 
+@derive(std.Json)
 struct Token { span: Span, role: str }
 struct Lexed { tokens: Vec<Token> = [], math: bool = false, depth: u64 = 0 }
 
@@ -52,7 +53,7 @@ fn tex_command_end(s: str, start: u64) -> u64 {
 }
 fn tex_keyword(name: str) -> str {
     match name {
-        "\\section" | "\\chapter" | "\\part" | "\\subsection" | "\\subsubsection" | "\\paragraph" => "heading",
+        "\\section" | "\\chapter" | "\\part" | "\\subsection" | "\\subsubsection" | "\\paragraph" | "\\subparagraph" => "heading",
         "\\begin" | "\\end" | "\\usepackage" | "\\documentclass" | "\\def" | "\\newcommand" | "\\renewcommand" => "keyword",
         "\\label" | "\\cite" | "\\ref" | "\\pageref" | "\\autoref" | "\\eqref" | "\\url" | "\\href" => "link",
         _ => "interpolated",
@@ -95,6 +96,10 @@ fn lex(s: str, lang: Language) -> Lexed {
                 if command == "\\[" || command == "\\(" { result.math = true }
                 if command == "\\]" || command == "\\)" { result.math = false }
                 role = tex_keyword(command)
+                if tex {
+                    let stop=tex_skip(s,begin)
+                    if stop>i { i=stop;role="string" }
+                }
             } else {
                 i += 1
                 if i < s.len() { i += s.decode_char(i).len }

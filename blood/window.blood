@@ -151,7 +151,7 @@ fn Workspace.show(w: Workspace, reveal: bool) needs { Native } {
         data.folds = p.marks.clone()
         let _ = invoke("source", std.json.encode(data), p.text)
     }
-    w.defer_style()
+    w.annotations()
 }
 fn Workspace.select(mut w: Workspace, r: Span) needs { Native } {
     if w.tabs.is_empty() || !r.valid(w.tabs[w.active].source) { return }

@@ -1,0 +1,108 @@
+namespace tiptoptyp
+
+// Convert each source offset once. Repeatedly scanning a Unicode prefix for
+// each delimiter is quadratic for a long line of nested expressions.
+struct UnitIndex { base:u64, offsets:Vec<u64>=[] }
+fn unit_index(s:str,base:u64) -> UnitIndex {
+    let index=UnitIndex { base }
+    if !s.is_ascii() {
+        let pos=0u64
+        let at=base
+        while pos<s.len() {
+            let c=s.decode_char(pos)
+            for _ in 0..c.len { index.offsets.push(at) }
+            at+=if c.c>65535 { 2u64 } else { 1u64 }
+            pos+=c.len
+        }
+        index.offsets.push(at)
+    }
+    move index
+}
+fn UnitIndex.offset(index:UnitIndex,at:u64) -> u64 {
+    if index.offsets.is_empty() { index.base+at } else { index.offsets[at] }
+}
+fn UnitIndex.range(index:UnitIndex,r:Span) -> Span {
+    Span { start:index.offset(r.start),end:index.offset(r.end) }
+}
+
+@derive(std.Json)
+struct SyntaxView {
+    pairs:Vec<DelimiterPair>=[]
+    folds:Vec<u64>=[]
+    palettes:Vec<str>=[]
+    sticky:u64=0
+    guide:str=""
+}
+fn rainbow_settings(options:Preferences) -> Vec<str> {
+    let prefs=options.get("rainbow_brackets")
+    if !(field(prefs,"enabled").as_bool() ?? true) { return [] }
+    let out:Vec<str>=["Spectrum","Forest","Sunset","Orchid"]
+    let values=field(prefs,"palettes")
+    for i in 0..out.len() {
+        if values.at_view(i) is .Some(value) && value.as_str() is .Some(name) && matches_name(name,"Spectrum Forest Sunset Orchid") {
+            out[i]=name.clone()
+        }
+    }
+    move out
+}
+fn rainbow_color(dark:bool,palette:str,depth:u64) -> ui.Color {
+    let colors:Vec<u64>=match palette {
+        "Forest"=>if dark { [0x86d99f,0x6dd3dd,0xc4d772,0x8cbfe9] } else { [0x197348,0x007881,0x526c00,0x286298] },
+        "Sunset"=>if dark { [0xffac73,0xf58da7,0xeacd80,0xe9a0cf] } else { [0xb04b10,0xac3158,0x8c6120,0x974f85] },
+        "Orchid"=>if dark { [0xc6a5f5,0xf3a0c8,0xabb5ff,0xd7a2d5] } else { [0x7950b6,0x9e376b,0x405bb2,0x875186] },
+        _=>if dark { [0xf6c65b,0x79bcff,0xf29bd4,0x67d6c3] } else { [0x956000,0x005fbb,0xa62380,0x00756a] },
+    }
+    let value=colors[depth%4]
+    ui.Color.srgb((value>>16u64).to_u8(),((value>>8u64)&255u64).to_u8(),(value&255u64).to_u8(),1.0)
+}
+fn SyntaxView.ink(v:SyntaxView,theme:Theme,role:str) -> ui.Color {
+    if role.starts_with("bracket") && role.len()==10 {
+        let family=role.byte(7).to_u64()-49
+        if family>=v.palettes.len() { return theme.ink("foreground") }
+        return rainbow_color(theme.dark,v.palettes[family],role.byte(9).to_u64()-48)
+    }
+    theme.ink(role)
+}
+fn Decorations.structure(mut style:Decorations,source:str,lang:Language,options:Preferences,index:UnitIndex,
+                         tokens:Vec<Token>,visible:Span) {
+    let detail=structure(source,lang,tokens)
+    let data=SyntaxView { palettes:rainbow_settings(options) }
+    if options.enabled("indentation_guides",true) {
+        let guide=options.text("indentation_guide_character","│")
+        if !guide.is_empty() { data.guide=guide[0..guide.next_grapheme(0)].clone() }
+    }
+    for f in detail.folds {
+        if f.header>visible.end { break }
+        if f.header>=visible.start {
+            data.folds.push(index.offset(f.header))
+        } else if f.body.start<visible.start && f.body.end>=visible.start && options.enabled("sticky_context_rows",true) {
+            let last=std.num.min(f.body.start,f.header+256)
+            style.context=source[f.header..source.floor_char_boundary(last)].trim()
+            data.sticky=index.offset(f.header)
+        }
+    }
+    for p in detail.pairs {
+        if p.right.end<visible.start || p.left.start>visible.end { continue }
+        data.pairs.push(DelimiterPair { left:index.range(p.left),right:index.range(p.right) })
+    }
+    style.syntax=move data
+}
+fn TextArea.matching(a:TextArea) -> Option<DelimiterPair> {
+    if !a.selection.empty() || a.lines.is_empty() { return .None }
+    let row=a.lines[a.row(a.caret())]
+    if row.span.start>a.caret() { return .None }
+    nearest_pair(a.styles.syntax.pairs,row.offset+units(a.value[row.span.start..a.caret()]))
+}
+fn TextArea.guides(a:TextArea,mut sheet:Sheet,row:ScreenRow,y:f32,p:Swatches,pt:f32) {
+    if !row.first || a.styles.syntax.guide.is_empty() || row.span.empty() { return }
+    let s:view str=a.value[row.span.start..row.span.end]
+    let n=display_width(first_indent(s),a.tab)
+    let i=0u64
+    while i+a.tab<=n && i<256 {
+        let x=a.gutter-a.pan+i.to_f32()*a.width
+        if x>=a.gutter && x<sheet.bounds.w {
+            sheet.text(rect(x,y,a.width+1.0,a.height),a.styles.syntax.guide,p.muted.with_alpha(0.42),pt,ui.FACE_USER)
+        }
+        i+=a.tab
+    }
+}

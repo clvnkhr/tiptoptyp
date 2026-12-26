@@ -51,3 +51,34 @@ test "cut across folds includes hidden source and undo restores it" {
     assert d.folds.len() == 1
     assert d.fold("editor.expand_all") && d.folds.is_empty()
 }
+test "TeX sections commands and environments fold without changing the source" {
+    let s="\\section{Editor parity}\n\\newcommand{\\parity}[1]{\n  {#1}\n}\n\\begin{align}\n  α+(β) &= γ\n\\end{align}\n\\href{https://example.test/tex-parity}{site}\n% footer\n"
+    let d=Document { owner:1,lang:.TeX,source:s.clone() }
+    let v=fold_ranges(s,d.lang)
+    assert v.len()==3 && v[0].header==0 && v[1].header==line_offset(s,1) && v[2].header==line_offset(s,4)
+    let key=d.key()
+    for _ in 0..3 {
+        assert d.fold("editor.toggle_fold") && d.folds.len()==1
+        assert project(s,d.folds).text=="\\section{Editor parity}…\n"
+        assert d.fold("editor.toggle_fold") && d.folds.is_empty()
+    }
+    assert d.fold("editor.collapse_all") && d.folds.len()==3
+    assert d.fold("editor.expand_all") && d.folds.is_empty()
+    assert d.source==s && d.key()==key && d.history.nodes.is_empty()
+    let raw="\\section{É}\n\\begin{align}\n{α\nβ}\n\\begin{matrix}\na&b\n\\end{matrix}\n\\end{align}\n% \\section{ignored}\n\\verb|\\section{ignored}|\n\\begin{verbatim}\n\\section{ignored}\n\\end{verbatim}\n\\section*{Next}\nend"
+    assert fold_ranges(raw,.TeX).len()==6
+    assert fold_ranges("\\[\na+b\n\\]\n$$$$\nc+d\n$$$$\n\\begin{equation}\nx",.TeX).len()==3
+}
+test "nearest TeX and Typst pairs respect comments, inline math, and environment names" {
+    let s="\\begin{quote}\nOuter prose.\n  \\begin{align}\n    α + (β + γ)\n  \\end{align}\n  % Fake \\begin{ignored} (pair)\nMore outer prose.\n\\end{quote}\n"
+    let index=structure(s,.TeX,lex(s,.TeX).tokens)
+    for sample in [("ignored","\\begin{quote}"),("align","\\begin{align}"),("β","("),("More","\\begin{quote}"),("α","\\begin{align}")] {
+        let .Some(pair)=nearest_pair(index.pairs,s.find(sample.0)?) else { assert false;return }
+        assert pair.left.text(s)==sample.1
+    }
+    let t="#let test = {\n let nested = (value,(2,3))\n // (comment)\n}"
+    let typ=structure(t,.Typst,lex(t,.Typst).tokens)
+    assert typ.pairs.len()==3
+    let .Some(pair)=nearest_pair(typ.pairs,t.find("comment")?) else { assert false;return }
+    assert pair.left.text(t)=="{" && pair.right.text(t)=="}"
+}

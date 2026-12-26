@@ -112,5 +112,4 @@ fn Screen.reflow(mut s:Screen) needs { Platform } {
         let y=s.stage.height.to_f32()-b.bottom()
         let _=platform("trace","","preview.bounds native={{${b.x.to_u64()},${y.to_u64()}},{${b.w.to_u64()},${b.h.to_u64()}}} scale=$ratio")
     }
-    if old.code.h!=p.code.h || old.code.w!=p.code.w { s.emit("viewport") }
 }

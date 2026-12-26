@@ -1,0 +1,75 @@
+namespace tiptoptyp
+
+// Stepping over a closing backslash is provisional. Only a continuous run of
+// typed text in this document may finish the closer or turn it into a command.
+@derive(Copy)
+struct CloserStep { key:Key, span:Span, caret:u64 }
+
+fn tex_closer(s:str,pos:u64) -> Option<Span> {
+    if !starts_at(s,pos,"\\") || escaped_at(s,pos) { return .None }
+    let end=if starts_at(s,pos,"\\)") || starts_at(s,pos,"\\]") { pos+2 }
+        else if starts_at(s,pos,"\\end{") {
+            let group=tex_argument(s,pos+4)?
+            if group.empty() || group.end-group.start>128 { return .None }
+            group.end+1
+        } else { return .None }
+    let i=line_start(s,pos)
+    while i<pos {
+        if s.byte(i)==37 { return .None }
+        let stop=tex_skip(s,i)
+        if stop>pos { return .None }
+        i=std.num.max(i+1,stop)
+    }
+    .Some(Span { start:pos,end })
+}
+fn Document.resume_closer(mut d:Document,text:str,back:bool) -> Option<bool> {
+    let p=std.mem.replace(mut d.closer,.None)?
+    if p.key!=d.key() || d.selection!=Span.caret(p.caret) || !p.span.valid(d.source) { return .None }
+    if back {
+        d.selection=Span.caret(p.caret-1)
+        if p.caret>p.span.start+1 { d.closer=.Some(CloserStep {key:p.key,span:p.span,caret:p.caret-1}) }
+        return .Some(false)
+    }
+    let remaining:view str=d.source[p.caret..p.span.end]
+    if remaining.starts_with(text) {
+        let at=p.caret+text.len()
+        d.selection=Span.caret(at)
+        if at<p.span.end { d.closer=.Some(CloserStep { key:p.key,span:p.span,caret:at }) }
+        return .Some(false)
+    }
+    let value="${d.source[p.span.start..p.caret]}$text"
+    let at=Span.caret(p.span.start)
+    d.selection=at
+    .Some(d.edit(at,value,after_edit(at,value)))
+}
+fn tex_newline(left:str) -> Option<str> {
+    let i=0u64
+    while i<left.len() {
+        let stop=tex_skip(left,i)
+        if starts_at(left,i,"\\begin{") {
+            let name=tex_argument(left,i+6)?
+            if !name.empty() && name.end+1==left.len() && name.end-name.start<128 {
+                let raw=name.text(left)
+                if !raw.contains("{") && !raw.contains("\\") && !raw.contains("%") && !raw.contains(" ") { return .Some(move raw) }
+            }
+        }
+        i=std.num.max(i+1,stop)
+    }
+    .None
+}
+fn tex_has_end(s:str,start:u64,name:str) -> bool {
+    let opening="\\begin{$name}"
+    let closing="\\end{$name}"
+    let depth=0u64
+    let i=start
+    while i<s.len() {
+        if s.byte(i)==92 && starts_at(s,i,closing) {
+            if depth==0 { return true }
+            depth-=1
+        }
+        let stop=tex_skip(s,i)
+        if stop==i+6 && starts_at(s,i,opening) { depth+=1 }
+        i=std.num.max(stop,i+1)
+    }
+    false
+}

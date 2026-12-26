@@ -90,7 +90,7 @@ fn Workspace.table_event(mut w:Workspace,e:Event) needs { Native } {
 fn table_permits(a:str) -> bool {
     a.starts_with("rpc") || a.starts_with("server.") || a.starts_with("tinymist.") || a.starts_with("preview.") ||
     a.starts_with("autosave.") || a.starts_with("github.") ||
-    matches_name(a,"done selection viewport style compile reindex inactive pdf.painted diff follow find.refresh fold.copy edit.find edit.find_next edit.find_previous find.query find.close escape")
+    matches_name(a,"done selection compile reindex inactive pdf.painted diff follow find.refresh fold.copy edit.find edit.find_next edit.find_previous find.query find.close escape")
 }
 
 test "grid draft requires matching owner, revision and exact bytes" {

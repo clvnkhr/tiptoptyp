@@ -33,7 +33,7 @@ fn arg(args:Vec<str>,i:u64) -> str { if i<args.len() { args[i].clone() } else { 
 fn driver_help() -> str {
     let commands:Vec<str>=["state","controls","windows","commands","command ID","open PATH","text TEXT",
         "select START LENGTH","key cmd+s","button TITLE","focus ID","click X Y","resize WIDTH HEIGHT",
-        "source","display","table","cell ROW COL [shift]","wheel DX DY","problems","wait preview [ms]","wait export [ms]","wait git [ms]","wait github [ms]",
+        "source","display","editor","context [X Y]","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY","problems","wait preview [ms]","wait export [ms]","wait git [ms]","wait github [ms]",
         "terminal","await TEXT [ms]","clipboard","paste TEXT","snapshot","save","save-as PATH","quit"]
     "{\"commands\":${std.json.encode(commands)}}"
 }
@@ -82,6 +82,34 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
         "controls"=>return "{\"controls\":${std.json.encode(s.stage.frame.report())}}",
         "commands"=>return "{\"commands\":${std.json.encode(s.commands)}}",
         "clipboard"=>return "{\"clipboard\":${quote(clipboard)}}",
+        "context" if args.len()==1=>s.menu_at_caret(),
+        "context" if args.len()==3=>{
+            let x=(parse(value).as_f64() ?? -1.0).to_f32()
+            let y=(parse(third).as_f64() ?? -1.0).to_f32()
+            if !covers(s.layout.code,x,y) { return rejected("Point outside editor") }
+            s.pointer("down",x,y,8,mut clipboard)
+            s.pointer("up",x,y,8,mut clipboard)
+        },
+        "wheel" if args.len()==3 || args.len()==5=>{
+            let dx=(parse(value).as_f64() ?? 0.0).to_f32()
+            let dy=(parse(third).as_f64() ?? 0.0).to_f32()
+            let box=if s.focus=="preview" { s.layout.paper } else { s.layout.code }
+            let x=(parse(arg(args,3)).as_f64() ?? (box.x+box.w*0.5).to_f64()).to_f32()
+            let y=(parse(arg(args,4)).as_f64() ?? (box.y+box.h*0.5).to_f64()).to_f32()
+            s.wheel(x,y,dx,dy)
+        },
+        "preedit" if args.len()>=2=>s.compose(value,integer(third,value.len())),
+        "commit" if args.len()==2=>s.commit_text(value),
+        "ime"=>{
+            let c=s.ime_cursor
+            return "{\"composing\":${!s.code.preedit.is_empty()},\"enabled\":${c.active!=0u32},\"x\":${c.x},\"y\":${c.y},\"selection\":[${c.sel_start},${c.sel_end}]}"
+        },
+        "editor"=>{
+            let code:view TextArea=s.code
+            let pairs=code.matching()
+            let style:view SyntaxView=code.styles.syntax
+            return "{\"language\":${quote(s.lang)},\"pair\":${std.json.encode(pairs)},\"headers\":${std.json.encode(style.folds)},\"folds\":${std.json.encode(code.folds)},\"rainbow\":${!style.palettes.is_empty()},\"sticky\":${!code.styles.context.is_empty()},\"guides\":${!style.guide.is_empty()}}"
+        },
         "display"=>return "{\"display\":${quote(s.code.value)}}",
         "snapshot"=>{
             let path=s.stage.capture()

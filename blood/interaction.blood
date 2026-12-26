@@ -46,19 +46,16 @@ fn ShellRoot.poll(mut r:ShellRoot) needs { Platform,ui.WindowHost } {
 fn Screen.input(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) needs { Platform,ui.WindowHost } {
     match e.kind {
         10u32=>s.emit("window.close"),
-        12u32=>{ s.stage.input(.Cancel);s.stage.down=.None;s.emit("inactive") },
-        13u32=>s.emit("active"),
+        12u32=>{ s.context_menu=.None;s.blurred=true;s.code.preedit="";s.stage.input(.Cancel);s.stage.down=.None;s.emit("inactive") },
+        13u32=>{ s.blurred=false;s.stage.dirty=true;s.emit("active") },
         7u32=>{ let _=s.key(e.a,e.mods.to_u64(),mut clipboard) },
         8u32=>{ if e.b>0 { s.insert_text(std.text.from_scalar(e.b.to_u32())) } },
         _=>{
             let .Some(event)=s.stage.host.event_input(e,s.stage.x,s.stage.y) else { return }
             match event {
                 .Resize { width,height }=>{ s.stage.resize(width.to_u64(),height.to_u64());s.reflow() },
-                .Commit { text,.. }=>{ s.code.preedit="";s.insert_text(text) },
-                .Preedit { text,cursor_start,.. }=>{
-                    if s.focus=="Terminal" { s.emit("terminal.ime",text,cursor_start.to_u64(),0,s.terminal) }
-                    else { s.code.preedit=text.clone();s.stage.dirty=true }
-                },
+                .Commit { text,.. }=>s.commit_text(text),
+                .Preedit { text,cursor_start,.. }=>s.compose(text,cursor_start.to_u64()),
                 .Down { x,y }=>s.pointer("down",x,y,e.mods.to_u64(),mut clipboard),
                 .Move { x,y }=>s.pointer("move",x,y,e.mods.to_u64(),mut clipboard),
                 .Up { x,y }=>s.pointer("up",x,y,e.mods.to_u64(),mut clipboard),
@@ -74,7 +71,6 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32) {
         s.code.scroll+=dy
         s.code.pan=ui.nonneg_f32(s.code.pan+dx)
         s.code.limit(s.layout.code.h)
-        s.emit("viewport")
     } else if covers(s.layout.sidebar,x,y) {
         if s.stage.frame.at(x,y) is .Some(i) {
             let names=shelf_names()
@@ -111,7 +107,28 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     s.stage.x=x;s.stage.y=y
     let slot=s.stage.frame.at(x,y)
     let hit:Option<Hot>=if slot is .Some(i) { .Some(s.stage.frame.hits[i].clone()) } else { .None }
+    if s.context_menu.is_some() {
+        if hit is .Some(h) && h.name.starts_with("context.") {
+            if kind=="move" {
+                if s.context_menu is .Some(m) {
+                    let index=integer(h.value,0)
+                    if index!=m.index { let next=m.clone();next.index=index;s.context_menu=.Some(move next);s.stage.dirty=true }
+                }
+            } else if kind=="down" { s.stage.down=.Some(h.clone()) }
+            else if kind=="up" && s.stage.down is .Some(prev) && prev.name==h.name {
+                s.stage.down=.None
+                s.menu_choose(integer(h.value,0),mut clipboard)
+            }
+        } else if kind=="down" { s.context_menu=.None;s.stage.down=.None;s.stage.dirty=true }
+        return
+    }
     if kind=="down" {
+        if hit is .Some(target) {
+            if target.name=="source" && (mods&8u64!=0 || ui.engine.button_from_mods(mods.to_u32())==.Right) {
+                s.menu(x,y,true)
+                return
+            }
+        }
         s.stage.down=hit.clone()
         s.stage.input(.Down { x,y })
         if hit is .Some(h) {
@@ -168,6 +185,13 @@ fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.Win
         if s.expanded.find_index({ n=>n==h.value }) is .Some(i) { let _=s.expanded.try_remove(i) }
         else { s.expanded.push(h.value.clone()) }
         s.stage.dirty=true
+        return
+    }
+    if h.name=="editor.sticky" {
+        if byte_at(s.code.value,integer(h.value,0)) is .Some(pos) {
+            s.code.highlight(pos,false)
+            s.selected("selection")
+        }
         return
     }
     if h.name=="gutter.fold" {

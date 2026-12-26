@@ -142,10 +142,13 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     s.sidebar()
     s.search_bar()
     let pt=15.0*k
+    let lang:Language=match s.lang { "Typst"=>.Typst,"LaTeX"=>.TeX,"Markdown"=>.Markdown,"BibTeX"=>.Bib,_=>.Text }
     s.code.arrange(place.code,pt,s.prefs,true)
+    s.code.refresh_styles(lang,place.code.h,s.prefs)
     if s.comparing {
         s.before.arrange(place.before,pt,s.prefs,false)
         s.before.scroll=s.code.scroll
+        s.before.refresh_styles(lang,place.before.h,s.prefs)
         s.before.paint(mut s.stage.frame,place.before,s.theme,pt,false,true,s.markers,[],true,false)
         s.stage.frame.hit(rect(place.before.right(),place.before.y,5.0,place.before.h),"split.compare")
     }
@@ -170,7 +173,9 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     }
     let presented=s.paper.painted
     s.paper.draw(place.paper,s.theme,s.prefs,mut s.stage.host,mut s.stage.frame,s.focus=="preview")
+    if s.context_menu is .Some(menu) { s.stage.frame.draw_context(menu,p,w,s.stage.height.to_f32(),k) }
     s.stage.present(false)
+    s.ime()
     if !presented && s.paper.painted { s.emit(if s.paper.token==0 { "pdf.painted" } else { "tinymist.painted" }) }
     if s.paper.missing>0 && s.paper.requested==0 {
         s.paper.requested=s.paper.missing
