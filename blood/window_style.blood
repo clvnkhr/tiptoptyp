@@ -185,6 +185,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     }
     let presented=s.paper.painted
     s.paper.draw(place.paper,s.theme,s.prefs,mut s.stage.host,mut s.stage.frame,s.focus=="preview")
+    if s.suggestions.is_some() { s.draw_suggestions(p) }
     if s.context_menu is .Some(menu) { s.stage.frame.draw_context(menu,p,w,s.stage.height.to_f32(),k) }
     s.stage.present(false)
     s.ime()

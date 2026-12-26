@@ -28,6 +28,7 @@ python3 tests/compile.py
 python3 tests/desktop.py
 python3 tests/formatting.py
 python3 tests/tex.py
+python3 tests/completions.py
 python3 -B tests/live.py
 sh tests/boundary.sh
 ```
@@ -79,6 +80,12 @@ Toggle a Typst, TeX or Markdown fold with Command-Option-L or its gutter arrow. 
 For the standard split fixture, `tests/alpha.m` compares alpha in the title, sidebar, source, status and preview against the maintained app-only gallery. The blur effect belongs to the compositor and is not part of the captured framebuffer.
 
 Settings is a separate window. Search by label or JSON key and press Return to edit the first match. The Snippets and Templates sections support adding, editing, duplicating and removing entries, and restoring the bundled lists. The braces button edits the shared settings JSON. For an isolated Settings viewport, add `--ui-snapshot-scene settings-window` to the screenshot command.
+
+Control-Space opens completions at the caret. Typing a word also requests
+suggestions after a short pause. Use the arrow keys, Page Up and Page Down
+to navigate. Accept with Tab, Return or a click. Escape dismisses the list.
+In TeX, a completion or snippet can add a required package to the preamble
+in the same undo step as the inserted text.
 
 Enable Vim in Settings or use Toggle Vim Mode. See the [modal commands](../docs/keyboard-shortcuts.md#vim-mode). Typing a mapped prefix waits 750 ms for the next key. Vim mappings and other multiline JSON fields apply with Command-Return. Control-W followed by a direction moves between the sidebar, editor, preview and bottom panel.
 ## Terminal

@@ -1099,3 +1099,17 @@ Badness display-math explanations require both original endpoint findings,
 a matching pair and a real blank line outside literal regions. Conditional
 source retains the original reports. Code and comment filters run after
 this step. The panel and its CLI readout share the filtered rows.
+### Blood inline completions
+
+Typing schedules one delay per window. Control-Space starts the request
+immediately. The editor keeps the caret and the same input responder while
+the language server starts, answers and hands over the choices. The owner,
+revision, caret, service and request must match. The display carries its own
+ticket so neither a delayed click nor an older dismissal can choose or hide
+a newer result. Moving the caret, changing the source, losing focus or
+leaving the document cancels the pending work. A disabled or unavailable
+language provider still permits local snippets.
+
+Accepting a choice consumes the ticket before applying its changes.
+Snippet fields and additional edits are rebased together. Undo restores
+the original source including any generated TeX package imports.

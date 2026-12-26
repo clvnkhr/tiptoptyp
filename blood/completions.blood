@@ -1,0 +1,166 @@
+namespace tiptoptyp
+
+enum CompletionPhase {
+    Delay
+    Starting { service:u64 }
+    Requesting { service:u64,request:u64 }
+    Showing { server:Option<u64>,entries:std.json.Value,snippets:Vec<Suggestion>,ids:Vec<str> }
+}
+struct CompletionJob {
+    token:u64
+    key:Key
+    selection:Span
+    explicit:bool
+    phase:CompletionPhase=.Delay
+}
+fn CompletionJob.at(job:CompletionJob,d:Document) -> bool {
+    d.key()==job.key && d.selection==job.selection
+}
+fn CompletionJob.admits(job:CompletionJob,service:u64,r:Request) -> bool {
+    job.key==r.key && job.selection==r.selection &&
+    job.phase is .Requesting { service:s,request:id } && s==service && id==r.id
+}
+fn Workspace.dismiss_completions(mut w:Workspace) needs { Native } {
+    let .Some(job)=std.mem.replace(mut w.completion,.None) else { return }
+    match job.phase {
+        .Delay=>schedule("completion.delay",0,0),
+        .Starting { .. }=>{},
+        .Requesting { service,request }=>{
+            if w.servers.find_index({ s=>s.token==service }) is .Some(i) && w.servers[i].admit(request).is_some() {
+                w.servers[i].cancel_request(request)
+            }
+        },
+        .Showing { .. }=>tell("complete.hide",""),
+    }
+}
+fn trigger_completion(d:Document) -> bool {
+    if !d.selection.empty() || d.selection.start==0 || d.session.is_some() { return false }
+    let i=d.source.prev_grapheme(d.selection.start)
+    let suffix=d.source[i..d.selection.start]
+    std.text.is_alphanumeric(d.source.decode_char(i).c) || "_-.#@:/\\".contains(suffix)
+}
+fn Workspace.suggest(mut w:Workspace,explicit:bool) needs { Native } {
+    w.dismiss_completions()
+    let .Some(key)=w.current() else { return }
+    let lang=w.tabs[w.active].lang
+    if !(lang is .TeX | .Bib | .Typst) || w.table.is_some() { return }
+    if !explicit && !trigger_completion(w.tabs[w.active]) { return }
+    let token=w.fresh()
+    w.completion=.Some(CompletionJob { key,token,explicit,selection:w.tabs[w.active].selection })
+    if explicit { w.launch_completions(token) }
+    else { schedule("completion.delay",125,token) }
+}
+fn Workspace.launch_completions(mut w:Workspace,token:u64) needs { Native } {
+    let .Some(job)=w.completion else { return }
+    if job.token!=token || !(job.phase is .Delay) { return }
+    let i=w.active
+    if w.tabs.is_empty() || !job.at(w.tabs[i]) { w.dismiss_completions();return }
+    let provider=if w.tabs[i].lang==.Typst { "tinymist" } else { "texlab" }
+    w.sync_servers()
+    if provider!="texlab" || w.prefs.read("tex.completion").as_bool()!=.Some(false) {
+        if w.servers.find_index({ s=>s.name==provider && s.phase!=.Failed }) is .Some(k) {
+            let .Some(start)=std.mem.replace(mut w.completion,.None) else { return }
+            start.phase=.Starting { service:w.servers[k].token }
+            w.completion=.Some(move start)
+            w.check_completion()
+            return
+        }
+    }
+    w.display_completions(.Null)
+}
+fn Workspace.check_completion(mut w:Workspace) needs { Native } {
+    let .Some(job)=w.completion else { return }
+    if w.tabs.is_empty() || !job.at(w.tabs[w.active]) || w.table.is_some() { w.dismiss_completions();return }
+    if job.phase is .Showing { server:.Some(id),.. } && !w.servers.any({ s=>s.token==id && s.stable() }) {
+        w.dismiss_completions()
+        return
+    }
+    let service=match job.phase {
+        .Starting { service } | .Requesting { service,.. }=>service,
+        _=>return,
+    }
+    let .Some(i)=w.servers.find_index({ s=>s.token==service }) else { w.dismiss_completions();return }
+    if w.servers[i].phase==.Failed { w.display_completions(.Null);return }
+    if job.phase is .Requesting { request,.. } {
+        if !w.servers[i].pending.any({ r=>r.id==request }) { w.dismiss_completions() }
+        return
+    }
+    if !w.servers[i].stable() { return }
+    let .Some(n)=w.servers[i].for_document(job.key.owner) else { w.display_completions(.Null);return }
+    let d:view Document=w.tabs[w.active]
+    let params=at_params(w.servers[i].documents[n].uri,d)
+    let last=w.servers[i].sequence
+    w.servers[i].request("textDocument/completion",params,d)
+    let request=w.servers[i].sequence
+    if request==last { w.display_completions(.Null);return }
+    let .Some(next)=std.mem.replace(mut w.completion,.None) else { return }
+    next.phase=.Requesting { service,request }
+    w.completion=.Some(move next)
+}
+fn Workspace.display_completions(mut w:Workspace,result:std.json.Value) needs { Native } {
+    let .Some(job)=std.mem.replace(mut w.completion,.None) else { return }
+    if w.tabs.is_empty() || !job.at(w.tabs[w.active]) || w.table.is_some() { return }
+    let entries=if result.is_array() { result.clone() } else { field(result,"items") }
+    let snippets=w.library.matches(w.tabs[w.active],false)
+    let rows=snippet_rows(snippets)
+    let server_rows=completion_rows(entries)
+    rows.append_move(move server_rows)
+    if !job.explicit {
+        let query=snippet_prefix(w.tabs[w.active]).text(w.tabs[w.active].source)
+        if !query.is_empty() {
+            let prefix=query.ascii_lower_str()
+            rows.retain { r=>r.label.ascii_lower_str().contains(prefix) }
+        }
+    }
+    if rows.is_empty() {
+        if job.explicit { w.message("No completions here");w.chrome() }
+        return
+    }
+    let ids=rows.map { row=>row.value.clone() }
+    let server:Option<u64>=if job.phase is .Requesting { service,.. } && !entries.is_null() { .Some(service) } else { .None }
+    job.phase=.Showing { server,entries:move entries,snippets:move snippets,ids:move ids }
+    post("complete.show",CompletionList { token:job.token,rows:move rows })
+    w.completion=.Some(move job)
+}
+fn Workspace.accept_completion(mut w:Workspace,e:Event) needs { Native } {
+    let .Some(job)=w.completion else { return }
+    if e.token!=job.token || e.owner!=job.key.owner || !(job.phase is .Showing { .. }) { return }
+    let .Some(ready)=std.mem.replace(mut w.completion,.None) else { return }
+    tell("complete.hide","")
+    if w.tabs.is_empty() || !ready.at(w.tabs[w.active]) || w.table.is_some() { return }
+    let .Showing { entries,snippets,ids,.. }=move ready.phase else { return }
+    if ids.contains(e.value) { w.apply_completion(e.value,entries,snippets) }
+}
+fn Workspace.expand_completion(mut w:Workspace,span:Span,move value:Expansion,move extra:Vec<Replacement>) -> bool needs { Native } {
+    let i=w.active
+    let note=""
+    if w.tabs[i].lang==.TeX && extra.is_empty() {
+        let fragment=if span.start>0 && escaped_at(w.tabs[i].source,span.start) && !value.text.starts_with("\\") {
+            "\\${value.text}"
+        } else { value.text.clone() }
+        let plan=tex_needs(fragment).plan(w.tabs[i].source)
+        if !plan.insert.is_empty() && plan.at<span.start {
+            extra.push(Replacement { span:Span.caret(plan.at),text:plan.insert.clone() })
+        }
+        note=plan.error.clone()
+    }
+    if !w.tabs[i].expand(span,move value,move extra) { return false }
+    if !note.is_empty() { w.message(note) }
+    true
+}
+test "completion ownership includes request, provider, owner, revision and caret" {
+    let d=Document { owner:4,lang:.TeX,source:"\\jour",selection:Span.caret(5) }
+    let c=CompletionJob { token:9,key:d.key(),selection:d.selection,explicit:true,phase:.Requesting { service:3,request:11 } }
+    let r=Request { id:11,method:"textDocument/completion",key:d.key(),selection:d.selection }
+    assert c.at(d) && trigger_completion(d) && c.admits(3,r) && !c.admits(4,r)
+    r.id=12
+    assert !c.admits(3,r)
+    d.selection=Span.caret(0)
+    assert !c.at(d) && !trigger_completion(d)
+    d.selection=Span.caret(5)
+    d.revision+=1
+    assert !c.at(d)
+    d.revision-=1
+    d.owner+=1
+    assert !c.at(d)
+}

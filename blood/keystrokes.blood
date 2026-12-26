@@ -114,6 +114,7 @@ fn Screen.key(mut s:Screen,raw:i32,flags:u64,mut clipboard:str) -> bool needs { 
     let mods=flags&15u64
     let code=if raw>=65 && raw<=90 { raw+32 } else { raw }
     if code<=0 { return false }
+    if s.suggestions.is_some() && s.suggest_key(code,mods) { return true }
     if s.context_menu.is_some() { s.menu_key(code,mut clipboard);return true }
     if mods==2 && code==63245 && s.focus=="source" { s.menu_at_caret();return true }
     if mods==1 && code==113 { s.emit("quit");return true }

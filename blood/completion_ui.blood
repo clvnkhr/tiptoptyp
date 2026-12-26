@@ -1,0 +1,121 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct CompletionList { token:u64,rows:Vec<Choice> }
+struct Suggestions {
+    list:CompletionList
+    index:u64=0
+    first:u64=0
+    visible:u64=1
+}
+fn Suggestions.highlight(mut m:Suggestions,i:u64) {
+    if i>=m.list.rows.len() { return }
+    m.index=i
+    if i<m.first { m.first=i }
+    if i>=m.first+m.visible { m.first=i+1-m.visible }
+}
+fn Screen.hide_suggestions(mut s:Screen) {
+    let .Some(m)=std.mem.replace(mut s.suggestions,.None) else { return }
+    s.emit("completion.hide","",0,0,m.list.token)
+    s.stage.dirty=true
+}
+fn Screen.commit_suggestion(mut s:Screen,i:u64) {
+    let .Some(m)=std.mem.replace(mut s.suggestions,.None) else { return }
+    if i<m.list.rows.len() { s.emit("completion.accept",m.list.rows[i].value,0,0,m.list.token) }
+    s.stage.dirty=true
+}
+fn Screen.suggest_key(mut s:Screen,code:i32,mods:u64) -> bool {
+    let .Some(m)=std.mem.replace(mut s.suggestions,.None) else { return false }
+    let n=m.list.rows.len()
+    s.stage.dirty=true
+    if mods==0 && (code==13 || code==9) {
+        let i=m.index
+        s.suggestions=.Some(move m)
+        s.commit_suggestion(i)
+        return true
+    }
+    if mods==0 && (code==63232 || code==63233 || code==63276 || code==63277) {
+        let i=match code {
+            63232=>(m.index+n-1)%n,
+            63233=>(m.index+1)%n,
+            63276=>m.index-std.num.min(m.index,m.visible),
+            _=>std.num.min(n-1,m.index+m.visible),
+        }
+        m.highlight(i)
+        s.suggestions=.Some(move m)
+        return true
+    }
+    s.emit("completion.hide","",0,0,m.list.token)
+    code==27
+}
+fn Screen.suggest_pointer(mut s:Screen,kind:str,hit:Option<Hot>) -> bool {
+    let .Some(h)=hit else { if kind=="down" { s.hide_suggestions() };return false }
+    if !h.name.starts_with("completion.item.") { if kind=="down" { s.hide_suggestions() };return false }
+    let i=integer(h.value,0)
+    if s.suggestions is .Some(m) && m.list.token!=h.owner { return true }
+    if kind=="down" { s.stage.down=.Some(h.clone()) }
+    else if kind=="move" {
+        let .Some(menu)=std.mem.replace(mut s.suggestions,.None) else { return false }
+        if i!=menu.index { menu.highlight(i);s.stage.dirty=true }
+        s.suggestions=.Some(move menu)
+    } else if kind=="up" && s.stage.down is .Some(prev) && prev.owner==h.owner && prev.name==h.name {
+        s.stage.down=.None
+        s.commit_suggestion(i)
+    }
+    true
+}
+fn Screen.suggest_scroll(mut s:Screen,x:f32,y:f32,dy:f32) -> bool {
+    if s.stage.frame.at(x,y) is .Some(i) && s.stage.frame.hits[i].name.starts_with("completion.item.") {
+        let .Some(m)=std.mem.replace(mut s.suggestions,.None) else { return false }
+        let n=m.list.rows.len()
+        let delta=std.num.max(1u64,(dy.abs()/22.0).to_u64())
+        if dy>0.0 { m.first=std.num.min(n-m.visible,m.first+delta) }
+        else { m.first-=std.num.min(m.first,delta) }
+        m.index=std.num.clamp(m.index,m.first,m.first+m.visible-1)
+        s.suggestions=.Some(move m)
+        s.stage.dirty=true
+        return true
+    }
+    s.hide_suggestions()
+    false
+}
+fn Screen.draw_suggestions(mut s:Screen,p:Swatches) {
+    let .Some(m)=std.mem.replace(mut s.suggestions,.None) else { return }
+    let k=s.scale
+    let cursor=s.code.ime(s.layout.code)
+    if cursor.active==0u32 || s.focus!="source" || m.list.rows.is_empty() || s.context_menu.is_some() {
+        s.emit("completion.hide","",0,0,m.list.token)
+        return
+    }
+    let step=24.0*k
+    let after=ui.nonneg_f32(s.layout.code.bottom()-cursor.y-cursor.h-12.0)
+    let before=ui.nonneg_f32(cursor.y-s.layout.code.y-12.0)
+    let n=m.list.rows.len()
+    m.visible=std.num.clamp((std.num.max(before,after)/step).to_u64(),1u64,std.num.min(n,10u64))
+    m.first=std.num.min(m.first,n-m.visible)
+    m.highlight(m.index)
+    let h=m.visible.to_f32()*step+8.0
+    let w=std.num.min(s.stage.width.to_f32()-14.0,408.0*k)
+    let x=std.num.clamp(cursor.x-8.0,6.0,s.stage.width.to_f32()-w-6.0)
+    let y=if after>=h-8.0 { cursor.y+cursor.h+2.0 } else { std.num.max(4.0,cursor.y-h-2.0) }
+    let sheet=Sheet { bounds:rect(x,y,w,h),overlay:true }
+    sheet.fill(rect(0.0,0.0,w,h),p.surface.with_alpha(0.98),6.0)
+    sheet.stroke(rect(0.0,0.0,w,h),p.line,6.0)
+    for i in m.first..m.first+m.visible {
+        let row:view Choice=m.list.rows[i]
+        let top=4.0+(i-m.first).to_f32()*step
+        let active=i==m.index
+        if active { sheet.fill(rect(4.0,top,w-8.0,step),p.accent.with_alpha(0.22),4.0) }
+        let right=if row.detail.is_empty() { 0.0f32 } else { w*0.40 }
+        sheet.text(rect(12.0,top,w-right-22.0,step),row.label,p.ink,13.0*k)
+        if right>0.0 { sheet.text(rect(w-right-12.0,top,right,step),row.detail,p.muted,11.5*k,ui.FACE_REGULAR,.Right) }
+        s.stage.frame.hit(rect(x+4.0,y+top,w-8.0,step),"completion.item.$i","$i",row.label,m.list.token)
+    }
+    if n>m.visible {
+        let thumb=std.num.max(8.0,(h-8.0)*m.visible.to_f32()/n.to_f32())
+        let top=4.0+(h-8.0-thumb)*m.first.to_f32()/(n-m.visible).to_f32()
+        sheet.fill(rect(w-4.0,top,2.0,thumb),p.muted,1.0)
+    }
+    s.stage.frame.sheets.push(move sheet)
+    s.suggestions=.Some(move m)
+}

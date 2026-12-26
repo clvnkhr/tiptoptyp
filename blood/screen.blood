@@ -6,6 +6,7 @@ fn empty_chrome() -> Chrome {
 fn default_palette() -> Theme { Theme { id:"",name:"",family:"",dark:false,colors:Map.new<str,str>() } }
 struct Screen {
     id:u64
+    suggestions:Option<Suggestions>=.None
     context_menu:Option<EditorMenu>=.None
     ime_cursor:ui.ImeCursor=ui.ImeCursor.inactive()
     blurred:bool=false
@@ -117,6 +118,12 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             if (try std.json.decode<Theme>(json)) is .Ok(t) { s.apply_palette(move t) }
             return std.json.encode(s.theme)
         },
+        "complete.show"=>{
+            if (try std.json.decode<CompletionList>(json)) is .Ok(list) && !list.rows.is_empty() {
+                s.suggestions=.Some(Suggestions { list:move list })
+            }
+        },
+        "complete.hide"=>s.suggestions=.None,
         "focus"=>s.focus="source",
         "vimPane"=>return s.focus.clone(),
         "vimFocus"=>{ s.focus=body.clone();let _=platform("trace","","vim.focus target=$body") },

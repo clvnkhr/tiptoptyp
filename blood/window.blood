@@ -39,6 +39,7 @@ struct Workspace {
     pending_read: Option<PendingRead> = .None
     preview_query: str = ""
     find: Search = Search {}
+    completion:Option<CompletionJob>=.None
     issues: Vec<Diagnostic> = []
     servers: Vec<Server> = []
     builds: Builds = Builds {}
