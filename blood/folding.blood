@@ -84,7 +84,12 @@ fn structure(source:str,lang:Language,tokens:Vec<Token>) -> Structure {
             fold=!tex || c==123
         } else if c==36 && (tex || lang==.Typst) {
             kind=span.text(source)
-            open=brackets.is_empty() || brackets[brackets.len()-1].kind!=kind
+            // A half-open interval such as [a,b) can legitimately leave
+            // an unmatched printed bracket at the closing math shift.
+            let level=brackets.len()
+            while tex && level>0 && brackets.len()-level<63 && !brackets[level-1].fold &&
+                brackets[level-1].kind.starts_with("bracket") { level-=1 }
+            open=level==0 || brackets[level-1].kind!=kind
             fold=span.end-span.start==2 || !tex
         } else if tex && c==92 {
             let name=span.text(source)

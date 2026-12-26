@@ -1,0 +1,206 @@
+namespace tiptoptyp
+
+// Separate the printable glyph from its size command. Edits may remove a
+// command, but never consume intervening spaces, comments or the glyph.
+struct MathGlyph { sign:str,side:str,size:str,command:Span,token:Span }
+struct MathOpening { glyph:MathGlyph,depth:u64,optional:bool,separator:bool=false,middle:Vec<Span>=[] }
+struct MathBrackets { left:Span,right:Span,middle:Vec<Span>,size:str }
+fn size_prefix(word:str) -> (str,str) {
+    match word {
+        "left"=>("auto","l"),"right"=>("auto","r"),"middle"=>("auto","m"),
+        _=>{
+            for prefix in ["big","Big","bigg","Bigg"] {
+                if !word.starts_with(prefix) { continue }
+                let suffix=word[prefix.len()..word.len()]
+                if suffix.is_empty() || matches_name(suffix,"l r m") { return (prefix.clone(),suffix.clone()) }
+            }
+            ("plain","")
+        },
+    }
+}
+fn named_glyph(word:str) -> (str,str) {
+    match word {
+        "{"|"lbrace"=>("brace","l"),"}"|"rbrace"=>("brace","r"),
+        "langle"=>("angle","l"),"rangle"=>("angle","r"),
+        "lceil"=>("ceil","l"),"rceil"=>("ceil","r"),
+        "lfloor"=>("floor","l"),"rfloor"=>("floor","r"),
+        "lvert"=>("bar","l"),"rvert"=>("bar","r"),"vert"=>("bar",""),
+        "lVert"=>("double","l"),"rVert"=>("double","r"),"|"|"Vert"=>("double",""),
+        _=>("",""),
+    }
+}
+fn math_glyph(s:str,pos:u64) -> Option<MathGlyph> {
+    let at=pos
+    let size="plain"
+    let side=""
+    let command=Span.caret(at)
+    if s.byte(at)==92 {
+        let word=tex_name(s,at)
+        let parsed=size_prefix(word.text(s))
+        if parsed.0!="plain" {
+            size=parsed.0.clone()
+            side=parsed.1.clone()
+            command.end=word.end
+            at=tex_space(s,word.end)
+            if at>=s.len() { return .None }
+        }
+    }
+    let end=at+1
+    let shape=match s.byte(at) {
+        40=>("round","l"),41=>("round","r"),91=>("square","l"),93=>("square","r"),
+        124=>("bar",""),46 if size=="auto"=>("invisible",""),
+        92=>{
+            let word=tex_name(s,at)
+            end=word.end
+            named_glyph(word.text(s))
+        },
+        _=>return .None,
+    }
+    if shape.0.is_empty() { return .None }
+    if side.is_empty() { side=shape.1.clone() }
+    .Some(MathGlyph { sign:shape.0.clone(),side:move side,size:move size,command,token:Span { start:at,end } })
+}
+fn MathOpening.matches(left:MathOpening,right:MathGlyph) -> bool {
+    let a=left.glyph.sign.clone()
+    let b=right.sign.clone()
+    if a=="invisible" || b=="invisible" || left.optional { return false }
+    if left.glyph.size=="auto" || right.size=="auto" { return left.glyph.size=="auto" && right.size=="auto" }
+    a==b || a=="bar" && b=="angle" || b=="bar" && a=="angle" ||
+        left.separator && matches_name(a,"round square") && matches_name(b,"round square")
+}
+fn bracket_pair(s:str,inside:Span,caret:u64) -> Option<MathBrackets> {
+    if caret<inside.start || caret>inside.end { return .None }
+    let stack:Vec<MathOpening>=[]
+    let pos=inside.start
+    let depth=0u64
+    let optional=false
+    // A bare bar in a bra-ket is an interior separator when a closing
+    // angle still follows. Scan the tail once even on malformed input.
+    let last_angle=s[inside.start..inside.end].rfind("\\rangle") ?? 0u64
+    while pos<inside.end {
+        let b=s.byte(pos)
+        if grid_space(b) { pos+=1;continue }
+        if b==37 { pos=line_end(s,pos);continue }
+        if b==123 { depth+=1;pos+=1;optional=false;continue }
+        if b==125 {
+            if depth==0 { return .None }
+            while !stack.is_empty() && stack[stack.len()-1].depth==depth {
+                if (try stack.pop()) is .Err(_) { return .None }
+            }
+            depth-=1
+            pos+=1
+            optional=true
+            continue
+        }
+        if b==38 || b==92 && (starts_at(s,pos,"\\\\") || tex_name(s,pos).text(s)=="cr") {
+            // A line break or alignment tab ends any pending left-right pair.
+            stack=[]
+            optional=false
+            pos=if b==38 { pos+1 } else { tex_name(s,pos).end }
+            continue
+        }
+        if b==92 && math_text_end(s,pos) is .Some(stop) {
+            if pos<=caret && caret<stop { return .None }
+            pos=stop
+            optional=true
+            continue
+        }
+        let n=stack.len()
+        if (b==44 || b==59) && n>0 && stack[n-1].depth==depth { stack[n-1].separator=true }
+        let .Some(g)=math_glyph(s,pos) else {
+            let next=tex_skip(s,pos)
+            optional=next!=pos
+            pos=std.num.max(pos+1,next)
+            continue
+        }
+        if g.token.end>inside.end { return .None }
+        let guarded=optional && g.size=="plain" && s.byte(g.token.start)==91
+        pos=g.token.end
+        optional=s.byte(g.token.start)==93
+        let top=n>0 && stack[n-1].depth==depth
+        if g.side=="m" {
+            if !top || g.sign=="invisible" { return .None }
+            stack[n-1].middle.push(g.command)
+            continue
+        }
+        if g.side=="l" || g.side.is_empty() && (!top || stack[n-1].glyph.sign!=g.sign && !(stack[n-1].glyph.sign=="angle" && g.sign=="bar")) {
+            stack.push(MathOpening { glyph:move g,depth,optional:guarded })
+            continue
+        }
+        if !top { continue }
+        if g.side.is_empty() && stack[n-1].glyph.sign=="angle" && g.sign=="bar" && pos<=inside.start+last_angle { continue }
+        let .Ok(open)=try stack.pop() else { return .None }
+        if open.glyph.command.start>caret || g.token.end<caret { continue }
+        if !open.matches(g) { return .None }
+        return .Some(MathBrackets { left:open.glyph.command,right:g.command,middle:move open.middle,
+            size:if open.glyph.size==g.size { g.size.clone() } else { "" } })
+    }
+    .None
+}
+fn size_title(size:str) -> str {
+    match size { "plain"=>"Plain brackets","auto"=>"\\left … \\right",_=>"\\$size" }
+}
+fn MathBrackets.choices(pair:MathBrackets) -> Vec<Choice> {
+    let items:Vec<Choice>=[]
+    let i=0u64
+    for size in ["plain","auto","big","Big","bigg","Bigg"] {
+        i+=1
+        if size!=pair.size { items.push(choice(size_title(size),size,"$i")) }
+    }
+    move items
+}
+fn MathBrackets.plan(pair:MathBrackets,size:str,caret:u64) -> RefactorPlan {
+    let plan=RefactorPlan { label:"Converted brackets to ${size_title(size)}",count:1 }
+    if !matches_name(size,"plain auto big Big bigg Bigg") || size==pair.size { return move plan }
+    let plain=size=="plain"
+    let auto=size=="auto"
+    plan.edits.push(Replacement { span:pair.left,text:if plain { "" } else if auto { "\\left" } else { "\\$size" } })
+    for span in pair.middle {
+        plan.edits.push(Replacement { span,text:if plain { "" } else if auto { "\\middle" } else { "\\${size}m" } })
+    }
+    plan.edits.push(Replacement { span:pair.right,text:if plain { "" } else if auto { "\\right" } else { "\\$size" } })
+    let pos=caret
+    let i=plan.edits.len()
+    while i>0 {
+        i-=1
+        let edit:view Replacement=plan.edits[i]
+        if pos>edit.span.start { pos=std.num.max(pos,edit.span.end)-edit.span.end+edit.span.start+edit.text.len() }
+    }
+    plan.selection=.Some(Span.caret(pos))
+    move plan
+}
+fn Document.brackets(d:Document) -> Option<MathBrackets> {
+    let q=equation_at(d.source,d.lang,d.selection.start)?
+    bracket_pair(d.source,q.inner,d.selection.start)
+}
+fn Workspace.resize_brackets(mut w:Workspace,size:str) -> bool needs { Native } {
+    let .Some(key)=w.current() else { return false }
+    let .Some(pair)=w.tabs[w.active].brackets() else { return false }
+    let plan=pair.plan(size,w.tabs[w.active].selection.start)
+    w.apply_formula(key,plan)
+}
+test "bracket sizing changes only the innermost printable pair and rebases Unicode carets" {
+    for (s,size,expected) in [
+        ("$$a_{β}+(x)^2$$","auto","$$a_{β}+\\left(x\\right)^2$$"),
+        ("$$\\left[\\bigl(x\\bigr)\\right]$$","plain","$$\\left[(x)\\right]$$"),
+        ("$$\\Big\\{x\\Big\\}$$","bigg","$$\\bigg\\{x\\bigg\\}$$"),
+        ("$$\\left\\langle x\\middle|y\\right\\rangle$$","big","$$\\big\\langle x\\bigm|y\\big\\rangle$$"),
+        ("$$\\left% note\n(x\\right)$$","plain","$$% note\n(x)$$"),
+        ("$$|x\\rangle$$","auto","$$\\left|x\\right\\rangle$$"),
+        ("$$[x,y)$$","Bigg","$$\\Bigg[x,y\\Bigg)$$"),
+    ] {
+        let at=s.find("x")?
+        let .Some(q)=equation_at(s,.TeX,at) else { assert false;return }
+        let .Some(pair)=bracket_pair(s,q.inner,at) else { assert false;return }
+        let plan=pair.plan(size,at)
+        assert apply_replacements(s,plan.edits)==.Some(expected.clone())
+        assert plan.selection==.Some(Span.caret(expected.find("x")?))
+    }
+}
+test "bracket sizing ignores syntax, text, incomplete pairs and alignment splits" {
+    for s in ["(x)","$$\\sqrt[x]{4}$$","$$\\text{(x)}$$","$$\\frac{x}{2}$$","\\(x\\)","$$\\left.x\\right|$$",
+        "$$\\verb|(x)|$$","\\begin{align}(x &= 1)\\end{align}","$$(x]$$","$$\\left(x$$","$$(x\\\\y)$$"] {
+        let at=s.find("x")?
+        if equation_at(s,.TeX,at) is .Some(q) { assert bracket_pair(s,q.inner,at).is_none() }
+    }
+}

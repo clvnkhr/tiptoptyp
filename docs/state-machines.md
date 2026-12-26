@@ -1118,6 +1118,20 @@ language provider still permits local snippets.
 Accepting a choice consumes the ticket before applying its changes.
 Snippet fields and additional edits are rebased together. Undo restores
 the original source including any generated TeX package imports.
+### Blood math conversion
+
+The source key and selection own Quick Fix and its nested choices. Escape
+inside the math or bracket picker returns to the original actions. Closing
+the parent discards all proposals. The context menu is dismissed whenever
+its source is replaced. Conversion recomputes the innermost formula and
+binds punctuation, label changes and preamble edits in a single transaction.
+Arrow changes use a separate review before mutation.
+
+Formatting after conversion belongs to the new document revision. It never
+requests a save. Only a current formatter reply joins its history entry to
+the conversion. An edit, tab change, disabled preference or table session
+cancels that work without grouping later typing.
+
 ### Blood TeX fixes
 
 Autofix, Quick Fix and the two optional save triggers share a per-document

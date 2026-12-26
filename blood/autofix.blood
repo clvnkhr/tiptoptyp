@@ -84,7 +84,26 @@ fn Workspace.finish_fixes(mut w:Workspace,job:FixJob,provider:std.json.Value,war
     if job.intent==.Quick {
         let items=w.refactor_choices(i)
         items.append_move(quick_options(fixes))
-        rule=ask("picker",Picker { title:"TeX Quick Fix",items:move items,keys:true })
+        let picker=Picker { title:"TeX Quick Fix",items:move items,keys:true }
+        loop {
+            rule=ask("picker",picker)
+            if !job.current(w) { break }
+            let sub=match rule {
+                "refactor.math"=>{
+                    let .Some(q)=equation_at(w.tabs[i].source,.TeX,job.selection.start) else { rule="";break }
+                    Picker { title:"Convert math",items:q.choices(),keys:true }
+                },
+                "refactor.brackets"=>{
+                    let .Some(pair)=w.tabs[i].brackets() else { rule="";break }
+                    Picker { title:"Convert brackets",items:pair.choices(),keys:true }
+                },
+                _=>break,
+            }
+            sub.items.push(choice("Back","back",""))
+            let answer=ask("picker",sub)
+            if !job.current(w) { break }
+            if !answer.is_empty() && answer!="back" { rule="$rule.$answer";break }
+        }
         if !job.current(w) || rule.is_empty() {
             report.state="cancelled"
             w.fixed=move report
@@ -114,7 +133,7 @@ fn Workspace.finish_fixes(mut w:Workspace,job:FixJob,provider:std.json.Value,war
         w.tabs[i].autosave=.None
         report.saved=!w.tabs[i].dirty() || w.save(i,false,true)
         if !report.saved { report.state="failed";report.error="Save failed. Review the file on disk." }
-        else if job.intent==.Manual { w.format_source(false,true) }
+        else if job.intent==.Manual { w.format_source(.Save) }
     }
     if w.fixed.token==job.token { w.fixed=move report }
     w.chrome()

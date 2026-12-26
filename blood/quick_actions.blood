@@ -21,11 +21,23 @@ fn Workspace.label_options(w:Workspace,i:u64,mut items:Vec<Choice>) needs { Nati
 }
 fn Workspace.refactor_choices(w:Workspace,i:u64) -> Vec<Choice> needs { Native } {
     let items:Vec<Choice>=[]
+    let d:view Document=w.tabs[i]
+    let formula=equation_at(d.source,d.lang,d.selection.start)
+    if formula.is_some() { items.push(choice("Convert math…","refactor.math","0")) }
     w.macro_options(i,mut items)
+    if formula is .Some(q) && arrow_edit(d.source,q.inner,d.selection.start).is_some() {
+        items.push(choice("Toggle arrow notation…","refactor.arrow","4"))
+    }
     w.label_options(i,mut items)
+    if formula is .Some(q) && bracket_pair(d.source,q.inner,d.selection.start).is_some() {
+        items.push(choice("Convert brackets…","refactor.brackets","G"))
+    }
     move items
 }
 fn Workspace.refactor_choice(mut w:Workspace,id:str) -> bool needs { Native } {
+    if id=="arrow" { return w.toggle_arrow() }
+    if id.starts_with("brackets.") { return w.resize_brackets(id[9..id.len()]) }
+    if id.starts_with("math.") { return w.convert_equation(id[5..id.len()]) }
     if matches_name(id,"inline inline_all extract") { return w.macro_action(id) }
     if id=="label.here" || id.starts_with("file.") { return w.label_action(id) }
     false

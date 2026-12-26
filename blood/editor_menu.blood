@@ -57,6 +57,10 @@ fn Screen.menu(mut s:Screen,x:f32,y:f32,point:bool) {
     ids.push("edit.toggle_comment")
     if s.lang=="LaTeX" { ids.push("edit.tex_quick_fix");ids.push("file.texdoc") }
     if s.lang=="Typst" || s.lang=="LaTeX" {
+        let lang:Language=if s.lang=="Typst" { .Typst } else { .TeX }
+        if equation_at(s.code.value,lang,s.code.selection.start) is .Some(q) {
+            rows.push(item(q.title(),"editor.convert_math"))
+        }
         ids.push("editor.definition")
         ids.push("editor.references")
         ids.push("editor.caret_tooltip")

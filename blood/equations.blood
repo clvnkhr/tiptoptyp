@@ -1,0 +1,247 @@
+namespace tiptoptyp
+
+// Parse only delimiters. The formula is source text, never evaluated.
+// The range includes any punctuation that moves with this conversion.
+struct Equation {
+    span:Span
+    body:str
+    inner:Span
+    lang:Language
+    display:bool
+    outside:str=""
+    moved:bool=false
+}
+fn math_pair(text:str,pair:DelimiterPair,lang:Language) -> bool {
+    let open=pair.left.text(text)
+    if open=="$$" { return true }
+    if lang!=.TeX { return false }
+    if open=="$$$$" || open=="\\[" || open=="\\(" { return true }
+    let kind=group_kind(text,pair)
+    is_tex_display(kind) || tex_math_kind(kind) || matches_name(kind,"math alignedat split")
+}
+fn equation_at(s:str,lang:Language,at:u64) -> Option<Equation> {
+    if at>=s.len() || lang!=.TeX && lang!=.Typst { return .None }
+    let index=structure(s,lang,lex(s,lang).tokens)
+    // The structural reader emits the innermost closing pair first.
+    for pair in index.pairs {
+        if at<pair.left.start || at>=pair.right.end || !math_pair(s,pair,lang) { continue }
+        let body=s[pair.left.end..pair.right.start].clone()
+        let open=pair.left.text(s)
+        let display=if lang==.Typst { !body.is_empty() && grid_space(body.byte(0)) && grid_space(body.byte(body.len()-1)) }
+            else { open!="$$" && open!="\\(" && group_kind(s,pair)!="math" }
+        let q=Equation { span:Span { start:pair.left.start,end:pair.right.end },body:move body,inner:Span { start:pair.left.end,end:pair.right.start },lang,display }
+        if lang==.TeX { q.take_punctuation(s) }
+        return .Some(move q)
+    }
+    .None
+}
+fn formula_punctuation(s:str,at:u64) -> bool {
+    let end=at+s.decode_char(at).len
+    ".,;:!?…，。；：！？".contains(s[at..end])
+}
+fn Equation.take_punctuation(mut q:Equation,s:str) {
+    let start=grid_skip(s,q.span.end)
+    let pos=start
+    while pos<s.len() && formula_punctuation(s,pos) { pos+=s.decode_char(pos).len }
+    if pos==start { return }
+    let newline=false
+    for i in q.span.end..start {
+        if s.byte(i)!=10 { continue }
+        if newline { return }
+        newline=true
+    }
+    if q.display { q.outside=s[start..pos].clone() }
+    else {
+        q.body=tex_body(q.body)
+        q.body.push(s[start..pos])
+        q.moved=true
+    }
+    q.span.end=pos
+}
+fn tex_body(s:str) -> str {
+    let r=grid_trim(s,Span { end:s.len() })
+    // A closing delimiter following an actual comment needs its own line.
+    if r.end<s.len() && !r.empty() {
+        let i=r.start
+        while i<r.end {
+            let next=tex_skip(s,i)
+            if s.byte(i)==37 && next>=r.end && next<s.len() {
+                return s[r.start..next+1].clone()
+            }
+            i=std.num.max(i+1,next)
+        }
+    }
+    r.text(s)
+}
+fn restore_math_labels(s:str) -> str {
+    let prefix="% ttt:label "
+    let edits:Vec<Replacement>=[]
+    let i=0u64
+    while i<s.len() {
+        let next=tex_skip(s,i)
+        if s.byte(i)==37 && starts_at(s,i,prefix) {
+            let at=i+prefix.len()
+            let end=if next>at && s.byte(next-1)==13 { next-1 } else { next }
+            if starts_at(s,at,"\\label{") && tex_argument(s,at+6) is .Some(r) && r.end+1==end && literal_label(r.text(s).trim()) {
+                edits.push(Replacement { span:Span { start:i,end:std.num.min(s.len(),next+1) },text:s[at..end].clone() })
+            }
+        }
+        i=std.num.max(i+1,next)
+    }
+    apply_replacements(s,edits) ?? s.clone()
+}
+fn hide_math_labels(s:str,nl:str) -> str {
+    if !s.contains("\\label") { return s.clone() }
+    let labels=label_inventory(s,tex_regions(s,Preferences {}))
+    let edits:Vec<Replacement>=[]
+    for label in labels.labels {
+        let r=label.range
+        if !starts_at(s,r.start,"\\label{") { continue }
+        let edit=commented_label(s,r,nl,"")
+        if line_end(s,r.end)==s.len() && s[r.end..s.len()].trim_view().is_empty() { edit.text.push(nl) }
+        edits.push(move edit)
+    }
+    apply_replacements(s,edits) ?? s.clone()
+}
+fn Equation.title(q:Equation) -> str {
+    if q.lang==.TeX { return "Convert to…" }
+    if q.display { "Convert to inline math" } else { "Convert to display math" }
+}
+fn Equation.choices(q:Equation) -> Vec<Choice> {
+    let first=if q.display { "Inline math \\(...\\)" } else { "Display math \\[...\\]" }
+    let items:Vec<Choice>=[choice(first,"switch","1")]
+    for env in ["align","align*","gather","gather*","equation","equation*"] {
+        items.push(choice(env,env,"${items.len()+1}"))
+    }
+    move items
+}
+fn Equation.convert(q:Equation,target:str,nl:str) -> Option<str> {
+    if q.lang==.Typst {
+        if target!="switch" { return .None }
+        let start=grid_skip(q.body,0)
+        let end=q.body.len()
+        while end>start && grid_space(q.body.byte(end-1)) && q.body.byte(end-1)!=10 { end-=1 }
+        let body=q.body[start..end].clone()
+        if q.display { return .Some("$$${body}$$") }
+        let tail=if body.ends_with("\n") { "" } else { nl.clone() }
+        return .Some("$$$nl$body${tail}$$")
+    }
+    let body=tex_body(q.body)
+    if target=="switch" && q.display {
+        let end=body.len()
+        while end>0 {
+            let prev=body.floor_char_boundary(end-1)
+            if !formula_punctuation(body,prev) { break }
+            end=prev
+        }
+        let formula=hide_math_labels(tex_body(body[0..end]),nl)
+        return .Some("\\($formula\\)${body[end..body.len()]}${q.outside}")
+    }
+    if target=="switch" { return .Some("\\[${hide_math_labels(body,nl)}\\]${q.outside}") }
+    if !matches_name(target,"align align* gather gather* equation equation*") { return .None }
+    let formula=if target.ends_with("*") { hide_math_labels(body,nl) } else { restore_math_labels(body) }
+    .Some("\\begin{$target}$formula\\end{$target}${q.outside}")
+}
+// The replacement and any import belong to the same undo transaction.
+fn fragment_edit(s:str,lang:Language,span:Span,fragment:str,label:str) -> RefactorPlan {
+    let plan=RefactorPlan { label:label.clone(),count:1 }
+    let caret=span.start+fragment.len()
+    if lang==.TeX {
+        let preamble=tex_needs(fragment).plan(s)
+        if !preamble.error.is_empty() { plan.error=move preamble.error;return move plan }
+        if !preamble.insert.is_empty() {
+            if preamble.at>span.start { plan.error="Move the formula below the preamble first";return move plan }
+            caret+=preamble.insert.len()
+            plan.edits.push(Replacement { span:Span.caret(preamble.at),text:move preamble.insert })
+        }
+    }
+    plan.selection=.Some(Span.caret(caret))
+    plan.edits.push(Replacement { span,text:fragment.clone() })
+    move plan
+}
+fn Workspace.apply_formula(mut w:Workspace,key:Key,plan:RefactorPlan) -> bool needs { Native } {
+    if w.current()!=.Some(key) { return false }
+    if !plan.error.is_empty() { w.message(plan.error);return false }
+    let i=w.active
+    let .Some(result)=apply_replacements(w.tabs[i].source,plan.edits) else { return false }
+    let .Some(selection)=plan.selection else { return false }
+    if result==w.tabs[i].source { w.message("Formula is already in this form");return false }
+    w.tabs[i].history.group=0
+    w.tabs[i].session=.None
+    if !w.tabs[i].update(move result,selection) { return false }
+    w.show(true)
+    w.message(plan.label)
+    true
+}
+fn Workspace.convert_equation(mut w:Workspace,requested:str) -> bool needs { Native } {
+    let .Some(key)=w.current() else { return false }
+    let i=w.active
+    let r=w.tabs[i].selection
+    let lang=w.tabs[i].lang
+    let .Some(q)=equation_at(w.tabs[i].source,lang,r.start) else { w.message("Place the caret inside a formula");return false }
+    let target=if !requested.is_empty() { requested.clone() } else if lang==.Typst { "switch" }
+        else { ask("picker",Picker { title:"Convert math",items:q.choices(),keys:true }) }
+    if target.is_empty() || w.current()!=.Some(key) || r!=w.tabs[i].selection { return false }
+    let nl=if w.tabs[i].source.contains("\r\n") { "\r\n" } else { "\n" }
+    let .Some(result)=q.convert(target,nl) else { return false }
+    let form=if target!="switch" { "the $target environment" } else if q.display { "inline math" } else { "display math" }
+    let suffix=if q.moved { " and moved punctuation inside" } else { "" }
+    let plan=fragment_edit(w.tabs[i].source,lang,q.span,result,"Converted to $form$suffix")
+    if !w.apply_formula(key,plan) { return false }
+    if w.prefs.enabled("format_after_math_conversion",true) { w.format_source(.Math) }
+    true
+}
+test "equation conversion recognizes both Typst whitespace boundaries and keeps comments" {
+    for s in ["$$x$$","$$ x$$","$$x $$","$$x\n+ y$$"] {
+        let .Some(q)=equation_at(s,.Typst,1) else { assert false;return }
+        assert !q.display
+    }
+    for s in ["$$ x $$","$$\tx\t$$","$$\nx + y\n$$"] {
+        let .Some(q)=equation_at(s,.Typst,1) else { assert false;return }
+        assert q.display
+    }
+    let .Some(q)=equation_at("$$\nx // comment\n$$",.Typst,4) else { assert false;return }
+    assert q.convert("switch","\n")==.Some("$$x // comment\n$$")
+    let .Some(q)=equation_at("$$x$$.",.Typst,1) else { assert false;return }
+    assert q.convert("switch","\n")==.Some("$$\nx\n$$")
+    assert equation_at("// $$x$$",.Typst,4).is_none()
+}
+test "equation conversion keeps punctuation on the right side of each delimiter" {
+    for s in ["\\(α\\)","$$α$$","\\begin{math}α\\end{math}"] {
+        let .Some(q)=equation_at("$s  \n,;… after",.TeX,2) else { assert false;return }
+        assert q.moved && q.convert("switch","\n")==.Some("\\[α,;…\\]")
+        assert q.convert("gather*","\n")==.Some("\\begin{gather*}α,;…\\end{gather*}")
+        for tail in [" after","\n\n, after","\".",").","\\,","% comment"] {
+            let .Some(t)=equation_at("$s$tail",.TeX,2) else { assert false;return }
+            assert !t.moved && t.span.end==s.len() && t.convert("switch","\n")==.Some("\\[α\\]")
+        }
+    }
+    for s in ["\\[α，。\\]","$$$$α，。$$$$","\\begin{equation}α，。\\end{equation}"] {
+        let .Some(q)=equation_at("$s   ?",.TeX,2) else { assert false;return }
+        assert !q.moved && q.display && q.convert("switch","\n")==.Some("\\(α\\)，。?")
+    }
+}
+test "equation conversion protects raw examples, final comments and reversible labels" {
+    let s="\\begin{equation}x=1\\label{eq:α}\\end{equation}"
+    let .Some(t)=equation_at(s,.TeX,17) else { assert false;return }
+    let .Some(text)=t.convert("equation*","\n") else { assert false;return }
+    assert text.contains("% ttt:label \\label{eq:α}\n")
+    let .Some(q)=equation_at(text,.TeX,17) else { assert false;return }
+    assert q.convert("equation","\n")==.Some(s)
+    let .Some(q)=equation_at("\\[\nx % explanation\n\\]",.TeX,4) else { assert false;return }
+    assert q.convert("switch","\n")==.Some("\\(x % explanation\n\\)")
+    let .Some(q)=equation_at("\\[x \\%\n\\]",.TeX,4) else { assert false;return }
+    assert q.convert("switch","\n")==.Some("\\(x \\%\\)")
+    for sample in ["% $$x$$","\\$$x\\$$","\\[x","\\begin{align}x","\\verb|$$x$$|"] {
+        assert equation_at(sample,.TeX,std.num.min(7u64,sample.len()-1)).is_none()
+    }
+}
+// Only admitted replies can join the edit that requested them. Keeping the
+// active group closed also prevents subsequent typing from joining it.
+fn History.join_conversion(mut h:History) {
+    if h.cursor==0 { return }
+    let conversion=h.nodes[h.cursor-1].parent
+    if conversion==0 || h.nodes[conversion-1].group!=0 { return }
+    h.nodes[conversion-1].group=conversion
+    h.nodes[h.cursor-1].group=conversion
+}

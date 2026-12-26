@@ -241,5 +241,5 @@ fn Dialog.quick_cards(mut d:Dialog,mut frame:Frame,mut sheet:Sheet,p:Swatches,w:
         sheet.text(rect(x+width-46.0,y+10.0,30.0,30.0),item.detail,p.accent,14.0,ui.FACE_SEMIBOLD,.Center)
         frame.hit(card,"row","$i",item.label)
     }
-    sheet.text(rect(18.0,h-33.0,w-36.0,22.0),"Press a shortcut or click a fix. Esc closes this window.",p.muted,12.0)
+    sheet.text(rect(18.0,h-33.0,w-36.0,22.0),"Press a shortcut or click an option. Esc goes back.",p.muted,12.0)
 }

@@ -41,6 +41,7 @@ python3 tests/completions.py
 python3 tests/autofix.py
 python3 tests/labels.py
 python3 tests/macros.py
+python3 tests/equations.py
 python3 -B tests/live.py
 sh tests/boundary.sh
 ```
@@ -90,6 +91,22 @@ The editor preserves each marker line and the original protected bytes.
 Use `diag: off` and `diag: on` to suppress diagnostics only. In Settings,
 configure ignored codes separately for Badness and TexLab. Click a current
 finding in View → Problems to select its source range.
+
+## Math editing
+
+Place the caret inside a formula and open the context menu with Control-click
+or Shift-F10. Typst offers the other display mode directly. In TeX, choose a
+delimiter or a numbered or starred environment. Command-Period then 0 opens
+the same choices. TeX conversions move adjacent punctuation across the
+delimiter and keep literal labels in reversible comments when unnumbered.
+The **Format converted math** setting runs the configured formatter on the
+new revision. One undo restores the pre-conversion source.
+
+In TeX Quick Fix, press G to resize the nearest printed brackets. Use 1 for
+plain brackets, 2 for automatic sizing, or 3 through 6 for fixed sizes.
+Press 4 in the main Quick Fix window to review switching between
+`\to` with braced scripts and `\xrightarrow`. Required imports are part
+of the same edit.
 
 ## TeX refactoring
 

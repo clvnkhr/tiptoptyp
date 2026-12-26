@@ -1,0 +1,83 @@
+namespace tiptoptyp
+
+fn math_text_end(s:str,at:u64) -> Option<u64> {
+    if at>=s.len() || s.byte(at)!=92 || at+1>=s.len() { return .None }
+    let cmd=tex_name(s,at)
+    if !matches_name(cmd.text(s),"text textrm textsf texttt textnormal textbf textit mbox hbox") { return .None }
+    let r=tex_argument(s,cmd.end)?
+    .Some(r.end+1)
+}
+fn arrow_at(s:str,pos:u64,command:Span) -> Option<Replacement> {
+    let name=command.text(s)
+    let at=command.end
+    let upper=""
+    let lower=""
+    if name=="to" {
+        let sup=false
+        let sub=false
+        for _ in 0..2 {
+            let mark=grid_skip(s,at)
+            if mark>=s.len() || s.byte(mark)!=94 && s.byte(mark)!=95 { break }
+            let above=s.byte(mark)==94
+            if above && sup || !above && sub { return .None }
+            let open=grid_skip(s,mark+1)
+            if open>=s.len() || s.byte(open)!=123 { return .None }
+            let body=tex_group(s,open)?
+            if above { upper=body.text(s);sup=true }
+            else { lower=body.text(s);sub=true }
+            at=body.end+1
+        }
+        if lower.contains("[") || lower.contains("]") { lower="{$lower}" }
+        return .Some(Replacement { span:Span { start:pos,end:at },text:"\\xrightarrow[$lower]{$upper}" })
+    }
+    if name!="xrightarrow" { return .None }
+    at=grid_skip(s,at)
+    if at<s.len() && s.byte(at)==91 {
+        let below=tex_group(s,at)?
+        lower=below.text(s)
+        at=grid_skip(s,below.end+1)
+    }
+    if at>=s.len() || s.byte(at)!=123 { return .None }
+    let above=tex_group(s,at)?
+    upper=above.text(s)
+    .Some(Replacement { span:Span { start:pos,end:above.end+1 },text:"\\to_{$lower}^{$upper}" })
+}
+fn arrow_edit(s:str,inside:Span,caret:u64) -> Option<Replacement> {
+    let pos=inside.start
+    while pos<inside.end && pos<=caret {
+        let end=tex_skip(s,pos)
+        if pos==end { pos+=1;continue }
+        if s.byte(pos)!=92 { pos=end;continue }
+        if math_text_end(s,pos) is .Some(stop) { pos=stop;continue }
+        if arrow_at(s,pos,tex_name(s,pos)) is .Some(edit) {
+            if edit.span.end<=inside.end && caret<=edit.span.end { return .Some(move edit) }
+        }
+        pos=end
+    }
+    .None
+}
+fn Workspace.toggle_arrow(mut w:Workspace) -> bool needs { Native } {
+    let .Some(key)=w.current() else { return false }
+    let i=w.active
+    let d:view Document=w.tabs[i]
+    let .Some(q)=equation_at(d.source,d.lang,d.selection.start) else { return false }
+    let .Some(edit)=arrow_edit(d.source,q.inner,d.selection.start) else { return false }
+    let plan=fragment_edit(d.source,d.lang,edit.span,edit.text,"Toggle arrow notation")
+    w.admit_plan(key,plan)
+}
+
+test "arrow conversion preserves script groups and skips unbraced scripts, text and comments" {
+    for (source,want) in [
+        ("\\to^{δ}_{\\text{over}}","\\xrightarrow[\\text{over}]{δ}"),
+        ("\\to_{x[i]}^{{a}}","\\xrightarrow[{x[i]}]{{a}}"),
+        ("\\to","\\xrightarrow[]{}"),
+        ("\\xrightarrow{a}","\\to_{}^{a}"),
+        ("\\xrightarrow[{a]}]{b}","\\to_{{a]}}^{b}"),
+    ] {
+        let .Some(edit)=arrow_edit(source,Span { end:source.len() },source.len()) else { assert false;return }
+        assert edit.text==want && edit.span.start==0 && edit.span.end==source.len()
+    }
+    for s in ["\\to_1","\\to^x","\\to_{x","\\text{\\to}","% \\to","\\verb|\\to|","\\xrightarrow["] {
+        assert arrow_edit(s,Span { end:s.len() },s.len()-1).is_none()
+    }
+}

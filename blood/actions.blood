@@ -68,7 +68,7 @@ fn Workspace.file_action(mut w: Workspace, action: str, value: str) needs { Nati
                 w.tabs[i].autosave=.None
                 if w.tabs[i].lang==.TeX && w.prefs.enabled("autofix_on_manual_save",false) {
                     w.autofix(i,.Manual)
-                } else { w.format_source(false,true) }
+                } else { w.format_source(.Save) }
             }
         },
         "file.save_all" => {
@@ -378,6 +378,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
         "edit.undo" | "edit.redo" | "edit.redo_alternate" | "view.undo_history" | "view.compare_undo_versions" => {
             if w.history_action(a) { w.show(true) }
         },
+        "editor.convert_math" => { let _=w.convert_equation(e.value) },
         "editor.insert_snippet" => { let _ = w.insert_snippet(true) },
         "escape" if current.is_some() && w.tabs[i].session.is_some() => { w.tabs[i].session = .None; w.annotations() },
         "editor.collapse_all" | "editor.expand_all" | "editor.toggle_fold" => {
@@ -418,7 +419,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
         "editor.complete"=>w.suggest(true),
         "editor.definition" | "editor.references" | "editor.pointer_tooltip" | "editor.caret_tooltip" => w.intelligence(a),
         "edit.autofix" | "edit.tex_quick_fix"=>w.autofix(i,if a=="edit.autofix" { .Document } else { .Quick }),
-        "edit.format" | "edit.format_tex_code_block"=>w.format_source(a=="edit.format_tex_code_block",false),
+        "edit.format" | "edit.format_tex_code_block"=>w.format_source(if a=="edit.format_tex_code_block" { .Example } else { .Document }),
         "edit.new_table" | "edit.edit_table"=>w.start_table(a=="edit.new_table"),
         "edit.sync_preview" => w.reveal(false),
         "event" => tell("copy", e.value),
