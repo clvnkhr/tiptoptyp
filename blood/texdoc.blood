@@ -1,0 +1,104 @@
+namespace tiptoptyp
+
+struct ManualLookup { token:u64,key:Option<Key>,query:str }
+fn url_segment(value:str) -> str {
+    let hex="0123456789ABCDEF"
+    let result=""
+    for i in 0..value.len() {
+        let c=value.byte(i)
+        if is_alpha(c) || is_digit(c) || c==45 || c==95 || c==126 || c==46 && value!="." && value!=".." {
+            result.push(value[i..i+1])
+        } else {
+            let a=c.to_u64()/16
+            let b=c.to_u64()%16
+            result.push("%")
+            result.push(hex[a..a+1])
+            result.push(hex[b..b+1])
+        }
+    }
+    move result
+}
+fn manual_query(text:str) -> bool {
+    if text.is_empty() || text.len()>256 { return false }
+    for c in text.chars() { if c<32 || c>=127 && c<160 { return false } }
+    true
+}
+fn supported_manual(path:str) -> bool {
+    if path.len()>4096 || !path.starts_with("/") || path.contains("\u{0}") { return false }
+    let name=basename(path).ascii_lower_str()
+    name.ends_with(".pdf") || name.ends_with(".txt") || name.ends_with(".text") || name.ends_with(".md") ||
+    matches_name(name,"readme license copying changelog")
+}
+fn manual_records(output:str) -> Vec<Choice> {
+    let rows:Vec<Choice>=[]
+    if output.len()>1048576 { return rows }
+    let seen=Set.new<str>()
+    for line in output.lines() {
+        let fields=line.split("\t")
+        if fields.len()<3 || !supported_manual(fields[2]) || parse(fields[1]).as_f64().is_none() { continue }
+        let path=fields[2].clone()
+        if !seen.insert(path.clone()) { continue }
+        let lang=fields.get(3) ?? ""
+        let desc=fields.get(4) ?? ""
+        let label=if desc.is_empty() { basename(path) } else { desc[0..desc.floor_char_boundary(std.num.min(512u64,desc.len()))].clone() }
+        let detail=if desc.is_empty() { dirname(path) } else { basename(path) }
+        rows.push(Choice { label:move label,value:move path,detail:move detail,group:if lang.len()<=32 { lang.clone() } else { "" } })
+        if rows.len()>=400 { break }
+    }
+    move rows
+}
+fn Workspace.stop_texdoc(mut w:Workspace) needs { Native } {
+    if std.mem.replace(mut w.documentation,.None) is .Some(job) { cancel(job.token) }
+}
+fn Workspace.texdoc(mut w:Workspace) needs { Native } {
+    w.stop_texdoc()
+    let start=if w.tabs.is_empty() { "" } else { w.tabs[w.active].selection.text(w.tabs[w.active].source) }
+    let query=ask("prompt",Prompt { title:"TeX Documentation",text:if manual_query(start) { start.clone() } else { "" },
+        hint:"Search local Texdoc manuals by package, class or topic.",apply:"Search" }).trim()
+    if query.is_empty() { return }
+    if !manual_query(query) { w.message("Use a query of at most 256 bytes without control characters");return }
+    let token=w.fresh()
+    let proc=Process { token,tool:"texdoc",args:["--list","--machine","--",query.clone()],seconds:10,source_output:true }
+    let error=proc.launch("")
+    if !error.is_empty() { w.message(error);return }
+    w.documentation=.Some(ManualLookup { token,key:w.current(),query:move query })
+    w.message("Searching installed TeX documentation…")
+}
+fn Workspace.manual_result(mut w:Workspace,e:Event) -> bool needs { Native } {
+    if !(w.documentation is .Some(current) && current.token==e.token) { return false }
+    let .Some(job)=std.mem.replace(mut w.documentation,.None) else { return true }
+    if job.key!=w.current() { return true }
+    let raw=parse(send("payload",""))
+    let rows:Vec<Choice>=[]
+    let seen=Set.new<str>()
+    if e.value=="0" {
+        for m in manual_records(string(raw,"out")) {
+            let path=send("manual",m.value)
+            if !supported_manual(path) || !seen.insert(path.clone()) { continue }
+            let record=m.clone()
+            record.value=move path
+            rows.push(move record)
+            if rows.len()==100 { break }
+        }
+    }
+    let count=rows.len()
+    rows.push(choice("View on texdoc.org","online","Open in browser"))
+    rows.push(choice("New search…","search","Texdoc"))
+    let title=if count>0 { "TeX Documentation · $count manuals" } else if e.value=="0" { "No installed manuals" } else { "Texdoc unavailable" }
+    let answer=choose(title,move rows)
+    if job.key!=w.current() { return true }
+    w.message(if count==0 { "No installed manual found" } else { "Found $count local manuals" })
+    if answer=="online" { tell("externalURL","https://texdoc.org/serve/${url_segment(job.query)}/0") }
+    else if answer=="search" { w.texdoc() }
+    else if seen.contains(answer) && send("manual",answer)==answer { tell("openPath",answer) }
+    w.chrome()
+    true
+}
+
+test "manual queries preserve literal path spaces and reject options as paths" {
+    let input="pkg\t11.5\t/Library/A Guide.pdf\ten\tGuide\npkg\t11.5\t/Library/A Guide.pdf\ten\tAgain\npkg\t3\trelative.pdf\npkg\tinvalid\t/tmp/test.pdf\npkg\t1\t/tmp/tool.sh"
+    let found=manual_records(input)
+    assert found.len()==1 && found[0].value=="/Library/A Guide.pdf" && found[0].label=="Guide"
+    assert !manual_query("hello\nworld") && !manual_query("x".repeat(257))
+    assert url_segment("a/b ?#α")=="a%2Fb%20%3F%23%CE%B1"
+}

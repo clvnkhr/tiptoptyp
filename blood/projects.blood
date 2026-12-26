@@ -27,6 +27,7 @@ fn Workspace.depart(mut w: Workspace) needs { Native } {
     w.issues.clear()
     w.active = 0
     w.pinned = .None
+    w.last_source=.None
     w.directory = ""
     w.preview_query = ""
     w.maximized = false

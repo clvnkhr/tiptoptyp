@@ -26,7 +26,7 @@ fn Screen.details(s:Screen,focused:bool) -> WindowReport {
 fn Screen.state(s:Screen,window:WindowReport,modal:bool) -> str needs { Platform } {
     let sel=s.code.selection.utf16(s.code.value)
     let jobs=integer(platform("jobs","",""),0)
-    "{\"window\":${std.json.encode(window)},\"id\":${s.id},\"owner\":${s.owner},\"chrome\":${std.json.encode(s.chrome)},\"selection\":[${sel.start},${sel.end-sel.start}],\"preview\":${s.paper.report()},\"compare\":${s.comparing},\"pane\":${quote(s.focus)},\"modal\":$modal,\"jobs\":$jobs}"
+    "{\"window\":${std.json.encode(window)},\"id\":${s.id},\"owner\":${s.owner},\"chrome\":${std.json.encode(s.chrome)},\"selection\":[${sel.start},${sel.end-sel.start}],\"preview\":${s.shown_report()},\"documentPreview\":${s.paper.report()},\"detached\":${s.popout.is_some()},\"compare\":${s.comparing},\"pane\":${quote(s.focus)},\"modal\":$modal,\"jobs\":$jobs}"
 }
 fn reply(value:str) needs { Platform } { let _=platform("driveReply","",value) }
 fn rejected(message:str) -> str { "{\"error\":${quote(message)}}" }
@@ -35,7 +35,7 @@ fn driver_help() -> str {
     let commands:Vec<str>=["state","controls","windows","commands","command ID","open PATH","text TEXT",
         "select START LENGTH","key cmd+s","button TITLE","focus ID","click X Y","resize WIDTH HEIGHT",
         "source","display","editor","context [X Y]","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY","problems","wait preview [ms]","wait export [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]",
-        "terminal","await TEXT [ms]","clipboard","paste TEXT","snapshot","save","save-as PATH","quit"]
+        "terminal","await TEXT [ms]","clipboard","paste TEXT","snapshot","preview-window OP","save","save-as PATH","quit"]
     "{\"commands\":${std.json.encode(commands)}}"
 }
 fn ShellRoot.control(mut r:ShellRoot,payload:str) needs { Platform,ui.WindowHost } {
@@ -46,6 +46,7 @@ fn ShellRoot.control(mut r:ShellRoot,payload:str) needs { Platform,ui.WindowHost
         let rows:Vec<WindowReport>=[]
         for s in r.windows {
             let focus=r.focused==s.id
+            if s.popout is .Some(win) { rows.push(win.stage.details("Document Preview",win.focus,"preview"));if win.focus { focus=false } }
             if s.table is .Some(grid) { rows.push(grid.details());if grid.focus { focus=false } }
             if s.settings is .Some(p) { rows.push(p.details());if p.focus { focus=false } }
             rows.push(s.details(focus))
@@ -79,6 +80,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
     let third=arg(args,2)
     match cmd {
         "help"=>return driver_help(),
+        "preview-window"=>return s.preview_driver(args),
         "state"=>return s.state(s.details(true),false),
         "controls"=>return "{\"controls\":${std.json.encode(s.stage.frame.report())}}",
         "commands"=>return "{\"commands\":${std.json.encode(s.commands)}}",

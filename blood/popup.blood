@@ -168,9 +168,9 @@ fn Dialog.live(mut d:Dialog,mut stage:Stage,event:ui.engine.HostEvent,mut clipbo
     if event.kind==10u32 { d.answer=.Some("");return }
     if event.kind==7u32 {
         let k=Chord { code:event.a,mods:event.mods.to_u64()&15u64 }
-        field_clipboard(k,stage.host,false,mut clipboard,false)
+        field_clipboard(k,stage.host,stage.headless,mut clipboard,false)
         d.key(k,mut clipboard)
-        field_clipboard(k,stage.host,false,mut clipboard,true)
+        field_clipboard(k,stage.host,stage.headless,mut clipboard,true)
     } else if event.kind==8u32 && event.b>0 { d.text(std.text.from_scalar(event.b.to_u32())) }
     else if stage.host.event_input(event,stage.x,stage.y) is .Some(evt) {
         match evt {

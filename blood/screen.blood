@@ -46,7 +46,8 @@ struct Screen {
     terminal:u64 = 0
     terminal_image:ui.ImageId = ui.ImageId.none()
     terminal_visible:bool = false
-    detached:bool = false
+    asset:Paper = Paper { asset:true }
+    popout:Option<PreviewWindow>=.None
     paper:Paper = Paper {}
 }
 fn Screen.emit(mut s:Screen,action:str,value:str = "",start:u64 = 0u64,length:u64 = 0u64,token:u64 = 0u64) {
@@ -56,6 +57,7 @@ fn Screen.emit(mut s:Screen,action:str,value:str = "",start:u64 = 0u64,length:u6
     s.pending.push(Note { event:Event { window:s.id,owner:s.owner,action:action.clone(),value:value.clone(),start,length,token } })
 }
 fn Screen.close(mut s:Screen) needs { ui.WindowHost } {
+    s.close_preview()
     s.close_table()
     let pane=move s.settings
     s.settings=.None
@@ -99,6 +101,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                 let title=if c.active<c.tabs.len() { "${c.tabs[c.active].name}   —   " } else { "" }
                 if !c.root.is_empty() { title.push("${basename(c.root)}   ·   ") }
                 if !s.stage.headless { let _=s.stage.host.set_title("${title}tiptoptyp") }
+                if !s.asset.path.is_empty() && !c.tabs.any({ t=>t.path==s.asset.path }) { s.clear_asset() }
                 if c.panel!=s.chrome.panel { s.panel_start=0 }
                 s.chrome=move c
                 s.reflow()

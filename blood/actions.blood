@@ -57,6 +57,7 @@ fn Workspace.file_action(mut w: Workspace, action: str, value: str) needs { Nati
             if !p.is_empty() { w.import_encoded(p) }
         },
         "file.change_workspace_root" => w.open(send("folder", w.root)),
+        "file.texdoc" => w.texdoc(),
         "file.recent" => w.recent(),
         "file.new_workspace" => w.new_workspace(),
         "file.save" | "file.save_as" => {
@@ -267,6 +268,8 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     }
     if w.completion.is_some() && (a=="inactive" || a=="escape" || a=="selection" || a.starts_with("edit.") ||
         a.starts_with("view.") || a.starts_with("editor.") || a.starts_with("file.") || a.starts_with("tabs.")) { w.dismiss_completions() }
+    if a=="done" && w.manual_result(e) { return }
+    if a=="escape" && w.documentation.is_some() { w.stop_texdoc();return }
     if a=="done" && w.fix_result(e) { return }
     if a=="done" && w.format_tool(e) { return }
     if a=="table.cancel" || a=="table.apply" || a=="done" && w.table is .Some(draft) && draft.token==e.token && draft.samples.is_some() {
@@ -422,7 +425,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     }
     if !w.panel.is_empty() { w.last_panel = w.panel.clone() }
     if current is .Some(k) && w.current() is .Some(after) && k.owner == after.owner && k != after { w.after_edit() }
-    if a == "view.split" || a == "view.preview" { tell("previewDock", "") }
+    if a == "view.split" || a == "view.preview" || a=="view.code" || w.preview_index().is_none() { tell("previewDock", "") }
     if current != w.current() && current is .Some(old) && (w.current().is_none() || w.tabs[w.active].owner != old.owner) {
         if w.index(old.owner) is .Some(j) { w.tabs[j].history.group = 0; w.tabs[j].closer = .None }
         w.vim.focus(0)

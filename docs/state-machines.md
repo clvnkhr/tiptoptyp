@@ -1129,3 +1129,22 @@ Manual save retains the user's source on disk before starting the optional
 fix pass. A second durable save checks disk contents before formatting.
 The automatic path consumes the save ticket before applying corrections
 and suppresses any recursive save.
+### Blood preview and asset windows
+
+The last typesetting source and an explicit pin survive switching to an
+asset. An open asset and the compiled document own separate archives,
+render generations, caches, navigation histories and scroll positions.
+Raster tickets are even for the document and odd for the asset. The
+decoder checks archive identity before queueing pixels. Replacing one
+archive drops only its own responses.
+
+Docked rendering uses the main Blood UI host. Detaching invalidates those
+textures and opens an independent surface at the current page. Only that
+surface can receive new document textures while detached. Docking releases
+its textures before closing the host. The asset always paints in the main
+window. Popup coordinates exclude the toolbar when mapping to page points.
+
+A local documentation lookup is owned by the current document key and
+one process token. Changing the document or cancelling the search stops
+the lookup. The first matching reply produces a list of regular files.
+Selecting an entry rechecks eligibility before opening the new tab.

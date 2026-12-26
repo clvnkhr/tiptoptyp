@@ -10,6 +10,11 @@ fn ShellRoot.poll(mut r:ShellRoot) needs { Platform,ui.WindowHost } {
     for pass in 0..r.windows.len()+1 {
         let block=pass==r.windows.len()
         let i=if block { primary } else { pass }
+        if !block && r.windows[i].popout is .Some(win) && win.stage.host.poll(0,mut r.hosts.view_of_mut())>0 {
+            if r.hosts[0].kind==13u32 { r.focus(i) } else { r.target(i) }
+            r.windows[i].preview_event(r.hosts[0])
+            return
+        }
         if !block && r.windows[i].table is .Some(t) && t.stage.host.poll(0,mut r.hosts.view_of_mut())>0 {
             r.target(i)
             let old=std.mem.replace(mut r.windows[i].table,.None)
@@ -67,7 +72,8 @@ fn Screen.input(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) needs { Pl
 }
 fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32) {
     if s.suggestions.is_some() && s.suggest_scroll(x,y,dy) { return }
-    if covers(s.layout.paper,x,y) { s.paper.scroll+=dy;s.paper.pan+=dx }
+    if covers(s.layout.paper,x,y) && s.reading_asset() { s.asset.scroll+=dy;s.asset.pan+=dx }
+    else if covers(s.layout.paper,x,y) { s.paper.scroll+=dy;s.paper.pan+=dx }
     else if covers(s.layout.code,x,y) || covers(s.layout.before,x,y) {
         s.code.scroll+=dy
         s.code.pan=ui.nonneg_f32(s.code.pan+dx)

@@ -1,0 +1,181 @@
+namespace tiptoptyp
+
+struct PreviewWindow { stage:Stage, focus:bool=false }
+fn Screen.reading_asset(s:Screen) -> bool { s.lang=="Image" || s.lang=="PDF" }
+fn Screen.shown_report(s:Screen) -> str { if s.reading_asset() { s.asset.report() } else { s.paper.report() } }
+fn Screen.clear_asset(mut s:Screen) needs { Platform,ui.WindowHost } {
+    if s.asset.path.is_empty() { return }
+    s.asset.invalidate(mut s.stage.host)
+    s.asset=Paper { asset:true,serial:s.asset.serial }
+    let _=platform("previewClear","{\"asset\":true}","")
+}
+fn Screen.reset_paper(mut s:Screen) needs { ui.WindowHost } {
+    if std.mem.replace(mut s.popout,.None) is .Some(win) {
+        s.paper.invalidate(mut win.stage.host)
+        win.stage.dirty=true
+        s.popout=.Some(move win)
+    } else { s.paper.invalidate(mut s.stage.host) }
+}
+fn Screen.close_preview(mut s:Screen) needs { ui.WindowHost } {
+    let .Some(win)=std.mem.replace(mut s.popout,.None) else { return }
+    s.paper.invalidate(mut win.stage.host)
+    win.stage.close()
+}
+fn Screen.dock(mut s:Screen) needs { Platform,ui.WindowHost } {
+    if s.popout.is_none() { return }
+    s.close_preview()
+    if s.paper.page>0 { s.paper.jump=.Some(s.paper.page) }
+    let _=platform("trace","","preview.dock")
+    s.reflow()
+}
+fn PreviewWindow.bounds(win:PreviewWindow) -> ui.Rect {
+    rect(0.0,36.0,win.stage.width.to_f32(),ui.nonneg_f32(win.stage.height.to_f32()-36.0))
+}
+fn PreviewWindow.trace(win:PreviewWindow) needs { Platform } {
+    let b=win.bounds()
+    let scale=if win.stage.headless { "2.00" } else { "live" }
+    let _=platform("trace","","preview.bounds native={{0,0},{${b.w.to_u64()},${b.h.to_u64()}}} scale=$scale popout=true")
+}
+fn Screen.detach_preview(mut s:Screen) needs { Platform,ui.WindowHost } {
+    if s.popout.is_some() { return }
+    if s.chrome.preview_owner==0 { s.emit("preview.error","Open a typesetting document first");return }
+    let .Some(stage)=Stage.open(720,855,"Document Preview",s.stage.headless,s.theme.dark,false) else {
+        s.emit("preview.error","Could not open preview window")
+        return
+    }
+    s.paper.invalidate(mut s.stage.host)
+    if s.paper.page>0 { s.paper.jump=.Some(s.paper.page) }
+    stage.style(s.theme,s.stage.frame.color.a)
+    if !stage.headless { stage.host.set_visible(true) }
+    let win=PreviewWindow { stage:move stage }
+    win.trace()
+    s.popout=.Some(move win)
+    if !s.reading_asset() { s.focus="source" }
+    s.reflow()
+}
+fn Screen.draw_previews(mut s:Screen,b:ui.Rect) needs { Platform,ui.WindowHost } {
+    if s.reading_asset() {
+        let painted=s.asset.painted
+        s.asset.draw(b,s.theme,s.prefs,mut s.stage.host,mut s.stage.frame,s.focus=="preview")
+        if !painted && s.asset.painted { s.emit("pdf.painted") }
+    }
+    if std.mem.replace(mut s.popout,.None) is .Some(win) {
+        if !win.stage.dirty { s.popout=.Some(move win);return }
+        let box=win.bounds()
+        let p=s.theme.swatches()
+        win.stage.frame.sheets.clear()
+        win.stage.frame.hits.clear()
+        let bar=Sheet { bounds:rect(0.0,0.0,box.w,36.0) }
+        bar.fill(rect(0.0,0.0,box.w,36.0),p.surface)
+        bar.button(mut win.stage.frame,rect(8.0,5.0,54.0,26.0),"dock","Dock",p)
+        bar.button(mut win.stage.frame,rect(69.0,5.0,27.0,26.0),"previous","‹",p)
+        bar.button(mut win.stage.frame,rect(99.0,5.0,27.0,26.0),"next","›",p)
+        bar.text(rect(134.0,4.0,box.w-250.0,28.0),"${s.paper.page} / ${s.paper.sizes.len()}",p.ink,12.0,ui.FACE_REGULAR,.Center)
+        bar.button(mut win.stage.frame,rect(box.w-108.0,5.0,28.0,26.0),"zoom-out","−",p)
+        bar.button(mut win.stage.frame,rect(box.w-77.0,5.0,36.0,26.0),"fit","Fit",p)
+        bar.button(mut win.stage.frame,rect(box.w-38.0,5.0,28.0,26.0),"zoom-in","+",p)
+        win.stage.frame.sheets.push(move bar)
+        s.paper.draw(box,s.theme,s.prefs,mut win.stage.host,mut win.stage.frame,win.focus)
+        win.stage.present(false)
+        s.popout=.Some(move win)
+    } else if !s.reading_asset() {
+        s.paper.draw(b,s.theme,s.prefs,mut s.stage.host,mut s.stage.frame,s.focus=="preview")
+    }
+}
+fn Screen.preview_dirty(mut s:Screen) {
+    if std.mem.replace(mut s.popout,.None) is .Some(win) { win.stage.dirty=true;s.popout=.Some(move win) }
+    s.stage.dirty=true
+}
+fn Screen.preview_action(mut s:Screen,name:str,x:f32=0.0,y:f32=0.0) needs { Platform,ui.WindowHost } {
+    match name {
+        "dock"=>s.dock(),
+        "preview"=>s.document_click(x,ui.nonneg_f32(y-36.0)),
+        _=>s.paper.control(PreviewControl { action:name.clone() }),
+    }
+    s.preview_dirty()
+}
+fn Screen.preview_event(mut s:Screen,e:ui.engine.HostEvent) needs { Platform,ui.WindowHost } {
+    let .Some(win)=std.mem.replace(mut s.popout,.None) else { return }
+    let action=""
+    match e.kind {
+        10u32=>action="dock",
+        12u32=>win.focus=false,
+        13u32=>win.focus=true,
+        7u32=>{
+            let m=e.mods.to_u64()&15u64
+            action=match e.a {
+                27=> "dock",119|87 if m==1=>"dock",
+                63232|63276=>"previous",63233|63277|32=>"next",
+                45=>"zoom-out",43|61=>"zoom-in",48=>"fit",_=>"",
+            }
+        },
+        _=>{
+            if win.stage.host.event_input(e,win.stage.x,win.stage.y) is .Some(event) {
+                match event {
+                    .Resize { width,height }=>{
+                        win.stage.resize(width.to_u64(),height.to_u64())
+                        if s.paper.page>0 { s.paper.jump=.Some(s.paper.page) }
+                        win.trace()
+                    },
+                    .Down { x,y }=>{ let _=win.stage.press(x,y,true) },
+                    .Move { x,y }=>{ win.stage.x=x;win.stage.y=y },
+                    .Up { x,y }=>{
+                        if win.stage.press(x,y,false) is .Some(hit) { action=hit.name.clone() }
+                        win.stage.x=x;win.stage.y=y
+                    },
+                    .Wheel { dx,dy,.. }=>{ s.paper.scroll+=dy;s.paper.pan+=dx },
+                    _=>{},
+                }
+            }
+        },
+    }
+    let x=win.stage.x
+    let y=win.stage.y
+    s.popout=.Some(move win)
+    if !action.is_empty() { s.preview_action(action,x,y) }
+    else if e.kind!=7u32 { s.preview_dirty() }
+}
+fn Screen.preview_driver(mut s:Screen,args:Vec<str>) -> str needs { Platform,ui.WindowHost } {
+    let .Some(win)=std.mem.replace(mut s.popout,.None) else { return rejected("Preview is docked") }
+    let op=arg(args,1)
+    let a=arg(args,2)
+    let b=arg(args,3)
+    let result="{}"
+    let action=""
+    let x=0.0f32
+    let y=0.0f32
+    match op {
+        "snapshot"=>result="{\"path\":${quote(win.stage.capture())}}",
+        "controls"=>result="{\"controls\":${std.json.encode(win.stage.frame.report())}}",
+        "state"=>result="{\"preview\":${s.paper.report()},\"window\":${std.json.encode(win.stage.details("Document Preview",win.focus,"preview"))}}",
+        "resize"=>{
+            let width=integer(a,0)
+            let height=integer(b,0)
+            if width<320 || height<180 || width>4096 || height>4096 { result=rejected("Invalid preview size") }
+            else {
+                win.stage.resize(width,height)
+                if s.paper.page>0 { s.paper.jump=.Some(s.paper.page) }
+                win.trace()
+                s.stage.dirty=true
+            }
+        },
+        "wheel"=>{
+            s.paper.pan+=(parse(a).as_f64() ?? 0.0).to_f32()
+            s.paper.scroll+=(parse(b).as_f64() ?? 0.0).to_f32()
+            win.stage.dirty=true
+            s.stage.dirty=true
+        },
+        "button"|"click"=>{
+            if win.stage.control_at([op.clone(),a.clone(),b.clone()]) is .Some(hit) {
+                x=if op=="button" { hit.box.x+hit.box.w*0.5 } else { (parse(a).as_f64() ?? 0.0).to_f32() }
+                y=if op=="button" { hit.box.y+hit.box.h*0.5 } else { (parse(b).as_f64() ?? 0.0).to_f32() }
+                action=hit.name.clone()
+            } else { result=rejected("No matching preview control") }
+        },
+        "close"=>action="dock",
+        _=>result=rejected("Use state, controls, click, button, resize, wheel, snapshot or close"),
+    }
+    s.popout=.Some(move win)
+    if !action.is_empty() { s.preview_action(action,x,y) }
+    move result
+}

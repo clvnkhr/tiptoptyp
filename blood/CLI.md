@@ -67,6 +67,9 @@ END
 | `terminal` | Read the active pane's visible grid, shell state, dimensions and search results |
 | `await TEXT [ms]` | Wait for visible terminal output. Send a JSON array when the expected text contains spaces |
 | `key ctrl+space` | Request inline suggestions. Inspect `controls` for `completion.item.0` and use `key tab` or `button completion.item.0` to accept it |
+| `preview-window state`, `preview-window controls` | Inspect the detached preview and its own control bounds |
+| `preview-window button NAME`, `preview-window click X Y` | Use a control or follow a link in the detached window |
+| `preview-window resize W H`, `preview-window wheel DX DY`, `preview-window snapshot`, `preview-window close` | Exercise the detached viewport and dock it again |
 | `problems` | List diagnostics and compiler output. Open `view.problems` and use `button problem.0` to jump to the first current finding |
 | `wait preview [ms]` | Wait for a painted renderer. Interactive rendering can keep an earlier page visible during edits |
 | `wait autofix [ms]` | Read the current fix count, completion state, save result and any provider error |

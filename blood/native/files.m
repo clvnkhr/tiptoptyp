@@ -242,6 +242,20 @@ NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
         if (!path.isAbsolutePath) path = [fm.currentDirectoryPath stringByAppendingPathComponent:path];
         return path.stringByStandardizingPath.stringByResolvingSymlinksInPath;
     }
+    if ([op isEqual:@"manual"]) {
+        if (!body.isAbsolutePath) return @"";
+        NSString *path = body.stringByResolvingSymlinksInPath;
+        int fd = open(path.fileSystemRepresentation, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+        if (fd < 0) return @"";
+        struct stat st;
+        BOOL ok = !fstat(fd,&st) && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size <= 128*1024*1024;
+        if (ok && [path.pathExtension.lowercaseString isEqual:@"pdf"]) {
+            char prefix[5];
+            ok = read(fd,prefix,sizeof(prefix)) == sizeof(prefix) && !memcmp(prefix,"%PDF-",5);
+        }
+        close(fd);
+        return ok ? path : @"";
+    }
     if ([op isEqual:@"kind"]) {
         BOOL dir;
         if (![fm fileExistsAtPath:body isDirectory:&dir]) return @"missing";

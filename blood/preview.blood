@@ -4,6 +4,16 @@ namespace tiptoptyp
 struct PreviewControl { action: str, value: u64 = 0, text: str = "" }
 
 fn Workspace.sync_preview(mut w: Workspace) needs { Native } {
+    if !w.tabs.is_empty() {
+        let d:view Document=w.tabs[w.active]
+        if d.lang.asset() {
+            let op=if d.lang==.Image { "image" } else { "pdf" }
+            if invoke(op,"{\"asset\":true}",d.path)!="ok" {
+                w.message("Could not load ${d.lang.name()} · ${d.name()}")
+                w.chrome()
+            }
+        } else if d.lang.compiles() { w.last_source=.Some(d.owner) }
+    }
     w.sync_servers()
     let .Some(i) = w.preview_index() else {
         w.builds.stop(false)
@@ -12,15 +22,6 @@ fn Workspace.sync_preview(mut w: Workspace) needs { Native } {
     }
     let key = w.tabs[i].key()
     let lang = w.tabs[i].lang
-    if lang.asset() {
-        w.builds.stop(false)
-        let op = if lang == .Image { "image" } else { "pdf" }
-        if send(op, w.tabs[i].path) != "ok" {
-            w.message("Could not load ${lang.name()} · ${w.tabs[i].name()}")
-            w.chrome()
-        }
-        return
-    }
     if w.paused || w.layout == .Code {
         w.builds.stop(false)
         for server in mut w.servers { server.cancel_pages() }
@@ -47,7 +48,10 @@ fn Workspace.sync_preview(mut w: Workspace) needs { Native } {
 }
 fn Workspace.preview_command(mut w: Workspace, action: str) needs { Native } {
     match action {
-        "preview.popout" => tell("previewPop", ""),
+        "preview.popout" => {
+            if w.layout==.Code { w.layout=.Split;w.chrome();w.sync_preview() }
+            tell("previewPop","")
+        },
         "preview.outline" => {
             let rows = std.json.decode<Vec<Choice>>(send("previewOutline", "")) ?? []
             if rows.is_empty() {

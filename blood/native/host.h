@@ -11,7 +11,7 @@ typedef NSDictionary<NSString *, id> *TTDict;
 @property NSMutableDictionary<NSString *,NSTimer *> *timers;
 @property NSUInteger identifier, owner;
 @property NSString *shellHome;
-@property TTArchive *archive;
+@property TTArchive *archive, *assetArchive;
 @property NSURLSession *channel;
 @property NSURLSessionWebSocketTask *navigation;
 @property uint64_t navigationToken;

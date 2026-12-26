@@ -51,7 +51,18 @@ def trial(binary, viewer):
             s.post("click", x, y)
             wait_for("reverse jump", lambda: s.post("state")["selection"][0] in range(pos, pos + 3))
             assert s.post("state")["pane"] == "source"
-            print("PASS", viewer, "unsaved pages and two-way navigation", flush=True)
+            s.post("command", "preview.popout")
+            assert rendered(s, 3) == 3
+            s.post("select", 0, 0)
+            box = next(c for c in s.post("preview-window", "controls")["controls"] if c["name"] == "preview")
+            scale = (box["width"] - 4) / 595.5
+            x = box["x"] - box["width"] / 2 + 2 + 75 * scale
+            y = box["y"] - box["height"] / 2 + 78 * scale
+            s.post("preview-window", "click", x, y)
+            wait_for("detached reverse jump", lambda: s.post("state")["selection"][0] in range(pos, pos + 3))
+            s.post("preview-window", "close")
+            assert rendered(s, 3) == 3
+            print("PASS", viewer, "unsaved pages, forward, docked and detached reverse navigation", flush=True)
             s.post("command", "build.toggle_automatic_compilation")
             s.post("key", "cmd+a")
             s.post("text", "Replacement")

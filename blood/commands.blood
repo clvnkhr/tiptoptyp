@@ -114,7 +114,7 @@ fn catalog() -> Vec<Command> {
         command("Preview", "preview.goto", "Go to preview page…", ""),
         command("Preview", "preview.unpin", "Follow active document", ""),
         command("TeX", "file.latexdiff", "Create LaTeX Diff…", ""),
-        command("TeX", "file.texdoc", "TeXdoc · Package documentation…", ""),
+        command("TeX", "file.texdoc", "TeX Documentation · Texdoc…", ""),
         command("TeX", "file.import_citation", "Import citation…", ""),
         command("TeX", "file.comment_unused_tex_labels", "Comment out unused labels…", ""),
         command("TeX", "file.unnumber_unused_tex_equations", "Unnumber unused equations…", ""),

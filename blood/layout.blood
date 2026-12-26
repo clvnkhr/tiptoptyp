@@ -53,8 +53,8 @@ fn placement(width:f32,height:f32,c:Chrome,scale:f32,d:Dividers,asset:bool,compa
         content-=rh
         y+=rh
     }
-    let code=!asset && (c.layout!="Preview" || comparing)
-    let preview=!detached && (asset || c.layout!="Code") && (!comparing || git)
+    let code=!asset && (detached || c.layout!="Preview" || comparing)
+    let preview=(asset || !detached && c.layout!="Code") && (!comparing || git)
     let source=if code && preview { std.num.clamp(std.f32.round((w-5.0)*d.fraction)-3.0,140.0,w-110.0) }
         else if code { w } else { 0.0 }
     if preview {
@@ -87,7 +87,7 @@ fn Screen.install_strip(mut s:Screen,target:u64,move model:Controls) {
 fn Screen.reflow(mut s:Screen) needs { Platform } {
     let old=s.layout
     let p=placement(s.stage.width.to_f32(),s.stage.height.to_f32(),s.chrome,s.scale,s.dividers,
-        s.lang=="Image" || s.lang=="PDF",s.comparing,s.git_compare,s.detached,s.find)
+        s.lang=="Image" || s.lang=="PDF",s.comparing,s.git_compare,s.popout.is_some(),s.find)
     s.layout=p
     s.stage.dirty=true
     s.generation+=1

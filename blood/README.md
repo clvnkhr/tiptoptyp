@@ -28,6 +28,7 @@ python3 tests/compile.py
 python3 tests/desktop.py
 python3 tests/formatting.py
 python3 tests/tex.py
+python3 tests/previews.py
 python3 tests/completions.py
 python3 tests/autofix.py
 python3 -B tests/live.py
@@ -85,6 +86,16 @@ Run `python3 tests/settings.py` for startup validation and `python3 tests/deskto
 ## Interactive preview
 
 Both Tinymist modes use live buffers, including edits to files included by a pinned document. The editor asks Tinymist for pages in a private directory. Partial mode requests up to two pages at a time. Interactive mode requests up to eight. A bounded texture cache serves repeat visits. Command-Shift-J reveals the source position. Click text on a page to return to the source. Location requests stay on the server’s loopback connection. The editor renders the returned pages in the same Metal scene as the source. The PDFium mode uses a separate compiler job and supports PDF text search, outlines and links.
+
+Use Layout → Pop out or dock preview to view the paper in a separate
+Blood UI window. An image or PDF tab in the main window has independent
+navigation. Return the paper to the split with Dock or close the detached
+window. The CLI exposes both the active tab's `preview` and the typesetting
+document’s `documentPreview` in `state`.
+
+Use TeX Documentation in Commands to search installed Texdoc manuals.
+Select a result to open it in a new tab. The last two actions open an online
+search in your browser or start a new local search.
 
 ## Appearance
 

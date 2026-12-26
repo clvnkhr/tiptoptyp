@@ -97,6 +97,13 @@ BOOL TTPDFReady(void) {
 }
 @end
 
+// Even raster tokens belong to the compiled source and odd tokens to a
+// standalone asset. Replacing one archive must preserve the other's replies.
+static void discardFrames(TTContext *ctx, BOOL asset) {
+    for (NSNumber *key in ctx.frames.allKeys)
+        if ((key.unsignedLongLongValue & 1) == asset) [ctx.frames removeObjectForKey:key];
+}
+
 static TTArchive *openDocument(NSString *path, BOOL image) {
     if (![path isAbsolutePath] || !TTPDFReady()) return nil;
     NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
@@ -172,7 +179,7 @@ static NSString *takePages(TTContext *w, TTDict spec, NSString *dir) {
         a.source = dir;
         a.images = images;
         w.archive = a;
-        [w.frames removeAllObjects];
+        discardFrames(w, NO);
     } else {
         // Keep only two neighboring batches. Queued jobs retain their own bytes.
         for (NSNumber *key in a.images) {
@@ -304,18 +311,24 @@ static NSString *readPage(TTArchive *a, TTDict spec, BOOL link) {
 
 NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body) {
     if ([op isEqual:@"previewPages"]) return takePages(w,data,body);
+    BOOL asset = [data isKindOfClass:NSDictionary.class] && [data[@"asset"] boolValue];
     if ([op isEqual:@"pdf"] || [op isEqual:@"image"] || [op isEqual:@"previewClear"]) {
         TTArchive *next = nil;
         if (![op isEqual:@"previewClear"]) {
             next = openDocument(body,[op isEqual:@"image"]);
             if (!next) return @"";
         }
-        w.archive.retired = YES;
-        w.archive = next;
-        [w.frames removeAllObjects];
+        if (asset) {
+            w.assetArchive.retired = YES;
+            w.assetArchive = next;
+        } else {
+            w.archive.retired = YES;
+            w.archive = next;
+        }
+        discardFrames(w, asset);
         return next ? TTJSON(next.pages) : @"";
     }
-    TTArchive *a = w.archive;
+    TTArchive *a = asset ? w.assetArchive : w.archive;
     if (!a) return @"";
     if ([op isEqual:@"raster"]) {
         __weak TTContext *owner = w;
@@ -325,7 +338,7 @@ NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body) {
             NSData *texture = raster(a,data,png);
             dispatch_async(dispatch_get_main_queue(),^{
                 TTContext *ctx = owner;
-                if (!ctx || a != ctx.archive || a.retired) return;
+                if (!ctx || a != (asset ? ctx.assetArchive : ctx.archive) || a.retired) return;
                 if (texture && ctx.frames.count < 16) ctx.frames[token] = texture;
                 TTEnqueue(ctx,@"raster",nil,nil,NSMakeRange(0,0),token.unsignedLongLongValue);
             });

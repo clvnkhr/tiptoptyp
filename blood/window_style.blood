@@ -34,7 +34,8 @@ fn Screen.apply_palette(mut s:Screen,move t:Theme) needs { Platform,ui.WindowHos
     let _=s.stage.host.font(ui.FACE_USER+1u8,"${platform("base","","")}/assets/fonts/hack/Hack-Bold.ttf",7u8)
     let _=s.stage.host.font(ui.FACE_USER+2u8,"${platform("base","","")}/assets/fonts/hack/Hack-Italic.ttf",4u8)
     let _=s.stage.host.font(ui.FACE_USER+3u8,"${platform("base","","")}/assets/fonts/hack/Hack-BoldItalic.ttf",7u8)
-    s.paper.invalidate(mut s.stage.host)
+    s.reset_paper()
+    s.asset.invalidate(mut s.stage.host)
     s.reflow()
 }
 fn Screen.sidebar(mut s:Screen) {
@@ -184,7 +185,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
         s.stage.frame.sheets.push(move panel)
     }
     let presented=s.paper.painted
-    s.paper.draw(place.paper,s.theme,s.prefs,mut s.stage.host,mut s.stage.frame,s.focus=="preview")
+    s.draw_previews(place.paper)
     if s.suggestions.is_some() { s.draw_suggestions(p) }
     if s.context_menu is .Some(menu) { s.stage.frame.draw_context(menu,p,w,s.stage.height.to_f32(),k) }
     s.stage.present(false)

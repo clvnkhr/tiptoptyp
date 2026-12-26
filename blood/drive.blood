@@ -90,7 +90,7 @@ fn Workspace.drive_request(mut w: Workspace, e: Event) needs { Native } {
         schedule("drive.timeout",std.num.clamp(e.token,1u64,300000u64),ticket)
         return
     }
-    let .Some(i) = w.preview_index() else { drive_error("No preview document"); return }
+    let .Some(i) = w.display_index() else { drive_error("No preview document"); return }
     let what: WaitFor = match e.value {
         "preview" => .Preview,
         "export" => .Export,
@@ -163,12 +163,18 @@ fn Workspace.check_read(mut w: Workspace) needs { Native } {
         return
     }
     let .Render { doc,what,.. } = p else { return }
-    if !w.owns(doc) || w.preview_index() != w.index(doc.owner) {
+    if !w.owns(doc) || w.display_index() != w.index(doc.owner) {
         error = "Preview owner changed"
     } else if what == .Export {
         if w.builds.export.is_some() { return }
         if w.builds.published == .Some(doc) { result = "{\"exported\":true}" }
         else { error = "No successful export for this revision" }
+    } else if w.tabs[w.active].lang.asset() {
+        let preview=send("previewInfo","")
+        let raw=parse(preview)
+        if flag(raw,"painted") { result="{\"preview\":$preview}" }
+        else if string(raw,"renderer").is_empty() { error="Could not open asset" }
+        else { return }
     } else if w.layout == .Code || w.paused {
         error = "Enable preview first"
     } else {
