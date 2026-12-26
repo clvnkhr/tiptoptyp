@@ -145,7 +145,6 @@ fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform
         }
         return ""
     }
-    if op=="print" { return "unavailable" }
     if op!="pdf" && op!="image" && op!="previewClear" { return platform(op,json,body) }
     if op!="previewClear" && !body.is_empty() && s.paper.path==body { return "ok" }
     let response=platform(op,json,body)

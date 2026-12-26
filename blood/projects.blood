@@ -12,6 +12,7 @@ fn Workspace.depart(mut w: Workspace) needs { Native } {
     if w.git.phase is .Reading(job) { cancel(job.token) }
     w.git = Repository {}
     tell("git.clear","")
+    w.cancel_print()
     w.builds.stop(true)
     if w.builds.retained is .Some(artifact) { tell("release", artifact.temp) }
     w.builds.retained = .None

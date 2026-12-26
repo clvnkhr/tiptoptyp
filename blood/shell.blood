@@ -75,6 +75,7 @@ fn ShellRoot.focus(mut r:ShellRoot,index:u64) needs { Platform } {
 }
 fn ShellRoot.dispatch(mut r:ShellRoot,op:str,json:str,body:str) -> str needs { Platform,ui.WindowHost } {
     match op {
+        "isolated" => return if r.headless { "yes" } else { "no" },
         "isolate" => { r.headless=true; r.capture=body=="capture"; return platform(op,json,body) },
         "window" => {
             let id=integer(json,0)

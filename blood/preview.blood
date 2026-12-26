@@ -74,9 +74,6 @@ fn Workspace.preview_command(mut w: Workspace, action: str) needs { Native } {
             let page = integer(prompt("Go to page", ""), 0)
             if page > 0 { post("previewControl", PreviewControl { action: "page", value: page }) }
         },
-        "file.print_pdf" => {
-            if send("print", "") == "unavailable" { w.message("Compile or open a PDF to print") }
-        },
         _ => {
             let control = match action {
                 "preview.previous_page" => "previous", "preview.next_page" => "next",

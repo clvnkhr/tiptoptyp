@@ -299,6 +299,8 @@ NSString *TTProcess(TTContext *w, NSString *op, id data, NSString *body) {
         return @"";
     }
     if ([op isEqual:@"run"]) {
+        if (TTIsolated() && [@[@"/usr/bin/lp", @"/usr/bin/lpstat"] containsObject:data[@"tool"]])
+            return @"Printing is disabled during isolated sessions.";
         NSNumber *token = data[@"token"];
         if (!token || w.jobs[token]) return @"Duplicate request.";
         TTTask *job = [TTTask new];

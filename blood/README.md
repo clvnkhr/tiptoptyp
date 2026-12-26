@@ -19,6 +19,11 @@ Use `make` for the optimized binary at `out/tiptoptyp` and the [command line](CL
 
 Use a document path or a workspace folder, or launch without a path. Command-Shift-P opens Commands. Command-R compiles to a PDF beside the document. Automatic previews use private output. For a single compilation use `out/tiptoptyp-dev --compile input.typ new-output.pdf`. The command refuses to replace an existing file.
 
+Use Command-P to print the open PDF or prepare a copy of the current source.
+The Blood UI dialog offers page ranges, copies, duplex settings and an option
+to save the entire PDF. Physical printing uses macOS CUPS. Isolated sessions
+allow saving a copy and skip printer discovery and submission.
+
 ## Verify
 
 ```sh
@@ -29,6 +34,7 @@ python3 tests/desktop.py
 python3 tests/formatting.py
 python3 tests/tex.py
 python3 tests/previews.py
+python3 tests/printing.py
 python3 tests/completions.py
 python3 tests/autofix.py
 python3 -B tests/live.py

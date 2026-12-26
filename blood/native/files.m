@@ -267,15 +267,16 @@ NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
         if (enc == kCFStringEncodingInvalidId) return @"Unknown encoding.";
         return readText(body, CFStringConvertEncodingToNSStringEncoding(enc));
     }
-    if ([op isEqual:@"verifyPdf"] || [op isEqual:@"publish"]) {
+    if ([op isEqual:@"verifyPdf"] || [op isEqual:@"publish"] || [op isEqual:@"pageCount"]) {
         NSData *data = [NSData dataWithContentsOfFile:body];
         if (data.length < 8 || memcmp(data.bytes, "%PDF-", 5)) return @"Invalid PDF";
         CGDataProviderRef source = CGDataProviderCreateWithCFData((__bridge CFDataRef)data);
         CGPDFDocumentRef pdf = CGPDFDocumentCreateWithProvider(source);
-        BOOL valid = pdf && CGPDFDocumentGetNumberOfPages(pdf) > 0;
+        size_t pages = pdf ? CGPDFDocumentGetNumberOfPages(pdf) : 0;
         if (pdf) CGPDFDocumentRelease(pdf);
         CGDataProviderRelease(source);
-        if (!valid) return @"Invalid PDF";
+        if (!pages) return @"Invalid PDF";
+        if ([op isEqual:@"pageCount"]) return @(pages).stringValue;
         if ([op isEqual:@"publish"]) return commit(spec[@"path"], data, spec);
         return @"ok";
     }

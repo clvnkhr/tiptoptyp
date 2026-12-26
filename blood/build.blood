@@ -126,6 +126,13 @@ fn build_plan(d: Document, root: str, temp: str, prefs: Preferences, token: u64,
         destination: destination.clone(), force, engine: move engine,
     }
 }
+fn Workspace.launch_build(w:Workspace,build:Build,i:u64) -> str needs { Native } {
+    if w.tabs[i].lang == .Markdown {
+        let preamble = w.prefs.get("markdown_preamble").as_str() ?? (file_text("${send("base", "")}/src/compiler/markdown.typ") ?? "")
+        return build.job.launch(markdown_source(preamble, w.tabs[i].source))
+    }
+    build.job.launch(w.tabs[i].source)
+}
 fn Workspace.start_build(mut w: Workspace, destination: str, force: bool) needs { Native } {
     let .Some(i) = w.preview_index() else { w.message("Select a typesetting document"); return }
     if !w.tabs[i].lang.compiles() { return }
@@ -141,10 +148,7 @@ fn Workspace.start_build(mut w: Workspace, destination: str, force: bool) needs 
     let token = w.fresh()
     let root = w.build_root(w.tabs[i].path)
     let build = build_plan(w.tabs[i], root, dir, w.prefs, token, destination, force)
-    let err = if w.tabs[i].lang == .Markdown {
-        let preamble = w.prefs.get("markdown_preamble").as_str() ?? (file_text("${send("base", "")}/src/compiler/markdown.typ") ?? "")
-        build.job.launch(markdown_source(preamble, w.tabs[i].source))
-    } else { build.job.launch(w.tabs[i].source) }
+    let err = w.launch_build(build,i)
     if !err.is_empty() { tell("release", dir); w.message(err); return }
     let name = w.tabs[i].name()
     w.message("${build.engine} · Compiling $name…")

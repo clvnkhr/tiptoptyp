@@ -268,6 +268,8 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     }
     if w.completion.is_some() && (a=="inactive" || a=="escape" || a=="selection" || a.starts_with("edit.") ||
         a.starts_with("view.") || a.starts_with("editor.") || a.starts_with("file.") || a.starts_with("tabs.")) { w.dismiss_completions() }
+    if a=="done" && w.print_result(e) { return }
+    if a=="escape" && w.printing.preparing() { w.cancel_print();w.message("Print cancelled");w.chrome();return }
     if a=="done" && w.manual_result(e) { return }
     if a=="escape" && w.documentation.is_some() { w.stop_texdoc();return }
     if a=="done" && w.fix_result(e) { return }
@@ -398,8 +400,9 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
             if line > 0 { let at = line_offset(w.tabs[i].source, line - 1); w.select(Span.caret(at)) }
         },
         "build.compile" | "file.export_pdf" => w.request_pdf(a == "file.export_pdf"),
-        "build.cancel" => { w.builds.stop(true); w.message("Build cancelled") },
-        _ if a.starts_with("preview.") && a != "preview.unpin" || a == "file.print_pdf" => w.preview_command(a),
+        "file.print_pdf" => w.start_print(),
+        "build.cancel" => { w.cancel_print(); w.builds.stop(true); w.message("Build cancelled") },
+        _ if a.starts_with("preview.") && a != "preview.unpin" => w.preview_command(a),
         "explore" => w.explore(e.value),
         _ if a.starts_with("tree.") => w.tree_action(a, e.value),
         "event" if e.value.starts_with("issue:") => w.open_issue(e.value),

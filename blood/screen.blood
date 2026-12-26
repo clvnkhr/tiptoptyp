@@ -199,7 +199,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             return file
         },
         "capture"=>{ if s.stage.dirty { s.draw() };return s.stage.capture() },
-        "image"|"pdf"|"print"=>return s.preview(op,json,body),
+        "image"|"pdf"=>return s.preview(op,json,body),
         _ if op.starts_with("preview")=>return s.preview(op,json,body),
         _=>return platform(op,json,body),
     }

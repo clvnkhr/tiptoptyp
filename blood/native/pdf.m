@@ -112,6 +112,7 @@ static TTArchive *openDocument(NSString *path, BOOL image) {
     a.bytes = [NSData dataWithContentsOfFile:path];
     if (!a.bytes.length) return nil;
     a.image = image;
+    a.source = path;
     NSMutableArray *pages = [NSMutableArray array];
     if (image) {
         CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)a.bytes,NULL);
@@ -346,6 +347,11 @@ NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body) {
         return @"ok";
     }
     if (!a.doc) return @"";
+    if ([op isEqual:@"printSnapshot"]) {
+        if (!asset || ![a.source isEqual:data[@"source"]] || ![w.scratch containsObject:body]) return @"";
+        NSString *name = [body stringByAppendingPathComponent:@"print.pdf"];
+        return [a.bytes writeToFile:name options:NSDataWritingWithoutOverwriting error:nil] ? @"ok" : @"";
+    }
     if ([op isEqual:@"previewOutline"]) {
         NSMutableArray *items = [NSMutableArray array];
         dispatch_sync(renderer,^{ int limit=5000; readOutline(a.doc,NULL,0,items,&limit); });
