@@ -5,11 +5,17 @@ namespace tiptoptyp
 @derive(Copy, Eq)
 enum WaitFor { Preview, Export }
 enum PendingRead {
+    Git { ticket: u64, target: GitTarget },
     Render { ticket: u64, what: WaitFor, doc: Key },
     Terminal { ticket: u64, owner: u64, contains: str },
 }
 fn PendingRead.ticket(r: PendingRead) -> u64 {
-    match r { .Render { ticket,.. } | .Terminal { ticket,.. } => ticket }
+    match r { .Git { ticket,.. } | .Render { ticket,.. } | .Terminal { ticket,.. } => ticket }
+}
+@derive(std.Json)
+struct GitReport {
+    branch: str, upstream: str, ahead: u64, behind: u64, staged: Vec<str>, working: Vec<str>,
+    hunks: Vec<Change>, comparing: bool, error: str,
 }
 @derive(std.Json)
 struct TerminalReport {
@@ -65,11 +71,18 @@ fn Workspace.drive_request(mut w: Workspace, e: Event) needs { Native } {
         tell("driveReply","{\"issues\":${std.json.encode(w.issue_rows())},\"compiler\":${std.json.encode(w.problems)}}")
         return
     }
+    if e.value == "git" {
+        if w.root.is_empty() { drive_error("Open a workspace first"); return }
+        let ticket = w.fresh()
+        w.pending_read = .Some(.Git { ticket,target:w.git_target() })
+        schedule("drive.timeout",std.num.clamp(e.token,1u64,300000u64),ticket)
+        return
+    }
     let .Some(i) = w.preview_index() else { drive_error("No preview document"); return }
     let what: WaitFor = match e.value {
         "preview" => .Preview,
         "export" => .Export,
-        _ => { drive_error("Choose preview or export"); return },
+        _ => { drive_error("Choose preview, export or git"); return },
     }
     let ticket = w.fresh()
     w.pending_read = .Some(.Render { ticket,what,doc:w.tabs[i].key() })
@@ -79,6 +92,24 @@ fn Workspace.check_read(mut w: Workspace) needs { Native } {
     let .Some(p) = w.pending_read else { return }
     let error = ""
     let result = ""
+    if p is .Git { target,.. } {
+        if w.git.target != target { error = "Git target changed" }
+        else if w.git.phase.busy() { return }
+        else {
+            if w.git.key != w.current() { w.git_diff() }
+            let r: view Review = w.git.snapshot.review
+            let report = GitReport {
+                branch:r.branch.clone(),upstream:r.upstream.clone(),ahead:r.ahead,behind:r.behind,
+                staged:r.paths(true),working:r.paths(false),hunks:w.git.diff.hunks.clone(),
+                comparing:w.git.comparison.is_some(),error:w.git.snapshot.error.clone(),
+            }
+            result = "{\"git\":${std.json.encode(report)}}"
+        }
+        schedule("drive.timeout",0,0)
+        w.pending_read = .None
+        if error.is_empty() { tell("driveReply",result) } else { drive_error(error) }
+        return
+    }
     if p is .Terminal { owner,contains,.. } {
         if w.console.current() != owner { error = "Terminal owner changed" }
         else {

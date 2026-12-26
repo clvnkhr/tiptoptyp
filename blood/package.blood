@@ -18,7 +18,7 @@ Package {
     ffi: Ffi {
         symbols: ["ttt_*"]
         macos: Link {
-            c_sources: ["native/host.m", "native/process.m", "native/pdf.m", "native/viewer.m", "native/files.m", "native/dialogs.m", "native/window.m", "native/editor.m", "native/find.m", "native/appearance.m", "native/titlebar.m", "native/sidebar.m", "native/decorations.m", "native/settings.m", "native/form.m", "native/vim.m", "native/control.m", "native/terminal.m"]
+            c_sources: ["native/host.m", "native/process.m", "native/pdf.m", "native/viewer.m", "native/files.m", "native/dialogs.m", "native/window.m", "native/editor.m", "native/find.m", "native/appearance.m", "native/titlebar.m", "native/sidebar.m", "native/decorations.m", "native/settings.m", "native/form.m", "native/vim.m", "native/control.m", "native/terminal.m", "native/git.m"]
             c_flags: ["-fobjc-arc"]
             frameworks: ["AppKit", "Foundation", "WebKit", "PDFKit", "QuartzCore", "CoreText"]
         }

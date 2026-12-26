@@ -142,7 +142,7 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
             tell("focus", "")
         },
         "workspace.search" => { w.sidebar = true; w.chrome(); tell("searchExplorer", "") },
-        "workspace.refresh" => w.check_disk(),
+        "workspace.refresh" => { w.check_disk(); w.git_refresh() },
         "view.contents" | "view.symbols" | "view.git" | "view.packages" | "section" => {
             w.sidebar = true
             w.explorer = match action {
@@ -150,6 +150,7 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
                 "view.packages" => "Packages", _ => value.clone(),
             }
             tell("section", w.explorer)
+            if w.explorer == "Git" && !w.git.phase.busy() { w.git_refresh() }
         },
         "view.status_history" => {
             let history = w.activity.clone()
@@ -222,6 +223,7 @@ fn Workspace.after_edit(mut w: Workspace) needs { Native } {
         schedule("follow", 360, key.revision)
     }
     if w.sidebar { schedule("reindex", 210, 0) }
+    if w.git.snapshot.file.editable || w.git.comparison.is_some() { schedule("diff",50,key.revision) }
     w.chrome()
 }
 
@@ -271,6 +273,11 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
         w.on_rpc(e)
         return
     }
+    if a == "done" && w.git.accepts(e.token) { w.git_finish(e); return }
+    if a == "diff" {
+        if current is .Some(k) && k.owner == e.owner && k.revision == e.token && w.git.key != current { w.git_diff() }
+        return
+    }
     if a == "follow" {
         if current is .Some(k) && k.owner == e.owner && k.revision == e.token && !w.paused { w.reveal(true) }
         return
@@ -299,7 +306,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
         return
     }
     if a == "inactive" { return }
-    if a == "active" { w.check_disk(); w.sync_preview(); w.chrome(); return }
+    if a == "active" { w.git_refresh(); w.check_disk(); w.sync_preview(); w.chrome(); return }
     if current.is_some() { w.tabs[i].scroll = integer(send("scroll", ""), 0) }
     match a {
         _ if a.starts_with("edit.find") || a.starts_with("find.") || a.starts_with("edit.replace_") ||
@@ -346,7 +353,16 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
         "editor.complete" | "editor.definition" | "editor.references" | "editor.pointer_tooltip" | "editor.caret_tooltip" | "edit.format" => w.intelligence(a),
         "edit.sync_preview" => w.reveal(false),
         "event" => tell("copy", e.value),
-        "compare.close" | "escape" => tell("compare.close", ""),
+        "compare.close" | "escape" => {
+            tell("compare.close","")
+            if w.git.comparison.is_some() { w.git.comparison = .None; w.git_diff() }
+        },
+        "git.marker" => {
+            if w.git.target.owner == e.owner && w.git.marker_token == e.token && w.git.key == current {
+                w.git_hunk("open",.Some(integer(e.value,w.git.diff.hunks.len())))
+            }
+        },
+        _ if a.starts_with("git.") => w.git_action(a[4..a.len()]),
         _ if a.starts_with("file.") || a.starts_with("tabs.") || a == "open" || a == "drop" || a == "preview.unpin" => w.file_action(a, e.value),
         _ => w.view_action(a, e.value),
     }

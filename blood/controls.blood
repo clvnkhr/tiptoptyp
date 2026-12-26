@@ -273,3 +273,30 @@ fn Workspace.landing_controls(w: Workspace, rev: u64) -> Controls {
     b.add(control("file.new_from_template","Start from template…","doc.on.doc",224.0,"Start from template…"))
     move b
 }
+fn Workspace.comparison_controls(w: Workspace, rev: u64, width: u64) -> Controls {
+    let b = w.controls(rev)
+    b.scale = std.num.min(b.scale,width.to_f32()/205.0)
+    let space = width.to_f32()/b.scale
+    let narrow = space < 455.0
+    b.space(4.0)
+    if space > 295.0 {
+        let count = w.git.diff.hunks.len()
+        b.add(Control { key:"count",label:if count == 1 { "1 change" } else { "$count changes" },width:84.0,look:.Note })
+        b.rule()
+        b.space(3.0)
+    }
+    b.add(control("git.previous_hunk","","chevron.up",25.0,"Previous change").styled(.Flat))
+    b.add(control("git.next_hunk","","chevron.down",25.0,"Next change").styled(.Flat))
+    b.space(0.0)
+    b.add(control("git.revert_line",if narrow { "" } else { "Line" },"arrow.uturn.backward",if narrow { 24.0 } else { 55.0 },"Revert this line"))
+    b.space(3.0)
+    b.add(control("git.revert_hunk",if narrow { "" } else { "Revert" },"arrow.counterclockwise",if narrow { 24.0 } else { 68.0 },"Revert this change"))
+    b.space(3.0)
+    b.add(control("git.stage_hunk",if narrow { "" } else { "Stage" },"plus",if narrow { 24.0 } else { 62.0 },"Stage this change"))
+    b.space(3.0)
+    b.add(control("git.unstage_hunk",if narrow { "" } else { "Unstage" },"minus",if narrow { 24.0 } else { 76.0 },"Unstage this change"))
+    b.space(5.0)
+    b.add(control("compare.close","","xmark",24.0,"Close comparison").styled(.Flat))
+    b.space(4.0)
+    move b
+}

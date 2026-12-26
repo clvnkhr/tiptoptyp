@@ -1,0 +1,169 @@
+namespace tiptoptyp
+
+fn Repository.rows(g: Repository) -> Vec<Choice> {
+    if g.target.root.is_empty() { return [item("Open a workspace…","folder")] }
+    let rows: Vec<Choice> = []
+    let r: view Review = g.snapshot.review
+    if g.phase is .Reading(_) { rows.push(item("Refreshing Git…","")) }
+    if g.phase is .Writing { action,.. } { rows.push(item("Working · $action…","")) }
+    if !g.snapshot.error.is_empty() { rows.push(item(g.snapshot.error,"git:refresh")) }
+    if r.root.is_empty() {
+        if !g.phase.busy() { rows.push(item("Set up Git…","git:setup")) }
+        rows.push(item("Refresh","git:refresh"))
+        return move rows
+    }
+    let tracking = if r.upstream.is_empty() { "Local" } else { "↑${r.ahead} ↓${r.behind}" }
+    rows.push(choice("⑂  ${r.branch}","git:refresh",tracking))
+    rows.push(item("Configure Git…","git:setup"))
+    if !r.upstream.is_empty() { rows.push(item(r.upstream,"git:refresh")) }
+    if !r.origin.is_empty() || r.blocked_origin {
+        for action in ["Fetch","Pull","Push"] { rows.push(item(action,"git:${action.ascii_lower_str()}")) }
+    }
+    if r.metadata { rows.push(item("Unstage app metadata in Git","git:refresh")) }
+    if r.changes.is_empty() { rows.push(item("No saved changes","git:refresh")) }
+    else {
+        let label = if r.staged() { "Commit staged changes…" } else { "Stage and commit all…" }
+        rows.push(item(label,"git:commit"))
+        for staged in [true,false] {
+            let n = 0u64
+            for i in 0..r.changes.len() {
+                let file: view Tracked = r.changes[i]
+                let status = if staged { file.staged.clone() } else { file.working.clone() }
+                if status.is_empty() { continue }
+                if n == 0 {
+                    if staged { rows.push(choice("Staged","git:unstage_all","Unstage all")) }
+                    else { rows.push(choice("Changes","git:stage_all","Stage all")) }
+                }
+                n += 1
+                if n > 500 { continue }
+                rows.push(choice(file.path,"git:file.${g.generation}.$i",status))
+            }
+            if n > 500 { rows.push(item("${n-500} more files…","git:select")) }
+            if n > 0 && !staged { rows.push(item("Revert changes…","git:revert")) }
+        }
+    }
+    for commit in g.snapshot.recent { rows.push(item(commit,"git:log")) }
+    rows.push(item("Refresh","git:refresh"))
+    move rows
+}
+fn Workspace.git_setup_form(mut w: Workspace) needs { Native } {
+    let r: view Review = w.git.snapshot.review
+    let new = r.root.is_empty()
+    let folder = if new { w.root.clone() } else { r.root.clone() }
+    let inputs: Vec<Input> = [input("author","Author name",r.name),input("email","Email",r.email)]
+    if new { inputs.push(input("branch","Initial branch","main")) }
+    if !r.blocked_origin { inputs.push(input("origin","Origin (optional)",r.origin)) }
+    let hint = if r.blocked_origin { "Existing remote retained. Edit this address in Git." }
+        else { "Use HTTPS, SSH or an absolute local path. Leave blank for local history." }
+    let .Some(reply) = form(Form {
+        title:if new { "Set up Git" } else { "Configure Git" },
+        hint:"$folder\n$hint",inputs:move inputs,buttons:[if new { "Create repository" } else { "Save" }],
+    }) else { return }
+    let plan = GitPlan {
+        workspace:w.root.clone(),action:"setup",review:r.to_owned(),
+        author:reply.value("author").trim(),email:reply.value("email").trim(),
+        origin:reply.value("origin").trim(),branch:reply.value("branch").trim(),
+    }
+    if !r.origin.is_empty() && r.origin != plan.origin &&
+        confirm("Change origin?", "Only the local remote configuration will change.",["Cancel","Change origin"]) != "Change origin" { return }
+    w.git_start(move plan)
+}
+fn Workspace.git_file_action(mut w: Workspace, file: Tracked) needs { Native } {
+    let rows: Vec<Choice> = [item("Compare changes","compare"),item("Open file","open")]
+    if !file.special && !file.conflict {
+        if !file.working.is_empty() { rows.push(item("Stage file","stage")); rows.push(item("Revert file…","revert")) }
+        if !file.staged.is_empty() { rows.push(item("Unstage file","unstage")) }
+    }
+    let action = choose(file.path,move rows)
+    if action.is_empty() { return }
+    if action == "compare" || action == "open" { w.git_open_file(file,action == "compare"); return }
+    w.git_files(action,[file.path.clone()])
+}
+fn Workspace.git_open_file(mut w: Workspace, file: Tracked, compare: bool) needs { Native } {
+    let path = std.path.join(w.git.snapshot.review.root,file.path)
+    if file.special || file.conflict || send("kind",path) != "file" || language(path).asset() && compare {
+        w.message("Git · ${file.path} · ${file.staged}${file.working} · read only")
+        return
+    }
+    w.open(path)
+    if !compare || w.tabs.is_empty() || w.tabs[w.active].path != path { return }
+    if w.git_changed() { w.git_refresh(); w.git.open_comparison = true }
+    else if w.git.phase.busy() { w.git.open_comparison = true }
+    else { w.git_hunk("compare",.None) }
+}
+fn Workspace.git_files(mut w: Workspace, action: str, move files: Vec<str>) needs { Native } {
+    let r: view Review = w.git.snapshot.review
+    if action != "unstage" && w.tabs.any({ d => d.dirty() && inside(d.path,r.root) }) {
+        w.message("Save changes before using whole-file Git actions")
+        return
+    }
+    let description = std.text.join(files,"\n")
+    let plan = GitPlan { workspace:w.root.clone(),action:action.clone(),review:r.to_owned(),paths:move files }
+    if action == "revert" {
+        if plan.paths.is_empty() { w.message("No changes to revert"); return }
+        let .Some(_) = form(Form { title:"Revert ${plan.paths.len()} file(s)?",
+            hint:"Restore saved files from the index and permanently remove listed untracked files. Staged changes are retained.",
+            inputs:[Input { key:"review",kind:"read",label:"Affected paths",value:description.clone() }],
+            buttons:["Revert"] }) else { return }
+    }
+    if action == "commit" {
+        if r.metadata || r.changes.any({ file => file.conflict || file.special && !file.staged.is_empty() }) {
+            w.message("Resolve conflicts and review special files or app metadata before committing")
+            return
+        }
+        if plan.paths.is_empty() { w.message("No changes to commit"); return }
+        let label = if r.staged() { "Commit staged changes" } else { "Stage and commit all" }
+        let .Some(answer) = form(Form { title:label.clone(),inputs:[multiline("message","Commit message",w.git.draft),
+                Input { key:"review",kind:"read",label:"Included paths",value:description.clone() }],
+            hint:"${r.branch} · ${plan.paths.len()} files",buttons:[label.clone()] }) else { return }
+        w.git.draft = answer.value("message")
+        plan.message = w.git.draft.trim()
+        if plan.message.is_empty() { w.message("Enter a commit message"); return }
+    }
+    w.git_start(move plan)
+}
+fn Workspace.git_action(mut w: Workspace, action: str) needs { Native } {
+    if action == "refresh" { w.git_refresh(); return }
+    if action.ends_with("_hunk") || action == "revert_line" || action == "compare" { w.git_hunk(action,.None); return }
+    if w.root.is_empty() { w.message("Open a workspace to use Git"); return }
+    if w.git.phase.busy() || w.git_changed() { w.message("Wait for Git to refresh"); return }
+    let r: view Review = w.git.snapshot.review
+    if action == "setup" { w.git_setup_form(); return }
+    if r.root.is_empty() { w.git_setup_form(); return }
+    match action {
+        "push" | "pull" | "fetch" => {
+            if action == "pull" && (!r.changes.is_empty() || w.tabs.any({ d => d.dirty() && inside(d.path,r.root) })) {
+                w.message("Save and commit local changes before pulling")
+                return
+            }
+            if action == "push" && confirm("Push ${r.branch}?", "Send local commits to origin.", ["Cancel","Push"]) != "Push" { return }
+            let plan = GitPlan { workspace:w.root.clone(),action:action.clone(),review:r.to_owned() }
+            w.git_start(move plan)
+        },
+        "stage_all" => w.git_files("stage",r.paths(false)),
+        "unstage_all" => w.git_files("unstage",r.paths(true)),
+        "revert" => w.git_files("revert",r.paths(false)),
+        "commit" => w.git_files("commit",r.paths(r.staged())),
+        "log" => {
+            let selected = options("Recent commits",w.git.snapshot.recent)
+            if !selected.is_empty() { tell("copy",selected) }
+        },
+        "select" | "stage" | "unstage" => {
+            let paths = if action == "select" { r.changes.map { f => f.path.clone() } } else { r.paths(action == "unstage") }
+            let name = options("Choose a Git file",paths)
+            if r.file(name) is .Some(i) {
+                if action == "select" { let file = r.changes[i].clone(); w.git_file_action(file) }
+                else { w.git_files(action,[name.clone()]) }
+            }
+        },
+        _ if action.starts_with("file.") || action.starts_with("compare.") => {
+            let parts = action.split(".")
+            if parts.len() != 3 || integer(parts[1],0) != w.git.generation { return }
+            let index = integer(parts[2],r.changes.len())
+            if index >= r.changes.len() { return }
+            let file = r.changes[index].clone()
+            if parts[0] == "compare" { w.git_open_file(file,true) } else { w.git_file_action(file) }
+        },
+        _ => {},
+    }
+}

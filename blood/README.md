@@ -70,3 +70,16 @@ a selection. A multiline paste requires confirmation.
 For a screenshot with synthetic terminal output, use
 `--ui-snapshot-scene terminal-panel --ui-screenshot-exit`. For real PTY
 input and output, see [Terminal sessions](CLI.md#terminal-sessions).
+## Local Git
+
+Expand Git in Explorer or press Command-Option-G. Setup changes only the
+selected repository’s author, origin and private exclusion file. Double-click
+a changed text file or click a colored gutter marker to compare HEAD with the
+editable document. The comparison toolbar and change navigation use Blood UI.
+Command-Option-S stages the current change, Command-Option-U unstages it and
+Command-Option-R reverts it as an undoable edit. Use the up and down arrows
+with Command-Option to move between changes.
+
+Use the Git menu to stage saved files, review and commit the staged selection,
+fetch, push or pull with fast-forward only. Save edits before whole-file
+operations. The [CLI guide](CLI.md#git) covers automated review and testing.

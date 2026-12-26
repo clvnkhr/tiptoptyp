@@ -304,7 +304,7 @@ static TTDict handleRequest(TTWindow *host, NSWindow *window, NSArray<NSString *
     if (!cmd.length) return failure(@"Expected a command or a JSON array");
     if ([cmd isEqual:@"help"]) return @{@"commands":@[@"state",@"controls",@"windows",@"commands",@"command ID",
         @"open PATH",@"text TEXT",@"select START LENGTH",@"key cmd+s",@"button TITLE",@"focus ID",
-        @"click X Y",@"resize WIDTH HEIGHT",@"source",@"display",@"problems",@"wait preview [milliseconds]",@"wait export [milliseconds]",@"terminal",@"await TEXT [milliseconds]",@"clipboard",@"paste TEXT",@"snapshot",@"save",@"save-as PATH",@"quit"]};
+        @"click X Y",@"resize WIDTH HEIGHT",@"source",@"display",@"problems",@"wait preview [milliseconds]",@"wait export [milliseconds]",@"wait git [milliseconds]",@"terminal",@"await TEXT [milliseconds]",@"clipboard",@"paste TEXT",@"snapshot",@"save",@"save-as PATH",@"quit"]};
     if ([cmd isEqual:@"windows"]) {
         NSMutableArray *rows = [NSMutableArray new];
         for (NSWindow *w in stack.reverseObjectEnumerator) if (w.visible) [rows addObject:details(w)];
@@ -321,13 +321,20 @@ static TTDict handleRequest(TTWindow *host, NSWindow *window, NSArray<NSString *
     }
     if ([cmd isEqual:@"controls"] && window == host.window) {
         NSMutableArray *items = [NSMutableArray new];
-        for (TTControlView *view in @[host.toolbar,host.panelBar,host.landing]) {
+        for (TTControlView *view in @[host.toolbar,host.panelBar,host.landing,host.compareBar]) {
             if (view.isHiddenOrHasHiddenAncestor) continue;
             for (NSView *v in view.subviews) {
                 NSRect f = [v convertRect:v.bounds toView:window.contentView];
                 [items addObject:@{@"name":v.identifier,@"hint":v.toolTip ?: @"",@"x":@(NSMidX(f)),
                     @"y":@(NSHeight(window.contentView.bounds)-NSMidY(f)),@"width":@(NSWidth(f)),@"height":@(NSHeight(f))}];
             }
+        }
+        if (!host.gutter.isHiddenOrHasHiddenAncestor) for (TTDict row in [host gitHits]) {
+            CGFloat y=MAX(0,[row[@"y"] doubleValue]),bottom=MIN(NSHeight(host.gutter.bounds),[row[@"y"] doubleValue]+[row[@"h"] doubleValue]);
+            if (bottom<=y) continue;
+            NSPoint pt=[host.gutter convertPoint:NSMakePoint(3,(y+bottom)/2) toView:window.contentView];
+            [items addObject:@{@"name":[@"git.marker." stringByAppendingString:[row[@"index"] stringValue]],
+                @"x":@(pt.x),@"y":@(NSHeight(window.contentView.bounds)-pt.y),@"width":@6,@"height":@(bottom-y)}];
         }
         return @{@"controls":items};
     }
@@ -364,6 +371,7 @@ static TTDict handleRequest(TTWindow *host, NSWindow *window, NSArray<NSString *
         NSView *root = window.contentView;
         NSPoint point = NSMakePoint(args[1].doubleValue,NSHeight(root.bounds)-args[2].doubleValue);
         NSView *view = [root hitTest:point];
+        if (view == host.gutter) return [host openMarker:[view convertPoint:point fromView:root]] ? @{} : failure(@"No marker at that point");
         if ([view isKindOfClass:TTControlView.class]) {
             NSPoint pt = [view convertPoint:point fromView:root];
             return [(TTControlView *)view pressAt:pt] ? @{} : failure(@"No control at that point");

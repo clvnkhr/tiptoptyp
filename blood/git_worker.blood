@@ -1,0 +1,274 @@
+namespace tiptoptyp
+
+// Runs in a child process. This is the only implementation of repository
+// operations. The desktop never blocks on a Git process or parses its logs.
+struct GitReply { text: str = "", error: str = "", code: u64 = 1 }
+fn git_run(cwd: str, move args: Vec<str>) -> GitReply needs { std.sys.Process } {
+    let cmd = std.sys.command("git")
+    cmd.cwd = cwd.clone()
+    cmd.timeout_ns = 60000000000
+    cmd.args = ["--no-pager","--literal-pathspecs","--no-optional-locks","-c","core.fsmonitor=false","-c","color.ui=false"]
+    for arg in move args { cmd.args.push(move arg) }
+    let .Ok(out) = try std.sys.run_bytes(cmd,4194304) else { return GitReply { error:"Could not start Git" } }
+    if out.timed_out { return GitReply { error:"Git timed out" } }
+    if out.truncated { return GitReply { error:"Git output exceeds 4 MiB" } }
+    let code = if out.status is .Code { code:n } { n.to_u64() } else { 1u64 }
+    if code != 0 {
+        let error = std.text.from_utf8_lossy(out.stderr.view_of()).trim()
+        if error.is_empty() { error = "Git exited with code $code" }
+        if error.contains("://") { error = "Git could not complete the remote operation. Check access and the remote address." }
+        return GitReply { code,error:error[0..error.floor_char_boundary(std.num.min(1200u64,error.len()))].clone() }
+    }
+    let .Ok(text) = try Vec.into_str(move out.stdout) else { return GitReply { error:"Not UTF-8" } }
+    GitReply { code,text:move text }
+}
+fn git_config(root: str, name: str) -> str needs { std.sys.Process } {
+    git_run(root,["config","--local","--get",name.clone()]).text.trim()
+}
+fn git_read_file(mut snapshot: GitSnapshot, active: str) needs { Native, std.sys.Process } {
+    let root = snapshot.review.root.clone()
+    let path = if active.is_empty() { "" } else { git_relative(send("path",active),root) }
+    if !git_project_file(path) { return }
+    let f = Baseline { path:path.clone() }
+    let row = snapshot.review.file(path)
+    if row is .Some(i) && (snapshot.review.changes[i].conflict || snapshot.review.changes[i].special) {
+        f.warning = "Resolve the conflict or special file in Git"
+        snapshot.file = move f
+        return
+    }
+    let head = snapshot.review.head.clone()
+    let lookup = git_run(root,["ls-files","--stage","-z","--",path.clone()])
+    if lookup.code != 0 { snapshot.file = Baseline { warning:lookup.error.clone() }; return }
+    f.in_index = !lookup.text.is_empty()
+    if f.in_index && !lookup.text.starts_with("100") {
+        snapshot.file = Baseline { path:move path,warning:"Special file" }
+        return
+    }
+    if !head.is_empty() {
+        let tree = git_run(root,["ls-tree","-z",head.clone(),"--",path.clone()])
+        if tree.code != 0 { snapshot.file = Baseline { warning:tree.error.clone() }; return }
+        f.present = !tree.text.is_empty()
+        if f.present && !tree.text.starts_with("100") {
+            snapshot.file = Baseline { path:move path,warning:"Special file" }
+            return
+        }
+    }
+    if !f.present && !f.in_index && row.is_none() { return }
+    if f.present {
+        let before = git_run(root,["cat-file","blob","$head:$path"])
+        if before.code != 0 || before.text.contains("\u{0}") || before.text.len() > 1500000 {
+            snapshot.file = Baseline { path:move path,warning:"Binary, oversized or unreadable Git baseline" }
+            return
+        }
+        f.before = move before.text
+    }
+    if f.in_index {
+        if row.is_none() || row is .Some(i) && snapshot.review.changes[i].staged.is_empty() {
+            f.staged = f.before.clone()
+        } else {
+            let staged = git_run(root,["cat-file","blob",":$path"])
+            if staged.code != 0 || staged.text.contains("\u{0}") || staged.text.len() > 1500000 {
+                snapshot.file = Baseline { path:move path,warning:"Binary, oversized or unreadable Git index entry" }
+                return
+            }
+            f.staged = move staged.text
+        }
+    }
+    f.editable = true
+    snapshot.file = move f
+}
+fn git_snapshot(workspace: str, active: str, history: bool) -> GitSnapshot needs { Native, std.sys.Process } {
+    let found = git_run(workspace,["rev-parse","--show-toplevel","--absolute-git-dir"])
+    if found.code != 0 {
+        if found.error.contains("not a git repository") {
+            let folder = send("path",workspace)
+            let identity = send("gitIdentity",folder)
+            if identity.is_empty() || folder == "/" { return GitSnapshot { error:"Choose a project folder" } }
+            return GitSnapshot { review:Review { identity } }
+        }
+        return GitSnapshot { error:move found.error }
+    }
+    let paths = found.text.split("\n")
+    if paths.len() < 2 || !paths[0].starts_with("/") || !paths[1].starts_with("/") { return GitSnapshot { error:"Unsupported repository path" } }
+    let root = send("path",paths[0])
+    if !inside(send("path",workspace),root) || root == "/" { return GitSnapshot { error:"Choose a project repository" } }
+    let status = git_run(root,["status","--porcelain=v2","--branch","--no-renames","--untracked-files=all","-z"])
+    if status.code != 0 { return GitSnapshot { error:move status.error } }
+    let .Some(review) = parse_status(status.text) else { return GitSnapshot { error:"Unsupported Git status or more than 10,000 changes" } }
+    review.root = root.clone()
+    review.identity = send("gitIdentity",paths[1])
+    if review.identity.is_empty() { return GitSnapshot { error:"Repository directory changed" } }
+    review.name = git_config(root,"user.name")
+    review.email = git_config(root,"user.email")
+    let origin = git_config(root,"remote.origin.url")
+    if simple_remote(origin) { review.origin = move origin } else { review.blocked_origin = true }
+    let dirty = review.paths(false)
+    if !dirty.is_empty() {
+        let raw = invoke("gitStamps",std.json.encode(dirty),root)
+        let stamps = std.json.decode<Map<str,str>>(raw) ?? Map.new<str,str>()
+        for row in mut review.changes {
+            if row.working.is_empty() || row.special || row.conflict { continue }
+            row.stamp = stamps.get(row.path) ?? ""
+            if row.stamp.is_empty() { row.special = true }
+        }
+    }
+    let snapshot = GitSnapshot { review:move review }
+    git_read_file(mut snapshot,active)
+    if history && !snapshot.review.head.is_empty() {
+        let log = git_run(root,["log","-8","--no-decorate","--format=%h  %s"])
+        for line in log.text.lines() {
+            if !line.is_empty() { snapshot.recent.push(line[0..line.floor_char_boundary(std.num.min(240u64,line.len()))].clone()) }
+        }
+    }
+    move snapshot
+}
+fn apply_index(plan: GitPlan, snapshot: GitSnapshot) -> str needs { Native, std.sys.Process } {
+    let f: view Baseline = snapshot.file
+    if !f.editable || !plan.file.editable || f.path != plan.file.path || f.before != plan.file.before ||
+        f.staged != plan.file.staged || f.present != plan.file.present || f.in_index != plan.file.in_index || !git_project_file(f.path) {
+        return "The Git baseline changed. Review the hunk again."
+    }
+    let stage = plan.action == "stage_hunk"
+    let .Some(desired) = index_text(f.before,f.staged,plan.old,plan.replacement,stage) else {
+        return "A staged change crosses this hunk. Review the index first."
+    }
+    if desired == f.staged { return "" }
+    let deleting = !stage && !f.present && desired.is_empty()
+    let patch = git_patch(f.path,f.staged,desired,f.in_index,deleting)
+    let path = std.path.join(plan.scratch,"index.patch")
+    if commit(Write { path:path.clone() },patch) != "ok" { return "Could not prepare the Git patch" }
+    git_run(snapshot.review.root,["apply","--cached","--whitespace=nowarn","--",move path]).error
+}
+fn git_setup(plan: GitPlan) -> str needs { Native,std.sys.Process } {
+    if plan.author.trim().is_empty() || plan.email.trim().is_empty() || !simple_remote(plan.origin) { return "Check author, email and remote" }
+    if plan.review.blocked_origin && !plan.origin.is_empty() { return "Update the existing remote in Git first" }
+    let root = plan.review.root.clone()
+    if root.is_empty() {
+        root = plan.workspace.clone()
+        if plan.branch.is_empty() || plan.branch.starts_with("-") { return "Choose a valid initial branch" }
+        let check = git_run(root,["check-ref-format","--branch",plan.branch.clone()])
+        if check.code != 0 { return check.error.clone() }
+        let init = git_run(root,["init","--initial-branch",plan.branch.clone(),"."])
+        if init.code != 0 { return init.error.clone() }
+    }
+    for pair in [("user.name",plan.author.clone()),("user.email",plan.email.clone())] {
+        let set = git_run(root,["config","--local",pair.0.clone(),pair.1.clone()])
+        if set.code != 0 { return set.error.clone() }
+    }
+    if plan.review.origin != plan.origin {
+        let remote: Vec<str> = if plan.origin.is_empty() { ["remote","remove","origin"] }
+            else { ["remote",if plan.review.origin.is_empty() { "add" } else { "set-url" },"origin",plan.origin.clone()] }
+        let set = git_run(root,move remote)
+        if set.code != 0 { return set.error.clone() }
+    }
+    let exclude = git_run(root,["rev-parse","--path-format=absolute","--git-path","info/exclude"])
+    if exclude.code != 0 { return exclude.error.clone() }
+    let dest = exclude.text.trim()
+    let original = file_text(dest)
+    if original.is_none() && send("kind",dest) != "missing" { return "Cannot read the repository exclusions" }
+    let before = original ?? ""
+    for line in before.lines() { if line.trim() == ".tiptoptyp/" { return "" } }
+    let changed = if before.ends_with("\n") || before.is_empty() { "$before.tiptoptyp/\n" } else { "$before\n.tiptoptyp/\n" }
+    let written = commit(Write { path:move dest,expected:move original },changed)
+    if written != "ok" { return "Cannot save the repository exclusions ($written)" }
+    ""
+}
+fn git_paths(root: str, move args: Vec<str>, paths: Vec<str>) -> str needs { std.sys.Process } {
+    if paths.is_empty() { return "No eligible files" }
+    let length = 0u64
+    args.push("--")
+    for path in paths {
+        length += path.len()+1
+        if !git_project_file(path) || length > 180000 { return "Select a smaller group of project files" }
+        args.push(path.clone())
+    }
+    git_run(root,move args).error
+}
+fn git_execute(plan: GitPlan, snapshot: GitSnapshot) -> str needs { Native,std.sys.Process } {
+    let review: view Review = snapshot.review
+    let root = review.root.clone()
+    if plan.action == "setup" { return git_setup(plan) }
+    if root.is_empty() { return "Set up Git first" }
+    if plan.action == "stage_hunk" || plan.action == "unstage_hunk" { return apply_index(plan,snapshot) }
+    if review.blocked_origin && (plan.action == "fetch" || plan.action == "pull" || plan.action == "push") {
+        return "Check the existing remote in Git before connecting"
+    }
+    if plan.action == "fetch" { return git_run(root,["fetch","--prune","origin"]).error }
+    if plan.action == "pull" { return git_run(root,["pull","--ff-only"]).error }
+    if plan.action == "push" {
+        if review.branch.is_empty() || review.branch == "(detached)" { return "Check out a branch before pushing" }
+        return git_run(root,["push","--set-upstream","origin",review.branch.clone()]).error
+    }
+    let reverting = plan.action == "revert"
+    let unstaging = plan.action == "unstage"
+    let committing = plan.action == "commit"
+    if !committing && !unstaging && !reverting && plan.action != "stage" { return "Unknown Git operation" }
+    let eligible = review.paths(unstaging)
+    let selected = plan.paths.clone()
+    if committing {
+        if review.metadata { return "Unstage app metadata before committing" }
+        if review.changes.any({ f => f.conflict || f.special && !f.staged.is_empty() }) {
+            return "Resolve conflicts and review staged special files in Git"
+        }
+        if plan.message.trim().is_empty() { return "Enter a commit message" }
+        if review.staged() { return git_run(root,["commit","-m",plan.message.clone()]).error }
+        selected = eligible.clone()
+    }
+    let regular: Vec<str> = []
+    let loose: Vec<str> = []
+    for path in selected {
+        let .Some(i) = review.file(path) else { return "The selected files changed" }
+        let row: view Tracked = review.changes[i]
+        if !eligible.contains(path) { return "Choose an eligible file" }
+        if reverting && row.working == "?" { loose.push(path.clone()) } else { regular.push(path.clone()) }
+    }
+    if unstaging {
+        let args: Vec<str> = if review.head.is_empty() { ["rm","--cached","-f"] } else { ["restore","--staged"] }
+        return git_paths(root,move args,regular)
+    }
+    if reverting {
+        if !regular.is_empty() {
+            let error = git_paths(root,["restore","--worktree"],regular)
+            if !error.is_empty() { return move error }
+        }
+        for path in loose {
+            let i = review.file(path) ?? 0
+            let full = std.path.join(root,path)
+            let result = invoke("gitRemove",quote(review.changes[i].stamp),full)
+            if result != "ok" { return "Untracked file changed. Refresh before reverting." }
+        }
+        return ""
+    }
+    let error = git_paths(root,["add","-A"],regular)
+    if !error.is_empty() || !committing { return move error }
+    let staged = git_run(root,["diff","--cached","--name-only","--no-renames","-z"])
+    if staged.code != 0 { return staged.error.clone() }
+    for file in staged.text.split("\u{0}") {
+        if !file.is_empty() && !regular.contains(file) { return "The staged selection changed. Review it before committing." }
+    }
+    git_run(root,["commit","-m",plan.message.clone()]).error
+}
+fn git_worker(plan: GitPlan) -> GitSnapshot needs { Native,std.sys.Process } {
+    if !plan.workspace.starts_with("/") || plan.workspace == "/" { return GitSnapshot { error:"Choose a workspace" } }
+    if plan.action == "status" { return git_snapshot(plan.workspace,plan.active,true) }
+    let dir = if plan.review.root.is_empty() { plan.workspace.clone() } else { plan.review.root.clone() }
+    if send("gitLease",dir) != "ok" { return GitSnapshot { error:"Another window is changing this repository" } }
+    let current = git_snapshot(plan.workspace,plan.active,false)
+    if !current.error.is_empty() { return move current }
+    if current.review != plan.review {
+        current.error = "Repository changed. Refresh and review the selection again."
+        return move current
+    }
+    let error = git_execute(plan,current)
+    let result = git_snapshot(plan.workspace,plan.active,true)
+    if !error.is_empty() { result.error = move error }
+    move result
+}
+fn git_entry() -> u8 needs { Native,std.sys.Process,std.sys.Stdio } {
+    let .Ok(input) = try std.sys.Stdio.read_all_bytes(16777216) else { return 1 }
+    let .Ok(json) = try std.bytes.Bytes.into_str(move input) else { return 1 }
+    let .Ok(plan) = try std.json.decode<GitPlan>(json) else { return 1 }
+    let snapshot = git_worker(plan)
+    print_line(std.json.encode(snapshot))
+    0
+}

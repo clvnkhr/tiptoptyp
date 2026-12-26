@@ -988,3 +988,29 @@ Pointer events and activation return to the matching Blood scene. A stale
 revision cannot trigger a command. Cancelling a press or reordering a tab
 clears capture. Reordering preserves the active buffer and preview owner.
 Closing the window releases all of its Metal surfaces.
+### Blood repositories and comparisons
+
+`Repository` has one of three phases. Idle owns no process. Reading owns
+a window-local ticket, workspace, tab owner and path. Writing owns a
+repository ticket, operation, optional patch directory and a request to
+refresh after the write. Tab changes cancel a read. A write completes in
+its original repository and holds workspace departure until the worker
+returns. A tab switch during a write retires the old markers immediately.
+Only the matching job consumes the receipt. Pending commit text, the last
+status report, the fixed comparison baseline and the current document
+revision are retained independently.
+
+The worker locks the repository directory for writes, then compares the
+reviewed root and identity, branch, commit, staged object IDs, worktree
+file stamps, author and origin with a fresh scan. Hunk staging rechecks
+both Git texts and applies a patch to the index. Reverting a hunk edits
+the current document through normal history. Reverting saved files
+requires reviewing the full list and preserves staged changes. Unsaved
+buffers survive any external reload.
+
+A comparison owns a copy of the original HEAD text. A newer HEAD requires
+reopening before staging. A document edit schedules a bounded in-memory
+line comparison. A gutter event must match the document owner, current
+revision and marker generation. A CLI wait also tracks the workspace and
+tab. Closing comparison restores normal paragraph spacing and keeps the
+outer editor divider intact.

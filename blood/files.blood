@@ -126,6 +126,7 @@ fn Workspace.save_to(mut w: Workspace, i: u64, save_as: bool, automatic: bool, d
         return false
     }
     let ok = w.saved(key, path, reply == "ok")
+    if !w.git_changed() { w.git_refresh() }
     if !ok && !automatic { alert("Could not verify save", w.status) }
     if path != previous { w.show(false) } else { w.chrome() }
     ok
@@ -140,6 +141,7 @@ fn Workspace.approve(mut w: Workspace, i: u64) -> bool needs { Native } {
     }
 }
 fn Workspace.approve_all(mut w: Workspace) -> bool needs { Native } {
+    if w.git.phase.writing() { alert("Git is busy","Wait for the Git operation to finish."); return false }
     for i in 0..w.tabs.len() {
         if !w.approve(i) { return false }
     }

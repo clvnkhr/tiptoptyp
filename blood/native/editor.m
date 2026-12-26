@@ -9,6 +9,7 @@
 - (void)drawRect:(NSRect)rect {
     [(self.host.colors[@"border"] ?: NSColor.separatorColor) setFill];
     NSRectFill(NSMakeRect(NSWidth(self.bounds)-0.5, 0, 0.5, NSHeight(self.bounds)));
+    [self.host paintGitGutter];
     TTEditor *editor = self.host.editor;
     NSLayoutManager *layout = editor.layoutManager;
     NSString *source = editor.string;
@@ -39,7 +40,7 @@
             if ([self.host.language isEqual:@"Typst"] && (collapsed || [trim hasPrefix:@"="] || [trim hasSuffix:@"["] ||
                 [trim hasSuffix:@"("] || [trim hasSuffix:@"{"] || ([trim hasPrefix:@"\x60\x60\x60"] && trim.length > 3))) {
                 NSString *arrow = collapsed ? @"▸" : @"▾";
-                [arrow drawAtPoint:NSMakePoint(3, NSMinY(line)-visible.origin.y)
+                [arrow drawAtPoint:NSMakePoint(self.host.gitMarks ? 8 : 3, NSMinY(line)-visible.origin.y)
                     withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:12],
                     NSForegroundColorAttributeName:self.host.colors[@"foreground"] ?: NSColor.labelColor}];
             }
@@ -56,6 +57,7 @@
     }
 }
 - (void)mouseDown:(NSEvent *)event {
+    if ([self.host openMarker:[self convertPoint:event.locationInWindow fromView:nil]]) return;
     TTEditor *editor = self.host.editor;
     NSPoint p = [editor convertPoint:event.locationInWindow fromView:nil];
     NSUInteger pos = [editor characterIndexForInsertionAtPoint:NSMakePoint(editor.textContainerInset.width + 4, p.y)];
@@ -69,6 +71,7 @@
 @implementation TTEditor
 - (void)drawViewBackgroundInRect:(NSRect)dirty {
     [super drawViewBackgroundInRect:dirty];
+    [self.host drawChanges:self dirty:dirty];
     NSLayoutManager *layout = self.layoutManager;
     if (!layout || !self.string.length) return;
     NSPoint origin = self.textContainerOrigin;
@@ -235,12 +238,15 @@ static void setup(NSTextView *text, BOOL editable) {
     [self.documents addSubview:self.gutter];
     self.source.hasHorizontalRuler = NO;
     [self.documents addSubview:self.source];
-    self.comparison = [[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, 500, 600)];
+    TTBaseline *baseline = [[TTBaseline alloc] initWithFrame:NSMakeRect(0, 0, 500, 600)];
+    baseline.host = self;
+    self.comparison = baseline;
     setup(self.comparison, NO);
     self.oldSource = TTScroll(self.comparison);
     [self.documents addSubview:self.oldSource];
     [self configureEditor];
     [self watchViewport];
+    [self buildOverview];
 }
 - (void)configureEditor {
     NSString *mode = self.prefs[@"interface_theme"];
@@ -289,12 +295,28 @@ static void setup(NSTextView *text, BOOL editable) {
     TTEnqueue(self, @"selection", nil, nil, self.editor.selectedRange, 0);
 }
 - (NSString *)edit:(NSString *)op data:(id)data body:(NSString *)body {
+    if ([op isEqual:@"git.viewport"]) return self.gitComparing ? [self visibleText:self.comparison] : @"";
+    if ([op isEqual:@"git.styles"]) {
+        if (self.gitComparing) [self applyDecorations:data editor:self.comparison];
+        return @"";
+    }
     if ([op isEqual:@"viewport"]) return [self visibleEditor];
     if ([op isEqual:@"styles"]) { [self applyDecorations:data]; return @""; }
+    if ([op isEqual:@"git.clear"] || [op isEqual:@"git.marks"]) {
+        if (data && [data[@"owner"] unsignedIntegerValue]!=self.owner) return @"";
+        self.gitMarks = [op isEqual:@"git.clear"] ? nil : data;
+        [self refreshGit];
+        return @"";
+    }
     if ([op isEqual:@"source"]) {
         self.changing = YES;
         BOOL switched = self.owner != [data[@"owner"] unsignedIntegerValue];
-        if (switched) self.comparing = NO;
+        if (switched) {
+            self.comparing = NO;
+            self.gitComparing = NO;
+            self.gitMarks = nil;
+            if (self.gitAligned || self.gitLocations.count) [self refreshGit];
+        }
         self.owner = [data[@"owner"] unsignedIntegerValue];
         self.language = data[@"lang"];
         self.foldMarks = data[@"folds"];
@@ -312,18 +334,25 @@ static void setup(NSTextView *text, BOOL editable) {
         self.owner = 0;
         self.editor.string = @"";
         self.comparing = NO;
+        self.gitComparing = NO;
+        self.gitMarks = nil;
+        [self refreshGit];
         [self arrange];
     } else if ([op isEqual:@"select"]) {
         self.changing = YES;
         self.editor.selectedRange = TTRange(data, self.editor.string.length);
         [self.editor scrollRangeToVisible:self.editor.selectedRange];
         self.changing = NO;
-    } else if ([op isEqual:@"compare"]) {
+    } else if ([op isEqual:@"compare"] || [op isEqual:@"git.compare"]) {
+        self.gitComparing = [op isEqual:@"git.compare"];
+        if (!self.gitComparing && self.gitAligned) [self refreshGit];
         self.comparing = YES;
         self.comparison.string = body;
         [self arrange];
     } else if ([op isEqual:@"compare.close"]) {
         self.comparing = NO;
+        self.gitComparing = NO;
+        if (self.gitAligned) [self refreshGit];
         [self arrange];
     } else if ([op isEqual:@"focus"]) [self.window makeFirstResponder:self.editor];
     else if ([op isEqual:@"scroll"]) return [@(MAX(0, (NSInteger)self.source.contentView.bounds.origin.y)) stringValue];

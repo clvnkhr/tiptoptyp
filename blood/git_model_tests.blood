@@ -1,0 +1,56 @@
+namespace tiptoptyp
+
+test "Git status preserves quoting and detects staged application state and conflicts" {
+    let raw = "# branch.oid 123\u{0}# branch.head main\u{0}# branch.upstream origin/main\u{0}# branch.ab +4 -1\u{0}1 .M N... 100644 100644 100644 a b name with spaces.typ\u{0}? a/b\nc\u{0}1 A. N... 000000 100644 100644 0 f .tiptoptyp/state\u{0}u UU N... 100644 100644 100644 100644 a b c conflict\u{0}"
+    let .Some(r) = parse_status(raw) else { assert false; return }
+    assert r.metadata && r.branch == "main" && r.head == "123" && r.ahead == 4 && r.behind == 1
+    assert r.changes.len() == 3 && r.changes[0].path == "name with spaces.typ" && r.changes[1].path == "a/b\nc" && r.changes[2].conflict
+    assert r.paths(false).len() == 2
+    assert !git_project_file("dir/.Git/other") && !git_project_file("a/../b") && !git_project_file("nested/")
+    assert !simple_remote("https://sample@host/repo")
+    assert !simple_remote("ext::command") && !simple_remote("-o@host:x")
+    assert simple_remote("git@github.com:org/project.git")
+}
+test "Git patches use C-quoted UTF-8 paths and preserve line endings independently" {
+    let p = git_patch("X \"é.typ","a\r\nb","x\ny\n",true,false)
+    assert p.contains("\"a/X \\042\\303\\251.typ\"")
+    assert p.contains("@@ -1,2 +1,2 @@\n-a\r\n-b\n\\ No newline at end of file\n+x\n+y\n")
+    assert git_patch("-a.typ","","hi",false,false).contains("--- /dev/null\n+++ \"b/-a.typ\"")
+}
+test "Git read receipts reject stale generations, changed paths, owner departure and repeats" {
+    let target = GitTarget { root:"/project",path:"/project/a.typ",owner:1 }
+    let job = GitTicket { token:3,target:target.clone() }
+    let g = Repository { target:target.clone(),phase:.Reading(move job) }
+    assert g.take(4) is .Idle && g.phase.busy()
+    g.target.owner = 2
+    assert g.take(3) is .Idle && g.phase.busy()
+    g.target = target.clone()
+    g.target.path = "/project/b.typ"
+    assert g.take(3) is .Idle
+    g = Repository { target:target.clone(),phase:.Reading(GitTicket { token:6,target:move target }) }
+    assert g.take(3) is .Idle
+    assert g.take(6) is .Reading(_)
+    assert g.take(6) is .Idle && !g.phase.busy()
+}
+test "Git write receipts remain bound to the repository across tab changes" {
+    let target = GitTarget { root:"/project",path:"/project/a.typ",owner:4 }
+    let job = GitTicket { token:8,target:target.clone() }
+    let g = Repository { target:move target,phase:.Writing { job,action:"commit",scratch:"",refresh:false } }
+    g.target.owner = 5
+    g.target.root = "/other"
+    assert !g.accepts(8)
+    g.target.root = "/project"
+    assert g.take(7) is .Idle && g.phase.writing()
+    assert g.take(8) is .Writing { action:"commit",.. }
+    assert !g.accepts(8) && !g.phase.writing()
+}
+test "Git display markers count UTF16 on both sides and keep leading and trailing deletions" {
+    let a = "x\n🍋\na🐦z\nkeep\nend"
+    let b = "🍋\na🐋z\nkeep\n"
+    let diff = compare_lines(a,b)
+    let marks = diff.markers(a,b)
+    assert marks.len() == 3 && marks[0].kind == "delete" && marks[2].kind == "delete"
+    assert marks[1].left_word == Span { start:6,end:8 }
+    assert marks[1].right_word == Span { start:4,end:6 }
+    assert marks[2].right.start == units(b) && marks[2].right.empty()
+}

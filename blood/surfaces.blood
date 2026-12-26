@@ -41,6 +41,7 @@ fn Workspace.draw_strip(mut w: Workspace, target: u64, e: Event) needs { ui.Wind
         2 => w.title_controls(e.token,width,e.value == "full"),
         3 => w.panel_controls(e.token,width),
         4 => w.landing_controls(e.token),
+        5 => w.comparison_controls(e.token,width),
         _ => return,
     }
     let index = w.strips.len()
@@ -105,6 +106,7 @@ fn Workspace.user_interface(mut w: Workspace, e: Event) needs { Native, ui.Windo
     let target = integer(e.action.strip_prefix("ui.pointer.") ?? "",0)
     let .Some(i) = w.strips.find_index({ s => s.target == target }) else { return }
     let .Some(p) = w.strips[i].pointer(e) else { return }
+    if target == 5 && w.git.comparison.is_none() { return }
     if p.action == "terminal.select" {
         let .Some(at) = w.console.panes.find_index({ t => t.id == p.owner }) else { return }
         p.value = "$at"

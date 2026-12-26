@@ -1,0 +1,182 @@
+namespace tiptoptyp
+
+@derive(std.Json, Eq)
+struct Tracked {
+    path: str
+    staged: str = ""
+    working: str = ""
+    conflict: bool = false
+    special: bool = false
+    index: str = ""
+    stamp: str = ""
+}
+@derive(std.Json, Eq)
+struct Review {
+    root: str = ""
+    identity: str = ""
+    head: str = ""
+    branch: str = ""
+    upstream: str = ""
+    ahead: u64 = 0
+    behind: u64 = 0
+    name: str = ""
+    email: str = ""
+    origin: str = ""
+    blocked_origin: bool = false
+    metadata: bool = false
+    changes: Vec<Tracked> = []
+}
+@derive(std.Json)
+struct Baseline {
+    path: str = ""
+    before: str = ""
+    staged: str = ""
+    present: bool = false
+    in_index: bool = false
+    editable: bool = false
+    warning: str = ""
+}
+@derive(std.Json)
+struct GitSnapshot {
+    review: Review = Review {}
+    recent: Vec<str> = []
+    file: Baseline = Baseline {}
+    error: str = ""
+}
+@derive(std.Json)
+struct GitPlan {
+    workspace: str
+    active: str = ""
+    action: str = "status"
+    review: Review = Review {}
+    paths: Vec<str> = []
+    message: str = ""
+    file: Baseline = Baseline {}
+    old: Span = Span {}
+    replacement: str = ""
+    author: str = ""
+    email: str = ""
+    branch: str = ""
+    origin: str = ""
+    scratch: str = ""
+}
+
+fn git_relative(path: str, root: str) -> str {
+    if !inside(path,root) || path == root { return "" }
+    std.path.relative(root,path)
+}
+fn git_project_file(path: str) -> bool {
+    if path.is_empty() || path.starts_with("/") || path.contains("\u{0}") { return false }
+    for part in path.split("/") {
+        if part.is_empty() || part == ".." || part == "." || part.ascii_lower_str() == ".git" || part.ascii_lower_str() == ".tiptoptyp" { return false }
+    }
+    true
+}
+fn git_file(line: str) -> Option<Tracked> {
+    if line.starts_with("? ") { return .Some(Tracked { path:line[2..line.len()].clone(),working:"?" }) }
+    let conflict = line.starts_with("u ")
+    if !line.starts_with("1 ") && !conflict { return .None }
+    let pieces: Vec<str> = []
+    let offset = 0u64
+    for _ in 0..if conflict { 10u64 } else { 8u64 } {
+        let .Ok(end) = try line.find_from(" ",offset) else { return .None }
+        pieces.push(line[offset..end].clone())
+        offset = end+1
+    }
+    let xy = pieces[1]
+    if !xy.is_ascii() || xy.len()!=2 { return .None }
+    let special = !pieces[2].starts_with("N") || pieces[3] == "120000" || pieces[4] == "120000" || pieces[5] == "120000"
+    .Some(Tracked { path:line[offset..line.len()].clone(),conflict,special,
+        staged:if xy.byte(0)==46 { "" } else { xy[0..1].clone() },
+        working:if xy.byte(1)==46 { "" } else { xy[1..2].clone() },
+        index:if conflict { "" } else { pieces[7].clone() },
+    })
+}
+fn parse_status(status: str) -> Option<Review> {
+    let repo = Review {}
+    for line in status.split("\u{0}") {
+        if line.is_empty() { continue }
+        if line.starts_with("# ") {
+            if (try line.strip_prefix("# branch.oid ")) is .Ok(v) { repo.head = if v == "(initial)" { "" } else { v.clone() } }
+            if (try line.strip_prefix("# branch.head ")) is .Ok(v) { repo.branch = v.clone() }
+            if (try line.strip_prefix("# branch.upstream ")) is .Ok(v) { repo.upstream = v.clone() }
+            if (try line.strip_prefix("# branch.ab +")) is .Ok(v) && (try v.split_once(" -")) is .Ok(pair) {
+                repo.ahead = integer(pair.before,0)
+                repo.behind = integer(pair.after,0)
+            }
+            continue
+        }
+        let row = git_file(line)?
+        if !git_project_file(row.path) {
+            if !row.staged.is_empty() { repo.metadata = true }
+            continue
+        }
+        if repo.changes.len() >= 10000 { return .None }
+        repo.changes.push(move row)
+    }
+    .Some(move repo)
+}
+fn Review.file(repo: Review, path: str) -> Option<u64> { repo.changes.find_index { f => f.path == path } }
+fn Review.staged(repo: Review) -> bool { repo.changes.any { f => !f.staged.is_empty() } }
+fn Review.paths(repo: Review, staged: bool) -> Vec<str> {
+    let list: Vec<str> = []
+    for file in repo.changes {
+        if file.conflict || file.special { continue }
+        if staged && !file.staged.is_empty() || !staged && !file.working.is_empty() { list.push(file.path.clone()) }
+    }
+    list
+}
+fn simple_remote(s: str) -> bool {
+    if s.contains("\u{0}") || s.contains("\r") || s.contains("\n") || s.contains("?") || s.contains("#") { return false }
+    if s.is_empty() || s.starts_with("/") { return true }
+    if s.starts_with("https://") { return !s.contains("@") && s.len()>8 }
+    if s.starts_with("ssh://") {
+        let address = s[6..s.len()].clone()
+        if (try address.split_once("@")) is .Ok(pair) && pair.before.contains(":") { return false }
+        return address.len()>0
+    }
+    if (try s.split_once(":")) is .Ok(pair) && pair.before.contains("@") {
+        return !s.starts_with("-") && !pair.before.contains("/") && !pair.before.contains(" ") && !pair.after.is_empty()
+    }
+    false
+}
+fn git_quoted(prefix: str, path: str) -> str {
+    let answer = "\"$prefix/"
+    for i in 0..path.len() {
+        let ch = path.byte(i).to_u64()
+        if ch < 32 || ch >= 127 || ch == 34 || ch == 92 {
+            answer.push("\\${ch/64}${ch/8%8}${ch%8}")
+        } else { answer.push(path[i..i+1]) }
+    }
+    answer.push("\"")
+    move answer
+}
+fn diff_body(mut output: str, text: str, marker: str) {
+    let pos = 0u64
+    while pos < text.len() {
+        let end = line_end(text,pos)
+        output.push(marker)
+        output.push(text[pos..end])
+        output.push("\n")
+        if end == text.len() { output.push("\\ No newline at end of file\n") }
+        pos = end+1
+    }
+}
+fn git_patch(path: str, base: str, desired: str, exists: bool, deleting: bool) -> str {
+    let a = git_quoted("a",path)
+    let b = git_quoted("b",path)
+    let patch = "diff --git $a $b\n"
+    if !exists { patch.push("new file mode 100644\n") }
+    if deleting { patch.push("deleted file mode 100644\n") }
+    let left = if exists { a.clone() } else { "/dev/null" }
+    let right = if deleting { "/dev/null" } else { b.clone() }
+    patch.push("--- $left\n+++ $right\n")
+    let old = diff_lines(base).len()-1
+    let new = diff_lines(desired).len()-1
+    let start = if old == 0 { 0u64 } else { 1u64 }
+    let end = if new == 0 { 0u64 } else { 1u64 }
+    patch.push("@@ -$start,$old +$end,$new @@\n")
+    diff_body(mut patch,base,"-")
+    diff_body(mut patch,desired,"+")
+    move patch
+}

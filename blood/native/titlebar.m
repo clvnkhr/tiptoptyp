@@ -155,6 +155,7 @@
     if (target == 2) return self.toolbar;
     if (target == 3) return self.panelBar;
     if (target == 4) return self.landing;
+    if (target == 5) return self.compareBar;
     return nil;
 }
 - (void)buildTitleBar {

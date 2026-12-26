@@ -65,6 +65,10 @@ fn Workspace.decorate(w: Workspace) needs { Native } {
     if w.tabs.is_empty() || w.layout == .Preview || w.tabs[w.active].lang.asset() { return }
     let .Ok(visible) = try std.json.decode<Span>(send("viewport", "")) else { return }
     let d: view Document = w.tabs[w.active]
+    if w.git.comparison is .Some(fixed) && (try std.json.decode<Span>(send("git.viewport",""))) is .Ok(zone) {
+        let left = Document { owner:d.owner,lang:d.lang,source:fixed.before.clone() }
+        if decorations(left,zone,w.prefs,[]) is .Some(styles) { post("git.styles",styles) }
+    }
     if !d.folds.is_empty() {
         let p = project(d.source,d.folds)
         let shadow = Document { owner: d.owner, lang: d.lang, selection: p.visible(d.selection), revision: d.revision, source: p.text.clone() }

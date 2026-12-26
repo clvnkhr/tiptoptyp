@@ -143,7 +143,7 @@ fn Workspace.render_explorer(w: Workspace) needs { Native } {
     if !w.sidebar { return }
     let rows = Map.new<str,Vec<Choice>>()
     rows.insert("Files", w.tree_rows())
-    rows.insert("Git", [item("Git actions…","run:view.git")])
+    rows.insert("Git", w.git.rows())
     post("shelves", rows)
     w.render_index()
 }
@@ -155,6 +155,7 @@ fn Workspace.explore(mut w: Workspace, value: str) needs { Native } {
     let .Ok(pair) = try value.split_once(":") else { return }
     match pair.before {
         "open" => w.open(pair.after),
+        "git" => w.git_action(pair.after),
         "root" => w.directory = w.root.clone(),
         "dir" => {
             if !inside(pair.after, w.root) { return }

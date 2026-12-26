@@ -1,0 +1,57 @@
+namespace tiptoptyp
+
+fn reconstruct(left: str,right: str,d: Changes) -> str {
+    let result = left.clone()
+    for j in 0..d.hunks.len() {
+        let h = d.hunks[d.hunks.len()-1-j].bytes(d)
+        result = splice(result,h.old,h.new.text(right))
+    }
+    result
+}
+test "line diff preserves mixed endings, Unicode, sparse edits and navigation" {
+    let a = "🍎\r\nleft\nmiddle\r\nright\n"
+    let b = "🍎\r\nLEFT\nmiddle\r\nright"
+    let d = compare_lines(a,b)
+    assert d.hunks.len() == 2
+    assert d.hunks[0].new == Span { start:1,end:2 }
+    assert d.hunks[0].old == Span { start:1,end:2 }
+    assert d.hunks[1].old == Span { start:3,end:4 }
+    assert d.nearest(0,"prev") == .Some(1)
+    assert d.nearest(3,"next") == .Some(0)
+    assert d.nearest(2,"").is_none()
+    assert reconstruct(a,b,d) == b
+}
+test "in-memory comparisons are reversible even with duplicate lines and an empty side" {
+    let cases: Vec<str> = ["","a","a\n","b\n","\n","\r\n","a\nb\na\n","a\na\nb\n","zzz\n🍎","c\nb\na\nz"]
+    for a in cases {
+        for b in cases {
+            let d = compare_lines(a,b)
+            assert reconstruct(a,b,d) == b
+            assert d.hunks.is_empty() == (a == b)
+            for h in d.hunks {
+                let x = h.bytes(d)
+                assert x.old.valid(a) && x.new.valid(b)
+                assert x.old.text(a) != x.new.text(b)
+            }
+        }
+    }
+}
+test "large unmatched middles become one bounded reversible replacement" {
+    let a = "same\n${"a\n".repeat(350)}end"
+    let b = "same\n${"b\n".repeat(350)}end"
+    let d = compare_lines(a,b)
+    assert d.coarse && d.hunks.len() == 1
+    assert d.hunks[0].old == Span { start:1,end:351 }
+    assert reconstruct(a,b,d) == b
+}
+test "index splice keeps other staged work and rejects crossing edits" {
+    let head = "a\nb\nc\nd\ne\n"
+    let r = Span { start:4,end:6 }
+    let index = "A\nb\ncc\nd\nE\n"
+    assert index_text(head,index,r,"C\n",true) == .Some("A\nb\nC\nd\nE\n")
+    assert index_text(head,index,r,"C\n",false) == .Some("A\nb\nc\nd\nE\n")
+    assert index_text(head,"a\nb\ncc\ndd\ne\n",r,"C\n",true).is_none()
+    assert index_text(head,"a\nb\nx\nc\nd\ne\n",Span.caret(4),"X\n",true) == .Some("a\nb\nX\nc\nd\ne\n")
+    assert index_text("","",Span.caret(0),"new",true) == .Some("new")
+    assert index_text("","new",Span.caret(0),"new",false) == .Some("")
+}

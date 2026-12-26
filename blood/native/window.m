@@ -124,6 +124,10 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     _vertical = [self grip:0];
     _horizontal = [self grip:1];
     _split = [self grip:2];
+    _compareBar = [[TTControlView alloc] initWithHost:self surface:5];
+    [_documents addSubview:_compareBar];
+    _compareGrip = [self grip:3];
+    [_documents addSubview:_compareGrip];
     _dismissDiff = [self button:@"compare.close" title:@"Close comparison" icon:@"xmark" parent:_documents];
     _status = TTLabel(@"", 12, NSFontWeightRegular);
     _info = TTLabel(@"", 11, NSFontWeightMedium);
@@ -226,7 +230,7 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     if (full) sidebar = NO;
     BOOL asset = [@[@"Image", @"PDF"] containsObject:self.language ?: @""];
     BOOL code = !empty && !asset && !full && (self.comparing || ![self.chrome[@"layout"] isEqual:@"Preview"]);
-    BOOL preview = !self.viewer.detached && !empty && !full && !self.comparing && (asset || ![self.chrome[@"layout"] isEqual:@"Code"]);
+    BOOL preview = !self.viewer.detached && !empty && !full && (!self.comparing || self.gitComparing) && (asset || ![self.chrome[@"layout"] isEqual:@"Code"]);
     CGFloat top = [self layoutTitleBar:CGSizeMake(width,height)];
     CGFloat h = MAX(1, height - top - 23);
     self.workspace.frame = rect(0, 23, width, h);
@@ -257,13 +261,20 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     if (find) { self.findBar.frame = rect(left, h - findHeight, body, findHeight); [self layoutSearch]; }
     content -= findHeight;
     visibility(self.documents, code, rect(left, y, docWidth, content));
-    CGFloat old = self.comparing ? round(docWidth * self.diffFraction) : 0;
-    visibility(self.oldSource, self.comparing, rect(0, 0, old - 1, content));
+    CGFloat header = self.gitComparing ? round(29*MAX(0.75,MIN(1.5,([self.prefs[@"ui_scale_percent"] doubleValue] ?: 100)/100))) : 0;
+    visibility(self.compareBar,self.gitComparing,rect(0,content-header,docWidth,header));
+    if (self.gitComparing) [self.compareBar refresh:@[@(self.paletteID),@(self.gitLocations.count),@(self.owner)]];
+    CGFloat codeHeight = MAX(1,content-header);
+    CGFloat old = self.comparing ? MAX(30,MIN(docWidth-85,round(docWidth * self.diffFraction))) : 0;
+    visibility(self.oldSource, self.comparing, rect(0, 0, old - 5, codeHeight));
+    visibility(self.compareGrip, self.comparing, rect(old - 5,0,5,codeHeight));
     CGFloat gutter = self.gutter.hidden ? 0 : MAX(36,round(self.editor.font.pointSize*2.35));
-    self.gutter.frame = rect(old,0,gutter,content);
-    self.source.frame = rect(old+gutter, 0, docWidth - old - gutter, content);
-    self.context.frame = rect(old+gutter,content-20,docWidth-old-gutter,20);
-    visibility(self.dismissDiff, self.comparing, rect(old - 38, content - 35, 30, 26));
+    self.gutter.frame = rect(old,0,gutter,codeHeight);
+    self.source.frame = rect(old+gutter, 0, docWidth - old - gutter, codeHeight);
+    self.overview.frame = rect(docWidth-5,0,4,codeHeight);
+    if (self.gitMarks && self.gitWidth != NSWidth(self.editor.frame)) [self refreshGit];
+    self.context.frame = rect(old+gutter,codeHeight-20,docWidth-old-gutter,20);
+    visibility(self.dismissDiff, self.comparing && !self.gitComparing, rect(old - 38, content - 35, 30, 26));
     visibility(self.split, code && preview, rect(left + docWidth, y, 5, content));
     CGFloat px = left + (code ? docWidth + 5 : 0);
     visibility(self.preview, preview, rect(px, y, width - px, content));

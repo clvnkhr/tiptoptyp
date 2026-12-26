@@ -68,10 +68,14 @@ NSString *TTFile(NSString *op, TTDict data, NSString *body);
 @property NSTextView *comparison;
 @property NSScrollView *source, *oldSource;
 @property NSView *workspace, *preview, *rail, *bottom;
-@property TTControlView *toolbar, *panelBar, *landing;
+@property TTControlView *toolbar, *panelBar, *landing, *compareBar;
 @property NSView *split, *horizontal, *vertical, *documents;
 @property CGFloat sidebarWidth, panelHeight, splitFraction, diffFraction;
-@property BOOL comparing;
+@property BOOL comparing, gitComparing, gitScrolling, gitAligned;
+@property NSView *overview, *compareGrip;
+@property TTDict gitMarks;
+@property CGFloat gitWidth;
+@property NSArray<TTDict> *gitLocations;
 @property NSArray *shelves;
 @property NSButton *folderName, *refreshButton;
 @property NSButton *dismissDiff;
@@ -156,6 +160,8 @@ NSString *TTFile(NSString *op, TTDict data, NSString *body);
 @interface TTWindow (Decorations)
 - (void)watchViewport;
 - (NSString *)visibleEditor;
+- (NSString *)visibleText:(NSTextView *)editor;
+- (void)applyDecorations:(TTDict)data editor:(NSTextView *)editor;
 - (void)applyDecorations:(TTDict)data;
 @end
 
@@ -173,6 +179,18 @@ NSString *TTFile(NSString *op, TTDict data, NSString *body);
 - (void)vimFocus:(NSString *)direction;
 @end
 
+@interface TTBaseline : NSTextView
+@property (weak) TTWindow *host;
+@end
+@interface TTWindow (Git)
+- (void)buildOverview;
+- (void)scrollComparison:(NSNotification *)note;
+- (void)refreshGit;
+- (void)drawChanges:(NSTextView *)v dirty:(NSRect)dirty;
+- (NSArray<TTDict> *)gitHits;
+- (void)paintGitGutter;
+- (BOOL)openMarker:(NSPoint)point;
+@end
 @interface TTWindow (Editor)
 - (void)configureEditor;
 - (void)buildEditor;

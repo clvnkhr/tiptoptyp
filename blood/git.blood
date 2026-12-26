@@ -1,0 +1,171 @@
+namespace tiptoptyp
+
+// A scan belongs to one tab path and repository. A write belongs to the
+// reviewed repository and can finish after changing tabs. Never cancel a
+// write to refresh a different tab.
+@derive(Eq)
+struct GitTarget { root: str = "", path: str = "", owner: u64 = 0 }
+struct GitTicket { target: GitTarget, token: u64 }
+enum GitPhase {
+    Idle,
+    Reading(GitTicket),
+    Writing { job: GitTicket, action: str, scratch: str, refresh: bool },
+}
+struct Comparison { root: str, head: str, before: str }
+struct Repository {
+    phase: GitPhase = .Idle
+    target: GitTarget = GitTarget {}
+    snapshot: GitSnapshot = GitSnapshot {}
+    comparison: Option<Comparison> = .None
+    key: Option<Key> = .None
+    diff: Changes = Changes {}
+    draft: str = ""
+    open_comparison: bool = false
+    generation: u64 = 0
+    marker_token: u64 = 0
+}
+fn GitPhase.busy(g: GitPhase) -> bool { !(g is .Idle) }
+fn GitPhase.writing(g: GitPhase) -> bool { g is .Writing { .. } }
+fn Repository.accepts(g: Repository, token: u64) -> bool {
+    match g.phase {
+        .Reading(job) => job.token == token && job.target == g.target,
+        .Writing { job,.. } => job.token == token && job.target.root == g.target.root,
+        .Idle => false,
+    }
+}
+fn Repository.take(mut g: Repository, token: u64) -> GitPhase {
+    if !g.accepts(token) { return .Idle }
+    let phase = move g.phase
+    g.phase = .Idle
+    move phase
+}
+fn Workspace.git_target(w: Workspace) -> GitTarget {
+    let target = GitTarget { root:w.root.clone() }
+    if w.tabs.is_empty() || w.tabs[w.active].lang.asset() { return move target }
+    target.owner = w.tabs[w.active].owner
+    target.path = w.tabs[w.active].path.clone()
+    move target
+}
+fn Workspace.git_changed(w: Workspace) -> bool {
+    if w.root != w.git.target.root { return true }
+    if w.tabs.is_empty() || w.tabs[w.active].lang.asset() { return w.git.target.owner != 0 }
+    w.git.target.owner != w.tabs[w.active].owner || w.git.target.path != w.tabs[w.active].path
+}
+fn Workspace.git_panel(w: Workspace) needs { Native } {
+    if !w.sidebar { return }
+    let rows = Map.new<str,Vec<Choice>>()
+    rows.insert("Git",w.git.rows())
+    post("shelves",rows)
+}
+fn Workspace.git_error(mut w: Workspace, error: str) needs { Native } {
+    w.git.snapshot.error = error.clone()
+    w.message("Git · $error")
+    w.git_panel()
+    w.render_panel()
+    w.chrome()
+}
+fn Workspace.git_start(mut w: Workspace, move plan: GitPlan) needs { Native } {
+    if w.git.phase.writing() { w.message("Wait for the Git operation to finish"); return }
+    if w.git.phase is .Reading(read) { cancel(read.token) }
+    w.git.phase = .Idle
+    if w.root.is_empty() { w.git_panel(); return }
+    let job = GitTicket { token:w.fresh(),target:w.git.target.clone() }
+    let process = Process { token:job.token,tool:send("executable",""),args:["--git-worker"],cwd:w.root.clone(),seconds:90 }
+    process.env.insert("GIT_TERMINAL_PROMPT","0")
+    process.env.insert("LC_ALL","C")
+    plan.active = job.target.path.clone()
+    if plan.action == "stage_hunk" || plan.action == "unstage_hunk" {
+        plan.scratch = send("scratch","")
+        if plan.scratch.is_empty() { w.git_error("Cannot create temporary patch directory"); return }
+    }
+    let error = process.launch(std.json.encode(plan))
+    if !error.is_empty() {
+        if !plan.scratch.is_empty() { tell("release",plan.scratch) }
+        w.git_error(error)
+        return
+    }
+    w.git.phase = if plan.action == "status" { .Reading(move job) }
+        else { .Writing { job:move job,action:move plan.action,scratch:move plan.scratch,refresh:false } }
+    w.git_panel()
+}
+fn Workspace.git_refresh(mut w: Workspace) needs { Native } {
+    if w.git_changed() {
+        let different = w.root != w.git.target.root
+        w.git.target = w.git_target()
+        w.git.comparison = .None
+        w.git.open_comparison = false
+        w.git.key = .None
+        w.git.diff = Changes {}
+        if different { w.git.snapshot = GitSnapshot {}; w.git.draft = "" }
+        else { w.git.snapshot.file = Baseline {} }
+        tell("git.clear","")
+    }
+    if w.git.phase is .Writing { job,action,scratch,.. } {
+        w.git.phase = .Writing { job:job.clone(),action:action.clone(),scratch:scratch.clone(),refresh:true }
+        return
+    }
+    w.git_start(GitPlan { workspace:w.root.clone() })
+}
+fn Workspace.git_finish(mut w: Workspace, e: Event) needs { Native } {
+    let phase = w.git.take(e.token)
+    if phase is .Idle { return }
+    let next = false
+    let action = ""
+    if phase is .Writing { job,scratch,refresh,action:name } {
+        if !scratch.is_empty() { tell("release",scratch) }
+        next = refresh || job.target != w.git.target
+        action = name.clone()
+    }
+    let output = std.json.decode<Output>(send("payload","")) ?? Output { out:"",err:"" }
+    let .Ok(snapshot) = try std.json.decode<GitSnapshot>(output.out) else {
+        w.git_error(if e.value == "0" { "Git reply was too large or incomplete" } else { "Git worker could not finish. Refresh to check the repository." })
+        if next { w.git_refresh() }
+        return
+    }
+    w.git.generation = e.token
+    if !action.is_empty() && snapshot.error.is_empty() {
+        if action == "commit" { w.git.draft = "" }
+        let result = match action {
+            "stage_hunk" => "Change staged", "unstage_hunk" => "Change unstaged",
+            "setup" => "Repository configured", "commit" => "Changes committed",
+            "stage" => "Files staged","unstage" => "Files unstaged","revert" => "Files reverted",
+            "fetch" => "Fetched updates","pull" => "Pulled updates","push" => "Pushed commits",_ => "Done",
+        }
+        w.message("Git · $result")
+    }
+    if action == "revert" || action == "pull" {
+        w.git_reload()
+        w.render_explorer()
+        w.sync_preview()
+    }
+    if next {
+        if !snapshot.error.is_empty() { w.git_error(snapshot.error) }
+        w.git_refresh()
+        return
+    }
+    w.git.snapshot = move snapshot
+    if !w.git.snapshot.error.is_empty() {
+        let message = w.git.snapshot.error.clone()
+        w.message("Git · $message")
+    }
+    if w.git.open_comparison {
+        w.git.open_comparison = false
+        w.git_compare()
+    }
+    w.git_diff()
+    w.git_panel()
+    w.render_panel()
+    w.chrome()
+}
+fn Workspace.git_reload(mut w: Workspace) needs { Native } {
+    for i in 0..w.tabs.len() {
+        if w.tabs[i].dirty() || w.tabs[i].lang.asset() || !inside(w.tabs[i].path,w.git.snapshot.review.root) { continue }
+        let .Some(text) = file_text(w.tabs[i].path) else { continue }
+        if text == w.tabs[i].saved { continue }
+        let r = w.tabs[i].selection
+        let selection = if r.valid(text) { r } else { Span {} }
+        w.tabs[i].saved = text.clone()
+        let _ = w.tabs[i].update(move text,selection)
+        if i == w.active { w.show(false) }
+    }
+}

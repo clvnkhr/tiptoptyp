@@ -96,6 +96,7 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
     if ([op isEqual:@"driveReply"]) { TTDriveReply(TTParse(body)); return @""; }
     if ([op isEqual:@"isolate"]) { TTIsolate(body); return @""; }
     if ([op isEqual:@"base"]) return TTBase();
+    if ([op isEqual:@"executable"]) return NSBundle.mainBundle.executablePath;
     if ([op isEqual:@"externalURL"]) {
         NSURL *url = [NSURL URLWithString:body];
         if (!TTIsolated() && [@[@"http",@"https"] containsObject:url.scheme.lowercaseString] && url.host.length)

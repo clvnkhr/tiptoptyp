@@ -125,7 +125,7 @@
         b.frame = NSMakeRect(right-w,10,w,28);
         if ([name isEqual:buttons.firstObject]) { b.keyEquivalent = @"\r"; panel.defaultButtonCell = b.cell; }
         if (cancel) b.keyEquivalent = @"\e";
-        if ([name isEqual:@"Remove"] || [name isEqual:@"Delete"]) b.hasDestructiveAction = YES;
+        if ([name isEqual:@"Remove"] || [name isEqual:@"Delete"] || [name isEqual:@"Revert"]) b.hasDestructiveAction = YES;
         right -= w+5;
         [panel.contentView addSubview:b];
     }

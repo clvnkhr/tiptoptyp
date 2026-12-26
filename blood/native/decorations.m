@@ -42,22 +42,25 @@ static void overrideStyle(NSMutableDictionary *attrs, TTDict rule) {
 }
 - (void)editorScrolled:(NSNotification *)change {
     if (self.changing || self.arranging || !self.owner) return;
+    if (self.gitComparing) [self scrollComparison:change];
     [self.gutter setNeedsDisplay:YES];
     [self perform:@"viewport" value:nil];
 }
-- (NSString *)visibleEditor {
-    NSRect bounds = self.editor.visibleRect;
-    bounds.origin.y -= self.editor.textContainerInset.height;
-    NSLayoutManager *layout = self.editor.layoutManager;
-    NSRange glyphs = [layout glyphRangeForBoundingRect:bounds inTextContainer:self.editor.textContainer];
+- (NSString *)visibleEditor { return [self visibleText:self.editor]; }
+- (NSString *)visibleText:(NSTextView *)editor {
+    NSRect bounds = editor.visibleRect;
+    bounds.origin.y -= editor.textContainerInset.height;
+    NSLayoutManager *layout = editor.layoutManager;
+    NSRange glyphs = [layout glyphRangeForBoundingRect:bounds inTextContainer:editor.textContainer];
     NSRange chars = [layout characterRangeForGlyphRange:glyphs actualGlyphRange:NULL];
     return TTJSON(@{@"start":@(chars.location), @"end":@(NSMaxRange(chars))});
 }
-- (void)applyDecorations:(TTDict)data {
-    if (self.editor.hasMarkedText) return;
-    NSString *s = self.editor.string;
+- (void)applyDecorations:(TTDict)data { [self applyDecorations:data editor:self.editor]; }
+- (void)applyDecorations:(TTDict)data editor:(NSTextView *)editor {
+    if (editor.hasMarkedText) return;
+    NSString *s = editor.string;
     NSRange zone = TTRange(data[@"range"], s.length);
-    NSLayoutManager *layout = self.editor.layoutManager;
+    NSLayoutManager *layout = editor.layoutManager;
     for (NSAttributedStringKey attr in @[NSForegroundColorAttributeName,NSUnderlineStyleAttributeName,
             NSUnderlineColorAttributeName,NSObliquenessAttributeName,NSStrokeWidthAttributeName,NSStrikethroughStyleAttributeName])
         [layout removeTemporaryAttribute:attr forCharacterRange:zone];
@@ -115,6 +118,7 @@ static void overrideStyle(NSMutableDictionary *attrs, TTDict rule) {
             search = NSMakeRange(NSMaxRange(match),NSMaxRange(zone)-NSMaxRange(match));
         }
     }
+    if (editor != self.editor) { [editor setNeedsDisplay:YES]; return; }
     self.context.hidden = ![data[@"context"] length];
     self.context.stringValue = [@"  " stringByAppendingString:data[@"context"] ?: @""];
     self.context.backgroundColor = self.colors[@"surface"] ?: NSColor.windowBackgroundColor;

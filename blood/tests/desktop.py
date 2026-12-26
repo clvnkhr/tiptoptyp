@@ -462,7 +462,7 @@ def main():
         path.write_text("Initial document\n")
         app = subprocess.Popen(
             [executable, "drive", "--autosave", "--data-dir", Path(work) / "profile", *([] if args.interactive else ["--pdfium"]), path], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, stderr=log, start_new_session=True,
-            env={**os.environ, "TIPTOPTYP_UI_TRACE":"1"},
+            env={**os.environ, "TIPTOPTYP_UI_TRACE":"1","GIT_CEILING_DIRECTORIES":str(EVIDENCE.resolve()), "GIT_CONFIG_GLOBAL":os.devnull, "GIT_CONFIG_NOSYSTEM":"1"},
         )
         try:
             session = Session(app, path)
@@ -489,7 +489,7 @@ def main():
                 assert layouts[0]["preview_file"] == str(path)
                 app = subprocess.Popen(
                     [executable, "drive", "--autosave", "--data-dir", state.parent], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, stderr=log,
-                    start_new_session=True, env={**os.environ, "TIPTOPTYP_UI_TRACE":"1"},
+                    start_new_session=True, env={**os.environ, "TIPTOPTYP_UI_TRACE":"1","GIT_CEILING_DIRECTORIES":str(EVIDENCE.resolve()), "GIT_CONFIG_GLOBAL":os.devnull, "GIT_CONFIG_NOSYSTEM":"1"},
                 )
                 restored = Session(app, path)
                 wait_for("restored native window", lambda: restored.focused(path.name, visible_only=True))

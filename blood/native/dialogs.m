@@ -160,6 +160,7 @@ NSScrollView *TTScroll(NSView *view) {
     NSInteger i = self.table.clickedRow;
     if (self.modal || i < 0 || i >= self.filtered.count) return;
     NSString *value = self.filtered[i][@"value"];
+    if ([value hasPrefix:@"git:file."]) return;
     if ([value hasPrefix:@"dir:"] || (self.compact && ![value hasPrefix:@"open:"])) [self.host perform:self.action value:value];
 }
 - (void)pick:(id)sender {
@@ -168,6 +169,11 @@ NSScrollView *TTScroll(NSView *view) {
         fprintf(stderr,"ui.shelf.pick selected=%ld total=%lu\n",(long)i,(unsigned long)self.filtered.count);
     if (i < 0 || i >= self.filtered.count) return;
     NSString *answer = self.filtered[i][@"value"];
+    if (self.compact && [answer hasPrefix:@"git:file."]) {
+        NSString *target = [answer stringByReplacingCharactersInRange:NSMakeRange(0,9) withString:@"git:compare."];
+        [self.host perform:self.action value:target];
+        return;
+    }
     if (self.compact && ![answer hasPrefix:@"open:"] && sender && NSApp.currentEvent.clickCount > 1) return;
     if (self.compact && !self.search.hidden) { self.search.hidden = YES; self.search.stringValue = @""; [self filter]; [self.host arrange]; }
     if (self.modal) { self.answer = answer; TTEndPanel(YES); }

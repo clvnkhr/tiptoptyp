@@ -64,6 +64,7 @@ END
 | `await TEXT [ms]` | Wait for visible terminal output. Send a JSON array when the expected text contains spaces |
 | `problems` | List diagnostics and compiler output |
 | `wait preview [ms]` | Wait for a painted renderer. Interactive rendering can keep an earlier page visible during edits |
+| `wait git [ms]` | Wait for the current Git selection and read its branch, changed paths, zero-based hunk ranges and any Git error |
 | `wait export [ms]` | Wait for a successful explicit export of the current revision |
 | `focus ID`, `button TITLE` | Focus a named control or click a button by identifier or title |
 | `click X Y` | Hit-test a button in content points from the top left |
@@ -115,3 +116,31 @@ END
 `await` belongs to the selected pane. It ends if that shell exits before
 the expected text appears. Use `button terminal.restart` to start a new
 shell in the current workspace. A hidden pane keeps processing output.
+## Git
+
+`wait git` observes the selected workspace and file. Check the nested
+`git.error` after each operation. `working` and `staged` list saved paths.
+`hunks` compares HEAD with the current editor, including unsaved changes.
+The ranges use zero-based lines with an exclusive end. A deletion has
+an empty range on the new side.
+
+```sh
+blood/out/ttt drive --pdfium path/to/changed.typ <<'END'
+wait git
+command git.compare
+command git.next_hunk
+controls
+snapshot
+command git.previous_hunk
+key escape
+quit
+END
+```
+
+`controls` includes visible `git.marker.N` regions. Click one to open
+comparison at that change. Use `command git.stage_hunk`, `command
+git.unstage_hunk` or `command git.revert_hunk` at a changed line.
+Whole-file operations use the saved worktree. The CLI operates on real
+repositories and prompts for setup, committing, reverting files and
+pushing. Run `python3 blood/tests/git_ui.py` from the checkout for a
+self-contained example with a disposable local origin.

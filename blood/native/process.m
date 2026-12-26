@@ -214,6 +214,11 @@ static NSString *executable(NSString *tool) {
                 task.arguments = self.spec[@"args"];
                 NSMutableDictionary *env = NSProcessInfo.processInfo.environment.mutableCopy;
                 env[@"PATH"] = [NSString stringWithFormat:@"%@:/Library/TeX/texbin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin", env[@"PATH"] ?: @""];
+                if ([task.arguments.firstObject isEqual:@"--git-worker"]) {
+                    // Never inherit another repository or index from an editor launched by Git.
+                    [env removeObjectsForKeys:@[@"GIT_DIR",@"GIT_COMMON_DIR",@"GIT_WORK_TREE",@"GIT_INDEX_FILE",
+                        @"GIT_NAMESPACE",@"GIT_OBJECT_DIRECTORY",@"GIT_ALTERNATE_OBJECT_DIRECTORIES",@"GIT_PREFIX"]];
+                }
                 [env addEntriesFromDictionary:self.spec[@"env"]];
                 task.environment = env;
                 if ([self.spec[@"cwd"] length]) task.currentDirectoryURL = [NSURL fileURLWithPath:self.spec[@"cwd"] isDirectory:YES];

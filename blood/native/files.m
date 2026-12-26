@@ -1,7 +1,17 @@
 #import "host.h"
 #import <sys/stat.h>
+#import <sys/file.h>
 #import <sys/fcntl.h>
 #import <unistd.h>
+
+static NSString *gitStamp(NSString *path) {
+    if (![path.stringByResolvingSymlinksInPath isEqual:path]) return @"";
+    struct stat st;
+    if (lstat(path.fileSystemRepresentation,&st)) return errno == ENOENT ? @"missing" : @"";
+    if (!S_ISREG(st.st_mode)) return @"";
+    return [NSString stringWithFormat:@"%d-%llu-%lld-%ld-%ld-%ld-%ld",st.st_dev,(unsigned long long)st.st_ino,
+        st.st_size,st.st_mtimespec.tv_sec,st.st_mtimespec.tv_nsec,st.st_ctimespec.tv_sec,st.st_ctimespec.tv_nsec];
+}
 
 static NSString *readText(NSString *path, NSStringEncoding encoding) {
     NSError *error;
@@ -109,6 +119,31 @@ NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
         return [base stringByAppendingPathComponent:@"tiptoptyp-Blood/app.ron"];
     }
     if ([op isEqual:@"preferences"]) return readPreferences(body);
+    if ([op isEqual:@"gitIdentity"]) {
+        struct stat st;
+        if (lstat(body.fileSystemRepresentation,&st) || !S_ISDIR(st.st_mode)) return @"";
+        return [NSString stringWithFormat:@"%d-%llu",st.st_dev,(unsigned long long)st.st_ino];
+    }
+    if ([op isEqual:@"gitStamps"]) {
+        NSMutableDictionary *stamps = [NSMutableDictionary new];
+        for (NSString *path in (NSArray *)spec) @autoreleasepool {
+            stamps[path] = gitStamp([body stringByAppendingPathComponent:path]);
+        }
+        return TTJSON(stamps);
+    }
+    if ([op isEqual:@"gitLease"]) {
+        // Held by the single-use Blood worker up to process exit. No lockfile
+        // is left in the worktree even if the owning window cancels.
+        int fd = open(body.fileSystemRepresentation,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_DIRECTORY);
+        if (fd < 0) return @"";
+        if (flock(fd,LOCK_EX|LOCK_NB)) { close(fd); return @""; }
+        return @"ok";
+    }
+    if ([op isEqual:@"gitRemove"]) {
+        NSString *stamp = (NSString *)spec;
+        if (!stamp.length || [stamp isEqual:@"missing"] || ![stamp isEqual:gitStamp(body)]) return @"";
+        return !unlink(body.fileSystemRepresentation) ? @"ok" : @"";
+    }
     if ([op isEqual:@"createProfile"]) {
         NSString *dir = body.stringByDeletingLastPathComponent;
         NSError *error;

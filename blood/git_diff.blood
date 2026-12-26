@@ -1,0 +1,148 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct Marker {
+    index: u64, start: u64, end: u64, oldStart: u64, oldEnd: u64, kind: str, hint: str
+    left: Span, right: Span, left_word: Span, right_word: Span
+}
+@derive(std.Json)
+struct GitMarks { owner: u64, generation: u64, count: u64, comparing: bool, markers: Vec<Marker> }
+fn git_hint(s: str, prefix: str) -> str {
+    let answer = ""
+    for line in s[0..s.floor_char_boundary(std.num.min(s.len(),620u64))].lines() {
+        if answer.len() > 540 { break }
+        answer.push("$prefix $line\n")
+    }
+    if s.len() > 620 || answer.len() > 540 { answer.push("…\n") }
+    move answer
+}
+// Isolate the text that changed inside one paired line. Both spans are
+// relative to the source of the corresponding column, in UTF-16 units.
+fn word_changes(x: str,y: str,a: Span,b: Span) -> Change {
+    let common = 0u64
+    while common < x.len() && common < y.len() && x.byte(common) == y.byte(common) { common += 1 }
+    common = x.floor_char_boundary(common)
+    let end = 0u64
+    while end < x.len()-common && end < y.len()-common && x.byte(x.len()-1-end) == y.byte(y.len()-1-end) { end += 1 }
+    while end > 0 && !x.is_char_boundary(x.len()-end) { end -= 1 }
+    let head = units(x[0..common])
+    let tail = units(x[x.len()-end..x.len()])
+    Change { old:Span { start:a.start+head,end:a.end-tail }, new:Span { start:b.start+head,end:b.end-tail } }
+}
+fn Changes.markers(diff: Changes, before: str, source: str) -> Vec<Marker> {
+    let markers: Vec<Marker> = []
+    let l = 0u64
+    let r = 0u64
+    let u = 0u64
+    let v = 0u64
+    for i in 0..diff.hunks.len() {
+        let h = diff.hunks[i]
+        let c = h.bytes(diff)
+        let x = c.old.text(before)
+        let y = c.new.text(source)
+        u += units(before[l..c.old.start])
+        v += units(source[r..c.new.start])
+        let left = Span { start:u,end:u+units(x) }
+        let right = Span { start:v,end:v+units(y) }
+        let words = if h.old.end == h.old.start+1 && h.new.end == h.new.start+1 {
+            word_changes(x,y,left,right)
+        } else { Change { old:Span.caret(u),new:Span.caret(v) } }
+        let hint = git_hint(x,"−")
+        hint.push(git_hint(y,"+"))
+        markers.push(Marker {
+            index:i,start:h.new.start,end:h.new.end,oldStart:h.old.start,oldEnd:h.old.end,
+            kind:if h.old.empty() { "add" } else if h.new.empty() { "delete" } else { "modify" },
+            hint:hint.trim(),left,right,left_word:words.old,right_word:words.new,
+        })
+        u = left.end
+        v = right.end
+        l = c.old.end
+        r = c.new.end
+    }
+    move markers
+}
+fn Workspace.git_diff(mut w: Workspace) needs { Native } {
+    w.git.key = w.current()
+    if w.git.target.owner == 0 || w.git_changed() || w.tabs.is_empty() ||
+        w.git.comparison.is_none() && !w.git.snapshot.file.editable || w.tabs[w.active].source.len() > 2000000 {
+        w.git.diff = Changes {}
+        tell("git.clear","")
+        return
+    }
+    let source: view str = w.tabs[w.active].source
+    let before: view str = if w.git.comparison is .Some(c) { c.before } else { w.git.snapshot.file.before }
+    let diff = compare_lines(before,source)
+    w.git.marker_token = w.fresh()
+    let data = GitMarks {
+        owner:w.git.target.owner,generation:w.git.marker_token,count:diff.b.len(),
+        comparing:w.git.comparison.is_some(), markers:diff.markers(before,source),
+    }
+    w.git.diff = move diff
+    post("git.marks",data)
+    if w.git.comparison.is_some() { w.defer_style() }
+}
+fn Workspace.git_compare(mut w: Workspace) needs { Native } {
+    if w.git_changed() || w.tabs.is_empty() { return }
+    if w.git.comparison.is_none() {
+        let f: view Baseline = w.git.snapshot.file
+        if !f.editable {
+            let warning = if f.warning.is_empty() { "No text baseline available" } else { f.warning.clone() }
+            w.message(warning)
+            return
+        }
+        w.git.comparison = .Some(Comparison {
+            root:w.git.snapshot.review.root.clone(),head:w.git.snapshot.review.head.clone(),before:f.before.clone(),
+        })
+    }
+    if !w.tabs[w.active].folds.is_empty() { w.tabs[w.active].folds.clear(); w.show(false) }
+    if w.layout == .Preview { w.layout = .Split; w.chrome() }
+    if w.git.comparison is .Some(c) { tell("git.compare",c.before) }
+    tell("focus","")
+}
+fn Workspace.git_hunk(mut w: Workspace, action: str, picked: Option<u64>) needs { Native } {
+    if w.git_changed() || w.tabs.is_empty() || !w.git.snapshot.file.editable && w.git.comparison.is_none() {
+        w.message("Wait for a text file with a Git baseline")
+        return
+    }
+    if w.git.key != w.current() { w.git_diff() }
+    if action == "compare" { w.git_compare(); w.git_diff(); return }
+    let row = line_index(w.tabs[w.active].source,w.tabs[w.active].selection.start)
+    let direction = match action { "previous_hunk" => "prev","next_hunk" => "next", _ => "" }
+    let selection = if picked.is_some() { picked } else { w.git.diff.nearest(row,direction) }
+    let .Some(i) = selection else { w.message("Move the caret to a changed line"); return }
+    if i >= w.git.diff.hunks.len() { return }
+    let hunk = w.git.diff.hunks[i]
+    let c = hunk.bytes(w.git.diff)
+    if !direction.is_empty() || action == "open" {
+        if action == "open" { w.git_compare(); w.git_diff() }
+        w.select(Span.caret(c.new.start))
+        tell("focus","")
+        w.message("Change ${i+1} of ${w.git.diff.hunks.len()}")
+        return
+    }
+    if action == "revert_hunk" || action == "revert_line" {
+        if action == "revert_line" {
+            let n = std.num.min(hunk.new.end-hunk.new.start,row-std.num.min(row,hunk.new.start))
+            let a = std.num.min(hunk.old.end,hunk.old.start+n)
+            let b = hunk.new.start+n
+            let last = if b+1 >= hunk.new.end { hunk.old.end } else { std.num.min(a+1,hunk.old.end) }
+            c = Change { old:Span { start:a,end:last },new:Span { start:b,end:std.num.min(b+1,hunk.new.end) } }.bytes(w.git.diff)
+        }
+        let text = if w.git.comparison is .Some(comp) { c.old.text(comp.before) } else { c.old.text(w.git.snapshot.file.before) }
+        w.tabs[w.active].history.group = 0
+        let _ = w.change(c.new,text,Span.caret(c.new.start))
+        w.tabs[w.active].history.group = 0
+        return
+    }
+    if w.git.phase.busy() { w.message("Wait for Git to refresh the hunk"); return }
+    if w.git.comparison is .Some(comp) && (comp.root != w.git.snapshot.review.root ||
+        comp.head != w.git.snapshot.review.head || comp.before != w.git.snapshot.file.before) {
+        w.message("Git baseline changed. Reopen the comparison first.")
+        return
+    }
+    let plan = GitPlan {
+        workspace:w.root.clone(),action:action.clone(),review:w.git.snapshot.review.clone(),
+        file:w.git.snapshot.file.clone(),old:c.old,replacement:c.new.text(w.tabs[w.active].source),
+    }
+    w.git_start(move plan)
+}
