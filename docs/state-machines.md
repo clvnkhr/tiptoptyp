@@ -1014,3 +1014,26 @@ line comparison. A gutter event must match the document owner, current
 revision and marker generation. A CLI wait also tracks the workspace and
 tab. Closing comparison restores normal paragraph spacing and keeps the
 outer editor divider intact.
+### GitHub setup in Blood
+
+A Git worker can also own one hosting operation. Checking, sign-in, waiting
+with a device code, creation, connection retry and clearing a missing request
+use that worker’s ticket. Only sign-in admits a device code. Cancelling
+removes the ticket and code, terminates the worker and schedules a fresh
+repository read. Account details and recovery receipts outlive transient
+worker actions. The per-profile lock serializes sign-in and creation.
+
+The helper, profile and receipts live under the Blood app’s private support
+folder. A pinned manifest authenticates the helper download and executable.
+The worker accepts one active personal account backed by the keychain. An
+unexpected on-disk token fallback removes the app-owned profile file and
+stops the attempt. The UI receives no credential material.
+
+Before creating an empty repository, the worker confirms account, local
+repository and name availability. A durable receipt records the request
+before POST. A verified response adds the numeric repository ID. A retry
+performs GET and checks owner ID, repository ID when known, name, visibility
+and canonical URLs. Only that confirmed repository can be connected. The
+receipt is removed after connection, or after the user explicitly clears a
+missing request and a new lookup confirms absence. Restart and cancellation
+keep uncertain requests recoverable.

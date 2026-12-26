@@ -144,3 +144,9 @@ Whole-file operations use the saved worktree. The CLI operates on real
 repositories and prompts for setup, committing, reverting files and
 pushing. Run `python3 blood/tests/git_ui.py` from the checkout for a
 self-contained example with a disposable local origin.
+Use `wait github` for GitHub setup. A `device` result means that browser
+approval is pending. The response omits the code. `ready` indicates a
+confirmed account and `connected` indicates a verified remote. Check
+`pending` for a recoverable request. The driver suppresses browser launches
+and keeps Copy code on its private clipboard. Use the normal app for real
+sign-in. Neither the worker nor the driver logs the device code.

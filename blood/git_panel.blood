@@ -7,6 +7,7 @@ fn Repository.rows(g: Repository) -> Vec<Choice> {
     if g.phase is .Reading(_) { rows.push(item("Refreshing Git…","")) }
     if g.phase is .Writing { action,.. } { rows.push(item("Working · $action…","")) }
     if !g.snapshot.error.is_empty() { rows.push(item(g.snapshot.error,"git:refresh")) }
+    g.hosted_rows(mut rows)
     if r.root.is_empty() {
         if !g.phase.busy() { rows.push(item("Set up Git…","git:setup")) }
         rows.push(item("Refresh","git:refresh"))
@@ -55,15 +56,18 @@ fn Workspace.git_setup_form(mut w: Workspace) needs { Native } {
     if !r.blocked_origin { inputs.push(input("origin","Origin (optional)",r.origin)) }
     let hint = if r.blocked_origin { "Existing remote retained. Edit this address in Git." }
         else { "Use HTTPS, SSH or an absolute local path. Leave blank for local history." }
+    let actions: Vec<str> = [if new { "Create repository" } else { "Save" }]
+    if !r.blocked_origin && r.origin.is_empty() { actions.push(if new { "Create and set up GitHub…" } else { "Save and set up GitHub…" }) }
     let .Some(reply) = form(Form {
         title:if new { "Set up Git" } else { "Configure Git" },
-        hint:"$folder\n$hint",inputs:move inputs,buttons:[if new { "Create repository" } else { "Save" }],
+        hint:"$folder\n$hint",inputs:move inputs,buttons:move actions,
     }) else { return }
     let plan = GitPlan {
-        workspace:w.root.clone(),action:"setup",review:r.to_owned(),
+        workspace:w.root.clone(),action:if reply.action.contains("GitHub") { "setup_hosted" } else { "setup" },review:r.to_owned(),
         author:reply.value("author").trim(),email:reply.value("email").trim(),
         origin:reply.value("origin").trim(),branch:reply.value("branch").trim(),
     }
+    if plan.action=="setup_hosted" && !plan.origin.is_empty() { w.message("Leave origin blank when setting up GitHub"); return }
     if !r.origin.is_empty() && r.origin != plan.origin &&
         confirm("Change origin?", "Only the local remote configuration will change.",["Cancel","Change origin"]) != "Change origin" { return }
     w.git_start(move plan)
@@ -123,6 +127,7 @@ fn Workspace.git_files(mut w: Workspace, action: str, move files: Vec<str>) need
     w.git_start(move plan)
 }
 fn Workspace.git_action(mut w: Workspace, action: str) needs { Native } {
+    if action.starts_with("github.") { w.github_action(action); return }
     if action == "refresh" { w.git_refresh(); return }
     if action.ends_with("_hunk") || action == "revert_line" || action == "compare" { w.git_hunk(action,.None); return }
     if w.root.is_empty() { w.message("Open a workspace to use Git"); return }

@@ -273,6 +273,10 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
         w.on_rpc(e)
         return
     }
+    if a == "github.code" {
+        if w.git.device(e.token,e.value) { w.message("Copy the one-time code in Git and approve sign-in"); w.git_panel(); w.chrome() }
+        return
+    }
     if a == "done" && w.git.accepts(e.token) { w.git_finish(e); return }
     if a == "diff" {
         if current is .Some(k) && k.owner == e.owner && k.revision == e.token && w.git.key != current { w.git_diff() }

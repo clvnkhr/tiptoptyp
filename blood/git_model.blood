@@ -38,6 +38,7 @@ struct Baseline {
 }
 @derive(std.Json)
 struct GitSnapshot {
+    hosting: Option<GithubStatus> = .None
     review: Review = Review {}
     recent: Vec<str> = []
     file: Baseline = Baseline {}
@@ -45,6 +46,7 @@ struct GitSnapshot {
 }
 @derive(std.Json)
 struct GitPlan {
+    github: GithubRequest = GithubRequest {}
     workspace: str
     active: str = ""
     action: str = "status"

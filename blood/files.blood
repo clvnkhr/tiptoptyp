@@ -141,6 +141,10 @@ fn Workspace.approve(mut w: Workspace, i: u64) -> bool needs { Native } {
     }
 }
 fn Workspace.approve_all(mut w: Workspace) -> bool needs { Native } {
+    if w.git.phase is .Hosting { .. } {
+        if confirm("Cancel GitHub setup?", "A request already sent to GitHub may still complete. Reopen setup to check.",["Wait","Cancel setup"])!="Cancel setup" { return false }
+        w.github_cancel()
+    }
     if w.git.phase.writing() { alert("Git is busy","Wait for the Git operation to finish."); return false }
     for i in 0..w.tabs.len() {
         if !w.approve(i) { return false }

@@ -5,12 +5,16 @@ namespace tiptoptyp
 @derive(Copy, Eq)
 enum WaitFor { Preview, Export }
 enum PendingRead {
-    Git { ticket: u64, target: GitTarget },
+    Git { ticket: u64, target: GitTarget, hosting: bool },
     Render { ticket: u64, what: WaitFor, doc: Key },
     Terminal { ticket: u64, owner: u64, contains: str },
 }
 fn PendingRead.ticket(r: PendingRead) -> u64 {
     match r { .Git { ticket,.. } | .Render { ticket,.. } | .Terminal { ticket,.. } => ticket }
+}
+@derive(std.Json)
+struct HostingReport {
+    state: str = "idle", login: str = "", pending: str = "", missing: bool = false, error: str = ""
 }
 @derive(std.Json)
 struct GitReport {
@@ -71,10 +75,10 @@ fn Workspace.drive_request(mut w: Workspace, e: Event) needs { Native } {
         tell("driveReply","{\"issues\":${std.json.encode(w.issue_rows())},\"compiler\":${std.json.encode(w.problems)}}")
         return
     }
-    if e.value == "git" {
+    if e.value == "git" || e.value == "github" {
         if w.root.is_empty() { drive_error("Open a workspace first"); return }
         let ticket = w.fresh()
-        w.pending_read = .Some(.Git { ticket,target:w.git_target() })
+        w.pending_read = .Some(.Git { ticket,target:w.git_target(),hosting:e.value == "github" })
         schedule("drive.timeout",std.num.clamp(e.token,1u64,300000u64),ticket)
         return
     }
@@ -82,7 +86,7 @@ fn Workspace.drive_request(mut w: Workspace, e: Event) needs { Native } {
     let what: WaitFor = match e.value {
         "preview" => .Preview,
         "export" => .Export,
-        _ => { drive_error("Choose preview, export or git"); return },
+        _ => { drive_error("Choose preview, export, git or github"); return },
     }
     let ticket = w.fresh()
     w.pending_read = .Some(.Render { ticket,what,doc:w.tabs[i].key() })
@@ -92,9 +96,22 @@ fn Workspace.check_read(mut w: Workspace) needs { Native } {
     let .Some(p) = w.pending_read else { return }
     let error = ""
     let result = ""
-    if p is .Git { target,.. } {
+    if p is .Git { target,hosting,.. } {
         if w.git.target != target { error = "Git target changed" }
+        else if hosting && w.git.phase is .Hosting { step:.Device(_),.. } {
+            result = "{\"github\":{\"state\":\"device\"}}"
+        }
         else if w.git.phase.busy() { return }
+        else if hosting {
+            let reply = HostingReport { error:w.git.snapshot.error.clone() }
+            if w.git.hosting is .Some(info) {
+                reply.state = if info.connected { "connected" } else if info.account.is_some() { "ready" } else { "signed_out" }
+                if info.account is .Some(user) { reply.login = user.login.clone() }
+                if info.pending is .Some(request) { reply.pending = request.name.clone() }
+                reply.missing = info.missing
+            }
+            result = "{\"github\":${std.json.encode(reply)}}"
+        }
         else {
             if w.git.key != w.current() { w.git_diff() }
             let r: view Review = w.git.snapshot.review

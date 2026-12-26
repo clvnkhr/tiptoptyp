@@ -95,6 +95,7 @@ static NSString *nextEvent(void) {
 static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
     if ([op isEqual:@"driveReply"]) { TTDriveReply(TTParse(body)); return @""; }
     if ([op isEqual:@"isolate"]) { TTIsolate(body); return @""; }
+    if ([op hasPrefix:@"github."]) return TTGitHub(op,data,body);
     if ([op isEqual:@"base"]) return TTBase();
     if ([op isEqual:@"executable"]) return NSBundle.mainBundle.executablePath;
     if ([op isEqual:@"externalURL"]) {

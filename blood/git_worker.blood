@@ -187,7 +187,7 @@ fn git_paths(root: str, move args: Vec<str>, paths: Vec<str>) -> str needs { std
 fn git_execute(plan: GitPlan, snapshot: GitSnapshot) -> str needs { Native,std.sys.Process } {
     let review: view Review = snapshot.review
     let root = review.root.clone()
-    if plan.action == "setup" { return git_setup(plan) }
+    if plan.action == "setup" || plan.action == "setup_hosted" { return git_setup(plan) }
     if root.is_empty() { return "Set up Git first" }
     if plan.action == "stage_hunk" || plan.action == "unstage_hunk" { return apply_index(plan,snapshot) }
     if review.blocked_origin && (plan.action == "fetch" || plan.action == "pull" || plan.action == "push") {
@@ -251,6 +251,7 @@ fn git_execute(plan: GitPlan, snapshot: GitSnapshot) -> str needs { Native,std.s
 fn git_worker(plan: GitPlan) -> GitSnapshot needs { Native,std.sys.Process } {
     if !plan.workspace.starts_with("/") || plan.workspace == "/" { return GitSnapshot { error:"Choose a workspace" } }
     if plan.action == "status" { return git_snapshot(plan.workspace,plan.active,true) }
+    if plan.action=="github.login" || plan.action=="github.inspect" { return github_worker(plan) }
     let dir = if plan.review.root.is_empty() { plan.workspace.clone() } else { plan.review.root.clone() }
     if send("gitLease",dir) != "ok" { return GitSnapshot { error:"Another window is changing this repository" } }
     let current = git_snapshot(plan.workspace,plan.active,false)
@@ -259,6 +260,7 @@ fn git_worker(plan: GitPlan) -> GitSnapshot needs { Native,std.sys.Process } {
         current.error = "Repository changed. Refresh and review the selection again."
         return move current
     }
+    if plan.action.starts_with("github.") { return github_worker(plan) }
     let error = git_execute(plan,current)
     let result = git_snapshot(plan.workspace,plan.active,true)
     if !error.is_empty() { result.error = move error }

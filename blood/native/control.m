@@ -304,7 +304,7 @@ static TTDict handleRequest(TTWindow *host, NSWindow *window, NSArray<NSString *
     if (!cmd.length) return failure(@"Expected a command or a JSON array");
     if ([cmd isEqual:@"help"]) return @{@"commands":@[@"state",@"controls",@"windows",@"commands",@"command ID",
         @"open PATH",@"text TEXT",@"select START LENGTH",@"key cmd+s",@"button TITLE",@"focus ID",
-        @"click X Y",@"resize WIDTH HEIGHT",@"source",@"display",@"problems",@"wait preview [milliseconds]",@"wait export [milliseconds]",@"wait git [milliseconds]",@"terminal",@"await TEXT [milliseconds]",@"clipboard",@"paste TEXT",@"snapshot",@"save",@"save-as PATH",@"quit"]};
+        @"click X Y",@"resize WIDTH HEIGHT",@"source",@"display",@"problems",@"wait preview [milliseconds]",@"wait export [milliseconds]",@"wait git [milliseconds]",@"wait github [milliseconds]",@"terminal",@"await TEXT [milliseconds]",@"clipboard",@"paste TEXT",@"snapshot",@"save",@"save-as PATH",@"quit"]};
     if ([cmd isEqual:@"windows"]) {
         NSMutableArray *rows = [NSMutableArray new];
         for (NSWindow *w in stack.reverseObjectEnumerator) if (w.visible) [rows addObject:details(w)];

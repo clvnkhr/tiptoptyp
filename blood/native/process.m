@@ -83,6 +83,7 @@ static NSString *executable(NSString *tool) {
     dispatch_group_async(self.group, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSData *sep = [@"\r\n\r\n" dataUsingEncoding:NSASCIIStringEncoding];
         NSUInteger remaining = 0;
+        BOOL deviceSent = NO;
         while (YES) @autoreleasepool {
             NSData *chunk = handle.availableData;
             if (!chunk.length) break;
@@ -90,6 +91,20 @@ static NSString *executable(NSString *tool) {
             if (!frames) {
                 NSUInteger n = MIN(chunk.length, outputLimit - buffer.length);
                 [buffer appendBytes:chunk.bytes length:n];
+                if (!deviceSent && buffer == self.errors && [self.spec[@"args"] containsObject:@"--git-worker"] && buffer.length<=65536) {
+                    NSString *s = decoded(buffer);
+                    NSRegularExpression *pattern = [NSRegularExpression regularExpressionWithPattern:
+                        @"(?:^|\\n)device ([A-Z0-9]{4}-[A-Z0-9]{4})\\n" options:0 error:nil];
+                    NSTextCheckingResult *match = [pattern firstMatchInString:s options:0 range:NSMakeRange(0,s.length)];
+                    if (match) {
+                        NSString *code = [s substringWithRange:[match rangeAtIndex:1]];
+                        deviceSent = YES;
+                        dispatch_async(dispatch_get_main_queue(), ^{
+                            if (!self.cancelled && self.host.jobs[self.token] == self)
+                                TTEnqueue(self.host,@"github.code",code,nil,NSMakeRange(0,0),self.token.unsignedLongLongValue);
+                        });
+                    }
+                }
                 if (chunk.length != n && buffer == self.output) {
                     self.failure = @"Tool output exceeded 8 MiB.";
                     [self cancel];
@@ -181,7 +196,7 @@ static NSString *executable(NSString *tool) {
         [self.timeout invalidate];
         if (self.host.jobs[self.token] != self) return;
         [self.host.jobs removeObjectForKey:self.token];
-        NSString *body = TTJSON(@{@"out":self.lsp ? @"" : decoded(self.output), @"err":self.failure ?: decoded(self.errors)});
+        NSString *body = TTJSON(@{@"out":self.lsp ? @"" : decoded(self.output), @"err":self.failure ?: ([self.spec[@"args"] containsObject:@"--git-worker"] ? @"" : decoded(self.errors))});
         TTEnqueue(self.host, @"done", [@(self.failure ? 1 : status) stringValue], body, NSMakeRange(0,0), self.token.unsignedLongLongValue);
     });
 }

@@ -83,3 +83,19 @@ with Command-Option to move between changes.
 Use the Git menu to stage saved files, review and commit the staged selection,
 fetch, push or pull with fast-forward only. Save edits before whole-file
 operations. The [CLI guide](CLI.md#git) covers automated review and testing.
+## GitHub setup
+
+Choose Connect GitHub from the Git menu. The app verifies its own copy
+of GitHub CLI using the repository's pinned manifest. Use Sign in to GitHub
+and copy the device code from the Git section. Open GitHub to approve
+access in your browser. Check the account shown in the panel before choosing
+Create on GitHub. New repositories default to private. Creation connects
+an empty remote. Commit and push are separate actions.
+
+If a request is interrupted, choose Connect GitHub, then Retry connection.
+The app verifies the original account and repository before connecting it.
+It keeps credentials and recovery data outside the workspace.
+
+For offline testing, run `make fixtures`, then `python3 tests/github.py` and
+`python3 tests/github.py --ui` from this directory. The test binary uses only
+the simulated provider. Development and release builds exclude that override.

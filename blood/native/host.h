@@ -22,6 +22,7 @@ NSString *TTReadText(void);
 NSString *TTJSON(id value);
 id TTParse(NSString *text);
 NSString *TTBase(void);
+NSString *TTGitHub(NSString *op, TTDict data, NSString *workspace);
 NSFont *TTMono(CGFloat size);
 NSColor *TTColor(id value);
 NSFont *TTFont(TTDict p, NSString *key, CGFloat size, BOOL mono);

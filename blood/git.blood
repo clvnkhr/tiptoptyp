@@ -9,6 +9,7 @@ struct GitTicket { target: GitTarget, token: u64 }
 enum GitPhase {
     Idle,
     Reading(GitTicket),
+    Hosting { job: GitTicket, step: GithubStep, refresh: bool },
     Writing { job: GitTicket, action: str, scratch: str, refresh: bool },
 }
 struct Comparison { root: str, head: str, before: str }
@@ -19,17 +20,18 @@ struct Repository {
     comparison: Option<Comparison> = .None
     key: Option<Key> = .None
     diff: Changes = Changes {}
+    hosting: Option<GithubStatus> = .None
     draft: str = ""
     open_comparison: bool = false
     generation: u64 = 0
     marker_token: u64 = 0
 }
 fn GitPhase.busy(g: GitPhase) -> bool { !(g is .Idle) }
-fn GitPhase.writing(g: GitPhase) -> bool { g is .Writing { .. } }
+fn GitPhase.writing(g: GitPhase) -> bool { g is .Writing { .. } || g is .Hosting { .. } }
 fn Repository.accepts(g: Repository, token: u64) -> bool {
     match g.phase {
         .Reading(job) => job.token == token && job.target == g.target,
-        .Writing { job,.. } => job.token == token && job.target.root == g.target.root,
+        .Writing { job,.. } | .Hosting { job,.. } => job.token == token && job.target.root == g.target.root,
         .Idle => false,
     }
 }
@@ -71,6 +73,7 @@ fn Workspace.git_start(mut w: Workspace, move plan: GitPlan) needs { Native } {
     if w.root.is_empty() { w.git_panel(); return }
     let job = GitTicket { token:w.fresh(),target:w.git.target.clone() }
     let process = Process { token:job.token,tool:send("executable",""),args:["--git-worker"],cwd:w.root.clone(),seconds:90 }
+    if plan.action.starts_with("github.") { process.seconds = if plan.action=="github.login" { 1080u64 } else { 390u64 } }
     process.env.insert("GIT_TERMINAL_PROMPT","0")
     process.env.insert("LC_ALL","C")
     plan.active = job.target.path.clone()
@@ -85,6 +88,7 @@ fn Workspace.git_start(mut w: Workspace, move plan: GitPlan) needs { Native } {
         return
     }
     w.git.phase = if plan.action == "status" { .Reading(move job) }
+        else if plan.action.starts_with("github.") { .Hosting { job:move job,step:hosting_step(plan.action),refresh:false } }
         else { .Writing { job:move job,action:move plan.action,scratch:move plan.scratch,refresh:false } }
     w.git_panel()
 }
@@ -96,9 +100,13 @@ fn Workspace.git_refresh(mut w: Workspace) needs { Native } {
         w.git.open_comparison = false
         w.git.key = .None
         w.git.diff = Changes {}
-        if different { w.git.snapshot = GitSnapshot {}; w.git.draft = "" }
+        if different { w.git.snapshot = GitSnapshot {}; w.git.draft = ""; w.git.hosting = .None }
         else { w.git.snapshot.file = Baseline {} }
         tell("git.clear","")
+    }
+    if w.git.phase is .Hosting { job,step,.. } {
+        w.git.phase = .Hosting { job:job.clone(),step:step.clone(),refresh:true }
+        return
     }
     if w.git.phase is .Writing { job,action,scratch,.. } {
         w.git.phase = .Writing { job:job.clone(),action:action.clone(),scratch:scratch.clone(),refresh:true }
@@ -116,18 +124,31 @@ fn Workspace.git_finish(mut w: Workspace, e: Event) needs { Native } {
         next = refresh || job.target != w.git.target
         action = name.clone()
     }
+    if phase is .Hosting { job,refresh,.. } {
+        next = refresh || job.target != w.git.target
+        w.git.hosting = .None
+    }
     let output = std.json.decode<Output>(send("payload","")) ?? Output { out:"",err:"" }
     let .Ok(snapshot) = try std.json.decode<GitSnapshot>(output.out) else {
         w.git_error(if e.value == "0" { "Git reply was too large or incomplete" } else { "Git worker could not finish. Refresh to check the repository." })
         if next { w.git_refresh() }
         return
     }
+    if snapshot.hosting is .Some(info) {
+        if snapshot.error.is_empty() {
+            if info.connected { w.message("GitHub · Connected origin") }
+            else if info.account is .Some(person) { w.message("GitHub · Signed in as ${person.login}") }
+            else { w.message("GitHub · Sign in to connect") }
+        }
+        w.git.hosting = move snapshot.hosting
+        snapshot.hosting = .None
+    }
     w.git.generation = e.token
     if !action.is_empty() && snapshot.error.is_empty() {
         if action == "commit" { w.git.draft = "" }
         let result = match action {
             "stage_hunk" => "Change staged", "unstage_hunk" => "Change unstaged",
-            "setup" => "Repository configured", "commit" => "Changes committed",
+            "setup" | "setup_hosted" => "Repository configured", "commit" => "Changes committed",
             "stage" => "Files staged","unstage" => "Files unstaged","revert" => "Files reverted",
             "fetch" => "Fetched updates","pull" => "Pulled updates","push" => "Pushed commits",_ => "Done",
         }
@@ -137,6 +158,12 @@ fn Workspace.git_finish(mut w: Workspace, e: Event) needs { Native } {
         w.git_reload()
         w.render_explorer()
         w.sync_preview()
+    }
+    if action=="setup_hosted" && snapshot.error.is_empty() {
+        w.git.snapshot = move snapshot
+        if next { w.git.snapshot.file = Baseline {} }
+        w.github_action("github.inspect")
+        return
     }
     if next {
         if !snapshot.error.is_empty() { w.git_error(snapshot.error) }

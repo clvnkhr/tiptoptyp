@@ -1,0 +1,124 @@
+namespace tiptoptyp
+
+enum GithubStep {
+    Checking,
+    Login,
+    Device(str),
+    Creating,
+    Connecting,
+    Forgetting,
+}
+fn hosting_step(action: str) -> GithubStep {
+    match action {
+        "github.login" => .Login,
+        "github.create" => .Creating,
+        "github.retry" => .Connecting,
+        "github.forget" => .Forgetting,
+        _ => .Checking,
+    }
+}
+fn GithubStep.name(s: GithubStep) -> str {
+    match s {
+        .Checking => "Checking GitHub…",
+        .Login => "Signing in to GitHub…",
+        .Device(_) => "Approve on GitHub",
+        .Creating => "Creating repository…",
+        .Connecting => "Verifying repository…",
+        .Forgetting => "Checking recovery…",
+    }
+}
+fn Repository.device(mut g: Repository, token: u64, code: str) -> bool {
+    if !g.accepts(token) || !code.is_ascii() || code.len()!=9 || code.byte(4)!=45 { return false }
+    let .Hosting { job,step:.Login,refresh } = g.phase else { return false }
+    g.phase = .Hosting { job:job.clone(),step:.Device(code.clone()),refresh }
+    true
+}
+fn Repository.hosted_rows(g: Repository, mut rows: Vec<Choice>) {
+    if g.phase is .Hosting { step,.. } {
+        rows.push(item(step.name(),""))
+        if step is .Device(code) {
+            rows.push(choice(code,"git:github.copy","Copy code"))
+            rows.push(item("Open GitHub","git:github.open"))
+        }
+        rows.push(item("Cancel GitHub operation","git:github.cancel"))
+        return
+    }
+    if g.snapshot.review.root.is_empty() { return }
+    if g.hosting is .Some(info) {
+        if info.account is .Some(account) {
+            rows.push(item("GitHub · ${account.login}","git:github.inspect"))
+            if info.pending is .Some(receipt) {
+                rows.push(item("Retry connection…","git:github.retry"))
+                rows.push(item("${receipt.account.login}/${receipt.name}","git:github.retry"))
+                if info.missing { rows.push(item("Clear missing request…","git:github.forget")) }
+            } else if g.snapshot.review.origin.is_empty() && !g.snapshot.review.blocked_origin {
+                rows.push(item("Create on GitHub…","git:github.create"))
+            }
+            rows.push(item("Sign in again","git:github.login"))
+        } else { rows.push(item("Sign in to GitHub","git:github.login")) }
+    } else if g.snapshot.review.origin.is_empty() && !g.snapshot.review.blocked_origin {
+        rows.push(item("Connect GitHub…","git:github.inspect"))
+    }
+}
+fn Workspace.github_cancel(mut w: Workspace) needs { Native } {
+    let .Hosting { job,step,.. } = w.git.phase else { return }
+    cancel(job.token)
+    if step is .Creating || step is .Connecting {
+        w.message("GitHub operation interrupted. Check for a recovery request before creating again.")
+    } else { w.message("GitHub operation cancelled") }
+    w.git.phase = .Idle
+    w.git.hosting = .None
+    w.git_refresh()
+}
+fn Workspace.github_action(mut w: Workspace, action: str) needs { Native } {
+    if action == "github.cancel" { w.github_cancel(); return }
+    if action == "github.copy" || action == "github.open" {
+        if w.git.phase is .Hosting { step:.Device(code),.. } {
+            if action=="github.open" { tell("externalURL","https://github.com/login/device") }
+            else { tell("copy",code) }
+        }
+        return
+    }
+    if w.git.phase.busy() || w.git_changed() { w.message("Wait for the current Git request"); return }
+    if w.root.is_empty() { w.message("Open a workspace first"); return }
+    if w.git.snapshot.review.root.is_empty() { w.git_setup_form(); return }
+    let plan = GitPlan { workspace:w.root.clone(),action:action.clone(),review:w.git.snapshot.review.clone() }
+    if action=="github.login" || action=="github.inspect" {
+        w.sidebar = true
+        w.explorer = "Git"
+        w.chrome()
+        tell("section","Git")
+        w.git_start(move plan)
+        return
+    }
+    if action != "github.create" && action != "github.retry" && action != "github.forget" { return }
+    let .Some(info) = w.git.hosting else { w.github_action("github.inspect"); return }
+    let .Some(account) = info.account else { w.message("Sign in to GitHub to continue"); return }
+    plan.github.account = account.clone()
+    if action=="github.create" {
+        if !plan.review.origin.is_empty() || plan.review.blocked_origin {
+            w.message("Review and clear the current origin in Configure Git first")
+            return
+        }
+        if info.pending.is_some() { w.message("Recover the earlier creation request first"); return }
+        let .Some(reply) = form(Form {
+            title:"Create on GitHub",hint:"Signed in as ${account.login}. This creates an empty remote and connects origin.\nCommit and push files separately.",
+            inputs:[input("name","Repository name",basename(plan.review.root)),checkbox("private","Private repository",true)],
+            buttons:["Create on GitHub"],
+        }) else { return }
+        plan.github.name=reply.value("name").trim()
+        plan.github.restricted=reply.checked("private")
+        if !gh_name(plan.github.name,false) { w.message("Check the repository name"); return }
+    } else {
+        let .Some(receipt) = info.pending else { w.message("No pending repository"); return }
+        if receipt.account!=account { w.message("Sign back in as ${receipt.account.login} to connect this repository"); return }
+        let label = if action=="github.forget" { "Clear request" } else { "Retry connection" }
+        if action=="github.forget" && !info.missing { return }
+        let hint = if info.missing && action=="github.forget" { "Only the local recovery receipt will be removed after another availability check." }
+            else { "Check this repository and connect origin. No new repository will be requested." }
+        if confirm("$label?","${receipt.url()}\n$hint",["Cancel",label.clone()])!=label { return }
+        plan.github.name=receipt.name.clone()
+        plan.github.restricted=receipt.restricted
+    }
+    w.git_start(move plan)
+}

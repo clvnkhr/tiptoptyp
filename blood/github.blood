@@ -1,0 +1,210 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct GithubTool { tool: str,profile: str,record: str,env: Vec<str> }
+@derive(std.Json,Eq)
+struct GithubAccount { login: str = "", id: u64 = 0 }
+@derive(std.Json,Eq)
+struct GithubReceipt {
+    workspace: str
+    root: str
+    account: GithubAccount
+    name: str
+    restricted: bool
+    id: u64 = 0
+}
+@derive(std.Json)
+struct GithubRequest { account: GithubAccount = GithubAccount {},name: str = "",restricted: bool = true }
+@derive(std.Json)
+struct GithubStatus {
+    account: Option<GithubAccount> = .None
+    pending: Option<GithubReceipt> = .None
+    missing: bool = false
+    connected: bool = false
+    error: str = ""
+}
+@derive(std.Json)
+struct AuthEntry { host: str,login: str,state: str,active: bool,tokenSource: str }
+struct ApiResponse { ok: bool = false,missing: bool = false,text: str = "" }
+
+fn gh_name(name: str, login: bool) -> bool {
+    if name.is_empty() || name.len()>100 || name=="." || name==".." || name.ascii_lower_str()==".git" { return false }
+    if login && (name.len()>39 || name.starts_with("-") || name.ends_with("-")) { return false }
+    for c in name.chars() {
+        if c>=65 && c<=90 || c>=97 && c<=122 || c>=48 && c<=57 || c==45 || !login && (c==46 || c==95) { continue }
+        return false
+    }
+    true
+}
+fn GithubReceipt.url(r: GithubReceipt) -> str { "https://github.com/${r.account.login}/${r.name}" }
+fn GithubReceipt.confirmed(r: GithubReceipt, wire: str) -> Option<GithubReceipt> {
+    let json = parse(wire)
+    let owner = field(json,"owner")
+    let id = number(json,"id")
+    let url = r.url()
+    if id==0 || r.id!=0 && id!=r.id || string(json,"name")!=r.name || number(owner,"id")!=r.account.id ||
+        string(owner,"login")!=r.account.login || field(json,"private").as_bool()!=.Some(r.restricted) ||
+        string(json,"html_url")!=url || string(json,"clone_url")!="$url.git" { return .None }
+    let confirmed = r.clone()
+    confirmed.id = id
+    .Some(move confirmed)
+}
+fn gh_account(status: str, user: str) -> Option<GithubAccount> {
+    let .Ok(hosts) = try std.json.decode<Map<str,Vec<AuthEntry>>>(field(parse(status),"hosts").encode()) else { return .None }
+    let accounts = hosts.get("github.com") ?? []
+    let current = GithubAccount {}
+    let person = parse(user)
+    for row in accounts {
+        if !row.active { continue }
+        if current.id!=0 || row.host!="github.com" || row.state!="success" || row.tokenSource!="keyring" { return .None }
+        let login = string(person,"login")
+        let id = number(person,"id")
+        if id==0 || string(person,"type")!="User" || !gh_name(login,true) || login.ascii_lower_str()!=row.login.ascii_lower_str() { return .None }
+        current = GithubAccount { login:move login,id }
+    }
+    if current.id==0 { .None } else { .Some(move current) }
+}
+fn GithubTool.run(t: GithubTool, move args: Vec<str>) -> ApiResponse needs { Native,std.sys.Process } {
+    if send("github.secure","")!="ok" { return ApiResponse {} }
+    let command = std.sys.command(t.tool)
+    command.cwd = t.profile.clone()
+    command.env = .Some(t.env.clone())
+    command.timeout_ns = 60000000000
+    command.args = move args
+    let outcome = try std.sys.run_bytes(command,262144)
+    if send("github.secure","")!="ok" { return ApiResponse {} }
+    let .Ok(output) = outcome else { return ApiResponse {} }
+    if output.timed_out || output.truncated { return ApiResponse {} }
+    let ok = output.status is .Code { code:0 }
+    let text = Vec.into_str(move output.stdout) ?? ""
+    let missing = !ok && std.text.from_utf8_lossy(output.stderr.view_of()).contains("HTTP 404")
+    ApiResponse { ok,missing,text:move text }
+}
+fn GithubTool.account(t: GithubTool) -> Option<GithubAccount> needs { Native,std.sys.Process } {
+    let status = t.run(["auth","status","--active","--hostname","github.com","--json","hosts"])
+    if !status.ok || !status.text.contains("keyring") { return .None }
+    let user = t.run(["api","--hostname","github.com","--method","GET","user"])
+    if !user.ok { return .None }
+    gh_account(status.text,user.text)
+}
+fn GithubTool.repository(t: GithubTool, r: GithubReceipt) -> ApiResponse needs { Native,std.sys.Process } {
+    t.run(["api","--hostname","github.com","--method","GET","repos/${r.account.login}/${r.name}"])
+}
+fn gh_quote(value: str) -> str {
+    let result = "'"
+    for c in value.chars() {
+        if c == 39 { result.push("'\\''") } else { result.push(std.text.from_scalar(c)) }
+    }
+    result.push("'")
+    move result
+}
+fn GithubTool.connect(t: GithubTool, plan: GitPlan, receipt: GithubReceipt) -> str needs { Native,std.sys.Process } {
+    if receipt.id == 0 { return "Verify the hosted repository before connecting" }
+    let root = receipt.root.clone()
+    let remote = "${receipt.url()}.git"
+    let current = git_snapshot(plan.workspace,"",false)
+    if !current.error.is_empty() || plan.review != current.review { return "Local Git settings changed. Review and retry the connection." }
+    if plan.review.root != root || plan.review.blocked_origin || !plan.review.origin.is_empty() && plan.review.origin != remote {
+        return "Review the existing origin before connecting to GitHub"
+    }
+    for path in [t.profile.clone(),t.tool.clone()] {
+        if !path.starts_with("/") || path.contains("\n") || path.contains("\r") { return "Invalid GitHub helper path" }
+    }
+    let helper = "!unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_DEBUG GH_CONFIG_DIR GH_HOST; GH_CONFIG_DIR=${gh_quote(t.profile)} GH_HOST=github.com GH_PROMPT_DISABLED=1 ${gh_quote(t.tool)} auth git-credential"
+    let scope = "credential.$remote"
+    let key = "$scope.helper"
+    let existing = git_run(root,["config","--local","--get-all",key.clone()])
+    if !existing.text.trim().is_empty() && existing.text.trim()!=helper { return "Review this repository's credential helper in Git first" }
+    let steps: Vec<Vec<str>> = [
+        ["config","--local","--replace-all",key.clone(),""],
+        ["config","--local","--add",key.clone(),helper.clone()],
+        ["config","--local","--replace-all","$scope.username",receipt.account.login.clone()],
+    ]
+    for args in move steps {
+        let result = git_run(root,move args)
+        if result.code != 0 { return "Could not configure GitHub authentication for this repository" }
+    }
+    if plan.review.origin.is_empty() {
+        let add = git_run(root,["remote","add","origin",remote.clone()])
+        if add.code != 0 { return "Review Git origin before retrying the connection" }
+    }
+    if git_config(root,"remote.origin.url")!=remote { return "Could not verify the GitHub connection" }
+    if send("github.clear",t.record)!="ok" { return "Connected. Retry to clear the recovery receipt." }
+    ""
+}
+fn GithubTool.perform(t: GithubTool, plan: GitPlan, mut result: GithubStatus) -> str needs { Native,std.sys.Process } {
+    let stored = send("preferences",t.record)
+    if stored != "missing" {
+        if !stored.starts_with("+") || stored.len()>65536 { return "Cannot read the GitHub recovery receipt" }
+        let .Ok(receipt) = try std.json.decode<GithubReceipt>(stored[1..stored.len()]) else { return "Invalid GitHub recovery receipt" }
+        if receipt.workspace!=plan.workspace || !gh_name(receipt.name,false) || !gh_name(receipt.account.login,true) || receipt.account.id==0 {
+            return "This recovery receipt is for another project"
+        }
+        result.pending = .Some(move receipt)
+    }
+    if plan.action=="github.login" && send("github.login","")!="ok" { return "GitHub sign-in did not finish. Check access to Keychain and try again." }
+    result.account = t.account()
+    if plan.action=="github.inspect" || plan.action=="github.login" { return "" }
+    let .Some(account) = result.account else { return "Sign in to GitHub using the system credential store" }
+    let request: view GithubRequest = plan.github
+    if request.account!=account { return "GitHub account changed. Review setup again." }
+    let root = plan.review.root.clone()
+    if root.is_empty() || plan.review.blocked_origin { return "Review the local Git repository first" }
+    let creating = plan.action=="github.create"
+    let forgetting = plan.action=="github.forget"
+    if !creating && !forgetting && plan.action!="github.retry" { return "Unknown GitHub action" }
+    if creating {
+        if result.pending.is_some() { return "A creation request is already recorded. Retry its connection." }
+        if !plan.review.origin.is_empty() { return "Clear the existing origin before creating a repository" }
+        if !gh_name(request.name,false) { return "Check the GitHub repository name" }
+        let receipt = GithubReceipt { workspace:plan.workspace.clone(),root:root.clone(),account:account.clone(),
+            name:request.name.clone(),restricted:request.restricted }
+        let probe = t.repository(receipt)
+        if probe.ok { return "This repository already exists. Connect its URL as an existing remote." }
+        if !probe.missing { return "GitHub could not verify name availability" }
+        if t.account()!=result.account { return "GitHub account changed. Review setup again." }
+        let before = git_snapshot(plan.workspace,"",false)
+        if !before.error.is_empty() || before.review!=plan.review { return "Repository changed. Review Git setup again." }
+        if commit(Write { path:t.record.clone() },std.json.encode(receipt))!="ok" { return "Could not save the recovery receipt" }
+        result.pending = .Some(receipt.clone())
+        let response = t.run(["api","--hostname","github.com","--method","POST","user/repos","--raw-field",
+            "name=${request.name}","--field",if request.restricted { "private=true" } else { "private=false" },"--field","auto_init=false"])
+        if !response.ok { return "Creation is unconfirmed. Retry the connection to check GitHub." }
+        let .Some(created) = receipt.confirmed(response.text) else { return "Unexpected GitHub response. Retry the connection." }
+        if commit(Write { path:t.record.clone(),expected:.Some(std.json.encode(receipt)) },std.json.encode(created))!="ok" {
+            return "Could not save the creation receipt. Retry the connection."
+        }
+        result.pending = .Some(move created)
+    }
+    let .Some(receipt) = result.pending else { return "No creation request is waiting" }
+    if receipt.account!=account || receipt.root!=root || receipt.name!=request.name || receipt.restricted!=request.restricted {
+        return "Retry with the original project, account and repository"
+    }
+    let probe = t.repository(receipt)
+    if probe.missing {
+        if forgetting && send("github.clear",t.record)=="ok" { result.pending=.None; return "" }
+        result.missing=true
+        return "GitHub cannot find this repository. Check your account and access before clearing the request."
+    }
+    if forgetting || !probe.ok { return "GitHub has not confirmed the requested action. Check the repository." }
+    let .Some(confirmed) = receipt.confirmed(probe.text) else { return "GitHub repository identity changed. Check the original repository." }
+    if t.account()!=result.account { return "GitHub account changed. Retry with the original account." }
+    if confirmed.id!=receipt.id && commit(Write { path:t.record.clone(),expected:.Some(std.json.encode(receipt)) },std.json.encode(confirmed))!="ok" {
+        return "Could not save the verified repository identity"
+    }
+    let error = t.connect(plan,confirmed)
+    if error.is_empty() { result.connected=true; result.pending=.None } else { result.pending=.Some(move confirmed) }
+    move error
+}
+fn github_worker(plan: GitPlan) -> GitSnapshot needs { Native,std.sys.Process } {
+    let prepared = send("github.prepare",plan.workspace)
+    let .Ok(tool) = try std.json.decode<GithubTool>(prepared) else {
+        return GitSnapshot { error:if prepared.starts_with("{") || prepared.is_empty() { "Could not prepare GitHub" } else { prepared.clone() } }
+    }
+    let status = GithubStatus {}
+    let error = tool.perform(plan,mut status)
+    let snapshot = git_snapshot(plan.workspace,plan.active,true)
+    if !error.is_empty() { snapshot.error = move error }
+    snapshot.hosting = .Some(move status)
+    move snapshot
+}

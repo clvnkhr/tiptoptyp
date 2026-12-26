@@ -10,7 +10,7 @@ export DEVELOPER_DIR
 endif
 endif
 
-.PHONY: all dev run check test
+.PHONY: all dev run check test fixtures
 all: out/tiptoptyp out/ttt
 
 out/ttt: out/tiptoptyp
@@ -25,6 +25,10 @@ out/tiptoptyp: $(wildcard *.blood native/*) package.lock Makefile | out
 
 dev: | out
 	$(BLOOD) build --dev -o out/tiptoptyp-dev
+
+fixtures: | out
+	BLOOD_CC="$(CURDIR)/tests/clang-fixtures.sh" $(BLOOD) build --dev -o out/ttt-fixtures
+	@strings out/ttt-fixtures | grep -q 'TTT_GITHUB_FIXTURE' || { echo "Test-only provider missing"; exit 1; }
 
 run: dev
 	out/tiptoptyp-dev $(ARGS)

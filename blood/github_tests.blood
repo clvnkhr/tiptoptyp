@@ -1,0 +1,37 @@
+namespace tiptoptyp
+
+test "GitHub strictly admits a single active, secure, personal account" {
+    let status = "{\"hosts\":{\"github.com\":[{\"host\":\"github.com\",\"active\":true,\"state\":\"success\",\"login\":\"demo\",\"tokenSource\":\"keyring\"}]}}"
+    let user = "{\"login\":\"demo\",\"id\":7,\"type\":\"User\"}"
+    let .Some(account) = gh_account(status,user) else { assert false; return }
+    assert account.id==7 && account.login=="demo"
+    assert gh_account(status,"{\"login\":\"else\",\"id\":8,\"type\":\"User\"}").is_none()
+    assert gh_account(status,"{\"login\":\"demo\",\"id\":7,\"type\":\"Organization\"}").is_none()
+    assert gh_account("{\"hosts\":{\"github.com\":[{\"host\":\"github.com\",\"active\":true,\"state\":\"success\",\"login\":\"demo\",\"tokenSource\":\"file\"}]}}",user).is_none()
+    assert !gh_name("-test",true) && !gh_name("a/b",false) && !gh_name(".git",false)
+    assert gh_quote("a'b")=="'a'\\''b'"
+}
+test "GitHub receipts bind ownership visibility canonical URLs and confirmed id" {
+    let receipt = GithubReceipt { account:GithubAccount { login:"demo",id:7 },workspace:"/p",root:"/p",name:"notes",restricted:true }
+    let body = "{\"id\":44,\"name\":\"notes\",\"owner\":{\"login\":\"demo\",\"id\":7},\"private\":true,\"html_url\":\"https://github.com/demo/notes\",\"clone_url\":\"https://github.com/demo/notes.git\"}"
+    let .Some(c) = receipt.confirmed(body) else { assert false; return }
+    assert c.id==44 && c.confirmed(body).is_some()
+    c.id=45
+    assert c.confirmed(body).is_none()
+    c.id=44
+    c.restricted=false
+    assert c.confirmed(body).is_none()
+    c.restricted=true
+    c.account.id=9
+    assert c.confirmed(body).is_none()
+}
+test "Device sign-in cannot resurrect a cancelled attempt or consume another job" {
+    let target = GitTarget { root:"/p" }
+    let job = GitTicket { token:9,target:target.clone() }
+    let repo = Repository { target:move target,phase:.Hosting { job,step:.Login,refresh:false } }
+    assert !repo.device(8,"AAAA-ABCD")
+    assert repo.device(9,"AAAA-ABCD")
+    assert !repo.device(9,"AAAA-BCDE")
+    repo.phase = .Idle
+    assert !repo.device(9,"AAAA-ABCD") && repo.take(9) is .Idle
+}
