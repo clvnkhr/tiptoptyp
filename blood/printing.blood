@@ -2,7 +2,7 @@ namespace tiptoptyp
 
 // Printing owns its own immutable input. An automatic preview replacement must
 // never change the bytes in a print dialog or withdraw a submitted CUPS job.
-struct Printable { key:Key, name:str, dir:str, pdf:str, pages:u64=0 }
+struct Printable { key:Key, inputs:BuildInputs, name:str, dir:str, pdf:str, pages:u64=0 }
 enum PrintPhase {
     Idle,
     Compiling { token:u64, data:Printable },
@@ -23,8 +23,8 @@ fn Workspace.cancel_print(mut w:Workspace) needs { Native } {
         _=>{},
     }
 }
-fn Workspace.can_print(w:Workspace,key:Key) -> bool {
-    if w.display_index() is .Some(i) { return w.tabs[i].key()==key }
+fn Workspace.can_print(w:Workspace,data:Printable) -> bool {
+    if w.display_index() is .Some(i) { return w.tabs[i].key()==data.key && w.valid_inputs(data.key,data.inputs) }
     false
 }
 fn printers(text:str) -> Vec<str> {
@@ -72,6 +72,31 @@ fn print_args(name:str,path:str,queue:str,copies:u64,ranges:str,duplex:str) -> V
     args.push(path.clone())
     move args
 }
+fn asset_snapshot(path:str,dir:str) -> bool needs { Native } {
+    let spec="{\"asset\":true,\"source\":${std.json.encode(path)}}"
+    invoke("assetSnapshot",spec,dir)=="ok"
+}
+fn Workspace.export_asset(mut w:Workspace) needs { Native } {
+    let i=w.active
+    let key=w.tabs[i].key()
+    let path=send("saveAs",w.tabs[i].name())
+    if path.is_empty() { return }
+    if extension(path)!="pdf" || w.for_path(path).is_some() {
+        alert("Cannot write the PDF","Choose a PDF destination that is not open in another tab.")
+        return
+    }
+    let force=send("kind",path)=="file"
+    if force && confirm("Replace ${basename(path)}?","An existing PDF is here.",["Replace","Cancel"])!="Replace" { return }
+    if w.current()!=.Some(key) { return }
+    let dir=send("scratch","")
+    if dir.is_empty() { w.message("Could not create a private export directory");return }
+    defer tell("release",dir)
+    if !asset_snapshot(w.tabs[i].path,dir) { w.message("Could not read the open PDF");return }
+    let saved=invoke("publish",std.json.encode(Publish { path:path.clone(),force }),"$dir/print.pdf")
+    if saved!="ok" { w.message("PDF save failed · $saved");return }
+    w.builds.published=.Some((key,w.build_inputs(i)))
+    w.message("Saved ${basename(path)}")
+}
 fn Workspace.start_print(mut w:Workspace) needs { Native } {
     if !(w.printing is .Idle) { w.message("A print request is already running");return }
     let .Some(i)=w.display_index() else { w.message("Open a PDF or a typesetting document to print");return }
@@ -80,13 +105,13 @@ fn Workspace.start_print(mut w:Workspace) needs { Native } {
     if lang!=.Pdf && !lang.compiles() { w.message("Open a PDF or a typesetting document to print");return }
     let dir=send("scratch","")
     if dir.is_empty() { w.message("Could not create a private print directory");return }
-    let data=Printable { key,dir:dir.clone(),pdf:"$dir/print.pdf",name:pdf_path(w.tabs[i].name()) }
+    let data=Printable { key,inputs:w.build_inputs(i),dir:dir.clone(),pdf:"$dir/print.pdf",name:pdf_path(w.tabs[i].name()) }
     if lang==.Pdf {
-        let spec="{\"asset\":true,\"source\":${std.json.encode(w.tabs[i].path)}}"
-        if invoke("printSnapshot",spec,dir)!="ok" {
+        if !asset_snapshot(w.tabs[i].path,dir) {
             tell("release",dir);w.message("Could not read the open PDF");return
         }
-    } else if w.builds.retained is .Some(doc) && doc.source==key {
+    } else if w.builds.retained is .Some(doc) && doc.source==key && w.valid_inputs(key,doc.inputs) {
+        if !doc.entry.is_empty() { data.name=pdf_path(basename(doc.entry)) }
         if invoke("publish",std.json.encode(Publish { path:data.pdf.clone(),force:false }),doc.pdf)!="ok" {
             tell("release",dir);w.message("Could not copy the preview for printing");return
         }
@@ -95,9 +120,12 @@ fn Workspace.start_print(mut w:Workspace) needs { Native } {
             tell("release",dir);w.message("TeX builds are disabled");return
         }
         let token=w.fresh()
-        let b=build_plan(w.tabs[i],w.build_root(w.tabs[i].path),dir,w.prefs,token,"",false)
+        let root=w.resolve_root(i)
+        if !root.failure.is_empty() { tell("release",dir);w.build_problem(root.failure);return }
+        if !root.path.is_empty() { data.name=pdf_path(basename(root.path)) }
+        let b=w.plan_project(i,root,dir,token,"",false)
         data.pdf=b.pdf.clone()
-        let err=w.launch_build(b,i)
+        let err=w.launch_build(mut b,i,root)
         if !err.is_empty() { tell("release",dir);w.message(err);return }
         w.printing=.Compiling { token,data:move data }
         w.message("Preparing a PDF for printing…")
@@ -128,14 +156,14 @@ fn Workspace.print_dialog(mut w:Workspace,data:Printable,queues:Vec<str>) needs 
     let count_text=if data.pages==1 { "1 page" } else { "${data.pages} pages" }
     let hint=if queues.is_empty() { "${data.name} · $count_text\nNo printer is available. You can save a copy of the entire PDF." }
         else { "${data.name} · $count_text. Leave the range blank for all pages. Save as PDF keeps the entire document." }
-    while w.can_print(data.key) {
+    while w.can_print(data) {
         let .Some(answer)=form(Form {
             title:"Print PDF",hint:hint.clone(),
             inputs:if queues.is_empty() { [] } else { [dropdown("printer","Printer",queue,queues.clone()),input("copies","Copies",copies),
                 input("pages","Pages (1, 3-5)",pages),dropdown("sides","Two-sided",sides,["Printer default","Off","Long edge","Short edge"])] },
             buttons:if queues.is_empty() { ["Save as PDF…"] } else { ["Print","Save as PDF…"] },
         }) else { w.message("Print cancelled");return }
-        if !w.can_print(data.key) { break }
+        if !w.can_print(data) { break }
         if answer.action=="Save as PDF…" {
             let path=send("saveAs",data.name)
             if path.is_empty() { continue }
@@ -145,7 +173,7 @@ fn Workspace.print_dialog(mut w:Workspace,data:Printable,queues:Vec<str>) needs 
             }
             let force=send("kind",path)=="file"
             if force && confirm("Replace ${basename(path)}?","An existing PDF is here.",["Replace","Cancel"])!="Replace" { continue }
-            if !w.can_print(data.key) { break }
+            if !w.can_print(data) { break }
             let result=invoke("publish",std.json.encode(Publish { path:path.clone(),force }),data.pdf)
             w.message(if result=="ok" { "Saved ${basename(path)}" } else { "PDF save failed · $result" })
             return
@@ -175,9 +203,9 @@ fn Workspace.print_result(mut w:Workspace,e:Event) -> bool needs { Native } {
     let raw=parse(send("payload",""))
     match std.mem.replace(mut w.printing,.Idle) {
         .Compiling { data,.. }=>{
-            if !w.can_print(data.key) || e.value!="0" {
+            if !w.can_print(data) || e.value!="0" {
                 tell("release",data.dir)
-                if w.can_print(data.key) { w.activity_error("Could not build the PDF for printing",string(raw,"err")) }
+                if w.can_print(data) { w.activity_error("Could not build the PDF for printing",string(raw,"err")) }
                 else { w.message("The document changed. Print the current revision again.") }
             } else { w.printers_for(move data) }
         },

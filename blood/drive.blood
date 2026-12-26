@@ -167,7 +167,7 @@ fn Workspace.check_read(mut w: Workspace) needs { Native } {
         error = "Preview owner changed"
     } else if what == .Export {
         if w.builds.export.is_some() { return }
-        if w.builds.published == .Some(doc) { result = "{\"exported\":true}" }
+        if w.builds.published is .Some(edition) && edition.0==doc && w.valid_inputs(doc,edition.1) { result = "{\"exported\":true}" }
         else { error = "No successful export for this revision" }
     } else if w.tabs[w.active].lang.asset() {
         let preview=send("previewInfo","")
@@ -188,7 +188,7 @@ fn Workspace.check_read(mut w: Workspace) needs { Native } {
             else if w.servers[k].pages.retained!=.Some(edition) || string(raw,"renderer")!="Tinymist" || !flag(raw,"painted") { return }
             else { result="{\"preview\":$preview}" }
         } else if string(raw,"renderer") == "PDFium" && w.tabs[w.preview_index() ?? 0].lang.compiles() &&
-            !(w.builds.retained is .Some(paper) && paper.source == doc) {
+            !(w.builds.retained is .Some(paper) && paper.source == doc && w.valid_inputs(doc,paper.inputs)) {
             if w.problems.is_empty() { return }
             error = "Compilation failed"
         } else if flag(raw,"painted") { result = "{\"preview\":$preview}" }

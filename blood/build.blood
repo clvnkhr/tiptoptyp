@@ -1,6 +1,7 @@
 namespace tiptoptyp
 
 struct Build {
+    inputs:BuildInputs=BuildInputs {}
     source: Key
     job: Process
     temp: str
@@ -10,6 +11,8 @@ struct Build {
     engine: str
 }
 struct Artifact {
+    inputs:BuildInputs
+    entry:str
     source: Key
     pdf: str
     temp: str
@@ -17,7 +20,8 @@ struct Artifact {
     root: str
 }
 struct Builds {
-    published: Option<Key> = .None
+    settings:u64=0
+    published: Option<(Key,BuildInputs)> = .None
     live: Option<Build> = .None
     export: Option<Build> = .None
     retained: Option<Artifact> = .None
@@ -126,31 +130,34 @@ fn build_plan(d: Document, root: str, temp: str, prefs: Preferences, token: u64,
         destination: destination.clone(), force, engine: move engine,
     }
 }
-fn Workspace.launch_build(w:Workspace,build:Build,i:u64) -> str needs { Native } {
-    if w.tabs[i].lang == .Markdown {
-        let preamble = w.prefs.get("markdown_preamble").as_str() ?? (file_text("${send("base", "")}/src/compiler/markdown.typ") ?? "")
-        return build.job.launch(markdown_source(preamble, w.tabs[i].source))
-    }
-    build.job.launch(w.tabs[i].source)
-}
 fn Workspace.start_build(mut w: Workspace, destination: str, force: bool) needs { Native } {
     let .Some(i) = w.preview_index() else { w.message("Select a typesetting document"); return }
     if !w.tabs[i].lang.compiles() { return }
+    let doc=w.resolve_root(i)
+    w.start_project(i,doc,destination,force)
+}
+fn Workspace.build_problem(mut w:Workspace,error:str) needs { Native } {
+    w.problems=[error.clone()]
+    w.message(error)
+    w.render_panel()
+    w.chrome()
+}
+fn Workspace.start_project(mut w:Workspace,i:u64,doc:TexRoot,destination:str,force:bool) needs { Native } {
+    if !doc.failure.is_empty() { w.build_problem(doc.failure);return }
     if w.tabs[i].lang == .TeX && !(field(w.prefs.get("tex"), "build_enabled").as_bool() ?? true) {
-        w.message("TeX builds are disabled")
+        w.build_problem("TeX builds are disabled")
         return
     }
     if destination.is_empty() { w.builds.stop(false) }
     else if w.builds.export.is_some() { w.message("A PDF export is already running"); return }
     if !destination.is_empty() { w.builds.published = .None }
     let dir = send("scratch", "")
-    if dir.is_empty() { w.message("Could not create private build directory"); return }
+    if dir.is_empty() { w.build_problem("Could not create private build directory"); return }
     let token = w.fresh()
-    let root = w.build_root(w.tabs[i].path)
-    let build = build_plan(w.tabs[i], root, dir, w.prefs, token, destination, force)
-    let err = w.launch_build(build,i)
-    if !err.is_empty() { tell("release", dir); w.message(err); return }
-    let name = w.tabs[i].name()
+    let build = w.plan_project(i,doc,dir,token,destination,force)
+    let err = w.launch_build(mut build,i,doc)
+    if !err.is_empty() { tell("release", dir); w.build_problem(err); return }
+    let name = if doc.path.is_empty() { w.tabs[i].name() } else { basename(doc.path) }
     w.message("${build.engine} · Compiling $name…")
     if destination.is_empty() { w.builds.live = .Some(move build) }
     else { w.builds.export = .Some(move build) }
@@ -158,11 +165,16 @@ fn Workspace.start_build(mut w: Workspace, destination: str, force: bool) needs 
 }
 
 fn Workspace.request_pdf(mut w: Workspace, export: bool) needs { Native } {
+    if w.builds.export.is_some() { w.message("A PDF export is already running");return }
+    w.builds.published=.None
+    if export && !w.tabs.is_empty() && w.tabs[w.active].lang==.Pdf && w.preview_index().is_none() { w.export_asset();return }
     let .Some(i) = w.preview_index() else { return }
     if !w.tabs[i].lang.compiles() { return }
-    let path = w.tabs[i].path.clone()
+    let doc=w.resolve_root(i)
+    if !doc.failure.is_empty() { w.build_problem(doc.failure);return }
+    let path = doc.path.clone()
     let destination = if export || path.is_empty() {
-        send("saveAs", pdf_path(w.tabs[i].name()))
+        send("saveAs",pdf_path(if path.is_empty() { w.tabs[i].name() } else { basename(path) }))
     } else { pdf_path(path) }
     if destination.is_empty() { return }
     if extension(destination) != "pdf" || w.for_path(destination).is_some() {
@@ -170,17 +182,17 @@ fn Workspace.request_pdf(mut w: Workspace, export: bool) needs { Native } {
         return
     }
     let force = send("kind", destination) == "file"
-    if force && !export && !path.is_empty() && !w.exports.contains(destination) {
+    if force && (export || path.is_empty() || !w.exports.contains(destination)) {
         if confirm("Replace ${basename(destination)}?", "An existing PDF is here.", ["Replace", "Cancel"]) != "Replace" { return }
     }
-    w.start_build(destination, force)
+    w.start_project(i,doc,destination,force)
 }
 @derive(std.Json)
 struct Publish { path: str, force: bool }
 
 fn Workspace.finish_build(mut w: Workspace, move b: Build, status: str, output: Output) -> bool needs { Native } {
     let live = b.destination.is_empty()
-    if !w.owns(b.source) || (live && w.preview_index() != w.index(b.source.owner)) {
+    if !w.valid_inputs(b.source,b.inputs) || (live && w.preview_index() != w.index(b.source.owner)) {
         tell("release", b.temp)
         if !live { w.message("The document changed. Compile again to save the current revision.") }
         return false
@@ -203,11 +215,11 @@ fn Workspace.finish_build(mut w: Workspace, move b: Build, status: str, output: 
             w.message("PDF save failed · $result")
             return false
         }
-        w.builds.published = .Some(b.source)
+        w.builds.published = .Some((b.source,b.inputs.clone()))
         let _ = w.exports.insert(b.destination.clone())
         w.message("Saved ${basename(b.destination)}")
     } else { w.message("${b.engine} · Preview up to date") }
-    if !live && b.engine == "Typst" && w.prefs.viewer() != "Pdfium" {
+    if !live && (w.preview_index()!=w.index(b.source.owner) || b.engine == "Typst" && w.prefs.viewer() != "Pdfium") {
         tell("release", b.temp)
         return true
     }
@@ -218,6 +230,7 @@ fn Workspace.finish_build(mut w: Workspace, move b: Build, status: str, output: 
     }
     if w.builds.retained is .Some(old) { tell("release", old.temp) }
     w.builds.retained = .Some(Artifact {
+        inputs:move b.inputs,entry:move b.job.entry,
         source: b.source, pdf: move b.pdf, temp: move b.temp, mirror: move b.job.stage, root: move b.job.mirror,
     })
     true

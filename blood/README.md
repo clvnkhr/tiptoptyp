@@ -30,6 +30,7 @@ allow saving a copy and skip printer discovery and submission.
 make test
 make dev
 python3 tests/compile.py
+python3 tests/projects.py
 python3 tests/desktop.py
 python3 tests/formatting.py
 python3 tests/tex.py
@@ -50,6 +51,20 @@ TIPTOPTYP_UI_TRACE=1 blood/out/tiptoptyp-dev --pdfium --ui-screenshot-exit docs/
 ```
 
 This writes a private PNG in `.tiptoptyp/screenshots/blood`. The capture includes document pages. Check the renderer report and the optional bounds trace to verify the backend and placement. The boundary check scans project code and links the app-owned services independently of Blood UI.
+
+## Projects
+
+Use **Use for Preview** on the main document before editing an included
+chapter. Typst and TeX builds include unsaved named files inside the project
+without saving them. Command-R publishes beside the main source. Export PDF
+lets you choose a different destination. A change to an included buffer
+invalidates an in-flight result.
+
+A TeX chapter can begin with `% !TeX root = "main paper.tex"`. The final
+root selects the build program with `% !TeX program = xelatexmk`, for example.
+TeXShop `TS-program` is supported. Roots must stay inside the open workspace.
+Header options, scripts and executable paths are rejected. Adjust the engine
+and driver in Settings for projects without directives.
 
 ## Formatting
 

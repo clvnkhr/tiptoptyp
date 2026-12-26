@@ -1,6 +1,8 @@
 namespace tiptoptyp
 
 @derive(std.Json)
+struct OverlayFile { relative:str, text:str }
+@derive(std.Json)
 struct Process {
     token: u64
     tool: str
@@ -13,6 +15,7 @@ struct Process {
     source_output: bool = false
     mirror: str = ""
     stage: str = ""
+    overlays:Vec<OverlayFile>=[]
     entry: str = ""
 }
 @derive(std.Json)

@@ -261,6 +261,11 @@ NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
         if (![fm fileExistsAtPath:body isDirectory:&dir]) return @"missing";
         return dir ? @"directory" : @"file";
     }
+    if ([op isEqual:@"texRoot"]) {
+        NSDictionary *attrs = [fm attributesOfItemAtPath:body error:nil];
+        if (attrs.fileSize > 16 * 1024 * 1024) return @"TeX root exceeds 16 MiB.";
+        return readText(body, NSUTF8StringEncoding);
+    }
     if ([op isEqual:@"read"]) return readText(body, NSUTF8StringEncoding);
     if ([op isEqual:@"decode"]) {
         CFStringEncoding enc = CFStringConvertIANACharSetNameToEncoding((__bridge CFStringRef)spec[@"encoding"]);

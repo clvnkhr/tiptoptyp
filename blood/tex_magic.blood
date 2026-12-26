@@ -1,0 +1,173 @@
+namespace tiptoptyp
+
+// A document can name tools by family only. A header never contributes an
+// executable, an option, a working directory or a shell command.
+struct TexHeader {
+    root:str=""
+    program:str=""
+    bibliography:str=""
+    spelling:str=""
+    warning:str=""
+}
+fn tex_language_label(raw:str) -> Option<str> {
+    if raw.len()>64 { return .None }
+    let pieces=raw.ascii_lower_str().replace("_","-").split("-")
+    if pieces.is_empty() || pieces[0].len()<2 { return .None }
+    for i in 0..pieces.len() {
+        let part=pieces[i].clone()
+        if part.is_empty() || part.len()>8 { return .None }
+        let letters=true
+        for j in 0..part.len() {
+            if is_alpha(part.byte(j)) { continue }
+            if i==0 || !is_digit(part.byte(j)) { return .None }
+            letters=false
+        }
+        if i>0 && letters && part.len()==2 { pieces[i]=part.ascii_upper_str() }
+        if i>0 && letters && part.len()==4 { pieces[i]="${part[0..1].clone().ascii_upper_str()}${part[1..4].clone()}" }
+    }
+    .Some(std.text.join(pieces,"-"))
+}
+fn tex_header(source:str) -> TexHeader {
+    let start=if source.starts_with("\u{feff}") { 3u64 } else { 0u64 }
+    let end=source.floor_char_boundary(std.num.min(source.len(),start+65536))
+    if end<source.len() && source.byte(end-1)!=10 { end=line_start(source,end) }
+    let metadata=Map.new<str,str>()
+    let line=0u64
+    for raw in source[start..end].lines() {
+        line+=1
+        if line>256 { break }
+        let text=raw.trim()
+        if text.is_empty() { continue }
+        if !text.starts_with("%") { break }
+        let comment=text[1..text.len()].trim()
+        if !comment.starts_with("!") { continue }
+        let command=comment[1..comment.len()].trim()
+        let at=0u64
+        while at<command.len() && is_alpha(command.byte(at)) { at+=1 }
+        if at==command.len() || command.byte(at)!=32 && command.byte(at)!=9 { continue }
+        let space=command[0..at].clone().ascii_lower_str()
+        let rest=command[at..command.len()].trim()
+        let key=rest.split("=").get(0) ?? ""
+        key=key.replace(" ","").replace("\t","").ascii_lower_str()
+        let common=matches_name(key,"program ts-program options ts-parameter")
+        if !(space=="tex" && (common || matches_name(key,"root encoding spellcheck txs-script") || key.starts_with("txs-program:")) ||
+            space=="bib" && common || space=="lw" && key=="recipe") { continue }
+        let .Ok(setting)=try rest.split_once("=") else { return TexHeader { warning:"Line $line · use $key = value in the header" } }
+        let value=setting.after.trim()
+        if value.starts_with("\"") || value.starts_with("'") {
+            if value.len()<2 || value.byte(0)!=value.byte(value.len()-1) {
+                return TexHeader { warning:"Line $line · unmatched quote in $key" }
+            }
+            value=value[1..value.len()-1].clone()
+        }
+        for c in value.chars() {
+            if c<32 || c>=127 && c<160 { return TexHeader { warning:"Line $line · control character in $key" } }
+        }
+        if key!="root" { value=value.ascii_lower_str() }
+        match key {
+            "root"=>{
+                if value.is_empty() || value.len()>4096 || value.contains("://") || value.starts_with("~/") {
+                    return TexHeader { warning:"Line $line · use a local TeX project path" }
+                }
+            },
+            "program"|"ts-program"=>{
+                let tools=if space=="tex" { "pdflatex pdflatexmk xelatex xelatexmk lualatex lualatexmk latexmk tectonic" } else { "bibtex biber" }
+                if !matches_name(value,tools) { return TexHeader { warning:"Line $line · unsupported $space program. Choose a compiler in Settings." } }
+            },
+            "spellcheck"=>{
+                let .Some(label)=tex_language_label(value) else { return TexHeader { warning:"Line $line · invalid spelling language" } }
+                value=move label
+            },
+            "encoding"=>{
+                if value!="utf-8" && value!="utf8" { return TexHeader { warning:"Line $line · save this file as UTF-8 to build it" } }
+                value="utf8"
+            },
+            _=>return TexHeader { warning:"Line $line · command overrides are disabled. Choose options in Settings." },
+        }
+        let id="$space.$key"
+        if (try metadata.get(id)) is .Ok(previous) && previous!=value {
+            return TexHeader { warning:"Line $line · conflicting $space $key directives" }
+        }
+        metadata.insert(move id,move value)
+    }
+    TexHeader { root:metadata.get("tex.root") ?? "", program:metadata.get("tex.ts-program") ?? (metadata.get("tex.program") ?? ""),
+        bibliography:metadata.get("bib.ts-program") ?? (metadata.get("bib.program") ?? ""),spelling:metadata.get("tex.spellcheck") ?? "" }
+}
+fn TexHeader.settings(h:TexHeader,original:Preferences) -> Preferences {
+    let p=original.clone()
+    let engine=p.read("tex.build_engine").as_str() ?? "tectonic"
+    if !h.program.is_empty() {
+        engine=match h.program {
+            "xelatex"|"xelatexmk"=>"xe-latex", "lualatex"|"lualatexmk"=>"lua-latex",
+            "tectonic"=>"tectonic","latexmk" if engine!="tectonic"=>engine.clone(),_=>"pdf-latex",
+        }
+        p.put("tex.build_engine",.Str(engine.clone()))
+    }
+    if h.program.ends_with("mk") || !h.bibliography.is_empty() && engine!="tectonic" {
+        p.put("tex.build_driver",.Str("latexmk"))
+    }
+    if !h.bibliography.is_empty() { p.put("tex.bibliography_enabled",.Bool(true)) }
+    move p
+}
+fn project_source(path:str,root:str) -> bool {
+    if root=="/" || !inside(path,root) || path==root || path.len()>8192 { return false }
+    for part in path.split("/") {
+        if matches_name(part.ascii_lower_str(),".git .tiptoptyp ..") { return false }
+    }
+    true
+}
+struct TexRoot {
+    path:str=""
+    body:Option<str>=.None
+    header:TexHeader=TexHeader {}
+    failure:str=""
+}
+fn Workspace.resolve_root(w:Workspace,i:u64) -> TexRoot needs { Native } {
+    let d:view Document=w.tabs[i]
+    if d.lang!=.TeX { return TexRoot { path:d.path.clone() } }
+    let dir=w.build_root(d.path)
+    let doc=TexRoot { path:d.path.clone(),header:tex_header(d.source) }
+    let seen=Set.new<str>()
+    let bytes=0u64
+    for n in 0..16 {
+        if !seen.insert(doc.path.clone()) { return TexRoot { failure:"Cycle in TeX root directives" } }
+        if !doc.header.warning.is_empty() { return TexRoot { failure:"${basename(doc.path)} · ${doc.header.warning}" } }
+        let value=doc.header.root.clone()
+        if value.is_empty() { return move doc }
+        if doc.path.is_empty() { return TexRoot { failure:"Save the source before using a TeX root" } }
+        let path=send("path",if value.starts_with("/") { value.clone() } else { std.path.join(dirname(doc.path),value) })
+        if !project_source(path,dir) || language(path)!=.TeX {
+            return TexRoot { failure:"Choose a TeX root in the open project, outside editor and Git data" }
+        }
+        if path==doc.path { return move doc }
+        if n>=15 { break }
+        let opened=w.for_path(path)
+        let content=if opened is .Some(k) { w.tabs[k].source.clone() }
+            else { send("texRoot",path) }
+        if opened.is_none() {
+            if !content.starts_with("+") { return TexRoot { failure:"Cannot load TeX root ${basename(path)} · $content" } }
+            content=content[1..content.len()].clone()
+        }
+        bytes+=content.len()
+        if content.len()>16777216 || bytes>67108864 { return TexRoot { failure:"TeX root chain exceeds the size limit" } }
+        let header=tex_header(content)
+        doc=TexRoot { path:move path,body:.Some(move content),header:move header }
+    }
+    TexRoot { failure:"TeX root chain exceeds 16 documents" }
+}
+
+test "TeX headers bound the work and restrict program names and project paths" {
+    let header=tex_header("\u{feff}%!tEx root = \"chapters/main file.tex\"\r\n% ! TEX TS-program = XeLaTeXmk\r\n%!BIB TS-program = BIBER\r\n% !TeX encoding = uTf8\r\n% !TeX spellcheck = en_gb\r\n\\documentclass{article}\n")
+    assert header.root=="chapters/main file.tex" && header.program=="xelatexmk" && header.bibliography=="biber"
+    assert header.spelling=="en-GB"
+    let p=header.settings(Preferences {})
+    assert p.read("tex.build_engine").as_str()==.Some("xe-latex") && p.read("tex.build_driver").as_str()==.Some("latexmk")
+    for bad in ["program = /bin/sh","program = pdflatex --shell-escape","options = -e","encoding = utf16","root = ~/a.tex","root = 'x.tex","root=a.tex\n%!TeX root=b.tex"] {
+        assert !tex_header("%!TeX $bad").warning.is_empty()
+    }
+    assert tex_header("% ok\n\\documentclass{article}\n%!TeX program=sh").warning.is_empty()
+    assert tex_header("${"%\n".repeat(256)}%!TeX program=sh").warning.is_empty()
+    assert tex_header("%!TeX root=${"x".repeat(65536)}").warning.is_empty()
+    assert !project_source("/project/.git/stash.tex","/project") && !project_source("/project2/main.tex","/project")
+    assert project_source("/project/sub/main.tex","/project")
+}

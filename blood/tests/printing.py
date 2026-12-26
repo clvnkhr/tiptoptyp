@@ -49,7 +49,21 @@ def main():
         assert exact.read_bytes() == raw
         s.key("cmd+w")
         s.restore()
-        print("PASS print cancellation, edited source, two pages and byte-exact PDF tab copy", flush=True)
+        s.post("open", str(copy))
+        s.trigger("tabs.previous")
+        wait_for("saved source", lambda: s.focused("print.typ"))
+        s.key("cmd+w")
+        s.renderer("PDFium")
+        assert len(s.post("state")["chrome"]["tabs"]) == 1
+        s.trigger("file.export_pdf")
+        wait_for("standalone export", lambda: s.focused("Save as"))
+        exported = s.path.parent / "exported.pdf"
+        s.key("cmd+a")
+        s.post("text", str(exported))
+        s.button("Save")
+        assert s.post("wait", "export", 10000)["exported"]
+        assert exported.read_bytes() == raw
+        print("PASS print cancellation, edited source, two pages, byte-exact print copy and standalone PDF export", flush=True)
 
 
 if __name__ == "__main__":

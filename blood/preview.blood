@@ -35,11 +35,11 @@ fn Workspace.sync_preview(mut w: Workspace) needs { Native } {
         }
         return
     }
-    if w.builds.retained is .Some(pdf) && pdf.source == key {
+    if w.builds.retained is .Some(pdf) && pdf.source == key && w.valid_inputs(key,pdf.inputs) {
         tell("pdf", pdf.pdf)
         return
     }
-    if w.builds.live is .Some(job) && job.source == key { return }
+    if w.builds.live is .Some(job) && job.source == key && w.valid_inputs(key,job.inputs) { return }
     if w.builds.delayed is .Some(ticket) && ticket.1 == key { return }
     w.builds.stop(false)
     let token = w.fresh()
@@ -90,6 +90,7 @@ fn Workspace.job_event(mut w: Workspace, e: Event) needs { Native } {
     if e.action == "compile" {
         if w.builds.delayed is .Some(ticket) && ticket.0 == e.token && w.owns(ticket.1) &&
                 w.preview_index() == w.index(ticket.1.owner) && !w.paused {
+            w.builds.delayed=.None
             w.start_build("", false)
         }
         return

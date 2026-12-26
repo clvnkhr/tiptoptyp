@@ -66,6 +66,7 @@ fn Workspace.install_preferences(mut w: Workspace, move new: Preferences) -> boo
     if !problem.is_empty() { alert("Invalid settings", problem); return false }
     let restart = new.get("tinymist_configuration") != w.prefs.get("tinymist_configuration") ||
         new.get("tex") != w.prefs.get("tex") || new.get("tinymist") != w.prefs.get("tinymist")
+    if restart || new.get("typst")!=w.prefs.get("typst") || new.get("markdown_preamble")!=w.prefs.get("markdown_preamble") { w.builds.settings+=1 }
     if restart {
         w.stop_server("tinymist")
         w.stop_server("texlab")

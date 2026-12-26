@@ -1,0 +1,87 @@
+namespace tiptoptyp
+
+// Keep the primary revision separate from the other source tabs. A save
+// without an edit leaves the revision intact. Opening or reordering clean
+// tabs should not invalidate an otherwise identical preview.
+@derive(Eq)
+struct BuildInputs { base:str="",settings:u64=0,revisions:Vec<Key>=[] }
+
+fn Workspace.build_inputs(w:Workspace,i:u64) -> BuildInputs {
+    let base=w.build_root(w.tabs[i].path)
+    let revisions:Vec<Key>=[]
+    for d in w.tabs {
+        if d.owner==w.tabs[i].owner || d.lang.asset() || d.revision<=1 || !project_source(d.path,base) { continue }
+        revisions.push(d.key())
+    }
+    revisions.sort_by_key { k=>k.owner }
+    BuildInputs { base:move base,settings:w.builds.settings,revisions:move revisions }
+}
+fn Workspace.valid_inputs(w:Workspace,key:Key,inputs:BuildInputs) -> bool {
+    let .Some(i)=w.index(key.owner) else { return false }
+    w.tabs[i].key()==key && w.build_inputs(i)==inputs
+}
+fn Workspace.overlays(w:Workspace,root:str,entry:str) -> Vec<OverlayFile> {
+    let files:Vec<OverlayFile>=[]
+    for d in w.tabs {
+        if d.lang.asset() || d.path==entry || !project_source(d.path,root) || !d.dirty() { continue }
+        files.push(OverlayFile { relative:std.path.relative(root,d.path),text:d.source.clone() })
+    }
+    move files
+}
+fn Workspace.plan_project(w:Workspace,i:u64,doc:TexRoot,dir:str,token:u64,destination:str,force:bool) -> Build {
+    let inputs=w.build_inputs(i)
+    let d:view Document=w.tabs[i]
+    let plan=if d.lang==.TeX {
+        let prefs=doc.header.settings(w.prefs)
+        let root=Document { owner:d.owner,revision:d.revision,path:doc.path.clone(),lang:.TeX }
+        build_plan(root,inputs.base,dir,prefs,token,destination,force)
+    } else { build_plan(d,inputs.base,dir,w.prefs,token,destination,force) }
+    let overlays=w.overlays(inputs.base,doc.path)
+    if d.lang!=.TeX && !overlays.is_empty() {
+        let entry=if d.path.is_empty() { d.name() } else { std.path.relative(inputs.base,d.path) }
+        let stage="$dir/project"
+        let file=std.path.join(stage,entry)
+        let n=plan.job.args.len()
+        plan.job.args[n-3]=stage.clone()
+        plan.job.args[n-2]=file.clone()
+        plan.job.cwd=dirname(file)
+        plan.job.mirror=inputs.base.clone()
+        plan.job.stage=move stage
+        plan.job.entry=move entry
+    }
+    plan.job.overlays=move overlays
+    plan.inputs=move inputs
+    move plan
+}
+fn Workspace.launch_build(w:Workspace,mut build:Build,i:u64,doc:TexRoot) -> str needs { Native } {
+    let result=if w.tabs[i].lang==.Markdown {
+        let preamble=w.prefs.get("markdown_preamble").as_str() ?? (file_text("${send("base","")}/src/compiler/markdown.typ") ?? "")
+        build.job.launch(markdown_source(preamble,w.tabs[i].source))
+    } else if doc.body is .Some(text) { build.job.launch(text) }
+    else { build.job.launch(w.tabs[i].source) }
+    build.job.overlays.clear()
+    move result
+}
+test "pinned build inputs reject edited or closed dependencies without invalidating for unedited tabs" {
+    let w=Workspace { id:1,prefs:Preferences {} }
+    w.add("/work/main.typ",.Typst,"#include \"part.typ\"")
+    let main=w.tabs[0].key()
+    let before=w.build_inputs(0)
+    w.add("/work/part.typ",.Typst,"before")
+    assert w.valid_inputs(main,before)
+    w.tabs[1].revision+=1
+    w.tabs[1].source="after"
+    let inputs=w.build_inputs(0)
+    assert !w.valid_inputs(main,before)
+    let p=w.plan_project(0,TexRoot { path:"/work/main.typ" },"/private/build",3,"",false)
+    assert p.job.overlays.len()==1 && p.job.overlays[0].text=="after" && p.job.overlays[0].relative=="part.typ"
+    assert p.job.args.contains("/private/build/project/main.typ")
+    w.tabs[1].saved="after"
+    assert w.valid_inputs(main,inputs)
+    w.add("/other/part.typ",.Typst,"hello")
+    w.tabs[2].revision+=1
+    assert w.valid_inputs(main,inputs)
+    assert w.retire(w.tabs[1].key()) && !w.valid_inputs(main,inputs)
+    w.builds.settings+=1
+    assert !w.valid_inputs(main,before)
+}

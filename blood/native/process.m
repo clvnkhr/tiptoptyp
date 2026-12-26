@@ -144,7 +144,7 @@ static NSString *executable(NSString *tool) {
     });
 }
 
-// Never give a TeX engine the user's source directory as its output directory.
+// Build an isolated snapshot containing the exact open editor buffers.
 // Mirroring is bounded, cancellable and never traverses a symbolic link.
 - (NSString *)mirror {
     NSString *root = self.spec[@"mirror"];
@@ -155,10 +155,24 @@ static NSString *executable(NSString *tool) {
     if (!root.isAbsolutePath || [root isEqual:@"/"] || relative.isAbsolutePath ||
         [relative.pathComponents containsObject:@".."] || !relative.length) return @"Invalid project root.";
     NSError *error;
-    NSString *source = [destination stringByAppendingPathComponent:relative];
-    if (![fm createDirectoryAtPath:source.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:&error])
-        return error.localizedDescription;
-    if (![self.input writeToFile:source atomically:YES encoding:NSUTF8StringEncoding error:&error]) return error.localizedDescription;
+    NSMutableDictionary *buffers = [@{relative:self.input} mutableCopy];
+    NSUInteger total = 0;
+    for (TTDict file in self.spec[@"overlays"]) {
+        NSString *name = file[@"relative"];
+        if (!name.length || name.isAbsolutePath || [name.pathComponents containsObject:@".."] ||
+            [name.pathComponents containsObject:@"."] || buffers[name] || [name containsString:@"\0"])
+            return @"Invalid input overlay.";
+        total += [file[@"text"] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+        if (total > 64 * 1024 * 1024 || buffers.count >= 1024) return @"The edited buffers exceed the private build limit.";
+        buffers[name] = file[@"text"];
+    }
+    for (NSString *name in buffers) {
+        if (self.cancelled) return @"Cancelled";
+        NSString *source = [destination stringByAppendingPathComponent:name];
+        if (![fm createDirectoryAtPath:source.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:&error]
+            || ![buffers[name] writeToFile:source atomically:YES encoding:NSUTF8StringEncoding error:&error])
+            return error.localizedDescription;
+    }
     char physical[PATH_MAX];
     if (!realpath(root.fileSystemRepresentation, physical)) return @"Cannot resolve the project folder.";
     NSString *prefix = [[fm stringWithFileSystemRepresentation:physical length:strlen(physical)] stringByAppendingString:@"/"];
@@ -181,7 +195,7 @@ static NSString *executable(NSString *tool) {
         NSString *path = [fm stringWithFileSystemRepresentation:physical length:strlen(physical)];
         if (![path hasPrefix:prefix]) return @"Invalid project path.";
         NSString *rel = [path substringFromIndex:prefix.length];
-        if ([rel isEqual:relative]) continue;
+        if (buffers[rel]) continue;
         if ([@[@"aux", @"synctex", @"fls", @"fdb_latexmk", @"log", @"toc", @"o", @"dylib", @"a", @"exe"] containsObject:url.pathExtension.lowercaseString]) continue;
         size += st.st_size;
         if (++count > 20000 || size > 1024ull * 1024 * 1024) return @"Project exceeds the private build limit. Select a narrower workspace.";

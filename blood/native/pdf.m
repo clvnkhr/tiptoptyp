@@ -347,7 +347,7 @@ NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body) {
         return @"ok";
     }
     if (!a.doc) return @"";
-    if ([op isEqual:@"printSnapshot"]) {
+    if ([op isEqual:@"assetSnapshot"]) {
         if (!asset || ![a.source isEqual:data[@"source"]] || ![w.scratch containsObject:body]) return @"";
         NSString *name = [body stringByAppendingPathComponent:@"print.pdf"];
         return [a.bytes writeToFile:name options:NSDataWritingWithoutOverwriting error:nil] ? @"ok" : @"";
