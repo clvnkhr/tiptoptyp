@@ -124,6 +124,7 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
     }
     if ([op isEqual:@"present"]) {
         [current.window makeKeyAndOrderFront:nil];
+        [current applyBackground];
         [NSApp activateIgnoringOtherApps:YES];
         if (getenv("TIPTOPTYP_UI_TRACE") && current.identifier <= 32) {
             [current arrange];

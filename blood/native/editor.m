@@ -7,21 +7,21 @@
 @implementation TTGutter
 - (BOOL)isFlipped { return YES; }
 - (void)drawRect:(NSRect)rect {
-    [(self.host.colors[@"background"] ?: NSColor.textBackgroundColor) setFill];
-    NSRectFill(NSIntersectionRect(rect,self.bounds));
     [(self.host.colors[@"border"] ?: NSColor.separatorColor) setFill];
     NSRectFill(NSMakeRect(NSWidth(self.bounds)-0.5, 0, 0.5, NSHeight(self.bounds)));
     TTEditor *editor = self.host.editor;
     NSLayoutManager *layout = editor.layoutManager;
     NSString *source = editor.string;
-    if (!layout || !source.length) return;
+    if (!layout) return;
     NSRect visible = editor.visibleRect;
     visible.origin.y -= editor.textContainerInset.height;
     NSRange glyphs = [layout glyphRangeForBoundingRect:visible inTextContainer:editor.textContainer];
-    if (!glyphs.length) return;
-    NSUInteger start = [layout characterIndexForGlyphAtIndex:glyphs.location];
+    NSUInteger start = glyphs.length ? [layout characterIndexForGlyphAtIndex:glyphs.location] : source.length;
     NSUInteger row = 1;
     for (NSUInteger i = 0; i < MIN(start, source.length); i++) if ([source characterAtIndex:i] == '\n') row++;
+    NSArray<TTDict> *folds = self.host.foldMarks;
+    NSUInteger mark = 0;
+    while (mark < folds.count && [folds[mark][@"at"] unsignedIntegerValue] < start) row += [folds[mark++][@"lines"] unsignedIntegerValue];
     NSDictionary *style = @{ NSFontAttributeName:editor.font,
                              NSForegroundColorAttributeName:self.host.colors[@"muted"] ?: NSColor.secondaryLabelColor };
     NSUInteger stop = NSMaxRange(glyphs);
@@ -34,9 +34,11 @@
             NSUInteger end = NSMaxRange([source lineRangeForRange:NSMakeRange(at,0)]);
             NSString *text = [source substringWithRange:NSMakeRange(at, MIN(end-at, 512))];
             NSString *trim = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-            if ([trim hasPrefix:@"="] || [trim hasPrefix:@"\\section"] || [trim hasPrefix:@"\\begin{"] ||
-                [trim hasSuffix:@"["] || [trim hasSuffix:@"("] || [trim hasSuffix:@"{"] || [trim hasPrefix:@"\x60\x60\x60"] || [trim hasSuffix:@"…"]) {
-                NSString *arrow = [trim hasSuffix:@"…"] ? @"▸" : @"▾";
+            BOOL collapsed = mark < folds.count && [folds[mark][@"at"] unsignedIntegerValue] < end;
+            if (collapsed) row += [folds[mark++][@"lines"] unsignedIntegerValue];
+            if ([self.host.language isEqual:@"Typst"] && (collapsed || [trim hasPrefix:@"="] || [trim hasSuffix:@"["] ||
+                [trim hasSuffix:@"("] || [trim hasSuffix:@"{"] || ([trim hasPrefix:@"\x60\x60\x60"] && trim.length > 3))) {
+                NSString *arrow = collapsed ? @"▸" : @"▾";
                 [arrow drawAtPoint:NSMakePoint(3, NSMinY(line)-visible.origin.y)
                     withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:12],
                     NSForegroundColorAttributeName:self.host.colors[@"foreground"] ?: NSColor.labelColor}];
@@ -46,6 +48,11 @@
         }
         if (NSMaxRange(fragment) <= i) break;
         i = NSMaxRange(fragment);
+    }
+    if ((!source.length || [source hasSuffix:@"\n"]) && layout.extraLineFragmentTextContainer) {
+        NSString *num = @(row).stringValue;
+        [num drawAtPoint:NSMakePoint(NSWidth(self.bounds)-3-[num sizeWithAttributes:style].width,
+            NSMinY(layout.extraLineFragmentRect)-visible.origin.y+1) withAttributes:style];
     }
 }
 - (void)mouseDown:(NSEvent *)event {
@@ -139,6 +146,23 @@
         [self.host perform:@"source.click" value:event.clickCount > 1 ? @"DoubleClick" : @"ModifierClick"];
     else [self.host perform:@"source.click" value:@"Click"];
 }
+- (void)copy:(id)sender {
+    if (self.host.foldMarks.count) [self.host perform:@"fold.copy" value:nil];
+    else [super copy:sender];
+}
+- (void)cut:(id)sender {
+    if (self.host.foldMarks.count) [self.host perform:@"fold.cut" value:nil];
+    else [super cut:sender];
+}
+- (BOOL)shouldChangeTextInRange:(NSRange)range replacementString:(NSString *)string {
+    if (range.length == 1 && !string.length && !self.selectedRange.length) {
+        for (TTDict mark in self.host.foldMarks) if (range.location == [mark[@"at"] unsignedIntegerValue]) {
+            TTEnqueue(self.host,@"fold.reveal",nil,nil,range,0);
+            return NO;
+        }
+    }
+    return [super shouldChangeTextInRange:range replacementString:string];
+}
 - (void)paste:(id)sender { [self pasteAsPlainText:sender]; }
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
     NSArray *urls = [sender.draggingPasteboard readObjectsForClasses:@[NSURL.class]
@@ -220,7 +244,8 @@ static void setup(NSTextView *text, BOOL editable) {
     self.gutter.hidden = self.prefs[@"line_numbers"] && ![self.prefs[@"line_numbers"] boolValue];
     for (NSTextView *view in @[self.editor, self.comparison]) {
         view.font = font ?: TTMono(size);
-        view.backgroundColor = self.colors[@"background"] ?: NSColor.textBackgroundColor;
+        view.backgroundColor = NSColor.clearColor;
+        view.enclosingScrollView.drawsBackground = NO;
         view.textColor = self.colors[@"foreground"] ?: NSColor.textColor;
         view.insertionPointColor = self.colors[@"caret"] ?: NSColor.controlAccentColor;
         NSColor *selection = self.colors[@"selection"] ?: NSColor.selectedTextBackgroundColor;
@@ -263,6 +288,9 @@ static void setup(NSTextView *text, BOOL editable) {
         if (switched) self.comparing = NO;
         self.owner = [data[@"owner"] unsignedIntegerValue];
         self.language = data[@"lang"];
+        self.foldMarks = data[@"folds"];
+        if (self.foldMarks.count && getenv("TIPTOPTYP_UI_TRACE") && self.traces++ < 128)
+            fprintf(stderr,"ui.editor.folded count=%lu\n",(unsigned long)self.foldMarks.count);
         [self arrange];
         if (![self.editor.string isEqual:body]) self.editor.string = body;
         self.editor.selectedRange = TTRange(data[@"selection"], self.editor.string.length);

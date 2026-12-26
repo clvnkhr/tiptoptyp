@@ -1,0 +1,195 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct Snippet {
+    prefix: str
+    description: str
+    language: str
+    body: str
+    enabled: bool = true
+    placeholder_open: str = "{{"
+    placeholder_close: str = "}}"
+    scope: str = "anywhere"
+    line_start: bool = false
+}
+fn Snippet.read(v: std.json.Value) -> Option<Snippet> {
+    let language = string(v,"language")
+    let scope = field(v,"scope").as_str() ?? "anywhere"
+    if language != "tex" && language != "typst" && language != "both" { return .None }
+    if scope != "anywhere" && scope != "text" && scope != "math" && scope != "code" { return .None }
+    let prefix = string(v,"prefix")
+    if prefix.is_empty() { return .None }
+    for c in prefix.chars() { if c != 45 && c != 95 && !std.text.is_alphanumeric(c) { return .None } }
+    for name in ["enabled","line_start"] {
+        if v.get_view(name).is_some() && field(v,name).as_bool().is_none() { return .None }
+    }
+    for name in ["placeholder_open","placeholder_close","scope"] {
+        if v.get_view(name).is_some() && field(v,name).as_str().is_none() { return .None }
+    }
+    .Some(Snippet {
+        prefix: move prefix, language: move language, scope: move scope,
+        description: field(v,"description").as_str()?, body: field(v,"body").as_str()?,
+        enabled: field(v,"enabled").as_bool() ?? true,
+        placeholder_open: field(v,"placeholder_open").as_str() ?? "{{",
+        placeholder_close: field(v,"placeholder_close").as_str() ?? "}}",
+        line_start: field(v,"line_start").as_bool() ?? false,
+    })
+}
+fn Snippet.expand(s: Snippet) -> Option<Expansion> {
+    parse_snippet(s.body,s.placeholder_open,s.placeholder_close,false)
+}
+fn Snippet.accepts(s: Snippet, lang: Language) -> bool {
+    s.enabled && (lang == .Typst || lang == .TeX) && (s.language == "both" ||
+        lang == .Typst && s.language == "typst" || lang == .TeX && s.language == "tex")
+}
+fn snippet_list(values: std.json.Value) -> Option<Vec<Snippet>> {
+    if !values.is_array() { return .None }
+    let entries: Vec<Snippet> = []
+    for i in 0..values.len() {
+        let entry = Snippet.read(values.at_view(i)?)?
+        if entry.expand().is_none() { return .None }
+        entries.push(move entry)
+    }
+    .Some(move entries)
+}
+
+struct Library { custom: Vec<Snippet> = [], presets: Vec<Snippet> = [] }
+fn library(p: Preferences) -> Library needs { Native } {
+    let stock = p.get("snippet_presets")
+    if stock.is_null() { stock = parse(resources("snippets.json")) }
+    Library { custom: snippet_list(p.get("snippets")) ?? [], presets: snippet_list(stock) ?? [] }
+}
+fn snippet_prefix(d: Document) -> Span {
+    if !d.selection.empty() { return d.selection }
+    let end = d.selection.start
+    let start = end
+    while start > 0 && is_ident(d.source.byte(start-1)) { start -= 1 }
+    Span { start, end }
+}
+fn tex_math_env(s: str) -> bool {
+    let envs: Vec<str> = ["math","align","aligned","equation","displaymath","gather","multline","eqnarray","split","array","cases","matrix","pmatrix"]
+    let cursor = 0u64
+    let count = 0u64
+    while cursor < s.len() {
+        let end = line_end(s,cursor)
+        let line: view str = s[cursor..end]
+        let pos = 0u64
+        while pos < line.len() {
+            let c = line.byte(pos)
+            if c == 37 { break }
+            if c != 92 { pos += 1; continue }
+            let start = pos
+            pos = tex_command_end(line,pos)
+            let cmd: view str = line[start..pos]
+            if cmd != "\\begin" && cmd != "\\end" { continue }
+            if balanced_body(line,pos,123,125) is .Some(r) {
+                let env = r.text(line)
+                if envs.contains(env.strip_suffix("*") ?? env.clone()) {
+                    if cmd == "\\begin" { count += 1 } else if count > 0 { count -= 1 }
+                }
+                pos = r.end+1
+            }
+        }
+        cursor = end+1
+    }
+    count > 0
+}
+fn snippet_scope(source: str, pos: u64, lang: Language) -> str {
+    let s: view str = source[0..pos]
+    let state = lex(s,lang)
+    if !state.tokens.is_empty() {
+        let token: view Token = state.tokens[state.tokens.len()-1]
+        if token.span.end == s.len() {
+            if token.role == "comment" && !s.ends_with("*/") { return "" }
+            if token.role == "string" && !s.ends_with("\"") && !s.ends_with("`") { return "" }
+        }
+    }
+    if state.math || lang == .TeX && tex_math_env(s) { return "math" }
+    if lang == .Typst && (s.ends_with("#") || state.depth > 0 && !s.trim_end().ends_with("[")) { return "code" }
+    "text"
+}
+struct Suggestion { span: Span, snippet: Snippet }
+fn magic_span(d: Document, s: Snippet, typed: Span) -> Option<Span> {
+    if d.lang != .TeX || !s.body.starts_with("% !") { return .None }
+    let at = line_start(d.source,typed.start)
+    let line: view str = d.source[at..typed.end]
+    let trimmed = line.trim_start()
+    if trimmed.is_empty() || trimmed.contains("=") { return .None }
+    let directive = trimmed.starts_with("%") || trimmed.starts_with("!")
+    if directive {
+        let trigger = trimmed.strip_prefix("%") ?? trimmed.clone()
+        let header = s.body[1..s.body.len()].trim_start()
+        if !header.ascii_lower_str().starts_with(trigger.trim_start().ascii_lower_str()) || trigger.trim().is_empty() { return .None }
+    } else if !s.prefix.starts_with(trimmed) { return .None }
+    let above = d.source[0..at].clone()
+    for part in above.split("\n") {
+        let t = part.trim_start_view()
+        if !t.is_empty() && !t.starts_with("%") { return .None }
+    }
+    .Some(Span { start: at + line.len()-trimmed.len(), end: typed.end })
+}
+fn Library.matches(lib: Library, d: Document, manual: bool) -> Vec<Suggestion> {
+    let result: Vec<Suggestion> = []
+    if !manual && !d.selection.empty() { return result }
+    let typed = snippet_prefix(d)
+    let query = typed.text(d.source)
+    if !manual && query.is_empty() && d.lang != .TeX { return result }
+    let scope = if manual { "" } else { snippet_scope(d.source, typed.start,d.lang) }
+    let overrides = Set.new<str>()
+    for stock in [false,true] {
+        let entries: view Vec<Snippet> = if stock { lib.presets } else { lib.custom }
+        for idx in 0..entries.len() {
+            let s: view Snippet = entries[idx]
+            if !s.accepts(d.lang) || stock && overrides.contains(s.prefix) { continue }
+            let span = if manual { d.selection } else { typed }
+            if !manual {
+                if s.body.starts_with("% !") {
+                    let .Some(magic) = magic_span(d,s,typed) else { continue }
+                    span = magic
+                } else {
+                    if query.is_empty() || !s.prefix.starts_with(query) || scope.is_empty() ||
+                            s.scope != "anywhere" && s.scope != scope { continue }
+                    if d.lang == .TeX && s.body.starts_with("\\") && escaped_at(d.source,span.start) { span.start -= 1 }
+                    if s.line_start {
+                        let left = d.source[line_start(d.source,span.start)..span.start].clone()
+                        if d.lang == .Typst && scope == "code" { left = left.strip_suffix("#") ?? left.clone() }
+                        if !left.trim().is_empty() { continue }
+                    }
+                }
+            }
+            if !stock { let _ = overrides.insert(s.prefix.clone()) }
+            result.push(Suggestion { span, snippet: s.to_owned() })
+        }
+    }
+    result
+}
+fn snippet_rows(candidates: Vec<Suggestion>) -> Vec<Choice> {
+    let rows: Vec<Choice> = []
+    for i in 0..candidates.len() {
+        let s: view Snippet = candidates[i].snippet
+        rows.push(Choice { group: "Snippet", label: s.prefix.clone(), detail: s.description.clone(), value: "snippet.$i" })
+    }
+    rows
+}
+fn Workspace.use_snippet(mut w: Workspace, candidate: Suggestion) -> bool needs { Native } {
+    let .Some(expansion) = candidate.snippet.expand() else { w.message("Invalid snippet fields"); return false }
+    if !w.tabs[w.active].expand(candidate.span,move expansion,[]) { return false }
+    w.show(true)
+    true
+}
+fn Workspace.insert_snippet(mut w: Workspace, manual: bool) -> bool needs { Native } {
+    if w.tabs.is_empty() { return false }
+    let candidates = w.library.matches(w.tabs[w.active],manual)
+    if manual {
+        if candidates.is_empty() { w.message("No snippets for this document"); return false }
+        let pick = choose("Insert snippet",snippet_rows(candidates))
+        let n = integer(pick.strip_prefix("snippet.") ?? "",candidates.len())
+        if n < candidates.len() { return w.use_snippet(candidates[n]) }
+    } else {
+        let query = snippet_prefix(w.tabs[w.active]).text(w.tabs[w.active].source)
+        for candidate in candidates {
+            if candidate.snippet.prefix == query { return w.use_snippet(candidate) }
+        }
+    }
+    false
+}

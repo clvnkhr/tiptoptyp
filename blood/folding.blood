@@ -1,0 +1,183 @@
+namespace tiptoptyp
+
+// Folds are a view over canonical source. There is no synthetic text in history,
+// diagnostics, compilation, or the file on disk.
+@derive(Copy, Eq)
+struct Fold { header: u64, body: Span }
+@derive(Copy, std.Json)
+struct FoldMark { at: u64, lines: u64 }
+@derive(Copy)
+struct FoldLink { full: Span, shown: Span }
+struct Projection { text: str = "", links: Vec<FoldLink> = [], marks: Vec<FoldMark> = [] }
+
+fn line_for(lines: Vec<Span>, offset: u64) -> u64 {
+    let a = 0u64
+    let b = lines.len()
+    while a < b {
+        let m = a + (b-a)/2
+        if lines[m].end < offset { a = m+1 } else { b = m }
+    }
+    a
+}
+fn add_fold(mut out: Vec<Fold>, lines: Vec<Span>, row: u64, last: u64) {
+    if last <= row || last >= lines.len() { return }
+    let start = lines[row].end
+    let end = lines[last].end
+    if end > start + 1 { out.push(Fold { header: lines[row].start, body: Span { start, end } }) }
+}
+fn fold_ranges(source: str) -> Vec<Fold> {
+    let result: Vec<Fold> = []
+    let lines: Vec<Span> = []
+    let pos = 0u64
+    while pos <= source.len() {
+        let end = line_end(source,pos)
+        lines.push(Span { start: pos, end })
+        pos = end+1
+    }
+    let titles: Vec<(u64,u64)> = []
+    let brackets: Vec<(u64,u8)> = []
+    let tokens = lex(source,.Typst)
+    for token in tokens.tokens {
+        let at = token.span.start
+        let row = line_for(lines,at)
+        if token.role == "heading" {
+            let level = line_marker(source,at,.Typst)
+            while !titles.is_empty() && titles[titles.len()-1].1 >= level {
+                let prev = titles.pop() ?? (row,level)
+                if row > 0 { add_fold(mut result, lines, prev.0, row - 1) }
+            }
+            titles.push((row,level))
+        } else if token.role.starts_with("bracket") {
+            let c = source.byte(at)
+            if opener(c) { brackets.push((row,bracket(c))) }
+            else if !brackets.is_empty() && brackets[brackets.len()-1].1 == bracket(c) {
+                let prev = brackets.pop() ?? (row,bracket(c))
+                add_fold(mut result, lines, prev.0,row)
+            }
+        } else if token.role == "string" || token.role == "comment" {
+            add_fold(mut result,lines,row,line_for(lines,token.span.end-1))
+        }
+    }
+    let last = lines.len() - 1
+    while last > 0 && lines[last].empty() { last -= 1 }
+    for title in titles { add_fold(mut result, lines, title.0,last) }
+    result.sort_by_key { f => f.header }
+    let unique: Vec<Fold> = []
+    for f in result {
+        if !unique.is_empty() && unique[unique.len()-1].header == f.header {
+            let i = unique.len()-1
+            unique[i].body.end = std.num.max(f.body.end,unique[i].body.end)
+        } else { unique.push(f) }
+    }
+    unique
+}
+
+fn project(source: str, folds: Vec<Fold>) -> Projection {
+    let p = Projection {}
+    let cursor = 0u64
+    let utf = 0u64
+    for f in folds {
+        let body = f.body
+        if body.start < cursor || !body.valid(source) || body.empty() { continue }
+        let chunk: view str = source[cursor..body.start]
+        utf += units(chunk)
+        p.text.push(chunk)
+        let start = p.text.len()
+        p.text.push("…")
+        p.marks.push(FoldMark { at: utf, lines: source[body.start..body.end].count("\n") })
+        p.links.push(FoldLink { full: body, shown: Span { start, end: p.text.len() } })
+        cursor = body.end
+        utf += 1
+    }
+    p.text.push(source[cursor..source.len()])
+    p
+}
+fn Projection.offset(p: Projection, at: u64, to_source: bool) -> u64 {
+    let before = 0u64
+    let after = 0u64
+    for link in p.links {
+        let from = if to_source { link.shown } else { link.full }
+        let to = if to_source { link.full } else { link.shown }
+        if at <= from.start { break }
+        if at < from.end { return to.start }
+        before = from.end
+        after = to.end
+    }
+    at - before + after
+}
+fn Projection.visible(p: Projection, r: Span) -> Span {
+    Span { start: p.offset(r.start,false), end: p.offset(r.end,false) }
+}
+fn Projection.original(p: Projection, r: Span) -> Span {
+    Span { start: p.offset(r.start,true), end: p.offset(r.end,true) }
+}
+fn Document.from_native(d: Document, start: u64, length: u64) -> Option<Span> {
+    if d.folds.is_empty() { return native_span(d.source,start,length) }
+    let view_text = project(d.source,d.folds)
+    .Some(view_text.original(native_span(view_text.text,start,length)?))
+}
+fn Document.remap_folds(mut d: Document) {
+    if d.folds.is_empty() { return }
+    let delta: view Patch = d.history.nodes[d.history.cursor-1]
+    let removed = delta.removed.len()
+    let added = delta.added.len()
+    let keep: Vec<Fold> = []
+    for f in d.folds {
+        let next = f
+        if delta.at + removed <= f.header && delta.at < f.header {
+            next.header = f.header - removed + added
+            next.body.start = f.body.start - removed + added
+            next.body.end = f.body.end - removed + added
+        } else if delta.at < f.body.end { continue }
+        keep.push(next)
+    }
+    d.folds = move keep
+}
+fn Projection.edited_offset(p: Projection, delta: Patch, at: u64) -> u64 {
+    if at < delta.at { return p.offset(at,true) }
+    if at <= delta.at + delta.added.len() { return p.offset(delta.at,true) + (at-delta.at) }
+    let old_tail = delta.at + delta.removed.len()
+    let new_tail = delta.at + delta.added.len()
+    p.offset(at-new_tail+old_tail,true) - p.offset(old_tail,true) + p.offset(delta.at,true) + delta.added.len()
+}
+fn Document.accept_visible(mut d: Document, move text: str, r: Span) -> bool {
+    if !r.valid(text) { return false }
+    if d.folds.is_empty() { return d.update(move text,r) }
+    let p = project(d.source,d.folds)
+    let patch = difference(p.text, text, p.visible(d.selection), r, 0)
+    let from = p.original(Span { start: patch.at, end: patch.at + patch.removed.len() })
+    let next = Span { start: p.edited_offset(patch,r.start), end: p.edited_offset(patch,r.end) }
+    d.edit(from,patch.added,next)
+}
+fn inside_body(body: Span, at: u64) -> bool { body.start < at && at < body.end }
+fn Document.expand_marker(mut d: Document, r: Span) {
+    d.folds.retain { f => f.body != r }
+}
+fn Document.uncover(mut d: Document, r: Span) -> bool {
+    let n = d.folds.len()
+    d.folds.retain { f => !inside_body(f.body,r.start) && !inside_body(f.body,r.end) }
+    d.folds.len() != n
+}
+fn Document.fold(mut d: Document, action: str) -> bool {
+    if action == "editor.expand_all" { d.folds.clear(); return true }
+    if d.lang != .Typst { return false }
+    let all = fold_ranges(d.source)
+    if action == "editor.collapse_all" { d.folds = move all }
+    else {
+        let target: Option<Fold> = .None
+        for f in all {
+            if f.header <= d.selection.start && d.selection.start <= f.body.end { target = .Some(f) }
+        }
+        let .Some(chosen) = target else { return false }
+        if d.folds.contains(chosen) { d.folds.retain { f => f != chosen }; return true }
+        d.folds.push(chosen)
+        d.folds.sort_by_key { f => f.header }
+    }
+    for f in d.folds {
+        if d.selection.end > f.body.start && d.selection.start <= f.body.end {
+            d.selection = Span.caret(f.body.start)
+            break
+        }
+    }
+    true
+}

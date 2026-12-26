@@ -10,6 +10,7 @@ fn Layout.name(x: Layout) -> str {
 struct Workspace {
     id: u64
     prefs: Preferences
+    library: Library = Library {}
     theme: Option<std.json.Value> = .None
     settings_dirty: bool = false
     root: str = ""
@@ -125,7 +126,7 @@ fn Workspace.chrome(w: Workspace) needs { Native } {
 }
 
 @derive(std.Json)
-struct Surface { owner: u64, selection: Span, scroll: u64, lang: str, path: str, reveal: bool }
+struct Surface { owner: u64, selection: Span, scroll: u64, lang: str, path: str, reveal: bool, folds: Vec<FoldMark> = [] }
 
 fn Workspace.show(w: Workspace, reveal: bool) needs { Native } {
     w.chrome()
@@ -135,13 +136,25 @@ fn Workspace.show(w: Workspace, reveal: bool) needs { Native } {
         owner: d.owner, selection: d.selection.utf16(d.source), scroll: d.scroll,
         lang: d.lang.name(), path: d.path.clone(), reveal,
     }
-    let _ = invoke("source", std.json.encode(data), d.source)
+    if d.folds.is_empty() {
+        let _ = invoke("source", std.json.encode(data), d.source)
+    } else {
+        let p = project(d.source, d.folds)
+        data.selection = p.visible(d.selection).utf16(p.text)
+        data.folds = p.marks.clone()
+        let _ = invoke("source", std.json.encode(data), p.text)
+    }
     w.defer_style()
 }
 fn Workspace.select(mut w: Workspace, r: Span) needs { Native } {
     if w.tabs.is_empty() || !r.valid(w.tabs[w.active].source) { return }
     w.tabs[w.active].selection = r
-    post("select", r.utf16(w.tabs[w.active].source))
+    if w.tabs[w.active].uncover(r) { w.show(true); return }
+    if w.tabs[w.active].folds.is_empty() { post("select", r.utf16(w.tabs[w.active].source)) }
+    else {
+        let p = project(w.tabs[w.active].source,w.tabs[w.active].folds)
+        post("select",p.visible(r).utf16(p.text))
+    }
     tell("info", w.tabs[w.active].info())
 }
 fn Workspace.change(mut w: Workspace, r: Span, replacement: str, next: Span) -> bool needs { Native } {
@@ -166,7 +179,7 @@ fn Workspace.event_source(mut w: Workspace, e: Event, move text: str) -> bool {
     let .Some(key) = w.current() else { return false }
     if e.owner != key.owner { return false }
     let .Some(r) = native_span(text, e.start, e.length) else { return false }
-    w.tabs[w.active].update(move text, r)
+    w.tabs[w.active].accept_visible(move text, r)
 }
 
 fn Workspace.history_action(mut w: Workspace, action: str) -> bool needs { Native } {

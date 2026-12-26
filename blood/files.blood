@@ -181,7 +181,7 @@ fn Workspace.rename(mut w: Workspace, old: str, new: str, copy: bool) needs { Na
     if w.for_path(new).is_some() || send("kind", new) != "missing" {
         alert("Already exists", "Choose a different name."); return
     }
-    let op = if copy { "copy" } else { "rename" }
+    let op = if copy { "duplicateFile" } else { "rename" }
     let result = invoke(op, std.json.encode(FromPath { from: old.clone() }), new)
     if result != "ok" { alert("File operation failed", result); return }
     if copy {

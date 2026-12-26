@@ -31,6 +31,13 @@ def main():
             path.write_text(body)
             check(path, ok)
             assert path.read_text() == body
+        stock = json.loads((Path(__file__).resolve().parents[1] / "resources/snippets.json").read_text())
+        assert len(stock) == 59
+        for entries, ok in [(stock, True), ([], True), ([{**stock[0], "body":"{{1:bad {{2:x}} }}"}], False),
+                            ([{**stock[0], "placeholder_open":"a"}], False)]:
+            path.write_text(json.dumps({"tiptoptyp.settings.v1":json.dumps({"snippet_presets":entries})}))
+            check(path, ok)
+        print(f"PASS {len(stock)} preset snippets and invalid field rejection")
         path.write_bytes(b"\xff")
         check(path, False)
         with path.open("wb") as file:

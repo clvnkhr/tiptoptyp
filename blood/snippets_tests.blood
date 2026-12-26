@@ -1,0 +1,51 @@
+namespace tiptoptyp
+
+test "snippets permit ordinary TeX groups, repeated fields and custom delimiters" {
+    let .Some(tex) = parse_snippet("\\frac{{{1:\\text{α}}}}{{{2:b}}}{{0}}","{{","}}",false) else { assert false; return }
+    assert tex.text == "\\frac{\\text{α}}{b}"
+    assert tex.slots[0].span.text(tex.text) == "\\text{α}"
+    let .Some(custom) = parse_snippet("⟨1:abc⟩-⟨1⟩ ⟨0⟩","⟨","⟩",false) else { assert false; return }
+    assert custom.text == "abc-abc "
+    for bad in ["{{1:{{2}}}}","{{1}}{{2}}","{{0:f}}","{{99999999999}}","{{1","{{1}} ".repeat(4097)] {
+        assert parse_snippet(bad,"{{","}}",false).is_none()
+    }
+}
+test "LSP snippet transaction rebases mirrors after a supplementary edit and undo invalidates the session" {
+    let d = Document { owner: 41, lang: .Typst, source: "x\nfr", selection: Span.caret(4) }
+    let .Some(fields) = parse_snippet("$${1:α} + $$1 = $${2|β,γ|}$$0","$${","}",true) else { assert false; return }
+    assert fields.text == "α + α = β"
+    let extra: Vec<Replacement> = [Replacement { span: Span.caret(0), text:"🍉" }]
+    assert d.expand(Span { start: 2, end: 4 },move fields,move extra)
+    assert d.selection.text(d.source) == "α"
+    let first = d.selection
+    assert d.edit(first,"earth",after_edit(first,"earth"))
+    assert d.source == "🍉x\nearth + earth = β"
+    assert d.advance(false) && d.selection.text(d.source) == "β"
+    assert d.advance(true) && d.selection.text(d.source) == "earth"
+    assert d.advance(false) && d.advance(false)
+    assert d.selection == Span.caret(d.source.len()) && d.session.is_none()
+    assert d.undo() && d.source == "🍉x\nα + α = β"
+    assert d.undo() && d.source == "x\nfr"
+    assert d.session.is_none()
+}
+test "overlapping additional edits preserve document and history" {
+    let d = Document { owner: 2, lang: .Typst, source: "test" }
+    let extra: Vec<Replacement> = [Replacement { span: Span { start: 0, end: 3 }, text: "x" }]
+    assert !d.expand(Span { start: 1, end: 2 },Expansion { text: "n" },move extra)
+    assert d.source == "test" && d.history.cursor == 0
+}
+test "disabled overrides, TeX directives and scoped completions" {
+    let custom = Snippet { language:"both",prefix:"mk",description:"test",body:"my math",enabled:false }
+    let stock = Snippet { language:"typst",prefix:"mk",description:"math",scope:"text",body:"$${{1:x}}$$" }
+    let lib = Library { custom: [custom.clone()], presets: [move stock] }
+    let d = Document { owner: 2,lang:.Typst,source:"mk",selection:Span.caret(2) }
+    let results = lib.matches(d,false)
+    assert results.len() == 1 && results[0].snippet.description == "math"
+    lib.custom[0].enabled = true
+    assert lib.matches(d,false).len() == 1 && lib.matches(d,false)[0].snippet.description == "test"
+    assert snippet_scope("$$ x",3,.Typst) == "math"
+    assert snippet_scope("\\begin{equation}",16,.TeX) == "math"
+    let magic = Snippet { language:"tex",prefix:"texroot",description:"root",body:"% !TeX root = {{1:main.tex}}" }
+    let t = Document { owner: 6,lang:.TeX,source:"% !tex ro",selection:Span.caret(9) }
+    assert magic_span(t,magic,snippet_prefix(t)) == .Some(Span { start: 0,end:9 })
+}

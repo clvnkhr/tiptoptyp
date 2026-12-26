@@ -1,0 +1,53 @@
+namespace tiptoptyp
+
+test "fold ranges skip comments, quoted brackets and raw heading text" {
+    let s = "= Intro\n#box[\n  `]` // ]\n  \"[\"\n]\n== Inner\ntext\n= Last\n```typ\n= pretend\n```\n"
+    let v = fold_ranges(s)
+    assert v.len() == 5
+    assert v[1].body.text(s) == "\n  `]` // ]\n  \"[\"\n]"
+    assert v[4].body.text(s) == "\n= pretend\n```"
+    let p = project(s,v)
+    assert p.text == "= Intro…\n= Last…\n"
+    assert p.marks.len() == 2 && p.marks[1].lines == 3
+    assert p.marks[0].at == 7
+}
+
+test "nearest fold keeps Unicode byte and native offsets, selection, history and owner separate" {
+    let s = "= Apple 🍎\n== Peach\nplum\n= B\n青\n"
+    let d = Document { owner: 1, lang: .Typst, source: s.clone(), saved: s.clone(), selection: Span.caret(s.find("plum")?+1) }
+    let key = d.key()
+    assert d.fold("editor.toggle_fold")
+    assert d.selection == Span.caret(s.find("\nplum")?)
+    assert d.key() == key && !d.dirty() && d.history.nodes.is_empty()
+    let p = project(d.source,d.folds)
+    assert p.text == "= Apple 🍎\n== Peach…\n= B\n青\n"
+    for i in 0..=p.text.len() {
+        if !p.text.is_char_boundary(i) { continue }
+        let r = Span.caret(i)
+        let original = p.original(r)
+        assert p.visible(original) == r
+        assert d.from_native(units(p.text[0..i]),0) == .Some(original)
+    }
+    let edit = "α${p.text}!"
+    let new = "α${p.text}"
+    assert d.accept_visible(new.clone(),Span.caret(2))
+    assert d.folds.len() == 1 && d.source == "α$s"
+    assert d.accept_visible(edit.clone(),Span.caret(edit.len()))
+    assert d.source == "α$s!" && d.selection.start == d.source.len()
+    assert d.undo() && d.source == "α$s"
+    assert d.undo() && d.source == s
+}
+test "cut across folds includes hidden source and undo restores it" {
+    let s = "= One\nbody\n= Two\nmore"
+    let d = Document { owner: 5, lang: .Typst, source: s.clone() }
+    assert d.fold("editor.collapse_all")
+    let p = project(d.source,d.folds)
+    assert p.text == "= One…\n= Two…"
+    assert d.accept_visible("text",Span.caret(4))
+    assert d.source == "text" && d.folds.is_empty()
+    assert d.undo() && d.source == s
+    assert d.fold("editor.collapse_all")
+    assert d.uncover(Span.caret(8))
+    assert d.folds.len() == 1
+    assert d.fold("editor.expand_all") && d.folds.is_empty()
+}

@@ -39,6 +39,7 @@ NSString *TTFile(NSString *op, TTDict data, NSString *body);
 @property NSButton *folderName, *refreshButton;
 @property NSButton *dismissDiff;
 @property NSView *landing, *gutter;
+@property NSArray<TTDict> *foldMarks;
 @property NSTextField *context;
 @property NSString *lastBounds;
 @property NSUInteger traces;
@@ -49,7 +50,9 @@ NSString *TTFile(NSString *op, TTDict data, NSString *body);
 @property NSButton *playButton;
 @property TTDict chrome, prefs, colors;
 @property BOOL dark;
-@property NSVisualEffectView *blur;
+@property CALayer *backdrop;
+@property NSArray *blurKey;
+@property BOOL uniformBlur;
 @property NSView *tint;
 @property NSString *language;
 @property BOOL changing, arranging;
@@ -85,6 +88,7 @@ NSString *TTFile(NSString *op, TTDict data, NSString *body);
 
 @interface TTWindow (Appearance)
 - (void)applyBackground;
+- (void)removeBlur;
 - (void)applyPalette:(TTDict)theme;
 - (NSString *)importTheme:(NSString *)path;
 @end

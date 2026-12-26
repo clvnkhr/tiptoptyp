@@ -1,0 +1,216 @@
+namespace tiptoptyp
+
+// Parse to source slots before applying any edits. Defaults and mirrors share
+// an expansion limit even for snippets from a language server.
+@derive(Copy, Eq)
+struct Slot { id: u64, span: Span }
+struct Expansion { text: str = "", slots: Vec<Slot> = [] }
+struct Session { key: Key, active: u64, slots: Vec<Slot> }
+struct Placeholder { id: u64, initial: str, end: u64 }
+struct Piece { literal: str, field: Option<Placeholder> = .None }
+
+fn marker_valid(marker: str) -> bool {
+    if marker.is_empty() || marker.char_count() > 16 { return false }
+    for c in marker.chars() {
+        if c < 33 || c == 58 || c == 92 || c == 127 || std.text.is_alphanumeric(c) || std.text.is_whitespace(c) { return false }
+    }
+    true
+}
+fn prefix_at(s: str, i: u64, marker: str) -> bool {
+    i <= s.len() && s.is_char_boundary(i) && s[i..s.len()].starts_with(marker)
+}
+fn source_field(s: str, start: u64, open: str, close: str, lsp: bool) -> Option<Placeholder> {
+    let at = start + open.len()
+    let end = at
+    while end < s.len() && is_digit(s.byte(end)) { end += 1 }
+    if end == at { return .None }
+    let id = integer(s[at..end],4294967296)
+    if id > 4294967295 { return .None }
+    if close.is_empty() || prefix_at(s,end,close) {
+        return .Some(Placeholder { id, initial:"", end: end + close.len() })
+    }
+    if end == s.len() || id == 0 { return .None }
+    let choice = lsp && s.byte(end) == 124
+    if !choice && s.byte(end) != 58 { return .None }
+    let right = close.byte(0)
+    let left = match right { 41 => 40u8, 93 => 91u8, 125 => 123u8, _ => 0u8 }
+    let depth = 0u64
+    let initial = ""
+    let keep = true
+    end += 1
+    while end < s.len() {
+        let c = s.byte(end)
+        if prefix_at(s,end,open) { return .None }
+        if choice && prefix_at(s,end,"|}") { return .Some(Placeholder { id, initial: move initial, end: end+2 }) }
+        if choice && c == 44 { keep = false; end += 1; continue }
+        if !choice && depth == 0 && prefix_at(s,end,close) {
+            return .Some(Placeholder { id, initial: move initial, end: end+close.len() })
+        }
+        if lsp && c == 36 && end+1 < s.len() && is_digit(s.byte(end+1)) { return .None }
+        if c == 92 && end+1 < s.len() {
+            let b = s.byte(end+1)
+            if lsp && (b == 92 || b == 36 || b == 125 || choice && (b == 44 || b == 124)) {
+                if keep { initial.push(s[end+1..end+2]) }
+                end += 2
+                continue
+            }
+            if !lsp && (b == 92 || b == left || b == right) && !prefix_at(s,end+1,open) {
+                initial.push(s[end..end+2])
+                end += 2
+                continue
+            }
+        }
+        if left != 0 && c == left { depth += 1 }
+        else if depth > 0 && c == right { depth -= 1 }
+        let next = end + s.decode_char(end).len
+        if keep { initial.push(s[end..next]) }
+        end = next
+    }
+    .None
+}
+fn parse_snippet(body: str, open: str, close: str, lsp: bool) -> Option<Expansion> {
+    if body.len() > 2000000 || !marker_valid(open) || !marker_valid(close) ||
+            open.starts_with(close) || close.starts_with(open) { return .None }
+    let parts: Vec<Piece> = []
+    let initial = Map.new<u64,str>()
+    let literal = ""
+    let i = 0u64
+    while i < body.len() {
+        let c = body.byte(i)
+        let next = i+body.decode_char(i).len
+        if lsp && c == 92 && next < body.len() && (body.byte(next) == 92 || body.byte(next) == 36 || body.byte(next) == 125) {
+            literal.push(body[next..next+1])
+            i = next+1
+            continue
+        }
+        let bare = lsp && c == 36 && next < body.len() && is_digit(body.byte(next))
+        let begin = prefix_at(body,i,open)
+        if !bare && (!begin || !lsp && prefix_at(body,next,open) && !is_digit(body.byte(i+open.len()))) {
+            literal.push(body[i..next])
+            i = next
+            continue
+        }
+        if parts.len() >= 4096 { return .None }
+        let f = if bare { source_field(body,i,"$$","",true)? } else { source_field(body,i,open,close,lsp)? }
+        if !f.initial.is_empty() && !initial.contains(f.id) { initial.insert(f.id,f.initial.clone()) }
+        i = f.end
+        parts.push(Piece { literal: move literal, field: .Some(move f) })
+        literal = ""
+    }
+    let result = Expansion {}
+    let last_empty: Option<u64> = .None
+    for part in parts {
+        result.text.push(part.literal)
+        let .Some(f) = part.field else { continue }
+        let start = result.text.len()
+        if initial.lookup(f.id) is .Some(default_text) {
+            if start + default_text.len() > 4000000 { return .None }
+            result.text.push(default_text)
+        }
+        let end = result.text.len()
+        if start == end && f.id > 0 {
+            if last_empty == .Some(start) { return .None }
+            last_empty = .Some(start)
+        }
+        result.slots.push(Slot { id: f.id, span: Span { start, end } })
+    }
+    result.text.push(literal)
+    if result.text.len() > 4000000 { return .None }
+    if result.slots.find_index({ slot => slot.id == 0 }).is_none() {
+        result.slots.push(Slot { id: 0, span: Span.caret(result.text.len()) })
+    }
+    .Some(move result)
+}
+fn session_target(slots: Vec<Slot>, current: u64, backwards: bool) -> Option<Slot> {
+    let goal: Option<Slot> = .None
+    let best = if backwards { 0u64 } else { 4294967296u64 }
+    for slot in slots {
+        if slot.id == 0 { if !backwards && goal.is_none() { goal = .Some(slot) }; continue }
+        if backwards && slot.id < current && slot.id > best || !backwards && slot.id > current && slot.id < best {
+            best = slot.id
+            goal = .Some(slot)
+        }
+    }
+    goal
+}
+fn Document.expand(mut d: Document, at: Span, move value: Expansion, move extra: Vec<Replacement>) -> bool {
+    if !at.valid(d.source) || d.lang.asset() { return false }
+    let base = at.start
+    for edit in extra {
+        if !edit.span.valid(d.source) || edit.span.start == at.start { return false }
+        if edit.span.end <= at.start {
+            let removed = edit.span.end - edit.span.start
+            if base < removed { return false }
+            base = base - removed + edit.text.len()
+        } else if edit.span.start < at.end { return false }
+    }
+    let fallback = Span.caret(base + value.text.len())
+    for slot in mut value.slots {
+        if !slot.span.valid(value.text) { return false }
+        slot.span.start += base
+        slot.span.end += base
+    }
+    extra.push(Replacement { span: at, text: value.text.clone() })
+    extra.sort_by_key { edit => edit.span.start }
+    let .Some(text) = apply_replacements(d.source,extra) else { return false }
+    let target = session_target(value.slots,0,false) ?? Slot { id: 0, span: fallback }
+    d.session = .None
+    let _ = d.update(move text,target.span)
+    if target.id > 0 { d.session = .Some(Session { key: d.key(), active: target.id, slots: value.slots.clone() }) }
+    true
+}
+fn active_field(session: Session, r: Span) -> Option<u64> {
+    session.slots.find_index { slot => slot.id == session.active && slot.span.start <= r.start && r.end <= slot.span.end }
+}
+fn Document.advance(mut d: Document, backwards: bool) -> bool {
+    let .Some(session) = d.session else { return false }
+    if session.key != d.key() || active_field(session,d.selection).is_none() { d.session = .None; return false }
+    let .Some(target) = session_target(session.slots,session.active,backwards) else { return true }
+    d.selection = target.span
+    if target.id == 0 { d.session = .None }
+    else {
+        let next = session.clone()
+        next.active = target.id
+        d.session = .Some(move next)
+    }
+    true
+}
+
+struct LinkedChange { source: str, selection: Span, session: Session }
+fn linked_change(d: Document, proposed: str, r: Span) -> Option<LinkedChange> {
+    let session = d.session?
+    if session.key != d.key() { return .None }
+    let i = active_field(session,d.selection)?
+    let active = session.slots[i].span
+    if !active.valid(d.source) { return .None }
+    let tail = d.source.len() - active.end
+    if proposed.len() < tail + active.start || r.start < active.start || r.end > proposed.len()-tail ||
+            !proposed.starts_with(d.source[0..active.start]) || !proposed.ends_with(d.source[active.end..d.source.len()]) { return .None }
+    let field: view str = proposed[active.start..proposed.len()-tail]
+    let out = ""
+    let slots: Vec<Slot> = []
+    let cursor = 0u64
+    let selection = r
+    let budget = 4000000u64
+    for n in 0..session.slots.len() {
+        let slot = session.slots[n]
+        let span = slot.span
+        if span.start < cursor || !span.valid(d.source) { return .None }
+        out.push(d.source[cursor..span.start])
+        let start = out.len()
+        if n == i {
+            selection.start = start + (r.start - active.start)
+            selection.end = start + (r.end - active.start)
+        }
+        if slot.id == session.active {
+            if field.len() > budget { return .None }
+            budget -= field.len()
+            out.push(field)
+        } else { out.push(d.source[span.start..span.end]) }
+        slots.push(Slot { id: slot.id, span: Span { start, end: out.len() } })
+        cursor = span.end
+    }
+    out.push(d.source[cursor..d.source.len()])
+    .Some(LinkedChange { source: move out, selection,
+        session: Session { key: Key { owner: d.owner, revision: d.revision+1 }, active: session.active, slots: move slots } })
+}

@@ -91,6 +91,8 @@ struct Document {
     selection: Span = Span {}
     history: History = History {}
     scroll: u64 = 0
+    folds: Vec<Fold> = []
+    session: Option<Session> = .None
     autosave: Option<(u64, Key)> = .None
 }
 
@@ -99,10 +101,19 @@ fn Document.dirty(d: Document) -> bool { d.source != d.saved }
 fn Document.name(d: Document) -> str {
     if d.path.is_empty() { "Untitled-${d.owner}.${d.lang.ext()}" } else { basename(d.path) }
 }
-fn Document.update(mut d: Document, move text: str, selection: Span) -> bool {
+fn Document.update(mut d: Document, move text: str, next: Span) -> bool {
+    let selection = next
     if d.lang.asset() || !selection.valid(text) { return false }
     if d.source == text { d.selection = selection; return false }
+    if d.session.is_some() {
+        if linked_change(d,text,selection) is .Some(change) {
+            text = change.source.clone()
+            selection = change.selection
+            d.session = .Some(change.session.clone())
+        } else { d.session = .None }
+    }
     d.history.record(d.source, text, d.selection, selection)
+    d.remap_folds()
     d.source = move text
     d.selection = selection
     d.autosave = .None
@@ -128,6 +139,8 @@ fn Document.restore(mut d: Document, target: u64) -> bool {
     } else { d.selection = Span {} }
     d.history.cursor = target
     d.source = move s
+    d.folds.clear()
+    d.session = .None
     d.autosave = .None
     d.revision += 1
     true

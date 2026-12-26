@@ -51,12 +51,33 @@ fn decorations(d: Document, viewport: Span, options: Preferences, issues: Vec<Di
             styles.push(Mark { start: from, end: from + units(d.source[a..b]), role: move role })
         }
     }
+    if d.session is .Some(session) && session.key == d.key() {
+        for slot in session.slots {
+            if slot.id != session.active || slot.span.start < start || slot.span.end > end { continue }
+            let from = base + units(d.source[start..slot.span.start])
+            styles.push(Mark { start: from, end: from + units(d.source[slot.span.start..slot.span.end]), role: "usage" })
+        }
+    }
     let context = if options.enabled("sticky_context_rows", true) { sticky_title(d.source, visible.start, d.lang) } else { "" }
     .Some(Decorations { range: Span { start: base, end: base + units(slice) }, marks: move styles, context: move context })
 }
 fn Workspace.decorate(w: Workspace) needs { Native } {
     if w.tabs.is_empty() || w.layout == .Preview || w.tabs[w.active].lang.asset() { return }
     let .Ok(visible) = try std.json.decode<Span>(send("viewport", "")) else { return }
+    let d: view Document = w.tabs[w.active]
+    if !d.folds.is_empty() {
+        let p = project(d.source,d.folds)
+        let shadow = Document { owner: d.owner, lang: d.lang, selection: p.visible(d.selection), revision: d.revision, source: p.text.clone() }
+        let issues: Vec<Diagnostic> = []
+        for issue in w.issues {
+            if issue.key != d.key() { continue }
+            let copy = issue.clone()
+            copy.span = p.visible(issue.span)
+            issues.push(move copy)
+        }
+        if decorations(shadow,visible,w.prefs,issues) is .Some(styles) { post("styles",styles) }
+        return
+    }
     if decorations(w.tabs[w.active], visible, w.prefs, w.issues) is .Some(styles) { post("styles", styles) }
 }
 fn Workspace.defer_style(w: Workspace) needs { Native } {

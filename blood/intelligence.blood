@@ -121,12 +121,21 @@ fn completion_rows(result: std.json.Value) -> Vec<Choice> {
 }
 fn Workspace.complete(mut w: Workspace, result: std.json.Value) needs { Native } {
     let entries = if result.is_array() { result.clone() } else { field(result, "items") }
-    let rows = completion_rows(entries)
+    let snippets = w.library.matches(w.tabs[w.active],false)
+    let rows = snippet_rows(snippets)
+    let server_rows = completion_rows(entries)
+    rows.append_move(move server_rows)
     if rows.is_empty() { w.message("No completions here"); return }
-    let index = integer(choose("Completions", move rows), entries.len())
+    let selection = choose("Completions",move rows)
+    if selection.starts_with("snippet.") {
+        let n = integer(selection.strip_prefix("snippet.") ?? "",snippets.len())
+        if n < snippets.len() && w.use_snippet(snippets[n]) { w.after_edit() }
+        return
+    }
+    let index = integer(selection, entries.len())
     let .Some(entry) = entries.at_view(index) else { return }
     let edit = field(entry, "textEdit")
-    let span = w.tabs[w.active].selection
+    let span = snippet_prefix(w.tabs[w.active])
     let text = field(entry, "insertText").as_str() ?? string(entry, "label")
     if edit.is_object() {
         let range = if field(edit, "range").is_object() { field(edit, "range") } else { field(edit, "replace") }
@@ -134,7 +143,19 @@ fn Workspace.complete(mut w: Workspace, result: std.json.Value) needs { Native }
         span = at
         text = string(edit, "newText")
     }
-    if w.change(span, text, after_edit(span, text)) { w.after_edit() }
+    let additional = field(entry,"additionalTextEdits")
+    let extra: Vec<Replacement> = []
+    if !additional.is_null() {
+        let .Some(edits) = replacements(w.tabs[w.active].source,additional) else { w.message("Invalid additional edits"); return }
+        extra = move edits
+    }
+    let value = Expansion { text: text.clone() }
+    if number(entry,"insertTextFormat") == 2 {
+        let .Some(parsed) = parse_snippet(text,"$${","}",true) else { w.message("Unsupported completion fields"); return }
+        value = move parsed
+    }
+    if w.tabs[w.active].expand(span,move value,move extra) { w.show(true); w.after_edit() }
+    else { w.message("Conflicting completion changes") }
 }
 fn Workspace.language_result(mut w: Workspace, request: Request, value: std.json.Value) needs { Native } {
     if w.current() != .Some(request.key) { return }

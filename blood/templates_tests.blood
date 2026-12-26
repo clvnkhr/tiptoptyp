@@ -1,0 +1,24 @@
+namespace tiptoptyp
+
+test "the active source language leads template selection without changing stored order" {
+    let items: Vec<Template> = [
+        Template { name:"Notes",language:"typst",source:"= Notes" },
+        Template { name:"Report",language:"tex",source:"\\documentclass{article}" },
+        Template { name:"Letter",language:"typst",source:"Hello" },
+    ]
+    assert template_order(items,.TeX) == [1,0,2]
+    assert template_order(items,.Text) == [0,1,2]
+    assert template_order(items,.Typst) == [0,2,1]
+    assert template_list(parse("[]")).is_some()
+    assert template_list(parse("[{\"name\":\"A\"}]")).is_none()
+}
+test "window tint validates both axes before entering AppKit" {
+    let p = Preferences {}
+    p.put("window_background.blur_radius", .from_u64(50))
+    p.put("window_background.transparency_fade", .Str("right"))
+    assert p.validate().is_empty()
+    p.put("window_background.blur_radius", .from_u64(51))
+    assert !p.validate().is_empty()
+    p.put("window_background.blur_radius", .Null)
+    assert !p.validate().is_empty()
+}

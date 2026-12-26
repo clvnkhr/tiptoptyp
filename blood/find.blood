@@ -130,6 +130,7 @@ fn Workspace.find_command(mut w: Workspace, action: str, value: str) needs { Nat
         }
         return
     }
+    if !w.tabs[i].folds.is_empty() { let _ = w.tabs[i].fold("editor.expand_all"); w.show(false) }
     let replacing = action == "edit.replace_one" || action == "edit.replace_all"
     let opening = action == "edit.find" || action == "edit.find_replace" ||
         replacing && (!w.find.panel.visible || !w.find.panel.replace) ||

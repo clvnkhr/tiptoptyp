@@ -1,4 +1,5 @@
 #import "host.h"
+#import <dlfcn.h>
 #import <QuartzCore/QuartzCore.h>
 #import <CoreText/CoreText.h>
 
@@ -72,41 +73,125 @@ static void gradient(CAGradientLayer *layer, NSString *direction, NSColor *start
     layer.endPoint = CGPointMake([p[2] doubleValue],[p[3] doubleValue]);
     layer.colors = @[(id)start.CGColor, (id)end.CGColor];
 }
+// Blur belongs to the compositor behind the window. A visual-effect view
+// would bake a second material into both the theme tint and saved PNGs.
+static BOOL blurRadius(NSWindow *window, int radius) {
+    static void *(*connection)(void);
+    static int (*apply)(void *,uintptr_t,int);
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        connection = dlsym(RTLD_DEFAULT,"CGSDefaultConnectionForThread");
+        apply = dlsym(RTLD_DEFAULT,"CGSSetWindowBackgroundBlurRadius");
+    });
+    return connection && apply && window.windowNumber > 0 && apply(connection(),window.windowNumber,radius) == 0;
+}
+
+static id blurFilter(NSInteger a, NSInteger b, NSString *direction) {
+    Class factory = NSClassFromString(@"CAFilter");
+    SEL filterSelector = NSSelectorFromString(@"filterWithType:");
+    if (![factory respondsToSelector:filterSelector] || MAX(a,b) == 0) return nil;
+    id (*make)(id,SEL,NSString *) = (void *)[factory methodForSelector:filterSelector];
+    id filter = make(factory,filterSelector,@"variableBlur");
+    if (!filter) return nil;
+    // Stretch a normalized linear ramp. Only the two radii and direction
+    // influence the mask, never the document or current window size.
+    BOOL alongX = [direction isEqual:@"left"] || [direction isEqual:@"right"];
+    BOOL flip = [direction isEqual:@"left"] || [direction isEqual:@"up"];
+    size_t width = alongX ? 256 : 2, height = alongX ? 2 : 256;
+    CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(NULL,width,height,8,width*4,rgb,kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(rgb);
+    if (!ctx) return nil;
+    uint8_t *bytes = CGBitmapContextGetData(ctx);
+    for (size_t y = 0; y < height; ++y) for (size_t x = 0; x < width; ++x) {
+        CGFloat t = (alongX ? x : y)/255.0;
+        if (flip) t = 1-t;
+        bytes[4*(width*y+x)+3] = lround(255.0*((1-t)*a+t*b)/MAX(a,b));
+    }
+    id image = CFBridgingRelease(CGBitmapContextCreateImage(ctx));
+    CGContextRelease(ctx);
+    if (!image) return nil;
+    [filter setValue:@(MAX(a,b)) forKey:@"inputRadius"];
+    [filter setValue:image forKey:@"inputMaskImage"];
+    [filter setValue:@YES forKey:@"inputNormalizeEdges"];
+    return filter;
+}
+
 @implementation TTWindow (Appearance)
+- (void)removeBlur {
+    [self.backdrop removeFromSuperlayer];
+    self.backdrop = nil;
+    self.blurKey = nil;
+    if (self.uniformBlur) blurRadius(self.window,0);
+    self.uniformBlur = NO;
+}
+- (void)applyBlur:(TTDict)p {
+    BOOL enabled = !self.window.opaque && (!p[@"blur"] || [p[@"blur"] boolValue]);
+    NSInteger a = enabled ? MIN(50,MAX(0,[p[@"blur_radius"] ?: @8 integerValue])) : 0;
+    NSString *fade = p[@"blur_fade"] ?: @"none";
+    NSInteger b = enabled && ![fade isEqual:@"none"] ? MIN(50,MAX(0,[p[@"blur_end_radius"] integerValue])) : a;
+    CALayer *host = self.window.contentView.layer;
+    if (!self.window.isVisible || !host) return;
+    NSArray *key = @[@(a),@(b),fade,@(self.window.windowNumber),@(self.window.backingScaleFactor)];
+    if ([self.blurKey isEqual:key] && (!self.backdrop || self.backdrop.superlayer == host)) return;
+    [self removeBlur];
+    if (a != b) {
+        // Match the existing macOS optional directional effect. Falling back
+        // to uniform blur must preserve the actual window alpha.
+        @try {
+            Class layerClass = NSClassFromString(@"CABackdropLayer");
+            if ([layerClass instancesRespondToSelector:NSSelectorFromString(@"setWindowServerAware:")]) {
+                id filter = blurFilter(a,b,fade);
+                if (filter) {
+                    CALayer *layer = [layerClass new];
+                    [layer setValue:@YES forKey:@"windowServerAware"];
+                    layer.frame = host.bounds;
+                    layer.geometryFlipped = YES;
+                    layer.contentsScale = self.window.backingScaleFactor;
+                    layer.masksToBounds = YES;
+                    layer.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
+                    layer.filters = @[filter];
+                    [host insertSublayer:layer atIndex:0];
+                    self.backdrop = layer;
+                }
+            }
+        } @catch (NSException *error) { [self removeBlur]; }
+    }
+    if (!self.backdrop && MAX(a,b)) self.uniformBlur = blurRadius(self.window,(int)MAX(a,b));
+    self.blurKey = key;
+    if (getenv("TIPTOPTYP_UI_TRACE") && self.traces++ < 128) {
+        fprintf(stderr,"ui.background window=%lu opaque=%d blur=%s\n",(unsigned long)self.identifier,self.window.opaque,
+            self.backdrop ? "variable" : self.uniformBlur ? "uniform" : "none");
+    }
+}
 - (void)applyBackground {
     TTDict p = self.prefs[@"window_background"];
-    BOOL enabled = (!p || [p[@"enabled"] boolValue]) && !(self.window.styleMask & NSWindowStyleMaskFullScreen);
+    if (![p isKindOfClass:NSDictionary.class]) p = @{};
+    BOOL enabled = (!p[@"enabled"] || [p[@"enabled"] boolValue]) && !(self.window.styleMask & NSWindowStyleMaskFullScreen);
     NSColor *surface = self.colors[@"background"] ?: NSColor.windowBackgroundColor;
     CGFloat a = enabled ? MIN(1, MAX(0, [p[@"opacity_percent"] ?: @80 doubleValue]/100)) : 1;
     CGFloat b = enabled ? MIN(1, MAX(0, [p[@"opacity_end_percent"] ?: @100 doubleValue]/100)) : 1;
+    BOOL translucent = a < 1 || (b < 1 && p[@"transparency_fade"] && ![p[@"transparency_fade"] isEqual:@"none"]);
     NSView *root = self.window.contentView;
-    if (!self.blur) {
-        self.blur = [[NSVisualEffectView alloc] initWithFrame:root.bounds];
-        self.blur.material = NSVisualEffectMaterialUnderWindowBackground;
-        self.blur.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-        self.blur.state = NSVisualEffectStateActive;
-        self.blur.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-        self.blur.wantsLayer = YES;
-        [root addSubview:self.blur positioned:NSWindowBelow relativeTo:nil];
+    if (!self.tint) {
         self.tint = [[NSView alloc] initWithFrame:root.bounds];
         self.tint.layer = [CAGradientLayer layer];
         self.tint.wantsLayer = YES;
         self.tint.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-        [root addSubview:self.tint positioned:NSWindowAbove relativeTo:self.blur];
+        [root addSubview:self.tint positioned:NSWindowBelow relativeTo:nil];
     }
-    self.window.opaque = !enabled;
-    self.window.backgroundColor = enabled ? NSColor.clearColor : surface;
-    self.blur.hidden = !enabled || (p && ![p[@"blur"] boolValue]);
+    self.window.opaque = !translucent;
+    self.window.backgroundColor = translucent ? NSColor.clearColor : surface;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    gradient((CAGradientLayer *)self.tint.layer, p[@"transparency_fade"],
-             [surface colorWithAlphaComponent:a], [surface colorWithAlphaComponent:b]);
-    CAGradientLayer *mask = [CAGradientLayer layer];
-    mask.frame = self.blur.bounds;
-    mask.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
-    gradient(mask, p[@"blur_fade"], [NSColor.blackColor colorWithAlphaComponent:MIN(1, [p[@"blur_radius"] ?: @8 doubleValue]/16)],
-             [NSColor.blackColor colorWithAlphaComponent:MIN(1, [p[@"blur_end_radius"] doubleValue]/16)]);
-    self.blur.layer.mask = mask;
+    gradient((CAGradientLayer *)self.tint.layer,p[@"transparency_fade"],
+             [surface colorWithAlphaComponent:a],[surface colorWithAlphaComponent:b]);
+    for (NSView *view in @[self.documents,self.rail,self.bottom]) {
+        view.wantsLayer = YES;
+        NSColor *color = view == self.documents ? surface : self.colors[@"surface"] ?: surface;
+        view.layer.backgroundColor = [color colorWithAlphaComponent:translucent ? 0.10 : 1].CGColor;
+    }
+    [self applyBlur:p];
     [CATransaction commit];
 }
 - (void)applyPalette:(TTDict)theme {

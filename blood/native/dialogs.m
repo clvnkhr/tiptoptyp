@@ -173,7 +173,11 @@ NSScrollView *TTScroll(NSView *view) {
     if (self.modal) { self.answer = answer; [NSApp stopModal]; }
     else [self.host perform:self.action value:answer];
 }
-- (void)controlTextDidChange:(NSNotification *)notification { [self filter]; }
+- (void)controlTextDidChange:(NSNotification *)notification {
+    [self filter];
+    if (self.compact && getenv("TIPTOPTYP_UI_TRACE") && self.host.traces++ < 128)
+        fprintf(stderr,"ui.shelf.filter count=%lu\n",(unsigned long)self.filtered.count);
+}
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)view doCommandBySelector:(SEL)sel {
     if (sel == @selector(insertNewline:)) { [self pick:nil]; return YES; }
     if (sel == @selector(cancelOperation:)) {
@@ -209,8 +213,10 @@ static NSString *picker(TTDict options) {
     [list filter];
     panel.initialFirstResponder = list.search;
     [panel center];
+    NSWindow *parent = NSApp.keyWindow ?: NSApp.mainWindow;
     [NSApp runModalForWindow:panel];
     [panel orderOut:nil];
+    if (parent.visible && NSApp.active) [parent makeKeyWindow];
     return list.answer ?: @"";
 }
 

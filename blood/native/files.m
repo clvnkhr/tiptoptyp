@@ -166,12 +166,12 @@ NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
         [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:body]]];
         return @"";
     }
-    if ([op isEqual:@"mkdir"] || [op isEqual:@"rename"] || [op isEqual:@"copy"] || [op isEqual:@"trash"]) {
+    if ([op isEqual:@"mkdir"] || [op isEqual:@"rename"] || [op isEqual:@"duplicateFile"] || [op isEqual:@"trash"]) {
         NSError *error;
         BOOL ok;
         if ([op isEqual:@"mkdir"]) ok = [fm createDirectoryAtPath:body withIntermediateDirectories:NO attributes:nil error:&error];
         else if ([op isEqual:@"rename"]) ok = [fm moveItemAtPath:spec[@"from"] toPath:body error:&error];
-        else if ([op isEqual:@"copy"]) ok = [fm copyItemAtPath:spec[@"from"] toPath:body error:&error];
+        else if ([op isEqual:@"duplicateFile"]) ok = [fm copyItemAtPath:spec[@"from"] toPath:body error:&error];
         else ok = [fm trashItemAtURL:[NSURL fileURLWithPath:body] resultingItemURL:nil error:&error];
         return ok ? @"ok" : error.localizedDescription;
     }

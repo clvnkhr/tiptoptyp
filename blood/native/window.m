@@ -194,13 +194,17 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
 - (BOOL)windowShouldClose:(NSWindow *)window { [self perform:@"window.close" value:nil]; return NO; }
 - (void)windowDidBecomeKey:(NSNotification *)note {
     if (self.menuCommands) [self installMenus:self.menuCommands];
+    if (getenv("TIPTOPTYP_UI_TRACE") && self.traces++ < 128)
+        fprintf(stderr,"ui.window.key window=%lu\n",(unsigned long)self.identifier);
     [self perform:@"active" value:nil];
 }
 - (void)windowDidResignKey:(NSNotification *)note { [self perform:@"inactive" value:nil]; }
+- (void)windowDidChangeBackingProperties:(NSNotification *)note { if (self.colors) [self applyBackground]; }
 - (void)windowDidEnterFullScreen:(NSNotification *)n { [self applyBackground]; }
 - (void)windowDidExitFullScreen:(NSNotification *)n { [self applyBackground]; }
 - (void)windowDidResize:(NSNotification *)note { [self arrange]; if (self.owner) [self perform:@"viewport" value:nil]; }
 - (void)close {
+    [self removeBlur];
     [self.viewer close];
     [self closeSections];
     TTStopTasks(self);
@@ -354,8 +358,11 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     } else if ([op isEqual:@"searchExplorer"]) {
         self.list.search.hidden = NO;
         [self showSection:@"Files"];
+        if (self.window.visible && NSApp.active && !self.window.keyWindow) [self.window makeKeyWindow];
         [self.window makeFirstResponder:self.list.search];
         [self.list.search selectText:nil];
+        if (getenv("TIPTOPTYP_UI_TRACE") && self.traces++ < 128)
+            fprintf(stderr,"ui.explorer.search key=%d focused=%d\n",self.window.keyWindow,self.list.search.currentEditor != nil);
         [self.list filter];
     } else if ([op isEqual:@"minimize"]) [self.window miniaturize:nil];
     else if ([op isEqual:@"fullscreen"]) [self.window toggleFullScreen:nil];

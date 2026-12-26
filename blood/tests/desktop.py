@@ -63,7 +63,11 @@ class Session:
 
     def save(self, expected):
         self.key(1, "cmd")
-        wait_for("saved source bytes", lambda: self.path.read_text() == expected, 5)
+        def saved():
+            if self.app.poll() is not None:
+                raise RuntimeError(f"App exited with {self.app.returncode}")
+            return self.path.read_text() == expected
+        wait_for("saved source bytes", saved, 5)
 
     def editing(self):
         self.key(0, "cmd")
@@ -115,6 +119,59 @@ class Session:
         self.save("item-9, Cafe 2, item-3")
         self.key(6, "cmd")
         self.save(text)
+
+    def snippets(self):
+        self.key(0, "cmd")
+        self.post("text", "mk")
+        self.key(48)
+        self.save("$x$")
+        self.key(53)
+        self.post("text", "sum")
+        self.key(48)
+        self.save("$sum_(i=1)^(n) a_i$")
+        self.post("text", "j")
+        self.save("$sum_(j=1)^(n) a_j$")
+        self.key(48)
+        self.post("text", "0")
+        self.save("$sum_(j=0)^(n) a_j$")
+        self.key(48, "shift")
+        self.post("text", "k")
+        self.save("$sum_(k=0)^(n) a_k$")
+        self.key(6, "cmd")
+        self.save("$sum_(j=0)^(n) a_j$")
+        self.key(0, "cmd")
+        self.post("text", "h1")
+        self.key(48)
+        self.post("text", "Title here")
+        self.key(48)
+        self.post("text", "body")
+        self.save("= Title here\nbody")
+
+    def folding(self):
+        source = "= First 🍎\nfirst body\n= Second\nsecond body"
+        self.key(0, "cmd")
+        for i, line in enumerate(source.splitlines()):
+            if i:
+                self.key(36)
+            self.post("text", line)
+        self.save(source)
+        self.key(37, "cmd+alt+shift")
+        self.trace("ui.editor.folded count=2")
+        self.key(126, "cmd")
+        self.post("text", "A")
+        self.save("A" + source)
+        self.key(0, "cmd")
+        self.key(7, "cmd")
+        self.save("")
+        self.key(6, "cmd")
+        self.save("A" + source)
+        self.key(6, "cmd")
+        self.save(source)
+        self.key(37, "cmd+alt+shift")
+        self.key(14, "cmd+alt+shift")
+        self.key(125, "cmd")
+        self.post("text", " after")
+        self.save(source + " after")
 
     def toolbar(self):
         trace = (EVIDENCE / "desktop.log").read_text()
@@ -187,7 +244,7 @@ class Session:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", type=Path, default=ROOT / "blood/out/tiptoptyp-dev")
-    parser.add_argument("--only", action="append", choices=["editing", "tabs", "find_replace", "language", "pdf_output", "explorer", "toolbar", "profile"])
+    parser.add_argument("--only", action="append", choices=["editing", "tabs", "find_replace", "language", "pdf_output", "explorer", "toolbar", "folding", "snippets", "profile"])
     parser.add_argument("--interactive", action="store_true")
     args = parser.parse_args()
     EVIDENCE.mkdir(exist_ok=True, parents=True)
@@ -210,8 +267,9 @@ def main():
             session.post("activate")
             wait_for("native focus", lambda: session.focused(path.name))
             session.trace("web.painted" if args.interactive else "pdf.painted")
+            session.trace("ui.window.key window=1")
             print("Renderer", "Tinymist" if args.interactive else "PDFium", flush=True)
-            for name in args.only or ["editing", "tabs", "find_replace", "language", "pdf_output", "explorer", "toolbar", "profile"]:
+            for name in args.only or ["editing", "tabs", "find_replace", "language", "pdf_output", "explorer", "toolbar", "folding", "snippets", "profile"]:
                 getattr(session, name)()
                 print(f"PASS {name}", flush=True)
             session.key(12, "cmd")

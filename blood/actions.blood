@@ -19,27 +19,19 @@ fn command_picker(prefs: Preferences) -> str needs { Native } {
     choose("Commands", move items)
 }
 
-fn Workspace.settings_changed(w: Workspace) needs { Native } {
+fn Workspace.settings_changed(mut w: Workspace) needs { Native } {
+    if !w.prefs.enabled("line_numbers",true) {
+        let redraw = !w.tabs.is_empty() && !w.tabs[w.active].folds.is_empty()
+        for d in mut w.tabs { d.folds.clear() }
+        if redraw { w.show(false) }
+    }
+    w.library = library(w.prefs)
     post("prefs", w.prefs.values)
     w.apply_theme()
     w.defer_style()
     post("menus", w.prefs.commands())
 }
 
-fn Workspace.template(mut w: Workspace, demo: bool) needs { Native } {
-    let path = if demo { "docs/ui-snapshots/theme-fixture.typ" } else {
-        let name = choose("New from template", [
-            item("Typst — Article", "article.typ"), item("Typst — Letter", "letter.typ"), item("Typst — Notes", "notes.typ"),
-            item("LaTeX — Article", "article.tex"), item("LaTeX — Letter", "letter.tex"),
-        ])
-        if name.is_empty() { return }
-        "manual-tests/templates/$name"
-    }
-    let .Some(text) = file_text(std.path.join(send("base", ""), path)) else { alert("Template unavailable", path); return }
-    w.add("", language(path), move text)
-    w.show(false)
-    if demo { let i = w.active; let _ = w.save(i, true, false) }
-}
 fn Workspace.file_action(mut w: Workspace, action: str, value: str) needs { Native } {
     let i = w.active
     let path = if i < w.tabs.len() { w.tabs[i].path.clone() } else { "" }
@@ -211,15 +203,28 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     if a == "selection" || a == "typed" || a == "changed" || a == "newline" || a == "indent" || a == "outdent" || a == "backspace" {
         if current.is_none() || w.tabs[i].owner != e.owner { return }
         if a == "changed" {
-            if w.event_source(e, send("payload", "")) { w.after_edit() }
+            let projection = !w.tabs[i].folds.is_empty() || w.tabs[i].session.is_some()
+            if w.event_source(e, send("payload", "")) {
+                if projection { w.show(false) }
+                w.after_edit()
+            }
             return
         }
-        let .Some(r) = native_span(w.tabs[i].source, e.start, e.length) else { return }
+        let .Some(r) = w.tabs[i].from_native(e.start,e.length) else { return }
         w.tabs[i].selection = r
         if a == "selection" {
             tell("info", w.tabs[i].info())
             if w.prefs.enabled("highlight_local_uses", false) { w.defer_style() }
             return
+        }
+        if a == "indent" || a == "outdent" {
+            if w.tabs[i].advance(a == "outdent") {
+                let target = w.tabs[i].selection
+                w.select(target)
+                w.defer_style()
+                return
+            }
+            if a == "indent" && w.insert_snippet(false) { w.after_edit(); return }
         }
         if w.tabs[i].input(a, e.value, w.prefs) { w.show(true); w.after_edit() }
         else { let at = w.tabs[i].selection; w.select(at) }
@@ -264,6 +269,28 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
             a == "escape" && w.find.panel.visible => w.find_command(a, e.value),
         "edit.undo" | "edit.redo" | "edit.redo_alternate" | "view.undo_history" | "view.compare_undo_versions" => {
             if w.history_action(a) { w.show(true) }
+        },
+        "editor.insert_snippet" => { let _ = w.insert_snippet(true) },
+        "escape" if current.is_some() && w.tabs[i].session.is_some() => { w.tabs[i].session = .None; w.defer_style() },
+        "editor.collapse_all" | "editor.expand_all" | "editor.toggle_fold" => {
+            if current.is_none() { return }
+            if !w.prefs.enabled("line_numbers",true) || w.tabs[i].lang != .Typst {
+                w.message("Folding requires a Typst editor with line numbers")
+            } else {
+                if w.find.panel.visible { w.close_search() }
+                if w.tabs[i].fold(a) { w.show(true) } else { w.message("No enclosing fold") }
+            }
+        },
+        "fold.copy" | "fold.cut" | "fold.reveal" => {
+            if current.is_none() || e.owner != w.tabs[i].owner { return }
+            let .Some(r) = w.tabs[i].from_native(e.start,e.length) else { return }
+            if a == "fold.reveal" {
+                w.tabs[i].expand_marker(r)
+                w.show(false)
+            } else if !r.empty() {
+                tell("copy", r.text(w.tabs[i].source))
+                if a == "fold.cut" { let _ = w.change(r,"",Span.caret(r.start)) }
+            }
         },
         "edit.toggle_comment" => {
             if current.is_some() && w.tabs[i].input(a, "", w.prefs) { w.show(true) }
