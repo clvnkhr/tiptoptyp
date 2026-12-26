@@ -30,6 +30,7 @@ fn catalog() -> Vec<Command> {
         command("File", "file.close_tab", "Close tab", "Primary+W"),
         command("File", "file.new_tex", "New LaTeX document", ""),
         command("File", "file.new_md", "New Markdown document", ""),
+        command("File", "file.new_workspace", "New workspace…", ""),
         command("File", "file.recent", "Open recent workspace…", ""),
         command("File", "file.reveal", "Show in Finder", ""),
         command("File", "file.save_all", "Save all", ""),

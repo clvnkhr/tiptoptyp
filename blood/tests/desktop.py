@@ -115,6 +115,45 @@ class Session:
         self.key(6, "cmd")
         self.save(text)
 
+    def explorer(self):
+        other = self.path.parent / "other.typ"
+        other.write_text("secondary")
+        self.key(15, "cmd+alt+shift")
+        self.key(14, "cmd+alt")
+        self.post("text", "other.typ")
+        self.key(36)
+        wait_for("Explorer result", lambda: self.focused(other.name))
+        self.key(0, "cmd")
+        self.post("text", "other edits")
+        self.key(48, "ctrl+shift")
+        wait_for("previous owner", lambda: self.focused(self.path.name))
+        self.key(0, "cmd")
+        self.post("text", "first edits")
+        wait_for("independent saves", lambda: other.read_text() == "other edits" and self.path.read_text() == "first edits")
+        self.key(48, "ctrl")
+        self.key(13, "cmd")
+        wait_for("return to original", lambda: self.focused(self.path.name))
+
+    def profile(self):
+        file = self.path.parent / "profile/app.ron"
+
+        def stored(key, value):
+            if not file.exists():
+                return False
+            envelope = json.loads(file.read_text())
+            return json.loads(envelope["tiptoptyp.settings.v1"]).get(key) == value
+
+        self.key(45, "cmd+alt")
+        wait_for("line number toggle", lambda: stored("line_numbers", False))
+        self.key(43, "cmd")
+        self.post("text", "auto_save_delay_ms")
+        self.key(36)
+        self.key(0, "cmd")
+        self.post("text", "1250")
+        self.key(36)
+        wait_for("settings search and edit", lambda: stored("auto_save_delay_ms", 1250))
+        self.key(35, "cmd+alt")
+
     def tabs(self):
         self.key(45, "cmd")
         wait_for("untitled tab", lambda: self.focused("Untitled-"))
@@ -135,7 +174,7 @@ class Session:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", type=Path, default=ROOT / "blood/out/tiptoptyp-dev")
-    parser.add_argument("--only", action="append", choices=["editing", "tabs", "find_replace", "language", "pdf_output"])
+    parser.add_argument("--only", action="append", choices=["editing", "tabs", "find_replace", "language", "pdf_output", "explorer", "profile"])
     parser.add_argument("--interactive", action="store_true")
     args = parser.parse_args()
     EVIDENCE.mkdir(exist_ok=True, parents=True)
@@ -149,7 +188,7 @@ def main():
         path = Path(work) / "journey.typ"
         path.write_text("Initial document\n")
         app = subprocess.Popen(
-            [executable, *([] if args.interactive else ["--pdfium"]), path], stdout=log, stderr=log, start_new_session=True,
+            [executable, "--data-dir", Path(work) / "profile", *([] if args.interactive else ["--pdfium"]), path], stdout=log, stderr=log, start_new_session=True,
             env={**os.environ, "TIPTOPTYP_UI_TRACE":"1"},
         )
         try:
@@ -159,11 +198,34 @@ def main():
             wait_for("native focus", lambda: session.focused(path.name))
             session.trace("web.painted" if args.interactive else "pdf.painted")
             print("Renderer", "Tinymist" if args.interactive else "PDFium", flush=True)
-            for name in args.only or ["editing", "tabs", "find_replace", "language", "pdf_output"]:
+            for name in args.only or ["editing", "tabs", "find_replace", "language", "pdf_output", "explorer", "profile"]:
                 getattr(session, name)()
                 print(f"PASS {name}", flush=True)
             session.key(12, "cmd")
             assert app.wait(timeout=6) == 0
+            state = Path(work) / "profile/app.ron"
+            assert state.is_file()
+            data = json.loads(state.read_text())
+            layouts = json.loads(data["tiptoptyp.document_windows"])
+            assert layouts[0]["active_file"] == str(path)
+            assert layouts[0]["documents"] == [str(path)]
+            subprocess.run([executable, "--check-settings", state], timeout=5, check=True)
+            if not args.only or "profile" in args.only:
+                assert layouts[0]["preview_file"] == str(path)
+                app = subprocess.Popen(
+                    [executable, "--data-dir", state.parent], stdout=log, stderr=log,
+                    start_new_session=True, env={**os.environ, "TIPTOPTYP_UI_TRACE":"1"},
+                )
+                restored = Session(app, path)
+                wait_for("restored native window", lambda: restored.focused(path.name, visible_only=True))
+                restored.post("activate")
+                wait_for("restored window focus", lambda: restored.focused(path.name))
+                restored.key(12, "cmd")
+                assert app.wait(timeout=6) == 0
+                saved = json.loads(state.read_text())
+                assert json.loads(saved["tiptoptyp.document_windows"]) == layouts
+                assert json.loads(saved["tiptoptyp.settings.v1"])["auto_save_delay_ms"] == 1250
+                print("PASS session restore", flush=True)
         finally:
             if app.poll() is None:
                 os.killpg(app.pid, signal.SIGTERM)

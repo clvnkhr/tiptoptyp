@@ -408,6 +408,9 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
         TTList *list = [op isEqual:@"events"] ? self.events : self.list;
         list.rows = data;
         [list filter];
+    } else if ([op isEqual:@"resetSearch"]) {
+        self.list.search.stringValue = @"";
+        self.events.search.stringValue = @"";
     } else if ([op isEqual:@"searchExplorer"]) {
         [self.window makeFirstResponder:self.list.search];
         [self.list.search selectText:nil];

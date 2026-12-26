@@ -1,0 +1,138 @@
+namespace tiptoptyp
+
+fn Setting.display(f: Setting, v: std.json.Value) -> str {
+    match f.kind {
+        .Toggle(on) => if v.as_bool() ?? on { "On" } else { "Off" },
+        .Count { initial, .. } => "${v.as_u64() ?? initial}",
+        .Select(items) => v.as_str() ?? items[0].clone(),
+        .Text => {
+            let text = v.as_str() ?? ""
+            if text.is_empty() { "Default" }
+            else if text.contains("\n") || text.len() > 42 { "Edit…" } else { text }
+        },
+        .Json(_) => if v.is_null() { "Default" } else { "Custom" },
+    }
+}
+fn Preferences.settings_list(p: Preferences) -> Vec<Choice> {
+    let rows: Vec<Choice> = [
+        choice("Keyboard shortcuts", "application.shortcuts", "Change, disable or reset"),
+        choice("Edit settings JSON", "settings.json", "All shared preferences"),
+        choice("Window theme", "window.theme", "Choose a theme or import a color scheme"),
+    ]
+    for f in settings_fields() {
+        rows.push(Choice { group: f.group.clone(), label: f.label.clone(), value: "settings.${f.name}",
+            detail: "${f.display(p.read(f.name))}    ${f.name}" })
+    }
+    rows.push(choice("Reset shared settings…", "settings.reset", "Keep recent workspaces and project locations"))
+    rows
+}
+fn Setting.modify(f: Setting, current: std.json.Value) -> Option<std.json.Value> needs { Native } {
+    match f.kind {
+        .Toggle(on) => .Some(.Bool(!(current.as_bool() ?? on))),
+        .Count { min, max, initial } => {
+            let answer = prompt("${f.label} ($min–$max)", "${current.as_u64() ?? initial}")
+            if answer.is_empty() { return .None }
+            let n = integer(answer, max + 1)
+            if n < min || n > max { alert("Invalid value", "Enter an integer from $min through $max."); return .None }
+            .Some(.from_u64(n))
+        },
+        .Select(choices) => {
+            let selected = options(f.label, choices)
+            if selected.is_empty() { .None } else { .Some(.Str(move selected)) }
+        },
+        .Text => {
+            let answer = edit_text(f.label, current.as_str() ?? "", f.name)?
+            if f.name.ends_with("_font_family") && answer.is_empty() { return .Some(.Null) }
+            .Some(.Str(move answer))
+        },
+        .Json(example) => {
+            let text = if current.is_null() { example.clone() } else { std.json.encode_pretty(current) }
+            loop {
+                let answer = edit_text(f.label, text, "JSON · ${f.name}")?
+                if (try std.json.Value.parse(answer)) is .Ok(v) {
+                    let error = f.error(v)
+                    if error.is_empty() { return .Some(move v) }
+                    alert("Invalid setting", error)
+                } else { alert("Invalid JSON", "Correct the JSON or cancel to keep your previous setting.") }
+                text = move answer
+            }
+        },
+    }
+}
+
+fn Workspace.install_preferences(mut w: Workspace, move new: Preferences) -> bool needs { Native } {
+    let problem = new.validate()
+    if !problem.is_empty() { alert("Invalid settings", problem); return false }
+    let restart = new.get("tinymist_configuration") != w.prefs.get("tinymist_configuration") ||
+        new.get("tex") != w.prefs.get("tex") || new.get("tinymist") != w.prefs.get("tinymist")
+    if restart {
+        w.stop_server("tinymist")
+        w.stop_server("texlab")
+        w.stop_server("badness")
+    }
+    w.prefs = move new
+    w.settings_dirty = true
+    w.settings_changed()
+    w.sync_preview()
+    w.message("Settings applied")
+    true
+}
+fn Workspace.configure(mut w: Workspace, action: str) needs { Native } {
+    if action == "application.shortcuts" { w.shortcuts(); return }
+    if action == "settings.json" {
+        let text = std.json.encode_pretty(w.prefs.values)
+        loop {
+            let .Some(value) = edit_text("Settings JSON", text, "Changes apply to every open window.") else { return }
+            if preferences(value) is .Some(new) {
+                if w.install_preferences(move new) { return }
+            } else { alert("Invalid settings", "Enter a JSON object.") }
+            text = move value
+        }
+    }
+    if action == "settings.reset" {
+        if confirm("Reset shared settings?", "Project locations and recent files will stay available.", ["Cancel", "Reset"]) != "Reset" { return }
+        let new = Preferences {}
+        for key in ["recent_workspaces","last_opened_files","overleaf_storage","overleaf_projects","detached_overleaf_copies"] {
+            if w.prefs.values.contains(key) { new.set(key, w.prefs.get(key)) }
+        }
+        let _ = w.install_preferences(move new)
+        return
+    }
+    let name = action.strip_prefix("settings.") ?? ""
+    for f in settings_fields() {
+        if f.name != name { continue }
+        let .Some(value) = f.modify(w.prefs.read(name)) else { return }
+        let new = w.prefs.clone()
+        new.put(name, move value)
+        let _ = w.install_preferences(move new)
+        return
+    }
+}
+
+fn Workspace.shortcuts(mut w: Workspace) needs { Native } {
+    let commands = w.prefs.commands()
+    let rows = commands.map { c => Choice { label: c.label.clone(), group: c.group.clone(), value: c.id.clone(),
+        detail: if c.key.is_empty() { "Unassigned" } else { c.key.clone() } } }
+    let key = choose("Keyboard shortcuts", move rows)
+    let .Some(i) = commands.find_index({ c => c.id == key }) else { return }
+    let label = commands[i].label.clone()
+    let new = w.prefs.clone()
+    let values = preferences(new.get("shortcut_overrides").encode()) ?? Preferences {}
+    match options(label, ["Change shortcut…","Disable","Reset to default","Reset all shortcuts…"]) {
+        "Change shortcut…" => {
+            let text = ask("prompt", Prompt { title: label, text: commands[i].key.clone(), hint: "Example   Primary+Alt+Shift+K" })
+            if text.is_empty() { return }
+            if shortcut_key(text).is_none() { alert("Invalid shortcut", "Use a modifier and a key or a function key."); return }
+            values.set(key, .Str(move text))
+        },
+        "Disable" => values.set(key, .Null),
+        "Reset to default" => { let _ = values.values.remove(key) },
+        "Reset all shortcuts…" => {
+            if confirm("Reset every keyboard shortcut?", "All custom bindings will be lost.", ["Cancel", "Reset"]) != "Reset" { return }
+            values.values.clear()
+        },
+        _ => return,
+    }
+    new.set("shortcut_overrides", parse(values.json()))
+    let _ = w.install_preferences(move new)
+}

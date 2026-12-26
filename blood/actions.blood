@@ -10,23 +10,18 @@ fn command_picker(prefs: Preferences) -> str needs { Native } {
     let items = prefs.commands().map { c => Choice {
         label: c.label.clone(), detail: c.key.clone(), value: c.id.clone(), group: c.group.clone(),
     } }
+    let extra = prefs.settings_list()
+    for row in extra {
+        if row.value.starts_with("settings.") {
+            items.push(Choice { group: "Settings · ${row.group}", value: row.value.clone(), label: row.label.clone(), detail: row.detail.clone() })
+        }
+    }
     choose("Commands", move items)
 }
 
 fn Workspace.settings_changed(w: Workspace) needs { Native } {
     post("prefs", w.prefs.values)
     post("menus", w.prefs.commands())
-}
-
-fn Workspace.configure(mut w: Workspace) needs { Native } {
-    let original = std.json.encode_pretty(w.prefs.values)
-    let .Some(text) = edit_text("Settings", original, "Edit the JSON and apply to this window.") else { return }
-    let .Some(new) = preferences(text) else {
-        alert("Invalid settings", "Enter a JSON object.")
-        return
-    }
-    w.prefs = move new
-    w.settings_changed()
 }
 
 fn Workspace.template(mut w: Workspace, demo: bool) needs { Native } {
@@ -60,6 +55,8 @@ fn Workspace.file_action(mut w: Workspace, action: str, value: str) needs { Nati
             if !p.is_empty() { w.import_encoded(p) }
         },
         "file.change_workspace_root" => w.open(send("folder", w.root)),
+        "file.recent" => w.recent(),
+        "file.new_workspace" => w.new_workspace(),
         "file.save" | "file.save_as" => { let _ = w.save(i, action == "file.save_as", false) },
         "file.save_all" => {
             for n in 0..w.tabs.len() {
@@ -139,10 +136,11 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
         "window.minimize" => tell("minimize", ""),
         "window.toggle_fullscreen" => tell("fullscreen", ""),
         "window.interface_scale_in" | "window.interface_scale_out" | "window.interface_scale_reset" => {
-            let old = std.num.clamp(w.prefs.count("ui_scale_percent", 100), 50u64, 300u64)
-            let new = if action.ends_with("_in") { std.num.min(300u64, old + 10) }
-                else if action.ends_with("_out") { std.num.max(50u64, old - 10) } else { 100u64 }
+            let old = std.num.clamp(w.prefs.count("ui_scale_percent", 100), 75u64, 150u64)
+            let new = if action.ends_with("_in") { std.num.min(150u64, old + 10) }
+                else if action.ends_with("_out") { std.num.max(75u64, old - 10) } else { 100u64 }
             w.prefs.set("ui_scale_percent", std.json.Value.from_u64(new))
+            w.settings_dirty = true
             w.settings_changed()
         },
         "menu.file" => tell("menu", "File"), "menu.edit" => tell("menu", "Edit"), "menu.view" => tell("menu", "View"),
@@ -152,6 +150,7 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
                 "editor.sticky_context" => "sticky_context_rows", _ => "comfy_text",
             }
             w.prefs.toggle(name, name != "comfy_text")
+            w.settings_dirty = true
             w.settings_changed()
         },
         "build.toggle_automatic_compilation" => {
@@ -164,7 +163,7 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
             }
             w.message(if w.paused { "Preview paused" } else { "Automatic preview enabled" })
         },
-        "application.settings" | "application.shortcuts" => w.configure(),
+        _ if action == "application.shortcuts" || action.starts_with("settings.") => w.configure(action),
         "application.about" => alert("tiptoptyp", "Typst and LaTeX editor · Blood edition"),
         "developer.capture_ui" => {
             let file = send("capture", "")
@@ -178,8 +177,8 @@ fn Workspace.after_edit(mut w: Workspace) needs { Native } {
     let key = w.tabs[w.active].key()
     if !w.tabs[w.active].path.is_empty() && w.prefs.enabled("auto_save", true) {
         let token = w.fresh()
-        w.autosave = .Some((token, key))
-        schedule("autosave", std.num.clamp(w.prefs.count("auto_save_delay_ms", 750), 100u64, 3600000u64), token)
+        w.tabs[w.active].autosave = .Some((token, key))
+        schedule("autosave.${key.owner}", std.num.clamp(w.prefs.count("auto_save_delay_ms", 750), 250u64, 5000u64), token)
     }
     if w.find.panel.visible && w.find.key != .Some(key) { schedule("find.refresh", 140, key.revision) }
     w.sync_preview()
@@ -218,11 +217,11 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     if a == "compile" || a == "done" { w.job_event(e); return }
     if a == "preview.error" { w.message(e.value); w.chrome(); return }
     if a == "pdf.painted" || a == "web.loaded" || a == "web.painted" { tell("trace", a); return }
-    if a == "autosave" {
-        if w.autosave is .Some(ticket) && ticket.0 == e.token && w.owns(ticket.1) {
-            let idx = w.index(ticket.1.owner) ?? 0
-            w.autosave = .None
-            if w.tabs[idx].dirty() { let _ = w.save(idx, false, true); w.chrome() }
+    if a.starts_with("autosave.") {
+        let owner = integer(a.strip_prefix("autosave.") ?? "", 0)
+        if w.index(owner) is .Some(idx) && w.tabs[idx].consume_save(e.token) && w.prefs.enabled("auto_save", true) {
+            let _ = w.save(idx, false, true)
+            w.chrome()
         }
         return
     }
@@ -259,6 +258,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
         "build.cancel" => { w.builds.stop(true); w.message("Build cancelled") },
         _ if a.starts_with("preview.") && a != "preview.unpin" || a == "file.print_pdf" => w.preview_command(a),
         "explore" => w.explore(e.value),
+        _ if a.starts_with("tree.") => w.tree_action(a, e.value),
         "event" if e.value.starts_with("issue:") => w.open_issue(e.value),
         "editor.complete" | "editor.definition" | "editor.references" | "editor.pointer_tooltip" | "editor.caret_tooltip" | "edit.format" => w.intelligence(a),
         "edit.sync_preview" => w.reveal(false),
@@ -280,7 +280,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     w.chrome()
     w.render_panel()
     if a.starts_with("file.") || a.starts_with("tabs.") || a.starts_with("view.") ||
-        a.starts_with("workspace.") || a == "explore" || a == "open" || a == "section" {
+        a.starts_with("workspace.") || a == "explore" || a == "open" || a == "section" || a.starts_with("tree.") {
         w.render_explorer()
     }
 }

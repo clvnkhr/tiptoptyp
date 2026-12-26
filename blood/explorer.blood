@@ -104,24 +104,9 @@ fn outline(source: str, lang: Language) -> Vec<Entry> {
     }
     entries
 }
-fn file_rows(root: str, dir: str) -> Vec<Choice> needs { Native } {
-    let rows: Vec<Choice> = []
-    if dir.is_empty() { return [item("Open a folder…", "folder")] }
-    if dir != root { rows.push(item("‹  ${basename(dirname(dir))}", "dir:${dirname(dir)}")) }
-    let files = list(dir)
-    for folder in [true, false] {
-        for file in files {
-            if file.directory != folder || file.name.starts_with(".") { continue }
-            let path = std.path.join(dir, file.name)
-            if folder { rows.push(item("▸  ${file.name}", "dir:$path")) }
-            else { rows.push(item("    ${file.name}", "open:$path")) }
-        }
-    }
-    rows
-}
 fn Workspace.render_explorer(w: Workspace) needs { Native } {
     if !w.sidebar { return }
-    if w.explorer == "Files" { post("explorer", file_rows(w.root, w.folder())); return }
+    if w.explorer == "Files" { post("explorer", w.tree_rows()); return }
     let rows: Vec<Choice> = []
     if !w.tabs.is_empty() {
         let d: view Document = w.tabs[w.active]
@@ -142,7 +127,12 @@ fn Workspace.explore(mut w: Workspace, value: str) needs { Native } {
     let .Ok(pair) = try value.split_once(":") else { return }
     match pair.before {
         "open" => w.open(pair.after),
-        "dir" => { if inside(pair.after, w.root) { w.directory = pair.after.clone(); w.render_explorer() } },
+        "root" => w.directory = w.root.clone(),
+        "dir" => {
+            if !inside(pair.after, w.root) { return }
+            if w.expanded.remove(pair.after) { w.directory = dirname(pair.after) }
+            else { let _ = w.expanded.insert(pair.after.clone()); w.directory = pair.after.clone() }
+        },
         "at" => { w.select(Span.caret(integer(pair.after, 0))); tell("focus", "") },
         "include" => {
             if w.tabs.is_empty() { return }

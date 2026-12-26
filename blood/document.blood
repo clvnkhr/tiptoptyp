@@ -91,6 +91,7 @@ struct Document {
     selection: Span = Span {}
     history: History = History {}
     scroll: u64 = 0
+    autosave: Option<(u64, Key)> = .None
 }
 
 fn Document.key(d: Document) -> Key { Key { owner: d.owner, revision: d.revision } }
@@ -104,6 +105,7 @@ fn Document.update(mut d: Document, move text: str, selection: Span) -> bool {
     d.history.record(d.source, text, d.selection, selection)
     d.source = move text
     d.selection = selection
+    d.autosave = .None
     d.revision += 1
     true
 }
@@ -126,6 +128,7 @@ fn Document.restore(mut d: Document, target: u64) -> bool {
     } else { d.selection = Span {} }
     d.history.cursor = target
     d.source = move s
+    d.autosave = .None
     d.revision += 1
     true
 }

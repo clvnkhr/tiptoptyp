@@ -36,3 +36,11 @@ TIPTOPTYP_UI_TRACE=1 blood/out/tiptoptyp-dev --pdfium --ui-screenshot-exit docs/
 ```
 
 This writes a private PNG in `.tiptoptyp/screenshots/blood`. A viewport capture can omit WebKit’s native layers. Inspect the renderer report and native bounds separately.
+
+## Profiles and editing
+
+Preferences live in `~/Library/Application Support/tiptoptyp-Blood/app.ron`. The Blood editor uses its own profile so the frozen build keeps its settings and last window session. It reads the existing string-to-string RON envelope with the `tiptoptyp.settings.v1` and `tiptoptyp.document_windows` JSON keys. Use `--check-settings [app.ron]` for a read-only preflight or `--data-dir DIR` to use a separate profile. Supplying a startup path skips session restore. Screenshot runs use transient settings.
+
+Use Command-Comma to search settings, Command-Option-Comma to change shortcuts and Command-Shift-P to search both. Finder-style file actions are available from the Explorer context menu. Command-Option-F opens replacement fields. The regex option accepts ICU expressions and numbered replacements such as `$1`. Option-Shift-F asks the language server to format. Select a Tinymist mode with `--partial` or `--interactive` or use `--pdfium` for local PDF rendering.
+
+Run `python3 tests/settings.py` for startup validation and `python3 tests/desktop.py --interactive` to repeat the native journeys with Tinymist.

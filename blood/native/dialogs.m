@@ -37,6 +37,43 @@ NSScrollView *TTScroll(NSView *view) {
 - (void)performClose:(id)sender { [NSApp abortModal]; }
 @end
 
+@interface TTChoiceTable : NSTableView
+@property (weak) TTList *list;
+@end
+
+@implementation TTChoiceTable
+- (NSMenu *)menuForEvent:(NSEvent *)event {
+    NSInteger row = [self rowAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
+    if (self.list.modal || row < 0 || row >= self.list.filtered.count) return nil;
+    [self selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
+    NSString *value = self.list.filtered[row][@"value"];
+    BOOL dir = [value hasPrefix:@"dir:"], file = [value hasPrefix:@"open:"], root = [value hasPrefix:@"root:"];
+    if (![self.list.action isEqual:@"explore"] || (!dir && !file && !root)) return nil;
+    NSString *path = [value substringFromIndex:[value rangeOfString:@":"].location+1];
+    NSMutableArray *items = [NSMutableArray array];
+    if (file) [items addObjectsFromArray:@[@[@"Open", @"tree.open"], @[@"Use for Preview", @"tree.pin"]]];
+    [items addObjectsFromArray:@[@[@"New File…", @"tree.new"], @[@"New Folder…", @"tree.folder"],
+        @[@"Show in Finder", @"tree.reveal"], @[@"Copy Path", @"tree.copy_path"]]];
+    if (!root) [items addObjectsFromArray:@[@[@"Rename…", @"tree.rename"], @[@"Duplicate", @"tree.duplicate"],
+        @[@"Move…", @"tree.move"], @[@"Move to Trash…", @"tree.trash"]]];
+    NSMenu *menu = [NSMenu new];
+    for (NSArray *entry in items) {
+        NSMenuItem *item = [menu addItemWithTitle:entry[0] action:@selector(clickTree:) keyEquivalent:@""];
+        item.target = self;
+        item.representedObject = @[entry[1],path];
+    }
+    return menu;
+}
+- (void)clickTree:(NSMenuItem *)item {
+    NSArray *parts = item.representedObject;
+    [self.list.host perform:parts[0] value:parts[1]];
+}
+- (void)keyDown:(NSEvent *)event {
+    if (event.keyCode == 36 || event.keyCode == 76) { [self.list pick:nil]; return; }
+    [super keyDown:event];
+}
+@end
+
 @implementation TTList
 - (instancetype)initWithTitle:(NSString *)title {
     if (!(self = [super init])) return nil;
@@ -47,7 +84,8 @@ NSScrollView *TTScroll(NSView *view) {
     _search.delegate = self;
     [_search setAccessibilityLabel:title];
     [_view addSubview:_search];
-    _table = [[NSTableView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
+    _table = [[TTChoiceTable alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
+    ((TTChoiceTable *)_table).list = self;
     NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier:@"title"];
     column.resizingMask = NSTableColumnAutoresizingMask;
     column.width = 400;
@@ -59,6 +97,7 @@ NSScrollView *TTScroll(NSView *view) {
     _table.dataSource = self;
     _table.delegate = self;
     _table.target = self;
+    _table.action = @selector(disclose:);
     _table.doubleAction = @selector(pick:);
     _table.columnAutoresizingStyle = NSTableViewUniformColumnAutoresizingStyle;
     _scroll = TTScroll(_table);
@@ -111,10 +150,17 @@ NSScrollView *TTScroll(NSView *view) {
     cell.toolTip = title;
     return cell;
 }
+- (void)disclose:(id)sender {
+    NSInteger i = self.table.clickedRow;
+    if (self.modal || i < 0 || i >= self.filtered.count) return;
+    NSString *value = self.filtered[i][@"value"];
+    if ([value hasPrefix:@"dir:"]) [self.host perform:self.action value:value];
+}
 - (void)pick:(id)sender {
     NSInteger i = self.table.selectedRow;
     if (i < 0 || i >= self.filtered.count) return;
     NSString *answer = self.filtered[i][@"value"];
+    if ([answer hasPrefix:@"dir:"] && sender && NSApp.currentEvent.clickCount > 1) return;
     if (self.modal) { self.answer = answer; [NSApp stopModal]; }
     else [self.host perform:self.action value:answer];
 }

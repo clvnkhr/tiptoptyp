@@ -45,10 +45,7 @@ fn Workspace.open(mut w: Workspace, path: str) needs { Native } {
     if w.for_path(p) is .Some(i) { w.visit(i); return }
     match send("kind", p) {
         "directory" => {
-            w.root = p.clone()
-            w.sidebar = true
-            w.explorer = "Files"
-            w.chrome()
+            w.switch_workspace(p)
             return
         },
         "missing" => { alert("Cannot open ${basename(p)}", "The file or folder does not exist."); return },
@@ -104,15 +101,20 @@ fn Workspace.save(mut w: Workspace, i: u64, save_as: bool, automatic: bool) -> b
     let reply = commit(spec, w.tabs[i].source)
     if reply == "conflict" {
         if automatic { w.message("Disk contents changed. Save manually to review."); return false }
+        let inspected = file_text(path)
+        if inspected.is_none() && send("kind", path) != "missing" {
+            alert("Unreadable destination", "Use Save As to avoid overwriting an unreadable file.")
+            return false
+        }
         let decision = confirm("${basename(path)} has changed on disk", "Your edits are still in memory.",
             ["Compare", "Cancel", "Overwrite", "Save a copy"])
         if decision == "Save a copy" { return w.save(i, true, false) }
         if decision == "Compare" {
-            if file_text(path) is .Some(text) { w.visit(i); tell("compare", text) }
+            if inspected is .Some(text) { w.visit(i); tell("compare", text) }
             return false
         }
         if decision != "Overwrite" { return false }
-        spec.force = true
+        spec.expected = move inspected
         reply = commit(spec, w.tabs[i].source)
     }
     if reply != "ok" && reply != "uncertain" {
@@ -182,7 +184,10 @@ fn Workspace.rename(mut w: Workspace, old: str, new: str, copy: bool) needs { Na
     let op = if copy { "copy" } else { "rename" }
     let result = invoke(op, std.json.encode(FromPath { from: old.clone() }), new)
     if result != "ok" { alert("File operation failed", result); return }
-    if copy { w.open(new); return }
+    if copy {
+        if send("kind", new) == "file" { w.open(new) }
+        return
+    }
     for d in mut w.tabs {
         if d.path == old || inside(d.path, old) {
             let suffix = d.path[old.len()..d.path.len()].clone()

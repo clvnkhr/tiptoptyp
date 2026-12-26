@@ -1,0 +1,51 @@
+namespace tiptoptyp
+
+test "preferences envelope handles escaped JSON and unrelated values losslessly" {
+    let p = Preferences {}
+    p.set("name", .Str("File \"A\" β\n☃"))
+    let values = Map.new<str, str>()
+    values.insert("tiptoptyp.settings.v1", p.json())
+    values.insert("egui", "verbatim\n more data")
+    let wire = std.json.encode(values)
+    let .Some(result) = envelope(wire) else { assert false; return }
+    assert (result.get("egui") ?? "") == "verbatim\n more data"
+    assert (result.get("tiptoptyp.settings.v1") ?? "") == p.json()
+    let .Some(ron) = envelope("{ // comment\n \"a\": \"\\u{1f680}\", \"b\":r#\"test\"string\"#,}") else { assert false; return }
+    assert (ron.get("a") ?? "") == "🚀"
+    assert (ron.get("b") ?? "") == "test\"string"
+    for invalid in ["[]", "{","{\"b\":42}", "{\"a\":\"x\",\"a\":\"x\"}", "{} other", "{\"a\":\"\\u{d800}\"}"] {
+        assert envelope(invalid).is_none()
+    }
+}
+test "settings validate wire types, optional fonts, ranges and conflicts" {
+    let p = Preferences {}
+    assert p.validate() == ""
+    p.put("tex.build_engine", .Str("xe-latex"))
+    p.put("tex.texlab_enabled", .Bool(false))
+    p.put("code_font_family", .Null)
+    assert p.validate() == ""
+    assert p.read("tex.build_engine") == .Str("xe-latex")
+    for bad in [
+        "{\"indent_spaces\":17}", "{\"auto_save_delay_ms\":20}", "{\"line_wrap\":1}",
+        "{\"shortcut_overrides\":{\"file.save\":\"Shift+Primary+P\"}}",
+        "{\"tinymist_configuration\":{\"formatterProseWrap\":false}}",
+        "{\"tinymist_configuration\":{\"formatterPrintWidth\":-2}}",
+        "{\"tex\":{\"build_engine\":\"sh\"}}",
+    ] {
+        let .Some(invalid) = preferences(bad) else { assert false; return }
+        assert !invalid.validate().is_empty()
+    }
+}
+test "layouts preserve workspace order, active file and independent pinned owner" {
+    let w = Workspace { id: 1, root: "/p", prefs: Preferences {} }
+    w.add("/p/main.typ", .Typst, "")
+    w.pinned = .Some(w.tabs[0].owner)
+    w.add("", .Typst, "not a disk file")
+    w.add("/p/refs.bib", .Bib, "")
+    let layout = w.snapshot()
+    assert layout.documents.len() == 2
+    assert layout.active_file == .Some("/p/refs.bib")
+    assert layout.preview_file == .Some("/p/main.typ")
+    let wire = "{\"workspace\":\"/tmp\",\"documents\":[],\"active_file\":null,\"preview_file\":null}"
+    assert (try std.json.decode<WindowLayout>(wire)) is .Ok(_)
+}

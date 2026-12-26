@@ -1,0 +1,167 @@
+namespace tiptoptyp
+
+// eframe stores unrelated values in the same string-to-string RON envelope.
+// Keep that envelope intact when updating our two JSON values.
+struct Reader { source: str, at: u64 = 0 }
+fn Reader.consume(mut r: Reader, c: u8) -> bool {
+    if r.at >= r.source.len() || r.source.byte(r.at) != c { return false }
+    r.at += 1
+    true
+}
+fn Reader.space(mut r: Reader) {
+    while r.at < r.source.len() {
+        if r.consume(32) || r.consume(9) || r.consume(13) || r.consume(10) { continue }
+        if r.source[r.at..r.source.len()].starts_with("//") { r.at = line_end(r.source, r.at); continue }
+        if r.source[r.at..r.source.len()].starts_with("/*") {
+            let .Ok(n) = try r.source[r.at + 2..r.source.len()].find("*/") else { return }
+            r.at += n + 4
+            continue
+        }
+        break
+    }
+}
+fn Reader.quoted(mut r: Reader) -> Option<str> {
+    r.space()
+    if r.consume(114) {
+        let start = r.at
+        while r.consume(35) {}
+        let stop = "\"${r.source[start..r.at]}"
+        if !r.consume(34) { return .None }
+        let .Ok(n) = try r.source[r.at..r.source.len()].find(stop) else { return .None }
+        let text = r.source[r.at..r.at + n].clone()
+        r.at += n + stop.len()
+        return .Some(move text)
+    }
+    if !r.consume(34) { return .None }
+    let text = ""
+    while r.at < r.source.len() {
+        let start = r.at
+        while r.at < r.source.len() && r.source.byte(r.at) != 34 && r.source.byte(r.at) != 92 { r.at += 1 }
+        text.push(r.source[start..r.at])
+        if r.consume(34) { return .Some(move text) }
+        if !r.consume(92) || r.at >= r.source.len() { return .None }
+        let symbol = r.source.byte(r.at)
+        r.at += 1
+        match symbol {
+            34 => text.push("\""), 92 => text.push("\\"), 39 => text.push("'"), 47 => text.push("/"),
+            48 => text.push("\u{0}"), 110 => text.push("\n"), 114 => text.push("\r"), 116 => text.push("\t"),
+            98 => text.push("\u{8}"), 102 => text.push("\u{c}"),
+            117 | 120 => {
+                let brace = symbol == 117 && r.consume(123)
+                let size = if brace { r.source[r.at..r.source.len()].find("}") ?? 0 }
+                    else if symbol == 120 { 2u64 } else { 4u64 }
+                if size == 0 || size > 6 || r.at + size > r.source.len() || !r.source.is_char_boundary(r.at + size) { return .None }
+                let scalar = std.num.parse_u64_radix(r.source[r.at..r.at + size], 16) ?? 1114112
+                if scalar > 1114111 || scalar >= 55296 && scalar <= 57343 || symbol == 120 && scalar > 127 { return .None }
+                text.push(std.text.from_scalar(scalar.to_u32()))
+                r.at += size
+                if brace && !r.consume(125) { return .None }
+            },
+            _ => return .None,
+        }
+    }
+    .None
+}
+fn envelope(raw: str) -> Option<Map<str, str>> {
+    let r = Reader { source: raw.clone() }
+    let values = Map.new<str, str>()
+    r.space()
+    if !r.consume(123) { return .None }
+    r.space()
+    while !r.consume(125) {
+        let key = r.quoted()?
+        if values.contains(key) { return .None }
+        r.space()
+        if !r.consume(58) { return .None }
+        let v = r.quoted()?
+        values.insert(move key, move v)
+        r.space()
+        if r.consume(125) { break }
+        if !r.consume(44) { return .None }
+        r.space()
+    }
+    r.space()
+    if r.at != raw.len() { return .None }
+    .Some(move values)
+}
+
+@derive(std.Json)
+struct WindowLayout {
+    workspace: str
+    documents: Vec<str> = []
+    active_file: Option<str> = .None
+    preview_file: Option<str> = .None
+    theme: Option<std.json.Value> = .None
+}
+fn Workspace.snapshot(w: Workspace) -> WindowLayout {
+    let layout = WindowLayout { workspace: w.root.clone(), theme: w.theme.clone() }
+    for i in 0..w.tabs.len() {
+        let d: view Document = w.tabs[i]
+        if d.path.is_empty() { continue }
+        layout.documents.push(d.path.clone())
+        if i == w.active { layout.active_file = .Some(d.path.clone()) }
+        if w.pinned == .Some(d.owner) { layout.preview_file = .Some(d.path.clone()) }
+    }
+    layout
+}
+fn Workspace.restore_layout(mut w: Workspace, layout: WindowLayout) needs { Native } {
+    w.root = layout.workspace.clone()
+    w.theme = layout.theme.clone()
+    for p in layout.documents {
+        if !p.starts_with("/") || send("kind", p) != "file" || w.for_path(p).is_some() { continue }
+        let lang = language(p)
+        if lang.asset() { w.add(p, lang, "") }
+        else if file_text(p) is .Some(text) { w.add(p, lang, move text) }
+        else { w.message("Could not reopen ${basename(p)}") }
+    }
+    if layout.active_file is .Some(p) { w.active = w.for_path(p) ?? w.active }
+    if layout.preview_file is .Some(p) && w.for_path(p) is .Some(i) && w.tabs[i].lang.compiles() {
+        w.pinned = .Some(w.tabs[i].owner)
+    }
+}
+
+struct Storage {
+    path: str = ""
+    baseline: Option<str> = .None
+    values: Map<str, str> = Map.new<str, str>()
+}
+fn Storage.read(mut storage: Storage, mut prefs: Preferences) -> str needs { Native } {
+    if storage.path.is_empty() { return "" }
+    let data = send("preferences", storage.path)
+    if data == "missing" { return "" }
+    if !data.starts_with("+") { return data }
+    let raw = data[1..data.len()].clone()
+    let .Some(values) = envelope(raw) else { return "Invalid preferences envelope" }
+    let json = values.get("tiptoptyp.settings.v1") ?? "{}"
+    let .Some(settings) = preferences(json) else { return "Invalid settings JSON" }
+    let error = settings.validate()
+    if !error.is_empty() { return error }
+    prefs = move settings
+    storage.values = move values
+    storage.baseline = .Some(move raw)
+    ""
+}
+fn Storage.layouts(storage: Storage) -> Vec<WindowLayout> {
+    let raw = storage.values.get("tiptoptyp.document_windows") ?? "[]"
+    std.json.decode<Vec<WindowLayout>>(raw) ?? []
+}
+fn Storage.flush(mut storage: Storage, prefs: Preferences, move quitting: Option<Vec<WindowLayout>>) -> str needs { Native } {
+    if storage.path.is_empty() { return "" }
+    let error = prefs.validate()
+    if !error.is_empty() { return error }
+    storage.values.insert("tiptoptyp.settings.v1", prefs.json())
+    if quitting is .Some(layouts) { storage.values.insert("tiptoptyp.document_windows", std.json.encode(layouts)) }
+    let raw = std.json.encode(storage.values)
+    if storage.baseline is .Some(previous) && previous == raw { return "" }
+    if raw.len() > 16777216 { return "The preferences file would exceed 16 MiB" }
+    let ready = send("createProfile", storage.path)
+    if ready != "ok" { return ready }
+    let status = commit(Write { path: storage.path.clone(), expected: storage.baseline.clone() }, raw)
+    if status == "ok" || status == "uncertain" { storage.baseline = .Some(move raw) }
+    match status {
+        "ok" => "",
+        "conflict" => "Preferences changed in another instance. The other copy was preserved.",
+        "uncertain" => "The preferences folder could not be synced.",
+        _ => status,
+    }
+}

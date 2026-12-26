@@ -1,0 +1,168 @@
+namespace tiptoptyp
+
+fn Document.consume_save(mut d: Document, token: u64) -> bool {
+    let .Some(ticket) = d.autosave else { return false }
+    if ticket.0 != token || ticket.1 != d.key() { return false }
+    d.autosave = .None
+    !d.path.is_empty() && d.dirty()
+}
+
+fn Workspace.depart(mut w: Workspace) needs { Native } {
+    if w.find.panel.visible { w.close_search() }
+    w.builds.stop(true)
+    if w.builds.retained is .Some(artifact) { tell("release", artifact.temp) }
+    w.builds.retained = .None
+    for service in w.servers { service.stop() }
+    w.servers.clear()
+    for d in w.tabs { schedule("autosave.${d.owner}", 0, 0) }
+    w.tabs.clear()
+    w.closed.clear()
+    w.expanded.clear()
+    w.exports.clear()
+    w.problems.clear()
+    w.issues.clear()
+    w.active = 0
+    w.pinned = .None
+    w.directory = ""
+    w.preview_query = ""
+    w.maximized = false
+    w.panel = ""
+    w.theme = .None
+    tell("previewDock", "")
+    tell("previewClear", "")
+    tell("resetSearch", "")
+}
+fn Workspace.switch_workspace(mut w: Workspace, root: str) needs { Native } {
+    if root.is_empty() || send("kind", root) != "directory" { return }
+    if root != w.root {
+        if !w.approve_all() { return }
+        w.depart()
+        w.root = root.clone()
+        let previous = string(w.prefs.get("last_opened_files"), root)
+        if inside(previous, root) && send("kind", previous) == "file" { w.open(previous) }
+        w.message("Workspace · ${basename(root)}")
+        w.show(false)
+    }
+    w.sidebar = true
+    w.explorer = "Files"
+    w.chrome()
+    w.render_explorer()
+}
+fn Workspace.new_workspace(mut w: Workspace) needs { Native } {
+    let parent = send("folder", w.root)
+    if parent.is_empty() { return }
+    let name = prompt("Name the workspace", "")
+    if name.is_empty() { return }
+    if !safe_name(name) { alert("Invalid name", "Enter one folder name."); return }
+    let root = std.path.join(parent, name)
+    if !w.approve_all() { return }
+    let status = send("mkdir", root)
+    if status != "ok" { alert("Could not create workspace", status); return }
+    w.depart()
+    w.switch_workspace(root)
+}
+fn Workspace.recent(mut w: Workspace) needs { Native } {
+    let recent = std.json.decode<Vec<str>>(w.prefs.get("recent_workspaces").encode()) ?? []
+    let rows: Vec<Choice> = [item("Open local folder…", "folder"), item("New workspace…", "new")]
+    for path in recent { rows.push(choice(basename(path), path, path)) }
+    let answer = choose("Local workspaces", move rows)
+    if answer == "new" { w.new_workspace(); return }
+    let path = if answer == "folder" { send("folder", w.root) } else { answer }
+    if !path.is_empty() { w.open(path) }
+}
+
+fn Workspace.tree(w: Workspace, path: str, depth: u64, mut rows: Vec<Choice>) needs { Native } {
+    if depth > 32 || rows.len() >= 20000 { return }
+    let files = list(path)
+    let pad = "    ".repeat(depth)
+    for dir in [true, false] {
+        for entry in files {
+            if rows.len() >= 20000 { return }
+            if entry.directory != dir || entry.name.starts_with(".") { continue }
+            let p = std.path.join(path, entry.name)
+            if dir {
+                let opened = w.expanded.contains(p)
+                let arrow = if opened { "▾" } else { "▸" }
+                rows.push(item("$pad$arrow  ${entry.name}", "dir:$p"))
+                if opened { w.tree(p, depth + 1, mut rows) }
+            } else { rows.push(item("$pad    ${entry.name}", "open:$p")) }
+        }
+    }
+}
+fn Workspace.tree_rows(w: Workspace) -> Vec<Choice> needs { Native } {
+    if w.root.is_empty() { return [item("Open a folder…", "folder")] }
+    let rows: Vec<Choice> = [item("▾  ${basename(w.root)}", "root:${w.root}")]
+    w.tree(w.root, 1, mut rows)
+    rows
+}
+fn copy_name(path: str, directory: bool, number: u64) -> str {
+    let file = basename(path)
+    let dot = file.rfind(".") ?? file.len()
+    if directory || dot == 0 { dot = file.len() }
+    let suffix = if number == 1 { " copy" } else { " copy $number" }
+    "${file[0..dot]}$suffix${file[dot..file.len()]}"
+}
+fn Workspace.trash(mut w: Workspace, path: str) needs { Native } {
+    if path == w.root || !inside(path, w.root) { return }
+    if confirm("Move ${basename(path)} to Trash?", "This closes any files inside it.", ["Cancel", "Move to Trash"]) != "Move to Trash" { return }
+    for i in 0..w.tabs.len() {
+        if inside(w.tabs[i].path, path) && !w.approve(i) { return }
+    }
+    let status = send("trash", path)
+    if status != "ok" { alert("Could not move to Trash", status); return }
+    let i = w.tabs.len()
+    while i > 0 {
+        i -= 1
+        if inside(w.tabs[i].path, path) { let _ = w.retire(w.tabs[i].key()) }
+    }
+    w.closed.retain { p => !inside(p, path) }
+    if inside(w.directory, path) { w.directory = dirname(path) }
+    w.show(false)
+}
+fn Workspace.tree_action(mut w: Workspace, action: str, path: str) needs { Native } {
+    if !inside(path, w.root) || send("path", path) != path || send("kind", path) == "missing" { return }
+    let directory = send("kind", path) == "directory"
+    let folder = if directory { path.clone() } else { dirname(path) }
+    match action {
+        "tree.open" => w.open(path),
+        "tree.pin" => {
+            if !language(path).compiles() { w.message("Choose a source document"); return }
+            w.open(path)
+            if w.for_path(path) is .Some(i) { w.pinned = .Some(w.tabs[i].owner); w.sync_preview() }
+        },
+        "tree.reveal" => tell("reveal", path),
+        "tree.copy_path" => tell("copy", path),
+        "tree.new" | "tree.folder" => {
+            let file = action == "tree.new"
+            let name = prompt(if file { "New document" } else { "New folder" }, "")
+            if name.is_empty() { return }
+            if !safe_name(name) || file && language(name).asset() { alert("Invalid name", "Enter a single name for the new item."); return }
+            let p = std.path.join(folder, name)
+            let status = if file { commit(Write { path: p.clone() }, "") } else { send("mkdir", p) }
+            if status != "ok" { alert("Cannot create $name", if status == "conflict" { "The file already exists." } else { status }); return }
+            let _ = w.expanded.insert(folder.clone())
+            if file { w.open(p) }
+        },
+        _ if path == w.root => return,
+        "tree.duplicate" => {
+            for n in 1..1000 {
+                let p = std.path.join(dirname(path), copy_name(path, directory, n))
+                if send("kind", p) == "missing" { w.rename(path, p, true); return }
+            }
+        },
+        "tree.rename" => {
+            let name = prompt("Rename", basename(path))
+            if safe_name(name) { w.rename(path, std.path.join(dirname(path), name), false) }
+        },
+        "tree.move" => {
+            let destination = send("folder", dirname(path))
+            if destination.is_empty() { return }
+            if !inside(destination, w.root) || directory && inside(destination, path) {
+                alert("Invalid destination", "Choose a different folder in this workspace."); return
+            }
+            w.rename(path, std.path.join(destination, basename(path)), false)
+        },
+        "tree.trash" => w.trash(path),
+        _ => {},
+    }
+}

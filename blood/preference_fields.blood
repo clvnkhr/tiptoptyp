@@ -1,0 +1,201 @@
+namespace tiptoptyp
+
+enum Kind {
+    Toggle { fallback: bool }
+    Count { min: u64, max: u64, initial: u64 }
+    Select { choices: Vec<str> }
+    Text
+    Json { example: str }
+}
+struct Setting { name: str, label: str, group: str, kind: Kind }
+
+fn setting(group: str, name: str, label: str, move kind: Kind) -> Setting {
+    Setting { group: group.clone(), name: name.clone(), label: label.clone(), kind: move kind }
+}
+fn settings_fields() -> Vec<Setting> {
+    let triggers: Vec<str> = ["DoubleClick", "Click", "ModifierClick", "Disabled"]
+    [
+        setting("Appearance", "interface_theme", "Appearance", .Select(["System","Light","Dark"])),
+        setting("Appearance", "ui_scale_percent", "Interface scale (%)", .Count { min: 75, max: 150, initial: 100 }),
+        setting("Appearance", "theme_invert", "Invert theme", .Toggle(false)),
+        setting("Appearance", "document_theme", "Page appearance", .Select(["FollowInterface","Light","Dark"])),
+        setting("Appearance", "dark_images", "Darken preview images", .Toggle(true)),
+        setting("Appearance", "comfy_background", "Comfortable paper color", .Toggle(true)),
+        setting("Appearance", "comfy_text", "Comfortable text color", .Toggle(false)),
+        setting("Appearance", "window_background", "Background, transparency and blur", .Json("{}")),
+        setting("Appearance", "code_font_family", "Editor font family", .Text),
+        setting("Appearance", "code_font_weight", "Editor font weight", .Count { min: 1, max: 1000, initial: 400 }),
+        setting("Appearance", "ui_font_family", "Interface font family", .Text),
+        setting("Appearance", "ui_font_weight", "Interface font weight", .Count { min: 1, max: 1000, initial: 400 }),
+        setting("Appearance", "ui_font_monospace", "Monospace interface", .Toggle(false)),
+        setting("Appearance", "toolbar_style", "Toolbar style", .Select(["Icons","TextAndIcons","Text"])),
+        setting("Appearance", "fixed_tab_width", "Fixed tab widths", .Toggle(false)),
+        setting("Editor", "line_wrap", "Wrap lines", .Toggle(true)),
+        setting("Editor", "line_numbers", "Line numbers", .Toggle(true)),
+        setting("Editor", "sticky_context_rows", "Sticky context", .Toggle(true)),
+        setting("Editor", "indent_spaces", "Indent width (0 for tabs)", .Count { min: 0, max: 16, initial: 2 }),
+        setting("Editor", "indentation_guides", "Indentation guides", .Toggle(true)),
+        setting("Editor", "indentation_guide_character", "Guide character", .Text),
+        setting("Editor", "auto_pair_delimiters", "Pair delimiters", .Toggle(true)),
+        setting("Editor", "ascii_punctuation", "Convert punctuation to ASCII", .Toggle(false)),
+        setting("Editor", "unicode_warnings", "Warn about invisible Unicode", .Toggle(false)),
+        setting("Editor", "highlight_local_uses", "Highlight local uses", .Toggle(false)),
+        setting("Editor", "highlight_rules", "Custom highlighting rules", .Json("[]")),
+        setting("Editor", "rainbow_brackets", "Rainbow brackets", .Json("{}")),
+        setting("Editor", "vim_mode", "Vim Mode", .Toggle(false)),
+        setting("Editor", "vim_key_bindings", "Vim mappings", .Json("{}")),
+        setting("Editor", "editor_effects", "Action effects", .Json("{}")),
+        setting("Editor", "hover_delay_ms", "Hover delay (ms)", .Count { min: 0, max: 2000, initial: 300 }),
+        setting("Editor", "snippets", "User snippets", .Json("[]")),
+        setting("Editor", "templates", "Document templates", .Json("[]")),
+        setting("Editor", "comment_controls", "Comment controls", .Json("{}")),
+        setting("Files", "auto_save", "Auto save", .Toggle(true)),
+        setting("Files", "auto_save_delay_ms", "Auto save delay (ms)", .Count { min: 250, max: 5000, initial: 750 }),
+        setting("Files", "git_diff_style", "Git diff layout", .Select(["Unified","SideBySide"])),
+        setting("Files", "park_inactive_windows", "Park inactive windows", .Toggle(true)),
+        setting("Files", "park_inactive_after_ms", "Park after (ms)", .Count { min: 500, max: 3600000, initial: 30000 }),
+        setting("Preview", "preview_preference", "Typst renderer", .Select(["InteractivePartial","Interactive","Pdfium"])),
+        setting("Preview", "source_preview_trigger", "Source to preview", .Select(move triggers)),
+        setting("Preview", "preview_source_trigger", "Preview to source", .Select(["Click","DoubleClick","ModifierClick","Disabled"])),
+        setting("Preview", "preview_follow_edits", "Follow Typst edits", .Toggle(true)),
+        setting("Preview", "tex_preview_follow_edits", "Follow LaTeX edits", .Toggle(false)),
+        setting("Preview", "preview_reading_mode", "Reading mode", .Toggle(true)),
+        setting("Preview", "preview_zoom_snapshot", "Use snapshot during zoom", .Toggle(true)),
+        setting("Preview", "source_reveal_animation", "Source reveal cue", .Json("{}")),
+        setting("Preview", "preview_reveal_animation", "Preview reveal cue", .Json("{}")),
+        setting("Typst", "typst", "Compiler path and arguments", .Json("{}")),
+        setting("Typst", "tinymist", "Tinymist path and arguments", .Json("{}")),
+        setting("Typst", "tinymist_configuration", "Tinymist configuration", .Json("{}")),
+        setting("Typst", "markdown_preamble", "Markdown preamble", .Text),
+        setting("Typst", "mitex_auto_enable", "Automatically enable miTeX", .Toggle(false)),
+        setting("Typst", "mitex_version", "miTeX version", .Text),
+        setting("TeX", "tex.build_enabled", "Enable compilation", .Toggle(true)),
+        setting("TeX", "tex.build_engine", "Engine", .Select(["tectonic","pdf-latex","xe-latex","lua-latex"])),
+        setting("TeX", "tex.build_driver", "System build driver", .Select(["latexmk","direct"])),
+        setting("TeX", "tex.bibliography_enabled", "Build bibliography", .Toggle(true)),
+        setting("TeX", "tex.only_cached", "Use cached resources only", .Toggle(false)),
+        setting("TeX", "tex.synctex", "SyncTeX", .Toggle(true)),
+        setting("TeX", "tex.texlab_enabled", "TexLab language server", .Toggle(true)),
+        setting("TeX", "tex.diagnostics", "TexLab diagnostics", .Toggle(true)),
+        setting("TeX", "tex.lint", "Badness linter", .Toggle(true)),
+        setting("TeX", "tex.hover", "Hover information", .Toggle(true)),
+        setting("TeX", "tex.completion", "Completions", .Toggle(true)),
+        setting("TeX", "tex.formatter", "Formatter", .Select(["badness","tex-fmt","disabled"])),
+        setting("TeX", "tex.preserve_line_breaks", "Preserve line breaks", .Toggle(true)),
+        setting("TeX", "tex.align_ampersands", "Align ampersands", .Toggle(false)),
+        setting("TeX", "tex.align_row_breaks", "Align row breaks", .Toggle(false)),
+        setting("TeX", "tex", "Tools, commands and advanced options", .Json("{}")),
+        setting("TeX", "tex_label_prefixes", "Label prefixes", .Json("{}")),
+        setting("TeX", "tex_inline_hints", "Inline hints", .Json("{}")),
+        setting("TeX", "format_after_math_conversion", "Format converted math", .Toggle(true)),
+        setting("TeX", "autofix_on_manual_save", "Autofix on save", .Toggle(false)),
+        setting("TeX", "autofix_on_autosave", "Autofix on auto save", .Toggle(false)),
+        setting("TeX", "autofix", "Autofix rules", .Json("{}")),
+        setting("TeX", "latexdiff", "LaTeXdiff options", .Json("{}")),
+        setting("Citations", "citation_canonical_keys", "Canonical citation keys", .Toggle(true)),
+        setting("Citations", "citation_key_pattern", "Citation key pattern", .Text),
+        setting("Citations", "bibliography", "Bibliography formatting", .Json("{}")),
+        setting("Writing", "english_grammar", "Harper grammar checks", .Toggle(false)),
+        setting("Writing", "writing_language", "English variant", .Select(["Auto","American","British"])),
+        setting("Writing", "harper_dictionary", "User dictionary", .Text),
+        setting("Writing", "harper_ignore_capitalized_names", "Ignore capitalized names", .Toggle(false)),
+        setting("Writing", "harper_rule_overrides", "Harper rules", .Json("{}")),
+        setting("Writing", "tex_prose_rules", "TeX prose rules", .Json("{}")),
+        setting("Writing", "ltex", "LTeX+ settings", .Json("{}")),
+        setting("Writing", "liquid_threads", "Liquid CPU threads", .Count { min: 1, max: 64, initial: 4 }),
+        setting("Writing", "liquid_cache_directory", "Liquid cache directory", .Text),
+        setting("Writing", "liquid_input", "Liquid input", .Json("{}")),
+        setting("Writing", "handwriting", "Handwriting recognition", .Json("{}")),
+    ]
+}
+
+fn Preferences.read(p: Preferences, path: str) -> std.json.Value {
+    if (try path.split_once(".")) is .Ok(pair) { return field(p.get(pair.before), pair.after) }
+    p.get(path)
+}
+fn Preferences.put(mut p: Preferences, path: str, move value: std.json.Value) {
+    if (try path.split_once(".")) is .Ok(pair) {
+        let sub = preferences(p.get(pair.before).encode()) ?? Preferences {}
+        sub.set(pair.after, move value)
+        p.set(pair.before, parse(sub.json()))
+    } else { p.set(path, move value) }
+}
+fn Setting.error(f: Setting, v: std.json.Value) -> str {
+    match f.kind {
+        .Toggle(_) => { if v.as_bool().is_none() { return "Expected true or false" } },
+        .Count { min, max, .. } => {
+            let n = v.as_u64() ?? max + 1
+            if n < min || n > max { return "Expected an integer between $min and $max" }
+        },
+        .Select(choices) => {
+            let s = v.as_str() ?? ""
+            if !choices.contains(s) { return "Choose one of ${std.text.join(choices, ", ")}" }
+        },
+        .Text => { if v.as_str().is_none() { return "Expected text" } },
+        .Json(example) => {
+            if example == "[]" && !v.is_array() { return "Expected an array" }
+            if example == "{}" && !v.is_object() { return "Expected an object" }
+        },
+    }
+    ""
+}
+fn Preferences.validate(p: Preferences) -> str {
+    if p.json().len() > 2000000 { return "Settings exceed 2 MB" }
+    for f in settings_fields() {
+        let v = p.read(f.name)
+        if v.is_null() {
+            if p.values.contains(f.name) && !f.name.ends_with("_font_family") { return "${f.name} cannot be null" }
+            continue
+        }
+        let problem = f.error(v)
+        if !problem.is_empty() { return "${f.name} · $problem" }
+    }
+    if p.get("highlight_rules").len() > 100 { return "Use at most 100 highlight rules" }
+    let .Some(t) = preferences(p.get("tinymist_configuration").encode()) else { return p.validate_shortcuts() }
+    for f in [
+        setting("", "formatterMode", "", .Select(["disable","typstyle","typstfmt"])),
+        setting("", "formatterProseWrap", "", .Select(["none","fill","sentence"])),
+        setting("", "exportPdf", "", .Select(["never","onSave","onType","onDocumentHasTitle"])),
+        setting("", "formatterPrintWidth", "", .Count { min: 0, max: 65535, initial: 120 }),
+        setting("", "formatterIndentSize", "", .Count { min: 0, max: 256, initial: 2 }),
+        setting("", "systemFonts", "", .Toggle(true)),
+    ] {
+        if !t.values.contains(f.name) { continue }
+        let problem = f.error(t.get(f.name))
+        if !problem.is_empty() { return "tinymist_configuration.${f.name} · $problem" }
+    }
+    p.validate_shortcuts()
+}
+
+fn shortcut_key(value: str) -> Option<str> {
+    let parts = value.split("+")
+    if parts.is_empty() { return .None }
+    let mask = 0u64
+    for i in 0..parts.len() - 1 {
+        let bit = match parts[i].ascii_lower_str() {
+            "primary" | "command" | "cmd" => 1u64, "ctrl" | "control" => 2u64,
+            "alt" | "option" => 4u64, "shift" => 8u64, _ => return .None,
+        }
+        if mask & bit != 0 { return .None }
+        mask += bit
+    }
+    let key = parts[parts.len() - 1].ascii_lower_str()
+    if key.is_empty() { return .None }
+    let allowed: Vec<str> = ["comma","plus","minus","slash","period","backtick","enter","tab","space","pageup","pagedown",
+        "arrowup","arrowdown","arrowleft","arrowright","escape","backspace"]
+    let f = integer(key.strip_prefix("f") ?? "", 0)
+    if key.len() != 1 && (f == 0 || f > 24) && !allowed.contains(key) { return .None }
+    if mask < 1 && f == 0 { return .None }
+    .Some("$mask-$key")
+}
+fn Preferences.validate_shortcuts(p: Preferences) -> str {
+    if !p.get("shortcut_overrides").is_null() && !p.get("shortcut_overrides").is_object() { return "Expected shortcut overrides by action ID" }
+    let seen = Map.new<str, str>()
+    for c in p.commands() {
+        if c.key.is_empty() { continue }
+        let .Some(key) = shortcut_key(c.key) else { return "Invalid shortcut for ${c.label}" }
+        if seen.lookup(key) is .Some(prev) { return "${c.key} is already used for $prev" }
+        seen.insert(move key, c.label.clone())
+    }
+    ""
+}

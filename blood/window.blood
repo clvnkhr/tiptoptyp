@@ -10,6 +10,8 @@ fn Layout.name(x: Layout) -> str {
 struct Workspace {
     id: u64
     prefs: Preferences
+    theme: Option<std.json.Value> = .None
+    settings_dirty: bool = false
     root: str = ""
     directory: str = ""
     tabs: Vec<Document> = []
@@ -32,7 +34,7 @@ struct Workspace {
     builds: Builds = Builds {}
     exports: Set<str> = Set.new<str>()
     problems: Vec<str> = []
-    autosave: Option<(u64, Key)> = .None
+    expanded: Set<str> = Set.new<str>()
 }
 
 fn Workspace.fresh(mut w: Workspace) -> u64 {

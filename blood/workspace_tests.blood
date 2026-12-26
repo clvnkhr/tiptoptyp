@@ -35,3 +35,26 @@ test "native edit events from a departed owner cannot edit a reopened path" {
     assert !w.event_source(e, "old")
     assert w.tabs[0].source == "a"
 }
+
+test "document save tickets survive edits to other tabs and reject stale events" {
+    let w = Workspace { id: 1, prefs: Preferences {} }
+    w.add("/a.typ", .Typst, "first")
+    w.add("/b.typ", .Typst, "second")
+    for i in 0..2 {
+        assert w.tabs[i].update("modified", Span {})
+        w.tabs[i].autosave = .Some((10 + i, w.tabs[i].key()))
+    }
+    assert !w.tabs[0].consume_save(11)
+    assert w.tabs[1].consume_save(11)
+    assert !w.tabs[1].consume_save(11)
+    assert w.tabs[0].consume_save(10)
+    w.tabs[0].autosave = .Some((13, w.tabs[0].key()))
+    assert w.tabs[0].undo()
+    assert !w.tabs[0].consume_save(13)
+}
+
+test "file and directory duplication keeps the appropriate extension" {
+    assert copy_name("/a.b/name.typ", false, 1) == "name copy.typ"
+    assert copy_name("/a/b.dir", true, 2) == "b.dir copy 2"
+    assert copy_name("/a/.env", false, 1) == ".env copy"
+}

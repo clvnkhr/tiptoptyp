@@ -5,13 +5,15 @@ struct Desktop {
     sequence: u64 = 0
     prefs: Preferences = Preferences {}
     capture: bool = false
+    storage: Storage = Storage {}
 }
 
-fn Desktop.open(mut app: Desktop, path: str) needs { Native } {
+fn Desktop.open(mut app: Desktop, path: str, move saved: Option<WindowLayout>) needs { Native } {
     app.sequence += 1
     let id = app.sequence
     let w = Workspace { id, prefs: app.prefs.clone() }
     post("window", id)
+    if saved is .Some(layout) { w.restore_layout(layout) }
     w.settings_changed()
     if !path.is_empty() { w.open(path) }
     w.show(false)
@@ -19,13 +21,64 @@ fn Desktop.open(mut app: Desktop, path: str) needs { Native } {
     tell("present", "")
     w.sync_preview()
     app.windows.push(move w)
+    app.remember(app.windows.len() - 1)
 }
 
+fn Desktop.remember(mut app: Desktop, index: u64) {
+    if app.storage.path.is_empty() || index >= app.windows.len() { return }
+    let root = app.windows[index].root.clone()
+    if root.is_empty() { return }
+    let recent = std.json.decode<Vec<str>>(app.prefs.get("recent_workspaces").encode()) ?? []
+    recent.retain { path => path != root }
+    recent.reverse()
+    if recent.len() >= 20 { recent.drop_front(recent.len() - 19) }
+    recent.push(root.clone())
+    recent.reverse()
+    let files = std.json.decode<Map<str, str>>(app.prefs.get("last_opened_files").encode()) ?? Map.new<str, str>()
+    let active = app.windows[index].active
+    if active < app.windows[index].tabs.len() && inside(app.windows[index].tabs[active].path, root) {
+        files.insert(root.clone(), app.windows[index].tabs[active].path.clone())
+    }
+    app.prefs.set("recent_workspaces", parse(std.json.encode(recent)))
+    app.prefs.set("last_opened_files", parse(std.json.encode(files)))
+    for w in mut app.windows {
+        w.prefs.set("recent_workspaces", app.prefs.get("recent_workspaces"))
+        w.prefs.set("last_opened_files", app.prefs.get("last_opened_files"))
+    }
+}
+
+fn Desktop.share(mut app: Desktop, index: u64) needs { Native } {
+    if !app.windows[index].settings_dirty { return }
+    app.windows[index].settings_dirty = false
+    app.prefs = app.windows[index].prefs.clone()
+    for i in 0..app.windows.len() {
+        if i == index { continue }
+        post("target", app.windows[i].id)
+        let _ = app.windows[i].install_preferences(app.prefs.clone())
+        app.windows[i].settings_dirty = false
+        app.windows[i].chrome()
+    }
+    post("target", app.windows[index].id)
+    app.windows[index].settings_changed()
+    let error = app.storage.flush(app.prefs, .None)
+    if !error.is_empty() { alert("Could not save preferences", error) }
+}
+
+fn Desktop.persist(mut app: Desktop) -> bool needs { Native } {
+    if app.storage.path.is_empty() { return true }
+    let open: Vec<WindowLayout> = []
+    for w in app.windows {
+        if !w.root.is_empty() { open.push(w.snapshot()) }
+    }
+    let error = app.storage.flush(app.prefs, .Some(move open))
+    error.is_empty() || confirm("Could not save window layout", error, ["Cancel","Quit anyway"]) == "Quit anyway"
+}
 fn Desktop.quit(mut app: Desktop) -> bool needs { Native } {
     for w in mut app.windows {
         post("target", w.id)
         if !w.approve_all() { return false }
     }
+    if !app.persist() { return false }
     for w in app.windows { post("target", w.id); tell("close", "") }
     true
 }
@@ -36,28 +89,46 @@ fn Desktop.event(mut app: Desktop, move e: Event) -> bool needs { Native } {
         e.action = command_picker(app.windows[i].prefs)
         if e.action.is_empty() || e.action == "application.command_palette" { return true }
     }
+    if e.action == "application.settings" {
+        e.action = choose("Search settings", app.windows[i].prefs.settings_list())
+        if e.action.is_empty() { return true }
+    }
     match e.action {
         "quit" => return !app.quit(),
-        "file.new_window" => app.open(""),
+        "file.new_window" => app.open("", .None),
         "file.open_in_new_window" => {
             let p = send("open", "")
-            if !p.is_empty() { app.open(p) }
+            if !p.is_empty() { app.open(p, .None) }
         },
         "window.close" => {
             if app.windows[i].approve_all() {
+                if app.windows.len() == 1 && !app.persist() { return true }
                 tell("close", "")
                 let _ = app.windows.try_remove(i)
             }
         },
-        _ => app.windows[i].route(e),
+        _ => {
+            let owner = if app.windows[i].current() is .Some(k) { k.owner } else { 0u64 }
+            app.windows[i].route(e)
+            if app.windows[i].current() is .Some(k) && k.owner != owner ||
+                e.action.starts_with("file.") || e.action == "open" || e.action == "explore" { app.remember(i) }
+            if app.windows[i].settings_dirty { app.share(i) }
+        },
     }
     !app.windows.is_empty()
 }
 
-fn interactive(path: str, capture: bool, prefs: Preferences) -> u8 needs { Native, std.sys.Stdio } {
-    let app = Desktop { capture, prefs: prefs.clone() }
+fn interactive(path: str, capture: bool, move prefs: Preferences, move storage: Storage) -> u8 needs { Native, std.sys.Stdio } {
+    let app = Desktop { capture, prefs: move prefs, storage: move storage }
     tell("start", "")
-    app.open(path)
+    if path.is_empty() && !capture {
+        let layouts = app.storage.layouts()
+        for layout in layouts {
+            if !layout.workspace.starts_with("/") || send("kind", layout.workspace) != "directory" { continue }
+            app.open("", .Some(layout.clone()))
+        }
+    }
+    if app.windows.is_empty() { app.open(path, .None) }
     if capture { schedule("snapshot", if app.windows[0].preview_index().is_some() { 6500u64 } else { 650u64 }, 1) }
     loop {
         let wire = send("next", "")
@@ -83,18 +154,34 @@ fn run(args: Vec<str>) -> u8 needs { Native, std.sys.Stdio } {
     let path = ""
     let capture = false
     let literal_path = false
+    let viewer = ""
+    let dark = false
     let prefs = Preferences {}
+    let storage = Storage { path: send("profilePath", "") }
     if args.len() == 3 && args[0] == "--compile" { return compile_file(args[1], args[2], prefs) }
-    for arg in args {
+    if !args.is_empty() && args[0] == "--check-settings" {
+        if args.len() > 2 { std.sys.Stdio.eprintln("Usage: tiptoptyp --check-settings [app.ron]"); return 2 }
+        if args.len() == 2 { storage.path = args[1].clone() }
+        let problem = storage.read(mut prefs)
+        if !problem.is_empty() { std.sys.Stdio.eprintln("Invalid settings · $problem"); return 1 }
+        print_line("Settings OK")
+        return 0
+    }
+    let i = 0u64
+    while i < args.len() {
+        let arg = args[i]
+        i += 1
         if !literal_path && arg.starts_with("-") {
             match arg {
                 "--" => literal_path = true,
                 "--version" | "-V" => {
-                    let _ = try std.sys.Stdio.write_out("tiptoptyp Blood 0.1.0 (AppKit)\n")
+                    print_line("tiptoptyp Blood 0.1.0 (AppKit)")
                     return 0
                 },
                 "--help" | "-h" => {
-                    let _ = try std.sys.Stdio.write_out("Usage: tiptoptyp [--ui-screenshot-exit] [--] [file or workspace]\n")
+                    print_line("Usage: tiptoptyp [--data-dir DIR] [--pdfium | --interactive | --partial] [--dark] [--ui-screenshot-exit] [--] [file or workspace]")
+                    print_line("       tiptoptyp --compile INPUT NEW-PDF")
+                    print_line("       tiptoptyp --check-settings [app.ron] | --check-toolchain | --check-runtime")
                     return 0
                 },
                 "--ui-screenshot-exit" => capture = true,
@@ -104,14 +191,29 @@ fn run(args: Vec<str>) -> u8 needs { Native, std.sys.Stdio } {
                     return if result == "ok" { 0 } else { 1 }
                 },
                 "--check-toolchain" => return check_tools(),
-                "--pdfium" => prefs.set("preview_preference", .Str("Pdfium")),
-                "--dark" => prefs.set("interface_theme", .Str("Dark")),
+                "--data-dir" => {
+                    if i >= args.len() || args[i].is_empty() { std.sys.Stdio.eprintln("Specify a data directory"); return 2 }
+                    storage.path = std.path.join(send("path", args[i]), "app.ron")
+                    i += 1
+                },
+                "--pdfium" => viewer = "Pdfium",
+                "--interactive" => viewer = "Interactive",
+                "--partial" => viewer = "InteractivePartial",
+                "--dark" => dark = true,
                 _ => { std.sys.Stdio.eprintln("Unknown option $arg"); return 2 },
             }
         } else if path.is_empty() { path = arg.clone() }
         else { std.sys.Stdio.eprintln("Only one startup file or folder is supported"); return 2 }
     }
-    interactive(path, capture, prefs)
+    if capture { storage.path = "" }
+    let problem = storage.read(mut prefs)
+    if !problem.is_empty() {
+        std.sys.Stdio.eprintln("Cannot start with preferences ${storage.path} · $problem. The file is unchanged.")
+        return 1
+    }
+    if !viewer.is_empty() { prefs.set("preview_preference", .Str(move viewer)) }
+    if dark { prefs.set("interface_theme", .Str("Dark")) }
+    interactive(path, capture, move prefs, move storage)
 }
 pub fn main() -> u8 {
     provide { std.sys.Host, Native } { run(std.os.args()) }

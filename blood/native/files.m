@@ -78,8 +78,44 @@ static NSString *commit(NSString *path, NSData *data, TTDict spec) {
     return reply ?: error.localizedDescription ?: @"File coordination failed.";
 }
 
+static NSString *readPreferences(NSString *path) {
+    int fd = open(path.fileSystemRepresentation, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW);
+    if (fd < 0) return errno == ENOENT ? @"missing" : @"Cannot open preferences.";
+    const size_t limit = 16 * 1024 * 1024;
+    struct stat st;
+    if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size > limit) {
+        close(fd);
+        return @"Expected a regular preferences file of at most 16 MiB.";
+    }
+    NSMutableData *bytes = [NSMutableData data];
+    uint8_t buffer[65536];
+    ssize_t n = 0;
+    while (bytes.length <= limit) {
+        n = read(fd, buffer, sizeof(buffer));
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;
+        [bytes appendBytes:buffer length:n];
+    }
+    close(fd);
+    if (n < 0 || bytes.length > limit) return @"Could not read preferences.";
+    NSString *s = [[NSString alloc] initWithData:bytes encoding:NSUTF8StringEncoding];
+    return s ? [@"+" stringByAppendingString:s] : @"Preferences require UTF-8.";
+}
+
 NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
     NSFileManager *fm = NSFileManager.defaultManager;
+    if ([op isEqual:@"profilePath"]) {
+        NSString *base = [fm URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject.path;
+        return [base stringByAppendingPathComponent:@"tiptoptyp-Blood/app.ron"];
+    }
+    if ([op isEqual:@"preferences"]) return readPreferences(body);
+    if ([op isEqual:@"createProfile"]) {
+        NSString *dir = body.stringByDeletingLastPathComponent;
+        NSError *error;
+        BOOL ok = [fm createDirectoryAtPath:dir withIntermediateDirectories:YES
+            attributes:@{NSFilePosixPermissions:@0700} error:&error];
+        return ok ? @"ok" : error.localizedDescription;
+    }
     if ([op isEqual:@"path"]) {
         NSString *path = body.stringByExpandingTildeInPath;
         if (!path.isAbsolutePath) path = [fm.currentDirectoryPath stringByAppendingPathComponent:path];
