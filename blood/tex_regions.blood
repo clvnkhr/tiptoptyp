@@ -25,7 +25,7 @@ fn declaration(word:str) -> bool {
 fn command_star(s:str,at:u64) -> u64 {
     if at<s.len() && s.byte(at)==42 { at+1 } else { at }
 }
-struct Declaration { name:str,body:Span,end:u64,arity:u64=0,optional:bool=false }
+struct Declaration { name:str,body:Span,end:u64,arity:u64=0,optional:bool=false,fallback:Option<Span>=.None }
 fn read_definition(s:str,command:Span) -> Option<Declaration> {
     let word=command.text(s)
     if !declaration(word) { return .None }
@@ -43,6 +43,7 @@ fn read_definition(s:str,command:Span) -> Option<Declaration> {
     }
     let arity=0u64
     let optional=false
+    let fallback:Option<Span>=.None
     if matches_name(word,"def edef gdef xdef") {
         at=tex_space(s,at)
         while at<s.len() && s.byte(at)!=123 {
@@ -62,12 +63,13 @@ fn read_definition(s:str,command:Span) -> Option<Declaration> {
             arity=std.num.parse_u64(r.text(s)) ?? 10
             at=tex_optional(s,option)?
             optional=at!=option
+            if optional { fallback=tex_group(s,tex_space(s,option)) }
         }
     }
     let body=tex_argument(s,at)?
     let end=body.end+1
     if word.ascii_lower_str().ends_with("environment") { end=tex_argument(s,end)?.end+1 }
-    .Some(Declaration { name:move name,body,end,arity,optional })
+    .Some(Declaration { name:move name,body,end,arity,optional,fallback })
 }
 
 struct TexRegions {

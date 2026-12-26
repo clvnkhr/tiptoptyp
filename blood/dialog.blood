@@ -4,6 +4,7 @@ enum DialogType {
     Picker { items:Vec<Choice> },
     Confirm,
     Review(ReviewView),
+    Define,
     Prompt { multiline:bool },
     Form,
     Files { mode:str, directory:str, entries:Vec<FileEntry> },
@@ -37,6 +38,11 @@ fn dialog(op:str,json:str,body:str,root:str) -> Option<Dialog> needs { Platform 
             let n=p.items.len()
             Dialog { kind:.Picker { items:move p.items },title:move p.title,keys:p.keys,width:640,height:if p.keys { std.num.clamp(118u64+((n+1)/2)*64,200u64,650u64) } else { 460u64 },
                 inputs:[input("query","Search",p.query)] }
+        },
+        "define"=>{
+            let .Ok(q)=try std.json.decode<DefinitionDraft>(json) else { return .None }
+            Dialog { kind:.Define,title:"Define command",hint:move q.help,width:750,height:285,
+                inputs:[multiline("definition","",q.definition)],buttons:["Preview","Make argument","Cancel"] }
         },
         "review"=>{
             let .Ok(text)=try std.json.decode<ReviewText>(json) else { return .None }
@@ -87,6 +93,10 @@ fn dialog(op:str,json:str,body:str,root:str) -> Option<Dialog> needs { Platform 
         d.fields.push(move edit)
     }
     if d.kind is .Picker { .. } { d.refresh() }
+    if d.kind is .Define && (try d.fields[0].value.find("newmacro")) is .Ok(at) {
+        d.fields[0].range=Span { start:at,end:at+8 }
+        d.fields[0].anchor=at
+    }
     .Some(move d)
 }
 fn Dialog.refresh(mut d:Dialog) {
@@ -123,6 +133,7 @@ fn Dialog.pick(mut d:Dialog,tag:str,value:str) needs { Platform } {
             if i<items.len() { d.answer=.Some(items[i].value.clone()) }
         },
         .Review(_)=>d.review_pick(tag),
+        .Define=>d.define_action(tag),
         .Confirm=>d.answer=.Some(tag.clone()),
         .Prompt { multiline }=>d.answer=.Some(if multiline { "+${d.fields[0].value}" } else { d.fields[0].value.clone() }),
         .Form=>{
@@ -166,6 +177,9 @@ fn Dialog.text(mut d:Dialog,text:str) {
     if d.keys { d.hotkey(text);return }
     let i=d.active
     if i>=d.inputs.len() || d.inputs[i].kind=="check" || d.inputs[i].kind=="choice" { return }
+    if d.kind is .Define && text.starts_with("\\") && d.fields[i].range.text(d.fields[i].value)=="newmacro" {
+        d.fields[i].range.start-=1
+    }
     d.fields[i].replace(text)
     if d.kind is .Picker { .. } { d.refresh() }
 }
@@ -179,11 +193,12 @@ fn Dialog.key(mut d:Dialog,k:Chord,mut clipboard:str) needs { Platform } {
             _=>{},
         }
     }
+    if d.kind is .Define && k.mods==0 && k.code==92 { d.text("\\");return }
     if d.keys && k.mods==0 && k.code>=32 && k.code<127 { d.hotkey(key_text(k.code,0));return }
     if k.code==9 { d.shift(k.mods&2u64==0);return }
     let i=d.active
     let area=i<d.inputs.len() && d.inputs[i].kind=="area"
-    if k.code==13 && (!area || k.mods&1u64!=0) {
+    if k.code==13 && (!area || d.kind is .Define || k.mods&1u64!=0) {
         let tag=d.buttons.get(0) ?? "accept"
         d.pick(tag,"")
         return

@@ -1,0 +1,208 @@
+namespace tiptoptyp
+
+struct MacroPattern { parts:Vec<MacroPart>=[],arity:u64 }
+enum MacroPart { Fixed(str), Capture { slot:u64,script:bool,grouped:bool } }
+struct CapturedUse { end:u64,args:Vec<str> }
+fn definition_text(name:str,body:str,n:u64) -> str {
+    let arity=if n==0 { "" } else { "[$n]" }
+    "\\newcommand{\\$name}$arity{$body}"
+}
+fn parse_draft(text:str) -> Option<Declaration> {
+    if !text.starts_with("\\newcommand{\\") || text.len()>65536 || text.contains("%") { return .None }
+    let def=read_definition(text,tex_name(text,0))?
+    if def.end!=text.len() || def.body.empty() || def.arity>9 || def.optional || !macro_name_valid(def.name) { return .None }
+    if definition_text(def.name,def.body.text(text),def.arity)!=text { return .None }
+    .Some(move def)
+}
+fn complete_fragment(text:str,sel:Span,parameters:bool=false) -> bool {
+    if !sel.valid(text) || sel.empty() || sel.end-sel.start>32768 { return false }
+    if command_at(text,sel.start) is .Some(before) && sel.start>=before.start && sel.start<before.end { return false }
+    let depth=0u64
+    let i=sel.start
+    while i<sel.end {
+        let c=text.byte(i)
+        if c==37 || c==35 && !parameters || c==38 || c==36 || c==10 || c==13 { return false }
+        if c==123 { depth+=1 }
+        if c==125 {
+            if depth==0 { return false }
+            depth-=1
+        }
+        if c==92 {
+            let word=tex_name(text,i)
+            let name=word.text(text)
+            if name.is_empty() || word.end>sel.end || dangerous_macro(name) || declaration(name) || matches_name(name,"begin end verb Verb label ref eqref cite \\ ( ) [ ]") { return false }
+            i=word.end
+        } else { i+=1 }
+    }
+    depth==0 && !sel.text(text).trim_view().is_empty()
+}
+fn make_parameter(text:str,r:Span) -> Option<str> {
+    let def=parse_draft(text)?
+    if def.arity>=9 || r.start<def.body.start || r.end>def.body.end || !complete_fragment(text,r) || text.byte(r.start-1)==35 { return .None }
+    let body=def.body.text(text)
+    let local=Span { start:r.start-def.body.start,end:r.end-def.body.start }
+    let n=def.arity+1
+    .Some(definition_text(def.name,splice(body,local,"#$n"),n))
+}
+fn macro_pattern(text:str,def:Declaration) -> Option<MacroPattern> {
+    let body=def.body.text(text)
+    let pattern=MacroPattern { arity:def.arity }
+    let slots=Set.new<u64>()
+    let from=0u64
+    let i=0u64
+    let fixed=false
+    if !complete_fragment(text,def.body,true) { return .None }
+    while i<body.len() {
+        if body.byte(i)==92 { i=tex_name(body,i).end;continue }
+        if body.byte(i)!=35 { i+=1;continue }
+        if i+1>=body.len() || body.byte(i+1)<49 || body.byte(i+1)>57 { return .None }
+        let slot=body.byte(i+1).to_u64()-49
+        if slot>=def.arity { return .None }
+        let _=slots.insert(slot)
+        let grouped=i>=2 && body.byte(i-1)==123 && (body.byte(i-2)==94 || body.byte(i-2)==95) && i+2<body.len() && body.byte(i+2)==125
+        let script=grouped || i>0 && (body.byte(i-1)==94 || body.byte(i-1)==95)
+        let end=if grouped { i-1 } else { i }
+        if end>from {
+            let literal=body[from..end].clone()
+            if !literal.trim_view().is_empty() { fixed=true }
+            pattern.parts.push(.Fixed(move literal))
+        }
+        pattern.parts.push(.Capture { slot,script,grouped })
+        i+=if grouped { 3u64 } else { 2u64 }
+        from=i
+    }
+    if from<body.len() {
+        let literal=body[from..body.len()].clone()
+        if !literal.trim_view().is_empty() { fixed=true }
+        pattern.parts.push(.Fixed(move literal))
+    }
+    if !fixed || slots.len()!=def.arity || pattern.parts.len()>128 { return .None }
+    .Some(move pattern)
+}
+fn capture_atom(s:str,at:u64,stop:u64) -> Option<Span> {
+    if at>=stop || matches_name(s[at..at+s.decode_char(at).len],"^ _ & $$ # %") { return .None }
+    let atom=tex_atom(s,at)?
+    if atom.end>stop { return .None }
+    if s.byte(at)==92 {
+        let word=tex_name(s,at).text(s)
+        if transparent_command(word) || !known_command(word) || matches_name(word,"left right begin end") { return .None }
+    }
+    .Some(atom)
+}
+fn MacroPattern.match_use(pattern:MacroPattern,s:str,pos:u64,limit:u64,mut budget:u64) -> Option<CapturedUse> {
+    let at=pos
+    let args:Vec<str>=[]
+    for _ in 0..pattern.arity { args.push("") }
+    for i in 0..pattern.parts.len() {
+        if at>=limit || budget==0 { return .None }
+        budget-=1
+        match pattern.parts[i] {
+            .Fixed(literal)=>{
+                if at+literal.len()>limit || !starts_at(s,at,literal) { return .None }
+                if literal.len()>budget { budget=0;return .None }
+                budget-=literal.len()
+                at+=literal.len()
+            },
+            .Capture { slot,script,grouped }=>{
+                let first=capture_atom(s,at,limit)?
+                let start=at
+                at=first.end
+                if at-start>budget { budget=0;return .None }
+                budget-=at-start
+                if !script && i+1<pattern.parts.len() && pattern.parts[i+1] is .Fixed(next) {
+                    while at<limit && !starts_at(s,at,next) {
+                        let atom=capture_atom(s,at,limit)?
+                        if atom.end-at>budget || at-start>16384 { budget=0;return .None }
+                        budget-=atom.end-at
+                        at=atom.end
+                    }
+                }
+                let value=if grouped { unbrace(s,first) } else { s[start..at].clone() }
+                if value.is_empty() || !args[slot].is_empty() && args[slot]!=value { return .None }
+                args[slot]=move value
+            },
+        }
+    }
+    .Some(CapturedUse { end:at,args:move args })
+}
+fn extract_span(s:str,scan:MacroScan,r:Span) -> Option<Span> {
+    let start=scan.begin?
+    if r.start<=start || r.end>scan.finish || !scan.allowed(r) || !complete_fragment(s,r) { return .None }
+    let end=r.end
+    if end<s.len() && s.byte(end)==32 && !control_end(s,end) { end+=1 }
+    .Some(Span { start:r.start,end })
+}
+fn extraction_plan(s:str,scan:MacroScan,sel:Span,draft:str) -> RefactorPlan {
+    let .Some(def)=parse_draft(draft) else { return RefactorPlan { error:"Enter one complete \\newcommand definition with up to nine arguments" } }
+    let .Some(sample)=extract_span(s,scan,sel) else { return RefactorPlan { error:"Select complete TeX tokens in the document body" } }
+    if known_command(def.name) || declaration(def.name) || dangerous_macro(def.name) || scan.context.redefined.contains(def.name) ||
+            scan.calls.any({ c=>c.text(s)==def.name }) || draft[def.body.start..def.body.end].contains("\\${def.name}") {
+        return RefactorPlan { error:"Choose a command name that is not already in use" }
+    }
+    let .Some(pattern)=macro_pattern(draft,def) else { return RefactorPlan { error:"Use every declared parameter and keep some fixed TeX in the command" } }
+    let budget=8000000u64
+    let .Some(example)=pattern.match_use(s,sample.start,sample.end,mut budget) else {
+        return RefactorPlan { error:"The definition must match the selected TeX. Use #1, #2, … for variable parts." }
+    }
+    if example.end!=sel.end && example.end!=sample.end {
+        return RefactorPlan { error:"The definition must match the entire selection" }
+    }
+    let start=scan.begin ?? 0
+    let nl=if s.contains("\r\n") { "\r\n" } else { "\n" }
+    let preamble="$draft%$nl"
+    let plan=RefactorPlan { label:"Define \\${def.name}",edits:[Replacement { span:Span.caret(start),text:preamble.clone() }] }
+    let math=scan.context.math.silences(sel.start)
+    let removed=0u64
+    let added=preamble.len()
+    let at=start
+    while at<scan.finish {
+        if budget==0 || added>4194304 || plan.count>=50000 { return RefactorPlan { error:"This pattern exceeds the refactoring work limit" } }
+        let next=tex_skip(s,at)
+        let advance=if next>at { next } else { at+s.decode_char(at).len }
+        if !scan.allowed(Span.caret(at)) || scan.context.math.silences(at)!=math { at=advance;continue }
+        let .Some(found)=pattern.match_use(s,at,scan.finish,mut budget) else { at=advance;continue }
+        let span=Span { start:at,end:found.end }
+        if !scan.allowed(span) || at<sample.start && found.end>sample.start || at==sample.start && found.end!=example.end ||
+            !complete_fragment(s,span) { at=advance;continue }
+        let call="\\${def.name}"
+        for value in found.args { call.push("{$value}") }
+        let selected=call.len()
+        if found.args.is_empty() && found.end<s.len() {
+            if grid_space(s.byte(found.end)) && !draft[def.body.start..def.body.end].ends_with(" ") { at=advance;continue }
+            if is_alpha(s.byte(found.end)) { call.push(" ") }
+        }
+        if at==sel.start {
+            let lo=at-removed+added
+            plan.selection=.Some(Span { start:lo,end:lo+selected })
+        }
+        removed+=found.end-at
+        added+=call.len()
+        plan.count+=1
+        plan.edits.push(Replacement { span,text:move call })
+        at=found.end
+    }
+    if plan.selection.is_none() || s.len()-removed+added>4194304 { return RefactorPlan { error:"The selected expression cannot be safely replaced" } }
+    move plan
+}
+test "extract can lift arguments and require repeated variables to agree" {
+    let text="\\documentclass{article}\n\\begin{document}\n$$B^s_{p,1}+B^{t+1}_{2q,1}+B^t_{q,2}$$\n% B^s_{p,1}\n\\verb|B^s_{p,1}|\n\\end{document}"
+    let start=text.find("B^s")?
+    let sel=Span { start,end:start+"B^s_{p,1}".len() }
+    let d=definition_text("besov",sel.text(text),0)
+    let a=d.find("^s")?+1
+    let .Some(one)=make_parameter(d,Span { start:a,end:a+1 }) else { assert false;return }
+    let b=one.find("p,1")?
+    let .Some(two)=make_parameter(one,Span { start:b,end:b+1 }) else { assert false;return }
+    assert two=="\\newcommand{\\besov}[2]{B^#1_{#2,1}}"
+    let plan=extraction_plan(text,macro_scan(text,Preferences {}),sel,two)
+    assert plan.count==2
+    let .Some(final_text)=apply_replacements(text,plan.edits) else { assert false;return }
+    assert final_text.contains("$$\\besov{s}{p}+\\besov{{t+1}}{2q}+B^t_{q,2}$$")
+    assert final_text.contains("\\verb|B^s_{p,1}|") && final_text.contains("$two%\n\\begin")
+    assert plan.selection is .Some(range) && range.text(final_text)=="\\besov{s}{p}"
+    let src="\\begin{document}$$a^s_s + a^{t}_t + a^x_y$$\\end{document}"
+    let at=src.find("a^s")?
+    let pair=extraction_plan(src,macro_scan(src,Preferences {}),Span { start:at,end:at+5 },"\\newcommand{\\paired}[1]{a^{#1}_{#1}}")
+    assert pair.count==2
+    assert apply_replacements(src,pair.edits) is .Some(p) && p.contains("\\paired{s} + \\paired{t} + a^x_y")
+}

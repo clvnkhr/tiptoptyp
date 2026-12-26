@@ -21,10 +21,12 @@ fn Workspace.label_options(w:Workspace,i:u64,mut items:Vec<Choice>) needs { Nati
 }
 fn Workspace.refactor_choices(w:Workspace,i:u64) -> Vec<Choice> needs { Native } {
     let items:Vec<Choice>=[]
+    w.macro_options(i,mut items)
     w.label_options(i,mut items)
     move items
 }
 fn Workspace.refactor_choice(mut w:Workspace,id:str) -> bool needs { Native } {
+    if matches_name(id,"inline inline_all extract") { return w.macro_action(id) }
     if id=="label.here" || id.starts_with("file.") { return w.label_action(id) }
     false
 }

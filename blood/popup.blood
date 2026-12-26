@@ -130,6 +130,10 @@ fn Dialog.drive(mut d:Dialog,mut stage:Stage,cmd:str,args:Vec<str>,mut clipboard
     let value=arg(args,1)
     let third=arg(args,2)
     match cmd {
+        "definition" if d.kind is .Define=>{
+            let r=d.fields[0].range.utf16(d.fields[0].value)
+            return "{\"definition\":${quote(d.fields[0].value)},\"selection\":[${r.start},${r.end-r.start}]}"
+        },
         "clipboard"=>return "{\"clipboard\":${quote(clipboard)}}",
         "snapshot"=>return "{\"path\":${quote(stage.capture())}}",
         "controls"=>return "{\"controls\":${std.json.encode(stage.frame.report())}}",
@@ -150,9 +154,17 @@ fn Dialog.drive(mut d:Dialog,mut stage:Stage,cmd:str,args:Vec<str>,mut clipboard
             let .Some(k)=chord(value,third) else { return rejected("Unknown key") }
             d.key(k,mut clipboard)
         },
+        "drag" if args.len()==5=>{
+            let x=(parse(value).as_f64() ?? -1.0).to_f32()
+            let y=(parse(third).as_f64() ?? -1.0).to_f32()
+            let .Some(hit)=stage.under(x,y) else { return rejected("Drag from a field") }
+            if !d.field_point(hit,x,y,false) { return rejected("Drag from a field") }
+            let _=d.field_point(hit,(parse(args[3]).as_f64() ?? 0.0).to_f32(),(parse(args[4]).as_f64() ?? 0.0).to_f32(),true)
+        },
         "wheel"=>d.scroll_rows((parse(third).as_f64() ?? 0.0).to_f32()),
         "button"|"click"=>{
             let .Some(b)=stage.control_at(args) else { return rejected("No matching control in dialog") }
+            if cmd=="click" { let _=d.field_point(b,(parse(value).as_f64() ?? -1.0).to_f32(),(parse(third).as_f64() ?? -1.0).to_f32(),false) }
             d.pick(b.name,b.value)
         },
         "resize"=>{
@@ -180,13 +192,20 @@ fn Dialog.live(mut d:Dialog,mut stage:Stage,event:ui.engine.HostEvent,mut clipbo
             .Preedit { text,.. }=>{ if d.active<d.fields.len() { d.fields[d.active].marked=text.clone() } },
             .Move { x,y }=>{
                 stage.x=x;stage.y=y
+                if stage.down is .Some(start) && d.field_point(start,x,y,true) { stage.dirty=true;return }
                 if stage.under(x,y) is .Some(hit) && hit.name=="row" && d.kind is .Picker { .. } {
                     let index=integer(hit.value,99999999)
                     d.selected=d.matches.find_index({ i=>i==index }) ?? d.selected
                 } else { return }
             },
-            .Down { x,y }=>{ let _=stage.press(x,y,true) },
-            .Up { x,y }=>{ if stage.press(x,y,false) is .Some(hit) { d.pick(hit.name,hit.value) } },
+            .Down { x,y }=>{
+                let _=stage.press(x,y,true)
+                if stage.down is .Some(b) { let _=d.field_point(b,x,y,false) }
+            },
+            .Up { x,y }=>{
+                if stage.down is .Some(b) { let _=d.field_point(b,x,y,true) }
+                if stage.press(x,y,false) is .Some(hit) { d.pick(hit.name,hit.value) }
+            },
             .Wheel { dy,.. }=>d.scroll_rows(dy),
             .Resize { width,height }=>stage.resize(width.to_u64(),height.to_u64()),
             _=>return,

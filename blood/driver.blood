@@ -34,7 +34,7 @@ fn arg(args:Vec<str>,i:u64) -> str { if i<args.len() { args[i].clone() } else { 
 fn driver_help() -> str {
     let commands:Vec<str>=["state","controls","windows","commands","command ID","open PATH","text TEXT",
         "select START LENGTH","key cmd+s","button TITLE","focus ID","click X Y","resize WIDTH HEIGHT",
-        "source","display","editor","context [X Y]","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY","problems","wait preview [ms]","wait export [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]",
+        "source","display","editor","context [X Y]","definition","drag X Y X2 Y2","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY","problems","wait preview [ms]","wait export [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]",
         "terminal","await TEXT [ms]","clipboard","paste TEXT","snapshot","preview-window OP","save","save-as PATH","quit"]
     "{\"commands\":${std.json.encode(commands)}}"
 }

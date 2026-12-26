@@ -1,0 +1,167 @@
+namespace tiptoptyp
+
+fn macro_name_valid(name:str) -> bool {
+    if name.is_empty() || name.len()>128 { return false }
+    for i in 0..name.len() { if !is_alpha(name.byte(i)) { return false } }
+    true
+}
+fn command_at(s:str,caret:u64) -> Option<Span> {
+    if caret>s.len() { return .None }
+    let pos=caret
+    if pos>=s.len() || s.byte(pos)!=92 {
+        while pos>0 && is_alpha(s.byte(pos-1)) { pos-=1 }
+        if pos==0 || s.byte(pos-1)!=92 { return .None }
+        pos-=1
+    }
+    if escaped_at(s,pos) { return .None }
+    let name=tex_name(s,pos)
+    if name.end<caret || !macro_name_valid(name.text(s)) { return .None }
+    .Some(name)
+}
+fn control_end(s:str,pos:u64) -> bool {
+    let at=pos
+    while at>0 && is_alpha(s.byte(at-1)) { at-=1 }
+    at<pos && at>0 && s.byte(at-1)==92 && !escaped_at(s,at-1)
+}
+fn token_join(mut text:str,addition:str) {
+    if !addition.is_empty() && is_alpha(addition.byte(0)) && control_end(text,text.len()) { text.push(" ") }
+    text.push(addition)
+}
+fn tex_atom(s:str,at:u64) -> Option<Span> {
+    if at>=s.len() || s.byte(at)==37 || s.byte(at)==125 || grid_space(s.byte(at)) { return .None }
+    if s.byte(at)==123 {
+        let body=tex_group(s,at)?
+        return .Some(Span { start:at,end:body.end+1 })
+    }
+    let end=if s.byte(at)==92 { tex_name(s,at).end } else { at+s.decode_char(at).len }
+    .Some(Span { start:at,end })
+}
+fn unbrace(s:str,atom:Span) -> str {
+    if s.byte(atom.start)==123 { s[atom.start+1..atom.end-1].clone() } else { atom.text(s) }
+}
+fn control_space_end(s:str,pos:u64) -> u64 {
+    let at=pos
+    let newline=false
+    while at<s.len() && grid_space(s.byte(at)) {
+        if s.byte(at)==10 {
+            if newline { return pos }
+            newline=true
+        }
+        at+=1
+    }
+    at
+}
+fn transparent_command(name:str) -> bool {
+    matches_name(name,"frac dfrac tfrac binom dbinom tbinom overset underset stackrel sqrt smash pmod mod text textrm textsf texttt textbf textit textsl textsc textnormal emph mbox hbox mathrm mathsf mathtt mathbf mathit mathnormal mathcal mathbb mathfrak mathscr boldsymbol bm operatorname mathop mathord mathrel mathbin mathopen mathclose mathpunct mathinner phantom hphantom vphantom")
+}
+fn known_command(name:str) -> bool {
+    transparent_command(name) || matches_name(name,"alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa varkappa lambda mu nu xi omicron pi varpi rho varrho sigma varsigma tau upsilon phi varphi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega partial nabla ell imath jmath hbar Re Im wp infty emptyset varnothing aleph beth gimel daleth prime backprime forall exists nexists neg lnot top bot land lor wedge vee cap cup bigcap bigcup uplus sqcap sqcup setminus smallsetminus times cdot div pm mp ast star circ bullet oplus ominus otimes oslash odot bigoplus bigotimes bigodot sum prod coprod int iint iiint iiiint oint lim limsup liminf inf sup max min log ln exp sin cos tan cot sec csc arcsin arccos arctan sinh cosh tanh det dim ker hom gcd Pr mod bmod pmod quad qquad thinspace medspace thickspace enspace in notin ni owns subset supset subseteq supseteq subsetneq supsetneq sqsubset sqsupset sqsubseteq sqsupseteq le leq leqslant ge geq geqslant ne neq equiv approx sim simeq cong propto asymp prec succ preceq succeq ll gg perp parallel mid nmid models vdash dashv to mapsto gets rightarrow leftarrow leftrightarrow Rightarrow Leftarrow Leftrightarrow longrightarrow longleftarrow longleftrightarrow Longrightarrow Longleftarrow Longleftrightarrow hookrightarrow hookleftarrow uparrow downarrow updownarrow Uparrow Downarrow Updownarrow nearrow searrow swarrow nwarrow langle rangle lfloor rfloor lceil rceil lbrace rbrace vert Vert lvert rvert lVert rVert backslash angle triangle square diamond Box Diamond checkmark clubsuit diamondsuit heartsuit spadesuit dots ldots cdots vdots ddots displaystyle textstyle scriptstyle scriptscriptstyle limits nolimits nonumber notag hfill vfill newline linebreak pagebreak noindent indent par medskip smallskip bigskip maketitle tableofcontents listoffigures listoftables clearpage newpage centering raggedright raggedleft today LaTeX TeX textwidth linewidth columnwidth baselineskip strut relax normalfont rmfamily sffamily ttfamily bfseries mdseries itshape upshape slshape scshape tiny scriptsize footnotesize small normalsize large Large LARGE huge Huge item") ||
+    matches_name(name,"item overline underline overbrace underbrace hat widehat tilde widetilde bar vec dot ddot dddot ddddot breve check acute grave begin end documentclass usepackage RequirePackage includegraphics section subsection subsubsection chapter part paragraph subparagraph cite citep citet parencite textcite autocite addbibresource label ref eqref pageref input include subfile bibliography bibliographystyle title author date caption url path nolinkurl detokenize ensuremath footnote thanks index glossary left right middle big Big bigg Bigg bigl bigr Bigl Bigr biggl biggr Biggl Biggr xrightarrow")
+}
+fn dangerous_macro(name:str) -> bool {
+    tex_conditional(name) || matches_name(name,"catcode endlinechar escapechar lccode uccode mathcode let futurelet expandafter csname endcsname noexpand string meaning scantokens edef xdef gdef global afterassignment verbatiminput directlua special write read openin openout input include subfile")
+}
+struct MacroDef { command:Declaration,at:u64,plain:bool }
+struct MacroScan {
+    context:TexRegions
+    defs:Vec<MacroDef>=[]
+    blocked:Guards=Guards {}
+    calls:Vec<Span>=[]
+    begin:Option<u64>=.None
+    finish:u64=0
+    valid:bool=true
+}
+fn macro_scan(s:str,p:Preferences) -> MacroScan {
+    let scan=MacroScan { context:tex_regions(s,p),finish:s.len() }
+    if s.contains("^^") || s.len()>4194304 { scan.valid=false;return move scan }
+    let at=0u64
+    let depth=0u64
+    let blocks=Map.new<u64,u64>()
+    for pair in structure(s,.TeX,lex(s,.TeX).tokens).pairs {
+        if starts_at(s,pair.left.start,"\\begin") { blocks.insert(pair.left.start,pair.right.end) }
+    }
+    while at<s.len() {
+        let start=at
+        let next=tex_skip(s,at)
+        if next==at {
+            if s.byte(at)==123 { depth+=1 }
+            else if s.byte(at)==125 { if depth==0 { scan.valid=false;break };depth-=1 }
+            at+=1
+            continue
+        }
+        at=next
+        if s.byte(start)==37 { scan.blocked.add(start,next);continue }
+        let cmd=tex_name(s,start)
+        if cmd.end!=next { scan.blocked.add(start,next);continue }
+        let name=cmd.text(s)
+        if name=="begin" || name=="end" {
+            let .Some(arg)=tex_argument(s,next) else { scan.valid=false;break }
+            let env=arg.text(s)
+            if env=="document" {
+                if name=="begin" { scan.begin=.Some(start) } else { scan.finish=start }
+            }
+            if name=="begin" && !matches_name(env,"document center flushleft flushright itemize enumerate description proof theorem lemma figure table tabular quote quotation abstract minipage") &&
+                !is_tex_display(env) && !tex_math_kind(env) && !tex_matrix(env) {
+                scan.blocked.add(start,blocks.get(start) ?? s.len())
+            }
+            scan.blocked.add(start,arg.end+1)
+            at=arg.end+1
+            continue
+        }
+        if declaration(name) {
+            let .Some(def)=read_definition(s,cmd) else { scan.valid=false;break }
+            let plain=depth==0 && matches_name(name,"newcommand def") &&
+                (!def.optional || def.fallback.is_some()) && def.arity<=9 && !scan.context.protected.silences(start)
+            at=def.end
+            scan.blocked.add(start,at)
+            scan.defs.push(MacroDef { command:move def,at:start,plain })
+            continue
+        }
+        if scan.context.opaque.silences(start) || scan.context.protected.silences(start) { continue }
+        if dangerous_macro(name) { scan.valid=false;break }
+        scan.calls.push(cmd)
+        if scan.calls.len()>500000 { scan.valid=false;break }
+        if !macro_name_valid(name) { continue }
+        if transparent_command(name) {
+            let pos=next
+            if name=="sqrt" || name=="smash" {
+                pos=tex_optional(s,next) ?? next
+                if pos>next { scan.blocked.add(next,pos) }
+            }
+            let count=if matches_name(name,"frac dfrac tfrac binom dbinom tbinom overset underset stackrel") { 2u64 } else { 1u64 }
+            for _ in 0..count {
+                let left=tex_space(s,pos)
+                let .Some(arg)=tex_atom(s,left) else { break }
+                if s.byte(left)!=123 { scan.blocked.add(left,arg.end) }
+                pos=arg.end
+            }
+            continue
+        }
+        if scan.context.redefined.contains(name) { continue }
+        if known_command(name) && !matches_name(name,"hat widehat overline underline overbrace underbrace tilde widetilde bar vec dot ddot breve check acute grave section subsection subsubsection paragraph chapter footnote caption label ref eqref title author date cite citep citet url path detokenize ensuremath") { continue }
+        let finish=command_star(s,next)
+        let maybe=tex_optional(s,finish) ?? finish
+        if tex_argument(s,maybe) is .Some(body) {
+            scan.blocked.add(finish,body.end+1)
+        } else {
+            let pos=tex_space(s,maybe)
+            if pos<s.len() && s.byte(pos)==92 { scan.blocked.add(finish,tex_name(s,pos).end) }
+            else if maybe>finish { scan.blocked.add(finish,maybe) }
+        }
+    }
+    if depth!=0 { scan.valid=false }
+    move scan
+}
+fn MacroScan.allowed(scan:MacroScan,r:Span) -> bool {
+    scan.valid && scan.context.editable(r) && !scan.blocked.intersects(r)
+}
+fn MacroScan.local(scan:MacroScan,name:str) -> Option<u64> {
+    if !scan.valid || known_command(name) { return .None }
+    let found:Option<u64>=.None
+    for i in 0..scan.defs.len() {
+        if scan.defs[i].command.name!=name { continue }
+        if found.is_some() || !scan.defs[i].plain { return .None }
+        found=.Some(i)
+    }
+    found
+}

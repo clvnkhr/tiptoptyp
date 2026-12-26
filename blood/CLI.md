@@ -56,6 +56,7 @@ END
 | `key cmd+shift+p` | Dispatch one local keyboard shortcut. Use `ctrl`, `alt`, `shift`, `cmd`, a letter, `enter`, `tab`, `esc` or an arrow name |
 | `text TEXT` | Insert committed text through the focused responder |
 | `select START LENGTH` | Select a range in UTF-16 units in the focused native text view |
+| `definition`, `drag X Y X2 Y2` | Read the draft command and its UTF-16 selection, or drag across the definition field in dialog coordinates |
 | `paste TEXT`, `clipboard` | Paste or inspect text held in this process only |
 | `controls` | List the visible Blood UI controls with their identifiers, labels, center points and dimensions |
 | `state`, `windows` | Inspect active tabs, selection, mode, status, renderer, panel or dialogs |

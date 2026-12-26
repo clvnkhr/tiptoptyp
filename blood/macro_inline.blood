@@ -1,0 +1,138 @@
+namespace tiptoptyp
+
+// A TeX command consumes tokens, not strings. Braces delimiting one argument
+// disappear in expansion, while braces inside that argument remain intact.
+struct MacroUse { args:Vec<str>=[],end:u64 }
+fn macro_use(s:str,cmd:Span,def:Declaration) -> Option<MacroUse> {
+    let usage=MacroUse { end:cmd.end }
+    if def.fallback is .Some(default) {
+        if def.arity==0 { return .None }
+        let pos=control_space_end(s,cmd.end)
+        if pos<s.len() && s.byte(pos)==91 {
+            let arg=tex_group(s,pos)?
+            usage.args.push(arg.text(s))
+            usage.end=arg.end+1
+        } else { usage.args.push(default.text(s));usage.end=pos }
+    }
+    while usage.args.len()<def.arity {
+        let pos=control_space_end(s,usage.end)
+        let arg=tex_atom(s,pos)?
+        let text=unbrace(s,arg)
+        if text.contains("%") || text.contains("#") || text.contains("\n\n") { return .None }
+        usage.args.push(move text)
+        usage.end=arg.end
+        if s.byte(pos)==92 && control_end(s,arg.end) { usage.end=control_space_end(s,arg.end) }
+    }
+    if def.arity==0 { usage.end=control_space_end(s,cmd.end) }
+    .Some(move usage)
+}
+fn substitute_macro(body:str,args:Vec<str>,name:str,limit:u64) -> Option<str> {
+    let text=""
+    let at=0u64
+    let from=0u64
+    while at<body.len() {
+        let c=body.byte(at)
+        if c==37 { return .None }
+        if c==92 {
+            let word=tex_name(body,at)
+            let symbol=word.text(body)
+            if symbol==name || declaration(symbol) || dangerous_macro(symbol) || macro_name_valid(symbol) && !known_command(symbol) { return .None }
+            at=word.end
+            continue
+        }
+        if c!=35 { at+=1;continue }
+        if at+1>=body.len() || body.byte(at+1)<49 || body.byte(at+1)>57 { return .None }
+        let index=body.byte(at+1).to_u64()-49
+        if index>=args.len() || text.len()+at-from+args[index].len()>limit { return .None }
+        token_join(mut text,body[from..at])
+        token_join(mut text,args[index])
+        at+=2
+        from=at
+    }
+    if text.len()+body.len()-from>limit { return .None }
+    token_join(mut text,body[from..body.len()])
+    .Some(move text)
+}
+fn inline_plan(s:str,scan:MacroScan,caret:u64,all:bool) -> Option<RefactorPlan> {
+    let selected=command_at(s,caret)?
+    let name=selected.text(s)
+    let index=scan.local(name)?
+    let item:view MacroDef=scan.defs[index]
+    let def:view Declaration=item.command
+    let body=def.body.text(s)
+    if body.len()>262144 || body.contains("\\$name") || body.contains("\n\n") { return .None }
+    let plan=RefactorPlan { label:if all { "Inline all uses of \\$name" } else { "Inline \\$name" } }
+    let consumed=0u64
+    let produced=0u64
+    let last=0u64
+    let work=0u64
+    for cmd in scan.calls {
+        if !all && cmd!=selected || cmd.text(s)!=name { continue }
+        let start=cmd.start-1
+        if start<last || start<def.end || !scan.allowed(Span { start,end:cmd.end }) { return .None }
+        let usage=macro_use(s,cmd,def)?
+        let span=Span { start,end:usage.end }
+        let before=span.text(s)
+        if before.contains("%") || before.contains("\n\n") || !scan.context.editable(span) { return .None }
+        for arg in usage.args { if arg.contains("\\$name") { return .None } }
+        work+=body.len()+before.len()
+        if work>16777216 || plan.count>=100000 { return .None }
+        let expanded=substitute_macro(body,usage.args,name,4194304-produced)?
+        let suffix=usage.end
+        let begins= !expanded.is_empty() && is_alpha(expanded.byte(0))
+        let ends=control_end(expanded,expanded.len())
+        let lead=if begins && control_end(s,start) { " " } else { "" }
+        let tail=""
+        if suffix<s.len() && ends {
+            if is_alpha(s.byte(suffix)) { tail=" " }
+            else if grid_space(s.byte(suffix)) { return .None }
+        }
+        if expanded.is_empty() && suffix<s.len() && is_alpha(s.byte(suffix)) && control_end(s,start) { tail=" " }
+        if cmd==selected {
+            let lo=start-consumed+produced+lead.len()
+            plan.selection=.Some(Span { start:lo,end:lo+expanded.len() })
+        }
+        let insert="$lead$expanded$tail"
+        consumed+=suffix-start
+        produced+=insert.len()
+        if produced>4194304 { return .None }
+        last=suffix
+        plan.edits.push(Replacement { span,text:move insert })
+        plan.count+=1
+    }
+    if plan.selection.is_none() || s.len()-consumed+produced>4194304 { return .None }
+    .Some(move plan)
+}
+test "inline expands local macro arguments without changing script ownership" {
+    let cases:Vec<(str,str,str)>=[
+        ("\\newcommand{\\test}[1]{#1^2}","\\test{ab}_i","ab^2_i"),
+        ("\\newcommand{\\test}[1]{#1^2}","a^\\test{xy}","a^xy^2"),
+        ("\\newcommand{\\test}{\\alpha}","\\test x_i","\\alpha x_i"),
+        ("\\newcommand{\\test}{x}","\\alpha\\test","\\alpha x"),
+        ("\\newcommand{\\test}{word}","\\test text","wordtext"),
+        ("\\newcommand{\\test}[2][x]{#1+#2}","\\test{y}","x+y"),
+        ("\\newcommand{\\test}[2][x]{#1+#2}","\\test[z]{y}","z+y"),
+        ("\\def\\test#1#2{#2#1}","\\test ab","ba"),
+        ("\\newcommand{\\test}[1]{(#1)}","\\test{{ab}}","({ab})"),
+    ]
+    for (definition,input,expected) in cases {
+        let text="$definition\n\\begin{document}\n$$$input$$\n\\end{document}"
+        let scan=macro_scan(text,Preferences {})
+        let .Some(plan)=inline_plan(text,scan,text.rfind("\\test")?+2,false) else { assert false;return }
+        assert apply_replacements(text,plan.edits)==.Some(text.replace(input,expected))
+    }
+}
+test "inline rejects ambiguity, controlled expansion and literal invocations" {
+    let p=Preferences {}
+    let intro="\\newcommand{\\sq}[1]{#1^2}\n\\begin{document}\n"
+    let text="$intro$$\\sq{ab}_i + a^\\sq{xy}$$\n% \\sq{other}\n\\verb|\\sq{raw}|\n\\end{document}"
+    let scan=macro_scan(text,p)
+    let .Some(all)=inline_plan(text,scan,text.find("\\sq{xy}")?,true) else { assert false;return }
+    assert all.count==2
+    assert apply_replacements(text,all.edits)==.Some(text.replace("\\sq{ab}","ab^2").replace("\\sq{xy}","xy^2"))
+    assert inline_plan(text,scan,text.find("\\sq{raw}")?,false).is_none()
+    for fragment in ["\\renewcommand{\\sq}{z}\\sq{a}","\\iftrue \\sq{b}\\fi","\\verb|\\sq{x}|","\\hat{\\sq{x}}","\\textbf\\sq{x}","\\frac 1\\sq{x}","\\sqrt[\\sq{x}]{y}","\\input{other} \\sq{a}","\\sq{\\sq{a}}"] {
+        let source="$intro$fragment\n\\end{document}"
+        assert inline_plan(source,macro_scan(source,p),source.rfind("\\sq")?,true).is_none()
+    }
+}

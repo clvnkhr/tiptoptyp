@@ -40,6 +40,7 @@ python3 tests/printing.py
 python3 tests/completions.py
 python3 tests/autofix.py
 python3 tests/labels.py
+python3 tests/macros.py
 python3 -B tests/live.py
 sh tests/boundary.sh
 ```
@@ -92,7 +93,14 @@ finding in View → Problems to select its source range.
 
 ## TeX refactoring
 
-Command-Period shows actions for the current location. Press 5 to add a
+Command-Period shows actions for the current location. Place the caret
+in a use of a local command and press 1 to inline that use or 2 for all
+eligible uses in this file. Select part of the source and press 3 to
+extract a new command. Name it in the definition window, then select
+tokens in the body and click **Make argument** for each parameter.
+**Preview** shows the declaration and proposed replacements together.
+
+Press 5 to add a
 label at the caret or 9 to add missing labels throughout the file. Press 7
 to comment out unused labels or 8 to unnumber unused equations. The same
 file-wide actions are available from the TeX menu. Adjust label prefixes

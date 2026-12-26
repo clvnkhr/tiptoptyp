@@ -219,3 +219,35 @@ fn Screen.search_bar(mut s:Screen) {
     }
     s.stage.frame.sheets.push(move sh)
 }
+fn FieldEdit.point(f:FieldEdit,box:ui.Rect,x:f32,y:f32,area:bool) -> u64 {
+    let cell=7.83f32
+    let cols=std.num.max(1u64,(ui.nonneg_f32(box.w-16.0)/cell).to_u64())
+    let rows=visual_rows(f.value,if area { cols } else { 999999999u64 },2)
+    let visible=std.num.max(1u64,(box.h/18.0).to_u64())
+    let cursor=f.caret()
+    let active=rows.find_index({ r=>r.span.end>=cursor }) ?? 0
+    let first=if active>=visible { active+1-visible } else { 0u64 }
+    let line=first+if area { (ui.nonneg_f32(y-box.y-4.0)/18.0).to_u64() } else { 0u64 }
+    if line>=rows.len() { return f.value.len() }
+    let r=rows[line].span
+    let offset=if active==line && cursor>=r.start { display_width(f.value[r.start..cursor],2) } else { 0u64 }
+    let column=(x-box.x-8.0)/cell+if offset>cols { (offset-cols).to_f32() } else { 0.0 }
+    let at=r.start
+    let n=0u64
+    while at<r.end {
+        let width=cell_count(f.value,at,n,2)
+        if n.to_f32()+width.to_f32()*0.5>column { break }
+        n+=width
+        at=cell_end(f.value,at)
+    }
+    at
+}
+fn Dialog.field_point(mut d:Dialog,hit:Hot,x:f32,y:f32,extend:bool) -> bool {
+    if hit.name!="field" { return false }
+    let i=integer(hit.value,d.fields.len())
+    if i>=d.fields.len() || matches_name(d.inputs[i].kind,"choice check") { return false }
+    let at=d.fields[i].point(hit.box,x,y,d.inputs[i].kind=="area")
+    d.active=i
+    d.fields[i].select(at,extend)
+    true
+}

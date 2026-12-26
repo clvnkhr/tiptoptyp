@@ -1,0 +1,54 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct DefinitionDraft { definition:str,help:str }
+fn Dialog.define_action(mut d:Dialog,tag:str) {
+    let text=d.fields[0].value.clone()
+    if tag=="Make argument" {
+        if make_parameter(text,d.fields[0].range) is .Some(next) {
+            d.fields[0].reset(next,false)
+            d.hint="Select another part of the body to make it an argument, or preview the matching uses."
+        } else { d.hint="Select complete TeX tokens inside the command body. You can define up to nine arguments." }
+    } else if tag=="Preview" {
+        if parse_draft(text).is_none() { d.hint="Use one complete \\newcommand declaration and literal argument count.";return }
+        d.answer=.Some(move text)
+    }
+}
+fn Workspace.extract_command(mut w:Workspace,scan:MacroScan) -> bool needs { Native } {
+    let .Some(key)=w.current() else { return false }
+    let i=w.active
+    let r=w.tabs[i].selection
+    let .Some(span)=extract_span(w.tabs[i].source,scan,r) else { return false }
+    let draft=DefinitionDraft { definition:definition_text("newmacro",span.text(w.tabs[i].source),0),
+        help:"Choose a name. Select text inside the command body and click Make argument to replace it with a parameter." }
+    loop {
+        let value=ask("define",draft)
+        if w.current()!=.Some(key) || w.tabs[i].selection!=r || value.is_empty() { w.message("Definition cancelled");return false }
+        let plan=extraction_plan(w.tabs[i].source,scan,r,value)
+        if plan.error.is_empty() { return w.admit_plan(key,plan) }
+        draft.definition=move value
+        draft.help=move plan.error
+    }
+}
+fn Workspace.macro_options(w:Workspace,i:u64,mut items:Vec<Choice>) {
+    let d:view Document=w.tabs[i]
+    if d.source.len()>4194304 || d.selection.empty() && command_at(d.source,d.selection.start).is_none() { return }
+    let scan=macro_scan(d.source,w.prefs)
+    if inline_plan(d.source,scan,d.selection.start,false).is_some() {
+        items.push(choice("Inline command…","refactor.inline","1"))
+        if inline_plan(d.source,scan,d.selection.start,true).is_some() {
+            items.push(choice("Inline all uses in this file…","refactor.inline_all","2"))
+        }
+    }
+    if extract_span(d.source,scan,d.selection).is_some() {
+        items.push(choice("Define command from selection…","refactor.extract","3"))
+    }
+}
+fn Workspace.macro_action(mut w:Workspace,id:str) -> bool needs { Native } {
+    let .Some(key)=w.current() else { return false }
+    let i=w.active
+    let scan=macro_scan(w.tabs[i].source,w.prefs)
+    if id=="extract" { return w.extract_command(scan) }
+    let .Some(plan)=inline_plan(w.tabs[i].source,scan,w.tabs[i].selection.start,id=="inline_all") else { return false }
+    w.admit_plan(key,plan)
+}
