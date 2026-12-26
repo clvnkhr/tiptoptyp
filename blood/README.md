@@ -39,6 +39,7 @@ python3 tests/previews.py
 python3 tests/printing.py
 python3 tests/completions.py
 python3 tests/autofix.py
+python3 tests/labels.py
 python3 -B tests/live.py
 sh tests/boundary.sh
 ```
@@ -88,6 +89,20 @@ The editor preserves each marker line and the original protected bytes.
 Use `diag: off` and `diag: on` to suppress diagnostics only. In Settings,
 configure ignored codes separately for Badness and TexLab. Click a current
 finding in View → Problems to select its source range.
+
+## TeX refactoring
+
+Command-Period shows actions for the current location. Press 5 to add a
+label at the caret or 9 to add missing labels throughout the file. Press 7
+to comment out unused labels or 8 to unnumber unused equations. The same
+file-wide actions are available from the TeX menu. Adjust label prefixes
+in Settings, for example `{"section":"heading:","equation":"eq:"}`.
+
+Review proposed changes in a unified or side-by-side diff. Use the left
+and right arrows to jump between blocks, Return to apply, or Escape to
+cancel. One undo reverses the entire operation. Label checks use literal
+TeX declarations and references, including current buffers from input
+files. Manually check uses hidden behind dynamically generated commands.
 
 ## TeX fixes
 

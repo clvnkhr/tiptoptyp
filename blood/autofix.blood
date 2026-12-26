@@ -3,12 +3,12 @@ namespace tiptoptyp
 @derive(Copy,Eq)
 enum FixIntent { Document,Quick,Manual,Automatic }
 @derive(Copy)
-struct FixJob { key:Key,token:u64,intent:FixIntent }
+struct FixJob { key:Key,token:u64,intent:FixIntent,selection:Span }
 @derive(std.Json)
 struct FixReport { state:str="idle",token:u64=0,fixes:u64=0,saved:bool=false,error:str="" }
 fn FixJob.current(job:FixJob,w:Workspace) -> bool {
     if !w.owns(job.key) { return false }
-    if w.current()==.Some(job.key) { return w.table.is_none() }
+    if w.current()==.Some(job.key) { return w.table.is_none() && (job.intent!=.Quick || job.selection==w.tabs[w.active].selection) }
     job.intent==.Automatic
 }
 fn Workspace.prune_fixes(mut w:Workspace,owner:u64=0,all:bool=false) needs { Native } {
@@ -31,7 +31,7 @@ fn Workspace.autofix(mut w:Workspace,i:u64,intent:FixIntent) needs { Native } {
     w.prune_fixes(key.owner)
     if i==w.active { w.cancel_format() }
     let token=w.fresh()
-    let job=FixJob { key,token,intent }
+    let job=FixJob { key,token,intent,selection:w.tabs[i].selection }
     let rules=enabled_fixes(w.prefs)
     w.fixed=FixReport { state:"running",token }
     let tool=w.prefs.process("badness",token,w.build_root(w.tabs[i].path),"")
@@ -82,11 +82,21 @@ fn Workspace.finish_fixes(mut w:Workspace,job:FixJob,provider:std.json.Value,war
     let report=FixReport { state:"done",token:job.token,error:warning.clone() }
     if !warning.is_empty() { w.message("Badness unavailable · $warning");report.state="partial" }
     if job.intent==.Quick {
-        let items=quick_options(fixes)
+        let items=w.refactor_choices(i)
+        items.append_move(quick_options(fixes))
         rule=ask("picker",Picker { title:"TeX Quick Fix",items:move items,keys:true })
         if !job.current(w) || rule.is_empty() {
             report.state="cancelled"
             w.fixed=move report
+            return
+        }
+        if rule.starts_with("refactor.") {
+            if w.refactor_choice(rule[9..rule.len()]) {
+                report.fixes=1
+                w.after_edit()
+            } else { report.state="cancelled" }
+            w.fixed=move report
+            w.chrome()
             return
         }
     }

@@ -1,0 +1,173 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct ReviewText {
+    title:str
+    caption:str
+    original:str
+    proposal:str
+    split:bool=false
+    accept:str="Apply"
+}
+@derive(Copy)
+struct ReviewPart { number:u64,first:bool,span:Span }
+struct ReviewLine { old:Option<ReviewPart>,new:Option<ReviewPart>,changed:bool }
+struct ReviewView {
+    text:ReviewText
+    diff:Changes
+    rows:Vec<ReviewLine>=[]
+    blocks:Vec<u64>=[]
+    columns:u64=0
+    split:bool=false
+}
+fn review_wrap(value:str,lines:Vec<u64>,line:u64,cols:u64) -> Vec<ReviewPart> {
+    let start=lines[line]
+    let end=lines[line+1]
+    while end>start && (value.byte(end-1)==10 || value.byte(end-1)==13) { end-=1 }
+    if end-start<=cols && value[start..end].is_ascii() && !value[start..end].contains("\t") {
+        return [ReviewPart { number:line+1,first:true,span:Span { start,end } }]
+    }
+    let parts:Vec<ReviewPart>=[]
+    for row in visual_rows(value[start..end],cols,2) {
+        parts.push(ReviewPart { number:line+1,first:row.first,span:Span { start:start+row.span.start,end:start+row.span.end } })
+    }
+    move parts
+}
+fn ReviewView.push_lines(mut v:ReviewView,a:Span,b:Span,changed:bool) {
+    let n=std.num.max(a.end-a.start,b.end-b.start)
+    for i in 0..n {
+        let left=if a.start+i<a.end && (changed || v.split) { review_wrap(v.text.original,v.diff.a,a.start+i,v.columns) } else { [] }
+        let right=if b.start+i<b.end { review_wrap(v.text.proposal,v.diff.b,b.start+i,v.columns) } else { [] }
+        for j in 0..std.num.max(left.len(),right.len()) {
+            v.rows.push(ReviewLine { old:if j<left.len() { .Some(left[j]) } else { .None },
+                new:if j<right.len() { .Some(right[j]) } else { .None },changed })
+        }
+    }
+}
+fn ReviewView.layout(mut v:ReviewView,width:f32) -> bool {
+    let split=width>=650.0 && v.text.split
+    let pane=if split { width*0.5 } else { width }
+    let cols=std.num.max(8u64,(ui.nonneg_f32(pane-92.0)/7.55).to_u64())
+    if cols==v.columns && split==v.split { return false }
+    v.columns=cols
+    v.split=split
+    v.rows.clear()
+    v.blocks.clear()
+    let a=0u64
+    let b=0u64
+    for i in 0..v.diff.hunks.len() {
+        let h=v.diff.hunks[i]
+        v.push_lines(Span { start:a,end:h.old.start },Span { start:b,end:h.new.start },false)
+        v.blocks.push(v.rows.len())
+        if split { v.push_lines(h.old,h.new,true) }
+        else { v.push_lines(h.old,Span {},true);v.push_lines(Span {},h.new,true) }
+        a=h.old.end
+        b=h.new.end
+    }
+    v.push_lines(Span { start:a,end:v.diff.a.len()-1 },Span { start:b,end:v.diff.b.len()-1 },false)
+    true
+}
+fn review_part(mut sheet:Sheet,p:Swatches,b:ui.Rect,part:ReviewPart,source:str,removed:bool,changed:bool) {
+    let accent=if removed { ui.Color.srgb(205u8,65u8,79u8,1.0) } else { ui.Color.srgb(30u8,166u8,105u8,1.0) }
+    if changed {
+        sheet.fill(b,accent.with_alpha(0.15))
+        sheet.fill(rect(b.x,b.y,3.0,b.h),accent)
+        sheet.text(rect(b.x+45.0,b.y,16.0,b.h),if removed { "−" } else { "+" },p.ink,12.0,ui.FACE_MONO,.Center)
+    }
+    if part.first { sheet.text(rect(b.x+5.0,b.y,37.0,b.h),"${part.number}",p.muted,11.0,ui.FACE_MONO,.Right) }
+    let line=part.span.text(source).replace("\t","  ")
+    sheet.text(rect(b.x+64.0,b.y,b.w-70.0,b.h),line,p.ink,12.0,ui.FACE_USER)
+}
+fn Dialog.review_draw(mut d:Dialog,mut frame:Frame,mut sheet:Sheet,p:Swatches,w:f32,h:f32) {
+    let .Review(v)=std.mem.replace(mut d.kind,.Confirm) else { return }
+    let box=rect(18.0,95.0,w-36.0,ui.nonneg_f32(h-156.0))
+    let unit=19.0f32
+    d.visible=std.num.max(1u64,(box.h/unit).to_u64())
+    if v.layout(box.w) && d.selected<v.blocks.len() { d.first=v.blocks[d.selected]-std.num.min(4u64,v.blocks[d.selected]) }
+    let count=v.rows.len()
+    d.first=std.num.min(d.first,count-std.num.min(count,d.visible))
+    let pane=if v.split { box.w*0.5 } else { box.w }
+    sheet.fill(box,p.surface.with_alpha(0.50))
+    sheet.stroke(box,p.line)
+    frame.hit(box,"review.diff")
+    sheet.text(rect(box.x,65.0,pane,26.0),if v.split { "Original" } else { "−  Original       +  Proposed" },p.muted,12.0,ui.FACE_SEMIBOLD)
+    if v.split {
+        sheet.text(rect(box.x+pane+8.0,65.0,pane-8.0,26.0),"Proposed",p.muted,12.0,ui.FACE_SEMIBOLD)
+        sheet.fill(rect(box.x+pane,box.y,1.0,box.h),p.line)
+    }
+    for i in d.first..std.num.min(count,d.first+d.visible) {
+        let line:view ReviewLine=v.rows[i]
+        let y=box.y+(i-d.first).to_f32()*unit
+        if line.old is .Some(a) { review_part(mut sheet,p,rect(box.x,y,pane,unit),a,v.text.original,true,line.changed) }
+        if line.new is .Some(b) { review_part(mut sheet,p,rect(if v.split { box.x+pane } else { box.x },y,pane,unit),b,v.text.proposal,false,line.changed) }
+    }
+    if count>d.visible {
+        let knob=std.num.max(16.0,box.h*d.visible.to_f32()/count.to_f32())
+        let y=box.y+(box.h-knob)*d.first.to_f32()/(count-d.visible).to_f32()
+        sheet.fill(rect(box.right()-5.0,y,4.0,knob),p.muted.with_alpha(0.6),2.0)
+    }
+    if w>500.0 && v.blocks.len()>1 {
+        sheet.button(mut frame,rect(18.0,h-45.0,38.0,28.0),"review.previous","↑",p,false)
+        sheet.button(mut frame,rect(62.0,h-45.0,38.0,28.0),"review.next","↓",p,false)
+        sheet.text(rect(110.0,h-45.0,130.0,28.0),"${d.selected+1} of ${v.blocks.len()}",p.muted,12.0)
+    }
+    if box.w>=650.0 {
+        sheet.button(mut frame,rect(w-152.0,12.0,134.0,27.0),"review.style",if v.split { "Unified" } else { "Side by side" },p,false)
+    }
+    d.kind=.Review(move v)
+}
+fn Dialog.review_pick(mut d:Dialog,action:str) {
+    if action=="review.style" {
+        if std.mem.replace(mut d.kind,.Confirm) is .Review(state) {
+            let v=move state
+            v.text.split=!v.text.split
+            d.kind=.Review(move v)
+        }
+        return
+    }
+    if action=="Apply" || action==(d.buttons.get(0) ?? "") { d.answer=.Some(action.clone());return }
+    if action!="review.next" && action!="review.previous" { return }
+    let .Review(v)=d.kind else { return }
+    let n=v.blocks.len()
+    if n==0 { return }
+    d.selected=(d.selected+if action=="review.next" { 1u64 } else { n-1 })%n
+    d.first=v.blocks[d.selected]-std.num.min(4u64,v.blocks[d.selected])
+}
+fn Dialog.scroll_rows(mut d:Dialog,dy:f32) {
+    let n=match d.kind { .Picker { .. }=>d.matches.len(),.Files { entries,.. }=>entries.len(),.Review(v)=>v.rows.len(),_=>0u64 }
+    let shift=std.num.max(1u64,(dy.abs()/25.0).to_u64())
+    d.first=if dy>0.0 { std.num.min(d.first+shift,n-std.num.min(n,d.visible)) } else { d.first-std.num.min(d.first,shift) }
+}
+fn Workspace.review_changes(mut w:Workspace,key:Key,caption:str,edits:Vec<Replacement>,selection:Option<Span>=.None) -> bool needs { Native } {
+    if w.current()!=.Some(key) || edits.is_empty() { return false }
+    let i=w.active
+    let .Some(result)=apply_replacements(w.tabs[i].source,edits) else { w.message("Cannot apply overlapping edits");return false }
+    if result==w.tabs[i].source || result.trim_view().is_empty() { return false }
+    let inputs=w.build_inputs(i)
+    let review=ReviewText { title:"Review changes · ${w.tabs[i].name()}",caption:caption.clone(),
+        original:w.tabs[i].source.clone(),proposal:result.clone(),split:w.prefs.text("git_diff_style","Unified")=="SideBySide" }
+    let answer=ask("review",review)
+    if answer!="Apply" { w.message("Changes cancelled");return false }
+    if w.current()!=.Some(key) || !w.valid_inputs(key,inputs) { w.message("Source changed. Review again.");return false }
+    let chosen=if selection is .Some(span) { span } else {
+        let r=w.tabs[i].selection
+        Span { start:edited_offset(edits,r.start),end:edited_offset(edits,r.end) }
+    }
+    if !chosen.valid(result) { return false }
+    w.tabs[i].history.group=0
+    w.tabs[i].session=.None
+    if !w.tabs[i].update(move result,chosen) { return false }
+    w.show(true)
+    w.message(caption)
+    true
+}
+test "review keeps wrapped rows aligned and navigates separated edits in both styles" {
+    let a="abc\nhere\nmore\nnow\n"
+    let b="abc\nhello\nmore\n${"x".repeat(120)}\n"
+    let v=ReviewView { text:ReviewText { title:"Test",caption:"",original:a.clone(),proposal:b.clone() },diff:compare_lines(a,b) }
+    assert v.layout(780.0) && v.blocks.len()==2 && !v.split
+    assert v.rows[1].old.is_some() && v.rows[1].new.is_none() && v.rows[2].new.is_some()
+    v.text.split=true
+    assert v.layout(780.0) && v.split && v.rows[1].old.is_some() && v.rows[1].new.is_some()
+    assert v.rows.len()>4 && !v.layout(780.0)
+}

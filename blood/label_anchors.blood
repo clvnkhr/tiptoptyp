@@ -1,0 +1,193 @@
+namespace tiptoptyp
+
+struct LabelAnchor { kind:str,scope:Span,position:u64,existing:bool }
+struct EquationRow { scope:Span,environment:DelimiterPair,kind:str,suppressed:bool,tagged:bool }
+struct LabelAnalysis { data:LabelInventory,anchors:Vec<LabelAnchor>=[],rows:Vec<EquationRow>=[] }
+fn LabelInventory.range(data:LabelInventory,r:Span) -> Span {
+    let lo=0u64
+    let hi=data.labels.len()
+    while lo<hi {
+        let mid=lo+(hi-lo)/2
+        if data.labels[mid].range.start<r.start { lo=mid+1 } else { hi=mid }
+    }
+    let end=lo
+    while end<data.labels.len() && data.labels[end].range.end<=r.end { end+=1 }
+    Span { start:lo,end }
+}
+fn LabelAnalysis.anchor(mut analysis:LabelAnalysis,s:str,kind:str,scope:Span,pos:u64) {
+    let after=tex_space(s,pos)
+    let existing= !analysis.data.range(scope).empty() || starts_at(s,after,"\\label") && tex_name(s,after).text(s)=="label"
+    analysis.anchors.push(LabelAnchor { kind:kind.clone(),scope,position:pos,existing })
+}
+fn LabelAnalysis.equations(mut analysis:LabelAnalysis,s:str,pair:DelimiterPair,name:str,ctx:TexRegions) {
+    let start=pair.left.end
+    if name=="alignat" {
+        let .Some(arg)=tex_argument(s,start) else { return }
+        start=arg.end+1
+    }
+    let split=name!="equation" && name!="multline"
+    let region_start=pair.left.start
+    let depth=0u64
+    let nested=0u64
+    let at=start
+    let last=start
+    let stop=pair.right.start
+    let suppressed=false
+    let tagged=false
+    let named=false
+    while at<=stop {
+        let end=at==stop
+        let separator= !end && split && nested==0 && depth==0 && starts_at(s,at,"\\\\")
+        if end || separator {
+            let scope=Span { start:region_start,end:if end { pair.right.end } else { at } }
+            if last>start && !ctx.protected.intersects(scope) && !analysis.data.guarded.intersects(scope) {
+                analysis.rows.push(EquationRow { scope,environment:pair,kind:name.clone(),suppressed,tagged })
+                if !suppressed {
+                    analysis.anchors.push(LabelAnchor { kind:"equation",scope,position:last,existing:named })
+                }
+            }
+            if end { break }
+            let next=command_star(s,at+2)
+            let .Some(first)=tex_optional(s,next) else { break }
+            start=first
+            region_start=start
+            last=start
+            at=start
+            suppressed=false
+            tagged=false
+            named=false
+            continue
+        }
+        let next=tex_skip(s,at)
+        if next>at {
+            if s.byte(at)==37 { at=next;continue }
+            let cmd=tex_name(s,at)
+            if cmd.end==next {
+                let word=cmd.text(s)
+                if word=="begin" { nested+=1 }
+                if word=="end" && nested>0 { nested-=1 }
+                if word=="notag" || word=="nonumber" { suppressed=true }
+                if word=="tag" { tagged=true }
+                if word=="label" { named=true }
+            }
+            at=next
+            last=at
+        } else {
+            let c=s.byte(at)
+            if c==123 { depth+=1 }
+            if c==125 && depth>0 { depth-=1 }
+            at+=1
+            if !grid_space(c) { last=at }
+        }
+    }
+}
+fn label_title_end(s:str,after:u64) -> Option<u64> {
+    let skip=tex_optional(s,after)?
+    let body=tex_argument(s,skip)?
+    .Some(body.end+1)
+}
+fn float_title(s:str,pair:DelimiterPair,ctx:TexRegions) -> Option<u64> {
+    let pos:Option<u64>=.None
+    let at=pair.left.end
+    let depth=0u64
+    while at<pair.right.start {
+        let start=at
+        let next=tex_skip(s,at)
+        if next>at {
+            at=next
+            if depth==0 && starts_at(s,start,"\\caption") && tex_name(s,start).text(s)=="caption" &&
+                next==command_star(s,next) && ctx.editable(Span.caret(start)) {
+                if pos.is_some() { return .None }
+                let n=label_title_end(s,next)?
+                if n>pair.right.start { return .None }
+                pos=.Some(n)
+                at=n
+            }
+            continue
+        }
+        if s.byte(at)==123 { depth+=1 }
+        if s.byte(at)==125 && depth>0 { depth-=1 }
+        at+=1
+    }
+    pos
+}
+fn analyze_labels(s:str,p:Preferences) -> LabelAnalysis {
+    let ctx=tex_regions(s,p)
+    let analysis=LabelAnalysis { data:label_inventory(s,ctx) }
+    let envs=Map.new<u64,DelimiterPair>()
+    for pair in structure(s,.TeX,lex(s,.TeX).tokens).pairs {
+        if starts_at(s,pair.left.start,"\\begin") { envs.insert(pair.left.start,pair) }
+    }
+    let kinds=Map.new<str,str>()
+    let level=3i64
+    let main=true
+    let depth=0u64
+    let at=0u64
+    let scanned=0u64
+    while at<s.len() {
+        let start=at
+        let next=tex_skip(s,at)
+        if next==at {
+            if s.byte(at)==123 { depth+=1 }
+            if s.byte(at)==125 && depth>0 { depth-=1 }
+            at+=1
+            continue
+        }
+        at=next
+        if depth!=0 || s.byte(start)!=92 || !ctx.editable(Span.caret(start)) || analysis.data.guarded.silences(start) { continue }
+        let cmd=tex_name(s,start)
+        if cmd.end!=next { continue }
+        let name=cmd.text(s)
+        let end=command_star(s,next)
+        let star=end!=next
+        if name=="newtheorem" && tex_argument(s,end) is .Some(arg) {
+            let env=arg.text(s).trim()
+            let kind=label_environment(env)
+            if tex_optional(s,arg.end+1) is .Some(skip) && tex_argument(s,skip) is .Some(title) {
+                let id=label_environment(title.text(s).trim())
+                if !id.is_empty() { kind=move id }
+            }
+            kinds.insert(move env,if star { "" } else { kind.clone() })
+        } else if name=="documentclass" && tex_optional(s,end) is .Some(skip) && tex_argument(s,skip) is .Some(class_arg) {
+            if matches_name(class_arg.text(s),"book report") { level=2 }
+        } else if name=="setcounter" && tex_argument(s,end) is .Some(counter) && counter.text(s)=="secnumdepth" &&
+                tex_argument(s,counter.end+1) is .Some(value) {
+            level=std.num.parse_i64(value.text(s).trim()) ?? level
+        } else if matches_name(name,"frontmatter mainmatter backmatter") { main=name=="mainmatter" }
+        else if !star && heading_depth(name)<10 && heading_depth(name)<=level && (main || name!="chapter") && !ctx.math.silences(start) {
+            if label_title_end(s,end) is .Some(pos) && !ctx.protected.intersects(Span { start,end:pos }) {
+                analysis.anchor(s,name,Span { start,end:pos },pos)
+                at=pos
+            }
+        } else if name=="begin" && (try envs.get(start)) is .Ok(pair) {
+            let env=group_kind(s,pair)
+            let kind=kinds.get(env) ?? label_environment(env)
+            if kind.is_empty() { continue }
+            let scope=Span { start,end:pair.right.end }
+            scanned+=scope.end-scope.start
+            if scanned>33554432 { analysis.data.failure="The nested TeX environments exceed the label review limit";break }
+            if kind=="equation" {
+                analysis.equations(s,pair,env,ctx)
+                at=pair.right.end
+            } else if kind=="figure" || kind=="table" {
+                if float_title(s,pair,ctx) is .Some(pos) { analysis.anchor(s,kind,scope,pos) }
+            } else if tex_optional(s,pair.left.end) is .Some(pos) && pos<=pair.right.start {
+                analysis.anchor(s,kind,scope,pos)
+            }
+        }
+    }
+    analysis.anchors.sort_by_key { a=>a.position }
+    move analysis
+}
+fn LabelAnalysis.here(data:LabelAnalysis,caret:u64) -> Option<u64> {
+    let found:Option<u64>=.None
+    let size=18446744073709551615u64
+    for i in 0..data.anchors.len() {
+        let r=data.anchors[i].scope
+        if r.start<=caret && caret<=r.end && r.end-r.start<size {
+            found=.Some(i)
+            size=r.end-r.start
+        }
+    }
+    found
+}

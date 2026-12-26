@@ -50,6 +50,7 @@ fn Dialog.draw(mut d:Dialog,mut stage:Stage,p:Swatches) needs { ui.WindowHost } 
     }
     let top=if d.hint.is_empty() { 48.0 } else { 88.0 }
     if d.keys { d.quick_cards(mut stage.frame,mut sheet,p,w,h) }
+    else if d.kind is .Review(_) { d.review_draw(mut stage.frame,mut sheet,p,w,h) }
     else if d.kind is .Picker { items } {
         d.fields[0].paint(mut sheet,rect(16.0,45.0,w-32.0,33.0),p,true,"Type to filter…")
         stage.frame.hit(rect(16.0,45.0,w-32.0,33.0),"field","0","Search")
@@ -149,6 +150,7 @@ fn Dialog.drive(mut d:Dialog,mut stage:Stage,cmd:str,args:Vec<str>,mut clipboard
             let .Some(k)=chord(value,third) else { return rejected("Unknown key") }
             d.key(k,mut clipboard)
         },
+        "wheel"=>d.scroll_rows((parse(third).as_f64() ?? 0.0).to_f32()),
         "button"|"click"=>{
             let .Some(b)=stage.control_at(args) else { return rejected("No matching control in dialog") }
             d.pick(b.name,b.value)
@@ -185,11 +187,7 @@ fn Dialog.live(mut d:Dialog,mut stage:Stage,event:ui.engine.HostEvent,mut clipbo
             },
             .Down { x,y }=>{ let _=stage.press(x,y,true) },
             .Up { x,y }=>{ if stage.press(x,y,false) is .Some(hit) { d.pick(hit.name,hit.value) } },
-            .Wheel { dy,.. }=>{
-                let n=match d.kind { .Picker { .. }=>d.matches.len(),.Files { entries,.. }=>entries.len(),_=>0u64 }
-                let shift=std.num.max(1u64,(dy.abs()/25.0).to_u64())
-                d.first=if dy>0.0 { std.num.min(d.first+shift,n-std.num.min(n,d.visible)) } else { d.first-std.num.min(d.first,shift) }
-            },
+            .Wheel { dy,.. }=>d.scroll_rows(dy),
             .Resize { width,height }=>stage.resize(width.to_u64(),height.to_u64()),
             _=>return,
         }

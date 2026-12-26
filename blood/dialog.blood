@@ -3,6 +3,7 @@ namespace tiptoptyp
 enum DialogType {
     Picker { items:Vec<Choice> },
     Confirm,
+    Review(ReviewView),
     Prompt { multiline:bool },
     Form,
     Files { mode:str, directory:str, entries:Vec<FileEntry> },
@@ -36,6 +37,16 @@ fn dialog(op:str,json:str,body:str,root:str) -> Option<Dialog> needs { Platform 
             let n=p.items.len()
             Dialog { kind:.Picker { items:move p.items },title:move p.title,keys:p.keys,width:640,height:if p.keys { std.num.clamp(118u64+((n+1)/2)*64,200u64,650u64) } else { 460u64 },
                 inputs:[input("query","Search",p.query)] }
+        },
+        "review"=>{
+            let .Ok(text)=try std.json.decode<ReviewText>(json) else { return .None }
+            let diff=compare_lines(text.original,text.proposal)
+            if diff.hunks.is_empty() { return .None }
+            let title=text.title.clone()
+            let hint=text.caption.clone()
+            let buttons:Vec<str>=[text.accept.clone(),"Cancel"]
+            Dialog { kind:.Review(ReviewView { text:move text,diff:move diff }),title:move title,hint:move hint,
+                buttons:move buttons,width:1050,height:640 }
         },
         "confirm"=>{
             let .Ok(q)=try std.json.decode<Question>(json) else { return .None }
@@ -111,6 +122,7 @@ fn Dialog.pick(mut d:Dialog,tag:str,value:str) needs { Platform } {
             let i=if tag=="row" { integer(value,items.len()) } else if d.selected<d.matches.len() { d.matches[d.selected] } else { return }
             if i<items.len() { d.answer=.Some(items[i].value.clone()) }
         },
+        .Review(_)=>d.review_pick(tag),
         .Confirm=>d.answer=.Some(tag.clone()),
         .Prompt { multiline }=>d.answer=.Some(if multiline { "+${d.fields[0].value}" } else { d.fields[0].value.clone() }),
         .Form=>{
@@ -159,6 +171,14 @@ fn Dialog.text(mut d:Dialog,text:str) {
 }
 fn Dialog.key(mut d:Dialog,k:Chord,mut clipboard:str) needs { Platform } {
     if k.code==27 || (k.code==119 && k.mods==1) { d.answer=.Some("");return }
+    if d.kind is .Review(_) {
+        match k.code {
+            63232=>d.scroll_rows(-25.0),63233=>d.scroll_rows(25.0),
+            63276=>d.scroll_rows(-25.0*d.visible.to_f32()),63277=>d.scroll_rows(25.0*d.visible.to_f32()),
+            63234=>d.review_pick("review.previous"),63235=>d.review_pick("review.next"),
+            _=>{},
+        }
+    }
     if d.keys && k.mods==0 && k.code>=32 && k.code<127 { d.hotkey(key_text(k.code,0));return }
     if k.code==9 { d.shift(k.mods&2u64==0);return }
     let i=d.active

@@ -162,6 +162,8 @@ fn Setting.error(f: Setting, v: std.json.Value) -> str {
     ""
 }
 fn Preferences.validate(p: Preferences) -> str {
+    let label_error=prefix_error(p.get("tex_label_prefixes"))
+    if !label_error.is_empty() { return label_error }
     for key in ["window_background","theme_colors","tex"] {
         if p.values.contains(key) && !p.get(key).is_object() { return "Expected an object for $key" }
     }

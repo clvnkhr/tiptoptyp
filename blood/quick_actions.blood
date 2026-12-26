@@ -1,0 +1,30 @@
+namespace tiptoptyp
+
+fn Workspace.label_options(w:Workspace,i:u64,mut items:Vec<Choice>) needs { Native } {
+    let d:view Document=w.tabs[i]
+    if d.source.len()>4194304 { return }
+    let data=analyze_labels(d.source,w.prefs)
+    let missing=data.anchors.any({ a=> !a.existing })
+    if !missing && data.data.labels.is_empty() { return }
+    let project=w.label_project(i,data.data)
+    if !project.failure.is_empty() { return }
+    if data.here(d.selection.start) is .Some(n) && !data.anchors[n].existing {
+        items.push(choice("Add label at cursor…","refactor.label.here","5"))
+    }
+    if unused_edits(d.source,data,project,false).count>0 {
+        items.push(choice("Comment out unused labels…","refactor.file.comment_unused_tex_labels","7"))
+    }
+    if unused_edits(d.source,data,project,true).count>0 {
+        items.push(choice("Unnumber unused equations…","refactor.file.unnumber_unused_tex_equations","8"))
+    }
+    if missing { items.push(choice("Add missing labels in this file…","refactor.file.add_missing_tex_labels","9")) }
+}
+fn Workspace.refactor_choices(w:Workspace,i:u64) -> Vec<Choice> needs { Native } {
+    let items:Vec<Choice>=[]
+    w.label_options(i,mut items)
+    move items
+}
+fn Workspace.refactor_choice(mut w:Workspace,id:str) -> bool needs { Native } {
+    if id=="label.here" || id.starts_with("file.") { return w.label_action(id) }
+    false
+}

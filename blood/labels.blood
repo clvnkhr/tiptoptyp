@@ -1,0 +1,132 @@
+namespace tiptoptyp
+
+struct RefactorPlan {
+    edits:Vec<Replacement>=[]
+    count:u64=0
+    label:str=""
+    selection:Option<Span>=.None
+    error:str=""
+}
+fn RefactorPlan.description(plan:RefactorPlan) -> str {
+    let uses=if plan.count==1 { "1 change" } else { "${plan.count} changes" }
+    "${plan.label} · $uses"
+}
+fn Workspace.admit_plan(mut w:Workspace,key:Key,plan:RefactorPlan) -> bool needs { Native } {
+    if !plan.error.is_empty() { w.message(plan.error);return false }
+    if plan.edits.is_empty() { w.message("No changes available here");return false }
+    w.review_changes(key,plan.description(),plan.edits,plan.selection)
+}
+fn label_edits(analysis:LabelAnalysis,project:LabelProject,prefs:Preferences,caret:Option<u64>) -> RefactorPlan {
+    let plan=RefactorPlan { label:"Add missing labels" }
+    let chosen:Option<u64>=.None
+    if caret is .Some(at) {
+        chosen=analysis.here(at)
+        if chosen.is_none() { return RefactorPlan { error:"Place the caret in a numbered heading, theorem, caption or equation" } }
+    }
+    let prefixes=prefs.get("tex_label_prefixes")
+    let next=Map.new<str,u64>()
+    let seen=project.reserved.clone()
+    for i in 0..analysis.anchors.len() {
+        let a:view LabelAnchor=analysis.anchors[i]
+        if a.existing || chosen.is_some() && chosen!=.Some(i) { continue }
+        let prefix=field(prefixes,a.kind).as_str() ?? label_prefix(a.kind)
+        let serial=next.get(prefix) ?? 1u64
+        while !seen.insert("$prefix$serial") { serial+=1 }
+        next.insert(prefix.clone(),serial+1)
+        plan.edits.push(Replacement { span:Span.caret(a.position),text:"\\label{$prefix$serial}" })
+        plan.count+=1
+    }
+    if plan.count==0 { plan.error="No missing labels found in the numbered parts of this file" }
+    move plan
+}
+fn commented_label(s:str,span:Span,nl:str,mark:str) -> Replacement {
+    // A second line break here would end an amsmath paragraph. Terminate
+    // inline comments only when more source follows on the same line.
+    let end=line_end(s,span.end)
+    let extra=if s[span.end..end].trim_view().is_empty() { "" } else { nl.clone() }
+    Replacement { span,text:"$mark% ttt:label ${span.text(s)}$extra" }
+}
+fn unused_edits(s:str,analysis:LabelAnalysis,project:LabelProject,equations:bool) -> RefactorPlan {
+    let plan=RefactorPlan { label:if equations { "Unnumber unused equations" } else { "Comment out unused labels" } }
+    let nl=if s.contains("\r\n") { "\r\n" } else { "\n" }
+    if !equations {
+        for mark in analysis.data.labels {
+            if project.used.contains(mark.key) { continue }
+            plan.edits.push(commented_label(s,mark.range,nl,""))
+            plan.count+=1
+        }
+    } else {
+        for row in analysis.rows {
+            if row.tagged { continue }
+            let marks=analysis.data.range(row.scope)
+            if marks.empty() { continue }
+            let used=false
+            for i in marks.start..marks.end {
+                if project.used.contains(analysis.data.labels[i].key) { used=true;break }
+            }
+            if used { continue }
+            let star=row.kind=="equation" || row.kind=="multline"
+            if star {
+                plan.edits.push(Replacement { span:Span.caret(row.environment.left.end-1),text:"*" })
+                plan.edits.push(Replacement { span:Span.caret(row.environment.right.end-1),text:"*" })
+            }
+            for i in marks.start..marks.end {
+                let span=analysis.data.labels[i].range
+                let mark=if star || row.suppressed || i!=marks.start { "" } else if row.kind=="eqnarray" { "\\nonumber" } else { "\\notag" }
+                plan.edits.push(commented_label(s,span,nl,mark))
+                plan.count+=1
+            }
+        }
+    }
+    plan.edits.sort_by_key { e=>e.span.start }
+    if plan.count==0 { plan.error="No unused labels found for this action" }
+    move plan
+}
+fn Workspace.label_action(mut w:Workspace,action:str) -> bool needs { Native } {
+    let .Some(key)=w.current() else { return false }
+    let i=w.active
+    if w.tabs[i].lang!=.TeX { w.message("Select a LaTeX source document");return false }
+    if w.tabs[i].source.len()>4194304 { w.message("Label review supports source files up to 4 MiB");return false }
+    let data=analyze_labels(w.tabs[i].source,w.prefs)
+    let project=w.label_project(i,data.data)
+    if !project.failure.is_empty() { w.message(project.failure);return false }
+    let plan=if action=="file.add_missing_tex_labels" || action=="label.here" {
+        let where_at:Option<u64>=if action=="label.here" { .Some(w.tabs[i].selection.start) } else { .None }
+        label_edits(data,project,w.prefs,where_at)
+    } else { unused_edits(w.tabs[i].source,data,project,action=="file.unnumber_unused_tex_equations") }
+    w.admit_plan(key,plan)
+}
+
+test "literal labels respect depth, custom theorem names, captions and aligned rows" {
+    let s="\\documentclass{book}\n\\newtheorem{result}{Theorem}\n\\newtheorem*{lemma}{Lemma}\n\\begin{document}\n\\frontmatter\n\\chapter{Preface}\n\\mainmatter\n\\chapter{Background}\n\\section[Short]{A \\emph{café}}\n\\section{A café}\n\n\\label{old}\n\\section*{Unnumbered}\n\\subsubsection{Deep}\n% \\section{Ignored}\n\\verb|\\section{Literal}|\n\\iffalse\\section{Disabled}\\fi\n\\begin{result}% heading trivia\n[Important]\nA result.\n\\end{result}\n\\begin{lemma}No number.\\end{lemma}\n\\begin{figure}\n\\caption[Short]{A picture}\n\\end{figure}\n\\begin{align}\na &= b \\iff c \\\\[2pt]\nd &= e \\notag \\\\\nf &= g \\label{eq:current}\n\\end{align}\n\\end{document}\n"
+    let p=preferences("{\"tex_label_prefixes\":{\"section\":\"heading:\"}}") ?? Preferences {}
+    let info=analyze_labels(s,p)
+    let project=LabelProject {}
+    project.include(info.data)
+    project.compiled("\\newlabel{heading:1}{{1}{2}}")
+    let plan=label_edits(info,project,p,.None)
+    let expected=s.replace("{Background}","{Background}\\label{chap:1}")
+        .replace("{A \\emph{café}}","{A \\emph{café}}\\label{heading:2}").replace("[Important]","[Important]\\label{thm:1}")
+        .replace("{A picture}","{A picture}\\label{fig:1}").replace("a &= b \\iff c","a &= b \\iff c\\label{eq:1}")
+    assert plan.count==5
+    assert apply_replacements(s,plan.edits)==.Some(expected.clone())
+    assert label_edits(analyze_labels(expected,p),project,p,.None).count==0
+    let here=label_edits(info,project,p,.Some(s.find("A result")?))
+    assert here.count==1 && here.edits[0].text=="\\label{thm:1}"
+}
+test "label comments are reversible, preserve tagged and referenced equations and reserve keys" {
+    let s="\\begin{align}\r\na &= b\\label{kept}\\\\\r\nc &= d\\label{unused}\\\\\r\ne &= f\\tag{9}\\label{tagged}\r\n\\end{align}\r\n\\begin{equation}x\\label{single}\\end{equation}\r\n\\cref{kept,other}\r\n% ttt:label \\label{sec:1}\r\n\\section{New}\r\n"
+    let p=Preferences {}
+    let info=analyze_labels(s,p)
+    let project=LabelProject {}
+    project.include(info.data)
+    let edits=unused_edits(s,info,project,true)
+    assert edits.count==2
+    let expected=s.replace("\\label{unused}","\\notag% ttt:label \\label{unused}\r\n")
+        .replace("{equation}","{equation*}").replace("\\label{single}","% ttt:label \\label{single}\r\n")
+    assert apply_replacements(s,edits.edits)==.Some(expected.clone())
+    let all=unused_edits(s,info,project,false)
+    assert all.count==3
+    assert label_edits(info,project,p,.None).edits[0].text=="\\label{sec:2}"
+    assert prefix_error(parse("{\"theorem\":\"bad key\"}"))!=""
+}
