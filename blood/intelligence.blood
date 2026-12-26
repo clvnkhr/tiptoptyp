@@ -47,6 +47,7 @@ fn Workspace.open_issue(mut w: Workspace, value: str) needs { Native } {
 }
 
 fn Workspace.goto_location(mut w: Workspace, value: std.json.Value) needs { Native } {
+    if w.table.is_some() { return }
     let uri = string(value, "uri")
     if uri.is_empty() || flag(value, "external") { return }
     let path = send("unuri", uri)
@@ -159,7 +160,7 @@ fn Workspace.complete(mut w: Workspace, result: std.json.Value) needs { Native }
     else { w.message("Conflicting completion changes") }
 }
 fn Workspace.language_result(mut w: Workspace, request: Request, value: std.json.Value) needs { Native } {
-    if w.current() != .Some(request.key) { return }
+    if w.table.is_some() || w.current() != .Some(request.key) { return }
     let i = w.active
     if request.selection != w.tabs[i].selection && request.method != "textDocument/formatting" { return }
     match request.method {

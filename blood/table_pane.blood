@@ -1,0 +1,244 @@
+namespace tiptoptyp
+
+struct TablePane {
+    stage:Stage
+    token:u64
+    grid:Grid
+    slot:u64 = 0
+    anchor:u64 = 0
+    field:FieldEdit = FieldEdit {}
+    input:str = ""
+    editor:FieldEdit = FieldEdit {}
+    format:bool = false
+    whole:bool = false
+    remove:bool = false
+    menu:str = ""
+    error:str = ""
+    scroll:f32 = 0.0
+    pan:f32 = 0.0
+    max_scroll:f32 = 0.0
+    max_pan:f32 = 0.0
+    reveal:bool = true
+    focus:bool = true
+    action:str = ""
+    payload:str = ""
+}
+fn TablePane.details(p:TablePane) -> WindowReport {
+    p.stage.details("Table workbench",p.focus,if p.input.is_empty() { "table.cell.${p.slot/p.grid.columns}.${p.slot%p.grid.columns}" } else { p.input.clone() })
+}
+fn TablePane.select(mut p:TablePane,slot:u64,extend:bool) {
+    if slot>=p.grid.cells.len() { return }
+    p.slot=p.grid.origin(slot)
+    if !extend { p.anchor=p.slot }
+    p.input=""
+    p.error=""
+    p.field.reset(p.grid.cells[p.slot].text)
+    p.reveal=true
+}
+fn TablePane.selected(p:TablePane,i:u64) -> bool {
+    let c=p.grid.columns
+    let a=p.slot
+    let b=p.anchor
+    i%c>=std.num.min(a%c,b%c) && i%c<=std.num.max(a%c,b%c) &&
+    i/c>=std.num.min(a/c,b/c) && i/c<=std.num.max(a/c,b/c)
+}
+fn TablePane.step(mut p:TablePane,step:u64,back:bool,extend:bool) {
+    let n=p.grid.cells.len()
+    let slot=p.slot
+    for _ in 0..n {
+        slot=(slot+if back { n-step } else { step })%n
+        if p.grid.cells[slot].locked || p.grid.cells[slot].cover.is_some() { continue }
+        p.select(slot,extend)
+        return
+    }
+}
+fn TablePane.changed(mut p:TablePane) {
+    if p.grid.cells[p.slot].locked || p.grid.cells[p.slot].cover.is_some() { return }
+    if p.field.value.len()>16384 { p.error="Maximum cell size is 16 KiB";p.field.reset(p.grid.cells[p.slot].text);return }
+    p.grid.cells[p.slot].text=p.field.value.clone()
+    p.error=""
+}
+fn TablePane.text(mut p:TablePane,s:str) {
+    if !p.input.is_empty() {
+        if p.editor.value.len()+s.len()<=8388608 { p.editor.replace(s);p.error="" }
+    } else if !p.grid.cells[p.slot].locked { p.field.replace(s);p.changed() }
+}
+fn TablePane.resize_grid(mut p:TablePane,rows:u64,columns:u64,removed:Option<u64>) {
+    let y=p.slot/p.grid.columns
+    let x=p.slot%p.grid.columns
+    if !p.grid.reshape(rows,columns,removed) {
+        p.error=if p.grid.locked() { "Computed cells lock the grid size" }
+            else if p.grid.complex { "This row structure requires source editing" }
+            else { "Check the dimensions, spans and dividers" }
+        return
+    }
+    p.select(std.num.min(y,rows-1)*columns+std.num.min(x,columns-1),false)
+    p.remove=false
+}
+fn TablePane.commit_input(mut p:TablePane) -> bool {
+    let value=p.editor.value.trim()
+    let n=integer(value,0)
+    p.error=""
+    match p.input {
+        ""=>return true,
+        "table.rows"=>p.resize_grid(n,p.grid.columns,.None),
+        "table.columns"=>p.resize_grid(p.grid.rows,n,.None),
+        "table.spec"=>{
+            let .Some(tracks)=tex_tracks(value) else { p.error="Invalid column specification";return false }
+            if tracks.len()!=p.grid.columns { p.error="Match the current column count";return false }
+            if value!=std.text.join(p.grid.tracks,"") { p.grid.tracks=move tracks;p.grid.formatted=true }
+        },
+        "table.rowspan"|"table.colspan"=>{
+            let h=if p.input=="table.rowspan" { n } else { p.grid.cells[p.slot].height }
+            let w=if p.input=="table.colspan" { n } else { p.grid.cells[p.slot].width }
+            if p.grid.locked() || !p.grid.cover(p.slot,w,h) { p.error="A span can cover only empty, unstyled cells";return false }
+            p.grid.geometry=true
+        },
+        "table.markdown"=>{
+            let .Some(new)=p.grid.markdown(value) else { p.error="Paste one rectangular Markdown table with a header divider";return false }
+            p.grid=move new
+            p.select(0,false)
+        },
+        _=>return false,
+    }
+    if !p.error.is_empty() { return false }
+    p.input=""
+    true
+}
+fn TablePane.input_field(mut p:TablePane,field:str,value:str) {
+    p.input=field.clone()
+    p.editor.reset(value)
+    p.menu=""
+    p.error=""
+}
+fn TablePane.apply(mut p:TablePane) {
+    if !p.commit_input() { return }
+    if p.grid.invalid() is .Some(i) { p.select(i,false);p.error="Repair this cell before applying";return }
+    let .Some(text)=p.grid.render() else { p.error="Cannot safely apply this draft";return }
+    p.payload=move text
+    p.action="table.apply"
+}
+fn TablePane.presets(p:TablePane) -> Vec<str> {
+    match p.menu {
+        "stroke"=>["Default","none","0.5pt","1pt","1.5pt + blue"],
+        "fill"=>["Default","none","rgb(\"#dbeafe\")","rgb(\"#dcfce7\")","rgb(\"#fef3c7\")","rgb(\"#fce7f3\")"],
+        "inset"=>["Default","0pt","3pt","5pt","8pt","12pt"],
+        "align"=>["Default","left","center","right","horizon","center + horizon"],
+        "delim"=>["Default","\"(\"","\"[\"","\"{\"","\"|\"","\"||\"","#none"],
+        "kind"=>["array","matrix","pmatrix","bmatrix","Bmatrix","vmatrix","Vmatrix","smallmatrix","cases","dcases","rcases","drcases","aligned","gathered","matrix*","pmatrix*","bmatrix*","Bmatrix*","vmatrix*","Vmatrix*"],
+        _=>[],
+    }
+}
+fn TablePane.preset(mut p:TablePane,value:str) {
+    let name=move p.menu
+    p.menu=""
+    let g=p.grid.kind.clone()
+    if name=="kind" {
+        p.grid.kind=value.clone()
+        if p.grid.complex || p.grid.locked() || !p.grid.shape(p.grid.rows,p.grid.columns) {
+            p.grid.kind=move g
+            p.error="The environment must support this grid shape"
+            return
+        }
+        if p.grid.kind!=g {
+            p.grid.tracks.clear()
+            if value=="array" { for _ in 0..p.grid.columns { p.grid.tracks.push("c") } }
+            p.grid.geometry=true
+        }
+        return
+    }
+    let v=if value=="Default" { "" } else { value.clone() }
+    if p.whole || name=="delim" { set_grid_option(mut p.grid.options,name,v) }
+    else {
+        for i in 0..p.grid.cells.len() {
+            if p.selected(i) && p.grid.cells[i].cover.is_none() && !p.grid.cells[i].locked { set_grid_option(mut p.grid.cells[i].options,name,v) }
+        }
+    }
+    p.grid.formatted=true
+}
+fn TablePane.pick(mut p:TablePane,h:Hot,extend:bool) {
+    let name=h.name.clone()
+    if name=="table.cancel" { p.action="table.cancel";return }
+    if name=="table.dismiss" { p.input="";p.error="";p.menu="";return }
+    if name=="table.apply" { p.apply();return }
+    if name=="table.import" { let _=p.commit_input();return }
+    if p.input=="table.markdown" || name==p.input || !p.commit_input() { return }
+    if name=="table.option" { p.preset(h.value);return }
+    if !p.menu.is_empty() { p.menu="";return }
+    p.error=""
+    let rows=p.grid.rows
+    let cols=p.grid.columns
+    let i=integer(h.value,0)
+    match name {
+        "table.add_row"=>p.resize_grid(rows+1,cols,.None),
+        "table.add_column"=>p.resize_grid(rows,cols+1,.None),
+        "table.remove"=>{ p.remove=!p.remove;p.format=false },
+        "table.remove_row"=>p.resize_grid(rows-1,cols,.Some(p.slot/cols)),
+        "table.remove_column"=>p.resize_grid(rows,cols-1,.None),
+        "table.format"=>{ p.format=!p.format;p.remove=false },
+        "table.whole"=>p.whole=true,
+        "table.selected"=>p.whole=false,
+        "table.rows"=>p.input_field(name,"$rows"),
+        "table.columns"=>p.input_field(name,"$cols"),
+        "table.spec"=>p.input_field(name,std.text.join(p.grid.tracks,"")),
+        "table.rowspan"=>p.input_field(name,"${p.grid.cells[p.slot].height}"),
+        "table.colspan"=>p.input_field(name,"${p.grid.cells[p.slot].width}"),
+        "table.markdown"=>if p.grid.locked() { p.error="Computed cells cannot be replaced" } else { p.input_field(name,"") },
+        _ if name.starts_with("table.menu.")=>p.menu=h.value.clone(),
+        _ if name.starts_with("table.row.")=>{ p.select(i*cols,false);p.anchor=i*cols+cols-1 },
+        _ if name.starts_with("table.column.")=>{ p.select(i,false);p.anchor=(rows-1)*cols+i },
+        _ if name.starts_with("table.cell.") || name.starts_with("table.locked.")=>p.select(i,extend),
+        _=>{},
+    }
+}
+fn TablePane.key(mut p:TablePane,k:Chord,mut clipboard:str) needs { ui.WindowHost } {
+    let cmd=k.mods&1u64!=0
+    let shift=k.mods&2u64!=0
+    let alt=k.mods&4u64!=0
+    let code=k.code
+    if code==27 || code==119 && cmd {
+        if !p.menu.is_empty() || !p.input.is_empty() { p.menu="";p.input="";p.error="" }
+        else if p.format || p.remove { p.format=false;p.remove=false }
+        else { p.action="table.cancel" }
+        return
+    }
+    if code==13 && (!p.input.is_empty() && p.input!="table.markdown" || cmd) {
+        if p.input.is_empty() { p.apply() } else { let _=p.commit_input() }
+        return
+    }
+    if p.input.is_empty() {
+        if code==9 {
+            if p.grid.tex && !p.grid.math { p.text("  ") } else { p.step(1,shift,false) }
+            return
+        }
+        if alt && code>=63232 && code<=63235 {
+            p.step(if code<=63233 { p.grid.columns } else { 1u64 },code==63232 || code==63234,shift)
+            return
+        }
+        if shift && code==97 && (cmd || k.mods&8u64!=0) { p.select(0,false);p.anchor=p.grid.cells.len()-1;return }
+        if code==32 && shift { let y=p.slot/p.grid.columns;p.select(y*p.grid.columns,false);p.anchor=(y+1)*p.grid.columns-1;return }
+        if code==32 && k.mods&8u64!=0 { let x=p.slot%p.grid.columns;p.select(x,false);p.anchor=(p.grid.rows-1)*p.grid.columns+x;return }
+        if p.grid.cells[p.slot].locked { return }
+    }
+    field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,false)
+    if p.input.is_empty() { if p.field.key(k,mut clipboard,true) { p.changed() } }
+    else { let _=p.editor.key(k,mut clipboard,p.input=="table.markdown") }
+    field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,true)
+}
+fn Screen.open_table(mut s:Screen,token:u64,move grid:Grid) -> bool needs { Platform,ui.WindowHost } {
+    if s.table.is_some() { return false }
+    let .Some(stage)=Stage.open(860,560,"Table workbench",s.stage.headless,s.theme.dark,true) else { return false }
+    stage.style(s.theme,s.stage.frame.color.a)
+    let p=TablePane { stage:move stage,token,grid:move grid }
+    p.select(0,false)
+    p.draw(s.theme)
+    if !p.stage.headless { p.stage.host.set_visible(true) }
+    s.table=.Some(move p)
+    s.stage.dirty=true
+    true
+}
+fn Screen.close_table(mut s:Screen) needs { ui.WindowHost } {
+    let prev=std.mem.replace(mut s.table,.None)
+    if move prev is .Some(p) { p.stage.close() }
+    s.stage.dirty=true
+}

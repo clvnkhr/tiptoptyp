@@ -1,0 +1,152 @@
+namespace tiptoptyp
+
+struct SampleJob {
+    token:u64
+    temp:str
+    log:str
+    slots:Vec<u64>
+    targets:Vec<u64>
+}
+@derive(std.Json)
+struct SampleValue { slot:u64,text:str }
+fn SampleJob.stop(j:SampleJob) needs { Native } { cancel(j.token);tell("release",j.temp) }
+fn sample_source(g:Grid,token:u64) -> Option<str> {
+    if !g.tex {
+        if g.math { return .None }
+        let call=g.original.strip_prefix("#") ?? g.original.clone()
+        let code="{ show ${g.kind}: it => [#metadata(it) <ttt-$token>#it]; $call }"
+        return .Some(if g.original.starts_with("#") { "#$code" } else { code.clone() })
+    }
+    let changes:Vec<Replacement>=[]
+    for i in 0..g.cells.len() {
+        let cell:view GridCell=g.cells[i]
+        if !cell.locked { continue }
+        let body=cell.range.text(g.original)
+        let text="{\\csname protected@edef\\endcsname\\TTTPrivateSample{$body}\\typeout{TTT-$token-$i-BEGIN}\\typeout{\\meaning\\TTTPrivateSample}\\typeout{TTT-$token-$i-END}$body}"
+        changes.push(Replacement { span:cell.range,text:move text })
+    }
+    apply_replacements(g.original,changes)
+}
+fn Workspace.sample_grid(w:Workspace,g:Grid,token:u64) -> Option<SampleJob> needs { Native } {
+    let instrumented=sample_source(g,token)?
+    let d:view Document=w.tabs[w.active]
+    let source=splice(d.source,g.target,instrumented)
+    let root=w.build_root(d.path)
+    let temp=send("scratch","")
+    if temp.is_empty() { return .None }
+    if root.is_empty() { root=temp.clone() }
+    let plan=build_plan(d,root,temp,w.prefs,token,"",false)
+    let job=move plan.job
+    let log=""
+    if g.tex {
+        log="${plan.pdf[0..plan.pdf.len()-4]}.log"
+    } else {
+        job=w.prefs.process("typst",token,temp,"")
+        if !job.args.is_empty() && matches_name(job.args[0],"compile watch eval") { job.args.drop_front(1) }
+        let options=move job.args
+        job.mirror=root.clone()
+        job.stage="$temp/project"
+        job.entry=if d.path.is_empty() { d.name() } else { std.path.relative(root,d.path) }
+        let entry=std.path.join(job.stage,job.entry)
+        job.cwd=dirname(entry)
+        job.args=["eval","query(<ttt-$token>).map(it => it.value)","--in",entry.clone(),"--root",job.stage.clone()]
+        job.args.append_move(move options)
+    }
+    job.seconds=60
+    job.passes=1
+    if !job.launch(source).is_empty() { tell("release",temp);return .None }
+    let slots:Vec<u64>=[]
+    let targets:Vec<u64>=[]
+    for k in 0..g.cells.len() {
+        if g.cells[k].cover.is_some() { continue }
+        if g.cells[k].locked { targets.push(k) }
+        slots.push(k)
+    }
+    .Some(SampleJob { token,temp:move temp,log:move log,slots:move slots,targets:move targets })
+}
+fn sample_display(v:std.json.Value,mut out:str,depth:u64) {
+    if depth>24 || out.len()>16384 { return }
+    if v.is_array() {
+        for i in 0..v.len() {
+            if v.at_view(i) is .Some(child) { sample_display(child,mut out,depth+1) }
+            if out.len()>16384 { break }
+        }
+    } else if v.is_str() { out.push(v.as_str() ?? "") }
+    else if v.is_object() {
+        let name=string(v,"func")
+        if name=="space" { out.push(" ");return }
+        if name=="linebreak" || name=="parbreak" { out.push("\n");return }
+        for key in ["text","body","children","content","value"] {
+            if v.get_view(key) is .Some(value) { sample_display(value,mut out,depth+1);break }
+        }
+    } else if !v.is_null() { out.push(v.encode()) }
+}
+fn SampleJob.typ_results(job:SampleJob,raw:std.json.Value) -> Vec<SampleValue> {
+    let values:Vec<SampleValue>=[]
+    if raw.len()!=1 { return [] }
+    let .Some(table)=raw.at_view(0) else { return [] }
+    let .Some(items)=table.get_view("children") else { return [] }
+    let at=0u64
+    for i in 0..items.len() {
+        let .Some(cell)=items.at_view(i) else { continue }
+        if string(cell,"func")!="cell" { continue }
+        if at>=job.slots.len() { return [] }
+        let slot=job.slots[at]
+        at+=1
+        if !job.targets.contains(slot) { continue }
+        let text=""
+        sample_display(cell,mut text,0)
+        if text.len()<=16384 { values.push(SampleValue { slot,text:move text }) }
+    }
+    if at!=job.slots.len() { return [] }
+    move values
+}
+fn SampleJob.tex_results(job:SampleJob,log:str) -> Vec<SampleValue> {
+    if log.len()>8388608 { return [] }
+    let results:Vec<SampleValue>=[]
+    let from=0u64
+    for slot in job.targets {
+        let start="TTT-${job.token}-$slot-BEGIN"
+        let end="TTT-${job.token}-$slot-END"
+        let .Ok(at)=try log.find_from(start,from) else { continue }
+        let .Ok(last)=try log.find_from(end,at+start.len()) else { continue }
+        from=last+end.len()
+        if last-at>32768 { continue }
+        let block=log[at+start.len()..last].trim()
+        let .Ok(pos)=try block.find("->") else { continue }
+        let value=block[pos+2..block.len()].clone().replace("\n","").replace("\r","").trim()
+        if value.len()>16384 { continue }
+        let text=sample_glyph(value) ?? value.clone()
+        results.push(SampleValue { slot,text:move text })
+    }
+    move results
+}
+fn SampleJob.results(j:SampleJob,reply:std.json.Value) -> Vec<SampleValue> needs { Native } {
+    if j.log.is_empty() { return j.typ_results(parse(string(reply,"out"))) }
+    j.tex_results(file_text(j.log) ?? "")
+}
+
+fn sample_glyph(value:str) -> Option<str> {
+    if value.len()>16384 { return .None }
+    let code=value.replace(" ","").replace("\t","").replace("{}","")
+    let star=code.ends_with("$$\\ast$$")
+    if star { code=code[0..code.len()-6].clone() }
+    for _ in 0..16 {
+        if !code.starts_with("{") || !code.ends_with("}") { break }
+        code=code[1..code.len()-1].clone()
+    }
+    let spec="\\fontfamily{pzd}\\fontencoding{U}\\fontseries{m}\\fontshape{n}\\selectfont\\char"
+    code=code.replace("\\protect\\","\\")
+    let glyph=if code=="${spec}51" || code=="\\ding{51}" { "✓" }
+        else if code=="${spec}55" || code=="\\ding{55}" { "✗" }
+        else { return .None }
+    .Some(if star { "$glyph∗" } else { glyph.clone() })
+}
+
+test "grid compiler sample decodes complete protected Pifont marks only" {
+    let value="{\\protect \\fontfamily {pzd}\\protect \\fontencoding {U}\\protect \\fontseries {m}\\protect \\fontshape {n}\\protect \\selectfont \\char 51}"
+    assert sample_glyph(value)==.Some("✓")
+    assert sample_glyph(value.replace("51}","55}$$\\ast $$"))==.Some("✗∗")
+    assert sample_glyph("$value percent").is_none()
+    assert sample_glyph(value.replace("pzd","other")).is_none()
+}

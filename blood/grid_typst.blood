@@ -1,0 +1,349 @@
+namespace tiptoptyp
+
+fn typ_skip(s: str, at: u64) -> u64 {
+    if at>=s.len() { return at }
+    let b=s.byte(at)
+    if b==92 {
+        if at+1<s.len() { return at+1+s.decode_char(at+1).len }
+        return at+1
+    }
+    if b==47 && starts_at(s,at,"//") { return line_end(s,at) }
+    if b==47 && starts_at(s,at,"/*") { return block_comment_end(s,at) }
+    if b==34 {
+        let end=quoted_end(s,at+1,34)
+        if end>at+1 && s.byte(end-1)==34 { return end }
+    }
+    if b==96 {
+        let last=at+1
+        while last<s.len() && s.byte(last)==96 { last+=1 }
+        let delim=s[at..last].clone()
+        return if (try s.find_from(delim,last)) is .Ok(i) { i+delim.len() } else { s.len() }
+    }
+    at
+}
+fn typ_group(s: str, pos: u64) -> Option<u64> {
+    if pos>=s.len() || !opener(s.byte(pos)) { return .None }
+    let stack: Vec<u8> = []
+    let i=pos
+    while i<s.len() {
+        let skip=typ_skip(s,i)
+        if skip>i { i=skip; continue }
+        let ch=s.byte(i)
+        if opener(ch) {
+            if stack.len()>256 { return .None }
+            stack.push(bracket(ch))
+        } else if closing(ch) {
+            if stack.is_empty() || stack[stack.len()-1]!=bracket(ch) { return .None }
+            let _=stack.try_remove(stack.len()-1)
+            if stack.is_empty() { return .Some(i+1) }
+        }
+        i+=1
+    }
+    .None
+}
+fn typ_trim(s: str, range: Span) -> Span {
+    let r=grid_trim(s,range)
+    while r.start<r.end && (starts_at(s,r.start,"//") || starts_at(s,r.start,"/*")) {
+        r.start=std.num.min(r.end,typ_skip(s,r.start))
+        r=grid_trim(s,r)
+    }
+    r
+}
+// Return spans with their original offsets. Separators are the characters
+// following each untrimmed span. Nested calls and quoted literals stay intact.
+fn typ_parts(s: str, r: Span, delimiters: str) -> Option<Vec<Span>> {
+    if !r.valid(s) { return .None }
+    let parts: Vec<Span>=[]
+    let begin=r.start
+    let i=begin
+    while i<r.end {
+        let skip=typ_skip(s,i)
+        if skip>i { i=skip; continue }
+        let ch=s.byte(i)
+        if opener(ch) { i=typ_group(s,i)?; continue }
+        if closing(ch) { return .None }
+        if ch<128 && delimiters.contains(s[i..i+1]) {
+            if parts.len()>8256 { return .None }
+            parts.push(Span { start:begin,end:i })
+            begin=i+1
+        }
+        i+=1
+    }
+    if i>r.end { return .None }
+    parts.push(Span { start:begin,end:r.end })
+    .Some(move parts)
+}
+fn typ_named(s: str, r: Span) -> Option<GridOption> {
+    let at=r.start
+    while at<r.end && is_ident(s.byte(at)) { at+=1 }
+    let colon=grid_skip(s,at)
+    if at==r.start || colon>=r.end || s.byte(colon)!=58 { return .None }
+    let value=s[colon+1..r.end].trim()
+    if value.is_empty() { return .None }
+    .Some(GridOption { name:s[r.start..at].clone(),value:move value })
+}
+fn typ_tracks(value: str) -> Option<Vec<str>> {
+    if !value.starts_with("(") || typ_group(value,0)!=.Some(value.len()) { return .None }
+    let parts=typ_parts(value,Span { start:1,end:value.len()-1 },",")?
+    let tracks: Vec<str>=[]
+    for p in parts {
+        let v=p.text(value).trim()
+        if v.is_empty() && p.end==value.len()-1 { continue }
+        if v.is_empty() || v.starts_with("..") || tracks.len()>=128 { return .None }
+        tracks.push(move v)
+    }
+    if tracks.is_empty() { .None } else { .Some(move tracks) }
+}
+fn typ_computed(s: str) -> bool {
+    let i=0u64
+    while i<s.len() {
+        let end=typ_skip(s,i)
+        if end>i { i=end; continue }
+        if s.byte(i)==35 { return true }
+        i+=1
+    }
+    false
+}
+fn typ_cell(s: str, whole: Span, kind: str) -> Option<GridCell> {
+    let from=whole.start
+    let cell=GridCell { whole }
+    let body: Option<Span>=.None
+    if starts_at(s,from,"$kind.cell(") {
+        let begin=from+kind.len()+5
+        let end=typ_group(s,begin)?
+        if end>whole.end { return .None }
+        let parts=typ_parts(s,Span { start:begin+1,end:end-1 },",")?
+        let seen=Set.new<str>()
+        for part in parts {
+            let r=typ_trim(s,part)
+            if r.empty() && part.end==end-1 { continue }
+            if r.empty() { return .None }
+            if s.byte(r.start)==91 && body.is_none() { body=.Some(r); continue }
+            let option=typ_named(s,r)?
+            if !seen.insert(option.name.clone()) { return .None }
+            match option.name {
+                "colspan" => cell.width=integer(option.value,0),
+                "rowspan" => cell.height=integer(option.value,0),
+                "x" | "y" | "body" => return .None,
+                _ => cell.options.push(move option),
+            }
+        }
+        from=grid_skip(s,end)
+    }
+    if from<whole.end && body.is_none() { body=.Some(Span { start:from,end:whole.end }) }
+    else if from<whole.end { return .None }
+    let .Some(r)=body else { return .None }
+    if r.empty() || s.byte(r.start)!=91 || typ_group(s,r.start)!=.Some(r.end) || r.end-r.start>16386 { return .None }
+    cell.range=Span { start:r.start+1,end:r.end-1 }
+    cell.text=cell.range.text(s)
+    cell.original=cell.text.clone()
+    cell.locked=typ_computed(cell.text)
+    if cell.width==0 || cell.height==0 || cell.width>128 || cell.height>4096 { return .None }
+    .Some(move cell)
+}
+fn Grid.populate(mut g: Grid, move flat: Vec<GridCell>) -> bool {
+    if flat.is_empty() || flat.len()>4096 || g.columns==0 || g.columns>128 { return false }
+    let next=0u64
+    for cell in move flat {
+        while next<g.cells.len() && (!g.cells[next].omitted || g.cells[next].cover.is_some()) { next+=1 }
+        let width=cell.width
+        let height=cell.height
+        let minrows=next/g.columns+height
+        if width>g.columns-next%g.columns || !Grid.size_valid(minrows,g.columns) { return false }
+        while g.cells.len()<g.columns*minrows { g.cells.push(GridCell { omitted:true }) }
+        g.rows=g.cells.len()/g.columns
+        g.cells[next]=move cell
+        if !g.cover(next,width,height) { return false }
+        next+=1
+    }
+    !g.cells.any({ c => c.omitted && c.cover.is_none() })
+}
+fn typ_table(move grid: Grid) -> Option<Grid> {
+    let cells: Vec<GridCell>=[]
+    let args=typ_parts(grid.original,grid.body,",")?
+    let seen=Set.new<str>()
+    for arg in args {
+        let r=typ_trim(grid.original,arg)
+        if r.empty() && arg.end==grid.body.end { continue }
+        if r.empty() { return .None }
+        let kind=grid.kind.clone()
+        if typ_named(grid.original,r) is .Some(option) {
+            if !seen.insert(option.name.clone()) { return .None }
+            if option.name=="columns" {
+                if option.value.starts_with("(") {
+                    grid.tracks=typ_tracks(option.value)?
+                    grid.columns=grid.tracks.len()
+                } else { grid.columns=integer(option.value,0) }
+                if grid.columns==0 || grid.columns>128 { return .None }
+            } else { grid.options.push(move option) }
+        } else if starts_at(grid.original,r.start,"$kind.hline(") || starts_at(grid.original,r.start,"$kind.vline(") {
+            grid.rules.push(GridRule { before:cells.len(),text:r.text(grid.original) })
+        } else { cells.push(typ_cell(grid.original,r,kind)?) }
+    }
+    if grid.columns==0 { grid.columns=1 }
+    if !grid.populate(move cells) { return .None }
+    .Some(move grid)
+}
+fn typ_math(move g: Grid) -> Option<Grid> {
+    let parts=typ_parts(g.original,g.body,",;")?
+    let rows: Vec<Vec<GridCell>>=[]
+    let row: Vec<GridCell>=[]
+    let seen=Set.new<str>()
+    for segment in parts {
+        let r=typ_trim(g.original,segment)
+        let end=segment.end==g.body.end
+        let semicolon=!end && g.original.byte(segment.end)==59
+        if r.empty() && !end { return .None }
+        if !r.empty() {
+            if typ_named(g.original,r) is .Some(opt) {
+                if !seen.insert(opt.name.clone()) { return .None }
+                g.options.push(move opt)
+            } else {
+                if starts_at(g.original,r.start,"..") || r.end-r.start>16384 { return .None }
+                let fields=typ_parts(g.original,r,"&")?
+                if fields.len()>1 && g.kind!="cases" { return .None }
+                for field in fields {
+                    let span=typ_trim(g.original,field)
+                    if span.empty() { return .None }
+                    let value=span.text(g.original)
+                    row.push(GridCell { range:span,whole:span,locked:typ_computed(value),original:value.clone(),text:move value })
+                }
+            }
+        }
+        if semicolon && g.kind!="mat" { return .None }
+        if !row.is_empty() && (g.kind!="mat" || semicolon || end) {
+            g.columns=std.num.max(g.columns,row.len())
+            rows.push(move row)
+            row=[]
+        }
+    }
+    if !row.is_empty() { g.columns=std.num.max(g.columns,row.len()); rows.push(move row) }
+    g.rows=rows.len()
+    if !g.shape(g.rows,g.columns) { return .None }
+    for cells in move rows {
+        if g.kind!="cases" && cells.len()!=g.columns { return .None }
+        let count=cells.len()
+        let last=cells[count-1].range.end
+        for c in move cells { g.cells.push(move c) }
+        for _ in count..g.columns { g.cells.push(GridCell { omitted:true,range:Span.caret(last) }) }
+    }
+    .Some(move g)
+}
+struct GridCall { start: u64,open: u64,kind: str,math: bool,depth: u64 }
+fn typ_grid(s: str, at: u64) -> Option<Grid> {
+    let calls: Vec<GridCall>=[]
+    let i=0u64
+    let formula=false
+    let depth=0u64
+    while i<s.len() && i<=at+7 {
+        let skip=typ_skip(s,i)
+        if skip>i { i=skip; continue }
+        let ch=s.byte(i)
+        if ch==36 { formula=!formula }
+        if ch==40 {
+            depth+=1
+            let end=i
+            while end>0 && grid_space(s.byte(end-1)) { end-=1 }
+            let begin=end
+            while begin>0 && is_ident(s.byte(begin-1)) { begin-=1 }
+            let name=s[begin..end].clone()
+            let maths=name=="mat" || name=="vec" || name=="cases"
+            let code=begin>0 && s.byte(begin-1)==35
+            let start=if code { begin-1 } else { begin }
+            if start<=at && (name=="table" || name=="grid" || maths && formula && !code) &&
+                !(begin>0 && s.byte(begin-1)==46) && (maths || code || start>0 && s.byte(start-1)==32) {
+                if calls.len()>=512 { calls.drop_front(1) }
+                calls.push(GridCall { start,open:i,kind:move name,math:maths,depth })
+            }
+        }
+        if ch==41 && depth>0 {
+            if !calls.is_empty() && i<at && calls[calls.len()-1].depth==depth { let _=calls.try_remove(calls.len()-1) }
+            depth-=1
+        }
+        i+=1
+    }
+    calls.reverse()
+    for call in calls {
+        let .Some(end)=typ_group(s,call.open) else { continue }
+        if end<=at || end-call.start>8388608 { continue }
+        let target=Span { start:call.start,end }
+        let grid=Grid { kind:call.kind.clone(),math:call.math,target,original:target.text(s),
+            body:Span { start:call.open+1-call.start,end:end-1-call.start } }
+        return if call.math { typ_math(move grid) } else { typ_table(move grid) }
+    }
+    .None
+}
+fn divider_fits(value:str,limit:u64) -> bool {
+    let v=value.strip_prefix("#") ?? value.clone()
+    if v.starts_with("(") {
+        let .Some(tracks)=typ_tracks(v) else { return false }
+        for track in tracks {
+            let n=integer(track.strip_prefix("-") ?? track.clone(),0)
+            if n==0 || n>=limit { return false }
+        }
+        return true
+    }
+    let n=integer(v.strip_prefix("-") ?? v.clone(),0)
+    n>0 && n<limit
+}
+fn augmentation_fits(items:Vec<GridOption>,rows:u64,columns:u64) -> bool {
+    let augment=grid_option(items,"augment")
+    if augment.is_empty() || augment=="none" { return true }
+    let v=augment.strip_prefix("#") ?? augment.clone()
+    if !v.starts_with("(") || !v.contains(":") { return divider_fits(v,columns) }
+    let .Some(values)=typ_tracks(v) else { return false }
+    for item in values {
+        let .Some(option)=typ_named(item,Span { end:item.len() }) else { return false }
+        if option.name=="vline" && !divider_fits(option.value,columns) { return false }
+        if option.name=="hline" && !divider_fits(option.value,rows) { return false }
+    }
+    true
+}
+fn grid_args(items:Vec<GridOption>) -> Vec<str> {
+    items.map { opt => "${opt.name}: ${opt.value}" }
+}
+fn GridCell.typ_source(c:GridCell,kind:str) -> str {
+    let options=grid_args(c.options)
+    if c.width>1 { options.push("colspan: ${c.width}") }
+    if c.height>1 { options.push("rowspan: ${c.height}") }
+    let wrapper=if options.is_empty() { "" } else { "$kind.cell(${std.text.join(options,", ")})" }
+    "$wrapper[${c.text}]"
+}
+fn Grid.typ_source(g:Grid) -> str {
+    let nl=if g.original.contains("\r\n") { "\r\n" } else { "\n" }
+    let prefix=if g.math || !g.original.is_empty() && !g.original.starts_with("#") { "" } else { "#" }
+    let out="$prefix${g.kind}($nl"
+    if !g.math {
+        let cols=if g.tracks.is_empty() { "${g.columns}" }
+            else if g.tracks.len()==1 { "(${g.tracks[0]},)" } else { "(${std.text.join(g.tracks,", ")})" }
+        out.push("  columns: $cols,$nl")
+    }
+    for opt in g.options { out.push("  ${opt.name}: ${opt.value},$nl") }
+    if g.math {
+        let separator=if g.kind=="cases" { " & " } else { ", " }
+        let end=if g.kind=="mat" { ";" } else { "," }
+        for y in 0..g.rows {
+            let parts:Vec<str>=[]
+            for x in 0..g.columns {
+                let cell:view GridCell=g.cells[y*g.columns+x]
+                if !cell.omitted || !cell.text.is_empty() { parts.push(cell.text.clone()) }
+            }
+            out.push("  ${std.text.join(parts,separator)}$end$nl")
+        }
+    } else {
+        let k=0u64
+        let rule=0u64
+        for cell in g.cells {
+            if cell.cover.is_some() { continue }
+            while rule<g.rules.len() && g.rules[rule].before<=k {
+                out.push("  ${g.rules[rule].text},$nl")
+                rule+=1
+            }
+            out.push("  ${cell.typ_source(g.kind)},$nl")
+            k+=1
+        }
+        while rule<g.rules.len() { out.push("  ${g.rules[rule].text},$nl");rule+=1 }
+    }
+    out.push(")")
+    move out
+}

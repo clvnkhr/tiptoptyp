@@ -10,6 +10,15 @@ fn ShellRoot.poll(mut r:ShellRoot) needs { Platform,ui.WindowHost } {
     for pass in 0..r.windows.len()+1 {
         let block=pass==r.windows.len()
         let i=if block { primary } else { pass }
+        if !block && r.windows[i].table is .Some(t) && t.stage.host.poll(0,mut r.hosts.view_of_mut())>0 {
+            r.target(i)
+            let old=std.mem.replace(mut r.windows[i].table,.None)
+            let .Some(grid)=move old else { return }
+            if r.hosts[0].kind==13u32 { r.focus(i) }
+            grid.live(r.hosts[0],mut r.clipboard)
+            r.windows[i].return_table(move grid)
+            return
+        }
         if !block && r.windows[i].settings is .Some(panel) && panel.stage.host.poll(0,mut r.hosts.view_of_mut())>0 {
             r.target(i)
             let previous=std.mem.replace(mut r.windows[i].settings,.None)
@@ -25,6 +34,8 @@ fn ShellRoot.poll(mut r:ShellRoot) needs { Platform,ui.WindowHost } {
         let event=r.hosts[0]
         if event.kind==13u32 {
             r.focus(i)
+            let current=std.mem.replace(mut r.windows[i].table,.None)
+            if move current is .Some(p) { p.focus=false;r.windows[i].table=.Some(move p) }
             let old=std.mem.replace(mut r.windows[i].settings,.None)
             if move old is .Some(p) { p.focus=false;r.windows[i].settings=.Some(move p) }
         }

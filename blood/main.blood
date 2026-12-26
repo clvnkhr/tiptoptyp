@@ -86,6 +86,11 @@ fn Desktop.quit(mut app: Desktop) -> bool needs { Native } {
 
 fn Desktop.event(mut app: Desktop, mut sessions: Sessions, move e: Event) -> bool needs { Native,ui.WindowHost,pty.PtySys,std.os.Libc } {
     let .Some(i) = app.windows.find_index { win => win.id == e.window } else { return true }
+    if e.action=="quit" && app.windows.any({ w=>w.table.is_some() }) || e.action=="window.close" && app.windows[i].table.is_some() {
+        app.windows[i].message("Apply or cancel open tables before closing")
+        app.windows[i].chrome()
+        return true
+    }
     if e.action == "application.command_palette" {
         e.action = command_picker(app.windows[i].prefs)
         if e.action.is_empty() || e.action == "application.command_palette" { return true }
@@ -136,6 +141,12 @@ fn interactive(path: str, capture: bool, can_autosave: bool, scene: str, move pr
     }
     if app.windows.is_empty() { app.open(path, .None) }
     if app.windows.is_empty() { std.sys.Stdio.eprintln("Blood UI could not open a window");return 1 }
+    if capture && scene.starts_with("table-editor") && !app.windows[0].tabs.is_empty() {
+        let d:view Document=app.windows[0].tabs[app.windows[0].active]
+        let at=if d.lang==.TeX { d.source.find("\\begin{tabular") ?? 0 } else { d.source.find("#table(") ?? 0 }
+        app.windows[0].select(Span.caret(at))
+        app.windows[0].start_table(false)
+    }
     if capture && scene == "terminal-panel" {
         app.windows[0].console.fixture = true
         tell("command","view.terminal")

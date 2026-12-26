@@ -152,3 +152,29 @@ confirmed account and `connected` indicates a verified remote. Check
 `pending` for a recoverable request. The driver suppresses browser launches
 and keeps Copy code on its private clipboard. Use the normal app for real
 sign-in. Neither the worker nor the driver logs the device code.
+## Table workbench
+
+Use `command edit.edit_table` at a table or math grid, or `command edit.new_table`.
+The `table` reply contains dimensions, cell coordinates, values, locks and scroll
+offsets. Coordinates are zero-based. `cell ROW COLUMN` also reveals offscreen
+cells. Add `shift` to extend the selection. `wheel DX DY` scrolls the active
+workbench in points. The `source` command still reads the owning document.
+
+```sh
+blood/out/ttt drive scripts/fixtures/table-editor.typ <<'END'
+select 22 0
+command edit.edit_table
+table
+cell 1 0
+key cmd+a
+text Phase
+snapshot
+button Apply
+source
+key cmd+z
+quit
+END
+```
+
+Run `python3 -B blood/tests/tables.py --binary blood/out/ttt` for the
+maintained math grids, TeX packages, arXiv excerpts and compiler samples.

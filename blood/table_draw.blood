@@ -1,0 +1,244 @@
+namespace tiptoptyp
+
+fn column_title(x:u64) -> str {
+    let c=std.text.from_scalar(65u32+(x%26).to_u32())
+    if x<26 { c.clone() } else { "${std.text.from_scalar((64u64+x/26).to_u32())}$c" }
+}
+fn grid_fill(value:str) -> Option<ui.Color> {
+    if !value.starts_with("rgb(\"#") || value.len()!=14 || !value.ends_with("\")") { return .None }
+    let parsed:Option<u64>=try std.num.parse_u64_radix(value[6..12],16)
+    let n=parsed?
+    .Some(ui.Color.srgb((n>>16u64).to_u8(),((n>>8u64)&255u64).to_u8(),(n&255u64).to_u8(),1.0))
+}
+fn TablePane.box(mut p:TablePane,mut sh:Sheet,b:ui.Rect,name:str,caption:str,colors:Swatches) {
+    if p.input==name { p.editor.paint(mut sh,b,colors,true,"") }
+    else {
+        sh.fill(b,colors.surface,3.0)
+        sh.stroke(b,colors.line,3.0)
+        sh.text(b,caption,colors.ink,12.5,ui.FACE_USER,.Center)
+    }
+    p.stage.frame.hit(b,name,"",caption)
+}
+fn TablePane.bar(mut p:TablePane,mut sh:Sheet,c:Swatches) -> f32 {
+    let w=sh.bounds.w
+    let kind=p.grid.kind.clone()
+    let language=if p.grid.tex { "TeX" } else { "Typst" }
+    let h:f32=22.0
+    let y:f32=38.0
+    let x:f32=8.0
+    sh.text(rect(89.0,0.0,26.0,29.0),"ttt",c.accent,13.0,ui.FACE_MONO)
+    sh.text(rect(117.0,0.0,185.0,29.0),if p.grid.math { "Math grid" } else { "Table workbench" },c.ink,13.0)
+    sh.text(rect(w-186.0,0.0,176.0,29.0),"Unsaved draft",c.muted,12.5,ui.FACE_REGULAR,.Right)
+    sh.fill(rect(0.0,29.0,w,1.0),c.line)
+    if p.grid.math {
+        sh.text(rect(x,y,40.0,h),language,c.ink,12.5)
+        x+=43.0
+        if p.grid.tex {
+            sh.button(mut p.stage.frame,rect(x,y,92.0,h),"table.menu.kind","$kind ▾",c,false,"kind")
+        } else {
+            sh.button(mut p.stage.frame,rect(x,y,92.0,h),"table.menu.delim","$kind · Delim ▾",c,false,"delim")
+        }
+        x+=101.0
+        sh.text(rect(x,y,38.0,h),"Rows",c.muted,12.0)
+        p.box(mut sh,rect(x+37.0,y,45.0,h),"table.rows","${p.grid.rows}",c)
+        x+=90.0
+        sh.text(rect(x,y,60.0,h),"Columns",c.muted,12.0)
+        p.box(mut sh,rect(x+57.0,y,45.0,h),"table.columns","${p.grid.columns}",c)
+        x+=112.0
+    } else {
+        sh.text(rect(x,y,164.0,h),"$language · $kind   ${p.grid.rows} × ${p.grid.columns}",c.ink,12.0)
+        x+=if kind.len()>8 { 170.0 } else { 132.0 }
+        sh.fill(rect(x-5.0,y+1.0,1.0,h-2.0),c.line)
+        sh.button(mut p.stage.frame,rect(x,y,54.0,h),"table.add_row","+ Row",c)
+        sh.button(mut p.stage.frame,rect(x+59.0,y,74.0,h),"table.add_column","+ Column",c)
+        sh.button(mut p.stage.frame,rect(x+138.0,y,64.0,h),"table.remove","Remove",c,p.remove)
+        x+=208.0
+        if !p.grid.tex {
+            sh.button(mut p.stage.frame,rect(x,y,59.0,h),"table.format","Format",c,p.format)
+            sh.button(mut p.stage.frame,rect(x+65.0,y,121.0,h),"table.markdown","Import Markdown",c)
+        }
+    }
+    if p.grid.tex && !p.grid.tracks.is_empty() {
+        if x+190.0>w { y+=28.0;x=8.0 }
+        sh.text(rect(x,y,58.0,h),"Columns",c.muted,12.0)
+        p.box(mut sh,rect(x+57.0,y,std.num.min(290.0,w-x-66.0),h),"table.spec",std.text.join(p.grid.tracks,""),c)
+    }
+    if p.remove {
+        y+=28.0
+        sh.button(mut p.stage.frame,rect(9.0,y,135.0,h),"table.remove_row","Remove selected row",c)
+        sh.button(mut p.stage.frame,rect(150.0,y,139.0,h),"table.remove_column","Remove last column",c)
+    }
+    if p.format {
+        y+=29.0
+        sh.button(mut p.stage.frame,rect(8.0,y,89.0,h),"table.whole","Whole table",c,p.whole)
+        sh.button(mut p.stage.frame,rect(101.0,y,96.0,h),"table.selected","Selected cells",c,!p.whole)
+        x=203.0
+        let names=["stroke","fill","align","inset"]
+        let labels=["Border","Background","Alignment","Padding"]
+        for i in 0..names.len() {
+            sh.button(mut p.stage.frame,rect(x,y,92.0,h),"table.menu.${names[i]}","${labels[i]} ▾",c,false,names[i])
+            x+=97.0
+        }
+        if !p.whole && p.slot==p.anchor {
+            y+=28.0
+            sh.text(rect(8.0,y,83.0,h),"Row span",c.ink,12.0)
+            p.box(mut sh,rect(78.0,y,48.0,h),"table.rowspan","${p.grid.cells[p.slot].height}",c)
+            sh.text(rect(139.0,y,94.0,h),"Column span",c.ink,12.0)
+            p.box(mut sh,rect(225.0,y,48.0,h),"table.colspan","${p.grid.cells[p.slot].width}",c)
+        }
+    }
+    sh.fill(rect(8.0,y+28.0,w-16.0,1.0),c.line)
+    y+31.0
+}
+fn cell_text(mut sh:Sheet,b:ui.Rect,value:str,theme:Theme,lang:Language,normal:ui.Color,colored:bool) {
+    let room=std.num.max(1u64,(ui.nonneg_f32(b.w-10.0)/8.44).to_u64())
+    let first=value[0..line_end(value,0)].clone()
+    let end=0u64
+    for _ in 0..room { if end>=first.len() { break };end=cell_end(first,end) }
+    let text=first[0..end].clone()
+    let line=rect(b.x+5.0,b.y+3.0,b.w-10.0,18.0)
+    if !colored { sh.text(line,text,normal,14.0,ui.FACE_USER);return }
+    let tokens=lex(text,lang)
+    let at=0u64
+    let x=line.x
+    for token in tokens.tokens {
+        if token.span.start>at {
+            sh.text(rect(x,line.y,line.right()-x,line.h),text[at..token.span.start].clone(),normal,14.0,ui.FACE_USER)
+            x+=display_width(text[at..token.span.start],2).to_f32()*8.44
+        }
+        let run=token.span.text(text)
+        sh.text(rect(x,line.y,line.right()-x,line.h),run,theme.ink(token.role),14.0,ui.FACE_USER)
+        x+=display_width(run,2).to_f32()*8.44
+        at=token.span.end
+    }
+    if at<text.len() { sh.text(rect(x,line.y,line.right()-x,line.h),text[at..text.len()].clone(),normal,14.0,ui.FACE_USER) }
+}
+fn TablePane.draw_grid(mut p:TablePane,mut head:Sheet,top:f32,theme:Theme) {
+    let colors=theme.swatches()
+    let w=head.bounds.w
+    let h=head.bounds.h
+    let box=rect(37.0,top+26.0,w-54.0,h-top-83.0)
+    let sheet=Sheet { bounds:box }
+    let cols=p.grid.columns
+    let rows=p.grid.rows
+    let cw=std.num.max(if p.grid.tex { 129.0 } else { 124.0 },box.w/cols.to_f32())
+    let rh:f32=if p.grid.math { 45.0 } else { 36.0 }
+    p.max_scroll=ui.nonneg_f32(rows.to_f32()*rh-box.h)
+    p.max_pan=ui.nonneg_f32(cols.to_f32()*cw-box.w)
+    if p.reveal {
+        let cx=(p.slot%cols).to_f32()*cw
+        let cy=(p.slot/cols).to_f32()*rh
+        p.pan=std.num.clamp(p.pan,cx+cw-box.w,cx)
+        p.scroll=std.num.clamp(p.scroll,cy+rh-box.h,cy)
+        p.reveal=false
+    }
+    p.scroll=std.num.clamp(p.scroll,0.0,p.max_scroll)
+    p.pan=std.num.clamp(p.pan,0.0,p.max_pan)
+    p.stage.frame.hit(box,"table.grid")
+    for i in 0..cols {
+        let x=box.x+cw*i.to_f32()-p.pan
+        if x+cw<=box.x || x>=box.right() { continue }
+        let title=if p.grid.kind.ends_with("cases") && i<2 { if i==0 { "Value" } else { "Condition" } }
+            else if p.grid.math { "${i+1}" } else { column_title(i) }
+        let left=std.num.max(x,box.x)
+        let r=rect(left,top,std.num.min(box.right(),x+cw)-left,26.0)
+        head.text(r,title,colors.ink,11.0,ui.FACE_MEDIUM,.Center)
+        if i>0 && x>box.x { head.fill(rect(x,top+6.0,1.0,14.0),colors.line) }
+        p.stage.frame.hit(r,"table.column.$i","$i")
+    }
+    let lang:Language=if p.grid.tex { .TeX } else { .Typst }
+    let base=grid_fill(grid_option(p.grid.options,"fill"))
+    for y in 0..rows {
+        let y0=y.to_f32()*rh-p.scroll
+        if y0>=box.h { break }
+        if y0+rh>0.0 {
+            let r=rect(6.0,box.y+std.num.max(0.0,y0),29.0,std.num.min(box.h,y0+rh)-std.num.max(0.0,y0))
+            head.text(r,"${y+1}",colors.ink,12.0,ui.FACE_REGULAR,.Center)
+            p.stage.frame.hit(r,"table.row.$y","$y")
+        }
+        for x in 0..cols {
+            let i=y*cols+x
+            let c:view GridCell=p.grid.cells[i]
+            if c.cover.is_some() { continue }
+            let b=rect(x.to_f32()*cw-p.pan,y0,c.width.to_f32()*cw,c.height.to_f32()*rh)
+            if b.right()<=0.0 || b.bottom()<=0.0 || b.x>=box.w { continue }
+            let fill=grid_fill(grid_option(c.options,"fill"))
+            let tint=fill ?? (base ?? colors.bg)
+            sheet.fill(b,tint)
+            if p.selected(i) { sheet.fill(b,colors.accent.with_alpha(0.18)) }
+            sheet.stroke(b,if p.slot==i { colors.accent } else if !p.grid.valid_cell(i) { theme.ink("error") } else { colors.line })
+            if i==p.slot && !c.locked && p.input.is_empty() {
+                let palette=colors
+                if fill.is_some() || base.is_some() {
+                    palette.bg=tint
+                    palette.ink=ui.Color.srgb(30u8,37u8,49u8,1.0)
+                    palette.accent=ui.Color.srgb(38u8,95u8,174u8,1.0)
+                }
+                p.field.paint(mut sheet,rect(b.x+1.0,b.y+1.0,b.w-2.0,b.h-2.0),palette,p.focus,"",true)
+            } else if c.locked {
+                sheet.fill(b,colors.surface.with_alpha(0.55))
+                sheet.stroke(rect(b.x+6.0,b.y+12.0,9.0,8.0),colors.muted,1.5)
+                sheet.stroke(rect(b.x+8.0,b.y+7.0,5.0,6.0),colors.muted,2.0)
+                sheet.text(rect(b.x+22.0,b.y+3.0,b.w-26.0,20.0),c.sample,colors.muted,13.5)
+            } else {
+                let custom=fill.is_some() || base.is_some()
+                let ink=if custom { ui.Color.srgb(30u8,37u8,49u8,1.0) } else { colors.ink }
+                cell_text(mut sheet,b,c.text,theme,lang,ink,!custom)
+            }
+            let l=std.num.max(0.0,b.x)
+            let t=std.num.max(0.0,b.y)
+            let r=rect(box.x+l,box.y+t,std.num.min(b.right(),box.w)-l,std.num.min(b.bottom(),box.h)-t)
+            let id=if c.locked { "locked" } else { "cell" }
+            p.stage.frame.hit(r,"table.$id.$y.$x","$i")
+        }
+    }
+    p.stage.frame.sheets.push(move sheet)
+    if p.max_scroll>0.0 {
+        let length=std.num.max(16.0,box.h*box.h/(p.max_scroll+box.h))
+        head.fill(rect(box.right()+4.0,box.y+p.scroll*(box.h-length)/p.max_scroll,4.0,length),colors.muted,2.0)
+    }
+    if p.max_pan>0.0 {
+        let length=std.num.max(16.0,box.w*box.w/(p.max_pan+box.w))
+        head.fill(rect(box.x+p.pan*(box.w-length)/p.max_pan,box.bottom()+4.0,length,4.0),colors.muted,2.0)
+    }
+}
+fn TablePane.draw(mut p:TablePane,t:Theme) needs { ui.WindowHost } {
+    let w=p.stage.width.to_f32()
+    let h=p.stage.height.to_f32()
+    let c=t.swatches()
+    p.stage.frame.sheets.clear()
+    p.stage.frame.hits.clear()
+    let head=Sheet { bounds:rect(0.0,0.0,w,h) }
+    let top=p.bar(mut head,c)
+    if p.input=="table.markdown" {
+        p.stage.frame.hits.clear()
+        p.editor.paint(mut head,rect(10.0,top+13.0,w-20.0,h-top-72.0),c,true,"Paste a Markdown table",true)
+        head.button(mut p.stage.frame,rect(w-163.0,h-38.0,72.0,25.0),"table.dismiss","Back",c)
+        head.button(mut p.stage.frame,rect(w-84.0,h-38.0,72.0,25.0),"table.import","Import",c,true)
+    } else {
+        p.draw_grid(mut head,top,t)
+        let valid=p.grid.invalid().is_none()
+        if !valid && p.error.is_empty() { p.error="Repair the highlighted cell" }
+        let cell="${column_title(p.slot%p.grid.columns)}${p.slot/p.grid.columns+1}"
+        head.text(rect(w-225.0,h-39.0,60.0,26.0),cell,c.muted,13.0,ui.FACE_USER,.Right)
+        head.button(mut p.stage.frame,rect(w-150.0,h-38.0,66.0,25.0),"table.cancel","Cancel",c)
+        if valid { head.button(mut p.stage.frame,rect(w-78.0,h-38.0,66.0,25.0),"table.apply","Apply",c,true) }
+        else { head.text(rect(w-78.0,h-38.0,66.0,25.0),"Apply",c.muted,12.5,ui.FACE_REGULAR,.Center) }
+    }
+    head.text(rect(12.0,h-43.0,w-246.0,32.0),p.error,t.ink("error"),12.5)
+    head.fill(rect(8.0,h-49.0,w-16.0,1.0),c.line)
+    p.stage.frame.sheets.push(move head)
+    if !p.menu.is_empty() {
+        let menu=p.presets()
+        let lines=std.num.max(1u64,std.num.min(menu.len(),(ui.nonneg_f32(h-110.0)/26.0).to_u64()))
+        let groups=(menu.len()+lines-1)/lines
+        let layer=Sheet { bounds:rect(60.0,72.0,groups.to_f32()*162.0+8.0,lines.to_f32()*26.0+8.0),overlay:true }
+        layer.fill(rect(0.0,0.0,layer.bounds.w,layer.bounds.h),c.bg,5.0)
+        for i in 0..menu.len() {
+            let box=rect(5.0+(i/lines).to_f32()*162.0,5.0+(i%lines).to_f32()*26.0,157.0,23.0)
+            layer.button(mut p.stage.frame,box,"table.option",menu[i],c,false,menu[i])
+        }
+        p.stage.frame.sheets.push(move layer)
+    }
+    p.stage.present(false)
+}

@@ -2,6 +2,7 @@ namespace tiptoptyp
 
 service Native {
     fn dispatch(op: str,json: str,body: str) -> str
+    fn table(token:u64,move grid:Grid) -> bool
     fn strip(target: u64,move model: Controls)
     fn nanos() -> u64
     fn watch(window: u64, owner: u64, fd: i32, mask: u64) -> u64
@@ -15,6 +16,12 @@ layer Native.Blood: Native needs { Platform,ui.WindowHost } {
         let value=state.dispatch(op,json,body)
         std.hot.box_put(root,move state)
         value
+    }
+    fn table(token:u64,move grid:Grid) -> bool {
+        let state=std.hot.box_take<ShellRoot>(root)
+        let ok=state.active<state.windows.len() && state.windows[state.active].open_table(token,move grid)
+        std.hot.box_put(root,move state)
+        ok
     }
     fn strip(target: u64,move model:Controls) {
         let state=std.hot.box_take<ShellRoot>(root)
@@ -149,7 +156,7 @@ fn ShellRoot.next(mut r:ShellRoot) -> str needs { Platform,ui.WindowHost } {
         r.target(index)
         if control {
             if note.event.action=="control.end" {
-                let dirty=r.windows.any { s=>s.chrome.tabs.any { d=>d.dirty } }
+                let dirty=r.windows.any { s=>s.table.is_some() || s.chrome.tabs.any { d=>d.dirty } }
                 r.windows[index].emit(if dirty { "drive.unsaved" } else { "quit" })
             } else { r.control(note.payload) }
             continue

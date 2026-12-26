@@ -1,0 +1,160 @@
+namespace tiptoptyp
+
+// Preamble edits and the requesting source edit share one history entry.
+struct TexNeeds { packages:Vec<str> = [],libraries:Vec<str> = [] }
+struct TexPlan { at:u64 = 0,insert:str = "",error:str = "" }
+fn TexNeeds.add(mut n:TexNeeds,name:str) {
+    if name.is_empty() || n.packages.contains(name) { return }
+    for i in 0..name.len() { let b=name.byte(i);if !is_alpha(b) && !is_digit(b) && b!=45 && b!=95 { return } }
+    n.packages.push(name.clone())
+}
+fn tex_env_package(kind:str) -> str {
+    if matches_name(kind,"tabularx tabulary longtable xltabular") { return kind.clone() }
+    if matches_name(kind,"NiceTabular NiceTabular* NiceArray NiceMatrix pNiceMatrix bNiceMatrix") { return "nicematrix" }
+    if kind.ends_with("tblr") { return "tabularray" }
+    if matches_name(kind,"dcases drcases rcases") || tex_matrix(kind) && kind.ends_with("*") { return "mathtools" }
+    if tex_matrix(kind) || matches_name(kind,"align align* aligned alignat alignat* gather gather* gathered multline multline* split equation* cases") { return "amsmath" }
+    ""
+}
+fn tex_package(word:str) -> str {
+    match word {
+        "toprule"|"midrule"|"bottomrule"|"cmidrule"|"addlinespace"|"specialrule"=>"booktabs",
+        "rowcolor"|"columncolor"|"cellcolor"=>"colortbl",
+        "rowcolors"|"textcolor"|"colorbox"|"fcolorbox"|"definecolor"=>"xcolor",
+        "hdashline"|"cdashline"=>"arydshln",
+        "multirow"=>"multirow",
+        "makecell"|"thead"=>"makecell",
+        "includegraphics"|"resizebox"|"rotatebox"|"scalebox"=>"graphicx",
+        "href"|"hyperref"|"autoref"=>"hyperref",
+        "url"|"nolinkurl"=>"url",
+        "text"|"dfrac"|"tfrac"|"operatorname"|"DeclareMathOperator"|"overset"|"underset"|"xrightarrow"|"lvert"|"rvert"|"lVert"|"rVert"=>"amsmath",
+        "mathbb"|"mathfrak"|"checkmark"|"varnothing"=>"amssymb",
+        "mathscr"=>"mathrsfs","mathds"=>"dsfont",
+        "SI"|"si"|"num"|"qty"|"unit"|"numlist"|"numrange"|"sisetup"=>"siunitx",
+        "newcolumntype"|"arraybackslash"|"extrarowheight"=>"array",
+        "UseTblrLibrary"=>"tabularray",
+        _=>"",
+    }
+}
+fn TexNeeds.columns(mut needs:TexNeeds,track:str) {
+    let i=0u64
+    while i<track.len() {
+        let n=tex_skip(track,i)
+        if n>i { i=n;continue }
+        if opener(track.byte(i)) && tex_group(track,i) is .Some(body) { i=body.end+1;continue }
+        match track.byte(i) {
+            83=>needs.add("siunitx"),
+            68=>needs.add("dcolumn"),
+            58=>needs.add("arydshln"),
+            109|98|119|87|60|62|33=>needs.add("array"),
+            _=>{},
+        }
+        i+=1
+    }
+}
+fn tex_needs(fragment:str) -> TexNeeds {
+    let needs=TexNeeds {}
+    let i=0u64
+    while i<fragment.len() {
+        let next=tex_skip(fragment,i)
+        if next==i { i+=1;continue }
+        if fragment.byte(i)==92 {
+            let cmd=tex_name(fragment,i)
+            let word=cmd.text(fragment)
+            if word=="begin" && tex_argument(fragment,cmd.end) is .Some(group) {
+                let kind=group.text(fragment)
+                needs.add(tex_env_package(kind))
+                let body=Span { start:group.end+1,end:fragment.len() }
+                if tex_grid_kind(kind) && tex_specification(fragment,kind,body) is .Some(pair) &&
+                    pair.0 is .Some(range) && tex_tracks(range.text(fragment)) is .Some(tracks) {
+                    for track in tracks { needs.columns(track) }
+                }
+            }
+            needs.add(tex_package(word))
+            if word=="rowcolors" { needs.add("colortbl") }
+        }
+        i=next
+    }
+    if needs.packages.contains("tabularray") {
+        for name in ["booktabs","siunitx","amsmath"] {
+            if needs.packages.contains(name) { needs.libraries.push(name.clone()) }
+        }
+    }
+    move needs
+}
+fn TexNeeds.plan(needs:TexNeeds,source:str) -> TexPlan {
+    if needs.packages.is_empty() { return TexPlan {} }
+    let at=source.len()
+    let found=false
+    let loaded=Set.new<str>()
+    let libraries=Set.new<str>()
+    let i=0u64
+    while i<source.len() {
+        let next=tex_skip(source,i)
+        if next==i && source.byte(i)==123 {
+            let .Some(r)=tex_group(source,i) else { break }
+            i=r.end+1
+            continue
+        }
+        if next==i { i+=1;continue }
+        if source.byte(i)==92 {
+            let cmd=tex_name(source,i)
+            let name=cmd.text(source)
+            if name=="begin" && tex_argument(source,next) is .Some(body) && body.text(source)=="document" {
+                found=true
+                at=std.num.min(at,i)
+                break
+            }
+            let configured=tex_package(name)
+            if matches_name(name,"DeclareMathOperator definecolor sisetup newcolumntype UseTblrLibrary") && needs.packages.contains(configured) {
+                at=std.num.min(at,i)
+            }
+            if matches_name(name,"RequirePackage usepackage UseTblrLibrary") {
+                let options=tex_optional(source,next) ?? next
+                let .Some(r)=tex_argument(source,options) else { i=next;continue }
+                for raw in r.text(source).split(",") {
+                    let word=raw.trim()
+                    if name=="UseTblrLibrary" { let _=libraries.insert(word.clone()) }
+                    if word=="xcolor" && source[next..options].contains("table") { let _=loaded.insert("colortbl") }
+                    if matches_name(word,"arydshln hyperref cleveref") { at=std.num.min(at,i) }
+                    let _=loaded.insert(word.clone())
+                }
+                i=r.end+1
+                continue
+            }
+        }
+        i=next
+    }
+    for pkg in ["tabularx","tabulary","nicematrix","dcolumn","colortbl","xltabular"] {
+        if loaded.contains(pkg) || needs.packages.contains(pkg) { let _=loaded.insert("array") }
+    }
+    if loaded.contains("xltabular") { let _=loaded.insert("longtable");let _=loaded.insert("tabularx") }
+    if loaded.contains("mathtools") || needs.packages.contains("mathtools") { let _=loaded.insert("amsmath") }
+    if loaded.contains("hyperref") { let _=loaded.insert("url") }
+    let missing:Vec<str>=[]
+    for name in needs.packages { if !loaded.contains(name) { missing.push(name.clone()) } }
+    missing.sort_by_key { p=>if p=="arydshln" || p=="hyperref" { "z$p" } else { p.clone() } }
+    let libs:Vec<str>=[]
+    for name in needs.libraries { if !libraries.contains(name) { libs.push(name.clone()) } }
+    if missing.is_empty() && libs.is_empty() { return TexPlan {} }
+    let nl=if source.contains("\r\n") { "\r\n" } else { "\n" }
+    let text=""
+    if at>0 && source.byte(at-1)!=10 { text.push(nl) }
+    for name in missing { text.push("\\usepackage{$name}$nl") }
+    if !libs.is_empty() { text.push("\\UseTblrLibrary{${std.text.join(libs,",")}}$nl") }
+    if !found { return TexPlan { error:"Add ${text.trim()} to the main preamble first" } }
+    TexPlan { at,insert:move text }
+}
+
+test "grid import plan detects real declarations and keeps CRLF and Unicode positions" {
+    let part="\\begin{tabular}{lS[table-format=2.0]}Alpha & 60\\end{tabular}"
+    let doc="\\documentclass{article}\r\n% \\usepackage{siunitx}\r\n% β\r\n\\begin{document}\r\n$part"
+    let needs=tex_needs(part)
+    let plan=needs.plan(doc)
+    assert plan.insert=="\\usepackage{siunitx}\r\n" && starts_at(doc,plan.at,"\\begin{document}")
+    assert needs.plan("\\RequirePackage{array, siunitx}\\begin{document}").insert.is_empty()
+    assert !needs.plan("\\verb|\\usepackage{siunitx}|").error.is_empty()
+    let libs=tex_needs("\\begin{tblr}{colspec={lS}}\\toprule A & 1\\end{tblr}")
+    let add=libs.plan("\\usepackage{tabularray,siunitx}\n\\UseTblrLibrary{siunitx}\n\\begin{document}")
+    assert add.insert=="\\usepackage{booktabs}\n\\UseTblrLibrary{booktabs}\n"
+}

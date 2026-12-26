@@ -1,0 +1,267 @@
+namespace tiptoptyp
+
+fn valid_tex_cell(s:str,math:bool) -> bool {
+    let i=0u64
+    let level=0u64
+    let dollar=false
+    while i<s.len() {
+        let end=tex_skip(s,i)
+        if end>i {
+            if s.byte(i)==37 && end==s.len() { return false }
+            if s.byte(i)==92 {
+                let cmd=tex_name(s,i).text(s)
+                if matches_name(cmd,"begin end") { return false }
+                if level==0 && (cmd=="\\" || matches_name(cmd,"cr crcr tabularnewline multicolumn multirow hline cline")) { return false }
+            }
+            i=end
+            continue
+        }
+        let ch=s.byte(i)
+        if ch==123 { level+=1 }
+        if ch==125 {
+            if level==0 { return false }
+            level-=1
+        }
+        if ch==38 && level==0 { return false }
+        if ch==36 { if math { return false };dollar=!dollar }
+        i+=1
+    }
+    level==0 && !dollar
+}
+fn tex_computed(source:str) -> bool {
+    let i=0u64
+    while i<source.len() {
+        let next=tex_skip(source,i)
+        if next==i { i+=1;continue }
+        if source.byte(i)==92 {
+            let cmd=tex_name(source,i).text(source)
+            if cmd.len()>0 && is_alpha(cmd.byte(0)) && !known_tex_cell(cmd) { return true }
+        }
+        i=next
+    }
+    false
+}
+fn known_tex_cell(cmd:str) -> bool {
+    matches_name(cmd,"text textbf textit textsl textsc textmd textrm textsf texttt textnormal textup emph underline sffamily rmfamily ttfamily normalfont bfseries itshape scshape bf it rm tt sc tiny scriptsize footnotesize small normalsize large Large LARGE huge Huge rule strut vspace hspace quad qquad space enspace thinspace ensuremath newline linebreak par centering makecell thead shortstack rotatebox mbox hbox fbox parbox resizebox raisebox multicolumn multirow verb Verb")
+    || matches_name(cmd,"cite citep citet citealt citealp citeauthor citeyear citeyearpar Citet Citep autocite parencite textcite footcite ref eqref pageref label url href hyperref footnote vref cref Cref autoref includegraphics color textcolor cellcolor colorbox SI si num unit qty nth checkmark times ding")
+    || matches_name(cmd,"frac dfrac tfrac binom sqrt sum prod int iint iiint oint lim sin cos tan log ln exp min max arg det dim ker sup inf left right big Big bigg Bigg bigl bigr Bigl Bigr mathrm mathit mathbf mathsf mathcal mathbb mathfrak mathop mathbin mathrel mathord mathtt mathnormal mathscr operatorname boldsymbol bm hat tilde bar vec dot ddot overline underline widehat widetilde underbrace overbrace overset underset displaystyle textstyle scriptstyle scriptscriptstyle")
+    || matches_name(cmd,"alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi omicron pi varpi rho varrho sigma varsigma tau upsilon phi varphi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega")
+    || matches_name(cmd,"cdot cdots ldots vdots ddots dots pm mp div ast star infty partial nabla leq geq le ge neq ne approx sim simeq equiv propto ll gg prec succ to mapsto gets rightarrow leftarrow Rightarrow Leftarrow Leftrightarrow iff implies in notin subset subseteq supset supseteq cup cap emptyset varnothing forall exists neg lnot land lor wedge vee ell Re Im angle prime hbar perp parallel circ otimes oplus langle rangle lbrace rbrace vert Vert mid lvert rvert bigcup bigcap limits nolimits")
+}
+fn tex_row_start(s:str,start:u64,limit:u64) -> Option<u64> {
+    let i=tex_space(s,start)
+    while i<limit && s.byte(i)==92 {
+        let cmd=tex_name(s,i)
+        let name=cmd.text(s)
+        let at=cmd.end
+        if matches_name(name,"hline firsthline lasthline endhead endfirsthead endfoot endlastfoot morecmidrules") {
+            i=tex_space(s,at)
+            continue
+        }
+        if matches_name(name,"toprule midrule bottomrule addlinespace hdashline") { at=tex_optional(s,at)? }
+        else if matches_name(name,"rowcolor cmidrule cline cdashline hhline noalign specialrule arrayrulecolor") {
+            at=tex_optional(s,at)?
+            if name=="cmidrule" { at=tex_optional(s,at,40u8)? }
+            at=tex_argument(s,at)?.end+1
+            if name=="specialrule" { at=tex_argument(s,at)?.end+1;at=tex_argument(s,at)?.end+1 }
+            if name=="rowcolor" || name=="cdashline" { at=tex_optional(s,at)?;at=tex_optional(s,at)? }
+        } else { break }
+        i=tex_space(s,at)
+    }
+    .Some(std.num.min(i,limit))
+}
+fn tex_cell(s:str,whole:Span,math:bool) -> Option<GridCell> {
+    let r=grid_trim(s,whole)
+    let cell=GridCell { whole:r }
+    for _ in 0..24 {
+        if r.empty() || math { break }
+        if s.byte(r.start)==123 {
+            let body=tex_group(s,r.start)?
+            if body.end+1!=r.end { break }
+            r=grid_trim(s,body)
+            continue
+        }
+        if s.byte(r.start)!=92 { break }
+        let cmd=tex_name(s,r.start)
+        let name=cmd.text(s)
+        let start=cmd.end
+        if matches_name(name,"tiny scriptsize small normalsize footnotesize large Large LARGE huge Huge bfseries itshape rmfamily ttfamily centering") {
+            r.start=std.num.min(r.end,tex_space(s,start))
+            continue
+        }
+        if matches_name(name,"vspace hspace cellcolor") {
+            if start<r.end && s.byte(start)==42 { start+=1 }
+            start=tex_optional(s,start)?
+            let last=tex_argument(s,start)?.end+1
+            if last>=r.end { break }
+            r.start=std.num.min(tex_space(s,last),r.end)
+            continue
+        }
+        let width=1u64
+        let height=1u64
+        if name=="multicolumn" {
+            let n=tex_argument(s,start)?
+            width=integer(n.text(s).trim(),0)
+            start=tex_argument(s,n.end+1)?.end+1
+        } else if name=="multirow" {
+            start=tex_optional(s,start)?
+            let n=tex_argument(s,start)?
+            height=integer(n.text(s).trim(),0)
+            start=tex_optional(s,n.end+1)?
+            start=tex_argument(s,start)?.end+1
+            start=tex_optional(s,start)?
+        } else if name=="rotatebox" || name=="textcolor" {
+            start=tex_optional(s,start)?
+            start=tex_argument(s,start)?.end+1
+        } else if matches_name(name,"thead makecell") { start=tex_optional(s,start)? }
+        else if !matches_name(name,"textbf texttt textit textsc textrm textsf textsl textmd textnormal emph underline") { break }
+        let .Some(body)=tex_argument(s,start) else { break }
+        if body.end+1!=r.end { break }
+        if width==0 || width>128 || height==0 || height>4096 { return .None }
+        if width>1 { cell.width=width }
+        if height>1 { cell.height=height }
+        r=grid_trim(s,body)
+    }
+    if r.end-r.start>16384 { return .None }
+    cell.range=r
+    cell.text=r.text(s)
+    cell.original=cell.text.clone()
+    cell.locked=tex_computed(cell.text)
+    .Some(move cell)
+}
+
+struct TexGridRow { cells:Vec<GridCell> = [],end:u64 = 0,columns:u64 = 0 }
+fn Grid.read_rows(mut g:Grid) -> bool {
+    let rows:Vec<TexGridRow>=[]
+    let start=g.body.start
+    let last=g.body.end
+    let total=0u64
+    while start<last {
+        let .Some(at)=tex_row_start(g.original,start,last) else { return false }
+        if at>=last {
+            if !grid_trim(g.original,Span { start,end:last }).empty() { g.complex=true }
+            break
+        }
+        if !g.original[start..at].trim().is_empty() { g.complex=true }
+        let row=TexGridRow {}
+        let i=at
+        let begin=i
+        while i<=last {
+            let finished=i==last
+            let next=if finished { i } else { tex_skip(g.original,i) }
+            let amp=!finished && g.original.byte(i)==38
+            if !finished && g.original.byte(i)==123 {
+                let .Some(r)=tex_group(g.original,i) else { return false }
+                i=r.end+1
+                if i>last { return false }
+                continue
+            }
+            if !finished && g.original.byte(i)==125 { return false }
+            if !finished && next>i && g.original.byte(i)==92 {
+                let name=tex_name(g.original,i).text(g.original)
+                if name=="begin" {
+                    let .Some(nested)=tex_environment(g.original[i..last],0,false) else { return false }
+                    i+=nested.whole.end
+                    continue
+                }
+                finished=name=="\\" || matches_name(name,"tabularnewline cr crcr")
+            }
+            if !amp && !finished { i=if next>i { next } else { i+1 }; continue }
+            let .Some(cell)=tex_cell(g.original,Span { start:begin,end:i },g.math) else { return false }
+            row.columns+=cell.width
+            if cell.height>1 || cell.width>1 || cell.range!=cell.whole { g.complex=true }
+            if row.columns>128 { return false }
+            row.cells.push(move cell)
+            if finished {
+                row.end=i
+                start=next
+                if start<last {
+                    if g.original.byte(start)==42 { start+=1;g.complex=true }
+                    let .Some(after)=tex_optional(g.original,start) else { return false }
+                    if start!=after { g.complex=true }
+                    start=after
+                }
+                break
+            }
+            i+=1
+            begin=i
+        }
+        if g.specification.is_none() { g.columns=std.num.max(g.columns,row.columns) }
+        if row.columns>g.columns { return false }
+        total+=row.columns
+        if total>4096 { return false }
+        rows.push(move row)
+    }
+    if g.kind.ends_with("cases") { g.columns=2 }
+    if !g.shape(rows.len(),g.columns) || !g.initialize(rows.len(),g.columns) { return false }
+    let y=0u64
+    for row in move rows {
+        let pos=y*g.columns
+        for cell in move row.cells {
+            let width=cell.width
+            g.cells[pos]=move cell
+            for j in 1..width { g.cells[pos+j].cover=.Some(pos) }
+            pos+=width
+        }
+        while pos<(y+1)*g.columns {
+            g.cells[pos].range=Span.caret(row.end)
+            pos+=1
+        }
+        y+=1
+    }
+    // TeX multirow counts can include fractional layout space or overlap a
+    // following row with content. Only merge actual empty placeholders.
+    for i in 0..g.cells.len() {
+        let height=g.cells[i].height
+        if height<=1 { continue }
+        let width=g.cells[i].width
+        let actual=1u64
+        while actual<height && i/g.columns+actual<g.rows {
+            let fits=true
+            for x in 0..width {
+                let c:view GridCell=g.cells[i+actual*g.columns+x]
+                if !c.text.is_empty() || c.cover.is_some() || c.height>1 || c.width>1 { fits=false;break }
+            }
+            if !fits { break }
+            actual+=1
+        }
+        g.cells[i].height=actual
+        if !g.cover(i,width,actual) { return false }
+    }
+    true
+}
+fn tex_grid(s:str,cursor:u64) -> Option<Grid> {
+    let env=tex_environment(s,cursor,true)?
+    if env.whole.end-env.whole.start>8388608 { return .None }
+    let offset=env.whole.start
+    let body=Span { start:env.body.start-offset,end:env.body.end-offset }
+    let grid=Grid { kind:env.kind.clone(),tex:true,math:tex_math_kind(env.kind),target:env.whole,original:env.whole.text(s) }
+    let (spec,range)=tex_specification(grid.original,grid.kind,body)?
+    grid.specification=spec
+    grid.body=range
+    if spec is .Some(r) {
+        grid.tracks=tex_tracks(r.text(grid.original))?
+        grid.columns=grid.tracks.len()
+    }
+    if !grid.read_rows() { return .None }
+    .Some(move grid)
+}
+fn Grid.tex_source(g:Grid) -> Option<str> {
+    if !g.geometry { return g.literal_edits() }
+    let nl=if g.original.contains("\r\n") { "\r\n" } else { "\n" }
+    let spec=std.text.join(g.tracks,"")
+    let start="\\begin{${g.kind}}"
+    if !spec.is_empty() { start.push("{$spec}") }
+    if !g.original.is_empty() && g.original.starts_with("\\begin{${g.kind}}") {
+        if g.specification is .Some(r) { start="${g.original[0..r.start]}$spec${g.original[r.end..g.body.start]}" }
+        else { start=g.original[0..g.body.start].clone() }
+    }
+    for y in 0..g.rows {
+        let parts:Vec<str>=[]
+        for x in 0..g.columns { parts.push(g.cells[y*g.columns+x].text.clone()) }
+        start.push("$nl  ${std.text.join(parts," & ")}")
+        if y+1<g.rows || !g.math { start.push(" \\\\") }
+    }
+    start.push("$nl\\end{${g.kind}}")
+    .Some(move start)
+}

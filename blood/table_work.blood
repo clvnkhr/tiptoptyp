@@ -1,0 +1,108 @@
+namespace tiptoptyp
+
+struct TableDraft {
+    token:u64
+    key:Key
+    target:Span
+    original:str
+    samples:Option<SampleJob> = .None
+}
+fn TableDraft.belongs(t:TableDraft,d:Document) -> bool {
+    t.key==d.key() && t.target.valid(d.source) && t.target.text(d.source)==t.original
+}
+fn Workspace.start_table(mut w:Workspace,create:bool) needs { Native } {
+    if w.active>=w.tabs.len() || w.table.is_some() { return }
+    let token=w.fresh()
+    let d:view Document=w.tabs[w.active]
+    if d.lang!=.Typst && d.lang!=.TeX { w.message("Open a Typst or TeX document to edit a table");return }
+    let parsed:Option<Grid>=if create { .Some(new_grid(d.lang==.TeX,d.selection)) } else { grid_at(d.source,d.selection.start,d.lang) }
+    let .Some(grid)=move parsed else { w.message("Place the cursor in a table or math grid with literal dimensions");return }
+    let original=grid.target.text(d.source)
+    let ticket=TableDraft { token,key:d.key(),target:grid.target,original:move original }
+    if grid.locked() {
+        ticket.samples=w.sample_grid(grid,token)
+        for cell in mut grid.cells {
+            if cell.locked { cell.sample=if ticket.samples.is_some() { "Evaluating…" } else { "Sample unavailable" } }
+        }
+    }
+    if !Native.table(token,move grid) {
+        if ticket.samples is .Some(job) { job.stop() }
+        w.message("Cannot open table workbench")
+        return
+    }
+    w.table=.Some(move ticket)
+    w.message("Read-only · Table workbench open")
+}
+fn Workspace.end_table(mut w:Workspace) needs { Native } {
+    let prev=std.mem.replace(mut w.table,.None)
+    if move prev is .Some(draft) {
+        if draft.samples is .Some(job) { job.stop() }
+        post("tableClose",draft.token)
+        tell("focus","")
+    }
+}
+fn Workspace.table_event(mut w:Workspace,e:Event) needs { Native } {
+    let .Some(draft)=w.table else { return }
+    if e.token!=draft.token { return }
+    if e.action=="done" {
+        let .Some(job)=draft.samples else { return }
+        let values=if w.current()==.Some(draft.key) && e.value=="0" { job.results(parse(send("payload",""))) } else { [] }
+        tell("release",job.temp)
+        let _=invoke("tableSamples",std.json.encode(values),"${draft.token}")
+        let t=std.mem.replace(mut w.table,.None)
+        if move t is .Some(entry) { entry.samples=.None;w.table=.Some(move entry) }
+        return
+    }
+    if e.action=="table.cancel" { w.end_table();w.message("Table draft cancelled");w.chrome();return }
+    if w.active>=w.tabs.len() || !draft.belongs(w.tabs[w.active]) {
+        w.end_table()
+        w.message("The document changed. Reopen the table to continue")
+        w.chrome()
+        return
+    }
+    let text=send("payload","")
+    if text.is_empty() || text.len()>8388608 { tell("tableError","The table exceeds the source limit");return }
+    let d:view Document=w.tabs[w.active]
+    let target=draft.target
+    let next=splice(d.source,target,text)
+    let offset=target.start+text.len()
+    if d.lang==.TeX {
+        let plan=tex_needs(text).plan(d.source)
+        if !plan.error.is_empty() { tell("tableError",plan.error);return }
+        if !plan.insert.is_empty() {
+            if plan.at>target.start { tell("tableError","A table must follow the preamble");return }
+            next=splice(next,Span.caret(plan.at),plan.insert)
+            offset+=plan.insert.len()
+        }
+    }
+    w.end_table()
+    if w.tabs[w.active].source!=next {
+        w.tabs[w.active].session=.None
+        w.tabs[w.active].history.group=0
+        if w.tabs[w.active].update(move next,Span.caret(offset)) {
+            w.show(true)
+            w.after_edit()
+        }
+    }
+    w.message("Applied table")
+    w.chrome()
+}
+fn table_permits(a:str) -> bool {
+    a.starts_with("rpc") || a.starts_with("server.") || a.starts_with("tinymist.") || a.starts_with("preview.") ||
+    a.starts_with("autosave.") || a.starts_with("github.") ||
+    matches_name(a,"done selection viewport style compile reindex inactive pdf.painted diff follow find.refresh fold.copy edit.find edit.find_next edit.find_previous find.query find.close escape")
+}
+
+test "grid draft requires matching owner, revision and exact bytes" {
+    let d=Document { owner:3,lang:.TeX,source:"α table." }
+    let draft=TableDraft { token:8,key:d.key(),target:Span { start:3,end:8 },original:"table" }
+    assert draft.belongs(d)
+    d.owner+=1
+    assert !draft.belongs(d)
+    d.owner-=1
+    d.source="α other."
+    assert !draft.belongs(d)
+    d.source="α table."
+    assert d.update("x",Span {}) && d.undo()
+    assert !draft.belongs(d)
+}

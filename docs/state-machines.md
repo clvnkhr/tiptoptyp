@@ -1038,3 +1038,18 @@ and canonical URLs. Only that confirmed repository can be connected. The
 receipt is removed after connection, or after the user explicitly clears a
 missing request and a new lookup confirms absence. Restart and cancellation
 keep uncertain requests recoverable.
+### Blood table drafts
+
+A document owns at most one table ticket. It records the opening revision,
+owner, source range and exact original slice. While the child holds that
+ticket, the editor accepts navigation, copy, search and background results.
+It holds tab changes and other edits until the draft leaves. Resizing and
+scrolling affect only the child. Apply validates the draft and the original
+slice before replacing the table and adding any required TeX imports in a
+single undo step. A missing preamble leaves the draft open.
+
+Literal cells and compiler samples are separate. A sampling job owns its
+token, temporary project, log and target cells. The opening ticket and
+revision must still match before its result updates locked cells. Apply,
+Cancel and owner departure retire the job. A late or repeated result
+cannot populate another window. Failed samples leave expressions locked.

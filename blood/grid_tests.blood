@@ -1,0 +1,66 @@
+namespace tiptoptyp
+
+test "grid Typst preserves track lists, rule order, placements and locks" {
+    let s="#table(columns: (40%, auto), inset: 3pt,\n  table.hline(y: 0, stroke: 1pt + blue),\n  [Alpha], [Beta], [Gamma], [#price])"
+    let .Some(g)=grid_at(s,0,.Typst) else { assert false;return }
+    assert g.rows==2 && g.columns==2 && g.locked() && g.cells[3].locked
+    assert g.render()==.Some(s.clone())
+    assert !g.reshape(1,1,.None)
+    g.cells[0].text="Changed"
+    assert g.render()==.Some("#table(\n  columns: (40%, auto),\n  inset: 3pt,\n  table.hline(y: 0, stroke: 1pt + blue),\n  [Changed],\n  [Beta],\n  [Gamma],\n  [#price],\n)")
+    g.cells[3].text="60"
+    assert g.render().is_none()
+    assert grid_at("#table(columns: widths, ..rows)",2,.Typst).is_none()
+    let .Some(spans)=grid_at("#grid(columns: 3, grid.cell(colspan: 2)[XL], [S], [], [], [C])",4,.Typst) else { assert false;return }
+    assert spans.origin(1)==0 && spans.origin(3)==3
+    assert !spans.cover(0,3,1)
+    assert spans.cover(0,2,2) && spans.origin(4)==0
+    assert spans.cover(0,1,1) && spans.origin(4)==4
+}
+test "grid Typst math edits the innermost formula and checks augmentation" {
+    let s="$$ mat(\n  delim: \"[\",\n  align: std.center,\n  x, alpha;\n  0, frac(1, 2),\n) $$"
+    let .Some(g)=grid_at(s,2,.Typst) else { assert false;return }
+    assert g.rows==2 && g.columns==2 && g.cells[3].text=="frac(1, 2)"
+    assert g.reshape(3,2,.None)
+    assert g.render()==.Some("mat(\n  delim: \"[\",\n  align: std.center,\n  x, alpha;\n  0, frac(1, 2);\n  0, 0;\n)")
+    let .Some(n)=grid_at("$$ mat(1,vec(a,b);2,3) $$",13,.Typst) else { assert false;return }
+    assert n.kind=="vec" && n.rows==2 && !n.reshape(2,2,.None)
+    let .Some(a)=grid_at("$$ mat(augment: #1, 1,2; 3,4) $$",6,.Typst) else { assert false;return }
+    assert !a.reshape(2,1,.None)
+    assert grid_at("#math.mat(..items)",6,.Typst).is_none()
+}
+test "grid TeX source keeps exact separators and rejects structural inserts" {
+    let s="\\begin{tabular}[t]{lc}Alpha & Beta \\\\[2pt]Gamma & Delta \\\\\\end{tabular}"
+    let .Some(g)=grid_at(s,1,.TeX) else { assert false;return }
+    assert g.rows==2 && g.columns==2 && g.render()==.Some(s.clone())
+    g.cells[0].text="X & Y"
+    assert g.render().is_none()
+    g.cells[0].text="Å \\& B"
+    assert g.render()==.Some(s.replace("Alpha","Å \\& B"))
+    assert grid_at("\\begin{tabular}{*{\\n}{l}}A & B\\end{tabular}",5,.TeX).is_none()
+    assert valid_tex_cell("\\verb|&|",false)
+    assert !valid_tex_cell("a\\\\b",false)
+    assert !tex_computed("\\cite{abc} \\verb|\\revenue|")
+}
+test "grid TeX nested wrappers keep merged placement and citations" {
+    let s="\\begin{tabular}{ccc}\\toprule \\multirow{2}{*}{\\textbf{Metric}} & \\multicolumn{2}{c}{Property} \\\\ \\cmidrule(lr){2-3} & \\small batch & {\\vspace{-1em}中文~\\cite{abc}.} \\\\ \\bottomrule \\end{tabular}"
+    let .Some(g)=grid_at(s,1,.TeX) else { assert false;return }
+    assert g.rows==2 && g.columns==3
+    assert g.cells[0].text=="Metric" && g.origin(3)==0 && g.origin(2)==1
+    assert g.cells[4].text=="batch" && g.cells[5].text=="中文~\\cite{abc}."
+    g.cells[5].text="Updated"
+    assert g.render()==.Some(s.replace("中文~\\cite{abc}.","Updated"))
+    assert !g.reshape(3,3,.None)
+}
+test "grid TeX arrays, tabularray and literal macros" {
+    let s="\\begin{array}[t]{rcl}\n \\frac{\\alpha+1}{n} & = & b_n \\\\\n \\sum_{k=1}^{n} k & = & \\frac{n(n+1)}{2}\n\\end{array}"
+    let .Some(g)=grid_at(s,12,.TeX) else { assert false;return }
+    assert g.math && g.cells[0].text=="\\frac{\\alpha+1}{n}" && !g.locked()
+    g.cells[0].text="x^3"
+    assert g.render()==.Some(s.replace("\\frac{\\alpha+1}{n}","x^3"))
+    let .Some(t)=grid_at("\\begin{tblr}[baseline=T]{colspec={Q[l]X[2,r]},hlines,vlines}\nTopic & \\revenue \\\\\n\\end{tblr}",10,.TeX) else { assert false;return }
+    assert t.rows==1 && t.columns==2 && t.cells[1].locked
+    assert (tex_tracks("lD{.}{.}{2}") ?? []).len()==2
+    assert (tex_tracks("@{\\extracolsep{\\fill}}*{2}{>{\\bfseries}lw{c}{2cm}S[table-format=2.0]}") ?? []).len()==6
+    assert grid_at("% \\begin{array}{c}a\\end{array}\n",12,.TeX).is_none()
+}

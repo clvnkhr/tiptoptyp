@@ -105,3 +105,17 @@ It keeps credentials and recovery data outside the workspace.
 For offline testing, run `make fixtures`, then `python3 tests/github.py` and
 `python3 tests/github.py --ui` from this directory. The test binary uses only
 the simulated provider. Development and release builds exclude that override.
+## Tables and math grids
+
+Use Edit → New table or put the caret in a literal table, array, matrix,
+vector or cases expression and choose Edit table at cursor. The draft opens
+in a separate Blood UI window. Apply replaces the original range in one
+history step. Cancel discards the draft. Open documents keep their own state.
+Locked cells use the configured compiler in a private project mirror.
+
+Click the row or column heading to select it. Shift extends the rectangle.
+Option-arrow moves between cells. Tab moves between Typst and math cells.
+In ordinary TeX tables Tab inserts indentation. The format menu edits Typst
+styles and spans. Import Markdown accepts one table and escapes Typst markup.
+TeX layouts keep their original wrappers during cell edits. Required packages
+are added at Apply. A fragment without a preamble reports missing imports.

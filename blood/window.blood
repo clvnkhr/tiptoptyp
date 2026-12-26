@@ -10,6 +10,7 @@ fn Layout.name(x: Layout) -> str {
 struct Workspace {
     id: u64
     prefs: Preferences
+    table: Option<TableDraft> = .None
     git: Repository = Repository {}
     library: Library = Library {}
     vim: Vim = Vim {}

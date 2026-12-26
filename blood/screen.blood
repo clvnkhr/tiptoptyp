@@ -6,6 +6,7 @@ fn empty_chrome() -> Chrome {
 fn default_palette() -> Theme { Theme { id:"",name:"",family:"",dark:false,colors:Map.new<str,str>() } }
 struct Screen {
     id:u64
+    table:Option<TablePane> = .None
     settings:Option<SettingsPane> = .None
     stage:Stage
     pending:Vec<Note> = []
@@ -50,6 +51,7 @@ fn Screen.emit(mut s:Screen,action:str,value:str = "",start:u64 = 0u64,length:u6
     s.pending.push(Note { event:Event { window:s.id,owner:s.owner,action:action.clone(),value:value.clone(),start,length,token } })
 }
 fn Screen.close(mut s:Screen) needs { ui.WindowHost } {
+    s.close_table()
     let pane=move s.settings
     s.settings=.None
     if move pane is .Some(p) { p.stage.close() }
@@ -169,6 +171,8 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "findMarks"=>s.matches=std.json.decode<Vec<Span>>(json) ?? [],
         "command"=>s.emit(body),
         "openPath"=>s.emit("open",body),
+        "tableClose"|"tableSamples"|"tableError"=>return s.table_response(op,json,body),
+        "capture" if s.table.is_some()=>return s.table_response(op,json,body),
         "settingsVisible"=>return if s.settings.is_some() { "yes" } else { "" },
         "settingsForm"=>{ s.settings_window(json);return "" },
         "capture" if s.settings.is_some() && (body.starts_with("settings") || body.is_empty())=>{

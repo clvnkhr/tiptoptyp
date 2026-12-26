@@ -33,7 +33,7 @@ fn arg(args:Vec<str>,i:u64) -> str { if i<args.len() { args[i].clone() } else { 
 fn driver_help() -> str {
     let commands:Vec<str>=["state","controls","windows","commands","command ID","open PATH","text TEXT",
         "select START LENGTH","key cmd+s","button TITLE","focus ID","click X Y","resize WIDTH HEIGHT",
-        "source","display","problems","wait preview [ms]","wait export [ms]","wait git [ms]","wait github [ms]",
+        "source","display","table","cell ROW COL [shift]","wheel DX DY","problems","wait preview [ms]","wait export [ms]","wait git [ms]","wait github [ms]",
         "terminal","await TEXT [ms]","clipboard","paste TEXT","snapshot","save","save-as PATH","quit"]
     "{\"commands\":${std.json.encode(commands)}}"
 }
@@ -45,6 +45,7 @@ fn ShellRoot.control(mut r:ShellRoot,payload:str) needs { Platform,ui.WindowHost
         let rows:Vec<WindowReport>=[]
         for s in r.windows {
             let focus=r.focused==s.id
+            if s.table is .Some(grid) { rows.push(grid.details());if grid.focus { focus=false } }
             if s.settings is .Some(p) { rows.push(p.details());if p.focus { focus=false } }
             rows.push(s.details(focus))
         }
@@ -52,7 +53,14 @@ fn ShellRoot.control(mut r:ShellRoot,payload:str) needs { Platform,ui.WindowHost
     } else if cmd=="wait" || cmd=="source" || cmd=="terminal" || cmd=="await" || cmd=="problems" {
         r.windows[i].emit("drive.$cmd",arg(args,1),0,0,integer(arg(args,2),30000))
     } else {
-        if r.windows[i].settings is .Some(p) && p.focus && cmd!="quit" {
+        if r.windows[i].table is .Some(t) && (t.focus || cmd=="table") {
+            if cmd=="state" { reply(r.windows[i].state(t.details(),false));return }
+            let previous=std.mem.replace(mut r.windows[i].table,.None)
+            let .Some(active)=move previous else { return }
+            let result=active.driver(cmd,args,mut r.clipboard)
+            r.windows[i].return_table(move active)
+            reply(result)
+        } else if r.windows[i].settings is .Some(p) && p.focus && cmd!="quit" {
             if cmd=="state" { reply(r.windows[i].state(p.details(),false));return }
             let previous=std.mem.replace(mut r.windows[i].settings,.None)
             let .Some(active)=move previous else { return }

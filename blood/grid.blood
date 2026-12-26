@@ -1,0 +1,203 @@
+namespace tiptoptyp
+
+// Source spans are UTF-8 offsets into original, except for 'target' which is
+// relative to the owning document. Covered positions point to their anchor.
+struct GridOption { name: str,value: str }
+struct GridRule { before: u64,text: str }
+struct GridCell {
+    text: str = ""
+    original: str = ""
+    range: Span = Span {}
+    whole: Span = Span {}
+    omitted: bool = false
+    locked: bool = false
+    sample: str = ""
+    width: u64 = 1
+    height: u64 = 1
+    cover: Option<u64> = .None
+    options: Vec<GridOption> = []
+}
+struct Grid {
+    kind: str
+    tex: bool = false
+    math: bool = false
+    target: Span = Span {}
+    original: str = ""
+    columns: u64 = 0
+    rows: u64 = 0
+    cells: Vec<GridCell> = []
+    options: Vec<GridOption> = []
+    rules: Vec<GridRule> = []
+    tracks: Vec<str> = []
+    specification: Option<Span> = .None
+    body: Span = Span {}
+    complex: bool = false
+    geometry: bool = false
+    formatted: bool = false
+}
+fn Grid.size_valid(rows: u64, columns: u64) -> bool {
+    rows>0 && columns>0 && columns<=128 && rows<=4096/columns
+}
+fn Grid.initialize(mut g: Grid, rows: u64, columns: u64) -> bool {
+    if !Grid.size_valid(rows,columns) { return false }
+    g.rows=rows
+    g.columns=columns
+    g.cells.clear()
+    for _ in 0..rows*columns { g.cells.push(GridCell { omitted:true }) }
+    true
+}
+fn Grid.origin(g: Grid, slot: u64) -> u64 {
+    if slot>=g.cells.len() { return 0 }
+    g.cells[slot].cover ?? slot
+}
+fn Grid.locked(g: Grid) -> bool { g.cells.any { c => c.locked } }
+fn Grid.changed(g: Grid) -> bool { g.geometry || g.formatted || g.cells.any { cell => cell.original!=cell.text } }
+fn Grid.valid_cell(g: Grid, slot: u64) -> bool {
+    if slot>=g.cells.len() { return false }
+    let cell: view GridCell = g.cells[slot]
+    if cell.locked || cell.cover.is_some() { return cell.text==cell.original }
+    if cell.text.len()>16384 || cell.text.contains("\u{0}") { return false }
+    if cell.text==cell.original { return true }
+    if g.tex { return valid_tex_cell(cell.text,g.math) }
+    if g.math {
+        if cell.text.contains("$$") || cell.text.trim().is_empty() { return false }
+        let .Some(parts) = typ_parts(cell.text,Span { end:cell.text.len() },",;&") else { return false }
+        return parts.len()==1
+    }
+    let wrapped = "[${cell.text}]"
+    typ_group(wrapped,0)==.Some(wrapped.len())
+}
+fn Grid.invalid(g: Grid) -> Option<u64> {
+    for i in 0..g.cells.len() { if !g.valid_cell(i) { return .Some(i) } }
+    .None
+}
+fn Grid.cover(mut g: Grid, slot: u64, width: u64, height: u64) -> bool {
+    if width==0 || height==0 || slot>=g.cells.len() || width>g.columns-slot%g.columns ||
+        height>g.rows-slot/g.columns || g.origin(slot)!=slot { return false }
+    for y in 0..height {
+        for x in 0..width {
+            let i=slot+y*g.columns+x
+            if i==slot || g.cells[i].cover==.Some(slot) { continue }
+            let other: view GridCell=g.cells[i]
+            if other.cover.is_some() || !other.text.trim().is_empty() || !other.options.is_empty() ||
+                other.width>1 || other.height>1 || other.locked { return false }
+        }
+    }
+    for y in 0..g.cells[slot].height {
+        for x in 0..g.cells[slot].width {
+            let i=slot+y*g.columns+x
+            if i<g.cells.len() && g.cells[i].cover==.Some(slot) { g.cells[i].cover=.None }
+        }
+    }
+    for y in 0..height {
+        for x in 0..width {
+            let i=slot+y*g.columns+x
+            if i!=slot { g.cells[i].cover=.Some(slot) }
+        }
+    }
+    g.cells[slot].width=width
+    g.cells[slot].height=height
+    true
+}
+fn Grid.shape(g: Grid, rows: u64, columns: u64) -> bool {
+    if !Grid.size_valid(rows,columns) { return false }
+    if !g.math { return true }
+    if !g.tex { return g.kind!="vec" || columns==1 }
+    if g.kind.ends_with("cases") { return columns==2 }
+    if g.kind=="gathered" { return columns==1 }
+    if g.kind=="aligned" { return columns%2==0 }
+    g.kind=="array" || columns<=10
+}
+fn Grid.reshape(mut g: Grid, rows: u64, columns: u64, remove_row: Option<u64>) -> bool {
+    if rows==g.rows && columns==g.columns && remove_row.is_none() { return true }
+    if !g.shape(rows,columns) || g.locked() || g.complex { return false }
+    if !g.tex && !augmentation_fits(g.options,rows,columns) { return false }
+    let next=Grid { kind:g.kind.clone() }
+    if !next.initialize(rows,columns) { return false }
+    for i in 0..g.cells.len() {
+        let y=i/g.columns
+        let x=i%g.columns
+        if remove_row==.Some(y) || x>=columns || g.cells[i].cover.is_some() { continue }
+        if remove_row is .Some(n) && y>n { y-=1 }
+        if y>=rows { continue }
+        let at=y*columns+x
+        let c: view GridCell=g.cells[i]
+        let width=c.width
+        let height=c.height
+        if remove_row is .Some(n) && n>y && n<y+height { return false }
+        if width>columns-x || height>rows-y { return false }
+        next.cells[at]=c.to_owned()
+        if !next.cover(at,width,height) { return false }
+    }
+    for c in mut next.cells {
+        if g.math && c.omitted && c.cover.is_none() { c.text="0"; c.omitted=false }
+    }
+    if !g.tracks.is_empty() {
+        while g.tracks.len()>columns { let _=g.tracks.try_remove(g.tracks.len()-1) }
+        while g.tracks.len()<columns { g.tracks.push(if g.tex { "c" } else { "auto" }) }
+    }
+    g.rows=rows
+    g.columns=columns
+    g.cells=move next.cells
+    g.geometry=true
+    true
+}
+fn new_grid(tex: bool, target: Span) -> Grid {
+    let g=Grid { kind:if tex { "tabular" } else { "table" },tex,target,geometry:true }
+    let _=g.initialize(2,2)
+    if tex { g.tracks=["c","c"] }
+    move g
+}
+fn grid_at(s: str, cursor: u64, lang: Language) -> Option<Grid> {
+    if cursor>s.len() || !s.is_char_boundary(cursor) { return .None }
+    match lang {
+        .Typst => typ_grid(s,cursor),
+        .TeX => tex_grid(s,cursor),
+        _ => .None,
+    }
+}
+fn Grid.render(g: Grid) -> Option<str> {
+    if !Grid.size_valid(g.rows,g.columns) || g.cells.len()!=g.rows*g.columns || g.invalid().is_some() { return .None }
+    if !g.changed() { return .Some(g.original.clone()) }
+    if g.tex { return g.tex_source() }
+    if g.math && !g.geometry && !g.formatted { return g.literal_edits() }
+    .Some(g.typ_source())
+}
+fn Grid.literal_edits(g: Grid) -> Option<str> {
+    let changes: Vec<Replacement>=[]
+    for c in g.cells {
+        if c.text==c.original { continue }
+        if c.locked || c.cover.is_some() || !c.range.valid(g.original) || c.range.text(g.original)!=c.original { return .None }
+        let text=if c.omitted { " & ${c.text}" } else { c.text.clone() }
+        changes.push(Replacement { span:c.range,text:move text })
+    }
+    if g.specification is .Some(spec) && g.formatted {
+        changes.push(Replacement { span:spec,text:std.text.join(g.tracks,"") })
+    }
+    changes.sort_by_key { p => p.span.start }
+    apply_replacements(g.original,changes)
+}
+fn grid_space(b: u8) -> bool { b==32 || b==9 || b==10 || b==13 }
+fn grid_skip(s: str, pos: u64) -> u64 {
+    let i=pos
+    while i<s.len() && grid_space(s.byte(i)) { i+=1 }
+    i
+}
+fn grid_trim(s: str, r: Span) -> Span {
+    let span=r
+    while span.start<span.end && grid_space(s.byte(span.start)) { span.start+=1 }
+    while span.start<span.end && grid_space(s.byte(span.end-1)) { span.end-=1 }
+    span
+}
+fn starts_at(s: str, at: u64, part: str) -> bool {
+    at<=s.len() && part.len()<=s.len()-at && s.is_char_boundary(at) && s.is_char_boundary(at+part.len()) && s[at..at+part.len()]==part
+}
+fn grid_option(items: Vec<GridOption>, name: str) -> str {
+    for item in items { if item.name==name { return item.value.clone() } }
+    ""
+}
+fn set_grid_option(mut items: Vec<GridOption>, name: str, value: str) {
+    if value.is_empty() { items.retain { item => item.name!=name }; return }
+    for item in mut items { if item.name==name { item.value=value.clone(); return } }
+    items.push(GridOption { name:name.clone(),value:value.clone() })
+}

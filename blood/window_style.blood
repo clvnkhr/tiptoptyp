@@ -114,7 +114,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     let message:view str=s.chrome.status
     let ready=message.contains("Connected") || message.contains("up to date")
     let failed=message.contains("fail") || message.contains("error")
-    let label=if ready { "Preview ready" } else { message.to_owned() }
+    let label=if s.table.is_some() { "Read-only · Table workbench open" } else if ready { "Preview ready" } else { message.to_owned() }
     let lead=if s.chrome.vim.is_empty() { 0.0 } else { 90.0*k }
     sheet.text(rect(6.0,foot.y,lead,foot.h),s.chrome.vim,p.accent,12.0*k,ui.FACE_MONO)
     let status=if failed { "!   $label" } else { "✓   $label" }

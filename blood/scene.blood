@@ -139,7 +139,7 @@ fn Stage.open(width:u64,height:u64,title:str,headless:bool,dark:bool,main:bool) 
     let h=height.to_f32()
     let mode:ui.SurfaceMode = if headless { .Headless {} } else {
         .Standard { start_hidden:true,unified_toolbar:main,tabbed:main,
-            min_w_pt:if main { 640.0 } else { 320.0 },min_h_pt:if main { 400.0 } else { 180.0 } }
+            min_w_pt:if title=="Table workbench" { 620.0 } else if main { 640.0 } else { 320.0 },min_h_pt:if title=="Table workbench" { 420.0 } else if main { 400.0 } else { 180.0 } }
     }
     let host=ui.Window.open(w,h,title,if dark { .Dark } else { .Light },mode)
     if !host.is_open() { host.close();return .None }
