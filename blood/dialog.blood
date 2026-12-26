@@ -9,6 +9,7 @@ enum DialogType {
 }
 struct Dialog {
     title:str
+    keys:bool=false
     kind:DialogType
     hint:str = ""
     buttons:Vec<str> = []
@@ -32,7 +33,8 @@ fn dialog(op:str,json:str,body:str,root:str) -> Option<Dialog> needs { Platform 
     let d=match op {
         "picker"=>{
             let .Ok(p)=try std.json.decode<Picker>(json) else { return .None }
-            Dialog { kind:.Picker { items:move p.items },title:move p.title,width:640,height:460,
+            let n=p.items.len()
+            Dialog { kind:.Picker { items:move p.items },title:move p.title,keys:p.keys,width:640,height:if p.keys { std.num.clamp(118u64+((n+1)/2)*64,200u64,650u64) } else { 460u64 },
                 inputs:[input("query","Search",p.query)] }
         },
         "confirm"=>{
@@ -149,6 +151,7 @@ fn Dialog.shift(mut d:Dialog,down:bool) {
     } else { d.active=next }
 }
 fn Dialog.text(mut d:Dialog,text:str) {
+    if d.keys { d.hotkey(text);return }
     let i=d.active
     if i>=d.inputs.len() || d.inputs[i].kind=="check" || d.inputs[i].kind=="choice" { return }
     d.fields[i].replace(text)
@@ -156,6 +159,7 @@ fn Dialog.text(mut d:Dialog,text:str) {
 }
 fn Dialog.key(mut d:Dialog,k:Chord,mut clipboard:str) needs { Platform } {
     if k.code==27 || (k.code==119 && k.mods==1) { d.answer=.Some("");return }
+    if d.keys && k.mods==0 && k.code>=32 && k.code<127 { d.hotkey(key_text(k.code,0));return }
     if k.code==9 { d.shift(k.mods&2u64==0);return }
     let i=d.active
     let area=i<d.inputs.len() && d.inputs[i].kind=="area"
@@ -173,4 +177,34 @@ fn Dialog.key(mut d:Dialog,k:Chord,mut clipboard:str) needs { Platform } {
     let before=d.fields[i].value.clone()
     let _=d.fields[i].key(k,mut clipboard,area)
     if d.kind is .Picker { .. } && d.fields[i].value!=before { d.refresh() }
+}
+fn Dialog.hotkey(mut d:Dialog,text:str) {
+    if d.kind is .Picker { items } {
+        let key=text.ascii_upper_str()
+        for row in items {
+            if !row.detail.is_empty() && row.detail==key { d.answer=.Some(row.value.clone());return }
+        }
+    }
+}
+fn Dialog.quick_cards(mut d:Dialog,mut frame:Frame,mut sheet:Sheet,p:Swatches,w:f32,h:f32) {
+    let .Picker { items }=d.kind else { return }
+    let cols=if w<520.0 { 1u64 } else { 2u64 }
+    let width=(w-30.0)/cols.to_f32()
+    let height=59.0f32
+    d.visible=std.num.max(1u64,(ui.nonneg_f32(h-82.0)/height).to_u64())*cols
+    if items.is_empty() {
+        sheet.text(rect(18.0,54.0,w-36.0,h-112.0),"No enabled TeX autofixes found.",p.muted,14.0,ui.FACE_REGULAR,.Center)
+    }
+    for i in d.first..std.num.min(d.first+d.visible,items.len()) {
+        let item:view Choice=items[i]
+        let x=15.0+((i-d.first)%cols).to_f32()*width
+        let y=46.0+((i-d.first)/cols).to_f32()*height
+        let card=rect(x,y,width-6.0,height-6.0)
+        sheet.fill(card,if i==d.selected { p.accent.with_alpha(0.18) } else { p.surface },6.0)
+        sheet.stroke(card,if i==d.selected { p.accent } else { p.line },6.0)
+        sheet.paragraph(item.label,rect(x+12.0,y+9.0,width-64.0,40.0),p.ink,12.5)
+        sheet.text(rect(x+width-46.0,y+10.0,30.0,30.0),item.detail,p.accent,14.0,ui.FACE_SEMIBOLD,.Center)
+        frame.hit(card,"row","$i",item.label)
+    }
+    sheet.text(rect(18.0,h-33.0,w-36.0,22.0),"Press a shortcut or click a fix. Esc closes this window.",p.muted,12.0)
 }

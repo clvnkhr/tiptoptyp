@@ -12,6 +12,8 @@ struct Workspace {
     prefs: Preferences
     format_work:Option<FormatJob>=.None
     formatted:FormatReport=FormatReport {}
+    fix_jobs:Vec<FixJob>=[]
+    fixed:FixReport=FixReport {}
     table: Option<TableDraft> = .None
     git: Repository = Repository {}
     library: Library = Library {}

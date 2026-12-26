@@ -1,0 +1,191 @@
+namespace tiptoptyp
+
+struct Correction { rule:str,edits:Vec<Replacement> }
+struct FixPlan { changes:Vec<Replacement>=[],count:u64=0 }
+fn correction(rule:str,span:Span,content:str) -> Correction {
+    Correction { rule:rule.clone(),edits:[Replacement { span,text:content.clone() }] }
+}
+fn tie_for(s:str,at:u64,context:TexRegions,rules:Vec<FixRule>) -> Option<Correction> {
+    let cmd=tex_name(s,at)
+    let name=cmd.text(s)
+    let cite=matches_name(name,"cite citep parencite autocite footcite footfullcite")
+    if !cite && !matches_name(name,"ref eqref pageref") { return .None }
+    let rule=if cite { "citation-ties" } else { "reference-ties" }
+    if !rules.any({ r=>r.id==rule }) || context.redefined.contains(name) || context.math.silences(at) { return .None }
+    let after=command_star(s,cmd.end)
+    if cite {
+        while after<s.len() {
+            let next=tex_optional(s,after)?
+            if next==after { break }
+            after=next
+        }
+    }
+    let arg=tex_argument(s,after)?
+    if !context.editable(Span { start:at,end:arg.start }) { return .None }
+    let start=at
+    let newlines=0u64
+    while start>0 {
+        let i=s.prev_grapheme(start)
+        if !std.text.is_whitespace(s.decode_char(i).c) { break }
+        if s.byte(start-1)==10 { newlines+=1 }
+        start=i
+    }
+    let gap=Span { start,end:at }
+    if start==0 || start==at || cite && newlines>1 || !context.editable(gap) ||
+        context.opaque.silences(start-1) || context.definitions.silences(start-1) { return .None }
+    let prev=s.byte(start-1)
+    if prev==126 || prev==92 || prev==123 || prev==91 || prev==37 { return .None }
+    let k=start
+    while k>0 && (is_alpha(s.byte(k-1)) || s.byte(k-1)==64) { k-=1 }
+    if k<start && k>0 && s.byte(k-1)==92 { return .None }
+    .Some(correction(rule,gap,"~"))
+}
+fn source_fixes(text:str,context:TexRegions,rules:Vec<FixRule>) -> Vec<Correction> {
+    let out:Vec<Correction>=[]
+    if rules.any({ r=>r.id=="reference-ties" || r.id=="citation-ties" }) {
+        let i=0u64
+        while i<text.len() {
+            let next=tex_skip(text,i)
+            if next==i { i+=1;continue }
+            if text.byte(i)==92 && tie_for(text,i,context,rules) is .Some(fix) { out.push(move fix) }
+            i=next
+        }
+    }
+    if rules.any({ r=>r.id=="display-math-paragraphs" }) {
+        for line in source_lines(text) {
+            if !context.display.silences(line.start) { continue }
+            let at=line.end
+            if at>line.start && text.byte(at-1)==13 { at-=1 }
+            let span=Span.caret(at)
+            if !context.display.silences(at) || !context.editable(span) { continue }
+            let i=line.start
+            while i<at && (text.byte(i)==32 || text.byte(i)==9) { i+=1 }
+            if i==at { out.push(correction("display-math-paragraphs",span,"%")) }
+        }
+    }
+    move out
+}
+fn fix_overlap(a:Span,b:Span) -> bool {
+    if a.empty() || b.empty() { a.start<=b.end && b.start<=a.end }
+    else { a.start<b.end && b.start<a.end }
+}
+fn fix_span(raw:std.json.Value,s:str) -> Option<Span> {
+    let r=Span { start:field(raw,"start").as_u64()?,end:field(raw,"end").as_u64()? }
+    if r.valid(s) { .Some(r) } else { .None }
+}
+fn provider_fix(text:str,context:TexRegions,rules:Vec<FixRule>,raw:std.json.Value) -> Option<Correction> {
+    let code=string(raw,"rule")
+    if code.is_empty() { return .None }
+    let fix=field(raw,"fix")
+    let level=string(fix,"applicability")
+    let risky=level=="unsafe"
+    if !risky && level!="safe" { return .None }
+    let index=rules.find_index({ r=>r.code==code && (!risky || r.risky) && (code!="ellipsis" || risky==r.risky) })?
+    let rule=rules[index].id.clone()
+    let comments=rule=="deprecated-suppressions"
+    let span=fix_span(raw,text)?
+    if !context.editable(span,comments) { return .None }
+    let changes=field(fix,"edits")
+    if !changes.is_array() || changes.len()==0 || changes.len()>128 { return .None }
+    let edits:Vec<Replacement>=[]
+    for i in 0..changes.len() {
+        let item=changes.at_view(i)?
+        let r=fix_span(item,text)?
+        let content=field(item,"content").as_str()?
+        if content.contains("\u{0}") || !context.editable(r,comments) || r.text(text)==content { return .None }
+        if edits.any({ e=>fix_overlap(e.span,r) }) { return .None }
+        edits.push(Replacement { span:r,text:move content })
+    }
+    edits.sort_by_key { e=>e.span.start }
+    .Some(Correction { rule:move rule,edits:move edits })
+}
+fn tex_corrections(text:str,p:Preferences,provider:std.json.Value) -> Vec<Correction> {
+    let rules=enabled_fixes(p)
+    let context=tex_regions(text,p)
+    let fixes=source_fixes(text,context,rules)
+    if provider.is_array() && provider.len()<=50000 {
+        for i in 0..provider.len() {
+            let .Some(v)=provider.at_view(i) else { continue }
+            if provider_fix(text,context,rules,v) is .Some(candidate) { fixes.push(move candidate) }
+        }
+    }
+    fixes.sort_by_key { c=>c.edits[0].span.start }
+    move fixes
+}
+// Reject conflicts as a group. Two disjoint delimiter replacements must
+// either both apply or both stay in the document.
+fn fix_plan(fixes:Vec<Correction>,rule:str) -> FixPlan {
+    let ordered:Vec<(Span,u64)>=[]
+    for i in 0..fixes.len() {
+        if !rule.is_empty() && rule!=fixes[i].rule { continue }
+        for edit in fixes[i].edits { ordered.push((edit.span,i)) }
+    }
+    ordered.sort_by_key { entry=>entry.0.start }
+    let skipped=Set.new<u64>()
+    let previous:Option<(Span,u64)>=.None
+    for entry in ordered {
+        if skipped.contains(entry.1) { continue }
+        if previous is .Some(prior) && fix_overlap(prior.0,entry.0) {
+            let loser=std.num.max(prior.1,entry.1)
+            let _=skipped.insert(loser)
+            if entry.1==loser { continue }
+        }
+        previous=.Some(entry)
+    }
+    let plan=FixPlan {}
+    for i in 0..fixes.len() {
+        if skipped.contains(i) || !rule.is_empty() && rule!=fixes[i].rule { continue }
+        plan.count+=1
+        for e in fixes[i].edits { plan.changes.push(e.clone()) }
+    }
+    plan.changes.sort_by_key { e=>e.span.start }
+    move plan
+}
+fn edited_offset(edits:Vec<Replacement>,offset:u64) -> u64 {
+    let at=0u64
+    let mapped=0u64
+    for e in edits {
+        if e.span.start>offset { break }
+        mapped+=e.span.start-at
+        if e.span.end>offset { return mapped }
+        at=e.span.end
+        mapped+=e.text.len()
+    }
+    mapped+(offset-at)
+}
+fn Document.apply_changes(mut d:Document,changes:Vec<Replacement>) -> bool {
+    let .Some(next)=apply_replacements(d.source,changes) else { return false }
+    if next==d.source || next.trim_view().is_empty() && !d.source.trim_view().is_empty() { return false }
+    let selection=Span { start:edited_offset(changes,d.selection.start),end:edited_offset(changes,d.selection.end) }
+    d.history.group=0
+    d.session=.None
+    d.update(move next,selection)
+}
+test "tie fixes protect definitions, raw examples, math, explicit spaces and redefined commands" {
+    let s="α Figure \t\n\n  \\ref{fig}, page \\pageref*{p}. See \\cite{c}.\n\\newcommand{\\m}{X \\ref{def}}\n% diag: off\nX \\ref{xx}\n% diag: on\n$$X \\ref{yy}$$\n\\verb|X \\ref{raw}|\n\\LaTeX \\ref{empty}\n\\href{X \\ref{inner}}{link}"
+    let p=Preferences {}
+    let plan=fix_plan(tex_corrections(s,p,.Null),"")
+    assert plan.count==2
+    let expected=s.replace(" \t\n\n  \\ref","~\\ref").replace(" \\pageref","~\\pageref")
+    assert apply_replacements(s,plan.changes)==.Some(expected.clone())
+    assert tex_corrections(expected,p,.Null).is_empty()
+    p.toggle_fix("citation-ties",true)
+    assert tex_corrections(expected,p,.Null).len()==1
+    assert tex_corrections("\\renewcommand{\\ref}[1]{#1}\nFigure \\ref{x}",p,.Null).is_empty()
+}
+test "provider fixes reject malformed and overlapping groups instead of applying half of a pair" {
+    let s="α... test"
+    let data=parse("[{\"start\":2,\"end\":5,\"rule\":\"ellipsis\",\"fix\":{\"applicability\":\"safe\",\"edits\":[{\"start\":2,\"end\":5,\"content\":\"OK\"},{\"start\":1,\"end\":3,\"content\":\"bad\"}]}}]")
+    assert tex_corrections(s,Preferences {},data).is_empty()
+    let data2=parse("[{\"start\":2,\"end\":5,\"rule\":\"ellipsis\",\"fix\":{\"applicability\":\"unsafe\",\"edits\":[{\"start\":2,\"end\":5,\"content\":\"X\"}]}}]")
+    assert tex_corrections(s,Preferences {},data2).is_empty()
+    let a=correction("a",Span { start:2,end:5 },"z")
+    let b=correction("b",Span.caret(2),"abc")
+    b.edits.push(Replacement { span:Span.caret(7),text:"never" })
+    let merged=fix_plan([move a,move b],"")
+    assert merged.count==1 && merged.changes.len()==1
+    let doc=Document { owner:10,lang:.TeX,source:s.clone(),selection:Span { start:6,end:10 } }
+    assert doc.apply_changes(merged.changes)
+    assert doc.source=="αz test" && doc.selection.text(doc.source)=="test"
+    assert doc.undo() && doc.source==s
+}

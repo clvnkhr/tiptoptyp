@@ -103,6 +103,7 @@ fn Workspace.settings_form(w: Workspace, group: str) needs { Native } {
         if row.group == "Appearance" { appearance.push(move row) }
         else { rows.push(move row) }
     }
+    w.prefs.fix_rows(mut rows)
     library_rows(w,mut rows)
     let all = palettes()
     appearance.push(theme_row(w.prefs,false,all))
@@ -119,6 +120,11 @@ fn Workspace.settings_form(w: Workspace, group: str) needs { Native } {
 }
 fn Workspace.settings_patch(mut w: Workspace, key: str, value: str) needs { Native } {
     let new = w.prefs.clone()
+    if key.starts_with("autofix.rule.") {
+        new.toggle_fix(key.strip_prefix("autofix.rule.") ?? "",value=="On")
+        if !w.install_preferences(move new) { w.settings_form("") }
+        return
+    }
     if key == "light_theme" || key == "dark_theme" {
         let choice = if value == "import" {
             let path = send("open","file")

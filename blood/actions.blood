@@ -21,6 +21,7 @@ fn command_picker(prefs: Preferences) -> str needs { Native } {
 
 fn Workspace.settings_changed(mut w: Workspace) needs { Native } {
     w.cancel_format()
+    w.prune_fixes(0,true)
     w.dismiss_completions()
     if !w.prefs.enabled("line_numbers",true) {
         let redraw = !w.tabs.is_empty() && !w.tabs[w.active].folds.is_empty()
@@ -59,7 +60,12 @@ fn Workspace.file_action(mut w: Workspace, action: str, value: str) needs { Nati
         "file.recent" => w.recent(),
         "file.new_workspace" => w.new_workspace(),
         "file.save" | "file.save_as" => {
-            if w.save_to(i,action=="file.save_as",false,value) { w.format_source(false,true) }
+            if w.save_to(i,action=="file.save_as",false,value) {
+                w.tabs[i].autosave=.None
+                if w.tabs[i].lang==.TeX && w.prefs.enabled("autofix_on_manual_save",false) {
+                    w.autofix(i,.Manual)
+                } else { w.format_source(false,true) }
+            }
         },
         "file.save_all" => {
             for n in 0..w.tabs.len() {
@@ -261,6 +267,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     }
     if w.completion.is_some() && (a=="inactive" || a=="escape" || a=="selection" || a.starts_with("edit.") ||
         a.starts_with("view.") || a.starts_with("editor.") || a.starts_with("file.") || a.starts_with("tabs.")) { w.dismiss_completions() }
+    if a=="done" && w.fix_result(e) { return }
     if a=="done" && w.format_tool(e) { return }
     if a=="table.cancel" || a=="table.apply" || a=="done" && w.table is .Some(draft) && draft.token==e.token && draft.samples.is_some() {
         w.table_event(e)
@@ -329,7 +336,9 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     if a.starts_with("autosave.") {
         let owner = integer(a.strip_prefix("autosave.") ?? "", 0)
         if w.index(owner) is .Some(idx) && w.tabs[idx].consume_save(e.token) && w.prefs.enabled("auto_save", true) {
-            let _ = w.save(idx, false, true)
+            if w.tabs[idx].lang==.TeX && w.prefs.enabled("autofix_on_autosave",false) {
+                w.autofix(idx,.Automatic)
+            } else { let _ = w.save(idx, false, true) }
             w.chrome()
         }
         return
@@ -393,6 +402,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
         "event" if e.value.starts_with("issue:") => w.open_issue(e.value),
         "editor.complete"=>w.suggest(true),
         "editor.definition" | "editor.references" | "editor.pointer_tooltip" | "editor.caret_tooltip" => w.intelligence(a),
+        "edit.autofix" | "edit.tex_quick_fix"=>w.autofix(i,if a=="edit.autofix" { .Document } else { .Quick }),
         "edit.format" | "edit.format_tex_code_block"=>w.format_source(a=="edit.format_tex_code_block",false),
         "edit.new_table" | "edit.edit_table"=>w.start_table(a=="edit.new_table"),
         "edit.sync_preview" => w.reveal(false),

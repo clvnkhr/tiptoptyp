@@ -1,0 +1,128 @@
+namespace tiptoptyp
+
+fn Guards.intersects(g:Guards,r:Span) -> bool {
+    let lo=0u64
+    let hi=g.lines.len()
+    while lo<hi {
+        let mid=lo+(hi-lo)/2
+        if g.lines[mid].end<=r.start { lo=mid+1 } else { hi=mid }
+    }
+    lo<g.lines.len() && g.lines[lo].start<std.num.max(r.end,r.start+1)
+}
+fn group_kind(text:str,pair:DelimiterPair) -> str {
+    if text.byte(pair.left.start)!=92 { return "" }
+    let head=pair.left.text(text)
+    if !head.starts_with("\\begin") { return "" }
+    if tex_argument(head,6) is .Some(r) { return r.text(head).trim() }
+    ""
+}
+fn is_tex_display(kind:str) -> bool {
+    matches_name(kind.strip_suffix("*") ?? kind.clone(),"displaymath equation align alignat flalign gather multline eqnarray")
+}
+fn declaration(word:str) -> bool {
+    matches_name(word,"newcommand renewcommand providecommand DeclareRobustCommand newenvironment renewenvironment def edef gdef xdef NewDocumentCommand RenewDocumentCommand ProvideDocumentCommand DeclareDocumentCommand NewDocumentEnvironment RenewDocumentEnvironment ProvideDocumentEnvironment DeclareDocumentEnvironment")
+}
+fn command_star(s:str,at:u64) -> u64 {
+    if at<s.len() && s.byte(at)==42 { at+1 } else { at }
+}
+struct Declaration { name:str,body:Span,end:u64,arity:u64=0,optional:bool=false }
+fn read_definition(s:str,command:Span) -> Option<Declaration> {
+    let word=command.text(s)
+    if !declaration(word) { return .None }
+    let at=tex_space(s,command_star(s,command.end))
+    let name=""
+    if at<s.len() && s.byte(at)==92 {
+        let c=tex_name(s,at)
+        name=c.text(s)
+        at=c.end
+    } else {
+        let group=tex_argument(s,at)?
+        let raw=group.text(s).trim()
+        name=raw.strip_prefix("\\") ?? raw.clone()
+        at=group.end+1
+    }
+    let arity=0u64
+    let optional=false
+    if matches_name(word,"def edef gdef xdef") {
+        at=tex_space(s,at)
+        while at<s.len() && s.byte(at)!=123 {
+            if s.byte(at)==37 || s.byte(at)==10 { return .None }
+            if s.byte(at)==35 { arity+=1 }
+            else if !is_digit(s.byte(at)) { optional=true }
+            at+=1
+        }
+    } else if word.contains("Document") {
+        let spec=tex_argument(s,at)?
+        at=spec.end+1
+        optional=true
+    } else {
+        let option=tex_optional(s,at)?
+        if option!=at {
+            let r=tex_group(s,tex_space(s,at))?
+            arity=std.num.parse_u64(r.text(s)) ?? 10
+            at=tex_optional(s,option)?
+            optional=at!=option
+        }
+    }
+    let body=tex_argument(s,at)?
+    let end=body.end+1
+    if word.ascii_lower_str().ends_with("environment") { end=tex_argument(s,end)?.end+1 }
+    .Some(Declaration { name:move name,body,end,arity,optional })
+}
+
+struct TexRegions {
+    protected:Guards=Guards {}
+    opaque:Guards=Guards {}
+    definitions:Guards=Guards {}
+    redefined:Set<str>=Set.new<str>()
+    math:Guards=Guards {}
+    display:Guards=Guards {}
+}
+fn tex_regions(text:str,p:Preferences) -> TexRegions {
+    let ctx=TexRegions { protected:source_guards(text,.TeX,p,false,true) }
+    let parsed=lex(text,.TeX)
+    let index=structure(text,.TeX,parsed.tokens)
+    index.pairs.sort_by_key { item=>item.left.start }
+    for pair in index.pairs {
+        let kind=group_kind(text,pair)
+        let open=pair.left.text(text)
+        let display=open=="\\[" || open=="$$$$" || is_tex_display(kind)
+        if display || open=="$$" || open=="\\(" || kind=="math" || tex_math_kind(kind) {
+            ctx.math.add(pair.left.start,pair.right.end)
+            if display { ctx.display.add(pair.left.end,pair.right.start) }
+        }
+    }
+    let i=0u64
+    while i<text.len() {
+        let next=tex_skip(text,i)
+        if next==i { i+=1;continue }
+        let start=i
+        i=next
+        if text.byte(start)==37 { ctx.opaque.add(start,i);continue }
+        let cmd=tex_name(text,start)
+        let name=cmd.text(text)
+        if cmd.end!=next { ctx.opaque.add(start,next);continue }
+        if declaration(name) {
+            if read_definition(text,cmd) is .Some(d) {
+                let _=ctx.redefined.insert(d.name.clone())
+                ctx.definitions.add(start,d.end)
+                i=d.end
+            } else { ctx.definitions.add(start,text.len());break }
+        } else if matches_name(name,"url nolinkurl path href includegraphics input include bibliography label hyperref cite ref eqref pageref detokenize verbinput lstinputlisting addbibresource") {
+            let after=tex_optional(text,command_star(text,next)) ?? next
+            if tex_argument(text,after) is .Some(r) { ctx.opaque.add(r.start,r.end);i=r.end+1 }
+        }
+    }
+    move ctx
+}
+fn TexRegions.editable(ctx:TexRegions,r:Span,comments:bool=false) -> bool {
+    !ctx.protected.intersects(r) && !ctx.definitions.intersects(r) && (comments || !ctx.opaque.intersects(r))
+}
+test "TeX analysis distinguishes nested math, literals, links and definitions" {
+    let text="\\newcommand{\\sq}[1]{#1^2}\n\\begin{align*}\n  α & = x \\\\\n\n\\end{align*}\n\\verb|\\ref{abc}|\\href{\\ref{key}}{body}"
+    let ctx=tex_regions(text,Preferences {})
+    assert ctx.redefined.contains("sq") && ctx.definitions.silences(2)
+    assert ctx.display.silences(text.find("α")?) && ctx.math.silences(text.find("α")?)
+    assert !ctx.editable(Span.caret(text.find("abc")?)) && !ctx.editable(Span.caret(text.find("key")?))
+    assert ctx.editable(Span.caret(text.find("body")?))
+}

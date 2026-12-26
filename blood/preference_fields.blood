@@ -108,8 +108,8 @@ fn settings_fields() -> Vec<Setting> {
         setting("TeX", "tex_label_prefixes", "Label prefixes", .Json("{}")),
         setting("TeX", "tex_inline_hints", "Inline hints", .Json("{}")),
         setting("TeX", "format_after_math_conversion", "Format converted math", .Toggle(true)),
-        setting("TeX", "autofix_on_manual_save", "Autofix on save", .Toggle(false)),
-        setting("TeX", "autofix_on_autosave", "Autofix on auto save", .Toggle(false)),
+        setting("TeX", "autofix_on_manual_save", "Autofix on manual save", .Toggle(false)),
+        setting("TeX", "autofix_on_autosave", "Autofix on autosave", .Toggle(false)),
         setting("TeX", "autofix", "Autofix rules", .Json("{}")),
         setting("TeX", "latexdiff", "LaTeXdiff options", .Json("{}")),
         setting("Citations", "citation_canonical_keys", "Canonical citation keys", .Toggle(true)),
@@ -193,6 +193,8 @@ fn Preferences.validate(p: Preferences) -> str {
     if !options.is_null() && !format_arguments(argv(options.as_str() ?? "") ?? []) {
         return "tex-fmt requires --stdin --quiet without reporting options"
     }
+    let fix_problem=validate_fixes(p)
+    if !fix_problem.is_empty() { return fix_problem }
     let controls=controls_error(p)
     if !controls.is_empty() { return controls }
     let highlight=highlight_error(p.get("highlight_rules"))

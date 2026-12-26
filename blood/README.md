@@ -29,6 +29,7 @@ python3 tests/desktop.py
 python3 tests/formatting.py
 python3 tests/tex.py
 python3 tests/completions.py
+python3 tests/autofix.py
 python3 -B tests/live.py
 sh tests/boundary.sh
 ```
@@ -58,6 +59,20 @@ The editor preserves each marker line and the original protected bytes.
 Use `diag: off` and `diag: on` to suppress diagnostics only. In Settings,
 configure ignored codes separately for Badness and TexLab. Click a current
 finding in View → Problems to select its source range.
+
+## TeX fixes
+
+Command-Period opens TeX Quick Fix. Choose a card or press its letter.
+Command-Option-Shift-F runs the enabled rules for the whole source.
+Settings → Autofixing controls individual rules and has separate switches
+for manual saves and autosave. Both switches start off. A rule marked
+**review** may change typography or the interpretation of math.
+
+The editor runs Badness on a private snapshot over stdin. It validates
+the returned byte ranges before applying a group. Built-in rules handle
+references, bracketed citations and blank lines in display math even if
+the provider is unavailable. Diagnostic and combined off markers protect
+source from fixes.
 
 ## Profiles and editing
 

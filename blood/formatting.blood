@@ -144,6 +144,7 @@ fn Workspace.format_source(mut w:Workspace,example:bool,save:bool) needs { Nativ
     let .Some(key)=w.current() else { return }
     if w.table.is_some() { return }
     w.cancel_format()
+    w.prune_fixes(key.owner)
     let i=w.active
     let lang=w.tabs[i].lang
     let provider=if example { "tex-fmt" }

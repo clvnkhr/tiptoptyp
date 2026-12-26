@@ -6,12 +6,13 @@ namespace tiptoptyp
 enum WaitFor { Preview, Export }
 enum PendingRead {
     Format { ticket:u64 },
+    Autofix { ticket:u64 },
     Git { ticket: u64, target: GitTarget, hosting: bool },
     Render { ticket: u64, what: WaitFor, doc: Key },
     Terminal { ticket: u64, owner: u64, contains: str },
 }
 fn PendingRead.ticket(r: PendingRead) -> u64 {
-    match r { .Format { ticket } | .Git { ticket,.. } | .Render { ticket,.. } | .Terminal { ticket,.. } => ticket }
+    match r { .Autofix { ticket } | .Format { ticket } | .Git { ticket,.. } | .Render { ticket,.. } | .Terminal { ticket,.. } => ticket }
 }
 @derive(std.Json)
 struct HostingReport {
@@ -76,9 +77,9 @@ fn Workspace.drive_request(mut w: Workspace, e: Event) needs { Native } {
         tell("driveReply","{\"issues\":${std.json.encode(w.issue_rows())},\"compiler\":${std.json.encode(w.problems)}}")
         return
     }
-    if e.value=="format" {
+    if e.value=="format" || e.value=="autofix" {
         let ticket=w.fresh()
-        w.pending_read=.Some(.Format { ticket })
+        w.pending_read=.Some(if e.value=="format" { .Format { ticket } } else { .Autofix { ticket } })
         schedule("drive.timeout",std.num.clamp(e.token,1u64,300000u64),ticket)
         return
     }
@@ -103,8 +104,15 @@ fn Workspace.check_read(mut w: Workspace) needs { Native } {
     let .Some(p) = w.pending_read else { return }
     let error = ""
     let result = ""
+    if p is .Autofix { .. } {
+        if w.fixed.state=="running" { return }
+        schedule("drive.timeout",0,0)
+        w.pending_read=.None
+        tell("driveReply","{\"autofix\":${std.json.encode(w.fixed)}}")
+        return
+    }
     if p is .Format { .. } {
-        if w.format_work.is_some() { return }
+        if w.format_work.is_some() || w.fix_jobs.any({ j=>j.intent==.Manual }) { return }
         schedule("drive.timeout",0,0)
         w.pending_read=.None
         tell("driveReply","{\"format\":${std.json.encode(w.formatted)}}")

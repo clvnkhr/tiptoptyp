@@ -49,7 +49,8 @@ fn Dialog.draw(mut d:Dialog,mut stage:Stage,p:Swatches) needs { ui.WindowHost } 
         sheet.paragraph(d.hint,rect(20.0,46.0,w-40.0,if d.kind is .Confirm { h-116.0 } else { 45.0 }),p.muted,13.0)
     }
     let top=if d.hint.is_empty() { 48.0 } else { 88.0 }
-    if d.kind is .Picker { items } {
+    if d.keys { d.quick_cards(mut stage.frame,mut sheet,p,w,h) }
+    else if d.kind is .Picker { items } {
         d.fields[0].paint(mut sheet,rect(16.0,45.0,w-32.0,33.0),p,true,"Type to filter…")
         stage.frame.hit(rect(16.0,45.0,w-32.0,33.0),"field","0","Search")
         sheet.fill(rect(0.0,87.0,w,1.0),p.line)

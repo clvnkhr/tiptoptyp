@@ -46,7 +46,7 @@ fn Guards.silences(g:Guards,offset:u64) -> bool {
     }
     i<g.lines.len() && g.lines[i].start<=offset
 }
-fn source_guards(source:str,lang:Language,settings:Preferences,formatting:bool) -> Guards {
+fn source_guards(source:str,lang:Language,settings:Preferences,formatting:bool,protect_markers:bool=false) -> Guards {
     let result=Guards {}
     let prefix=lang.comment()
     if !source.contains(prefix) || !(lang is .Typst | .TeX | .Bib) { return result }
@@ -62,10 +62,11 @@ fn source_guards(source:str,lang:Language,settings:Preferences,formatting:bool) 
         let .Some(index)=names.find_index({ name=>name==body }) else { continue }
         let end=std.num.min(source.len(),token.span.end+1)
         result.markers.push(index)
+        if protect_markers && opened.is_none() { result.add(start,end) }
         if index==0 || index==target {
-            if opened.is_none() { opened=.Some(if formatting { start } else { end }) }
+            if opened.is_none() { opened=.Some(if formatting || protect_markers { start } else { end }) }
         } else if index==1 || index==target+1 {
-            if opened is .Some(at) { result.add(at,if formatting { end } else { start });opened=.None }
+            if opened is .Some(at) { result.add(at,if formatting || protect_markers { end } else { start });opened=.None }
             else if formatting { result.add(start,end) }
         } else if formatting && opened.is_none() { result.add(start,end) }
     }

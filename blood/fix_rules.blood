@@ -1,0 +1,79 @@
+namespace tiptoptyp
+
+struct FixRule { id:str,label:str,key:str,code:str,enabled:bool=false,risky:bool=false }
+fn fix_rule(id:str,label:str,key:str,code:str) -> FixRule {
+    let enabled=matches_name(id,"reference-ties display-math-paragraphs blank-lines-in-key-values deprecated-commands primitive-scripts dollar-display-math text-ellipses deprecated-suppressions")
+    let risky=matches_name(id,"math-ellipses swallowed-spaces space-before-commands abbreviation-spacing straight-quotes number-range-dashes multiplication-signs math-operator-names extra-math-linebreaks label-positions")
+    FixRule { id:id.clone(),label:label.clone(),key:key.clone(),code:code.clone(),enabled,risky }
+}
+fn fix_rules() -> Vec<FixRule> {
+    [
+        fix_rule("reference-ties","Non-breaking spaces before references","R",""),
+        fix_rule("citation-ties","Non-breaking spaces before bracketed citations","C",""),
+        fix_rule("display-math-paragraphs","Blank lines inside display math","P",""),
+        fix_rule("blank-lines-in-key-values","Blank lines in key-value arguments","K","blank-line-in-keyval"),
+        fix_rule("deprecated-commands","Deprecated font commands","F","deprecated-command"),
+        fix_rule("primitive-scripts","Primitive subscript and superscript commands","S","primitive-command"),
+        fix_rule("dollar-display-math","Convert double dollars to \\[…\\]","D","dollar-display-math"),
+        fix_rule("text-ellipses","Ellipses in text","T","ellipsis"),
+        fix_rule("math-ellipses","Ellipses in math","M","ellipsis"),
+        fix_rule("redundant-script-braces","Redundant script braces","B","redundant-script-braces"),
+        fix_rule("swallowed-spaces","Spaces swallowed by TeX logo commands","L","swallowed-space"),
+        fix_rule("space-before-commands","Unwanted spaces before footnotes and labels","W","space-before-command"),
+        fix_rule("abbreviation-spacing","Spacing after abbreviations and acronyms","A","abbreviation-spacing"),
+        fix_rule("straight-quotes","Straight quotation marks","Q","straight-quotes"),
+        fix_rule("number-range-dashes","Dashes in number ranges","N","dash-length"),
+        fix_rule("multiplication-signs","Multiplication signs between numbers","X","times-variable"),
+        fix_rule("math-operator-names","Backslashes before math operator names","O","math-operator-name"),
+        fix_rule("extra-math-linebreaks","Empty final equation rows","E","extra-math-linebreak"),
+        fix_rule("label-positions","Labels before captions","I","label-before-caption"),
+        fix_rule("obsolete-environments","Obsolete environments","V","obsolete-environment"),
+        fix_rule("deprecated-suppressions","Obsolete Badness suppression comments","U","deprecated-suppression-syntax"),
+    ]
+}
+fn enabled_fixes(p:Preferences) -> Vec<FixRule> {
+    let rules=fix_rules()
+    let raw=p.read("autofix.enabled")
+    if raw.is_null() { rules.retain { r=>r.enabled } }
+    else {
+        let enabled=std.json.decode<Vec<str>>(raw.encode()) ?? []
+        rules.retain { r=>enabled.contains(r.id) }
+    }
+    move rules
+}
+fn Preferences.fix_rows(p:Preferences,mut rows:Vec<PrefRow>) {
+    let enabled=enabled_fixes(p)
+    for rule in fix_rules() {
+        let on=enabled.any({ r=>r.id==rule.id })
+        let desc=if rule.id=="reference-ties" { " · \\ref, \\eqref, \\pageref" } else if rule.risky { " · review" } else { "" }
+        rows.push(PrefRow { name:"autofix.rule.${rule.id}",group:"Autofixing",kind:"check",label:"${rule.label}$desc",value:if on { "On" } else { "Off" } })
+    }
+}
+fn Preferences.toggle_fix(mut p:Preferences,id:str,on:bool) {
+    let rules=enabled_fixes(p)
+    let ids=rules.map { r=>r.id.clone() }
+    if !on { ids.retain { item=>item!=id } }
+    else if !ids.contains(id) { ids.push(id.clone()) }
+    p.put("autofix.enabled",parse(std.json.encode(ids)))
+}
+fn validate_fixes(p:Preferences) -> str {
+    let raw=p.read("autofix.enabled")
+    if raw.is_null() { return "" }
+    let .Ok(list)=try std.json.decode<Vec<str>>(raw.encode()) else { return "Expected a list of enabled TeX autofix rules" }
+    let rules=fix_rules()
+    for id in list { if !rules.any({ r=>r.id==id }) { return "Unknown autofix rule · $id" } }
+    ""
+}
+
+test "TeX fixes keep opt-in rules and save preferences separate" {
+    let prefs=Preferences {}
+    assert enabled_fixes(prefs).len()==8
+    prefs.toggle_fix("reference-ties",false)
+    prefs.toggle_fix("citation-ties",true)
+    let enabled=enabled_fixes(prefs)
+    assert !enabled.any({ r=>r.id=="reference-ties" }) && enabled.any({ r=>r.id=="citation-ties" })
+    assert prefs.get("autofix_on_manual_save").is_null() && prefs.get("autofix_on_autosave").is_null()
+    assert validate_fixes(prefs).is_empty()
+    prefs.put("autofix.enabled",parse("[\"unknown\"]"))
+    assert !validate_fixes(prefs).is_empty()
+}

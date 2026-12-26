@@ -1,0 +1,111 @@
+namespace tiptoptyp
+
+@derive(Copy,Eq)
+enum FixIntent { Document,Quick,Manual,Automatic }
+@derive(Copy)
+struct FixJob { key:Key,token:u64,intent:FixIntent }
+@derive(std.Json)
+struct FixReport { state:str="idle",token:u64=0,fixes:u64=0,saved:bool=false,error:str="" }
+fn FixJob.current(job:FixJob,w:Workspace) -> bool {
+    if !w.owns(job.key) { return false }
+    if w.current()==.Some(job.key) { return w.table.is_none() }
+    job.intent==.Automatic
+}
+fn Workspace.prune_fixes(mut w:Workspace,owner:u64=0,all:bool=false) needs { Native } {
+    let i=w.fix_jobs.len()
+    while i>0 {
+        i-=1
+        let job=w.fix_jobs[i]
+        if !all && owner!=job.key.owner && job.current(w) { continue }
+        cancel(job.token)
+        let _=w.fix_jobs.try_remove(i)
+        if w.fixed.token==job.token { w.fixed.state="cancelled" }
+    }
+}
+fn Workspace.autofix(mut w:Workspace,i:u64,intent:FixIntent) needs { Native } {
+    if i>=w.tabs.len() || w.tabs[i].lang!=.TeX || i==w.active && w.table.is_some() {
+        w.message("Open TeX source to use autofixing")
+        return
+    }
+    let key=w.tabs[i].key()
+    w.prune_fixes(key.owner)
+    if i==w.active { w.cancel_format() }
+    let token=w.fresh()
+    let job=FixJob { key,token,intent }
+    let rules=enabled_fixes(w.prefs)
+    w.fixed=FixReport { state:"running",token }
+    let tool=w.prefs.process("badness",token,w.build_root(w.tabs[i].path),"")
+    tool.args=["lint","--no-config","--output","json","--stdin-filepath","document.tex"]
+    for rule in rules {
+        if rule.code.is_empty() || tool.args.contains(rule.code) { continue }
+        tool.args.push("--select")
+        tool.args.push(rule.code.clone())
+    }
+    if tool.args.len()==6 || w.tabs[i].source.trim_view().is_empty() {
+        w.finish_fixes(job,.Null,"")
+        return
+    }
+    tool.args.push("-")
+    tool.seconds=15
+    tool.source_output=true
+    tell("trace","autofix.request")
+    let error=tool.launch(w.tabs[i].source)
+    if !error.is_empty() { w.finish_fixes(job,.Null,error);return }
+    w.fix_jobs.push(job)
+}
+fn Workspace.fix_result(mut w:Workspace,e:Event) -> bool needs { Native } {
+    let .Some(i)=w.fix_jobs.find_index({ j=>j.token==e.token }) else { return false }
+    let .Some(job)=w.fix_jobs.try_remove(i) else { return false }
+    if !job.current(w) { if w.fixed.token==job.token { w.fixed.state="cancelled" };return true }
+    let raw=parse(send("payload",""))
+    let findings=parse(string(raw,"out"))
+    if (e.value=="0" || e.value=="1") && findings.is_array() && findings.len()<=50000 {
+        w.finish_fixes(job,findings,"")
+    } else {
+        let detail=string(raw,"err").lines().get(0) ?? "No valid Badness report"
+        w.finish_fixes(job,.Null,detail)
+    }
+    true
+}
+fn quick_options(fixes:Vec<Correction>) -> Vec<Choice> {
+    let items:Vec<Choice>=[]
+    for r in fix_rules() {
+        if fixes.any({ c=>c.rule==r.id }) { items.push(choice(r.label,r.id,r.key)) }
+    }
+    move items
+}
+fn Workspace.finish_fixes(mut w:Workspace,job:FixJob,provider:std.json.Value,warning:str) needs { Native } {
+    if !job.current(w) { return }
+    let .Some(i)=w.index(job.key.owner) else { return }
+    let fixes=tex_corrections(w.tabs[i].source,w.prefs,provider)
+    let rule=""
+    let report=FixReport { state:"done",token:job.token,error:warning.clone() }
+    if !warning.is_empty() { w.message("Badness unavailable · $warning");report.state="partial" }
+    if job.intent==.Quick {
+        let items=quick_options(fixes)
+        rule=ask("picker",Picker { title:"TeX Quick Fix",items:move items,keys:true })
+        if !job.current(w) || rule.is_empty() {
+            report.state="cancelled"
+            w.fixed=move report
+            return
+        }
+    }
+    let plan=fix_plan(fixes,rule)
+    if plan.count>0 {
+        if w.tabs[i].apply_changes(plan.changes) {
+            report.fixes=plan.count
+            if w.active==i { w.show(true);w.after_edit() }
+            let suffix=""
+            for r in fix_rules() { if r.id==rule { suffix=" · ${r.label}";break } }
+            w.message("Applied ${plan.count} TeX autofixes$suffix")
+        } else { report.state="failed";report.error="The proposed edits overlap or have invalid ranges";w.message(report.error) }
+    } else if warning.is_empty() && job.intent==.Document { w.message("No enabled TeX autofixes found.") }
+    if job.intent==.Manual || job.intent==.Automatic {
+        w.tabs[i].autosave=.None
+        report.saved=!w.tabs[i].dirty() || w.save(i,false,true)
+        if !report.saved { report.state="failed";report.error="Save failed. Review the file on disk." }
+        else if job.intent==.Manual { w.format_source(false,true) }
+    }
+    if w.fixed.token==job.token { w.fixed=move report }
+    w.chrome()
+}

@@ -1113,3 +1113,19 @@ language provider still permits local snippets.
 Accepting a choice consumes the ticket before applying its changes.
 Snippet fields and additional edits are rebased together. Undo restores
 the original source including any generated TeX package imports.
+### Blood TeX fixes
+
+Autofix, Quick Fix and the two optional save triggers share a per-document
+job with a revision, token and intent. A later operation for the same owner
+cancels the old job. An automatic save can finish for a background tab.
+A quick fix or explicit command requires the same active source. Settings
+changes, source edits and closing the document retire the pending job.
+The matching final event consumes the job before any controls appear.
+
+The provider only receives source on stdin. A fix with several ranges is
+admitted together. An invalid UTF-8 boundary, protected span or conflict
+discards the whole group. One history step holds all accepted fixes.
+Manual save retains the user's source on disk before starting the optional
+fix pass. A second durable save checks disk contents before formatting.
+The automatic path consumes the save ticket before applying corrections
+and suppresses any recursive save.

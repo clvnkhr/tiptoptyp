@@ -69,6 +69,7 @@ END
 | `key ctrl+space` | Request inline suggestions. Inspect `controls` for `completion.item.0` and use `key tab` or `button completion.item.0` to accept it |
 | `problems` | List diagnostics and compiler output. Open `view.problems` and use `button problem.0` to jump to the first current finding |
 | `wait preview [ms]` | Wait for a painted renderer. Interactive rendering can keep an earlier page visible during edits |
+| `wait autofix [ms]` | Read the current fix count, completion state, save result and any provider error |
 | `wait format [ms]` | Wait for formatting and inspect provider, completion state, whether source changed, whether it was saved and any error |
 | `wait git [ms]` | Wait for the current Git selection and read its branch, changed paths, zero-based hunk ranges and any Git error |
 | `wait export [ms]` | Wait for a successful explicit export of the current revision |

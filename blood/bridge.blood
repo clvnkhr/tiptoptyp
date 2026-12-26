@@ -48,7 +48,7 @@ fn choice(label: str, value: str, detail: str) -> Choice {
     Choice { label: label.clone(), value: value.clone(), detail: detail.clone() }
 }
 @derive(std.Json)
-struct Picker { title: str, items: Vec<Choice>, query: str = "" }
+struct Picker { title: str, items: Vec<Choice>, query: str = "", keys:bool=false }
 
 fn choose(title: str, move items: Vec<Choice>) -> str needs { Native } {
     if items.is_empty() { return "" }
