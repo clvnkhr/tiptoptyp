@@ -88,6 +88,15 @@ static NSString *nextEvent(void) {
 
 static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
     if ([op isEqual:@"base"]) return TTBase();
+    if ([op isEqual:@"trace"]) {
+        static NSUInteger count;
+        const char *flag = getenv("TIPTOPTYP_UI_TRACE");
+        if (flag && !strcmp(flag, "1") && count < 1024 && body.length < 160) {
+            fprintf(stderr, "ui.%s window=%lu\n", body.UTF8String, (unsigned long)current.identifier);
+            count++;
+        }
+        return @"";
+    }
     if ([op isEqual:@"start"]) {
         static TTDelegate *delegate;
         [NSApplication sharedApplication];
@@ -131,12 +140,14 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
         [current.timers[action] invalidate];
         [current.timers removeObjectForKey:action];
         if ([data[@"ms"] integerValue] == 0) return @"";
+        NSUInteger owner = current.owner;
         __weak TTWindow *weak = current;
         current.timers[action] = [NSTimer scheduledTimerWithTimeInterval:[data[@"ms"] doubleValue] / 1000.0
             repeats:NO block:^(NSTimer *timer) {
                 TTWindow *w = weak;
                 if (w.timers[action] == timer) {
                     [w.timers removeObjectForKey:action];
+                    if ([action isEqual:@"follow"] && owner != w.owner) return;
                     TTEnqueue(w, action, nil, nil, NSMakeRange(0, 0), [data[@"token"] unsignedLongLongValue]);
                 }
             }];

@@ -1,5 +1,6 @@
 #import "host.h"
 #import <signal.h>
+#import <fcntl.h>
 #import <sys/stat.h>
 #import <unistd.h>
 
@@ -221,6 +222,7 @@ static NSString *executable(NSString *tool) {
                 task.standardOutput = output;
                 task.standardError = errors;
                 self.writer = input.fileHandleForWriting;
+                fcntl(self.writer.fileDescriptor, F_SETNOSIGPIPE, 1);
                 self.task = task;
                 NSError *launchError;
                 if (![task launchAndReturnError:&launchError]) { self.failure = launchError.localizedDescription; break; }

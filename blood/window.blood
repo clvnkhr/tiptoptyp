@@ -26,6 +26,9 @@ struct Workspace {
     activity: Vec<str> = []
     paused: bool = false
     preview_query: str = ""
+    find: Search = Search {}
+    issues: Vec<Diagnostic> = []
+    servers: Vec<Server> = []
     builds: Builds = Builds {}
     exports: Set<str> = Set.new<str>()
     problems: Vec<str> = []

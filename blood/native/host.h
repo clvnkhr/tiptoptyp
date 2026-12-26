@@ -19,7 +19,7 @@ void TTStopTasks(TTWindow *w);
 NSString *TTProcess(TTWindow *w, NSString *op, id data, NSString *body);
 NSString *TTFile(NSString *op, TTDict data, NSString *body);
 
-@interface TTWindow : NSObject <NSWindowDelegate, NSTextViewDelegate, NSSplitViewDelegate, NSMenuDelegate>
+@interface TTWindow : NSObject <NSWindowDelegate, NSTextViewDelegate, NSSplitViewDelegate, NSMenuDelegate, NSSearchFieldDelegate>
 @property NSMutableDictionary *jobs;
 @property NSMutableSet<NSString *> *scratch;
 @property NSUInteger identifier, owner;
@@ -58,6 +58,11 @@ NSString *TTFile(NSString *op, TTDict data, NSString *body);
 - (void)close;
 - (void)installMenus:(NSArray *)commands;
 - (NSString *)handle:(NSString *)op data:(id)data body:(NSString *)body;
+@end
+
+@interface TTWindow (Search)
+- (void)layoutSearch;
+- (NSString *)search:(NSString *)op data:(id)data body:(NSString *)body;
 @end
 
 @interface TTWindow (Editor)

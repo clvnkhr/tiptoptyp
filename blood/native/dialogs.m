@@ -89,12 +89,12 @@ NSScrollView *TTScroll(NSView *view) {
     TTDict item = self.filtered[row];
     NSTableCellView *cell = [table makeViewWithIdentifier:@"choice" owner:self];
     if (!cell) {
-        cell = [NSTableCellView new];
+        cell = [[NSTableCellView alloc] initWithFrame:NSMakeRect(0, 0, column.width, table.rowHeight)];
         cell.identifier = @"choice";
         NSTextField *label = TTLabel(@"", 12, NSFontWeightRegular);
         [cell addSubview:label];
         cell.textField = label;
-        label.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        label.autoresizingMask = NSViewWidthSizable;
     }
     NSString *group = item[@"group"], *detail = item[@"detail"];
     NSString *leading = group.length ? [group stringByAppendingString:@"   "] : @"";
@@ -106,7 +106,7 @@ NSScrollView *TTScroll(NSView *view) {
                                 NSFontAttributeName:[NSFont systemFontOfSize:11]};
     [label addAttributes:secondary range:NSMakeRange(0, leading.length)];
     [label addAttributes:secondary range:NSMakeRange(title.length - trailing.length, trailing.length)];
-    cell.textField.frame = NSMakeRect(6, 1, MAX(0, cell.bounds.size.width - 12), MAX(0, table.rowHeight - 5));
+    cell.textField.frame = NSMakeRect(6, 1, MAX(1, column.width - 12), MAX(0, table.rowHeight - 5));
     cell.textField.attributedStringValue = label;
     cell.toolTip = title;
     return cell;

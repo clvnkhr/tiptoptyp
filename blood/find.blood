@@ -1,0 +1,172 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct FindPanel {
+    visible: bool = false
+    replace: bool = false
+    query: str = ""
+    replacement: str = ""
+    sensitive: bool = false
+    regex: bool = false
+    summary: str = ""
+    focus: bool = false
+}
+@derive(std.Json)
+struct Found { start: u64, end: u64, text: str }
+
+struct Search {
+    panel: FindPanel = FindPanel {}
+    key: Option<Key> = .None
+    matches: Vec<Replacement> = []
+    error: str = ""
+    selected: Option<u64> = .None
+}
+fn Search.invalidate(mut f: Search) {
+    f.key = .None
+    f.matches.clear()
+    f.error = ""
+    f.selected = .None
+}
+
+// The ranges from ICU are ordered UTF-16 intervals. Advance one cursor so
+// decoding all results costs a single scan even for a dense Unicode query.
+fn decode_results(source: str, found: Vec<Found>) -> Option<Vec<Replacement>> {
+    let result: Vec<Replacement> = []
+    let bytes = 0u64
+    let chars = 0u64
+    for m in found {
+        if m.start < chars || m.end < m.start { return .None }
+        let at = native_span(source[bytes..source.len()], m.start - chars, m.end - m.start)?
+        let span = Span { start: bytes + at.start, end: bytes + at.end }
+        result.push(Replacement { span, text: m.text.clone() })
+        bytes = span.end
+        chars = m.end
+    }
+    .Some(move result)
+}
+fn Search.scan(mut f: Search, d: Document) needs { Native } {
+    if f.key == .Some(d.key()) { return }
+    f.invalidate()
+    f.key = .Some(d.key())
+    let marks: Vec<Span> = []
+    if !f.panel.query.is_empty() {
+        let result = invoke("findScan", std.json.encode(f.panel), d.source)
+        if result.starts_with("!") { f.error = result[1..result.len()].clone() }
+        else if (try std.json.decode<Vec<Found>>(result)) is .Ok(found) {
+            if decode_results(d.source, found) is .Some(matches) {
+                f.matches = move matches
+                for i in 0..std.num.min(found.len(), 5000u64) {
+                    marks.push(Span { start: found[i].start, end: found[i].end })
+                }
+            } else { f.error = "Invalid match boundary" }
+        } else { f.error = "Could not read matches" }
+    }
+    if f.panel.visible { post("findMarks", marks) }
+}
+fn Search.pick(f: Search, selection: Span, back: bool, advance: bool) -> Option<u64> {
+    let count = f.matches.len()
+    if count == 0 { return .None }
+    if f.selected is .Some(i) && i < count && f.matches[i].span == selection {
+        if !advance { return .Some(i) }
+        return .Some(if back { (i + count - 1) % count } else { (i + 1) % count })
+    }
+    if back {
+        let i = count
+        while i > 0 {
+            i -= 1
+            if f.matches[i].span.start < selection.start { return .Some(i) }
+        }
+        return .Some(count - 1)
+    }
+    .Some(f.matches.find_index({ m => m.span.start >= selection.start }) ?? 0)
+}
+
+fn Search.paint(mut f: Search, focus: bool) needs { Native } {
+    f.panel.focus = focus
+    let count = f.matches.len()
+    let index = if f.selected is .Some(i) { i + 1 } else { 0u64 }
+    f.panel.summary = if !f.error.is_empty() { f.error.clone() }
+        else if f.panel.query.is_empty() { "" }
+        else if count == 0 { "No matches" } else { "$index / $count" }
+    post("findState", f.panel)
+    f.panel.focus = false
+}
+fn Workspace.find_refresh(mut w: Workspace, focus: bool, advance: bool, back: bool) needs { Native } {
+    if w.tabs.is_empty() || w.tabs[w.active].lang.asset() { w.close_search(); return }
+    let i = w.active
+    w.find.scan(w.tabs[i])
+    w.find.selected = w.find.pick(w.tabs[i].selection, back, advance)
+    if w.find.selected is .Some(n) { w.select(w.find.matches[n].span) }
+    w.find.paint(focus)
+}
+fn Workspace.close_search(mut w: Workspace) needs { Native } {
+    w.find.invalidate()
+    w.find.panel.visible = false
+    w.find.paint(false)
+    let empty: Vec<Span> = []
+    post("findMarks", empty)
+    tell("focus", "")
+}
+fn Search.replace(f: Search, mut d: Document, all: bool) -> u64 {
+    if f.key != .Some(d.key()) || !f.error.is_empty() || f.matches.is_empty() { return 0 }
+    if !all {
+        let .Some(i) = f.pick(d.selection, false, false) else { return 0 }
+        let m: view Replacement = f.matches[i]
+        if m.span != d.selection { return 0 }
+        return if d.edit(m.span, m.text, after_edit(m.span, m.text)) { 1 } else { 0 }
+    }
+    let .Some(text) = apply_replacements(d.source, f.matches) else { return 0 }
+    let at = after_edit(f.matches[0].span, f.matches[0].text)
+    if d.update(move text, at) { f.matches.len() } else { 0 }
+}
+fn Workspace.find_command(mut w: Workspace, action: str, value: str) needs { Native } {
+    if action == "find.close" || action == "escape" { w.close_search(); return }
+    if w.tabs.is_empty() { return }
+    let i = w.active
+    if w.tabs[i].lang.asset() || w.layout == .Preview {
+        if action == "edit.find" || w.preview_query.is_empty() { w.preview_command("preview.find") }
+        else if action == "edit.find_next" || action == "edit.find_previous" {
+            post("previewControl", Control { action: "find", text: w.preview_query.clone(), value: if action == "edit.find_previous" { 1 } else { 0 } })
+        }
+        return
+    }
+    let replacing = action == "edit.replace_one" || action == "edit.replace_all"
+    let opening = action == "edit.find" || action == "edit.find_replace" ||
+        replacing && (!w.find.panel.visible || !w.find.panel.replace) ||
+        !w.find.panel.visible && w.find.panel.query.is_empty()
+    if opening {
+        let r = w.tabs[i].selection
+        if !r.empty() && r.end - r.start < 4096 {
+            let text = r.text(w.tabs[i].source)
+            if !text.contains("\n") { w.find.panel.query = move text }
+        }
+        w.find.panel.visible = true
+        w.find.panel.replace = replacing || action == "edit.find_replace"
+        w.find.invalidate()
+        w.find_refresh(true, false, false)
+        return
+    }
+    match action {
+        "edit.find_next" | "edit.find_previous" => {
+            w.find_refresh(false, true, action == "edit.find_previous")
+            return
+        },
+        "edit.find_case" => w.find.panel.sensitive = !w.find.panel.sensitive,
+        "edit.find_regex" => w.find.panel.regex = !w.find.panel.regex,
+        "find.query" => w.find.panel.query = value.clone(),
+        "find.replacement" => { w.find.panel.replacement = value.clone(); w.find.invalidate(); return },
+        "edit.replace_one" | "edit.replace_all" => {
+            w.find.scan(w.tabs[i])
+            let count = w.find.replace(mut w.tabs[i], action == "edit.replace_all")
+            if count != 0 {
+                w.show(true)
+                w.message("Replaced $count")
+            }
+            w.find_refresh(false, false, false)
+            return
+        },
+        _ => return,
+    }
+    w.find.invalidate()
+    w.find_refresh(false, false, false)
+}

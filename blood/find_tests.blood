@@ -1,0 +1,44 @@
+namespace tiptoptyp
+
+test "UTF-16 find ranges advance once and reject overlaps and surrogate halves" {
+    let source = "😎test Éß"
+    let hits: Vec<Found> = [Found { start: 2, end: 6, text: "1" }, Found { start: 7, end: 9, text: "ü" }]
+    let .Some(patches) = decode_results(source, hits) else { assert false; return }
+    assert patches[1].span.text(source) == "Éß"
+    assert apply_replacements(source, patches) == .Some("😎1 ü")
+    hits[0].start = 1
+    assert decode_results(source, hits).is_none()
+    hits[0].start = 2
+    hits[1].start = 5
+    assert decode_results(source, hits).is_none()
+}
+test "search wraps zero-width matches and never applies stale results" {
+    let d = Document { owner: 1, lang: .Typst, source: "xy" }
+    let f = Search { key: .Some(d.key()), selected: .Some(0), matches: [
+        Replacement { span: Span.caret(0), text: "a" },
+        Replacement { span: Span.caret(2), text: "b" },
+    ] }
+    assert f.pick(d.selection, true, true) == .Some(1)
+    assert f.pick(d.selection, false, true) == .Some(1)
+    assert f.replace(mut d, true) == 2
+    assert d.source == "axyb"
+    assert f.replace(mut d, true) == 0
+    assert d.undo()
+    assert d.source == "xy"
+    assert f.replace(mut d, false) == 0
+    let other = Document { owner: 2, lang: .Typst, source: "xy" }
+    assert f.replace(mut other, true) == 0
+}
+test "single replace requires the visible current selection and a valid query" {
+    let d = Document { owner: 4, lang: .Markdown, source: "abc" }
+    let span = Span { start: 1, end: 2 }
+    let f = Search { key: .Some(d.key()), matches: [Replacement { span, text: "XYZ" }] }
+    assert f.replace(mut d, false) == 0
+    d.selection = span
+    f.error = "timeout"
+    assert f.replace(mut d, true) == 0
+    f.error = ""
+    assert f.replace(mut d, false) == 1
+    assert d.source == "aXYZc"
+    assert d.selection == Span.caret(4)
+}

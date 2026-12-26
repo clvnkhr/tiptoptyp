@@ -45,6 +45,24 @@
 @end
 
 @implementation TTEditor
+- (void)keyDown:(NSEvent *)event {
+    NSEventModifierFlags mods = event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagOption |
+                                                       NSEventModifierFlagShift | NSEventModifierFlagControl);
+    // AppKit does not offer all non-Command chords to the main menu.
+    if (mods & (NSEventModifierFlagControl | NSEventModifierFlagOption) || event.modifierFlags & NSEventModifierFlagFunction) {
+        NSString *key = event.charactersIgnoringModifiers.lowercaseString;
+        for (NSMenuItem *group in NSApp.mainMenu.itemArray) {
+            for (NSMenuItem *item in group.submenu.itemArray) {
+                if (key.length && item.representedObject && item.keyEquivalentModifierMask == mods &&
+                    [item.keyEquivalent.lowercaseString isEqual:key]) {
+                    [NSApp sendAction:item.action to:item.target from:item];
+                    return;
+                }
+            }
+        }
+    }
+    [super keyDown:event];
+}
 - (void)insertText:(id)value replacementRange:(NSRange)range {
     NSString *text = [value isKindOfClass:NSAttributedString.class] ? [value string] : value;
     if (!self.hasMarkedText && range.location == NSNotFound && text.length == 1 &&

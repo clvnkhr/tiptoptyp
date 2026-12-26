@@ -160,6 +160,7 @@ fn Workspace.render_panel(w: Workspace) needs { Native } {
     if w.panel.is_empty() { return }
     let rows: Vec<Choice> = []
     if w.panel == "Problems" {
+        rows = w.issue_rows()
         for problem in w.problems {
             if !problem.trim().is_empty() { rows.push(item(problem, problem)) }
         }

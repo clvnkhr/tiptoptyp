@@ -4,6 +4,7 @@ namespace tiptoptyp
 struct Control { action: str, value: u64 = 0, text: str = "" }
 
 fn Workspace.sync_preview(mut w: Workspace) needs { Native } {
+    w.sync_servers()
     let .Some(i) = w.preview_index() else {
         w.builds.stop(false)
         tell("previewClear", "")
@@ -21,6 +22,14 @@ fn Workspace.sync_preview(mut w: Workspace) needs { Native } {
         return
     }
     if w.paused || w.layout == .Code { w.builds.stop(false); return }
+    if lang == .Typst && w.prefs.viewer() != "Pdfium" {
+        w.builds.stop(false)
+        if w.servers.find_index({ s => s.name == "tinymist" }) is .Some(k) {
+            if w.servers[k].phase is .Running(port) { tell("web", "http://127.0.0.1:$port/") }
+            else if w.servers[k].phase != .Failed { w.message("Tinymist · Starting preview…") }
+        }
+        return
+    }
     if w.builds.retained is .Some(pdf) && pdf.source == key {
         tell("pdf", pdf.pdf)
         return

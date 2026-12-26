@@ -69,6 +69,7 @@ static void collectOutline(PDFOutline *outline, PDFDocument *doc, NSUInteger dep
     ((NSButton *)self.bar.subviews[4]).title = [NSString stringWithFormat:@"%lu / %lu", (unsigned long)self.index, (unsigned long)self.count];
 }
 - (void)layout {
+    if (!self.web && !self.paper && !self.image) return;
     NSView *root = self.child ? self.child.contentView : self.host.preview;
     if (self.view.superview != root) [root addSubview:self.view];
     self.view.frame = root.bounds;
@@ -229,8 +230,10 @@ static void collectOutline(PDFOutline *outline, PDFDocument *doc, NSUInteger dep
     id obj = TTParse(msg.body);
     if (![obj isKindOfClass:NSDictionary.class]) return;
     if ([obj[@"type"] isEqual:@"preview-state"] && [obj[@"page"] isKindOfClass:NSNumber.class] && [obj[@"count"] isKindOfClass:NSNumber.class]) {
-        self.index = [obj[@"page"] unsignedIntegerValue];
+        self.index = [obj[@"page"] unsignedIntegerValue] + 1;
+        NSUInteger previous = self.count;
         self.count = [obj[@"count"] unsignedIntegerValue];
+        if (!previous && self.count) [self.host perform:@"web.painted" value:nil];
         [self updatePage];
     } else if ([obj[@"type"] isEqual:@"focus-editor"]) [self.host perform:@"view.focus_editor" value:nil];
     else if ([obj[@"type"] isEqual:@"invert-preview"]) [self.host perform:@"view.comfy_preview" value:nil];
@@ -253,6 +256,7 @@ static void collectOutline(PDFOutline *outline, PDFDocument *doc, NSUInteger dep
         return;
     }
     if (self.web) {
+        if ([action isEqual:@"page"]) value = MAX(0, MIN((NSInteger)self.count, value) - 1);
         NSString *json = TTJSON(@{@"action":action, @"value":@(value)});
         [self.web evaluateJavaScript:[NSString stringWithFormat:@"window.tiptoptypPreviewAction?.(%@)",json] completionHandler:nil];
     } else if ([action isEqual:@"page"]) [self.paper visit:value];
@@ -271,6 +275,7 @@ static void collectOutline(PDFOutline *outline, PDFDocument *doc, NSUInteger dep
     if ([op isEqual:@"pdf"] || [op isEqual:@"image"]) return [self openFile:body image:[op isEqual:@"image"]] ? @"ok" : @"error";
     if ([op isEqual:@"web"]) [self showWeb:body];
     if ([op isEqual:@"previewControl"]) [self control:data];
+    if ([op isEqual:@"previewReveal"]) [self.web evaluateJavaScript:@"window.tiptoptypPreviewRevealIntent?.(true)" completionHandler:nil];
     if ([op isEqual:@"previewPop"]) [self pop];
     if ([op isEqual:@"previewDock"]) [self dock];
     if ([op isEqual:@"previewJump"]) [self.paper jump:[data[@"page"] integerValue] x:[data[@"x"] doubleValue] y:[data[@"y"] doubleValue]];

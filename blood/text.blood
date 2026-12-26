@@ -26,7 +26,7 @@ fn units(s: str) -> u64 {
 }
 fn byte_at(s: str, offset: u64) -> Option<u64> {
     if offset > s.len() { return .None }
-    if offset == 0 || s.is_ascii() { return .Some(offset) }
+    if offset == 0 { return .Some(0) }
     let bytes = 0u64
     let n = 0u64
     while n < offset && bytes < s.len() {

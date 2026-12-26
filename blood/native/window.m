@@ -298,7 +298,7 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     CGFloat docWidth = code && preview ? round((body - 5) * self.splitFraction) : (code ? body : 0);
     BOOL find = self.findBar && !self.findBar.hidden;
     CGFloat findHeight = find ? (self.replaceField.hidden ? 35 : 66) : 0;
-    if (find) self.findBar.frame = rect(left, h - findHeight, body, findHeight);
+    if (find) { self.findBar.frame = rect(left, h - findHeight, body, findHeight); [self layoutSearch]; }
     content -= findHeight;
     visibility(self.documents, code, rect(left, y, docWidth, content));
     CGFloat old = self.comparing ? round(docWidth * self.diffFraction) : 0;
@@ -379,6 +379,7 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
         if (!self.viewer) self.viewer = [[TTViewer alloc] initWithHost:self];
         return [self.viewer handle:op data:data body:body];
     }
+    if ([op hasPrefix:@"find"]) return [self search:op data:data body:body];
     if ([op isEqual:@"capture"]) {
         NSString *dir = [NSFileManager.defaultManager currentDirectoryPath];
         for (NSString *part in @[@".tiptoptyp", @"screenshots", @"blood"]) {

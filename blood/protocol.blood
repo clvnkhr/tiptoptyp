@@ -1,0 +1,164 @@
+namespace tiptoptyp
+
+@derive(Copy, Eq, std.Json)
+struct Position { line: u64, character: u64 }
+@derive(Copy, Eq, std.Json)
+struct LspRange { start: Position, end: Position }
+
+fn position(s: str, at: u64) -> Position {
+    let start = line_start(s, at)
+    Position { line: line_index(s, at), character: units(s[start..at]) }
+}
+fn Position.offset(pos: Position, s: str) -> Option<u64> {
+    let start = line_offset(s, pos.line)
+    if start == s.len() && pos.line != line_index(s, start) { return .None }
+    let end = line_end(s, start)
+    let last = if end > start && s.byte(end - 1) == 13 { end - 1 } else { end }
+    let delta = byte_at(s[start..last], pos.character)?
+    .Some(start + delta)
+}
+fn LspRange.span(range: LspRange, s: str) -> Option<Span> {
+    let start = range.start.offset(s)?
+    let end = range.end.offset(s)?
+    if start <= end { .Some(Span { start, end }) } else { .None }
+}
+fn object_range(raw: std.json.Value, source: str) -> Option<Span> {
+    let .Ok(r) = try std.json.decode<LspRange>(raw.encode()) else { return .None }
+    r.span(source)
+}
+struct Replacement { span: Span, text: str }
+fn replacements(source: str, edits: std.json.Value) -> Option<Vec<Replacement>> {
+    if !edits.is_array() || edits.len() > 50000 { return .None }
+    let patches: Vec<Replacement> = []
+    for i in 0..edits.len() {
+        let item = edits.at_view(i)?
+        let span = object_range(field(item, "range"), source)?
+        let text = field(item, "newText").as_str()?
+        patches.push(Replacement { span, text: move text })
+    }
+    patches.sort_by_key { p => p.span.start }
+    .Some(move patches)
+}
+fn apply_replacements(source: str, edits: Vec<Replacement>) -> Option<str> {
+    let output = ""
+    let at = 0u64
+    for patch in edits {
+        if !patch.span.valid(source) || patch.span.start < at { return .None }
+        output.push(source[at..patch.span.start])
+        output.push(patch.text)
+        at = patch.span.end
+    }
+    output.push(source[at..source.len()])
+    .Some(move output)
+}
+
+fn message(method: str, params: str, id: u64) -> str {
+    let prefix = if id == 0 { "" } else { "\"id\":$id," }
+    "{\"jsonrpc\":\"2.0\",$prefix\"method\":${quote(method)},\"params\":$params}"
+}
+fn result_message(id: std.json.Value, value: str) -> str {
+    "{\"jsonrpc\":\"2.0\",\"id\":${id.encode()},\"result\":$value}"
+}
+fn frame(json: str) -> str { "Content-Length: ${json.len()}\r\n\r\n$json" }
+
+fn initialize(root_uri: str) -> str {
+    let root = quote(root_uri)
+    """
+    {
+        "processId": null,
+        "clientInfo": {"name":"tiptoptyp","version":"0.1.0"},
+        "rootUri": $root,
+        "capabilities": {
+            "workspace":{"configuration":true,"workspaceFolders":true,"executeCommand":{"dynamicRegistration":false}},
+            "textDocument":{
+                "synchronization":{"dynamicRegistration":false,"didSave":false},
+                "hover":{"contentFormat":["markdown","plaintext"]},
+                "completion":{"contextSupport":true,"completionItem":{"snippetSupport":true,"insertReplaceSupport":true,"documentationFormat":["markdown","plaintext"]}},
+                "publishDiagnostics":{"relatedInformation":true,"versionSupport":true,"dataSupport":true},
+                "formatting":{"dynamicRegistration":false}
+            },
+            "window":{"showDocument":{"support":true},"workDoneProgress":true},
+            "general":{"positionEncodings":["utf-16"]}
+        },
+        "trace":"off",
+        "workspaceFolders":[{"uri":$root,"name":"Workspace"}]
+    }
+    """
+}
+fn configuration(settings: std.json.Value, items: std.json.Value) -> str {
+    let values: Vec<std.json.Value> = []
+    if !items.is_array() || items.len() > 4096 { return "[]" }
+    for i in 0..items.len() {
+        let item = items.at(i) ?? .Null
+        let section = string(item, "section")
+        let key = section.strip_prefix("tinymist.") ?? section.clone()
+        let v = settings.clone()
+        if key != "tinymist" && !key.is_empty() {
+            for part in key.split(".") { v = field(v, part) }
+        }
+        values.push(move v)
+    }
+    std.json.encode(values)
+}
+fn server_settings(p: Preferences, provider: str, path: str, paused: bool) -> str {
+    if provider == "tinymist" {
+        let settings = preferences(p.get("tinymist_configuration").encode()) ?? Preferences {}
+        if settings.get("formatterMode").is_null() { settings.set("formatterMode", .Str("typstyle")) }
+        if settings.get("formatterPrintWidth").is_null() { settings.set("formatterPrintWidth", .from_u64(120)) }
+        settings.set("exportPdf", .Str("never"))
+        settings.set("customizedShowDocument", .Bool(false))
+        settings.set("compileStatus", .Str("enable"))
+        let partial = p.viewer() == "InteractivePartial"
+        let args: Vec<str> = [
+            path.clone(), "--data-plane-host=127.0.0.1:0", "--control-plane-host=127.0.0.1:0",
+            "--preview-mode=document", "--invert-colors=never", "--partial-rendering=$partial", "--no-open",
+        ]
+        let refresh = if paused { "onSave" } else { "onType" }
+        settings.set("preview", parse("{\"refresh\":\"$refresh\",\"browsing\":{\"args\":${std.json.encode(args)}}}"))
+        settings.set("typstExtraArgs", parse("[${quote(path)}]"))
+        return settings.json()
+    }
+    if provider == "texlab" {
+        let user = field(p.get("tex"), "texlab_configuration")
+        let options = preferences(field(user, "texlab").encode()) ?? Preferences {}
+        options.set("build", parse("{\"onSave\":false,\"forwardSearchAfter\":false}"))
+        options.set("chktex", parse("{\"onOpenAndSave\":false,\"onEdit\":false}"))
+        return "{\"texlab\":${options.json()}}"
+    }
+    let user = field(p.get("tex"), "badness_configuration")
+    if user.is_object() { user.encode() } else { "{}" }
+}
+
+@derive(std.Json)
+struct OpenedText { uri: str, languageId: str, version: u64, text: str }
+fn open_params(uri: str, d: Document) -> str {
+    let name = match d.lang { .Typst => "typst", .TeX => "latex", .Bib => "bibtex", .Markdown => "markdown", _ => "plaintext" }
+    let doc = OpenedText { uri: uri.clone(), languageId: move name, version: d.revision, text: d.source.clone() }
+    "{\"textDocument\":${std.json.encode(doc)}}"
+}
+fn change_params(uri: str, d: Document) -> str {
+    "{\"textDocument\":{\"uri\":${quote(uri)},\"version\":${d.revision}},\"contentChanges\":[{\"text\":${quote(d.source)}}]}"
+}
+fn at_params(uri: str, d: Document) -> str {
+    let pos = position(d.source, d.selection.end)
+    "{\"textDocument\":{\"uri\":${quote(uri)}},\"position\":${std.json.encode(pos)}}"
+}
+fn scroll_params(path: str, d: Document) -> str {
+    let offset = d.selection.end
+    let line = line_index(d.source, offset)
+    let col = d.source[line_start(d.source, offset)..offset].char_count()
+    "{\"command\":\"tinymist.scrollPreview\",\"arguments\":[\"default_preview\",{\"event\":\"panelScrollTo\",\"filepath\":${quote(path)},\"line\":$line,\"character\":$col}]}"
+}
+
+fn markup(value: std.json.Value) -> str {
+    if value.is_str() { return value.as_str() ?? "" }
+    if value.is_object() { return string(value, "value") }
+    let parts: Vec<str> = []
+    if value.is_array() {
+        for i in 0..std.num.min(64u64, value.len()) {
+            let v = value.at(i) ?? .Null
+            parts.push(v.as_str() ?? string(v, "value"))
+        }
+    }
+    std.text.join(parts, "\n")
+}

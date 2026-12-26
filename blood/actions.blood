@@ -156,6 +156,12 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
         },
         "build.toggle_automatic_compilation" => {
             w.paused = !w.paused
+            for s in mut w.servers {
+                if s.name == "tinymist" {
+                    s.settings = server_settings(w.prefs, s.name, s.path, w.paused)
+                    if s.stable() { s.send("workspace/didChangeConfiguration", "{\"settings\":${s.settings}}", 0) }
+                }
+            }
             w.message(if w.paused { "Preview paused" } else { "Automatic preview enabled" })
         },
         "application.settings" | "application.shortcuts" => w.configure(),
@@ -175,7 +181,11 @@ fn Workspace.after_edit(mut w: Workspace) needs { Native } {
         w.autosave = .Some((token, key))
         schedule("autosave", std.num.clamp(w.prefs.count("auto_save_delay_ms", 750), 100u64, 3600000u64), token)
     }
+    if w.find.panel.visible && w.find.key != .Some(key) { schedule("find.refresh", 140, key.revision) }
     w.sync_preview()
+    if w.tabs[w.active].lang == .Typst && w.prefs.enabled("preview_follow_edits", true) {
+        schedule("follow", 360, key.revision)
+    }
     if w.sidebar && w.explorer != "Files" { schedule("reindex", 210, 0) }
     w.chrome()
 }
@@ -197,9 +207,17 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
         else { let at = w.tabs[i].selection; w.select(at) }
         return
     }
+    if a == "rpc" || a.starts_with("rpc.timeout.") || a.starts_with("server.timeout.") || a == "done" && w.servers.find_index({ s => s.token == e.token }).is_some() {
+        w.on_rpc(e)
+        return
+    }
+    if a == "follow" {
+        if current is .Some(k) && k.owner == e.owner && k.revision == e.token && !w.paused { w.reveal(true) }
+        return
+    }
     if a == "compile" || a == "done" { w.job_event(e); return }
     if a == "preview.error" { w.message(e.value); w.chrome(); return }
-    if a == "pdf.painted" || a == "web.loaded" { return }
+    if a == "pdf.painted" || a == "web.loaded" || a == "web.painted" { tell("trace", a); return }
     if a == "autosave" {
         if w.autosave is .Some(ticket) && ticket.0 == e.token && w.owns(ticket.1) {
             let idx = w.index(ticket.1.owner) ?? 0
@@ -208,11 +226,24 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
         }
         return
     }
+    if a == "find.refresh" {
+        if w.find.panel.visible && current is .Some(k) && k.revision == e.token {
+            w.find.scan(w.tabs[i])
+            w.find.paint(false)
+        }
+        return
+    }
     if a == "reindex" { w.render_explorer(); return }
-    if a == "inactive" || a == "source.click" { return }
-    if a == "active" { w.check_disk(); w.chrome(); return }
+    if a == "source.click" {
+        if current is .Some(k) && k.owner == e.owner && w.prefs.text("source_preview_trigger", "DoubleClick") == e.value { w.reveal(false) }
+        return
+    }
+    if a == "inactive" { return }
+    if a == "active" { w.check_disk(); w.sync_preview(); w.chrome(); return }
     if current.is_some() { w.tabs[i].scroll = integer(send("scroll", ""), 0) }
     match a {
+        _ if a.starts_with("edit.find") || a.starts_with("find.") || a.starts_with("edit.replace_") ||
+            a == "escape" && w.find.panel.visible => w.find_command(a, e.value),
         "edit.undo" | "edit.redo" | "edit.redo_alternate" | "view.undo_history" | "view.compare_undo_versions" => {
             if w.history_action(a) { w.show(true) }
         },
@@ -228,6 +259,9 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
         "build.cancel" => { w.builds.stop(true); w.message("Build cancelled") },
         _ if a.starts_with("preview.") && a != "preview.unpin" || a == "file.print_pdf" => w.preview_command(a),
         "explore" => w.explore(e.value),
+        "event" if e.value.starts_with("issue:") => w.open_issue(e.value),
+        "editor.complete" | "editor.definition" | "editor.references" | "editor.pointer_tooltip" | "editor.caret_tooltip" | "edit.format" => w.intelligence(a),
+        "edit.sync_preview" => w.reveal(false),
         "event" => tell("copy", e.value),
         "compare.close" | "escape" => tell("compare.close", ""),
         _ if a.starts_with("file.") || a.starts_with("tabs.") || a == "open" || a == "drop" || a == "preview.unpin" => w.file_action(a, e.value),
@@ -235,6 +269,11 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     }
     if current is .Some(k) && w.current() is .Some(after) && k.owner == after.owner && k != after { w.after_edit() }
     if a == "view.split" || a == "view.preview" { tell("previewDock", "") }
+    if current != w.current() && w.find.panel.visible && (w.current().is_none() || w.tabs[w.active].lang.asset()) { w.close_search() }
+    if current != w.current() && w.find.panel.visible && w.find.key != w.current() {
+        w.find.scan(w.tabs[w.active])
+        w.find.paint(false)
+    }
     if current != w.current() || a == "view.split" || a == "view.preview" || a == "view.code" ||
         a == "build.toggle_automatic_compilation" || a == "tabs.use_for_preview" || a == "preview.unpin" ||
         a == "application.settings" || a == "workspace.refresh" { w.sync_preview() }

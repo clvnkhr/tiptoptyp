@@ -1,0 +1,11 @@
+namespace tiptoptyp
+
+test "requests consume their own replies exactly once" {
+    let key = Key { owner: 7, revision: 2 }
+    let r = Request { id: 11, key, method: "format", selection: Span {} }
+    let s = Server { token: 5, owner: 7, name: "tinymist", path: "a.typ", root: "/p", settings: "{}", scratch: "", viewer: "Interactive", pending: [move r] }
+    assert s.admit(12).is_none()
+    let .Some(done) = s.admit(11) else { assert false; return }
+    assert done.key == key
+    assert s.admit(11).is_none()
+}

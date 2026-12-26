@@ -1,0 +1,30 @@
+namespace tiptoptyp
+
+test "language protocol encodes user text once, positions in UTF16 and Tinymist jumps in scalars" {
+    let doc = Document { owner: 1, lang: .Typst, source: "first\n🐱中\\\"\n", selection: Span.caret(13) }
+    let uri = "file:///a%20b.typ"
+    let original = parse(open_params(uri, doc))
+    assert string(field(original, "textDocument"), "text") == doc.source
+    let pos = position(doc.source, doc.selection.end)
+    assert pos == Position { line: 1, character: 3 }
+    assert pos.offset(doc.source) == .Some(doc.selection.end)
+    let params = parse(scroll_params("a b.typ", doc))
+    assert number(field(params, "arguments").at(1) ?? .Null, "character") == 2
+    assert Position { line: 1, character: 1 }.offset(doc.source).is_none()
+    assert Position { line: 13, character: 0 }.offset(doc.source).is_none()
+    assert parse(message("initialize", initialize("file:///tmp"), 1)).is_object()
+}
+test "text edits are applied as a transaction with no overlapping regions" {
+    let r = Span { start: 1, end: 3 }
+    let invalid: Vec<Replacement> = [Replacement { span: r, text: "a" }, Replacement { span: r, text: "b" }]
+    assert apply_replacements("abcd", invalid).is_none()
+    assert apply_replacements("abcd", [Replacement { span: r, text: "🐈" }]) == .Some("a🐈d")
+}
+test "server settings pin preview and prevent a second automatic PDF writer" {
+    let p = Preferences {}
+    let value = parse(server_settings(p, "tinymist", "/p/a.typ", false))
+    assert string(value, "exportPdf") == "never"
+    let sections = parse("[{\"section\":\"tinymist.preview.refresh\"},{\"section\":\"missing\"}]")
+    assert configuration(value, sections) == "[\"onType\",null]"
+    assert field(value, "typstExtraArgs").at(0)?.as_str() == .Some("/p/a.typ")
+}

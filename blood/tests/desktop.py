@@ -81,6 +81,40 @@ class Session:
         self.key(44, "cmd")
         self.save("(Blood café)")
 
+    def trace(self, marker):
+        wait_for(marker, lambda: marker in (EVIDENCE / "desktop.log").read_text())
+
+    def language(self):
+        self.trace("language.open tinymist")
+        text = "#let x=(1,2,3)\n"
+        self.key(0, "cmd")
+        self.post("text", text.rstrip())
+        self.key(36)
+        self.save(text)
+        self.key(3, "alt+shift")
+        self.trace("language.reply tinymist textDocument/formatting")
+        self.save("#let x = (1, 2, 3)\n")
+        self.key(6, "cmd")
+        self.save(text)
+
+    def find_replace(self):
+        text = "café 9, Cafe 2, café 3"
+        self.key(0, "cmd")
+        self.post("text", text)
+        self.save(text)
+        self.key(3, "cmd+alt")
+        self.key(0, "cmd")
+        self.post("text", r"café (\d)")
+        self.key(7, "cmd+alt")
+        self.key(48)
+        self.key(0, "cmd")
+        self.post("text", "item-$1")
+        self.key(36, "cmd+alt+shift")
+        self.key(53)
+        self.save("item-9, Cafe 2, item-3")
+        self.key(6, "cmd")
+        self.save(text)
+
     def tabs(self):
         self.key(45, "cmd")
         wait_for("untitled tab", lambda: self.focused("Untitled-"))
@@ -101,7 +135,8 @@ class Session:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", type=Path, default=ROOT / "blood/out/tiptoptyp-dev")
-    parser.add_argument("--only", action="append", choices=["editing", "tabs", "pdf_output"])
+    parser.add_argument("--only", action="append", choices=["editing", "tabs", "find_replace", "language", "pdf_output"])
+    parser.add_argument("--interactive", action="store_true")
     args = parser.parse_args()
     EVIDENCE.mkdir(exist_ok=True, parents=True)
     if not DRIVER.exists():
@@ -114,7 +149,7 @@ def main():
         path = Path(work) / "journey.typ"
         path.write_text("Initial document\n")
         app = subprocess.Popen(
-            [executable, "--pdfium", path], stdout=log, stderr=log, start_new_session=True,
+            [executable, *([] if args.interactive else ["--pdfium"]), path], stdout=log, stderr=log, start_new_session=True,
             env={**os.environ, "TIPTOPTYP_UI_TRACE":"1"},
         )
         try:
@@ -122,7 +157,9 @@ def main():
             wait_for("native editor window", lambda: session.focused(path.name, visible_only=True))
             session.post("activate")
             wait_for("native focus", lambda: session.focused(path.name))
-            for name in args.only or ["editing", "tabs", "pdf_output"]:
+            session.trace("web.painted" if args.interactive else "pdf.painted")
+            print("Renderer", "Tinymist" if args.interactive else "PDFium", flush=True)
+            for name in args.only or ["editing", "tabs", "find_replace", "language", "pdf_output"]:
                 getattr(session, name)()
                 print(f"PASS {name}", flush=True)
             session.key(12, "cmd")

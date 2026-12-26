@@ -1,0 +1,278 @@
+namespace tiptoptyp
+
+@derive(Copy, Eq)
+enum Connection {
+    Initializing
+    Open
+    StartingPreview
+    Running { port: u64 }
+    Failed
+}
+struct OpenSource { uri: str, path: str, key: Key }
+struct Request {
+    id: u64
+    method: str
+    key: Key
+    selection: Span
+}
+struct Server {
+    token: u64
+    name: str
+    root: str
+    path: str
+    scratch: str
+    owner: u64
+    viewer: str
+    settings: str
+    phase: Connection = .Initializing
+    documents: Vec<OpenSource> = []
+    pending: Vec<Request> = []
+    sequence: u64 = 2
+}
+
+fn Server.stable(s: Server) -> bool { s.phase is .Open | .Running(_) | .StartingPreview }
+fn Server.send(s: Server, method: str, params: str, id: u64) needs { Native } {
+    let _ = invoke("rpc", "${s.token}", message(method, params, id))
+}
+fn Server.stop(s: Server) needs { Native } {
+    for r in s.pending { schedule(rpc_alarm(s.token, r.id), 0, 0) }
+    schedule("server.timeout.${s.name}", 0, 0)
+    cancel(s.token)
+    if !s.scratch.is_empty() { tell("release", s.scratch) }
+}
+fn Server.for_document(s: Server, owner: u64) -> Option<u64> {
+    s.documents.find_index({ doc => doc.key.owner == owner })
+}
+fn Server.admit(mut s: Server, id: u64) -> Option<Request> {
+    let i = s.pending.find_index({ r => r.id == id })?
+    s.pending.try_remove(i)
+}
+fn rpc_alarm(token: u64, id: u64) -> str { "rpc.timeout.$token.$id" }
+fn Server.cancel_request(s: Server, id: u64) needs { Native } {
+    schedule(rpc_alarm(s.token, id), 0, 0)
+    s.send("$$/cancelRequest", "{\"id\":$id}", 0)
+}
+fn Server.request(mut s: Server, method: str, params: str, d: Document) needs { Native } {
+    if !s.stable() { return }
+    let owner = d.owner
+    if s.pending.find_index({ r => r.method == method && r.key.owner == owner }) is .Some(i) {
+        s.cancel_request(s.pending[i].id)
+        let _ = s.pending.try_remove(i)
+    }
+    if s.pending.len() >= 24 { return }
+    s.sequence += 1
+    s.pending.push(Request { id: s.sequence, key: d.key(), method: method.clone(), selection: d.selection })
+    tell("trace", "language.request ${s.name} $method")
+    s.send(method, params, s.sequence)
+    schedule(rpc_alarm(s.token, s.sequence), 15000, s.token)
+}
+fn Server.sync(mut s: Server, d: Document) needs { Native } {
+    if !s.stable() { return }
+    let path = if d.owner == s.owner { s.path.clone() } else { d.path.clone() }
+    if path.is_empty() { return }
+    if s.for_document(d.owner) is .Some(i) {
+        if s.documents[i].key == d.key() && s.documents[i].path == path { return }
+        if s.documents[i].path == path {
+            s.send("textDocument/didChange", change_params(s.documents[i].uri, d), 0)
+            s.documents[i].key = d.key()
+            return
+        }
+        s.send("textDocument/didClose", "{\"textDocument\":{\"uri\":${quote(s.documents[i].uri)}}}", 0)
+        let _ = s.documents.try_remove(i)
+    }
+    let uri = send("uri", path)
+    s.send("textDocument/didOpen", open_params(uri, d), 0)
+    s.documents.push(OpenSource { uri: move uri, path: move path, key: d.key() })
+}
+fn Server.sync_workspace(mut s: Server, docs: Vec<Document>) needs { Native } {
+    if !s.stable() { return }
+    let left = s.pending.len()
+    while left > 0 {
+        left -= 1
+        let key = s.pending[left].key
+        if docs.find_index({ d => d.key() == key }) is .None {
+            s.cancel_request(s.pending[left].id)
+            let _ = s.pending.try_remove(left)
+        }
+    }
+    let i = s.documents.len()
+    while i > 0 {
+        i -= 1
+        let owner = s.documents[i].key.owner
+        if docs.find_index({ d => d.owner == owner }) is .None {
+            s.send("textDocument/didClose", "{\"textDocument\":{\"uri\":${quote(s.documents[i].uri)}}}", 0)
+            let _ = s.documents.try_remove(i)
+        }
+    }
+    for d in docs {
+        if d.owner == s.owner || s.name == "tinymist" && d.lang == .Typst && inside(d.path, s.root) {
+            s.sync(d)
+        }
+    }
+}
+
+fn Server.response(s: Server, id: std.json.Value, method: str, params: std.json.Value) needs { Native } {
+    let result = match method {
+        "workspace/configuration" => configuration(parse(s.settings), field(params, "items")),
+        "workspace/workspaceFolders" => "[{\"name\":\"Workspace\",\"uri\":${quote(send("uri", s.root))}}]",
+        "window/showDocument" => "{\"success\":true}",
+        _ => "null",
+    }
+    let _ = invoke("rpc", "${s.token}", result_message(id, result))
+}
+
+fn Workspace.stop_server(mut w: Workspace, name: str) needs { Native } {
+    if w.servers.find_index({ s => s.name == name }) is .Some(i) {
+        w.issues.retain { issue => issue.provider != name }
+        if w.servers.try_remove(i) is .Some(server) { server.stop() }
+    }
+}
+fn Workspace.ensure(mut w: Workspace, name: str, i: u64, viewer: str) needs { Native } {
+    if i >= w.tabs.len() { w.stop_server(name); return }
+    let owner = w.tabs[i].owner
+    let path = w.tabs[i].path.clone()
+    let root = w.build_root(path)
+    if w.servers.find_index({ server => server.name == name }) is .Some(k) {
+        if w.servers[k].owner == owner && w.servers[k].viewer == viewer &&
+                (path.is_empty() && !w.servers[k].scratch.is_empty() || path == w.servers[k].path && root == w.servers[k].root) {
+            w.servers[k].sync_workspace(w.tabs)
+            return
+        }
+        w.stop_server(name)
+    }
+    let token = w.fresh()
+    let scratch = ""
+    if path.is_empty() {
+        scratch = send("scratch", "")
+        if scratch.is_empty() { w.message("Cannot create a private language server document"); return }
+        path = std.path.join(scratch, w.tabs[i].name())
+        if commit(Write { path: path.clone() }, w.tabs[i].source) != "ok" {
+            tell("release", scratch)
+            w.message("Cannot prepare the unsaved source")
+            return
+        }
+        root = scratch.clone()
+    }
+    let settings = server_settings(w.prefs, name, path, w.paused)
+    let server = Server {
+        token, name: name.clone(), owner, path: path.clone(), root: root.clone(), viewer: viewer.clone(),
+        scratch: move scratch, settings: move settings,
+    }
+    let job = w.prefs.process(name, token, root, if name == "texlab" { "" } else { "lsp" })
+    job.seconds = 0
+    job.lsp = true
+    let packet = frame(message("initialize", initialize(send("uri", root)), 1))
+    let error = job.launch(packet)
+    if !error.is_empty() { w.message(error); server.stop(); return }
+    w.servers.push(move server)
+    schedule("server.timeout.$name", 30000, token)
+}
+fn Workspace.sync_servers(mut w: Workspace) needs { Native } {
+    let count = w.tabs.len()
+    let i = w.preview_index() ?? count
+    let active = w.active
+    if i < count && w.tabs[i].lang == .Typst {
+        w.ensure("tinymist", i, w.prefs.viewer())
+    } else if active < count && w.tabs[active].lang == .Typst {
+        w.ensure("tinymist", active, "Pdfium")
+    } else { w.stop_server("tinymist") }
+    let tex = w.prefs.get("tex")
+    if active < count && w.tabs[active].lang is .TeX | .Bib {
+        if field(tex, "texlab_enabled").as_bool() ?? true { w.ensure("texlab", active, "") }
+        else { w.stop_server("texlab") }
+        if w.tabs[active].lang == .TeX && (field(tex, "lint").as_bool() ?? true || string(tex, "formatter") == "badness") {
+            w.ensure("badness", active, "")
+        } else { w.stop_server("badness") }
+    } else {
+        w.stop_server("texlab")
+        w.stop_server("badness")
+    }
+}
+fn Workspace.start_preview(mut w: Workspace, i: u64) needs { Native } {
+    if w.servers[i].phase != .Open || w.servers[i].name != "tinymist" || w.servers[i].viewer == "Pdfium" { return }
+    w.servers[i].phase = .StartingPreview
+    w.servers[i].send("workspace/executeCommand", "{\"command\":\"tinymist.startDefaultPreview\",\"arguments\":[]}", 2)
+}
+fn Workspace.server_error(mut w: Workspace, i: u64, detail: str) needs { Native } {
+    if i >= w.servers.len() { return }
+    let name = w.servers[i].name.clone()
+    w.servers[i].phase = .Failed
+    w.servers[i].pending.clear()
+    cancel(w.servers[i].token)
+    w.activity_error("$name · $detail", "")
+    w.chrome()
+}
+fn Workspace.server_initialized(mut w: Workspace, i: u64, result: std.json.Value) needs { Native } {
+    if w.servers[i].phase != .Initializing { return }
+    let encoding = string(field(result, "capabilities"), "positionEncoding")
+    if !result.is_object() || !encoding.is_empty() && encoding != "utf-16" {
+        w.server_error(i, "Server did not negotiate UTF-16"); return
+    }
+    w.servers[i].phase = .Open
+    tell("trace", "language.open ${w.servers[i].name}")
+    w.servers[i].send("initialized", "{}", 0)
+    w.servers[i].send("workspace/didChangeConfiguration", "{\"settings\":${w.servers[i].settings}}", 0)
+    w.servers[i].sync_workspace(w.tabs)
+    w.start_preview(i)
+    if w.servers[i].phase == .Open { schedule("server.timeout.${w.servers[i].name}", 0, 0) }
+}
+fn Workspace.server_preview(mut w: Workspace, i: u64, result: std.json.Value) needs { Native } {
+    if w.servers[i].phase != .StartingPreview { return }
+    let port = field(result, "staticServerPort").as_u64() ?? integer(string(result, "staticServerPort"), 0)
+    if port == 0 || port > 65535 { w.server_error(i, "Invalid static preview port"); return }
+    w.servers[i].phase = .Running(port)
+    schedule("server.timeout.tinymist", 0, 0)
+    if w.index(w.servers[i].owner) == w.preview_index() {
+        tell("web", "http://127.0.0.1:$port/")
+        w.message("Tinymist · Connected")
+        w.chrome()
+    }
+}
+
+fn Workspace.on_rpc(mut w: Workspace, e: Event) needs { Native } {
+    let .Some(i) = w.servers.find_index({ s => s.token == e.token }) else { return }
+    if w.servers[i].phase == .Failed { return }
+    let name = w.servers[i].name.clone()
+    if e.action.starts_with("rpc.timeout.") {
+        let .Some(n) = w.servers[i].pending.find_index({ r => rpc_alarm(e.token, r.id) == e.action }) else { return }
+        if w.servers[i].pending.try_remove(n) is .Some(request) {
+            w.servers[i].cancel_request(request.id)
+            if w.current() == .Some(request.key) { w.message("$name · Request timed out"); w.chrome() }
+        }
+        return
+    }
+    if e.action == "done" {
+        let reply = parse(send("payload", ""))
+        let err = string(reply, "err")
+        w.server_error(i, if err.is_empty() { "Language server stopped" } else { err.lines().get(0) ?? "Language server stopped" })
+        return
+    }
+    if e.action.starts_with("server.timeout.") {
+        if w.servers[i].phase is .Initializing | .StartingPreview { w.server_error(i, "Startup timed out") }
+        return
+    }
+    let wire = parse(send("payload", ""))
+    let method = string(wire, "method")
+    let id = field(wire, "id")
+    if !method.is_empty() {
+        let params = field(wire, "params")
+        if !id.is_null() { w.servers[i].response(id, method, params) }
+        if method == "window/showDocument" { w.goto_location(params) }
+        if method == "textDocument/publishDiagnostics" { w.diagnostics(i, params) }
+        return
+    }
+    let .Some(n) = id.as_u64() else { return }
+    let error = field(wire, "error")
+    let result = field(wire, "result")
+    if n == 1 && w.servers[i].phase == .Initializing || n == 2 && w.servers[i].phase == .StartingPreview {
+        if !error.is_null() { w.server_error(i, string(error, "message")); return }
+        if n == 1 { w.server_initialized(i, result) } else { w.server_preview(i, result) }
+        return
+    }
+    let .Some(request) = w.servers[i].admit(n) else { return }
+    schedule(rpc_alarm(e.token, n), 0, 0)
+    if w.current() != .Some(request.key) { return }
+    if !error.is_null() { tell("trace", "language.failed $name ${request.method}"); w.message("$name · ${string(error, "message")}"); w.chrome(); return }
+    tell("trace", "language.reply $name ${request.method}")
+    w.language_result(request, result)
+}

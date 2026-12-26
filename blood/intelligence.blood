@@ -1,0 +1,179 @@
+namespace tiptoptyp
+
+struct Diagnostic { key: Key, provider: str, severity: u64, message: str, span: Span }
+fn Workspace.diagnostics(mut w: Workspace, service: u64, params: std.json.Value) needs { Native } {
+    let uri = string(params, "uri")
+    let .Some(i) = w.servers[service].documents.find_index({ d => d.uri == uri }) else { return }
+    let key = w.servers[service].documents[i].key
+    if !w.owns(key) { return }
+    if field(params, "version").as_u64() is .Some(version) && version != key.revision { return }
+    let provider = w.servers[service].name.clone()
+    let doc = w.index(key.owner) ?? 0
+    let items = field(params, "diagnostics")
+    if !items.is_array() { return }
+    w.issues.retain { issue => issue.provider != provider || issue.key.owner != key.owner }
+    for index in 0..std.num.min(1000u64, items.len()) {
+        let .Some(v) = items.at_view(index) else { continue }
+        let .Some(span) = object_range(field(v, "range"), w.tabs[doc].source) else { continue }
+        let message = string(v, "message")
+        if !message.is_empty() {
+            w.issues.push(Diagnostic { key, provider: provider.clone(), severity: number(v, "severity"), message: move message, span })
+        }
+    }
+    if w.panel == "Problems" { w.render_panel() }
+}
+fn Workspace.issue_rows(w: Workspace) -> Vec<Choice> {
+    let rows: Vec<Choice> = []
+    for i in 0..w.issues.len() {
+        let issue: view Diagnostic = w.issues[i]
+        if !w.owns(issue.key) { continue }
+        let d = w.index(issue.key.owner) ?? 0
+        let line = line_index(w.tabs[d].source, issue.span.start) + 1
+        let severity = match issue.severity { 1 => "Error", 2 => "Warning", 3 => "Info", _ => "Hint" }
+        rows.push(Choice { label: issue.message.clone(), value: "issue:$i", group: "$severity · ${issue.provider}",
+            detail: "${w.tabs[d].name()}:$line" })
+    }
+    rows
+}
+fn Workspace.open_issue(mut w: Workspace, value: str) needs { Native } {
+    let i = integer(value.strip_prefix("issue:") ?? "", w.issues.len())
+    if i >= w.issues.len() || !w.owns(w.issues[i].key) { return }
+    let span = w.issues[i].span
+    let d = w.index(w.issues[i].key.owner) ?? 0
+    if w.active != d { w.visit(d) }
+    w.select(span)
+    tell("focus", "")
+}
+
+fn Workspace.goto_location(mut w: Workspace, value: std.json.Value) needs { Native } {
+    let uri = string(value, "uri")
+    if uri.is_empty() || flag(value, "external") { return }
+    let path = send("unuri", uri)
+    if path.is_empty() { return }
+    let range = field(value, "selection")
+    if range.is_null() { range = field(value, "range") }
+    let index = w.for_path(path)
+    if index.is_none() {
+        for server in w.servers {
+            if server.path == path { index = w.index(server.owner); break }
+        }
+    }
+    if index.is_none() {
+        let resolved = send("path", path)
+        if !inside(resolved, w.root) || send("kind", resolved) != "file" || language(resolved).asset() { return }
+        w.open(resolved)
+        index = w.for_path(resolved)
+    }
+    let .Some(i) = index else { return }
+    if w.layout == .Preview { w.layout = .Split }
+    w.visit(i)
+    if object_range(range, w.tabs[i].source) is .Some(span) { w.select(span) }
+    tell("focus", "")
+    w.sync_preview()
+}
+fn Workspace.reveal(mut w: Workspace, automatic: bool) needs { Native } {
+    if w.tabs.is_empty() { return }
+    let d: view Document = w.tabs[w.active]
+    if d.lang == .Typst {
+        let .Some(i) = w.servers.find_index({ s => s.name == "tinymist" }) else { return }
+        if !(w.servers[i].phase is .Running(_)) { return }
+        let .Some(n) = w.servers[i].for_document(d.owner) else { return }
+        let path = w.servers[i].documents[n].path.clone()
+        if !automatic { tell("previewReveal", "") }
+        w.servers[i].request("workspace/executeCommand", scroll_params(path, d), d)
+    }
+}
+fn Workspace.intelligence(mut w: Workspace, action: str) needs { Native } {
+    if w.tabs.is_empty() { return }
+    w.sync_servers()
+    let lang = w.tabs[w.active].lang
+    let provider = if lang == .Typst { "tinymist" }
+        else if action == "edit.format" { "badness" } else { "texlab" }
+    let .Some(i) = w.servers.find_index({ s => s.name == provider }) else { w.message("No language provider for this action"); return }
+    let owner = w.tabs[w.active].owner
+    let .Some(n) = w.servers[i].for_document(owner) else { w.message("$provider is not ready"); return }
+    let uri = w.servers[i].documents[n].uri.clone()
+    let d: view Document = w.tabs[w.active]
+    let method = match action {
+        "editor.complete" => "textDocument/completion", "editor.definition" => "textDocument/definition",
+        "editor.references" => "textDocument/references", "edit.format" => "textDocument/formatting",
+        _ => "textDocument/hover",
+    }
+    let params = at_params(uri, d)
+    if action == "edit.format" {
+        let size = w.prefs.count("indent_spaces", 2)
+        params = "{\"textDocument\":{\"uri\":${quote(uri)}},\"options\":{\"tabSize\":${std.num.max(1u64, size)},\"insertSpaces\":${size != 0}}}"
+    } else if action == "editor.references" {
+        params = "${params[0..params.len() - 1]},\"context\":{\"includeDeclaration\":true}}"
+    }
+    w.servers[i].request(method, params, d)
+}
+
+fn completion_rows(result: std.json.Value) -> Vec<Choice> {
+    let rows: Vec<Choice> = []
+    for i in 0..std.num.min(2500u64, result.len()) {
+        let .Some(entry) = result.at_view(i) else { continue }
+        let name = string(entry, "label")
+        if !name.is_empty() { rows.push(choice(name, "$i", string(entry, "detail"))) }
+    }
+    rows
+}
+fn Workspace.complete(mut w: Workspace, result: std.json.Value) needs { Native } {
+    let entries = if result.is_array() { result.clone() } else { field(result, "items") }
+    let rows = completion_rows(entries)
+    if rows.is_empty() { w.message("No completions here"); return }
+    let index = integer(choose("Completions", move rows), entries.len())
+    let .Some(entry) = entries.at_view(index) else { return }
+    let edit = field(entry, "textEdit")
+    let span = w.tabs[w.active].selection
+    let text = field(entry, "insertText").as_str() ?? string(entry, "label")
+    if edit.is_object() {
+        let range = if field(edit, "range").is_object() { field(edit, "range") } else { field(edit, "replace") }
+        let .Some(at) = object_range(range, w.tabs[w.active].source) else { return }
+        span = at
+        text = string(edit, "newText")
+    }
+    if w.change(span, text, after_edit(span, text)) { w.after_edit() }
+}
+fn Workspace.language_result(mut w: Workspace, request: Request, value: std.json.Value) needs { Native } {
+    if w.current() != .Some(request.key) { return }
+    let i = w.active
+    if request.selection != w.tabs[i].selection && request.method != "textDocument/formatting" { return }
+    match request.method {
+        "textDocument/formatting" => {
+            if value.is_null() || value.len() == 0 { w.message("No formatting changes") }
+            else if replacements(w.tabs[i].source, value) is .Some(edits) {
+                if apply_replacements(w.tabs[i].source, edits) is .Some(new) {
+                    let at = new.floor_char_boundary(std.num.min(request.selection.start, new.len()))
+                    if w.tabs[i].update(move new, Span.caret(at)) {
+                        w.show(true)
+                        w.after_edit()
+                        w.message("Formatted document")
+                    }
+                } else { w.message("Conflicting formatting edits") }
+            } else { w.message("Invalid formatting ranges") }
+        },
+        "textDocument/definition" | "textDocument/references" => {
+            if value.is_array() {
+                let rows: Vec<Choice> = []
+                for n in 0..std.num.min(5000u64, value.len()) {
+                    let loc = value.at(n) ?? .Null
+                    let path = send("unuri", string(loc, "uri"))
+                    let line = number(field(field(loc, "range"), "start"), "line") + 1
+                    rows.push(choice("${basename(path)} · $line", "$n", dirname(path)))
+                }
+                let selected = if rows.len() == 1 { 0u64 } else { integer(choose("Locations", move rows), value.len()) }
+                if value.at_view(selected) is .Some(location) { w.goto_location(location) }
+            } else if value.is_object() { w.goto_location(value) }
+            else { w.message("No locations found") }
+        },
+        "textDocument/hover" => {
+            let docs = markup(field(value, "contents"))
+            if docs.is_empty() { w.message("No information at this position") }
+            else { alert("Documentation", docs[0..docs.floor_char_boundary(std.num.min(3000u64, docs.len()))]) }
+        },
+        "textDocument/completion" => w.complete(value),
+        _ => return,
+    }
+    w.chrome()
+}
