@@ -1,0 +1,198 @@
+namespace tiptoptyp
+
+fn trim_hspace(s:str) -> str {
+    let i=s.len()
+    while i>0 && (s.byte(i-1)==32 || s.byte(i-1)==9) { i-=1 }
+    s[0..i].clone()
+}
+fn math_indent(s:str,indent:str,newline:str,limit:u64) -> str {
+    let core=s.trim_view()
+    if !core.contains("\n") || core.lines().any({ line=>line.trim_view().is_empty() }) { return s.clone() }
+    let signs:Vec<Span>=[]
+    let first:Option<Span>=.None
+    let depth=0u64
+    let i=0u64
+    let prev=0u8
+    while i<s.len() {
+        let ch=s.byte(i)
+        if grid_space(ch) { i+=1;continue }
+        let prior=prev
+        prev=ch
+        let start=i
+        let symbol=false
+        if ch==92 {
+            let token=tex_name(s,i)
+            i=token.end
+            symbol=matches_name(token.text(s),"le leq leqslant ge geq geqslant lesssim gtrsim lessapprox gtrapprox ll gg ne neq sim simeq approx asymp equiv cong propto coloneqq coloneq in notin subset subseteq supset supseteq to mapsto implies iff Rightarrow Leftrightarrow pm mp times cdot cup cap")
+            if i>start+2 { prev=0 }
+        } else {
+            i+=s.decode_char(i).len
+            if opener(ch) { depth+=1;continue }
+            if closing(ch) { if depth>0 { depth-=1 };continue }
+            symbol="=<>+-≤≥≈≠".contains(s[start..i])
+        }
+        if !symbol || depth>0 || prior==94 || prior==95 || prior==92 { continue }
+        let l=start
+        let r=i
+        while l>0 && (s.byte(l-1)==32 || s.byte(l-1)==9) { l-=1 }
+        while r<s.len() && (s.byte(r)==32 || s.byte(r)==9 || s.byte(r)==13) { r+=1 }
+        if s[0..l].trim_view().is_empty() { continue }
+        let span=Span { start,end:i }
+        if s.byte(l-1)==10 || r<s.len() && s.byte(r)==10 {
+            if first is .Some(rel) { signs.push(rel);first=.None }
+            signs.push(span)
+        } else if signs.is_empty() && first.is_none() && !matches_name(span.text(s),"+ - \\pm \\mp \\times \\cdot") { first=.Some(span) }
+    }
+    if signs.is_empty() { return s.clone() }
+    let left=s[0..signs[0].start].trim_end()
+    let line=left[line_start(left,left.len())..left.len()].clone()
+    let hang=line.trim_view().char_count()>=limit || left.trim_view().contains("\n")
+    let pad=if hang { indent.clone() } else { " ".repeat(line.char_count()+1) }
+    let result=""
+    let offset=0u64
+    for sign in signs {
+        if offset>sign.start { continue }
+        result.push(s[offset..sign.start].trim_end())
+        if offset>0 || hang { result.push(newline);result.push(pad) } else { result.push(" ") }
+        result.push(sign.text(s))
+        offset=grid_skip(s,sign.end)
+        if offset==s.len() { result.push(s[sign.end..offset]);return result }
+        if offset>sign.end { result.push(" ") }
+    }
+    result.push(s[offset..s.len()])
+    move result
+}
+struct MathRow { source:Span, amp:Option<u64>, opaque:bool, ending:Span }
+fn layout_rows(s:str,math:bool,indent:str,settings:Preferences) -> Option<str> {
+    let limit=settings.read("tex.align_first_column_limit").as_u64() ?? 15
+    let pad=settings.read("tex.align_row_breaks").as_bool() ?? false
+    let newline=if s.contains("\r\n") { "\r\n" } else { "\n" }
+    let rows:Vec<MathRow>=[]
+    let start=0u64
+    let i=0u64
+    let depth=0u64
+    let amp:Option<u64>=.None
+    let opaque=false
+    let hanging=false
+    while i<=s.len() {
+        if i==s.len() || depth==0 && starts_at(s,i,"\\\\") {
+            let end=i
+            if i<s.len() {
+                end=i+2
+                if end<s.len() && s.byte(end)==42 { end+=1 }
+                if end<s.len() && s.byte(end)==91 { end=tex_group(s,end)?.end+1 }
+            }
+            if math && !opaque {
+                if amp is .Some(mid) {
+                    let lhs=s[start..mid].trim_end()
+                    let last=lhs[line_start(lhs,lhs.len())..lhs.len()].trim_view()
+                    if !last.starts_with("\\label{") && last.char_count()>=limit { hanging=true }
+                } else if s[start..i].trim_view().starts_with("\\MoveEqLeft") && s[start..i].trim_view().char_count()>=limit { hanging=true }
+            }
+            rows.push(MathRow { source:Span { start,end:i },amp,opaque,ending:Span {start:i,end} })
+            if i==s.len() { break }
+            i=end;start=end;amp=.None;opaque=false
+            continue
+        }
+        let next=tex_skip(s,i)
+        if next>i {
+            if s.byte(i)==37 || next>tex_name(s,i).end { opaque=true }
+            i=next
+            continue
+        }
+        let ch=s.byte(i)
+        if ch==123 { depth+=1 }
+        else if ch==125 { if depth==0 { return .None };depth-=1 }
+        else if ch==38 && depth==0 && amp.is_none() { amp=.Some(i) }
+        i+=1
+    }
+    if depth!=0 { return .None }
+    let output=""
+    for row in rows {
+        let part=row.source.text(s)
+        if hanging && !row.opaque && row.amp is .Some(at) {
+            let lhs=trim_hspace(s[row.source.start..at])
+            part=lhs.clone()
+            if !lhs.ends_with("\n") && (!lhs.is_empty() || !output.is_empty()) { part.push(newline) }
+            part.push("$indent&")
+            let rhs:view str=s[at+1..row.source.end]
+            let content=rhs.trim_end()
+            if content.contains("\n\n") || content.contains("\r\n\r\n") { part.push(content) }
+            else {
+                for line in content.lines() {
+                    if !line.trim_view().is_empty() { part.push(" ");part.push(line.trim()) }
+                }
+            }
+            part.push(rhs[content.len()..rhs.len()])
+        } else if math && row.amp.is_none() && !row.opaque { part=math_indent(part,indent,newline,limit) }
+        if !row.ending.empty() && !pad && !part.trim_view().is_empty() && (part.ends_with(" ") || part.ends_with("\t")) {
+            let trimmed=trim_hspace(part)
+            if !trimmed.ends_with("\n") { part="$trimmed " }
+        }
+        output.push(part)
+        output.push(row.ending.text(s))
+    }
+    .Some(move output)
+}
+fn layout_body(s:str,start:u64,kind:str) -> Option<u64> {
+    if !matches_name(kind,"aligned alignedat alignat") { return .Some(start) }
+    let at=start
+    if kind!="alignat" {
+        let next=grid_skip(s,start)
+        if next<s.len() && s.byte(next)==91 {
+            let arg=tex_group(s,next)?
+            if !matches_name(arg.text(s).trim(),"b c t") { return .None }
+            at=arg.end+1
+        }
+    }
+    if kind!="aligned" {
+        let count=tex_argument(s,at)?
+        if (std.num.parse_u64(count.text(s).trim()) ?? 4294967296u64) >= 4294967296u64 { return .None }
+        at=count.end+1
+    }
+    .Some(at)
+}
+fn align_tex(text:str,settings:Preferences) -> str {
+    if !text.contains("\\[") && !text.contains("\\begin{") { return text.clone() }
+    let index=structure(text,.TeX,lex(text,.TeX).tokens)
+    let width=std.num.clamp(field(settings.read("tex.badness_configuration"),"indentWidth").as_u64() ?? 2,1u64,16u64)
+    let edits:Vec<Replacement>=[]
+    let copied=0u64
+    for p in index.pairs {
+        if p.left.start<copied || text.byte(p.left.start)!=92 { continue }
+        let open=p.left.text(text)
+        let name="display"
+        if open.starts_with("\\begin{") {
+            let .Some(arg)=tex_argument(open,6) else { continue }
+            let raw=arg.text(open)
+            name=raw.strip_suffix("*") ?? raw.clone()
+        } else if open!="\\[" { continue }
+        let math=matches_name(name,"display equation multline gather gathered align aligned flalign split alignat alignedat")
+        if !math && !tex_matrix(name) && !matches_name(name,"array tabular tabularx longtable cases") { continue }
+        let .Some(start)=layout_body(text,p.left.end,name) else { continue }
+        if start>=p.right.start { continue }
+        let span=Span { start,end:p.right.start }
+        let body=span.text(text)
+        if body.contains("\\begin{") { continue }
+        let prefix=first_indent(text[line_start(text,p.left.start)..p.left.start])
+        let indent="$prefix${" ".repeat(width*2)}"
+        if layout_rows(body,math,indent,settings) is .Some(result) && result!=body {
+            edits.push(Replacement { span,text:result.clone() })
+            copied=span.end
+        }
+    }
+    apply_replacements(text,edits) ?? text.clone()
+}
+test "long TeX first columns use a hanging indent and short ones keep formatter alignment" {
+    let old="\\begin{align}\n  \\label{eq:energy}\n  \\partial_t Energy & \\leq\n      A \\notag                  \\\\\n               & \\quad + B\n        + C \\notag \\\\\n               & \\quad + D\n\\end{align}"
+    let expected="\\begin{align}\n  \\label{eq:energy}\n  \\partial_t Energy\n    & \\leq A \\notag \\\\\n    & \\quad + B + C \\notag \\\\\n    & \\quad + D\n\\end{align}"
+    let p=Preferences {}
+    assert align_tex(old,p)==expected
+    assert align_tex(expected,p)==expected
+    let source="\\begin{alignedat}[t]{1}abcdefghi &=x\\end{alignedat}\n\\begin{tabular}{c}\na\\\\\nb         \\\\\n\\end{tabular}"
+    assert align_tex(source,p)==source.replace("b         ","b ")
+    let eq="\\[\n  abcdefghijklmnop = y\n                   + z\n\\]"
+    assert align_tex(eq,p)=="\\[\n  abcdefghijklmnop\n    = y\n    + z\n\\]"
+    let example="\\begin{verbatim}\n$eq\n\\end{verbatim}"
+    assert align_tex(example,p)==example
+}

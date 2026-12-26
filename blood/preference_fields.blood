@@ -91,12 +91,18 @@ fn settings_fields() -> Vec<Setting> {
         setting("TeX", "tex.synctex", "SyncTeX", .Toggle(true)),
         setting("TeX", "tex.texlab_enabled", "TexLab language server", .Toggle(true)),
         setting("TeX", "tex.diagnostics", "TexLab diagnostics", .Toggle(true)),
+        setting("TeX", "tex.texlab_ignored_codes", "TexLab ignored codes", .Json("[]")),
+        setting("TeX", "tex.badness_ignored_codes", "Badness ignored codes", .Json("[]")),
+        setting("TeX", "tex.texlab_configuration", "TexLab configuration", .Json("{}")),
         setting("TeX", "tex.lint", "Badness linter", .Toggle(true)),
         setting("TeX", "tex.hover", "Hover information", .Toggle(true)),
         setting("TeX", "tex.completion", "Completions", .Toggle(true)),
         setting("TeX", "tex.formatter", "Formatter", .Select(["badness","tex-fmt","disabled"])),
+        setting("TeX", "tex.tex_fmt", "tex-fmt command", .Json("{}")),
+        setting("TeX", "tex.badness_configuration", "Badness configuration", .Json("{}")),
         setting("TeX", "tex.preserve_line_breaks", "Preserve line breaks", .Toggle(true)),
         setting("TeX", "tex.align_ampersands", "Align ampersands", .Toggle(false)),
+        setting("TeX", "tex.align_first_column_limit", "First column limit", .Count { min: 0, max: 1000, initial: 15 }),
         setting("TeX", "tex.align_row_breaks", "Align row breaks", .Toggle(false)),
         setting("TeX", "tex", "Tools, commands and advanced options", .Json("{}")),
         setting("TeX", "tex_label_prefixes", "Label prefixes", .Json("{}")),
@@ -177,6 +183,18 @@ fn Preferences.validate(p: Preferences) -> str {
     for key in ["snippets","snippet_presets"] {
         if p.values.contains(key) && snippet_list(p.get(key)).is_none() { return "Invalid $key · check prefixes, languages, delimiters and numbered fields" }
     }
+    for name in ["badness","texlab"] {
+        let codes=p.read("tex.${name}_ignored_codes")
+        if !codes.is_null() && (try std.json.decode<Vec<str>>(codes.encode())) is .Err(_) {
+            return "Expected a list of diagnostic codes for $name"
+        }
+    }
+    let options=field(field(p.read("tex.tex_fmt"),"command"),"argv")
+    if !options.is_null() && !format_arguments(argv(options.as_str() ?? "") ?? []) {
+        return "tex-fmt requires --stdin --quiet without reporting options"
+    }
+    let controls=controls_error(p)
+    if !controls.is_empty() { return controls }
     let highlight=highlight_error(p.get("highlight_rules"))
     if !highlight.is_empty() { return highlight }
     let .Some(t) = preferences(p.get("tinymist_configuration").encode()) else { return p.validate_shortcuts() }

@@ -12,6 +12,7 @@ fn Frame.report(f:Frame) -> Vec<ControlReport> {
     for h in f.hits {
         let name=h.name.clone()
         if name=="terminal.select" { tab+=1;name="terminal.$tab" }
+        if name=="event" && h.value.starts_with("issue:") { name="problem.${h.owner}" }
         if name=="git.marker" { name="git.marker.${h.value}" }
         out.push(ControlReport { name:move name,hint:h.hint.clone(),x:h.box.x+h.box.w*0.5,
             y:h.box.y+h.box.h*0.5,width:h.box.w,height:h.box.h })
@@ -33,7 +34,7 @@ fn arg(args:Vec<str>,i:u64) -> str { if i<args.len() { args[i].clone() } else { 
 fn driver_help() -> str {
     let commands:Vec<str>=["state","controls","windows","commands","command ID","open PATH","text TEXT",
         "select START LENGTH","key cmd+s","button TITLE","focus ID","click X Y","resize WIDTH HEIGHT",
-        "source","display","editor","context [X Y]","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY","problems","wait preview [ms]","wait export [ms]","wait git [ms]","wait github [ms]",
+        "source","display","editor","context [X Y]","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY","problems","wait preview [ms]","wait export [ms]","wait format [ms]","wait git [ms]","wait github [ms]",
         "terminal","await TEXT [ms]","clipboard","paste TEXT","snapshot","save","save-as PATH","quit"]
     "{\"commands\":${std.json.encode(commands)}}"
 }

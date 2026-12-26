@@ -1,0 +1,161 @@
+namespace tiptoptyp
+
+// Index each snapshot once, including the empty line after a trailing newline.
+fn source_lines(text:str) -> Vec<Span> {
+    let lines:Vec<Span>=[]
+    let pos=0u64
+    while pos<=text.len() {
+        let end=line_end(text,pos)
+        lines.push(Span { start:pos,end })
+        pos=end+1
+    }
+    move lines
+}
+fn Position.locate(pos:Position,text:str,lines:Vec<Span>) -> Option<u64> {
+    if pos.line>=lines.len() { return .None }
+    let r=lines[pos.line]
+    let end=if r.end>r.start && text.byte(r.end-1)==13 { r.end-1 } else { r.end }
+    let n=byte_at(text[r.start..end],pos.character)?
+    .Some(r.start+n)
+}
+fn located(raw:std.json.Value,text:str,lines:Vec<Span>) -> Option<Span> {
+    let .Ok(r)=try std.json.decode<LspRange>(raw.encode()) else { return .None }
+    let start=r.start.locate(text,lines)?
+    let end=r.end.locate(text,lines)?
+    if start>end { .None } else { .Some(Span { start,end }) }
+}
+fn diagnostic_code(s:str) -> str {
+    let raw=s.trim_view()
+    let a=0u64
+    let b=raw.len()
+    while a<b && (raw.byte(a)==34 || raw.byte(a)==39) { a+=1 }
+    while a<b && (raw.byte(b-1)==34 || raw.byte(b-1)==39) { b-=1 }
+    raw[a..b].clone().ascii_lower_str()
+}
+fn ignored_codes(p:Preferences,provider:str) -> Set<str> {
+    let codes=Set.new<str>()
+    if provider!="badness" && provider!="texlab" { return move codes }
+    let pref=p.read("tex.${provider}_ignored_codes")
+    let defaults:Vec<str>=if provider=="badness" {
+        ["abbreviation-spacing","dollar-display-math","ellipsis","hard-coded-reference",
+        "missing-nonbreaking-space","obsolete-environment","primitive-command","redundant-script-braces",
+        "sectioning-level-jump","space-before-command","straight-quotes","unreferenced-label"]
+    } else { [] }
+    let items=std.json.decode<Vec<str>>(pref.encode()) ?? move defaults
+    for item in items {
+        let code=diagnostic_code(item)
+        if !code.is_empty() { let _=codes.insert(move code) }
+    }
+    move codes
+}
+fn provider_findings(d:Document,provider:str,items:std.json.Value,p:Preferences) -> Vec<Diagnostic> {
+    if items.len()==0 || provider=="badness" && p.read("tex.lint").as_bool()==.Some(false)
+        || provider=="texlab" && p.read("tex.diagnostics").as_bool()==.Some(false) { return [] }
+    let lines=source_lines(d.source)
+    let findings:Vec<Diagnostic>=[]
+    let ignored=ignored_codes(p,provider)
+    let guards=source_guards(d.source,d.lang,p,false)
+    for i in 0..std.num.min(1000u64,items.len()) {
+        let .Some(v)=items.at_view(i) else { continue }
+        let .Some(span)=located(field(v,"range"),d.source,lines) else { continue }
+        let message=string(v,"message")
+        if message.is_empty() { continue }
+        let raw=field(v,"code")
+        let code=if raw.is_null() { "" } else { diagnostic_code(raw.as_str() ?? raw.encode()) }
+        // Badness sometimes includes the preceding comment in a reference range.
+        // Aim the jump and suppression at the actual command in that case.
+        if provider=="badness" && code=="undefined-ref" {
+            let start=tex_space(d.source,span.start)
+            if start<span.end { span.start=start }
+        }
+        findings.push(Diagnostic { key:d.key(),provider:provider.clone(),severity:number(v,"severity"),
+            message:move message,code:move code,span,line:line_for(lines,span.start) })
+    }
+    if provider=="badness" { normalize_display(d.source,lines,mut findings) }
+    findings.retain { f=>!guards.silences(f.span.start) && !ignored.contains(f.code) }
+    move findings
+}
+
+fn display_open(f:Diagnostic) -> bool { f.code=="unclosed-math-delimiter" }
+fn display_close(f:Diagnostic) -> bool {
+    (f.code.is_empty() || f.code=="parse") && f.message.trim_view()=="unmatched `\\]`"
+}
+fn normalize_display(text:str,lines:Vec<Span>,mut findings:Vec<Diagnostic>) {
+    if !findings.any({ f=>display_open(f) }) || !findings.any({ f=>display_close(f) }) { return }
+    let opens=Map.new<u64,u64>()
+    let closes=Set.new<u64>()
+    for i in 0..findings.len() {
+        let f:view Diagnostic=findings[i]
+        if f.span.end-f.span.start!=2 { continue }
+        if display_open(f) && f.span.text(text)=="\\[" && !opens.contains(f.span.start) {
+            opens.insert(f.span.start,i)
+        } else if display_close(f) && f.span.text(text)=="\\]" { let _=closes.insert(f.span.start) }
+    }
+    if opens.is_empty() || closes.is_empty() { return }
+    let parsed=lex(text,.TeX)
+    let literal=Guards {}
+    for token in parsed.tokens {
+        if token.role=="string" || token.role=="comment" { literal.add(token.span.start,token.span.end);continue }
+        if text.byte(token.span.start)!=92 { continue }
+        let word=tex_name(text,token.span.start).text(text)
+        if word.starts_with("if") || matches_name(word,"or else fi unless") { return }
+    }
+    let blanks:Vec<Span>=[]
+    for line in lines {
+        let span=line
+        if span.end>span.start && text.byte(span.end-1)==13 { span.end-=1 }
+        if !literal.silences(span.start) && text[span.start..span.end].trim_view().is_empty() { blanks.push(span) }
+    }
+    let removed=Set.new<u64>()
+    let seen=Set.new<u64>()
+    for pair in structure(text,.TeX,parsed.tokens).pairs {
+        let .Ok(i)=try opens.get(pair.left.start) else { continue }
+        if !closes.contains(pair.right.start) { continue }
+        let b=line_for(blanks,pair.left.end)
+        if b>=blanks.len() || blanks[b].start<pair.left.end || blanks[b].end>pair.right.start { continue }
+        let _=removed.insert(pair.left.start)
+        let _=removed.insert(pair.right.start)
+        if !seen.insert(b) { continue }
+        findings[i].message="Blank line inside display math. Remove it or make it a % comment."
+        findings[i].code="math-paragraph-break"
+        findings[i].span=blanks[b]
+        findings[i].severity=1
+        findings[i].line=line_for(lines,blanks[b].start)
+    }
+    findings.retain { f=>!removed.contains(f.span.start) || (!display_open(f) && !display_close(f)) }
+}
+test "Badness only explains a verified display cascade with a matching end and a real paragraph" {
+    let text="% \\ifignored\r\n\\[\r\n β🌿\r\n \t\r\n z\r\n\\]\r\n"
+    let a=text.find("\\[")?
+    let b=text.find("\\]")?
+    let key=Key { owner:3,revision:7 }
+    let open=Diagnostic { key,provider:"badness",severity:2,code:"unclosed-math-delimiter",message:"unclosed",span:Span { start:a,end:a+2 } }
+    let close=Diagnostic { key,provider:"badness",severity:1,message:"unmatched `\\]`",span:Span { start:b,end:b+2 } }
+    let findings:Vec<Diagnostic>=[close.clone(),open.clone(),open.clone()]
+    normalize_display(text,source_lines(text),mut findings)
+    assert findings.len()==1 && findings[0].line==3 && findings[0].span.text(text)==" \t"
+    let incomplete:Vec<Diagnostic>=[open.clone()]
+    normalize_display(text,source_lines(text),mut incomplete)
+    assert incomplete.len()==1 && incomplete[0].code==open.code
+    for src in [text.replace(" \t","% "),text.replace("% ","  "),text.replace("\\[","\\\\")] {
+        let raw:Vec<Diagnostic>=[open.clone(),close.clone()]
+        normalize_display(src,source_lines(src),mut raw)
+        assert raw.len()==2
+    }
+}
+test "provider filters distinguish disabled services, custom ignored codes and diagnostic markers" {
+    let d=Document { owner:1,lang:.TeX,source:"A\n% diag:off\nB\n% diag:on\nC" }
+    let items=parse("[{\"code\":\"redundant-script-braces\",\"message\":\"hint\",\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":1}}},{\"code\":\"112\",\"message\":\"hidden\",\"range\":{\"start\":{\"line\":2,\"character\":0},\"end\":{\"line\":2,\"character\":1}}},{\"code\":112,\"message\":\"visible\",\"range\":{\"start\":{\"line\":4,\"character\":0},\"end\":{\"line\":4,\"character\":1}}}]")
+    let p=Preferences {}
+    let active=provider_findings(d,"badness",items,p)
+    assert active.len()==1 && active[0].line==4 && active[0].code=="112"
+    p.put("tex.badness_ignored_codes",parse("[\" '112' \"]"))
+    assert provider_findings(d,"badness",items,p).len()==1
+    p.put("tex.badness_ignored_codes",parse("[]"))
+    assert provider_findings(d,"badness",items,p).len()==2
+    p.put("tex.lint",.Bool(false))
+    assert provider_findings(d,"badness",items,p).is_empty()
+    assert provider_findings(d,"texlab",items,p).len()==2
+    p.put("tex.diagnostics",.Bool(false))
+    assert provider_findings(d,"texlab",items,p).is_empty()
+}

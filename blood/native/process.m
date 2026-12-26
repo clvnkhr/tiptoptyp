@@ -196,7 +196,15 @@ static NSString *executable(NSString *tool) {
         [self.timeout invalidate];
         if (self.host.jobs[self.token] != self) return;
         [self.host.jobs removeObjectForKey:self.token];
-        NSString *body = TTJSON(@{@"out":self.lsp ? @"" : decoded(self.output), @"err":self.failure ?: ([self.spec[@"args"] containsObject:@"--git-worker"] ? @"" : decoded(self.errors))});
+        NSString *text = @"";
+        if ([self.spec[@"source_output"] boolValue]) {
+            text = [[NSString alloc] initWithData:self.output encoding:NSUTF8StringEncoding];
+            if (!text) {
+                if (!self.failure) self.failure = @"Formatter returned invalid UTF-8.";
+                text = @"";
+            }
+        } else if (!self.lsp) text = decoded(self.output);
+        NSString *body = TTJSON(@{@"out":text, @"err":self.failure ?: ([self.spec[@"args"] containsObject:@"--git-worker"] ? @"" : decoded(self.errors))});
         TTEnqueue(self.host, @"done", [@(self.failure ? 1 : status) stringValue], body, NSMakeRange(0,0), self.token.unsignedLongLongValue);
     });
 }

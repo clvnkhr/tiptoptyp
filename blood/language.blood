@@ -200,7 +200,9 @@ fn Workspace.sync_servers(mut w: Workspace) needs { Native } {
     if active < count && w.tabs[active].lang is .TeX | .Bib {
         if field(tex, "texlab_enabled").as_bool() ?? true { w.ensure("texlab", active, "") }
         else { w.stop_server("texlab") }
-        if w.tabs[active].lang == .TeX && (field(tex, "lint").as_bool() ?? true || string(tex, "formatter") == "badness") {
+        let lint=field(tex,"lint").as_bool() ?? true
+        let formatter=field(tex,"formatter").as_str() ?? "badness"
+        if w.tabs[active].lang==.TeX && (lint || formatter=="badness") {
             w.ensure("badness", active, "")
         } else { w.stop_server("badness") }
     } else {
@@ -311,7 +313,9 @@ fn Workspace.on_rpc(mut w: Workspace, e: Event) needs { Native } {
     let .Some(request) = w.servers[i].admit(n) else { return }
     schedule(rpc_alarm(e.token, n), 0, 0)
     if w.current() != .Some(request.key) { return }
-    if !error.is_null() { tell("trace", "language.failed $name ${request.method}"); w.message("$name · ${string(error, "message")}"); w.chrome(); return }
-    tell("trace", "language.reply $name ${request.method}")
+    let outcome=if error.is_null() { "reply" } else { "failed" }
+    tell("trace","language.$outcome $name ${request.method}")
+    if request.method=="textDocument/formatting" { w.format_reply(e.token,request,result,error);return }
+    if !error.is_null() { w.message("$name · ${string(error, "message")}"); w.chrome(); return }
     w.language_result(request, result)
 }

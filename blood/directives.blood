@@ -1,0 +1,98 @@
+namespace tiptoptyp
+
+// Only complete source comments on their own lines can switch a feature.
+// Byte spans include the terminator so a formatter cannot modify marker lines.
+struct Guards { lines:Vec<Span>=[], markers:Vec<u64>=[] }
+fn compact_marker(raw:str) -> str {
+    raw.replace(" ","").replace("\t","").replace("\r","")
+}
+fn control_names(p:Preferences) -> Vec<str> {
+    let raw=p.get("comment_controls")
+    let out:Vec<str>=[]
+    for name in ["both","formatting","diagnostics"] {
+        let label=match name { "formatting"=>"fmt","diagnostics"=>"diag",_=>"ttt" }
+        let pair=field(raw,name)
+        for k in ["off","on"] {
+            let text=field(pair,k).as_str() ?? "$label: $k"
+            out.push(compact_marker(text))
+        }
+    }
+    move out
+}
+fn controls_error(p:Preferences) -> str {
+    if p.get("comment_controls").is_null() { return "" }
+    let names=control_names(p)
+    for i in 0..names.len() {
+        let item:view str=names[i]
+        if item.is_empty() || item.len()>128 || item.contains("\n") || item.starts_with("%") || item.starts_with("//") || item.starts_with("/*") {
+            return "Use marker text of up to 128 bytes on one line without the comment prefix"
+        }
+        if names.find_index({ v=>v==item })!=.Some(i) { return "Comment controls must be distinct" }
+    }
+    ""
+}
+fn Guards.add(mut g:Guards,a:u64,b:u64) {
+    if b<=a { return }
+    let n=g.lines.len()
+    if n>0 && g.lines[n-1].end>=a { g.lines[n-1].end=std.num.max(b,g.lines[n-1].end) }
+    else { g.lines.push(Span { start:a,end:b }) }
+}
+fn Guards.silences(g:Guards,offset:u64) -> bool {
+    let i=0u64
+    let n=g.lines.len()
+    while i<n {
+        let k=i+(n-i)/2
+        if g.lines[k].end<=offset { i=k+1 } else { n=k }
+    }
+    i<g.lines.len() && g.lines[i].start<=offset
+}
+fn source_guards(source:str,lang:Language,settings:Preferences,formatting:bool) -> Guards {
+    let result=Guards {}
+    let prefix=lang.comment()
+    if !source.contains(prefix) || !(lang is .Typst | .TeX | .Bib) { return result }
+    let names=control_names(settings)
+    let target=if formatting { 2u64 } else { 4u64 }
+    let opened:Option<u64>=.None
+    let parsed=lex(source,lang)
+    for token in parsed.tokens {
+        if token.role!="comment" || !starts_at(source,token.span.start,prefix) { continue }
+        let start=line_start(source,token.span.start)
+        if !source[start..token.span.start].trim_view().is_empty() { continue }
+        let body=compact_marker(source[token.span.start+prefix.len()..token.span.end].clone())
+        let .Some(index)=names.find_index({ name=>name==body }) else { continue }
+        let end=std.num.min(source.len(),token.span.end+1)
+        result.markers.push(index)
+        if index==0 || index==target {
+            if opened.is_none() { opened=.Some(if formatting { start } else { end }) }
+        } else if index==1 || index==target+1 {
+            if opened is .Some(at) { result.add(at,if formatting { end } else { start });opened=.None }
+            else if formatting { result.add(start,end) }
+        } else if formatting && opened.is_none() { result.add(start,end) }
+    }
+    if opened is .Some(at) { result.add(at,source.len()) }
+    move result
+}
+fn protected_output(source:str,formatted:str,lang:Language,settings:Preferences) -> Option<str> {
+    let guard=source_guards(source,lang,settings,true)
+    if guard.lines.is_empty() { return .Some(formatted.clone()) }
+    let other=source_guards(formatted,lang,settings,true)
+    if guard.lines.len()!=other.lines.len() || guard.markers!=other.markers { return .None }
+    let changes:Vec<Replacement>=[]
+    for i in 0..guard.lines.len() {
+        changes.push(Replacement { span:other.lines[i],text:guard.lines[i].text(source) })
+    }
+    apply_replacements(formatted,changes)
+}
+
+test "standalone formatting and diagnostics controls ignore raw strings and inline comments" {
+    let p=Preferences {}
+    let tex="α % ttt: off\n\\verb|% fmt: off|\n% fmt: off\n  KEEP\n% fmt:on\n% diag:off\n  silence\n% diag: on\n"
+    let other=tex.replace("  KEEP","EDIT").replace("  silence","spoken")
+    assert protected_output(tex,other,.TeX,p)==.Some(tex.replace("  silence","spoken"))
+    assert protected_output(tex,other.replace("% fmt:on",""),.TeX,p).is_none()
+    let g=source_guards(tex,.TeX,p,false)
+    assert !g.silences(tex.find("KEEP")?) && g.silences(tex.find("silence")?)
+    let typ="```\n// ttt:off\n```\n// ttt: off\n  final\n"
+    let locked=source_guards(typ,.Typst,p,true)
+    assert locked.lines.len()==1 && locked.lines[0].text(typ)=="// ttt: off\n  final\n"
+}

@@ -31,6 +31,15 @@ def main():
             path.write_text(body)
             check(path, ok)
             assert path.read_text() == body
+        for tex, ok in [
+            ({"tex_fmt": {"command": {"argv": "--stdin --quiet"}}}, True),
+            ({"tex_fmt": {"command": {"argv": "--stdin --quiet --check"}}}, False),
+            ({"tex_fmt": {"command": {"argv": "--stdin --help"}}}, False),
+            ({"badness_ignored_codes": [0]}, False),
+            ({"badness_ignored_codes": []}, True),
+        ]:
+            path.write_text(json.dumps({"tiptoptyp.settings.v1": json.dumps({"tex": tex})}))
+            check(path, ok)
         stock = json.loads((Path(__file__).resolve().parents[1] / "resources/snippets.json").read_text())
         assert len(stock) == 59
         for entries, ok in [(stock, True), ([], True), ([{**stock[0], "body":"{{1:bad {{2:x}} }}"}], False),

@@ -61,7 +61,9 @@ class Session:
         assert self.post("clipboard")["clipboard"] == expected
 
     def save(self, expected):
-        self.key(1, "cmd")
+        # Save All writes literal bytes. The Command-S format transaction has
+        # its own persisted-source and Undo assertions in formatting.py.
+        self.post("command", "file.save_all")
         def saved():
             if self.app.poll() is not None:
                 raise RuntimeError(f"App exited with {self.app.returncode}")

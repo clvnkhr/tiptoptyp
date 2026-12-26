@@ -10,6 +10,7 @@ struct Process {
     seconds: u64 = 60
     passes: u64 = 1
     lsp: bool = false
+    source_output: bool = false
     mirror: str = ""
     stage: str = ""
     entry: str = ""

@@ -1070,3 +1070,32 @@ character advances that step without history. A different character starts
 a new command immediately before the original closer. Backspace rewinds
 the step. Selection changes, paste, an edit, leaving the tab and losing
 focus retire the step. Returning to the same byte position cannot revive it.
+### Blood formatting
+
+A format request belongs to the active document and its revision. It either
+waits for the selected server to initialize, owns a request on that server,
+or owns a tex-fmt process with an optional example range. Edits, switching
+tabs, opening a table, settings changes and replacement requests retire that
+owner. The first matching reply consumes it. Invalid UTF-8, empty output
+for nonempty source, invalid ranges and mismatched marker boundaries leave
+the source unchanged. The CLI exposes completion through `wait format`.
+
+Manual save writes the user's version immediately. Only a successful result
+for the same revision can trigger the second save, which checks disk identity
+again. Formatting commits a single undo step, keeping both selection endpoints
+anchored to the surviving text. Autosave and Save All bypass this request.
+### Blood diagnostics
+
+Each provider publishes a replacement set for one open document. An explicit
+server version must match the document revision. Unversioned messages use
+the revision most recently sent to that server. The Problems panel retains
+the previous set while the buffer changes and marks it as updating.
+Only current results can decorate or navigate the source. Each result owns a
+unique selection ID, so replacing a row at the same index cannot retarget a
+queued click. Closing a document drops its results. Stopping a provider
+retires every result from that server.
+
+Badness display-math explanations require both original endpoint findings,
+a matching pair and a real blank line outside literal regions. Conditional
+source retains the original reports. Code and comment filters run after
+this step. The panel and its CLI readout share the filtered rows.

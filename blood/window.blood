@@ -10,6 +10,8 @@ fn Layout.name(x: Layout) -> str {
 struct Workspace {
     id: u64
     prefs: Preferences
+    format_work:Option<FormatJob>=.None
+    formatted:FormatReport=FormatReport {}
     table: Option<TableDraft> = .None
     git: Repository = Repository {}
     library: Library = Library {}
@@ -86,6 +88,7 @@ fn Workspace.retire(mut w: Workspace, key: Key) -> bool {
         if w.closed.len() >= 20 { w.closed.drop_front(1) }
         w.closed.push(w.tabs[i].path.clone())
     }
+    w.issues.retain { f=>f.key.owner!=key.owner }
     let _ = w.tabs.try_remove(i)
     if w.active > 0 && (i < w.active || w.active == w.tabs.len()) { w.active -= 1 }
     true

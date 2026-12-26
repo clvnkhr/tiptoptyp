@@ -20,6 +20,7 @@ fn command_picker(prefs: Preferences) -> str needs { Native } {
 }
 
 fn Workspace.settings_changed(mut w: Workspace) needs { Native } {
+    w.cancel_format()
     if !w.prefs.enabled("line_numbers",true) {
         let redraw = !w.tabs.is_empty() && !w.tabs[w.active].folds.is_empty()
         for d in mut w.tabs { d.folds.clear() }
@@ -56,7 +57,9 @@ fn Workspace.file_action(mut w: Workspace, action: str, value: str) needs { Nati
         "file.change_workspace_root" => w.open(send("folder", w.root)),
         "file.recent" => w.recent(),
         "file.new_workspace" => w.new_workspace(),
-        "file.save" | "file.save_as" => { let _ = w.save_to(i,action == "file.save_as",false,value) },
+        "file.save" | "file.save_as" => {
+            if w.save_to(i,action=="file.save_as",false,value) { w.format_source(false,true) }
+        },
         "file.save_all" => {
             for n in 0..w.tabs.len() {
                 if w.tabs[n].dirty() && !w.save(n, false, false) { break }
@@ -249,6 +252,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
         e.owner==k.owner && (a=="selection" || a=="paste" || a=="indent" || a=="outdent" || a=="newline" || a=="changed")) {
         w.tabs[i].closer=.None
     }
+    if a=="done" && w.format_tool(e) { return }
     if a=="table.cancel" || a=="table.apply" || a=="done" && w.table is .Some(draft) && draft.token==e.token && draft.samples.is_some() {
         w.table_event(e)
         return
@@ -375,7 +379,8 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
         "explore" => w.explore(e.value),
         _ if a.starts_with("tree.") => w.tree_action(a, e.value),
         "event" if e.value.starts_with("issue:") => w.open_issue(e.value),
-        "editor.complete" | "editor.definition" | "editor.references" | "editor.pointer_tooltip" | "editor.caret_tooltip" | "edit.format" => w.intelligence(a),
+        "editor.complete" | "editor.definition" | "editor.references" | "editor.pointer_tooltip" | "editor.caret_tooltip" => w.intelligence(a),
+        "edit.format" | "edit.format_tex_code_block"=>w.format_source(a=="edit.format_tex_code_block",false),
         "edit.new_table" | "edit.edit_table"=>w.start_table(a=="edit.new_table"),
         "edit.sync_preview" => w.reveal(false),
         "event" => tell("copy", e.value),

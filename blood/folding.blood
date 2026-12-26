@@ -51,13 +51,7 @@ fn fold_ranges(source:str,lang:Language=.Typst) -> Vec<Fold> {
 fn structure(source:str,lang:Language,tokens:Vec<Token>) -> Structure {
     let pairs:Vec<DelimiterPair>=[]
     let result: Vec<Fold> = []
-    let lines: Vec<Span> = []
-    let pos = 0u64
-    while pos <= source.len() {
-        let end = line_end(source,pos)
-        lines.push(Span { start: pos, end })
-        pos = end+1
-    }
+    let lines=source_lines(source)
     let titles: Vec<(u64,u64)> = []
     let brackets: Vec<Opening> = []
     let skip=0u64

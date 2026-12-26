@@ -70,7 +70,7 @@ fn Workspace.vim_command(mut w: Workspace, command: str) needs { Native } {
     let i = w.active
     let value = command[1..command.len()].trim()
     match value {
-        "w" | "write" => tell("command","file.save"),
+        "w" | "write" => { let _=w.save(i,false,false) },
         "q" | "quit" => tell("command","file.close_tab"),
         "qa" | "qall" => tell("command","quit"),
         "wq" | "x" => { if w.save(i,false,false) { tell("command","file.close_tab") } },

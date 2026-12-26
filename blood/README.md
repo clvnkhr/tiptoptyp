@@ -26,6 +26,8 @@ make test
 make dev
 python3 tests/compile.py
 python3 tests/desktop.py
+python3 tests/formatting.py
+python3 tests/tex.py
 python3 -B tests/live.py
 sh tests/boundary.sh
 ```
@@ -40,11 +42,27 @@ TIPTOPTYP_UI_TRACE=1 blood/out/tiptoptyp-dev --pdfium --ui-screenshot-exit docs/
 
 This writes a private PNG in `.tiptoptyp/screenshots/blood`. The capture includes document pages. Check the renderer report and the optional bounds trace to verify the backend and placement. The boundary check scans project code and links the app-owned services independently of Blood UI.
 
+## Formatting
+
+Use Option-Shift-F to format the current source. Command-S saves the current
+text first and also requests formatting. The second write requires a matching
+revision and unchanged disk contents. Autosave, Save All and Vim `:w` keep
+literal source. Select Badness, tex-fmt or disabled in TeX settings. The
+separate **Format TeX code block** command handles tagged Typst fences,
+minted and lstlisting examples through tex-fmt.
+
+Standalone `% fmt: off` and `% fmt: on` comments protect spans in TeX. In Typst
+use `//` for the prefix. The `ttt` marker pair also controls diagnostics.
+The editor preserves each marker line and the original protected bytes.
+Use `diag: off` and `diag: on` to suppress diagnostics only. In Settings,
+configure ignored codes separately for Badness and TexLab. Click a current
+finding in View → Problems to select its source range.
+
 ## Profiles and editing
 
 Preferences live in `~/Library/Application Support/tiptoptyp-Blood/app.ron`. The Blood editor uses its own profile so the frozen build keeps its settings and last window session. It reads the existing string-to-string RON envelope with the `tiptoptyp.settings.v1` and `tiptoptyp.document_windows` JSON keys. Use `--check-settings [app.ron]` for a read-only preflight or `--data-dir DIR` to use a separate profile. Supplying a startup path skips session restore. Screenshot runs use transient settings.
 
-Use Command-Comma to search settings, Command-Option-Comma to change shortcuts and Command-Shift-P to search both. Finder-style file actions are available from the Explorer context menu. Command-Option-F opens replacement fields. The regex option accepts ICU expressions and numbered replacements such as `$1`. Option-Shift-F asks the language server to format. Select a Tinymist mode with `--partial` or `--interactive` or use `--pdfium` for local PDF rendering.
+Use Command-Comma to search settings, Command-Option-Comma to change shortcuts and Command-Shift-P to search both. Finder-style file actions are available from the Explorer context menu. Command-Option-F opens replacement fields. The regex option accepts ICU expressions and numbered replacements such as `$1`. Select a Tinymist mode with `--partial` or `--interactive` or use `--pdfium` for local PDF rendering.
 
 Run `python3 tests/settings.py` for startup validation and `python3 tests/desktop.py --interactive` to repeat the native journeys with Tinymist.
 

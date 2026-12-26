@@ -162,12 +162,23 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
             s.stage.frame.hit(b,"Terminal")
         } else {
             let y:f32=0.0
-            for row in s.rows {
-                if y+20.0>b.h { break }
-                panel.text(rect(15.0,y,b.w-155.0,20.0),row.label,p.ink,12.0*k)
-                panel.text(rect(b.w-134.0,y,128.0,20.0),row.detail,p.muted,11.0*k,ui.FACE_REGULAR,.Right)
-                s.stage.frame.hit(rect(b.x,b.y+y,b.w,20.0),"event",row.value)
-                y+=20.0
+            let step=20.0*k
+            let count=std.num.min((b.h/step).to_u64(),s.rows.len())
+            let last=s.rows.len()-count
+            s.panel_start=std.num.min(s.panel_start,last)
+            for i in s.panel_start..s.panel_start+count {
+                let row:view Choice=s.rows[i]
+                let shade=if row.group.ends_with("updating") { p.muted } else { p.ink }
+                let prefix=if !row.group.is_empty() && b.w>540.0*k { 135.0*k } else { 0.0 }
+                if prefix>0.0 { panel.text(rect(15.0,y,prefix-5.0,step),row.group,p.muted,11.0*k) }
+                panel.text(rect(15.0+prefix,y,b.w-prefix-155.0*k,step),row.label,shade,12.0*k)
+                panel.text(rect(b.w-134.0*k,y,125.0*k,step),row.detail,p.muted,11.0*k,ui.FACE_REGULAR,.Right)
+                s.stage.frame.hit(rect(b.x,b.y+y,b.w,step),"event",row.value,row.label,i)
+                y+=step
+            }
+            if last>0 && count>0 {
+                let h=std.num.max(10.0,b.h*count.to_f32()/s.rows.len().to_f32())
+                panel.fill(rect(b.w-5.0,(b.h-h)*s.panel_start.to_f32()/last.to_f32(),3.0,h),p.muted,1.5)
             }
         }
         s.stage.frame.sheets.push(move panel)

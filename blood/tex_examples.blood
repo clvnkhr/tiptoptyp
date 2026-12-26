@@ -1,0 +1,102 @@
+namespace tiptoptyp
+
+struct TexBlock { span:Span, fence:str, indent:str, ending:str }
+fn tex_tag(s:str) -> bool { matches_name(s.trim().ascii_lower_str(),"tex latex") }
+fn listing_tag(s:str) -> bool {
+    let value=""
+    let pos=0u64
+    let start=0u64
+    while pos<=s.len() {
+        if pos==s.len() || s.byte(pos)==44 {
+            if (try s[start..pos].split_once("=")) is .Ok(parts) && parts.before.trim()=="language" {
+                if !value.is_empty() { return false }
+                value=parts.after.trim()
+                if value.starts_with("{") && value.ends_with("}") { value=value[1..value.len()-1].clone() }
+            }
+            start=pos+1
+        } else if s.byte(pos)==123 {
+            let .Some(g)=tex_group(s,pos) else { return false }
+            pos=g.end
+        } else if s.byte(pos)==92 { pos=tex_skip(s,pos);continue }
+        else if s.byte(pos)==125 { return false }
+        pos+=1
+    }
+    tex_tag(value)
+}
+fn example_header(header:str,lang:Language) -> Option<str> {
+    if lang==.Typst {
+        let n=0u64
+        while n<header.len() && header.byte(n)==96 { n+=1 }
+        if n>=3 && tex_tag(header[n..header.len()]) { return .Some(header[0..n].clone()) }
+    } else if lang==.TeX && header.starts_with("\\begin{") {
+        let arg=tex_argument(header,6)?
+        let name=arg.text(header)
+        let options=header[arg.end+1..header.len()].trim()
+        if name=="minted" {
+            let at=tex_optional(options,0)?
+            let code=tex_argument(options,at)?
+            if code.end+1==options.len() && tex_tag(code.text(options)) { return .Some("\\end{minted}") }
+        }
+        if name=="lstlisting" && options.starts_with("[") && options.ends_with("]") && listing_tag(options[1..options.len()-1]) {
+            return .Some("\\end{lstlisting}")
+        }
+    }
+    .None
+}
+fn tex_example(source:str,caret:u64,lang:Language) -> Option<TexBlock> {
+    let tokens=lex(source,lang)
+    for token in tokens.tokens {
+        let r=token.span
+        if token.role!="string" || caret<=r.start || caret>=r.end { continue }
+        let head=line_end(source,r.start)
+        if head>=r.end { return .None }
+        let fence=example_header(source[r.start..head],lang)?
+        if r.end<head+1+fence.len() || !source[r.start..r.end].ends_with(fence) { return .None }
+        let close=r.end-fence.len()
+        let span=Span { start:head+1,end:line_start(source,close) }
+        if !source[span.end..close].trim().is_empty() || caret<span.start || caret>span.end { return .None }
+        let text=span.text(source)
+        let indent=""
+        let first=true
+        for line in text.lines() {
+            if line.trim().is_empty() { continue }
+            let prefix=first_indent(line)
+            if first { indent=prefix.clone();first=false }
+            else if prefix.len()<indent.len() { indent=indent[0..prefix.len()].clone() }
+        }
+        let ending=if text.contains("\r\n") { "\r\n" } else { "\n" }
+        return .Some(TexBlock { span,fence:move fence,indent:move indent,ending:move ending })
+    }
+    .None
+}
+fn TexBlock.payload(b:TexBlock,s:str) -> str {
+    let text=b.span.text(s).replace("\r\n","\n")
+    let value=""
+    for row in text.lines() {
+        value.push(row.strip_prefix(b.indent) ?? row.clone())
+        value.push("\n")
+    }
+    move value
+}
+fn TexBlock.apply(b:TexBlock,source:str,formatted:str) -> Option<str> {
+    if !b.span.valid(source) || formatted.contains(b.fence) || formatted.trim().is_empty() { return .None }
+    let text=formatted.replace("\r\n","\n")
+    let value=""
+    for row in text.lines() {
+        if !row.is_empty() { value.push(b.indent);value.push(row) }
+        value.push(b.ending)
+    }
+    .Some(splice(source,b.span,value))
+}
+test "format only tagged TeX examples, preserve CRLF and reject fence injection" {
+    let source="```tex\r\n  α\r\n  β\r\n```"
+    let .Some(b)=tex_example(source,12,.Typst) else { assert false;return }
+    assert b.payload(source)=="α\nβ\n"
+    assert b.apply(source,"α\nβ\n")==.Some(source.clone())
+    assert b.apply(source,"```\n").is_none()
+    assert listing_tag("caption={example,language=Python},language={TeX}")
+    assert !listing_tag("caption={example,language=TeX}")
+    assert !listing_tag("language=Python,language=TeX")
+    assert example_header("\\begin{minted}[options]{LaTeX}",.TeX)==.Some("\\end{minted}")
+    assert example_header("```rust",.Typst).is_none()
+}

@@ -41,6 +41,7 @@ struct Screen {
     expanded:Vec<str> = ["Files","Git","Contents"]
     shelf_scroll:Map<str,u64> = Map.new<str,u64>()
     rows:Vec<Choice> = []
+    panel_start:u64 = 0
     terminal:u64 = 0
     terminal_image:ui.ImageId = ui.ImageId.none()
     terminal_visible:bool = false
@@ -97,6 +98,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                 let title=if c.active<c.tabs.len() { "${c.tabs[c.active].name}   —   " } else { "" }
                 if !c.root.is_empty() { title.push("${basename(c.root)}   ·   ") }
                 if !s.stage.headless { let _=s.stage.host.set_title("${title}tiptoptyp") }
+                if c.panel!=s.chrome.panel { s.panel_start=0 }
                 s.chrome=move c
                 s.reflow()
             }

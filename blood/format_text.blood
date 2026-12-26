@@ -1,0 +1,94 @@
+namespace tiptoptyp
+
+// Preserve authored wrapping without discarding the formatter's indentation.
+// Abort the correspondence as soon as a non-whitespace character changes.
+fn tex_spacing(source:str,formatted:str,settings:Preferences) -> str {
+    let keep=field(settings.get("tex"),"preserve_line_breaks").as_bool() ?? true
+    let align=flag(settings.get("tex"),"align_ampersands")
+    if !keep && (align || !source.contains("&")) { return formatted.clone() }
+    let a=0u64
+    let b=0u64
+    let stop=0u64
+    let math=""
+    let previous=false
+    let copied=0u64
+    let result=""
+    while a<source.len() {
+        let i=grid_skip(source,a)
+        let j=grid_skip(formatted,b)
+        if i==source.len() { break }
+        if j>=formatted.len() || source.byte(i)!=formatted.byte(j) { return formatted.clone() }
+        let c=source.decode_char(i)
+        if c.len>1 && c.c!=formatted.decode_char(j).c { return formatted.clone() }
+        if i>=stop {
+            stop=tex_skip(source,i)
+            if starts_at(source,i,"\\begin{") || starts_at(source,i,"\\end{") {
+                if tex_argument(source,stop) is .Some(arg) {
+                    let name=arg.text(source)
+                    if matches_name(name.strip_suffix("*") ?? name.clone(),"equation multline gather gathered align aligned flalign split alignat alignedat") {
+                        math=if starts_at(source,i,"\\begin{") { name.clone() } else { "" }
+                    }
+                }
+            } else if starts_at(source,i,"\\[") || starts_at(source,i,"\\(") { math="inline" }
+            else if starts_at(source,i,"\\]") || starts_at(source,i,"\\)") { math="" }
+            else if source.byte(i)==36 {
+                math=if math.is_empty() { "inline" } else { "" }
+                if starts_at(source,i,"$$$$") { stop=i+2 }
+            }
+        }
+        let amp=!align && source.byte(i)==38 && i>=stop && math.is_empty()
+        if a>0 && (i>a || j>b) && source[a..i]!=formatted[b..j] {
+            let old=source[a..i].count("\n")
+            let now=formatted[b..j].count("\n")
+            if keep && old!=now || (amp || previous) && old==0 && now==0 {
+                result.push(formatted[copied..b])
+                result.push(source[a..i])
+                copied=j
+            }
+        }
+        previous=amp
+        a=i+c.len
+        b=j+c.len
+    }
+    if grid_skip(formatted,b)<formatted.len() || copied==0 { return formatted.clone() }
+    result.push(formatted[copied..formatted.len()])
+    move result
+}
+fn formatted_offset(before:str,after:str,at:u64) -> u64 {
+    if at>=before.len() { return after.len() }
+    let a=0u64
+    let b=0u64
+    while a<before.len() && b<after.len() {
+        let i=grid_skip(before,a)
+        let j=grid_skip(after,b)
+        if i>=at {
+            if i==at { return j }
+            return j-std.num.min(j-b,i-at)
+        }
+        if j==after.len() || before.byte(i)!=after.byte(j) { break }
+        let c=before.decode_char(i)
+        if c.len>1 && c.c!=after.decode_char(j).c { break }
+        a=i+c.len
+        b=j+c.len
+    }
+    let tail=before.len()-at
+    if tail<=after.len() && after.ends_with(before[at..before.len()]) { return after.len()-tail }
+    after.floor_char_boundary(std.num.min(after.len(),at))
+}
+fn Document.accept_format(mut d:Document,move formatted:str) -> bool {
+    if !d.source.trim().is_empty() && formatted.trim().is_empty() { return false }
+    if d.source==formatted { return false }
+    let a=formatted_offset(d.source,formatted,d.selection.start)
+    let b=if d.selection.empty() { a } else { formatted_offset(d.source,formatted,d.selection.end) }
+    d.update(move formatted,Span { start:std.num.min(a,b),end:std.num.max(a,b) })
+}
+test "formatting keeps author line breaks, table separators and Unicode cursor ranges" {
+    let old="α\nβ γ\n\\begin{align}\nx &= 2 \\\\\nlong &= 3\n\\end{align}\n"
+    let new="α β\nγ\n\\begin{align}\n  x    & = 2 \\\\\n  long & = 3\n\\end{align}\n"
+    assert tex_spacing(old,new,Preferences {})==old.replace("\nx &= ","\n  x    & = ").replace("\nlong &= ","\n  long & = ")
+    assert tex_spacing("a &b\r\nc","a   & b c",Preferences {})=="a &b\r\nc"
+    assert tex_spacing("a &b","z    & b",Preferences {})=="z    & b"
+    assert formatted_offset("  α c","α    c",5)==6
+    assert formatted_offset("  α c","α    c",2)==0
+    assert formatted_offset("αc"," α c",3)==5
+}

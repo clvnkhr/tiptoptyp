@@ -71,6 +71,10 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32) {
         s.code.scroll+=dy
         s.code.pan=ui.nonneg_f32(s.code.pan+dx)
         s.code.limit(s.layout.code.h)
+    } else if covers(s.layout.bottom,x,y) && s.chrome.panel!="Terminal" && dy!=0.0 {
+        let step=std.num.max(1u64,(dy.abs()/(20.0*s.scale)).to_u64())
+        if dy>0.0 { s.panel_start+=std.num.min(step,s.rows.len()) }
+        else { s.panel_start-=std.num.min(step,s.panel_start) }
     } else if covers(s.layout.sidebar,x,y) {
         if s.stage.frame.at(x,y) is .Some(i) {
             let names=shelf_names()

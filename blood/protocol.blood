@@ -30,9 +30,10 @@ struct Replacement { span: Span, text: str }
 fn replacements(source: str, edits: std.json.Value) -> Option<Vec<Replacement>> {
     if !edits.is_array() || edits.len() > 50000 { return .None }
     let patches: Vec<Replacement> = []
+    let lines=source_lines(source)
     for i in 0..edits.len() {
         let item = edits.at_view(i)?
-        let span = object_range(field(item, "range"), source)?
+        let span = located(field(item, "range"),source,lines)?
         let text = field(item, "newText").as_str()?
         patches.push(Replacement { span, text: move text })
     }
@@ -123,12 +124,17 @@ fn server_settings(p: Preferences, provider: str, path: str, paused: bool, outpu
     if provider == "texlab" {
         let user = field(p.get("tex"), "texlab_configuration")
         let options = preferences(field(user, "texlab").encode()) ?? Preferences {}
+        for item in [("latexFormatter","\"none\""),("bibtexFormatter","\"none\""),
+            ("hover","{\"symbols\":\"glyph\"}"),("completion","{\"matcher\":\"fuzzy-ignore-case\"}"),
+            ("diagnosticsDelay","300"),("diagnostics","{\"allowedPatterns\":[],\"ignoredPatterns\":[\"^Unused label$$\",\"^Unused entry$$\"]}")] {
+            if options.get(item.0).is_null() { options.set(item.0,parse(item.1)) }
+        }
         options.set("build", parse("{\"onSave\":false,\"forwardSearchAfter\":false}"))
         options.set("chktex", parse("{\"onOpenAndSave\":false,\"onEdit\":false}"))
         return "{\"texlab\":${options.json()}}"
     }
     let user = field(p.get("tex"), "badness_configuration")
-    if user.is_object() { user.encode() } else { "{}" }
+    if user.is_object() { user.encode() } else { "{\"lineWidth\":80,\"indentWidth\":2}" }
 }
 
 @derive(std.Json)

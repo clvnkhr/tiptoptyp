@@ -1,0 +1,192 @@
+namespace tiptoptyp
+
+enum FormatWork {
+    Starting { service:u64 }
+    Language { service:u64,request:u64 }
+    Tool { token:u64,example:Option<TexBlock> }
+}
+struct FormatJob { key:Key,save:bool,work:FormatWork }
+@derive(std.Json)
+struct FormatReport { state:str="idle",provider:str="",saved:bool=false,changed:bool=false,error:str="" }
+
+fn FormatJob.language(job:FormatJob,key:Key,service:u64,id:u64) -> bool {
+    job.key==key && job.work is .Language { service:s,request:r } && s==service && r==id
+}
+fn Workspace.cancel_format(mut w:Workspace) needs { Native } {
+    let .Some(job)=std.mem.replace(mut w.format_work,.None) else { return }
+    match job.work {
+        .Tool { token,.. }=>cancel(token),
+        .Language { service,request }=>{
+            if w.servers.find_index({ server=>server.token==service }) is .Some(i) {
+                if w.servers[i].admit(request).is_some() { w.servers[i].cancel_request(request) }
+            }
+        },
+        .Starting { .. }=>{},
+    }
+    w.formatted.state="cancelled"
+}
+fn Workspace.format_failed(mut w:Workspace,reason:str) needs { Native } {
+    w.cancel_format()
+    w.formatted.state="failed"
+    w.formatted.error=reason.clone()
+    w.message("Formatting failed · $reason")
+    w.chrome()
+}
+fn Workspace.apply_format(mut w:Workspace,move value:str) needs { Native } {
+    let .Some(job)=std.mem.replace(mut w.format_work,.None) else { return }
+    if w.current()!=.Some(job.key) || w.table.is_some() { w.formatted.state="cancelled";return }
+    let i=w.active
+    if value.trim().is_empty() && !w.tabs[i].source.trim().is_empty() || value.contains("\u{0}") {
+        w.format_failed("Formatter returned empty or invalid source")
+        return
+    }
+    if w.tabs[i].lang==.TeX && !(job.work is .Tool { example:.Some(_),.. }) {
+        value=align_tex(tex_spacing(w.tabs[i].source,value,w.prefs),w.prefs)
+    }
+    let .Some(ready)=protected_output(w.tabs[i].source,value,w.tabs[i].lang,w.prefs) else {
+        w.format_failed("Formatter changed protected boundaries")
+        return
+    }
+    w.formatted.state="done"
+    if w.tabs[i].accept_format(move ready) {
+        w.formatted.changed=true
+        w.show(true)
+        w.after_edit()
+        if job.save {
+            if !w.save(i,false,true) { w.format_failed("Could not save formatted text. Review the file on disk.");return }
+            w.tabs[i].autosave=.None
+            w.formatted.saved=true
+        } else { w.message("Formatted document") }
+    } else if job.save { w.formatted.saved=true }
+    else { w.message("No formatting changes") }
+    w.chrome()
+}
+fn Workspace.format_tool(mut w:Workspace,e:Event) -> bool needs { Native } {
+    let .Some(job)=w.format_work else { return false }
+    let .Tool { token,example }=job.work else { return false }
+    if e.token!=token { return false }
+    if w.current()!=.Some(job.key) || w.table.is_some() { w.cancel_format();return true }
+    let result=parse(send("payload",""))
+    if e.value!="0" {
+        let error=string(result,"err")
+        w.format_failed(error.lines().get(0) ?? "tex-fmt exited with an error")
+        return true
+    }
+    let text=string(result,"out")
+    if example is .Some(block) {
+        let .Some(output)=block.apply(w.tabs[w.active].source,text) else {
+            w.format_failed("Formatter returned invalid code block boundaries")
+            return true
+        }
+        w.apply_format(move output)
+    } else { w.apply_format(move text) }
+    true
+}
+fn Workspace.format_reply(mut w:Workspace,service:u64,r:Request,result:std.json.Value,error:std.json.Value) needs { Native } {
+    let .Some(job)=w.format_work else { return }
+    if !job.language(r.key,service,r.id) || w.current()!=.Some(r.key) { return }
+    if !error.is_null() { w.format_failed(string(error,"message"));return }
+    if result.is_null() || result.is_array() && result.len()==0 {
+        w.apply_format(w.tabs[w.active].source.clone())
+        return
+    }
+    let d:view Document=w.tabs[w.active]
+    if replacements(d.source,result) is .Some(edits) && apply_replacements(d.source,edits) is .Some(text) {
+        w.apply_format(move text)
+    } else { w.format_failed("Invalid or conflicting edits") }
+}
+fn Workspace.check_format(mut w:Workspace) needs { Native } {
+    let .Some(job)=w.format_work else { return }
+    if w.current()!=.Some(job.key) || w.table.is_some() { w.cancel_format();return }
+    let service=match job.work {
+        .Starting { service } | .Language { service,.. }=>service,
+        .Tool { .. }=>return,
+    }
+    let .Some(i)=w.servers.find_index({ server=>server.token==service }) else { w.cancel_format();return }
+    if w.servers[i].phase==.Failed { w.format_failed("Provider unavailable");return }
+    if job.work is .Language { request,.. } {
+        if !w.servers[i].pending.any({ p=>p.id==request }) { w.format_failed("Request expired") }
+        return
+    }
+    if !w.servers[i].stable() { return }
+    let .Some(n)=w.servers[i].for_document(job.key.owner) else { w.format_failed("Source unavailable");return }
+    let uri=w.servers[i].documents[n].uri.clone()
+    let size=w.prefs.count("indent_spaces",2)
+    let params="{\"textDocument\":{\"uri\":${quote(uri)}},\"options\":{\"tabSize\":${std.num.max(1u64,size)},\"insertSpaces\":${size!=0}}}"
+    let old=w.servers[i].sequence
+    w.servers[i].request("textDocument/formatting",params,w.tabs[w.active])
+    let request=w.servers[i].sequence
+    if request==old { w.format_failed("Provider busy");return }
+    w.format_work=.Some(FormatJob { key:job.key,save:job.save,work:.Language { service,request } })
+}
+
+fn format_arguments(args:Vec<str>) -> bool {
+    let quiet=false
+    let input=false
+    for arg in args {
+        if arg=="--" { break }
+        if arg=="--quiet" { quiet=true }
+        if arg=="--stdin" { input=true }
+        if arg.starts_with("--") {
+            let name=arg.split("=").get(0) ?? ""
+            if matches_name(name,"--help --version --args --completion --man --check --recursive") { return false }
+        } else if arg.starts_with("-") {
+            for i in 1..arg.len() {
+                let ch=arg.byte(i)
+                if ch==108 || ch==116 { break }
+                if ch==104 || ch==86 || ch==99 || ch==114 { return false }
+            }
+        }
+    }
+    quiet && input
+}
+fn Workspace.format_source(mut w:Workspace,example:bool,save:bool) needs { Native } {
+    let .Some(key)=w.current() else { return }
+    if w.table.is_some() { return }
+    w.cancel_format()
+    let i=w.active
+    let lang=w.tabs[i].lang
+    let provider=if example { "tex-fmt" }
+        else if lang==.Typst && string(w.prefs.get("tinymist_configuration"),"formatterMode")!="disable" { "tinymist" }
+        else if lang==.TeX { w.prefs.read("tex.formatter").as_str() ?? "badness" }
+        else { "disabled" }
+    w.formatted=FormatReport { state:"running",provider:provider.clone() }
+    if provider=="disabled" {
+        w.formatted.state="disabled"
+        if !save { w.message("Formatting disabled for this document") }
+        return
+    }
+    if provider=="tex-fmt" {
+        let block:Option<TexBlock>=if example { tex_example(w.tabs[i].source,w.tabs[i].selection.start,lang) } else { .None }
+        if example && block.is_none() { w.format_failed("Place the caret inside a TeX or LaTeX code block");return }
+        let text=if block is .Some(b) { b.payload(w.tabs[i].source) } else { w.tabs[i].source.clone() }
+        if text.trim().is_empty() { w.formatted.state="done";w.formatted.saved=save;return }
+        let token=w.fresh()
+        let tool=w.prefs.process("tex-fmt",token,w.build_root(w.tabs[i].path),"--stdin --quiet")
+        tool.seconds=15
+        tool.source_output=true
+        if !format_arguments(tool.args) { w.format_failed("tex-fmt requires --stdin --quiet without reporting options");return }
+        tell("trace","format.tex-fmt")
+        let error=tool.launch(text)
+        if !error.is_empty() { w.format_failed(error);return }
+        w.format_work=.Some(FormatJob { key,save,work:.Tool { token,example:move block } })
+        return
+    }
+    w.sync_servers()
+    let .Some(index)=w.servers.find_index({ s=>s.name==provider }) else { w.format_failed("Provider unavailable");return }
+    w.format_work=.Some(FormatJob { key,save,work:.Starting { service:w.servers[index].token } })
+    w.check_format()
+}
+
+test "formatter requests admit the exact service and source, reporting flags cannot replace source" {
+    let key=Key { owner:2,revision:7 }
+    let active=FormatJob { key,save:false,work:.Language {service:4,request:9} }
+    assert active.language(key,4,9)
+    assert !active.language(key,5,9) && !active.language(key,4,8)
+    assert !active.language(Key { owner:2,revision:8 },4,9)
+    assert format_arguments(["--stdin","--quiet","--config","/tmp/formatter.toml"])
+    for arg in ["--args","--completion=zsh","--version","--help","--man","-nV","--check"] {
+        assert !format_arguments(["--stdin","--quiet",arg.clone()])
+    }
+    assert !format_arguments(["--","--stdin","--quiet"])
+}
