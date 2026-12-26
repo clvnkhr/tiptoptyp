@@ -61,13 +61,14 @@ fn result_message(id: std.json.Value, value: str) -> str {
 }
 fn frame(json: str) -> str { "Content-Length: ${json.len()}\r\n\r\n$json" }
 
-fn initialize(root_uri: str) -> str {
+fn initialize(root_uri: str, settings:str = "null") -> str {
     let root = quote(root_uri)
     """
     {
         "processId": null,
         "clientInfo": {"name":"tiptoptyp","version":"0.1.0"},
         "rootUri": $root,
+        "initializationOptions": $settings,
         "capabilities": {
             "workspace":{"configuration":true,"workspaceFolders":true,"executeCommand":{"dynamicRegistration":false}},
             "textDocument":{
@@ -100,12 +101,13 @@ fn configuration(settings: std.json.Value, items: std.json.Value) -> str {
     }
     std.json.encode(values)
 }
-fn server_settings(p: Preferences, provider: str, path: str, paused: bool) -> str {
+fn server_settings(p: Preferences, provider: str, path: str, paused: bool, output:str = "") -> str {
     if provider == "tinymist" {
         let settings = preferences(p.get("tinymist_configuration").encode()) ?? Preferences {}
         if settings.get("formatterMode").is_null() { settings.set("formatterMode", .Str("typstyle")) }
         if settings.get("formatterPrintWidth").is_null() { settings.set("formatterPrintWidth", .from_u64(120)) }
         settings.set("exportPdf", .Str("never"))
+        if !output.is_empty() { settings.set("outputPath",.Str(std.path.join(output,"render-{p}"))) }
         settings.set("customizedShowDocument", .Bool(false))
         settings.set("compileStatus", .Str("enable"))
         let partial = p.viewer() == "InteractivePartial"

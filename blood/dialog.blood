@@ -1,0 +1,176 @@
+namespace tiptoptyp
+
+enum DialogType {
+    Picker { items:Vec<Choice> },
+    Confirm,
+    Prompt { multiline:bool },
+    Form,
+    Files { mode:str, directory:str, entries:Vec<FileEntry> },
+}
+struct Dialog {
+    title:str
+    kind:DialogType
+    hint:str = ""
+    buttons:Vec<str> = []
+    inputs:Vec<Input> = []
+    fields:Vec<FieldEdit> = []
+    active:u64 = 0
+    selected:u64 = 0
+    first:u64 = 0
+    visible:u64 = 1
+    width:u64 = 600
+    height:u64 = 230
+    answer:Option<str> = .None
+    matches:Vec<u64> = []
+}
+fn files_at(dir:str) -> Vec<FileEntry> needs { Platform } {
+    let entries=std.json.decode<Vec<FileEntry>>(platform("list","",dir)) ?? []
+    entries.sort_by_key { item=> if item.directory { "0${item.name.ascii_lower_str()}" } else { "1${item.name.ascii_lower_str()}" } }
+    move entries
+}
+fn dialog(op:str,json:str,body:str,root:str) -> Option<Dialog> needs { Platform } {
+    let d=match op {
+        "picker"=>{
+            let .Ok(p)=try std.json.decode<Picker>(json) else { return .None }
+            Dialog { kind:.Picker { items:move p.items },title:move p.title,width:640,height:460,
+                inputs:[input("query","Search",p.query)] }
+        },
+        "confirm"=>{
+            let .Ok(q)=try std.json.decode<Question>(json) else { return .None }
+            let lines=visual_rows(q.message,68,2).len()
+            let height=std.num.clamp(130u64+lines*19,180u64,590u64)
+            Dialog { kind:.Confirm,title:move q.title,hint:move q.message,buttons:move q.buttons,height }
+        },
+        "prompt"=>{
+            let .Ok(q)=try std.json.decode<Prompt>(json) else { return .None }
+            Dialog { kind:.Prompt { multiline:q.multiline },title:move q.title,hint:move q.hint,
+                buttons:[move q.apply,"Cancel"],width:if q.multiline { 750u64 } else { 510u64 },
+                height:if q.multiline { 520u64 } else { 182u64 },
+                inputs:[if q.multiline { multiline("text","",q.text) } else { input("text","",q.text) }] }
+        },
+        "form"=>{
+            let .Ok(form)=try std.json.decode<Form>(json) else { return .None }
+            let height=if form.hint.is_empty() { 110u64 } else { 159u64 }
+            for f in form.inputs { height+=if f.kind=="area" { 136u64 } else { 39u64 } }
+            if !form.buttons.contains("Cancel") { form.buttons.push("Cancel") }
+            Dialog { kind:.Form,title:move form.title,hint:move form.hint,buttons:move form.buttons,
+                width:std.num.clamp(form.width,440u64,1060u64),height:std.num.clamp(height,190u64,780u64),inputs:move form.inputs }
+        },
+        "open"|"folder"|"saveAs"=>{
+            let save=op=="saveAs"
+            let title=if save { "Save as" } else if op=="folder" { "Choose folder" } else { "Open" }
+            let start=if !save && body.starts_with("/") { body.clone() } else if !root.is_empty() { root.clone() } else { platform("path","","~") }
+            let dir=if platform("kind","",start)=="directory" { start.clone() } else { dirname(start) }
+            let entries=files_at(dir)
+            let name=if save { std.path.join(dir,basename(body)) } else { dir.clone() }
+            Dialog { kind:.Files { mode:if body=="file" { "file" } else { op.clone() },directory:move dir,entries:move entries },
+                title:title.clone(),buttons:[if save { "Save" } else { title.clone() },"Cancel"],inputs:[input("path","",name)],width:680,height:525 }
+        },
+        _=>return .None,
+    }
+    for spec in d.inputs {
+        let edit=FieldEdit {}
+        edit.reset(spec.value)
+        d.fields.push(move edit)
+    }
+    if d.kind is .Picker { .. } { d.refresh() }
+    .Some(move d)
+}
+fn Dialog.refresh(mut d:Dialog) {
+    if d.kind is .Picker { items } { d.matches=filtered(items,d.fields[0].value) }
+    d.selected=0
+    d.first=0
+}
+fn Dialog.navigate(mut d:Dialog,path:str) needs { Platform } {
+    let .Files { mode,.. }=d.kind else { return }
+    let entries=files_at(path)
+    let title=if mode=="saveAs" { std.path.join(path,basename(d.fields[0].value)) } else { path.clone() }
+    d.kind=.Files { mode:mode.clone(),directory:path.clone(),entries:move entries }
+    d.fields[0].reset(title)
+    d.hint=""
+    d.first=0;d.selected=0
+}
+fn Dialog.pick(mut d:Dialog,tag:str,value:str) needs { Platform } {
+    if tag=="Cancel" || tag=="cancel" { d.answer=.Some("");return }
+    if tag=="field" {
+        let at=integer(value,d.inputs.len())
+        if at>=d.inputs.len() { return }
+        d.active=at
+        if d.inputs[at].kind=="check" { d.fields[at].reset(if d.fields[at].value=="On" { "Off" } else { "On" }) }
+        else if d.inputs[at].kind=="choice" && !d.inputs[at].choices.is_empty() {
+            let options=d.inputs[at].choices.clone()
+            let i=options.find_index({ s=>s==d.fields[at].value }) ?? 0
+            d.fields[at].reset(options[(i+1)%options.len()])
+        }
+        return
+    }
+    match d.kind {
+        .Picker { items }=>{
+            let i=if tag=="row" { integer(value,items.len()) } else if d.selected<d.matches.len() { d.matches[d.selected] } else { return }
+            if i<items.len() { d.answer=.Some(items[i].value.clone()) }
+        },
+        .Confirm=>d.answer=.Some(tag.clone()),
+        .Prompt { multiline }=>d.answer=.Some(if multiline { "+${d.fields[0].value}" } else { d.fields[0].value.clone() }),
+        .Form=>{
+            let fields=Map.new<str,str>()
+            for i in 0..d.inputs.len() { fields.insert(d.inputs[i].key.clone(),d.fields[i].value.clone()) }
+            fields.insert("_action",tag.clone())
+            d.answer=.Some(std.json.encode(fields))
+        },
+        .Files { mode,directory,.. }=>{
+            if tag=="parent" { let up=dirname(directory);d.navigate(up);return }
+            if tag=="file" {
+                let path=std.path.join(directory,value)
+                if platform("kind","",path)=="directory" { d.navigate(path) }
+                else { d.fields[0].reset(path) }
+                return
+            }
+            let raw=d.fields[0].value.clone()
+            if raw.is_empty() { return }
+            let path=platform("path","",if raw.starts_with("/") || raw.starts_with("~") { raw.clone() } else { std.path.join(directory,raw) })
+            let kind=platform("kind","",path)
+            if kind=="directory" && (mode=="saveAs" || mode=="file") { d.navigate(path);return }
+            if mode=="folder" && kind!="directory" { d.hint="Choose a folder.";return }
+            if mode!="saveAs" && kind=="missing" { d.hint="This path does not exist.";return }
+            if mode=="saveAs" && platform("kind","",dirname(path))!="directory" { d.hint="Choose an existing parent folder.";return }
+            d.answer=.Some(move path)
+        },
+    }
+}
+fn Dialog.shift(mut d:Dialog,down:bool) {
+    let n=if d.kind is .Picker { .. } { d.matches.len() } else { d.fields.len() }
+    if n==0 { return }
+    let i=if d.kind is .Picker { .. } { d.selected } else { d.active }
+    let next=(i+if down { 1u64 } else { n-1 })%n
+    if d.kind is .Picker { .. } {
+        d.selected=next
+        if next<d.first { d.first=next }
+        if next>=d.first+d.visible { d.first=next-d.visible+1 }
+    } else { d.active=next }
+}
+fn Dialog.text(mut d:Dialog,text:str) {
+    let i=d.active
+    if i>=d.inputs.len() || d.inputs[i].kind=="check" || d.inputs[i].kind=="choice" { return }
+    d.fields[i].replace(text)
+    if d.kind is .Picker { .. } { d.refresh() }
+}
+fn Dialog.key(mut d:Dialog,k:Chord,mut clipboard:str) needs { Platform } {
+    if k.code==27 || (k.code==119 && k.mods==1) { d.answer=.Some("");return }
+    if k.code==9 { d.shift(k.mods&2u64==0);return }
+    let i=d.active
+    let area=i<d.inputs.len() && d.inputs[i].kind=="area"
+    if k.code==13 && (!area || k.mods&1u64!=0) {
+        let tag=d.buttons.get(0) ?? "accept"
+        d.pick(tag,"")
+        return
+    }
+    if d.kind is .Picker { .. } && (k.code==63232 || k.code==63233) { d.shift(k.code==63233);return }
+    if i>=d.inputs.len() { return }
+    if d.inputs[i].kind=="check" || d.inputs[i].kind=="choice" {
+        if k.code==32 || k.code==63233 { d.pick("field","$i") }
+        return
+    }
+    let before=d.fields[i].value.clone()
+    let _=d.fields[i].key(k,mut clipboard,area)
+    if d.kind is .Picker { .. } && d.fields[i].value!=before { d.refresh() }
+}

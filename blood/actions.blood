@@ -115,8 +115,24 @@ fn Workspace.file_action(mut w: Workspace, action: str, value: str) needs { Nati
 }
 fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Native } {
     match action {
+        "view.layout"|"build.options"|"menu.file"|"menu.edit"|"menu.view"|"menu.help" => {
+            let group=match action {
+                "menu.file"=>"File","menu.edit"=>"Edit","menu.view"=>"View","menu.help"=>"Help",
+                "view.layout"=>"Layout",_=>"Build",
+            }
+            let filter:Vec<str>=if action=="view.layout" { ["view.explorer","view.panel","view.code","view.split","view.preview","preview.popout"] }
+                else if action=="build.options" { ["build.compile","file.export_pdf","file.print_pdf","build.toggle_automatic_compilation","build.cancel","tabs.use_for_preview","preview.unpin","application.settings"] } else { [] }
+            let rows:Vec<Choice>=[]
+            for c in w.prefs.commands() {
+                if filter.contains(c.id) || filter.is_empty() && c.group==group { rows.push(choice(c.label,c.id,c.key)) }
+            }
+            let command=choose(group,move rows)
+            if !command.is_empty() { tell("command",command) }
+        },
         "application.settings" => w.settings_form("Appearance"),
         "application.shortcuts" => w.settings_form("Shortcuts"),
+        "settings.choice"=>w.preference_choice(),
+        "settings.help"=>alert("Settings","Search by name or JSON key. Press Return to edit the first result. Changes apply to open windows."),
         "settings.patch" => w.settings_patch(value, send("payload","")),
         _ if action.starts_with("library.") => w.library_action(action),
         _ if action.starts_with("shortcut.") => w.shortcuts(action.strip_prefix("shortcut.") ?? ""),
@@ -170,7 +186,6 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
             w.settings_dirty = true
             w.settings_changed()
         },
-        "menu.help" => tell("menu", "Help"), "menu.file" => tell("menu", "File"), "menu.edit" => tell("menu", "Edit"), "menu.view" => tell("menu", "View"),
         "editor.toggle_vim_mode" => {
             w.prefs.toggle("vim_mode",false)
             w.settings_dirty = true
@@ -193,7 +208,7 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
             w.paused = !w.paused
             for s in mut w.servers {
                 if s.name == "tinymist" {
-                    s.settings = server_settings(w.prefs, s.name, s.path, w.paused)
+                    s.settings = server_settings(w.prefs, s.name, s.path, w.paused, s.pages.folder)
                     if s.stable() { s.send("workspace/didChangeConfiguration", "{\"settings\":${s.settings}}", 0) }
                 }
             }
@@ -235,7 +250,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     if a == "vim.key" || a == "vim.text" || a == "vim.flush" { w.vim_input(e); return }
     if a == "style" { if current is .Some(k) && k.owner == e.token { w.decorate() }; return }
     if a == "viewport" { w.defer_style(); return }
-    if a == "selection" || a == "typed" || a == "changed" || a == "newline" || a == "indent" || a == "outdent" || a == "backspace" {
+    if a == "selection" || a == "typed" || a == "paste" || a == "changed" || a == "newline" || a == "indent" || a == "outdent" || a == "backspace" {
         if current.is_none() || w.tabs[i].owner != e.owner { return }
         if a == "changed" {
             let projection = !w.tabs[i].folds.is_empty() || w.tabs[i].session.is_some()
@@ -288,7 +303,8 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     }
     if a == "compile" || a == "done" { w.job_event(e); return }
     if a == "preview.error" { w.message(e.value); w.chrome(); return }
-    if a == "pdf.painted" || a == "web.loaded" || a == "web.painted" { tell("trace", a); return }
+    if a == "pdf.painted" || a == "tinymist.painted" { tell("trace", a); return }
+    if a.starts_with("tinymist.") { w.live_event(e); return }
     if a.starts_with("autosave.") {
         let owner = integer(a.strip_prefix("autosave.") ?? "", 0)
         if w.index(owner) is .Some(idx) && w.tabs[idx].consume_save(e.token) && w.prefs.enabled("auto_save", true) {

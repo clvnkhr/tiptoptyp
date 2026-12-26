@@ -2,9 +2,9 @@
 #import <fcntl.h>
 #import <unistd.h>
 
-static NSMutableDictionary<NSNumber *, TTWindow *> *windows;
+static NSMutableDictionary<NSNumber *, TTContext *> *windows;
 static NSMutableArray<NSDictionary *> *queue;
-static TTWindow *current;
+static TTContext *current;
 static NSData *response;
 static NSString *payload;
 
@@ -31,77 +31,160 @@ NSString *TTBase(void) {
     }
     return base;
 }
-NSRange TTRange(TTDict dict, NSUInteger limit) {
-    NSUInteger start = MIN(limit, [dict[@"start"] unsignedIntegerValue]);
-    NSUInteger end = MIN(limit, [dict[@"end"] unsignedIntegerValue]);
-    return NSMakeRange(start, MAX(end, start) - start);
+
+// Blood UI's public inbox wakes a blocked Window.poll on job completion.
+// Offscreen sessions pump only Foundation's run loop and never open a window.
+extern uint64_t blood_ui_post_event(uint64_t, uint64_t, uint64_t, int64_t, int64_t);
+static uint64_t wakeTarget;
+static BOOL isolated, drive, waiting, pumping;
+static dispatch_semaphore_t admitted;
+
+BOOL TTIsolated(void) { return isolated; }
+
+@implementation TTContext
+- (instancetype)init {
+    if (!(self = [super init])) return nil;
+    _jobs = [NSMutableDictionary dictionary];
+    _scratch = [NSMutableSet set];
+    _timers = [NSMutableDictionary dictionary];
+    _frames = [NSMutableDictionary dictionary];
+    return self;
+}
+- (NSString *)shellPlan:(NSString *)root {
+    if (TTIsolated() && !self.shellHome) self.shellHome = TTProcess(self,@"scratch",nil,@"");
+    NSString *home = TTIsolated() ? self.shellHome : NSHomeDirectory();
+    if (!home.length) return @"";
+    NSString *program = TTIsolated() ? @"/bin/sh" : NSProcessInfo.processInfo.environment[@"SHELL"];
+    if (![program hasPrefix:@"/"] || ![NSFileManager.defaultManager isExecutableFileAtPath:program]) program = @"/bin/zsh";
+    return TTJSON(@{@"program":program,@"cwd":root.length ? root : home,@"home":home,@"isolated":@(TTIsolated())});
+}
+@end
+
+void TTOpen(NSArray<NSString *> *args) {
+    if (isolated) return;
+    NSTask *task = [NSTask new];
+    task.executableURL = [NSURL fileURLWithPath:@"/usr/bin/open"];
+    task.arguments = args;
+    task.standardInput = NSFileHandle.fileHandleWithNullDevice;
+    [task launchAndReturnError:nil];
 }
 
-void TTEnqueue(TTWindow *w, NSString *action, NSString *value, NSString *body, NSRange range, uint64_t token) {
-    NSCAssert(NSThread.isMainThread, @"UI queue has one writer");
+void TTEnqueue(TTContext *w, NSString *action, NSString *value, NSString *body, NSRange range, uint64_t token) {
+    NSCAssert(NSThread.isMainThread, @"One producer on the main queue");
     if (!w || windows[@(w.identifier)] != w) return;
     BOOL wake = !queue.count;
-    if (getenv("TIPTOPTYP_UI_TRACE") && w.traces < 128 && ([@[@"workspace.search",@"workspace.refresh",@"explore"] containsObject:action])) {
-        fprintf(stderr,"ui.workspace.action %s window=%lu\n",action.UTF8String,(unsigned long)w.identifier);
-        w.traces++;
-    }
-    TTDict previous = queue.lastObject[@"header"];
-    if ([action isEqual:@"selection"] && [previous[@"action"] isEqual:action] &&
-        [previous[@"window"] isEqual:@(w.identifier)] && [previous[@"owner"] isEqual:@(w.owner)])
-        [queue removeLastObject];
     NSDictionary *header = @{@"window": @(w.identifier), @"owner": @(w.owner), @"action": action,
                              @"value": value ?: @"", @"start": @(range.location), @"length": @(range.length),
                              @"token": @(token)};
     [queue addObject:@{@"header":header, @"body":[body copy] ?: @""}];
-    if (wake) {
-        NSEvent *event = [NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint
-            modifierFlags:0 timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0];
-        [NSApp postEvent:event atStart:YES];
-    }
+    if (!wake) return;
+    if (pumping) CFRunLoopStop(CFRunLoopGetMain());
+    else if (wakeTarget) blood_ui_post_event(wakeTarget, 206, 0, 0, 0);
 }
 
-static NSString *nextEvent(void) {
-    for (;;) {
-        @autoreleasepool {
-            if (queue.count) {
-                TTDict message = queue.firstObject;
-                [queue removeObjectAtIndex:0];
-                current = windows[message[@"header"][@"window"]];
-                if (!current) continue;
-                payload = message[@"body"];
-                return TTJSON(message[@"header"]);
-            }
-            NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantFuture
-                                                   inMode:NSDefaultRunLoopMode dequeue:YES];
-            if (event && !TTInputEvent(event, current)) [NSApp sendEvent:event];
-            [NSApp updateWindows];
+static NSString *nextEvent(BOOL block) {
+    for (;;) @autoreleasepool {
+        while (queue.count) {
+            TTDict message = queue.firstObject;
+            [queue removeObjectAtIndex:0];
+            if (!windows[message[@"header"][@"window"]]) continue;
+            payload = message[@"body"];
+            return TTJSON(message[@"header"]);
         }
+        if (!block) return @"";
+        pumping = YES;
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode,3600,true);
+        pumping = NO;
     }
 }
 
-@interface TTDelegate : NSObject <NSApplicationDelegate>
-@end
-@implementation TTDelegate
-- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
-    [current perform:@"quit" value:nil];
-    return NSTerminateCancel;
+static const size_t frameLimit = 4 * 1024 * 1024;
+static NSArray *readCommand(NSString *line) {
+    if (!line) return nil;
+    if ([line hasSuffix:@"\n"]) line = [line substringToIndex:line.length-1];
+    if ([line hasSuffix:@"\r"]) line = [line substringToIndex:line.length-1];
+    if ([line hasPrefix:@"["]) {
+        id parsed = TTParse(line);
+        if (![parsed isKindOfClass:NSArray.class] || [parsed count] > 16) return nil;
+        NSMutableArray *args = [NSMutableArray new];
+        for (id field in parsed) {
+            if (![field isKindOfClass:NSString.class] && ![field isKindOfClass:NSNumber.class]) return nil;
+            [args addObject:[field description]];
+        }
+        return args;
+    }
+    NSRange gap = [line rangeOfString:@" "];
+    if (gap.location == NSNotFound) return @[line];
+    NSString *op = [line substringToIndex:gap.location];
+    if ([@[@"text",@"type",@"open",@"button",@"focus",@"paste",@"command",@"save-as"] containsObject:op])
+        return @[op,[line substringFromIndex:NSMaxRange(gap)]];
+    return [line componentsSeparatedByString:@" "];
 }
-- (void)application:(NSApplication *)application openURLs:(NSArray<NSURL *> *)urls {
-    for (NSURL *url in urls) if (url.isFileURL) [current perform:@"open" value:url.path];
+
+static void startInput(void) {
+    if (!drive) return;
+    admitted = dispatch_semaphore_create(0);
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
+        // Use read(2) so a client waiting for process exit with stdin still
+        // open cannot hold the stdio stream lock across application shutdown.
+        char *line = malloc(frameLimit+1);
+        size_t used = 0;
+        BOOL ended = NO;
+        if (!line) exit(1);
+        for (;;) @autoreleasepool {
+            char *end = memchr(line,'\n',used);
+            if (!end && !ended && used <= frameLimit) {
+                ssize_t n = read(STDIN_FILENO,line+used,frameLimit+1-used);
+                if (n < 0 && errno == EINTR) continue;
+                if (n < 0) exit(2);
+                if (n) { used += n; continue; }
+                ended = YES;
+            }
+            size_t size = end ? (size_t)(end-line) : used;
+            if (size > frameLimit || memchr(line,0,size)) {
+                fprintf(stderr,"Invalid input frame. Send at most 4 MiB without literal NUL bytes.\n");
+                exit(2);
+            }
+            BOOL done = ended && !used;
+            NSString *input = done ? nil : [[NSString alloc] initWithBytes:line length:size encoding:NSUTF8StringEncoding];
+            NSArray *args = readCommand(input);
+            size_t consumed = size + (end ? 1 : 0);
+            used -= consumed;
+            memmove(line,line+consumed,used);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                waiting = !done;
+                TTEnqueue(current,done ? @"control.end" : @"control",nil,TTJSON(args ?: @[]),NSMakeRange(0,0),0);
+            });
+            if (done) break;
+            dispatch_semaphore_wait(admitted, DISPATCH_TIME_FOREVER);
+        }
+        free(line);
+    });
 }
-- (BOOL)applicationSupportsSecureRestorableState:(NSApplication *)app { return YES; }
-@end
+
+static void TTDriveReply(TTDict result) {
+    if (!drive || !waiting) return;
+    waiting = NO;
+    if (![result isKindOfClass:NSDictionary.class]) result = @{@"error":@"Invalid reply"};
+    NSMutableDictionary *reply = result.mutableCopy;
+    reply[@"ok"] = [NSNumber numberWithBool:!reply[@"error"]];
+    reply[@"active"] = @NO;
+    reply[@"isolated"] = @(isolated);
+    fprintf(stdout,"%s\n",TTJSON(reply).UTF8String);
+    fflush(stdout);
+    dispatch_semaphore_signal(admitted);
+}
 
 static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
     if ([op isEqual:@"driveReply"]) { TTDriveReply(TTParse(body)); return @""; }
-    if ([op isEqual:@"isolate"]) { TTIsolate(body); return @""; }
+    if ([op isEqual:@"isolate"]) { isolated = YES; drive = [body isEqual:@"drive"]; return @""; }
     if ([op hasPrefix:@"github."]) return TTGitHub(op,data,body);
     if ([op isEqual:@"base"]) return TTBase();
     if ([op isEqual:@"executable"]) return NSBundle.mainBundle.executablePath;
     if ([op isEqual:@"externalURL"]) {
         NSURL *url = [NSURL URLWithString:body];
         if (!TTIsolated() && [@[@"http",@"https"] containsObject:url.scheme.lowercaseString] && url.host.length)
-            [NSWorkspace.sharedWorkspace openURL:url];
+            TTOpen(@[url.absoluteString]);
         return @"";
     }
     if ([op isEqual:@"trace"]) {
@@ -114,49 +197,33 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
         return @"";
     }
     if ([op isEqual:@"start"]) {
-        static TTDelegate *delegate;
-        [NSApplication sharedApplication];
-        [NSApp setActivationPolicy:TTIsolated() ? NSApplicationActivationPolicyProhibited : NSApplicationActivationPolicyRegular];
         windows = [NSMutableDictionary dictionary];
         queue = [NSMutableArray array];
-        delegate = [TTDelegate new];
-        NSApp.delegate = delegate;
-        NSApp.applicationIconImage = [[NSImage alloc] initWithContentsOfFile:[TTBase() stringByAppendingPathComponent:@"assets/icons/tiptoptyp-512.png"]];
-        [NSApp finishLaunching];
-        TTStartInput();
+        startInput();
         return @"";
     }
     if ([op isEqual:@"window"]) {
-        current = [[TTWindow alloc] initWithID:[data unsignedIntegerValue]];
+        current = [TTContext new];
+        current.identifier = [data unsignedIntegerValue];
         windows[data] = current;
         return @"";
     }
-    if ([op isEqual:@"target"]) {
-        current = windows[data];
-        return @"";
-    }
-    if ([op isEqual:@"present"]) {
-        TTPresent(current.window);
-        [current applyBackground];
-        if (!TTIsolated()) [NSApp activateIgnoringOtherApps:YES];
-        if (getenv("TIPTOPTYP_UI_TRACE") && current.identifier <= 32) {
-            [current arrange];
-            for (NSView *v in current.toolbar.subviews) {
-                if (![v.identifier isEqual:@"application.command_palette"] && ![v.identifier isEqual:@"view.layout"]) continue;
-                NSRect frame = [v convertRect:v.bounds toView:nil];
-                fprintf(stderr, "ui.control.%s x=%.1f y=%.1f\n",v.identifier.UTF8String,NSMidX(frame),
-                    NSHeight(current.window.contentView.bounds)-NSMidY(frame));
-            }
-        }
-        return @"";
-    }
+    if ([op isEqual:@"target"]) { current = windows[data]; return @""; }
+    if ([op isEqual:@"owner"]) { current.owner = [data unsignedIntegerValue]; return @""; }
+    if ([op isEqual:@"jobs"]) return @(current.jobs.count).stringValue;
+    if ([op isEqual:@"wake"]) { wakeTarget = [data unsignedLongLongValue]; return @""; }
+    if ([op isEqual:@"shellPlan"]) return [current shellPlan:body];
+    if ([op isEqual:@"appearance"]) return [[NSUserDefaults.standardUserDefaults stringForKey:@"AppleInterfaceStyle"] isEqual:@"Dark"] ? @"Dark" : @"Light";
     if ([op isEqual:@"close"]) {
+        for (NSTimer *timer in current.timers.allValues) [timer invalidate];
+        TTDisconnect(current);
+        TTStopTasks(current);
         [windows removeObjectForKey:@(current.identifier)];
-        [current close];
         current = windows.allValues.firstObject;
         return @"";
     }
-    if ([op isEqual:@"next"]) return nextEvent();
+    if ([op isEqual:@"next"]) return nextEvent(isolated);
+    if ([op isEqual:@"poll"]) return nextEvent(NO);
     if ([op isEqual:@"payload"]) {
         NSString *result = payload;
         payload = nil;
@@ -168,10 +235,10 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
         [current.timers removeObjectForKey:action];
         if ([data[@"ms"] integerValue] == 0) return @"";
         NSUInteger owner = current.owner;
-        __weak TTWindow *weak = current;
+        __weak TTContext *weak = current;
         current.timers[action] = [NSTimer scheduledTimerWithTimeInterval:[data[@"ms"] doubleValue] / 1000.0
             repeats:NO block:^(NSTimer *timer) {
-                TTWindow *w = weak;
+                TTContext *w = weak;
                 if (w.timers[action] == timer) {
                     [w.timers removeObjectForKey:action];
                     if ([action isEqual:@"follow"] && owner != w.owner) return;
@@ -180,13 +247,12 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
             }];
         return @"";
     }
+    if ([op hasPrefix:@"navigation."]) return TTNavigation(current,op,data,body);
     NSString *answer = TTProcess(current, op, data, body);
     if (answer) return answer;
     answer = TTFile(op, data, body);
     if (answer) return answer;
-    answer = TTDialog(op, data, body);
-    if (answer) return answer;
-    return [current handle:op data:data body:body];
+    return TTPDF(current,op,data,body);
 }
 
 static NSString *decode(const uint8_t *bytes, size_t n) {
@@ -196,6 +262,12 @@ static NSString *decode(const uint8_t *bytes, size_t n) {
 uint64_t ttt_invoke(const uint8_t *op, size_t opLen, const uint8_t *json, size_t jsonLen,
                     const uint8_t *body, size_t bodyLen) {
     @autoreleasepool {
+        if (opLen == 6 && !memcmp(op,"pixels",6)) {
+            NSNumber *key = TTParse(decode(json,jsonLen));
+            response = current.frames[key];
+            [current.frames removeObjectForKey:key];
+            return response.length;
+        }
         NSString *result = dispatchMessage(decode(op, opLen), TTParse(decode(json, jsonLen)), decode(body, bodyLen));
         response = [result dataUsingEncoding:NSUTF8StringEncoding];
         return response.length;
@@ -207,14 +279,6 @@ void ttt_read(uint8_t *out, size_t len) {
     response = nil;
 }
 uint64_t ttt_nanos(void) { return clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW); }
-
-void ttt_paint(uint64_t target, uint64_t w, uint64_t h, const uint8_t *pixels, size_t len) {
-    @autoreleasepool {
-        if (!w || !h || w > 16384 || h > 16384 || w*h*4 != len) return;
-        TTBloodView *v = target == 1 ? (TTBloodView *)current.terminal : [current surface:target];
-        [v acceptPixels:pixels width:w height:h];
-    }
-}
 
 // Readiness notifications are one-shot. The main thread rearms a channel
 // after consuming the event or drops it when the matching PTY departs.
@@ -233,7 +297,7 @@ uint64_t ttt_watch(uint64_t window, uint64_t owner, int32_t fd, uint64_t mask) {
     @autoreleasepool {
         static NSMutableDictionary<NSString *,TTReadiness *> *channels;
         if (!channels) channels = [NSMutableDictionary dictionary];
-        __weak TTWindow *host = windows[@(window)];
+        __weak TTContext *host = windows[@(window)];
         for (int i=0; i<2; i++) {
             NSString *key = [NSString stringWithFormat:@"%llu/%llu/%d",window,owner,i];
             TTReadiness *channel = channels[key];

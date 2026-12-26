@@ -36,7 +36,7 @@ static NSString *executable(NSString *tool) {
 }
 
 @interface TTTask : NSObject
-@property (weak) TTWindow *host;
+@property (weak) TTContext *host;
 @property NSTask *task;
 @property NSNumber *token;
 @property TTDict spec;
@@ -263,13 +263,13 @@ static NSString *executable(NSString *tool) {
 }
 @end
 
-void TTStopTasks(TTWindow *w) {
+void TTStopTasks(TTContext *w) {
     for (TTTask *job in w.jobs.allValues) [job cancel];
     [w.jobs removeAllObjects];
     for (NSString *path in w.scratch) [NSFileManager.defaultManager removeItemAtPath:path error:nil];
     [w.scratch removeAllObjects];
 }
-NSString *TTProcess(TTWindow *w, NSString *op, id data, NSString *body) {
+NSString *TTProcess(TTContext *w, NSString *op, id data, NSString *body) {
     if ([op isEqual:@"tool"]) return executable(body);
     if ([op isEqual:@"uri"]) return [NSURL fileURLWithPath:body].absoluteString;
     if ([op isEqual:@"unuri"]) {

@@ -12,7 +12,7 @@ test "the active source language leads template selection without changing store
     assert template_list(parse("[]")).is_some()
     assert template_list(parse("[{\"name\":\"A\"}]")).is_none()
 }
-test "window tint validates both axes before entering AppKit" {
+test "window tint validates both axes before painting the surface" {
     let p = Preferences {}
     p.put("window_background.blur_radius", .from_u64(50))
     p.put("window_background.transparency_fade", .Str("right"))

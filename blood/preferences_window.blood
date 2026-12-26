@@ -1,0 +1,314 @@
+namespace tiptoptyp
+
+enum PreferenceAction {
+    Close,
+    Change { name:str,value:str },
+    Edit(str),
+    Choose(PrefRow),
+}
+struct SettingsPane {
+    stage:Stage
+    data:SettingsForm
+    group:str
+    filter:FieldEdit = FieldEdit {}
+    offset:f32 = 0.0
+    max_offset:f32 = 0.0
+    filtered:Vec<u64> = []
+    focus:bool = true
+    action:Option<PreferenceAction> = .None
+}
+fn SettingsPane.refresh(mut p:SettingsPane) {
+    let query=p.filter.value.trim().ascii_lower_str()
+    let rows:Vec<(u64,u64)>=[]
+    for i in 0..p.data.rows.len() {
+        let f:view PrefRow=p.data.rows[i]
+        if query.is_empty() {
+            if f.group!=p.group { continue }
+            if f.name=="window_background.opacity_end_percent" || f.name=="window_background.blur_end_radius" {
+                let key=if f.name.ends_with("radius") { "window_background.blur_fade" } else { "window_background.transparency_fade" }
+                if p.data.rows.any({ r=>r.name==key && r.value=="none" }) { continue }
+            }
+            rows.push((0u64,i))
+        } else {
+            let score=rank_choice(query,f.label,f.name,f.group)
+            if score<99 { rows.push((score,i)) }
+        }
+    }
+    rows.sort_by_key { pair=>pair.0*10000000+pair.1 }
+    p.filtered=rows.map { pair=>pair.1 }
+    p.stage.dirty=true
+}
+fn Screen.settings_window(mut s:Screen,json:str) needs { Platform,ui.WindowHost } {
+    let .Ok(model)=try std.json.decode<SettingsForm>(json) else { return }
+    let open=!model.group.is_empty()
+    if s.settings.is_none() {
+        if !open { return }
+        let .Some(stage)=Stage.open(730,560,"Settings",s.stage.headless,s.theme.dark,true) else { return }
+        if !stage.headless { stage.host.set_visible(true) }
+        s.settings=.Some(SettingsPane { stage:move stage,data:model.clone(),group:model.group.clone() })
+    }
+    let old=move s.settings
+    s.settings=.None
+    let .Some(p)=move old else { return }
+    if open {
+        p.focus=true
+        p.group=model.group.clone()
+        p.offset=0.0
+        p.filter=FieldEdit {}
+        if !p.stage.headless { p.stage.host.set_visible(true) }
+    }
+    p.data=move model
+    p.stage.style(s.theme,s.stage.frame.color.a)
+    p.stage.frame.gradient=s.stage.frame.gradient
+    p.refresh()
+    p.draw(s.theme.swatches())
+    s.settings=.Some(move p)
+}
+fn SettingsPane.details(p:SettingsPane) -> WindowReport { p.stage.details("Settings",p.focus,"settings.search") }
+fn SettingsPane.activate(mut p:SettingsPane,i:u64,value:str) {
+    if i>=p.data.rows.len() { return }
+    let f=p.data.rows[i].clone()
+    p.action=.Some(if f.kind=="check" {
+        .Change { name:f.name.clone(),value:if f.value=="On" { "Off" } else { "On" } }
+    } else if f.kind=="segment" || f.kind=="choice" {
+        if f.choices.contains(value) { .Change { name:f.name.clone(),value:value.clone() } } else { .Choose(f.clone()) }
+    } else if f.kind=="number" && !value.is_empty() {
+        .Change { name:f.name.clone(),value:value.clone() }
+    } else if f.name.starts_with("settings.") || f.name.starts_with("shortcut.") || f.name.starts_with("library.") {
+        .Edit(f.name.clone())
+    } else { .Edit("settings.${f.name}") })
+}
+fn SettingsPane.pick(mut p:SettingsPane,hit:Hot,x:f32) {
+    if hit.name=="settings.section" { p.group=hit.value.clone();p.filter=FieldEdit {};p.offset=0.0;p.refresh();return }
+    if hit.name=="settings.search" { p.filter.reset(p.filter.value.clone());return }
+    if hit.name=="settings.json" || hit.name=="settings.help" { p.action=.Some(.Edit(hit.name.clone()));return }
+    if hit.name=="settings.slider" && hit.owner<p.data.rows.len() {
+        let row=p.data.rows[hit.owner].clone()
+        let t=std.num.clamp((x-hit.box.x)/hit.box.w,0.0,1.0)
+        let value=row.low+std.f32.round(t*(row.high-row.low).to_f32()).to_u64()
+        p.activate(hit.owner,"$value")
+        return
+    }
+    if hit.name=="settings.item" { p.activate(hit.owner,hit.value) }
+}
+fn SettingsPane.key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.WindowHost } {
+    if k.code==27 || (k.code==119 && k.mods==1) { p.action=.Some(.Close);return }
+    if k.code==13 {
+        if !p.filtered.is_empty() { p.activate(p.filtered[0],"") }
+        return
+    }
+    if k.code==63233 || k.code==63232 || k.code==63276 || k.code==63277 {
+        let pitch=if k.code>=63276 { p.stage.height.to_f32()-96.0 } else { 24.0 }
+        p.offset=std.num.clamp(p.offset+if k.code==63233 || k.code==63277 { pitch } else { -pitch },0.0,p.max_offset)
+        p.stage.dirty=true
+        return
+    }
+    field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,false)
+    if p.filter.key(k,mut clipboard,false) { p.offset=0.0;p.refresh() }
+    field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,true)
+}
+fn SettingsPane.text(mut p:SettingsPane,value:str) { p.filter.replace(value);p.offset=0.0;p.refresh() }
+fn Screen.return_settings(mut s:Screen,move p:SettingsPane) needs { Platform,ui.WindowHost } {
+    let intent=move p.action
+    p.action=.None
+    if move intent is .Some(choice) {
+        match move choice {
+            .Close=>{ p.stage.close();s.settings=.None;s.stage.dirty=true;return },
+            .Change { name,value }=>s.pending.push(Note { event:Event {
+                window:s.id,owner:s.owner,action:"settings.patch",value:move name,start:0,length:0,token:0 },payload:move value }),
+            .Choose(f)=>s.pending.push(Note { event:Event {
+                window:s.id,owner:s.owner,action:"settings.choice",value:f.name.clone(),start:0,length:0,token:0 },payload:std.json.encode(f) }),
+            .Edit(name)=>s.emit(name),
+        }
+    }
+    if p.stage.dirty { p.draw(s.theme.swatches()) }
+    s.settings=.Some(move p)
+}
+fn Workspace.preference_choice(mut w:Workspace) needs { Native } {
+    let .Ok(f)=try std.json.decode<PrefRow>(send("payload","")) else { return }
+    let rows:Vec<Choice>=[]
+    for i in 0..f.choices.len() {
+        let value=f.choices[i].clone()
+        let label=f.labels.get(i) ?? value.clone()
+        rows.push(choice(label,value,if f.value==value { "✓" } else { "" }))
+    }
+    let answer=choose(f.label,move rows)
+    if !answer.is_empty() { w.settings_patch(f.name,answer) }
+}
+fn SettingsPane.live(mut p:SettingsPane,e:ui.engine.HostEvent,mut clipboard:str) needs { ui.WindowHost } {
+    if e.kind==10u32 { p.action=.Some(.Close);return }
+    if e.kind==13u32 { p.focus=true;return }
+    if e.kind==7u32 { p.key(Chord { code:e.a,mods:e.mods.to_u64()&15u64 },mut clipboard);return }
+    if e.kind==8u32 && e.b>0 { p.text(std.text.from_scalar(e.b.to_u32()));return }
+    let .Some(evt)=p.stage.host.event_input(e,p.stage.x,p.stage.y) else { return }
+    match evt {
+        .Commit { text,.. }=>p.text(text),
+        .Preedit { text,.. }=>p.filter.marked=text.clone(),
+        .Resize { width,height }=>p.stage.resize(width.to_u64(),height.to_u64()),
+        .Move { x,y }=>{
+            p.stage.x=x;p.stage.y=y
+            if p.stage.down is .Some(hit) && hit.name=="settings.slider" { p.pick(hit.clone(),x) }
+            else { return }
+        },
+        .Down { x,y }=>{ let _=p.stage.press(x,y,true) },
+        .Up { x,y }=>{ if p.stage.press(x,y,false) is .Some(hit) { p.pick(hit,x) } },
+        .Wheel { dy,.. }=>p.offset=std.num.clamp(p.offset+dy,0.0,p.max_offset),
+        _=>return,
+    }
+    p.stage.dirty=true
+}
+fn SettingsPane.driver(mut p:SettingsPane,cmd:str,args:Vec<str>,mut clipboard:str) -> str needs { Platform,ui.WindowHost } {
+    let value=arg(args,1)
+    match cmd {
+        "controls"=>return "{\"controls\":${std.json.encode(p.stage.frame.report())}}",
+        "snapshot"=>return "{\"path\":${quote(p.stage.capture())}}",
+        "key"=>{
+            let .Some(k)=chord(value,arg(args,2)) else { return rejected("Unknown key") }
+            p.key(k,mut clipboard)
+        },
+        "text"|"type"|"paste"=>p.text(value),
+        "button"|"click"=>{
+            let .Some(hit)=p.stage.control_at(args) else { return rejected("No matching setting") }
+            let x=if cmd=="click" { (parse(value).as_f64() ?? 0.0).to_f32() } else { hit.box.x+hit.box.w*0.5 }
+            p.pick(hit,x)
+        },
+        "focus" if value=="source"=>p.focus=false,
+        "focus" if value=="settings.search"=>p.filter.reset(p.filter.value.clone()),
+        "clipboard"=>return "{\"clipboard\":${quote(clipboard)}}",
+        "resize"=>{
+            let w=integer(value,0)
+            let h=integer(arg(args,2),0)
+            if w<460 || w>4096 || h<280 || h>4096 { return rejected("Window dimensions out of range") }
+            p.stage.resize(w,h)
+        },
+        _=>return rejected("Close Settings first"),
+    }
+    p.stage.dirty=true
+    "{}"
+}
+fn pref_control(mut sheet:Sheet,mut frame:Frame,f:PrefRow,index:u64,y:f32,p:Swatches) {
+    let b=sheet.bounds
+    let w=b.w
+    let label=f.label.clone()
+    let row=rect(9.0,y,w-22.0,21.0)
+    let abs=rect(b.x+row.x,b.y+y,row.w,row.h)
+    if f.kind=="check" {
+        sheet.fill(rect(9.0,y+3.0,15.0,15.0),p.surface,2.0)
+        if f.value=="On" { sheet.text(rect(9.0,y,15.0,21.0),"✓",p.ink,13.0,ui.FACE_MEDIUM,.Center) }
+        sheet.text(rect(28.0,y,w-36.0,21.0),label,p.ink,12.5)
+        frame.hit(abs,"settings.item","",label,index)
+        return
+    }
+    let width=std.num.min(w*0.56,std.num.max(52.0,6.0*label.char_count().to_f32()+3.0))
+    let origin=if f.name=="light_theme" || f.name=="dark_theme" || f.name=="interface_theme" || f.name=="ui_scale_percent" || f.name=="typst_overrides" { 141.0 } else { width+19.0 }
+    let page=f.name=="document_theme"
+    if !page { sheet.text(rect(9.0,y,origin-14.0,21.0),label,p.ink,12.5) }
+    if f.kind=="segment" {
+        let x=if page { 9.0 } else { origin }
+        for i in 0..f.choices.len() {
+            let option=f.choices[i].clone()
+            let name=f.labels.get(i) ?? option.clone()
+            let length=std.num.max(40.0,6.0*name.char_count().to_f32()+15.0)
+            let button=rect(x,y+1.0,length,19.0)
+            if option==f.value { sheet.fill(button,p.muted.with_alpha(0.21),3.0) }
+            sheet.text(button,name,p.ink,12.5,ui.FACE_REGULAR,.Center)
+            frame.hit(rect(b.x+x,b.y+y,length,21.0),"settings.item",option,name,index)
+            x+=length+4.0
+        }
+        return
+    }
+    frame.hit(abs,"settings.item","",label,index)
+    if f.kind=="number" {
+        let value=integer(f.value,f.low)
+        let length=std.num.clamp(w-origin-82.0,34.0,100.0)
+        let percent=f.name.ends_with("percent")
+        let fraction=(std.num.clamp(value,f.low,f.high)-f.low).to_f32()/std.num.max(1u64,f.high-f.low).to_f32()
+        sheet.fill(rect(origin,y+6.0,length,9.0),p.surface,2.0)
+        let thumb=rect(origin+fraction*(length-10.0),y+4.0,10.0,13.0)
+        sheet.fill(thumb,p.bg,2.0);sheet.stroke(thumb,p.ink,2.0)
+        frame.hit(rect(b.x+origin,b.y+y,length,21.0),"settings.slider","",label,index)
+        let box=rect(origin+length+6.0,y+1.0,54.0,19.0)
+        sheet.fill(box,p.surface,2.0)
+        sheet.text(box,if percent { "$value%" } else { "$value" },p.ink,12.0,ui.FACE_REGULAR,.Center)
+        return
+    }
+    let select=f.kind=="choice"
+    let selected=if f.choices.find_index({ x=>x==f.value }) is .Some(i) { f.labels.get(i) ?? f.value.clone() } else { f.value.clone() }
+    let text=if f.name=="typst_overrides" { "⚙" } else { selected.clone() }
+    let length=if f.name=="light_theme" || f.name=="dark_theme" { 222.0 } else { std.num.max(28.0,text.char_count().to_f32()*6.9+if select { 31.0 } else { 14.0 }) }
+    let box=rect(origin,y+1.0,std.num.min(w-origin-12.0,length),19.0)
+    sheet.fill(box,p.surface,3.0)
+    sheet.text(rect(box.x+6.0,y,box.w-10.0,21.0),text,p.ink,12.5)
+    if select { sheet.text(rect(box.right()-17.0,y,17.0,21.0),"▾",p.ink,12.5) }
+}
+fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { ui.WindowHost } {
+    let w=p.stage.width.to_f32()
+    let h=p.stage.height.to_f32()
+    let head=Sheet { bounds:rect(0.0,0.0,w,h) }
+    p.stage.frame.hits.clear()
+    p.stage.frame.sheets.clear()
+    head.text(rect(90.0,0.0,25.0,30.0),"ttt",c.accent,13.0,ui.FACE_MONO)
+    head.text(rect(118.0,0.0,120.0,30.0),"Settings",c.ink,13.0)
+    head.button(mut p.stage.frame,rect(w-60.0,5.0,29.0,20.0),"settings.json","{ }",c)
+    head.button(mut p.stage.frame,rect(w-26.0,5.0,20.0,20.0),"settings.help","?",c)
+    head.fill(rect(0.0,29.0,w,1.0),c.muted.with_alpha(0.7))
+    if p.filter.value.is_empty() && p.filter.range.empty() {
+        head.text(rect(10.0,30.0,w-20.0,30.0),"Search settings",c.muted,12.5)
+    } else { p.filter.paint(mut head,rect(7.0,32.0,w-14.0,26.0),c,true,"Search settings") }
+    p.stage.frame.hit(rect(7.0,32.0,w-14.0,26.0),"settings.search")
+    head.fill(rect(6.0,60.0,w-12.0,1.0),c.muted.with_alpha(0.72))
+    head.fill(rect(134.0,65.0,1.0,h-72.0),c.muted.with_alpha(0.72))
+    let y:f32=65.0
+    let search=!p.filter.value.is_empty()
+    for name in p.data.sections {
+        let r=rect(6.0,y,119.0,20.0)
+        if !search && p.group==name { head.fill(r,c.muted.with_alpha(0.27),2.0) }
+        head.text(rect(12.0,y,119.0,20.0),name,c.ink,12.4)
+        p.stage.frame.hit(r,"settings.section",name,name)
+        y+=21.5
+    }
+    p.stage.frame.sheets.push(move head)
+    let b=rect(135.0,64.0,w-138.0,h-68.0)
+    let sheet=Sheet { bounds:b }
+    let page=p.group=="Appearance" && !search
+    let total=30.0+21.5*p.filtered.len().to_f32()+if page { 89.0 } else { 0.0 }
+    p.max_offset=ui.nonneg_f32(total-b.h)
+    p.offset=std.num.clamp(p.offset,0.0,p.max_offset)
+    y= -p.offset
+    sheet.text(rect(9.0,y,b.w-22.0,24.0),if search { "Search results" } else { p.group.clone() },c.ink,17.5)
+    y+=25.0
+    for index in p.filtered {
+        let f:view PrefRow=p.data.rows[index]
+        if page && f.name=="document_theme" {
+            sheet.fill(rect(9.0,y+1.0,b.w-18.0,1.0),c.muted.with_alpha(0.7))
+            sheet.text(rect(9.0,y+4.0,230.0,22.0),"Page appearance",c.ink,12.5)
+            if b.w>424.0 {
+                let x:f32=280.0
+                let paper=rect(x,y+28.0,105.0,135.0)
+                sheet.fill(paper,c.bg);sheet.stroke(paper,c.muted)
+                sheet.text(rect(x+9.0,y+34.0,91.0,20.0),"Energy estimate",c.ink,10.5,ui.FACE_MEDIUM)
+                sheet.text(rect(x+9.0,y+55.0,85.0,16.0),"Let A generate a",c.ink,10.0)
+                sheet.text(rect(x+9.0,y+68.0,85.0,16.0),"semigroup on H.",c.ink,10.0)
+                sheet.text(rect(x+9.0,y+85.0,85.0,16.0),"∂ₜ u + A = 0",c.ink,11.0,ui.FACE_REGULAR,.Center)
+                for j in 0..6 { sheet.fill(rect(x+10.0+15.0*j.to_f32(),y+135.0-4.0*j.to_f32(),10.0,10.0+4.0*j.to_f32()),c.accent.with_alpha(0.37+0.1*j.to_f32()),1.0) }
+                sheet.text(rect(x+8.0,y+147.0,89.0,12.0),"1",c.ink,8.0,ui.FACE_REGULAR,.Center)
+            }
+            y+=25.0
+        }
+        if y>=b.h { break }
+        if y+21.0>0.0 { pref_control(mut sheet,mut p.stage.frame,f,index,y,c) }
+        y+=21.5
+        if page && f.name=="dark_images" {
+            y+=59.0
+            sheet.fill(rect(9.0,y,b.w-18.0,1.0),c.muted.with_alpha(0.7))
+            y+=5.0
+        }
+    }
+    if p.filtered.is_empty() { sheet.text(rect(10.0,30.0,b.w-20.0,22.0),"No matching settings",c.muted,13.0) }
+    if p.max_offset>0.0 {
+        let thumb=b.h*b.h/total
+        sheet.fill(rect(b.w-4.0,p.offset/p.max_offset*(b.h-thumb),3.0,thumb),c.muted.with_alpha(0.63),2.0)
+    }
+    p.stage.frame.sheets.push(move sheet)
+    p.stage.present(false)
+}

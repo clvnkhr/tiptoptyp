@@ -128,6 +128,7 @@ fn Document.input(mut d: Document, op: str, value: str, prefs: Preferences) -> b
     if d.lang.asset() { return false }
     match op {
         "typed" => d.type_text(value, prefs),
+        "paste" => { let r=d.selection;d.edit(r,value,after_edit(r,value)) },
         "newline" => next_line(mut d, prefs.indent()),
         "backspace" => d.backspace(),
         "indent" if d.selection.empty() => {

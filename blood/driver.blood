@@ -1,0 +1,134 @@
+namespace tiptoptyp
+
+// Local automation is an explicit stdin/stdout session. It follows the same
+// event reducers and Blood UI layout as a visible window, including modals.
+@derive(std.Json)
+struct WindowReport { title:str,focused:bool,size:Vec<u64>,responder:str,hidden:bool }
+@derive(std.Json)
+struct ControlReport { name:str,hint:str,x:f32,y:f32,width:f32,height:f32 }
+fn Frame.report(f:Frame) -> Vec<ControlReport> {
+    let out:Vec<ControlReport>=[]
+    let tab=0u64
+    for h in f.hits {
+        let name=h.name.clone()
+        if name=="terminal.select" { tab+=1;name="terminal.$tab" }
+        if name=="git.marker" { name="git.marker.${h.value}" }
+        out.push(ControlReport { name:move name,hint:h.hint.clone(),x:h.box.x+h.box.w*0.5,
+            y:h.box.y+h.box.h*0.5,width:h.box.w,height:h.box.h })
+    }
+    move out
+}
+fn Screen.details(s:Screen,focused:bool) -> WindowReport {
+    let title=if s.chrome.active<s.chrome.tabs.len() { "${s.chrome.tabs[s.chrome.active].name}   —   tiptoptyp" } else { "tiptoptyp" }
+    WindowReport { title:move title,focused,size:[s.stage.width,s.stage.height],responder:s.focus.clone(),hidden:s.stage.headless }
+}
+fn Screen.state(s:Screen,window:WindowReport,modal:bool) -> str needs { Platform } {
+    let sel=s.code.selection.utf16(s.code.value)
+    let jobs=integer(platform("jobs","",""),0)
+    "{\"window\":${std.json.encode(window)},\"id\":${s.id},\"owner\":${s.owner},\"chrome\":${std.json.encode(s.chrome)},\"selection\":[${sel.start},${sel.end-sel.start}],\"preview\":${s.paper.report()},\"compare\":${s.comparing},\"pane\":${quote(s.focus)},\"modal\":$modal,\"jobs\":$jobs}"
+}
+fn reply(value:str) needs { Platform } { let _=platform("driveReply","",value) }
+fn rejected(message:str) -> str { "{\"error\":${quote(message)}}" }
+fn arg(args:Vec<str>,i:u64) -> str { if i<args.len() { args[i].clone() } else { "" } }
+fn driver_help() -> str {
+    let commands:Vec<str>=["state","controls","windows","commands","command ID","open PATH","text TEXT",
+        "select START LENGTH","key cmd+s","button TITLE","focus ID","click X Y","resize WIDTH HEIGHT",
+        "source","display","problems","wait preview [ms]","wait export [ms]","wait git [ms]","wait github [ms]",
+        "terminal","await TEXT [ms]","clipboard","paste TEXT","snapshot","save","save-as PATH","quit"]
+    "{\"commands\":${std.json.encode(commands)}}"
+}
+fn ShellRoot.control(mut r:ShellRoot,payload:str) needs { Platform,ui.WindowHost } {
+    let args=std.json.decode<Vec<str>>(payload) ?? []
+    let cmd=arg(args,0)
+    let i=r.active
+    if cmd=="windows" {
+        let rows:Vec<WindowReport>=[]
+        for s in r.windows {
+            let focus=r.focused==s.id
+            if s.settings is .Some(p) { rows.push(p.details());if p.focus { focus=false } }
+            rows.push(s.details(focus))
+        }
+        reply("{\"windows\":${std.json.encode(rows)}}")
+    } else if cmd=="wait" || cmd=="source" || cmd=="terminal" || cmd=="await" || cmd=="problems" {
+        r.windows[i].emit("drive.$cmd",arg(args,1),0,0,integer(arg(args,2),30000))
+    } else {
+        if r.windows[i].settings is .Some(p) && p.focus && cmd!="quit" {
+            if cmd=="state" { reply(r.windows[i].state(p.details(),false));return }
+            let previous=std.mem.replace(mut r.windows[i].settings,.None)
+            let .Some(active)=move previous else { return }
+            let result=active.driver(cmd,args,mut r.clipboard)
+            r.windows[i].return_settings(move active)
+            reply(result)
+        } else {
+            let result=r.windows[i].driver(cmd,args,mut r.clipboard)
+            reply(result)
+        }
+    }
+}
+fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str needs { Platform,ui.WindowHost } {
+    let value=arg(args,1)
+    let third=arg(args,2)
+    match cmd {
+        "help"=>return driver_help(),
+        "state"=>return s.state(s.details(true),false),
+        "controls"=>return "{\"controls\":${std.json.encode(s.stage.frame.report())}}",
+        "commands"=>return "{\"commands\":${std.json.encode(s.commands)}}",
+        "clipboard"=>return "{\"clipboard\":${quote(clipboard)}}",
+        "display"=>return "{\"display\":${quote(s.code.value)}}",
+        "snapshot"=>{
+            let path=s.stage.capture()
+            if path.is_empty() { return rejected("Viewport capture failed") }
+            return "{\"path\":${quote(path)}}"
+        },
+        "select" if args.len()==3=>{
+            let start=integer(value,s.code.value.len()+1)
+            let length=integer(third,s.code.value.len()+1)
+            let .Some(range)=native_span(s.code.value,start,length) else { return rejected("Invalid UTF-16 range or split character") }
+            s.code.anchor=range.start;s.code.selection=range;s.code.reveal=true
+            s.selected("selection")
+        },
+        "resize" if args.len()==3=>{
+            let w=integer(value,0)
+            let h=integer(third,0)
+            if w<640 || w>4096 || h<400 || h>4096 { return rejected("Window dimensions out of range") }
+            s.stage.resize(w,h)
+            s.reflow()
+        },
+        "button"|"click"=>{
+            let x:f32=0.0
+            let y:f32=0.0
+            if cmd=="button" {
+                let rows=s.stage.frame.report()
+                let .Some(at)=rows.find_index({ h=>h.name==value || !value.is_empty() && h.hint==value }) else { return rejected("No matching button") }
+                x=rows[at].x;y=rows[at].y
+            } else {
+                x=(parse(value).as_f64() ?? -1.0).to_f32()
+                y=(parse(third).as_f64() ?? -1.0).to_f32()
+            }
+            if s.stage.frame.at(x,y).is_none() { return rejected("No control at that point") }
+            s.pointer("down",x,y,0,mut clipboard)
+            s.pointer("up",x,y,0,mut clipboard)
+        },
+        "focus" if !value.is_empty()=>{
+            if !s.stage.frame.hits.any({ h=>h.name==value }) { return rejected("No matching focusable control") }
+            s.focus=value.clone()
+            s.stage.dirty=true
+        },
+        "key"=>{
+            let .Some(k)=chord(value,third) else { return rejected("Unknown key") }
+            let _=s.key(k.code,k.mods,mut clipboard)
+        },
+        "paste" if args.len()==2=>{ clipboard=value.clone();s.command("edit.paste","",mut clipboard) },
+        "text"|"type" if args.len()==2=>s.insert_text(value),
+        "save"=>s.command("file.save","",mut clipboard),
+        "command"=>{
+            let .Some(at)=s.commands.find_index({ c=>c.id==value || c.label==value }) else { return rejected("Unknown command") }
+            let name=s.commands[at].id.clone()
+            s.command(name,"",mut clipboard)
+        },
+        "open"|"save-as" if !value.is_empty()=>s.emit(if cmd=="open" { "open" } else { "file.save_as" },value),
+        "quit"=>s.emit("quit"),
+        _=>return rejected("Unknown command or missing argument"),
+    }
+    "{}"
+}

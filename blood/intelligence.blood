@@ -81,6 +81,7 @@ fn Workspace.reveal(mut w: Workspace, automatic: bool) needs { Native } {
         let .Some(n) = w.servers[i].for_document(d.owner) else { return }
         let path = w.servers[i].documents[n].path.clone()
         if !automatic { tell("previewReveal", "") }
+        w.servers[i].pages.forward=.Some(d.key())
         w.servers[i].request("workspace/executeCommand", scroll_params(path, d), d)
     }
 }

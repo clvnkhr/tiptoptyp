@@ -1,0 +1,189 @@
+namespace tiptoptyp
+
+fn empty_chrome() -> Chrome {
+    Chrome { tabs:[],root:"",active:0,layout:"Split",sidebar:true,panel:"",maximized:false,vim:"",status:"",info:"",paused:false,explorer:"Files" }
+}
+fn default_palette() -> Theme { Theme { id:"",name:"",family:"",dark:false,colors:Map.new<str,str>() } }
+struct Screen {
+    id:u64
+    settings:Option<SettingsPane> = .None
+    stage:Stage
+    pending:Vec<Note> = []
+    prefs:Preferences = Preferences {}
+    theme:Theme = default_palette()
+    scale:f32 = 1.0
+    commands:Vec<Command> = []
+    chrome:Chrome = empty_chrome()
+    layout:Placement = Placement {}
+    dividers:Dividers = Dividers {}
+    generation:u64 = 0
+    lang:str = ""
+    owner:u64 = 0
+    focus:str = "source"
+    code:TextArea = TextArea {}
+    before:TextArea = TextArea {}
+    comparing:bool = false
+    git_compare:bool = false
+    git_generation:u64 = 0
+    markers:Vec<Marker> = []
+    prefix:str = ""
+    prefix_time:u64 = 0
+    query:FieldEdit = FieldEdit {}
+    replacement:FieldEdit = FieldEdit {}
+    filter:FieldEdit = FieldEdit {}
+    find:FindPanel = FindPanel {}
+    matches:Vec<Span> = []
+    shelves:Map<str,Vec<Choice>> = Map.new<str,Vec<Choice>>()
+    expanded:Vec<str> = ["Files","Git","Contents"]
+    shelf_scroll:Map<str,u64> = Map.new<str,u64>()
+    rows:Vec<Choice> = []
+    terminal:u64 = 0
+    terminal_image:ui.ImageId = ui.ImageId.none()
+    terminal_visible:bool = false
+    detached:bool = false
+    paper:Paper = Paper {}
+}
+fn Screen.emit(mut s:Screen,action:str,value:str = "",start:u64 = 0u64,length:u64 = 0u64,token:u64 = 0u64) {
+    if action=="selection" || action=="viewport" {
+        s.pending.retain { m=>m.event.action!=action || m.event.owner!=s.owner }
+    }
+    s.pending.push(Note { event:Event { window:s.id,owner:s.owner,action:action.clone(),value:value.clone(),start,length,token } })
+}
+fn Screen.close(mut s:Screen) needs { ui.WindowHost } {
+    let pane=move s.settings
+    s.settings=.None
+    if move pane is .Some(p) { p.stage.close() }
+    s.stage.close()
+}
+fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform } {
+    let switched=s.owner!=model.owner
+    if switched {
+        s.comparing=false
+        s.git_compare=false
+        s.markers.clear()
+        s.matches.clear()
+        s.before=TextArea {}
+        s.focus="source"
+        s.owner=model.owner
+        let _=platform("owner","${s.owner}","")
+        s.code=TextArea { scroll:model.scroll.to_f32() }
+    }
+    s.lang=move model.lang
+    if s.code.value!=body { s.code.set(body) }
+    s.code.folds=move model.folds
+    if !s.code.folds.is_empty() { let _=platform("trace","","editor.folded count=${s.code.folds.len()}") }
+    s.code.select(model.selection,model.reveal)
+    s.reflow()
+    if s.layout.code.w==0.0 && s.layout.paper.w>0.0 { s.focus="preview" }
+}
+fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform,ui.WindowHost } {
+    match op {
+        "present"=>{
+            if s.stage.headless && s.stage.host.mode is .Headless { .. } {
+                let _=platform("trace","","window.headless backend=BloodUI")
+            } else if !s.stage.headless { s.stage.host.set_visible(true) }
+            s.reflow()
+        },
+        "chrome"=>{
+            if (try std.json.decode<Chrome>(json)) is .Ok(c) {
+                let title=if c.active<c.tabs.len() { "${c.tabs[c.active].name}   —   " } else { "" }
+                if !c.root.is_empty() { title.push("${basename(c.root)}   ·   ") }
+                if !s.stage.headless { let _=s.stage.host.set_title("${title}tiptoptyp") }
+                s.chrome=move c
+                s.reflow()
+            }
+        },
+        "source"=>{ if (try std.json.decode<Surface>(json)) is .Ok(model) { s.take_source(move model,body) } },
+        "empty"=>s.take_source(Surface { owner:0,selection:Span {},scroll:0,lang:"",path:"",reveal:false },""),
+        "info"=>s.chrome.info=body.clone(),
+        "menus"=>s.commands=std.json.decode<Vec<Command>>(json) ?? [],
+        "prefs"=>{
+            s.prefs=preferences(json) ?? Preferences {}
+            s.scale=std.num.clamp(s.prefs.count("ui_scale_percent",100),75u64,150u64).to_f32()/100.0
+            s.reflow()
+        },
+        "palette"=>{
+            if (try std.json.decode<Theme>(json)) is .Ok(t) { s.apply_palette(move t) }
+            return std.json.encode(s.theme)
+        },
+        "focus"=>s.focus="source",
+        "vimPane"=>return s.focus.clone(),
+        "vimFocus"=>{ s.focus=body.clone();let _=platform("trace","","vim.focus target=$body") },
+        "scroll"=>return "${s.code.scroll.to_u64()}",
+        "vimScroll"=>{ s.stage.dirty=true;return s.code.page(body,s.layout.code.h) },
+        "viewport"=>return std.json.encode(s.code.visible(s.layout.code.h)),
+        "git.viewport"=>return std.json.encode(s.before.visible(s.layout.before.h)),
+        "styles"|"git.styles"=>{
+            if (try std.json.decode<Decorations>(json)) is .Ok(d) {
+                if op=="styles" { s.code.styles=move d } else { s.before.styles=move d }
+            }
+        },
+        "select"=>{ if (try std.json.decode<Span>(json)) is .Ok(r) { s.code.select(r,true) } },
+        "git.clear"=>s.markers.clear(),
+        "git.marks"=>{
+            if (try std.json.decode<GitMarks>(json)) is .Ok(g) && g.owner==s.owner {
+                s.markers=move g.markers
+                s.git_generation=g.generation
+                s.reflow()
+            }
+        },
+        "compare"|"git.compare"=>{
+            s.comparing=true
+            s.git_compare=op=="git.compare"
+            s.before.set(body)
+            s.reflow()
+        },
+        "compare.close"=>{ s.comparing=false;s.git_compare=false;s.before=TextArea {};s.reflow() },
+        "terminalHeader"=>{
+            if (try std.json.decode<TerminalHeader>(json)) is .Ok(t) {
+                s.terminal=t.id
+                if t.focus { s.focus="Terminal" }
+                s.reflow()
+            }
+        },
+        "terminalWord"=>s.emit("terminal.key","",119,8,s.terminal),
+        "events"=>{ s.rows=std.json.decode<Vec<Choice>>(json) ?? [];s.reflow() },
+        "shelves"=>{
+            if (try std.json.decode<Map<str,Vec<Choice>>>(json)) is .Ok(lists) {
+                for key in shelf_names() {
+                    if (try lists.get(key)) is .Ok(rows) { s.shelves.insert(key.clone(),move rows) }
+                }
+            }
+        },
+        "searchExplorer"=>{
+            if !s.expanded.contains("Files") { s.expanded.push("Files") }
+            s.focus="rail.search"
+            s.filter.reset(s.filter.value.clone())
+            s.shelf_scroll.insert("Files",0)
+        },
+        "resetSearch"=>{ s.filter=FieldEdit {};s.focus="source" },
+        "section"=>{ if !s.expanded.contains(body) { s.expanded.push(body.clone()) } },
+        "findState"=>{
+            s.find=std.json.decode<FindPanel>(json) ?? FindPanel {}
+            if s.find.focus || s.query.value!=s.find.query { s.query.reset(s.find.query) }
+            if s.replacement.value!=s.find.replacement { s.replacement.reset(s.find.replacement) }
+            if s.find.focus { s.focus="find.query" }
+            if !s.find.visible && s.focus.starts_with("find.") { s.focus="source" }
+            s.reflow()
+        },
+        "findMarks"=>s.matches=std.json.decode<Vec<Span>>(json) ?? [],
+        "command"=>s.emit(body),
+        "openPath"=>s.emit("open",body),
+        "settingsVisible"=>return if s.settings.is_some() { "yes" } else { "" },
+        "settingsForm"=>{ s.settings_window(json);return "" },
+        "capture" if s.settings.is_some() && (body.starts_with("settings") || body.is_empty())=>{
+            let saved=move s.settings
+            s.settings=.None
+            let .Some(p)=move saved else { return "" }
+            let file=p.stage.capture()
+            s.settings=.Some(move p)
+            return file
+        },
+        "capture"=>{ if s.stage.dirty { s.draw() };return s.stage.capture() },
+        "image"|"pdf"|"print"=>return s.preview(op,json,body),
+        _ if op.starts_with("preview")=>return s.preview(op,json,body),
+        _=>return platform(op,json,body),
+    }
+    s.stage.dirty=true
+    ""
+}

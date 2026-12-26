@@ -1,0 +1,164 @@
+namespace tiptoptyp
+
+@derive(Copy,Eq)
+struct Chord { code:i32,mods:u64 }
+fn special_code(key:str) -> i32 {
+    match key {
+        "enter"|"return"=>13,"escape"|"esc"=>27,"space"=>32,"tab"=>9,"backspace"=>127,"delete"=>63272,
+        "home"=>63273,"end"=>63275,"pageup"=>63276,"pagedown"=>63277,"arrowup"|"up"=>63232,"arrowdown"|"down"=>63233,
+        "arrowleft"|"left"=>63234,"arrowright"|"right"=>63235,"comma"=>44,"period"=>46,"backtick"=>96,"slash"=>47,
+        "plus"=>61,"minus"=>45,
+        _ if key.starts_with("f") && key.len()>1=>{
+            let n=integer(key[1..key.len()],0)
+            if n>0 && n<=24 { 63235i32+n.to_i32() } else { 0i32 }
+        },
+        _ if key.char_count()==1=>key.decode_char(0).c.to_i32(),
+        _=>0,
+    }
+}
+fn physical_key(code:u64) -> i32 {
+    let normal="asdfhgzxcv bqwerty123465=97-80]ou[ip\nlj'k;\\,/nm.\t `"
+    match code {
+        36|76=>13,48=>9,49=>32,51=>127,53=>27,115=>63273,116=>63276,117=>63272,
+        119=>63275,121=>63277,123=>63234,124=>63235,125=>63233,126=>63232,
+        _ if code<normal.len()=>normal.byte(code).to_i32(),
+        _=>0,
+    }
+}
+fn chord(key:str,flags:str="") -> Option<Chord> {
+    let physical=!flags.is_empty()
+    let parts=if physical { flags.ascii_lower_str().split("+") } else { key.ascii_lower_str().split("+") }
+    if parts.is_empty() { return .None }
+    let mods=0u64
+    let count=if physical { parts.len() } else { parts.len()-1 }
+    for i in 0..count {
+        let n=match parts[i] {
+            "primary"|"cmd"|"command"=>1u64,"shift"=>2u64,"alt"|"option"=>4u64,
+            "ctrl"|"control"=>8u64,"none"=>0u64,_=>return .None,
+        }
+        mods=mods|n
+    }
+    let code=if physical { physical_key(integer(key,999)) } else { special_code(parts[count]) }
+    if code==0 { .None } else { .Some(Chord { code,mods }) }
+}
+fn key_text(code:i32,mods:u64) -> str {
+    if code<32 || code>=0xf700 || code==127 { return "" }
+    let c=std.text.from_scalar(code.to_u32())
+    if mods&2u64!=0 { c.ascii_upper_str() } else { c }
+}
+fn vim_stroke(code:i32,mods:u64) -> str {
+    if mods&8u64!=0 { return "<c-${key_text(code,0).ascii_lower_str()}>" }
+    match code {
+        27=>"<esc>",13=>"<cr>",127=>"<bs>",63272=>"<delete>",9=>if mods&2u64!=0 { "<s-tab>" } else { "<tab>" },
+        63234=>"<left>",63235=>"<right>",63232=>"<up>",63233=>"<down>",63273=>"<home>",63275=>"<end>",_=>"",
+    }
+}
+fn TextArea.move_key(mut a:TextArea,code:i32,mods:u64) -> bool {
+    let at=a.caret()
+    let shift=mods&2u64!=0
+    let cmd=mods&1u64!=0
+    let alt=mods&4u64!=0
+    let v:view str=a.value
+    let n=match code {
+        63232 if cmd=>0u64,63233 if cmd=>v.len(),
+        63273=>0u64,63275=>v.len(),
+        63234 if cmd=>line_start(v,at),63235 if cmd=>line_end(v,at),
+        63234 if !shift && !a.selection.empty()=>a.selection.start,
+        63235 if !shift && !a.selection.empty()=>a.selection.end,
+        63234 if at>0=>if alt { word_range(v,v.prev_grapheme(at)).start } else { v.prev_grapheme(at) },
+        63235 if at<v.len()=>if alt { std.num.max(v.next_grapheme(at),word_range(v,at).end) } else { v.next_grapheme(at) },
+        63232|63233 if !a.lines.is_empty()=>{
+            let i=a.row(at)
+            let run=a.lines[i]
+            let x=display_width(v[run.span.start..std.num.min(at,run.span.end)],a.tab).to_f32()*a.width
+            if code==63232 && i==0 { 0u64 } else {
+                let j=if code==63232 { i-1 } else { i+1 }
+                a.point(a.gutter+x-a.pan,(j.to_f32()+0.5)*a.height-a.scroll)
+            }
+        },
+        _=>return false,
+    }
+    a.highlight(n,shift)
+    true
+}
+fn Screen.command(mut s:Screen,name:str,value:str,mut clipboard:str) needs { ui.WindowHost } {
+    if s.field_active() {
+        let code=match name { "edit.copy"=>99i32,"edit.cut"=>120i32,"edit.paste"=>118i32,"edit.select_all"=>97i32,_=>0i32 }
+        if code>0 { let _=s.field_key(Chord { code,mods:1 },mut clipboard);return }
+    }
+    if s.focus=="Terminal" {
+        let t=match name { "edit.copy"=>"terminal.copy","edit.select_all"=>"terminal.all","edit.find_next"=>"terminal.next","edit.find_previous"=>"terminal.previous","edit.paste"=>"terminal.paste","edit.find"=>"terminal.find",_=>"" }
+        if !t.is_empty() {
+            if t=="terminal.paste" && !s.stage.headless { clipboard=s.stage.host.clipboard_read() ?? "" }
+            s.emit(t,if t=="terminal.paste" { clipboard.clone() } else { "" },0,0,s.terminal)
+            return
+        }
+        if name.starts_with("edit.") || name.starts_with("editor.") { return }
+    }
+    match name {
+        "edit.copy"|"edit.cut"=>s.selected(if name=="edit.copy" { "fold.copy" } else { "fold.cut" }),
+        "edit.paste"=>{
+            if !s.stage.headless { clipboard=s.stage.host.clipboard_read() ?? "" }
+            if !clipboard.is_empty() { s.selected("paste",clipboard) }
+        },
+        "edit.select_all"=>{
+            s.code.anchor=0
+            s.code.highlight(s.code.value.len(),true)
+            s.selected("selection")
+        },
+        _ if name.starts_with("terminal.")=>s.emit(name,value,0,0,s.terminal),
+        _=>s.emit(name,value),
+    }
+}
+fn Screen.key(mut s:Screen,raw:i32,flags:u64,mut clipboard:str) -> bool needs { Platform,ui.WindowHost } {
+    let mods=flags&15u64
+    let code=if raw>=65 && raw<=90 { raw+32 } else { raw }
+    if code<=0 { return false }
+    if mods==1 && code==113 { s.emit("quit");return true }
+    if mods==3 && code==119 { s.emit("window.close");return true }
+    if s.field_active() && s.field_key(Chord { code,mods },mut clipboard) { return true }
+    let vim=s.prefs.enabled("vim_mode",false)
+    let stroke=vim_stroke(code,mods)
+    if vim && s.focus!="source" && mods&1u64==0 && !s.field_active() {
+        if s.focus==s.prefix && Platform.nanos()-s.prefix_time<3000000000 {
+            s.prefix=""
+            s.emit("vim.panel",if stroke.is_empty() { key_text(code,mods) } else { stroke.clone() })
+            return true
+        }
+        if stroke=="<c-w>" { s.prefix=s.focus.clone();s.prefix_time=Platform.nanos();return true }
+    }
+    if vim && mods&1u64==0 && s.focus=="source" && !stroke.is_empty() {
+        s.selected("vim.key",stroke)
+        return true
+    }
+    if mods!=0 || code>=63236 {
+        let key=Chord { code,mods }
+        if s.commands.find_index({ c=>!c.key.is_empty() && chord(c.key)==.Some(key) }) is .Some(i) {
+            let action=s.commands[i].id.clone()
+            s.command(action,"",mut clipboard)
+            return true
+        }
+    }
+    if s.focus=="Terminal" {
+        s.emit("terminal.key",key_text(code,mods),code.to_u64(),mods,s.terminal)
+        return true
+    }
+    if code==27 { s.emit("escape");return true }
+    if s.focus=="preview" {
+        let action=match code { 63232|63276=>"preview.previous_page",63233|63277|32=>"preview.next_page",_=>"" }
+        if !action.is_empty() { s.emit(action);return true }
+    }
+    if s.code.move_key(code,mods) { s.selected("selection");return true }
+    match code {
+        13=>s.selected("newline"),
+        9=>s.selected(if mods&2u64!=0 { "outdent" } else { "indent" }),
+        127=>s.selected("backspace"),
+        63272=>{
+            if s.code.selection.empty() && s.code.caret()<s.code.value.len() { s.code.highlight(s.code.value.next_grapheme(s.code.caret()),true) }
+            if !s.code.selection.empty() { s.selected("backspace") }
+        },
+        _ if mods&9u64==0=>s.insert_text(key_text(code,mods)),
+        _=>return false,
+    }
+    true
+}

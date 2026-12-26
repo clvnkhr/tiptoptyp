@@ -1,0 +1,161 @@
+namespace tiptoptyp
+
+service Native {
+    fn dispatch(op: str,json: str,body: str) -> str
+    fn strip(target: u64,move model: Controls)
+    fn nanos() -> u64
+    fn watch(window: u64, owner: u64, fd: i32, mask: u64) -> u64
+    fn paint(target: u64,width: u64,height: u64,pixels: [u8])
+}
+layer Native.Blood: Native needs { Platform,ui.WindowHost } {
+    let root: u64 = std.hot.box_new(ShellRoot {})
+    defer close_root(root)
+    fn dispatch(op: str,json: str,body: str) -> str {
+        let state=std.hot.box_take<ShellRoot>(root)
+        let value=state.dispatch(op,json,body)
+        std.hot.box_put(root,move state)
+        value
+    }
+    fn strip(target: u64,move model:Controls) {
+        let state=std.hot.box_take<ShellRoot>(root)
+        if state.active < state.windows.len() { state.windows[state.active].install_strip(target,move model) }
+        std.hot.box_put(root,move state)
+    }
+    fn nanos() -> u64 { Platform.nanos() }
+    fn watch(window: u64,owner: u64,fd: i32,mask: u64) -> u64 { Platform.watch(window,owner,fd,mask) }
+    fn paint(target: u64,width: u64,height: u64,pixels: [u8]) {
+        let state=std.hot.box_take<ShellRoot>(root)
+        state.paint(target,width,height,pixels)
+        std.hot.box_put(root,move state)
+    }
+}
+struct Note { event: Event, payload:str = "" }
+struct ShellRoot {
+    windows:Vec<Screen> = []
+    active:u64 = 0
+    focused:u64 = 0
+    headless:bool = false
+    capture:bool = false
+    payload:str = ""
+    clipboard:str = ""
+    pending:Vec<Note> = []
+    hosts:Vec<ui.engine.HostEvent> = []
+}
+fn close_root(root:u64) needs { ui.WindowHost } {
+    let state=std.hot.box_into_inner<ShellRoot>(root)
+    for screen in mut state.windows { screen.close() }
+}
+fn ShellRoot.paint(mut state:ShellRoot,target:u64,width:u64,height:u64,pixels:[u8]) needs { ui.WindowHost } {
+    if state.active>=state.windows.len() || target!=1 { return }
+    let .Some(slot)=ui.ExternalSlot.new(1u32) else { return }
+    if state.windows[state.active].stage.host.upload_external(slot,pixels,width,height,.Bgra8) {
+        state.windows[state.active].terminal_image=ui.ImageId.external(slot)
+        state.windows[state.active].stage.dirty=true
+    }
+}
+fn ShellRoot.target(mut r:ShellRoot,index:u64) needs { Platform } {
+    if index>=r.windows.len() { return }
+    if r.active!=index {
+        r.active=index
+        let _=platform("target",std.json.encode(r.windows[index].id),"")
+    }
+}
+fn ShellRoot.focus(mut r:ShellRoot,index:u64) needs { Platform } {
+    if index>=r.windows.len() { return }
+    r.target(index)
+    r.focused=r.windows[index].id
+    if !r.headless { let _=platform("wake",std.json.encode(r.windows[index].stage.host.host_handle()),"") }
+}
+fn ShellRoot.dispatch(mut r:ShellRoot,op:str,json:str,body:str) -> str needs { Platform,ui.WindowHost } {
+    match op {
+        "isolate" => { r.headless=true; r.capture=body=="capture"; return platform(op,json,body) },
+        "window" => {
+            let id=integer(json,0)
+            let .Some(stage)=Stage.open(1512,887,"tiptoptyp",r.headless,false,true) else { return "unavailable" }
+            let _=platform(op,json,body)
+            r.windows.push(Screen { id,stage:move stage })
+            r.active=r.windows.len()-1
+            r.focus(r.active)
+            return "ok"
+        },
+        "target" => {
+            if r.windows.find_index({ s=>s.id==integer(json,0) }) is .Some(index) { r.target(index) }
+            return ""
+        },
+        "close" => {
+            if r.active<r.windows.len() {
+                r.windows[r.active].close()
+                let _=r.windows.try_remove(r.active)
+                let _=platform(op,json,body)
+                r.active=r.windows.len()
+                if r.active>0 { r.focus(r.active-1) }
+                else { let _=platform("wake","0","") }
+            }
+            return ""
+        },
+        "next" => return r.next(),
+        "payload" => { let answer=move r.payload; r.payload="";return move answer },
+        "clipboard" => {
+            if r.headless { return r.clipboard.clone() }
+            if r.active<r.windows.len() { return r.windows[r.active].stage.host.clipboard_read() ?? "" }
+            return ""
+        },
+        "copy" => {
+            if r.headless { r.clipboard=body.clone() }
+            else if r.active<r.windows.len() { let _=r.windows[r.active].stage.host.clipboard_write(body) }
+            return ""
+        },
+        _ => {},
+    }
+    if r.active>=r.windows.len() { return platform(op,json,body) }
+    let i=r.active
+    if op=="prompt" || op=="picker" || op=="form" || op=="confirm" || op=="open" || op=="folder" || op=="saveAs" {
+        let .Some(d)=dialog(op,json,body,r.windows[i].chrome.root) else { return "" }
+        return r.dialogue(move d)
+    }
+    r.windows[i].dispatch(op,json,body)
+}
+fn ShellRoot.pop(mut r:ShellRoot) -> Option<Note> {
+    for s in mut r.windows {
+        if !s.pending.is_empty() { return s.pending.try_remove(0) }
+    }
+    r.pending.try_remove(0)
+}
+fn receive(block:bool) -> Option<Note> needs { Platform } {
+    let header=platform(if block { "next" } else { "poll" },"","")
+    if header.is_empty() { return .None }
+    let .Ok(event)=try std.json.decode<Event>(header) else { return .None }
+    .Some(Note { event:move event,payload:platform("payload","","") })
+}
+fn ShellRoot.next(mut r:ShellRoot) -> str needs { Platform,ui.WindowHost } {
+    loop {
+        let msg=r.pop()
+        if msg.is_none() {
+            let previous=r.active
+            for i in 0..r.windows.len() {
+                if !r.windows[i].stage.dirty { continue }
+                r.target(i)
+                r.windows[i].draw()
+            }
+            r.target(previous)
+            msg=r.pop()
+        }
+        if msg.is_none() { msg=receive(r.headless) }
+        if msg.is_none() && !r.headless { r.poll();continue }
+        let .Some(note)=move msg else { continue }
+        let control=note.event.action=="control" || note.event.action=="control.end"
+        let id=if control { r.focused } else { note.event.window }
+        let .Some(index)=r.windows.find_index({ s=>s.id==id }) else { continue }
+        r.target(index)
+        if control {
+            if note.event.action=="control.end" {
+                let dirty=r.windows.any { s=>s.chrome.tabs.any { d=>d.dirty } }
+                r.windows[index].emit(if dirty { "drive.unsaved" } else { "quit" })
+            } else { r.control(note.payload) }
+            continue
+        }
+        if note.event.action=="raster" { r.windows[index].raster(note.event.token);continue }
+        r.payload=move note.payload
+        return std.json.encode(note.event)
+    }
+}

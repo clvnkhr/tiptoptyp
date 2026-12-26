@@ -1,0 +1,221 @@
+namespace tiptoptyp
+
+struct FieldEdit {
+    value:str = ""
+    range:Span = Span {}
+    anchor:u64 = 0
+    marked:str = ""
+}
+fn FieldEdit.reset(mut f:FieldEdit,s:str,all:bool=true) {
+    f.value=s.clone()
+    f.range=Span { start:if all { 0u64 } else { s.len() },end:s.len() }
+    f.anchor=f.range.start
+    f.marked=""
+}
+fn FieldEdit.replace(mut f:FieldEdit,insert:str) {
+    if !f.range.valid(f.value) { return }
+    f.value=splice(f.value,f.range,insert)
+    f.anchor=f.range.start+insert.len()
+    f.range=Span.caret(f.anchor)
+    f.marked=""
+}
+fn FieldEdit.caret(f:FieldEdit) -> u64 {
+    if f.range.start==f.anchor { f.range.end } else { f.range.start }
+}
+fn FieldEdit.select(mut f:FieldEdit,offset:u64,shift:bool) {
+    if !shift { f.anchor=offset }
+    f.range=Span { start:std.num.min(f.anchor,offset),end:std.num.max(f.anchor,offset) }
+}
+fn FieldEdit.key(mut f:FieldEdit,key:Chord,mut clipboard:str,area:bool) -> bool {
+    let code=key.code
+    let cmd=key.mods&1u64!=0
+    let shift=key.mods&2u64!=0
+    let at=f.caret()
+    match code {
+        97 if cmd=>{ f.anchor=0;f.select(f.value.len(),true) },
+        99|120 if cmd=>{
+            if !f.range.empty() {
+                clipboard=f.range.text(f.value)
+                if code==120 { f.replace("") }
+            }
+        },
+        118 if cmd=>f.replace(clipboard),
+        13 if !cmd && area=>f.replace("\n"),
+        63234|63235|63273|63275=>{
+            let dest=if code==63273 { 0u64 } else if code==63275 { f.value.len() }
+                else if code==63234 && cmd { line_start(f.value,at) }
+                else if code==63235 && cmd { line_end(f.value,at) }
+                else if !shift && !f.range.empty() { if code==63234 { f.range.start } else { f.range.end } }
+                else if code==63234 && at>0 { f.value.prev_grapheme(at) }
+                else if code==63235 && at<f.value.len() { f.value.next_grapheme(at) }
+                else { at }
+            f.select(dest,shift)
+        },
+        63232|63233 if area=>{
+            let start=line_start(f.value,at)
+            let end=line_end(f.value,at)
+            let next=if code==63232 && start>0 { line_start(f.value,start-1) }
+                else if code==63233 && end<f.value.len() { end+1 } else { start }
+            f.select(f.value.floor_char_boundary(std.num.min(line_end(f.value,next),next+at-start)),shift)
+        },
+        127|63272=>{
+            if f.range.empty() {
+                if code==127 && at>0 { f.range.start=if cmd { line_start(f.value,at) } else { f.value.prev_grapheme(at) } }
+                else if code==63272 && at<f.value.len() { f.range.end=f.value.next_grapheme(at) }
+            }
+            f.replace("")
+        },
+        _ if !cmd && key.mods&8u64==0 && !key_text(code,key.mods).is_empty()=>f.replace(key_text(code,key.mods)),
+        _=>return false,
+    }
+    true
+}
+fn FieldEdit.paint(f:FieldEdit,mut sheet:Sheet,r:ui.Rect,p:Swatches,focused:bool,hint:str,area:bool=false) {
+    sheet.fill(r,p.bg.with_alpha(0.87),4.0)
+    sheet.stroke(r,if focused { p.accent } else { p.line },4.0)
+    let x=r.x+8.0
+    let pt=13.0
+    let w=ui.nonneg_f32(r.w-16.0)
+    let cell:f32=7.83
+    let cols=std.num.max(1u64,(w/cell).to_u64())
+    let lines=visual_rows(f.value,if area { cols } else { 999999999u64 },2)
+    let visible=std.num.max(1u64,(r.h/18.0).to_u64())
+    let pos=f.caret()
+    let current=lines.find_index({ l=> l.span.end>=pos }) ?? 0
+    let first=if current>=visible { current+1-visible } else { 0u64 }
+    let y=r.y+if area { 4.0 } else { (r.h-18.0)*0.5 }
+    if f.value.is_empty() && f.marked.is_empty() { sheet.text(rect(x,y,w,18.0),hint,p.muted,pt) }
+    for i in first..std.num.min(lines.len(),first+visible) {
+        let row=lines[i]
+        let offset=if current==i && pos>=row.span.start { display_width(f.value[row.span.start..pos],2) } else { 0u64 }
+        let skip=if offset>cols { offset-cols } else { 0u64 }
+        let at=row.span.start
+        for _ in 0..skip { if at<row.span.end { at=cell_end(f.value,at) } }
+        let start=std.num.max(f.range.start,at)
+        let end=std.num.min(f.range.end,row.span.end)
+        if focused && end>start {
+            let left=display_width(f.value[at..start],2).to_f32()*cell
+            let width=display_width(f.value[start..end],2).to_f32()*cell
+            sheet.fill(rect(x+left,y,std.num.min(w-left,width),18.0),p.accent.with_alpha(0.26))
+        }
+        let right=at
+        for _ in 0..cols { if right>=row.span.end { break };right=cell_end(f.value,right) }
+        sheet.text(rect(x,y,w,18.0),f.value[at..right].clone(),p.ink,pt,ui.FACE_USER)
+        if focused && current==i && f.range.empty() {
+            let cursor=x+(offset-skip).to_f32()*cell
+            sheet.fill(rect(cursor,y+1.0,1.4,16.0),p.accent)
+            sheet.text(rect(cursor,y,x+w-cursor,18.0),f.marked,p.accent,pt,ui.FACE_USER)
+        }
+        y+=18.0
+    }
+}
+fn Sheet.button(mut sheet:Sheet,mut frame:Frame,r:ui.Rect,name:str,title:str,colors:Swatches,selected:bool=false,value:str="") {
+    sheet.fill(r,if selected { colors.accent } else { colors.surface },4.0)
+    sheet.stroke(r,if selected { colors.accent } else { colors.line },4.0)
+    sheet.text(r,title,if selected { colors.bg } else { colors.ink },12.0,ui.FACE_MEDIUM,.Center)
+    frame.hit(rect(sheet.bounds.x+r.x,sheet.bounds.y+r.y,r.w,r.h),name,value,title)
+}
+fn rank_choice(query:str,label:str,id:str,detail:str) -> u64 {
+    let target=label.ascii_lower_str()
+    let key=id.ascii_lower_str()
+    if query.is_empty() || target==query || key==query { return 0 }
+    if target.starts_with(query) || key.starts_with(query) { return 1 }
+    if target.contains(query) || key.contains(query) { return 2 }
+    let context=detail.ascii_lower_str()
+    if context.contains(query) { return 3 }
+    let found=true
+    for term in query.split(" ") {
+        if !target.contains(term) && !key.contains(term) && !context.contains(term) { found=false;break }
+    }
+    if found { return 4 }
+    let n=0u64
+    for c in target.chars() {
+        if n>=query.len() { break }
+        let next=query.decode_char(n)
+        if c==next.c { n+=next.len }
+    }
+    if n==query.len() { 5 } else { 99 }
+}
+fn filtered(items:Vec<Choice>,text:str) -> Vec<u64> {
+    let query=text.trim().ascii_lower_str()
+    let index:Vec<(u64,u64)>=[]
+    for i in 0..items.len() {
+        let score=rank_choice(query,items[i].label,items[i].value,items[i].detail)
+        if score<99 { index.push((score,i)) }
+    }
+    index.sort_by_key { row=>row.0*10000000+row.1 }
+    index.map { row=>row.1 }
+}
+fn Screen.field_active(s:Screen) -> bool { s.focus=="rail.search" || s.focus=="find.query" || s.focus=="find.replacement" }
+fn Screen.edit_field(mut s:Screen,text:str) {
+    if s.focus=="rail.search" { s.filter.replace(text);s.shelf_scroll.insert("Files",0) }
+    else if s.focus=="find.query" { s.query.replace(text);s.emit("find.query",s.query.value) }
+    else { s.replacement.replace(text);s.emit("find.replacement",s.replacement.value) }
+    s.stage.dirty=true
+}
+fn field_clipboard(key:Chord,host:ui.Window,hidden:bool,mut clipboard:str,after:bool) needs { ui.WindowHost } {
+    if hidden || key.mods!=1 { return }
+    if key.code==118 && !after { clipboard=host.clipboard_read() ?? "" }
+    if (key.code==99 || key.code==120) && after { let _=host.clipboard_write(clipboard) }
+}
+fn Screen.field_key(mut s:Screen,k:Chord,mut clipboard:str) -> bool needs { ui.WindowHost } {
+    if k.mods&12u64!=0 { return false }
+    let files=s.focus=="rail.search"
+    s.stage.dirty=true
+    if k.code==27 {
+        if files { s.filter=FieldEdit {};s.focus="source" } else { s.emit("find.close") }
+        return true
+    }
+    if k.code==13 && k.mods&1u64==0 {
+        if files {
+            let rows=s.shelves.get("Files") ?? []
+            let hits=filtered(rows,s.filter.value)
+            if !hits.is_empty() { s.emit("explore",rows[hits[0]].value);s.focus="source";s.filter=FieldEdit {} }
+        } else if s.focus=="find.replacement" { s.emit("edit.replace_one") }
+        else { s.emit(if k.mods&2u64!=0 { "edit.find_previous" } else { "edit.find_next" }) }
+        return true
+    }
+    if k.code==9 && s.find.replace && !files {
+        s.focus=if s.focus=="find.query" { "find.replacement" } else { "find.query" }
+        return true
+    }
+    field_clipboard(k,s.stage.host,s.stage.headless,mut clipboard,false)
+    let ok=false
+    if files { ok=s.filter.key(k,mut clipboard,false);s.shelf_scroll.insert("Files",0) }
+    else if s.focus=="find.query" {
+        ok=s.query.key(k,mut clipboard,false)
+        if s.query.value!=s.find.query { s.emit("find.query",s.query.value) }
+    } else {
+        ok=s.replacement.key(k,mut clipboard,false)
+        if s.replacement.value!=s.find.replacement { s.emit("find.replacement",s.replacement.value) }
+    }
+    field_clipboard(k,s.stage.host,s.stage.headless,mut clipboard,true)
+    ok
+}
+fn Screen.search_bar(mut s:Screen) {
+    let b=s.layout.search
+    if b.h<=0.0 { return }
+    let sh=Sheet { bounds:b }
+    let p=s.theme.swatches()
+    let width=std.num.max(70.0,b.w-310.0)
+    let h=if s.find.replace { b.h*0.5 } else { b.h }
+    let x=width+17.0
+    sh.fill(rect(0.0,0.0,b.w,b.h),p.surface.with_alpha(0.55))
+    sh.fill(rect(0.0,b.h-1.0,b.w,1.0),p.line)
+    sh.text(rect(4.0,0.0,width,h),"",p.muted,13.0)
+    s.query.paint(mut sh,rect(7.0,4.0,width,h-8.0),p,s.focus=="find.query","Find")
+    s.stage.frame.hit(rect(b.x+7.0,b.y+4.0,width,h-8.0),"find.query")
+    sh.button(mut s.stage.frame,rect(x,4.0,30.0,h-8.0),"edit.find_case","Aa",p,s.find.sensitive)
+    sh.button(mut s.stage.frame,rect(x+35.0,4.0,30.0,h-8.0),"edit.find_regex",".*",p,s.find.regex)
+    sh.text(rect(x+72.0,0.0,105.0,h),s.find.summary,p.muted,12.0)
+    sh.button(mut s.stage.frame,rect(x+179.0,4.0,30.0,h-8.0),"edit.find_previous","↑",p)
+    sh.button(mut s.stage.frame,rect(x+215.0,4.0,30.0,h-8.0),"edit.find_next","↓",p)
+    sh.button(mut s.stage.frame,rect(x+251.0,4.0,30.0,h-8.0),"find.close","×",p)
+    if s.find.replace {
+        s.replacement.paint(mut sh,rect(7.0,h+4.0,width,h-8.0),p,s.focus=="find.replacement","Replace with")
+        s.stage.frame.hit(rect(b.x+7.0,b.y+h+4.0,width,h-8.0),"find.replacement")
+        sh.button(mut s.stage.frame,rect(x,h+4.0,93.0,h-8.0),"edit.replace_one","Replace",p)
+        sh.button(mut s.stage.frame,rect(x+100.0,h+4.0,100.0,h-8.0),"edit.replace_all","Replace all",p)
+    }
+    s.stage.frame.sheets.push(move sh)
+}

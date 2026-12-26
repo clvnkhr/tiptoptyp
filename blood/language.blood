@@ -25,6 +25,7 @@ struct Server {
     viewer: str
     settings: str
     phase: Connection = .Initializing
+    pages: LivePages = LivePages {}
     documents: Vec<OpenSource> = []
     pending: Vec<Request> = []
     sequence: u64 = 2
@@ -37,7 +38,13 @@ fn Server.send(s: Server, method: str, params: str, id: u64) needs { Native } {
 fn Server.stop(s: Server) needs { Native } {
     for r in s.pending { schedule(rpc_alarm(s.token, r.id), 0, 0) }
     schedule("server.timeout.${s.name}", 0, 0)
+    if !s.pages.folder.is_empty() {
+        if s.pages.work is .Delayed { id,.. } { schedule("tinymist.delay.$id",0,0) }
+        if s.pages.work is .Exporting(batch) { schedule(rpc_alarm(s.token,batch.id),0,0) }
+        let _=invoke("navigation.close","${s.token}","")
+    }
     cancel(s.token)
+    if !s.pages.folder.is_empty() { tell("release",s.pages.folder) }
     if !s.scratch.is_empty() { tell("release", s.scratch) }
 }
 fn Server.for_document(s: Server, owner: u64) -> Option<u64> {
@@ -73,6 +80,7 @@ fn Server.sync(mut s: Server, d: Document) needs { Native } {
     if s.for_document(d.owner) is .Some(i) {
         if s.documents[i].key == d.key() && s.documents[i].path == path { return }
         if s.documents[i].path == path {
+            s.pages.generation+=1
             s.send("textDocument/didChange", change_params(s.documents[i].uri, d), 0)
             s.documents[i].key = d.key()
             return
@@ -80,6 +88,7 @@ fn Server.sync(mut s: Server, d: Document) needs { Native } {
         s.send("textDocument/didClose", "{\"textDocument\":{\"uri\":${quote(s.documents[i].uri)}}}", 0)
         let _ = s.documents.try_remove(i)
     }
+    s.pages.generation+=1
     let uri = send("uri", path)
     s.send("textDocument/didOpen", open_params(uri, d), 0)
     s.documents.push(OpenSource { uri: move uri, path: move path, key: d.key() })
@@ -100,6 +109,7 @@ fn Server.sync_workspace(mut s: Server, docs: Vec<Document>) needs { Native } {
         i -= 1
         let owner = s.documents[i].key.owner
         if docs.find_index({ d => d.owner == owner }) is .None {
+            s.pages.generation+=1
             s.send("textDocument/didClose", "{\"textDocument\":{\"uri\":${quote(s.documents[i].uri)}}}", 0)
             let _ = s.documents.try_remove(i)
         }
@@ -153,15 +163,25 @@ fn Workspace.ensure(mut w: Workspace, name: str, i: u64, viewer: str) needs { Na
         }
         root = scratch.clone()
     }
-    let settings = server_settings(w.prefs, name, path, w.paused)
+    let folder=""
+    if name=="tinymist" && viewer!="Pdfium" {
+        folder=send("scratch","")
+        if folder.is_empty() {
+            if !scratch.is_empty() { tell("release",scratch) }
+            w.message("Cannot prepare private preview output")
+            return
+        }
+    }
+    let settings = server_settings(w.prefs, name, path, w.paused, folder)
     let server = Server {
         token, name: name.clone(), owner, path: path.clone(), root: root.clone(), viewer: viewer.clone(),
-        scratch: move scratch, settings: move settings,
+        scratch: move scratch, settings: move settings, pages:LivePages { folder:move folder },
     }
     let job = w.prefs.process(name, token, root, if name == "texlab" { "" } else { "lsp" })
     job.seconds = 0
     job.lsp = true
-    let packet = frame(message("initialize", initialize(send("uri", root)), 1))
+    let initial=if name=="tinymist" { server.settings.clone() } else { "null" }
+    let packet = frame(message("initialize", initialize(send("uri", root),initial), 1))
     let error = job.launch(packet)
     if !error.is_empty() { w.message(error); server.stop(); return }
     w.servers.push(move server)
@@ -196,6 +216,8 @@ fn Workspace.start_preview(mut w: Workspace, i: u64) needs { Native } {
 fn Workspace.server_error(mut w: Workspace, i: u64, detail: str) needs { Native } {
     if i >= w.servers.len() { return }
     let name = w.servers[i].name.clone()
+    w.servers[i].cancel_pages()
+    if w.servers[i].name=="tinymist" { let _=invoke("navigation.close","${w.servers[i].token}","") }
     w.servers[i].phase = .Failed
     w.servers[i].pending.clear()
     cancel(w.servers[i].token)
@@ -218,12 +240,13 @@ fn Workspace.server_initialized(mut w: Workspace, i: u64, result: std.json.Value
 }
 fn Workspace.server_preview(mut w: Workspace, i: u64, result: std.json.Value) needs { Native } {
     if w.servers[i].phase != .StartingPreview { return }
-    let port = field(result, "staticServerPort").as_u64() ?? integer(string(result, "staticServerPort"), 0)
-    if port == 0 || port > 65535 { w.server_error(i, "Invalid static preview port"); return }
+    let port = field(result, "dataPlanePort").as_u64() ?? integer(string(result, "dataPlanePort"), 0)
+    if port == 0 || port > 65535 { w.server_error(i, "Invalid preview port"); return }
     w.servers[i].phase = .Running(port)
     schedule("server.timeout.tinymist", 0, 0)
     if w.index(w.servers[i].owner) == w.preview_index() {
-        tell("web", "http://127.0.0.1:$port/")
+        let _=invoke("navigation.open","${w.servers[i].token}","$port")
+        w.sync_preview()
         w.message("Tinymist · Connected")
         w.chrome()
     }
@@ -234,6 +257,11 @@ fn Workspace.on_rpc(mut w: Workspace, e: Event) needs { Native } {
     if w.servers[i].phase == .Failed { return }
     let name = w.servers[i].name.clone()
     if e.action.starts_with("rpc.timeout.") {
+        if w.servers[i].pages.work is .Exporting(batch) && rpc_alarm(e.token,batch.id)==e.action {
+            w.servers[i].cancel_pages()
+            if w.has_edition(i,batch.edition) { w.pages_failed(i,batch.edition) }
+            return
+        }
         let .Some(n) = w.servers[i].pending.find_index({ r => rpc_alarm(e.token, r.id) == e.action }) else { return }
         if w.servers[i].pending.try_remove(n) is .Some(request) {
             w.servers[i].cancel_request(request.id)
@@ -257,7 +285,14 @@ fn Workspace.on_rpc(mut w: Workspace, e: Event) needs { Native } {
     if !method.is_empty() {
         let params = field(wire, "params")
         if !id.is_null() { w.servers[i].response(id, method, params) }
-        if method == "window/showDocument" { w.goto_location(params) }
+        if method == "window/showDocument" {
+            if name!="tinymist" { w.goto_location(params) }
+            else if w.servers[i].pages.reverse is .Some(edition) && w.has_edition(i,edition) {
+                w.servers[i].pages.reverse=.None
+                tell("trace","tinymist.location")
+                w.goto_location(params)
+            }
+        }
         if method == "textDocument/publishDiagnostics" { w.diagnostics(i, params) }
         return
     }
@@ -267,6 +302,10 @@ fn Workspace.on_rpc(mut w: Workspace, e: Event) needs { Native } {
     if n == 1 && w.servers[i].phase == .Initializing || n == 2 && w.servers[i].phase == .StartingPreview {
         if !error.is_null() { w.server_error(i, string(error, "message")); return }
         if n == 1 { w.server_initialized(i, result) } else { w.server_preview(i, result) }
+        return
+    }
+    if w.servers[i].pages.admit(n) is .Some(batch) {
+        w.pages_reply(i,batch,result)
         return
     }
     let .Some(request) = w.servers[i].admit(n) else { return }

@@ -21,11 +21,15 @@ fn Workspace.sync_preview(mut w: Workspace) needs { Native } {
         }
         return
     }
-    if w.paused || w.layout == .Code { w.builds.stop(false); return }
+    if w.paused || w.layout == .Code {
+        w.builds.stop(false)
+        for server in mut w.servers { server.cancel_pages() }
+        return
+    }
     if lang == .Typst && w.prefs.viewer() != "Pdfium" {
         w.builds.stop(false)
         if w.servers.find_index({ s => s.name == "tinymist" }) is .Some(k) {
-            if w.servers[k].phase is .Running(port) { tell("web", "http://127.0.0.1:$port/") }
+            if w.servers[k].phase is .Running(_) { w.servers[k].refresh_pages(key) }
             else if w.servers[k].phase != .Failed { w.message("Tinymist · Starting preview…") }
         }
         return

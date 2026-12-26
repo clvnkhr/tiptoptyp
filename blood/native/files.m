@@ -112,7 +112,93 @@ static NSString *readPreferences(NSString *path) {
     return s ? [@"+" stringByAppendingString:s] : @"Preferences require UTF-8.";
 }
 
+// ICU supplies Unicode case folding, capture expansion and zero-width progress.
+// A timeout or excessive result set invalidates the entire operation.
+static NSString *scan(NSString *text, TTDict spec) {
+    NSString *needle = spec[@"query"];
+    if (!needle.length) return @"[]";
+    NSString *replacement = spec[@"replacement"];
+    BOOL regex = [spec[@"regex"] boolValue];
+    NSRegularExpressionOptions options = [spec[@"sensitive"] boolValue] ? 0 : NSRegularExpressionCaseInsensitive;
+    if (!regex) options |= NSRegularExpressionIgnoreMetacharacters;
+    NSError *error;
+    NSRegularExpression *pattern = [NSRegularExpression regularExpressionWithPattern:needle options:options error:&error];
+    if (!pattern) return [@"!" stringByAppendingString:error.localizedDescription ?: @"Invalid regular expression"];
+    NSMutableArray *matches = [NSMutableArray array];
+    __block NSString *failure = nil;
+    __block NSUInteger size = 0;
+    NSTimeInterval end = NSProcessInfo.processInfo.systemUptime + 0.22;
+    [pattern enumerateMatchesInString:text options:NSMatchingReportProgress range:NSMakeRange(0, text.length)
+        usingBlock:^(NSTextCheckingResult *hit, NSMatchingFlags flags, BOOL *stop) {
+            if (flags & NSMatchingInternalError || NSProcessInfo.processInfo.systemUptime > end) {
+                failure = @"Search took too long. Narrow the pattern.";
+                *stop = YES;
+                return;
+            }
+            if (!hit) return;
+            if (matches.count >= 50000) {
+                failure = @"More than 50,000 matches. Narrow the pattern.";
+                *stop = YES;
+                return;
+            }
+            NSString *insert = replacement;
+            if (regex && replacement.length)
+                insert = [pattern replacementStringForResult:hit inString:text offset:0 template:replacement];
+            size += insert.length;
+            if (size > 8*1024*1024) {
+                failure = @"Replacement is too large.";
+                *stop = YES;
+                return;
+            }
+            [matches addObject:@{@"start":@(hit.range.location), @"end":@(NSMaxRange(hit.range)), @"text":insert ?: @""}];
+        }];
+    return failure ? [@"!" stringByAppendingString:failure] : TTJSON(matches);
+}
+
+static NSString *importTheme(NSString *path) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSDictionary *attrs = [fm attributesOfItemAtPath:path error:nil];
+    if (![attrs[NSFileType] isEqual:NSFileTypeRegular] || attrs.fileSize > 4*1024*1024) return @"";
+    NSData *bytes = [NSData dataWithContentsOfFile:path];
+    if (!bytes) return @"";
+    id value;
+    if ([path.pathExtension.lowercaseString isEqual:@"tmtheme"])
+        value = [NSPropertyListSerialization propertyListWithData:bytes options:0 format:nil error:nil];
+    else value = [NSJSONSerialization JSONObjectWithData:bytes options:NSJSONReadingJSON5Allowed error:nil];
+    return [value isKindOfClass:NSDictionary.class] && [NSJSONSerialization isValidJSONObject:value] ? TTJSON(value) : @"";
+}
+
+// Blood UI writes its private render target. Reserve an owner-only path first.
+static NSString *reservedPNG;
+static NSString *capturePath(void) {
+    NSString *dir = NSFileManager.defaultManager.currentDirectoryPath;
+    for (NSString *part in @[@".tiptoptyp", @"screenshots", @"blood"]) {
+        dir = [dir stringByAppendingPathComponent:part];
+        struct stat st;
+        if (mkdir(dir.fileSystemRepresentation, 0700) && errno != EEXIST) return @"";
+        if (lstat(dir.fileSystemRepresentation, &st) || !S_ISDIR(st.st_mode) || st.st_uid != getuid()) return @"";
+    }
+    NSString *file = [dir stringByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingString:@".png"]];
+    int fd = open(file.fileSystemRepresentation, O_CREAT|O_EXCL|O_WRONLY|O_CLOEXEC,0600);
+    if (fd<0) return @"";
+    close(fd);
+    reservedPNG = file;
+    return file;
+}
+
 NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
+    if ([op isEqual:@"finishCapture"] && [body isEqual:reservedPNG]) {
+        reservedPNG = nil;
+        int fd = open(body.fileSystemRepresentation,O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
+        if (fd<0) return @"";
+        struct stat st;
+        BOOL ok = fstat(fd,&st)==0 && st.st_uid==getuid() && st.st_nlink==1 && S_ISREG(st.st_mode) && st.st_size>0 && !fchmod(fd,0600);
+        close(fd);
+        return ok ? body : @"";
+    }
+    if ([op isEqual:@"capturePath"]) return capturePath();
+    if ([op isEqual:@"importTheme"]) return importTheme(body);
+    if ([op isEqual:@"findScan"]) return scan(body,spec);
     NSFileManager *fm = NSFileManager.defaultManager;
     if ([op isEqual:@"profilePath"]) {
         NSString *base = [fm URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject.path;
@@ -169,7 +255,13 @@ NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
     }
     if ([op isEqual:@"verifyPdf"] || [op isEqual:@"publish"]) {
         NSData *data = [NSData dataWithContentsOfFile:body];
-        if (data.length < 8 || memcmp(data.bytes, "%PDF-", 5) || ![[[PDFDocument alloc] initWithData:data] pageCount]) return @"Invalid PDF";
+        if (data.length < 8 || memcmp(data.bytes, "%PDF-", 5)) return @"Invalid PDF";
+        CGDataProviderRef source = CGDataProviderCreateWithCFData((__bridge CFDataRef)data);
+        CGPDFDocumentRef pdf = CGPDFDocumentCreateWithProvider(source);
+        BOOL valid = pdf && CGPDFDocumentGetNumberOfPages(pdf) > 0;
+        if (pdf) CGPDFDocumentRelease(pdf);
+        CGDataProviderRelease(source);
+        if (!valid) return @"Invalid PDF";
         if ([op isEqual:@"publish"]) return commit(spec[@"path"], data, spec);
         return @"ok";
     }
@@ -198,7 +290,7 @@ NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
         return TTJSON(rows);
     }
     if ([op isEqual:@"reveal"]) {
-        if (!TTIsolated()) [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:body]]];
+        if (body.isAbsolutePath) TTOpen(@[@"-R",body]);
         return @"";
     }
     if ([op isEqual:@"mkdir"] || [op isEqual:@"rename"] || [op isEqual:@"duplicateFile"] || [op isEqual:@"trash"]) {

@@ -13,7 +13,7 @@ fn Desktop.open(mut app: Desktop, path: str, move saved: Option<WindowLayout>) n
     app.sequence += 1
     let id = app.sequence
     let w = Workspace { id, prefs: app.prefs.clone(),can_autosave:app.can_autosave }
-    post("window", id)
+    if ask("window", id)!="ok" { return }
     if saved is .Some(layout) { w.restore_layout(layout) }
     w.settings_changed()
     if !path.is_empty() { w.open(path) }
@@ -135,6 +135,7 @@ fn interactive(path: str, capture: bool, can_autosave: bool, scene: str, move pr
         }
     }
     if app.windows.is_empty() { app.open(path, .None) }
+    if app.windows.is_empty() { std.sys.Stdio.eprintln("Blood UI could not open a window");return 1 }
     if capture && scene == "terminal-panel" {
         app.windows[0].console.fixture = true
         tell("command","view.terminal")
@@ -149,7 +150,7 @@ fn interactive(path: str, capture: bool, can_autosave: bool, scene: str, move pr
             std.sys.Stdio.eprintln("tiptoptyp: invalid native event")
             return 1
         }
-        if app.capture && e.action == "pdf.painted" { schedule("snapshot", 300, 1) }
+        if app.capture && (e.action == "pdf.painted" || e.action=="tinymist.painted") { schedule("snapshot", 300, 1) }
         if e.action == "snapshot" && app.capture {
             std.sys.Stdio.eprintln(send("previewInfo", ""))
             let _ = app.windows[0].console.draw()
@@ -159,6 +160,11 @@ fn interactive(path: str, capture: bool, can_autosave: bool, scene: str, move pr
             if name.is_empty() { std.sys.Stdio.eprintln("Viewport capture failed"); return 1 }
             if (try std.sys.Stdio.write_out("$name\n")) is .Err(_) { return 1 }
             return 0
+        }
+        if e.action=="drive.unsaved" {
+            for w in mut app.windows { w.release_ui();post("target",w.id);tell("close","") }
+            std.sys.Stdio.eprintln("Input ended with unsaved changes or an open dialog.")
+            return 3
         }
         if !app.event(mut sessions,move e) { break }
     }
@@ -206,7 +212,7 @@ fn run(args: Vec<str>) -> u8 needs { Native, std.sys.Stdio, ui.WindowHost, pty.P
             match arg {
                 "--" => literal_path = true,
                 "--version" | "-V" => {
-                    print_line("tiptoptyp Blood 0.1.0 (Blood UI and AppKit)")
+                    print_line("tiptoptyp Blood 0.1.0 (Blood UI)")
                     return 0
                 },
                 "--help" | "-h" => {
@@ -271,5 +277,5 @@ fn run(args: Vec<str>) -> u8 needs { Native, std.sys.Stdio, ui.WindowHost, pty.P
     interactive(path, capture, autosave, scene, move prefs, move storage)
 }
 pub fn main() -> u8 {
-    provide { std.sys.Host, Native, ui.WindowHost, pty.PtySys, std.os.Libc } { run(std.os.args()) }
+    provide { std.sys.Host, Platform, ui.WindowHost, pty.PtySys, std.os.Libc } { provide { Native.Blood } { run(std.os.args()) } }
 }

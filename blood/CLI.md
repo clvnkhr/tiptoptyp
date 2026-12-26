@@ -78,18 +78,20 @@ or an unanswered dialog exits with status 3. Use `quit` for normal shutdown.
 
 ## Scope and limitations
 
-The session starts its own AppKit process with activation prohibited. Its
-windows have zero display opacity, ignore mouse events, and keep backing
-stores for rendering. The CLI addresses the app's own responders, controls
-and menu actions. There are no global mouse events, no global keystrokes, no
-control socket, and no connection to an already running editor. A graphical
-macOS session is still needed. Driver replies include `active` and `isolated`.
-The [desktop tests](tests/desktop.py) check both fields and use disposable
-profiles and projects.
+The session starts a separate process with Blood UI headless surfaces. No
+window is shown. The CLI routes input to the app’s own focus, controls and
+menu actions. It sends no global mouse or keyboard events. It cannot control
+an already running editor. Use a Mac with Metal and a graphical session.
+Replies include `active` and `isolated`. The [desktop tests](tests/desktop.py)
+check both fields and use disposable profiles and projects.
 
-Foreground activation, physical input methods, OS file pickers, print dialogs,
-WindowServer composition and system clipboard integration require separate
-manual checks. A viewport does not include every native WebKit layer.
+The viewport includes the rendered document. `wait preview` requires the
+current document revision to paint. For a pinned Tinymist preview this also
+includes edits to open Typst files in the workspace. The [live tests](tests/live.py)
+cover both directions of source navigation and the full and partial modes.
+Foreground activation, physical input methods, WindowServer composition and
+the system clipboard need separate verification.
+
 ## Terminal sessions
 
 The terminal in drive mode starts interactive `/bin/sh` in the workspace

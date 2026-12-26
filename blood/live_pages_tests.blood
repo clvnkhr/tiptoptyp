@@ -1,0 +1,38 @@
+namespace tiptoptyp
+
+test "a late batch cannot consume its successor or be replayed" {
+    let key=Key { owner:5,revision:7 }
+    let edition=Edition { key,generation:3 }
+    let batch=PageBatch { id:12,edition,first:2,last:3 }
+    let live=LivePages { generation:3,work:.Exporting(batch) }
+    assert live.admit(11).is_none()
+    assert live.admit(12)==.Some(batch)
+    assert live.admit(12).is_none()
+    live.work=.Delayed { id:13,edition }
+    assert live.admit(13).is_none()
+    assert live.work is .Delayed { .. }
+    live.generation+=1
+    assert edition!=Edition { key,generation:live.generation }
+}
+test "only the expected page interval is admitted" {
+    let batch=PageBatch { id:21,edition:Edition { key:Key { owner:2,revision:6 },generation:4 },first:3,last:4 }
+    let data="{\"total_pages\":3,\"items\":[{\"page\":2,\"path\":\"/tmp/render-3.png\"}]}"
+    let .Some(b)=batch.files(parse(data),5,true) else { assert false;return }
+    assert b.total==3 && b.items[0].page==2 && b.generation==4 && b.token==5
+    batch.first=2
+    assert batch.files(parse(data),5,false).is_none()
+    assert batch.files(parse("{}"),5,false).is_none()
+    let settings=server_settings(Preferences {},"tinymist","/tmp/doc.typ",false,"/private/output")
+    assert string(parse(settings),"outputPath")=="/private/output/render-{p}"
+    assert parse(batch.params("/tmp/zz.typ")).is_object()
+}
+test "page coordinates and navigation stay in page points" {
+    let paper=Paper { visible:[VisiblePage { page:3,box:rect(10.0,12.0,50.0,60.0),scale:0.5 }] }
+    let .Some(p)=paper.point(30.0,42.0) else { assert false;return }
+    assert p.page_no==3 && p.x==40.0 && p.y==60.0
+    assert paper.point(8.0,11.0).is_none()
+    let .Some(q)=jump_point("3 40.5 65,2 0 0") else { assert false;return }
+    assert q.page_no==3 && q.x==40.5 && q.y==65.0
+    assert jump_point("0 1 2").is_none()
+    assert jump_point("4 NaN 2").is_none()
+}

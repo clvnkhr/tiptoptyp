@@ -9,18 +9,18 @@ test "Blood UI lays out and routes the toolbar for a narrow window and long acti
     assert w.active == 0 && w.tabs[0].owner == current
     assert !w.reorder(a,1000)
     for width in [640u64,960u64,1512u64] {
-        let model = w.title_controls(1,width,false)
+        let model = Frame { bars:[Toolbar { name:"strip.2",target:2,bounds:rect(0.0,0.0,width.to_f32(),30.0),model:w.title_controls(1,width,false) }] }
         let window = ui.Scene.open<ViewEvent>(512,width.to_f32(),30.0)
         let host = ui.FakeShell {}
-        let _ = window.step_with(model,mut host,ui.OutlineText {},paint_controls)
-        let .Some(r) = surface_rect(window,"application.command_palette") else { assert false; return }
+        let _ = window.step_with(model,mut host,ui.OutlineText {},paint_frame)
+        let .Some(r) = window.rect_of(ui.key("window").child("strip.2").child("controls").child("application.command_palette")) else { assert false; return }
         assert r.x >= 86.0 && r.h >= 18.0 && r.y >= 0.0 && r.y+r.h <= 30.0
-        window.input_with(mut model,.Down { x:r.x+5.0,y:r.y+9.0 },paint_controls,activate_control)
-        window.input_with(mut model,.Up { x:r.x+5.0,y:r.y+9.0 },paint_controls,activate_control)
-        assert model.activated is .Some(index) && model.items[index].action == "application.command_palette"
-        let .Some(last) = surface_rect(window,"view.layout") else { assert false; return }
+        window.input_with(mut model,.Down { x:r.x+5.0,y:r.y+9.0 },paint_frame,frame_action)
+        window.input_with(mut model,.Up { x:r.x+5.0,y:r.y+9.0 },paint_frame,frame_action)
+        assert model.activated is .Some(index) && model.bars[0].model.items[index].action == "application.command_palette"
+        let .Some(last) = window.rect_of(ui.key("window").child("strip.2").child("controls").child("view.layout")) else { assert false; return }
         assert last.x+last.w <= width.to_f32()
-        assert surface_rect(window,"tabs.list").is_some()
+        assert window.rect_of(ui.key("window").child("strip.2").child("controls").child("tabs.list")).is_some()
         window.close()
     }
 }
@@ -28,17 +28,17 @@ test "Blood UI routes keyboard activation to exact tab IDs and never fires a can
     let w = Workspace { id:1,prefs:Preferences {} }
     w.add("/w/a.typ",.Typst,"hello")
     w.add("/w/b.typ",.Typst,"bye")
-    let model = w.title_controls(2,1200,false)
+    let model = Frame { bars:[Toolbar { name:"strip.2",target:2,bounds:rect(0.0,0.0,1200.0,30.0),model:w.title_controls(2,1200,false) }] }
     let window = ui.Scene.open<ViewEvent>(512,1200.0,30.0)
     let host = ui.FakeShell {}
-    let _ = window.step_with(model,mut host,ui.OutlineText {},paint_controls)
+    let _ = window.step_with(model,mut host,ui.OutlineText {},paint_frame)
     let name = "tabs.close.${w.tabs[0].owner}"
-    let .Some(r) = surface_rect(window,name) else { assert false; return }
-    window.input_with(mut model,.Down { x:r.x+3.0,y:r.y+3.0 },paint_controls,activate_control)
-    window.input_with(mut model,.Cancel,paint_controls,activate_control)
-    window.input_with(mut model,.Up { x:r.x+3.0,y:r.y+3.0 },paint_controls,activate_control)
+    let .Some(r) = window.rect_of(ui.key("window").child("strip.2").child("controls").child(name)) else { assert false; return }
+    window.input_with(mut model,.Down { x:r.x+3.0,y:r.y+3.0 },paint_frame,frame_action)
+    window.input_with(mut model,.Cancel,paint_frame,frame_action)
+    window.input_with(mut model,.Up { x:r.x+3.0,y:r.y+3.0 },paint_frame,frame_action)
     assert model.activated.is_none()
-    window.input_with(mut model,.Activate { id:ui.key("controls").child(name) },paint_controls,activate_control)
-    assert model.activated is .Some(index) && model.items[index].owner == w.tabs[0].owner
+    window.input_with(mut model,.Activate { id:ui.key("window").child("strip.2").child("controls").child(name) },paint_frame,frame_action)
+    assert model.activated is .Some(index) && model.bars[0].model.items[index].owner == w.tabs[0].owner
     window.close()
 }

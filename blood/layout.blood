@@ -1,0 +1,116 @@
+namespace tiptoptyp
+
+fn blank() -> ui.Rect { rect(0.0,0.0,0.0,0.0) }
+@derive(Copy)
+struct Placement {
+    title:ui.Rect = blank()
+    footer:ui.Rect = blank()
+    sidebar:ui.Rect = blank()
+    search:ui.Rect = blank()
+    landing:ui.Rect = blank()
+    compare:ui.Rect = blank()
+    before:ui.Rect = blank()
+    code:ui.Rect = blank()
+    paper:ui.Rect = blank()
+    panel:ui.Rect = blank()
+    bottom:ui.Rect = blank()
+}
+struct Dividers {
+    sidebar:f32 = 227.0
+    panel:f32 = 215.0
+    fraction:f32 = 0.52
+    comparison:f32 = 0.50
+}
+fn placement(width:f32,height:f32,c:Chrome,scale:f32,d:Dividers,asset:bool,comparing:bool,git:bool,detached:bool,search:FindPanel) -> Placement {
+    let p=Placement {}
+    let top=std.num.max(28.0,std.f32.round(30.0*scale))
+    let foot=std.f32.round(23.0*scale)
+    let h=height-top-foot
+    p.title=rect(0.0,0.0,width,top)
+    p.footer=rect(0.0,height-foot,width,foot)
+    let full=c.maximized && !c.panel.is_empty()
+    let x=0.0
+    if c.sidebar && !full {
+        let rail=std.num.clamp(d.sidebar,130.0,std.num.max(130.0,width-330.0))
+        p.sidebar=rect(0.0,top,rail,h)
+        x=rail+5.0
+    }
+    let w=width-x
+    let content=h
+    if !c.panel.is_empty() {
+        let ph=if full { h } else { std.num.clamp(d.panel,72.0,h-95.0) }
+        let bar=std.f32.round(32.0*scale)
+        p.panel=rect(x,height-foot-ph,w,bar)
+        p.bottom=rect(x,p.panel.bottom(),w,ph-bar)
+        if full { return p }
+        content-=ph+5.0
+    }
+    if c.tabs.is_empty() { p.landing=rect(x,top,w,content);return p }
+    let y=top
+    if search.visible {
+        let rh=std.f32.round((if search.replace { 66.0 } else { 35.0 })*scale)
+        p.search=rect(x,top,w,rh)
+        content-=rh
+        y+=rh
+    }
+    let code=!asset && (c.layout!="Preview" || comparing)
+    let preview=!detached && (asset || c.layout!="Code") && (!comparing || git)
+    let source=if code && preview { std.num.clamp(std.f32.round((w-5.0)*d.fraction)-3.0,140.0,w-110.0) }
+        else if code { w } else { 0.0 }
+    if preview {
+        let split=if code { source+5.0 } else { 0.0 }
+        p.paper=rect(x+split,y,w-split,content)
+    }
+    if !code { return p }
+    if git && comparing {
+        let bar=std.f32.round(29.0*scale)
+        p.compare=rect(x,y,source,bar)
+        y+=bar
+        content-=bar
+    }
+    let old=if comparing { std.num.clamp(std.f32.round(source*d.comparison),35.0,source-68.0) } else { 0.0 }
+    if comparing { p.before=rect(x,y,old-5.0,content) }
+    p.code=rect(x+old,y,source-old,content)
+    p
+}
+fn Placement.region(p:Placement,target:u64) -> ui.Rect {
+    match target { 2=>p.title,3=>p.panel,4=>p.landing,5=>p.compare,_=>blank() }
+}
+fn Screen.install_strip(mut s:Screen,target:u64,move model:Controls) {
+    if s.generation!=model.revision { return }
+    let bounds=s.layout.region(target)
+    if bounds.w<=0.0 || bounds.h<=0.0 { return }
+    s.stage.frame.bars.retain { b=>b.target!=target }
+    s.stage.frame.bars.push(Toolbar { name:"strip.$target",target,bounds,model:move model })
+    s.stage.dirty=true
+}
+fn Screen.reflow(mut s:Screen) needs { Platform } {
+    let old=s.layout
+    let p=placement(s.stage.width.to_f32(),s.stage.height.to_f32(),s.chrome,s.scale,s.dividers,
+        s.lang=="Image" || s.lang=="PDF",s.comparing,s.git_compare,s.detached,s.find)
+    s.layout=p
+    s.stage.dirty=true
+    s.generation+=1
+    s.stage.frame.bars.clear()
+    s.pending.retain { m=> !m.event.action.starts_with("ui.draw.") }
+    for target in 2..6 {
+        let b=p.region(target)
+        if b.w>0.0 && b.h>0.0 { s.emit("ui.draw.$target","",b.w.to_u64(),b.h.to_u64(),s.generation) }
+    }
+    let terminal=s.chrome.panel=="Terminal"
+    if terminal && (!s.terminal_visible || old.bottom.w!=p.bottom.w || old.bottom.h!=p.bottom.h) {
+        s.emit("terminal.resize","",p.bottom.w.to_u64(),p.bottom.h.to_u64(),s.terminal)
+    }
+    if !terminal && s.terminal_visible {
+        s.emit("terminal.hidden","",0,0,s.terminal)
+        if s.focus=="Terminal" { s.focus="source" }
+    }
+    s.terminal_visible=terminal
+    if p.paper.x!=old.paper.x || p.paper.y!=old.paper.y || p.paper.w!=old.paper.w || p.paper.h!=old.paper.h {
+        let b=p.paper
+        let ratio=if s.stage.headless { "2.00" } else { "live" }
+        let y=s.stage.height.to_f32()-b.bottom()
+        let _=platform("trace","","preview.bounds native={{${b.x.to_u64()},${y.to_u64()}},{${b.w.to_u64()},${b.h.to_u64()}}} scale=$ratio")
+    }
+    if old.code.h!=p.code.h || old.code.w!=p.code.w { s.emit("viewport") }
+}

@@ -153,7 +153,13 @@ fn Workspace.check_read(mut w: Workspace) needs { Native } {
         if w.builds.live.is_some() || w.builds.delayed.is_some() { return }
         let preview = send("previewInfo","")
         let raw = parse(preview)
-        if string(raw,"renderer") == "PDFium" && w.tabs[w.preview_index() ?? 0].lang.compiles() &&
+        if w.tabs[w.preview_index() ?? 0].lang==.Typst && w.prefs.viewer()!="Pdfium" {
+            let .Some(k)=w.servers.find_index({ s=>s.name=="tinymist" }) else { return }
+            let edition=w.servers[k].edition(doc)
+            if w.servers[k].pages.failed==.Some(edition) || w.servers[k].phase==.Failed { error="Tinymist preview failed" }
+            else if w.servers[k].pages.retained!=.Some(edition) || string(raw,"renderer")!="Tinymist" || !flag(raw,"painted") { return }
+            else { result="{\"preview\":$preview}" }
+        } else if string(raw,"renderer") == "PDFium" && w.tabs[w.preview_index() ?? 0].lang.compiles() &&
             !(w.builds.retained is .Some(paper) && paper.source == doc) {
             if w.problems.is_empty() { return }
             error = "Compilation failed"

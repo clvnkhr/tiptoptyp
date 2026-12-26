@@ -1,0 +1,143 @@
+namespace tiptoptyp
+
+fn Sheet.highlight(mut s:Sheet,a:TextArea,row:ScreenRow,y:f32,start:u64,end:u64,ink:ui.Color,underline:bool=false) {
+    if end<=row.offset || start>=row.offset+row.span.end-row.span.start || end<=start { return }
+    let line:view str=a.value[row.span.start..row.span.end]
+    let left=if start<=row.offset { 0u64 } else { byte_at(line,start-row.offset) ?? line.len() }
+    let right=byte_at(line,end-row.offset) ?? line.len()
+    if left>=right { return }
+    let x=a.gutter-a.pan+display_width(line[0..left],a.tab).to_f32()*a.width
+    let w=a.width*display_width(line[left..right],a.tab).to_f32()
+    s.fill(rect(x,if underline { y+a.height-2.0 } else { y },w,if underline { 1.5 } else { a.height }),ink)
+}
+fn style_face(role:str) -> u8 {
+    if role=="heading" { ui.FACE_USER+1u8 }
+    else if role=="comment" || role=="emphasis" { ui.FACE_USER+2u8 }
+    else { ui.FACE_USER }
+}
+fn display_run(mut sheet:Sheet,a:TextArea,line:str,from:u64,end:u64,col:u64,y:f32,ink:ui.Color,pt:f32,face:u8) -> u64 {
+    if end<=from || end>line.len() { return col }
+    let begin=from
+    let start=col
+    let pos=from
+    let cells=col
+    let left=a.gutter-a.pan
+    while pos<end {
+        let tabs=line.byte(pos)==9
+        let width=cell_count(line,pos,cells,a.tab)
+        let next=cell_end(line,pos)
+        if next>end { break }
+        if tabs || left+cells.to_f32()*a.width< -a.width {
+            if tabs && begin<pos {
+                let x=left+start.to_f32()*a.width
+                sheet.text(rect(x,y,sheet.bounds.w-x,a.height),line[begin..pos].clone(),ink,pt,face)
+            }
+            begin=next
+            start=cells+width
+        }
+        cells+=width
+        pos=next
+        if left+cells.to_f32()*a.width>sheet.bounds.w+a.width { break }
+    }
+    if pos>begin {
+        let x=left+start.to_f32()*a.width
+        sheet.text(rect(x,y,sheet.bounds.w-x,a.height),line[begin..pos].clone(),ink,pt,face)
+    }
+    cells
+}
+fn TextArea.paint_line(a:TextArea,mut sheet:Sheet,row:ScreenRow,y:f32,theme:Theme,pt:f32) {
+    let t:view str=a.value[row.span.start..row.span.end]
+    let u=row.offset
+    let end=u+units(t)
+    let pos=0u64
+    let col=0u64
+    let normal=theme.ink("foreground")
+    for mark in a.styles.marks {
+        if mark.start>=end || mark.end<=row.offset { continue }
+        let role:view str=mark.role
+        if role=="error" || role=="warning" || role=="info" || role=="usage" || role=="snippet" {
+            let under=role!="usage" && role!="snippet"
+            let ink=if under { theme.ink(role) } else { theme.ink("accent").with_alpha(0.2) }
+            sheet.highlight(a,row,y,mark.start,mark.end,ink,under)
+            continue
+        }
+        if mark.end<=u { continue }
+        let left=if mark.start<=u { pos } else { pos+(byte_at(t[pos..t.len()],mark.start-u) ?? 0) }
+        let right=pos+(byte_at(t[pos..t.len()],mark.end-u) ?? (t.len()-pos))
+        if right<=left { continue }
+        col=display_run(mut sheet,a,t,pos,left,col,y,normal,pt,ui.FACE_USER)
+        col=display_run(mut sheet,a,t,left,right,col,y,theme.ink(role),pt,style_face(role))
+        pos=right
+        u=mark.end
+    }
+    if pos<t.len() { let _=display_run(mut sheet,a,t,pos,t.len(),col,y,normal,pt,ui.FACE_USER) }
+}
+
+fn TextArea.paint(a:TextArea,mut frame:Frame,b:ui.Rect,theme:Theme,pt:f32,focused:bool,old:bool,markers:Vec<Marker>,
+                  matches:Vec<Span>,comparing:bool,block:bool) {
+    if b.w<8.0 || b.h<8.0 { return }
+    let sheet=Sheet { bounds:b }
+    let p=theme.swatches()
+    let ink=theme.ink("caret")
+    let numbers=a.gutter>10.0
+    let active=a.row(a.caret())
+    let selection=a.selection.utf16(a.value)
+    sheet.fill(rect(0.0,0.0,b.w,b.h),p.bg.with_alpha(0.10))
+    frame.hit(b,if old { "comparison" } else { "source" })
+    if numbers { sheet.fill(rect(a.gutter-2.0,0.0,1.0,b.h),p.muted.with_alpha(0.6)) }
+    for i in a.first()..a.last(b.h) {
+        let row=a.lines[i]
+        let y=i.to_f32()*a.height-a.scroll
+        if y>=b.h { break }
+        if row.spacer {
+            sheet.fill(rect(0.0,y,b.w,a.height),p.muted.with_alpha(0.08))
+            continue
+        }
+        let r=row.span
+        if active==i && !old { sheet.fill(rect(a.gutter,y,b.w-a.gutter,a.height),p.muted.with_alpha(0.12)) }
+        for m in markers {
+            let lo=if old { m.oldStart } else { m.start }
+            let hi=if old { m.oldEnd } else { m.end }
+            if row.line<lo || row.line>=std.num.max(hi,lo+1) { continue }
+            let tint=if old || m.kind=="delete" { theme.ink("error") }
+                else if m.kind=="add" || comparing { theme.ink("success") } else { p.accent }
+            if comparing {
+                let word=if old { m.left_word } else { m.right_word }
+                if hi>lo { sheet.fill(rect(a.gutter,y,b.w-a.gutter,a.height),tint.with_alpha(0.12)) }
+                sheet.highlight(a,row,y,word.start,word.end,tint.with_alpha(0.32))
+            }
+            if !old {
+                sheet.fill(rect(0.0,y,3.0,a.height),tint)
+                if row.line==lo && row.first { frame.hit(rect(b.x,b.y+y,6.0,a.height),"git.marker","${m.index}",m.hint) }
+            }
+        }
+        if numbers && row.first {
+            sheet.text(rect(1.0,y,a.gutter-5.0,a.height),"${row.line+1}",p.muted,pt*0.94,ui.FACE_USER,.Right)
+            let trim=a.value[r.start..r.end].trim_view()
+            let collapsed=a.folds.any { m=> m.at>=row.offset && m.at<row.offset+r.end-r.start }
+            if collapsed || trim.starts_with("=") || trim.ends_with("[") || trim.ends_with("{") || trim.starts_with("```") {
+                sheet.text(rect(4.0,y,10.0,a.height),if collapsed { "▸" } else { "▾" },p.ink,12.0)
+                frame.hit(rect(b.x+4.0,b.y+y,12.0,a.height),"gutter.fold","${r.start}")
+            }
+        }
+        for hit in matches { sheet.highlight(a,row,y,hit.start,hit.end,theme.ink("warning").with_alpha(0.27)) }
+        if !old { sheet.highlight(a,row,y,selection.start,selection.end,theme.ink("selection").with_alpha(0.38)) }
+        if !old && focused && i==active {
+            let x=a.gutter+display_width(a.value[r.start..std.num.min(r.end,a.caret())],a.tab).to_f32()*a.width-a.pan
+            if selection.empty() {
+                sheet.fill(rect(x,y,if block { a.width } else { 1.5 },a.height),if block { ink.with_alpha(0.45) } else { ink })
+            }
+            if !a.preedit.is_empty() {
+                sheet.text(rect(x,y,b.w-x,a.height),a.preedit,ink,pt,ui.FACE_USER)
+                sheet.fill(rect(x,y+a.height-1.0,a.preedit.char_count().to_f32()*a.width,1.0),ink)
+            }
+        }
+        a.paint_line(mut sheet,row,y,theme,pt)
+    }
+    let extent=a.lines.len().to_f32()*a.height
+    if extent>b.h {
+        let h=std.num.max(23.0,b.h*b.h/extent)
+        sheet.fill(rect(b.w-5.0,(b.h-h)*a.scroll/(extent-b.h+a.height),4.0,h),p.muted.with_alpha(0.50),2.0)
+    }
+    frame.sheets.push(move sheet)
+}

@@ -1,0 +1,181 @@
+namespace tiptoptyp
+
+// The same scene and hit regions are used by the visible and offscreen hosts.
+// A sheet clips its local paint to a pane. Text runs and decorations use
+// Blood's flat paint API, so a long line does not create a widget per token.
+fn rect(x:f32,y:f32,w:f32,h:f32) -> ui.Rect {
+    ui.Rect { x,y,w:ui.nonneg_f32(w),h:ui.nonneg_f32(h) }
+}
+fn covers(r:ui.Rect,x:f32,y:f32) -> bool {
+    x >= r.x && y >= r.y && x < r.x+r.w && y < r.y+r.h
+}
+fn font(face:u8,pt:f32) -> ui.Font { ui.Font { face,explicit_face:true,size_pt:pt } }
+
+struct Glyph { value:str, style:ui.PaintText }
+struct Sprite { bounds:ui.Rect, bitmap:ui.ImageId }
+struct Sheet {
+    bounds:ui.Rect
+    fills:Vec<ui.PaintRect> = []
+    words:Vec<Glyph> = []
+    images:Vec<Sprite> = []
+    overlay:bool = false
+}
+fn Sheet.fill(mut s:Sheet,r:ui.Rect,ink:ui.Color,radius:f32 = 0.0) {
+    if r.w>0.0 && r.h>0.0 { s.fills.push(ui.PaintRect { at:r,fill:ink,radius }) }
+}
+fn Sheet.stroke(mut s:Sheet,r:ui.Rect,ink:ui.Color,radius:f32 = 0.0) {
+    s.fills.push(ui.PaintRect { at:r,fill:ui.Color.clear(),border_w:1.0,border_color:ink,radius })
+}
+fn Sheet.text(mut s:Sheet,r:ui.Rect,value:str,ink:ui.Color,pt:f32,face:u8 = ui.FACE_REGULAR,align:ui.TextAlign = .Left) {
+    if value.is_empty() || r.w <= 0.0 || r.h <= 0.0 || r.y+r.h <= 0.0 || r.y >= s.bounds.h { return }
+    s.words.push(Glyph { value:value.clone(),style:ui.PaintText {
+        at:r,color:ink,font:ui.Font { face,explicit_face:true,size_pt:pt,align },
+    } })
+}
+fn Sheet.image(mut s:Sheet,r:ui.Rect,bitmap:ui.ImageId) {
+    if !bitmap.is_none() { s.images.push(Sprite { bounds:r, bitmap }) }
+}
+
+struct Hot {
+    box:ui.Rect
+    name:str
+    value:str = ""
+    hint:str = ""
+    owner:u64 = 0
+    target:u64 = 0
+    node:ui.Id = ui.Id.none()
+}
+struct Toolbar {
+    name:str
+    target:u64
+    bounds:ui.Rect
+    model:Controls
+}
+struct Frame {
+    color:ui.Color = ui.Color.clear()
+    gradient:Option<ui.Gradient> = .None
+    sheets:Vec<Sheet> = []
+    bars:Vec<Toolbar> = []
+    hits:Vec<Hot> = []
+    activated:Option<u64> = .None
+}
+fn Frame.hit(mut f:Frame,r:ui.Rect,name:str,value:str = "",hint:str = "",owner:u64 = 0u64) {
+    if r.w <= 0.0 || r.h <= 0.0 { return }
+    f.hits.push(Hot { box:r,name:name.clone(),value:value.clone(),hint:hint.clone(),owner })
+}
+fn Frame.at(f:Frame,x:f32,y:f32) -> Option<u64> {
+    let i=f.hits.len()
+    while i>0 {
+        i-=1
+        if covers(f.hits[i].box,x,y) { return .Some(i) }
+    }
+    .None
+}
+fn anchored(r:ui.Rect) -> ui.Box {
+    ui.Box { w:.Fixed(r.x+r.w),h:.Fixed(r.y+r.h),pad:ui.Insets { left:r.x,top:r.y } }
+}
+fn paint_sheet(s:Sheet,mut v:ui.View<ViewEvent>) {
+    let clip=v.style(ui.Style { clip_children:true,overlay:s.overlay })
+    v.stack("pane",ui.Box { w:.Fixed(s.bounds.w),h:.Fixed(s.bounds.h),style:clip }) { mut v =>
+        for mark in s.fills { let _=v.paint_rect(mark) }
+        for run in s.words { let _=v.paint_text(run.value,run.style) }
+        for i in 0..s.images.len() {
+            let r=s.images[i].bounds
+            v.stack_ix(i,anchored(r)) { mut v =>
+                v.image("pixels",ui.Size { w:r.w,h:r.h },s.images[i].bitmap)
+            }
+        }
+    }
+}
+fn paint_frame(f:Frame,mut v:ui.View<ViewEvent>) {
+    let background=v.style(ui.Style { bg:.Some(f.color),gradient:f.gradient,clip_children:true })
+    v.stack("window",ui.Box { style:background,h:.Fill }) { mut v =>
+        for i in 0..f.sheets.len() {
+            let s:view Sheet=f.sheets[i]
+            if s.bounds.w > 0.0 && s.bounds.h > 0.0 {
+                v.stack_ix(i,anchored(s.bounds)) { mut v => paint_sheet(s,mut v) }
+            }
+        }
+        for bar in f.bars {
+            if bar.bounds.w <= 0.0 || bar.bounds.h <= 0.0 { continue }
+            v.stack(bar.name,anchored(bar.bounds)) { mut v => paint_controls(bar.model,mut v) }
+        }
+    }
+}
+fn frame_action(mut f:Frame,move msg:ViewEvent,move cmds:ui.Cmds<ViewEvent>) -> ui.Cmds<ViewEvent> {
+    match move msg { .Press(i) => f.activated=.Some(i) }
+    move cmds
+}
+fn Frame.collect(mut f:Frame,scene:ui.Scene<ViewEvent>) {
+    f.hits.retain { h=> h.target==0 }
+    for bar in f.bars {
+        if bar.bounds.w <= 0.0 || bar.bounds.h <= 0.0 { continue }
+        let root=ui.key("window").child(bar.name).child("controls")
+        for c in bar.model.items {
+            if c.action.is_empty() { continue }
+            let node=root.child(c.key)
+            let .Some(r)=scene.rect_of(node) else { continue }
+            if r.w<=0.0 || r.h<=0.0 { continue }
+            f.hits.push(Hot { box:r,name:c.action.clone(),value:if c.owner==0 { "" } else { "${c.owner}" },
+                hint:c.hint.clone(),owner:c.owner,target:bar.target,node })
+        }
+    }
+}
+
+struct Stage {
+    host:ui.Window
+    scene:ui.Scene<ViewEvent>
+    frame:Frame = Frame {}
+    headless:bool
+    width:u64
+    height:u64
+    dirty:bool = true
+    x:f32 = -1.0
+    y:f32 = -1.0
+    down:Option<Hot> = .None
+}
+fn Stage.open(width:u64,height:u64,title:str,headless:bool,dark:bool,main:bool) -> Option<Stage> needs { ui.WindowHost } {
+    let w=width.to_f32()
+    let h=height.to_f32()
+    let mode:ui.SurfaceMode = if headless { .Headless {} } else {
+        .Standard { start_hidden:true,unified_toolbar:main,tabbed:main,
+            min_w_pt:if main { 640.0 } else { 320.0 },min_h_pt:if main { 400.0 } else { 180.0 } }
+    }
+    let host=ui.Window.open(w,h,title,if dark { .Dark } else { .Light },mode)
+    if !host.is_open() { host.close();return .None }
+    let scene=ui.Scene.open<ViewEvent>(1024,w,h)
+    scene.reserve_paint(2048)
+    scene.reserve_paint_text(4096)
+    scene.set_pixel_scale(if headless { 2.0 } else { host.ui_scale() })
+    .Some(Stage { host:move host,scene:move scene,width,height,headless })
+}
+fn Stage.close(mut stage:Stage) needs { ui.WindowHost } {
+    stage.scene.close()
+    stage.host.close()
+}
+fn Stage.input(mut stage:Stage,move evt:ui.Input) {
+    stage.frame.activated=.None
+    stage.scene.input_with(mut stage.frame,evt,paint_frame,frame_action)
+}
+fn Stage.resize(mut stage:Stage,w:u64,h:u64) needs { ui.WindowHost } {
+    if w==0 || h==0 || (w==stage.width && h==stage.height) { return }
+    stage.width=w
+    stage.height=h
+    if stage.headless { stage.host.set_logical_size(w.to_u32(),h.to_u32()) }
+    stage.input(.Resize { width:w.to_f32(),height:h.to_f32() })
+    stage.dirty=true
+}
+fn Stage.present(mut stage:Stage,capture:bool) needs { ui.WindowHost } {
+    stage.scene.invalidate()
+    let kind=stage.scene.step_host_with(stage.frame,mut stage.host,paint_frame)
+    if stage.headless || capture { let _=stage.host.present_offscreen(mut stage.scene,kind,false) }
+    else { let _=stage.host.present(mut stage.scene,kind,false) }
+    stage.frame.collect(stage.scene)
+    stage.dirty=false
+}
+fn Stage.capture(mut stage:Stage) -> str needs { ui.WindowHost,Platform } {
+    stage.present(true)
+    let path=platform("capturePath","","")
+    if path.is_empty() || !stage.host.screenshot(path) { return "" }
+    platform("finishCapture","",path)
+}

@@ -1,4 +1,4 @@
-"""Exercise the actual AppKit controls in hidden, non-activating Blood windows."""
+"""Exercise the Blood UI controls in offscreen windows."""
 
 from __future__ import annotations
 
@@ -274,7 +274,7 @@ class Session:
         self.post("key", "ctrl+backtick")
         first = output("ttt> ")
         assert first["rows"] > 1 and first["columns"] >= 40
-        assert self.post("state")["window"]["responder"] == "TTTerminal"
+        assert self.post("state")["window"]["responder"] == "Terminal"
         run("pwd")
         output(str(self.path.parent.resolve()))
         run(r"""printf '\033[1;34m%s-%d\033[0m 漢字 🍎\n' Shell 41""")
@@ -327,7 +327,7 @@ class Session:
         assert report()["count"] == 0
         self.post("key", "ctrl+backtick")
         assert self.post("source")["source"] == before
-        assert self.post("state")["window"]["responder"] == "TTEditor"
+        assert self.post("state")["window"]["responder"] == "source"
 
     def toolbar(self):
         def hit(name):
@@ -466,12 +466,12 @@ def main():
         )
         try:
             session = Session(app, path)
-            wait_for("native editor window", lambda: session.focused(path.name, visible_only=True))
-            wait_for("native focus", lambda: session.focused(path.name))
+            wait_for("Blood UI editor window", lambda: session.focused(path.name, visible_only=True))
+            wait_for("Blood UI focus", lambda: session.focused(path.name))
             preview = session.post("wait", "preview", 12000)["preview"]
             assert preview["renderer"] == ("Tinymist" if args.interactive else "PDFium")
-            session.trace("web.painted" if args.interactive else "pdf.painted")
-            session.trace("ui.window.isolated active=0 ignoresMouse=1 alpha=0")
+            session.trace("tinymist.painted" if args.interactive else "pdf.painted")
+            session.trace("ui.window.headless backend=BloodUI")
             print("Renderer", "Tinymist" if args.interactive else "PDFium", flush=True)
             for name in args.only or ["editing", "tabs", "find_replace", "language", "pdf_output", "explorer", "toolbar", "folding", "snippets", "vim", "vim_mappings", "library", "terminal", "profile"]:
                 getattr(session, name)()
@@ -492,7 +492,7 @@ def main():
                     start_new_session=True, env={**os.environ, "TIPTOPTYP_UI_TRACE":"1","GIT_CEILING_DIRECTORIES":str(EVIDENCE.resolve()), "GIT_CONFIG_GLOBAL":os.devnull, "GIT_CONFIG_NOSYSTEM":"1"},
                 )
                 restored = Session(app, path)
-                wait_for("restored native window", lambda: restored.focused(path.name, visible_only=True))
+                wait_for("restored Blood UI window", lambda: restored.focused(path.name, visible_only=True))
                 wait_for("restored window focus", lambda: restored.focused(path.name))
                 restored.key(12, "cmd")
                 assert app.wait(timeout=6) == 0

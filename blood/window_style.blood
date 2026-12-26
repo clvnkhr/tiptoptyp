@@ -1,0 +1,179 @@
+namespace tiptoptyp
+
+fn shelf_names() -> Vec<str> {
+    ["Files","Git","Contents","Subfiles","Symbols","Packages","Labels","References","Draw symbol","Undo History"]
+}
+fn Screen.apply_palette(mut s:Screen,move t:Theme) needs { Platform,ui.WindowHost } {
+    let dark=t.dark
+    s.theme=move t
+    let _=s.stage.host.set_theme(if dark { .Dark } else { .Light })
+    let backdrop=s.prefs.get("window_background")
+    let enabled=field(backdrop,"enabled").as_bool() ?? true
+    let opacity=if enabled { (field(backdrop,"opacity_percent").as_u64() ?? 80).to_f32()/100.0 } else { 1.0 }
+    let bg=s.theme.ink("background")
+    s.stage.frame.color=bg.with_alpha(opacity)
+    let fade=string(backdrop,"transparency_fade")
+    s.stage.frame.gradient=.None
+    if enabled && (fade=="left" || fade=="right" || fade=="up" || fade=="down") {
+        let end=bg.with_alpha((field(backdrop,"opacity_end_percent").as_u64() ?? 100).to_f32()/100.0)
+        let reverse=fade=="left" || fade=="up"
+        s.stage.frame.gradient=.Some(ui.Gradient { from:if reverse { end } else { s.stage.frame.color },
+            to:if reverse { s.stage.frame.color } else { end },vertical:fade=="up" || fade=="down" })
+    }
+    if !s.stage.headless {
+        let blur=field(backdrop,"blur").as_bool() ?? true
+        let glass=ui.GlassKnobs.off()
+        glass.appearance=if dark { .Dark } else { .Light }
+        if enabled && blur && opacity<1.0 { glass.frost_opacity=1.0 }
+        let _=s.stage.host.set_glass(glass)
+    }
+    let path=s.prefs.text("code_font_path","")
+    if path.is_empty() { path=s.prefs.text("code_font_family","") }
+    if path.is_empty() { path="${platform("base","","")}/assets/fonts/hack/Hack-Regular.ttf" }
+    let _=s.stage.host.font(ui.FACE_USER,path,4u8)
+    let _=s.stage.host.font(ui.FACE_USER+1u8,"${platform("base","","")}/assets/fonts/hack/Hack-Bold.ttf",7u8)
+    let _=s.stage.host.font(ui.FACE_USER+2u8,"${platform("base","","")}/assets/fonts/hack/Hack-Italic.ttf",4u8)
+    s.paper.invalidate(mut s.stage.host)
+    s.reflow()
+}
+fn Screen.sidebar(mut s:Screen) {
+    let b=s.layout.sidebar
+    if b.w<1.0 { return }
+    let p=s.theme.swatches()
+    let sheet=Sheet { bounds:b }
+    let k=s.scale
+    let title=if s.chrome.root.is_empty() { "Open workspace…" } else { basename(s.chrome.root) }
+    let pitch=20.0*k
+    let top=28.0*k
+    sheet.fill(rect(0.0,0.0,b.w,b.h),p.surface.with_alpha(0.10))
+    let filtering=s.focus=="rail.search" || !s.filter.value.is_empty()
+    if filtering {
+        s.filter.paint(mut sheet,rect(5.0,2.0,b.w-36.0,top-4.0),p,s.focus=="rail.search","Search files…")
+    } else { sheet.text(rect(5.0,0.0,b.w-35.0,top),title,p.muted,12.0*k,ui.FACE_REGULAR,.Center) }
+    sheet.text(rect(b.w-24.0,0.0,20.0,top),"⟳",p.ink,14.0*k)
+    s.stage.frame.hit(rect(0.0,b.y,b.w-32.0,top),if filtering { "rail.search" } else { "file.change_workspace_root" })
+    s.stage.frame.hit(rect(b.w-30.0,b.y,30.0,top),"workspace.refresh")
+    let y=top
+    let sections=shelf_names()
+    let room=ui.nonneg_f32(b.h-y-pitch*sections.len().to_f32())
+    let git=s.expanded.contains("Git")
+    let units=s.expanded.len()-if git { 1u64 } else { 0u64 }
+    let git_height=if units==0 { room } else { std.num.min(room/3.0,47.0*k) }
+    let extent=(room-if git { git_height } else { 0.0 })/std.num.max(units,1u64).to_f32()
+    for i in 0..sections.len() {
+        let name=sections[i].clone()
+        if y+pitch>b.h+1.0 { break }
+        let expanded=s.expanded.contains(name)
+        sheet.fill(rect(8.0,y,b.w-16.0,1.0),p.muted.with_alpha(0.70))
+        sheet.text(rect(13.0,y,14.0,pitch),if expanded { "▾" } else { "▸" },p.ink,12.0*k)
+        sheet.text(rect(26.0,y,b.w-52.0,pitch),name,p.ink,12.0*k,ui.FACE_MEDIUM)
+        sheet.text(rect(b.w-24.0,y,20.0,pitch),"❐",p.muted,11.0*k)
+        s.stage.frame.hit(rect(b.x+5.0,b.y+y,b.w-32.0,pitch),"shelf.$i",name)
+        s.stage.frame.hit(rect(b.x+b.w-27.0,b.y+y,22.0,pitch),"shelf.pop",name)
+        if s.focus=="rail.$i" { sheet.stroke(rect(6.0,y+1.0,b.w-12.0,pitch-1.0),p.accent,2.0) }
+        y+=pitch
+        if !expanded { continue }
+        let bottom=std.num.min(b.h,y+if name=="Git" { git_height } else { extent })
+        let at=y
+        let skip=s.shelf_scroll.get(name) ?? 0u64
+        let rows=s.shelves.get(name) ?? []
+        let order=if name=="Files" && filtering { filtered(rows,s.filter.value) } else { [] }
+        let count=if name=="Files" && filtering { order.len() } else { rows.len() }
+        for n in 0..count {
+            let j=if name=="Files" && filtering { order[n] } else { n }
+            if y+pitch>bottom+1.0 { break }
+            if n<skip { continue }
+            let row=rows[j].clone()
+            let detail=if name=="Contents" || name=="Undo History" { row.detail.clone() } else { "" }
+            let w=if detail.is_empty() { b.w-19.0 } else { b.w-49.0 }
+            let ink=if row.value.starts_with("dir:") { p.accent } else { p.ink }
+            sheet.text(rect(12.0,y,w,pitch),row.label,ink,12.0*k)
+            sheet.text(rect(b.w-39.0,y,29.0,pitch),detail,p.muted,11.0*k,ui.FACE_REGULAR,.Right)
+            s.stage.frame.hit(rect(b.x+7.0,b.y+y,b.w-14.0,pitch),"explore",row.value,row.label,i)
+            y+=pitch
+        }
+        if name=="Git" && rows.is_empty() { sheet.text(rect(12.0,at,b.w-26.0,pitch),"Set up Git…",p.muted,12.0*k,ui.FACE_REGULAR,.Right) }
+        y=bottom
+        if i+1<sections.len() { sheet.fill(rect(b.w/2.0-9.0,y-2.0,18.0,4.0),p.muted.with_alpha(0.6)) }
+    }
+    s.stage.frame.sheets.push(move sheet)
+}
+
+fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
+    let p=s.theme.swatches()
+    let place=s.layout
+    let k=s.scale
+    s.stage.frame.sheets.clear()
+    s.stage.frame.hits.clear()
+    let sheet=Sheet { bounds:rect(0.0,0.0,s.stage.width.to_f32(),s.stage.height.to_f32()) }
+    let w=sheet.bounds.w
+    let foot=place.footer
+    let line=p.muted.with_alpha(0.78)
+    sheet.fill(rect(0.0,place.title.bottom()-1.0,w,1.0),line)
+    sheet.fill(rect(0.0,foot.y,w,1.0),line)
+    let message:view str=s.chrome.status
+    let ready=message.contains("Connected") || message.contains("up to date")
+    let failed=message.contains("fail") || message.contains("error")
+    let label=if ready { "Preview ready" } else { message.to_owned() }
+    let lead=if s.chrome.vim.is_empty() { 0.0 } else { 90.0*k }
+    sheet.text(rect(6.0,foot.y,lead,foot.h),s.chrome.vim,p.accent,12.0*k,ui.FACE_MONO)
+    let status=if failed { "!   $label" } else { "✓   $label" }
+    sheet.text(rect(lead+12.0,foot.y,std.num.max(40.0,w-352.0-lead),foot.h),status,s.theme.ink(if failed { "error" } else { "success" }),11.5*k)
+    sheet.text(rect(w-346.0,foot.y,338.0,foot.h),s.chrome.info,p.muted,11.5*k,ui.FACE_REGULAR,.Right)
+    if place.sidebar.w>0.0 {
+        let rail=place.sidebar
+        sheet.fill(rect(rail.w+2.0,rail.y,1.0,rail.h),line)
+        sheet.fill(rect(rail.w,rail.y+rail.h*0.5-9.0,5.0,18.0),line)
+        s.stage.frame.hit(rect(rail.w,rail.y,5.0,rail.h),"split.sidebar")
+    }
+    if place.code.w>0.0 && place.paper.w>0.0 {
+        let b=place.code
+        sheet.fill(rect(b.right()+2.0,b.y,1.0,b.h),line)
+        sheet.fill(rect(b.right(),b.y+b.h*0.5-9.0,5.0,18.0),line)
+        s.stage.frame.hit(rect(b.right(),b.y,5.0,b.h),"split.preview")
+    }
+    if place.panel.w>0.0 {
+        let b=place.panel
+        sheet.fill(rect(b.x,b.y-2.0,b.w,1.0),line)
+        sheet.fill(rect(b.x,b.y,b.w,b.h+place.bottom.h),p.surface.with_alpha(0.10))
+        s.stage.frame.hit(rect(b.x,b.y-5.0,b.w,5.0),"split.panel")
+    }
+    s.stage.frame.sheets.push(move sheet)
+    s.sidebar()
+    s.search_bar()
+    let pt=15.0*k
+    s.code.arrange(place.code,pt,s.prefs,true)
+    if s.comparing {
+        s.before.arrange(place.before,pt,s.prefs,false)
+        s.before.scroll=s.code.scroll
+        s.before.paint(mut s.stage.frame,place.before,s.theme,pt,false,true,s.markers,[],true,false)
+        s.stage.frame.hit(rect(place.before.right(),place.before.y,5.0,place.before.h),"split.compare")
+    }
+    s.code.paint(mut s.stage.frame,place.code,s.theme,pt,s.focus=="source",false,s.markers,s.matches,s.comparing,s.chrome.vim=="NORMAL")
+    if place.bottom.h>0.0 {
+        let b=place.bottom
+        let panel=Sheet { bounds:b }
+        if s.chrome.panel=="Terminal" {
+            panel.image(rect(0.0,0.0,b.w,b.h),s.terminal_image)
+            s.stage.frame.hit(b,"Terminal")
+        } else {
+            let y:f32=0.0
+            for row in s.rows {
+                if y+20.0>b.h { break }
+                panel.text(rect(15.0,y,b.w-155.0,20.0),row.label,p.ink,12.0*k)
+                panel.text(rect(b.w-134.0,y,128.0,20.0),row.detail,p.muted,11.0*k,ui.FACE_REGULAR,.Right)
+                s.stage.frame.hit(rect(b.x,b.y+y,b.w,20.0),"event",row.value)
+                y+=20.0
+            }
+        }
+        s.stage.frame.sheets.push(move panel)
+    }
+    let presented=s.paper.painted
+    s.paper.draw(place.paper,s.theme,s.prefs,mut s.stage.host,mut s.stage.frame,s.focus=="preview")
+    s.stage.present(false)
+    if !presented && s.paper.painted { s.emit(if s.paper.token==0 { "pdf.painted" } else { "tinymist.painted" }) }
+    if s.paper.missing>0 && s.paper.requested==0 {
+        s.paper.requested=s.paper.missing
+        s.emit("tinymist.missing","",s.paper.missing,s.paper.generation,s.paper.token)
+    }
+}

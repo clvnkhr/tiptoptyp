@@ -1,0 +1,281 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct PageSize { w:f32,h:f32 }
+@derive(std.Json)
+struct Raster { index:u64,width:u64,height:u64,token:u64,bg:Vec<u64>,fg:Vec<u64> }
+struct PageImage {
+    index:u64
+    width:u64
+    height:u64
+    texture:ui.ImageId
+}
+@derive(std.Json)
+struct PreviewReport { page:u64,count:u64,renderer:str,painted:bool }
+@derive(std.Json)
+struct PageSample { page:u64,w:f32,h:f32 }
+@derive(std.Json)
+struct Samples { sizes:Vec<PageSample>,available:Vec<u64> }
+struct VisiblePage { page:u64,box:ui.Rect,scale:f32 }
+struct Paper {
+    token:u64 = 0
+    generation:u64 = 0
+    available:Vec<u64> = []
+    missing:u64 = 0
+    requested:u64 = 0
+    visible:Vec<VisiblePage> = []
+    marker:Option<PaperPoint> = .None
+    path:str = ""
+    renderer:str = ""
+    sizes:Vec<PageSize> = []
+    page:u64 = 0
+    zoom:f32 = 1.0
+    scroll:f32 = 0.0
+    pan:f32 = 0.0
+    max_scroll:f32 = 0.0
+    painted:bool = false
+    serial:u64 = 0
+    pixels:Vec<PageImage> = []
+    requests:Vec<Raster> = []
+    history:Vec<u64> = []
+    future:Vec<u64> = []
+    jump:Option<u64> = .None
+}
+fn Paper.report(p:Paper) -> str {
+    std.json.encode(PreviewReport { page:p.page,count:p.sizes.len(),renderer:p.renderer.clone(),painted:p.painted })
+}
+fn Paper.invalidate(mut p:Paper,mut host:ui.Window) needs { ui.WindowHost } {
+    for item in p.pixels { host.release_image(item.texture) }
+    p.pixels.clear()
+    p.requests.clear()
+    p.painted=false
+}
+fn Paper.jump_to(mut p:Paper,page:u64,record:bool) {
+    if p.sizes.is_empty() { return }
+    let n=std.num.clamp(page,1u64,p.sizes.len())
+    if record && n!=p.page {
+        if p.history.len()>=256 { p.history.drop_front(1) }
+        p.history.push(p.page)
+        p.future.clear()
+    }
+    p.marker=.None
+    p.painted=false
+    p.jump=.Some(n)
+    p.page=n
+}
+fn Paper.control(mut p:Paper,c:PreviewControl) needs { Platform } {
+    match c.action {
+        "page"=>p.jump_to(c.value,true),
+        "next"=>p.jump_to(p.page+1,true),
+        "previous"=>if p.page>1 { p.jump_to(p.page-1,true) },
+        "back"=>if (try p.history.pop()) is .Ok(n) { p.future.push(p.page);p.jump_to(n,false) },
+        "forward"=>if (try p.future.pop()) is .Ok(n) { p.history.push(p.page);p.jump_to(n,false) },
+        "find"=>{
+            let count=p.sizes.len()
+            for i in 0..count {
+                let index=(p.page+i)%count
+                let info=parse(platform("pageText","{\"index\":$index}",""))
+                if string(info,"text").ascii_lower_str().contains(c.text.ascii_lower_str()) { p.jump_to(index+1,true);break }
+            }
+        },
+        "fit"|"zoom-in"|"zoom-out"=>{
+            let zoom=if c.action=="fit" { 1.0 } else if c.action=="zoom-in" { p.zoom*1.15 } else { p.zoom/1.15 }
+            let z=std.num.clamp(zoom,0.1,8.0)
+            p.scroll*=z/p.zoom
+            p.pan=if z<=1.0 { 0.0 } else { p.pan*z/p.zoom }
+            p.zoom=z
+        },
+        _=>{},
+    }
+}
+fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform,ui.WindowHost } {
+    if op=="previewInfo" { return s.paper.report() }
+    if op=="previewPages" {
+        let .Ok(files)=try std.json.decode<PageFiles>(json) else { return "error" }
+        let .Ok(batch)=try std.json.decode<Samples>(platform(op,json,body)) else { return "error" }
+        if batch.sizes.is_empty() { return "error" }
+        if files.replace || s.paper.sizes.len()!=files.total {
+            let same=s.paper.token==files.token
+            s.paper.invalidate(mut s.stage.host)
+            if !same { s.paper=Paper { serial:s.paper.serial,page:1 } }
+            s.paper.token=files.token
+            s.paper.generation=files.generation
+            s.paper.renderer="Tinymist"
+            s.paper.marker=.None
+            s.paper.sizes.clear()
+            let size=PageSize { w:batch.sizes[0].w,h:batch.sizes[0].h }
+            for i in 0..files.total { s.paper.sizes.push(size.clone()) }
+        }
+        for item in batch.sizes {
+            if item.page<s.paper.sizes.len() { s.paper.sizes[item.page]=PageSize { w:item.w,h:item.h } }
+        }
+        s.paper.available=move batch.available
+        s.paper.requested=0
+        s.stage.dirty=true
+        return "ok"
+    }
+    if op=="previewJump" {
+        if (try std.json.decode<PaperPoint>(json)) is .Ok(point) {
+            s.paper.jump_to(point.page_no,true)
+            s.paper.marker=.Some(move point)
+            s.stage.dirty=true
+        }
+        return ""
+    }
+    if op=="previewControl" {
+        if (try std.json.decode<PreviewControl>(json)) is .Ok(c) { s.paper.control(c);s.stage.dirty=true }
+        return ""
+    }
+    if op=="print" { return "unavailable" }
+    if op!="pdf" && op!="image" && op!="previewClear" { return platform(op,json,body) }
+    if op!="previewClear" && !body.is_empty() && s.paper.path==body { return "ok" }
+    let response=platform(op,json,body)
+    let sizes=std.json.decode<Vec<PageSize>>(response) ?? []
+    if op!="previewClear" && sizes.is_empty() { return "error" }
+    let serial=s.paper.serial
+    s.paper.invalidate(mut s.stage.host)
+    if op=="previewClear" { s.paper=Paper { serial } }
+    else {
+        let same=!s.paper.sizes.is_empty() && op=="pdf"
+        s.paper=Paper { sizes:move sizes,path:body.clone(),serial,page:1,
+            zoom:if same { s.paper.zoom } else { 1.0 },scroll:if same { s.paper.scroll } else { 0.0 },
+            renderer:if op=="pdf" { "PDFium" } else { "Image" } }
+    }
+    s.stage.dirty=true
+    "ok"
+}
+fn Screen.raster(mut s:Screen,token:u64) needs { Platform,ui.WindowHost } {
+    let n=Platform.invoke("pixels","$token","")
+    let .Some(i)=s.paper.requests.find_index({ r=>r.token==token }) else { return }
+    let .Some(job)=s.paper.requests.try_remove(i) else { return }
+    let texture=ui.ImageId.none()
+    if n==job.width*job.height*4 && n>0 && n<=72000000 {
+        let pixels=Vec.zeroed_u8(n)
+        Platform.read(mut pixels.view_of_mut())
+        texture=s.stage.host.upload_image(pixels.view_of(),job.width,job.height)
+    }
+    if texture.is_none() { s.emit("preview.error","Unable to render this page") }
+    s.paper.pixels.push(PageImage { index:job.index,width:job.width,height:job.height,texture })
+    s.stage.dirty=true
+
+}
+fn rgb(t:Theme,name:str) -> Vec<u64> {
+    let color=terminal_color(t,name,ui.terminal.Srgb { r:0u8,g:0u8,b:0u8 })
+    [color.r.to_u64(),color.g.to_u64(),color.b.to_u64()]
+}
+fn page_colors(t:Theme,prefs:Preferences) -> (Vec<u64>,Vec<u64>) {
+    let dark=match prefs.text("document_theme","FollowInterface") { "Light"=>false,"Dark"=>true,_=>t.dark }
+    let bg:Vec<u64>=if dark { [0,0,0] } else { [255,255,255] }
+    let fg:Vec<u64>=if dark { [255,255,255] } else { [0,0,0] }
+    if prefs.enabled("comfy_background",true) { bg=rgb(t,if dark==t.dark { "background" } else { "foreground" }) }
+    if prefs.enabled("comfy_text",false) { fg=rgb(t,if dark==t.dark { "foreground" } else { "background" }) }
+    (move bg,move fg)
+}
+fn Paper.page_texture(mut p:Paper,index:u64,r:ui.Rect,bg:Vec<u64>,fg:Vec<u64>,mut host:ui.Window) -> ui.ImageId needs { Platform,ui.WindowHost } {
+    let ratio=std.num.min(2.0,std.num.min(8192.0/std.num.max(r.w,r.h),std.f32.sqrt(17990000.0/(r.w*r.h))))
+    let width=std.num.max(1u64,(r.w*ratio).to_u64())
+    let height=std.num.max(1u64,(r.h*ratio).to_u64())
+    if p.pixels.find_index({ v=>v.index==index && v.width==width && v.height==height }) is .Some(i) {
+        let texture=p.pixels[i].texture
+        if i+1<p.pixels.len() && p.pixels.try_remove(i) is .Some(old) { p.pixels.push(move old) }
+        return texture
+    }
+    if p.token!=0 && !p.available.contains(index) {
+        if p.missing==0 { p.missing=index+1 }
+        return ui.ImageId.none()
+    }
+    if p.requests.len()<4 && !p.requests.any({ j=>j.index==index && j.width==width && j.height==height }) {
+        p.serial+=1
+        let job=Raster { index,width,height,token:p.serial,bg:bg.clone(),fg:fg.clone() }
+        if platform("raster",std.json.encode(job),"")=="ok" { p.requests.push(move job) }
+    }
+    if p.pixels.find_index({ b=>b.index==index }) is .Some(i) { return p.pixels[i].texture }
+    ui.ImageId.none()
+}
+fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.Window,mut frame:Frame,focused:bool) needs { Platform,ui.WindowHost } {
+    p.visible.clear()
+    p.missing=0
+    if box.w<5.0 || box.h<5.0 { p.painted=false;return }
+    let sheet=Sheet { bounds:box }
+    let (bg,fg)=page_colors(theme,prefs)
+    let ink=ui.Color.srgb(bg[0].to_u8(),bg[1].to_u8(),bg[2].to_u8(),1.0)
+    sheet.fill(rect(0.0,0.0,box.w,box.h),ink)
+    let image=p.renderer=="Image"
+    let y=0.0
+    let widest=1.0
+    for size in p.sizes { widest=std.num.max(widest,size.w) }
+    let factor=(box.w-4.0)*p.zoom/widest
+    if image && !p.sizes.is_empty() { factor=std.num.min(factor,(box.h-4.0)*p.zoom/p.sizes[0].h) }
+    for i in 0..p.sizes.len() {
+        if p.jump==.Some(i+1) {
+            p.scroll=y
+            if p.marker is .Some(m) { p.scroll+=std.num.max(0.0,m.y*factor-0.35*box.h) }
+            p.jump=.None
+        }
+        y+=p.sizes[i].h*factor+8.0
+    }
+    p.max_scroll=ui.nonneg_f32(y-8.0-box.h)
+    p.scroll=std.num.clamp(p.scroll,0.0,p.max_scroll)
+    p.pan=std.num.clamp(p.pan,0.0,ui.nonneg_f32(widest*factor-box.w))
+    y=if image { std.num.max(0.0,(box.h-y+8.0)/2.0) } else { 0.0 }
+    y-=p.scroll
+    let first=true
+    p.painted=false
+    let used=0u64
+    for tex in p.pixels { used+=tex.width*tex.height }
+    while p.pixels.len()>12 || (used>32000000 && p.pixels.len()>1) {
+        if p.pixels.try_remove(0) is .Some(old) {
+            host.release_image(old.texture)
+            used-=old.width*old.height
+        }
+    }
+    for i in 0..p.sizes.len() {
+        let w=p.sizes[i].w*factor
+        let h=p.sizes[i].h*factor
+        let b=rect(std.num.max(0.0,(box.w-w)/2.0)-p.pan,y,w,h)
+        y+=h+8.0
+        if b.bottom()<=0.0 { continue }
+        if b.y>=box.h { break }
+        p.visible.push(VisiblePage { page:i+1,box:b,scale:factor })
+        let img=p.page_texture(i,b,bg,fg,mut host)
+        if first { p.page=i+1; first=false;p.painted= !img.is_none() }
+        if !img.is_none() { sheet.image(b,img) }
+    }
+    frame.sheets.push(move sheet)
+    let overlay=Sheet { bounds:box }
+    if p.marker is .Some(m) {
+        for v in p.visible {
+            if v.page!=m.page_no { continue }
+            let x=v.box.x+m.x*v.scale
+            let y=v.box.y+m.y*v.scale
+            overlay.fill(rect(x-3.0,y-12.0,6.0,16.0),theme.ink("accent").with_alpha(0.60),2.0)
+        }
+    }
+    if p.max_scroll>0.0 {
+        let h=std.num.max(25.0,box.h*box.h/(box.h+p.max_scroll))
+        overlay.fill(rect(box.w-7.0,(box.h-h)*p.scroll/p.max_scroll,4.0,h),theme.ink("muted").with_alpha(0.75),2.0)
+    }
+    overlay.stroke(rect(0.0,0.0,box.w,box.h),theme.ink("accent").with_alpha(if focused { 1.0 } else { 0.85 }))
+    frame.sheets.push(move overlay)
+    frame.hit(box,"preview")
+}
+fn Paper.point(p:Paper,x:f32,y:f32) -> Option<PaperPoint> {
+    for v in p.visible {
+        if v.scale>0.0 && covers(v.box,x,y) {
+            return .Some(PaperPoint { page_no:v.page,x:(x-v.box.x)/v.scale,y:(y-v.box.y)/v.scale })
+        }
+    }
+    .None
+}
+fn Screen.paper_click(mut s:Screen,x:f32,y:f32) needs { Platform } {
+    s.focus="preview"
+    let .Some(point)=s.paper.point(x,y) else { return }
+    if s.paper.token!=0 {
+        s.emit("tinymist.point",std.json.encode(point),0,s.paper.generation,s.paper.token)
+    } else if s.paper.renderer=="PDFium" {
+        let target=platform("pageLink","{\"index\":${point.page_no-1},\"x\":${point.x},\"y\":${point.y}}","")
+        let page=integer(target,0)
+        if page>0 { s.paper.jump_to(page,true) }
+        else if target.starts_with("https://") || target.starts_with("http://") { let _=platform("externalURL","",target) }
+    }
+}

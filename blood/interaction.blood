@@ -1,0 +1,175 @@
+namespace tiptoptyp
+
+// Read one input at a time. A key can change the owning document, open
+// a dialog or retire a window before we admit the next key.
+fn empty_event() -> ui.engine.HostEvent { ui.engine.HostEvent { kind:0u32,mods:0u32,a:0i32,b:0i32,t_ns:0 } }
+fn ShellRoot.poll(mut r:ShellRoot) needs { Platform,ui.WindowHost } {
+    if r.hosts.is_empty() { r.hosts.push(empty_event()) }
+    if r.windows.is_empty() { return }
+    let primary=r.windows.find_index({ s=>s.id==r.focused }) ?? 0
+    for pass in 0..r.windows.len()+1 {
+        let block=pass==r.windows.len()
+        let i=if block { primary } else { pass }
+        if !block && r.windows[i].settings is .Some(panel) && panel.stage.host.poll(0,mut r.hosts.view_of_mut())>0 {
+            r.target(i)
+            let previous=std.mem.replace(mut r.windows[i].settings,.None)
+            let .Some(p)=move previous else { return }
+            if r.hosts[0].kind==13u32 { r.focus(i) }
+            p.live(r.hosts[0],mut r.clipboard)
+            r.windows[i].return_settings(move p)
+            return
+        }
+        let n=r.windows[i].stage.host.poll(if block { 60000u64 } else { 0u64 },mut r.hosts.view_of_mut())
+        if n==0 { continue }
+        r.target(i)
+        let event=r.hosts[0]
+        if event.kind==13u32 {
+            r.focus(i)
+            let old=std.mem.replace(mut r.windows[i].settings,.None)
+            if move old is .Some(p) { p.focus=false;r.windows[i].settings=.Some(move p) }
+        }
+        r.windows[i].input(event,mut r.clipboard)
+        return
+    }
+}
+fn Screen.input(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) needs { Platform,ui.WindowHost } {
+    match e.kind {
+        10u32=>s.emit("window.close"),
+        12u32=>{ s.stage.input(.Cancel);s.stage.down=.None;s.emit("inactive") },
+        13u32=>s.emit("active"),
+        7u32=>{ let _=s.key(e.a,e.mods.to_u64(),mut clipboard) },
+        8u32=>{ if e.b>0 { s.insert_text(std.text.from_scalar(e.b.to_u32())) } },
+        _=>{
+            let .Some(event)=s.stage.host.event_input(e,s.stage.x,s.stage.y) else { return }
+            match event {
+                .Resize { width,height }=>{ s.stage.resize(width.to_u64(),height.to_u64());s.reflow() },
+                .Commit { text,.. }=>{ s.code.preedit="";s.insert_text(text) },
+                .Preedit { text,cursor_start,.. }=>{
+                    if s.focus=="Terminal" { s.emit("terminal.ime",text,cursor_start.to_u64(),0,s.terminal) }
+                    else { s.code.preedit=text.clone();s.stage.dirty=true }
+                },
+                .Down { x,y }=>s.pointer("down",x,y,e.mods.to_u64(),mut clipboard),
+                .Move { x,y }=>s.pointer("move",x,y,e.mods.to_u64(),mut clipboard),
+                .Up { x,y }=>s.pointer("up",x,y,e.mods.to_u64(),mut clipboard),
+                .Wheel { x,y,dx,dy,.. }=>s.wheel(x,y,dx,dy),
+                _=>{},
+            }
+        },
+    }
+}
+fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32) {
+    if covers(s.layout.paper,x,y) { s.paper.scroll+=dy;s.paper.pan+=dx }
+    else if covers(s.layout.code,x,y) || covers(s.layout.before,x,y) {
+        s.code.scroll+=dy
+        s.code.pan=ui.nonneg_f32(s.code.pan+dx)
+        s.code.limit(s.layout.code.h)
+        s.emit("viewport")
+    } else if covers(s.layout.sidebar,x,y) {
+        if s.stage.frame.at(x,y) is .Some(i) {
+            let names=shelf_names()
+            let shelf=s.stage.frame.hits[i].owner
+            if shelf>=names.len() { return }
+            let name=names[shelf].clone()
+            let current=s.shelf_scroll.get(name) ?? 0u64
+            let length=(s.shelves.get(name) ?? []).len()
+            let delta=std.num.max(1u64,(dy.abs()/20.0).to_u64())
+            let pos=if dy>0.0 { std.num.min(current+delta,length-std.num.min(length,1u64)) } else { current-std.num.min(current,delta) }
+            s.shelf_scroll.insert(move name,pos)
+        }
+    }
+    s.stage.dirty=true
+}
+fn Screen.selected(mut s:Screen,action:str,value:str="") {
+    let r=s.code.selection.utf16(s.code.value)
+    s.emit(action,value,r.start,r.end-r.start)
+    s.stage.dirty=true
+}
+fn Screen.insert_text(mut s:Screen,text:str) needs { Platform } {
+    if s.field_active() { s.edit_field(text);return }
+    if !s.prefix.is_empty() && s.focus==s.prefix && Platform.nanos()-s.prefix_time<3000000000 {
+        s.prefix="";s.emit("vim.panel",text);return
+    }
+    if s.focus=="Terminal" { s.emit("terminal.text",text,0,0,s.terminal);return }
+    if s.focus!="source" || s.owner==0 { return }
+    if s.prefs.enabled("vim_mode",false) { s.selected("vim.text",text) }
+    else { s.selected("typed",text) }
+}
+fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) needs { Platform,ui.WindowHost } {
+    let stage_x=s.stage.x
+    let stage_y=s.stage.y
+    s.stage.x=x;s.stage.y=y
+    let slot=s.stage.frame.at(x,y)
+    let hit:Option<Hot>=if slot is .Some(i) { .Some(s.stage.frame.hits[i].clone()) } else { .None }
+    if kind=="down" {
+        s.stage.down=hit.clone()
+        s.stage.input(.Down { x,y })
+        if hit is .Some(h) {
+            if h.name=="source" {
+                s.focus="source"
+                s.code.highlight(s.code.point(x-h.box.x,y-h.box.y),mods&2u64!=0)
+                s.selected("selection")
+            } else if h.name=="preview" { s.focus="preview" }
+        }
+    } else if kind=="move" {
+        if s.stage.down is .Some(d) {
+            let dx=x-stage_x
+            let dy=y-stage_y
+            if d.name=="source" {
+                s.code.highlight(s.code.point(x-d.box.x,y-d.box.y),true)
+                s.selected("selection")
+            } else if d.name.starts_with("split.") {
+                match d.name {
+                    "split.sidebar"=>s.dividers.sidebar+=dx,
+                    "split.preview"=>s.dividers.fraction+=dx/(s.layout.code.w+s.layout.before.w+s.layout.paper.w),
+                    "split.panel"=>s.dividers.panel-=dy,
+                    "split.compare"=>s.dividers.comparison+=dx/(s.layout.code.w+s.layout.before.w),
+                    _=>{},
+                }
+                s.reflow()
+            }
+        }
+        if hit is .Some(h) && h.target>0 || s.stage.down.is_some() { s.stage.input(.Move { x,y }) }
+        else { return }
+    } else {
+        let down=move s.stage.down
+        s.stage.down=.None
+        s.stage.input(.Up { x,y })
+        if down is .Some(a) && hit is .Some(b) {
+            if a.name=="preview" && b.name=="preview" { s.paper_click(x-b.box.x,y-b.box.y) }
+            else if a.name=="tabs.select" && b.name=="tabs.select" && a.owner!=b.owner { s.emit("ui.reorder","",a.owner,b.owner) }
+            else if a.name==b.name && a.value==b.value && (a.target==0 || s.stage.frame.activated.is_some()) {
+                s.activate(b,mut clipboard)
+            }
+        }
+    }
+    s.stage.dirty=true
+}
+fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.WindowHost } {
+    if h.name=="find.query" || h.name=="find.replacement" || h.name=="rail.search" {
+        s.focus=h.name.clone()
+        s.stage.dirty=true
+        return
+    }
+    if h.name=="source" || h.name=="Terminal" || h.name=="preview" { s.focus=h.name.clone();return }
+    if h.name.starts_with("split.") { return }
+    if h.name=="git.marker" { s.emit(h.name,h.value,0,0,s.git_generation);return }
+    if h.name.starts_with("shelf.") {
+        if s.expanded.find_index({ n=>n==h.value }) is .Some(i) { let _=s.expanded.try_remove(i) }
+        else { s.expanded.push(h.value.clone()) }
+        s.stage.dirty=true
+        return
+    }
+    if h.name=="gutter.fold" {
+        s.code.highlight(integer(h.value,0),false)
+        s.selected("selection")
+        s.emit("editor.toggle_fold")
+        return
+    }
+    if h.name=="terminal.select" { s.emit("terminal.id",h.value,0,0,s.terminal);return }
+    if h.name.starts_with("panel.") {
+        if h.name=="panel.terminal" && s.chrome.panel=="Terminal" { s.focus="Terminal";return }
+        s.emit("view.${h.name.strip_prefix("panel.") ?? ""}")
+        return
+    }
+    s.command(h.name,h.value,mut clipboard)
+}

@@ -85,6 +85,11 @@ fn Workspace.manage_terminal(mut w: Workspace, mut sessions: Sessions, e: Event)
             if i > 0 && i >= w.console.panes.len() { w.console.active -= 1 }
             if w.console.panes.is_empty() { w.console.release() }
         },
+        "terminal.id" => {
+            let requested=integer(e.value,0)
+            let .Some(i)=w.console.panes.find_index({ p=>p.id==requested }) else { return }
+            w.console.active=i
+        },
         "terminal.select" => {
             let i = integer(e.value,99)
             if i >= w.console.panes.len() { return }
@@ -191,7 +196,7 @@ fn Workspace.terminal_actions(mut w: Workspace, mut sessions: Sessions, i: u64, 
 }
 fn Workspace.terminal_event(mut w: Workspace, mut sessions: Sessions, e: Event) needs { Native, pty.PtySys, std.os.Libc, ui.WindowHost } {
     match e.action {
-        "terminal.resize" | "terminal.hidden" | "terminal.restart" | "terminal.new" | "terminal.close" | "terminal.select" => {
+        "terminal.resize" | "terminal.hidden" | "terminal.restart" | "terminal.new" | "terminal.close" | "terminal.id" | "terminal.select" => {
             w.manage_terminal(mut sessions,e)
             return
         },

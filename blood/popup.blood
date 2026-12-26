@@ -1,0 +1,231 @@
+namespace tiptoptyp
+
+fn Stage.style(mut stage:Stage,theme:Theme,opacity:f32) needs { ui.WindowHost,Platform } {
+    let _=stage.host.set_theme(if theme.dark { .Dark } else { .Light })
+    let _=stage.host.font(ui.FACE_USER,"${platform("base","","")}/assets/fonts/hack/Hack-Regular.ttf",4u8)
+    stage.frame.color=theme.ink("background").with_alpha(opacity)
+    if !stage.headless {
+        let knobs=ui.GlassKnobs.off()
+        knobs.appearance=if theme.dark { .Dark } else { .Light }
+        if opacity<1.0 { knobs.frost_opacity=1.0 }
+        let _=stage.host.set_glass(knobs)
+    }
+}
+fn Stage.details(st:Stage,title:str,focus:bool,responder:str) -> WindowReport {
+    WindowReport { title:title.clone(),focused:focus,size:[st.width,st.height],responder:responder.clone(),hidden:st.headless }
+}
+fn Stage.under(st:Stage,x:f32,y:f32) -> Option<Hot> {
+    let i=st.frame.at(x,y)?
+    .Some(st.frame.hits[i].clone())
+}
+fn Stage.press(mut st:Stage,x:f32,y:f32,down:bool) -> Option<Hot> {
+    if down { st.down=st.under(x,y);return .None }
+    let old=move st.down
+    st.down=.None
+    let .Some(a)=move old else { return .None }
+    let b=st.under(x,y)?
+    if a.name==b.name && a.value==b.value { .Some(move b) } else { .None }
+}
+fn Dialog.details(d:Dialog,stage:Stage) -> WindowReport {
+    stage.details(d.title,true,if d.active<d.inputs.len() { d.inputs[d.active].key.clone() } else { "dialog" })
+}
+fn Sheet.paragraph(mut sh:Sheet,text:str,r:ui.Rect,ink:ui.Color,pt:f32) {
+    let rows=visual_rows(text,std.num.max(1u64,(r.w/(pt*0.55)).to_u64()),2)
+    let y=r.y
+    for row in rows {
+        if y+pt>r.bottom() { break }
+        sh.text(rect(r.x,y,r.w,pt+5.0),row.span.text(text),ink,pt)
+        y+=pt+5.0
+    }
+}
+fn Dialog.draw(mut d:Dialog,mut stage:Stage,p:Swatches) needs { ui.WindowHost } {
+    let w=stage.width.to_f32()
+    let h=stage.height.to_f32()
+    let sheet=Sheet { bounds:rect(0.0,0.0,w,h) }
+    stage.frame.hits.clear()
+    stage.frame.sheets.clear()
+    sheet.text(rect(19.0,13.0,w-38.0,25.0),d.title,p.ink,16.0,ui.FACE_SEMIBOLD)
+    if !d.hint.is_empty() {
+        sheet.paragraph(d.hint,rect(20.0,46.0,w-40.0,if d.kind is .Confirm { h-116.0 } else { 45.0 }),p.muted,13.0)
+    }
+    let top=if d.hint.is_empty() { 48.0 } else { 88.0 }
+    if d.kind is .Picker { items } {
+        d.fields[0].paint(mut sheet,rect(16.0,45.0,w-32.0,33.0),p,true,"Type to filter…")
+        stage.frame.hit(rect(16.0,45.0,w-32.0,33.0),"field","0","Search")
+        sheet.fill(rect(0.0,87.0,w,1.0),p.line)
+        d.visible=std.num.max(1u64,((h-96.0)/32.0).to_u64())
+        let y:f32=92.0
+        for i in d.first..std.num.min(d.first+d.visible,d.matches.len()) {
+            let index=d.matches[i]
+            let item=items[index].clone()
+            let box=rect(9.0,y,w-18.0,31.0)
+            if d.selected==i { sheet.fill(box,p.accent.with_alpha(0.18),5.0) }
+            let label=if item.group.is_empty() { item.label.clone() } else { "${item.group}   ·   ${item.label}" }
+            let right=if item.detail.is_empty() { 0.0 } else { std.num.min(203.0,w/3.0) }
+            sheet.text(rect(20.0,y,w-40.0-right,31.0),label,p.ink,13.0)
+            sheet.text(rect(w-right-22.0,y,right,31.0),item.detail,p.muted,11.5,ui.FACE_REGULAR,.Right)
+            stage.frame.hit(box,"row","$index",item.label)
+            y+=32.0
+        }
+        if d.matches.is_empty() { sheet.text(rect(15.0,110.0,w-30.0,30.0),"No matches",p.muted,14.0,ui.FACE_REGULAR,.Center) }
+    } else if d.kind is .Files { mode,directory,entries } {
+        d.fields[0].paint(mut sheet,rect(17.0,top,w-34.0,30.0),p,true,"Path")
+        sheet.button(mut stage.frame,rect(17.0,top+40.0,34.0,26.0),"parent","↑",p)
+        sheet.text(rect(62.0,top+40.0,w-92.0,26.0),directory.clone(),p.muted,12.0)
+        let y=top+76.0
+        d.visible=std.num.max(1u64,(ui.nonneg_f32(h-64.0-y)/23.0).to_u64())
+        for i in d.first..std.num.min(entries.len(),d.first+d.visible) {
+            let entry=entries[i].clone()
+            let dim=mode=="folder" && !entry.directory
+            let label=if entry.directory { "▸   ${entry.name}" } else { "     ${entry.name}" }
+            let box=rect(19.0,y,w-38.0,23.0)
+            sheet.text(box,label,if dim { p.muted } else if entry.directory { p.accent } else { p.ink },13.0)
+            if !dim { stage.frame.hit(box,"file",entry.name,entry.name) }
+            y+=23.0
+        }
+    } else if !d.fields.is_empty() {
+        let y=top
+        for i in 0..d.fields.len() {
+            let f=d.inputs[i].clone()
+            let area=f.kind=="area"
+            let height=if area && d.kind is .Prompt { .. } { h-y-62.0 } else if area { 127.0 } else { 29.0 }
+            let x=if f.label.is_empty() { 18.0 } else { std.num.min(208.0,w*0.33) }
+            let b=rect(x,y,w-x-18.0,height)
+            if x>18.0 { sheet.text(rect(18.0,y,x-26.0,29.0),f.label,p.ink,12.5) }
+            if f.kind=="check" || f.kind=="choice" {
+                let label=if f.kind=="check" { if d.fields[i].value=="On" { "✓    On" } else { "Off" } }
+                    else { "${d.fields[i].value}   ▾" }
+                sheet.button(mut stage.frame,b,"field",label,p,i==d.active,"$i")
+            } else {
+                d.fields[i].paint(mut sheet,b,p,i==d.active,"",area)
+                stage.frame.hit(b,"field","$i",f.label)
+            }
+            y+=height+10.0
+        }
+    }
+    let x=w-17.0
+    for i in 0..d.buttons.len() {
+        let title=d.buttons[i].clone()
+        let width=std.num.max(76.0,title.char_count().to_f32()*7.0+28.0)
+        x-=width
+        sheet.button(mut stage.frame,rect(x,h-45.0,width,28.0),title,title,p,i==0)
+        x-=8.0
+    }
+    stage.frame.sheets.push(move sheet)
+    stage.present(false)
+}
+fn Stage.control_at(st:Stage,args:Vec<str>) -> Option<Hot> {
+    let value=arg(args,1)
+    if arg(args,0)=="click" {
+        let x=(parse(value).as_f64() ?? -1.0).to_f32()
+        let y=(parse(arg(args,2)).as_f64() ?? -1.0).to_f32()
+        return st.under(x,y)
+    }
+    let i=st.frame.hits.find_index({ h=>h.name==value || h.hint==value })?
+    .Some(st.frame.hits[i].clone())
+}
+fn Dialog.drive(mut d:Dialog,mut stage:Stage,cmd:str,args:Vec<str>,mut clipboard:str) -> str needs { Platform,ui.WindowHost } {
+    let value=arg(args,1)
+    let third=arg(args,2)
+    match cmd {
+        "clipboard"=>return "{\"clipboard\":${quote(clipboard)}}",
+        "snapshot"=>return "{\"path\":${quote(stage.capture())}}",
+        "controls"=>return "{\"controls\":${std.json.encode(stage.frame.report())}}",
+        "focus" if !value.is_empty()=>{
+            let .Some(index)=d.inputs.find_index({ f=>f.key==value || f.label==value }) else { return rejected("No matching field") }
+            d.active=index
+        },
+        "select" if d.active<d.fields.len()=>{
+            let .Some(span)=native_span(d.fields[d.active].value,integer(value,999999999),integer(third,999999999)) else { return rejected("Invalid UTF-16 selection") }
+            d.fields[d.active].range=span
+            d.fields[d.active].anchor=span.start
+        },
+        "text"|"type"|"paste" if args.len()==2 && d.active<d.fields.len()=>{
+            if cmd=="paste" { clipboard=value.clone() }
+            d.text(value)
+        },
+        "key"=>{
+            let .Some(k)=chord(value,third) else { return rejected("Unknown key") }
+            d.key(k,mut clipboard)
+        },
+        "button"|"click"=>{
+            let .Some(b)=stage.control_at(args) else { return rejected("No matching control in dialog") }
+            d.pick(b.name,b.value)
+        },
+        "resize"=>{
+            let w=integer(value,0)
+            let h=integer(third,0)
+            if w<320 || h<180 || w>4096 || h>4096 { return rejected("Window dimensions out of range") }
+            stage.resize(w,h)
+        },
+        _=>return rejected("Close the dialog first"),
+    }
+    stage.dirty=true
+    "{}"
+}
+fn Dialog.live(mut d:Dialog,mut stage:Stage,event:ui.engine.HostEvent,mut clipboard:str) needs { ui.WindowHost,Platform } {
+    if event.kind==10u32 { d.answer=.Some("");return }
+    if event.kind==7u32 {
+        let k=Chord { code:event.a,mods:event.mods.to_u64()&15u64 }
+        field_clipboard(k,stage.host,false,mut clipboard,false)
+        d.key(k,mut clipboard)
+        field_clipboard(k,stage.host,false,mut clipboard,true)
+    } else if event.kind==8u32 && event.b>0 { d.text(std.text.from_scalar(event.b.to_u32())) }
+    else if stage.host.event_input(event,stage.x,stage.y) is .Some(evt) {
+        match evt {
+            .Commit { text,.. }=>d.text(text),
+            .Preedit { text,.. }=>{ if d.active<d.fields.len() { d.fields[d.active].marked=text.clone() } },
+            .Move { x,y }=>{
+                stage.x=x;stage.y=y
+                if stage.under(x,y) is .Some(hit) && hit.name=="row" && d.kind is .Picker { .. } {
+                    let index=integer(hit.value,99999999)
+                    d.selected=d.matches.find_index({ i=>i==index }) ?? d.selected
+                } else { return }
+            },
+            .Down { x,y }=>{ let _=stage.press(x,y,true) },
+            .Up { x,y }=>{ if stage.press(x,y,false) is .Some(hit) { d.pick(hit.name,hit.value) } },
+            .Wheel { dy,.. }=>{
+                let n=match d.kind { .Picker { .. }=>d.matches.len(),.Files { entries,.. }=>entries.len(),_=>0u64 }
+                let shift=std.num.max(1u64,(dy.abs()/25.0).to_u64())
+                d.first=if dy>0.0 { std.num.min(d.first+shift,n-std.num.min(n,d.visible)) } else { d.first-std.num.min(d.first,shift) }
+            },
+            .Resize { width,height }=>stage.resize(width.to_u64(),height.to_u64()),
+            _=>return,
+        }
+    } else { return }
+    stage.dirty=true
+}
+fn ShellRoot.dialogue(mut r:ShellRoot,move dlg:Dialog) -> str needs { Platform,ui.WindowHost } {
+    let i=r.active
+    if r.capture || i>=r.windows.len() { return "" }
+    let .Some(stage)=Stage.open(dlg.width,dlg.height,dlg.title,r.headless,r.windows[i].theme.dark,false) else { return "" }
+    let colors=r.windows[i].theme.swatches()
+    stage.style(r.windows[i].theme,r.windows[i].stage.frame.color.a)
+    if !r.headless { stage.host.set_visible(true) }
+    let buffer:Vec<ui.engine.HostEvent>=[empty_event()]
+    while dlg.answer.is_none() {
+        if stage.dirty { dlg.draw(mut stage,colors) }
+        if r.headless {
+            let .Some(note)=receive(true) else { continue }
+            if note.event.action=="control.end" {
+                r.windows[i].emit("drive.unsaved")
+                break
+            }
+            if note.event.action!="control" {
+                r.pending.push(move note)
+                continue
+            }
+            let args=std.json.decode<Vec<str>>(note.payload) ?? []
+            let cmd=arg(args,0)
+            if cmd=="windows" {
+                let rows:Vec<WindowReport>=[dlg.details(stage),r.windows[i].details(false)]
+                reply("{\"windows\":${std.json.encode(rows)}}")
+            } else if cmd=="state" { reply(r.windows[i].state(dlg.details(stage),true)) }
+            else { reply(dlg.drive(mut stage,cmd,args,mut r.clipboard)) }
+        } else {
+            if stage.host.poll(60000,mut buffer.view_of_mut())>0 { dlg.live(mut stage,buffer[0],mut r.clipboard) }
+        }
+    }
+    stage.close()
+    dlg.answer ?? ""
+}

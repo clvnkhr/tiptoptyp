@@ -932,10 +932,12 @@ teardown. Late native events for that window cannot reach a replacement.
 | `storage.blood`, `main.blood` | A private profile retains the original RON map and JSON keys. Preflight opens a bounded regular file once. Invalid preferences stop startup before any write. Shared settings are validated before publication to the other windows. Session restore uses the last confirmed quit and is skipped for an explicit path or capture. A conflicting instance cannot overwrite the saved baseline. |
 | `projects.blood` | A save ticket belongs to one document and revision and is consumed once. Each tab has an independent delay. Changing the workspace asks about all dirty documents before cancelling work and departing. A repeated choice of the current folder keeps its tabs, preview and selection. |
 | `decoration.blood`, `themes.blood` | A scroll, revision or theme change replaces the style timer. Its owner must still be active when the timer fires. The pass reads the current viewport and revision and works in UTF-8 until the final native ranges. Temporary styles leave source, history and IME marked text intact. A window override survives shared theme changes until reset or workspace departure. |
-| `native/sidebar.m` | Each section owns one list. Detaching moves the list into a utility window. Closing it docks the same list and preserves its search state. Closing the host tears down the child without redocking. |
+| `shell.blood`, `screen.blood`, `dialog.blood` | Each document window owns one focus, sidebar filter, expanded sections and pending input queue. A modal stage temporarily owns private input. Closing it returns control to the originating window before deferred events are admitted. Settings has a separate stage and focus. |
+| `live_pages.blood`, `native/navigation.m` | A Tinymist token owns a private output folder and loopback channel. Each open, change or departure of a synced document advances a generation. Idle, Delayed and Exporting keep at most one render request. Pause cancels the request. Only an exact request, generation, preview key and server can replace the retained pages. Late or duplicate messages leave new work alone. A reverse jump checks the displayed edition. Disconnecting or replacing a server retires its channel. |
+| `paper.blood`, `native/pdf.m` | The page surface keeps a bounded set of textures, pending raster tokens and navigation history. Replacement retires the old archive. Each accepted raster needs a matching pending token. A CLI wait completes after its edition paints. |
 | `folding.blood` | A collapsed Typst region maps UTF-8 source to a visible ellipsis. Edits in projected text map back to complete source ranges. A one-key deletion at a marker only opens it. Source navigation opens hidden targets. History navigation drops folds. |
 | `snippet_fields.blood`, `snippets.blood` | A snippet insertion and its supplementary completion edits share one validated history transaction. Only a numbered field belonging to the current document key can advance or mirror an edit. A successful update rebases every following field and advances the key. Escape, history, a conflicting edit or the final stop releases the session. |
-| `native/appearance.m` | The window owns one tint, the editor and rail each contribute a single local shade, and document colors remain independent. A visible window selects uniform compositor blur or one optional directional layer. Configuration changes remove the old effect. Full screen and close tear it down. |
+| `window_style.blood` | Blood UI draws one background tint and optional gradient. Source and rail shades are local. Document colors are independent. A visible stage updates glass with the active palette. Headless captures retain the framebuffer alpha. |
 | `settings_form.blood`, `library.blood` | Each Settings window belongs to one host. Search and scroll stay local. A field sends its stable name and proposed value to Blood, which validates a copy of current shared preferences before installing it. Library editors own drafts until Save. Cancelling or previewing a draft cannot publish it. Delimiter conversion requires identical expanded text and ranges. |
 
 ### Blood modal input
@@ -980,14 +982,13 @@ linear processes before shutdown. Screenshots use a fixed transcript without
 a shell. A CLI terminal wait owns one pane ID, substring and timer ticket.
 ### Blood UI controls
 
-The title bar, panel header and landing page each own a Blood UI scene.
-A size, theme or control change increments that scene's revision. Blood
-publishes the presented rectangles, keyed by action and tab or pane ID.
-AppKit exposes those rectangles for accessibility, help and CLI queries.
-Pointer events and activation return to the matching Blood scene. A stale
-revision cannot trigger a command. Cancelling a press or reordering a tab
-clears capture. Reordering preserves the active buffer and preview owner.
-Closing the window releases all of its Metal surfaces.
+A stage owns a Blood UI scene, window and presented controls. The source,
+sidebars, document textures, overlays and action bars share its coordinate
+system. A size or model change replaces the bar revision. Live pointer events
+and CLI input both use the presented hit regions. Cancelling a press or
+reordering a tab clears capture. Reordering preserves the active buffer and
+preview owner. Closing the window releases its Metal surfaces.
+
 ### Blood repositories and comparisons
 
 `Repository` has one of three phases. Idle owns no process. Reading owns

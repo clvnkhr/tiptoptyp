@@ -1,6 +1,6 @@
 namespace tiptoptyp
 
-// Source coordinates are UTF-8 bytes. Only the AppKit and LSP boundaries use UTF-16.
+// Source coordinates are UTF-8 bytes. Only the selection and LSP boundaries use UTF-16.
 @derive(Copy, Eq, std.Json)
 struct Span { start: u64 = 0, end: u64 = 0 }
 

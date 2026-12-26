@@ -1,0 +1,197 @@
+namespace tiptoptyp
+
+// A visual row keeps a UTF-8 source span and a UTF-16 display origin.
+// A wrap, tab, surrogate pair or collapsed block must never change the source.
+@derive(Copy)
+struct ScreenRow {
+    span:Span
+    offset:u64
+    line:u64
+    first:bool
+    cells:u64
+    spacer:bool = false
+}
+struct TextArea {
+    value:str = ""
+    selection:Span = Span {}
+    anchor:u64 = 0
+    folds:Vec<FoldMark> = []
+    styles:Decorations = Decorations { range:Span {},marks:[],context:"" }
+    lines:Vec<ScreenRow> = []
+    columns:u64 = 0
+    tab:u64 = 2
+    scroll:f32 = 0.0
+    pan:f32 = 0.0
+    width:f32 = 9.0
+    height:f32 = 17.5
+    gutter:f32 = 36.0
+    reveal:bool = false
+    preedit:str = ""
+}
+fn TextArea.set(mut a:TextArea,text:str) {
+    a.value=text.clone()
+    a.lines.clear()
+    a.selection=Span {}
+    a.anchor=0
+    a.styles.marks.clear()
+    a.styles.context=""
+}
+fn TextArea.select(mut a:TextArea,r:Span,reveal:bool) {
+    if r.end<r.start { return }
+    let .Some(range)=native_span(a.value,r.start,r.end-r.start) else { return }
+    a.selection=range
+    a.anchor=range.start
+    a.reveal=a.reveal || reveal
+}
+fn TextArea.caret(a:TextArea) -> u64 { if a.selection.start==a.anchor { a.selection.end } else { a.selection.start } }
+fn TextArea.highlight(mut a:TextArea,at:u64,extend:bool) {
+    if at>a.value.len() || !a.value.is_char_boundary(at) { return }
+    if !extend { a.anchor=at }
+    a.selection=Span { start:std.num.min(at,a.anchor),end:std.num.max(at,a.anchor) }
+    a.reveal=true
+}
+fn cell_end(text:str,i:u64) -> u64 {
+    if text.byte(i)<128 && (i+1==text.len() || text.byte(i+1)<128) { return i+1 }
+    text.next_grapheme(i)
+}
+fn cell_count(text:str,i:u64,current:u64,tab:u64) -> u64 {
+    let c=text.byte(i)
+    if c==9 { return tab-current%tab }
+    if c<128 { return 1 }
+    let n=text.decode_char(i).c
+    if n>=0x1f300 || n>=0x2e80 && n<=0xa4cf || n>=0xac00 && n<=0xd7af || n>=0xff01 && n<=0xff60 { 2 } else { 1 }
+}
+fn display_width(t:str,tab:u64) -> u64 {
+    let n=0u64
+    let i=0u64
+    while i<t.len() {
+        n+=cell_count(t,i,n,tab)
+        i=cell_end(t,i)
+    }
+    n
+}
+fn visual_rows(source:str,cols:u64,tab:u64) -> Vec<ScreenRow> {
+    let rows:Vec<ScreenRow>=[]
+    let line=0u64
+    let at=0u64
+    let offset=0u64
+    loop {
+        let boundary=line_end(source,at)
+        let end=if boundary>at && source.byte(boundary-1)==13 { boundary-1 } else { boundary }
+        let first=true
+        loop {
+            let j=at
+            let width=0u64
+            let split=at
+            let fit=0u64
+            while j<end {
+                let n=cell_count(source,j,width,tab)
+                if j>at && width+n>cols {
+                    if split>at { j=split;width=fit }
+                    break
+                }
+                let blank=source.byte(j)==32 || source.byte(j)==9
+                width+=n
+                j=cell_end(source,j)
+                if blank { split=j;fit=width }
+            }
+            rows.push(ScreenRow { span:Span { start:at,end:j },line,offset,first,cells:width })
+            first=false
+            offset+=units(source[at..j])
+            at=j
+            if j>=end { break }
+        }
+        if boundary==source.len() { break }
+        offset+=boundary-end+1
+        at=boundary+1
+        line+=1
+    }
+    move rows
+}
+fn TextArea.row(a:TextArea,at:u64) -> u64 {
+    let first=0u64
+    let end=a.lines.len()
+    while first<end {
+        let mid=(first+end)/2
+        if a.lines[mid].span.start>at { end=mid } else { first=mid+1 }
+    }
+    if first==0 { 0 } else { first-1 }
+}
+fn TextArea.first(a:TextArea) -> u64 { std.num.min(a.lines.len(),(a.scroll/a.height).to_u64()) }
+fn TextArea.last(a:TextArea,h:f32) -> u64 {
+    std.num.min(a.lines.len(),a.first()+(h/a.height).to_u64()+2)
+}
+fn TextArea.visible(a:TextArea,h:f32) -> Span {
+    if a.lines.is_empty() || a.first()>=a.lines.len() { return Span { start:0,end:std.num.min(units(a.value),10000u64) } }
+    let last=a.lines[a.last(h)-1]
+    Span { start:a.lines[a.first()].offset,end:last.offset+units(a.value[last.span.start..last.span.end]) }
+}
+fn TextArea.limit(mut a:TextArea,h:f32) {
+    a.scroll=std.num.clamp(a.scroll,0.0,std.num.max(0.0,a.height*(a.lines.len()+1).to_f32()-h))
+}
+fn TextArea.arrange(mut a:TextArea,r:ui.Rect,pt:f32,prefs:Preferences,gutter:bool) {
+    if r.w<=0.0 || r.h<=0.0 { return }
+    a.width=pt*0.6021
+    a.height=std.f32.round(pt*2.34)*0.5
+    a.gutter=if gutter && prefs.enabled("line_numbers",true) { std.f32.round(pt*2.4) } else { 5.0 }
+    let cols=if prefs.enabled("line_wrap",true) {
+        std.num.max(4u64,(ui.nonneg_f32(r.w-a.gutter-6.0)/a.width).to_u64())
+    } else { 999999999u64 }
+    let tab=std.num.clamp(prefs.count("indent_spaces",2),1u64,16u64)
+    if cols!=a.columns || tab!=a.tab || a.lines.is_empty() {
+        a.columns=cols
+        a.tab=tab
+        a.lines=visual_rows(a.value,cols,tab)
+    }
+    if a.reveal {
+        let row=a.row(a.caret())
+        let y=row.to_f32()*a.height
+        if y<a.scroll { a.scroll=y }
+        if y+a.height>a.scroll+r.h { a.scroll=y+a.height-r.h }
+        let run=a.lines[row]
+        let x=display_width(a.value[run.span.start..std.num.min(run.span.end,a.caret())],tab).to_f32()*a.width
+        if x<a.pan { a.pan=x }
+        if x>a.pan+r.w-a.gutter-5.0 { a.pan=ui.nonneg_f32(x-r.w+a.gutter+5.0) }
+        a.reveal=false
+    }
+    if cols<999999999 { a.pan=0.0 }
+    a.limit(r.h)
+}
+fn TextArea.point(a:TextArea,x:f32,y:f32) -> u64 {
+    if a.lines.is_empty() { return 0 }
+    let index=(ui.nonneg_f32(y+a.scroll)/a.height).to_u64()
+    if index>=a.lines.len() { return a.value.len() }
+    let row=a.lines[index]
+    let col=(x-a.gutter+a.pan)/a.width
+    let at=row.span.start
+    let n=0u64
+    while at<row.span.end {
+        let width=cell_count(a.value,at,n,a.tab)
+        if n.to_f32()+width.to_f32()*0.5>col { break }
+        n+=width
+        at=cell_end(a.value,at)
+    }
+    at
+}
+fn TextArea.page(mut a:TextArea,op:str,h:f32) -> str {
+    let y=a.row(a.caret()).to_f32()*a.height
+    if op.starts_with("vim.z") {
+        let margin=if op.ends_with("t") { 0.0 } else if op.ends_with("b") { 1.0 } else { 0.5 }
+        a.scroll=y-(h-a.height)*margin
+        a.limit(h)
+        return ""
+    }
+    let reverse=op=="vim.<c-b>" || op=="vim.<c-u>"
+    let factor=if op=="vim.<c-d>" || op=="vim.<c-u>" { 0.5 } else { 1.0 }
+    let delta=std.num.max(a.height,h*factor-2.0*a.height)*(if reverse { -1.0 } else { 1.0 })
+    let at=a.point(0.0,y-a.scroll+delta)
+    a.scroll+=delta
+    a.limit(h)
+    "${units(a.value[0..at])}"
+}
+test "display rows preserve CRLF, combining marks, UTF-16 offsets and final line" {
+    let rows=visual_rows("AB 🍎e\u{301}\r\nC\n",4,2)
+    assert rows.len()==4
+    assert rows[1].offset==3 && rows[1].cells==3 && rows[2].offset==9
+    assert rows[3].span.empty()
+}

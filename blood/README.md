@@ -1,6 +1,6 @@
 # tiptoptyp in Blood
 
-This package builds a separate native editor for macOS. Blood owns the workspace, document history, input rules, menus, tool plans and admission of results. The terminal runs Anomaly’s BTerm through `ui.terminal`, `vt` and `pty`. Blood UI computes layout, hit testing and Metal rendering for the title bar, document tabs, empty workspace, panel controls and terminal. The editor uses native text input and a separate PDFium or WebKit preview. The Objective-C files in `native/` connect it to AppKit, WebKit, PDFium, system file coordination and subprocesses. The app does not load a tiptoptyp Rust library or launch the Rust editor.
+This package builds the macOS editor in Blood. [Blood UI](https://github.com/anomalyco/blood/tree/v0.0.23/pkg/ui) owns each window and renders the editor, tabs, sidebar, menus, dialogs, document pages, panels and Settings. It handles platform input, glass and Metal presentation. The terminal runs Anomaly’s BTerm through `ui.terminal`, `vt` and `pty`. The app has no direct AppKit, WebKit or PDFKit dependency. Blood UI handles the underlying macOS window system. The Objective-C files in `native/` provide Foundation services, file coordination, subprocesses, image decoding, PDFium and local preview transport. The build runs independently of the Rust editor.
 
 ## Build and run
 
@@ -26,9 +26,11 @@ make test
 make dev
 python3 tests/compile.py
 python3 tests/desktop.py
+python3 -B tests/live.py
+sh tests/boundary.sh
 ```
 
-The compiler checks use disposable projects and inspect extracted text when `pdftotext` is installed. The desktop checks use the [ttt command line](CLI.md) to drive the compiled AppKit editor in invisible, non-activating windows with an in-memory clipboard. They run on a Mac with a graphical session and require no Accessibility or system input permission. They check actual control responders, file changes and renderer events. They cannot verify foreground focus, compositor output or hardware input. No desktop images are taken.
+The compiler checks use disposable projects and inspect extracted text when `pdftotext` is installed. The desktop checks use the [ttt command line](CLI.md) to drive the compiled editor on headless Blood UI surfaces with an in-memory clipboard. They run on a Mac with a graphical session and require no Accessibility or system input permission. They check actual control responders, file changes and renderer events. They cannot verify foreground focus, compositor output or hardware input. No desktop images are taken.
 
 To inspect only the editor viewport, run from the repository root.
 
@@ -36,7 +38,7 @@ To inspect only the editor viewport, run from the repository root.
 TIPTOPTYP_UI_TRACE=1 blood/out/tiptoptyp-dev --pdfium --ui-screenshot-exit docs/ui-snapshots/theme-fixture.typ
 ```
 
-This writes a private PNG in `.tiptoptyp/screenshots/blood`. A viewport capture can omit WebKit’s native layers. Inspect the renderer report and native bounds separately.
+This writes a private PNG in `.tiptoptyp/screenshots/blood`. The capture includes document pages. Check the renderer report and the optional bounds trace to verify the backend and placement. The boundary check scans project code and links the app-owned services independently of Blood UI.
 
 ## Profiles and editing
 
@@ -46,9 +48,13 @@ Use Command-Comma to search settings, Command-Option-Comma to change shortcuts a
 
 Run `python3 tests/settings.py` for startup validation and `python3 tests/desktop.py --interactive` to repeat the native journeys with Tinymist.
 
+## Interactive preview
+
+Both Tinymist modes use live buffers, including edits to files included by a pinned document. The editor asks Tinymist for pages in a private directory. Partial mode requests up to two pages at a time. Interactive mode requests up to eight. A bounded texture cache serves repeat visits. Command-Shift-J reveals the source position. Click text on a page to return to the source. Location requests stay on the server’s loopback connection. The editor renders the returned pages in the same Metal scene as the source. The PDFium mode uses a separate compiler job and supports PDF text search, outlines and links.
+
 ## Appearance
 
-The editor shares tiptoptyp’s built-in theme palettes and Hack fonts. Click the small ttt button to switch the current window’s color scheme or import a Sublime or TextMate scheme. Use `--ui-theme catppuccin-latte` or `--ui-theme catppuccin-mocha` for reproducible light and dark launches. The preview controls appear along the upper edge of the document. Each sidebar header can collapse, resize or open in a separate window.
+The editor shares tiptoptyp’s built-in theme palettes and Hack fonts. Click the small ttt button to switch the current window’s color scheme or import a Sublime or TextMate scheme. Use `--ui-theme catppuccin-latte` or `--ui-theme catppuccin-mocha` for reproducible light and dark launches. Use the Preview commands for zoom, fit, page changes and navigation history. Click a sidebar header to collapse or expand it.
 
 Toggle a Typst fold with Command-Option-L. Add Shift to collapse all and use Command-Option-Shift-E to expand all. Type a snippet prefix such as `mk`, then Tab to expand it. Tab and Shift-Tab move between numbered fields. Escape ends linked editing. Presets and custom entries have separate lists. An enabled matching custom prefix takes precedence in the same context.
 
