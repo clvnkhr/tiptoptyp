@@ -1,0 +1,279 @@
+namespace tiptoptyp
+
+fn Vim.insertion(mut v: Vim, mut d: Document, key: str, p: Preferences) {
+    let at = d.selection.start
+    if key == "<bs>" { let _ = d.backspace(); return }
+    if key == "<cr>" { let _ = d.input("newline","",p); return }
+    if key == "<tab>" || key == "<s-tab>" {
+        if !d.advance(key == "<s-tab>") {
+            let _ = d.input(if key == "<tab>" { "indent" } else { "outdent" },"",p)
+        }
+        return
+    }
+    if key == "<delete>" {
+        let r = if d.selection.empty() { Span { start:at,end:next_char(d.source,at) } } else { d.selection }
+        let _ = d.edit(r,"",Span.caret(at))
+        return
+    }
+    if key.starts_with("<") && key.len() > 1 {
+        let target = match key {
+            "<home>" => line_start(d.source,at), "<end>" => line_end(d.source,at),
+            "<left>" => prev_char(d.source,at), "<right>" => next_char(d.source,at),
+            "<up>" | "<down>" => vim_vertical(d.source,at,1,key == "<up>",vim_column(d.source,at)),
+            _ => return,
+        }
+        d.selection = Span.caret(target)
+        return
+    }
+    if v.mode == .Replace && d.selection.empty() && at < line_end(d.source,at) {
+        let r = Span { start:at, end:next_char(d.source,at) }
+        let _ = d.edit(r,key,after_edit(r,key))
+    } else { let _ = d.type_text(key,p) }
+}
+fn Vim.prompt_key(mut v: Vim, key: str) -> str {
+    let .Some(prompt) = v.prompt else { return "" }
+    if key == "<cr>" {
+        let command = "${prompt.leader}${prompt.text}"
+        v.prompt = .None
+        return command
+    }
+    let next = prompt.clone()
+    if key == "<bs>" {
+        if next.text.is_empty() { v.prompt = .None; return "" }
+        next.text = next.text[0..prev_char(next.text,next.text.len())].clone()
+    } else if next.text.len() < 4096 && (!key.starts_with("<") || key.len() == 1) { next.text.push(key) }
+    v.prompt = .Some(move next)
+    ""
+}
+fn vim_alias(key: str) -> str {
+    match key {
+        "<left>" | "<bs>" => "h", "<right>" | " " => "l", "<down>" => "j", "<up>" => "k",
+        "<home>" => "0", "<end>" => "$$", "<delete>" => "x", _ => key.clone(),
+    }
+}
+fn Vim.character_search(mut v: Vim, mut d: Document, key: str, p: Preferences) {
+    let repeat = key == ";" || key == ","
+    if !repeat { v.last_find = .Some((v.chord.clone(),key.clone())) }
+    if v.last_find is .Some(spec) {
+        let direction = if key == "," {
+            match spec.0 { "f" => "F", "F" => "f", "T" => "t", _ => "T" }
+        } else { spec.0.clone() }
+        let origin = v.head(d)
+        let count = v.size()
+        let value = vim_find_char(d.source,origin,direction,spec.1,count)
+        if repeat && value == .Some(origin) { value = vim_find_char(d.source,origin,direction,spec.1,count+1) }
+        if value is .Some(to) { v.go(mut d,to,direction == "t" || direction == "f",false,p) }
+    }
+    v.clear_command()
+}
+fn Vim.chord_key(mut v: Vim, mut d: Document, key: str, p: Preferences) -> str {
+    let at = v.head(d)
+    let n = v.size()
+    if v.chord == "r" {
+        let end = at
+        let last = line_end(d.source,at)
+        let count = 0u64
+        while end < last && count < n { end = next_char(d.source,end); count += 1 }
+        if count == n && (!key.starts_with("<") || key.len() == 1) && n*key.len() <= 1000000 {
+            let replacement = key.repeat(n)
+            let _ = d.edit(Span { start:at,end },replacement,Span.caret(at+prev_char(replacement,replacement.len())))
+        }
+        v.clear_command()
+        return ""
+    }
+    if v.chord == "f" || v.chord == "F" || v.chord == "t" || v.chord == "T" {
+        v.character_search(mut d,key,p)
+        return ""
+    }
+    if v.chord == "a" || v.chord == "i" {
+        if vim_object(d.source,at,key,v.chord == "a",n) is .Some(span) {
+            if !v.verb.is_empty() {
+                let op = v.verb.clone()
+                v.operate(mut d,op,span,key == "p",p)
+            } else { v.visual(mut d,span.start,std.num.max(span.start,prev_char(d.source,span.end)),false) }
+        }
+        v.clear_command()
+        return ""
+    }
+    let seq = "${v.chord}$key"
+    if seq == "gg" {
+        let pos = vim_indent(d.source,line_offset(d.source,n-1))
+        v.go(mut d,pos,false,true,p)
+        return ""
+    }
+    if seq == "gc" && v.mode == .Normal {
+        v.verb = "gc"; v.multiple = n; v.count = 0; v.chord = ""
+        return ""
+    }
+    v.clear_command()
+    match seq {
+        "gc" => { let r = d.selection; v.operate(mut d,"gc",r,false,p); "" },
+        "gt" => "tabs.next", "gT" => "tabs.previous", "gd" => "editor.definition", "gr" => "editor.references",
+        "gf" => "vim.open", "gq" => "edit.format", "gJ" => { vim_join(mut d,at,n,false); "" },
+        "za" => "editor.toggle_fold", "zM" => "editor.collapse_all", "zR" => "editor.expand_all",
+        "zt" | "zz" | "zb" => "vim.$seq",
+        "[d" => "vim.previous_diagnostic", "]d" => "vim.next_diagnostic",
+        "[c" => "git.previous_hunk", "]c" => "git.next_hunk",
+        "<c-w>h" | "<c-w><left>" => "vim.left", "<c-w>l" | "<c-w><right>" => "vim.right",
+        "<c-w>j" | "<c-w><down>" => "vim.down", "<c-w>k" | "<c-w><up>" => "vim.up",
+        "<c-w>w" => "vim.cycle", "<c-w>W" => "vim.back",
+        _ => "",
+    }
+}
+fn Vim.normal_key(mut v: Vim, mut d: Document, key: str, p: Preferences) -> str {
+    if key == "<esc>" || key == "<c-[>" { v.cancel(mut d); return "" }
+    if v.prompt.is_some() { return v.prompt_key(key) }
+    if v.mode is .Insert | .Replace { v.insertion(mut d,key,p); return "" }
+    if !v.chord.is_empty() { return v.chord_key(mut d,key,p) }
+    let k = vim_alias(key)
+    if k.len() == 1 && is_digit(k.byte(0)) && (v.count != 0 || k != "0") {
+        v.count = std.num.min(100000u64,v.count*10+k.byte(0).to_u64()-48)
+        return ""
+    }
+    let at = v.head(d)
+    let n = v.size()
+    let column = v.column ?? vim_column(d.source,at)
+    v.column = .None
+    let visual = v.mode is .Visual { .. }
+    if k == "g" || k == "z" || k == "[" || k == "]" || k == "f" || k == "t" || k == "F" || k == "T" ||
+            k == "r" || k == "<c-w>" || (k == "i" || k == "a") && (!v.verb.is_empty() || visual) {
+        v.chord = k.clone()
+        return ""
+    }
+    if k == ";" || k == "," { v.character_search(mut d,k,p); return "" }
+    if k == "c" || k == "d" || k == "y" || k == ">" || k == "<" {
+        if visual {
+            let r = d.selection
+            let lines = v.mode is .Visual { lines:true,.. }
+            v.operate(mut d,k,r,lines,p)
+        } else if v.verb == k || k == "c" && v.verb == "gc" {
+            let r = vim_lines(d.source,at,vim_step_line(d.source,at,n-1,false))
+            let op = v.verb.clone()
+            v.operate(mut d,op,r,true,p)
+        } else if v.verb.is_empty() { v.verb = k.clone(); v.multiple = n; v.count = 0 }
+        else { v.clear_command() }
+        return ""
+    }
+    let move_to: Option<u64> = .None
+    let inclusive = false
+    let lines = false
+    match k {
+        "h" | "l" => {
+            let pos = at
+            let limit = if k == "h" { line_start(d.source,at) } else { line_end(d.source,at) }
+            for _ in 0..n {
+                if pos == limit { break }
+                pos = if k == "h" { prev_char(d.source,pos) } else { next_char(d.source,pos) }
+            }
+            move_to = .Some(pos)
+        },
+        "j" | "k" | "<cr>" => {
+            let next = vim_vertical(d.source,at,n,k == "k",column)
+            move_to = .Some(if k == "<cr>" { vim_indent(d.source,next) } else { next })
+            lines = true
+            v.column = .Some(column)
+        },
+        "0" => move_to = .Some(line_start(d.source,at)),
+        "^" => move_to = .Some(vim_indent(d.source,at)),
+        "$$" => move_to = .Some(line_end(d.source,vim_step_line(d.source,at,n-1,false))),
+        "w" | "W" | "e" | "E" | "b" | "B" => {
+            let change_word = v.verb == "c" && (k == "w" || k == "W") && vim_class(d.source,at,false) != 0
+            if change_word {
+                if vim_object(d.source,at,k,false,n) is .Some(range) { move_to = .Some(range.end) }
+            } else {
+                move_to = .Some(vim_word(d.source,at,k,n))
+                inclusive = k == "e" || k == "E"
+            }
+        },
+        "G" => {
+            let row = if v.count == 0 { d.source.len() } else { line_offset(d.source,n-1) }
+            move_to = .Some(vim_indent(d.source,row))
+            lines = true
+        },
+        "%" => { move_to = vim_match(d.source,at); inclusive = true },
+        _ => {},
+    }
+    if move_to is .Some(to) { v.go(mut d,to,inclusive,lines,p); return "" }
+    if !v.verb.is_empty() { v.clear_command(); return "" }
+    v.clear_command()
+    match k {
+        "i" | "a" | "I" | "A" | "R" => {
+            let pos = match k {
+                "a" if at < line_end(d.source,at) => next_char(d.source,at),
+                "I" => vim_indent(d.source,at), "A" => line_end(d.source,at), _ => at,
+            }
+            v.insert_mode(mut d,pos,k == "R")
+        },
+        "o" | "O" => {
+            let start = line_start(d.source,at)
+            let end = line_end(d.source,at)
+            let indent = first_indent(d.source[start..end])
+            let new = if k == "o" { "\n$indent" } else { "$indent\n" }
+            let where_at = if k == "o" { end } else { start }
+            let target = where_at+indent.len()+if k == "o" { 1u64 } else { 0u64 }
+            d.begin_group()
+            let _ = d.edit(Span.caret(where_at),new,Span.caret(target))
+            v.insert_mode(mut d,target,false)
+        },
+        "v" | "V" => {
+            if v.mode is .Visual { anchor, lines:was, .. } {
+                if was == (k == "V") { v.cancel(mut d) }
+                else { v.visual(mut d,anchor,at,k == "V") }
+            } else { v.visual(mut d,at,at,k == "V") }
+        },
+        "x" | "X" | "D" | "C" | "~" | "s" => {
+            let start = at
+            let end = at
+            let limit = line_end(d.source,at)
+            let left = line_start(d.source,at)
+            for _ in 0..n {
+                if k == "X" && start > left { start = prev_char(d.source,start) }
+                else if k != "X" && end < limit { end = next_char(d.source,end) }
+                else { break }
+            }
+            if k == "D" || k == "C" { end = line_end(d.source,vim_step_line(d.source,at,n-1,false)) }
+            let r = if visual { d.selection } else { Span { start,end } }
+            let lines = v.mode is .Visual { lines:true,.. }
+            let op = if k == "C" || k == "s" { "c" } else if k == "~" { "~" } else { "d" }
+            v.operate(mut d,op,r,lines,p)
+        },
+        "p" | "P" => v.put(mut d,k == "P",n),
+        "J" => vim_join(mut d,at,n,true),
+        "u" | "<c-r>" => {
+            for _ in 0..n {
+                let changed = if k == "u" { d.undo() } else { d.redo(false) }
+                if !changed { break }
+            }
+            v.mode = .Normal
+            d.selection = Span.caret(vim_normal_pos(d.source,d.selection.start))
+        },
+        ":" | "/" | "?" => v.prompt = .Some(VimPrompt { leader:k.clone() }),
+        "*" | "#" | "n" | "N" => return "vim.$k",
+        "K" => return "editor.caret_tooltip",
+        "<c-f>" | "<c-b>" | "<c-d>" | "<c-u>" => return "vim.$k",
+        "." if !v.replay => {
+            let repeat = v.repeat_keys.clone()
+            v.replay = true
+            let count = std.num.min(n,100000u64/(repeat.len()+1))
+            for _ in 0..count {
+                for step in repeat { let _ = v.normal_key(mut d,step,p) }
+            }
+            v.replay = false
+        },
+        _ => {},
+    }
+    ""
+}
+fn Vim.press(mut v: Vim, mut d: Document, key: str, p: Preferences) -> str {
+    let before = d.key()
+    if v.keys.len() < 65536 { v.keys.push(key.clone()) } else { v.overflow = true }
+    let action = v.normal_key(mut d,key,p)
+    v.changes = v.changes || d.key() != before
+    if v.mode == .Normal && v.prompt.is_none() && v.verb.is_empty() && v.chord.is_empty() && v.count == 0 {
+        if v.changes && !v.overflow && key != "u" && key != "<c-r>" && key != "." { v.repeat_keys = v.keys.clone() }
+        v.keys.clear()
+        v.changes = false
+        v.overflow = false
+    }
+    action
+}

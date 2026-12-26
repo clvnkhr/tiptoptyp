@@ -120,10 +120,19 @@
             }
         }
     }
+    if ([self.host vimKey:event]) return;
+    if (event.keyCode == 48 && mods == NSEventModifierFlagShift && !self.hasMarkedText) {
+        [self insertBacktab:nil];
+        return;
+    }
     [super keyDown:event];
 }
 - (void)insertText:(id)value replacementRange:(NSRange)range {
     NSString *text = [value isKindOfClass:NSAttributedString.class] ? [value string] : value;
+    if (!self.hasMarkedText && range.location == NSNotFound && [self.host.chrome[@"vim"] length]) {
+        [self.host perform:@"vim.text" value:text];
+        return;
+    }
     if (!self.hasMarkedText && range.location == NSNotFound && text.length == 1 &&
         ([@"()[]{}<>\"'$*" containsString:text] || [self.host.prefs[@"ascii_punctuation"] boolValue])) {
         [self.host perform:@"typed" value:text];
@@ -319,9 +328,8 @@ static void setup(NSTextView *text, BOOL editable) {
     } else if ([op isEqual:@"focus"]) [self.window makeFirstResponder:self.editor];
     else if ([op isEqual:@"scroll"]) return [@(MAX(0, (NSInteger)self.source.contentView.bounds.origin.y)) stringValue];
     else if ([op isEqual:@"copy"]) {
-        [NSPasteboard.generalPasteboard clearContents];
-        [NSPasteboard.generalPasteboard setString:body forType:NSPasteboardTypeString];
-    } else if ([op isEqual:@"clipboard"]) return [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString];
+        TTCopyText(body);
+    } else if ([op isEqual:@"clipboard"]) return TTReadText();
     return @"";
 }
 @end

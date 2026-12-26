@@ -1,0 +1,56 @@
+namespace tiptoptyp
+
+fn play_keys(mut v: Vim, mut d: Document, keys: str) -> str {
+    let .Some(events) = vim_keys(keys) else { return "invalid" }
+    let action = ""
+    for key in events { action = v.press(mut d,key,Preferences {}) }
+    action
+}
+test "Vim insertion, repeat and replacement are independently undoable" {
+    let v = Vim {}
+    let d = Document { owner:1,lang:.Typst,source:"ab" }
+    let _ = play_keys(mut v,mut d,"iαβ<esc>")
+    assert v.mode == .Normal && d.source == "αβab" && d.selection.start == 2
+    let _ = play_keys(mut v,mut d,"u")
+    assert d.source == "ab"
+    let _ = play_keys(mut v,mut d,"<c-r>")
+    assert d.source == "αβab"
+    let _ = play_keys(mut v,mut d,"$$.")
+    assert d.source == "αβaαβb"
+    let _ = play_keys(mut v,mut d,"0RXY<esc>")
+    assert d.source == "XYaαβb"
+    let _ = play_keys(mut v,mut d,"u")
+    assert d.source == "αβaαβb"
+}
+test "Vim operators support counts, text objects and the shared unnamed register" {
+    let v = Vim {}
+    let d = Document { owner:1,lang:.Typst,source:"one two {three} four\nsecond\nthird" }
+    let _ = play_keys(mut v,mut d,"2dw")
+    assert d.source == "{three} four\nsecond\nthird" && v.register == "one two "
+    let _ = play_keys(mut v,mut d,"ci{Hi<esc>")
+    assert d.source == "{Hi} four\nsecond\nthird" && v.register == "three"
+    let _ = play_keys(mut v,mut d,"u")
+    assert d.source == "{three} four\nsecond\nthird"
+    let _ = play_keys(mut v,mut d,"gg2yy")
+    assert v.register == "{three} four\nsecond\n"
+    let other = Document { owner:2,lang:.TeX,source:"other" }
+    v.focus(2)
+    let _ = play_keys(mut v,mut other,"p")
+    assert other.source == "other\n{three} four\nsecond"
+    let _ = play_keys(mut v,mut other,"Gdd")
+    assert other.source == "other\n{three} four"
+}
+test "Vim visual lines, motions and commands keep their own pending state" {
+    let v = Vim {}
+    let d = Document { owner:1,lang:.Typst,source:"first\nsecond\nthird" }
+    let _ = play_keys(mut v,mut d,"Vjd")
+    assert d.source == "third"
+    let _ = play_keys(mut v,mut d,"u2Ggcc")
+    assert d.source == "first\n// second\nthird"
+    assert play_keys(mut v,mut d,":wq<cr>") == ":wq"
+    assert play_keys(mut v,mut d,"?test<cr>") == "?test"
+    assert play_keys(mut v,mut d,"<c-w>h") == "vim.left"
+    assert play_keys(mut v,mut d,"za") == "editor.toggle_fold"
+    let _ = play_keys(mut v,mut d,"2d<esc>")
+    assert v.verb.is_empty() && v.count == 0
+}

@@ -11,6 +11,7 @@ struct Workspace {
     id: u64
     prefs: Preferences
     library: Library = Library {}
+    vim: Vim = Vim {}
     theme: Option<std.json.Value> = .None
     settings_dirty: bool = false
     root: str = ""
@@ -28,6 +29,8 @@ struct Workspace {
     status: str = ""
     activity: Vec<str> = []
     paused: bool = false
+    can_autosave: bool = true
+    pending_read: Option<PendingRead> = .None
     preview_query: str = ""
     find: Search = Search {}
     issues: Vec<Diagnostic> = []
@@ -99,7 +102,7 @@ struct TabInfo { owner: u64, name: str, path: str, dirty: bool, pinned: bool }
 @derive(std.Json)
 struct Chrome {
     root: str, tabs: Vec<TabInfo>, active: u64, layout: str, sidebar: bool, panel: str, maximized: bool,
-    status: str, info: str, paused: bool, explorer: str,
+    vim: str, status: str, info: str, paused: bool, explorer: str,
 }
 
 fn Document.info(d: Document) -> str {
@@ -121,7 +124,7 @@ fn Workspace.chrome(w: Workspace) needs { Native } {
     post("chrome", Chrome {
         root: w.root.clone(), tabs: move tabs, active: w.active, layout: w.layout.name(), sidebar: w.sidebar,
         panel: w.panel.clone(), maximized: w.maximized, status: w.status.clone(), info: move info,
-        paused: w.paused, explorer: w.explorer.clone(),
+        vim: w.vim_label(), paused: w.paused, explorer: w.explorer.clone(),
     })
 }
 

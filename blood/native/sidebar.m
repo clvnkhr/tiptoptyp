@@ -17,6 +17,18 @@
 @property BOOL expanded;
 @end
 
+@interface TTSectionButton : NSButton
+@property (weak) TTSection *section;
+@end
+@implementation TTSectionButton
+- (BOOL)acceptsFirstResponder { return YES; }
+- (void)keyDown:(NSEvent *)e {
+    if (e.keyCode == 36 || e.keyCode == 76) { [self performClick:nil]; return; }
+    if (e.keyCode == 48 && self.section.expanded) { [self.window makeFirstResponder:self.section.list.table]; return; }
+    [super keyDown:e];
+}
+@end
+
 @implementation TTSectionGrip
 - (void)drawRect:(NSRect)dirty {
     [(self.section.host.colors[@"border"] ?: NSColor.separatorColor) setFill];
@@ -46,7 +58,7 @@
 
 @implementation TTSection
 - (void)toggle:(id)sender {
-    if (self.child) { [self.child makeKeyAndOrderFront:nil]; return; }
+    if (self.child) { TTPresent(self.child); return; }
     self.expanded = !self.expanded;
     [self.host arrange];
     if (self.expanded) [self.host perform:@"section" value:self.name];
@@ -74,7 +86,7 @@
     [self.list layout:self.child.contentView.bounds];
     self.list.view.hidden = NO;
     [self.child center];
-    [self.child makeKeyAndOrderFront:nil];
+    TTPresent(self.child);
     [self.host arrange];
 }
 - (void)windowDidResize:(NSNotification *)n { [self.list layout:self.child.contentView.bounds]; }
@@ -100,7 +112,13 @@
         s.name = name;
         s.weight = 1;
         s.expanded = sections.count < 3;
-        s.label = TTButton(name,nil,s,@selector(toggle:));
+        TTSectionButton *label = [TTSectionButton new];
+        label.section = s;
+        label.title = name;
+        label.target = s;
+        label.action = @selector(toggle:);
+        [label setAccessibilityLabel:name];
+        s.label = label;
         s.label.bordered = NO;
         s.label.alignment = NSTextAlignmentLeft;
         [self.rail addSubview:s.label];
@@ -124,10 +142,23 @@
     }
     self.shelves = sections;
 }
+- (NSView *)shelfHeader:(NSUInteger)index {
+    if (index >= self.shelves.count) return nil;
+    return ((TTSection *)self.shelves[index]).label;
+}
+- (NSString *)shelfName:(NSView *)view {
+    NSUInteger i = 0;
+    for (TTSection *s in self.shelves) {
+        if (view == s.label || view == s.pop || [view isDescendantOf:s.list.view])
+            return [NSString stringWithFormat:@"rail.%lu",(unsigned long)i];
+        i++;
+    }
+    return @"rail.0";
+}
 - (void)showSection:(NSString *)name {
     for (TTSection *s in self.shelves) if ([s.name isEqual:name]) {
         s.expanded = YES;
-        if (s.child) [s.child makeKeyAndOrderFront:nil];
+        if (s.child) TTPresent(s.child);
         break;
     }
     [self arrange];

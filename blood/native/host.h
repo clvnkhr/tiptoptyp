@@ -5,6 +5,20 @@
 @class TTViewer, TTWindow, TTEditor, TTPicker, TTList, TTSettings;
 
 typedef NSDictionary<NSString *, id> *TTDict;
+// An explicit command-line session owns its event channel. Standard
+// launches never read stdin or register an external control endpoint.
+BOOL TTIsolated(void);
+void TTIsolate(NSString *kind);
+void TTStartInput(void);
+void TTDriveReply(TTDict result);
+void TTPresent(NSWindow *window);
+NSWindow *TTFocusedWindow(void);
+BOOL TTInputEvent(NSEvent *event, TTWindow *host);
+void TTRunPanel(NSWindow *window);
+void TTEndPanel(BOOL accepted);
+NSInteger TTRunAlert(NSAlert *alert);
+void TTCopyText(NSString *text);
+NSString *TTReadText(void);
 NSString *TTJSON(id value);
 id TTParse(NSString *text);
 NSString *TTBase(void);
@@ -45,6 +59,7 @@ NSString *TTFile(NSString *op, TTDict data, NSString *body);
 @property NSString *lastBounds;
 @property NSUInteger traces;
 @property NSView *tabStrip;
+@property NSTextField *mode;
 @property NSTextField *status, *info, *welcome, *placeholder;
 @property TTList *list, *events;
 @property NSSegmentedControl *panels;
@@ -74,6 +89,8 @@ NSString *TTFile(NSString *op, TTDict data, NSString *body);
 
 @interface TTWindow (Sidebar)
 - (void)buildSidebar;
+- (NSView *)shelfHeader:(NSUInteger)index;
+- (NSString *)shelfName:(NSView *)view;
 - (void)showSection:(NSString *)name;
 - (void)updateSections:(TTDict)values;
 - (void)closeSections;
@@ -114,6 +131,20 @@ NSString *TTFile(NSString *op, TTDict data, NSString *body);
 - (void)watchViewport;
 - (NSString *)visibleEditor;
 - (void)applyDecorations:(TTDict)data;
+@end
+
+@interface TTWorkspaceWindow : NSWindow
+@property (weak) TTWindow *host;
+@property (weak) NSResponder *prefixOwner;
+@property NSTimeInterval prefixTime;
+@end
+
+@interface TTWindow (Vim)
+- (NSString *)vimPane;
+- (BOOL)vimKey:(NSEvent *)event;
+- (void)showMode:(NSString *)mode;
+- (NSString *)vimScroll:(NSString *)direction;
+- (void)vimFocus:(NSString *)direction;
 @end
 
 @interface TTWindow (Editor)
@@ -164,6 +195,7 @@ BOOL TTPDFReady(void);
 @property NSView *view;
 @property NSString *path;
 @property (readonly) BOOL detached;
+@property (readonly) NSView *focusView;
 - (instancetype)initWithHost:(TTWindow *)host;
 - (void)layout;
 - (void)close;

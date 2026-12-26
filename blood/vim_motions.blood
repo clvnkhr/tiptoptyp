@@ -1,0 +1,192 @@
+namespace tiptoptyp
+
+fn prev_char(s: str, pos: u64) -> u64 { if pos > 0 { s.prev_grapheme(pos) } else { 0 } }
+fn next_char(s: str, pos: u64) -> u64 { if pos < s.len() { s.next_grapheme(pos) } else { s.len() } }
+fn vim_normal_pos(s: str, at: u64) -> u64 {
+    let pos = s.floor_char_boundary(std.num.min(at,s.len()))
+    if pos > 0 && (pos == s.len() || s.byte(pos) == 10) && s.byte(pos-1) != 10 { prev_char(s,pos) } else { pos }
+}
+fn vim_indent(s: str, pos: u64) -> u64 {
+    let at = line_start(s,pos)
+    while at < s.len() && (s.byte(at) == 9 || s.byte(at) == 32) { at += 1 }
+    at
+}
+fn vim_lines(s: str, start: u64, end: u64) -> Span {
+    let last = line_end(s,std.num.max(start,end))
+    Span { start: line_start(s,std.num.min(start,end)), end: std.num.min(last+1,s.len()) }
+}
+fn vim_step_line(s: str, pos: u64, count: u64, back: bool) -> u64 {
+    let row = line_start(s,pos)
+    for _ in 0..count {
+        if back {
+            if row == 0 { break }
+            row = line_start(s,row-1)
+        } else {
+            let end = line_end(s,row)
+            if end == s.len() { break }
+            row = end+1
+        }
+    }
+    row
+}
+fn vim_column(s: str, pos: u64) -> u64 {
+    let n = 0u64
+    let at = line_start(s,pos)
+    while at < pos { at = next_char(s,at); n += 1 }
+    n
+}
+fn vim_vertical(s: str, pos: u64, count: u64, back: bool, column: u64) -> u64 {
+    let at = vim_step_line(s,pos,count,back)
+    for _ in 0..column {
+        if at == s.len() || s.byte(at) == 10 { break }
+        at = next_char(s,at)
+    }
+    vim_normal_pos(s,at)
+}
+fn vim_class(s: str, at: u64, big: bool) -> u64 {
+    if at >= s.len() { return 0 }
+    let c = s.decode_char(at).c
+    if std.text.is_whitespace(c) { 0 }
+    else if big || c == 95 || std.text.is_alphanumeric(c) { 1 }
+    else { 2 }
+}
+fn vim_word(s: str, pos: u64, key: str, count: u64) -> u64 {
+    let big = key == "W" || key == "B" || key == "E"
+    let at = pos
+    for _ in 0..count {
+        if key == "b" || key == "B" {
+            if at == 0 { break }
+            at = prev_char(s,at)
+            while at > 0 && vim_class(s,at,big) == 0 { at = prev_char(s,at) }
+            let group = vim_class(s,at,big)
+            while at > 0 && vim_class(s,prev_char(s,at),big) == group { at = prev_char(s,at) }
+        } else if key == "w" || key == "W" {
+            if at >= s.len() { break }
+            let group = vim_class(s,at,big)
+            while at < s.len() && vim_class(s,at,big) == group { at = next_char(s,at) }
+            while at < s.len() && vim_class(s,at,big) == 0 { at = next_char(s,at) }
+        } else {
+            if at >= s.len() { break }
+            at = next_char(s,at)
+            while at < s.len() && vim_class(s,at,big) == 0 { at = next_char(s,at) }
+            let group = vim_class(s,at,big)
+            while at < s.len() && vim_class(s,next_char(s,at),big) == group { at = next_char(s,at) }
+        }
+    }
+    at
+}
+fn vim_find_char(s: str, at: u64, kind: str, needle: str, count: u64) -> Option<u64> {
+    let reverse = kind == "F" || kind == "T"
+    let pos = at
+    let limit = if reverse { line_start(s,at) } else { line_end(s,at) }
+    for _ in 0..count {
+        loop {
+            if pos == limit { return .None }
+            pos = if reverse { prev_char(s,pos) } else { next_char(s,pos) }
+            if !reverse && pos >= limit { return .None }
+            if prefix_at(s,pos,needle) { break }
+        }
+    }
+    .Some(match kind { "t" => prev_char(s,pos), "T" => next_char(s,pos), _ => pos })
+}
+fn vim_match(s: str, at: u64) -> Option<u64> {
+    let start = at
+    while start < s.len() && s.byte(start) != 10 && bracket(s.byte(start)) == 0 { start += 1 }
+    if start >= s.len() || s.byte(start) == 10 { return .None }
+    let kind = bracket(s.byte(start))
+    let back = closing(s.byte(start))
+    let pos = start
+    let depth = 1u64
+    while pos < s.len() {
+        if back && pos == 0 { break }
+        pos = if back { pos-1 } else { pos+1 }
+        if pos == s.len() { break }
+        if bracket(s.byte(pos)) != kind || escaped_at(s,pos) { continue }
+        if closing(s.byte(pos)) == back { depth += 1 }
+        else { depth -= 1; if depth == 0 { return .Some(pos) } }
+    }
+    .None
+}
+fn vim_object(s: str, at: u64, target: str, around: bool, count: u64) -> Option<Span> {
+    if s.is_empty() || at >= s.len() { return .None }
+    let start = at
+    let end = at
+    if target == "w" || target == "W" {
+        let big = target == "W"
+        let cls = vim_class(s,at,big)
+        while start > 0 && vim_class(s,prev_char(s,start),big) == cls { start = prev_char(s,start) }
+        while end < s.len() && vim_class(s,end,big) == cls { end = next_char(s,end) }
+        if count > 1 {
+            let pos = vim_word(s,prev_char(s,end),if big { "E" } else { "e" },count-1)
+            end = next_char(s,pos)
+        }
+        if around {
+            let old_end = end
+            while end < s.len() && (s.byte(end) == 32 || s.byte(end) == 9) { end += 1 }
+            if end == old_end { while start > 0 && (s.byte(start-1) == 32 || s.byte(start-1) == 9) { start -= 1 } }
+        }
+    } else if target == "p" {
+        start = line_start(s,at)
+        end = line_end(s,at)
+        while start > 0 {
+            let prev = line_start(s,start-1)
+            if s[prev..start-1].trim_view().is_empty() { break }
+            start = prev
+        }
+        while end < s.len() {
+            let next = line_end(s,end+1)
+            if s[end+1..next].trim_view().is_empty() { break }
+            end = next
+        }
+        if end < s.len() { end += 1 }
+        if around {
+            while end < s.len() && s.byte(end) == 10 { end += 1 }
+        }
+    } else {
+        let open = match target {
+            "(" | ")" | "b" => 40u8, "[" | "]" => 91u8, "{" | "}" | "B" => 123u8,
+            "<" | ">" => 60u8, "\"" => 34u8, "'" => 39u8, "`" => 96u8,
+            _ => return .None,
+        }
+        let close = match open { 40 => 41u8, 91 => 93u8, 123 => 125u8, 60 => 62u8, _ => open }
+        if open == close {
+            let cur = line_start(s,at)
+            loop {
+                while cur < s.len() && s.byte(cur) != 10 && (s.byte(cur) != open || escaped_at(s,cur)) { cur += 1 }
+                if cur >= s.len() || s.byte(cur) == 10 { return .None }
+                start = cur
+                end = quoted_end(s,start+1,close)
+                if end <= start+1 || s.byte(end-1) != close { return .None }
+                if end > at { break }
+                cur = end
+            }
+        } else {
+            let depth = 0u64
+            let n = std.num.max(1u64,count)
+            loop {
+                let c = s.byte(start)
+                if (c == close || c == open) && !escaped_at(s,start) {
+                    if c == close && start < at { depth += 1 }
+                    if c == open {
+                        if depth == 0 { n -= 1; if n == 0 { break } }
+                        else { depth -= 1 }
+                    }
+                }
+                if start == 0 { return .None }
+                start -= 1
+            }
+            end = balanced_body(s,start,open,close)?.end+1
+        }
+        if !around { start += 1; end -= 1 }
+    }
+    .Some(Span { start, end })
+}
+fn vim_toggle_case(s: str) -> str {
+    let value = ""
+    for c in s.chars() {
+        let lower = std.text.lower_char(c)
+        let upper = std.text.upper_char(c)
+        value.push(std.text.from_scalar(if lower == c { upper } else { lower }))
+    }
+    value
+}

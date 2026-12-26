@@ -15,6 +15,7 @@ fn Workspace.depart(mut w: Workspace) needs { Native } {
     for service in w.servers { service.stop() }
     w.servers.clear()
     for d in w.tabs { schedule("autosave.${d.owner}", 0, 0) }
+    w.vim.focus(0)
     w.tabs.clear()
     w.closed.clear()
     w.expanded.clear()

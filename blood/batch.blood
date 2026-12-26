@@ -21,6 +21,7 @@ fn compile_file(path: str, output: str, prefs: Preferences) -> u8 needs { Native
         return 2
     }
     let w = Workspace { id: 1, prefs: prefs.clone() }
+    tell("isolate","batch")
     tell("start", "")
     post("window", w.id)
     defer tell("close", "")

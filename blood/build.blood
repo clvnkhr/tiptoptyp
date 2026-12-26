@@ -17,6 +17,7 @@ struct Artifact {
     root: str
 }
 struct Builds {
+    published: Option<Key> = .None
     live: Option<Build> = .None
     export: Option<Build> = .None
     retained: Option<Artifact> = .None
@@ -43,6 +44,7 @@ fn Builds.stop(mut b: Builds, explicit: bool) needs { Native } {
     b.live = .None
     b.delayed = .None
     if explicit {
+        b.published = .None
         if b.export is .Some(work) {
             cancel(work.job.token)
             tell("release", work.temp)
@@ -133,6 +135,7 @@ fn Workspace.start_build(mut w: Workspace, destination: str, force: bool) needs 
     }
     if destination.is_empty() { w.builds.stop(false) }
     else if w.builds.export.is_some() { w.message("A PDF export is already running"); return }
+    if !destination.is_empty() { w.builds.published = .None }
     let dir = send("scratch", "")
     if dir.is_empty() { w.message("Could not create private build directory"); return }
     let token = w.fresh()
@@ -196,6 +199,7 @@ fn Workspace.finish_build(mut w: Workspace, move b: Build, status: str, output: 
             w.message("PDF save failed · $result")
             return false
         }
+        w.builds.published = .Some(b.source)
         let _ = w.exports.insert(b.destination.clone())
         w.message("Saved ${basename(b.destination)}")
     } else { w.message("${b.engine} · Preview up to date") }

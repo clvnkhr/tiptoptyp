@@ -1,0 +1,88 @@
+# Drive tiptoptyp from the command line
+
+Run `make -C blood` from the repository root. The resulting `blood/out/ttt` is
+the same executable as `blood/out/tiptoptyp`. With no subcommand it opens
+the regular editor. Use `--` before a file called `drive` or `commands`.
+
+```sh
+blood/out/ttt commands git
+blood/out/ttt compile docs/ui-snapshots/theme-fixture.typ /tmp/ttt-sample.pdf
+blood/out/ttt drive --pdfium docs/ui-snapshots/theme-fixture.typ <<'END'
+wait preview
+state
+key cmd+shift+p
+text Toggle Vim Mode
+key enter
+snapshot
+quit
+END
+```
+
+`commands [filter]` prints a JSON array of command names, shortcuts and IDs.
+`compile INPUT NEW-PDF` creates a new PDF and refuses to replace an existing path.
+Use `drive [--interactive | --pdfium | --partial] [file or folder]` for an
+interactive session or a pipeline. Startup uses an in-memory profile unless
+you supply `--data-dir DIR`. Automatic source saves are disabled in this mode
+unless you pass `--autosave`. Explicit saves and other file operations affect
+the files you open. Use a disposable project for destructive tests.
+
+## Session control
+
+Send a command on each line of stdin. A JSON array is also accepted, so a line
+such as `["text","One\nTwo"]` can contain multiple paragraphs or literal spaces.
+Each request accepts up to 4 MiB. The next line on stdout is a JSON object
+with `ok` and, on failure, `error`. stderr carries diagnostic output. A successful
+reply for a key or menu command acknowledges dispatch. Follow it with `state`,
+`windows`, `source` or `wait` to check the result. For example, this edits a
+new document and saves it to a new path.
+
+```sh
+blood/out/ttt drive --pdfium <<'END'
+command file.new
+["text","= A small example\n\nHello, editor."]
+save-as /tmp/ttt-example.typ
+state
+wait preview 15000
+snapshot
+quit
+END
+```
+
+| Command | Effect |
+| --- | --- |
+| `help`, `commands` | List driver operations or effective menu commands |
+| `open PATH`, `save`, `save-as PATH` | Open a document or workspace, save or choose a destination |
+| `command ID` | Invoke an installed menu item, for example `command editor.toggle_vim_mode` |
+| `key cmd+shift+p` | Dispatch one local keyboard shortcut. Use `ctrl`, `alt`, `shift`, `cmd`, a letter, `enter`, `tab`, `esc` or an arrow name |
+| `text TEXT` | Insert committed text through the focused responder |
+| `select START LENGTH` | Select a range in UTF-16 units in the focused native text view |
+| `paste TEXT`, `clipboard` | Paste or inspect text held in this process only |
+| `state`, `windows` | Inspect active tabs, selection, mode, status, renderer, panel or dialogs |
+| `source`, `display` | Read the current source or the projected editor string with fold markers |
+| `problems` | List diagnostics and compiler output |
+| `wait preview [ms]` | Wait for a painted renderer. Interactive rendering can keep an earlier page visible during edits |
+| `wait export [ms]` | Wait for a successful explicit export of the current revision |
+| `focus ID`, `button TITLE` | Focus a named control or click a button by identifier or title |
+| `click X Y` | Hit-test a button in content points from the top left |
+| `resize WIDTH HEIGHT` | Resize the current window in points |
+| `snapshot` | Save a viewport PNG under `.tiptoptyp/screenshots/blood` and return its path |
+| `quit` | Request normal shutdown. Answer outstanding save dialogs using `button` |
+
+Waits default to 30 seconds with a maximum of five minutes. Scripts should
+check replies and the final process status. Ending input with unsaved changes
+or an unanswered dialog exits with status 3. Use `quit` for normal shutdown.
+
+## Scope and limitations
+
+The session starts its own AppKit process with activation prohibited. Its
+windows have zero display opacity, ignore mouse events, and keep backing
+stores for rendering. The CLI addresses the app's own responders, controls
+and menu actions. There are no global mouse events, no global keystrokes, no
+control socket, and no connection to an already running editor. A graphical
+macOS session is still needed. Driver replies include `active` and `isolated`.
+The [desktop tests](tests/desktop.py) check both fields and use disposable
+profiles and projects.
+
+Foreground activation, physical input methods, OS file pickers, print dialogs,
+WindowServer composition and system clipboard integration require separate
+manual checks. A viewport does not include every native WebKit layer.

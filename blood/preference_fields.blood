@@ -165,6 +165,7 @@ fn Preferences.validate(p: Preferences) -> str {
         let problem = f.error(v)
         if !problem.is_empty() { return "${f.name} · $problem" }
     }
+    if vim_bindings(p.get("vim_key_bindings")).is_none() { return "Invalid Vim mappings · use unambiguous mode:key sequences of up to 16 keys" }
     if p.values.contains("templates") && template_list(p.get("templates")).is_none() { return "Invalid document templates" }
     for key in ["snippets","snippet_presets"] {
         if p.values.contains(key) && snippet_list(p.get(key)).is_none() { return "Invalid $key · check prefixes, languages, delimiters and numbered fields" }

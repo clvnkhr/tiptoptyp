@@ -5,7 +5,11 @@ export BLOOD_CC
 endif
 
 .PHONY: all dev run check test
-all: out/tiptoptyp
+all: out/tiptoptyp out/ttt
+
+out/ttt: out/tiptoptyp
+	cp $< $@.new
+	mv -f $@.new $@
 
 out:
 	mkdir -p $@

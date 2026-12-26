@@ -184,7 +184,7 @@
     [self layout];
     [self refresh:bring];
     if (bring) {
-        [self.window makeKeyAndOrderFront:nil];
+        TTPresent(self.window);
         [self.window makeFirstResponder:self.search];
         [self.search selectText:nil];
     }

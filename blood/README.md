@@ -14,7 +14,7 @@ out/tiptoptyp-dev --check-toolchain
 out/tiptoptyp-dev ../manual-tests/typst-preview.typ
 ```
 
-Use `make` for the optimized binary at `out/tiptoptyp`. Keep the binary in this checkout so it can find the existing templates, icons, Markdown preamble, scripts and fetched tools. The toolchain layout follows the [repository instructions](../README.md#prepare-tools-and-launch). The editor prefers the named `TIPTOPTYP_*` executable overrides, then `toolchain/bin`, then PATH. PDFium lives in `toolchain/pdfium-targets`.
+Use `make` for the optimized binary at `out/tiptoptyp` and the [command line](CLI.md) at `out/ttt`. Keep the binary in this checkout so it can find the existing templates, icons, Markdown preamble, scripts and fetched tools. The toolchain layout follows the [repository instructions](../README.md#prepare-tools-and-launch). The editor prefers the named `TIPTOPTYP_*` executable overrides, then `toolchain/bin`, then PATH. PDFium lives in `toolchain/pdfium-targets`.
 
 Use a document path or a workspace folder, or launch without a path. Command-Shift-P opens Commands. Command-R compiles to a PDF beside the document. Automatic previews use private output. For a single compilation use `out/tiptoptyp-dev --compile input.typ new-output.pdf`. The command refuses to replace an existing file.
 
@@ -27,7 +27,7 @@ python3 tests/compile.py
 python3 tests/desktop.py
 ```
 
-The compiler checks use disposable projects and inspect extracted text when `pdftotext` is installed. The desktop checks use the repository’s Swift input driver. They require an unlocked Mac with Accessibility and input permission. Keep the fixture app in front while they run. The driver checks the foreground process before posting input. No desktop images are taken.
+The compiler checks use disposable projects and inspect extracted text when `pdftotext` is installed. The desktop checks use the [ttt command line](CLI.md) to drive the compiled AppKit editor in invisible, non-activating windows with an in-memory clipboard. They run on a Mac with a graphical session and require no Accessibility or system input permission. They check actual control responders, file changes and renderer events. They cannot verify foreground focus, compositor output or hardware input. No desktop images are taken.
 
 To inspect only the editor viewport, run from the repository root.
 
@@ -54,3 +54,5 @@ Toggle a Typst fold with Command-Option-L. Add Shift to collapse all and use Com
 For the standard split fixture, `tests/alpha.m` compares alpha in the title, sidebar, source, status and preview against the maintained app-only gallery. The blur effect belongs to the compositor and is not part of the captured framebuffer.
 
 Settings is a separate window. Search by label or JSON key and press Return to edit the first match. The Snippets and Templates sections support adding, editing, duplicating and removing entries, and restoring the bundled lists. The braces button edits the shared settings JSON. For an isolated Settings viewport, add `--ui-snapshot-scene settings-window` to the screenshot command.
+
+Enable Vim in Settings or use Toggle Vim Mode. See the [modal commands](../docs/keyboard-shortcuts.md#vim-mode). Typing a mapped prefix waits 750 ms for the next key. Vim mappings and other multiline JSON fields apply with Command-Return. Control-W followed by a direction moves between the sidebar, editor, preview and bottom panel.

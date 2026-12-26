@@ -1,0 +1,72 @@
+namespace tiptoptyp
+
+struct VimBinding { scope: str, keys: Vec<str>, output: Vec<str> }
+struct HeldKeys { keys: Vec<str>, key: Key, selection: Span, ticket: u64 }
+struct VimMap { entries: Vec<VimBinding> = [], pending: Option<HeldKeys> = .None }
+
+fn vim_keys(sequence: str) -> Option<Vec<str>> {
+    let result: Vec<str> = []
+    let pos = 0u64
+    while pos < sequence.len() {
+        if result.len() == 16 || sequence.byte(pos) < 32 || sequence.byte(pos) == 127 { return .None }
+        if sequence.byte(pos) == 60 && (try sequence.find_from(">",pos+1)) is .Ok(last) {
+            let name = sequence[pos+1..last].clone().ascii_lower_str()
+            let key = match name {
+                "backspace" | "bs" => "<bs>", "cr" | "enter" => "<cr>", "lt" => "<", "space" => " ",
+                "left" | "right" | "up" | "down" | "home" | "end" | "tab" | "esc" => "<$name>",
+                _ if name.starts_with("c-") && name.len() == 3 => "<$name>",
+                _ => return .None,
+            }
+            pos = last+1
+            result.push(move key)
+        } else {
+            let end = sequence.next_grapheme(pos)
+            result.push(sequence[pos..end].clone())
+            pos = end
+        }
+    }
+    .Some(move result)
+}
+fn vim_prefix(keys: Vec<str>, prefix: Vec<str>) -> bool {
+    if prefix.len() > keys.len() { return false }
+    for i in 0..prefix.len() { if keys[i] != prefix[i] { return false } }
+    true
+}
+fn vim_bindings(config: std.json.Value) -> Option<VimMap> {
+    if config.is_null() { return .Some(VimMap {}) }
+    let .Ok(raw) = try std.json.decode<Map<str,str>>(config.encode()) else { return .None }
+    if raw.len() > 128 { return .None }
+    let mappings = VimMap {}
+    for kv in raw.entries() {
+        let .Ok(pair) = try kv.0.split_once(":") else { return .None }
+        let modes: Vec<str> = ["normal","insert","replace","visual","operator"]
+        if !modes.contains(pair.before) { return .None }
+        let keys = vim_keys(pair.after)?
+        if keys.is_empty() { return .None }
+        for m in mappings.entries {
+            if m.scope == pair.before && (vim_prefix(keys,m.keys) || vim_prefix(m.keys,keys)) { return .None }
+        }
+        mappings.entries.push(VimBinding { scope: pair.before.clone(), keys: move keys, output: vim_keys(kv.1)? })
+    }
+    .Some(move mappings)
+}
+fn VimMap.feed(mut m: VimMap, d: Document, scope: str, key: str, ticket: u64) -> Vec<str> {
+    let batch: Vec<str> = []
+    if m.pending is .Some(prev) && prev.key == d.key() && prev.selection == d.selection { batch = prev.keys.clone() }
+    m.pending = .None
+    batch.push(key.clone())
+    for mapping in m.entries {
+        if mapping.scope != scope || !vim_prefix(mapping.keys,batch) { continue }
+        if mapping.keys.len() == batch.len() { return mapping.output.clone() }
+        m.pending = .Some(HeldKeys { keys:move batch, key:d.key(), selection:d.selection, ticket })
+        return []
+    }
+    batch
+}
+fn VimMap.flush(mut m: VimMap, d: Document, ticket: u64) -> Vec<str> {
+    let .Some(held) = m.pending else { return [] }
+    if held.ticket != ticket { return [] }
+    let keys: Vec<str> = if held.key == d.key() && held.selection == d.selection { held.keys.clone() } else { [] }
+    m.pending = .None
+    keys
+}

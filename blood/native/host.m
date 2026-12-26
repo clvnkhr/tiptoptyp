@@ -71,7 +71,7 @@ static NSString *nextEvent(void) {
             }
             NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantFuture
                                                    inMode:NSDefaultRunLoopMode dequeue:YES];
-            if (event) [NSApp sendEvent:event];
+            if (event && !TTInputEvent(event, current)) [NSApp sendEvent:event];
             [NSApp updateWindows];
         }
     }
@@ -91,6 +91,8 @@ static NSString *nextEvent(void) {
 @end
 
 static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
+    if ([op isEqual:@"driveReply"]) { TTDriveReply(TTParse(body)); return @""; }
+    if ([op isEqual:@"isolate"]) { TTIsolate(body); return @""; }
     if ([op isEqual:@"base"]) return TTBase();
     if ([op isEqual:@"trace"]) {
         static NSUInteger count;
@@ -104,13 +106,14 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
     if ([op isEqual:@"start"]) {
         static TTDelegate *delegate;
         [NSApplication sharedApplication];
-        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        [NSApp setActivationPolicy:TTIsolated() ? NSApplicationActivationPolicyProhibited : NSApplicationActivationPolicyRegular];
         windows = [NSMutableDictionary dictionary];
         queue = [NSMutableArray array];
         delegate = [TTDelegate new];
         NSApp.delegate = delegate;
         NSApp.applicationIconImage = [[NSImage alloc] initWithContentsOfFile:[TTBase() stringByAppendingPathComponent:@"assets/icons/tiptoptyp-512.png"]];
         [NSApp finishLaunching];
+        TTStartInput();
         return @"";
     }
     if ([op isEqual:@"window"]) {
@@ -123,16 +126,16 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
         return @"";
     }
     if ([op isEqual:@"present"]) {
-        [current.window makeKeyAndOrderFront:nil];
+        TTPresent(current.window);
         [current applyBackground];
-        [NSApp activateIgnoringOtherApps:YES];
+        if (!TTIsolated()) [NSApp activateIgnoringOtherApps:YES];
         if (getenv("TIPTOPTYP_UI_TRACE") && current.identifier <= 32) {
             [current arrange];
             for (NSView *v in current.toolbar.subviews) {
                 if (![v.identifier isEqual:@"application.command_palette"] && ![v.identifier isEqual:@"view.layout"]) continue;
-                NSRect frame = [current.window convertRectToScreen:[v convertRect:v.bounds toView:nil]];
+                NSRect frame = [v convertRect:v.bounds toView:nil];
                 fprintf(stderr, "ui.control.%s x=%.1f y=%.1f\n",v.identifier.UTF8String,NSMidX(frame),
-                    NSMaxY(NSScreen.screens.firstObject.frame)-NSMidY(frame));
+                    NSHeight(current.window.contentView.bounds)-NSMidY(frame));
             }
         }
         return @"";

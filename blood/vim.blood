@@ -1,0 +1,184 @@
+namespace tiptoptyp
+
+@derive(Copy, Eq)
+enum VimMode { Normal, Insert, Replace, Visual { anchor: u64, head: u64, lines: bool } }
+struct VimPrompt { leader: str, text: str = "" }
+struct Vim {
+    owner: u64 = 0
+    mode: VimMode = .Normal
+    prompt: Option<VimPrompt> = .None
+    bindings: VimMap = VimMap {}
+    verb: str = ""
+    chord: str = ""
+    count: u64 = 0
+    multiple: u64 = 1
+    column: Option<u64> = .None
+    last_find: Option<(str,str)> = .None
+    register: str = ""
+    linewise: bool = false
+    search: Search = Search {}
+    backwards: bool = false
+    keys: Vec<str> = []
+    repeat_keys: Vec<str> = []
+    changes: bool = false
+    replay: bool = false
+    overflow: bool = false
+}
+
+fn Vim.badge(v: Vim) -> str {
+    if v.prompt is .Some(p) { return "${p.leader}${p.text}" }
+    match v.mode {
+        .Normal => "NORMAL", .Insert => "INSERT", .Replace => "REPLACE",
+        .Visual { lines, .. } => if lines { "V-LINE" } else { "VISUAL" },
+    }
+}
+fn Vim.scope(v: Vim) -> str {
+    if v.prompt.is_some() { return "prompt" }
+    if !v.verb.is_empty() { return "operator" }
+    match v.mode { .Normal => "normal", .Insert => "insert", .Replace => "replace", .Visual { .. } => "visual" }
+}
+fn Vim.clear_command(mut v: Vim) {
+    v.chord = ""
+    v.verb = ""
+    v.count = 0
+    v.multiple = 1
+}
+fn Vim.focus(mut v: Vim, owner: u64) {
+    v.owner = owner
+    v.clear_command()
+    v.mode = .Normal
+    v.column = .None
+    v.bindings.pending = .None
+    v.prompt = .None
+    v.keys.clear()
+    v.changes = false
+    v.overflow = false
+}
+fn Vim.head(v: Vim, d: Document) -> u64 {
+    if v.mode is .Visual { head, .. } && head <= d.source.len() && d.source.is_char_boundary(head) { return head }
+    vim_normal_pos(d.source,d.selection.start)
+}
+fn Vim.visual(mut v: Vim, mut d: Document, anchor: u64, head: u64, lines: bool) {
+    if anchor > d.source.len() || head > d.source.len() || !d.source.is_char_boundary(head) || !d.source.is_char_boundary(anchor) { return }
+    v.mode = .Visual { anchor,head,lines }
+    d.selection = if lines { vim_lines(d.source,anchor,head) } else {
+        Span { start:std.num.min(anchor,head),end:next_char(d.source,std.num.max(anchor,head)) }
+    }
+}
+fn Vim.cancel(mut v: Vim, mut d: Document) {
+    let pos = v.head(d)
+    if v.mode is .Insert | .Replace {
+        pos = d.selection.start
+        if pos > line_start(d.source,pos) { pos = prev_char(d.source,pos) }
+    }
+    d.selection = Span.caret(pos)
+    d.session = .None
+    d.history.group = 0
+    v.clear_command()
+    v.mode = .Normal
+    v.column = .None
+    v.prompt = .None
+}
+fn Document.begin_group(mut d: Document) {
+    if d.history.group == 0 { d.history.group = d.history.nodes.len()+1 }
+}
+fn Vim.insert_mode(mut v: Vim, mut d: Document, pos: u64, replace: bool) {
+    v.clear_command()
+    v.mode = if replace { .Replace } else { .Insert }
+    d.selection = Span.caret(pos)
+    d.begin_group()
+}
+fn Vim.size(v: Vim) -> u64 { std.num.min(100000u64,std.num.max(v.count,1u64)*v.multiple) }
+fn Vim.operate(mut v: Vim, mut d: Document, op: str, range: Span, lines: bool, prefs: Preferences) {
+    v.clear_command()
+    v.mode = .Normal
+    if !range.valid(d.source) { return }
+    let active = range
+    if op == "gc" || op == ">" || op == "<" {
+        d.selection = range
+        let _ = d.input(match op { "gc" => "edit.toggle_comment",">" => "indent", _ => "outdent" },"",prefs)
+        let start = d.selection.start
+        d.selection = Span.caret(vim_indent(d.source,start))
+        return
+    }
+    if op == "~" {
+        let value = vim_toggle_case(range.text(d.source))
+        let _ = d.edit(range,value,after_edit(range,value))
+        d.selection = Span.caret(vim_normal_pos(d.source,d.selection.start))
+        return
+    }
+    if !range.empty() {
+        v.register = range.text(d.source)
+        v.linewise = lines
+        if lines && !v.register.ends_with("\n") { v.register.push("\n") }
+    }
+    if op == "y" { d.selection = Span.caret(range.start); return }
+    if op != "c" && op != "d" { return }
+    if op == "c" {
+        d.begin_group()
+        if lines && active.end > active.start && d.source.byte(active.end-1) == 10 { active.end -= 1 }
+    } else if lines && active.start > 0 && active.end == d.source.len() && !d.source.ends_with("\n") {
+        active.start -= 1
+    }
+    let _ = d.edit(active,"",Span.caret(active.start))
+    if op == "c" { v.insert_mode(mut d,active.start,false) }
+    else {
+        let dest = if lines { vim_indent(d.source,active.start) } else { active.start }
+        d.selection = Span.caret(vim_normal_pos(d.source,dest))
+    }
+}
+fn Vim.go(mut v: Vim, mut d: Document, to: u64, inclusive: bool, lines: bool, prefs: Preferences) {
+    let from = v.head(d)
+    let target = vim_normal_pos(d.source,to)
+    if !v.verb.is_empty() {
+        let op = v.verb.clone()
+        let end = std.num.max(to,from)
+        if inclusive { end = next_char(d.source,end) }
+        let r = if lines { vim_lines(d.source,from,to) } else { Span { start:std.num.min(from,to),end } }
+        v.operate(mut d,op,r,lines,prefs)
+    } else if v.mode is .Visual { anchor,lines:whole,.. } {
+        v.visual(mut d,anchor,target,whole)
+    } else { d.selection = Span.caret(target) }
+    v.clear_command()
+}
+fn Vim.put(mut v: Vim, mut d: Document, before: bool, n: u64) {
+    if v.register.is_empty() || v.register.len()*n > 16000000 { return }
+    let value = v.register.repeat(n)
+    let pos = v.head(d)
+    let r = d.selection
+    let target = pos
+    if v.mode is .Visual { .. } {
+        target = r.start
+        v.mode = .Normal
+    } else if v.linewise {
+        let end = line_end(d.source,pos)
+        if before { target = line_start(d.source,pos); r = Span.caret(target) }
+        else if end == d.source.len() {
+            value = "\n${value[0..value.len()-1]}"
+            r = Span.caret(end)
+            target = end+1
+        } else { target = end+1; r = Span.caret(target) }
+    } else {
+        let start = if before || pos == line_end(d.source,pos) { pos } else { next_char(d.source,pos) }
+        r = Span.caret(start)
+        target = start + prev_char(value,value.len())
+    }
+    let _ = d.edit(r,value,Span.caret(target))
+}
+fn vim_join(mut d: Document, pos: u64, count: u64, space: bool) {
+    let at = line_end(d.source,pos)
+    if at == d.source.len() { return }
+    let last = vim_step_line(d.source,pos,std.num.max(2u64,count)-1,false)
+    let end = line_end(d.source,last)
+    let text = d.source[at+1..end].clone()
+    let joined = ""
+    for part in text.split("\n") {
+        if space {
+            let body = part.trim_start_view()
+            if !body.is_empty() && !body.starts_with(")") && (!joined.is_empty() || at > line_start(d.source,pos)) &&
+                    !joined.ends_with(" ") && !(joined.is_empty() && at > 0 && d.source.byte(at-1) == 32) { joined.push(" ") }
+            joined.push(body)
+        } else { joined.push(part) }
+    }
+    let _ = d.edit(Span { start:at,end },joined,Span.caret(at))
+}

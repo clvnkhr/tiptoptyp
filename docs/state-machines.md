@@ -937,3 +937,29 @@ teardown. Late native events for that window cannot reach a replacement.
 | `snippet_fields.blood`, `snippets.blood` | A snippet insertion and its supplementary completion edits share one validated history transaction. Only a numbered field belonging to the current document key can advance or mirror an edit. A successful update rebases every following field and advances the key. Escape, history, a conflicting edit or the final stop releases the session. |
 | `native/appearance.m` | The window owns one tint, the editor and rail each contribute a single local shade, and document colors remain independent. A visible window selects uniform compositor blur or one optional directional layer. Configuration changes remove the old effect. Full screen and close tear it down. |
 | `settings_form.blood`, `library.blood` | Each Settings window belongs to one host. Search and scroll stay local. A field sends its stable name and proposed value to Blood, which validates a copy of current shared preferences before installing it. Library editors own drafts until Save. Cancelling or previewing a draft cannot publish it. Delimiter conversion requires identical expanded text and ranges. |
+
+### Blood modal input
+
+The active source owner holds Normal, Insert, Replace or Visual mode. Visual
+mode owns the anchor, head and line selection flag. An operator, motion,
+count and command prompt are cleared when focus changes to another document.
+The unnamed register, last search and repeat sequence survive tab switches.
+Insert and Replace close their undo group on Escape or owner departure.
+
+A pending mapping prefix holds its ticket, original key sequence, document
+revision and selection. The window timer is replaced on each accepted prefix.
+Only its current ticket can drain the pending input, and a changed document
+or selection discards it. The native panel prefix additionally checks the
+first responder. It is cleared on pointer input and cannot outlive a move to
+another pane. View focus and panel selection stay independent of Vim mode.
+
+### Blood CLI sessions
+
+Only an explicit drive launch reads standard input. A command occupies the
+single reply slot until delivered. While a modal form owns the responder,
+the same input channel controls that form. A preview or export wait holds
+the exact preview document key, operation and timer ticket. Native renderer
+and build replies use the ordinary ownership checks before the session can
+observe them. Timeout revokes only that ticket. Closing a window cancels
+timers, jobs and its private scratch space. The session never takes control
+of an existing window in a different process.

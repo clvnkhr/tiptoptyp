@@ -5,13 +5,14 @@ struct Desktop {
     sequence: u64 = 0
     prefs: Preferences = Preferences {}
     capture: bool = false
+    can_autosave: bool = true
     storage: Storage = Storage {}
 }
 
 fn Desktop.open(mut app: Desktop, path: str, move saved: Option<WindowLayout>) needs { Native } {
     app.sequence += 1
     let id = app.sequence
-    let w = Workspace { id, prefs: app.prefs.clone() }
+    let w = Workspace { id, prefs: app.prefs.clone(),can_autosave:app.can_autosave }
     post("window", id)
     if saved is .Some(layout) { w.restore_layout(layout) }
     w.settings_changed()
@@ -104,7 +105,9 @@ fn Desktop.event(mut app: Desktop, move e: Event) -> bool needs { Native } {
         },
         _ => {
             let owner = if app.windows[i].current() is .Some(k) { k.owner } else { 0u64 }
-            app.windows[i].route(e)
+            if e.action.starts_with("drive.") { app.windows[i].drive_request(e) }
+            else { app.windows[i].route(e) }
+            if app.windows[i].pending_read.is_some() { app.windows[i].check_read() }
             if app.windows[i].current() is .Some(k) && k.owner != owner ||
                 e.action.starts_with("file.") || e.action == "open" || e.action == "explore" { app.remember(i) }
             if app.windows[i].settings_dirty { app.share(i) }
@@ -113,8 +116,8 @@ fn Desktop.event(mut app: Desktop, move e: Event) -> bool needs { Native } {
     !app.windows.is_empty()
 }
 
-fn interactive(path: str, capture: bool, scene: str, move prefs: Preferences, move storage: Storage) -> u8 needs { Native, std.sys.Stdio } {
-    let app = Desktop { capture, prefs: move prefs, storage: move storage }
+fn interactive(path: str, capture: bool, can_autosave: bool, scene: str, move prefs: Preferences, move storage: Storage) -> u8 needs { Native, std.sys.Stdio } {
+    let app = Desktop { capture, can_autosave, prefs: move prefs, storage: move storage }
     tell("start", "")
     if path.is_empty() && !capture {
         let layouts = app.storage.layouts()
@@ -149,6 +152,7 @@ fn interactive(path: str, capture: bool, scene: str, move prefs: Preferences, mo
 }
 
 fn run(args: Vec<str>) -> u8 needs { Native, std.sys.Stdio } {
+    let drive = !args.is_empty() && args[0] == "drive"
     let path = ""
     let capture = false
     let literal_path = false
@@ -158,7 +162,17 @@ fn run(args: Vec<str>) -> u8 needs { Native, std.sys.Stdio } {
     let theme = ""
     let prefs = Preferences {}
     let storage = Storage { path: send("profilePath", "") }
-    if args.len() == 3 && args[0] == "--compile" { return compile_file(args[1], args[2], prefs) }
+    if !args.is_empty() && args[0] == "commands" {
+        let rows = catalog()
+        if args.len() > 1 {
+            let filter = args[1].ascii_lower_str()
+            rows.retain { c => c.id.contains(filter) || c.label.ascii_lower_str().contains(filter) }
+        }
+        print_line(std.json.encode(rows))
+        return 0
+    }
+    if drive { storage.path = "" }
+    if args.len() == 3 && (args[0] == "--compile" || args[0] == "compile") { return compile_file(args[1], args[2], prefs) }
     if !args.is_empty() && args[0] == "--check-settings" {
         if args.len() > 2 { std.sys.Stdio.eprintln("Usage: tiptoptyp --check-settings [app.ron]"); return 2 }
         if args.len() == 2 { storage.path = args[1].clone() }
@@ -167,7 +181,8 @@ fn run(args: Vec<str>) -> u8 needs { Native, std.sys.Stdio } {
         print_line("Settings OK")
         return 0
     }
-    let i = 0u64
+    let i = if drive { 1u64 } else { 0u64 }
+    let autosave = !drive
     while i < args.len() {
         let arg = args[i]
         i += 1
@@ -179,12 +194,16 @@ fn run(args: Vec<str>) -> u8 needs { Native, std.sys.Stdio } {
                     return 0
                 },
                 "--help" | "-h" => {
+                    print_line("ttt drive [--pdfium | --interactive] [--autosave] [--data-dir DIR] [file or folder]")
+                    print_line("Read commands or JSON arrays from stdin. Type help for actions. Results are JSON lines.")
+                    print_line("ttt commands [filter] | ttt compile INPUT NEW-PDF")
                     print_line("Usage: tiptoptyp [--data-dir DIR] [--pdfium | --interactive | --partial] [--dark] [--ui-screenshot-exit] [--] [file or workspace]")
                     print_line("       tiptoptyp --compile INPUT NEW-PDF")
                     print_line("       tiptoptyp --check-settings [app.ron] | --check-toolchain | --check-runtime")
                     return 0
                 },
                 "--ui-screenshot-exit" => capture = true,
+                "--autosave" if drive => autosave = true,
                 "--check-runtime" => {
                     let result = send("runtime", "")
                     print_line("PDFium $result")
@@ -216,7 +235,9 @@ fn run(args: Vec<str>) -> u8 needs { Native, std.sys.Stdio } {
         } else if path.is_empty() { path = arg.clone() }
         else { std.sys.Stdio.eprintln("Only one startup file or folder is supported"); return 2 }
     }
-    if capture { storage.path = "" }
+    if capture && drive { std.sys.Stdio.eprintln("Use the snapshot command inside drive"); return 2 }
+    if capture { storage.path = ""; tell("isolate", "capture") }
+    if drive { tell("isolate", "drive") }
     let problem = storage.read(mut prefs)
     if !problem.is_empty() {
         std.sys.Stdio.eprintln("Cannot start with preferences ${storage.path} · $problem. The file is unchanged.")
@@ -231,7 +252,7 @@ fn run(args: Vec<str>) -> u8 needs { Native, std.sys.Stdio } {
         prefs.set("interface_theme", .Str(move mode))
         prefs.set(if all[pos].dark { "dark_theme" } else { "light_theme" }, color_choice("builtin", theme))
     }
-    interactive(path, capture, scene, move prefs, move storage)
+    interactive(path, capture, autosave, scene, move prefs, move storage)
 }
 pub fn main() -> u8 {
     provide { std.sys.Host, Native } { run(std.os.args()) }

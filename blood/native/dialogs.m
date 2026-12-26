@@ -33,8 +33,8 @@ NSScrollView *TTScroll(NSView *view) {
 @interface TTPickerPanel : NSPanel
 @end
 @implementation TTPickerPanel
-- (void)cancelOperation:(id)sender { [NSApp abortModal]; }
-- (void)performClose:(id)sender { [NSApp abortModal]; }
+- (void)cancelOperation:(id)sender { TTEndPanel(NO); }
+- (void)performClose:(id)sender { TTEndPanel(NO); }
 @end
 
 @interface TTChoiceTable : NSTableView
@@ -170,7 +170,7 @@ NSScrollView *TTScroll(NSView *view) {
     NSString *answer = self.filtered[i][@"value"];
     if (self.compact && ![answer hasPrefix:@"open:"] && sender && NSApp.currentEvent.clickCount > 1) return;
     if (self.compact && !self.search.hidden) { self.search.hidden = YES; self.search.stringValue = @""; [self filter]; [self.host arrange]; }
-    if (self.modal) { self.answer = answer; [NSApp stopModal]; }
+    if (self.modal) { self.answer = answer; TTEndPanel(YES); }
     else [self.host perform:self.action value:answer];
 }
 - (void)controlTextDidChange:(NSNotification *)notification {
@@ -181,7 +181,7 @@ NSScrollView *TTScroll(NSView *view) {
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)view doCommandBySelector:(SEL)sel {
     if (sel == @selector(insertNewline:)) { [self pick:nil]; return YES; }
     if (sel == @selector(cancelOperation:)) {
-        if (self.modal) [NSApp abortModal];
+        if (self.modal) TTEndPanel(NO);
         else {
             if (self.compact) { self.search.hidden = YES; self.search.stringValue = @""; [self filter]; [self.host arrange]; }
             [self.host perform:@"view.focus_editor" value:nil];
@@ -214,11 +214,29 @@ static NSString *picker(TTDict options) {
     panel.initialFirstResponder = list.search;
     [panel center];
     NSWindow *parent = NSApp.keyWindow ?: NSApp.mainWindow;
-    [NSApp runModalForWindow:panel];
+    TTRunPanel(panel);
     [panel orderOut:nil];
     if (parent.visible && NSApp.active) [parent makeKeyWindow];
     return list.answer ?: @"";
 }
+
+// A modal alert can suppress the application's ordinary Edit menu.
+@interface TTMultiline : NSTextView
+@end
+@implementation TTMultiline
+- (BOOL)performKeyEquivalent:(NSEvent *)event {
+    NSEventModifierFlags mods = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
+    if (mods == NSEventModifierFlagCommand) {
+        NSString *key = event.charactersIgnoringModifiers.lowercaseString;
+        if ([key isEqual:@"a"]) { [self selectAll:nil]; return YES; }
+        if ([key isEqual:@"z"]) { [self.undoManager undo]; return YES; }
+        if (!TTIsolated() && [key isEqual:@"v"]) { [self pasteAsPlainText:nil]; return YES; }
+        if (!TTIsolated() && [key isEqual:@"c"]) { [self copy:nil]; return YES; }
+        if (!TTIsolated() && [key isEqual:@"x"]) { [self cut:nil]; return YES; }
+    }
+    return [super performKeyEquivalent:event];
+}
+@end
 
 NSString *TTDialog(NSString *op, id data, NSString *body) {
     if ([op isEqual:@"picker"]) return picker(data);
@@ -232,7 +250,7 @@ NSString *TTDialog(NSString *op, id data, NSString *body) {
             if ([title isEqual:@"Cancel"]) b.keyEquivalent = @"\e";
             if ([@[@"Overwrite", @"Discard", @"Delete", @"Move to Trash"] containsObject:title]) b.hasDestructiveAction = YES;
         }
-        NSInteger i = [alert runModal] - NSAlertFirstButtonReturn;
+        NSInteger i = TTRunAlert(alert) - NSAlertFirstButtonReturn;
         return i >= 0 && i < buttons.count ? buttons[i] : @"";
     }
     if ([op isEqual:@"prompt"]) {
@@ -243,7 +261,7 @@ NSString *TTDialog(NSString *op, id data, NSString *body) {
         [alert addButtonWithTitle:@"Cancel"];
         BOOL many = [data[@"multiline"] boolValue];
         if (many) {
-            NSTextView *text = [[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, 610, 320)];
+            NSTextView *text = [[TTMultiline alloc] initWithFrame:NSMakeRect(0, 0, 610, 320)];
             text.richText = NO;
             text.font = TTMono(13);
             text.allowsUndo = YES;
@@ -251,6 +269,7 @@ NSString *TTDialog(NSString *op, id data, NSString *body) {
             text.automaticDashSubstitutionEnabled = NO;
             text.textContainerInset = NSMakeSize(6, 6);
             text.string = data[@"text"];
+            text.selectedRange = NSMakeRange(0, text.string.length);
             NSScrollView *scroll = TTScroll(text);
             scroll.frame = NSMakeRect(0, 0, 610, 320);
             scroll.borderType = NSBezelBorder;
@@ -259,14 +278,17 @@ NSString *TTDialog(NSString *op, id data, NSString *body) {
             text.textContainer.widthTracksTextView = YES;
             alert.accessoryView = scroll;
             alert.window.initialFirstResponder = text;
-            return [alert runModal] == NSAlertFirstButtonReturn ? [@"+" stringByAppendingString:text.string] : @"";
+            alert.buttons.firstObject.keyEquivalent = @"\r";
+            alert.buttons.firstObject.keyEquivalentModifierMask = NSEventModifierFlagCommand;
+            return TTRunAlert(alert) == NSAlertFirstButtonReturn ? [@"+" stringByAppendingString:text.string] : @"";
         }
         NSTextField *text = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 400, 24)];
         text.stringValue = data[@"text"];
         alert.accessoryView = text;
         alert.window.initialFirstResponder = text;
-        return [alert runModal] == NSAlertFirstButtonReturn ? text.stringValue : @"";
+        return TTRunAlert(alert) == NSAlertFirstButtonReturn ? text.stringValue : @"";
     }
+    if (TTIsolated() && ([@[@"open",@"folder",@"saveAs"] containsObject:op])) return @"";
     if ([op isEqual:@"open"] || [op isEqual:@"folder"]) {
         NSOpenPanel *panel = [NSOpenPanel openPanel];
         panel.canChooseDirectories = ![body isEqual:@"file"];

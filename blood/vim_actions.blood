@@ -1,0 +1,174 @@
+namespace tiptoptyp
+
+fn Workspace.vim_label(w: Workspace) -> str {
+    if w.tabs.is_empty() || !w.prefs.enabled("vim_mode",false) || w.tabs[w.active].lang.asset() { return "" }
+    if w.vim.owner != w.tabs[w.active].owner { return "NORMAL" }
+    w.vim.badge()
+}
+fn Workspace.vim_search(mut w: Workspace, command: str) needs { Native } {
+    let d: view Document = w.tabs[w.active]
+    let position = d.selection.start
+    let query = ""
+    if command.starts_with("/") || command.starts_with("?") {
+        query = command[1..command.len()].clone()
+        w.vim.backwards = command.starts_with("?")
+    } else if command == "vim.*" || command == "vim.#" {
+        let .Some(word) = vim_object(d.source,position,"w",false,1) else { return }
+        query = "\\b\\Q${word.text(d.source)}\\E\\b"
+        w.vim.backwards = command == "vim.#"
+    }
+    if !query.is_empty() && query != w.vim.search.panel.query {
+        w.vim.search.invalidate()
+        w.vim.search.panel = FindPanel { query:move query, sensitive:true,regex:true }
+    }
+    if w.vim.search.panel.query.is_empty() { return }
+    w.vim.search.scan(d)
+    if !w.vim.search.error.is_empty() { let err = w.vim.search.error.clone(); w.message(err); return }
+    let count = w.vim.search.matches.len()
+    if count == 0 { w.message("Pattern not found"); return }
+    let back = w.vim.backwards != (command == "vim.N")
+    let index = if back { count-1 } else { 0u64 }
+    for j in 0..count {
+        let at = if back { count-1-j } else { j }
+        let r = w.vim.search.matches[at].span
+        if back && r.start < position || !back && r.start > position { index = at; break }
+    }
+    let dest = w.vim.search.matches[index].span
+    w.select(Span.caret(dest.start))
+    w.message("${index+1} / $count")
+}
+fn Workspace.vim_file(w: Workspace, text: str) -> str {
+    if text.starts_with("/") { return text.clone() }
+    let path = w.tabs[w.active].path.clone()
+    let base = if path.is_empty() { w.root.clone() } else { dirname(path) }
+    std.path.normalize(std.path.join(base,text))
+}
+fn Workspace.file_under_cursor(w: Workspace) -> str {
+    let d: view Document = w.tabs[w.active]
+    let at = d.selection.start
+    let left = line_start(d.source,at)
+    let line: view str = d.source[left..line_end(d.source,at)]
+    let symbols = index_line(line,d.lang,left)
+    for s in symbols { if s.kind == "Subfiles" { return s.label.clone() } }
+    let delimiters = "\"'()[]{}<> \t\r\n"
+    let a = at
+    let b = at
+    while a > left {
+        let prev = prev_char(d.source,a)
+        if delimiters.contains(d.source[prev..a]) { break }
+        a = prev
+    }
+    while b < d.source.len() {
+        let next = next_char(d.source,b)
+        if delimiters.contains(d.source[b..next]) { break }
+        b = next
+    }
+    d.source[a..b].clone()
+}
+fn Workspace.vim_command(mut w: Workspace, command: str) needs { Native } {
+    if w.tabs.is_empty() { return }
+    let i = w.active
+    let value = command[1..command.len()].trim()
+    match value {
+        "w" | "write" => tell("command","file.save"),
+        "q" | "quit" => tell("command","file.close_tab"),
+        "qa" | "qall" => tell("command","quit"),
+        "wq" | "x" => { if w.save(i,false,false) { tell("command","file.close_tab") } },
+        "bn" | "bnext" => tell("command","tabs.next"),
+        "bp" | "bprev" | "bprevious" => tell("command","tabs.previous"),
+        "make" => tell("command","build.compile"),
+        "e" | "edit" => tell("command","file.open"),
+        _ if value.starts_with("e ") || value.starts_with("edit ") => {
+            let .Ok(arg) = try value.split_once(" ") else { return }
+            let path = w.vim_file(arg.after.trim())
+            tell("openPath",path)
+        },
+        _ => {
+            let n = integer(value,0)
+            if n == 0 { w.message("Unknown Vim command"); return }
+            let at = line_offset(w.tabs[i].source,n-1)
+            w.select(Span.caret(at))
+        },
+    }
+}
+fn Workspace.nearest_issue(mut w: Workspace, back: bool) needs { Native } {
+    if w.tabs.is_empty() { return }
+    let i = w.active
+    let at = w.tabs[i].selection.start
+    let positions: Vec<u64> = []
+    for issue in w.issues { if issue.key == w.tabs[i].key() { positions.push(issue.span.start) } }
+    if positions.is_empty() { w.message("No diagnostics for this file"); return }
+    positions.sort_by_key { n => n }
+    if back { positions.reverse() }
+    for n in positions {
+        if back && n < at || !back && n > at { w.select(Span.caret(n)); return }
+    }
+    let first = positions[0]
+    w.select(Span.caret(first))
+}
+fn Workspace.vim_action(mut w: Workspace, op: str) needs { Native } {
+    match op {
+        "" => {},
+        _ if op.starts_with(":") => w.vim_command(op),
+        _ if op.starts_with("/") || op.starts_with("?") || op == "vim.n" || op == "vim.N" || op == "vim.*" || op == "vim.#" => w.vim_search(op),
+        "vim.next_diagnostic" | "vim.previous_diagnostic" => w.nearest_issue(op == "vim.previous_diagnostic"),
+        "vim.open" => {
+            let name = w.file_under_cursor()
+            if name.is_empty() { return }
+            let path = w.vim_file(name)
+            if send("kind",path) == "file" { tell("openPath",path) }
+            else if send("kind","$path.tex") == "file" { tell("openPath","$path.tex") }
+            else { w.message("No local file at the caret") }
+        },
+        "vim.left" | "vim.right" | "vim.up" | "vim.down" | "vim.cycle" | "vim.back" => w.focus_pane(op),
+        _ if op.starts_with("vim.") => {
+            let dest = send("vimScroll",op)
+            if !dest.is_empty() {
+                if w.tabs[w.active].from_native(integer(dest,0),0) is .Some(r) { w.select(r) }
+            }
+        },
+        _ => tell("command",op),
+    }
+}
+fn Workspace.vim_input(mut w: Workspace, e: Event) needs { Native } {
+    let i = w.active
+    if !w.prefs.enabled("vim_mode",false) || i >= w.tabs.len() || w.tabs[i].owner != e.owner || w.tabs[i].lang.asset() { return }
+    let before = w.tabs[i].key()
+    if w.vim.owner != before.owner {
+        if e.action == "vim.flush" { return }
+        w.vim.focus(before.owner)
+    }
+    let input: Vec<str> = []
+    if e.action == "vim.flush" { input = w.vim.bindings.flush(w.tabs[i],e.token) }
+    else if e.action == "vim.key" { input.push(e.value.clone()) }
+    else {
+        let at = 0u64
+        while at < e.value.len() {
+            let next = e.value.next_grapheme(at)
+            input.push(e.value[at..next].clone())
+            at = next
+        }
+    }
+    if input.is_empty() { return }
+    for key in input {
+        let ticket = w.fresh()
+        let scope = w.vim.scope()
+        let mapped: Vec<str> = if e.action == "vim.flush" { [key.clone()] } else { w.vim.bindings.feed(w.tabs[i],scope,key,ticket) }
+        if w.vim.bindings.pending.is_some() { schedule("vim.flush",750,ticket) }
+        for stroke in mapped {
+            if stroke == "<tab>" && w.vim.mode == .Insert && w.tabs[i].session.is_none() && w.insert_snippet(false) { continue }
+            let action = w.vim.press(mut w.tabs[i],stroke,w.prefs)
+            if !action.is_empty() { w.vim_action(action) }
+            if w.tabs.is_empty() || w.active != i || w.tabs[i].owner != before.owner { return }
+        }
+    }
+    let dest = w.tabs[i].selection
+    if w.tabs[i].key() != before {
+        let _ = w.tabs[i].uncover(dest)
+        w.show(true)
+        w.after_edit()
+    } else {
+        w.select(dest)
+        w.chrome()
+    }
+}

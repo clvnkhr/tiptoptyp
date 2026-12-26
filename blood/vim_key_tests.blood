@@ -1,0 +1,39 @@
+namespace tiptoptyp
+
+test "Vim word and line motions stop at grapheme boundaries and remember the long column" {
+    let s = "café 🍎x\nß\n123456"
+    assert vim_word(s,0,"w",1) == s.find("🍎")?
+    assert vim_word(s,0,"w",2) == s.find("x")?
+    assert vim_word(s,0,"e",1) == 3
+    assert vim_word(s,s.find("x")?,"B",1) == s.find("🍎")?
+    assert vim_vertical(s,3,1,false,3) == s.find("ß")?
+    assert vim_vertical(s,s.find("ß")?,1,false,3) == s.find("4")?
+    assert vim_toggle_case("AccÉnt") == "aCCéNT"
+}
+test "Vim object selection and character finds handle nested and quoted groups" {
+    let s = "a[b{a🍎b}]c \"a\\\"xy\""
+    let pos = s.find("🍎")?
+    let .Some(obj) = vim_object(s,pos,"{",false,1) else { assert false; return }
+    assert obj.text(s) == "a🍎b"
+    let .Some(quote) = vim_object(s,s.find("xy")?,"\"",true,1) else { assert false; return }
+    assert quote.text(s) == "\"a\\\"xy\""
+    assert vim_match(s,1) == .Some(s.find("]")?)
+    assert vim_find_char(s,0,"f","b",2) == .Some(s.find("b}")?)
+    assert vim_find_char(s,pos,"T","a",1) == .Some(pos)
+}
+test "Vim mappings reject ambiguous prefixes and drain only live pending keys" {
+    assert vim_bindings(parse("{\"insert:j\":\"A\",\"insert:jk\":\"B\"}")).is_none()
+    assert vim_bindings(parse("{\"j\":\"A\"}")).is_none()
+    let .Some(m) = vim_bindings(parse("{\"insert:jk\":\"<Esc>\",\"visual:Q\":\"\"}")) else { assert false; return }
+    let d = Document { owner:12,lang:.Typst }
+    assert m.feed(d,"insert","j",1).is_empty()
+    assert m.flush(d,2).is_empty()
+    assert m.feed(d,"insert","k",2) == ["<esc>"]
+    assert m.flush(d,1).is_empty()
+    assert m.feed(d,"insert","j",3).is_empty()
+    d.owner = 14
+    assert m.flush(d,3).is_empty()
+    assert m.pending.is_none()
+    assert m.feed(d,"insert","k",4) == ["k"]
+    assert m.feed(d,"visual","Q",5).is_empty()
+}

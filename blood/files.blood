@@ -79,13 +79,16 @@ fn Workspace.saved(mut w: Workspace, key: Key, path: str, durable: bool) -> bool
     durable
 }
 fn Workspace.save(mut w: Workspace, i: u64, save_as: bool, automatic: bool) -> bool needs { Native } {
+    w.save_to(i,save_as,automatic,"")
+}
+fn Workspace.save_to(mut w: Workspace, i: u64, save_as: bool, automatic: bool, destination: str) -> bool needs { Native } {
     if i >= w.tabs.len() || w.tabs[i].lang.asset() { return false }
     let key = w.tabs[i].key()
     let previous = w.tabs[i].path.clone()
     let path = previous.clone()
     if path.is_empty() || save_as {
         if automatic { return false }
-        path = send("saveAs", w.tabs[i].name())
+        path = if destination.is_empty() { send("saveAs", w.tabs[i].name()) } else { send("path",destination) }
         if path.is_empty() { return false }
     }
     if language(path).asset() {

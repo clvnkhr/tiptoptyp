@@ -123,7 +123,7 @@ static void collectOutline(PDFOutline *outline, PDFDocument *doc, NSUInteger dep
     self.child = nil;
     [self layout];
     [self.host arrange];
-    [self.host.window makeKeyAndOrderFront:nil];
+    TTPresent(self.host.window);
 }
 - (void)pop {
     if (self.child) { [self dock]; return; }
@@ -135,7 +135,7 @@ static void collectOutline(PDFOutline *outline, PDFDocument *doc, NSUInteger dep
     self.child.releasedWhenClosed = NO;
     [self.child center];
     [self layout];
-    [self.child makeKeyAndOrderFront:nil];
+    TTPresent(self.child);
     [self.host arrange];
 }
 - (BOOL)detached { return self.child != nil; }
@@ -162,19 +162,21 @@ static void collectOutline(PDFOutline *outline, PDFDocument *doc, NSUInteger dep
     self.child = nil;
     [self.view removeFromSuperview];
 }
+- (NSView *)focusView { return self.web ?: self.paper ?: self.scroll; }
 - (void)applyAppearance {
     TTDict prefs = self.host.prefs;
     BOOL dark = [[self.host.window.effectiveAppearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]]
                  isEqual:NSAppearanceNameDarkAqua];
     if ([prefs[@"document_theme"] isEqual:@"Dark"]) dark = YES;
     if ([prefs[@"document_theme"] isEqual:@"Light"]) dark = NO;
-    BOOL comfy = [prefs[@"comfy_text"] boolValue];
-    NSArray *bg = dark ? @[@31,@34,@43] : comfy ? @[@248,@245,@237] : @[@255,@255,@255];
-    NSArray *fg = dark ? @[@226,@230,@242] : comfy ? @[@42,@47,@55] : @[@0,@0,@0];
-    BOOL useScheme = self.host.colors.count && dark == self.host.dark;
+    NSArray *bg = dark ? @[@0,@0,@0] : @[@255,@255,@255];
+    NSArray *fg = dark ? @[@255,@255,@255] : @[@0,@0,@0];
+    BOOL same = dark == self.host.dark;
     self.bar.layer.backgroundColor = [self.host.colors[@"surface"] colorWithAlphaComponent:0.96].CGColor;
-    if (useScheme && (dark || comfy)) bg = TTRGB(self.host.colors[@"background"]);
-    if (useScheme && (dark || comfy)) fg = TTRGB(self.host.colors[@"foreground"]);
+    if (self.host.colors.count && (!prefs[@"comfy_background"] || [prefs[@"comfy_background"] boolValue]))
+        bg = TTRGB(self.host.colors[same ? @"background" : @"foreground"]);
+    if (self.host.colors.count && [prefs[@"comfy_text"] boolValue])
+        fg = TTRGB(self.host.colors[same ? @"foreground" : @"background"]);
     self.palette = @[bg,fg];
     self.paper.palette = self.palette;
     NSString *script = [NSString stringWithFormat:@"window.tiptoptypSetPalette?.(%@,%@,'1px solid transparent','1px solid transparent',[62,123,225]);window.tiptoptypSetNavigation?.(%@,%.0f);",
@@ -193,6 +195,10 @@ static void collectOutline(PDFOutline *outline, PDFDocument *doc, NSUInteger dep
         if (!paper) return NO;
     }
     NSPoint previous = self.scroll.contentView.bounds.origin;
+    NSWindow *owner = self.view.window;
+    BOOL focused = owner && self.paper && owner.firstResponder == self.paper;
+    TTWorkspaceWindow *main = [owner isKindOfClass:TTWorkspaceWindow.class] ? (TTWorkspaceWindow *)owner : nil;
+    BOOL prefix = focused && main.prefixOwner == self.paper;
     BOOL reload = self.paper && paper && [self.path.lastPathComponent isEqual:path.lastPathComponent];
     if (reload) { paper.zoom = self.paper.zoom; paper.fit = self.paper.fit; }
     [self clear];
@@ -213,7 +219,10 @@ static void collectOutline(PDFOutline *outline, PDFDocument *doc, NSUInteger dep
     [self applyAppearance];
     [self layout];
     [self updatePage];
-    if (reload) [self.paper scrollPoint:previous];
+    if (reload) {
+        [self.paper scrollPoint:previous];
+        if (focused && [owner makeFirstResponder:self.paper] && prefix) main.prefixOwner = self.paper;
+    }
     return YES;
 }
 - (void)showWeb:(NSString *)url {
@@ -235,7 +244,7 @@ static void collectOutline(PDFOutline *outline, PDFDocument *doc, NSUInteger dep
 - (void)webView:(WKWebView *)web decidePolicyForNavigationAction:(WKNavigationAction *)action decisionHandler:(void (^)(WKNavigationActionPolicy))reply {
     NSURL *url = action.request.URL;
     BOOL local = [url.scheme isEqual:@"http"] && [url.host isEqual:@"127.0.0.1"] && [url.port isEqual:[NSURL URLWithString:self.url].port];
-    if (!local && action.navigationType == WKNavigationTypeLinkActivated && [@[@"http",@"https",@"mailto"] containsObject:url.scheme])
+    if (!TTIsolated() && !local && action.navigationType == WKNavigationTypeLinkActivated && [@[@"http",@"https",@"mailto"] containsObject:url.scheme])
         [NSWorkspace.sharedWorkspace openURL:url];
     reply(local ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
 }
@@ -312,6 +321,7 @@ static void collectOutline(PDFOutline *outline, PDFDocument *doc, NSUInteger dep
         return TTJSON(rows);
     }
     if ([op isEqual:@"print"]) {
+        if (TTIsolated()) return @"unavailable";
         PDFDocument *doc = body.length ? [[PDFDocument alloc] initWithURL:[NSURL fileURLWithPath:body]] : self.paper.document;
         if (!doc || !doc.allowsPrinting) return @"unavailable";
         NSPrintOperation *print = [doc printOperationForPrintInfo:NSPrintInfo.sharedPrintInfo scalingMode:kPDFPrintPageScaleDownToFit autoRotate:YES];

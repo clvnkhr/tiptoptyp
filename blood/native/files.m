@@ -163,7 +163,7 @@ NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
         return TTJSON(rows);
     }
     if ([op isEqual:@"reveal"]) {
-        [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:body]]];
+        if (!TTIsolated()) [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:body]]];
         return @"";
     }
     if ([op isEqual:@"mkdir"] || [op isEqual:@"rename"] || [op isEqual:@"duplicateFile"] || [op isEqual:@"trash"]) {

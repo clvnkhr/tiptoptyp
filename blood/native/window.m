@@ -85,9 +85,10 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     _diffFraction = 0.5;
     _panelHeight = 210;
     NSRect available = NSScreen.mainScreen.visibleFrame;
-    _window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, MIN(1512, NSWidth(available)), MIN(887, NSHeight(available)))
+    _window = [[TTWorkspaceWindow alloc] initWithContentRect:NSMakeRect(0, 0, MIN(1512, NSWidth(available)), MIN(887, NSHeight(available)))
         styleMask:NSWindowStyleMaskFullSizeContentView | NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable
         backing:NSBackingStoreBuffered defer:NO];
+    ((TTWorkspaceWindow *)_window).host = self;
     _window.title = @"tiptoptyp";
     _window.minSize = NSMakeSize(640, 420);
     _window.releasedWhenClosed = NO;
@@ -171,7 +172,7 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     NSString *action = item.representedObject;
     NSDictionary *selectors = @{@"edit.cut":@"cut:", @"edit.copy":@"copy:", @"edit.paste":@"paste:", @"edit.select_all":@"selectAll:",
                                 @"edit.undo":@"undo:", @"edit.redo":@"redo:"};
-    NSWindow *key = NSApp.keyWindow;
+    NSWindow *key = TTFocusedWindow();
     if (key && key == self.settingsWindow && !selectors[action]) {
         if ([action isEqual:@"file.close_tab"]) { [key performClose:nil]; return; }
         if (![action isEqual:@"application.settings"] && ![action isEqual:@"application.shortcuts"] &&
@@ -183,7 +184,9 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
             NSUndoManager *manager = [key.firstResponder undoManager];
             if ([action isEqual:@"edit.undo"]) [manager undo]; else [manager redo];
         } else {
-            [NSApp sendAction:NSSelectorFromString(selectors[action]) to:nil from:item];
+            SEL selector = NSSelectorFromString(selectors[action]);
+            if (TTIsolated()) [key.firstResponder tryToPerform:selector with:item];
+            else [NSApp sendAction:selector to:nil from:item];
         }
         return;
     }
@@ -236,7 +239,9 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
     CGFloat top = [self layoutTitleBar:CGSizeMake(width,height)];
     CGFloat h = MAX(1, height - top - 23);
     self.workspace.frame = rect(0, 23, width, h);
-    self.status.frame = rect(12, 2, MAX(35, width - 360), 18);
+    CGFloat lead = self.mode.hidden || !self.mode ? 0 : self.mode.alignment == NSTextAlignmentLeft ? MAX(80,width-438) : 78;
+    self.mode.frame = rect(6,2,lead-5,19);
+    self.status.frame = rect(12+lead, 2, MAX(35, width - 360 - lead), 18);
     self.info.frame = rect(MAX(55,width - 348),2,338,18);
     CGFloat side = sidebar ? MIN(width - 330, self.sidebarWidth) : 0;
     visibility(self.rail, sidebar, rect(0, 0, side, h));
@@ -300,6 +305,7 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
                          root.length ? [root stringByAppendingString:@"   ·   "] : @""];
     self.window.documentEdited = [d[@"dirty"] boolValue];
     self.info.stringValue = data[@"info"];
+    [self showMode:data[@"vim"]];
     NSString *message = data[@"status"];
     BOOL ready = [message containsString:@"Connected"] || [message containsString:@"up to date"];
     BOOL bad = [message localizedCaseInsensitiveContainsString:@"fail"] || [message localizedCaseInsensitiveContainsString:@"error"];
@@ -318,8 +324,12 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
         if (!self.viewer) self.viewer = [[TTViewer alloc] initWithHost:self];
         return [self.viewer handle:op data:data body:body];
     }
+    if ([op isEqual:@"vimPane"]) return self.vimPane;
+    if ([op isEqual:@"vimScroll"]) return [self vimScroll:body];
+    if ([op isEqual:@"vimFocus"]) { [self vimFocus:body]; return @""; }
     if ([op isEqual:@"form"]) return [self form:data];
     if ([op hasPrefix:@"settings"]) return [self settingsCommand:op data:data];
+    if ([op isEqual:@"openPath"]) { [self perform:@"open" value:body]; return @""; }
     if ([op isEqual:@"command"]) { [self perform:body value:nil]; return @""; }
     if ([op isEqual:@"section"]) { [self showSection:body]; return @""; }
     if ([op isEqual:@"shelves"]) { [self updateSections:data]; return @""; }
@@ -338,8 +348,8 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
         NSString *name = [NSString stringWithFormat:@"%@.png", NSUUID.UUID.UUIDString];
         NSString *file = [dir stringByAppendingPathComponent:name];
         BOOL settings = [body hasPrefix:@"settings"] || (!body.length && self.settingsWindow.keyWindow);
-        NSView *v = settings ? self.settingsWindow.contentView : self.window.contentView;
-        if (!v || !v.window.visible) return @"";
+        NSView *v = [body isEqual:@"panel"] ? TTFocusedWindow().contentView : settings ? self.settingsWindow.contentView : self.window.contentView;
+        if (!v || (!TTIsolated() && !v.window.visible)) return @"";
         [v layoutSubtreeIfNeeded];
         if (getenv("TIPTOPTYP_UI_TRACE")) {
             fprintf(stderr, "ui.capture.chrome bar=%s sidebar=%s hidden=%d/%d\n",
@@ -377,9 +387,9 @@ static void visibility(NSView *v, BOOL shown, NSRect bounds) {
         if (getenv("TIPTOPTYP_UI_TRACE") && self.traces++ < 128)
             fprintf(stderr,"ui.explorer.search key=%d focused=%d\n",self.window.keyWindow,self.list.search.currentEditor != nil);
         [self.list filter];
-    } else if ([op isEqual:@"minimize"]) [self.window miniaturize:nil];
-    else if ([op isEqual:@"fullscreen"]) [self.window toggleFullScreen:nil];
-    else if ([op isEqual:@"menu"]) {
+    } else if (!TTIsolated() && [op isEqual:@"minimize"]) [self.window miniaturize:nil];
+    else if (!TTIsolated() && [op isEqual:@"fullscreen"]) [self.window toggleFullScreen:nil];
+    else if (!TTIsolated() && [op isEqual:@"menu"]) {
         NSMenu *menu = [NSApp.mainMenu itemWithTitle:body].submenu;
         [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(10, 0) inView:self.toolbar];
     } else return [self edit:op data:data body:body];

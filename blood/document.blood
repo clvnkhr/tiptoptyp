@@ -4,6 +4,7 @@ namespace tiptoptyp
 struct Key { owner: u64, revision: u64 }
 
 struct Patch {
+    group: u64 = 0
     parent: u64
     preferred: Option<u64> = .None
     at: u64
@@ -31,6 +32,7 @@ fn difference(old: str, new: str, before: Span, after: Span, parent: u64) -> Pat
 }
 
 struct History {
+    group: u64 = 0
     nodes: Vec<Patch> = []
     cursor: u64 = 0
     root_choice: Option<u64> = .None
@@ -40,6 +42,7 @@ struct History {
 fn History.record(mut h: History, old: str, new: str, before: Span, after: Span) {
     if h.nodes.len() >= 20000 || h.bytes >= 32000000 { h = History {} }
     let delta = difference(old, new, before, after, h.cursor)
+    delta.group = h.group
     h.bytes += delta.added.len() + delta.removed.len()
     let index = h.nodes.len() + 1
     if h.cursor == 0 { h.root_choice = .Some(index) }
@@ -138,6 +141,7 @@ fn Document.restore(mut d: Document, target: u64) -> bool {
         else { d.history.nodes[parent - 1].preferred = .Some(target) }
     } else { d.selection = Span {} }
     d.history.cursor = target
+    d.history.group = 0
     d.source = move s
     d.folds.clear()
     d.session = .None
@@ -147,10 +151,27 @@ fn Document.restore(mut d: Document, target: u64) -> bool {
 }
 fn Document.undo(mut d: Document) -> bool {
     if d.history.cursor == 0 { return false }
-    let parent = d.history.nodes[d.history.cursor - 1].parent
-    d.restore(parent)
+    let first = d.history.cursor
+    let group = d.history.nodes[first-1].group
+    while group != 0 {
+        let parent = d.history.nodes[first-1].parent
+        if parent == 0 || d.history.nodes[parent-1].group != group { break }
+        first = parent
+    }
+    let cursor = d.history.nodes[first-1].before
+    let parent = d.history.nodes[first-1].parent
+    if !d.restore(parent) { return false }
+    d.selection = cursor
+    true
 }
 fn Document.redo(mut d: Document, alternate: bool) -> bool {
     let .Some(target) = d.history.redo_target(alternate) else { return false }
-    d.restore(target)
+    let last = target
+    let group = d.history.nodes[target-1].group
+    while group != 0 {
+        let .Some(next) = d.history.nodes[last-1].preferred else { break }
+        if next <= last || d.history.nodes[next-1].group != group { break }
+        last = next
+    }
+    d.restore(last)
 }

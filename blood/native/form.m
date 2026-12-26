@@ -5,8 +5,8 @@
 @property NSMutableDictionary<NSString *,NSString *> *result;
 @end
 @implementation TTFieldsPanel
-- (void)performClose:(id)sender { [NSApp abortModal]; }
-- (void)cancelOperation:(id)sender { [NSApp abortModal]; }
+- (void)performClose:(id)sender { TTEndPanel(NO); }
+- (void)cancelOperation:(id)sender { TTEndPanel(NO); }
 - (void)submit:(NSButton *)sender {
     [self makeFirstResponder:nil];
     self.result = [NSMutableDictionary dictionary];
@@ -18,7 +18,7 @@
         else self.result[key] = [control stringValue] ?: @"";
     }
     self.result[@"_action"] = sender.title;
-    [NSApp stopModal];
+    TTEndPanel(YES);
 }
 @end
 @interface TTFieldsList : NSView
@@ -89,6 +89,7 @@
         }
         if (!container) container = control;
         container.frame = NSMakeRect(x,y,MAX(100,width-x-18),row);
+        [(NSView *)control setIdentifier:name];
         controls[name] = control;
         [control setAccessibilityLabel:title];
         [body addSubview:container];
@@ -122,7 +123,7 @@
         [b sizeToFit];
         CGFloat w = MAX(78,NSWidth(b.frame)+4);
         b.frame = NSMakeRect(right-w,10,w,28);
-        if (name == buttons.firstObject) b.keyEquivalent = @"\r";
+        if ([name isEqual:buttons.firstObject]) { b.keyEquivalent = @"\r"; panel.defaultButtonCell = b.cell; }
         if (cancel) b.keyEquivalent = @"\e";
         if ([name isEqual:@"Remove"] || [name isEqual:@"Delete"]) b.hasDestructiveAction = YES;
         right -= w+5;
@@ -131,7 +132,7 @@
     panel.initialFirstResponder = first;
     [panel center];
     [self skinPanel:panel];
-    [NSApp runModalForWindow:panel];
+    TTRunPanel(panel);
     [panel orderOut:nil];
     if (parent.visible && NSApp.active) [parent makeKeyWindow];
     return panel.result ? TTJSON(panel.result) : @"";

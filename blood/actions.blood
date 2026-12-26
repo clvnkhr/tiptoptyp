@@ -26,6 +26,11 @@ fn Workspace.settings_changed(mut w: Workspace) needs { Native } {
         if redraw { w.show(false) }
     }
     w.library = library(w.prefs)
+    w.vim.bindings = vim_bindings(w.prefs.get("vim_key_bindings")) ?? VimMap {}
+    if !w.prefs.enabled("vim_mode",false) {
+        w.vim.focus(0)
+        for d in mut w.tabs { d.history.group = 0 }
+    }
     post("prefs", w.prefs.values)
     w.apply_theme()
     w.defer_style()
@@ -52,7 +57,7 @@ fn Workspace.file_action(mut w: Workspace, action: str, value: str) needs { Nati
         "file.change_workspace_root" => w.open(send("folder", w.root)),
         "file.recent" => w.recent(),
         "file.new_workspace" => w.new_workspace(),
-        "file.save" | "file.save_as" => { let _ = w.save(i, action == "file.save_as", false) },
+        "file.save" | "file.save_as" => { let _ = w.save_to(i,action == "file.save_as",false,value) },
         "file.save_all" => {
             for n in 0..w.tabs.len() {
                 if w.tabs[n].dirty() && !w.save(n, false, false) { break }
@@ -154,12 +159,21 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
             w.settings_changed()
         },
         "menu.help" => tell("menu", "Help"), "menu.file" => tell("menu", "File"), "menu.edit" => tell("menu", "Edit"), "menu.view" => tell("menu", "View"),
+        "editor.toggle_vim_mode" => {
+            w.prefs.toggle("vim_mode",false)
+            w.settings_dirty = true
+            w.settings_changed()
+        },
         "editor.line_wrap" | "editor.line_numbers" | "editor.sticky_context" | "view.comfy_preview" => {
             let name = match action {
                 "editor.line_wrap" => "line_wrap", "editor.line_numbers" => "line_numbers",
                 "editor.sticky_context" => "sticky_context_rows", _ => "comfy_text",
             }
-            w.prefs.toggle(name, name != "comfy_text")
+            if action == "view.comfy_preview" {
+                let next = !(w.prefs.enabled("comfy_background",true) && w.prefs.enabled("comfy_text",false))
+                w.prefs.set("comfy_background",.Bool(next))
+                w.prefs.set("comfy_text",.Bool(next))
+            } else { w.prefs.toggle(name,true) }
             w.settings_dirty = true
             w.settings_changed()
         },
@@ -186,7 +200,7 @@ fn Workspace.after_edit(mut w: Workspace) needs { Native } {
     if w.tabs.is_empty() { return }
     let key = w.tabs[w.active].key()
     w.defer_style()
-    if !w.tabs[w.active].path.is_empty() && w.prefs.enabled("auto_save", true) {
+    if w.can_autosave && !w.tabs[w.active].path.is_empty() && w.prefs.enabled("auto_save", true) {
         let token = w.fresh()
         w.tabs[w.active].autosave = .Some((token, key))
         schedule("autosave.${key.owner}", std.num.clamp(w.prefs.count("auto_save_delay_ms", 750), 250u64, 5000u64), token)
@@ -204,6 +218,8 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     let i = w.active
     let a = e.action.clone()
     let current = w.current()
+    if a == "vim.panel" { if w.prefs.enabled("vim_mode",false) { w.panel_key(e.value) }; return }
+    if a == "vim.key" || a == "vim.text" || a == "vim.flush" { w.vim_input(e); return }
     if a == "style" { if current is .Some(k) && k.owner == e.token { w.decorate() }; return }
     if a == "viewport" { w.defer_style(); return }
     if a == "selection" || a == "typed" || a == "changed" || a == "newline" || a == "indent" || a == "outdent" || a == "backspace" {
@@ -217,6 +233,10 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
             return
         }
         let .Some(r) = w.tabs[i].from_native(e.start,e.length) else { return }
+        if w.tabs[i].selection != r && w.vim.owner == e.owner {
+            w.vim.bindings.pending = .None
+            if w.vim.mode is .Visual { .. } { w.vim.focus(e.owner); w.chrome() }
+        }
         w.tabs[i].selection = r
         if a == "selection" {
             tell("info", w.tabs[i].info())
@@ -321,6 +341,11 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     }
     if current is .Some(k) && w.current() is .Some(after) && k.owner == after.owner && k != after { w.after_edit() }
     if a == "view.split" || a == "view.preview" { tell("previewDock", "") }
+    if current != w.current() && current is .Some(old) && (w.current().is_none() || w.tabs[w.active].owner != old.owner) {
+        if w.index(old.owner) is .Some(j) { w.tabs[j].history.group = 0 }
+        w.vim.focus(0)
+        schedule("vim.flush",0,0)
+    }
     if current != w.current() && w.find.panel.visible && (w.current().is_none() || w.tabs[w.active].lang.asset()) { w.close_search() }
     if current != w.current() && w.find.panel.visible && w.find.key != w.current() {
         w.find.scan(w.tabs[w.active])

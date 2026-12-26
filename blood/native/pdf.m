@@ -317,7 +317,7 @@ BOOL TTPDFReady(void) {
         return;
     }
     if (link.URL && [@[@"https", @"http", @"mailto"] containsObject:link.URL.scheme.lowercaseString]) {
-        [NSWorkspace.sharedWorkspace openURL:link.URL];
+        if (!TTIsolated()) [NSWorkspace.sharedWorkspace openURL:link.URL];
         return;
     }
     NSString *gesture = event.modifierFlags & NSEventModifierFlagCommand ? @"ModifierClick" : event.clickCount > 1 ? @"DoubleClick" : @"Click";
@@ -327,8 +327,7 @@ BOOL TTPDFReady(void) {
 - (void)copy:(id)sender {
     NSString *text = self.selection.string;
     if (!text.length) return;
-    [NSPasteboard.generalPasteboard clearContents];
-    [NSPasteboard.generalPasteboard setString:text forType:NSPasteboardTypeString];
+    TTCopyText(text);
 }
 - (void)selectAll:(id)sender {
     PDFPage *page = [self.document pageAtIndex:self.currentPage - 1];

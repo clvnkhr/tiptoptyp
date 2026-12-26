@@ -37,7 +37,7 @@ test "overlapping additional edits preserve document and history" {
 test "disabled overrides, TeX directives and scoped completions" {
     let custom = Snippet { language:"both",prefix:"mk",description:"test",body:"my math",enabled:false }
     let stock = Snippet { language:"typst",prefix:"mk",description:"math",scope:"text",body:"$${{1:x}}$$" }
-    let lib = Library { custom: [custom.clone()], presets: [move stock] }
+    let lib = Library { custom: [move custom], presets: [move stock] }
     let d = Document { owner: 2,lang:.Typst,source:"mk",selection:Span.caret(2) }
     let results = lib.matches(d,false)
     assert results.len() == 1 && results[0].snippet.description == "math"

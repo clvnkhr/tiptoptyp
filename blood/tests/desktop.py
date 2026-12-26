@@ -1,4 +1,4 @@
-"""Send guarded macOS input to disposable Blood windows and verify effects."""
+"""Exercise the actual AppKit controls in hidden, non-activating Blood windows."""
 
 from __future__ import annotations
 
@@ -8,14 +8,13 @@ import json
 import os
 from pathlib import Path
 import signal
-import re
+import select
 import subprocess
 import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
 EVIDENCE = ROOT / ".tiptoptyp" / "blood"
-DRIVER = ROOT / ".tiptoptyp" / "desktop-ui-tests" / "desktop-ui-driver"
 
 
 def wait_for(description, predicate, timeout=10):
@@ -31,35 +30,34 @@ class Session:
     def __init__(self, app, path):
         self.app = app
         self.path = path
-        self.last = None
 
     def post(self, action, *args):
         if self.app.poll() is not None:
             raise RuntimeError(f"App exited with {self.app.returncode}")
-        result = subprocess.run(
-            [DRIVER, action, str(self.app.pid), *map(str, args)],
-            text=True, capture_output=True, timeout=15,
-        )
-        if action == "windows" and result.returncode and self.app.poll() is None and (
-            "target process is not running" in result.stderr or "cannot inspect native windows" in result.stderr
-        ):
-            return {"windows": []}
-        if result.returncode:
-            raise RuntimeError(f"Native {action} failed: {result.stderr.strip()}")
-        return json.loads(result.stdout) if result.stdout.strip().startswith("{") else {}
+        self.app.stdin.write(json.dumps([action, *args]) + "\n")
+        self.app.stdin.flush()
+        if not select.select([self.app.stdout], [], [], 15)[0]:
+            raise RuntimeError(f"Timed out waiting for {action} reply")
+        line = self.app.stdout.readline()
+        if not line:
+            raise RuntimeError(f"App exited during {action} with {self.app.poll()}")
+        result = json.loads(line)
+        assert not result["active"] and result["isolated"], result
+        if not result["ok"]:
+            raise RuntimeError(f"Native {action} failed: {result['error']}")
+        return result
 
     def key(self, code, flags="none"):
         self.post("key", code, flags)
 
     def focused(self, title, *, visible_only=False):
         rows = self.post("windows")["windows"]
-        if self.last != rows:
-            print("windows", rows, flush=True)
-            self.last = rows
-        return any(
-            title in row.get("AXTitle", "") and (visible_only or (row.get("AXMain") and self.post("foreground")["pid"] == self.app.pid))
-            for row in rows
-        )
+        assert all(row["hidden"] for row in rows)
+        return any(title in row["title"] and (visible_only or row["focused"]) for row in rows)
+
+    def checked_copy(self, expected, key=8):
+        self.key(key, "cmd")
+        assert self.post("clipboard")["clipboard"] == expected
 
     def save(self, expected):
         self.key(1, "cmd")
@@ -70,11 +68,12 @@ class Session:
         wait_for("saved source bytes", saved, 5)
 
     def editing(self):
+        original = self.path.read_text()
         self.key(0, "cmd")
         self.post("text", "Blood café")
         self.save("Blood café")
         self.key(6, "cmd")
-        self.save("Initial document\n")
+        self.save(original)
         self.key(6, "cmd+shift")
         self.save("Blood café")
         self.key(0, "cmd")
@@ -120,6 +119,81 @@ class Session:
         self.key(6, "cmd")
         self.save(text)
 
+    def command(self, title):
+        self.key(35, "cmd+shift")
+        wait_for("command palette",lambda: self.focused("Commands",visible_only=True))
+        self.post("text", title)
+        self.key(36)
+        wait_for("palette dismissal",lambda: not self.focused("Commands",visible_only=True))
+
+    def vim(self):
+        self.key(0, "cmd")
+        self.post("text", "alpha beta gamma")
+        self.save("alpha beta gamma")
+        self.command("Toggle Vim Mode")
+        self.post("text", "ggwciw")
+        self.post("text", "delta")
+        self.key(53)
+        self.save("alpha delta gamma")
+        self.post("text", "u")
+        self.save("alpha beta gamma")
+        self.key(15, "ctrl")
+        self.save("alpha delta gamma")
+        self.post("text", "gg/gamma")
+        self.key(36)
+        self.post("text", "dw:w")
+        self.key(36)
+        wait_for("Vim write",lambda: self.path.read_text() == "alpha delta ")
+        self.post("text", "gg0veydiwP")
+        self.save("alpha delta ")
+        for direction, target in [
+            ("h", "rail.0"), ("j", "rail.1"), ("l", "source"),
+            ("j", "Problems"), ("k", "source"), ("l", "preview"), ("h", "source"),
+        ]:
+            marker = f"ui.vim.focus target={target}"
+            count = (EVIDENCE / "desktop.log").read_text().count(marker)
+            self.key(13, "ctrl")
+            self.key({"h":4, "j":38, "k":40, "l":37}[direction])
+            wait_for(marker, lambda: (EVIDENCE / "desktop.log").read_text().count(marker) > count)
+        self.command("Toggle Vim Mode")
+
+    def vim_mappings(self):
+        bindings = {"insert:jk": "<Esc>", "normal:H": "0", "normal:<C-w>s": "<C-w>h"}
+        self.key(43, "cmd")
+        wait_for("settings window", lambda: self.focused("Settings", visible_only=True))
+        self.key(0, "cmd")
+        self.post("text", "vim_key_bindings")
+        self.key(36)
+        self.key(0, "cmd")
+        wait_for("mapping editor", lambda: self.focused("Vim mappings"))
+        self.post("text", json.dumps(bindings, separators=(",", ":")))
+        self.key(36, "cmd")
+        assert self.focused("Settings"), self.post("windows")
+        file = self.path.parent / "profile/app.ron"
+
+        def modified():
+            return file.exists() and json.loads(json.loads(file.read_text())["tiptoptyp.settings.v1"]).get("vim_key_bindings") == bindings
+
+        wait_for("mapped Vim keys", modified)
+        self.key(13, "cmd")
+        wait_for("settings closed", lambda: not self.focused("Settings", visible_only=True))
+        self.key(0, "cmd")
+        self.post("text", "word")
+        self.save("word")
+        self.command("Toggle Vim Mode")
+        self.post("text", "A!jkHx")
+        self.save("ord!")
+        self.post("text", "Aj")
+        wait_for("literal after mapping timeout", lambda: self.path.read_text() == "ord!j")
+        self.key(53)
+        self.key(13, "ctrl")
+        self.post("text", "s")
+        self.trace("ui.vim.focus target=rail.0")
+        self.key(13, "ctrl")
+        self.post("text", "l")
+        self.trace("ui.vim.focus target=source")
+        self.command("Toggle Vim Mode")
+
     def snippets(self):
         self.key(0, "cmd")
         self.post("text", "mk")
@@ -161,7 +235,7 @@ class Session:
         self.post("text", "A")
         self.save("A" + source)
         self.key(0, "cmd")
-        self.key(7, "cmd")
+        self.checked_copy("A" + source, key=7)
         self.save("")
         self.key(6, "cmd")
         self.save("A" + source)
@@ -174,10 +248,7 @@ class Session:
         self.save(source + " after")
 
     def toolbar(self):
-        trace = (EVIDENCE / "desktop.log").read_text()
-        marker = re.search(r"ui\.control\.application\.command_palette x=([\d.]+) y=([\d.]+)", trace)
-        assert marker, "missing app toolbar bounds"
-        self.post("click", *marker.groups())
+        self.post("button", "application.command_palette")
         wait_for("command palette from the toolbar", lambda: self.focused("Commands", visible_only=True), 4)
         self.post("text", "New document")
         self.key(36)
@@ -223,7 +294,7 @@ class Session:
         wait_for("snippet form", lambda: self.focused("Add snippet", visible_only=True))
         self.key(0, "cmd")
         self.post("text", "journeytest")
-        self.key(36)
+        self.post("button", "Add")
         wait_for("stored snippet",lambda: (field("snippets") or [{}])[0].get("prefix") == "journeytest")
         self.key(13, "cmd")
         wait_for("return from library", lambda: not self.focused("Settings", visible_only=True))
@@ -237,6 +308,7 @@ class Session:
         self.key(0, "cmd")
         self.post("text","New Journey")
         self.key(36)
+        assert self.focused("Settings"), self.post("windows")
         wait_for("template persistence",lambda: (field("templates") or [{}])[-1].get("name") == "New Journey")
         self.key(13, "cmd")
         wait_for("return from templates", lambda: not self.focused("Settings", visible_only=True))
@@ -277,38 +349,36 @@ class Session:
         target = self.path.with_suffix(".pdf")
         assert not target.exists(), "automatic preview wrote adjacent PDF"
         self.key(15, "cmd")
+        assert self.post("wait", "export", 12000)["exported"]
         wait_for("explicit PDF export", lambda: target.is_file() and target.read_bytes().startswith(b"%PDF-"))
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", type=Path, default=ROOT / "blood/out/tiptoptyp-dev")
-    parser.add_argument("--only", action="append", choices=["editing", "tabs", "find_replace", "language", "pdf_output", "explorer", "toolbar", "folding", "snippets", "library", "profile"])
+    parser.add_argument("--only", action="append", choices=["editing", "tabs", "find_replace", "language", "pdf_output", "explorer", "toolbar", "folding", "snippets", "vim", "vim_mappings", "library", "profile"])
     parser.add_argument("--interactive", action="store_true")
     args = parser.parse_args()
     EVIDENCE.mkdir(exist_ok=True, parents=True)
-    if not DRIVER.exists():
-        DRIVER.parent.mkdir(exist_ok=True, parents=True)
-        subprocess.run(["swiftc", ROOT / "scripts/desktop-ui-driver.swift", "-o", DRIVER], check=True)
-    subprocess.run([DRIVER, "preflight"], check=True)
     executable = args.binary.resolve()
     print("Build", hashlib.sha256(executable.read_bytes()).hexdigest(), flush=True)
     with tempfile.TemporaryDirectory(dir=EVIDENCE) as work, (EVIDENCE / "desktop.log").open("w") as log:
         path = Path(work) / "journey.typ"
         path.write_text("Initial document\n")
         app = subprocess.Popen(
-            [executable, "--data-dir", Path(work) / "profile", *([] if args.interactive else ["--pdfium"]), path], stdout=log, stderr=log, start_new_session=True,
+            [executable, "drive", "--autosave", "--data-dir", Path(work) / "profile", *([] if args.interactive else ["--pdfium"]), path], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, stderr=log, start_new_session=True,
             env={**os.environ, "TIPTOPTYP_UI_TRACE":"1"},
         )
         try:
             session = Session(app, path)
             wait_for("native editor window", lambda: session.focused(path.name, visible_only=True))
-            session.post("activate")
             wait_for("native focus", lambda: session.focused(path.name))
+            preview = session.post("wait", "preview", 12000)["preview"]
+            assert preview["renderer"] == ("Tinymist" if args.interactive else "PDFium")
             session.trace("web.painted" if args.interactive else "pdf.painted")
-            session.trace("ui.window.key window=1")
+            session.trace("ui.window.isolated active=0 ignoresMouse=1 alpha=0")
             print("Renderer", "Tinymist" if args.interactive else "PDFium", flush=True)
-            for name in args.only or ["editing", "tabs", "find_replace", "language", "pdf_output", "explorer", "toolbar", "folding", "snippets", "library", "profile"]:
+            for name in args.only or ["editing", "tabs", "find_replace", "language", "pdf_output", "explorer", "toolbar", "folding", "snippets", "vim", "vim_mappings", "library", "profile"]:
                 getattr(session, name)()
                 print(f"PASS {name}", flush=True)
             session.key(12, "cmd")
@@ -323,12 +393,11 @@ def main():
             if not args.only or "profile" in args.only:
                 assert layouts[0]["preview_file"] == str(path)
                 app = subprocess.Popen(
-                    [executable, "--data-dir", state.parent], stdout=log, stderr=log,
+                    [executable, "drive", "--autosave", "--data-dir", state.parent], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, stderr=log,
                     start_new_session=True, env={**os.environ, "TIPTOPTYP_UI_TRACE":"1"},
                 )
                 restored = Session(app, path)
                 wait_for("restored native window", lambda: restored.focused(path.name, visible_only=True))
-                restored.post("activate")
                 wait_for("restored window focus", lambda: restored.focused(path.name))
                 restored.key(12, "cmd")
                 assert app.wait(timeout=6) == 0
