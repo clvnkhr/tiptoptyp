@@ -90,6 +90,7 @@ fn Screen.reflow(mut s:Screen) needs { Platform } {
     let old=s.layout
     let p=placement(s.stage.width.to_f32(),s.stage.height.to_f32(),s.chrome,s.scale,s.dividers,
         s.lang=="Image" || s.lang=="PDF",s.comparing,s.git_compare,s.popout.is_some(),s.find)
+    if s.history_pdf() { p.asset=p.paper;p.paper=blank() }
     s.layout=p
     s.update_viewers(old,p)
     s.stage.dirty=true

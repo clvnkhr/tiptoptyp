@@ -148,8 +148,8 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
         sheet.fill(rect(rail.w,rail.y+rail.h*0.5-9.0,5.0,18.0),line)
         s.stage.frame.hit(rect(rail.w,rail.y,5.0,rail.h),"split.sidebar")
     }
-    if (place.code.w>0.0 || place.asset.w>0.0) && place.paper.w>0.0 {
-        let b=if place.asset.w>0.0 { place.asset } else { place.code }
+    if place.code.w>0.0 && place.asset.w>0.0 || (place.code.w>0.0 || place.asset.w>0.0) && place.paper.w>0.0 {
+        let b=if place.asset.w>0.0 && place.paper.w>0.0 { place.asset } else { place.code }
         sheet.fill(rect(b.right()+2.0,b.y,1.0,b.h),line)
         sheet.fill(rect(b.right(),b.y+b.h*0.5-9.0,5.0,18.0),line)
         s.stage.frame.hit(rect(b.right(),b.y,5.0,b.h),"split.preview")
@@ -164,19 +164,22 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     s.stage.frame.sheets.push(move sheet)
     s.sidebar()
     s.search_bar()
-    let pt=15.0*k
-    let lang:Language=match s.lang { "Typst"=>.Typst,"LaTeX"=>.TeX,"Markdown"=>.Markdown,"BibTeX"=>.Bib,_=>.Text }
-    s.code.arrange(place.code,pt,s.prefs,true)
-    s.code.refresh_styles(lang,place.code.h,s.prefs)
-    if s.comparing {
-        s.before.arrange(place.before,pt,s.prefs,false)
-        s.before.scroll=s.code.scroll
-        s.before.refresh_styles(lang,place.before.h,s.prefs)
-        s.before.paint(mut s.stage.frame,place.before,s.theme,pt,false,true,s.markers,[],true,false)
-        s.stage.frame.hit(rect(place.before.right(),place.before.y,5.0,place.before.h),"split.compare")
+    if s.versions.is_some() { s.draw_versions(place.code) }
+    else {
+        let pt=15.0*k
+        let lang:Language=match s.lang { "Typst"=>.Typst,"LaTeX"=>.TeX,"Markdown"=>.Markdown,"BibTeX"=>.Bib,_=>.Text }
+        s.code.arrange(place.code,pt,s.prefs,true)
+        s.code.refresh_styles(lang,place.code.h,s.prefs)
+        if s.comparing {
+            s.before.arrange(place.before,pt,s.prefs,false)
+            s.before.scroll=s.code.scroll
+            s.before.refresh_styles(lang,place.before.h,s.prefs)
+            s.before.paint(mut s.stage.frame,place.before,s.theme,pt,false,true,s.markers,[],true,false)
+            s.stage.frame.hit(rect(place.before.right(),place.before.y,5.0,place.before.h),"split.compare")
+        }
+        s.code.paint(mut s.stage.frame,place.code,s.theme,pt,s.focus=="source",false,s.markers,s.matches,s.comparing,s.chrome.vim=="NORMAL")
+        if !s.code.carets.is_empty() { s.code.paint_peers(mut s.stage.frame,place.code,s.theme) }
     }
-    s.code.paint(mut s.stage.frame,place.code,s.theme,pt,s.focus=="source",false,s.markers,s.matches,s.comparing,s.chrome.vim=="NORMAL")
-    if !s.code.carets.is_empty() { s.code.paint_peers(mut s.stage.frame,place.code,s.theme) }
     if place.bottom.h>0.0 {
         let b=place.bottom
         let panel=Sheet { bounds:b }
@@ -200,7 +203,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
         s.stage.frame.sheets.push(move panel)
     }
     let presented=s.paper.painted
-    s.caret_cue()
+    if s.versions.is_none() { s.caret_cue() }
     s.draw_previews(place.paper)
     s.request_motion()
     if s.paper.geom.zoom is .New {

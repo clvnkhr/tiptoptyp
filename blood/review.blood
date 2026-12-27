@@ -45,8 +45,8 @@ fn ReviewView.push_lines(mut v:ReviewView,a:Span,b:Span,changed:bool) {
         }
     }
 }
-fn ReviewView.layout(mut v:ReviewView,width:f32) -> bool {
-    let split=width>=650.0 && v.text.split
+fn ReviewView.layout(mut v:ReviewView,width:f32,minimum:f32=650.0) -> bool {
+    let split=width>=minimum && v.text.split
     let pane=if split { width*0.5 } else { width }
     let cols=std.num.max(8u64,(ui.nonneg_f32(pane-92.0)/7.55).to_u64())
     if cols==v.columns && split==v.split { return false }
@@ -79,6 +79,22 @@ fn review_part(mut sheet:Sheet,p:Swatches,b:ui.Rect,part:ReviewPart,source:str,r
     let line=part.span.text(source).replace("\t","  ")
     sheet.text(rect(b.x+64.0,b.y,b.w-70.0,b.h),line,p.ink,12.0,ui.FACE_USER)
 }
+fn ReviewView.draw_rows(v:ReviewView,mut sheet:Sheet,p:Swatches,box:ui.Rect,first:u64,visible:u64) {
+    let count=v.rows.len()
+    let unit=19.0f32
+    let pane=if v.split { box.w*0.5 } else { box.w }
+    for i in first..std.num.min(count,first+visible) {
+        let line:view ReviewLine=v.rows[i]
+        let y=box.y+(i-first).to_f32()*unit
+        if line.old is .Some(a) { review_part(mut sheet,p,rect(box.x,y,pane,unit),a,v.text.original,true,line.changed) }
+        if line.new is .Some(b) { review_part(mut sheet,p,rect(if v.split { box.x+pane } else { box.x },y,pane,unit),b,v.text.proposal,false,line.changed) }
+    }
+    if count>visible {
+        let knob=std.num.max(16.0,box.h*visible.to_f32()/count.to_f32())
+        let y=box.y+(box.h-knob)*first.to_f32()/(count-visible).to_f32()
+        sheet.fill(rect(box.right()-5.0,y,4.0,knob),p.muted.with_alpha(0.6),2.0)
+    }
+}
 fn Dialog.review_draw(mut d:Dialog,mut frame:Frame,mut sheet:Sheet,p:Swatches,w:f32,h:f32) {
     let .Review(v)=std.mem.replace(mut d.kind,.Confirm) else { return }
     let box=rect(18.0,95.0,w-36.0,ui.nonneg_f32(h-156.0))
@@ -96,17 +112,7 @@ fn Dialog.review_draw(mut d:Dialog,mut frame:Frame,mut sheet:Sheet,p:Swatches,w:
         sheet.text(rect(box.x+pane+8.0,65.0,pane-8.0,26.0),"Proposed",p.muted,12.0,ui.FACE_SEMIBOLD)
         sheet.fill(rect(box.x+pane,box.y,1.0,box.h),p.line)
     }
-    for i in d.first..std.num.min(count,d.first+d.visible) {
-        let line:view ReviewLine=v.rows[i]
-        let y=box.y+(i-d.first).to_f32()*unit
-        if line.old is .Some(a) { review_part(mut sheet,p,rect(box.x,y,pane,unit),a,v.text.original,true,line.changed) }
-        if line.new is .Some(b) { review_part(mut sheet,p,rect(if v.split { box.x+pane } else { box.x },y,pane,unit),b,v.text.proposal,false,line.changed) }
-    }
-    if count>d.visible {
-        let knob=std.num.max(16.0,box.h*d.visible.to_f32()/count.to_f32())
-        let y=box.y+(box.h-knob)*d.first.to_f32()/(count-d.visible).to_f32()
-        sheet.fill(rect(box.right()-5.0,y,4.0,knob),p.muted.with_alpha(0.6),2.0)
-    }
+    v.draw_rows(mut sheet,p,box,d.first,d.visible)
     if w>500.0 && v.blocks.len()>1 {
         sheet.button(mut frame,rect(18.0,h-45.0,38.0,28.0),"review.previous","↑",p,false)
         sheet.button(mut frame,rect(62.0,h-45.0,38.0,28.0),"review.next","↓",p,false)

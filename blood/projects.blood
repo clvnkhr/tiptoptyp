@@ -8,6 +8,7 @@ fn Document.consume_save(mut d: Document, token: u64) -> bool {
 }
 
 fn Workspace.depart(mut w: Workspace) needs { Native } {
+    w.close_versions()
     w.stop_leaf()
     if w.find.panel.visible { w.close_search() }
     if w.git.phase is .Reading(job) { cancel(job.token) }

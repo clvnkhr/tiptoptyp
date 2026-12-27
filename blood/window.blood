@@ -24,6 +24,7 @@ struct Workspace {
     renaming:Option<RenameTicket>=.None
     last_source:Option<u64>=.None
     documentation:Option<ManualLookup>=.None
+    review:Option<VersionReview>=.None
     table: Option<TableDraft> = .None
     git: Repository = Repository {}
     library: Library = Library {}

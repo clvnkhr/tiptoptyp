@@ -26,13 +26,7 @@ static NSString *readText(NSString *path, NSStringEncoding encoding) {
     return [@"+" stringByAppendingString:text];
 }
 
-// Stage in the same directory. Compare the original bytes inside coordination,
-// then atomically exchange with an existing file or exclusively install a new one.
-static NSString *commit(NSString *path, NSData *data, TTDict spec) {
-    if (!data || !path.isAbsolutePath) return @"Invalid save destination.";
-    NSFileManager *fm = NSFileManager.defaultManager;
-    NSString *dir = path.stringByDeletingLastPathComponent;
-    NSString *tmp = [dir stringByAppendingPathComponent:[@".tiptoptyp-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+static NSString *stageFile(NSString *tmp, NSData *data) {
     int fd = open(tmp.fileSystemRepresentation, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0600);
     if (fd < 0) return [NSString stringWithUTF8String:strerror(errno)];
     const uint8_t *bytes = data.bytes;
@@ -48,6 +42,18 @@ static NSString *commit(NSString *path, NSData *data, TTDict spec) {
         unlink(tmp.fileSystemRepresentation);
         return @"Could not finish writing the temporary file.";
     }
+    return nil;
+}
+
+// Stage in the same directory. Compare the original bytes inside coordination,
+// then atomically exchange with an existing file or exclusively install a new one.
+static NSString *commit(NSString *path, NSData *data, TTDict spec) {
+    if (!data || !path.isAbsolutePath) return @"Invalid save destination.";
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *dir = path.stringByDeletingLastPathComponent;
+    NSString *tmp = [dir stringByAppendingPathComponent:[@".tiptoptyp-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+    NSString *stagingError = stageFile(tmp, data);
+    if (stagingError) return stagingError;
     __block NSString *reply;
     NSError *error;
     NSURL *target = [NSURL fileURLWithPath:path];
@@ -73,6 +79,31 @@ static NSString *commit(NSString *path, NSData *data, TTDict spec) {
         if (exists && chmod(tmp.fileSystemRepresentation, st.st_mode & 0777) != 0) {
             reply = @"Could not preserve the file permissions.";
             return;
+        }
+        // A restore may proceed only after the previous bytes have their own
+        // native revision. Ordinary saves remain available on unversioned disks.
+        if (exists && [spec[@"recoverable"] boolValue]) {
+            NSString *draft = [spec[@"draft"] isKindOfClass:NSString.class] ? spec[@"draft"] : nil;
+            if (!expected || !fileStamp(url.path).length) { reply = @"conflict"; return; }
+            NSArray *copies = draft && ![draft isEqual:expected] ? @[expected, draft] : @[expected];
+            NSString *copy = [tmp stringByAppendingString:@"-previous"];
+            for (NSString *text in copies) {
+                reply = stageFile(copy, [text dataUsingEncoding:NSUTF8StringEncoding]);
+                if (reply) return;
+                NSError *failure;
+                NSFileVersion *saved = [NSFileVersion addVersionOfItemAtURL:url
+                    withContentsOfURL:[NSURL fileURLWithPath:copy] options:0 error:&failure];
+                unlink(copy.fileSystemRepresentation);
+                if (!saved) {
+                    reply = failure.localizedDescription ?: @"Could not create a recoverable version.";
+                    return;
+                }
+            }
+            if (!fileStamp(url.path).length ||
+                ![[NSData dataWithContentsOfURL:url] isEqualToData:[expected dataUsingEncoding:NSUTF8StringEncoding]]) {
+                reply = @"conflict";
+                return;
+            }
         }
         if (renamex_np(tmp.fileSystemRepresentation, dest, exists ? RENAME_SWAP : RENAME_EXCL)) {
             reply = [NSString stringWithUTF8String:strerror(errno)];
@@ -330,7 +361,9 @@ NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
     if ([op isEqual:@"write"]) return commit(spec[@"path"], [body dataUsingEncoding:NSUTF8StringEncoding], spec);
     if ([op isEqual:@"versions"]) {
         NSMutableArray *rows = [NSMutableArray array];
-        for (NSFileVersion *v in [NSFileVersion otherVersionsOfItemAtURL:[NSURL fileURLWithPath:body]]) {
+        NSArray *versions = [NSFileVersion otherVersionsOfItemAtURL:[NSURL fileURLWithPath:body]];
+        NSSortDescriptor *newest = [NSSortDescriptor sortDescriptorWithKey:@"modificationDate" ascending:NO];
+        for (NSFileVersion *v in [versions sortedArrayUsingDescriptors:@[newest]]) {
             if (!v.URL || !v.modificationDate) continue;
             NSString *date = [NSDateFormatter localizedStringFromDate:v.modificationDate dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterMediumStyle];
             [rows addObject:@{@"label":date, @"value":v.URL.path, @"detail":v.localizedName ?: @"", @"group":@""}];

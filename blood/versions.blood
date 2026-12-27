@@ -1,0 +1,236 @@
+namespace tiptoptyp
+
+// A history request owns its inputs and temporary PDF. Neither a successful
+// historical build nor its teardown touches the live or export slots.
+@derive(std.Json)
+struct RevisionLabel {
+    selected:Option<u64>
+    name:str
+    digest:str
+    restore:bool
+}
+struct Revision { label:RevisionLabel,text:str }
+@derive(std.Json)
+struct VersionPair {
+    ticket:u64
+    labels:Vec<str>
+    older:RevisionLabel
+    newer:RevisionLabel
+    split:u64
+    compiles:bool
+}
+struct VersionBuild { side:u64,build:Build }
+enum VersionPhase { Live, Compiling(VersionBuild), Ready(str), Failed }
+struct VersionReview {
+    ticket:u64
+    source:Key
+    inputs:BuildInputs
+    rows:Vec<Choice>
+    older:Revision
+    newer:Revision
+    phase:VersionPhase=.Live
+}
+fn revision_input(rows:Vec<Choice>,d:Document,idx:Option<u64>) -> Option<Revision> needs { Native } {
+    let text=""
+    let label="Current document"
+    if idx is .Some(i) {
+        if i>=rows.len() { return .None }
+        text=file_text(rows[i].value)?
+        label=rows[i].label.clone()
+    } else { text=d.canonical().to_owned() }
+    let digest=send("digest",text)
+    let restore=idx.is_some() && text!=d.canonical()
+    .Some(Revision { label:RevisionLabel { selected:idx,name:move label,digest:move digest,restore },text:move text })
+}
+fn VersionReview.current(v:VersionReview,w:Workspace) -> bool {
+    w.current()==.Some(v.source) && w.valid_inputs(v.source,v.inputs)
+}
+fn VersionReview.matches(v:VersionReview,e:Event) -> bool {
+    e.token==v.ticket && e.owner==v.source.owner && e.start<2
+}
+fn VersionReview.owns_build(v:VersionReview,token:u64) -> bool {
+    v.phase is .Compiling(job) && job.build.job.token==token
+}
+fn VersionReview.publish(v:VersionReview,compiles:bool) needs { Native } {
+    let info=VersionPair { ticket:v.ticket,labels:v.rows.map { r=>r.label.clone() },
+        older:v.older.label.clone(),newer:v.newer.label.clone(),split:v.older.text.len(),compiles }
+    let _=invoke("versionPair",std.json.encode(info),"${v.older.text}${v.newer.text}")
+}
+fn VersionReview.stop(mut v:VersionReview) needs { Native } {
+    match std.mem.replace(mut v.phase,.Live) {
+        .Compiling(j)=>{ cancel(j.build.job.token);tell("release",j.build.temp) },
+        .Ready(path)=>{ tell("versionLive","");tell("release",path) },
+        _=>{},
+    }
+}
+fn Workspace.close_versions(mut w:Workspace) needs { Native } {
+    let .Some(v)=std.mem.replace(mut w.review,.None) else { return }
+    v.stop()
+    tell("versionClose","")
+}
+fn Workspace.versions(mut w:Workspace) needs { Native } {
+    let .Some(key)=w.current() else { return }
+    let i=w.active
+    if w.review.is_some() || w.table.is_some() || w.tabs[i].lang.asset() { return }
+    if !w.tabs[i].ready() { w.message(w.tabs[i].mi_error());return }
+    let rows=std.json.decode<Vec<Choice>>(send("versions",w.tabs[i].path)) ?? []
+    if rows.is_empty() { alert("No local versions","This file has no saved versions available on this volume.");return }
+    let .Some(older)=revision_input(rows,w.tabs[i],.Some(0)) else { alert("Unavailable version","Could not read this local version.");return }
+    let .Some(newer)=revision_input(rows,w.tabs[i],.None) else { return }
+    if w.find.panel.visible { w.close_search() }
+    w.stop_follow()
+    w.stop_map()
+    w.cancel_format()
+    w.prune_fixes(key.owner)
+    w.git.comparison=.None
+    tell("compare.close","")
+    tell("previewDock","")
+    w.maximized=false
+    w.layout=.Split
+    w.chrome()
+    w.sync_preview()
+    let ticket=w.fresh()
+    let review=VersionReview { ticket,source:key,inputs:w.build_inputs(i),rows:move rows,older:move older,newer:move newer }
+    review.publish(w.tabs[i].lang.compiles())
+    w.review=.Some(move review)
+}
+fn Workspace.restore_revision(mut w:Workspace,rev:Revision) needs { Native } {
+    let i=w.active
+    if !rev.label.restore || rev.label.selected.is_none() || rev.text==w.tabs[i].canonical() { return }
+    if !w.leaf_lock(i).is_empty() { w.read_only(i);return }
+    if w.tabs[i].dirty() && confirm("Restore this version?","This replaces the file and your open draft. Both will remain in local history.",["Cancel","Restore"])!="Restore" { return }
+    let path=w.tabs[i].path.clone()
+    let spec=Write { path:path.clone(),expected:.Some(w.tabs[i].saved.clone()),recoverable:true }
+    if w.tabs[i].dirty() { spec.draft=.Some(w.tabs[i].canonical().to_owned()) }
+    let result=commit(spec,rev.text)
+    if result!="ok" && result!="uncertain" {
+        alert("Could not restore",if result=="conflict" { "The disk copy has changed. Review the current file before restoring." } else { result.clone() })
+        return
+    }
+    w.close_versions()
+    w.tabs[i].autosave=.None
+    w.tabs[i].history.group=0
+    w.tabs[i].session=.None
+    w.tabs[i].folds.clear()
+    w.tabs[i].reload_canonical(rev.text.clone(),Span {})
+    let key=w.tabs[i].key()
+    if w.saved(key,path,result=="ok") {
+        w.message("Restored ${basename(path)} from local history")
+        w.leaf_saved(i)
+    }
+    w.show(true)
+    w.sync_preview()
+    w.git_refresh()
+    if w.sidebar { schedule("reindex",210,0) }
+}
+fn Workspace.version_action(mut w:Workspace,e:Event) needs { Native } {
+    let .Some(active)=w.review else { return }
+    if !active.matches(e) || !active.current(w) { return }
+    if e.action=="versions.close" { w.close_versions();return }
+    let i=w.active
+    if e.action=="versions.restore" {
+        if active.phase is .Compiling(_) { return }
+        let rev=if e.start==0 { active.older.clone() } else { active.newer.clone() }
+        w.restore_revision(rev)
+        return
+    }
+    if e.action=="versions.select" {
+        if e.length>active.rows.len() { return }
+        let idx:Option<u64>=if e.length==active.rows.len() { .None } else { .Some(e.length) }
+        let .Some(rev)=revision_input(active.rows,w.tabs[i],idx) else { alert("Unavailable version","Could not read this local version.");return }
+        let .Some(v)=std.mem.replace(mut w.review,.None) else { return }
+        v.stop()
+        v.ticket=w.fresh()
+        if e.start==0 { v.older=move rev } else { v.newer=move rev }
+        v.publish(w.tabs[i].lang.compiles())
+        w.review=.Some(move v)
+        return
+    }
+    if e.action!="versions.pdf" || !w.tabs[i].lang.compiles() { return }
+    let .Some(v)=std.mem.replace(mut w.review,.None) else { return }
+    v.stop()
+    let token=w.fresh()
+    let result=w.version_build(mut v,e.start,token)
+    if result.is_empty() { post("versionBuilding",e.start) }
+    else { v.phase=.Failed;tell("versionError",result) }
+    w.review=.Some(move v)
+}
+fn Workspace.version_build(w:Workspace,mut v:VersionReview,side:u64,token:u64) -> str needs { Native } {
+    let i=w.active
+    let text:view str=if side==0 { v.older.text } else { v.newer.text }
+    let doc=w.resolve_source_root(i,text)
+    if !doc.failure.is_empty() { return doc.failure.clone() }
+    let dir=send("scratch","")
+    if dir.is_empty() { return "Could not create a private build folder" }
+    let b=w.plan_project(i,doc,dir,token,"",false)
+    if doc.body.is_some() && doc.path!=w.tabs[i].path {
+        let relative=std.path.relative(b.inputs.base,w.tabs[i].path)
+        b.job.overlays.retain { f=>f.relative!=relative }
+        b.job.overlays.push(OverlayFile { relative:move relative,text:text.to_owned() })
+    }
+    let error=w.launch_text(mut b,i,doc,text.to_owned())
+    if !error.is_empty() { tell("release",dir);return move error }
+    v.phase=.Compiling(VersionBuild { side,build:move b })
+    ""
+}
+fn Workspace.version_event(mut w:Workspace,e:Event) -> bool needs { Native } {
+    let .Some(active)=w.review else { return false }
+    let a:view str=e.action
+    if a=="escape" || a=="file.close_tab" { w.close_versions();return true }
+    if a=="done" && active.owns_build(e.token) {
+        if !active.current(w) { w.close_versions();return true }
+        let .Some(v)=std.mem.replace(mut w.review,.None) else { return true }
+        let .Compiling(j)=std.mem.replace(mut v.phase,.Live) else { w.review=.Some(move v);return true }
+        if e.value=="0" && send("verifyPdf",j.build.pdf)=="ok" && invoke("versionPdf","${j.side}",j.build.pdf)=="ok" {
+            v.phase=.Ready(move j.build.temp)
+        } else {
+            tell("release",j.build.temp)
+            tell("versionError","Could not render this version")
+            v.phase=.Failed
+        }
+        w.review=.Some(move v)
+        return true
+    }
+    if a.starts_with("tabs.") || a=="open" || a=="explore" || a.starts_with("view.") || a=="preview.popout" {
+        w.close_versions()
+        return false
+    }
+    a.starts_with("edit.") || a.starts_with("editor.") || a.starts_with("file.") || a.starts_with("vim.") ||
+        a.starts_with("git.") && !a.starts_with("git.refresh") ||
+        matches_name(a,"selection typed changed paste newline indent outdent backspace source.click synctex.point tinymist.point completion.accept fold.cut")
+}
+test "history selections and builds remain bound to a specific tab, comparison and project" {
+    let w=Workspace { id:1,prefs:Preferences {} }
+    w.add("/doc/a.typ",.Typst,"A")
+    let source=w.tabs[0].key()
+    let rev=Revision { text:"A",label:RevisionLabel { selected:.None,name:"current",digest:"",restore:false } }
+    let inputs=w.build_inputs(0)
+    let b=build_plan(w.tabs[0],"/doc","/tmp/review",w.prefs,30,"",false)
+    let v=VersionReview { source,ticket:20,rows:[],inputs,older:rev.clone(),newer:move rev,
+        phase:.Compiling(VersionBuild { side:0,build:move b }) }
+    let e=Event { action:"versions.restore",owner:source.owner,token:20,window:1,start:1,length:0,value:"" }
+    assert v.current(w) && v.matches(e) && v.owns_build(30) && !v.owns_build(20)
+    e.token=19
+    assert !v.matches(e)
+    e.token=20
+    e.owner+=1
+    assert !v.matches(e)
+    v.phase=.Ready("")
+    assert !v.owns_build(30)
+    w.add("/doc/b.typ",.Typst,"B")
+    assert !v.current(w)
+    w.active=0
+    assert v.current(w)
+    w.tabs[1].revision+=1
+    assert !v.current(w)
+    w.tabs[1].revision-=1
+    w.tabs[0].revision+=1
+    assert !v.current(w)
+}
+test "dialog shortcuts recognize an override, a default and an explicitly disabled key" {
+    let p=preferences("{\"shortcut_overrides\":{\"dialog.accept\":\"Primary+Enter\",\"dialog.cancel\":null}}") ?? Preferences {}
+    assert p.dialog_binding("dialog.accept","Enter",Chord { code:13,mods:1 })
+    assert !p.dialog_binding("dialog.accept","Enter",Chord { code:13,mods:0 })
+    assert !p.dialog_binding("dialog.cancel","Escape",Chord { code:27,mods:0 })
+    assert Preferences {}.dialog_binding("dialog.cancel","Escape",Chord { code:27,mods:0 })
+}

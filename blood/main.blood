@@ -83,7 +83,7 @@ fn Desktop.quit(mut app: Desktop) -> bool needs { Native } {
         if !w.approve_all() { return false }
     }
     if !app.persist() { return false }
-    for w in app.windows { post("target", w.id); tell("close", "") }
+    for w in mut app.windows { post("target", w.id); w.close_versions();tell("close", "") }
     true
 }
 
@@ -109,6 +109,7 @@ fn Desktop.event(mut app: Desktop, mut sessions: Sessions, move e: Event) -> boo
             if app.windows[i].approve_all() {
                 if app.windows.len() == 1 && !app.persist() { return true }
                 sessions.stop(app.windows[i].id,0)
+                app.windows[i].close_versions()
                 app.windows[i].release_ui()
                 tell("close", "")
                 let _ = app.windows.try_remove(i)
@@ -132,6 +133,7 @@ fn Desktop.event(mut app: Desktop, mut sessions: Sessions, move e: Event) -> boo
             if app.windows[i].completion.is_some() { app.windows[i].check_completion() }
             if app.windows[i].format_work.is_some() { app.windows[i].check_format() }
             if app.windows[i].git_changed() { app.windows[i].git_refresh() }
+            if app.windows[i].review is .Some(v) && !v.current(app.windows[i]) { app.windows[i].close_versions() }
             if app.windows[i].page_index is .Some(j) && !j.current(app.windows[i]) { app.windows[i].stop_index() }
             if app.windows[i].pending_read.is_some() { app.windows[i].check_read() }
             if app.windows[i].current() is .Some(k) && k.owner != owner ||
@@ -191,7 +193,7 @@ fn interactive(path: str, capture: bool, can_autosave: bool, scene: str, move pr
             return 0
         }
         if e.action=="drive.unsaved" {
-            for w in mut app.windows { w.release_ui();post("target",w.id);tell("close","") }
+            for w in mut app.windows { w.release_ui();post("target",w.id);w.close_versions();tell("close","") }
             std.sys.Stdio.eprintln("Input ended with unsaved changes or an open dialog.")
             return 3
         }

@@ -77,7 +77,7 @@ fn Workspace.inventory(w:Workspace,modal:str="") -> Vec<PanelItem> {
     a.add("Files","File watcher",work_state(!w.watches.is_empty()),"${w.watches.len()} open")
     a.add("Files","Workspace",work_state(!w.root.is_empty()))
     a.add("Files","Overleaf",w.leaf.service_status(),if w.leaf.active() { w.leaf.label() } else { "" })
-    a.add("Files","Local versions",work_state(!w.tabs.is_empty() && !w.tabs[w.active].path.is_empty(),modal=="Local versions"))
+    a.add("Files","Local versions",work_state(!w.tabs.is_empty() && !w.tabs[w.active].path.is_empty(),w.review.is_some()))
     let git:view Repository=w.git
     let known=!git.snapshot.review.root.is_empty()
     a.add("Git","Git status",work_state(known,git.phase is .Reading(_),false,!git.snapshot.error.is_empty()),git.snapshot.error)

@@ -13,6 +13,7 @@ struct Screen {
     context_menu:Option<EditorMenu>=.None
     ime_cursor:ui.ImeCursor=ui.ImeCursor.inactive()
     blurred:bool=false
+    versions:Option<VersionPane>=.None
     table:Option<TablePane> = .None
     settings:Option<SettingsPane> = .None
     stage:Stage
@@ -135,7 +136,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                 let title=if c.active<c.tabs.len() { "${c.tabs[c.active].name}   —   " } else { "" }
                 if !c.root.is_empty() { title.push("${basename(c.root)}   ·   ") }
                 if !s.stage.headless { let _=s.stage.host.set_title("${title}tiptoptyp") }
-                if !s.asset.path.is_empty() && !c.tabs.any({ t=>t.path==s.asset.path }) { s.clear_asset() }
+                if !s.history_pdf() && !s.asset.path.is_empty() && !c.tabs.any({ t=>t.path==s.asset.path }) { s.clear_asset() }
                 if c.panel!=s.chrome.panel {
                     if s.panel_active() || s.terminal_active() { s.focus="source" }
                     if s.context_menu is .Some(m) && !m.facet.is_empty() { s.context_menu=.None }
@@ -296,6 +297,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             return file
         },
         "capture"=>{ if s.stage.dirty { s.draw() };return s.stage.capture() },
+        "versionPair"|"versionLive"|"versionBuilding"|"versionPdf"|"versionError"|"versionClose"=>return s.version_dispatch(op,json,body),
         "image"|"pdf"=>return s.preview(op,json,body),
         _ if op.starts_with("preview")=>return s.preview(op,json,body),
         _=>return platform(op,json,body),

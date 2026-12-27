@@ -131,10 +131,13 @@ struct TexRoot {
     failure:str=""
 }
 fn Workspace.resolve_root(w:Workspace,i:u64) -> TexRoot needs { Native } {
+    w.resolve_source_root(i,w.tabs[i].source)
+}
+fn Workspace.resolve_source_root(w:Workspace,i:u64,source:str) -> TexRoot needs { Native } {
     let d:view Document=w.tabs[i]
     if d.lang!=.TeX { return TexRoot { path:d.path.clone() } }
     let dir=w.build_root(d.path)
-    let doc=TexRoot { path:d.path.clone(),header:tex_header(d.source) }
+    let doc=TexRoot { path:d.path.clone(),header:tex_header(source) }
     let seen=Set.new<str>()
     let bytes=0u64
     for n in 0..16 {

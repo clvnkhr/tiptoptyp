@@ -1586,3 +1586,24 @@ main texture on admission. Pointer departure, closing the preview or a
 new document edition clears the hover. A citation heading resolves its
 key against current project source and bibliography buffers on click.
 It never treats PDF strings as filenames.
+### Blood local file history
+
+A window's Revert To comparison belongs to one active source revision
+and its project inputs. Selecting a side replaces the comparison ticket.
+Only the two selected revisions are read. The full read-only diff uses
+the same wrapped line layout as the refactoring reviews. The source
+selection and live renderer stay separate from the historical preview.
+
+A PDF request enters `Compiling` with a side, private directory and
+compiler token. Only its own completion for the same inputs may open
+the version in the asset viewer. A successful render retains the directory
+until the viewer closes. Failure releases it and leaves both sides available
+for another request. Switching sides, changing inputs, closing the pane
+and leaving the window retire active work and release historical pages.
+The document preview then resumes at its own position.
+
+Restore checks the ticket, write access and saved file bytes inside file
+coordination. It must checkpoint the existing bytes and any confirmed
+unsaved draft in macOS version history before exchanging files. On a
+conflict or a checkpoint failure, the editor remains unchanged. A successful
+exchange replaces the same tab in one edit and restarts the live preview.

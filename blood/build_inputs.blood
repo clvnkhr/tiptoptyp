@@ -54,11 +54,14 @@ fn Workspace.plan_project(w:Workspace,i:u64,doc:TexRoot,dir:str,token:u64,destin
     move plan
 }
 fn Workspace.launch_build(w:Workspace,mut build:Build,i:u64,doc:TexRoot) -> str needs { Native } {
+    w.launch_text(mut build,i,doc,w.tabs[i].canonical().to_owned())
+}
+fn Workspace.launch_text(w:Workspace,mut build:Build,i:u64,doc:TexRoot,text:str) -> str needs { Native } {
     let result=if w.tabs[i].lang==.Markdown {
         let preamble=w.prefs.get("markdown_preamble").as_str() ?? (file_text("${send("base","")}/src/compiler/markdown.typ") ?? "")
-        build.job.launch(markdown_source(preamble,w.tabs[i].source))
-    } else if doc.body is .Some(text) { build.job.launch(text) }
-    else { build.job.launch(w.tabs[i].canonical().to_owned()) }
+        build.job.launch(markdown_source(preamble,text))
+    } else if doc.body is .Some(parent) { build.job.launch(parent) }
+    else { build.job.launch(text) }
     build.job.overlays.clear()
     move result
 }

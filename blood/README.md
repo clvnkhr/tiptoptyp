@@ -24,6 +24,21 @@ The Blood UI dialog offers page ranges, copies, duplex settings and an option
 to save the entire PDF. Physical printing uses macOS CUPS. Isolated sessions
 allow saving a copy and skip printer discovery and submission.
 
+## Local versions
+
+Choose **File → Revert to…** or press Command-Option-F1 and select it in
+the File menu. Pick any two saved revisions or compare a saved copy with
+the current document. Scroll the read-only diff or jump between changes
+with the arrows. Use either **PDF** button to render a private preview of
+that version using the current project files.
+
+**Restore** updates the same tab and the file. If the editor has unsaved
+changes, confirm first. The previous file and an unsaved draft are both
+kept in macOS version history. Restore stops if the file has changed
+externally or macOS cannot keep a recovery copy. With just one restorable
+side, Enter restores it. Escape, Command-W and Close return to the live
+preview. Availability depends on version support on the source volume.
+
 ## Help and shortcuts
 
 Open Help → Help & Tips or use the question mark in Settings. Search for a topic using several words in any order. Select a command in a guide to edit its shortcut. Changes appear in the guide and the command palette.
@@ -153,6 +168,8 @@ python3 tests/preview_follow.py --interactive
 python3 tests/preview_jump.py
 python3 tests/preview_jump.py --interactive
 python3 tests/preview_links.py
+python3 tests/versions.py
+python3 tests/versions.py --interactive
 python3 tests/preview_pixels.py
 python3 tests/preview_pixels.py --interactive
 python3 tests/printing.py

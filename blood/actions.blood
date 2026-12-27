@@ -277,6 +277,8 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     let i = w.active
     let a = e.action.clone()
     let current = w.current()
+    if a.starts_with("versions.") { w.version_action(e);return }
+    if w.review.is_some() && w.version_event(e) { return }
     if current is .Some(k) && w.tabs[i].closer.is_some() && (
         a=="inactive" || a=="escape" || a.starts_with("edit.") || a.starts_with("editor.") ||
         e.owner==k.owner && (a=="selection" || a=="paste" || a=="indent" || a=="outdent" || a=="newline" || a=="changed")) {
