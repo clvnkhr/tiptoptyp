@@ -58,11 +58,13 @@ fn Paper.sample(mut p:Paper,x:f32,y:f32) {
 fn Paper.zoom_at(mut p:Paper,value:f32,x:f32,y:f32) {
     let z=std.num.clamp(value,0.1,8.0)
     if z==p.zoom { return }
+    p.links.hover=.Idle
     p.sample(x,y)
     if p.geom.cache && !p.pixels.is_empty() { p.geom.zoom=.New }
     p.zoom=z
 }
 fn Paper.scroll_input(mut p:Paper,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
+    p.links.hover=.Idle
     if mods&9u64!=0 && dy!=0.0 {
         if p.renderer=="Image" && p.picture.fit {
             p.zoom=std.num.clamp(p.geom.factor*2.0,0.1,8.0)

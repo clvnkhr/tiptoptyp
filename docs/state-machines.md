@@ -1569,3 +1569,20 @@ Each destination owns an independent cue. An explicit reveal starts
 advance the current cues. Selection changes, owner changes, a hidden pane,
 disabled cues and elapsed time can retire the animation. A stale tick
 cannot start a new one. The view requests no more ticks when both are idle.
+
+### PDF link previews
+
+The PDFium queue enumerates links on demand for visible pages. One lookup
+per paper can be pending. Replies must match the document archive, surface,
+page and token. The view caches up to twelve annotation lists, each bounded
+to 512 entries. A document can resolve up to 8192 named destinations.
+Multiple names for one destination prevent automatic citation resolution.
+
+Hovering a link enters `Waiting` with the page token, annotation index and
+deadline ticket. Only a matching deadline with a still-visible target opens
+a card. Its viewport, drag and double-click tracker are local to the card.
+The popup raster has a separate slot so it cannot evict the same page's
+main texture on admission. Pointer departure, closing the preview or a
+new document edition clears the hover. A citation heading resolves its
+key against current project source and bibliography buffers on click.
+It never treats PDF strings as filenames.

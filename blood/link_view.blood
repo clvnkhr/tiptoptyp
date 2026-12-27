@@ -1,0 +1,170 @@
+namespace tiptoptyp
+
+@derive(Copy,Eq)
+struct HoverWait { id:LinkId,ticket:u64 }
+enum LinkHover { Idle,Waiting(HoverWait),Open(LinkCard) }
+@derive(Copy,std.Json)
+struct LinkView { left:f32=0.0,top:f32=0.0,width:f32=1.0,height:f32=1.0 }
+struct LinkCard {
+    id:LinkId
+    target:PdfLink
+    anchor:ui.Rect
+    outer:ui.Rect
+    viewer:ui.Rect
+    home:LinkView
+    view:LinkView
+    ready:bool=false
+    pressed:LinkPart=.None
+    moved:bool=false
+    drag:Option<(f32,f32)>=.None
+    clicks:JumpGesture=JumpGesture {}
+}
+fn LinkView.limit(mut v:LinkView) {
+    v.left=std.num.clamp(v.left,0.0,1.0-v.width)
+    v.top=std.num.clamp(v.top,0.0,1.0-v.height)
+}
+fn LinkCard.zoom(mut c:LinkCard,x:f32,y:f32,dy:f32) {
+    if dy==0.0 || c.viewer.w<=0.0 || c.viewer.h<=0.0 { return }
+    let factor=1.0+std.num.clamp(dy.abs()*0.02,0.12,0.65)
+    let next=std.num.clamp(if dy<0.0 { c.view.width/factor } else { c.view.width*factor },0.125,1.0)
+    if next==1.0 { c.view=c.home;return }
+    let height=c.home.height*next
+    c.view.left+=(x-c.viewer.x)/c.viewer.w*(c.view.width-next)
+    c.view.top+=(y-c.viewer.y)/c.viewer.h*(c.view.height-height)
+    c.view.width=next
+    c.view.height=height
+    c.view.limit()
+}
+fn LinkCard.pan(mut c:LinkCard,x:f32,y:f32) {
+    let .Some(start)=c.drag else { return }
+    if x!=start.0 || y!=start.1 { c.moved=true }
+    c.view.left-=(x-start.0)/c.viewer.w*c.view.width
+    c.view.top-=(y-start.1)/c.viewer.h*c.view.height
+    c.view.limit()
+    c.drag=.Some((x,y))
+}
+fn link_card(id:LinkId,target:PdfLink,b:ui.Rect,anchor:ui.Rect,size:PageSize) -> Option<LinkCard> {
+    if b.w<188.0 || b.h<180.0 || size.w<=0.0 || size.h<=0.0 { return .None }
+    let width=std.num.min(b.w-24.0,556.0)
+    let full=width*size.h/size.w
+    let below=b.bottom()-anchor.bottom()-11.0
+    let above=anchor.y-b.y-11.0
+    let budget=std.num.max(below,above)
+    if budget<94.0 { return .None }
+    let h=std.num.min(full,std.num.min(340.0,budget-44.0))
+    let left=std.num.clamp(anchor.x+anchor.w*0.5-width*0.5,b.x+12.0,b.right()-width-12.0)
+    let top=if below>=h+44.0 || below>=above { anchor.bottom()+3.0 } else { anchor.y-h-47.0 }
+    let outer=rect(left-6.0,top,width+12.0,h+44.0)
+    let viewer=rect(left,top+37.0,width,h)
+    let home=LinkView { height:h/full,top:target.y/size.h-0.35*h/full }
+    home.limit()
+    .Some(LinkCard { id,target:target.clone(),anchor,outer,viewer,home,view:home })
+}
+fn LinkCard.contains(c:LinkCard,x:f32,y:f32) -> bool {
+    let r=c.outer
+    let a=c.anchor
+    covers(rect(r.x-4.0,r.y-4.0,r.w+8.0,r.h+8.0),x,y) || covers(rect(a.x-4.0,a.y-4.0,a.w+8.0,a.h+8.0),x,y)
+}
+fn Paper.open_link(mut p:Paper,ticket:u64,b:ui.Rect) -> bool {
+    let .Waiting(w)=p.links.hover else { return false }
+    if w.ticket!=ticket { return false }
+    p.links.hover=.Idle
+    let .Some(i)=p.links.visible.find_index({ h=>h.id==w.id }) else { return false }
+    let .Some(link)=p.links.lookup(w.id) else { return false }
+    if link.page==0 || link.page>p.sizes.len() { return false }
+    let .Some(card)=link_card(w.id,link,b,p.links.visible[i].box,p.sizes[link.page-1]) else { return false }
+    p.links.hover=.Open(move card)
+    true
+}
+fn LinkCatalog.dismiss(mut c:LinkCatalog) -> bool {
+    let live=c.hover is .Open(_)
+    c.hover=.Idle
+    live
+}
+fn Paper.draw_link(mut p:Paper,mut frame:Frame,theme:Theme,bg:Vec<u64>,fg:Vec<u64>,mut host:ui.Window) needs { Platform,ui.WindowHost } {
+    if !(p.links.hover is .Open(_)) { return }
+    let .Open(c)=std.mem.replace(mut p.links.hover,.Idle) else { return }
+    if !p.painted || p.geom.held || c.target.page==0 || c.target.page>p.sizes.len() ||
+        !p.links.visible.any({ h=>h.id==c.id && (h.box.x-c.anchor.x).abs()<0.5 && (h.box.y-c.anchor.y).abs()<0.5 }) { return }
+    let prefix=if p.asset { "asset.link" } else { "preview.link" }
+    let i=c.target.page-1
+    let v=c.viewer
+    let b=c.outer
+    let full=v.h/c.home.height
+    let (image,ready)=p.page_texture(i,rect(0.0,0.0,v.w,full),bg,fg,mut host,true)
+    c.ready=ready
+    let sw=theme.swatches()
+    let rim=Sheet { bounds:b,overlay:true }
+    rim.fill(rect(0.0,0.0,b.w,b.h),sw.surface,9.0)
+    rim.stroke(rect(0.0,0.0,b.w,b.h),sw.line,9.0)
+    let key=if p.asset { "" } else { citation_anchor(c.target.anchor) }
+    let heading=if !key.is_empty() { "$key  ·  Bibliography" }
+        else if !c.target.anchor.is_empty() { c.target.anchor.clone() } else { "Go to page" }
+    rim.text(rect(13.0,3.0,b.w-115.0,31.0),"$heading  ·  p. ${c.target.page}",sw.accent,13.0,ui.FACE_MEDIUM)
+    rim.text(rect(b.w-98.0,3.0,54.0,31.0),"${std.f32.round(100.0/c.view.width).to_u64()}%",sw.muted,12.0,ui.FACE_REGULAR,.Right)
+    rim.text(rect(b.w-36.0,3.0,32.0,31.0),"×",sw.ink,18.0,ui.FACE_MEDIUM,.Center)
+    frame.sheets.push(move rim)
+    let sheet=Sheet { bounds:v,overlay:true }
+    if image.is_none() {
+        sheet.text(rect(0.0,0.0,v.w,v.h),"Loading page…",sw.muted,13.0,ui.FACE_REGULAR,.Center)
+    } else {
+        let width=v.w/c.view.width
+        let height=v.h/c.view.height
+        sheet.image(rect(-c.view.left*width,-c.view.top*height,width,height),image)
+    }
+    frame.sheets.push(move sheet)
+    frame.hit(b,"$prefix.body")
+    frame.hit(rect(b.x+4.0,b.y+3.0,b.w-42.0,30.0),if key.is_empty() { "$prefix.destination" } else { "$prefix.bibliography" },"",heading)
+    frame.hit(rect(b.right()-36.0,b.y+3.0,32.0,31.0),"$prefix.close","","Close")
+    frame.hit(v,"$prefix.viewer","","Scroll to zoom · Drag to pan · Double-click to fit")
+    p.links.hover=.Open(move c)
+}
+@derive(std.Json)
+struct LinkReport {
+    busy:bool=false,visible:bool=false,ready:bool=false,count:u64=0,page:u64=0,anchor:str=""
+    viewport:LinkView=LinkView {}
+}
+fn LinkCatalog.report(c:LinkCatalog) -> str {
+    let report=LinkReport { busy:c.loading.is_some() || c.hover is .Waiting(_),count:c.visible.len() }
+    if c.hover is .Open(view) {
+        report.visible=true
+        report.ready=view.ready
+        report.page=view.target.page
+        report.anchor=view.target.anchor.clone()
+        report.viewport=view.view
+    }
+    std.json.encode(report)
+}
+test "the link viewer starts at full width and pans and zooms within the destination" {
+    let target=PdfLink { page:4,anchor:"cite.0@Li:Energy",url:"",y:123.0,left:4.0,top:4.0,width:8.0,height:8.0 }
+    let id=LinkId { token:11,slot:3 }
+    let size=PageSize { w:612.0,h:792.0 }
+    let .Some(c)=link_card(id,target,rect(123.0,30.0,615.0,842.0),rect(175.0,110.0,10.0,16.0),size) else { assert false;return }
+    let x=c.viewer.x+c.viewer.w*0.3
+    let y=c.viewer.y+c.viewer.h*0.22
+    assert c.view.left==0.0 && c.view.width==1.0 && c.view.height<1.0
+    c.zoom(x,y,-27.0)
+    let first=c.view
+    assert (first.left-0.3*(1.0-first.width)).abs()<0.001
+    assert (first.top-c.home.top-0.22*(c.home.height-first.height)).abs()<0.001
+    c.drag=.Some((x,y))
+    c.pan(x+64.0,y+45.0)
+    assert c.view.left<first.left && c.view.top<first.top
+    c.pan(50000.0,50000.0)
+    assert c.view.left==0.0 && c.view.top==0.0
+    c.pan(-50000.0,-50000.0)
+    assert c.view.left==1.0-c.view.width && c.view.top==1.0-c.view.height
+    c.zoom(x,y,45.0)
+    assert c.view.left==0.0 && c.view.width==1.0
+}
+test "the hover deadline cannot open the wrong page after departure" {
+    let p=Paper {}
+    let id=LinkId { token:23,slot:2 }
+    p.links.hover=.Waiting(HoverWait { id,ticket:101 })
+    let b=rect(0.0,0.0,620.0,865.0)
+    assert !p.open_link(100,b)
+    assert p.links.hover is .Waiting(_)
+    let _=p.links.dismiss()
+    assert !p.open_link(101,b)
+    assert p.links.hover is .Idle
+}

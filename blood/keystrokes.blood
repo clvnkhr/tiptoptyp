@@ -124,6 +124,9 @@ fn Screen.key(mut s:Screen,raw:i32,flags:u64,mut clipboard:str) -> bool needs { 
     if code<=0 { return false }
     if s.suggestions.is_some() && s.suggest_key(code,mods) { return true }
     if s.context_menu.is_some() { s.menu_key(code,mut clipboard);return true }
+    let closed=s.asset.links.dismiss()
+    let page=s.popout.is_none() && s.paper.links.dismiss()
+    if closed || page { s.stage.dirty=true;if code==27 { return true } }
     if mods==2 && code==63245 && s.focus=="source" { s.menu_at_caret();return true }
     if mods==1 && code==113 { s.emit("quit");return true }
     if mods==3 && code==119 { s.emit("window.close");return true }

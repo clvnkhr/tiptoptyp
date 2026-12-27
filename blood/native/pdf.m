@@ -3,6 +3,7 @@
 
 #import <ImageIO/ImageIO.h>
 
+typedef struct { float left, top, right, bottom; } TTLinkRectangle;
 typedef struct {
     void (*init)(void);
     void *(*open)(const void *, size_t, const char *);
@@ -28,6 +29,11 @@ typedef struct {
     int (*rectCount)(void *,int,int);
     int (*rect)(void *,int,double *,double *,double *,double *);
     void (*endSearch)(void *);
+    unsigned long (*nameCount)(void *);
+    void *(*named)(void *, int, void *, long *);
+    int (*enumerate)(void *, int *, void **);
+    int (*linkRect)(void *, TTLinkRectangle *);
+    int (*location)(void *, int *, int *, int *, float *, float *, float *);
     void * (*link)(void *, double, double);
     void * (*linkDest)(void *, void *);
     void * (*action)(void *);
@@ -74,6 +80,11 @@ BOOL TTPDFReady(void) {
         if (!(pdf.rectCount = dlsym(lib,"FPDFText_CountRects"))) return;
         if (!(pdf.rect = dlsym(lib,"FPDFText_GetRect"))) return;
         if (!(pdf.endSearch = dlsym(lib,"FPDFText_FindClose"))) return;
+        if (!(pdf.nameCount = dlsym(lib,"FPDF_CountNamedDests"))) return;
+        if (!(pdf.named = dlsym(lib,"FPDF_GetNamedDest"))) return;
+        if (!(pdf.enumerate = dlsym(lib,"FPDFLink_Enumerate"))) return;
+        if (!(pdf.linkRect = dlsym(lib,"FPDFLink_GetAnnotRect"))) return;
+        if (!(pdf.location = dlsym(lib,"FPDFDest_GetLocationInPage"))) return;
         if (!(pdf.link = dlsym(lib,"FPDFLink_GetLinkAtPoint"))) return;
         if (!(pdf.linkDest = dlsym(lib,"FPDFLink_GetDest"))) return;
         if (!(pdf.action = dlsym(lib,"FPDFLink_GetAction"))) return;
@@ -91,6 +102,7 @@ BOOL TTPDFReady(void) {
 @property NSData *bytes;
 @property void *doc;
 @property NSArray *pages;
+@property NSDictionary<NSValue *,id> *destinations;
 @property BOOL image;
 @property NSString *source;
 @property NSMutableDictionary<NSNumber *,NSData *> *images;
@@ -326,6 +338,79 @@ static void readOutline(void *doc, void *parent, int depth, NSMutableArray *item
     }
 }
 
+// Named destinations carry citation identity. A printed number, or even
+// the physical location on a page, can be shared by several references.
+// Only the serial PDFium queue sees native destination handles.
+static NSString *destinationName(TTArchive *a, void *destination) {
+    if (!a.destinations) {
+        NSMutableDictionary *names = [NSMutableDictionary dictionary];
+        unsigned long count = pdf.nameCount(a.doc);
+        for (int i = 0; count <= 8192 && i < (int)count && !a.retired; ++i) {
+            unichar label[512];
+            long n = sizeof(label);
+            void *dest = pdf.named(a.doc,i,label,&n);
+            if (!dest || n <= 0 || n > (long)sizeof(label) || n % 2) continue;
+            NSUInteger length = n/2;
+            if (label[length-1] == 0) --length;
+            NSString *name = [[NSString alloc] initWithBytes:label length:length*2 encoding:NSUTF16LittleEndianStringEncoding];
+            if (!name.length || [name rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location != NSNotFound) continue;
+            NSValue *key = [NSValue valueWithPointer:dest];
+            names[key] = names[key] ? NSNull.null : (id)name;
+        }
+        a.destinations = names;
+    }
+    id result = a.destinations[[NSValue valueWithPointer:destination]];
+    return [result isKindOfClass:NSString.class] ? result : @"";
+}
+
+static NSString *linkURL(TTArchive *a, void *action) {
+    char path[8192] = {};
+    unsigned long n = action ? pdf.url(a.doc,action,path,sizeof(path)) : 0;
+    if (!n || n > sizeof(path) || path[n-1]) return @"";
+    NSString *url = [NSString stringWithUTF8String:path];
+    return [url hasPrefix:@"https://"] || [url hasPrefix:@"http://"] ? url : @"";
+}
+
+static NSArray *pageLinks(TTArchive *a, NSUInteger index) {
+    if (!a.doc || a.retired || index >= a.pages.count) return @[];
+    void *page = pdf.page(a.doc,(int)index);
+    if (!page) return @[];
+    double width = [a.pages[index][@"w"] doubleValue], height = [a.pages[index][@"h"] doubleValue];
+    NSMutableArray *rows = [NSMutableArray array];
+    int cursor = 0;
+    for (int i = 0; i < 512 && !a.retired; ++i) {
+        void *link = NULL;
+        if (!pdf.enumerate(page,&cursor,&link) || !link) break;
+        TTLinkRectangle r = {};
+        if (!pdf.linkRect(link,&r) || !isfinite(r.left) || !isfinite(r.right) || !isfinite(r.top) || !isfinite(r.bottom)) continue;
+        double left = MAX(0, MIN(r.left,r.right)), right = MIN(width, MAX(r.left,r.right));
+        double top = MAX(0, height-MAX(r.top,r.bottom)), bottom = MIN(height, height-MIN(r.top,r.bottom));
+        if (left >= right || top >= bottom) continue;
+        void *dest = pdf.linkDest(a.doc,link);
+        void *action = pdf.action(link);
+        if (!dest && action) dest = pdf.actionDest(a.doc,action);
+        NSString *anchor = @"", *url = @"";
+        int target = -1;
+        double y = 0;
+        if (dest) {
+            target = pdf.target(a.doc,dest);
+            if (target < 0 || (NSUInteger)target >= a.pages.count) continue;
+            anchor = destinationName(a,dest);
+            int hx = 0, hy = 0, hz = 0;
+            float x = 0, base = 0, z = 0;
+            double h = [a.pages[target][@"h"] doubleValue];
+            if (pdf.location(dest,&hx,&hy,&hz,&x,&base,&z) && hy && isfinite(base)) y = MAX(0, MIN(h,h-base));
+        } else {
+            url = linkURL(a,action);
+            if (!url.length || url.length>2048) continue;
+        }
+        [rows addObject:@{@"page":@(target+1),@"y":@(y),@"anchor":anchor,@"url":url,
+            @"left":@(left),@"top":@(top),@"width":@(right-left),@"height":@(bottom-top)}];
+    }
+    pdf.releasePage(page);
+    return rows;
+}
+
 static NSString *readLink(TTArchive *a, TTDict spec) {
     int index = [spec[@"index"] intValue];
     if (index < 0 || (NSUInteger)index >= a.pages.count) return @"";
@@ -338,11 +423,7 @@ static NSString *readLink(TTArchive *a, TTDict spec) {
         void *action = pdf.action(at);
         if (!dest && action) dest = pdf.actionDest(a.doc,action);
         if (dest) value = @(pdf.target(a.doc,dest)+1).stringValue;
-        else if (action) {
-            char path[8192] = {};
-            unsigned long n = pdf.url(a.doc,action,path,sizeof(path));
-            if (n && n <= sizeof(path) && !path[n-1]) value = [NSString stringWithUTF8String:path] ?: @"";
-        }
+        else if (action) value = linkURL(a,action);
     }
     pdf.releasePage(page);
     return value;
@@ -496,6 +577,21 @@ NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body) {
         [body getCharacters:utf16.mutableBytes range:NSMakeRange(0,body.length)];
         a.searchID = token;
         findPages(w,a,doc,token,utf16,[data[@"sensitive"] boolValue],0,[NSMutableArray array],8192);
+        return @"ok";
+    }
+    if ([op isEqual:@"pdfLinks"]) {
+        NSUInteger index = [data[@"index"] unsignedIntegerValue];
+        uint64_t token = [data[@"token"] unsignedLongLongValue];
+        if (!a.doc || index >= a.pages.count || !token || (token&1)!=asset) return @"";
+        __weak TTContext *weak = w;
+        dispatch_async(renderer, ^{ @autoreleasepool {
+            NSString *payload = TTJSON(pageLinks(a,index));
+            dispatch_async(dispatch_get_main_queue(),^{
+                TTContext *ctx = weak;
+                if (!ctx || a != (asset ? ctx.assetArchive : ctx.archive) || a.retired) return;
+                TTEnqueue(ctx,@"pdf.links",nil,payload,NSMakeRange(index,0),token);
+            });
+        }});
         return @"ok";
     }
     if ([op isEqual:@"raster"]) {

@@ -3,8 +3,9 @@ namespace tiptoptyp
 @derive(std.Json)
 struct PageSize { w:f32,h:f32 }
 @derive(std.Json)
-struct Raster { asset:bool=false,index:u64,width:u64,height:u64,token:u64,bg:Vec<u64>,fg:Vec<u64> }
+struct Raster { asset:bool=false,card:bool=false,index:u64,width:u64,height:u64,token:u64,bg:Vec<u64>,fg:Vec<u64> }
 struct PageImage {
+    card:bool=false
     index:u64
     width:u64
     height:u64
@@ -21,6 +22,7 @@ struct VisiblePage { page:u64,box:ui.Rect,scale:f32 }
 struct Paper {
     asset:bool=false
     picture:Picture=Picture {}
+    links:LinkCatalog=LinkCatalog {}
     geom:PageGeometry=PageGeometry {}
     inverted:bool=false
     last_bg:Vec<u64>=[]
@@ -81,6 +83,7 @@ fn Paper.jump_to(mut p:Paper,page:u64,record:bool) {
         p.history.push(p.page)
         p.future.clear()
     }
+    p.links.hover=.Idle
     p.cue.stop()
     p.marker=.None
     p.geom.zoom=.Idle
@@ -164,6 +167,7 @@ fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform
             s.paper.cue.stop()
             s.paper.marker=.None
             s.page_clicks=JumpGesture {}
+            s.paper.links=LinkCatalog {}
             s.paper.sources=PageSources {}
             s.paper.sizes.clear()
             s.paper.geom.dirty=true
@@ -217,6 +221,7 @@ fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform
         s.paper.geom.dirty=true
         s.paper.path=body.clone()
         s.page_clicks=JumpGesture {}
+        s.paper.links=LinkCatalog {}
         s.paper.revision=number(parse(json),"revision")
         s.paper.token=0
         s.paper.generation=0
@@ -245,12 +250,14 @@ fn Paper.texture(mut p:Paper,token:u64,mut host:ui.Window) -> bool needs { Platf
         let j=p.pixels.len()
         while j>0 {
             j-=1
-            if (!p.pixels[j].current || !p.geom.cache) && p.pixels[j].index==job.index && p.pixels.try_remove(j) is .Some(old) {
+            let replaced=if job.card { p.pixels[j].card }
+                else { !p.pixels[j].card && (!p.pixels[j].current || !p.geom.cache) && p.pixels[j].index==job.index }
+            if replaced && p.pixels.try_remove(j) is .Some(old) {
                 host.release_image(old.texture)
             }
         }
     }
-    p.pixels.push(PageImage { index:job.index,width:job.width,height:job.height,texture })
+    p.pixels.push(PageImage { card:job.card,index:job.index,width:job.width,height:job.height,texture })
     !texture.is_none()
 }
 fn Screen.raster(mut s:Screen,token:u64) needs { Platform,ui.WindowHost } {
@@ -279,41 +286,41 @@ fn page_colors(t:Theme,prefs:Preferences,inverted:bool=false) -> (Vec<u64>,Vec<u
     if prefs.enabled("comfy_text",false) { fg=rgb(t,if dark==t.dark { "foreground" } else { "background" }) }
     (move bg,move fg)
 }
-fn Paper.resident(p:Paper,index:u64) -> ui.ImageId {
+fn Paper.resident(p:Paper,index:u64,card:bool) -> ui.ImageId {
     let i=p.pixels.len()
     while i>0 {
         i-=1
-        if p.pixels[i].index==index && !p.pixels[i].texture.is_none() { return p.pixels[i].texture }
+        if p.pixels[i].card==card && p.pixels[i].index==index && !p.pixels[i].texture.is_none() { return p.pixels[i].texture }
     }
     ui.ImageId.none()
 }
-fn Paper.page_texture(mut p:Paper,index:u64,r:ui.Rect,bg:Vec<u64>,fg:Vec<u64>,mut host:ui.Window) -> (ui.ImageId,bool) needs { Platform,ui.WindowHost } {
+fn Paper.page_texture(mut p:Paper,index:u64,r:ui.Rect,bg:Vec<u64>,fg:Vec<u64>,mut host:ui.Window,card:bool=false) -> (ui.ImageId,bool) needs { Platform,ui.WindowHost } {
     let image=p.renderer=="Image"
     let w=if image { p.sizes[index].w } else { r.w }
     let h=if image { p.sizes[index].h } else { r.h }
     let ratio=std.num.min(if image { 1.0 } else { 2.0 },std.num.min(8192.0/std.num.max(w,h),std.f32.sqrt(17990000.0/(w*h))))
     let width=std.num.max(1u64,(w*ratio).to_u64())
     let height=std.num.max(1u64,(h*ratio).to_u64())
-    if p.pixels.find_index({ v=>v.current && v.index==index && v.width==width && v.height==height }) is .Some(i) {
+    if p.pixels.find_index({ v=>v.current && v.card==card && v.index==index && v.width==width && v.height==height }) is .Some(i) {
         let texture=p.pixels[i].texture
         if i+1<p.pixels.len() && p.pixels.try_remove(i) is .Some(old) { p.pixels.push(move old) }
-        if texture.is_none() { return (p.resident(index),false) }
+        if texture.is_none() { return (p.resident(index,card),false) }
         return (texture,true)
     }
     if p.geom.held || !(p.geom.zoom is .Idle) {
-        let resident=p.resident(index)
+        let resident=p.resident(index,card)
         if !resident.is_none() { p.geom.feedback+=1 }
         return (resident,false)
     }
     if p.token!=0 && p.sources.needs(index,detail_density(p.sizes[index],width,p.zoom)) {
-        return (p.resident(index),false)
+        return (p.resident(index,card),false)
     }
-    if p.requests.len()<4 && !p.requests.any({ j=>j.index==index && j.width==width && j.height==height }) {
+    if p.requests.len()<4 && !p.requests.any({ j=>j.card==card && j.index==index && j.width==width && j.height==height }) {
         p.serial+=1
-        let job=Raster { asset:p.asset,index,width,height,token:p.serial*2+if p.asset { 1u64 } else { 0u64 },bg:bg.clone(),fg:fg.clone() }
+        let job=Raster { asset:p.asset,card,index,width,height,token:p.serial*2+if p.asset { 1u64 } else { 0u64 },bg:bg.clone(),fg:fg.clone() }
         if platform("raster",std.json.encode(job),"")=="ok" { p.requests.push(move job) }
     }
-    (p.resident(index),false)
+    (p.resident(index,card),false)
 }
 // The preceding page can still occupy a narrow strip at the bottom of a
 // document. Use visible height and prefer the requested page on a tie.
@@ -327,7 +334,7 @@ fn PageCoverage.consider(mut pick:PageCoverage,page:u64,top:f32,bottom:f32,heigh
         pick.painted=painted
     }
 }
-fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.Window,mut frame:Frame,focused:bool,hold:bool=false) needs { Platform,ui.WindowHost } {
+fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.Window,mut frame:Frame,mut sequence:u64,focused:bool,hold:bool=false) needs { Platform,ui.WindowHost } {
     p.presented=false
     p.sources.wanted=.None
     if box.w<5.0 || box.h<5.0 { p.painted=false;return }
@@ -402,7 +409,9 @@ fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.
     }
     overlay.stroke(rect(0.0,0.0,box.w,box.h),theme.ink("accent").with_alpha(if focused { 1.0 } else { 0.85 }))
     frame.sheets.push(move overlay)
+    p.index_links(box,mut frame,mut sequence)
     frame.hit(box,if p.asset { "asset" } else { "preview" })
+    p.draw_link(mut frame,theme,bg,fg,mut host)
 }
 fn Paper.point(p:Paper,x:f32,y:f32) -> Option<PaperPoint> {
     for v in p.visible {

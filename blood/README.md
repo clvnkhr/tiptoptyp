@@ -152,6 +152,7 @@ python3 tests/preview_follow.py
 python3 tests/preview_follow.py --interactive
 python3 tests/preview_jump.py
 python3 tests/preview_jump.py --interactive
+python3 tests/preview_links.py
 python3 tests/preview_pixels.py
 python3 tests/preview_pixels.py --interactive
 python3 tests/printing.py
@@ -407,6 +408,12 @@ Use Command-Comma to search settings, Command-Option-Comma to change shortcuts a
 Run `python3 tests/settings.py` for startup validation and `python3 tests/desktop.py --interactive` to repeat the native journeys with Tinymist.
 
 ## Interactive preview
+
+Hover a PDFium link to see its destination page without leaving the current
+page. Scroll inside the floating viewer to zoom, drag to pan, double-click
+to fit, or press Escape to close. A hyperref citation heading can open its
+entry in an in-project BibTeX file. This uses the exact named destination
+and requires a unique key. A plain page heading goes to the page.
 
 Right-click a source position and choose **Reveal in Preview**. Right-click
 a page in the docked or detached preview and choose **Reveal in Source**.

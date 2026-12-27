@@ -63,6 +63,7 @@ struct Screen {
     target_caret:u64=0
     source_cue:RevealCue=RevealCue {}
     zoom_serial:u64=0
+    link_serial:u64=0
     scan_serial:u64=0
     document_focus:bool=false
     asset:Paper = Paper { asset:true }
@@ -184,6 +185,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "focus"=>s.focus="source",
         "sourceDestination"=>s.source_destination(),
         "motionTick"=>s.motion(integer(json,0)),
+        "linkOpen"=>s.link_deadline(integer(json,0)),
         "restoreFocus"=>s.focus=body.clone(),
         "vimPane"=>return s.focus.clone(),
         "vimFocus"=>{ s.focus=body.clone();let _=platform("trace","","vim.focus target=$body") },

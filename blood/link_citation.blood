@@ -1,0 +1,84 @@
+namespace tiptoptyp
+
+// The only value obtained from the PDF is a key. Paths come from source
+// declarations in the current TeX workspace, and are checked after resolution.
+fn Workspace.link_file(w:Workspace,root:str,entry:str,key:str) -> Option<str> needs { Native } {
+    if key.is_empty() || key.len()>512 || entry.is_empty() { return .None }
+    let queue:Vec<str>=[send("path",std.path.join(root,entry))]
+    let base=dirname(queue[0])
+    let seen=Set.new<str>()
+    let found=""
+    let bytes=0u64
+    let pos=0u64
+    while pos<queue.len() {
+        if queue.len()>4096 || seen.len()>=128 { return .None }
+        let path=queue[pos].clone()
+        pos+=1
+        if !seen.insert(path.clone()) { continue }
+        if !project_source(path,root) || !(language(path) is .TeX | .Bib) { continue }
+        let text=if w.for_path(path) is .Some(n) { w.tabs[n].source.clone() }
+            else {
+                if send("kind",path)!="file" { continue }
+                let raw=send("texRoot",path)
+                if !raw.starts_with("+") { continue }
+                raw[1..raw.len()].clone()
+            }
+        bytes+=text.len()
+        if bytes>16777216 { return .None }
+        if language(path)==.Bib {
+            for record in bibliography(text).entries {
+                if record.key.text(text)!=key { continue }
+                if !found.is_empty() { return .None }
+                found=path.clone()
+            }
+        } else {
+            for link in tex_keys(text).links {
+                let file=send("path",if link.name.starts_with("/") { link.name.clone() } else { std.path.join(base,link.name) })
+                if language(file)==link.lang && project_source(file,root) { queue.push(move file) }
+                if queue.len()>4096 { return .None }
+            }
+        }
+    }
+    if found.is_empty() { .None } else { .Some(move found) }
+}
+fn bibliography_offset(text:str,key:str) -> Option<u64> {
+    let offset:Option<u64>=.None
+    for entry in bibliography(text).entries {
+        if entry.key.text(text)==key {
+            if offset.is_some() { return .None }
+            offset=.Some(entry.span.start)
+        }
+    }
+    offset
+}
+fn Workspace.link_citation(mut w:Workspace,e:Event) needs { Native } {
+    let .Some(a)=w.builds.retained else { return }
+    if a.source.owner!=e.start || a.source.revision!=e.length || !w.owns(a.source) ||
+        w.preview_index()!=w.index(a.source.owner) || w.tabs.is_empty() || w.tabs[w.active].owner!=e.owner { return }
+    let .Some(path)=w.link_file(a.root,a.entry,e.value) else {
+        w.message("Could not identify a unique bibliography entry in this project")
+        w.chrome()
+        return
+    }
+    let owner=a.source.owner
+    if w.for_path(path).is_none() && (send("path",path)!=path || send("kind",path)!="file") { return }
+    w.stop_follow()
+    if w.layout==.Preview { w.layout=.Split }
+    w.pinned=.Some(owner)
+    w.open(path)
+    if w.tabs[w.active].path==path && bibliography_offset(w.tabs[w.active].source,e.value) is .Some(at) {
+        w.select(Span.caret(at))
+        tell("sourceDestination","")
+        w.message("Bibliography · ${basename(path)}")
+    } else { w.message("The bibliography entry changed") }
+    w.chrome()
+    w.sync_preview()
+    w.render_index()
+}
+test "a bibliography link requires exactly one complete matching key" {
+    let prefix="% Cäfé\n@article{Li,year=2020}\n"
+    let s="${prefix}@article{Li:Energy,year=2024}\n"
+    assert bibliography_offset(s,"Li:Energy")==.Some(prefix.len())
+    assert bibliography_offset(s,"Energy").is_none()
+    assert bibliography_offset("$s$s","Li:Energy").is_none()
+}

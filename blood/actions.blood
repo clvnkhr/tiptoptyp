@@ -284,6 +284,9 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     }
     if (a=="rpc" || a=="done") && e.token!=0 && w.leaf.token==e.token { w.leaf_event(e);return }
     if (w.leaf.active() || !w.leaf.state.url.is_empty() || a=="leaf.warning") && w.guard_leaf(e) { return }
+    if a=="pdf.link.delay" { schedule("pdf.link.open",e.start,e.token);return }
+    if a=="pdf.link.open" { post("linkOpen",e.token);return }
+    if a=="pdf.link.citation" { w.link_citation(e);return }
     if a=="motion.request" { schedule("motion.tick",e.start,e.token);return }
     if a=="motion.tick" { post("motionTick",e.token);return }
     if a=="peer.seek" { w.single_seek(e.token);return }

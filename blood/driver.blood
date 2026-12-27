@@ -35,7 +35,7 @@ fn arg(args:Vec<str>,i:u64) -> str { if i<args.len() { args[i].clone() } else { 
 fn driver_help() -> str {
     let commands:Vec<str>=["state","controls","windows","commands","command ID","open PATH","text TEXT",
         "select START LENGTH","key cmd+s","button TITLE","focus ID","click X Y [cmd]","resize WIDTH HEIGHT",
-        "source","display","mitex","overleaf","topics","drawing","image","stroke X Y ...","editor","hover X Y","context [X Y]","citation","latexdiff","definition","drag X Y X2 Y2","pointer down|move|up X Y","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY [X Y [cmd|ctrl]]","geometry [asset]","cues","panel","problems","writing","wait preview [ms]","wait export [ms]","wait writing [ms]","wait bibliography [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]","wait overleaf [ms]",
+        "source","display","mitex","overleaf","topics","drawing","image","stroke X Y ...","editor","hover X Y","context [X Y]","citation","latexdiff","definition","drag X Y X2 Y2","pointer down|move|up X Y","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY [X Y [cmd|ctrl]]","geometry [asset]","links [asset]","cues","panel","problems","writing","wait preview [ms]","wait export [ms]","wait writing [ms]","wait bibliography [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]","wait overleaf [ms]",
         "terminal","await TEXT [ms]","clipboard","paste TEXT","snapshot","preview-window OP","save","save-as PATH","quit"]
     "{\"commands\":${std.json.encode(commands)}}"
 }
@@ -85,6 +85,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
         "state"=>return s.state(s.details(true),false),
         "controls"=>return "{\"controls\":${std.json.encode(s.stage.frame.report())}}",
         "cues"=>return "{\"source\":${std.json.encode(s.source_cue.report)},\"preview\":${std.json.encode(s.paper.cue.report)},\"scheduled\":${s.motion_timer.is_some()}}",
+        "links"=>return if value=="asset" { s.asset.links.report() } else { s.paper.links.report() },
         "geometry"=>return if value=="asset" { s.asset.geometry() } else { s.paper.geometry() },
         "panel"=>{
             if s.chrome.panel!="Problems" && s.chrome.panel!="Activity" { return rejected("Open Problems or Activity first") }

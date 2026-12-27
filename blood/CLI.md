@@ -70,6 +70,7 @@ END
 | `mitex` | Inspect availability, active mode, pinned version, conversion result and canonical selection in UTF-8 bytes |
 | `editor` | Read the language, current matching pair, visible fold headers, collapsed markers, sticky context, guides, rainbow settings and visible collaborator carets with their frame coordinates. Text positions are UTF-16 offsets |
 | `context [X Y]` | Open the editor menu at the caret or Control-click the specified point in the editor, preview or Explorer. Use `controls`, `button`, arrow keys and Escape |
+| `links`, `links asset`, `preview-window links` | Inspect a PDF link viewer's target, load state and viewport as fractions of the destination page. Use `hover X Y` or `preview-window hover X Y` on `preview.link.citation` or `preview.link.page` |
 | `cues` | Check whether source and preview cues are waiting or live, their center in window coordinates, drawn frames, options and pending timer |
 | `click X Y cmd`, `preview-window click X Y cmd` | Command-click in the editor or preview. Two nearby clicks drive the double-click gesture |
 | `preview-window context X Y` | Open the detached preview menu. Choose `preview-window button context.preview.reveal_source` or dismiss with Escape |
