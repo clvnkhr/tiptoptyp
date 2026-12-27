@@ -1,0 +1,110 @@
+namespace tiptoptyp
+
+// A file can outlive many revisions. Give each binding of owner and path
+// its own identity so a queued event cannot target a replacement tab.
+@derive(std.Json)
+struct DiskBinding { token:u64,owner:u64,path:str,asset:bool }
+fn DiskBinding.matches(b:DiskBinding,d:Document) -> bool {
+    b.owner==d.owner && b.path==d.path && b.asset==d.lang.asset()
+}
+fn Workspace.observing(w:Workspace) -> bool {
+    if w.watches.len()!=w.tabs.len() { return false }
+    for i in 0..w.tabs.len() {
+        if !w.watches[i].matches(w.tabs[i]) { return false }
+    }
+    true
+}
+fn Workspace.bind_files(mut w:Workspace) -> bool {
+    if w.observing() { return false }
+    let old=std.mem.replace(mut w.watches,[])
+    for i in 0..w.tabs.len() {
+        let token=if old.find_index({ b=>b.matches(w.tabs[i]) }) is .Some(j) { old[j].token }
+            else if w.tabs[i].path.is_empty() { 0u64 } else { w.fresh() }
+        w.watches.push(DiskBinding { token,owner:w.tabs[i].owner,path:w.tabs[i].path.clone(),asset:w.tabs[i].lang.asset() })
+    }
+    true
+}
+fn Workspace.observe_files(mut w:Workspace) needs { Native } {
+    if w.bind_files() { post("disk.observe",w.watches) }
+}
+fn Workspace.bound_file(w:Workspace,token:u64) -> Option<u64> {
+    if token==0 { return .None }
+    let i=w.watches.find_index { b=>b.token==token }?
+    if i>=w.tabs.len() || !w.watches[i].matches(w.tabs[i]) { return .None }
+    .Some(i)
+}
+enum DiskUpdate { Unchanged,Dirty,Reloaded }
+fn Document.admit_disk(mut d:Document,move text:str) -> DiskUpdate {
+    if text==d.saved { return .Unchanged }
+    if d.dirty() && (!d.ready() || d.canonical()!=text) { return .Dirty }
+    let selection=d.mapped(d.selection)
+    d.saved=text.clone()
+    d.autosave=.None
+    d.history.group=0
+    d.session=.None
+    d.reload_canonical(move text,selection)
+    .Reloaded
+}
+fn Workspace.disk_event(mut w:Workspace,e:Event) needs { Native } {
+    let .Some(i)=w.bound_file(e.token) else { return }
+    let path=w.tabs[i].path.clone()
+    if send("fileStamp",path)!=e.value { return }
+    let name=basename(path)
+    if e.value=="missing" {
+        w.message("$name was deleted outside tiptoptyp. Your copy remains open.")
+    } else if e.value.is_empty() {
+        w.message("Could not inspect $name. Your copy remains open.")
+    } else if w.tabs[i].lang.asset() {
+        if i==w.active { w.sync_preview() }
+        return
+    } else {
+        let raw=send("payload","")
+        if !raw.starts_with("+") { w.message("Could not read $name. Your copy remains open.");w.chrome();return }
+        match w.tabs[i].admit_disk(raw[1..raw.len()].clone()) {
+            .Unchanged=>return,
+            .Dirty=>{
+                w.tabs[i].autosave=.None
+                w.message("$name changed on disk. Save manually to compare with your edits.")
+            },
+            .Reloaded=>{
+                if i==w.active {
+                    w.show(false)
+                    if w.find.panel.visible { w.find.scan(w.tabs[i]);w.find.paint(false) }
+                }
+                w.sync_preview()
+                w.git_refresh()
+                if w.sidebar { schedule("reindex",210,0) }
+                w.message("Reloaded $name after an external change")
+            },
+        }
+    }
+    w.chrome()
+}
+test "disk binding survives edits and tab reorder but not a rename or owner departure" {
+    let w=Workspace { id:1,prefs:Preferences {} }
+    w.add("/a.txt",.Text,"a")
+    assert w.bind_files()
+    let token=w.watches[0].token
+    w.tabs[0].revision+=1
+    assert !w.bind_files() && w.bound_file(token)==.Some(0)
+    w.add("/b.txt",.Text,"b")
+    w.tabs.reverse()
+    assert w.bind_files() && w.bound_file(token)==.Some(1)
+    w.tabs[1].path="/c.txt"
+    assert w.bound_file(token).is_none() && w.bind_files() && w.bound_file(token).is_none()
+    let last=w.watches[1].token
+    let key=w.tabs[1].key()
+    assert w.retire(key) && w.bind_files() && w.bound_file(last).is_none()
+    w.add("/c.txt",.Text,"new")
+    assert w.bind_files() && w.bound_file(last).is_none() && w.bound_file(0).is_none()
+}
+test "external text reloads once and cannot clobber unsaved text" {
+    let d=Document { owner:3,lang:.Typst,source:"abc",saved:"abc",selection:Span { start:1,end:1 } }
+    assert d.admit_disk("def") is .Reloaded
+    assert d.source=="def" && d.selection.start==1 && !d.dirty()
+    let key=d.key()
+    assert d.admit_disk("def") is .Unchanged && d.key()==key
+    let _=d.update("user",Span {})
+    assert d.admit_disk("remote") is .Dirty
+    assert d.source=="user" && d.saved=="def" && d.dirty()
+}

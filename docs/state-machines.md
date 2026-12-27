@@ -1308,3 +1308,18 @@ progress dialog. A successful response returns the name of a verified
 installation. The active pointer can change only after the window accepts
 its completion and checks the previous pointer. A cancellation, stale reply
 or integrity failure leaves the previous installation active.
+### Blood file changes
+
+The binding of a tab owner and file path owns a notification token. Reordering
+or editing the tab keeps it. Closing, changing the path or replacing the owner
+retires it. The macOS service watches the file descriptor, reattaches after an
+atomic replacement and observes the parent when the file is missing. Events
+coalesce into one delayed sample. The observer permits one background read at
+a time and ignores any sample superseded by another event.
+
+The window checks the token, bound owner, path and file stamp again before
+using a result. A matching save echo is inert. A clean document can accept
+changed bytes, remapping its selection and refreshing the associated preview
+and diagnostics. A conflicting dirty document retains its editor text and
+saved base. Save checks the original bytes again before committing. A missing
+or unreadable file never clears the document.

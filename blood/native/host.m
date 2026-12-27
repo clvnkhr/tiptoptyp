@@ -218,6 +218,7 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
     if ([op isEqual:@"close"]) {
         for (NSTimer *timer in current.timers.allValues) [timer invalidate];
         TTDisconnect(current);
+        TTSetObservers(current, @[]);
         TTStopTasks(current);
         [windows removeObjectForKey:@(current.identifier)];
         current = windows.allValues.firstObject;
@@ -230,6 +231,7 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
         payload = nil;
         return result;
     }
+    if ([op isEqual:@"disk.observe"]) { TTSetObservers(current, data); return @""; }
     if ([op isEqual:@"delay"]) {
         NSString *action = data[@"action"];
         [current.timers[action] invalidate];

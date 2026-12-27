@@ -101,6 +101,7 @@ make test
 make dev
 python3 tests/compile.py
 python3 tests/projects.py
+python3 tests/reload.py
 python3 tests/synctex.py
 python3 tests/desktop.py
 python3 tests/formatting.py
@@ -142,6 +143,12 @@ TIPTOPTYP_UI_TRACE=1 blood/out/tiptoptyp-dev --pdfium --ui-screenshot-exit docs/
 This writes a private PNG in `.tiptoptyp/screenshots/blood`. The capture includes document pages. Check the renderer report and the optional bounds trace to verify the backend and placement. The boundary check scans project code and links the app-owned services independently of Blood UI.
 
 ## Projects
+
+Open files are watched for changes. A clean tab reloads in place after
+another program writes or replaces its file. Closing a tab releases its
+watch. If edits conflict, automatic saving stops for that revision and
+manual Save offers a comparison. A deleted file stays open and the editor
+watches for its return. Use Refresh Workspace to check manually.
 
 Use **Use for Preview** on the main document before editing an included
 chapter. Typst and TeX builds include unsaved named files inside the project

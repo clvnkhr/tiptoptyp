@@ -3,10 +3,11 @@
 
 typedef NSDictionary<NSString *, id> *TTDict;
 
-@class TTArchive;
+@class TTArchive, TTFileObserver;
 // Per-workspace external resources. All interface state lives in Blood.
 @interface TTContext : NSObject
 @property NSMutableDictionary *jobs;
+@property NSDictionary<NSNumber *, TTFileObserver *> *observers;
 @property NSMutableSet<NSString *> *scratch;
 @property NSMutableDictionary<NSString *,NSTimer *> *timers;
 @property NSUInteger identifier, owner;
@@ -29,6 +30,7 @@ void TTEnqueue(TTContext *w, NSString *action, NSString *value, NSString *payloa
 NSString *TTNavigation(TTContext *w, NSString *op, NSNumber *identifier, NSString *body);
 void TTDisconnect(TTContext *w);
 void TTStopTasks(TTContext *w);
+void TTSetObservers(TTContext *context, NSArray<TTDict> *specs);
 NSString *TTProcess(TTContext *w, NSString *op, id data, NSString *body);
 NSString *TTWeb(NSString *op, TTDict spec, NSString *body);
 NSString *TTFile(NSString *op, TTDict data, NSString *body);

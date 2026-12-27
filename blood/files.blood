@@ -143,7 +143,7 @@ fn Workspace.save_to(mut w: Workspace, i: u64, save_as: bool, automatic: bool, d
     let ok = w.saved(key, path, reply == "ok")
     if !w.git_changed() { w.git_refresh() }
     if !ok && !automatic { alert("Could not verify save", w.status) }
-    if path != previous { w.show(false) } else { w.chrome() }
+    if path != previous { w.observe_files();w.show(false) } else { w.chrome() }
     ok
 }
 fn Workspace.approve(mut w: Workspace, i: u64) -> bool needs { Native } {
@@ -181,15 +181,10 @@ fn Workspace.check_disk(mut w: Workspace) needs { Native } {
         w.message("Original file is unavailable. Use Save As to keep a copy.")
         return
     }
-    if text == w.tabs[i].saved { return }
-    if w.tabs[i].dirty() {
-        w.message("File changed on disk. Save manually to review.")
-    } else {
-        let selection=w.tabs[i].mapped(w.tabs[i].selection)
-        w.tabs[i].saved = text.clone()
-        w.tabs[i].reload_canonical(move text,selection)
-        w.message("Reloaded changed file")
-        w.show(false)
+    match w.tabs[i].admit_disk(move text) {
+        .Unchanged=>return,
+        .Dirty=>{ w.tabs[i].autosave=.None;w.message("File changed on disk. Save manually to review.") },
+        .Reloaded=>{ w.message("Reloaded changed file");w.show(false) },
     }
 }
 
@@ -219,6 +214,7 @@ fn Workspace.rename(mut w: Workspace, old: str, new: str, copy: bool) needs { Na
             d.revision += 1
         }
     }
+    w.observe_files()
     w.show(false)
 }
 fn Workspace.versions(mut w: Workspace) needs { Native } {

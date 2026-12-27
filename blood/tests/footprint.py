@@ -5,7 +5,7 @@ import json
 import statistics
 import time
 
-from document import ROOT, configure, workspace
+from document import ROOT, configure, wait_for, workspace
 from runtime import usage
 
 
@@ -75,8 +75,7 @@ def measure(kind, opts, reference):
             assert digest(updated) == reference["after_external_edit"]["fixture_sha256"]
             changed = time.monotonic()
             s.path.write_text(updated)
-            s.trigger("workspace.refresh")
-            assert s.source() == updated
+            wait_for("automatic source reload", lambda: s.source() == updated)
             final = current(s, kind)
             report["after_edit_seconds"] = time.monotonic() - changed
             assert final["key"] != after["key"] and final["request"] != after["request"]

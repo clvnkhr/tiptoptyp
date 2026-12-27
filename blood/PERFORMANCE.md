@@ -56,3 +56,16 @@ The [6 December Rust measurements](../docs/performance-results/app-memory-2026-1
 This is a historical comparison on the same hardware model. Rust used an optimized development build on macOS 14.6.1 with a native window. Blood used a release build on macOS 27.3.1 with a hidden Blood UI window (SHA-256 `155804d98ffc44c5f3dbc302f01491a70946549830be72685f169431e2a4e18a`). Window presentation, application features, tool versions and OS memory accounting can all affect the gap. Each app ran one session per document.
 
 The Blood test verified that the grammar server exited while retaining the same findings. It wrote the saved edit, invoked Refresh Workspace, then checked the new source, preview and grammar request identity. Recovery took 7.57 seconds for LaTeX and 7.89 seconds for Typst. Rust recorded 7.31 and 9.70 seconds with automatic reload. The two reload paths have different triggers.
+### Automatic reload
+
+Repeated the same three sessions with the file watcher enabled on build
+`df940f6ae8e2ab8a432ee09c5992ffac57671ed2b9922b58320d73119b78d6fd`.
+The script now waits for the new text without requesting a refresh. After
+the change both document types again reached current previews and grammar.
+Per-run variation is visible across the two Blood builds.
+
+| Document | Warm | Idle | External save to current preview and grammar |
+| --- | ---: | ---: | ---: |
+| Plain text | 51.3 MiB | – | – |
+| LaTeX with PDFium | 806.9 MiB | 105.5 MiB | 7.47 s |
+| Typst with Tinymist partial | 840.5 MiB | 138.0 MiB | 7.36 s |
