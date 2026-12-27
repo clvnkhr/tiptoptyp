@@ -5,7 +5,7 @@ fn Stage.style(mut stage:Stage,theme:Theme,b:Backdrop) needs { ui.WindowHost,Pla
     let _=stage.host.font(ui.FACE_USER,"${platform("base","","")}/assets/fonts/hack/Hack-Regular.ttf",4u8)
 }
 fn Stage.details(st:Stage,title:str,focus:bool,responder:str) -> WindowReport {
-    WindowReport { title:title.clone(),focused:focus,size:[st.width,st.height],responder:responder.clone(),hidden:st.headless }
+    WindowReport { menu:st.menu_title(),title:title.clone(),focused:focus,size:[st.width,st.height],responder:responder.clone(),hidden:st.headless }
 }
 fn Stage.under(st:Stage,x:f32,y:f32) -> Option<Hot> {
     let i=st.frame.at(x,y)?
@@ -116,6 +116,9 @@ fn Stage.control_at(st:Stage,args:Vec<str>) -> Option<Hot> {
         let x=(parse(value).as_f64() ?? -1.0).to_f32()
         let y=(parse(arg(args,2)).as_f64() ?? -1.0).to_f32()
         return st.under(x,y)
+    }
+    if st.menu.is_some() && st.frame.hits.find_index({ h=>h.name.starts_with("menu.item.") && (h.name==value || h.hint==value) }) is .Some(i) {
+        return .Some(st.frame.hits[i].clone())
     }
     let i=st.frame.hits.find_index({ h=>h.name==value || h.hint==value })?
     .Some(st.frame.hits[i].clone())

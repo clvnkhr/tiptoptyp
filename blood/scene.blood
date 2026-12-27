@@ -184,6 +184,7 @@ fn Frame.collect(mut f:Frame,scene:ui.Scene<ViewEvent>) {
 }
 
 struct Stage {
+    menu:Option<Dropdown>=.None
     host:ui.Window
     scene:ui.Scene<ViewEvent>
     frame:Frame = Frame {}
@@ -230,6 +231,7 @@ fn Stage.input(mut stage:Stage,move evt:ui.Input) {
 fn Stage.resize(mut stage:Stage,w:u64,h:u64) needs { ui.WindowHost } {
     if w==0 || h==0 || (w==stage.width && h==stage.height) { return }
     stage.width=w
+    stage.dismiss_menu()
     stage.height=h
     if stage.headless { stage.host.set_logical_size(w.to_u32(),h.to_u32()) }
     stage.input(.Resize { width:w.to_f32(),height:h.to_f32() })

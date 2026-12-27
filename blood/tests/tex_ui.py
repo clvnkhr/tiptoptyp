@@ -38,7 +38,7 @@ def preview(opts):
 
 def request_reset(s):
     s.key("cmd+shift+p")
-    wait_for("Commands", lambda: s.focused("Commands"))
+    wait_for("Commands", lambda: s.menu_open("Commands"))
     s.post("text", "Clear Biber runtime cache")
     s.key("enter")
 

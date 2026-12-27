@@ -206,7 +206,7 @@ def theme(opts):
         print("PASS 256 ANSI colors, foreground, background and light scheme on first PTY burst", flush=True)
         for i, name in enumerate(["catppuccin-mocha", "gruvbox-dark"], 1):
             s.trigger("window.theme")
-            wait_for("Theme picker", lambda: s.focused("Window theme"))
+            wait_for("Theme picker", lambda: s.menu_open("Window theme"))
             s.post("text", name)
             s.key("enter")
             wait_for("Theme applied", lambda: s.focused("colors.typ"))

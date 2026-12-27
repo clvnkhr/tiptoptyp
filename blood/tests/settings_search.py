@@ -174,6 +174,7 @@ def browsing(opts, frames):
         assert any(c["hint"] == "Open "+selection for c in s.post("controls")["controls"])
         capture(s, frames, "compact-search")
         s.button("settings.group")
+        s.post("text", "Writing")
         s.button("Writing")
         state = s.post("settings")
         assert state["group"] == "Writing" and state["query"] == "line" and state["selected"] == selection

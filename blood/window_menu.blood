@@ -1,0 +1,37 @@
+namespace tiptoptyp
+
+fn Screen.open_menu(mut s:Screen,move model:MenuRequest) {
+    if s.blurred || model.items.is_empty() { return }
+    s.context_menu=.None
+    s.code.preedit=""
+    s.hover_control=""
+    s.hint=""
+    s.hide_suggestions()
+    let _=s.cancel_tip()
+    let _=s.asset.links.dismiss()
+    if s.popout.is_none() { let _=s.paper.links.dismiss() }
+    let key=match model.action {
+        "window.theme"|"settings.theme"=>"window.color",
+        _=>model.action.clone(),
+    }
+    let anchor=rect(89.0,6.0,25.0,24.0)
+    for hit in s.stage.frame.hits {
+        if hit.name==key { anchor=hit.box;break }
+    }
+    if key=="window.color" && model.checked.is_empty() { model.checked=s.theme.id.clone() }
+    s.stage.show_menu(move model,s.owner,anchor)
+}
+fn Screen.menu_result(mut s:Screen,move result:MenuInput,mut clipboard:str) -> bool needs { ui.WindowHost } {
+    if result is .Pass { return false }
+    if move result is .Commit(m) {
+        if m.owner!=s.owner || s.blurred { return true }
+        match m.action {
+            "tabs.list"=>s.emit("tabs.select",m.value),
+            "window.theme"|"settings.theme"=>s.emit("menu.pick.${m.action}",m.value),
+            "bibliography.options" if m.value=="settings"=>s.emit("settings.citations"),
+            "application.command_palette" if m.value=="application.command_palette"=>{},
+            _=>s.command(m.value,"",mut clipboard),
+        }
+    }
+    true
+}

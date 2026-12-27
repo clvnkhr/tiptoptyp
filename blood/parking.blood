@@ -51,6 +51,7 @@ fn Screen.window_focus(mut s:Screen,focused:bool) {
     if s.blurred==!focused { return }
     s.blurred=!focused
     if !focused {
+        s.stage.dismiss_menu()
         s.effects.stop()
         let _=s.cancel_tip()
         let _=s.asset.links.dismiss()

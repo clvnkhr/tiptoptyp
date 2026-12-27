@@ -6,7 +6,7 @@ struct Delay { action: str, ms: u64, token: u64 }
 fn schedule(action: str, ms: u64, token: u64) needs { Native } {
     post("delay", Delay { action: action.clone(), ms, token })
 }
-fn command_picker(prefs: Preferences) -> str needs { Native } {
+fn command_picker(prefs: Preferences) needs { Native } {
     let items = prefs.commands().map { c => Choice {
         label: c.label.clone(), detail: c.key.clone(), value: c.id.clone(), group: c.group.clone(),
     } }
@@ -16,7 +16,7 @@ fn command_picker(prefs: Preferences) -> str needs { Native } {
             items.push(Choice { group: "Settings · ${row.group}", value: row.value.clone(), label: row.label.clone(), detail: row.detail.clone() })
         }
     }
-    choose("Commands", move items)
+    post("showMenu",MenuRequest { action:"application.command_palette",title:"Commands",items:move items })
 }
 
 fn Workspace.settings_changed(mut w: Workspace) needs { Native } {
@@ -105,8 +105,8 @@ fn Workspace.file_action(mut w: Workspace, action: str, value: str) needs { Nati
         },
         "tabs.list" => {
             let rows = w.tabs.map { tab => choice(tab.name(),"${tab.owner}",tab.path) }
-            let owner = integer(choose("All tabs",move rows),0)
-            if w.index(owner) is .Some(n) { w.visit(n) }
+            let active=if i<w.tabs.len() { "${w.tabs[i].owner}" } else { "" }
+            post("showMenu",MenuRequest { action:"tabs.list",title:"All tabs",items:move rows,checked:move active })
         },
         "tabs.reopen" => { if (try w.closed.pop()) is .Ok(p) { w.open(p) } },
         "tabs.select" => { if w.index(integer(value, 0)) is .Some(n) { w.visit(n) } },
@@ -145,18 +145,16 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
             for c in w.prefs.commands() {
                 if filter.contains(c.id) || filter.is_empty() && c.group==group { rows.push(choice(c.label,c.id,c.key)) }
             }
-            let command=choose(group,move rows)
-            if !command.is_empty() { tell("command",command) }
+            let checked=if action=="view.layout" { "view.${w.visible_layout().name().ascii_lower_str()}" } else { "" }
+            post("showMenu",MenuRequest { action:action.clone(),title:move group,items:move rows,checked:move checked })
         },
         "bibliography.options"=>{
-            let command=choose("Bibliography",[item("Format bibliography","edit.format"),item("Quick Fix…","edit.tex_quick_fix"),
-                item("Show problems","view.problems"),item("Citation settings…","settings")])
-            if command=="settings" { w.settings_form("Writing") }
-            else if !command.is_empty() { tell("command",command) }
+            post("showMenu",MenuRequest { action:action.clone(),title:"Bibliography",items:[item("Format bibliography","edit.format"),item("Quick Fix…","edit.tex_quick_fix"),
+                item("Show problems","view.problems"),item("Citation settings…","settings")] })
         },
+        "settings.citations"=>w.settings_form("Writing"),
         "application.settings" => w.settings_form("Appearance"),
         "application.shortcuts" => w.settings_form("Shortcuts"),
-        "settings.choice"=>w.preference_choice(),
         "application.help" | "settings.help"=>w.settings_form("Help & Tips"),
         "image.dark" => if !w.tabs.is_empty() && w.tabs[w.active].lang==.Image { w.settings_patch("dark_images",if w.prefs.enabled("dark_images",true) { "Off" } else { "On" }) },
         "settings.patch" => w.settings_patch(value, send("payload","")),
@@ -205,6 +203,7 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
         "view.status_history" => tell("recentStatus",""),
         "window.color" | "window.theme" => w.theme_picker(false),
         "settings.theme" => w.theme_picker(true),
+        "menu.pick.window.theme"|"menu.pick.settings.theme"=>w.select_theme(action=="menu.pick.settings.theme",value),
         "window.minimize" => tell("minimize", ""),
         "window.toggle_fullscreen" => tell("fullscreen", ""),
         "window.interface_scale_in" | "window.interface_scale_out" | "window.interface_scale_reset" => {

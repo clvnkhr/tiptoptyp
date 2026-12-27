@@ -1739,6 +1739,23 @@ A resident texture can keep the previous page visible during rendering.
 It cannot satisfy that wait. The gallery checks the current palette on
 the page as well as the transparent title bar.
 
+### Blood inline menus
+
+A stage owns at most one dropdown. The editor and Settings keep their
+normal event loops while it is visible. Opening records an anchor and
+the active document owner or setting row. Matching, scrolling and
+keyboard navigation stay local. A pointer selection needs a down and
+up on the same choice. A query change retires a press and an empty
+result cannot commit. The stage removes the menu before dispatching a
+selection. Settings checks the row identity and available choices.
+The editor checks the document owner and preserves the previous input
+target, including terminal panes.
+
+Focus loss, owner departure, resize, Escape and an outside click all
+discard the transient menu. An explicit tab, toolbar or category switch
+goes directly to its target. Other outside clicks only dismiss. No
+dropdown runs its own event loop or creates a native window.
+
 ### Blood Settings navigation and drafts
 
 Search keeps a preference key independent of the visible category and

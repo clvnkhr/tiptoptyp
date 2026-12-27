@@ -3,6 +3,7 @@ namespace tiptoptyp
 @derive(std.Json)
 struct PrefRow {
     sample:Vec<u64>=[]
+    samples:Vec<Vec<u64>>=[]
     group: str
     name: str
     label: str
@@ -94,6 +95,7 @@ fn theme_row(p: Preferences, dark: bool, themes: Vec<Theme>) -> PrefRow {
     for theme in themes {
         if theme.dark != dark { continue }
         if theme.id==id { row.sample=theme.sample() }
+        row.samples.push(theme.sample())
         row.choices.push(theme.id.clone())
         row.labels.push(theme.name.clone())
     }

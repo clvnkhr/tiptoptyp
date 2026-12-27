@@ -1,0 +1,39 @@
+namespace tiptoptyp
+
+fn SettingsPane.choose_setting(mut p:SettingsPane,f:PrefRow,index:u64) {
+    let rows:Vec<Choice>=[]
+    for i in 0..f.choices.len() {
+        let value=f.choices[i].clone()
+        let row=item(f.labels.get(i) ?? value.clone(),value)
+        if i<f.samples.len() { row.sample=f.samples[i].clone() }
+        rows.push(move row)
+    }
+    let b=p.settings_box()
+    let anchor=rect(b.right()-256.0,b.y+45.0,231.0,24.0)
+    for h in p.stage.frame.hits {
+        if h.owner==index && h.name=="settings.item" {
+            let width=if !f.samples.is_empty() { std.num.min(h.box.w*0.54,252.0) } else { std.num.min(h.box.w,186.0) }
+            anchor=rect(h.box.right()-width,h.box.y,width,h.box.h)
+            break
+        }
+    }
+    p.stage.show_menu(MenuRequest { action:f.name.clone(),title:f.label.clone(),items:move rows,checked:f.value.clone() },index,anchor)
+}
+fn SettingsPane.menu_result(mut p:SettingsPane,move result:MenuInput) -> bool {
+    if result is .Pass { return false }
+    if move result is .Commit(m) {
+        if m.action=="settings.group" {
+            if p.data.sections.contains(m.value) { p.category(m.value) }
+        } else if m.action.starts_with("effects.") {
+            p.action=.Some(.Change { name:move m.action,value:move m.value })
+        } else if m.owner<p.data.rows.len() && p.data.rows[m.owner].name==m.action && p.data.rows[m.owner].choices.contains(m.value) {
+            p.action=.Some(.Change { name:move m.action,value:move m.value })
+        }
+    }
+    true
+}
+fn SettingsPane.resign(mut p:SettingsPane) {
+    p.stage.dismiss_menu()
+    p.stage.down=.None
+    p.focus=false
+}

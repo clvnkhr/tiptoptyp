@@ -82,6 +82,7 @@ fn TextArea.move_key(mut a:TextArea,code:i32,mods:u64) -> bool {
     true
 }
 fn Screen.command(mut s:Screen,name:str,value:str,mut clipboard:str) needs { ui.WindowHost } {
+    s.stage.dismiss_menu()
     if s.versions.is_some() && (name.starts_with("edit.") || name.starts_with("editor.")) && !s.in_preview() { return }
     if s.field_active() {
         let code=match name { "edit.copy"=>99i32,"edit.cut"=>120i32,"edit.paste"=>118i32,"edit.select_all"=>97i32,_=>0i32 }
@@ -123,6 +124,10 @@ fn Screen.key(mut s:Screen,raw:i32,flags:u64,mut clipboard:str) -> bool needs { 
     let mods=flags&15u64
     let code=if raw>=65 && raw<=90 { raw+32 } else { raw }
     if code<=0 { return false }
+    if s.stage.menu.is_some() {
+        let result=s.stage.menu_key(Chord { code,mods },mut clipboard)
+        if s.menu_result(move result,mut clipboard) { return true }
+    }
     if code==27 && s.cancel_tip() { return true }
     if mods&1u64==0 { let _=s.cancel_tip() }
     if s.context_menu.is_some() { s.menu_key(code,mut clipboard);return true }

@@ -71,6 +71,7 @@ fn Screen.input(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) needs { Pl
 }
 fn wheel_flags(s:str) -> u64 { match s { "cmd"=>1,"ctrl"=>8,_=>0 } }
 fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
+    if s.stage.menu_wheel(dy) { return }
     let _=s.cancel_tip()
     s.parking.invalidate()
     if s.context_menu.is_some() {
@@ -138,6 +139,7 @@ fn Screen.selected(mut s:Screen,action:str,value:str="") {
     s.stage.dirty=true
 }
 fn Screen.insert_text(mut s:Screen,text:str) needs { Platform } {
+    if s.stage.menu_text(text) { return }
     if s.versions.is_some() && !s.in_preview() && !s.field_active() && !s.terminal_active() { return }
     if s.suggestions.is_some() { s.hide_suggestions() }
     if s.field_active() { s.edit_field(text);return }
@@ -156,6 +158,10 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     let stage_x=s.stage.x
     let stage_y=s.stage.y
     s.stage.x=x;s.stage.y=y
+    if s.stage.menu.is_some() {
+        let result=s.stage.menu_pointer(kind,x,y)
+        if s.menu_result(move result,mut clipboard) { return }
+    }
     let slot=s.stage.frame.at(x,y)
     let hit:Option<Hot>=if slot is .Some(i) { .Some(s.stage.frame.hits[i].clone()) } else { .None }
     if s.hover_card(kind,x,y,s.context_menu.is_none() && s.suggestions.is_none() && hit is .Some(c) && (c.name=="source" || c.name.starts_with("editor.tex_"))) { return }

@@ -26,7 +26,7 @@ def write(s, source):
 
 def history(s):
     s.key("cmd+alt+f1")
-    assert s.focused("File")
+    assert s.menu_open("File")
     s.button("Revert to…")
     assert s.post("versions")["visible"]
     assert len(s.post("windows")["windows"]) == 1

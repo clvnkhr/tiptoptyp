@@ -3,7 +3,7 @@ namespace tiptoptyp
 // Local automation is an explicit stdin/stdout session. It follows the same
 // event reducers and Blood UI layout as a visible window, including modals.
 @derive(std.Json)
-struct WindowReport { title:str,focused:bool,size:Vec<u64>,responder:str,hidden:bool }
+struct WindowReport { menu:str="",title:str,focused:bool,size:Vec<u64>,responder:str,hidden:bool }
 @derive(std.Json)
 struct ControlReport { name:str,hint:str,x:f32,y:f32,width:f32,height:f32 }
 fn Frame.report(f:Frame) -> Vec<ControlReport> {
@@ -22,7 +22,7 @@ fn Frame.report(f:Frame) -> Vec<ControlReport> {
 }
 fn Screen.details(s:Screen,focused:bool) -> WindowReport {
     let title=if s.chrome.active<s.chrome.tabs.len() { "${s.chrome.tabs[s.chrome.active].name}   —   tiptoptyp" } else { "tiptoptyp" }
-    WindowReport { title:move title,focused,size:[s.stage.width,s.stage.height],responder:s.focus.clone(),hidden:s.stage.headless }
+    WindowReport { menu:s.stage.menu_title(),title:move title,focused,size:[s.stage.width,s.stage.height],responder:if s.stage.menu.is_some() { "menu" } else { s.focus.clone() },hidden:s.stage.headless }
 }
 fn Screen.state(s:Screen,window:WindowReport,modal:bool) -> str needs { Platform } {
     let sel=s.code.selection.utf16(s.code.value)
@@ -35,7 +35,7 @@ fn arg(args:Vec<str>,i:u64) -> str { if i<args.len() { args[i].clone() } else { 
 fn driver_help() -> str {
     let commands:Vec<str>=["state","controls","windows","appearance light|dark|system","window activate|deactivate|inspect [ID]","commands","command ID","open PATH","text TEXT",
         "select START LENGTH","key cmd+s","button TITLE","focus ID","click X Y [cmd]","resize WIDTH HEIGHT",
-        "source","display","mitex","overleaf","topics","settings","drawing","image","stroke X Y ...","tex-hints","tooltip","effects","editor","hover X Y","context [X Y]","citation","latexdiff","definition","drag X Y X2 Y2","pointer down|move|up X Y","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY [X Y [cmd|ctrl]]","geometry [asset]","links [asset]","versions","history","status","cues","panel","problems","writing","wait preview [ms]","wait export [ms]","wait writing [ms]","wait bibliography [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]","wait overleaf [ms]",
+        "source","display","mitex","overleaf","topics","settings","menu","drawing","image","stroke X Y ...","tex-hints","tooltip","effects","editor","hover X Y","context [X Y]","citation","latexdiff","definition","drag X Y X2 Y2","pointer down|move|up X Y","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY [X Y [cmd|ctrl]]","geometry [asset]","links [asset]","versions","history","status","cues","panel","problems","writing","wait preview [ms]","wait export [ms]","wait writing [ms]","wait bibliography [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]","wait overleaf [ms]",
         "terminal","await TEXT [ms]","clipboard","paste TEXT","frame","snapshot","preview-window OP","save","save-as PATH","quit"]
     "{\"commands\":${std.json.encode(commands)}}"
 }
@@ -92,6 +92,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
     let third=arg(args,2)
     match cmd {
         "help"=>return driver_help(),
+        "menu"=>return s.stage.menu_report(),
         "preview-window"=>return s.preview_driver(args,mut clipboard),
         "state"=>return s.state(s.details(!s.blurred),false),
         "controls"=>return "{\"controls\":${std.json.encode(s.stage.frame.report())}}",
@@ -160,6 +161,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
         "display"=>return "{\"display\":${quote(s.code.value)}}",
         "frame"|"snapshot"=>return s.stage.inspect(cmd),
         "select" if args.len()==3=>{
+            s.stage.dismiss_menu()
             if s.versions.is_some() { return rejected("Local versions are read-only") }
             let start=integer(value,s.code.value.len()+1)
             let length=integer(third,s.code.value.len()+1)
@@ -195,7 +197,8 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
             let y:f32=0.0
             if cmd=="button" {
                 let rows=s.stage.frame.report()
-                let id=rows.find_index({ h=>h.name==value })
+                let menu=rows.find_index({ h=>h.name.starts_with("menu.item.") && (h.name==value || h.hint==value) })
+                let id=if menu.is_some() { menu } else { rows.find_index({ h=>h.name==value }) }
                 let .Some(at)=if id.is_some() { id } else { rows.find_index({ h=>!value.is_empty() && h.hint==value }) } else { return rejected("No matching button") }
                 x=rows[at].x;y=rows[at].y
             } else {
@@ -208,6 +211,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
             s.pointer("up",x,y,mods,mut clipboard)
         },
         "focus" if !value.is_empty()=>{
+            s.stage.dismiss_menu()
             if !s.stage.frame.hits.any({ h=>h.name==value }) { return rejected("No matching focusable control") }
             if value=="preview" || value=="asset" { s.set_preview_focus(value=="asset","preview") }
             else if value.starts_with("undo.") { s.focus="undo";s.graph.keyboard=integer(value.strip_prefix("undo.") ?? "",s.graph.tree.current) }
@@ -218,7 +222,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
             let .Some(k)=chord(value,third) else { return rejected("Unknown key") }
             let _=s.key(k.code,k.mods,mut clipboard)
         },
-        "paste" if args.len()==2=>{ clipboard=value.clone();s.command("edit.paste","",mut clipboard) },
+        "paste" if args.len()==2=>{ clipboard=value.clone();if !s.stage.menu_text(value) { s.command("edit.paste","",mut clipboard) } },
         "text"|"type" if args.len()==2=>s.insert_text(value),
         "save"=>s.command("file.save","",mut clipboard),
         "command"=>{

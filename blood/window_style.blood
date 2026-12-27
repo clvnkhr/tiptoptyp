@@ -288,6 +288,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     }
     if s.suggestions.is_some() { s.draw_suggestions(p) }
     if s.context_menu is .Some(menu) { s.stage.frame.draw_context(menu,p,w,s.stage.height.to_f32(),k) }
+    s.stage.draw_menu(p)
     s.stage.present(false)
     s.ime()
     if !presented && s.paper.painted { s.emit(if s.paper.token==0 { "pdf.painted" } else { "tinymist.painted" }) }

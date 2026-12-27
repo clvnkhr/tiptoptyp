@@ -207,6 +207,7 @@ python3 tests/window_alignment.py --capture
 python3 tests/window_themes.py --capture
 python3 tests/theme_gallery.py --capture
 python3 tests/settings_search.py --capture
+python3 tests/menus.py --capture
 python3 tests/appearance.py
 python3 tests/effects.py --capture
 make
@@ -623,6 +624,13 @@ The editor shares tiptoptyp’s built-in theme palettes and Hack fonts. Click th
 Toggle a Typst, TeX or Markdown fold with Command-Option-L or its gutter arrow. Click a sticky heading to return to the enclosing section. Control-click in the source or press Shift-F10 to open the editor menu. Add Shift to collapse all and use Command-Option-Shift-E to expand all. Type a snippet prefix such as `mk`, then Tab to expand it. Tab and Shift-Tab move between numbered fields. Escape ends linked editing. Presets and custom entries have separate lists. An enabled matching custom prefix takes precedence in the same context.
 
 For the standard split fixture, `tests/alpha.m` compares alpha in the title, sidebar, source, status and preview against the maintained app-only gallery. The blur effect belongs to the compositor and is not part of the captured framebuffer.
+
+The File, Edit, View, Help, Build, Layout, tabs and theme menus open
+inside the editor. The command palette and Settings selectors use the
+same controls. Type to filter, use the arrow keys to select a row, then
+press Return. Escape or a click away dismisses the menu. Switching to
+another tab or window drops any pending press. A terminal keeps keyboard
+focus when you finish using the palette.
 
 Settings opens in a separate window. Command-F selects the search field.
 Use Up and Down to choose a result, then Return to focus it. Press Space

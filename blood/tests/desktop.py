@@ -59,6 +59,11 @@ class Session:
         assert all(row["hidden"] for row in rows)
         return any(title in row["title"] and (visible_only or row["focused"]) for row in rows)
 
+    def menu_open(self, title):
+        windows = self.post("windows")["windows"]
+        assert all(row["hidden"] for row in windows)
+        return any(row["focused"] and row.get("menu") == title for row in windows)
+
     def checked_copy(self, expected, key=8):
         self.key(key, "cmd")
         assert self.post("clipboard")["clipboard"] == expected
@@ -127,10 +132,10 @@ class Session:
 
     def command(self, title):
         self.key(35, "cmd+shift")
-        wait_for("command palette",lambda: self.focused("Commands",visible_only=True))
+        wait_for("command palette",lambda: self.menu_open("Commands"))
         self.post("text", title)
         self.key(36)
-        wait_for("palette dismissal",lambda: not self.focused("Commands",visible_only=True))
+        wait_for("palette dismissal",lambda: not self.menu_open("Commands"))
 
     def vim(self):
         self.key(0, "cmd")
@@ -342,14 +347,14 @@ class Session:
 
         self.post("resize", 740, 580)
         hit("view.layout")
-        wait_for("Layout picker", lambda: self.focused("Layout"))
+        wait_for("Layout picker", lambda: self.menu_open("Layout"))
         self.post("text", "Code view")
         self.post("key", "enter")
         assert self.post("state")["chrome"]["layout"] == "Code"
         self.post("key", "cmd+3")
         self.post("resize", 1350, 800)
         hit("application.command_palette")
-        wait_for("command palette from the toolbar", lambda: self.focused("Commands", visible_only=True), 4)
+        wait_for("command palette from the toolbar", lambda: self.menu_open("Commands"), 4)
         self.post("text", "New document")
         self.key(36)
         wait_for("new document from palette", lambda: self.focused("Untitled-"))

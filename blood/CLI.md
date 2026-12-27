@@ -112,6 +112,8 @@ END
 | `click X Y` | Hit-test a button in content points from the top left |
 | `resize WIDTH HEIGHT` | Resize the current window in points |
 | `appearance light\|dark\|system` | Simulate a system appearance change in this isolated driver process. Choose `system` to resume using the host appearance |
+| `menu` | Inspect the current dropdown's name, anchor, bounds, selection, visible range start and match count. A closed menu returns `null` |
+| `button menu.item.view.split` | Choose a visible row by value. Use `button view.layout` to open the menu first |
 | `frame`, `preview-window frame` | Read size and scale, resolved palette, tint endpoints, glass strength and the number of items under the native window controls |
 | `snapshot`, `preview-window snapshot` | Save the current Metal viewport with its original alpha under `.tiptoptyp/screenshots/blood` and return the path and frame metadata |
 | `effects` | Inspect the active document's effects or the separate Settings preview. Reports options, live styles, feedback, bounded render counts and intervals |
@@ -120,6 +122,14 @@ END
 Waits default to 30 seconds with a maximum of five minutes. Scripts should
 check replies and the final process status. Ending input with unsaved changes
 or an unanswered dialog exits with status 3. Use `quit` for normal shutdown.
+
+Inline menus remain in the owning viewport. `windows` reports the
+menu title on its owner. `state` reports the focus as `menu` while
+`modal` stays false. Filter a long list with `text` to bring an item
+into view. `key escape`, window deactivation and owner changes cancel
+a pending choice. For repeatable navigation and terminal checks run
+`python3 blood/tests/menus.py --binary blood/out/ttt --capture` and
+repeat with `--interactive`.
 
 ## Verify title bars and translucency
 

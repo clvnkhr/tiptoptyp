@@ -136,8 +136,12 @@ fn Workspace.theme_picker(mut w: Workspace, shared: bool) needs { Native } {
     for t in all {
         rows.push(Choice { group: if t.dark { "Dark" } else { "Light" }, label: t.name.clone(), detail: t.id.clone(), value: t.id.clone(),sample:t.sample() })
     }
-    let name = choose(if shared { "Interface theme" } else { "Window theme" }, move rows)
+    post("showMenu",MenuRequest { action:if shared { "settings.theme" } else { "window.theme" },
+        title:if shared { "Interface theme" } else { "Window theme" },items:move rows })
+}
+fn Workspace.select_theme(mut w:Workspace,shared:bool,name:str) needs { Native } {
     if name.is_empty() { return }
+    let all=palettes()
     if name == "reset" {
         let mut_prefs = w.prefs.clone()
         if shared { mut_prefs.set("interface_theme", .Str("System")) }

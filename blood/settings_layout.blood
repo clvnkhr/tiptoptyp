@@ -221,6 +221,6 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { Platform,ui.WindowHo
         }
     }
     p.stage.frame.sheets.push(move sh)
-    p.fx.popup(mut p.stage,c)
+    p.stage.draw_menu(c)
     p.stage.present(false)
 }

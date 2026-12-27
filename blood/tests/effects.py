@@ -18,7 +18,7 @@ def panel(s):
 
 def choose(s, name, value):
     s.button(PREFIX+name)
-    s.button(PREFIX+name+"."+value)
+    s.button("menu.item."+value)
 
 
 def quiet(s):

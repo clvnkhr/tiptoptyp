@@ -1,8 +1,6 @@
 namespace tiptoptyp
 
-struct EffectChoice { id:str,anchor:ui.Rect,items:Vec<str>,index:u64 }
 struct EffectControls {
-    menu:Option<EffectChoice>=.None
     demo:Effects=Effects {}
     preview:bool=false
 }
@@ -106,32 +104,7 @@ fn EffectControls.draw(mut ctrl:EffectControls,mut sh:Sheet,mut frame:Frame,star
     sh.text(rect(x0-90.0,y0-10.0,87.0,20.0),"tiptoptyp",c.ink,13.0,ui.FACE_USER,.Right)
     sh.fill(rect(x0,y0-9.0,1.4,18.0),c.accent)
 }
-fn EffectControls.popup(c:EffectControls,mut stage:Stage,ink:Swatches) {
-    let .Some(picker)=c.menu else { return }
-    let w=std.num.max(132.0,picker.anchor.w)
-    let h=picker.items.len().to_f32()*22.0+8.0
-    let x=std.num.min(stage.width.to_f32()-w-4.0,picker.anchor.x)
-    let y=if picker.anchor.bottom()+h>stage.height.to_f32()-5.0 { picker.anchor.y-h } else { picker.anchor.bottom() }
-    let sh=Sheet { bounds:rect(x,y,w,h),overlay:true }
-    sh.fill(rect(0.0,0.0,w,h),ink.bg,5.0)
-    sh.stroke(rect(0.0,0.0,w,h),ink.line,5.0)
-    for i in 0..picker.items.len() {
-        let r=rect(4.0,4.0+i.to_f32()*22.0,w-8.0,22.0)
-        let name=picker.items[i].clone()
-        if i==picker.index { sh.fill(r,ink.accent.with_alpha(0.14),3.0) }
-        sh.text(rect(11.0,r.y,r.w-14.0,r.h),name,ink.ink,12.0)
-        stage.frame.hit(rect(x+r.x,y+r.y,r.w,r.h),"settings.editor.effects.${picker.id}.$name",name,name,i)
-    }
-    stage.frame.sheets.push(move sh)
-}
 fn SettingsPane.effect_pick(mut p:SettingsPane,hit:Hot) -> bool {
-    if std.mem.replace(mut p.fx.menu,.None) is .Some(menu) {
-        if hit.name.starts_with("settings.editor.effects.${menu.id}.") && menu.items.contains(hit.value) {
-            p.action=.Some(.Change { name:"effects.${menu.id}",value:hit.value.clone() })
-        }
-        p.stage.dirty=true
-        return true
-    }
     if hit.name=="settings.effects.preview" { p.fx.preview=true;p.stage.dirty=true;return true }
     if !hit.name.starts_with("settings.editor.effects.") { return false }
     let key=hit.value.clone()
@@ -141,19 +114,8 @@ fn SettingsPane.effect_pick(mut p:SettingsPane,hit:Hot) -> bool {
         _ if key.ends_with(".lingering")=>lingering_styles(),
         _=>{ p.action=.Some(.Change { name:"effects.$key",value:"" });return true },
     }
-    let index=options.find_index({ item=>item==hit.hint }) ?? 0u64
-    p.fx.menu=.Some(EffectChoice { id:move key,anchor:hit.box,items:move options,index })
-    p.stage.dirty=true
-    true
-}
-fn SettingsPane.effect_key(mut p:SettingsPane,code:i32) -> bool {
-    let .Some(menu)=std.mem.replace(mut p.fx.menu,.None) else { return false }
-    p.stage.dirty=true
-    if code==13 { p.action=.Some(.Change { name:"effects.${menu.id}",value:menu.items[menu.index].clone() });return true }
-    if code==63232 { menu.index=(menu.index+menu.items.len()-1)%menu.items.len() }
-    else if code==63233 { menu.index=(menu.index+1)%menu.items.len() }
-    else { return code==27 }
-    p.fx.menu=.Some(move menu)
+    let rows=options.map { name=>item(name,name) }
+    p.stage.show_menu(MenuRequest { action:"effects.$key",title:"Effects",items:move rows,checked:hit.hint.clone() },0,hit.box)
     true
 }
 fn Screen.settings_motion(mut s:Screen) needs { Platform,ui.WindowHost } {

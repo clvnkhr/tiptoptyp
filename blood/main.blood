@@ -99,8 +99,8 @@ fn Desktop.event(mut app: Desktop, mut sessions: Sessions, move e: Event) -> boo
         return true
     }
     if e.action == "application.command_palette" {
-        e.action = command_picker(app.windows[i].prefs)
-        if e.action.is_empty() || e.action == "application.command_palette" { return true }
+        command_picker(app.windows[i].prefs)
+        return true
     }
     match e.action {
         "quit" => return !app.quit(),

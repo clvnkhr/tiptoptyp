@@ -15,6 +15,11 @@ fn ShellRoot.window_command(mut r:ShellRoot,args:Vec<str>) -> str needs { Platfo
     if op=="inspect" { return r.windows[i].activity_report() }
     if op=="deactivate" {
         if r.focused!=id { return rejected("Select the document window first") }
+        if std.mem.replace(mut r.windows[i].settings,.None) is .Some(p) {
+            p.resign()
+            if p.stage.dirty { p.draw(r.windows[i].theme.swatches()) }
+            r.windows[i].settings=.Some(move p)
+        }
         let e=empty_event()
         e.kind=12u32
         r.windows[i].input(e,mut r.clipboard)
@@ -34,5 +39,5 @@ fn ShellRoot.window_command(mut r:ShellRoot,args:Vec<str>) -> str needs { Platfo
 }
 fn Screen.focus_document(mut s:Screen) {
     if std.mem.replace(mut s.table,.None) is .Some(t) { t.focus=false;s.table=.Some(move t) }
-    if std.mem.replace(mut s.settings,.None) is .Some(p) { p.focus=false;s.settings=.Some(move p) }
+    if std.mem.replace(mut s.settings,.None) is .Some(p) { p.resign();s.settings=.Some(move p) }
 }

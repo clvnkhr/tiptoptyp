@@ -51,7 +51,7 @@ def pdf_layout(opts):
                 if mode != "Split":
                     s.button("preview.restore" if mode == "Code" else "asset.restore")
                 s.button("view.layout")
-                wait_for("layout picker", lambda: s.focused("Layout"))
+                wait_for("layout picker", lambda: s.menu_open("Layout"))
                 s.button(mode + " view")
                 stable(s, owner, asset, mode)
                 assert "asset.drag" not in s.controls() and "preview.drag" not in s.controls()

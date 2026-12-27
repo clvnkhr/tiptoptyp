@@ -42,7 +42,7 @@ def prose(opts):
 def change(s, title, value=None):
     document = s.post("state")["window"]["title"]
     s.key("cmd+shift+p")
-    wait_for("Commands", lambda: s.focused("Commands"))
+    wait_for("Commands", lambda: s.menu_open("Commands"))
     s.post("text", title)
     s.key("enter")
     if value is not None:

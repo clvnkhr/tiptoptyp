@@ -1,0 +1,299 @@
+namespace tiptoptyp
+
+// A dropdown belongs to its existing stage. It never polls a second host.
+// Only a release over the same choice, or an explicit key, can submit it.
+@derive(std.Json)
+struct MenuRequest {
+    action:str
+    title:str
+    items:Vec<Choice>
+    checked:str=""
+}
+struct MenuSelection { owner:u64, action:str, value:str }
+enum MenuInput { Pass, Keep, Close, Commit(MenuSelection) }
+struct Dropdown {
+    model:MenuRequest
+    owner:u64
+    anchor:ui.Rect
+    width:f32
+    height:f32
+    search:bool=false
+    filter:FieldEdit=FieldEdit {}
+    results:Vec<u64>=[]
+    selected:u64=0
+    first:u64=0
+    press:Option<u64>=.None
+    dragging:bool=false
+}
+fn Dropdown.palette(d:Dropdown) -> bool { d.model.action=="application.command_palette" }
+fn Dropdown.prompt(d:Dropdown) -> bool { d.search || !d.filter.value.is_empty() || !d.filter.marked.is_empty() }
+fn Dropdown.pitch(d:Dropdown) -> f32 { if d.palette() { 33.0 } else { 31.0 } }
+fn Dropdown.header(d:Dropdown) -> f32 { if d.prompt() { 45.0 } else { 0.0 } }
+fn Dropdown.capacity(d:Dropdown) -> u64 {
+    let below=d.height-d.anchor.bottom()-12.0
+    let above=d.anchor.y-40.0
+    let space=if d.palette() { d.height-48.0 } else { std.num.max(above,below) }
+    let span=space-d.header()-12.0
+    let available=std.num.max(1u64,(ui.nonneg_f32(span)/d.pitch()).to_u64())
+    std.num.min(if d.palette() { 11u64 } else { 13u64 },available)
+}
+fn Dropdown.bounds(d:Dropdown) -> ui.Rect {
+    let palette=d.palette()
+    let width=if palette { 562.0f32 } else { 186.0f32 }
+    if !palette {
+        let pref=d.model.action.starts_with("settings.") || d.model.action.starts_with("effects.") || d.model.action.starts_with("window_background.")
+        width=if pref { std.num.clamp(d.anchor.w,186.0,255.0) } else { 257.0 }
+        for item in d.model.items {
+            let extra=if item.sample.len()==6 { 88.0f32 } else if item.detail.is_empty() { 43.0f32 } else { 120.0f32 }
+            width=std.num.max(width,std.num.min(410.0,item.label.char_count().to_f32()*7.5+extra))
+        }
+        if d.prompt() { width=std.num.max(width,266.0) }
+    }
+    width=std.num.min(width,d.width-18.0)
+    let count=std.num.max(1u64,std.num.min(d.results.len(),d.capacity()))
+    let h=12.0+d.header()+count.to_f32()*d.pitch()
+    let x=if palette { (d.width-width)*0.5 }
+        else if d.anchor.x+d.anchor.w*0.5>d.width*0.5 { d.anchor.right()-width }
+        else { d.anchor.x }
+    let y=if palette { 38.0+ui.nonneg_f32(d.height-48.0-h)*0.14 }
+        else if d.anchor.bottom()+4.0+h>d.height-8.0 && d.anchor.y-h-4.0>=36.0 { d.anchor.y-h-4.0 }
+        else { d.anchor.bottom()+4.0 }
+    rect(std.num.clamp(x,8.0,d.width-width-8.0),std.num.clamp(y,36.0,d.height-h-8.0),width,h)
+}
+fn Dropdown.track(mut d:Dropdown) {
+    let n=d.results.len()
+    let visible=d.capacity()
+    if n==0 { d.selected=0;d.first=0;return }
+    d.selected=std.num.min(d.selected,n-1)
+    if d.first>d.selected { d.first=d.selected }
+    if d.selected>=d.first+visible { d.first=d.selected+1-visible }
+    d.first=std.num.min(d.first,n-std.num.min(n,visible))
+}
+fn Dropdown.refilter(mut d:Dropdown) {
+    d.results=filtered(d.model.items,d.filter.value)
+    d.first=0
+    d.selected=0
+    d.press=.None
+    d.dragging=false
+    if d.filter.value.is_empty() && !d.model.checked.is_empty() {
+        d.selected=d.results.find_index({ i=>d.model.items[i].value==d.model.checked }) ?? 0
+        d.first=d.selected-std.num.min(d.selected,d.capacity()/2)
+    }
+    d.track()
+}
+fn open_dropdown(move model:MenuRequest,owner:u64,anchor:ui.Rect,w:f32,h:f32) -> Dropdown {
+    let search=model.items.len()>10 || model.action=="application.command_palette"
+    let d=Dropdown { model:move model,owner,anchor,width:w,height:h,search }
+    d.refilter()
+    move d
+}
+fn Dropdown.pick(d:Dropdown) -> MenuInput {
+    if d.selected>=d.results.len() { return .Keep }
+    let item:view Choice=d.model.items[d.results[d.selected]]
+    .Commit(MenuSelection { action:d.model.action.clone(),owner:d.owner,value:item.value.clone() })
+}
+fn Dropdown.step(mut d:Dropdown,next:bool,amount:u64,wrap:bool) {
+    d.press=.None
+    let n=d.results.len()
+    if n==0 { return }
+    if next {
+        d.selected=if wrap && d.selected+1==n { 0u64 } else { std.num.min(n-1,d.selected+amount) }
+    } else { d.selected=if wrap && d.selected==0 { n-1 } else { d.selected-std.num.min(d.selected,amount) } }
+    d.track()
+}
+fn Dropdown.key(mut d:Dropdown,k:Chord,host:ui.Window,hidden:bool,mut clipboard:str) -> MenuInput needs { ui.WindowHost } {
+    if k.code==27 { return .Close }
+    if k.mods==1 && k.code==102 {
+        d.search=true
+        d.filter.reset(d.filter.value.clone())
+        d.track()
+        return .Keep
+    }
+    if k.mods==0 || k.mods==2 {
+        match k.code {
+            13=>return d.pick(),
+            32 if !d.prompt()=>return d.pick(),
+            63232|63233|9=>{ d.step(k.code==63233 || k.code==9 && k.mods==0,1,true);return .Keep },
+            63276|63277=>{ d.step(k.code==63277,d.capacity(),false);return .Keep },
+            63273|63275=>{ d.step(k.code==63275,d.results.len(),false);return .Keep },
+            _=>{},
+        }
+    }
+    if k.mods&1u64!=0 && k.code!=97 && k.code!=99 && k.code!=120 && k.code!=118 { return .Pass }
+    if k.mods&8u64!=0 { return .Pass }
+    field_clipboard(k,host,hidden,mut clipboard,false)
+    let old=d.filter.value.clone()
+    let _=d.filter.key(k,mut clipboard,false)
+    field_clipboard(k,host,hidden,mut clipboard,true)
+    if d.filter.value!=old { d.refilter() }
+    .Keep
+}
+fn Dropdown.pointer(mut d:Dropdown,kind:str,x:f32,y:f32,hit:Option<Hot>) -> MenuInput {
+    if kind=="down" {
+        d.press=.None
+        d.dragging=false
+    }
+    if d.dragging && kind=="move" {
+        let area=d.bounds()
+        let box=rect(area.x+9.0,area.y+9.0,area.w-18.0,31.0)
+        d.filter.select(d.filter.point(search_content(box),x,y,false),true)
+        return .Keep
+    }
+    if kind=="up" { d.dragging=false }
+    if hit is .Some(row) && row.name=="menu.query" {
+        if kind=="down" {
+            d.dragging=true
+            d.filter.select(d.filter.point(search_content(row.box),x,y,false),false)
+        }
+        if kind=="up" { d.press=.None }
+        return .Keep
+    }
+    if hit is .Some(row) && row.name.starts_with("menu.item.") {
+        if row.owner>=d.results.len() { return .Close }
+        let i=d.results[row.owner]
+        if d.model.items[i].value!=row.value { return .Close }
+        d.selected=row.owner
+        if kind=="down" { d.press=.Some(i) }
+        if kind=="up" && std.mem.replace(mut d.press,.None)==.Some(i) { return d.pick() }
+        return .Keep
+    }
+    if kind=="up" { d.press=.None }
+    if kind!="down" || covers(d.bounds(),x,y) { return .Keep }
+    if covers(d.anchor,x,y) { return .Close }
+    // Pass explicit navigation through to its owner. Other outside
+    // clicks just dismiss, so a click away cannot trigger an edit.
+    if hit is .Some(h) && (h.name=="tabs.select" || h.name=="settings.section" || h.name=="settings.group" ||
+        h.name=="settings.search" || h.name=="settings.json" || h.name=="settings.help" ||
+        h.name.starts_with("menu.") || h.name=="build.options" || h.name=="view.layout" || h.name=="window.color" ||
+        h.name=="application.command_palette" || h.name=="application.settings") { return .Pass }
+    .Close
+}
+fn Dropdown.scroll(mut d:Dropdown,dy:f32) {
+    let n=d.results.len()
+    let count=d.capacity()
+    if dy==0.0 || n<=count { return }
+    d.press=.None
+    let amount=std.num.max(1u64,std.f32.round(std.f32.abs(dy)/d.pitch()).to_u64())
+    if dy<0.0 { d.first-=std.num.min(amount,d.first) }
+    else { d.first=std.num.min(n-count,d.first+amount) }
+    d.selected=std.num.clamp(d.selected,d.first,d.first+count-1)
+}
+fn Dropdown.paint(d:Dropdown,mut frame:Frame,c:Swatches) {
+    let b=d.bounds()
+    let backdrop=Sheet { bounds:rect(b.x-7.0,b.y-4.0,b.w+14.0,b.h+13.0),overlay:true }
+    for j in 0..5 {
+        let v=j.to_f32()
+        backdrop.fill(rect(v,1.0+v,b.w+14.0-2.0*v,b.h+12.0-2.0*v),ui.Color.srgb(0u8,0u8,0u8,(v+1.0)*0.014),17.0-v)
+    }
+    frame.sheets.push(move backdrop)
+    let sh=Sheet { bounds:b,overlay:true }
+    let outline=rect(0.0,0.0,b.w,b.h)
+    sh.fill(outline,c.bg,12.0)
+    sh.fill(outline,c.surface.with_alpha(0.58),12.0)
+    sh.stroke(outline,c.muted.with_alpha(0.37),12.0)
+    frame.hit(b,"menu.surface")
+    if d.prompt() {
+        let bar=rect(9.0,9.0,b.w-18.0,31.0)
+        d.filter.paint(mut sh,bar,c,true,if d.palette() { "Search commands and settings" } else { "Search ${d.model.title.ascii_lower_str()}" },false,true)
+        frame.hit(rect(b.x+bar.x,b.y+bar.y,bar.w,bar.h),"menu.query","",d.model.title)
+        sh.fill(rect(13.0,45.0,b.w-26.0,0.5),c.muted.with_alpha(0.23))
+    }
+    let count=d.capacity()
+    let n=d.results.len()
+    let pitch=d.pitch()
+    let top=6.0+d.header()
+    if n==0 { sh.text(rect(12.0,top,b.w-24.0,pitch),"No matches",c.muted,13.0,ui.FACE_REGULAR,.Center) }
+    for pos in d.first..std.num.min(n,d.first+count) {
+        let i=d.results[pos]
+        let item:view Choice=d.model.items[i]
+        let r=rect(6.0,top+(pos-d.first).to_f32()*pitch,b.w-12.0,pitch)
+        let row=d.model.items[i].clone()
+        if item.value==d.model.checked { row.detail="✓" }
+        else if row.detail.contains("+") && !row.detail.contains("/") {
+            row.detail=row.detail.replace("Primary+","⌘").replace("Shift+","⇧").replace("Alt+","⌥").replace("Ctrl+","⌃")
+        }
+        if !row.group.is_empty() && !d.palette() && !row.sample.is_empty() { row.group="" }
+        sh.choice_row(row,r,pos==d.selected,c)
+        frame.hit(rect(b.x+r.x,b.y+r.y,r.w,r.h),"menu.item.${item.value}",item.value,item.label,pos)
+    }
+    if count<n {
+        let rail=count.to_f32()*pitch
+        let length=std.num.max(22.0,rail*count.to_f32()/n.to_f32())
+        let y=top+(rail-length)*d.first.to_f32()/(n-count).to_f32()
+        sh.fill(rect(b.w-5.0,y,2.8,length),c.muted.with_alpha(0.53),1.4)
+    }
+    frame.sheets.push(move sh)
+}
+fn Stage.show_menu(mut st:Stage,move model:MenuRequest,owner:u64,anchor:ui.Rect) {
+    if model.items.is_empty() { return }
+    st.down=.None
+    st.menu=.Some(open_dropdown(move model,owner,anchor,st.width.to_f32(),st.height.to_f32()))
+    st.dirty=true
+}
+fn Stage.dismiss_menu(mut st:Stage) {
+    if st.menu.is_none() { return }
+    st.menu=.None
+    st.down=.None
+    st.dirty=true
+}
+fn Stage.menu_text(mut st:Stage,value:str,marked:bool=false) -> bool {
+    let .Some(d)=std.mem.replace(mut st.menu,.None) else { return false }
+    if marked { d.filter.marked=value.clone();d.track() }
+    else { d.filter.replace(value);d.refilter() }
+    st.dirty=true
+    st.menu=.Some(move d)
+    true
+}
+fn Stage.menu_event(mut st:Stage,move d:Dropdown,move answer:MenuInput) -> MenuInput {
+    if answer is .Keep { st.menu=.Some(move d) }
+    else { st.down=.None }
+    st.dirty=true
+    move answer
+}
+fn Stage.menu_key(mut st:Stage,k:Chord,mut clipboard:str) -> MenuInput needs { ui.WindowHost } {
+    let .Some(d)=std.mem.replace(mut st.menu,.None) else { return .Pass }
+    let answer=d.key(k,st.host,st.headless,mut clipboard)
+    st.menu_event(move d,move answer)
+}
+fn Stage.menu_pointer(mut st:Stage,kind:str,x:f32,y:f32) -> MenuInput {
+    let .Some(d)=std.mem.replace(mut st.menu,.None) else { return .Pass }
+    let answer=d.pointer(kind,x,y,st.under(x,y))
+    st.menu_event(move d,move answer)
+}
+fn Stage.menu_wheel(mut st:Stage,dy:f32) -> bool {
+    let .Some(d)=std.mem.replace(mut st.menu,.None) else { return false }
+    d.scroll(dy)
+    st.menu=.Some(move d)
+    st.dirty=true
+    true
+}
+fn Stage.draw_menu(mut st:Stage,c:Swatches) {
+    if st.menu is .Some(d) { d.paint(mut st.frame,c) }
+}
+fn Stage.menu_title(st:Stage) -> str {
+    if st.menu is .Some(d) { d.model.title.clone() } else { "" }
+}
+fn Stage.menu_report(st:Stage) -> str {
+    let .Some(d)=st.menu else { return "{\"menu\":null}" }
+    let b=d.bounds()
+    let name=if d.selected<d.results.len() { d.model.items[d.results[d.selected]].value.clone() } else { "" }
+    let a=d.anchor
+    "{\"menu\":{\"title\":${quote(d.model.title)},\"action\":${quote(d.model.action)},\"owner\":${d.owner},\"count\":${d.results.len()},\"selected\":${quote(name)},\"first\":${d.first},\"query\":${quote(d.filter.value)},\"bounds\":[${b.x},${b.y},${b.w},${b.h}],\"anchor\":[${a.x},${a.y},${a.w},${a.h}]}}"
+}
+test "dropdown stays below native buttons and ignores a release over another row" {
+    let model=MenuRequest { action:"view.layout",title:"Layout",items:[item("Code","code"),item("Split","split")] }
+    let d=open_dropdown(move model,21,rect(620.0,4.0,18.0,23.0),640.0,400.0)
+    let b=d.bounds()
+    assert b.right()<640.0 && b.y>=32.0
+    let a=Hot { name:"menu.item.code",owner:0,value:"code",box:b }
+    let z=Hot { name:"menu.item.split",owner:1,value:"split",box:b }
+    assert d.pointer("down",b.x,b.y,.Some(a.clone())) is .Keep
+    assert d.pointer("up",b.x,b.y,.Some(z.clone())) is .Keep
+    assert d.pointer("up",b.x,b.y,.Some(a.clone())) is .Keep
+    assert d.pointer("down",b.x,b.y,.Some(z.clone())) is .Keep
+    assert d.pointer("up",b.x,b.y,.Some(z.clone())) is .Commit(result) && result.value=="split" && result.owner==21
+    d.filter.reset("nothing")
+    d.refilter()
+    assert d.pick() is .Keep
+    assert d.pointer("down",0.0,50.0,.None) is .Close
+}
