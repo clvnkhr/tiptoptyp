@@ -136,6 +136,7 @@ python3 tests/handwriting.py
 make writing
 python3 tests/writing.py
 python3 tests/panels.py
+python3 tests/terminal.py
 make ltex
 python3 tests/ltex.py
 python3 tests/ltex_resources.py

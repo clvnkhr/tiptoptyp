@@ -103,7 +103,7 @@ fn Screen.reflow(mut s:Screen) needs { Platform } {
     }
     if !terminal && s.terminal_visible {
         s.emit("terminal.hidden","",0,0,s.terminal)
-        if s.focus=="Terminal" { s.focus="source" }
+        if s.terminal_active() { s.focus="source" }
     }
     s.terminal_visible=terminal
     if p.paper.x!=old.paper.x || p.paper.y!=old.paper.y || p.paper.w!=old.paper.w || p.paper.h!=old.paper.h {

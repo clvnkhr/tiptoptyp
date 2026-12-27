@@ -1,0 +1,96 @@
+namespace tiptoptyp
+
+fn Screen.terminal_active(s:Screen) -> bool { s.focus=="Terminal" || s.focus=="terminal.find.query" }
+fn Screen.terminal_point(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,clicks:u64=1u64,delta:i64=0i64) {
+    if s.terminal==0 { return }
+    let r=s.layout.bottom
+    let left=ui.nonneg_f32(x-r.x)
+    let top=ui.nonneg_f32(y-r.y)
+    let col=(left*16.0).to_u64()
+    let row=(top*16.0).to_u64()
+    if kind=="move" {
+        // The newest hover or drag sample replaces only adjacent motion
+        // for this pane. Never coalesce across a button press or release.
+        let n=s.pending.len()
+        if n>0 && s.pending[n-1].event.action=="terminal.move" && s.pending[n-1].event.token==s.terminal {
+            let _=s.pending.try_remove(n-1)
+        }
+    }
+    let data="{\"mods\":$mods,\"clicks\":$clicks,\"delta\":$delta}"
+    s.emit("terminal.$kind",data,col,row,s.terminal)
+}
+fn Screen.terminal_pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,hit:Option<Hot>) -> bool needs { Platform } {
+    let in_grid=hit is .Some(h) && h.name=="Terminal"
+    let dragging=s.stage.down is .Some(d) && d.name=="Terminal"
+    if kind=="down" && in_grid {
+        s.stage.down=hit.clone()
+        s.focus="Terminal"
+        let n=match s.terminal_clicks.record(.Left,x,y,Platform.nanos()) { .Single=>1u64,.Double=>2u64,.Triple=>3u64 }
+        s.terminal_point(kind,x,y,mods,n)
+        s.stage.dirty=true
+    } else if kind=="up" && dragging {
+        s.stage.down=.None
+        s.terminal_point(kind,x,y,mods)
+    } else if kind=="move" && (dragging || in_grid && s.stage.down.is_none()) {
+        s.terminal_point(kind,x,y,mods)
+    } else { return false }
+    true
+}
+fn Screen.terminal_scroll(mut s:Screen,x:f32,y:f32,dy:f32) {
+    if !dy.is_finite() { return }
+    s.terminal_wheel-=std.num.clamp(dy,-65536.0,65536.0)/16.0
+    let rows=s.terminal_wheel.to_i64()
+    s.terminal_wheel-=rows.to_f32()
+    if rows!=0 { s.terminal_point("wheel",x,y,0,1,rows) }
+}
+fn Shell.find_action(mut t:Shell,name:str,now:u64,mut actions:Vec<ui.terminal.PaneAction>) {
+    if t.pane.overlay is .SafePaste(_) { return }
+    let open=t.pane.overlay is .Find(_)
+    if name=="terminal.find.close" || name=="terminal.find" && open && t.search_focus {
+        if t.pane.overlay is .Find(f) { t.last_query=f.query.clone();t.pane.cancel_overlay() }
+        t.search_focus=false
+        return
+    }
+    if !open {
+        if name!="terminal.find" { return }
+        if t.last_query.is_empty() { t.pane.handle_input(.OpenFind,now,mut actions) }
+        else { t.pane.set_find_query(t.last_query) }
+    }
+    t.search_focus=true
+    if name=="terminal.find.next" || name=="terminal.find.previous" {
+        t.pane.find_next(if name=="terminal.find.next" { 1i64 } else { -1i64 })
+    }
+}
+// BTerm's search overlay normally owns every input. A click on the
+// underlying grid lets the PTY receive input while results remain visible.
+// A new safety prompt always wins over the retained search.
+fn Shell.accept(mut t:Shell,e:Event,now:u64,mut actions:Vec<ui.terminal.PaneAction>) {
+    if e.action=="terminal.find" || e.action.starts_with("terminal.find.") {
+        t.find_action(e.action,now,mut actions)
+        return
+    }
+    if e.action=="terminal.down" { t.search_focus=false }
+    if e.action=="terminal.next" || e.action=="terminal.previous" {
+        if t.pane.overlay is .Find(_) { t.pane.find_next(if e.action=="terminal.next" { 1i64 } else { -1i64 }) }
+        return
+    }
+    if e.action=="terminal.all" {
+        if t.pane.overlay is .SafePaste(_) { return }
+        if t.search_focus { t.pane.handle_input(.Key(vt.KeyEvent { key:.Char(97u32),mods:vt.KeyMods { super_key:true } }),now,mut actions) }
+        else { t.all() }
+        return
+    }
+    let .Some(input)=terminal_input(t.pane,e) else { return }
+    let grid=!t.search_focus && t.pane.overlay is .Find(_) && matches_name(e.action,"terminal.key terminal.text terminal.ime terminal.repeat terminal.paste terminal.copy")
+    if grid {
+        if e.action=="terminal.key" && e.start==27 && e.length==0 { return }
+        let retained=std.mem.replace(mut t.pane.overlay,.None)
+        t.pane.handle_input(input,now,mut actions)
+        if t.pane.overlay is .None { t.pane.overlay=move retained }
+        else if retained is .Find(f) { t.last_query=f.query.clone() }
+    } else {
+        if t.pane.overlay is .Find(f) && e.action=="terminal.key" && e.start==27 { t.last_query=f.query.clone() }
+        t.pane.handle_input(input,now,mut actions)
+        if !(t.pane.overlay is .Find(_)) { t.search_focus=false }
+    }
+}

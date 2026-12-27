@@ -82,6 +82,7 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32) {
         return
     }
     if s.suggestions.is_some() && s.suggest_scroll(x,y,dy) { return }
+    if covers(s.layout.bottom,x,y) && s.chrome.panel=="Terminal" { s.terminal_scroll(x,y,dy);return }
     if covers(s.layout.paper,x,y) && s.reading_asset() { s.asset.scroll+=dy;s.asset.pan+=dx }
     else if covers(s.layout.paper,x,y) { s.paper.scroll+=dy;s.paper.pan+=dx }
     else if covers(s.layout.code,x,y) || covers(s.layout.before,x,y) {
@@ -128,7 +129,7 @@ fn Screen.insert_text(mut s:Screen,text:str) needs { Platform } {
     if !s.prefix.is_empty() && s.focus==s.prefix && Platform.nanos()-s.prefix_time<3000000000 {
         s.prefix="";s.emit("vim.panel",text);return
     }
-    if s.focus=="Terminal" { s.emit("terminal.text",text,0,0,s.terminal);return }
+    if s.terminal_active() { s.emit("terminal.text",text,0,0,s.terminal);return }
     if s.focus!="source" || s.owner==0 { return }
     if s.prefs.enabled("vim_mode",false) { s.selected("vim.text",text) }
     else { s.selected("typed",text) }
@@ -170,6 +171,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
         } else if kind=="down" { s.context_menu=.None;s.stage.down=.None;s.stage.dirty=true }
         return
     }
+    if s.terminal_pointer(kind,x,y,mods,hit) { return }
     if kind=="down" {
         if hit is .Some(target) {
             if mods&8u64!=0 || ui.engine.button_from_mods(mods.to_u32())==.Right {
@@ -260,7 +262,7 @@ fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.Win
         return
     }
     if h.name.starts_with("panel.") {
-        if h.name=="panel.terminal" && s.chrome.panel=="Terminal" { s.focus="Terminal";return }
+        if h.name=="panel.terminal" && s.chrome.panel=="Terminal" { s.focus=if s.terminal_search { "terminal.find.query" } else { "Terminal" };if s.terminal_search { s.emit("terminal.find.query","",0,0,s.terminal) };return }
         s.emit("view.${h.name.strip_prefix("panel.") ?? ""}")
         return
     }

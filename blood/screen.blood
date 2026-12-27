@@ -49,6 +49,11 @@ struct Screen {
     shelf_scroll:Map<str,u64> = Map.new<str,u64>()
     lists:Vec<PanelList> = [PanelList {},PanelList { activity:true,grouped:true }]
     terminal:u64 = 0
+    terminal_off:bool=false
+    terminal_search:bool=false
+    terminal_pill:ui.Rect=blank()
+    terminal_clicks:ui.terminal.ClickTracker=ui.terminal.ClickTracker.new()
+    terminal_wheel:f32=0.0
     terminal_image:ui.ImageId = ui.ImageId.none()
     terminal_visible:bool = false
     asset:Paper = Paper { asset:true }
@@ -118,7 +123,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                 if !s.stage.headless { let _=s.stage.host.set_title("${title}tiptoptyp") }
                 if !s.asset.path.is_empty() && !c.tabs.any({ t=>t.path==s.asset.path }) { s.clear_asset() }
                 if c.panel!=s.chrome.panel {
-                    if s.panel_active() || s.focus=="Terminal" { s.focus="source" }
+                    if s.panel_active() || s.terminal_active() { s.focus="source" }
                     if s.context_menu is .Some(m) && !m.facet.is_empty() { s.context_menu=.None }
                 }
                 if s.chrome.root!=c.root {
@@ -193,9 +198,29 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "compare.close"=>{ s.comparing=false;s.git_compare=false;s.before=TextArea {};s.reflow() },
         "terminalHeader"=>{
             if (try std.json.decode<TerminalHeader>(json)) is .Ok(t) {
+                if t.id!=s.terminal {
+                    s.terminal_image=ui.ImageId.none()
+                    s.terminal_pill=blank()
+                    if s.stage.down is .Some(h) && h.name=="Terminal" { s.stage.down=.None }
+                    s.terminal_clicks=ui.terminal.ClickTracker.new()
+                    s.terminal_wheel=0.0
+                }
                 s.terminal=t.id
-                if t.focus { s.focus="Terminal" }
-                s.reflow()
+                s.terminal_off=t.off
+                s.terminal_search=t.search
+                if !t.search { s.terminal_pill=blank() }
+                if s.chrome.panel=="Terminal" {
+                    if t.focus || s.focus=="terminal.find.query" && !t.search {
+                        s.focus=if t.query { "terminal.find.query" } else { "Terminal" }
+                    }
+                    let b=s.layout.panel
+                    s.emit("ui.draw.3","",b.w.to_u64(),b.h.to_u64(),s.generation)
+                }
+            }
+        },
+        "terminalPill"=>{
+            if (try std.json.decode<FindBounds>(json)) is .Ok(f) && s.terminal_search && s.terminal==f.id {
+                s.terminal_pill=rect(f.x,f.y,f.w,f.h)
             }
         },
         "terminalWord"=>s.emit("terminal.key","",119,8,s.terminal),

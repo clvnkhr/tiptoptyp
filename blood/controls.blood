@@ -246,8 +246,9 @@ fn Workspace.panel_controls(w: Workspace, rev: u64, width: u64) -> Controls {
     }
     if w.panel == "Terminal" {
         b.space(4.0); b.rule(); b.space(4.0)
-        let room = width.to_f32()/b.scale-217.0
         let n = w.console.panes.len()
+        let finding=n>0 && w.console.panes[w.console.active].pane.overlay is .Find(_)
+        let room = width.to_f32()/b.scale-217.0-if finding { 72.0 } else { 0.0 }
         let each = if narrow { std.num.clamp(room/std.num.max(1u64,n).to_f32(),15.0,24.0) } else { 24.0 }
         for i in 0..n {
             if narrow && room < 16.0*n.to_f32() && i != w.console.active { continue }
@@ -259,9 +260,15 @@ fn Workspace.panel_controls(w: Workspace, rev: u64, width: u64) -> Controls {
         if n < 8 { b.add(control("terminal.new","","plus",24.0,"New terminal").styled(.Flat)) }
         if n > 0 {
             b.add(control("terminal.close","","power",24.0,"Close terminal").styled(.Flat))
-            if w.console.panes[w.console.active].exited && !narrow {
-                b.add(control("terminal.restart","Restart","arrow.clockwise",76.0,"Restart terminal").styled(.Raised))
-            }
+        }
+        if n==0 && w.console.startup==.Manual || n>0 && w.console.panes[w.console.active].exited {
+            b.add(control("terminal.restart",if narrow { "" } else { "Restart" },"arrow.clockwise",if narrow { 24.0 } else { 76.0 },"Restart terminal").styled(.Raised))
+        }
+        if finding {
+            b.space(3.0)
+            b.add(control("terminal.find.previous","","chevron.up",23.0,"Previous terminal match").styled(.Flat))
+            b.add(control("terminal.find.next","","chevron.down",23.0,"Next terminal match").styled(.Flat))
+            b.add(control("terminal.find.close","","xmark.circle",23.0,"Close terminal search").styled(.Flat))
         }
     }
     b.space(0.0)

@@ -142,6 +142,20 @@ END
 `await` belongs to the selected pane. It ends if that shell exits before
 the expected text appears. Use `button terminal.restart` to start a new
 shell in the current workspace. A hidden pane keeps processing output.
+Closing the last shell sets `off` until Restart or New. Switching panels
+or resizing the window preserves this choice.
+
+Press Cmd+F in the grid to focus its search. Each pane retains a separate
+query. Use `terminal.find.query`, `terminal.find.next`,
+`terminal.find.previous` and `terminal.find.close` with `button`.
+Return and Shift+Return navigate while the query has focus.
+Cmd+G and Shift+Cmd+G navigate in either location. Escape or Cmd+F in
+the search closes it. Clicking the grid leaves the results on screen.
+The `terminal` response reports `selected`, `selected_line`, `visible`
+and `scroll_offset` in zero-based rows. `selected` is the match index.
+For a pointer test, add the grid's `pad_x` and `pad_y` to its upper-left
+corner and use `cell_w` and `cell_h` to locate the desired cell.
+
 ## Git
 
 `wait git` observes the selected workspace and file. Check the nested

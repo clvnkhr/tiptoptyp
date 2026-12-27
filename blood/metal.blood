@@ -44,6 +44,8 @@ fn Console.release(mut c: Console) needs { ui.WindowHost } {
     c.surface = .None
     if move saved is .Some(v) { v.close() }
 }
+@derive(std.Json)
+struct FindBounds { id:u64,x:f32,y:f32,w:f32,h:f32 }
 fn Console.draw(mut c: Console) -> bool needs { Native,ui.WindowHost } {
     if !c.visible || c.current() == 0 || c.width == 0 || c.height == 0 { return true }
     if c.surface is .Some(old) && (old.width != c.width || old.height != c.height) { c.release() }
@@ -54,7 +56,12 @@ fn Console.draw(mut c: Console) -> bool needs { Native,ui.WindowHost } {
     let i = c.active
     c.panes[i].pane.sync_gpu_media(mut v.host)
     let ok = v.draw(1,c.panes[i].pane,terminal_view)
-    if ok { c.panes[i].pane.mark_presented() }
+    if ok {
+        c.panes[i].pane.mark_presented()
+        if c.panes[i].pane.overlay is .Find(_) && v.scene.rect_of(ui.key("term_root").child("term_find_wrap").child("term_find_pill")) is .Some(r) {
+            post("terminalPill",FindBounds { id:c.panes[i].id,x:r.x,y:r.y,w:r.w,h:r.h })
+        }
+    }
     c.surface = .Some(move v)
     ok
 }

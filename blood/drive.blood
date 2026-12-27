@@ -30,6 +30,8 @@ struct GitReport {
 struct TerminalReport {
     id: u64, index: u64, count: u64, exited: bool, rows: u64, columns: u64,
     text: str, query: str, matches: u64, overlay: str,
+    off:bool=false,focused:bool=false,selected:Option<u64>=.None,selected_line:Option<u64>=.None,
+    scroll_offset:u64=0,visible:bool=false,history:u64=0,cell_w:f32=0.0,cell_h:f32=0.0,pad_x:f32=0.0,pad_y:f32=0.0,
 }
 fn Console.report(c: Console) -> TerminalReport {
     let id = c.current()
@@ -37,14 +39,33 @@ fn Console.report(c: Console) -> TerminalReport {
         id,index:c.active+1,count:c.panes.len(),exited:false,rows:0,columns:0,
         text:"",query:"",matches:0,overlay:"",
     }
+    report.off=id==0 && c.startup==.Manual
     if id == 0 { report.index = 0; return move report }
     let t: view Shell = c.panes[c.active]
     report.text = t.text()
     report.exited = t.exited
     report.rows = t.pane.snap.size.rows
     report.columns = t.pane.snap.size.cols
+    let scroll=t.pane.snap.scroll
+    report.history=scroll.scrollback_len
+    report.scroll_offset=scroll.scrollback_len-std.num.min(scroll.scrollback_len,scroll.viewport_offset)
+    report.cell_w=t.pane.metrics.cell_w
+    report.cell_h=t.pane.metrics.cell_h
+    report.pad_x=t.pane.metrics.pad_x
+    report.pad_y=t.pane.metrics.pad_y
     match t.pane.overlay {
-        .Find(f) => { report.query = f.query.clone(); report.matches = f.matches.len(); report.overlay = "find" },
+        .Find(f) => {
+            report.query=f.query.clone()
+            report.focused=t.search_focus
+            report.matches=f.matches.len()
+            report.overlay="find"
+            if f.active<f.matches.len() {
+                let row=f.matches[f.active].abs_row
+                report.selected=.Some(f.active)
+                report.selected_line=.Some(row)
+                report.visible=row>=report.scroll_offset && row<report.scroll_offset+report.rows
+            }
+        },
         .SafePaste(_) => report.overlay = "paste",
         _ => {},
     }

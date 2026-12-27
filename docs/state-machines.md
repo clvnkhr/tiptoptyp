@@ -1467,3 +1467,21 @@ are published. Opening the tab never starts integrations or a polling
 timer. The modal job owner publishes its own start and completion,
 including cancellation. Wrapping and scroll changes leave the underlying
 services alone.
+### Blood terminal focus and shutdown
+
+Opening Terminal for the first time starts one shell. After that the
+window requires New or Restart to start another. Closing the last pane
+retires its PTY, readiness watches, tick, palette reply and drawing
+surface. An empty panel stays off through layout and tab changes.
+A natural exit keeps the final grid available for copying or restart.
+
+A pane owns its search, match position and last closed query. Clicking the
+grid transfers keyboard focus while keeping the active results. A safety
+prompt supersedes search. The prompt must finish before another search
+can open. The click target for the query comes from the rendered BTerm
+scene. Pointer presses, drag motion and releases carry the same terminal
+ID. A switch or a close discards pending input for the departed owner.
+
+A subscribed shell receives one report when the effective palette
+changes. An explicit one-shot drain delivers that report even if the
+client produces no output. Equal palettes preserve terminal overrides.

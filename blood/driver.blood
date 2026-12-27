@@ -119,7 +119,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
         "wheel" if args.len()==3 || args.len()==5=>{
             let dx=(parse(value).as_f64() ?? 0.0).to_f32()
             let dy=(parse(third).as_f64() ?? 0.0).to_f32()
-            let box=if s.panel_active() || s.focus=="Terminal" { s.layout.bottom } else if s.focus=="preview" { s.layout.paper } else { s.layout.code }
+            let box=if s.panel_active() || s.terminal_active() { s.layout.bottom } else if s.focus=="preview" { s.layout.paper } else { s.layout.code }
             let x=(parse(arg(args,3)).as_f64() ?? (box.x+box.w*0.5).to_f64()).to_f32()
             let y=(parse(arg(args,4)).as_f64() ?? (box.y+box.h*0.5).to_f64()).to_f32()
             s.wheel(x,y,dx,dy)
@@ -170,7 +170,8 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
             let y:f32=0.0
             if cmd=="button" {
                 let rows=s.stage.frame.report()
-                let .Some(at)=rows.find_index({ h=>h.name==value || !value.is_empty() && h.hint==value }) else { return rejected("No matching button") }
+                let id=rows.find_index({ h=>h.name==value })
+                let .Some(at)=if id.is_some() { id } else { rows.find_index({ h=>!value.is_empty() && h.hint==value }) } else { return rejected("No matching button") }
                 x=rows[at].x;y=rows[at].y
             } else {
                 x=(parse(value).as_f64() ?? -1.0).to_f32()

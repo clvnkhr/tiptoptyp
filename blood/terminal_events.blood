@@ -1,13 +1,13 @@
 namespace tiptoptyp
 
 @derive(std.Json)
-struct TerminalHeader { id: u64, active: u64, count: u64, exited: bool, cwd: str, focus: bool }
+struct TerminalHeader { id:u64,focus:bool,search:bool,query:bool,off:bool }
 
 fn Console.header(c: Console, focus: bool) needs { Native } {
     let id = c.current()
-    let cwd = if id == 0 { "" } else { c.panes[c.active].cwd.clone() }
-    post("terminalHeader", TerminalHeader {
-        id,active:c.active,count:c.panes.len(),exited:id == 0 || c.panes[c.active].exited,cwd:move cwd,focus,
+    let search=id!=0 && c.panes[c.active].pane.overlay is .Find(_)
+    post("terminalHeader",TerminalHeader {
+        id,focus,search,query:search && c.panes[c.active].search_focus,off:id==0 && c.startup==.Manual,
     })
 }
 fn Console.invalidate(mut c: Console) needs { Native } {
@@ -19,6 +19,7 @@ fn Console.invalidate(mut c: Console) needs { Native } {
 fn Console.detach(mut c: Console, index: u64) needs { Native, ui.WindowHost } {
     let id = c.panes[index].id
     schedule("terminal.tick.$id",0,id)
+    schedule("terminal.palette.$id",0,id)
     c.panes[index].wake = .None
     let prev = move c.surface
     c.surface = .None
@@ -28,6 +29,7 @@ fn Console.detach(mut c: Console, index: u64) needs { Native, ui.WindowHost } {
     }
 }
 fn Workspace.shell(mut w: Workspace, mut sessions: Sessions, replace: bool) needs { Native, pty.PtySys, std.os.Libc, ui.WindowHost } {
+    w.console.startup=.Manual
     if w.console.panes.len() >= 8 && !replace { w.message("This window has eight terminals"); w.chrome(); return }
     let .Ok(plan) = try std.json.decode<ShellPlan>(send("shellPlan",w.root)) else {
         w.message("Cannot find a shell or working directory")
@@ -72,7 +74,7 @@ fn Workspace.manage_terminal(mut w: Workspace, mut sessions: Sessions, e: Event)
             w.console.width = std.num.clamp(e.start,40u64,3900u64)
             w.console.height = std.num.clamp(e.length,30u64,3200u64)
             w.console.visible = true
-            if id == 0 && first { w.shell(mut sessions,false) }
+            if id == 0 && first && w.console.startup==.FirstOpen { w.shell(mut sessions,false) }
             focus = first
         },
         "terminal.new" => w.shell(mut sessions,false),
@@ -116,7 +118,6 @@ fn terminal_input(pane: ui.terminal.PaneState, e: Event) -> Option<ui.terminal.P
         "terminal.paste" => .Some(.Paste(e.value.clone())),
         "terminal.copy" => .Some(.Copy),
         "terminal.focus" => .Some(.Focus(e.start != 0)),
-        "terminal.find" => if pane.overlay is .Find(_) { .Some(.CloseOverlay) } else { .Some(.OpenFind) },
         "terminal.key" | "terminal.repeat" => {
             let mods = ui.terminal.mods_from_host(e.length.to_u32())
             let key = ui.terminal.key_from_host(e.start.to_i32(),mods)?
@@ -223,24 +224,25 @@ fn Workspace.terminal_event(mut w: Workspace, mut sessions: Sessions, e: Event) 
         } else if (try sessions.tabs[at].child.flush_tx()) is .Err(_) {
             w.console.panes[i].exited = true
         }
+    } else if e.action.starts_with("terminal.palette.") {
+        // An interactive application may be blocked reading its PTY.
+        // Drain queued replies even when no more output arrives.
+        w.console.panes[i].pane.feed("",now,mut actions)
     } else if e.action.starts_with("terminal.tick.") {
         w.console.panes[i].wake = .None
         w.console.panes[i].pane.tick(now,mut actions)
     } else if active || e.action == "terminal.focus" && e.start == 0 {
-        if e.action == "terminal.all" && !(w.console.panes[i].pane.overlay is .Find(_)) {
-            w.console.panes[i].all()
-        } else if e.action == "terminal.all" {
-            w.console.panes[i].pane.handle_input(.Key(vt.KeyEvent { key:.Char(97u32),mods:vt.KeyMods { super_key:true } }),now,mut actions)
-        } else if e.action == "terminal.next" || e.action == "terminal.previous" {
-            w.console.panes[i].pane.find_next(if e.action == "terminal.next" { 1i64 } else { -1i64 })
-        } else if e.action == "terminal.paste" && e.value.len() > 262144 {
+        if e.action=="terminal.paste" && e.value.len()>262144 {
             w.message("Terminal pastes are limited to 256 KiB")
             w.chrome()
             return
-        } else {
-            let .Some(input) = terminal_input(w.console.panes[i].pane,e) else { return }
-            gesture = e.action == "terminal.copy" || e.action == "terminal.down" || e.action == "terminal.up"
-            w.console.panes[i].pane.handle_input(input,now,mut actions)
+        }
+        gesture=e.action=="terminal.copy" || e.action=="terminal.down" || e.action=="terminal.up"
+        let shown=w.console.panes[i].pane.overlay is .Find(_)
+        let query=w.console.panes[i].search_focus
+        w.console.panes[i].accept(e,now,mut actions)
+        if shown!=(w.console.panes[i].pane.overlay is .Find(_)) || query!=w.console.panes[i].search_focus {
+            w.console.header(true)
         }
     } else { return }
     w.terminal_actions(mut sessions,i,move actions,now,gesture)

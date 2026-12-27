@@ -62,3 +62,59 @@ test "BTerm resize coalesces to one request and idle panes schedule no cursor bl
     t.pane.tick(4000000000,mut a)
     assert t.pane.next_tick_deadline_ns(4000000000).is_none()
 }
+test "search and grid focus are independent and unauthorised paste remains blocked" {
+    let t=test_terminal()
+    let a:Vec<ui.terminal.PaneAction>=[]
+    t.pane.feed("first hello\r\nnext HELLO\r\n",1,mut a)
+    t.find_action("terminal.find",2,mut a)
+    let e=terminal_key(0,0)
+    e.action="terminal.text"
+    e.value="hello"
+    t.accept(e,3,mut a)
+    assert t.search_focus && t.pane.overlay is .Find(f) && f.matches.len()==2
+    t.accept(terminal_key(13,0),4,mut a)
+    assert t.pane.overlay is .Find(g) && g.active==1
+    t.search_focus=false
+    t.accept(terminal_key(27,0),5,mut a)
+    assert t.pane.overlay is .Find(h) && h.query=="hello"
+    t.find_action("terminal.find",6,mut a)
+    assert t.search_focus && t.pane.overlay is .Find(j) && j.active==1
+    t.find_action("terminal.find",7,mut a)
+    assert !t.search_focus && t.pane.overlay is .None
+    t.find_action("terminal.find",8,mut a)
+    assert t.pane.overlay is .Find(k) && k.query=="hello" && k.matches.len()==2
+    e.action="terminal.paste"
+    e.value="whoami\npwd"
+    t.search_focus=false
+    t.accept(e,9,mut a)
+    assert t.pane.overlay is .SafePaste(_)
+    t.find_action("terminal.find",10,mut a)
+    assert t.pane.overlay is .SafePaste(_) && !t.search_focus
+    t.pane.cancel_overlay()
+}
+test "changes to an opted in terminal palette produce a single reply without further input" {
+    let t=test_terminal()
+    let palette=default_palette()
+    palette.colors.insert("background","#f9f9f9")
+    assert !t.paint_theme(palette)
+    let a:Vec<ui.terminal.PaneAction>=[]
+    t.pane.feed("\u{1b}[?2031h",1,mut a)
+    assert a.is_empty()
+    for step in 0..2 {
+        palette.dark=true
+        palette.colors.insert("background",if step==0 { "#001122" } else { "#223344" })
+        assert t.paint_theme(palette)
+        assert !t.paint_theme(palette)
+        t.pane.feed("",2+step,mut a)
+        assert a.len()==1
+        assert a[0] is .SendBytes(_)
+        a.clear()
+        t.pane.feed("",3+step,mut a)
+        assert a.is_empty()
+    }
+    t.pane.feed("\u{1b}[?2031l",4,mut a)
+    palette.dark=false
+    assert !t.paint_theme(palette)
+    t.pane.feed("",5,mut a)
+    assert a.is_empty()
+}

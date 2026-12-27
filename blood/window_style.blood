@@ -182,8 +182,18 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
         let b=place.bottom
         let panel=Sheet { bounds:b }
         if s.chrome.panel=="Terminal" {
-            panel.image(rect(0.0,0.0,b.w,b.h),s.terminal_image)
-            s.stage.frame.hit(b,"Terminal")
+            if s.terminal_off {
+                panel.text(rect(12.0,8.0,b.w-24.0,23.0),"Terminal off",p.muted,13.0*k,ui.FACE_MEDIUM)
+                panel.button(mut s.stage.frame,rect(12.0,35.0,96.0,26.0),"terminal.restart","Restart",p)
+            } else {
+                panel.image(rect(0.0,0.0,b.w,b.h),s.terminal_image)
+                s.stage.frame.hit(b,"Terminal")
+                if s.terminal_search {
+                    let r=s.terminal_pill
+                    if s.focus=="terminal.find.query" && r.w>0.0 { panel.stroke(r,p.accent,8.0) }
+                    s.stage.frame.hit(rect(b.x+r.x,b.y+r.y,r.w,r.h),"terminal.find.query")
+                }
+            }
         } else {
             let i=s.panel_index()
             s.lists[i].draw(mut panel,mut s.stage.frame,s.theme,p,s.focus,k)
