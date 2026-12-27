@@ -24,6 +24,19 @@ The Blood UI dialog offers page ranges, copies, duplex settings and an option
 to save the entire PDF. Physical printing uses macOS CUPS. Isolated sessions
 allow saving a copy and skip printer discovery and submission.
 
+## Recent status
+
+Click the message in the bottom bar or use Command-Option-Shift-H to
+open **Recent status**. Arrow keys, Home and End select a message.
+Return and Command-C copy the complete message. Page Up and Page Down
+scroll the detail. Escape closes history and F6 focuses the editor.
+
+Earlier messages briefly float above the status bar. Hover over one to
+pause the fade, then use × to hide the stack. The latest 100 messages
+stay available in that window. Appearance settings control timing,
+opacity, movement, row count and whether to include shortcut and click
+labels. The labels never contain typed text or clipboard contents.
+
 ## Undo History
 
 Expand Undo History in Explorer. Click a node to restore that edit and its

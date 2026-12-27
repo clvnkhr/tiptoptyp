@@ -1643,3 +1643,14 @@ A read must still match the document key, path, disk identity, source,
 fingerprint and projection before it installs a tree or applies those steps.
 An invalid archive leaves the editor unchanged. A graph jump records the
 selection being left and updates all preferred edges back to the shared fork.
+### Blood status history
+
+Each window retains up to 100 status changes. The current message owns
+the bottom bar. Earlier rows use that same width, with a single wake-up
+at the hold deadline and 32 ms steps while fading. An alarm ticket
+prevents stale timer events from reviving dismissed rows. Hovering the
+text pauses fading and arms a separate close target. The text leaves
+underlying controls clickable. Dismissal and disabling the overlay leave
+the complete log intact. A history window owns its newest-first snapshot,
+selected row and independent list and detail scroll offsets. Copy and
+accept use the window's effective bindings and leave the snapshot open.

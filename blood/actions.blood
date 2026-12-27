@@ -164,7 +164,10 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
         "view.code" => w.layout = .Code,
         "view.split" => w.layout = .Split,
         "view.preview" => w.layout = .Preview,
-        "view.explorer" => w.sidebar = !w.sidebar,
+        "view.explorer" => {
+            w.sidebar = !w.sidebar
+            w.message(if w.sidebar { "Showed Explorer" } else { "Hid Explorer" })
+        },
         "view.panel" => {
             w.panel = if w.panel.is_empty() { w.last_panel.clone() } else { "" }
             w.maximized = false
@@ -198,12 +201,7 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
             tell("section", w.explorer)
             if w.explorer == "Git" && !w.git.phase.busy() { w.git_refresh() }
         },
-        "view.status_history" => {
-            let history = w.activity.clone()
-            history.reverse()
-            let result = options("Status history", history)
-            if !result.is_empty() { tell("copy", result) }
-        },
+        "view.status_history" => tell("recentStatus",""),
         "window.color" | "window.theme" => w.theme_picker(false),
         "settings.theme" => w.theme_picker(true),
         "window.minimize" => tell("minimize", ""),
@@ -296,6 +294,8 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     if a=="pdf.link.delay" { schedule("pdf.link.open",e.start,e.token);return }
     if a=="pdf.link.open" { post("linkOpen",e.token);return }
     if a=="pdf.link.citation" { w.link_citation(e);return }
+    if a=="status.request" { schedule("status.tick",e.start,e.token);return }
+    if a=="status.tick" { post("statusTick",e.token);return }
     if a=="motion.request" { schedule("motion.tick",e.start,e.token);return }
     if a=="motion.tick" { post("motionTick",e.token);return }
     if a=="peer.seek" { w.single_seek(e.token);return }

@@ -13,6 +13,7 @@ struct Screen {
     context_menu:Option<EditorMenu>=.None
     ime_cursor:ui.ImeCursor=ui.ImeCursor.inactive()
     blurred:bool=false
+    notices:StatusLog=StatusLog {}
     archives:ArchiveState=ArchiveState {}
     graph:UndoGraph=UndoGraph {}
     versions:Option<VersionPane>=.None
@@ -151,6 +152,10 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                 }
                 if c.paused!=s.chrome.paused || c.layout!=s.chrome.layout { s.preview_dirty() }
                 let rail_changed=s.chrome.sidebar!=c.sidebar
+                if c.status!=s.chrome.status {
+                    let lower=c.status.ascii_lower_str()
+                    s.notices.record(c.status,c.failed || lower.contains("fail") || lower.contains("error"),Platform.nanos()/1000000,platform("statusTime","",""))
+                }
                 s.chrome=move c
                 if rail_changed && s.drawing.points>0 { s.ink_refresh(true) }
                 s.reflow()
@@ -167,6 +172,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             let pen=s.prefs.get("handwriting")
             let old_mode=s.prefs.text("document_theme","FollowInterface")
             s.prefs=preferences(json) ?? Preferences {}
+            s.notices.configure(s.prefs.float_options())
             s.source_clicks=JumpGesture {}
             s.page_clicks=JumpGesture {}
             if !s.prefs.cue("source_reveal_animation").enabled { s.source_cue.stop() }
@@ -188,6 +194,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "complete.hide"=>s.suggestions=.None,
         "focus"=>s.focus="source",
         "sourceDestination"=>s.source_destination(),
+        "statusTick"=>{ if s.notices.tick(integer(json,0)) { s.stage.dirty=true } },
         "motionTick"=>s.motion(integer(json,0)),
         "linkOpen"=>s.link_deadline(integer(json,0)),
         "restoreFocus"=>s.focus=body.clone(),

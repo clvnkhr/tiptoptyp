@@ -86,6 +86,16 @@ fn Screen.sidebar(mut s:Screen) {
         sheet.text(rect(b.w-24.0,y,20.0,pitch),"❐",p.muted,11.0*k)
         s.stage.frame.hit(rect(b.x+5.0,b.y+y,b.w-32.0,pitch),"shelf.$i",name,name,i)
         s.stage.frame.hit(rect(b.x+b.w-27.0,b.y+y,22.0,pitch),"shelf.pop",name)
+        if name=="Git" && expanded && b.w>=185.0*k && (s.shelves.get(name) ?? []).any({ r=>r.value=="git:push" }) {
+            let commands=["git.fetch","git.pull","git.push","git.setup"]
+            let titles=["Fetch","Pull","Push","Configure Git"]
+            let labels=["⟳","↓","↑","⚙"]
+            for j in 0..commands.len() {
+                let x=b.w-28.0-(4-j).to_f32()*24.0*k
+                sheet.text(rect(x,y,24.0*k,pitch),labels[j],p.ink,14.0*k,ui.FACE_MEDIUM,.Center)
+                s.stage.frame.hit(rect(b.x+x,b.y+y,24.0*k,pitch),commands[j],"",titles[j])
+            }
+        }
         if s.focus=="rail.$i" { sheet.stroke(rect(6.0,y+1.0,b.w-12.0,pitch-1.0),p.accent,2.0) }
         y+=pitch
         if !expanded { continue }
@@ -140,12 +150,14 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     sheet.fill(rect(0.0,foot.y,w,1.0),line)
     let message:view str=if !s.chrome.rejection.is_empty() { s.chrome.rejection } else { s.chrome.status }
     let ready=!message.starts_with("Overleaf") && (message.contains("Connected") || message.contains("up to date"))
-    let failed=!s.chrome.rejection.is_empty() || message.contains("fail") || message.contains("error")
+    let failed=!s.chrome.rejection.is_empty() || s.notices.error()
     let label=if s.table.is_some() { "Read-only · Table workbench open" } else if ready { "Preview ready" } else { message.to_owned() }
     let lead=if s.chrome.vim.is_empty() { 0.0 } else { 90.0*k }
     sheet.text(rect(6.0,foot.y,lead,foot.h),s.chrome.vim,p.accent,12.0*k,ui.FACE_MONO)
     let status=if failed { "!   $label" } else { "✓   $label" }
-    sheet.text(rect(lead+12.0,foot.y,std.num.max(40.0,w-352.0-lead),foot.h),status,s.theme.ink(if failed { "error" } else { "success" }),11.5*k)
+    s.notices.lane=rect(lead+22.0*k,foot.y,std.num.max(40.0,w-372.0*k-lead),foot.h)
+    s.stage.frame.hit(s.notices.lane,"view.status_history","","Recent status")
+    sheet.text(s.notices.lane,status,s.theme.ink(if failed { "error" } else { "success" }),11.5*k)
     sheet.text(rect(w-346.0,foot.y,338.0,foot.h),s.chrome.info,p.muted,11.5*k,ui.FACE_REGULAR,.Right)
     if place.sidebar.w>0.0 {
         let rail=place.sidebar
@@ -217,6 +229,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
         s.paper.geom.zoom=.Settling(s.zoom_serial)
         s.emit("pdf.zoom","",0,0,s.zoom_serial)
     }
+    s.float_status(p)
     s.hint=""
     if s.hover_status && s.chrome.linked && s.stage.frame.hits.any({ h=>h.name=="overleaf.status" && covers(h.box,s.stage.x,s.stage.y) }) {
         let hint="Overleaf · ${s.chrome.connection}"

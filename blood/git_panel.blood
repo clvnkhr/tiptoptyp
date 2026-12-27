@@ -17,9 +17,7 @@ fn Repository.rows(g: Repository) -> Vec<Choice> {
     rows.push(choice("⑂  ${r.branch}","git:refresh",tracking))
     rows.push(item("Configure Git…","git:setup"))
     if !r.upstream.is_empty() { rows.push(item(r.upstream,"git:refresh")) }
-    if !r.origin.is_empty() || r.blocked_origin {
-        for action in ["Fetch","Pull","Push"] { rows.push(item(action,"git:${action.ascii_lower_str()}")) }
-    }
+    for action in ["Push","Pull","Fetch"] { rows.push(item(action,"git:${action.ascii_lower_str()}")) }
     if r.metadata { rows.push(item("Unstage app metadata in Git","git:refresh")) }
     if r.changes.is_empty() { rows.push(item("No saved changes","git:refresh")) }
     else {
@@ -137,6 +135,10 @@ fn Workspace.git_action(mut w: Workspace, action: str) needs { Native } {
     if r.root.is_empty() { w.git_setup_form(); return }
     match action {
         "push" | "pull" | "fetch" => {
+            if r.origin.is_empty() && !r.blocked_origin {
+                w.git_error("Add a remote URL in Configure Git before you $action.")
+                return
+            }
             if action == "pull" && (!r.changes.is_empty() || w.tabs.any({ d => d.dirty() && inside(d.path,r.root) })) {
                 w.message("Save and commit local changes before pulling")
                 return

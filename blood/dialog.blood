@@ -1,6 +1,7 @@
 namespace tiptoptyp
 
 enum DialogType {
+    Notices(NoticeReader),
     Picker { items:Vec<Choice> },
     CiteSearch { query:str,results:Vec<PaperHit>,menu:bool },
     CiteReview { provider:str,manual:bool },
@@ -160,6 +161,7 @@ fn Dialog.pick(mut d:Dialog,tag:str,value:str) needs { Platform } {
         .Diff(_)=>d.diff_pick(tag),
         .Leaf(_) if tag=="overleaf.keep"=>d.pick("field","1"),
         .Leaf(_)=>d.answer=.Some(std.json.encode(d.leaf_answer(tag))),
+        .Notices(_)=>{},
         .Progress(_)=>d.answer=.Some(""),
         .Confirm=>d.answer=.Some(tag.clone()),
         .Prompt { multiline }=>d.answer=.Some(if multiline { "+${d.fields[0].value}" } else { d.fields[0].value.clone() }),

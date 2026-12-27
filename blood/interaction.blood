@@ -149,6 +149,7 @@ fn Screen.insert_text(mut s:Screen,text:str) needs { Platform } {
     else { s.selected("typed",text) }
 }
 fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) needs { Platform,ui.WindowHost } {
+    if kind=="move" && s.notices.hover(x,y,Platform.nanos()/1000000) { s.stage.dirty=true }
     let stage_x=s.stage.x
     let stage_y=s.stage.y
     s.stage.x=x;s.stage.y=y
@@ -261,6 +262,8 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     s.stage.dirty=true
 }
 fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.WindowHost } {
+    if h.name=="status.dismiss" { s.notices.dismiss();s.stage.dirty=true;return }
+    s.notices.gesture("Click")
     if h.name.starts_with("versions.") { s.version_pick(h);return }
     if h.name.starts_with("image.") { s.picture_command(h.name);return }
     if h.name.starts_with("asset.") && h.target==0 { s.viewer_button(true,"preview.${h.name.strip_prefix("asset.") ?? ""}",h.value);return }

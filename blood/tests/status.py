@@ -1,0 +1,140 @@
+"""The status_notifications fixture, driven with private input and pasteboard."""
+import argparse
+import json
+from pathlib import Path
+import sys
+import tempfile
+import time
+
+from document import ROOT, configure, opened, wait_for
+from preview_jump import changed
+
+sys.path.insert(0, str(ROOT / "scripts"))
+from desktop_ui_git_journeys import prepare_status_notifications_fixture, git_fixture_command
+
+ERROR = "Git · Add a remote URL in Configure Git before you push."
+
+
+def status(s):
+    return s.post("status")["status"]
+
+
+def notifications(opts):
+    with tempfile.TemporaryDirectory(prefix="ttt notices ") as folder:
+        root = Path(folder).resolve()
+        path = prepare_status_notifications_fixture(root)
+        (root/"prefs").mkdir()
+        (root/"prefs/app.ron").write_text(json.dumps({"tiptoptyp.settings.v1": "{}"}))
+        with opened(path, opts, root) as s:
+            s.post("wait", "git")
+            s.button("git.push")
+            assert s.post("state")["chrome"]["status"] == ERROR and status(s)["error"]
+            s.button("Git")
+            assert "git.push" not in s.controls() and s.post("state")["chrome"]["status"] == ERROR
+            s.key("cmd+1")
+            assert s.post("state")["chrome"]["status"] == "Hid Explorer"
+            report = status(s)
+            assert report["enabled"] and report["timer"]
+            x, y, w, h = report["lane"]
+            previous = report["floating"][0]
+            assert previous["text"] == ERROR
+            a, b, width, height = previous["bounds"]
+            assert a == x and width == w and 0 <= y - (b+height) <= 12
+            if opts.capture:
+                s.snapshot("floating error")
+            s.key("cmd+alt+shift+h")
+            assert s.focused("Recent status")
+            head = status(s)
+            assert head["index"] == 0 and head["selected"] == "Hid Explorer" and head["input"] == "⌘1"
+            s.key("down")
+            selected = status(s)
+            assert selected["selected"] == ERROR and selected["error"] and selected["input"] == "Click"
+            assert selected["index"] == 1 and len(selected["time"]) == 8
+            s.key("enter")
+            assert s.post("clipboard")["clipboard"] == ERROR
+            if opts.capture:
+                s.snapshot("selected error")
+            s.key("home")
+            assert status(s) == head
+            s.key("cmd+c")
+            assert s.post("clipboard")["clipboard"] == "Hid Explorer"
+            s.key("end")
+            assert status(s)["index"] == head["count"] - 1
+            s.post("resize", 470, 295)
+            s.button("status.item.1")
+            s.button("status.copy")
+            assert s.post("clipboard")["clipboard"] == ERROR
+            if opts.capture:
+                s.snapshot("compact recent status")
+            s.key("escape")
+            s.key("f6")
+            assert s.post("state")["pane"] == "source"
+            s.button("view.status_history")
+            assert s.focused("Recent status") and status(s)["index"] == 0
+            s.key("escape")
+            s.key("cmd+1")
+            s.post("wait", "git")
+            floats = status(s)["floating"]
+            assert floats
+            a, b, _, height = floats[0]["bounds"]
+            s.post("hover", a+5, b+height/2)
+            assert not status(s)["timer"]
+            s.button("status.dismiss")
+            assert not status(s)["floating"] and status(s)["count"] > 2
+            changed(s, "floating_status_history", False)
+            assert not status(s)["enabled"] and not status(s)["floating"]
+            s.button("Git")
+            s.post("wait", "git")
+            s.button("git.push")
+            assert s.post("state")["chrome"]["status"] == ERROR and not status(s)["floating"]
+            assert not git_fixture_command(root, "remote")
+            assert s.source() == path.read_text()
+        print("PASS Git failure, collapse, geometry, shortcut, full copy, compact popup, dismiss and opt-out", flush=True)
+
+
+def timing(opts):
+    with tempfile.TemporaryDirectory(prefix="ttt timing ") as folder:
+        root = Path(folder).resolve()
+        source = root / "timer.txt"
+        source.write_text("test")
+        prefs = {"status_input": False,
+                 "floating_status": {"max_lines": 1, "hold_seconds": 0, "fade_seconds": 1,
+                                     "max_opacity_percent": 70, "rise_px": 16},
+                 "shortcut_overrides": {"edit.copy": "Primary+Shift+Y", "dialog.accept": "Primary+Enter"}}
+        (root/"prefs").mkdir()
+        (root/"prefs/app.ron").write_text(json.dumps({"tiptoptyp.settings.v1": json.dumps(prefs)}))
+        with opened(source, opts, root) as s:
+            s.key("cmd+1")
+            s.key("cmd+1")
+            snap = status(s)
+            assert len(snap["floating"]) == 1
+            before = snap["floating"][0]
+            assert before["alpha"] <= .701
+            time.sleep(.25)
+            after = status(s)["floating"][0]
+            assert after["alpha"] < before["alpha"] and after["bounds"][1] < before["bounds"][1]
+            s.post("hover", after["bounds"][0]+5, after["bounds"][1]+8)
+            time.sleep(1.05)
+            assert status(s)["floating"] and not status(s)["timer"]
+            s.post("hover", 550, 200)
+            wait_for("fade", lambda: not status(s)["floating"], 3)
+            assert not status(s)["timer"]
+            s.key("cmd+alt+shift+h")
+            assert not status(s)["input"]
+            s.key("cmd+c")
+            s.key("enter")
+            assert not s.post("clipboard")["clipboard"]
+            s.key("cmd+shift+y")
+            assert s.post("clipboard")["clipboard"] == "Showed Explorer"
+            s.key("down")
+            s.key("cmd+enter")
+            assert s.post("clipboard")["clipboard"] == "Hid Explorer"
+            s.key("escape")
+            assert s.source() == "test"
+        print("PASS fade, rise, hover, no idle timer, input suppression and remapped accept/copy", flush=True)
+
+
+if __name__ == "__main__":
+    options = configure(argparse.ArgumentParser())
+    notifications(options)
+    timing(options)

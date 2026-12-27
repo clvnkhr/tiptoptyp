@@ -1,0 +1,61 @@
+namespace tiptoptyp
+
+fn Notice.label(n:Notice,inputs:bool) -> str {
+    let raw=n.text[0..n.text.floor_char_boundary(std.num.min(n.text.len(),512u64))].clone().replace("\n"," ").replace("\r"," ")
+    if inputs && !n.input.is_empty() { raw.push("  ·  ${n.input}") }
+    move raw
+}
+fn Screen.float_status(mut s:Screen,p:Swatches) needs { Platform } {
+    let now=Platform.nanos()/1000000
+    let k=s.scale
+    if s.notices.arrange(now,k) is .Some(job) { s.emit("status.request","",job.at-now,0,job.ticket) }
+    if s.notices.shown.is_empty() { return }
+    let lane=s.notices.lane
+    let left=ui.nonneg_f32(lane.x-21.0*k)
+    let top=ui.nonneg_f32(lane.y-(s.notices.shown.len().to_f32()*20.0+5.0)*k-s.notices.style.rise)
+    let sheet=Sheet { bounds:rect(left,top,lane.right()-left,lane.y-top),overlay:true }
+    for row in s.notices.shown {
+        let item:view Notice=s.notices.items[row.index]
+        let b=row.bounds
+        let label=item.label(s.notices.style.inputs)
+        let ink=if item.error { s.theme.ink("error") } else { p.ink }
+        let dx=b.x-left
+        let dy=b.y-top
+        let halo=p.bg.with_alpha(row.alpha*0.94)
+        for shift in [-1.0f32,1.0f32] {
+            sheet.text(rect(dx+shift,dy,b.w,b.h),label,halo,11.5*k)
+            sheet.text(rect(dx,dy+shift,b.w,b.h),label,halo,11.5*k)
+        }
+        sheet.text(rect(dx,dy,b.w,b.h),label,ink.with_alpha(row.alpha),11.5*k)
+        if s.notices.held==.Some(row.index) {
+            let button=rect(0.0,dy,dx,b.h)
+            sheet.fill(button,p.bg.with_alpha(0.95),3.0)
+            sheet.text(button,"×",p.ink,14.0*k,ui.FACE_SEMIBOLD,.Center)
+            s.stage.frame.hit(rect(left,b.y,dx,b.h),"status.dismiss","","Dismiss all floating messages")
+        }
+    }
+    s.stage.frame.sheets.push(move sheet)
+}
+test "the current notice stays in the bar and older messages hold, fade, hover and dismiss independently" {
+    let log=StatusLog { lane:rect(20.0,300.0,500.0,20.0) }
+    log.record("failed",true,100,"")
+    assert log.arrange(100,1.0).is_none() && log.shown.is_empty()
+    log.record("other",false,1700,"")
+    let .Some(next)=log.arrange(1700,1.0) else { assert false;return }
+    assert next.at==3100 && !log.tick(next.ticket+1) && log.tick(next.ticket)
+    assert log.shown.len()==1 && log.shown[0].bounds.y==280.0
+    let .Some(fading)=log.arrange(4600,1.0) else { assert false;return }
+    assert fading.at==4632 && log.shown[0].alpha==0.45 && log.shown[0].bounds.y==276.0
+    assert !log.hover(12.0,286.0,4600) && log.hover(22.0,286.0,4600)
+    assert log.arrange(10000,1.0).is_none() && log.shown[0].alpha==0.90
+    assert !log.hover(12.0,286.0,11000) && log.hover(600.0,286.0,11200)
+    assert log.arrange(11200,1.0).is_some()
+    assert log.arrange(17200,1.0).is_none() && log.shown.is_empty()
+    for i in 1..=120 { log.record("Message $i",false,18000,"") }
+    assert log.items.len()==100 && log.arrange(18000,1.0).is_some() && log.shown.len()==4
+    log.dismiss()
+    assert log.arrange(18000,1.0).is_none() && log.shown.is_empty() && log.items.len()==100
+    log.configure(FloatOptions { enabled:false })
+    log.record("latest",false,18010,"")
+    assert log.arrange(18010,1.0).is_none() && log.shown.is_empty()
+}

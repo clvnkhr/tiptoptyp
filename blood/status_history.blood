@@ -1,0 +1,115 @@
+namespace tiptoptyp
+
+struct NoticeReader {
+    rows:Vec<Notice>
+    prefs:Preferences
+    error:ui.Color
+    selected:u64=0,first:u64=0,visible:u64=1
+    start:u64=0,page:u64=1,lines:u64=0
+    detail:ui.Rect=blank()
+    copy:bool=false
+}
+fn Screen.recent_status(s:Screen) -> Dialog {
+    let rows=s.notices.items.clone()
+    rows.reverse()
+    if !s.notices.style.inputs { for row in mut rows { row.input="" } }
+    let log=NoticeReader { rows:move rows,prefs:s.prefs.clone(),error:s.theme.ink("error") }
+    Dialog { title:"Recent status",kind:.Notices(move log),width:840,height:418 }
+}
+fn NoticeReader.report(r:NoticeReader) -> str {
+    let row=if r.selected<r.rows.len() { r.rows[r.selected].clone() } else { Notice { text:"" } }
+    "{\"status\":{\"index\":${r.selected},\"first\":${r.first},\"count\":${r.rows.len()},\"selected\":${quote(row.text)},\"input\":${quote(row.input)},\"time\":${quote(row.time)},\"error\":${row.error},\"top\":${r.start},\"lines\":${r.lines}}}"
+}
+fn NoticeReader.select(mut r:NoticeReader,index:u64) {
+    if index>=r.rows.len() { return }
+    if r.selected!=index { r.start=0 }
+    r.selected=index
+    if r.first>index { r.first=index }
+    if r.first+r.visible<=index { r.first=index+1-r.visible }
+}
+fn NoticeReader.scroll(mut r:NoticeReader,detail:bool,down:bool,by:u64) {
+    if detail {
+        let max=r.lines-std.num.min(r.page,r.lines)
+        r.start=if down { std.num.min(r.start+by,max) } else { r.start-std.num.min(by,r.start) }
+    } else {
+        let max=r.rows.len()-std.num.min(r.visible,r.rows.len())
+        r.first=if down { std.num.min(r.first+by,max) } else { r.first-std.num.min(by,r.first) }
+    }
+}
+fn NoticeReader.action(mut r:NoticeReader,k:Chord) -> bool {
+    if r.prefs.dialog_binding("dialog.cancel","Escape",k) || k==(Chord { code:119,mods:1 }) { return true }
+    if r.rows.is_empty() { return false }
+    if r.prefs.dialog_binding("dialog.accept","Enter",k) || r.prefs.dialog_binding("edit.copy","Primary+C",k) { r.copy=true }
+    else if k.mods==0 {
+        match k.code {
+            63232=>r.select(r.selected-std.num.min(r.selected,1u64)),
+            63233=>r.select(std.num.min(r.selected+1,r.rows.len()-1)),
+            63273=>r.select(0),
+            63275=>r.select(r.rows.len()-1),
+            63276|63277=>r.scroll(true,k.code==63277,r.page),
+            _=>{},
+        }
+    }
+    false
+}
+fn Dialog.recent_input(mut d:Dialog,mut stage:Stage,mut clipboard:str,move key:Option<Chord>=.None,move hit:Option<Hot>=.None,dy:f32=0.0,x:f32=0.0,y:f32=0.0) needs { ui.WindowHost } {
+    let .Notices(r)=std.mem.replace(mut d.kind,.Confirm) else { return }
+    if key is .Some(k) && r.action(k) { d.answer=.Some("") }
+    if hit is .Some(h) {
+        if h.name=="status.copy" { r.copy=true }
+        else if h.name.starts_with("status.item.") { r.select(h.owner) }
+    }
+    if dy!=0.0 { r.scroll(covers(r.detail,x,y),dy>0.0,std.num.max(1u64,(dy.abs()/24.0).to_u64())) }
+    if r.copy && r.selected<r.rows.len() {
+        if stage.headless { clipboard=r.rows[r.selected].text.clone() }
+        else { let _=stage.host.clipboard_write(r.rows[r.selected].text) }
+        r.copy=false
+    }
+    d.kind=.Notices(move r)
+    stage.dirty=true
+}
+fn Dialog.recent_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h:f32) {
+    let .Notices(r)=std.mem.replace(mut d.kind,.Confirm) else { return }
+    r.draw(mut frame,mut sh,p,w,h)
+    d.kind=.Notices(move r)
+}
+fn NoticeReader.draw(mut r:NoticeReader,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h:f32) {
+    sh.fill(rect(0.0,48.0,w,1.0),p.line)
+    if r.rows.is_empty() { sh.text(rect(20.0,64.0,w-40.0,28.0),"No status changes yet",p.muted,13.0);return }
+    sh.button(mut frame,rect(w-94.0,10.0,77.0,27.0),"status.copy","Copy",p)
+    sh.text(rect(158.0,12.0,w-265.0,23.0),"${r.selected+1} of ${r.rows.len()}",p.muted,12.0,ui.FACE_REGULAR,.Right)
+    let wide=w>=560.0
+    let available=h-68.0
+    let height=if wide { available } else { std.num.min(available*0.52,r.rows.len().to_f32()*28.0) }
+    let width=if wide { w*0.5-22.0 } else { w-24.0 }
+    let visible=std.num.max(1u64,(height/28.0).to_u64())
+    if r.visible!=visible { r.visible=visible;r.select(r.selected) }
+    r.first=std.num.min(r.first,r.rows.len()-std.num.min(r.rows.len(),visible))
+    for i in r.first..std.num.min(r.first+visible,r.rows.len()) {
+        let n:view Notice=r.rows[i]
+        let y=58.0+(i-r.first).to_f32()*28.0
+        let bounds=rect(11.0,y,width,27.0)
+        if i==r.selected {
+            sh.fill(bounds,p.accent.with_alpha(0.14),5.0)
+            sh.stroke(bounds,p.accent,5.0)
+        }
+        sh.text(rect(18.0,y,68.0,27.0),n.time,p.muted,11.5,ui.FACE_MONO)
+        sh.text(rect(86.0,y,width-82.0,27.0),n.label(true),if n.error { r.error } else { p.ink },12.0)
+        frame.hit(bounds,"status.item.$i","","Select status",i)
+    }
+    if wide { sh.fill(rect(w*0.5,56.0,1.0,available),p.line) }
+    else { sh.fill(rect(11.0,61.0+height,w-22.0,1.0),p.line) }
+    let b=if wide { rect(w*0.5+15.0,58.0,w*0.5-32.0,available) } else { rect(17.0,65.0+height,w-34.0,available-height) }
+    r.detail=b
+    let n:view Notice=r.rows[r.selected]
+    let label=if n.input.is_empty() { n.time.clone() } else { "${n.time}   ·   ${n.input}" }
+    sh.text(rect(b.x,b.y,b.w,21.0),label,p.muted,11.5,ui.FACE_MEDIUM)
+    let rows=visual_rows(n.text,std.num.max(1u64,(b.w/7.5).to_u64()),4)
+    r.lines=rows.len()
+    r.page=std.num.max(1u64,(ui.nonneg_f32(b.h-23.0)/19.0).to_u64())
+    r.start=std.num.min(r.start,r.lines-std.num.min(r.page,r.lines))
+    for index in r.start..std.num.min(r.lines,r.start+r.page) {
+        let bline=rect(b.x,b.y+23.0+(index-r.start).to_f32()*19.0,b.w,19.0)
+        sh.text(bline,rows[index].span.text(n.text),if n.error { r.error } else { p.ink },13.0)
+    }
+}

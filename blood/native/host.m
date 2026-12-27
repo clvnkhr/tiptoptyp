@@ -216,6 +216,12 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
     if ([op isEqual:@"jobs"]) return @(current.jobs.count).stringValue;
     if ([op isEqual:@"wake"]) { wakeTarget = [data unsignedLongLongValue]; return @""; }
     if ([op isEqual:@"shellPlan"]) return [current shellPlan:body];
+    if ([op isEqual:@"statusTime"]) {
+        time_t stamp = time(NULL);
+        struct tm local;
+        localtime_r(&stamp,&local);
+        return [NSString stringWithFormat:@"%02d:%02d:%02d",local.tm_hour,local.tm_min,local.tm_sec];
+    }
     if ([op isEqual:@"appearance"]) return [[NSUserDefaults.standardUserDefaults stringForKey:@"AppleInterfaceStyle"] isEqual:@"Dark"] ? @"Dark" : @"Light";
     if ([op isEqual:@"close"]) {
         for (NSTimer *timer in current.timers.allValues) [timer invalidate];

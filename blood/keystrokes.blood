@@ -151,6 +151,7 @@ fn Screen.key(mut s:Screen,raw:i32,flags:u64,mut clipboard:str) -> bool needs { 
     if mods!=0 || code>=63236 {
         let key=Chord { code,mods }
         if s.commands.find_index({ c=>!c.key.is_empty() && chord(c.key)==.Some(key) }) is .Some(i) {
+            s.notices.gesture(s.commands[i].key.replace("Primary+","⌘").replace("Alt+","⌥").replace("Shift+","⇧"))
             let action=s.commands[i].id.clone()
             s.command(action,"",mut clipboard)
             return true
