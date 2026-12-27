@@ -157,8 +157,9 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     }
     if kind=="down" {
         if hit is .Some(target) {
-            if target.name=="source" && (mods&8u64!=0 || ui.engine.button_from_mods(mods.to_u32())==.Right) {
-                s.menu(x,y,true)
+            if mods&8u64!=0 || ui.engine.button_from_mods(mods.to_u32())==.Right {
+                if target.name=="source" { s.menu(x,y,true) }
+                else { let _=s.tree_menu(target,x,y) }
                 return
             }
         }

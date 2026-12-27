@@ -69,7 +69,7 @@ END
 | `topics` | List matching topics in Help & Tips. Use `button help.edit.undo` to open its shortcut editor |
 | `mitex` | Inspect availability, active mode, pinned version, conversion result and canonical selection in UTF-8 bytes |
 | `editor` | Read the language, current matching pair, visible fold headers, collapsed markers, sticky context, guides and rainbow settings. Positions are UTF-16 offsets |
-| `context [X Y]` | Open the editor menu at the caret or Control-click the specified point. Use `controls`, `button`, arrow keys and Escape |
+| `context [X Y]` | Open the editor menu at the caret or Control-click the specified point in the editor or Explorer. Use `controls`, `button`, arrow keys and Escape |
 | `wheel DX DY [X Y]` | Scroll at the point or in the active editor or preview |
 | `preedit TEXT [BYTE]`, `commit TEXT`, `ime` | Set marked text and its UTF-8 clause offset, commit it, or inspect composition state and candidate placement |
 | `terminal` | Read the active pane's visible grid, shell state, dimensions and search results |

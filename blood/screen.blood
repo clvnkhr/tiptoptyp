@@ -116,6 +116,11 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                 if !s.stage.headless { let _=s.stage.host.set_title("${title}tiptoptyp") }
                 if !s.asset.path.is_empty() && !c.tabs.any({ t=>t.path==s.asset.path }) { s.clear_asset() }
                 if c.panel!=s.chrome.panel { s.panel_start=0 }
+                if s.chrome.root!=c.root {
+                    s.shelf_scroll.insert("Files",0)
+                    s.context_menu=.None
+                    s.filter=FieldEdit {}
+                }
                 let rail_changed=s.chrome.sidebar!=c.sidebar
                 s.chrome=move c
                 if rail_changed && s.drawing.points>0 { s.ink_refresh(true) }

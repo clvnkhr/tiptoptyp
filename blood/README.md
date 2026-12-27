@@ -101,6 +101,7 @@ make test
 make dev
 python3 tests/compile.py
 python3 tests/projects.py
+python3 tests/explorer.py
 make services
 python3 tests/overleaf_bridge.py
 python3 tests/overleaf_sync.py
@@ -176,6 +177,8 @@ loopback server and private browser profiles. Live sign-in and the deployed
 Cloud frontend need separate verification.
 
 ## Projects
+
+Control-click or right-click a file or folder in Explorer to open its file menu. Use the Files header for actions at the workspace root.
 
 Open files are watched for changes. A clean tab reloads in place after
 another program writes or replaces its file. Closing a tab releases its

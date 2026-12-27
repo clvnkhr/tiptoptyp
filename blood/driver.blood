@@ -106,7 +106,8 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
         "context" if args.len()==3=>{
             let x=(parse(value).as_f64() ?? -1.0).to_f32()
             let y=(parse(third).as_f64() ?? -1.0).to_f32()
-            if !covers(s.layout.code,x,y) { return rejected("Point outside editor") }
+            let .Some(target)=s.stage.under(x,y) else { return rejected("Point outside the workspace") }
+            if target.name!="source" && target.tree_target(s.chrome.root).is_empty() { return rejected("Choose the editor or a file in Explorer") }
             s.pointer("down",x,y,8,mut clipboard)
             s.pointer("up",x,y,8,mut clipboard)
         },
