@@ -58,6 +58,7 @@ fn Screen.settings_window(mut s:Screen,json:str) needs { Platform,ui.WindowHost 
     let .Some(p)=move old else { return }
     if open {
         p.focus=true
+        if s.stage.headless { s.window_focus(false) }
         p.group=model.group.clone()
         p.offset=0.0
         p.filter=FieldEdit {}
@@ -134,7 +135,12 @@ fn Screen.return_settings(mut s:Screen,move p:SettingsPane) needs { Platform,ui.
     p.action=.None
     if move intent is .Some(choice) {
         match move choice {
-            .Close=>{ p.stage.close();s.settings=.None;s.stage.dirty=true;return },
+            .Close=>{
+                p.stage.close();s.settings=.None
+                if s.stage.headless { s.window_focus(true) }
+                s.stage.dirty=true
+                return
+            },
             .Change { name,value }=>s.pending.push(Note { event:Event {
                 window:s.id,owner:s.owner,action:"settings.patch",value:move name,start:0,length:0,token:0 },payload:move value }),
             .Choose(f)=>s.pending.push(Note { event:Event {
@@ -143,6 +149,7 @@ fn Screen.return_settings(mut s:Screen,move p:SettingsPane) needs { Platform,ui.
         }
     }
     if p.stage.dirty { p.draw(s.theme.swatches()) }
+    if s.stage.headless && !p.focus { s.window_focus(true) }
     s.settings=.Some(move p)
 }
 fn Workspace.preference_choice(mut w:Workspace) needs { Native } {

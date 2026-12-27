@@ -1,0 +1,38 @@
+namespace tiptoptyp
+
+// The command channel drives the same per-window host messages as Blood
+// UI. It never asks macOS to raise, minimize or focus a real window.
+@derive(std.Json)
+struct FrameCounts { panes:u64=0,reused:u64=0,uploads:u64=0 }
+fn Screen.activity_report(s:Screen) -> str {
+    "{\"parking\":${s.parking.report()},\"focused\":${!s.blurred},\"counts\":${std.json.encode(s.frames)},\"renderer\":${quote(s.prefs.viewer())},\"token\":${s.paper.token},\"generation\":${s.paper.generation},\"preview\":${s.paper.report()},\"window\":${s.id},\"owner\":${s.owner}}"
+}
+fn ShellRoot.window_command(mut r:ShellRoot,args:Vec<str>) -> str needs { Platform,ui.WindowHost } {
+    if !r.headless { return rejected("Window commands require drive") }
+    let op=arg(args,1)
+    let id=if args.len()>2 { integer(args[2],0) } else { r.focused }
+    let .Some(i)=r.windows.find_index({ s=>s.id==id }) else { return rejected("Window closed") }
+    if op=="inspect" { return r.windows[i].activity_report() }
+    if op=="deactivate" {
+        if r.focused!=id { return rejected("Select the document window first") }
+        let e=empty_event()
+        e.kind=12u32
+        r.windows[i].input(e,mut r.clipboard)
+    } else if op=="activate" {
+        if r.focused!=id && r.windows.find_index({ s=>s.id==r.focused }) is .Some(j) {
+            let event=empty_event()
+            event.kind=12u32
+            r.windows[j].input(event,mut r.clipboard)
+        }
+        r.focus(i)
+        r.windows[i].focus_document()
+        let e=empty_event()
+        e.kind=13u32
+        r.windows[i].input(e,mut r.clipboard)
+    } else { return rejected("Choose activate, deactivate or inspect") }
+    "{}"
+}
+fn Screen.focus_document(mut s:Screen) {
+    if std.mem.replace(mut s.table,.None) is .Some(t) { t.focus=false;s.table=.Some(move t) }
+    if std.mem.replace(mut s.settings,.None) is .Some(p) { p.focus=false;s.settings=.Some(move p) }
+}

@@ -78,6 +78,7 @@ struct Console {
     height: u64 = 0
     surface: Option<MetalView> = .None
     visible: bool = false
+    parked:bool=false
     paint: Option<u64> = .None
     fixture: bool = false
     palette: Theme = Theme { id:"",name:"",family:"",dark:false,colors:Map.new<str,str>() }

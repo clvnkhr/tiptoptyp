@@ -24,6 +24,14 @@ The Blood UI dialog offers page ranges, copies, duplex settings and an option
 to save the entire PDF. Physical printing uses macOS CUPS. Isolated sessions
 allow saving a copy and skip printer discovery and submission.
 
+## Inactive windows
+
+After one minute without focus, the window retains the source, Explorer
+and terminal panes. Previews still update and the shell continues receiving
+input and output. Returning to the document resumes terminal presentation
+and keeps the selection. In Editor settings, change **Park after (ms)** or
+disable **Park inactive windows**. The minimum delay is 500 ms.
+
 ## Recent status
 
 Click the message in the bottom bar or use Command-Option-Shift-H to

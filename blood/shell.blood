@@ -56,6 +56,7 @@ fn ShellRoot.paint(mut state:ShellRoot,target:u64,width:u64,height:u64,pixels:[u
     if state.active>=state.windows.len() || target!=1 { return }
     let .Some(slot)=ui.ExternalSlot.new(1u32) else { return }
     if state.windows[state.active].stage.host.upload_external(slot,pixels,width,height,.Bgra8) {
+        if state.headless { state.windows[state.active].frames.uploads+=1 }
         state.windows[state.active].terminal_image=ui.ImageId.external(slot)
         state.windows[state.active].stage.dirty=true
     }
@@ -69,6 +70,13 @@ fn ShellRoot.target(mut r:ShellRoot,index:u64) needs { Platform } {
 }
 fn ShellRoot.focus(mut r:ShellRoot,index:u64) needs { Platform } {
     if index>=r.windows.len() { return }
+    if r.headless && r.focused!=r.windows[index].id {
+        if r.windows.find_index({ w=>w.id==r.focused }) is .Some(old) {
+            r.windows[old].focus_document()
+            r.windows[old].window_focus(false)
+        }
+        r.windows[index].window_focus(true)
+    }
     r.target(index)
     r.focused=r.windows[index].id
     if !r.headless { let _=platform("wake",std.json.encode(r.windows[index].stage.host.host_handle()),"") }

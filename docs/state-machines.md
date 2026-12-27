@@ -1654,3 +1654,18 @@ underlying controls clickable. Dismissal and disabling the overlay leave
 the complete log intact. A history window owns its newest-first snapshot,
 selected row and independent list and detail scroll offsets. Copy and
 accept use the window's effective bindings and leave the snapshot open.
+### Blood inactive panes
+
+Focus loss arms a single delay owned by the document window. Activation,
+an opt-out or a changed delay retires its ticket. The timer can only move
+the matching waiting window to capture. Its next frame records the static
+pane boundaries before preview and overlay composition. Later frames reuse
+those sheets and hit regions. Layout, text or preference changes invalidate
+the retained portion. Document updates and background builds keep their
+own identities and run throughout.
+
+The terminal stops scheduling texture uploads at the same transition.
+PTY reads, resize responses and protocol replies keep flowing. Activation
+invalidates the retained panes before input dispatch and requests the
+current terminal frame once. Hidden driver windows use the same host
+focus messages and expose work counters only in isolated sessions.

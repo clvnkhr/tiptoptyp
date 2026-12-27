@@ -74,7 +74,7 @@ fn settings_fields() -> Vec<Setting> {
         setting("Appearance", "floating_status.rise_px", "Floating status rise (px)", .Count { min:0,max:32,initial:8 }),
         setting("Appearance", "status_input", "Show shortcuts and clicks in status history", .Toggle(true)),
         setting("Files", "park_inactive_windows", "Park inactive windows", .Toggle(true)),
-        setting("Files", "park_inactive_after_ms", "Park after (ms)", .Count { min: 500, max: 3600000, initial: 30000 }),
+        setting("Files", "park_inactive_after_ms", "Park after (ms)", .Count { min: 500, max: 3600000, initial: 60000 }),
         setting("Preview", "preview_preference", "Typst renderer", .Select(["InteractivePartial","Interactive","Pdfium"])),
         setting("Preview", "source_preview_trigger", "Source to preview", .Select(move triggers)),
         setting("Preview", "preview_source_trigger", "Preview to source", .Select(["Click","DoubleClick","ModifierClick","Disabled"])),

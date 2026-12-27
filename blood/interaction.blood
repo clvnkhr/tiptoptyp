@@ -39,20 +39,18 @@ fn ShellRoot.poll(mut r:ShellRoot) needs { Platform,ui.WindowHost } {
         let event=r.hosts[0]
         if event.kind==13u32 {
             r.focus(i)
-            let current=std.mem.replace(mut r.windows[i].table,.None)
-            if move current is .Some(p) { p.focus=false;r.windows[i].table=.Some(move p) }
-            let old=std.mem.replace(mut r.windows[i].settings,.None)
-            if move old is .Some(p) { p.focus=false;r.windows[i].settings=.Some(move p) }
+            r.windows[i].focus_document()
         }
         r.windows[i].input(event,mut r.clipboard)
         return
     }
 }
 fn Screen.input(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) needs { Platform,ui.WindowHost } {
+    if s.blurred && (e.kind==7u32 || e.kind==8u32) { s.window_focus(true) }
     match e.kind {
         10u32=>s.emit("window.close"),
-        12u32=>{ let _=s.asset.links.dismiss();if s.popout.is_none() { let _=s.paper.links.dismiss() };s.stage.dirty=true;s.context_menu=.None;s.blurred=true;s.code.preedit="";s.stage.input(.Cancel);s.stage.down=.None;s.emit("inactive") },
-        13u32=>{ s.blurred=false;s.stage.dirty=true;s.emit("active") },
+        12u32=>s.window_focus(false),
+        13u32=>s.window_focus(true),
         7u32=>{ let _=s.key(e.a,e.mods.to_u64(),mut clipboard) },
         8u32=>{ if e.b>0 { s.insert_text(std.text.from_scalar(e.b.to_u32())) } },
         _=>{
@@ -72,6 +70,7 @@ fn Screen.input(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) needs { Pl
 }
 fn wheel_flags(s:str) -> u64 { match s { "cmd"=>1,"ctrl"=>8,_=>0 } }
 fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
+    s.parking.invalidate()
     if s.context_menu.is_some() {
         if dy!=0.0 && std.mem.replace(mut s.context_menu,.None) is .Some(menu) {
             let n=std.num.max(1u64,(dy.abs()/(24.0*s.scale)).to_u64())
@@ -149,7 +148,8 @@ fn Screen.insert_text(mut s:Screen,text:str) needs { Platform } {
     else { s.selected("typed",text) }
 }
 fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) needs { Platform,ui.WindowHost } {
-    if kind=="move" && s.notices.hover(x,y,Platform.nanos()/1000000) { s.stage.dirty=true }
+    if kind=="down" && s.blurred { s.window_focus(true) }
+    if kind=="move" && !s.blurred && s.notices.hover(x,y,Platform.nanos()/1000000) { s.stage.dirty=true }
     let stage_x=s.stage.x
     let stage_y=s.stage.y
     s.stage.x=x;s.stage.y=y

@@ -121,3 +121,31 @@ resolved 48 at fit and 80 at 2.01× with a single 360 ppi export and one
 new texture in each Tinymist mode. Search still found the test text.
 The partial-mode ink positioning check on this build measured a maximum
 error of 0.224 points. These counts describe one synthetic pattern.
+## Inactive panes under continuous terminal output
+
+```sh
+python3 -B blood/tests/parking.py --binary blood/out/ttt --capture
+python3 -B blood/tests/parking.py --binary blood/out/ttt --interactive --capture
+```
+
+Both runs used TeX with PDFium in a hidden Blood UI window on the Mac
+above, release SHA-256
+`f28074b0374722477c3e567dbfe41239e2769c28e7618e472ce7c094fbd56913`.
+This compares the same Blood build with and without parking. A real zsh
+PTY ran a 75-line producer sleeping 40 ms between lines. The test disabled
+grammar, automatic saving and floating messages. The sample lasted
+1.2 seconds after the 500 ms parking deadline, or after waiting 650 ms
+with parking off. The two paired runs used the same order.
+
+| Setting | Editor CPU time in ms | New terminal texture uploads | Pane rebuilds |
+| --- | --- | --- | --- |
+| On | 10, 0 | 0, 0 | 0, 0 |
+| Off | 60, 80 | 26, 26 | 26, 26 |
+
+CPU time is from macOS `ps` at 10 ms resolution for the editor alone.
+A zero reading is below measurement resolution. GPU time and child process
+CPU are excluded. The test requires progress in terminal output during both
+samples, unchanged PDF state, a fresh terminal frame on return and exact
+replacement and restoration of the selected unsaved text. Both inactive
+preview tests also required PDFium and full and partial Tinymist to paint
+in two document windows while Settings was focused.

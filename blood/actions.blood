@@ -280,6 +280,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
             a.starts_with("edit.") || a.starts_with("editor.") || a.starts_with("view.") || a.starts_with("tabs.") || a.starts_with("file.")) {
         w.tabs[i].typing=.None
     }
+    if a.starts_with("park.") { w.park_event(e);return }
     if a=="done" && w.archive_result(e) { return }
     if a.starts_with("versions.") { w.version_action(e);return }
     if w.review.is_some() && w.version_event(e) { return }

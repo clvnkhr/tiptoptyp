@@ -135,10 +135,11 @@ fn Screen.sidebar(mut s:Screen) {
     s.stage.frame.sheets.push(move sheet)
 }
 
-fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
+fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
     let p=s.theme.swatches()
     let place=s.layout
     let k=s.scale
+    if s.stage.headless { s.frames.panes+=1 }
     s.stage.frame.sheets.clear()
     s.stage.frame.collaborators.clear()
     s.stage.frame.hits.clear()
@@ -220,6 +221,17 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
         }
         s.stage.frame.sheets.push(move panel)
     }
+    s.retain_panes()
+}
+
+fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
+    if s.parking.reuse(mut s.stage.frame) {
+        if s.stage.headless { s.frames.reused+=1 }
+    } else { s.draw_panes() }
+    let p=s.theme.swatches()
+    let place=s.layout
+    let k=s.scale
+    let w=s.stage.width.to_f32()
     let presented=s.paper.painted
     if s.versions.is_none() { s.caret_cue() }
     s.draw_previews(place.paper)

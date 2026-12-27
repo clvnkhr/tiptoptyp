@@ -67,6 +67,8 @@ END
 | `definition`, `drag X Y X2 Y2` | Read the draft command and its UTF-16 selection, or drag across the definition field in dialog coordinates |
 | `paste TEXT`, `clipboard` | Paste or inspect text held in this process only |
 | `controls` | List the visible Blood UI controls with their identifiers, labels, center points and dimensions |
+| `window inspect [ID]` | Read one document window's focus, editor owner, preview mode and surface, parking phase, retained panes and counts of pane rebuilds, retained frames and terminal uploads. The window ID comes from `state` or `window inspect` |
+| `window deactivate`, `window activate [ID]` | Dispatch focus loss and return through the hidden Blood UI input path. Activation can switch between open document windows |
 | `state`, `windows` | Inspect active tabs, selection, mode, status, renderer, panel or dialogs |
 | `source`, `display` | Read canonical source and revision or the visible editor text with fold markers. Incomplete miTeX input has only a display value |
 | `topics` | List matching topics in Help & Tips. Use `button help.edit.undo` to open its shortcut editor |

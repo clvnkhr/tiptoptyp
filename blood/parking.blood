@@ -1,0 +1,108 @@
+namespace tiptoptyp
+
+// The static part of an inactive editor frame precedes the independently
+// refreshed previews and overlays. Keep the exact Blood UI draw data and
+// associated hit targets in the window that owns the document.
+@derive(Copy)
+struct FrozenPanes {
+    sheets:u64,hits:u64
+    source:bool,explorer:bool,terminal:bool
+}
+@derive(Copy)
+enum ParkPhase { Live,Waiting(u64),Capture,Retained(FrozenPanes) }
+struct Parking {
+    phase:ParkPhase=.Live
+    serial:u64=0
+    delay:u64=60000
+}
+fn Preferences.park_delay(p:Preferences) -> u64 {
+    if !p.enabled("park_inactive_windows",true) { return 0 }
+    std.num.clamp(p.count("park_inactive_after_ms",60000),500u64,3600000u64)
+}
+fn Parking.reset(mut p:Parking,blurred:bool,delay:u64) -> u64 {
+    p.delay=delay
+    p.serial+=1
+    if blurred && delay>0 { p.phase=.Waiting(p.serial);return delay }
+    p.phase=.Live
+    0
+}
+fn Parking.ready(mut p:Parking,ticket:u64) -> bool {
+    let .Waiting(id)=p.phase else { return false }
+    if id!=ticket { return false }
+    p.phase=.Capture
+    true
+}
+fn Parking.invalidate(mut p:Parking) {
+    if p.phase is .Retained(_) { p.phase=.Capture }
+}
+fn Parking.reuse(mut p:Parking,mut f:Frame) -> bool {
+    let .Retained(mark)=p.phase else { return false }
+    if f.sheets.len()<mark.sheets || f.hits.len()<mark.hits { p.invalidate();return false }
+    f.sheets.truncate(mark.sheets)
+    f.hits.truncate(mark.hits)
+    true
+}
+fn Screen.park_after_focus(mut s:Screen) {
+    let ms=s.parking.reset(s.blurred,s.prefs.park_delay())
+    s.emit("park.delay","",ms,0,s.parking.serial)
+    s.stage.dirty=true
+}
+fn Screen.window_focus(mut s:Screen,focused:bool) {
+    if s.blurred==!focused { return }
+    s.blurred=!focused
+    if !focused {
+        let _=s.asset.links.dismiss()
+        if s.popout.is_none() { let _=s.paper.links.dismiss() }
+        s.context_menu=.None
+        s.code.preedit=""
+        s.stage.input(.Cancel)
+        s.stage.down=.None
+    }
+    s.park_after_focus()
+    s.emit(if focused { "active" } else { "inactive" })
+}
+fn Screen.retain_panes(mut s:Screen) {
+    if !(s.parking.phase is .Capture) { return }
+    s.parking.phase=.Retained(FrozenPanes {
+        sheets:s.stage.frame.sheets.len(),hits:s.stage.frame.hits.len(),
+        source:s.owner!=0 && s.layout.code.w>0.0 && s.versions.is_none(),
+        explorer:s.layout.sidebar.w>0.0,
+        terminal:s.terminal_visible && s.terminal!=0 && s.layout.bottom.h>0.0,
+    })
+}
+fn Parking.report(p:Parking) -> str {
+    let phase=match p.phase { .Live=>"engaged",.Waiting(_)=>"waiting",.Capture=>"preparing",.Retained(_)=>"parked" }
+    let source=p.phase is .Retained(a) && a.source
+    let terminal=p.phase is .Retained(b) && b.terminal
+    let explorer=p.phase is .Retained(c) && c.explorer
+    "{\"phase\":${quote(phase)},\"source\":$source,\"explorer\":$explorer,\"terminal\":$terminal,\"delay\":${p.delay}}"
+}
+fn Workspace.park_event(mut w:Workspace,e:Event) needs { Native } {
+    if e.action=="park.delay" {
+        schedule("park.settle",e.start,e.token)
+        if w.console.parked { w.console.parked=false;w.console.invalidate() }
+    } else if e.action=="park.settle" && ask("parkSettle",e.token)=="ok" {
+        // Keep draining the PTY and sending protocol replies during sleep.
+        // Only texture production stops until the next foreground frame.
+        w.console.parked=true
+        if w.console.paint.is_some() { w.console.paint=.None;schedule("terminal.paint",0,0) }
+    }
+}
+test "an inactive timer cannot park a reactivated, reconfigured or disabled editor" {
+    let p=Parking {}
+    assert p.reset(true,500)==500
+    let old=p.serial
+    assert p.reset(false,500)==0 && !p.ready(old)
+    assert p.reset(true,500)==500 && !p.ready(old)
+    let next=p.serial
+    assert p.reset(true,1000)==1000 && !p.ready(next)
+    assert p.ready(p.serial) && !p.ready(p.serial)
+    let f=Frame {}
+    f.sheets.push(Sheet { bounds:blank() })
+    f.sheets.push(Sheet { bounds:blank() })
+    p.phase=.Retained(FrozenPanes { sheets:1,hits:0,source:true,terminal:false,explorer:true })
+    assert p.reuse(mut f) && f.sheets.len()==1
+    p.invalidate()
+    assert !p.reuse(mut f)
+    assert p.reset(true,0)==0 && !p.ready(p.serial) && p.phase is .Live
+}
