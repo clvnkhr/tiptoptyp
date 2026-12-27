@@ -9,9 +9,10 @@ struct PageImage {
     width:u64
     height:u64
     texture:ui.ImageId
+    current:bool=true
 }
 @derive(std.Json)
-struct PreviewReport { page:u64,count:u64,renderer:str,painted:bool,zoom:f32,requests:u64,admissions:u64,search:LookupReport }
+struct PreviewReport { page:u64,count:u64,renderer:str,painted:bool,presented:bool,zoom:f32,requests:u64,admissions:u64,search:LookupReport }
 @derive(std.Json)
 struct PageSample { page:u64,w:f32,h:f32 }
 @derive(std.Json)
@@ -19,6 +20,9 @@ struct Samples { sizes:Vec<PageSample>,available:Vec<u64> }
 struct VisiblePage { page:u64,box:ui.Rect,scale:f32 }
 struct Paper {
     asset:bool=false
+    picture:Picture=Picture {}
+    last_bg:Vec<u64>=[]
+    last_fg:Vec<u64>=[]
     bar:PreviewBar=PreviewBar {}
     owner:u64=0
     admissions:u64=0
@@ -39,6 +43,7 @@ struct Paper {
     pan:f32 = 0.0
     max_scroll:f32 = 0.0
     painted:bool = false
+    presented:bool=false
     serial:u64 = 0
     pixels:Vec<PageImage> = []
     requests:Vec<Raster> = []
@@ -47,11 +52,19 @@ struct Paper {
     jump:Option<u64> = .None
 }
 fn Paper.report(p:Paper) -> str {
-    std.json.encode(PreviewReport { page:p.page,count:p.sizes.len(),zoom:p.zoom,renderer:p.renderer.clone(),painted:p.painted,requests:p.serial,admissions:p.admissions,search:p.bar.report() })
+    std.json.encode(PreviewReport { page:p.page,count:p.sizes.len(),zoom:p.zoom,renderer:p.renderer.clone(),painted:p.painted,presented:p.presented,requests:p.serial,admissions:p.admissions,search:p.bar.report() })
+}
+// Superseding a palette or an edition for the same owner keeps a
+// temporary texture for each visible page. It cannot satisfy wait preview.
+fn Paper.supersede(mut p:Paper) {
+    for image in mut p.pixels { image.current=false }
+    p.requests.clear()
+    p.painted=false
 }
 fn Paper.invalidate(mut p:Paper,mut host:ui.Window) needs { ui.WindowHost } {
     for item in p.pixels { host.release_image(item.texture) }
     p.pixels.clear()
+    p.presented=false
     p.requests.clear()
     p.painted=false
 }
@@ -103,6 +116,7 @@ fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform
         return ""
     }
     if op=="previewDock" { s.dock();return "" }
+    if op=="previewDocumentInfo" { return s.paper.report() }
     if op=="previewInfo" { return s.shown_report() }
     if (op=="pdf" || op=="image") && flag(parse(json),"asset") {
         if !body.is_empty() && s.asset.path==body { return "ok" }
@@ -121,8 +135,9 @@ fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform
         let replace=files.replace || s.paper.sizes.len()!=files.total
         if replace {
             let same=s.paper.owner==files.owner
-            s.reset_paper()
-            if !same { s.paper=Paper { serial:s.paper.serial,page:1 } }
+            if same { s.paper.supersede() }
+            else { s.reset_paper();s.paper=Paper { serial:s.paper.serial,page:1 } }
+            s.paper.path=""
             s.paper.owner=files.owner
             s.paper.token=files.token
             s.paper.generation=files.generation
@@ -151,7 +166,9 @@ fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform
     }
     if op=="previewControl" {
         if (try std.json.decode<PreviewControl>(json)) is .Ok(c) {
-            if s.reading_asset() { s.asset.control(c);s.stage.dirty=true } else { s.paper.control(c);s.preview_dirty() }
+            if s.reading_asset() && s.asset.renderer=="Image" && (c.action.starts_with("zoom-") || c.action=="fit") {
+                if c.action!="fit" || !s.asset.picture.fit { s.picture_command("image.${c.action}") }
+            } else if s.reading_asset() { s.asset.control(c);s.stage.dirty=true } else { s.paper.control(c);s.preview_dirty() }
         }
         return ""
     }
@@ -161,15 +178,20 @@ fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform
     let sizes=std.json.decode<Vec<PageSize>>(response) ?? []
     if op!="previewClear" && sizes.is_empty() { return "error" }
     let serial=s.paper.serial
-    s.reset_paper()
-    if op=="previewClear" { s.paper=Paper { serial } }
-    else {
-        let owner=number(parse(json),"owner")
-        let same=s.paper.owner==owner && owner>0 && op=="pdf"
-        let bar=if same { std.mem.replace(mut s.paper.bar,PreviewBar {}) } else { PreviewBar {} }
-        s.paper=Paper { sizes:move sizes,path:body.clone(),serial,owner,bar:move bar,page:1,
-            zoom:if same { s.paper.zoom } else { 1.0 },scroll:if same { s.paper.scroll } else { 0.0 },
-            renderer:if op=="pdf" { "PDFium" } else { "Image" } }
+    let owner=number(parse(json),"owner")
+    let same=s.paper.owner==owner && owner>0 && op=="pdf"
+    if same { s.paper.supersede() }
+    else { s.reset_paper();s.paper=Paper { serial,owner } }
+    if op!="previewClear" {
+        s.paper.page=std.num.clamp(s.paper.page,1u64,sizes.len())
+        s.paper.sizes=move sizes
+        s.paper.path=body.clone()
+        s.paper.token=0
+        s.paper.generation=0
+        s.paper.available.clear()
+        s.paper.requested=0
+        s.paper.marker=.None
+        s.paper.renderer=if op=="pdf" { "PDFium" } else { "Image" }
         s.refresh_bar()
     }
     s.preview_dirty()
@@ -183,9 +205,19 @@ fn Paper.texture(mut p:Paper,token:u64,mut host:ui.Window) -> bool needs { Platf
     if n==job.width*job.height*4 && n>0 && n<=72000000 {
         let pixels=Vec.zeroed_u8(n)
         Platform.read(mut pixels.view_of_mut())
+        if p.renderer=="Image" { p.picture.prepare(mut pixels.view_of_mut(),host.mode is .Headless { .. }) }
         texture=host.upload_image(pixels.view_of(),job.width,job.height)
     }
-    if !texture.is_none() { p.admissions+=1 }
+    if !texture.is_none() {
+        p.admissions+=1
+        let j=p.pixels.len()
+        while j>0 {
+            j-=1
+            if !p.pixels[j].current && p.pixels[j].index==job.index && p.pixels.try_remove(j) is .Some(old) {
+                host.release_image(old.texture)
+            }
+        }
+    }
     p.pixels.push(PageImage { index:job.index,width:job.width,height:job.height,texture })
     !texture.is_none()
 }
@@ -204,34 +236,48 @@ fn rgb(t:Theme,name:str) -> Vec<u64> {
     let color=terminal_color(t,name,ui.terminal.Srgb { r:0u8,g:0u8,b:0u8 })
     [color.r.to_u64(),color.g.to_u64(),color.b.to_u64()]
 }
+fn page_dark(t:Theme,prefs:Preferences) -> bool {
+    match prefs.text("document_theme","FollowInterface") { "Light"=>false,"Dark"=>true,_=>t.dark }
+}
 fn page_colors(t:Theme,prefs:Preferences) -> (Vec<u64>,Vec<u64>) {
-    let dark=match prefs.text("document_theme","FollowInterface") { "Light"=>false,"Dark"=>true,_=>t.dark }
+    let dark=page_dark(t,prefs)
     let bg:Vec<u64>=if dark { [0,0,0] } else { [255,255,255] }
     let fg:Vec<u64>=if dark { [255,255,255] } else { [0,0,0] }
     if prefs.enabled("comfy_background",true) { bg=rgb(t,if dark==t.dark { "background" } else { "foreground" }) }
     if prefs.enabled("comfy_text",false) { fg=rgb(t,if dark==t.dark { "foreground" } else { "background" }) }
     (move bg,move fg)
 }
-fn Paper.page_texture(mut p:Paper,index:u64,r:ui.Rect,bg:Vec<u64>,fg:Vec<u64>,mut host:ui.Window) -> ui.ImageId needs { Platform,ui.WindowHost } {
-    let ratio=std.num.min(2.0,std.num.min(8192.0/std.num.max(r.w,r.h),std.f32.sqrt(17990000.0/(r.w*r.h))))
-    let width=std.num.max(1u64,(r.w*ratio).to_u64())
-    let height=std.num.max(1u64,(r.h*ratio).to_u64())
-    if p.pixels.find_index({ v=>v.index==index && v.width==width && v.height==height }) is .Some(i) {
+fn Paper.resident(p:Paper,index:u64) -> ui.ImageId {
+    let i=p.pixels.len()
+    while i>0 {
+        i-=1
+        if p.pixels[i].index==index && !p.pixels[i].texture.is_none() { return p.pixels[i].texture }
+    }
+    ui.ImageId.none()
+}
+fn Paper.page_texture(mut p:Paper,index:u64,r:ui.Rect,bg:Vec<u64>,fg:Vec<u64>,mut host:ui.Window) -> (ui.ImageId,bool) needs { Platform,ui.WindowHost } {
+    let image=p.renderer=="Image"
+    let w=if image { p.sizes[index].w } else { r.w }
+    let h=if image { p.sizes[index].h } else { r.h }
+    let ratio=std.num.min(if image { 1.0 } else { 2.0 },std.num.min(8192.0/std.num.max(w,h),std.f32.sqrt(17990000.0/(w*h))))
+    let width=std.num.max(1u64,(w*ratio).to_u64())
+    let height=std.num.max(1u64,(h*ratio).to_u64())
+    if p.pixels.find_index({ v=>v.current && v.index==index && v.width==width && v.height==height }) is .Some(i) {
         let texture=p.pixels[i].texture
         if i+1<p.pixels.len() && p.pixels.try_remove(i) is .Some(old) { p.pixels.push(move old) }
-        return texture
+        if texture.is_none() { return (p.resident(index),false) }
+        return (texture,true)
     }
     if p.token!=0 && !p.available.contains(index) {
         if p.missing==0 { p.missing=index+1 }
-        return ui.ImageId.none()
+        return (p.resident(index),false)
     }
     if p.requests.len()<4 && !p.requests.any({ j=>j.index==index && j.width==width && j.height==height }) {
         p.serial+=1
         let job=Raster { asset:p.asset,index,width,height,token:p.serial*2+if p.asset { 1u64 } else { 0u64 },bg:bg.clone(),fg:fg.clone() }
         if platform("raster",std.json.encode(job),"")=="ok" { p.requests.push(move job) }
     }
-    if p.pixels.find_index({ b=>b.index==index }) is .Some(i) { return p.pixels[i].texture }
-    ui.ImageId.none()
+    (p.resident(index),false)
 }
 // The preceding page can still occupy a narrow strip at the bottom of a
 // document. Use visible height and prefer the requested page on a tie.
@@ -247,6 +293,7 @@ fn PageCoverage.consider(mut pick:PageCoverage,page:u64,top:f32,bottom:f32,heigh
 }
 fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.Window,mut frame:Frame,focused:bool) needs { Platform,ui.WindowHost } {
     p.visible.clear()
+    p.presented=false
     p.missing=0
     if box.w<5.0 || box.h<5.0 { p.painted=false;return }
     let sheet=Sheet { bounds:box }
@@ -258,7 +305,16 @@ fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.
     let widest=1.0
     for size in p.sizes { widest=std.num.max(widest,size.w) }
     let factor=(box.w-4.0)*p.zoom/widest
-    if image && !p.sizes.is_empty() { factor=std.num.min(factor,(box.h-4.0)*p.zoom/p.sizes[0].h) }
+    if !image && (bg!=p.last_bg || fg!=p.last_fg) {
+        p.supersede()
+        p.last_bg=bg.clone()
+        p.last_fg=fg.clone()
+    }
+    if image && !p.sizes.is_empty() {
+        let dark=prefs.enabled("dark_images",true) && page_dark(theme,prefs)
+        if p.picture.dark!=dark { p.picture.dark=dark;p.supersede() }
+        if !p.picture.fit { factor=p.zoom*0.5 }
+    }
     for i in 0..p.sizes.len() {
         if p.jump==.Some(i+1) {
             p.scroll=y
@@ -295,8 +351,9 @@ fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.
         if b.bottom()<=0.0 { continue }
         if b.y>=box.h { break }
         p.visible.push(VisiblePage { page:i+1,box:b,scale:factor })
-        let img=p.page_texture(i,b,bg,fg,mut host)
-        pick.consider(i+1,b.y,b.bottom(),box.h,!img.is_none())
+        let (img,ready)=p.page_texture(i,b,bg,fg,mut host)
+        pick.consider(i+1,b.y,b.bottom(),box.h,ready)
+        if pick.page==i+1 { p.presented=!img.is_none() }
         if !img.is_none() { sheet.image(b,img) }
     }
     if pick.page>0 { p.page=pick.page;p.painted=pick.painted }
@@ -317,7 +374,7 @@ fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.
     }
     overlay.stroke(rect(0.0,0.0,box.w,box.h),theme.ink("accent").with_alpha(if focused { 1.0 } else { 0.85 }))
     frame.sheets.push(move overlay)
-    frame.hit(box,"preview")
+    frame.hit(box,if p.asset { "asset" } else { "preview" })
 }
 fn Paper.point(p:Paper,x:f32,y:f32) -> Option<PaperPoint> {
     for v in p.visible {
@@ -327,8 +384,8 @@ fn Paper.point(p:Paper,x:f32,y:f32) -> Option<PaperPoint> {
     }
     .None
 }
-fn Screen.paper_click(mut s:Screen,x:f32,y:f32) needs { Platform } {
-    s.focus="preview"
+fn Screen.paper_click(mut s:Screen,asset:bool,x:f32,y:f32) needs { Platform } {
+    s.set_preview_focus(asset,"preview")
     if s.reading_asset() {
         if s.asset.point(x,y) is .Some(point) { let _=s.asset.pdf_click(point);s.stage.dirty=true }
         return

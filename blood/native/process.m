@@ -164,6 +164,9 @@ static NSString *clearBiberCache(TTContext *w, NSString *scratch, NSString *repo
 @property NSNumber *token;
 @property TTDict spec;
 @property NSString *input;
+@property NSData *imageBytes;
+@property NSUInteger imageLimit;
+@property (copy) void (^decodedImage)(NSData *);
 @property NSFileHandle *writer;
 @property dispatch_queue_t writes;
 @property (atomic) BOOL cancelled, retiring;
@@ -217,7 +220,8 @@ static NSString *clearBiberCache(TTContext *w, NSString *scratch, NSString *repo
     });
 }
 - (void)drain:(NSFileHandle *)handle into:(NSMutableData *)buffer frames:(BOOL)frames {
-    const NSUInteger maxBytes = [self.spec[@"large_output"] boolValue] ||
+    const NSUInteger maxBytes = self.imageLimit && buffer == self.output ? self.imageLimit :
+        [self.spec[@"large_output"] boolValue] ||
         (buffer == self.output && [[self.spec[@"args"] firstObject] isEqual:@"--bibliography-worker"])
         ? 16 * 1024 * 1024 : outputLimit;
     dispatch_group_async(self.group, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
@@ -380,6 +384,12 @@ static NSString *clearBiberCache(TTContext *w, NSString *scratch, NSString *repo
         if (self.usesTeX) { self.usesTeX = NO; texTasks--; }
         if (self.host.jobs[self.token] != self) return;
         [self.host.jobs removeObjectForKey:self.token];
+        if (self.decodedImage) {
+            BOOL ok = !self.cancelled && !status && !self.failure && self.output.length == self.imageLimit;
+            self.decodedImage(ok ? self.output : nil);
+            self.decodedImage = nil;
+            return;
+        }
         NSString *text = @"";
         if ([self.spec[@"source_output"] boolValue]) {
             text = [[NSString alloc] initWithData:self.output encoding:NSUTF8StringEncoding];
@@ -464,7 +474,7 @@ static NSString *clearBiberCache(TTContext *w, NSString *scratch, NSString *repo
                 if (self.cancelled) [self cancel];
                 [self drain:output.fileHandleForReading into:self.output frames:self.lsp];
                 [self drain:errors.fileHandleForReading into:self.errors frames:NO];
-                if (![self.spec[@"mirror"] length]) [self write:[self.input dataUsingEncoding:NSUTF8StringEncoding] close:!self.lsp];
+                if (![self.spec[@"mirror"] length]) [self write:self.imageBytes ?: [self.input dataUsingEncoding:NSUTF8StringEncoding] close:!self.lsp];
                 else [self write:nil close:YES];
                 self.input = @"";
                 if (self.retiring) [self write:nil close:YES];
@@ -479,6 +489,25 @@ static NSString *clearBiberCache(TTContext *w, NSString *scratch, NSString *repo
     });
 }
 @end
+
+// Worker tokens use the negative of the raster ticket. Workspace process
+// tickets are positive. The decoder never receives a filesystem path.
+dispatch_block_t TTDecodePicture(TTContext *host, NSData *data, NSNumber *ticket, NSUInteger width,
+                                NSUInteger height, void (^completion)(NSData *)) {
+    TTTask *job = [TTTask new];
+    job.host = host;
+    job.token = @(-ticket.longLongValue);
+    job.spec = @{@"tool": NSBundle.mainBundle.executablePath, @"seconds": @15, @"env": @{},
+                 @"args": @[@"--image-worker", @(width).stringValue, @(height).stringValue]};
+    job.input = @"";
+    job.imageBytes = data;
+    job.imageLimit = width*height*4;
+    job.decodedImage = completion;
+    host.jobs[job.token] = job;
+    [job start];
+    __weak TTTask *weak = job;
+    return ^{ [weak cancel]; };
+}
 
 void TTStopTasks(TTContext *w) {
     for (TTTask *job in w.jobs.allValues) [job retire];

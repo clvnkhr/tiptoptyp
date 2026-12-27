@@ -133,7 +133,7 @@ fn Workspace.live_event(mut w:Workspace,e:Event) needs { Native } {
         if e.action!="tinymist.delay.$id" { return }
         w.servers[i].pages.work=.Idle
         if !w.has_edition(i,edition) { return }
-        let state=parse(send("previewInfo",""))
+        let state=parse(send("previewDocumentInfo",""))
         let first=if w.servers[i].pages.retained.is_some() { number(state,"page") } else { 1u64 }
         w.servers[i].export_pages(edition,first)
         return

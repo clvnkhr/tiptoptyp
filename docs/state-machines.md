@@ -1217,6 +1217,20 @@ Raster tickets are even for the document and odd for the asset. The
 decoder checks archive identity before queueing pixels. Replacing one
 archive drops only its own responses.
 
+The primary pane can host source, an image or a standalone PDF. The
+secondary pane hosts the designated document. Hiding a viewer retires its
+controls and returns keyboard input to a visible owner. Resizing, replacing
+an edition and changing colors can present older textures for the same
+owner. Only an exact current raster satisfies readiness. Different owners
+and different window hosts never reuse these textures.
+
+Image files decode from the archive snapshot in a bounded Blood worker.
+The archive owns cancellation and the most recent request for its pixels.
+A retired archive cannot deliver to the new tab. The unmodified straight
+RGBA result is cached on that archive, so resizing and toggling image
+appearance do not read or decode the file again. Oriented images, oversized
+thumbnails and unsupported formats use the ImageIO fallback.
+
 A preview and a standalone PDF each own a movable controls panel and search
 field. A query moves from idle to a debounced wait, optional indexing and
 a scan, then to matches or failure. Replacing or clearing the query retires
@@ -1235,8 +1249,8 @@ same document reruns a visible query. Another owner starts with empty state.
 Docked rendering uses the main Blood UI host. Detaching invalidates those
 textures and opens an independent surface at the current page. Only that
 surface can receive new document textures while detached. Docking releases
-its textures before closing the host. The asset always paints in the main
-window. Popup coordinates exclude the toolbar when mapping to page points.
+its textures before closing the host. A visible asset always paints in the
+main window. Popup coordinates exclude the toolbar when mapping to page points.
 
 A local documentation lookup is owned by the current document key and
 one process token. Changing the document or cancelling the search stops

@@ -75,6 +75,7 @@ END
 | `terminal` | Read the active pane's visible grid, shell state, dimensions and search results |
 | `await TEXT [ms]` | Wait for visible terminal output. Send a JSON array when the expected text contains spaces |
 | `key ctrl+space` | Request inline suggestions. Inspect `controls` for `completion.item.0` and use `key tab` or `button completion.item.0` to accept it |
+| `image` | Inspect the image tab’s effective appearance, fit mode and first four straight RGBA pixels in drive mode |
 | `preview-window state`, `preview-window controls` | Inspect the detached preview and its own control bounds |
 | `pointer down X Y`, `pointer move X Y`, `pointer up X Y` | Hold and release a local drag across rendered frames |
 | `preview-window key CHORD`, `preview-window text TEXT`, `preview-window pointer PHASE X Y` | Drive the detached preview’s own responder, including Find and the draggable header |
@@ -125,6 +126,12 @@ match and destination page in `preview.search`. The `requests` and
 `preview-window key cmd+f`, `preview-window text TEXT` and
 `preview-window key enter` independently of the main window. Inspect
 `preview-window state` to see its responder.
+
+In a split with an open PDF, use `focus asset` for the PDF or `focus preview`
+for the typeset document. `assetPreview` and `documentPreview` in `state`
+describe each surface independently. `presented` includes a previous image
+during replacement. `painted` requires the current one. The `image` command
+only samples the first four pixels of the texture in the isolated driver.
 
 ## Terminal sessions
 

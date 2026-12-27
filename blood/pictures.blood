@@ -1,0 +1,75 @@
+namespace tiptoptyp
+
+// A disposable decoder reads a single snapshot from the parent process.
+// Preserve straight RGBA, including colors in fully transparent pixels.
+fn image_entry(width:u64,height:u64) -> u8 needs { std.sys.Stdio } {
+    if width==0 || height==0 || width>8192 || height>8192 || width*height>18000000 { return 1 }
+    let .Ok(bytes)=try std.sys.Stdio.read_all_bytes(67108865) else { return 1 }
+    if bytes.len()>67108864 { return 1 }
+    let .Ok(bitmap)=try image.decode(bytes.view_of(),image.Caps { max_pixels:width*height }) else { return 1 }
+    if bitmap.w.to_u64()!=width || bitmap.h.to_u64()!=height || bitmap.pixels.len()!=width*height*4 { return 1 }
+    let stream=std.io.StdoutWriter.new()
+    if (try stream.write_bytes(bitmap.pixels.view_of())) is .Err(_) { return 1 }
+    if (try stream.flush()) is .Err(_) { return 1 }
+    0
+}
+fn darken_picture(mut bytes:[u8]) {
+    let i=0u64
+    while i+3<bytes.len {
+        bytes[i]=((255u32-bytes[i].to_u32())*92u32/100u32).to_u8()
+        bytes[i+1]=((255u32-bytes[i+1].to_u32())*94u32/100u32).to_u8()
+        bytes[i+2]=255u8-bytes[i+2]
+        i+=4
+    }
+}
+test "dark images follow the source color contract and keep alpha untouched" {
+    let p:Vec<u8>=[255,255,255,255,0,0,0,255,255,0,0,128,32,64,96,0]
+    darken_picture(mut p.view_of_mut())
+    assert p==[0u8,0,0,255,234,239,255,255,0,239,255,128,205,179,159,0]
+}
+struct Picture { dark:bool=false,fit:bool=true,sample:Vec<u64>=[] }
+fn Picture.prepare(mut p:Picture,mut bytes:[u8],headless:bool) {
+    if p.dark { darken_picture(mut bytes) }
+    p.sample.clear()
+    if headless { for i in 0..std.num.min(bytes.len,16u64) { p.sample.push(bytes[i].to_u64()) } }
+}
+fn Screen.picture_report(s:Screen) -> str {
+    if s.lang!="Image" || s.asset.renderer!="Image" { return rejected("Select an image tab") }
+    let pic:view Picture=s.asset.picture
+    "{\"ready\":${s.asset.painted},\"enabled\":${s.prefs.enabled("dark_images",true)},\"dark\":${pic.dark},\"fit\":${pic.fit},\"sample\":${std.json.encode(pic.sample)}}"
+}
+fn Screen.asset_area(s:Screen) -> ui.Rect {
+    let b=s.layout.asset
+    if s.lang!="Image" { return b }
+    rect(b.x,b.y+32.0,b.w,ui.nonneg_f32(b.h-32.0))
+}
+fn Screen.picture_command(mut s:Screen,name:str) {
+    if s.lang!="Image" { return }
+    if name=="image.dark" { s.emit("image.dark");return }
+    let p=s.asset_area()
+    if s.asset.sizes.is_empty() { return }
+    let width=s.asset.sizes[0].w*0.5
+    if s.asset.picture.fit { s.asset.zoom=std.num.clamp((p.w-4.0)/width,0.1,8.0) }
+    s.asset.picture.fit=name=="image.fit" && !s.asset.picture.fit
+    if s.asset.picture.fit { s.asset.zoom=1.0;s.asset.pan=0.0 }
+    else if name!="image.fit" { s.asset.control(PreviewControl { action:name.strip_prefix("image.") ?? "" }) }
+    s.set_preview_focus(true,"preview")
+}
+fn Screen.image_controls(mut s:Screen) {
+    let b=s.layout.asset
+    let c=s.theme.swatches()
+    let sh=Sheet { bounds:rect(b.x,b.y,b.w,32.0) }
+    sh.fill(rect(0.0,0.0,b.w,32.0),c.surface)
+    sh.button(mut s.stage.frame,rect(5.0,4.0,24.0,24.0),"image.zoom-out","−",c)
+    sh.button(mut s.stage.frame,rect(32.0,4.0,24.0,24.0),"image.zoom-in","+",c)
+    let fit=s.asset.picture.fit
+    let zoom=if fit && !s.asset.sizes.is_empty() { 2.0*(b.w-4.0)/s.asset.sizes[0].w } else { s.asset.zoom }
+    let x=60.0
+    if b.w>=190.0 {
+        sh.text(rect(x,4.0,55.0,24.0),"${(zoom*100.0+0.5).to_u64()}%",c.ink,12.0,ui.FACE_REGULAR,.Center)
+        x+=60.0
+    }
+    sh.button(mut s.stage.frame,rect(x,4.0,26.0,24.0),"image.fit","↔",c,fit)
+    sh.button(mut s.stage.frame,rect(x+30.0,4.0,26.0,24.0),"image.dark","◐",c,s.prefs.enabled("dark_images",true))
+    s.stage.frame.sheets.push(move sh)
+}

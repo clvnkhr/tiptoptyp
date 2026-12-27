@@ -57,6 +57,7 @@ struct Screen {
     terminal_image:ui.ImageId = ui.ImageId.none()
     terminal_visible:bool = false
     scan_serial:u64=0
+    document_focus:bool=false
     asset:Paper = Paper { asset:true }
     popout:Option<PreviewWindow>=.None
     paper:Paper = Paper {}
@@ -86,6 +87,7 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
         s.matches.clear()
         s.before=TextArea {}
         s.focus="source"
+        s.document_focus=false
         s.owner=model.owner
         let _=platform("owner","${s.owner}","")
         s.code=TextArea { scroll:model.scroll.to_f32() }
@@ -100,7 +102,7 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
     s.code.select(model.selection,model.reveal)
     if (switched || s.drawing.tex!=s.ink_tex()) && (s.drawing.points>0 || s.drawing.working) { s.ink_refresh(true) }
     s.reflow()
-    if s.layout.code.w==0.0 && s.layout.paper.w>0.0 && s.focus=="source" { s.focus="preview" }
+    if s.layout.code.w==0.0 && (s.layout.paper.w>0.0 || s.layout.asset.w>0.0) && s.focus=="source" { s.focus="preview" }
 }
 fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform,ui.WindowHost } {
     match op {

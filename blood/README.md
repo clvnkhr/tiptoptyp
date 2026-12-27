@@ -145,6 +145,7 @@ python3 tests/tex_builds.py
 python3 tests/tex_ui.py
 python3 tests/previews.py
 python3 tests/preview_find.py
+python3 tests/assets.py
 python3 tests/printing.py
 python3 tests/completions.py
 python3 tests/autofix.py
@@ -410,8 +411,11 @@ the same revision. Search requires the PDF to match the visible page sizes.
 The viewer reports up to 5,000 matches or 8,192 highlight rectangles.
 
 Use Layout → Pop out or dock preview to view the paper in a separate
-Blood UI window. An image or PDF tab in the main window has independent
-navigation. Return the paper to the split with Dock or close the detached
+Blood UI window. Open a PDF or image alongside the designated paper in
+Split view. Code shows the open file, and Preview shows the typeset paper.
+The two viewers have independent search and navigation controls. The image
+header can toggle fit width and dark colors. Opting in follows dark page
+appearance and preserves the image’s alpha channel and original file. Return the paper to the split with Dock or close the detached
 window. The CLI exposes both the active tab's `preview` and the typesetting
 document’s `documentPreview` in `state`.
 

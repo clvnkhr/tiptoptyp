@@ -99,6 +99,10 @@ BOOL TTPDFReady(void) {
 @property uint64_t server, generation;
 @property NSUInteger total;
 @property TTArchive *index;
+@property BOOL rotated;
+@property NSData *picture;
+@property (copy) dispatch_block_t stopDecode;
+@property NSNumber *latestImage;
 @end
 
 @implementation TTArchive
@@ -134,6 +138,7 @@ static TTArchive *openDocument(NSString *path, BOOL image) {
         NSUInteger w = [meta[(__bridge NSString *)kCGImagePropertyPixelWidth] unsignedIntegerValue];
         NSUInteger h = [meta[(__bridge NSString *)kCGImagePropertyPixelHeight] unsignedIntegerValue];
         if (!w || !h || w>65536 || h>65536 || w*h>120000000) return nil;
+        a.rotated = [meta[(__bridge NSString *)kCGImagePropertyOrientation] intValue] > 1;
         if ([meta[(__bridge NSString *)kCGImagePropertyOrientation] intValue] >= 5) {
             NSUInteger tmp = w; w = h; h = tmp;
         }
@@ -235,7 +240,18 @@ static NSData *raster(TTArchive *a, TTDict spec, NSData *png) {
             CGContextRelease(ctx);
         }
         CGImageRelease(thumb);
-        if (!ctx || !png) return ctx ? pixels : nil;
+        if (!ctx) return nil;
+        if (!png) {
+            // Oriented images and oversized thumbnails use ImageIO. Blood
+            // uploads straight-alpha textures, unlike this bitmap context.
+            uint8_t *rgba = pixels.mutableBytes;
+            for (NSUInteger i=0; i<pixels.length; i+=4) {
+                unsigned alpha = rgba[i+3];
+                if (alpha && alpha < 255)
+                    for (int k=0; k<3; k++) rgba[i+k] = MIN(255, (rgba[i+k]*255+alpha/2)/alpha);
+            }
+            return pixels;
+        }
     } else {
     void *page = pdf.page(a.doc,(int)index);
     if (!page) return nil;
@@ -363,6 +379,47 @@ static void findPages(TTContext *context, TTArchive *owner, TTArchive *doc, uint
     }});
 }
 
+static void acceptPicture(TTContext *ctx, TTArchive *a, NSData *rgba) {
+    if (!ctx || ctx.assetArchive != a || a.retired) return;
+    NSNumber *ticket = a.latestImage;
+    a.latestImage = nil;
+    if (rgba && ctx.frames.count < 16) ctx.frames[ticket] = rgba;
+    TTEnqueue(ctx,@"raster",nil,nil,NSMakeRange(0,0),ticket.unsignedLongLongValue);
+}
+
+static void requestPicture(TTContext *w, TTArchive *a, TTDict data) {
+    a.latestImage = data[@"token"];
+    if (a.picture) { acceptPicture(w,a,a.picture); return; }
+    if (a.stopDecode) return;
+    __weak TTContext *owner = w;
+    NSUInteger width = [data[@"width"] unsignedIntegerValue], height = [data[@"height"] unsignedIntegerValue];
+    void (^finish)(NSData *) = ^(NSData *rgba) {
+        if (a.retired) return;
+        if (rgba) {
+            a.stopDecode = nil;
+            a.picture = rgba;
+            acceptPicture(owner,a,rgba);
+            return;
+        }
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+            NSData *pixels = a.retired ? nil : raster(a,data,nil);
+            dispatch_async(dispatch_get_main_queue(),^{
+                a.stopDecode = nil;
+                a.picture = pixels;
+                acceptPicture(owner,a,pixels);
+            });
+        });
+    };
+    if (!a.rotated && width && height && width<=8192 && height<=8192 && width*height<=18000000 &&
+        width==[a.pages[0][@"w"] unsignedIntegerValue] && height==[a.pages[0][@"h"] unsignedIntegerValue] &&
+        a.bytes.length<=64*1024*1024) {
+        a.stopDecode = TTDecodePicture(w,a.bytes,a.latestImage,width,height,finish);
+    } else {
+        a.stopDecode = ^{};
+        finish(nil);
+    }
+}
+
 NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body) {
     if ([op isEqual:@"previewPages"]) return takePages(w,data,body);
     BOOL asset = [data isKindOfClass:NSDictionary.class] && [data[@"asset"] boolValue];
@@ -374,6 +431,7 @@ NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body) {
         }
         if (asset) {
             w.assetArchive.retired = YES;
+            if (w.assetArchive.stopDecode) w.assetArchive.stopDecode();
             w.assetArchive = next;
         } else {
             w.archive.retired = YES;
@@ -418,6 +476,7 @@ NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body) {
         return @"ok";
     }
     if ([op isEqual:@"raster"]) {
+        if (a.image) { requestPicture(w,a,data); return @"ok"; }
         __weak TTContext *owner = w;
         NSNumber *token = data[@"token"];
         NSData *png = a.images[data[@"index"]];

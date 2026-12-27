@@ -1,8 +1,27 @@
 namespace tiptoptyp
 
 struct PreviewWindow { stage:Stage, focus:bool=false,responder:str="preview" }
-fn Screen.reading_asset(s:Screen) -> bool { s.lang=="Image" || s.lang=="PDF" }
-fn Screen.shown_report(s:Screen) -> str { if s.reading_asset() { s.asset.report() } else { s.paper.report() } }
+fn Screen.reading_asset(s:Screen) -> bool {
+    s.layout.asset.w>0.0 && (!s.document_focus || s.layout.paper.w==0.0)
+}
+fn Screen.update_viewers(mut s:Screen,old:Placement,p:Placement) {
+    if old.asset.w>0.0 && p.asset.w==0.0 {
+        s.asset.painted=false
+        s.asset.presented=false
+        if s.asset.bar.open { let _=s.asset.bar_control("preview.minimize","");s.queue_query(true) }
+    }
+    if old.paper.w>0.0 && p.paper.w==0.0 && s.popout.is_none() {
+        s.paper.painted=false
+        s.paper.presented=false
+        if s.paper.bar.open { let _=s.paper.bar_control("preview.minimize","");s.queue_query(false) }
+    }
+    if s.in_preview() && (s.document_focus && p.paper.w<=0.0 || !s.document_focus && p.asset.w<=0.0 && old.asset.w>0.0) {
+        s.focus=if p.code.w>0.0 { "source" } else { "preview" }
+    }
+    if p.asset.w<=0.0 { s.document_focus=true }
+    else if p.paper.w<=0.0 || old.asset.w<=0.0 { s.document_focus=false }
+}
+fn Screen.shown_report(s:Screen) -> str { if s.layout.asset.w>0.0 { s.asset.report() } else { s.paper.report() } }
 fn Screen.clear_asset(mut s:Screen) needs { Platform,ui.WindowHost } {
     if s.asset.path.is_empty() { return }
     s.asset.invalidate(mut s.stage.host)
@@ -50,14 +69,22 @@ fn Screen.detach_preview(mut s:Screen) needs { Platform,ui.WindowHost } {
     let win=PreviewWindow { stage:move stage,responder:if !s.reading_asset() && preview_field(s.focus) { s.focus.clone() } else { "preview" } }
     win.trace()
     s.popout=.Some(move win)
-    if !s.reading_asset() { s.focus="source" }
+    if !s.reading_asset() { s.focus=if s.layout.asset.w>0.0 { "preview" } else { "source" } }
     s.reflow()
 }
 fn Screen.draw_previews(mut s:Screen,b:ui.Rect) needs { Platform,ui.WindowHost } {
-    if s.reading_asset() {
+    if s.layout.asset.w>0.0 {
         let painted=s.asset.painted
-        s.asset.draw(b,s.theme,s.prefs,mut s.stage.host,mut s.stage.frame,s.in_preview())
-        s.asset.controls(mut s.stage.frame,b,s.theme,s.focus,false)
+        let area=s.asset_area()
+        let focus=if s.reading_asset() { s.focus.clone() } else { "" }
+        if s.lang=="Image" { s.image_controls() }
+        s.asset.draw(area,s.theme,s.prefs,mut s.stage.host,mut s.stage.frame,s.in_preview() && s.reading_asset())
+        let start=s.stage.frame.hits.len()
+        s.asset.controls(mut s.stage.frame,area,s.theme,focus,false)
+        for i in start..s.stage.frame.hits.len() {
+            let name=s.stage.frame.hits[i].name.strip_prefix("preview.") ?? ""
+            if !name.is_empty() { s.stage.frame.hits[i].name="asset.$name" }
+        }
         if !painted && s.asset.painted { s.emit("pdf.painted") }
     }
     if std.mem.replace(mut s.popout,.None) is .Some(win) {
@@ -80,9 +107,10 @@ fn Screen.draw_previews(mut s:Screen,b:ui.Rect) needs { Platform,ui.WindowHost }
         s.paper.controls(mut win.stage.frame,box,s.theme,win.responder,true)
         win.stage.present(false)
         s.popout=.Some(move win)
-    } else if !s.reading_asset() {
-        s.paper.draw(b,s.theme,s.prefs,mut s.stage.host,mut s.stage.frame,s.in_preview())
-        s.paper.controls(mut s.stage.frame,b,s.theme,s.focus,false)
+    } else if b.w>0.0 {
+        let focus=if !s.reading_asset() { s.focus.clone() } else { "" }
+        s.paper.draw(b,s.theme,s.prefs,mut s.stage.host,mut s.stage.frame,s.in_preview() && !s.reading_asset())
+        s.paper.controls(mut s.stage.frame,b,s.theme,focus,false)
     }
 }
 fn Screen.preview_dirty(mut s:Screen) {

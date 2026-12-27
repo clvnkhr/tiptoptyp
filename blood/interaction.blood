@@ -83,12 +83,11 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32) {
     }
     if s.suggestions.is_some() && s.suggest_scroll(x,y,dy) { return }
     if covers(s.layout.bottom,x,y) && s.chrome.panel=="Terminal" { s.terminal_scroll(x,y,dy);return }
-    if covers(s.layout.paper,x,y) {
-        let held=if s.reading_asset() { s.asset.bar.scroll_outline(x,y,dy) } else { s.paper.bar.scroll_outline(x,y,dy) }
-        if held { s.stage.dirty=true;return }
+    if covers(s.layout.asset,x,y) {
+        if !s.asset.bar.scroll_outline(x,y,dy) { s.asset.scroll+=dy;s.asset.pan+=dx }
+    } else if covers(s.layout.paper,x,y) {
+        if !s.paper.bar.scroll_outline(x,y,dy) { s.paper.scroll+=dy;s.paper.pan+=dx }
     }
-    if covers(s.layout.paper,x,y) && s.reading_asset() { s.asset.scroll+=dy;s.asset.pan+=dx }
-    else if covers(s.layout.paper,x,y) { s.paper.scroll+=dy;s.paper.pan+=dx }
     else if covers(s.layout.code,x,y) || covers(s.layout.before,x,y) {
         if !s.code.carets.is_empty() { s.emit("peer.scroll") }
         s.code.scroll+=dy
@@ -176,9 +175,9 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
         return
     }
     if s.terminal_pointer(kind,x,y,mods,hit) { return }
-    if kind=="down" && hit is .Some(h) && h.name=="preview.drag" { s.stage.down=hit.clone() }
-    if s.stage.down is .Some(h) && h.name=="preview.drag" {
-        if s.reading_asset() { s.asset.bar.drag(kind,x,y,s.layout.paper) } else { s.paper.bar.drag(kind,x,y,s.layout.paper) }
+    if kind=="down" && hit is .Some(h) && (h.name=="preview.drag" || h.name=="asset.drag") { s.stage.down=hit.clone() }
+    if s.stage.down is .Some(h) && (h.name=="preview.drag" || h.name=="asset.drag") {
+        if h.name=="asset.drag" { s.asset.bar.drag(kind,x,y,s.layout.asset) } else { s.paper.bar.drag(kind,x,y,s.layout.paper) }
         if kind=="up" { s.stage.down=.None }
         s.stage.dirty=true
         return
@@ -198,7 +197,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
                 s.focus="source"
                 s.code.highlight(s.code.point(x-h.box.x,y-h.box.y),mods&2u64!=0)
                 s.selected("selection")
-            } else if h.name=="preview" { s.focus="preview" }
+            } else if h.name=="preview" || h.name=="asset" { s.set_preview_focus(h.name=="asset","preview") }
         }
     } else if kind=="move" {
         if s.stage.down is .Some(d) {
@@ -210,7 +209,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
             } else if d.name.starts_with("split.") {
                 match d.name {
                     "split.sidebar"=>s.dividers.sidebar+=dx,
-                    "split.preview"=>s.dividers.fraction+=dx/(s.layout.code.w+s.layout.before.w+s.layout.paper.w),
+                    "split.preview"=>s.dividers.fraction+=dx/(s.layout.asset.w+s.layout.code.w+s.layout.before.w+s.layout.paper.w),
                     "split.panel"=>s.dividers.panel-=dy,
                     "split.compare"=>s.dividers.comparison+=dx/(s.layout.code.w+s.layout.before.w),
                     _=>{},
@@ -225,7 +224,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
         s.stage.down=.None
         s.stage.input(.Up { x,y })
         if down is .Some(a) && hit is .Some(b) {
-            if a.name=="preview" && b.name=="preview" { s.paper_click(x-b.box.x,y-b.box.y) }
+            if (a.name=="preview" || a.name=="asset") && a.name==b.name { s.paper_click(a.name=="asset",x-b.box.x,y-b.box.y) }
             else if a.name=="tabs.select" && b.name=="tabs.select" && a.owner!=b.owner { s.emit("ui.reorder","",a.owner,b.owner) }
             else if a.name==b.name && a.value==b.value && (a.target==0 || s.stage.frame.activated.is_some()) {
                 s.activate(b,mut clipboard)
@@ -235,7 +234,9 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     s.stage.dirty=true
 }
 fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.WindowHost } {
-    if h.name.starts_with("preview.") && h.target==0 { s.viewer_button(s.reading_asset(),h.name,h.value);return }
+    if h.name.starts_with("image.") { s.picture_command(h.name);return }
+    if h.name.starts_with("asset.") && h.target==0 { s.viewer_button(true,"preview.${h.name.strip_prefix("asset.") ?? ""}",h.value);return }
+    if h.name.starts_with("preview.") && h.target==0 { s.viewer_button(false,h.name,h.value);return }
     if h.name=="find.query" || h.name=="find.replacement" || h.name=="rail.search" {
         s.focus=h.name.clone()
         s.stage.dirty=true

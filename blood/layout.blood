@@ -11,6 +11,7 @@ struct Placement {
     compare:ui.Rect = blank()
     before:ui.Rect = blank()
     code:ui.Rect = blank()
+    asset:ui.Rect = blank()
     paper:ui.Rect = blank()
     panel:ui.Rect = blank()
     bottom:ui.Rect = blank()
@@ -47,14 +48,14 @@ fn placement(width:f32,height:f32,c:Chrome,scale:f32,d:Dividers,asset:bool,compa
     }
     if c.tabs.is_empty() { p.landing=rect(x,top,w,content);return p }
     let y=top
-    if search.visible {
+    if search.visible && !asset {
         let rh=std.f32.round((if search.replace { 66.0 } else { 35.0 })*scale)
         p.search=rect(x,top,w,rh)
         content-=rh
         y+=rh
     }
-    let code=!asset && (detached || c.layout!="Preview" || comparing)
-    let preview=(asset || !detached && c.layout!="Code") && (!comparing || git)
+    let preview=!detached && c.layout!="Code" && (!comparing || git) && (!asset || c.preview_owner!=0)
+    let code=!preview || c.layout!="Preview" || comparing
     let source=if code && preview { std.num.clamp(std.f32.round((w-5.0)*d.fraction)-3.0,140.0,w-110.0) }
         else if code { w } else { 0.0 }
     if preview {
@@ -62,6 +63,7 @@ fn placement(width:f32,height:f32,c:Chrome,scale:f32,d:Dividers,asset:bool,compa
         p.paper=rect(x+split,y,w-split,content)
     }
     if !code { return p }
+    if asset { p.asset=rect(x,y,source,content);return p }
     if git && comparing {
         let bar=std.f32.round(29.0*scale)
         p.compare=rect(x,y,source,bar)
@@ -89,6 +91,7 @@ fn Screen.reflow(mut s:Screen) needs { Platform } {
     let p=placement(s.stage.width.to_f32(),s.stage.height.to_f32(),s.chrome,s.scale,s.dividers,
         s.lang=="Image" || s.lang=="PDF",s.comparing,s.git_compare,s.popout.is_some(),s.find)
     s.layout=p
+    s.update_viewers(old,p)
     s.stage.dirty=true
     s.generation+=1
     s.stage.frame.bars.clear()
@@ -106,10 +109,34 @@ fn Screen.reflow(mut s:Screen) needs { Platform } {
         if s.terminal_active() { s.focus="source" }
     }
     s.terminal_visible=terminal
+    if p.asset.x!=old.asset.x || p.asset.y!=old.asset.y || p.asset.w!=old.asset.w || p.asset.h!=old.asset.h {
+        let b=p.asset
+        let y=s.stage.height.to_f32()-b.bottom()
+        let _=platform("trace","","asset.bounds native={{${b.x.to_u64()},${y.to_u64()}},{${b.w.to_u64()},${b.h.to_u64()}}}")
+    }
     if p.paper.x!=old.paper.x || p.paper.y!=old.paper.y || p.paper.w!=old.paper.w || p.paper.h!=old.paper.h {
         let b=p.paper
         let ratio=if s.stage.headless { "2.00" } else { "live" }
         let y=s.stage.height.to_f32()-b.bottom()
         let _=platform("trace","","preview.bounds native={{${b.x.to_u64()},${y.to_u64()}},{${b.w.to_u64()},${b.h.to_u64()}}} scale=$ratio")
     }
+}
+test "asset split, single viewer, hidden pin and detached document use distinct panes" {
+    let c=empty_chrome()
+    c.tabs.push(TabInfo { owner:1,name:"Paper",path:"",dirty:false,pinned:true })
+    c.tabs.push(TabInfo { owner:2,name:"PDF",path:"",dirty:false,pinned:false })
+    c.active=1
+    c.preview_owner=1
+    for mode in ["Code","Preview","Split"] {
+        c.layout=mode.clone()
+        let layout=placement(1140.0,880.0,c,1.0,Dividers {},true,false,false,false,FindPanel {})
+        assert layout.code.w==0.0 && (layout.asset.w>0.0)==(mode!="Preview") && (layout.paper.w>0.0)==(mode!="Code")
+        if mode=="Split" { assert layout.asset.right()+5.0==layout.paper.x }
+        let detached=placement(1140.0,880.0,c,1.0,Dividers {},true,false,false,true,FindPanel {})
+        assert detached.code.w==0.0 && detached.asset.w>0.0 && detached.paper.w==0.0
+    }
+    c.preview_owner=0
+    c.layout="Preview"
+    let only=placement(1140.0,880.0,c,1.0,Dividers {},true,false,false,false,FindPanel {})
+    assert only.asset.w>0.0 && only.paper.w==0.0
 }

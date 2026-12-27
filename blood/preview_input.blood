@@ -9,7 +9,7 @@ fn Screen.set_preview_focus(mut s:Screen,asset:bool,name:str) {
             win.stage.dirty=true
             s.popout=.Some(move win)
         }
-    } else { s.focus=name.clone() }
+    } else { s.document_focus=!asset;s.focus=name.clone() }
     s.stage.dirty=true
 }
 fn Paper.find_on_page(mut p:Paper,action:str) -> bool {

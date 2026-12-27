@@ -31,6 +31,8 @@ void TTEnqueue(TTContext *w, NSString *action, NSString *value, NSString *payloa
 NSString *TTNavigation(TTContext *w, NSString *op, NSNumber *identifier, NSString *body);
 void TTDisconnect(TTContext *w);
 void TTStopTasks(TTContext *w);
+dispatch_block_t TTDecodePicture(TTContext *host, NSData *data, NSNumber *ticket, NSUInteger width,
+                                NSUInteger height, void (^completion)(NSData *));
 void TTSetObservers(TTContext *context, NSArray<TTDict> *specs);
 NSString *TTProcess(TTContext *w, NSString *op, id data, NSString *body);
 NSString *TTWeb(NSString *op, TTDict spec, NSString *body);

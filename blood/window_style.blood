@@ -34,8 +34,7 @@ fn Screen.apply_palette(mut s:Screen,move t:Theme) needs { Platform,ui.WindowHos
     let _=s.stage.host.font(ui.FACE_USER+1u8,"${platform("base","","")}/assets/fonts/hack/Hack-Bold.ttf",7u8)
     let _=s.stage.host.font(ui.FACE_USER+2u8,"${platform("base","","")}/assets/fonts/hack/Hack-Italic.ttf",4u8)
     let _=s.stage.host.font(ui.FACE_USER+3u8,"${platform("base","","")}/assets/fonts/hack/Hack-BoldItalic.ttf",7u8)
-    s.reset_paper()
-    s.asset.invalidate(mut s.stage.host)
+    s.preview_dirty()
     s.reflow()
 }
 fn Screen.sidebar(mut s:Screen) {
@@ -149,8 +148,8 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
         sheet.fill(rect(rail.w,rail.y+rail.h*0.5-9.0,5.0,18.0),line)
         s.stage.frame.hit(rect(rail.w,rail.y,5.0,rail.h),"split.sidebar")
     }
-    if place.code.w>0.0 && place.paper.w>0.0 {
-        let b=place.code
+    if (place.code.w>0.0 || place.asset.w>0.0) && place.paper.w>0.0 {
+        let b=if place.asset.w>0.0 { place.asset } else { place.code }
         sheet.fill(rect(b.right()+2.0,b.y,1.0,b.h),line)
         sheet.fill(rect(b.right(),b.y+b.h*0.5-9.0,5.0,18.0),line)
         s.stage.frame.hit(rect(b.right(),b.y,5.0,b.h),"split.preview")

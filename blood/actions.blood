@@ -157,6 +157,7 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
         "application.shortcuts" => w.settings_form("Shortcuts"),
         "settings.choice"=>w.preference_choice(),
         "application.help" | "settings.help"=>w.settings_form("Help & Tips"),
+        "image.dark" => if !w.tabs.is_empty() && w.tabs[w.active].lang==.Image { w.settings_patch("dark_images",if w.prefs.enabled("dark_images",true) { "Off" } else { "On" }) },
         "settings.patch" => w.settings_patch(value, send("payload","")),
         _ if action.starts_with("library.") => w.library_action(action),
         _ if action.starts_with("shortcut.") => w.shortcuts(action.strip_prefix("shortcut.") ?? ""),
