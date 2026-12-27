@@ -34,7 +34,7 @@ fn arg(args:Vec<str>,i:u64) -> str { if i<args.len() { args[i].clone() } else { 
 fn driver_help() -> str {
     let commands:Vec<str>=["state","controls","windows","commands","command ID","open PATH","text TEXT",
         "select START LENGTH","key cmd+s","button TITLE","focus ID","click X Y","resize WIDTH HEIGHT",
-        "source","display","mitex","topics","drawing","stroke X Y ...","editor","context [X Y]","citation","latexdiff","definition","drag X Y X2 Y2","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY","problems","writing","wait preview [ms]","wait export [ms]","wait writing [ms]","wait bibliography [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]",
+        "source","display","mitex","overleaf","topics","drawing","stroke X Y ...","editor","context [X Y]","citation","latexdiff","definition","drag X Y X2 Y2","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY","problems","writing","wait preview [ms]","wait export [ms]","wait writing [ms]","wait bibliography [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]","wait overleaf [ms]",
         "terminal","await TEXT [ms]","clipboard","paste TEXT","snapshot","preview-window OP","save","save-as PATH","quit"]
     "{\"commands\":${std.json.encode(commands)}}"
 }
@@ -52,7 +52,7 @@ fn ShellRoot.control(mut r:ShellRoot,payload:str) needs { Platform,ui.WindowHost
             rows.push(s.details(focus))
         }
         reply("{\"windows\":${std.json.encode(rows)}}")
-    } else if cmd=="wait" || cmd=="source" || cmd=="mitex" || cmd=="terminal" || cmd=="await" || cmd=="problems" || cmd=="writing" {
+    } else if cmd=="wait" || cmd=="source" || cmd=="overleaf" || cmd=="mitex" || cmd=="terminal" || cmd=="await" || cmd=="problems" || cmd=="writing" {
         r.windows[i].emit("drive.$cmd",arg(args,1),0,0,integer(arg(args,2),30000))
     } else {
         if r.windows[i].table is .Some(t) && (t.focus || cmd=="table") {

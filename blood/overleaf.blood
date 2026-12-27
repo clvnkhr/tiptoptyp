@@ -1,0 +1,284 @@
+namespace tiptoptyp
+
+struct LeafChoice { owner:u64,path:str,hash:str }
+struct LeafPanel {
+    token:u64=0
+    root:str=""
+    state:LeafStatus=LeafStatus {}
+    restored:bool=false
+    requested:bool=false
+    previous:str=""
+    temporary:str=""
+    profile:str=""
+    pending:u64=0
+    initialized:bool=false
+    barrier:u64=0
+    response:u64=0
+    choice:Option<LeafChoice>=.None
+    peers:Vec<str>=[]
+}
+fn LeafPanel.active(p:LeafPanel) -> bool { p.token!=0 }
+fn LeafPanel.post(p:LeafPanel,name:str,args:str="") needs { Native } {
+    if p.token!=0 { let _=invoke("rpc","${p.token}","{\"command\":${quote(name)}$args}") }
+}
+fn LeafPanel.label(p:LeafPanel) -> str {
+    let state:view LeafStatus=p.state
+    let extra=if !state.conflicts.is_empty() { " · ${state.conflicts.len()} conflicts" }
+        else if state.queued!=0 { " · ${state.queued} pending" }
+        else if state.remaining!=0 { " · ${state.remaining} left" } else { "" }
+    "Overleaf · ${state.phase}$extra"
+}
+fn Workspace.stop_leaf(mut w:Workspace) needs { Native } {
+    if w.leaf.active() { cancel(w.leaf.token) }
+    if !w.leaf.temporary.is_empty() { tell("release",w.leaf.temporary) }
+    w.leaf=LeafPanel {}
+}
+fn Workspace.leaf_directory(mut w:Workspace) -> str needs { Native } {
+    if w.profile.is_empty() { w.profile=send("scratch","") }
+    send("overleaf.profile",w.profile)
+}
+fn Workspace.launch_leaf(mut w:Workspace,url:str,online:bool,resume:bool,keep:bool) needs { Native } {
+    let data=w.leaf_directory()
+    if data.is_empty() { w.message("Overleaf requires a settings folder.");return }
+    let isolated=send("isolated","")=="yes"
+    let config=LeafStart { root:w.root.clone(),url:url.clone(),data:data.clone(),isolated,online,resume,persistent:keep }
+    let token=w.fresh()
+    let job=Process { token,tool:send("executable",""),args:["--overleaf-worker"],seconds:0,lsp:true }
+    let error=job.launch(frame(std.json.encode(config)))
+    if !error.is_empty() { w.message(error);return }
+    w.leaf=LeafPanel { token,requested:online,root:w.root.clone(),profile:move data,
+        temporary:if keep { "" } else { w.root.clone() },
+        state:LeafStatus { phase:"Connecting",url:url.clone(),persistent:keep } }
+    w.message("Opening Overleaf project…")
+    w.render_explorer()
+    w.chrome()
+}
+fn Preferences.leaf_history(p:Preferences) -> Vec<str> {
+    std.json.decode<Vec<str>>(p.get("overleaf_projects").encode()) ?? []
+}
+fn Workspace.record_leaf(mut w:Workspace) {
+    let url=w.leaf.state.url.clone()
+    if url.is_empty() || !w.leaf.state.persistent { return }
+    let old=w.prefs.get("overleaf_storage")
+    let storage=std.json.decode<Map<str,std.json.Value>>(old.encode()) ?? Map.new<str,std.json.Value>()
+    let previous=w.prefs.leaf_history()
+    previous.retain { p=>p!=url }
+    let recent:Vec<str>=[url.clone()]
+    for p in previous { if recent.len()<20 { recent.push(p.clone()) } }
+    let choice=parse("{\"keep_local_copy\":true,\"directory\":${quote(w.root)}}")
+    storage.insert(url,move choice)
+    w.prefs.set("overleaf_storage",parse(std.json.encode(storage)))
+    w.prefs.set("overleaf_projects",parse(std.json.encode(recent)))
+    w.settings_dirty=true
+}
+fn Workspace.managed_leaf(w:Workspace,root:str) -> bool needs { Native } {
+    if root.is_empty() || send("overleaf.metadata",root)!="yes" { return false }
+    let excluded=std.json.decode<Vec<str>>(w.prefs.get("detached_overleaf_copies").encode()) ?? []
+    !excluded.contains(root)
+}
+fn Workspace.discover_leaf(mut w:Workspace) needs { Native } {
+    if w.root==w.leaf.root { return }
+    if w.leaf.active() { w.stop_leaf() }
+    w.leaf.root=w.root.clone()
+    if !w.managed_leaf(w.root) { return }
+    let choices=w.prefs.get("overleaf_storage")
+    let url=""
+    for candidate in w.prefs.leaf_history() {
+        if string(field(choices,candidate),"directory")==w.root { url=candidate.clone();break }
+    }
+    w.launch_leaf(url,false,!url.is_empty(),true)
+}
+fn Workspace.leaf_connect(mut w:Workspace,q:LeafForm) -> str needs { Native } {
+    let isolated=send("isolated","")=="yes"
+    let url=leaf_address(q.url,isolated)
+    if url.is_empty() {
+        if isolated { return "Isolated sessions accept only localhost project URLs." }
+        return "Enter an HTTPS project URL ending in /project/ followed by the 24-character project ID."
+    }
+    if q.keep && !q.directory.is_empty() && !q.directory.starts_with("/") { return "Enter an absolute folder path or use Choose." }
+    let root=if q.keep && !q.directory.trim().is_empty() { send("path",q.directory.trim()) } else { "" }
+    if w.leaf.active() && w.leaf.state.url==url && w.leaf.state.persistent==q.keep && (root.is_empty() || root==w.root) {
+        w.leaf.requested=true
+        w.leaf.post("reconnect")
+        return ""
+    }
+    if root.is_empty() {
+        if q.keep {
+            let base=w.leaf_directory()
+            if base.is_empty() { return "Choose an accessible working folder." }
+            let key=send("digest",url)
+            root=send("overleaf.profile","$base/Overleaf/$key")
+        } else { root=send("scratch","") }
+    }
+    if root.is_empty() || root=="/" { return "Choose a project folder." }
+    if send("kind",root)=="missing" && send("mkdir",root)!="ok" { return "Cannot create that project folder." }
+    root=send("path",root)
+    if send("kind",root)!="directory" || root==w.profile || inside(w.profile,root) { return "Keep project files separate from your browser profile." }
+    if w.leaf.active() && w.leaf.root==root { return "Another project is using this folder." }
+    if send("overleaf.metadata",root)!="yes" && !list(root).is_empty() {
+        if confirm("Link this folder to Overleaf?","Overleaf will download files here. Different versions of existing text files will be held for review.",["Cancel","Link folder"])!="Link folder" { return "" }
+    }
+    if w.root!=root { w.switch_workspace(root) }
+    if w.root==root { w.launch_leaf(url,true,false,q.keep) }
+    else if !q.keep { tell("release",root) }
+    ""
+}
+fn Workspace.overleaf(mut w:Workspace) needs { Native } {
+    let history=w.prefs.leaf_history()
+    let q=LeafForm { state:w.leaf.state.clone(),recent:!history.is_empty(),url:w.leaf.state.url.clone(),keep:w.leaf.state.persistent,
+        directory:if w.leaf.active() && w.leaf.state.persistent { w.root.clone() } else { "" } }
+    loop {
+        let .Ok(answer)=try std.json.decode<LeafAnswer>(ask("overleaf",q)) else { return }
+        q=answer.form.clone()
+        q.note=""
+        match answer.action {
+            "overleaf.recent"=>{
+                let selected=options("Recent Overleaf projects",history)
+                if !selected.is_empty() {
+                    q.url=selected.clone()
+                    q.directory=string(field(w.prefs.get("overleaf_storage"),selected),"directory")
+                    q.keep=true
+                }
+            },
+            "overleaf.choose"=>{
+                let folder=send("folder",q.directory)
+                if !folder.is_empty() { q.directory=move folder }
+            },
+            "overleaf.offline"=>{ w.leaf.post("disconnect");return },
+            "overleaf.review"=>{ w.leaf_review();return },
+            "overleaf.connect"=>{ q.note=w.leaf_connect(q);if q.note.is_empty() { return } },
+            _=>return,
+        }
+    }
+}
+fn Workspace.leaf_saved(mut w:Workspace,i:u64) needs { Native } {
+    if !w.leaf.active() || i>=w.tabs.len() { return }
+    let path=git_relative(w.tabs[i].path,w.root)
+    if !leaf_path(path) { return }
+    let review=""
+    if w.leaf.choice is .Some(c) && c.owner==w.tabs[i].owner && path==c.path {
+        review=c.hash.clone()
+        w.leaf.choice=.None
+    }
+    let hash=send("overleaf.hash",w.tabs[i].saved)
+    w.leaf.post("saved",",\"path\":${quote(path)},\"hash\":${quote(hash)},\"review\":${quote(review)}")
+}
+fn Workspace.leaf_pages(mut w:Workspace,v:std.json.Value) needs { Native } {
+    if w.leaf.restored { w.render_explorer();return }
+    let .Ok(pages)=try std.json.decode<LeafPages>(v.encode()) else { return }
+    w.leaf.restored=true
+    if w.tabs.is_empty() {
+        for path in pages.paths {
+            let full=std.path.join(w.root,path)
+            if !leaf_path(path) || send("path",full)!=full || send("kind",full)!="file" { continue }
+            w.open(full)
+            if path==pages.preview && w.current() is .Some(k) { w.pinned=.Some(k.owner) }
+        }
+        if !pages.active.is_empty() && w.for_path(std.path.join(w.root,pages.active)) is .Some(i) { w.visit(i) }
+        w.sync_preview()
+    }
+    w.render_explorer()
+}
+fn Workspace.leaf_track(mut w:Workspace) needs { Native } {
+    if w.leaf.root!=w.root { w.discover_leaf() }
+    if !w.leaf.active() || !w.leaf.restored { return }
+    let pages=LeafPages {}
+    for i in 0..w.tabs.len() {
+        let path=git_relative(w.tabs[i].path,w.root)
+        if path.is_empty() { continue }
+        if i==w.active { pages.active=path.clone() }
+        if w.pinned==.Some(w.tabs[i].owner) { pages.preview=path.clone() }
+        pages.paths.push(move path)
+    }
+    let raw=std.json.encode(pages)
+    if w.leaf.previous!=raw {
+        w.leaf.post("pages",",\"pages\":$raw")
+        w.leaf.previous=move raw
+    }
+}
+fn Workspace.leaf_review(mut w:Workspace) needs { Native } {
+    let paths=w.leaf.state.conflicts.clone()
+    if paths.is_empty() { w.message("No Overleaf conflicts");return }
+    let path=if paths.len()==1 { paths[0].clone() } else { options("Review Overleaf changes",paths) }
+    if path.is_empty() { return }
+    let ticket=w.fresh()
+    w.leaf.pending=ticket
+    w.leaf.post("review",",\"path\":${quote(path)},\"ticket\":$ticket")
+}
+fn Workspace.review_leaf(mut w:Workspace,v:std.json.Value) needs { Native } {
+    let .Ok(review)=try std.json.decode<LeafReview>(v.encode()) else { return }
+    if review.ticket!=w.leaf.pending || !w.leaf.state.conflicts.contains(review.path) || !leaf_path(review.path) { return }
+    w.leaf.pending=0
+    let full=std.path.join(w.root,review.path)
+    let c:view LeafConflict=review.comparison
+    if send("path",full)!=full || file_text(full)!=.Some(c.local.clone()) { w.message("Check the changed file before continuing.");return }
+    w.open(full)
+    let .Some(i)=w.for_path(full) else { return }
+    if w.tabs[i].dirty() || w.tabs[i].saved!=c.local { alert("Save local edits first","Save or undo local edits, then review these versions again.");return }
+    let details=ReviewText { title:"Review changes · ${review.path}",caption:"Local on the left, Overleaf on the right. ${c.message}",
+        original:c.local.clone(),proposal:c.remote.clone(),split:true,accept:"Choose version" }
+    if c.local!=c.remote && ask("review",details)!="Choose version" { return }
+    let answer=confirm("Resolve ${basename(full)}?","Save the resulting draft to finish resolving this conflict.",["Keep local","Use Overleaf","Edit merge","Cancel"])
+    let value=match answer {
+        "Keep local"=>c.local.clone(),
+        "Use Overleaf"=>c.remote.clone(),
+        "Edit merge"=>{
+            let .Some(text)=edit_text("Edit merge",c.local,"Combine the changes, then save the draft.") else { return }
+            text.clone()
+        },
+        _=>return,
+    }
+    if !leaf_text(value) { alert("Cannot use this text","The merged file must fit within 4 MiB.");return }
+    w.leaf.choice=.Some(LeafChoice { owner:w.tabs[i].owner,path:review.path.clone(),hash:review.hash.clone() })
+    if w.tabs[i].mitex.is_some() { w.tabs[i].reload_canonical(move value,Span.caret(0)) }
+    else { let _=w.tabs[i].update(move value,Span.caret(0)) }
+    w.show(true)
+    w.after_edit()
+    w.tabs[i].autosave=.None
+    w.message("Overleaf · Save the draft to resolve this conflict")
+    w.chrome()
+}
+fn Workspace.leaf_event(mut w:Workspace,e:Event) needs { Native } {
+    if w.leaf.token!=e.token || e.token==0 || w.root!=w.leaf.root { return }
+    if e.action=="done" {
+        w.leaf.token=0
+        w.leaf.state.phase="Offline"
+        if w.leaf.state.message.is_empty() { w.leaf.state.message="The Overleaf worker stopped. Reconnect to try again." }
+        w.message(w.leaf.state.message)
+        w.chrome()
+        w.render_explorer()
+        return
+    }
+    let raw=send("payload","")
+    let v=parse(raw)
+    match string(v,"event") {
+        "barrier"=>{ w.leaf.response=number(v,"ticket");return },
+        "failure"=>{ w.leaf.state.message=string(v,"message");w.message(w.leaf.state.message) },
+        "status"=>{
+            let .Ok(status)=try std.json.decode<LeafStatus>(raw) else { return }
+            w.leaf.initialized=true
+            let prior=w.leaf.state.phase.clone()
+            w.leaf.state=move status
+            if w.leaf.state.epoch==0 || w.leaf.state.phase=="Sign in" { w.leaf.peers=[] }
+            if w.leaf.state.phase=="Connected" && w.leaf.requested { w.record_leaf();w.leaf.requested=false }
+            if !w.leaf.state.message.is_empty() { w.message(w.leaf.state.message) }
+            else if w.leaf.state.phase!=prior { w.message(w.leaf.label()) }
+        },
+        "pages"=>{ w.leaf_pages(v);return },
+        "review"=>{ w.review_leaf(v);return },
+        "presence"=>{
+            let peers=field(v,"peers")
+            let names:Vec<str>=[]
+            for i in 0..std.num.min(peers.len(),128u64) {
+                let .Some(user)=peers.at_view(i) else { continue }
+                let name=string(user,"name")
+                if name.len()<=512 && !name.is_empty() { names.push(move name) }
+            }
+            if names==w.leaf.peers { return }
+            w.leaf.peers=move names
+        },
+        _=>return,
+    }
+    w.chrome()
+    w.render_explorer()
+}

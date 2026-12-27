@@ -10,6 +10,8 @@ fn Layout.name(x: Layout) -> str {
 struct Workspace {
     id: u64
     prefs: Preferences
+    profile:str=""
+    leaf:LeafPanel=LeafPanel {}
     watches:Vec<DiskBinding>=[]
     biblint:BibLint=.Idle
     writing:Writing=Writing {}

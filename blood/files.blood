@@ -99,6 +99,7 @@ fn Workspace.save_to(mut w: Workspace, i: u64, save_as: bool, automatic: bool, d
         if !automatic { alert("Cannot save miTeX",reason) }
         return false
     }
+    if automatic && w.leaf.choice is .Some(c) && c.owner==key.owner { return false }
     let previous = w.tabs[i].path.clone()
     let path = previous.clone()
     if path.is_empty() || save_as {
@@ -141,6 +142,7 @@ fn Workspace.save_to(mut w: Workspace, i: u64, save_as: bool, automatic: bool, d
         return false
     }
     let ok = w.saved(key, path, reply == "ok")
+    if ok { w.leaf_saved(i) }
     if !w.git_changed() { w.git_refresh() }
     if !ok && !automatic { alert("Could not verify save", w.status) }
     if path != previous { w.observe_files();w.show(false) } else { w.chrome() }
@@ -161,8 +163,13 @@ fn Workspace.approve_all(mut w: Workspace) -> bool needs { Native } {
         w.github_cancel()
     }
     if w.git.phase.writing() { alert("Git is busy","Wait for the Git operation to finish."); return false }
+    let temporary=!w.leaf.temporary.is_empty()
+    let edits=temporary && w.tabs.any({ d=>d.dirty() })
     for i in 0..w.tabs.len() {
         if !w.approve(i) { return false }
+    }
+    if temporary && (edits || w.leaf.state.queued!=0 || !w.leaf.state.conflicts.is_empty() || w.leaf.state.phase=="Saving") {
+        return confirm("Remove the temporary project?","Unconfirmed changes in this temporary folder will be lost. Wait for Overleaf to finish or save a copy.",["Wait","Remove temporary copy"])=="Remove temporary copy"
     }
     true
 }

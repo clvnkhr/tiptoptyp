@@ -101,6 +101,10 @@ make test
 make dev
 python3 tests/compile.py
 python3 tests/projects.py
+make services
+python3 tests/overleaf_bridge.py
+python3 tests/overleaf_sync.py
+python3 tests/overleaf.py
 python3 tests/reload.py
 python3 tests/synctex.py
 python3 tests/desktop.py
@@ -143,6 +147,33 @@ TIPTOPTYP_UI_TRACE=1 blood/out/tiptoptyp-dev --pdfium --ui-screenshot-exit docs/
 ```
 
 This writes a private PNG in `.tiptoptyp/screenshots/blood`. The capture includes document pages. Check the renderer report and the optional bounds trace to verify the backend and placement. The boundary check scans project code and links the app-owned services independently of Blood UI.
+
+## Overleaf
+
+Install Node.js and Google Chrome, Chromium or Brave. Run `make services`
+in this directory to install the pinned Playwright Core and Harper packages.
+The Mac app uses the installed browser and a dedicated profile per working
+copy. Open **File → Connect to Overleaf**, enter the complete project URL,
+choose a local folder or accept the automatic folder, and choose Connect.
+HTTPS is required except on loopback. Use only projects and hosts you trust.
+If prompted, sign in on the site in the separate browser window. Keep that
+window open during synchronization. The application does not import other
+browser profiles, fill sign-in fields or read cookies.
+
+The Files section reports the connection, outstanding updates and
+collaborators. Selecting the connection opens its controls. After the first
+download, open local project files and pin a preview as usual. Save writes
+to the local folder first. An edit remains pending until the hosted editor
+confirms the server text. Disconnect pauses the session. Retained folders
+can be edited offline. Reconnect fetches the server versions before sending
+queued changes. The editor merges separate changes when possible.
+**Review changes** compares conflicts side by side. Choose **Keep local**,
+**Use Overleaf** or **Edit merge**, then save the draft to confirm.
+
+The browser adapter reuses the repository’s [Overleaf frontend bridge](../src/overleaf_bridge.js).
+It relies on the site’s internal interfaces. The automated tests use a
+loopback server and private browser profiles. Live sign-in and the deployed
+Cloud frontend need separate verification.
 
 ## Projects
 

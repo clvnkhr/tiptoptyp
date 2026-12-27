@@ -83,6 +83,8 @@ END
 | `wait autofix [ms]` | Read the current fix count, completion state, save result and any provider error |
 | `wait bibliography [ms]` | Wait for the current BibTeX check, then read `enabled` and the Problems pane `issues` |
 | `wait format [ms]` | Wait for formatting and inspect provider, completion state, whether source changed, whether it was saved and any error |
+| `overleaf` | Read the active connection state, pending saves, conflicts and collaborators. Inside the connection dialog, inspect the proposed form instead |
+| `wait overleaf [ms]` | Wait for earlier requests to reach the worker and for a connected project to finish downloading and saving. Offline and sign-in states also return. Check `phase`, `message`, `conflicts` and `queued` |
 | `wait git [ms]` | Wait for the current Git selection and read its branch, changed paths, zero-based hunk ranges and any Git error |
 | `wait export [ms]` | Wait for a successful explicit export of the current revision |
 | `focus ID`, `button TITLE` | Focus a named control or click a button by identifier or title |
@@ -240,3 +242,23 @@ the source span. All of these use the app's normal Problems panel.
 Run `python3 -B blood/tests/ltex.py --binary blood/out/ttt` and
 `python3 -B blood/tests/writing.py --binary blood/out/ttt` after
 installing the local dependency described in [the readme](README.md).
+## Overleaf on localhost
+
+Isolated sessions accept only loopback projects, launch a separate headless
+browser and restrict requests to the local fixture port. The dialog, sync
+worker, project bridge, local writes and save acknowledgements use the
+application paths. Use a fresh data directory and a disposable working
+folder. `tests/overleaf.py` shows a complete session.
+
+```text
+command file.overleaf
+focus overleaf.url
+key cmd+a
+text http://127.0.0.1:8181/project/aaaaaaaaaaaaaaaaaaaaaaaa
+focus overleaf.directory
+key cmd+a
+text /tmp/ttt-overleaf-working-copy
+button Connect
+wait overleaf 30000
+overleaf
+```

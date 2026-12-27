@@ -1343,3 +1343,31 @@ Manual reset needs confirmation and a separate cancellable cache query.
 The service checks for live and terminating TeX jobs before accepting the
 cache path. The directory must match the user-owned Biber cache layout.
 In isolated sessions the only eligible root is the query’s private folder.
+### Overleaf in Blood
+
+The window owns one worker token and root. On departure it retires that
+worker. A retained working copy has an exclusive session lease. Directory
+handles and no-follow operations confine the worker to its root. Its browser
+process has its own token. Each main document has a generation. Only the
+bound project's top-level page receives the bridge. Sign-in, departure
+and reconnect retire the previous generation's publishing authority.
+
+Opening, sign-in, listing, downloads, connected and saving are exclusive.
+The download phase requires both the server's connected event and the
+expected identities on disk. A lost connection schedules one backoff
+timer, from five seconds through one minute. Explicit Disconnect clears
+the timer and checkpoints the offline preference. Reconnect must verify
+the project and its files again before publishing any saved drafts.
+
+The on-disk descriptor and session are version 1. The version 2 document
+journal records an ancestor, optional draft, optional comparison and saved
+queue flag. Replacing a working source first checkpoints one predecessor.
+Recovery selects the intended version only if disk bytes agree. Each
+publication owns an ID, request number, baseline and exact submitted text.
+An acknowledgement for an earlier request cannot consume a later one.
+A changed draft survives acknowledgement. A review also requires the
+specific journal digest and tab owner. Save resolves the reviewed conflict.
+Cancellation or a newer comparison keeps the conflict available.
+
+The CLI's wait operation first sends a numbered request through this same
+worker queue so a previously connected state cannot satisfy a later Save.

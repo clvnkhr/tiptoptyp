@@ -1,0 +1,214 @@
+namespace tiptoptyp
+
+// All reads and writes here run on the sync worker. Paths are relative to
+// its locked root. Missing is distinct from an empty file or a read error.
+struct LeafBytes {
+    hash:str="missing"
+    text:str=""
+}
+fn LeafBytes.exists(b:LeafBytes) -> bool { b.hash!="missing" }
+fn leaf_read(path:str,limit:u64) -> Option<LeafBytes> needs { Native } {
+    let result=invoke("overleaf.read","{\"limit\":$limit}",path)
+    if result=="-" { return .Some(LeafBytes {}) }
+    if !result.starts_with("+") { return .None }
+    let text=result[1..result.len()].clone()
+    let hash=send("overleaf.hash",text)
+    if hash.len()!=64 { return .None }
+    .Some(LeafBytes { hash:move hash,text:move text })
+}
+fn leaf_digest(path:str) -> str needs { Native } {
+    let value=send("overleaf.digest",path)
+    if value=="-" { return "missing" }
+    if value.starts_with("+") { return value[1..value.len()].clone() }
+    ""
+}
+fn leaf_write(path:str,expected:str,text:str) -> bool needs { Native } {
+    let payload="{\"path\":${quote(path)},\"expected\":${quote(expected)}}"
+    invoke("overleaf.write",payload,text)=="ok"
+}
+fn leaf_journal(id:str) -> str needs { Native } {
+    ".tiptoptyp/overleaf-sync/documents/${send("digest",id)}.json"
+}
+fn leaf_asset(id:str) -> str needs { Native } {
+    ".tiptoptyp/overleaf-sync/assets/${send("digest",id)}.json"
+}
+@derive(std.Json)
+struct LeafStart {
+    root:str
+    url:str=""
+    data:str=""
+    isolated:bool=true
+    online:bool=false
+    resume:bool=false
+    persistent:bool=true
+}
+fn leaf_address(raw:str,isolated:bool) -> str needs { Native } {
+    invoke("overleaf.url","{\"local\":${std.json.encode(isolated)}}",raw.trim())
+}
+struct LeafBook {
+    session:LeafSession=LeafSession {}
+    session_hash:str="missing"
+    tree:LeafTree=LeafTree {}
+    tree_hash:str="missing"
+    by_id:Map<str,u64>=Map.new<str,u64>()
+    by_path:Map<str,u64>=Map.new<str,u64>()
+    queued:Vec<str>=[]
+    conflicts:Vec<str>=[]
+    checked:Map<str,str>=Map.new<str,str>()
+}
+fn LeafBook.index(mut b:LeafBook) {
+    b.by_id=Map.new<str,u64>()
+    b.by_path=Map.new<str,u64>()
+    for i in 0..b.tree.entries.len() {
+        b.by_id.insert(b.tree.entries[i].id.clone(),i)
+        b.by_path.insert(b.tree.entries[i].path.clone(),i)
+    }
+}
+fn LeafBook.save_session(mut b:LeafBook) -> bool needs { Native } {
+    let raw=std.json.encode(b.session)
+    if raw.len()>65536 || !b.session.valid(b.session.project_url) { return false }
+    let digest=send("overleaf.hash",raw)
+    if b.session_hash==digest { return true }
+    if !leaf_write(".tiptoptyp/overleaf-session.json",b.session_hash,raw) { return false }
+    b.session_hash=move digest
+    true
+}
+fn LeafBook.open(mut b:LeafBook,mut config:LeafStart) -> str needs { Native } {
+    if send("overleaf.bind",config.root)!="ok" { return "Close the other sync session or choose an accessible folder." }
+    let marker=".tiptoptyp/overleaf-project.json"
+    let .Some(descriptor)=leaf_read(marker,16384) else { return "Cannot safely read the project descriptor." }
+    if descriptor.exists() {
+        let .Ok(link)=try std.json.decode<LeafMarker>(descriptor.text) else { return "Invalid Overleaf descriptor." }
+        if link.version!=1 || !config.url.is_empty() && link.project_url!=config.url {
+            return "This directory is already used by another project or version."
+        }
+        config.url=link.project_url.clone()
+        config.persistent=link.persistent
+    }
+    if config.url.is_empty() || leaf_address(config.url,config.isolated)!=config.url { return "Use a complete Overleaf project URL." }
+    let .Some(meta)=leaf_read(".tiptoptyp/overleaf-session.json",65536) else { return "Could not read the workspace session." }
+    if meta.exists() {
+        let .Ok(state)=try std.json.decode<LeafSession>(meta.text) else { return "Invalid workspace session." }
+        if !state.valid(config.url) { return "Check the project and browser profile in this workspace." }
+        b.session=move state
+        b.session_hash=meta.hash.clone()
+    } else {
+        let bytes=std.json.decode<Vec<u64>>(send("overleaf.random","")) ?? []
+        b.session=LeafSession { project_url:config.url.clone(),profile_id:move bytes }
+    }
+    let .Some(listing)=leaf_read(".tiptoptyp/overleaf-sync/tree.json",16777216) else { return "Cannot read the saved project listing." }
+    if listing.exists() {
+        let .Ok(tree)=try std.json.decode<LeafTree>(listing.text) else { return "Invalid saved project listing." }
+        if !tree.valid(config.url) { return "The stored file identities do not match this project." }
+        b.tree=move tree
+        b.tree_hash=listing.hash.clone()
+        b.index()
+    }
+    if !descriptor.exists() && !leaf_write(marker,descriptor.hash,std.json.encode(LeafMarker { project_url:config.url.clone(),persistent:config.persistent })) {
+        return "Unable to create the project descriptor."
+    }
+    if config.online { b.session.offline=false }
+    if !b.save_session() { return "Could not save the Overleaf session." }
+    ""
+}
+fn LeafBook.tree_update(mut b:LeafBook,move tree:LeafTree) -> str needs { Native } {
+    if !tree.valid(b.session.project_url) { return "Overleaf sent an invalid or conflicting project listing." }
+    let current=Set.new<str>()
+    let destinations=Set.new<str>()
+    for e in tree.entries {
+        let _=current.insert(e.id.clone())
+        let _=destinations.insert(send("overleaf.key",e.path))
+        if (try b.by_id.get(e.id)) is .Ok(i) && b.tree.entries[i].kind!=e.kind { return "An Overleaf entry changed type. Check ${e.path}." }
+    }
+    for prior in [b.tree.entries.clone(),b.tree.retained.clone()] {
+        for e in prior {
+            if current.contains(e.id) || e.kind=="folder" { continue }
+            if leaf_digest(e.path)=="missing" { continue }
+            if destinations.contains(send("overleaf.key",e.path)) { return "Overleaf replaced ${e.path}. Keep a separate copy before syncing." }
+            tree.retained.push(e.clone())
+        }
+    }
+    if !tree.valid(b.session.project_url) { return "A previous local draft blocks the latest project listing." }
+    let path=".tiptoptyp/overleaf-sync/tree.json"
+    let raw=std.json.encode(tree)
+    if raw.len()>16777216 { return "The Overleaf listing is too large." }
+    let digest=send("overleaf.hash",raw)
+    if digest!=b.tree_hash && !leaf_write(path,b.tree_hash,raw) { return "The saved project listing changed. Reopen the local copy." }
+    for e in tree.entries {
+        if e.kind=="folder" && send("overleaf.mkdir",e.path)!="ok" { return "Cannot create folder ${e.path}." }
+    }
+    b.tree=move tree
+    b.tree_hash=move digest
+    b.index()
+    ""
+}
+
+struct LeafInput {
+    disk:LeafBytes
+    hash:str="missing"
+    previous:Option<LeafPrevious>=.None
+}
+fn LeafBook.input(b:LeafBook,e:LeafEntry) -> Option<LeafInput> needs { Native } {
+    let disk=leaf_read(e.path,4194304)?
+    let raw=leaf_read(leaf_journal(e.id),64000000)?
+    if (try b.checked.get(e.id)) is .Ok(check) && raw.hash!=check { return .None }
+    let previous:Option<LeafPrevious>=.None
+    if raw.exists() {
+        let .Ok(record)=try std.json.decode<LeafRecord>(raw.text) else { return .None }
+        if !record.valid(e.id) || record.entry.path!=e.path { return .None }
+        previous=record.effective(if disk.exists() { .Some(disk.text.clone()) } else { .None })
+        if !disk.exists() && previous.is_some() { return .None }
+    }
+    .Some(LeafInput { disk:move disk,hash:raw.hash.clone(),previous:move previous })
+}
+fn LeafBook.track(mut b:LeafBook,e:LeafEntry,d:LeafDocument,hash:str) {
+    b.checked.insert(e.id.clone(),hash.clone())
+    b.queued.retain { id=>id!=e.id }
+    b.conflicts.retain { path=>path!=e.path }
+    if d.conflict.is_some() { b.conflicts.push(e.path.clone()) }
+    else if d.offline_save_queued { b.queued.push(e.id.clone()) }
+}
+fn LeafBook.checkpoint(mut b:LeafBook,e:LeafEntry,input:LeafInput,d:LeafDocument) -> bool needs { Native } {
+    if !d.valid() { return false }
+    let source=d.source()
+    let record=LeafRecord { entry:e.clone(),document:d.clone() }
+    let path=leaf_journal(e.id)
+    let expected=input.hash.clone()
+    if !input.disk.exists() || source!=input.disk.text {
+        record.pending=.Some(LeafPending { previous:input.previous.clone() })
+        let tx=std.json.encode(record)
+        if tx.len()>64000000 || !leaf_write(path,expected,tx) { return false }
+        expected=send("overleaf.hash",tx)
+        b.checked.insert(e.id.clone(),expected.clone())
+        if !leaf_write(e.path,input.disk.hash,source) { return false }
+        record.pending=.None
+    } else if leaf_digest(e.path)!=input.disk.hash { return false }
+    let raw=std.json.encode(record)
+    let digest=send("overleaf.hash",raw)
+    if raw.len()>64000000 || digest!=expected && !leaf_write(path,expected,raw) { return false }
+    b.track(e,d,digest)
+    true
+}
+fn LeafBook.asset(mut b:LeafBook,e:LeafEntry,digest:str) -> bool needs { Native } {
+    defer tell("overleaf.drop",e.id)
+    if digest.len()!=64 { return false }
+    let path=leaf_asset(e.id)
+    let .Some(journal)=leaf_read(path,16384) else { return false }
+    if (try b.checked.get(e.id)) is .Ok(expected) && journal.hash!=expected { return false }
+    let prior=leaf_digest(e.path)
+    if prior.is_empty() { return false }
+    if journal.exists() {
+        let .Ok(a)=try std.json.decode<LeafAsset>(journal.text) else { return false }
+        if a.version!=1 || a.entry.id!=e.id || a.entry.path!=e.path || a.entry.kind!="file" || a.digest.len()!=64 { return false }
+        if prior!=digest && prior!=a.digest { return false }
+    } else if prior!="missing" && prior!=digest { return false }
+    if prior!=digest {
+        let spec="{\"path\":${quote(e.path)},\"expected\":${quote(prior)}}"
+        if invoke("overleaf.install",spec,e.id)!="ok" { return false }
+    }
+    let raw=std.json.encode(LeafAsset { entry:e.clone(),digest:digest.clone() })
+    let hash=send("overleaf.hash",raw)
+    if hash!=journal.hash && !leaf_write(path,journal.hash,raw) { return false }
+    b.checked.insert(e.id.clone(),move hash)
+    true
+}

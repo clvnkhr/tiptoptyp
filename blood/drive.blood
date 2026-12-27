@@ -5,6 +5,7 @@ namespace tiptoptyp
 @derive(Copy, Eq)
 enum WaitFor { Preview, Export }
 enum PendingRead {
+    Leaf { ticket:u64,token:u64 },
     Writing { ticket:u64,key:Key },
     Bib { ticket:u64,key:Key },
     Format { ticket:u64 },
@@ -14,7 +15,7 @@ enum PendingRead {
     Terminal { ticket: u64, owner: u64, contains: str },
 }
 fn PendingRead.ticket(r: PendingRead) -> u64 {
-    match r { .Writing { ticket,.. } | .Bib { ticket,.. } | .Autofix { ticket } | .Format { ticket } | .Git { ticket,.. } | .Render { ticket,.. } | .Terminal { ticket,.. } => ticket }
+    match r { .Leaf { ticket,.. } | .Writing { ticket,.. } | .Bib { ticket,.. } | .Autofix { ticket } | .Format { ticket } | .Git { ticket,.. } | .Render { ticket,.. } | .Terminal { ticket,.. } => ticket }
 }
 @derive(std.Json)
 struct HostingReport {
@@ -70,6 +71,10 @@ fn Workspace.drive_request(mut w: Workspace, e: Event) needs { Native } {
         schedule("drive.timeout",std.num.clamp(e.token,1u64,300000u64),ticket)
         return
     }
+    if e.action=="drive.overleaf" {
+        tell("driveReply","{\"overleaf\":${std.json.encode(w.leaf.state)},\"peers\":${std.json.encode(w.leaf.peers)},\"linked\":${w.leaf.active()}}")
+        return
+    }
     if e.action=="drive.mitex" {
         if w.tabs.is_empty() { drive_error("No open document");return }
         let d:view Document=w.tabs[w.active]
@@ -89,6 +94,13 @@ fn Workspace.drive_request(mut w: Workspace, e: Event) needs { Native } {
     }
     if e.action == "drive.problems" {
         tell("driveReply","{\"issues\":${std.json.encode(w.issue_rows())},\"compiler\":${std.json.encode(w.problems)}}")
+        return
+    }
+    if e.value=="overleaf" {
+        if !w.leaf.active() { drive_error("Open an Overleaf project first");return }
+        let ticket=w.fresh()
+        w.pending_read=.Some(.Leaf { ticket,token:w.leaf.token })
+        schedule("drive.timeout",std.num.clamp(e.token,1u64,300000u64),ticket)
         return
     }
     if e.value=="writing" {
@@ -133,6 +145,27 @@ fn Workspace.check_read(mut w: Workspace) needs { Native } {
     let .Some(p) = w.pending_read else { return }
     let error = ""
     let result = ""
+    if p is .Leaf { ticket,token } {
+        if token!=w.leaf.token {
+            schedule("drive.timeout",0,0)
+            w.pending_read=.None
+            drive_error("The Overleaf project closed or changed")
+            return
+        }
+        if !w.leaf.initialized { return }
+        if w.leaf.barrier!=ticket {
+            w.leaf.post("barrier",",\"ticket\":$ticket")
+            w.leaf.barrier=ticket
+            return
+        }
+        if w.leaf.response!=ticket { return }
+        let phase=w.leaf.state.phase.clone()
+        if phase!="Connected" && phase!="Offline" && phase!="Sign in" || phase=="Connected" && w.leaf.state.queued!=0 { return }
+        schedule("drive.timeout",0,0)
+        w.pending_read=.None
+        tell("driveReply","{\"overleaf\":${std.json.encode(w.leaf.state)},\"peers\":${std.json.encode(w.leaf.peers)},\"linked\":true}")
+        return
+    }
     if p is .Writing { key,.. } {
         if w.current()==.Some(key) && w.writing.step.waiting() { return }
         schedule("drive.timeout",0,0)

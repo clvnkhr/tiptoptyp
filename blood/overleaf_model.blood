@@ -1,0 +1,210 @@
+namespace tiptoptyp
+
+// The checkpoint records below also serve working copies created by
+// the original editor. A recovered checkpoint has no publishing authority.
+@derive(std.Json)
+struct LeafEntry { id:str,path:str,kind:str }
+@derive(std.Json)
+struct LeafTree {
+    version:u64=1
+    project_url:str=""
+    name:str=""
+    main:Option<str>=.None
+    entries:Vec<LeafEntry>=[]
+    retained:Vec<LeafEntry>=[]
+}
+@derive(std.Json)
+struct LeafMarker { version:u64=1,project_url:str,persistent:bool }
+@derive(std.Json)
+struct LeafSession {
+    version:u64=1
+    project_url:str=""
+    profile_id:Vec<u64>=[]
+    offline:bool=false
+    has_page_state:bool=false
+    open_documents:Vec<str>=[]
+    active_document:Option<str>=.None
+    preview_document:Option<str>=.None
+    file_changes:Vec<std.json.Value>=[]
+}
+@derive(std.Json)
+struct LeafConflict { base:str,base_known:bool,remote:str,local:str,message:str }
+@derive(std.Json)
+struct LeafDocument {
+    baseline:str
+    draft:Option<str>=.None
+    conflict:Option<LeafConflict>=.None
+    offline_save_queued:bool=false
+}
+@derive(std.Json)
+struct LeafPrevious { entry:LeafEntry,document:LeafDocument }
+@derive(std.Json)
+struct LeafPending { previous:Option<LeafPrevious> }
+@derive(std.Json)
+struct LeafRecord { version:u64=2,entry:LeafEntry,document:LeafDocument,pending:Option<LeafPending>=.None }
+@derive(std.Json)
+struct LeafAsset { version:u64=1,entry:LeafEntry,digest:str }
+
+fn leaf_identifier(id:str) -> bool {
+    if id.is_empty() || id.len()>256 { return false }
+    for c in id.chars() { if c<32 || c>=127 && c<160 { return false } }
+    true
+}
+fn leaf_path(path:str) -> bool {
+    if path.is_empty() || path.len()>4096 || path.contains("\\") || path.contains(":") { return false }
+    for part in path.split("/") {
+        if !leaf_identifier(part) || matches_name(part.ascii_lower_str(),". .. .tiptoptyp .git") { return false }
+    }
+    true
+}
+fn LeafEntry.valid(e:LeafEntry) -> bool {
+    leaf_identifier(e.id) && leaf_path(e.path) && matches_name(e.kind,"file doc folder")
+}
+fn LeafTree.valid(t:LeafTree,url:str) -> bool needs { Native } {
+    if t.version!=1 || t.name.len()>4096 || t.project_url!=url || t.entries.len()+t.retained.len()>10000 { return false }
+    let ids=Set.new<str>()
+    let paths=Map.new<str,bool>()
+    let parents=Set.new<str>()
+    let budget=67108864u64
+    let main=t.main.is_none()
+    for row in [t.entries.clone(),t.retained.clone()] {
+        for e in row {
+            if !e.valid() || !ids.insert(e.id.clone()) { return false }
+            let key=send("overleaf.key",e.path)
+            if key.is_empty() || paths.contains(key) || e.kind!="folder" && parents.contains(key) { return false }
+            paths.insert(key.clone(),e.kind=="folder")
+            for i in 0..key.len() {
+                if key.byte(i)==47 {
+                    if i>budget || !(paths.get(key[0..i]) ?? true) { return false }
+                    budget-=i
+                    let _=parents.insert(key[0..i].clone())
+                }
+            }
+            if e.kind=="doc" && t.main==.Some(e.id.clone()) { main=true }
+        }
+    }
+    main
+}
+fn LeafSession.profile(s:LeafSession) -> str {
+    if s.profile_id.len()!=16 || !s.profile_id.any({ b=>b!=0 }) { return "" }
+    let digits="0123456789abcdef"
+    let result=""
+    for b in s.profile_id {
+        if b>255 { return "" }
+        result.push(digits[b/16..b/16+1])
+        result.push(digits[b%16..b%16+1])
+    }
+    result
+}
+fn LeafSession.valid(s:LeafSession,url:str) -> bool {
+    if s.version!=1 || s.project_url!=url || s.profile().is_empty() || s.open_documents.len()>256 ||
+       s.open_documents.any({ id=>!leaf_identifier(id) }) || s.file_changes.len()>128 { return false }
+    if s.active_document is .Some(id) && !leaf_identifier(id) { return false }
+    if s.preview_document is .Some(id) && !leaf_identifier(id) { return false }
+    true
+}
+fn LeafDocument.source(d:LeafDocument) -> str { d.draft.clone() ?? d.baseline.clone() }
+fn leaf_text(s:str) -> bool { s.len()<=4194304 && !s.contains("\u{0}") }
+fn LeafDocument.valid(d:LeafDocument) -> bool {
+    let source=d.source()
+    if !leaf_text(source) || !leaf_text(d.baseline) { return false }
+    if d.offline_save_queued && (d.conflict.is_some() || d.baseline==source) { return false }
+    if d.conflict is .Some(c) {
+        if c.local!=source || c.remote!=d.baseline || c.message.len()>8192 || !leaf_text(c.base) || !c.base_known && !c.base.is_empty() { return false }
+    }
+    true
+}
+fn LeafRecord.valid(r:LeafRecord,id:str) -> bool {
+    if r.version!=2 || !r.entry.valid() || r.entry.id!=id || r.entry.kind!="doc" || !r.document.valid() { return false }
+    if r.pending is .Some(p) && p.previous is .Some(last) {
+        if last.entry.id!=id || last.entry.kind!="doc" || !last.entry.valid() || !last.document.valid() { return false }
+    }
+    true
+}
+fn LeafRecord.effective(r:LeafRecord,disk:Option<str>) -> Option<LeafPrevious> {
+    if r.pending is .Some(p) && disk!=.Some(r.document.source()) {
+        if p.previous.is_some() || disk.is_none() { return p.previous.clone() }
+    }
+    .Some(LeafPrevious { entry:r.entry.clone(),document:r.document.clone() })
+}
+
+// Refine line hunks into UTF-8-safe base-relative spans. Ambiguous overlaps
+// remain available for review. Identical edits by both sides apply once.
+fn leaf_changes(base:str,next:str,mut edits:Vec<Replacement>) -> bool {
+    let changes=compare_lines(base,next)
+    if changes.coarse { return false }
+    for hunk in changes.hunks {
+        let rows=hunk.bytes(changes)
+        let patch=difference(base[rows.old.start..rows.old.end],next[rows.new.start..rows.new.end],Span.caret(0),Span.caret(0),0)
+        let start=rows.old.start+patch.at
+        edits.push(Replacement { span:Span { start,end:start+patch.removed.len() },text:move patch.added })
+    }
+    true
+}
+fn leaf_merge(base:str,local:str,remote:str) -> Option<str> {
+    if local==remote || local==base { return .Some(remote.clone()) }
+    if remote==base { return .Some(local.clone()) }
+    let edits:Vec<Replacement>=[]
+    if !leaf_changes(base,local,mut edits) || !leaf_changes(base,remote,mut edits) { return .None }
+    edits.sort_by_key { e=>e.span.start*8388608+e.span.end }
+    let out=""
+    let at=0u64
+    for i in 0..edits.len() {
+        let s=edits[i].span
+        if i>0 && edits[i-1].span==s {
+            if edits[i-1].text==edits[i].text { continue }
+            return .None
+        }
+        if s.start<at { return .None }
+        out.push(base[at..s.start])
+        out.push(edits[i].text)
+        at=s.end
+    }
+    out.push(base[at..base.len()])
+    if leaf_text(out) { .Some(move out) } else { .None }
+}
+fn leaf_draft(remote:str,local:str,queued:bool) -> LeafDocument {
+    let d=LeafDocument { baseline:remote.clone() }
+    if local!=remote { d.draft=.Some(local.clone());d.offline_save_queued=queued }
+    move d
+}
+fn leaf_reconcile(last:Option<LeafDocument>,local:str,remote:str) -> LeafDocument {
+    if local==remote { return LeafDocument { baseline:remote.clone() } }
+    let base=""
+    let known=false
+    if last is .Some(d) {
+        base=d.baseline.clone()
+        known=true
+        if d.conflict is .Some(c) { base=c.base.clone();known=c.base_known }
+        if known && leaf_merge(base,local,remote) is .Some(next) {
+            return leaf_draft(remote,next,d.offline_save_queued || local!=d.source())
+        }
+    }
+    let conflict=LeafConflict { base:move base,base_known:known,remote:remote.clone(),local:local.clone(),
+        message:if known { "Local and Overleaf edits overlap." } else { "The local file has no shared history with Overleaf." } }
+    LeafDocument { baseline:remote.clone(),draft:.Some(local.clone()),conflict:.Some(move conflict) }
+}
+
+test "Overleaf three way merge preserves distinct edits, Unicode, terminators and conflicts" {
+    assert leaf_merge("a\nb\nc","A\nb\nc","a\nb\nC")==.Some("A\nb\nC")
+    assert leaf_merge("a 💡 c\r\n","α 💡 c\r\n","a 💡 γ\r\n")==.Some("α 💡 γ\r\n")
+    assert leaf_merge("abc","aXbc","aYbc").is_none()
+    assert leaf_merge("abc","aXc","aYc").is_none()
+    assert leaf_merge("a\nb\nc","a\nb\nd","A\nb\nd")==.Some("A\nb\nd")
+    let orphan=leaf_reconcile(.None,"","remote")
+    assert orphan.conflict.is_some() && !orphan.offline_save_queued && orphan.valid()
+    let again=leaf_reconcile(.Some(orphan),"","remote 2")
+    assert again.conflict.is_some() && again.source().is_empty()
+    let local=leaf_draft("ab","Ab",true)
+    let merged=leaf_reconcile(.Some(local),"Ab","aB")
+    assert merged.source()=="AB" && merged.offline_save_queued && merged.valid()
+}
+test "Overleaf write ahead recovery picks only a committed predecessor" {
+    let entry=LeafEntry { id:"doc",path:"doc.tex",kind:"doc" }
+    let before=LeafPrevious { entry:entry.clone(),document:leaf_draft("old","local",true) }
+    let r=LeafRecord { entry,document:leaf_draft("new","new",false),pending:.Some(LeafPending { previous:.Some(before.clone()) }) }
+    assert r.valid("doc") && !r.valid("wrong")
+    assert r.effective(.Some("new")) is .Some(a) && a.document.baseline=="new"
+    assert r.effective(.Some("other")) is .Some(b) && b.document.baseline=="old" && b.document.source()=="local"
+    assert !leaf_path("../x") && !leaf_path("a/.Git/x") && !leaf_path(".tiptoptyp/data") && !leaf_path("a\\b")
+}

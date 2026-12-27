@@ -8,6 +8,7 @@ fn Document.consume_save(mut d: Document, token: u64) -> bool {
 }
 
 fn Workspace.depart(mut w: Workspace) needs { Native } {
+    w.stop_leaf()
     if w.find.panel.visible { w.close_search() }
     if w.git.phase is .Reading(job) { cancel(job.token) }
     w.git = Repository {}
@@ -46,7 +47,9 @@ fn Workspace.switch_workspace(mut w: Workspace, root: str) needs { Native } {
         w.depart()
         w.root = root.clone()
         let previous = string(w.prefs.get("last_opened_files"), root)
-        if inside(previous, root) && send("kind", previous) == "file" { w.open(previous) }
+        // A linked project restores all open pages by remote identity.
+        // Opening just the last local file would replace that session.
+        if inside(previous,root) && send("kind",previous)=="file" && !w.managed_leaf(root) { w.open(previous) }
         w.message("Workspace · ${basename(root)}")
         w.show(false)
     }
@@ -99,6 +102,11 @@ fn Workspace.tree(w: Workspace, path: str, depth: u64, mut rows: Vec<Choice>) ne
 fn Workspace.tree_rows(w: Workspace) -> Vec<Choice> needs { Native } {
     if w.root.is_empty() { return [item("Open a folder…", "folder")] }
     let rows: Vec<Choice> = []
+    if w.leaf.active() {
+        rows.push(choice(w.leaf.label(),"run:file.overleaf",w.leaf.state.name))
+        if !w.leaf.state.conflicts.is_empty() { rows.push(item("Review changes…","leaf:review")) }
+        for name in w.leaf.peers { rows.push(item("●  $name","run:file.overleaf")) }
+    }
     w.tree(w.root, 0, mut rows)
     rows
 }

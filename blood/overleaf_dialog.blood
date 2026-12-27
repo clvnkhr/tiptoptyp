@@ -1,0 +1,66 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct LeafForm {
+    url:str=""
+    directory:str=""
+    keep:bool=true
+    note:str=""
+    state:LeafStatus=LeafStatus {}
+    recent:bool=false
+}
+@derive(std.Json)
+struct LeafAnswer { action:str,form:LeafForm }
+fn leaf_dialog(move q:LeafForm) -> Dialog {
+    let inputs:Vec<Input>=[input("overleaf.url","Project address",q.url),
+        checkbox("overleaf.keep","Keep a local copy",q.keep),input("overleaf.directory","Working folder",q.directory)]
+    Dialog { title:"Overleaf",kind:.Leaf(move q),inputs:move inputs,width:718,height:425 }
+}
+fn Dialog.leaf_answer(d:Dialog,action:str) -> LeafAnswer {
+    let .Leaf(q)=d.kind else { return LeafAnswer { action:"",form:LeafForm {} } }
+    let form=q.clone()
+    form.url=d.fields[0].value.trim()
+    form.keep=d.fields[1].value=="On"
+    form.directory=d.fields[2].value.trim()
+    LeafAnswer { form:move form,action:if action=="accept" { "overleaf.connect" } else { action.clone() } }
+}
+fn Dialog.leaf_change(mut d:Dialog) {
+    let .Leaf(q)=std.mem.replace(mut d.kind,.Confirm) else { return }
+    q.note=""
+    d.kind=.Leaf(move q)
+}
+fn Dialog.leaf_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h:f32) {
+    let .Leaf(q)=d.kind else { return }
+    let state:view LeafStatus=q.state
+    let bound=!state.url.is_empty()
+    let same=bound && state.url==d.fields[0].value.trim()
+    let keep=d.fields[1].value=="On"
+    sh.fill(rect(18.0,44.0,w-36.0,1.0),p.line)
+    sh.text(rect(19.0,56.0,410.0,23.0),"Project address",p.ink,13.0,ui.FACE_MEDIUM)
+    if q.recent { sh.button(mut frame,rect(w-113.0,52.0,94.0,25.0),"overleaf.recent","Recent   ▾",p) }
+    d.field_box(mut frame,mut sh,p,0,rect(19.0,84.0,w-38.0,30.0),"https://www.overleaf.com/project/…")
+    d.check_box(mut frame,mut sh,p,1,rect(19.0,126.0,197.0,28.0))
+    sh.text(rect(232.0,126.0,w-252.0,28.0),if keep { "Edits are saved locally, even when offline." }
+        else { "Temporary files are removed when the workspace closes." },p.muted,12.5)
+    if keep {
+        d.field_box(mut frame,mut sh,p,2,rect(19.0,163.0,w-145.0,29.0),"Automatic project folder")
+        sh.button(mut frame,rect(w-116.0,163.0,97.0,29.0),"overleaf.choose","Choose…",p)
+    }
+    sh.fill(rect(19.0,209.0,w-38.0,1.0),p.line)
+    if bound {
+        let title=if state.name.is_empty() { state.phase.clone() } else { "${state.name}   ·   ${state.phase}" }
+        sh.text(rect(19.0,218.0,w-38.0,24.0),title,p.ink,14.0,ui.FACE_SEMIBOLD)
+        let details="${state.files} entries     ${state.remaining} downloading     ${state.queued} pending     ${state.conflicts.len()} conflicts"
+        sh.text(rect(19.0,247.0,w-38.0,21.0),details,p.muted,12.5)
+        sh.paragraph(state.message,rect(19.0,272.0,w-38.0,43.0),p.muted,12.5)
+    } else {
+        sh.text(rect(19.0,219.0,w-38.0,25.0),"Sign in with your browser",p.ink,14.0,ui.FACE_SEMIBOLD)
+        sh.paragraph("Connect opens the project in a separate browser profile. Sign in on Overleaf and leave that window open while working in tiptoptyp.",rect(19.0,250.0,w-38.0,66.0),p.muted,13.0)
+    }
+    if !q.note.is_empty() { sh.paragraph(q.note,rect(19.0,317.0,w-38.0,43.0),p.accent,12.5) }
+    sh.fill(rect(19.0,h-59.0,w-38.0,1.0),p.line)
+    if bound && state.epoch!=0 { sh.button(mut frame,rect(19.0,h-45.0,105.0,29.0),"overleaf.offline","Disconnect",p) }
+    if !state.conflicts.is_empty() { sh.button(mut frame,rect(133.0,h-45.0,148.0,29.0),"overleaf.review","Review changes…",p) }
+    sh.button(mut frame,rect(w-236.0,h-45.0,95.0,29.0),"Cancel","Close",p)
+    sh.button(mut frame,rect(w-130.0,h-45.0,111.0,29.0),"overleaf.connect",if same { "Reconnect" } else { "Connect" },p,true)
+}

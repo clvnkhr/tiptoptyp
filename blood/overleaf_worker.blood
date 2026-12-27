@@ -1,0 +1,389 @@
+namespace tiptoptyp
+
+struct LeafDownloads { wanted:Set<str>,acknowledged:bool=false }
+struct LeafWrite { id:str,request:u64,sent:str,base:str }
+enum LeafPhase { Closed,Opening,Login,Listing,Receiving(LeafDownloads),Ready,Saving(LeafWrite) }
+struct LeafPipe { token:u64=0,generation:u64=0,phase:LeafPhase=.Closed,writable:bool=false }
+struct LeafSync {
+    config:LeafStart
+    book:LeafBook=LeafBook {}
+    pipe:LeafPipe=LeafPipe {}
+    serial:u64=0
+    retry:u64=0
+    backoff:u64=5000
+    sent:str=""
+}
+@derive(std.Json)
+struct LeafStatus {
+    event:str="status"
+    url:str=""
+    name:str=""
+    phase:str="Offline"
+    message:str=""
+    files:u64=0
+    remaining:u64=0
+    queued:u64=0
+    conflicts:Vec<str>=[]
+    persistent:bool=true
+    writable:bool=false
+    generation:u64=0
+    epoch:u64=0
+}
+fn leaf_emit(raw:str) needs { Native } { tell("overleaf.reply",raw) }
+fn LeafSync.fresh(mut s:LeafSync) -> u64 { s.serial+=1;s.serial }
+fn LeafSync.report(mut s:LeafSync,note:str) needs { Native } {
+    let remaining=0u64
+    let phase=match s.pipe.phase {
+        .Closed=>if s.retry==0 { "Offline" } else { "Reconnecting" },
+        .Login=>"Sign in",.Opening=>"Connecting",.Listing=>"Waiting for project",
+        .Receiving(batch)=>{remaining=batch.wanted.len();"Downloading"},
+        .Ready=>"Connected",.Saving(_)=>"Saving",
+    }
+    let state=LeafStatus { url:s.config.url.clone(),name:s.book.tree.name.clone(),phase:move phase,
+        message:note.clone(),files:s.book.tree.entries.len(),remaining,queued:s.book.queued.len(),
+        conflicts:s.book.conflicts.clone(),persistent:s.config.persistent,writable:s.pipe.writable,
+        generation:s.pipe.generation,epoch:s.pipe.token }
+    let raw=std.json.encode(state)
+    if s.sent!=raw { leaf_emit(raw);s.sent=move raw }
+}
+fn LeafSync.pages(s:LeafSync) needs { Native } {
+    let session=s.book.session
+    let paths:Vec<str>=[]
+    let active=""
+    let preview=""
+    let ids:Vec<str>=if session.has_page_state { session.open_documents.clone() }
+        else if s.book.tree.main is .Some(main) { [main.clone()] } else { [] }
+    for id in ids {
+        let .Ok(i)=try s.book.by_id.get(id) else { continue }
+        let e=s.book.tree.entries[i]
+        if e.kind=="folder" || !s.book.checked.contains(id) { continue }
+        paths.push(e.path.clone())
+        if session.active_document==.Some(id.clone()) { active=e.path.clone() }
+        if session.preview_document==.Some(id.clone()) { preview=e.path.clone() }
+    }
+    if !session.has_page_state && paths.is_empty() {
+        for e in s.book.tree.entries {
+            if e.kind=="doc" && s.book.checked.contains(e.id) { paths.push(e.path.clone());break }
+        }
+    }
+    leaf_emit("{\"event\":\"pages\",\"paths\":${std.json.encode(paths)},\"active\":${quote(active)},\"preview\":${quote(preview)}}")
+}
+fn LeafSync.begin(mut s:LeafSync) needs { Native } {
+    schedule("leaf.retry",0,0)
+    s.retry=0
+    let epoch=s.fresh()
+    let profile=s.book.session.profile()
+    let data=send("overleaf.profile",s.config.data)
+    if data.is_empty() { s.report("Choose an accessible settings directory.");return }
+    let args:Vec<str>=["${send("base","")}/blood/services/overleaf.mjs"]
+    if s.config.isolated { args.push("--isolated") }
+    let job=Process { tool:"node",args:move args,token:epoch,seconds:0,lsp:true }
+    let hello="{\"command\":\"connect\",\"epoch\":$epoch,\"url\":${quote(s.config.url)},\"data\":${quote(data)},\"profile\":${quote(profile)}}"
+    if !job.launch(frame(hello)).is_empty() { s.report("Cannot start the browser adapter. Check Node.js.");return }
+    s.pipe=LeafPipe { token:epoch,phase:.Opening }
+    s.report("")
+}
+fn LeafSync.leave(mut s:LeafSync,message:str,retry:bool) needs { Native } {
+    schedule("leaf.retry",0,0)
+    s.retry=0
+    if s.pipe.token!=0 { cancel(s.pipe.token) }
+    s.pipe=LeafPipe {}
+    tell("overleaf.reset","")
+    if retry && !s.book.session.offline {
+        s.retry=s.fresh()
+        schedule("leaf.retry",s.backoff,s.retry)
+        s.backoff=std.num.min(s.backoff*2,60000u64)
+    }
+    s.report(message)
+}
+fn LeafPipe.command(p:LeafPipe,name:str,args:str) needs { Native } {
+    if p.token==0 { return }
+    let packet="{\"command\":${quote(name)},\"epoch\":${p.token},\"generation\":${p.generation}$args}"
+    let _=invoke("rpc","${p.token}",packet)
+}
+fn LeafSync.publish(mut s:LeafSync) -> str needs { Native } {
+    if !(s.pipe.phase is .Ready) || s.book.queued.is_empty() { return "" }
+    let id=s.book.queued[0].clone()
+    let .Ok(i)=try s.book.by_id.get(id) else { return "Check the removed file before publishing." }
+    let e=s.book.tree.entries[i]
+    let .Some(input)=s.book.input(e) else { return "The local file changed before publication." }
+    let .Some(prev)=input.previous else { return "Recheck the local file before publishing." }
+    let d=prev.document
+    if !d.offline_save_queued || d.conflict.is_some() || d.source()!=input.disk.text { return "The saved source changed. Reconnect to compare it." }
+    let request=s.fresh()
+    let sent=d.source()
+    let body=",\"id\":${quote(id)},\"base\":${quote(d.baseline)},\"source\":${quote(sent)},\"request\":$request"
+    s.pipe.phase=.Saving(LeafWrite { id:move id,request,sent:move sent,base:d.baseline.clone() })
+    s.pipe.command("edit",body)
+    ""
+}
+fn LeafSync.advance(mut s:LeafSync) -> str needs { Native } {
+    if s.pipe.phase is .Receiving(batch) {
+        if !batch.acknowledged || !batch.wanted.is_empty() {
+            if batch.wanted.len()%16==0 || batch.wanted.len()<10 { s.report("") }
+            return ""
+        }
+        s.pipe.phase=.Ready
+        s.backoff=5000
+        s.pages()
+    }
+    let error=s.publish()
+    if !error.is_empty() { return error.clone() }
+    s.report("")
+    ""
+}
+fn LeafSync.restore(mut s:LeafSync) -> str needs { Native } {
+    let error=s.book.open(mut s.config)
+    if !error.is_empty() { return error.clone() }
+    let used=0u64
+    for e in s.book.tree.entries {
+        if e.kind=="folder" { continue }
+        if e.kind=="file" {
+            let .Some(meta)=leaf_read(leaf_asset(e.id),16384) else { return "Cannot read the local asset journal." }
+            if meta.exists() { s.book.checked.insert(e.id.clone(),meta.hash.clone()) }
+            continue
+        }
+        let .Some(k)=s.book.input(e) else { return "Check the missing or changed file ${e.path} before reconnecting." }
+        if k.previous is .Some(p) {
+            used+=p.document.baseline.len()+k.disk.text.len()
+            if used>134217728 { return "The saved project exceeds the restore size limit." }
+            if p.document.source()==k.disk.text && k.hash!="missing" { s.book.track(e,p.document,k.hash) }
+            else {
+                let d=leaf_reconcile(.Some(p.document.clone()),k.disk.text,p.document.baseline)
+                if !s.book.checkpoint(e,k,d) { return "Could not import local changes to ${e.path}." }
+            }
+        }
+    }
+    s.report("")
+    if !s.book.tree.entries.is_empty() { s.pages() }
+    if s.config.online || s.config.resume && !s.book.session.offline { s.begin() }
+    ""
+}
+fn LeafSync.listing(mut s:LeafSync,v:std.json.Value) -> str needs { Native } {
+    let key=basename(s.config.url)
+    if string(v,"project_id")!=key || !(s.pipe.phase is .Listing | .Ready | .Receiving(_)) {
+        return "Unexpected Overleaf project or interrupted save. Reconnect to verify the project."
+    }
+    let .Ok(entries)=try std.json.decode<Vec<LeafEntry>>(field(v,"entries").encode()) else { return "Invalid Overleaf project tree." }
+    let tree=LeafTree { project_url:s.config.url.clone(),name:string(v,"name"),main:field(v,"root_doc").as_str(),entries:move entries }
+    let wanted=Set.new<str>()
+    let first=s.pipe.phase is .Listing
+    for e in tree.entries {
+        if e.kind=="folder" { continue }
+        if first || !s.book.checked.contains(e.id) { let _=wanted.insert(e.id.clone()) }
+        else if s.pipe.phase is .Receiving(batch) && batch.wanted.contains(e.id) { let _=wanted.insert(e.id.clone()) }
+    }
+    let error=s.book.tree_update(move tree)
+    if !error.is_empty() { return error.clone() }
+    s.pipe.phase=.Receiving(LeafDownloads { wanted:move wanted,acknowledged:!first })
+    s.report("")
+    s.advance()
+}
+fn LeafSync.document(mut s:LeafSync,e:LeafEntry,v:std.json.Value) -> str needs { Native } {
+    let action=string(v,"event")
+    if action!="document" {
+        let .Saving(p)=s.pipe.phase else { return "" }
+        if e.id!=p.id || number(v,"request")!=p.request { return "" }
+    } else if s.pipe.phase is .Saving(p) && p.id==e.id { return "" }
+    let .Some(source)=field(v,"source").as_str() else { return "Invalid Overleaf source." }
+    if !leaf_text(source) { return "Overleaf document exceeds the supported size." }
+    let .Some(input)=s.book.input(e) else { return "Move aside the missing or changed local file ${e.path} before syncing." }
+    let previous:Option<LeafDocument>=.None
+    if input.previous is .Some(p) { previous=.Some(p.document.clone()) }
+    let next=LeafDocument { baseline:source.clone() }
+    if action=="ack" && s.pipe.phase is .Saving(p) {
+        if input.disk.text!=p.sent {
+            next=leaf_reconcile(.Some(LeafDocument { baseline:p.sent.clone() }),input.disk.text,source)
+        }
+        s.pipe.phase=.Ready
+    } else if action=="conflict" && s.pipe.phase is .Saving(p) {
+        next=leaf_draft(source,input.disk.text,false)
+        if source!=input.disk.text {
+            next.conflict=.Some(LeafConflict { base:p.base.clone(),base_known:true,remote:source.clone(),local:input.disk.text.clone(),
+                message:"Overleaf could not confirm this edit. Check both versions." })
+        }
+        s.pipe.phase=.Ready
+    } else if input.disk.exists() { next=leaf_reconcile(previous,input.disk.text,source) }
+    if !s.book.checkpoint(e,input,next) { return "Cannot safely update ${e.path}. A local edit may have arrived." }
+    ""
+}
+fn LeafSync.download(mut s:LeafSync,v:std.json.Value) -> str needs { Native } {
+    if !(s.pipe.phase is .Receiving(_) | .Ready | .Saving(_)) { return "" }
+    let id=string(v,"id")
+    let .Ok(i)=try s.book.by_id.get(id) else { return "Overleaf sent a file outside the project listing." }
+    let e=s.book.tree.entries[i].clone()
+    let action=string(v,"event")
+    if action!="ack" && action!="conflict" && string(v,"path")!=e.path { return "The remote file path changed during transfer." }
+    if e.kind=="doc" && matches_name(action,"document ack conflict") {
+        let error=s.document(e,v)
+        if !error.is_empty() { return error.clone() }
+    } else if e.kind=="file" && matches_name(action,"file filepart") {
+        let .Some(data)=field(v,"base64").as_str() else { return "Missing attachment." }
+        let size=if action=="filepart" { number(v,"length") } else {
+            if data.len()%4!=0 { return "Invalid attachment." }
+            data.len()/4*3-if data.ends_with("==") { 2u64 } else if data.ends_with("=") { 1u64 } else { 0u64 }
+        }
+        let offset=number(v,"offset")
+        if data.is_empty() && size!=0 || size>52428800 || offset>size { return "Invalid attachment length." }
+        let spec="{\"id\":${quote(id)},\"length\":$size,\"offset\":$offset}"
+        let result=invoke("overleaf.part",spec,data)
+        if result.len()!=64 {
+            let at=integer(result,0)
+            if at<=offset || at>=size { return "The attachment was interrupted." }
+            s.pipe.command("filenext",",\"id\":${quote(id)},\"offset\":$at")
+            return ""
+        }
+        if !s.book.asset(e,result) { return "Check the changed or missing local attachment ${e.path} before syncing." }
+    } else { return "Overleaf changed a file type during transfer." }
+    if s.pipe.phase is .Receiving(_) {
+        let .Receiving(batch)=std.mem.replace(mut s.pipe.phase,.Closed) else { return "Overleaf download ended." }
+        let _=batch.wanted.remove(id)
+        s.pipe.phase=.Receiving(move batch)
+    }
+    s.advance()
+}
+fn LeafSync.browser(mut s:LeafSync,v:std.json.Value) -> str needs { Native } {
+    if s.pipe.token==0 || number(v,"epoch")!=s.pipe.token { return "" }
+    let gen=number(v,"generation")
+    let action=string(v,"event")
+    let state=string(v,"state")
+    if action=="failure" { return string(v,"message") }
+    if action=="closed" { s.leave("Overleaf browser closed. Reconnect to resume.",false);return "" }
+    if action=="navigation" {
+        if gen<=s.pipe.generation { return "" }
+        s.pipe.generation=gen
+        s.pipe.writable=false
+        tell("overleaf.reset","")
+        s.pipe.phase=if state=="project" { .Listing } else { .Login }
+        s.report(if state!="project" { "Sign in in the Overleaf browser, then return to this project." } else { "" })
+        return ""
+    }
+    if gen!=s.pipe.generation || s.pipe.phase is .Login | .Opening { return "" }
+    match action {
+        "project"=>return s.listing(v),
+        "document" | "ack" | "conflict" | "filepart" | "file"=>return s.download(v),
+        "status"=>{
+            if state=="disconnected" { s.leave("Connection lost. Working locally.",true);return "" }
+            if state=="signed-out" { s.pipe.phase=.Login;s.pipe.writable=false;s.report("Sign in to Overleaf again.");return "" }
+            if state=="error" { return string(v,"message") }
+            if state=="connected" && s.pipe.phase is .Receiving(_) {
+                let .Receiving(batch)=std.mem.replace(mut s.pipe.phase,.Closed) else { return "Overleaf download ended." }
+                batch.acknowledged=true
+                s.pipe.phase=.Receiving(move batch)
+                return s.advance()
+            }
+        },
+        "error"=>return string(v,"message"),
+        "fileaccess"=>{ s.pipe.writable=flag(v,"writable");s.report("") },
+        "presence"=>{ if v.encode().len()<=1048576 { leaf_emit(v.encode()) } },
+        _=>return "Overleaf sent an unknown event.",
+    }
+    ""
+}
+fn LeafSync.saved(mut s:LeafSync,v:std.json.Value) -> str needs { Native } {
+    let path=string(v,"path")
+    let .Ok(i)=try s.book.by_path.get(path) else { return "" }
+    let e=s.book.tree.entries[i].clone()
+    if e.kind!="doc" { return "" }
+    let .Some(input)=s.book.input(e) else { return "Check the saved working copy of $path." }
+    if input.disk.hash!=string(v,"hash") { return "" }
+    let .Some(old)=input.previous else { return "" }
+    let draft=leaf_draft(old.document.baseline,input.disk.text,true)
+    if old.document.conflict is .Some(c) && string(v,"review")!=input.hash {
+        draft.conflict=.Some(LeafConflict { base:c.base.clone(),base_known:c.base_known,local:input.disk.text.clone(),
+            remote:c.remote.clone(),message:c.message.clone() })
+        draft.offline_save_queued=false
+    }
+    if !s.book.checkpoint(e,input,draft) { return "Could not checkpoint $path. Your local save is intact." }
+    s.advance()
+}
+fn LeafSync.client(mut s:LeafSync,v:std.json.Value) -> str needs { Native } {
+    match string(v,"command") {
+        "disconnect"=>{
+            s.book.session.offline=true
+            s.leave("Local changes will be checked on reconnect.",false)
+            if !s.book.save_session() { return "Cannot save the offline preference." }
+        },
+        "reconnect"=>{
+            s.book.session.offline=false
+            if !s.book.save_session() { return "Cannot save the connection preference." }
+            if s.pipe.token==0 { s.begin() }
+            else { s.pipe.phase=.Opening;s.pipe.writable=false;s.pipe.command("reconnect","");s.report("") }
+        },
+        "barrier"=>leaf_emit("{\"event\":\"barrier\",\"ticket\":${number(v,"ticket")}}"),
+        "saved"=>return s.saved(v),
+        "pages"=>return s.remember(v),
+        "review"=>return s.review(v),
+        "state"=>{ s.sent="";s.report("") },
+        _=>return "Unknown synchronization request.",
+    }
+    ""
+}
+fn leaf_worker() -> u8 needs { Native,Platform } {
+    tell("isolate","sync")
+    tell("start","")
+    let _=platform("window","1","")
+    defer { let _=platform("close","","") }
+    tell("overleaf.input","")
+    let .Ok(first)=try std.json.decode<Event>(platform("next","","")) else { return 1 }
+    if first.action!="client" { return 1 }
+    let .Ok(config)=try std.json.decode<LeafStart>(platform("payload","","")) else { return 1 }
+    let s=LeafSync { config:move config }
+    let error=s.restore()
+    if !error.is_empty() {
+        leaf_emit("{\"event\":\"failure\",\"message\":${quote(error)}}")
+        return 1
+    }
+    tell("overleaf.next","")
+    loop {
+        let .Ok(e)=try std.json.decode<Event>(platform("next","","")) else { return 1 }
+        if e.action=="eof" { return 0 }
+        let failure=""
+        if e.action=="client" {
+            let v=parse(platform("payload","",""))
+            if string(v,"command")=="close" { return 0 }
+            failure=s.client(v)
+            tell("overleaf.next","")
+        } else if e.action=="leaf.retry" && s.retry==e.token && s.retry!=0 { s.begin() }
+        else if e.token!=0 && e.token==s.pipe.token {
+            if e.action=="done" {
+                let err=string(parse(platform("payload","","")),"err")
+                s.leave(if err.contains("not installed") { "Install Node.js to connect to Overleaf." } else { "The Overleaf browser stopped. Reconnect to resume." },false)
+            } else if e.action=="rpc" { failure=s.browser(parse(platform("payload","",""))) }
+        }
+        if !failure.is_empty() { s.leave(failure,false) }
+    }
+}
+@derive(std.Json)
+struct LeafPages { paths:Vec<str>=[],active:str="",preview:str="" }
+@derive(std.Json)
+struct LeafReview { event:str="review",ticket:u64,path:str,id:str,hash:str,comparison:LeafConflict }
+fn LeafSync.review(s:LeafSync,v:std.json.Value) -> str needs { Native } {
+    let path=string(v,"path")
+    let .Ok(i)=try s.book.by_path.get(path) else { return "This file is no longer in the project." }
+    let e=s.book.tree.entries[i]
+    let .Some(k)=s.book.input(e) else { return "The local file changed. Reconnect to review." }
+    let .Some(prev)=k.previous else { return "No saved comparison." }
+    if prev.document.source()!=k.disk.text { return "The local file changed. Compare it again." }
+    let .Some(comparison)=prev.document.conflict else { return "This conflict has already been resolved." }
+    leaf_emit(std.json.encode(LeafReview { ticket:number(v,"ticket"),path:path.clone(),id:e.id.clone(),hash:k.hash.clone(),
+        comparison:comparison.clone() }))
+    ""
+}
+fn LeafBook.page_id(b:LeafBook,path:str) -> Option<str> {
+    let .Ok(i)=try b.by_path.get(path) else { return .None }
+    .Some(b.tree.entries[i].id.clone())
+}
+fn LeafSync.remember(mut s:LeafSync,v:std.json.Value) -> str needs { Native } {
+    let .Ok(pages)=try std.json.decode<LeafPages>(field(v,"pages").encode()) else { return "Could not read the current tabs." }
+    let ids:Vec<str>=[]
+    for path in pages.paths {
+        if s.book.page_id(path) is .Some(id) && ids.len()<256 && !ids.contains(id) { ids.push(id.clone()) }
+    }
+    s.book.session.open_documents=move ids
+    s.book.session.active_document=s.book.page_id(pages.active)
+    s.book.session.preview_document=s.book.page_id(pages.preview)
+    s.book.session.has_page_state=true
+    if !s.book.save_session() { return "The workspace session changed. Reopen it to resume." }
+    ""
+}

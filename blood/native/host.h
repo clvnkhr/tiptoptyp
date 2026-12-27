@@ -25,6 +25,7 @@ NSString *TTJSON(id value);
 id TTParse(NSString *text);
 NSString *TTBase(void);
 void TTOpen(NSArray<NSString *> *args);
+NSString *TTOverleaf(TTContext *context, NSString *op, TTDict data, NSString *body);
 NSString *TTGitHub(NSString *op, TTDict data, NSString *workspace);
 void TTEnqueue(TTContext *w, NSString *action, NSString *value, NSString *payload, NSRange range, uint64_t token);
 NSString *TTNavigation(TTContext *w, NSString *op, NSNumber *identifier, NSString *body);
