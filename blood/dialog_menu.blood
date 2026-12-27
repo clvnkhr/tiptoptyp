@@ -1,0 +1,52 @@
+namespace tiptoptyp
+
+// Form dropdowns are part of the form's stage. Cancel never commits the
+// highlighted row and never closes the surrounding draft.
+fn Dialog.open_menu(d:Dialog,mut stage:Stage,i:u64) {
+    if i==d.inputs.len() && d.kind is .Leaf(_) && !d.projects.is_empty() {
+        for h in stage.frame.hits {
+            if h.name=="overleaf.recent" {
+                let model=MenuRequest { action:h.name.clone(),title:"Recent Overleaf projects",items:d.projects.clone(),checked:d.fields[0].value.clone() }
+                stage.show_menu(move model,i,h.box)
+                return
+            }
+        }
+        return
+    }
+    if i>=d.inputs.len() || d.inputs[i].kind!="choice" { return }
+    let field:view Input=d.inputs[i]
+    for h in stage.frame.hits {
+        if h.name!=field.key && h.name!="form.choice.${field.key}" { continue }
+        let model=MenuRequest { action:field.key.clone(),title:field.label.clone(),items:option_rows(field.choices),checked:d.fields[i].value.clone() }
+        stage.show_menu(move model,i,h.box)
+        return
+    }
+}
+fn Dialog.menu_result(mut d:Dialog,move result:MenuInput) -> bool {
+    if result is .Pass { return false }
+    if move result is .Commit(m) {
+        let i=m.owner
+        if m.action=="overleaf.recent" && d.kind is .Leaf(_) && d.projects.find_index({ row=>row.value==m.value }) is .Some(n) {
+            d.fields[0].reset(m.value)
+            d.fields[1].reset("On")
+            d.fields[2].reset(d.projects[n].detail)
+            d.active=0
+            d.leaf_change()
+        } else if i<d.inputs.len() && d.inputs[i].key==m.action && d.inputs[i].choices.contains(m.value) {
+            d.fields[i].reset(m.value)
+            if d.kind is .Diff(_) { d.diff_change(i) }
+            if d.kind is .CiteSearch { .. } { d.active=0 }
+        }
+    }
+    true
+}
+fn Dialog.menu_pointer(mut d:Dialog,mut stage:Stage,kind:str,x:f32,y:f32) -> bool {
+    if stage.menu.is_none() { return false }
+    let result=stage.menu_pointer(kind,x,y)
+    d.menu_result(move result)
+}
+fn Dialog.menu_key(mut d:Dialog,mut stage:Stage,k:Chord,mut clipboard:str) -> bool needs { ui.WindowHost } {
+    if stage.menu.is_none() { return false }
+    let result=stage.menu_key(k,mut clipboard)
+    d.menu_result(move result)
+}

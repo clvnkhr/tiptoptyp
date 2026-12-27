@@ -138,21 +138,14 @@ fn Workspace.leaf_connect(mut w:Workspace,q:LeafForm) -> str needs { Native } {
 }
 fn Workspace.overleaf(mut w:Workspace) needs { Native } {
     let history=w.prefs.leaf_history()
+    let projects=history.map { url=>choice(url,url,string(field(w.prefs.get("overleaf_storage"),url),"directory")) }
     let q=LeafForm { state:w.leaf.state.clone(),recent:!history.is_empty(),url:w.leaf.state.url.clone(),keep:w.leaf.state.persistent,
         directory:if w.leaf.active() && w.leaf.state.persistent { w.root.clone() } else { "" } }
     loop {
-        let .Ok(answer)=try std.json.decode<LeafAnswer>(ask("overleaf",q)) else { return }
+        let .Ok(answer)=try std.json.decode<LeafAnswer>(ask("overleaf",LeafRequest { form:q.clone(),projects:projects.clone() })) else { return }
         q=answer.form.clone()
         q.note=""
         match answer.action {
-            "overleaf.recent"=>{
-                let selected=options("Recent Overleaf projects",history)
-                if !selected.is_empty() {
-                    q.url=selected.clone()
-                    q.directory=string(field(w.prefs.get("overleaf_storage"),selected),"directory")
-                    q.keep=true
-                }
-            },
             "overleaf.choose"=>{
                 let folder=send("folder",q.directory)
                 if !folder.is_empty() { q.directory=move folder }
@@ -228,8 +221,12 @@ fn Workspace.leaf_track(mut w:Workspace) needs { Native } {
 fn Workspace.leaf_review(mut w:Workspace) needs { Native } {
     let paths=w.leaf.state.conflicts.clone()
     if paths.is_empty() { w.message("No Overleaf conflicts");return }
-    let path=if paths.len()==1 { paths[0].clone() } else { options("Review Overleaf changes",paths) }
-    if path.is_empty() { return }
+    if paths.len()==1 { w.request_leaf_review(paths[0]);return }
+    let rows=option_rows(paths)
+    w.offer(.LeafReview { token:w.leaf.token,epoch:w.leaf.state.epoch,paths:move paths },"Review Overleaf changes",move rows)
+}
+fn Workspace.request_leaf_review(mut w:Workspace,path:str) needs { Native } {
+    if !w.leaf.state.conflicts.contains(path) || !leaf_path(path) { return }
     let ticket=w.fresh()
     w.leaf.pending=ticket
     w.leaf.post("review",",\"path\":${quote(path)},\"ticket\":$ticket")

@@ -28,8 +28,8 @@ PREFS = {"tex": {"formatter": "disabled"}, "preview_follow_edits": False}
 def start(s, at, key="y", replacement="smith2025"):
     s.select(at)
     s.key("cmd+period")
-    wait_for("quick actions", lambda: s.focused("TeX Quick Fix"))
-    rows = [c["hint"] for c in s.post("controls")["controls"] if c["name"] == "row"]
+    wait_for("quick actions", lambda: s.menu_open("TeX Quick Fix"))
+    rows = [c["hint"] for c in s.post("controls")["controls"] if c["name"].startswith("menu.item.")]
     assert ("Rename citation key…" if key == "y" else "Rename LaTeX label…") in rows, rows
     s.key(key)
     wait_for("key input", lambda: s.focused("Rename "))

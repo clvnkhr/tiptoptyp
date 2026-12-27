@@ -72,7 +72,7 @@ fn Workspace.add_words(mut w:Workspace,words:Vec<str>) needs { Native } {
     settings.set("harper_dictionary",.Str(dictionary_with(w.prefs,words)))
     if w.install_preferences(move settings) { w.message("Personal dictionary updated") }
 }
-fn Workspace.correct_issue(mut w:Workspace,action:str,value:str) needs { Native } {
+fn Workspace.correct_issue(mut w:Workspace,action:str,value:str,selected:Option<u64>=.None) needs { Native } {
     let id=integer(value.strip_prefix("issue:") ?? "",0)
     let .Some(index)=w.issues.find_index({ d=>d.id==id && d.writing() && id!=0 }) else { return }
     let key=w.issues[index].key
@@ -89,14 +89,16 @@ fn Workspace.correct_issue(mut w:Workspace,action:str,value:str) needs { Native 
     else if action=="writing.fix" || action=="writing.choose" {
         let values=w.issues[index].suggestions.clone()
         if values.is_empty() { return }
-        let picked=0u64
-        if values.len()>1 {
+        let picked=selected ?? 0u64
+        if values.len()>1 && selected.is_none() {
             let rows:Vec<Choice>=[]
             for j in 0..values.len() {
                 let title=if values[j].is_empty() { "Delete" } else { values[j].clone() }
                 rows.push(item(title,"$j"))
             }
-            picked=integer(choose("Choose a correction",move rows),values.len())
+            let issue=w.issues[index].clone()
+            w.offer(.Correction(move issue),"Choose a correction",move rows,"pointer")
+            return
         }
         if picked>=values.len() || w.current()!=.Some(key) { return }
         changes.push(Replacement { span:r,text:values[picked].clone() })

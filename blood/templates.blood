@@ -47,7 +47,10 @@ fn Workspace.template(mut w: Workspace, demo: bool) needs { Native } {
     let order = template_order(items,lang)
     let rows: Vec<Choice> = []
     for i in order { rows.push(choice(items[i].name,"$i",items[i].lang().name())) }
-    let index = integer(choose("New from template", move rows),items.len())
+    w.offer(.Template(move items),"New from template",move rows)
+}
+fn Workspace.template_choice(mut w:Workspace,items:Vec<Template>,answer:str) needs { Native } {
+    let index=integer(answer,items.len())
     if index >= items.len() { return }
     w.add("",items[index].lang(),items[index].source.clone())
     w.show(false)

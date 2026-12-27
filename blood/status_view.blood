@@ -9,7 +9,7 @@ fn Screen.float_status(mut s:Screen,p:Swatches) needs { Platform } {
     let now=Platform.nanos()/1000000
     let k=s.scale
     if s.notices.arrange(now,k) is .Some(job) { s.emit("status.request","",job.at-now,0,job.ticket) }
-    if s.notices.shown.is_empty() { return }
+    if s.notices.shown.is_empty() || s.stage.menu is .Some(d) && d.reader.is_some() { return }
     let lane=s.notices.lane
     let left=ui.nonneg_f32(lane.x-21.0*k)
     let top=ui.nonneg_f32(lane.y-(s.notices.shown.len().to_f32()*20.0+5.0)*k-s.notices.style.rise)

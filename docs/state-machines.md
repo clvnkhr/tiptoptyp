@@ -1651,9 +1651,12 @@ at the hold deadline and 32 ms steps while fading. An alarm ticket
 prevents stale timer events from reviving dismissed rows. Hovering the
 text pauses fading and arms a separate close target. The text leaves
 underlying controls clickable. Dismissal and disabling the overlay leave
-the complete log intact. A history window owns its newest-first snapshot,
+the complete log intact. The inline history owns its newest-first snapshot,
 selected row and independent list and detail scroll offsets. Copy and
 accept use the window's effective bindings and leave the snapshot open.
+An owner switch, focus loss or resize releases the snapshot and any
+pending press. Reopening captures a new snapshot from the retained log.
+
 ### Blood inactive panes
 
 Focus loss arms a single delay owned by the document window. Activation,
@@ -1755,6 +1758,17 @@ Focus loss, owner departure, resize, Escape and an outside click all
 discard the transient menu. An explicit tab, toolbar or category switch
 goes directly to its target. Other outside clicks only dismiss. No
 dropdown runs its own event loop or creates a native window.
+
+Workflow choices have a separate ticket for each list, including a
+submenu and a return to the previous list. The workspace retains the
+draft operation, root, owner and revision, selection and allowed values.
+The stage receives only the display rows and ticket. Cancellation retires
+the matching operation before subsequent input. An answer for a different
+ticket leaves the current operation untouched. The workspace checks the
+live document, table, access and additional state such as the Git snapshot,
+Overleaf session or writing issue before applying an answer. Once consumed,
+the same answer cannot edit again. A late provider cannot replace a visible
+menu. Closing a dropdown in a form leaves the actual form in progress.
 
 ### Blood Settings navigation and drafts
 

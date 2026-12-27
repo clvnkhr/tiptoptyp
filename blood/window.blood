@@ -21,6 +21,7 @@ struct Workspace {
     ink_generation:u64=0
     format_work:Option<FormatJob>=.None
     formatted:FormatReport=FormatReport {}
+    menu_job:Option<MenuJob>=.None
     fix_jobs:Vec<FixJob>=[]
     fixed:FixReport=FixReport {}
     renaming:Option<RenameTicket>=.None

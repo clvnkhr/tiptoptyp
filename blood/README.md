@@ -208,6 +208,7 @@ python3 tests/window_themes.py --capture
 python3 tests/theme_gallery.py --capture
 python3 tests/settings_search.py --capture
 python3 tests/menus.py --capture
+python3 tests/action_menus.py --capture
 python3 tests/appearance.py
 python3 tests/effects.py --capture
 make
@@ -395,7 +396,7 @@ new revision. One undo restores the pre-conversion source.
 
 In TeX Quick Fix, press G to resize the nearest printed brackets. Use 1 for
 plain brackets, 2 for automatic sizing, or 3 through 6 for fixed sizes.
-Press 4 in the main Quick Fix window to review switching between
+Press 4 in the main Quick Fix menu to review switching between
 `\to` with braced scripts and `\xrightarrow`. Required imports are part
 of the same edit.
 
@@ -498,7 +499,10 @@ setting. A collision or changed project file prevents the entire edit.
 
 ## TeX fixes
 
-Command-Period opens TeX Quick Fix. Choose a card or press its letter.
+Command-Period opens TeX Quick Fix beside the caret. Click a row or
+press its letter or number. Escape in a conversion list returns to Quick
+Fix. Escape again dismisses it. Moving to another tab or window cancels
+the entire choice.
 Command-Option-Shift-F runs the enabled rules for the whole source.
 Settings → Autofixing controls individual rules and has separate switches
 for manual saves and autosave. Both switches start off. A rule marked
@@ -631,6 +635,12 @@ same controls. Type to filter, use the arrow keys to select a row, then
 press Return. Escape or a click away dismisses the menu. Switching to
 another tab or window drops any pending press. A terminal keeps keyboard
 focus when you finish using the palette.
+
+Snippet insertion, templates, local workspaces, file encodings, Git actions,
+writing suggestions, definitions and TeX manuals also use inline menus.
+Click the status bar for a scrollable history. Copy or Return copies the
+selected message and keeps the list open. Inside a form, Escape dismisses
+the active dropdown first so you can continue editing the draft.
 
 Settings opens in a separate window. Command-F selects the search field.
 Use Up and Down to choose a result, then Return to focus it. Press Space

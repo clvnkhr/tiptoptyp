@@ -67,6 +67,21 @@ def run():
             field("author","Cancelled")
             s.post("button","Cancel")
             assert git("config","--local","user.name").strip() == b"Test Editor"
+            command("select")
+            assert s.menu_open("Choose a Git file") and not s.post("state")["modal"]
+            s.post("button","menu.item.other.typ")
+            assert s.menu_open("other.typ")
+            assert s.post("menu")["menu"]["selected"] == "compare"
+            s.post("key","escape")
+            assert s.focused("main.typ") and not status()["staged"]
+            command("stage")
+            assert s.menu_open("Choose a Git file")
+            s.post("button","menu.item.other.typ")
+            assert status()["staged"] == ["other.typ"]
+            command("unstage")
+            s.post("key","enter")
+            assert not status()["staged"]
+            print("PASS Git file menu, cancellation, single-file stage and unstage", flush=True)
             command("stage_all")
             assert len(status()["staged"]) == 2
             command("unstage_all")

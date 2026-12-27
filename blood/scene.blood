@@ -185,6 +185,7 @@ fn Frame.collect(mut f:Frame,scene:ui.Scene<ViewEvent>) {
 
 struct Stage {
     menu:Option<Dropdown>=.None
+    dismissed:u64=0
     host:ui.Window
     scene:ui.Scene<ViewEvent>
     frame:Frame = Frame {}

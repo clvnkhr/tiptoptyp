@@ -93,8 +93,8 @@ def documentation(opts):
         wait_for("TeXdoc search", lambda: s.focused("TeX Documentation"))
         s.post("text", "amsmath")
         s.key("enter")
-        wait_for("installed amsmath manuals", lambda: s.focused("manuals"))
-        choices = [c["hint"] for c in s.post("controls")["controls"] if c["name"] == "row"]
+        wait_for("installed amsmath manuals", lambda: "manuals" in (s.post("menu")["menu"] or {}).get("title", ""))
+        choices = [c["hint"] for c in s.post("controls")["controls"] if c["name"].startswith("menu.item.")]
         assert choices and "guide" in choices[0].lower(), choices
         if opts.capture:
             s.snapshot("texdoc")

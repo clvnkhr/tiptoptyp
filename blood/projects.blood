@@ -78,9 +78,11 @@ fn Workspace.recent(mut w: Workspace) needs { Native } {
     let recent = std.json.decode<Vec<str>>(w.prefs.get("recent_workspaces").encode()) ?? []
     let rows: Vec<Choice> = [item("Open local folder…", "folder"), item("New workspace…", "new")]
     for path in recent { rows.push(choice(basename(path), path, path)) }
-    let answer = choose("Local workspaces", move rows)
+    w.offer(.Workspaces,"Local workspaces",move rows)
+}
+fn Workspace.recent_choice(mut w:Workspace,answer:str) needs { Native } {
     if answer == "new" { w.new_workspace(); return }
-    let path = if answer == "folder" { send("folder", w.root) } else { answer }
+    let path = if answer == "folder" { send("folder", w.root) } else { answer.clone() }
     if !path.is_empty() { w.open(path) }
 }
 

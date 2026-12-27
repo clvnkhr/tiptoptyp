@@ -62,7 +62,8 @@ def lookup(s, query, phase="review"):
 
 def provider(s, name):
     s.button("citation.source")
-    s.button("citation.source_" + name.lower())
+    assert s.menu_open("Source")
+    s.button("menu.item." + name)
     assert s.post("citation")["fields"]["source"] == name
 
 

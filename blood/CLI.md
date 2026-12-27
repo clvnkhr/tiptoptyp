@@ -112,8 +112,10 @@ END
 | `click X Y` | Hit-test a button in content points from the top left |
 | `resize WIDTH HEIGHT` | Resize the current window in points |
 | `appearance light\|dark\|system` | Simulate a system appearance change in this isolated driver process. Choose `system` to resume using the host appearance |
-| `menu` | Inspect the current dropdown's name, anchor, bounds, selection, visible range start and match count. A closed menu returns `null` |
+| `menu` | Inspect the dropdown on the focused surface, including its anchor, bounds, selection, scroll position, match count and request ticket. A closed menu returns `null` |
 | `button menu.item.view.split` | Choose a visible row by value. Use `button view.layout` to open the menu first |
+| `button form.choice.language` | Open the language dropdown in a snippet or template form. Escape leaves the draft intact |
+| `button view.status_history` | Open Recent status above the status bar. Use `status` to inspect the selected message |
 | `frame`, `preview-window frame` | Read size and scale, resolved palette, tint endpoints, glass strength and the number of items under the native window controls |
 | `snapshot`, `preview-window snapshot` | Save the current Metal viewport with its original alpha under `.tiptoptyp/screenshots/blood` and return the path and frame metadata |
 | `effects` | Inspect the active document's effects or the separate Settings preview. Reports options, live styles, feedback, bounded render counts and intervals |

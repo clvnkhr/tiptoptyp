@@ -60,6 +60,22 @@ def generation(opts):
         inputs = [(older, older.read_bytes()), (newer, newer.read_bytes())]
         owner = s.post("state")["owner"]
         start(s, True)
+        original_fields = form(s)
+        s.button("latexdiff.markup")
+        assert s.menu_open("Markup") and s.focused("Create LaTeX Diff")
+        if opts.capture:
+            s.snapshot("markup list")
+        s.key("down")
+        s.key("escape")
+        assert form(s) == original_fields and not s.menu_open("Markup")
+        s.button("latexdiff.markup")
+        s.button("menu.item.Colour")
+        assert form(s)["settings"]["markup"] == "color"
+        s.key("space")
+        assert s.menu_open("Markup")
+        s.key("home")
+        s.key("enter")
+        assert form(s) == original_fields
         s.key("cmd+w")
         assert s.post("state")["owner"] == owner
         start(s)

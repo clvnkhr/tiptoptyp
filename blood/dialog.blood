@@ -1,9 +1,7 @@
 namespace tiptoptyp
 
 enum DialogType {
-    Notices(NoticeReader),
-    Picker { items:Vec<Choice> },
-    CiteSearch { query:str,results:Vec<PaperHit>,menu:bool },
+    CiteSearch { query:str,results:Vec<PaperHit> },
     CiteReview { provider:str,manual:bool },
     CiteDone { key:str,added:bool },
     Confirm,
@@ -18,8 +16,9 @@ enum DialogType {
 }
 struct Dialog {
     title:str
-    keys:bool=false
     kind:DialogType
+    dropdown:Option<u64>=.None
+    projects:Vec<Choice>=[]
     hint:str = ""
     buttons:Vec<str> = []
     inputs:Vec<Input> = []
@@ -31,7 +30,6 @@ struct Dialog {
     width:u64 = 600
     height:u64 = 230
     answer:Option<str> = .None
-    matches:Vec<u64> = []
 }
 fn files_at(dir:str) -> Vec<FileEntry> needs { Platform } {
     let entries=std.json.decode<Vec<FileEntry>>(platform("list","",dir)) ?? []
@@ -41,15 +39,11 @@ fn files_at(dir:str) -> Vec<FileEntry> needs { Platform } {
 fn dialog(op:str,json:str,body:str,root:str) -> Option<Dialog> needs { Platform } {
     let d=match op {
         "citation.query"|"citation.review"|"citation.done"=>citation_dialog(op,json)?,
-        "picker"=>{
-            let .Ok(p)=try std.json.decode<Picker>(json) else { return .None }
-            let n=p.items.len()
-            Dialog { kind:.Picker { items:move p.items },title:move p.title,keys:p.keys,width:640,height:if p.keys { std.num.clamp(118u64+((n+1)/2)*64,200u64,650u64) } else { 460u64 },
-                inputs:[input("query","Search",p.query)] }
-        },
         "overleaf"=>{
-            let .Ok(q)=try std.json.decode<LeafForm>(json) else { return .None }
-            leaf_dialog(move q)
+            let .Ok(q)=try std.json.decode<LeafRequest>(json) else { return .None }
+            let form=leaf_dialog(move q.form)
+            form.projects=move q.projects
+            move form
         },
         "latexdiff"=>{
             let .Ok(q)=try std.json.decode<DiffForm>(json) else { return .None }
@@ -112,21 +106,11 @@ fn dialog(op:str,json:str,body:str,root:str) -> Option<Dialog> needs { Platform 
         edit.reset(spec.value)
         d.fields.push(move edit)
     }
-    if d.kind is .Picker { .. } { d.refresh() }
     if d.kind is .Define && (try d.fields[0].value.find("newmacro")) is .Ok(at) {
         d.fields[0].range=Span { start:at,end:at+8 }
         d.fields[0].anchor=at
     }
     .Some(move d)
-}
-fn Dialog.refresh(mut d:Dialog) {
-    if d.kind is .Picker { items } { d.matches=filtered(items,d.fields[0].value) }
-    d.selected=0
-    if d.kind is .Picker { items } && d.fields[0].value.is_empty() &&
-        d.matches.find_index({ i=>!items[i].sample.is_empty() && items[i].detail=="✓" }) is .Some(index) {
-        d.selected=index
-    }
-    d.first=if d.selected>10 { d.selected-10 } else { 0 }
 }
 fn Dialog.navigate(mut d:Dialog,path:str) needs { Platform } {
     let .Files { mode,.. }=d.kind else { return }
@@ -139,16 +123,12 @@ fn Dialog.navigate(mut d:Dialog,path:str) needs { Platform } {
 }
 fn Dialog.pick(mut d:Dialog,tag:str,value:str) needs { Platform } {
     if tag=="Cancel" || tag=="cancel" { d.answer=.Some("");return }
-    if tag=="field" {
+    if tag=="field" || tag.starts_with("form.choice.") {
         let at=integer(value,d.inputs.len())
         if at>=d.inputs.len() { return }
         d.active=at
         if d.inputs[at].kind=="check" { d.fields[at].reset(if d.fields[at].value=="On" { "Off" } else { "On" }) }
-        else if d.inputs[at].kind=="choice" && !d.inputs[at].choices.is_empty() {
-            let options=d.inputs[at].choices.clone()
-            let i=options.find_index({ s=>s==d.fields[at].value }) ?? 0
-            d.fields[at].reset(options[(i+1)%options.len()])
-        }
+        else if d.inputs[at].kind=="choice" { d.dropdown=.Some(at);return }
         if d.kind is .Leaf(_) && at==1 { d.leaf_change() }
         if d.kind is .Diff(_) && d.inputs[at].kind!="text" { d.diff_change(at) }
         if d.kind is .CiteReview { .. } && at==1 { d.citation_change(at) }
@@ -156,16 +136,12 @@ fn Dialog.pick(mut d:Dialog,tag:str,value:str) needs { Platform } {
     }
     match d.kind {
         .CiteSearch { .. } | .CiteReview { .. } | .CiteDone { .. }=>d.citation_pick(tag),
-        .Picker { items }=>{
-            let i=if tag=="row" { integer(value,items.len()) } else if d.selected<d.matches.len() { d.matches[d.selected] } else { return }
-            if i<items.len() { d.answer=.Some(items[i].value.clone()) }
-        },
         .Review(_)=>d.review_pick(tag),
         .Define=>d.define_action(tag),
         .Diff(_)=>d.diff_pick(tag),
+        .Leaf(_) if tag=="overleaf.recent"=>d.dropdown=.Some(d.inputs.len()),
         .Leaf(_) if tag=="overleaf.keep"=>d.pick("field","1"),
         .Leaf(_)=>d.answer=.Some(std.json.encode(d.leaf_answer(tag))),
-        .Notices(_)=>{},
         .Progress(_)=>d.answer=.Some(""),
         .Confirm=>d.answer=.Some(tag.clone()),
         .Prompt { multiline }=>d.answer=.Some(if multiline { "+${d.fields[0].value}" } else { d.fields[0].value.clone() }),
@@ -196,18 +172,10 @@ fn Dialog.pick(mut d:Dialog,tag:str,value:str) needs { Platform } {
     }
 }
 fn Dialog.shift(mut d:Dialog,down:bool) {
-    let n=if d.kind is .Picker { .. } { d.matches.len() } else { d.fields.len() }
-    if n==0 { return }
-    let i=if d.kind is .Picker { .. } { d.selected } else { d.active }
-    let next=(i+if down { 1u64 } else { n-1 })%n
-    if d.kind is .Picker { .. } {
-        d.selected=next
-        if next<d.first { d.first=next }
-        if next>=d.first+d.visible { d.first=next-d.visible+1 }
-    } else { d.active=next }
+    let n=d.fields.len()
+    if n>0 { d.active=(d.active+if down { 1u64 } else { n-1 })%n }
 }
 fn Dialog.text(mut d:Dialog,text:str) needs { Platform } {
-    if d.keys { d.hotkey(text);return }
     let i=d.active
     if i>=d.inputs.len() || d.inputs[i].kind=="check" || d.inputs[i].kind=="choice" { return }
     if d.kind is .Define && text.starts_with("\\") && d.fields[i].range.text(d.fields[i].value)=="newmacro" {
@@ -217,10 +185,8 @@ fn Dialog.text(mut d:Dialog,text:str) needs { Platform } {
     if d.kind is .Diff(_) { d.diff_change(i) }
     if d.kind is .Leaf(_) { d.leaf_change() }
     if d.kind is .CiteSearch { .. } | .CiteReview { .. } { d.citation_change(i) }
-    if d.kind is .Picker { .. } { d.refresh() }
 }
 fn Dialog.key(mut d:Dialog,k:Chord,mut clipboard:str) needs { Platform } {
-    if d.kind is .CiteSearch { menu:true,.. } && k.code==27 { d.cite_menu(false);return }
     if k.code==27 || (k.code==119 && k.mods==1) { d.answer=.Some("");return }
     if d.kind is .Review(v) {
         if v.text.files>1 && k.code==9 {
@@ -235,7 +201,6 @@ fn Dialog.key(mut d:Dialog,k:Chord,mut clipboard:str) needs { Platform } {
         }
     }
     if d.kind is .Define && k.mods==0 && k.code==92 { d.text("\\");return }
-    if d.keys && k.mods==0 && k.code>=32 && k.code<127 { d.hotkey(key_text(k.code,0));return }
     if d.kind is .CiteReview { .. } && k.code==127 && d.active>=d.fields.len() { d.citation_pick("citation.back");return }
     if d.kind is .CiteSearch { results,.. } && !results.is_empty() && d.active==0 {
         let n=results.len()
@@ -259,13 +224,13 @@ fn Dialog.key(mut d:Dialog,k:Chord,mut clipboard:str) needs { Platform } {
     if k.code==9 && d.active>=d.inputs.len() && !d.inputs.is_empty() { d.active=if k.mods&2u64==0 { 0u64 } else { d.inputs.len()-1 };return }
     if k.code==9 { d.shift(k.mods&2u64==0);return }
     let i=d.active
+    if i<d.inputs.len() && d.inputs[i].kind=="choice" && k.code==13 && k.mods==0 { d.pick("field","$i");return }
     let area=i<d.inputs.len() && d.inputs[i].kind=="area"
     if k.code==13 && (!area || d.kind is .Define || d.kind is .CiteReview { .. } && k.mods&2u64==0 || k.mods&1u64!=0) {
         let tag=d.buttons.get(0) ?? "accept"
         d.pick(tag,"")
         return
     }
-    if d.kind is .Picker { .. } && (k.code==63232 || k.code==63233) { d.shift(k.code==63233);return }
     if i>=d.inputs.len() { return }
     if d.inputs[i].kind=="check" || d.inputs[i].kind=="choice" {
         if k.code==32 || k.code==63233 { d.pick("field","$i") }
@@ -276,35 +241,4 @@ fn Dialog.key(mut d:Dialog,k:Chord,mut clipboard:str) needs { Platform } {
     if d.kind is .Leaf(_) && d.fields[i].value!=before { d.leaf_change() }
     if d.kind is .Diff(_) && d.fields[i].value!=before { d.diff_change(i) }
     if (d.kind is .CiteSearch { .. } | .CiteReview { .. }) && d.fields[i].value!=before { d.citation_change(i) }
-    if d.kind is .Picker { .. } && d.fields[i].value!=before { d.refresh() }
-}
-fn Dialog.hotkey(mut d:Dialog,text:str) {
-    if d.kind is .Picker { items } {
-        let key=text.ascii_upper_str()
-        for row in items {
-            if !row.detail.is_empty() && row.detail==key { d.answer=.Some(row.value.clone());return }
-        }
-    }
-}
-fn Dialog.quick_cards(mut d:Dialog,mut frame:Frame,mut sheet:Sheet,p:Swatches,w:f32,h:f32) {
-    let .Picker { items }=d.kind else { return }
-    let cols=if w<520.0 { 1u64 } else { 2u64 }
-    let width=(w-30.0)/cols.to_f32()
-    let height=59.0f32
-    d.visible=std.num.max(1u64,(ui.nonneg_f32(h-82.0)/height).to_u64())*cols
-    if items.is_empty() {
-        sheet.text(rect(18.0,54.0,w-36.0,h-112.0),"No enabled TeX autofixes found.",p.muted,14.0,ui.FACE_REGULAR,.Center)
-    }
-    for i in d.first..std.num.min(d.first+d.visible,items.len()) {
-        let item:view Choice=items[i]
-        let x=15.0+((i-d.first)%cols).to_f32()*width
-        let y=46.0+((i-d.first)/cols).to_f32()*height
-        let card=rect(x,y,width-6.0,height-6.0)
-        sheet.fill(card,if i==d.selected { p.accent.with_alpha(0.18) } else { p.surface },6.0)
-        sheet.stroke(card,if i==d.selected { p.accent } else { p.line },6.0)
-        sheet.paragraph(item.label,rect(x+12.0,y+9.0,width-64.0,40.0),p.ink,12.5)
-        sheet.text(rect(x+width-46.0,y+10.0,30.0,30.0),item.detail,p.accent,14.0,ui.FACE_SEMIBOLD,.Center)
-        frame.hit(card,"row","$i",item.label)
-    }
-    sheet.text(rect(18.0,h-33.0,w-36.0,22.0),"Press a shortcut or click an option. Esc goes back.",p.muted,12.0)
 }

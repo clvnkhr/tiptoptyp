@@ -1,6 +1,6 @@
 namespace tiptoptyp
 
-fn SettingsPane.choose_setting(mut p:SettingsPane,f:PrefRow,index:u64) {
+fn PrefRow.menu_items(f:PrefRow) -> Vec<Choice> {
     let rows:Vec<Choice>=[]
     for i in 0..f.choices.len() {
         let value=f.choices[i].clone()
@@ -8,6 +8,10 @@ fn SettingsPane.choose_setting(mut p:SettingsPane,f:PrefRow,index:u64) {
         if i<f.samples.len() { row.sample=f.samples[i].clone() }
         rows.push(move row)
     }
+    move rows
+}
+fn SettingsPane.choose_setting(mut p:SettingsPane,f:PrefRow,index:u64,source:Option<ui.Rect>=.None) {
+    let rows=f.menu_items()
     let b=p.settings_box()
     let anchor=rect(b.right()-256.0,b.y+45.0,231.0,24.0)
     for h in p.stage.frame.hits {
@@ -17,7 +21,9 @@ fn SettingsPane.choose_setting(mut p:SettingsPane,f:PrefRow,index:u64) {
             break
         }
     }
-    p.stage.show_menu(MenuRequest { action:f.name.clone(),title:f.label.clone(),items:move rows,checked:f.value.clone() },index,anchor)
+    if source is .Some(target) { anchor=target }
+    let title=if f.name.starts_with("shortcut.") { f.label.split("  ·  ").get(1) ?? f.label.clone() } else { f.label.clone() }
+    p.stage.show_menu(MenuRequest { action:f.name.clone(),title:move title,items:move rows,checked:f.value.clone() },index,anchor)
 }
 fn SettingsPane.menu_result(mut p:SettingsPane,move result:MenuInput) -> bool {
     if result is .Pass { return false }

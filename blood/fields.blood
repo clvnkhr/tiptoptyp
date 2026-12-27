@@ -277,7 +277,7 @@ fn Dialog.field_point(mut d:Dialog,hit:Hot,x:f32,y:f32,extend:bool) -> bool {
     if hit.name!="field" { return false }
     let i=integer(hit.value,d.fields.len())
     if i>=d.fields.len() || matches_name(d.inputs[i].kind,"choice check") { return false }
-    let box=if d.kind is .Picker { .. } && !d.keys { search_content(hit.box) } else { hit.box }
+    let box=hit.box
     let at=d.fields[i].point(box,x,y,d.inputs[i].kind=="area")
     d.active=i
     d.fields[i].select(at,extend)

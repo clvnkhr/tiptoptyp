@@ -41,10 +41,7 @@ fn Setting.modify(f: Setting, current: std.json.Value) -> Option<std.json.Value>
             if n < min || n > max { alert("Invalid value", "Enter an integer from $min through $max."); return .None }
             .Some(.from_i64(n))
         },
-        .Select(choices) => {
-            let selected = options(f.label, choices)
-            if selected.is_empty() { .None } else { .Some(.Str(move selected)) }
-        },
+        .Select(_) => .None,
         .Text => {
             let initial=current.as_str() ?? (if f.name=="markdown_preamble" { markdown_default() } else { "" })
             let answer = edit_text(f.label,initial,f.name)?
@@ -117,6 +114,11 @@ fn Workspace.configure(mut w: Workspace, action: str) needs { Native } {
     let name = action.strip_prefix("settings.") ?? ""
     for f in settings_fields() {
         if f.name != name { continue }
+        if f.kind is .Select(_) {
+            let row=pref_row(f,w.prefs)
+            w.offer(.Preference(name.clone()),row.label,row.menu_items(),"list",false,false,row.value)
+            return
+        }
         let .Some(value) = f.modify(w.prefs.read(name)) else { return }
         let new = w.prefs.clone()
         new.put(name, move value)
@@ -125,13 +127,14 @@ fn Workspace.configure(mut w: Workspace, action: str) needs { Native } {
     }
 }
 
-fn Workspace.shortcuts(mut w: Workspace, key: str) needs { Native } {
+fn shortcut_actions() -> Vec<str> { ["Change shortcut…","Disable","Reset to default","Reset all shortcuts…"] }
+fn Workspace.shortcuts(mut w: Workspace, key: str,action:str) needs { Native } {
     let commands = w.prefs.commands()
     let .Some(i) = commands.find_index({ c => c.id == key }) else { return }
     let label = commands[i].label.clone()
     let new = w.prefs.clone()
     let values = preferences(new.get("shortcut_overrides").encode()) ?? Preferences {}
-    match options(label, ["Change shortcut…","Disable","Reset to default","Reset all shortcuts…"]) {
+    match action {
         "Change shortcut…" => {
             let text = ask("prompt", Prompt { title: label, text: commands[i].key.clone(), hint: "Example   Primary+Alt+Shift+K" })
             if text.is_empty() { return }

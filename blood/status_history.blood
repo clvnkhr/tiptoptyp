@@ -8,13 +8,24 @@ struct NoticeReader {
     start:u64=0,page:u64=1,lines:u64=0
     detail:ui.Rect=blank()
     copy:bool=false
+    press:str=""
 }
-fn Screen.recent_status(s:Screen) -> Dialog {
+fn Screen.recent_status(mut s:Screen) {
+    if s.blurred { return }
+    s.stage.dismiss_menu()
+    s.context_menu=.None
+    s.hide_suggestions()
+    let _=s.cancel_tip()
     let rows=s.notices.items.clone()
     rows.reverse()
     if !s.notices.style.inputs { for row in mut rows { row.input="" } }
     let log=NoticeReader { rows:move rows,prefs:s.prefs.clone(),error:s.theme.ink("error") }
-    Dialog { title:"Recent status",kind:.Notices(move log),width:840,height:418 }
+    let model=MenuRequest { action:"view.status_history",title:"Recent status",items:[] }
+    let d=open_dropdown(move model,s.owner,s.notices.lane,s.stage.width.to_f32(),s.stage.height.to_f32())
+    d.reader=.Some(move log)
+    s.stage.menu=.Some(move d)
+    s.stage.down=.None
+    s.stage.dirty=true
 }
 fn NoticeReader.report(r:NoticeReader) -> str {
     let row=if r.selected<r.rows.len() { r.rows[r.selected].clone() } else { Notice { text:"" } }
@@ -52,33 +63,32 @@ fn NoticeReader.action(mut r:NoticeReader,k:Chord) -> bool {
     }
     false
 }
-fn Dialog.recent_input(mut d:Dialog,mut stage:Stage,mut clipboard:str,move key:Option<Chord>=.None,move hit:Option<Hot>=.None,dy:f32=0.0,x:f32=0.0,y:f32=0.0) needs { ui.WindowHost } {
-    let .Notices(r)=std.mem.replace(mut d.kind,.Confirm) else { return }
-    if key is .Some(k) && r.action(k) { d.answer=.Some("") }
-    if hit is .Some(h) {
-        if h.name=="status.copy" { r.copy=true }
-        else if h.name.starts_with("status.item.") { r.select(h.owner) }
+fn NoticeReader.input(mut r:NoticeReader,kind:str,hit:Option<Hot>) -> MenuInput {
+    if kind=="down" { r.press="" }
+    let .Some(row)=hit else { if kind=="up" { r.press="" };return .Keep }
+    if kind=="down" && row.name.starts_with("status.") { r.press=row.name.clone() }
+    if kind=="up" && std.mem.replace(mut r.press,"")==row.name {
+        if row.name.starts_with("status.item.") { r.select(row.owner) }
+        if row.name=="status.copy" && r.selected<r.rows.len() { return .Copy(r.rows[r.selected].text.clone()) }
     }
-    if dy!=0.0 { r.scroll(covers(r.detail,x,y),dy>0.0,std.num.max(1u64,(dy.abs()/24.0).to_u64())) }
-    if r.copy && r.selected<r.rows.len() {
-        if stage.headless { clipboard=r.rows[r.selected].text.clone() }
-        else { let _=stage.host.clipboard_write(r.rows[r.selected].text) }
-        r.copy=false
-    }
-    d.kind=.Notices(move r)
-    stage.dirty=true
+    .Keep
 }
-fn Dialog.recent_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h:f32) {
-    let .Notices(r)=std.mem.replace(mut d.kind,.Confirm) else { return }
-    r.draw(mut frame,mut sh,p,w,h)
-    d.kind=.Notices(move r)
+fn NoticeReader.key(mut r:NoticeReader,k:Chord) -> MenuInput {
+    r.press=""
+    if r.action(k) { return .Close }
+    if std.mem.replace(mut r.copy,false) && r.selected<r.rows.len() { return .Copy(r.rows[r.selected].text.clone()) }
+    if k.mods==1 && (k.code==99 || k.code==13) { return .Keep }
+    if k.mods&9u64!=0 { return .Pass }
+    .Keep
 }
 fn NoticeReader.draw(mut r:NoticeReader,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h:f32) {
-    sh.fill(rect(0.0,48.0,w,1.0),p.line)
+    sh.symbol(rect(16.0,12.0,22.0,22.0),"clock.arrow.circlepath",p.accent,15.0,1u8)
+    sh.text(rect(44.0,10.0,116.0,27.0),"Recent status",p.ink,14.0,ui.FACE_SEMIBOLD)
+    sh.fill(rect(14.0,48.0,w-28.0,0.5),p.muted.with_alpha(0.27))
     if r.rows.is_empty() { sh.text(rect(20.0,64.0,w-40.0,28.0),"No status changes yet",p.muted,13.0);return }
     sh.button(mut frame,rect(w-94.0,10.0,77.0,27.0),"status.copy","Copy",p)
     sh.text(rect(158.0,12.0,w-265.0,23.0),"${r.selected+1} of ${r.rows.len()}",p.muted,12.0,ui.FACE_REGULAR,.Right)
-    let wide=w>=560.0
+    let wide=w>=660.0
     let available=h-68.0
     let height=if wide { available } else { std.num.min(available*0.52,r.rows.len().to_f32()*28.0) }
     let width=if wide { w*0.5-22.0 } else { w-24.0 }
@@ -95,12 +105,12 @@ fn NoticeReader.draw(mut r:NoticeReader,mut frame:Frame,mut sh:Sheet,p:Swatches,
         }
         sh.text(rect(18.0,y,68.0,27.0),n.time,p.muted,11.5,ui.FACE_MONO)
         sh.text(rect(86.0,y,width-82.0,27.0),n.label(true),if n.error { r.error } else { p.ink },12.0)
-        frame.hit(bounds,"status.item.$i","","Select status",i)
+        frame.hit(rect(sh.bounds.x+bounds.x,sh.bounds.y+bounds.y,bounds.w,bounds.h),"status.item.$i","","Select status",i)
     }
     if wide { sh.fill(rect(w*0.5,56.0,1.0,available),p.line) }
     else { sh.fill(rect(11.0,61.0+height,w-22.0,1.0),p.line) }
     let b=if wide { rect(w*0.5+15.0,58.0,w*0.5-32.0,available) } else { rect(17.0,65.0+height,w-34.0,available-height) }
-    r.detail=b
+    r.detail=rect(sh.bounds.x+b.x,sh.bounds.y+b.y,b.w,b.h)
     let n:view Notice=r.rows[r.selected]
     let label=if n.input.is_empty() { n.time.clone() } else { "${n.time}   ·   ${n.input}" }
     sh.text(rect(b.x,b.y,b.w,21.0),label,p.muted,11.5,ui.FACE_MEDIUM)

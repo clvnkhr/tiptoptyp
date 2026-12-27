@@ -26,7 +26,7 @@ fn Preferences.grammar_controls(p:Preferences) -> Vec<PrefRow> {
         PrefRow { group:group.clone(),name:"settings.ltex.journals",label:"Check journal fields in BibTeX",
             kind:"check",value:if p.ltex().journals() { "On" } else { "Off" } },
         PrefRow { group:group.clone(),name:"settings.ltex.retry",label:"Restart LTeX+",value:"Restart" },
-        PrefRow { group:group.clone(),name:"settings.ltex.profile",label:"LTeX+ rule presets",value:"Choose…" },
+        PrefRow { group:group.clone(),name:"settings.ltex.profile",label:"LTeX+ rule presets",kind:"choice",choices:["Normal","Verbose"],value:"Choose…" },
         PrefRow { group:group.clone(),name:"settings.ltex.restore",label:"Restore LTeX+ from local archives",value:"Verify…" },
         PrefRow { group:group.clone(),name:"settings.ltex.redownload",label:"Redownload LTeX+ and Java",value:"Download…" },
         PrefRow { group:group.clone(),name:"settings.ltex.reset",label:"Reset LTeX+ settings",value:"Reset…" },
@@ -65,7 +65,7 @@ fn Workspace.repair_ltex(mut w:Workspace,online:bool) -> bool needs { Native } {
     }
     true
 }
-fn Workspace.grammar_command(mut w:Workspace,action:str) -> bool needs { Native } {
+fn Workspace.grammar_command(mut w:Workspace,action:str,preset:str="") -> bool needs { Native } {
     let new=w.prefs.clone()
     match action {
         "settings.ltex.retry"|"settings.ltex.restore"|"settings.ltex.redownload"=>{
@@ -80,7 +80,10 @@ fn Workspace.grammar_command(mut w:Workspace,action:str) -> bool needs { Native 
             let _=new.values.remove("ltex")
         },
         "settings.ltex.profile"=>{
-            let preset=options("Replace LTeX+ configuration",["Normal","Verbose","Cancel"])
+            if preset.is_empty() {
+                w.offer(.Preference(action.clone()),"LTeX+ rule presets",option_rows(["Normal","Verbose"]))
+                return true
+            }
             if !matches_name(preset,"Normal Verbose") { return true }
             new.put("ltex.configuration",default_ltex_json(preset=="Verbose"))
         },

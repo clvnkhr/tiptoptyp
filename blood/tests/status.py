@@ -43,7 +43,7 @@ def notifications(opts):
             if opts.capture:
                 s.snapshot("floating error")
             s.key("cmd+alt+shift+h")
-            assert s.focused("Recent status")
+            assert s.menu_open("Recent status")
             head = status(s)
             assert head["index"] == 0 and head["selected"] == "Hid Explorer" and head["input"] == "⌘1"
             s.key("down")
@@ -60,17 +60,21 @@ def notifications(opts):
             assert s.post("clipboard")["clipboard"] == "Hid Explorer"
             s.key("end")
             assert status(s)["index"] == head["count"] - 1
-            s.post("resize", 470, 295)
+            s.post("resize", 640, 400)
+            assert not s.menu_open("Recent status")
+            s.key("cmd+alt+shift+h")
+            assert s.menu_open("Recent status") and not s.post("state")["modal"]
             s.button("status.item.1")
             s.button("status.copy")
             assert s.post("clipboard")["clipboard"] == ERROR
             if opts.capture:
                 s.snapshot("compact recent status")
             s.key("escape")
+            s.post("resize", 1512, 887)
             s.key("f6")
             assert s.post("state")["pane"] == "source"
             s.button("view.status_history")
-            assert s.focused("Recent status") and status(s)["index"] == 0
+            assert s.menu_open("Recent status") and status(s)["index"] == 0
             s.key("escape")
             s.key("cmd+1")
             s.post("wait", "git")
@@ -89,7 +93,7 @@ def notifications(opts):
             assert s.post("state")["chrome"]["status"] == ERROR and not status(s)["floating"]
             assert not git_fixture_command(root, "remote")
             assert s.source() == path.read_text()
-        print("PASS Git failure, collapse, geometry, shortcut, full copy, compact popup, dismiss and opt-out", flush=True)
+        print("PASS Git failure, collapse, geometry, shortcut, full copy, compact inline history, dismiss and opt-out", flush=True)
 
 
 def timing(opts):

@@ -29,9 +29,11 @@ fn commit(spec: Write, text: str) -> str needs { Native } {
 struct Encoding { encoding: str }
 
 fn Workspace.import_encoded(mut w: Workspace, path: str) needs { Native } {
-    let encoding = options("Import as an unsaved copy", [
+    w.offer(.Encoding(path.clone()),"Import as an unsaved copy",option_rows([
         "windows-1252", "ISO-8859-1", "UTF-16", "UTF-16LE", "UTF-16BE", "GB18030", "GB2312", "Big5", "Shift_JIS", "EUC-KR",
-    ])
+    ]))
+}
+fn Workspace.read_encoded(mut w:Workspace,path:str,encoding:str) needs { Native } {
     if encoding.is_empty() { return }
     let result = invoke("decode", std.json.encode(Encoding { encoding: encoding.clone() }), path)
     if !result.starts_with("+") { alert("Could not decode this file", "Check the selected encoding."); return }

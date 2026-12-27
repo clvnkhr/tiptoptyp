@@ -249,6 +249,17 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                 s.stage.dirty=true
             }
         },
+        "offerMenu"=>{
+            if s.blurred || s.stage.menu.is_some() || s.context_menu.is_some() { return "" }
+            if (try std.json.decode<MenuRequest>(json)) is .Ok(req) && req.ticket!=0 {
+                s.open_menu(move req)
+                if s.stage.menu.is_some() { return "yes" }
+            }
+            return ""
+        },
+        "withdrawMenu"=>{
+            if s.stage.menu is .Some(m) && m.model.ticket==integer(json,0) { s.stage.dismiss_menu() }
+        },
         "showMenu"=>if (try std.json.decode<MenuRequest>(json)) is .Ok(req) { s.open_menu(move req) },
         "settingsJson"|"settingsReload"|"settingsSaved"|"settingsUnsaved"|"settingsStale"=>s.settings_json(op,json),
         "settingsDraft"=>{

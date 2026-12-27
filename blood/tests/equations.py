@@ -16,7 +16,7 @@ def check(s, expected):
 def quick(s, at, key):
     s.select(at)
     s.key("cmd+period")
-    wait_for("quick actions", lambda: s.focused("TeX Quick Fix"))
+    wait_for("quick actions", lambda: s.menu_open("TeX Quick Fix"))
     s.key(key)
 
 
@@ -57,13 +57,13 @@ def tex(opts):
         s.select(at)
         s.post("context")
         s.button("context.editor.convert_math")
-        wait_for("math", lambda: s.focused("Convert math"))
+        wait_for("math", lambda: s.menu_open("Convert math"))
         if opts.capture:
             s.snapshot("math choices")
         s.key("1")
         check(s, display)
         quick(s, at, "0")
-        wait_for("math", lambda: s.focused("Convert math"))
+        wait_for("math", lambda: s.menu_open("Convert math"))
         s.key("1")
         check(s, inline.replace("  ,", ","))
         s.key("cmd+z")
@@ -72,7 +72,7 @@ def tex(opts):
         check(s, inline)
         quick(s, at, "0")
         s.key("escape")
-        wait_for("back", lambda: s.focused("TeX Quick Fix"))
+        wait_for("back", lambda: s.menu_open("TeX Quick Fix"))
         s.key("escape")
         check(s, inline)
         for n, env in enumerate(("align", "align*", "gather", "gather*", "equation", "equation*"), 2):
@@ -96,7 +96,7 @@ def notation(opts):
         at = original.index("α")
         for key, size in enumerate(("auto", "big", "Big", "bigg", "Bigg"), 2):
             quick(s, at, "g")
-            wait_for("brackets", lambda: s.focused("Convert brackets"))
+            wait_for("brackets", lambda: s.menu_open("Convert brackets"))
             if key == 2 and opts.capture:
                 s.snapshot("bracket options")
             s.key(str(key))

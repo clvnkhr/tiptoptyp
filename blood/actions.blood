@@ -20,6 +20,7 @@ fn command_picker(prefs: Preferences) needs { Native } {
 }
 
 fn Workspace.settings_changed(mut w: Workspace) needs { Native } {
+    w.retire_menu()
     w.cancel_format()
     w.fx_enabled=w.prefs.read("editor_effects.enabled").as_bool() ?? false
     w.writing.options=w.prefs.ltex()
@@ -159,7 +160,6 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
         "image.dark" => if !w.tabs.is_empty() && w.tabs[w.active].lang==.Image { w.settings_patch("dark_images",if w.prefs.enabled("dark_images",true) { "Off" } else { "On" }) },
         "settings.patch" => w.settings_patch(value, send("payload","")),
         _ if action.starts_with("library.") => w.library_action(action),
-        _ if action.starts_with("shortcut.") => w.shortcuts(action.strip_prefix("shortcut.") ?? ""),
         "view.code" => w.layout = .Code,
         "view.split" => w.layout = .Split,
         "view.preview" => w.layout = .Preview,
@@ -275,6 +275,7 @@ fn Workspace.after_edit(mut w: Workspace) needs { Native } {
 fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
     let i = w.active
     let a = e.action.clone()
+    if a=="menu.cancel" || a=="menu.apply" { w.answer_menu(e);return }
     if a=="system.appearance" { w.refresh_system_theme();return }
     if a=="active" { w.refresh_system_theme() }
     let current = w.current()
@@ -515,6 +516,9 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
         _ if a.starts_with("file.") || a.starts_with("tabs.") || a == "open" || a == "drop" || a == "preview.unpin" => w.file_action(a, e.value),
         _ => w.view_action(a, e.value),
     }
+    w.finish_action(current,a)
+}
+fn Workspace.finish_action(mut w:Workspace,current:Option<Key>,a:str) needs { Native } {
     if !w.panel.is_empty() { w.last_panel = w.panel.clone() }
     if current is .Some(k) && w.current() is .Some(after) && k.owner == after.owner && k != after { w.after_edit() }
     if a == "view.split" || a == "view.preview" || a=="view.code" || w.preview_index().is_none() { tell("previewDock", "") }
@@ -535,7 +539,7 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
     w.render_panel()
     if matches_name(a,"view.problems view.activity view.terminal view.panel view.maximize_panel") { tell("panel.focus","") }
     if a.starts_with("file.") || a.starts_with("tabs.") || a.starts_with("view.") ||
-        a.starts_with("workspace.") || a == "explore" || a == "open" || a == "section" || a.starts_with("tree.") {
+        a=="menu.apply" || a.starts_with("workspace.") || a == "explore" || a == "open" || a == "section" || a.starts_with("tree.") {
         w.render_explorer()
     }
 }

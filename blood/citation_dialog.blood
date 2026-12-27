@@ -31,7 +31,7 @@ fn citation_dialog(op:str,json:str) -> Option<Dialog> {
         let height=if q.results.is_empty() { 252u64 } else { std.num.min(6u64,q.results.len())*56+230 }
         let inputs:Vec<Input>=[input("citation.query","Search",q.query),dropdown("citation.source","Source",q.source,["Automatic","Publisher","zbMATH"])]
         return .Some(Dialog { title:move title,inputs:move inputs,hint:move q.notice,width:774,height,
-            kind:.CiteSearch { query:move q.query,results:move q.results,menu:false } })
+            kind:.CiteSearch { query:move q.query,results:move q.results } })
     }
     if op=="citation.review" {
         let .Ok(q)=try std.json.decode<CitationReview>(json) else { return .None }
@@ -64,7 +64,7 @@ fn Dialog.citation_state(d:Dialog) -> str {
 }
 fn Dialog.citation_change(mut d:Dialog,i:u64) needs { Platform } {
     if d.kind is .CiteSearch { query,.. } && i==0 && d.fields[0].value!=query {
-        d.kind=.CiteSearch { query:d.fields[0].value.clone(),results:[],menu:false }
+        d.kind=.CiteSearch { query:d.fields[0].value.clone(),results:[] }
         d.hint="";d.first=0;d.selected=0
         return
     }
@@ -82,23 +82,9 @@ fn Dialog.citation_change(mut d:Dialog,i:u64) needs { Platform } {
     let key=if citation_single(latin) is .Some(e) { pattern.generate(e,latin) } else { pattern.generate(entry,s) }
     d.fields[0].reset(key)
 }
-fn Dialog.cite_menu(mut d:Dialog,visible:bool) {
-    if std.mem.replace(mut d.kind,.Confirm) is .CiteSearch { query,results,.. } {
-        d.kind=.CiteSearch { query:move query,results:move results,menu:visible }
-        d.active=if visible { 1u64 } else { 0u64 }
-    }
-}
 fn Dialog.citation_pick(mut d:Dialog,tag:str) needs { Platform } {
     if d.kind is .CiteDone { .. } { d.answer=.Some("");return }
-    if d.kind is .CiteSearch { menu,.. } {
-        if tag=="citation.source" { d.cite_menu(!menu);return }
-        if menu {
-            for option in d.inputs[1].choices {
-                if tag=="citation.source_${option.ascii_lower_str()}" { d.fields[1].reset(option);break }
-            }
-            d.cite_menu(false);return
-        }
-    }
+    if tag=="citation.source" { d.pick("field","1");return }
     if tag=="citation.canonical_key" { d.pick("field","1");return }
     if tag=="citation.insert" { d.pick("field","5");return }
     let fields=Map.new<str,str>()
@@ -154,15 +140,6 @@ fn Dialog.cite_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h
         sh.button(mut frame,rect(18.0,h-46.0,118.0,29.0),"citation.open_file","Open file…",p)
         sh.button(mut frame,rect(w-207.0,h-46.0,86.0,29.0),"Cancel","Cancel",p)
         sh.button(mut frame,rect(w-113.0,h-46.0,95.0,29.0),"citation.lookup","Look up",p,true)
-        if d.kind is .CiteSearch { menu:true,.. } {
-            let count=d.inputs[1].choices.len()
-            sh.fill(rect(w-163.0,112.0,148.0,10.0+count.to_f32()*31.0),p.bg,6.0)
-            sh.stroke(rect(w-163.0,112.0,148.0,10.0+count.to_f32()*31.0),p.line,6.0)
-            for n in 0..count {
-                let option=d.inputs[1].choices[n].clone()
-                sh.button(mut frame,rect(w-158.0,117.0+n.to_f32()*31.0,138.0,28.0),"citation.source_${option.ascii_lower_str()}",option,p,d.fields[1].value==option)
-            }
-        }
         return
     }
     let .CiteReview { provider,.. }=d.kind else { return }

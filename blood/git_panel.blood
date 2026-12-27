@@ -76,10 +76,17 @@ fn Workspace.git_file_action(mut w: Workspace, file: Tracked) needs { Native } {
         if !file.working.is_empty() { rows.push(item("Stage file","stage")); rows.push(item("Revert file…","revert")) }
         if !file.staged.is_empty() { rows.push(item("Unstage file","unstage")) }
     }
-    let action = choose(file.path,move rows)
-    if action.is_empty() { return }
-    if action == "compare" || action == "open" { w.git_open_file(file,action == "compare"); return }
-    w.git_files(action,[file.path.clone()])
+    w.offer(.Git { generation:w.git.generation,action:"file.${file.path}" },file.path,move rows,"pointer")
+}
+fn Workspace.git_choice(mut w:Workspace,action:str,value:str) needs { Native } {
+    if action=="log" { tell("copy",value);return }
+    let path=action.strip_prefix("file.") ?? value.clone()
+    let .Some(i)=w.git.snapshot.review.file(path) else { return }
+    let file=w.git.snapshot.review.changes[i].clone()
+    if action=="select" { w.git_file_action(file);return }
+    let op=if action.starts_with("file.") { value.clone() } else { action.clone() }
+    if op=="compare" || op=="open" { w.git_open_file(file,op=="compare");return }
+    w.git_files(op,[move path])
 }
 fn Workspace.git_open_file(mut w: Workspace, file: Tracked, compare: bool) needs { Native } {
     let path = std.path.join(w.git.snapshot.review.root,file.path)
@@ -152,16 +159,12 @@ fn Workspace.git_action(mut w: Workspace, action: str) needs { Native } {
         "revert" => w.git_files("revert",r.paths(false)),
         "commit" => w.git_files("commit",r.paths(r.staged())),
         "log" => {
-            let selected = options("Recent commits",w.git.snapshot.recent)
-            if !selected.is_empty() { tell("copy",selected) }
+            let rows=option_rows(w.git.snapshot.recent)
+            w.offer(.Git { generation:w.git.generation,action:"log" },"Recent commits",move rows)
         },
         "select" | "stage" | "unstage" => {
             let paths = if action == "select" { r.changes.map { f => f.path.clone() } } else { r.paths(action == "unstage") }
-            let name = options("Choose a Git file",paths)
-            if r.file(name) is .Some(i) {
-                if action == "select" { let file = r.changes[i].clone(); w.git_file_action(file) }
-                else { w.git_files(action,[name.clone()]) }
-            }
+            w.offer(.Git { generation:w.git.generation,action:action.clone() },"Choose a Git file",option_rows(paths))
         },
         _ if action.starts_with("file.") || action.starts_with("compare.") => {
             let parts = action.split(".")

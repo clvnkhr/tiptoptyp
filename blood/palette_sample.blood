@@ -25,7 +25,7 @@ fn Sheet.miniature(mut sh:Sheet,sample:Vec<u64>,x:f32,y:f32) {
     sh.fill(rect(x+19.0,y+9.0,5.0,2.0),sample_ink(sample[5]),1.0)
     sh.fill(rect(x+8.0,y+14.0,14.0,2.0),sample_ink(sample[4]),1.0)
 }
-fn Sheet.choice_row(mut sh:Sheet,item:Choice,box:ui.Rect,selected:bool,p:Swatches) {
+fn Sheet.choice_row(mut sh:Sheet,item:Choice,box:ui.Rect,selected:bool,p:Swatches,keys:bool=false) {
     if selected { sh.fill(box,p.accent.with_alpha(0.16),8.0) }
     let sample=item.sample.len()==6
     let checked=item.detail=="✓"
@@ -43,8 +43,15 @@ fn Sheet.choice_row(mut sh:Sheet,item:Choice,box:ui.Rect,selected:bool,p:Swatche
             end-=78.0
         }
     } else if checked { end-=32.0 }
-    else if !item.detail.is_empty() {
-        let width=std.num.min(203.0,box.w/3.0)
+    else if keys && !item.detail.is_empty() {
+        let width=if item.detail.len()==1 { 21.0f32 } else { 32.0f32 }
+        let key=rect(end-width,box.y+(box.h-20.0)*0.5,width,20.0)
+        sh.fill(key,p.ink.with_alpha(if selected { 0.12 } else { 0.055 }),5.0)
+        sh.stroke(key,p.muted.with_alpha(0.26),5.0)
+        sh.text(key,item.detail,p.ink,11.5,ui.FACE_MEDIUM,.Center)
+        end-=width+10.0
+    } else if !item.detail.is_empty() {
+        let width=std.num.min(std.num.min(203.0,box.w/3.0),12.0+item.detail.char_count().to_f32()*10.0)
         sh.text(rect(end-width,box.y+5.0,width,21.0),item.detail,p.muted,11.8,ui.FACE_REGULAR,.Right)
         end-=width+8.0
     }

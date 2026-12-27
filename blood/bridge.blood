@@ -51,17 +51,6 @@ fn choice(label: str, value: str, detail: str) -> Choice {
     Choice { label: label.clone(), value: value.clone(), detail: detail.clone() }
 }
 @derive(std.Json)
-struct Picker { title: str, items: Vec<Choice>, query: str = "", keys:bool=false }
-
-fn choose(title: str, move items: Vec<Choice>) -> str needs { Native } {
-    if items.is_empty() { return "" }
-    ask("picker", Picker { title: title.clone(), items: move items })
-}
-fn options(title: str, items: Vec<str>) -> str needs { Native } {
-    choose(title, items.map { row => item(row, row) })
-}
-
-@derive(std.Json)
 struct Question { title: str, message: str = "", buttons: Vec<str> = ["OK"] }
 
 fn confirm(title: str, message: str, move buttons: Vec<str>) -> str needs { Native } {

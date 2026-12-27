@@ -83,7 +83,7 @@ def actions(opts):
         assert s.source() == text
         rows = findings(s)
         s.button(f"writing.choose.{spell}")
-        wait_for("suggestions", lambda: s.focused("Choose a correction"))
+        wait_for("suggestions", lambda: s.menu_open("Choose a correction"))
         s.post("text", "sentence")
         s.key("enter")
         assert s.source() == text.replace("sentnce", "sentence")

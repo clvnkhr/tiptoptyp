@@ -180,7 +180,7 @@ fn Workspace.convert_equation(mut w:Workspace,requested:str) -> bool needs { Nat
     let lang=w.tabs[i].lang
     let .Some(q)=equation_at(w.tabs[i].source,lang,r.start) else { w.message("Place the caret inside a formula");return false }
     let target=if !requested.is_empty() { requested.clone() } else if lang==.Typst { "switch" }
-        else { ask("picker",Picker { title:"Convert math",items:q.choices(),keys:true }) }
+        else { w.offer(.Convert,"Convert math",q.choices(),"caret",true);return false }
     if target.is_empty() || w.current()!=.Some(key) || r!=w.tabs[i].selection { return false }
     let nl=if w.tabs[i].source.contains("\r\n") { "\r\n" } else { "\n" }
     let .Some(result)=q.convert(target,nl) else { return false }

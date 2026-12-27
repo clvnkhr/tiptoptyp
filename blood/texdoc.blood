@@ -85,14 +85,15 @@ fn Workspace.manual_result(mut w:Workspace,e:Event) -> bool needs { Native } {
     rows.push(choice("View on texdoc.org","online","Open in browser"))
     rows.push(choice("New search…","search","Texdoc"))
     let title=if count>0 { "TeX Documentation · $count manuals" } else if e.value=="0" { "No installed manuals" } else { "Texdoc unavailable" }
-    let answer=choose(title,move rows)
-    if job.key!=w.current() { return true }
     w.message(if count==0 { "No installed manual found" } else { "Found $count local manuals" })
-    if answer=="online" { tell("externalURL","https://texdoc.org/serve/${url_segment(job.query)}/0") }
-    else if answer=="search" { w.texdoc() }
-    else if seen.contains(answer) && send("manual",answer)==answer { tell("openPath",answer) }
+    w.offer(.Manual(move job.query),title,move rows)
     w.chrome()
     true
+}
+fn Workspace.open_manual(mut w:Workspace,query:str,answer:str) needs { Native } {
+    if answer=="online" { tell("externalURL","https://texdoc.org/serve/${url_segment(query)}/0") }
+    else if answer=="search" { w.texdoc() }
+    else if supported_manual(answer) && send("manual",answer)==answer { tell("openPath",answer) }
 }
 
 test "manual queries preserve literal path spaces and reject options as paths" {

@@ -14,7 +14,7 @@ def help_journey(opts):
         assert s.post("topics")["topics"] == ["Recover an earlier edit"]
         assert "Cmd+Ctrl+Z" in s.controls()["help.edit.undo"]["hint"]
         s.button("help.edit.undo")
-        wait_for("Undo shortcut editor", lambda: s.focused("Undo"))
+        wait_for("Undo shortcut editor", lambda: s.menu_open("Undo"))
         s.post("text", "Disable")
         s.key("enter")
         wait_for("updated binding", lambda: "Unassigned" in s.controls()["help.edit.undo"]["hint"])

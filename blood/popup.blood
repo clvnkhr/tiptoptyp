@@ -20,7 +20,7 @@ fn Stage.press(mut st:Stage,x:f32,y:f32,down:bool) -> Option<Hot> {
     if a.name==b.name && a.value==b.value && a.owner==b.owner { .Some(move b) } else { .None }
 }
 fn Dialog.details(d:Dialog,stage:Stage) -> WindowReport {
-    stage.details(d.title,true,if d.active<d.inputs.len() { d.inputs[d.active].key.clone() } else { "dialog" })
+    stage.details(d.title,true,if stage.menu.is_some() { "menu" } else if d.active<d.inputs.len() { d.inputs[d.active].key.clone() } else { "dialog" })
 }
 fn Sheet.paragraph(mut sh:Sheet,text:str,r:ui.Rect,ink:ui.Color,pt:f32) {
     let rows=visual_rows(text,std.num.max(1u64,(r.w/(pt*0.55)).to_u64()),2)
@@ -43,28 +43,11 @@ fn Dialog.draw(mut d:Dialog,mut stage:Stage,p:Swatches) needs { ui.WindowHost } 
         sheet.paragraph(d.hint,rect(20.0,46.0,w-40.0,if d.kind is .Confirm { h-116.0 } else { 45.0 }),p.muted,13.0)
     }
     let top=if d.hint.is_empty() { 48.0 } else { 88.0 }
-    if d.kind is .Notices(_) { d.recent_draw(mut stage.frame,mut sheet,p,w,h) }
-    else if cite { d.cite_draw(mut stage.frame,mut sheet,p,w,h) }
+    if cite { d.cite_draw(mut stage.frame,mut sheet,p,w,h) }
     else if d.kind is .Leaf(_) { d.leaf_draw(mut stage.frame,mut sheet,p,w,h) }
     else if d.kind is .Diff(_) { d.diff_draw(mut stage.frame,mut sheet,p,w,h) }
-    else if d.keys { d.quick_cards(mut stage.frame,mut sheet,p,w,h) }
     else if d.kind is .Review(_) { d.review_draw(mut stage.frame,mut sheet,p,w,h) }
-    else if d.kind is .Picker { items } {
-        d.fields[0].paint(mut sheet,rect(14.0,41.0,w-28.0,34.0),p,true,"Type to filter…",false,true)
-        stage.frame.hit(rect(14.0,41.0,w-28.0,34.0),"field","0","Search")
-        sheet.fill(rect(16.0,84.0,w-32.0,0.5),p.muted.with_alpha(0.26))
-        d.visible=std.num.max(1u64,((h-96.0)/32.0).to_u64())
-        let y:f32=92.0
-        for i in d.first..std.num.min(d.first+d.visible,d.matches.len()) {
-            let index=d.matches[i]
-            let item=items[index].clone()
-            let box=rect(9.0,y,w-18.0,31.0)
-            sheet.choice_row(item,box,d.selected==i,p)
-            stage.frame.hit(box,"row","$index",item.label)
-            y+=32.0
-        }
-        if d.matches.is_empty() { sheet.text(rect(15.0,110.0,w-30.0,30.0),"No matches",p.muted,14.0,ui.FACE_REGULAR,.Center) }
-    } else if d.kind is .Files { mode,directory,entries } {
+    else if d.kind is .Files { mode,directory,entries } {
         d.fields[0].paint(mut sheet,rect(17.0,top,w-34.0,30.0),p,true,"Path")
         sheet.button(mut stage.frame,rect(17.0,top+40.0,34.0,26.0),"parent","↑",p)
         sheet.text(rect(62.0,top+40.0,w-92.0,26.0),directory.clone(),p.muted,12.0)
@@ -91,7 +74,7 @@ fn Dialog.draw(mut d:Dialog,mut stage:Stage,p:Swatches) needs { ui.WindowHost } 
             if f.kind=="check" || f.kind=="choice" {
                 let label=if f.kind=="check" { if d.fields[i].value=="On" { "✓    On" } else { "Off" } }
                     else { "${d.fields[i].value}   ▾" }
-                sheet.button(mut stage.frame,b,"field",label,p,i==d.active,"$i")
+                sheet.button(mut stage.frame,b,if f.kind=="choice" { "form.choice.${f.key}" } else { "field" },label,p,i==d.active,"$i")
             } else {
                 d.fields[i].paint(mut sheet,b,p,i==d.active,"",area)
                 stage.frame.hit(b,"field","$i",f.label)
@@ -108,6 +91,8 @@ fn Dialog.draw(mut d:Dialog,mut stage:Stage,p:Swatches) needs { ui.WindowHost } 
         x-=8.0
     }
     stage.frame.sheets.push(move sheet)
+    if std.mem.replace(mut d.dropdown,.None) is .Some(index) { d.open_menu(mut stage,index) }
+    stage.draw_menu(p)
     stage.present(false)
 }
 fn Stage.control_at(st:Stage,args:Vec<str>) -> Option<Hot> {
@@ -127,10 +112,10 @@ fn Dialog.drive(mut d:Dialog,mut stage:Stage,cmd:str,args:Vec<str>,mut clipboard
     let value=arg(args,1)
     let third=arg(args,2)
     match cmd {
+        "menu"=>return stage.menu_report(),
         "overleaf" if d.kind is .Leaf(_)=>return "{\"overleaf\":${std.json.encode(d.leaf_answer("").form)}}",
         "latexdiff" if d.kind is .Diff(_)=>return "{\"latexdiff\":${std.json.encode(d.diff_form())}}",
         "citation"=>return d.citation_state(),
-        "status"=>{ if d.kind is .Notices(r) { return r.report() } else { return rejected("Close the dialog first") } },
         "definition" if d.kind is .Define=>{
             let r=d.fields[0].range.utf16(d.fields[0].value)
             return "{\"definition\":${quote(d.fields[0].value)},\"selection\":[${r.start},${r.end-r.start}]}"
@@ -140,6 +125,7 @@ fn Dialog.drive(mut d:Dialog,mut stage:Stage,cmd:str,args:Vec<str>,mut clipboard
         "controls"=>return "{\"controls\":${std.json.encode(stage.frame.report())}}",
         "focus" if !value.is_empty()=>{
             let .Some(index)=d.inputs.find_index({ f=>f.key==value || f.label==value }) else { return rejected("No matching field") }
+            stage.dismiss_menu()
             d.active=index
         },
         "select" if d.active<d.fields.len()=>{
@@ -149,12 +135,12 @@ fn Dialog.drive(mut d:Dialog,mut stage:Stage,cmd:str,args:Vec<str>,mut clipboard
         },
         "text"|"type"|"paste" if args.len()==2 && d.active<d.fields.len()=>{
             if cmd=="paste" { clipboard=value.clone() }
-            d.text(value)
+            if !stage.menu_text(value) { d.text(value) }
         },
         "key"=>{
             let .Some(k)=chord(value,third) else { return rejected("Unknown key") }
-            if d.kind is .Notices(_) { d.recent_input(mut stage,mut clipboard,.Some(k)) }
-            else { d.key(k,mut clipboard) }
+            if d.menu_key(mut stage,k,mut clipboard) { return "{}" }
+            d.key(k,mut clipboard)
         },
         "drag" if args.len()==5=>{
             let x=(parse(value).as_f64() ?? -1.0).to_f32()
@@ -163,13 +149,20 @@ fn Dialog.drive(mut d:Dialog,mut stage:Stage,cmd:str,args:Vec<str>,mut clipboard
             if !d.field_point(hit,x,y,false) { return rejected("Drag from a field") }
             let _=d.field_point(hit,(parse(args[3]).as_f64() ?? 0.0).to_f32(),(parse(args[4]).as_f64() ?? 0.0).to_f32(),true)
         },
-        "wheel" if d.kind is .Notices(_)=>d.recent_input(mut stage,mut clipboard,.None,.None,(parse(third).as_f64() ?? 0.0).to_f32(),(parse(arg(args,3)).as_f64() ?? 0.0).to_f32(),(parse(arg(args,4)).as_f64() ?? 0.0).to_f32()),
+        "wheel" if stage.menu.is_some()=>{ let _=stage.menu_wheel((parse(third).as_f64() ?? 0.0).to_f32()) },
         "wheel"=>d.scroll_rows((parse(third).as_f64() ?? 0.0).to_f32()),
         "button"|"click"=>{
             let .Some(b)=stage.control_at(args) else { return rejected("No matching control in dialog") }
+            if stage.menu.is_some() {
+                let x=if cmd=="click" { (parse(value).as_f64() ?? -1.0).to_f32() } else { b.box.x+b.box.w*0.5 }
+                let y=if cmd=="click" { (parse(third).as_f64() ?? -1.0).to_f32() } else { b.box.y+b.box.h*0.5 }
+                if d.menu_pointer(mut stage,"down",x,y) {
+                    let _=d.menu_pointer(mut stage,"up",x,y)
+                    return "{}"
+                }
+            }
             if cmd=="click" { let _=d.field_point(b,(parse(value).as_f64() ?? -1.0).to_f32(),(parse(third).as_f64() ?? -1.0).to_f32(),false) }
-            if d.kind is .Notices(_) { d.recent_input(mut stage,mut clipboard,.None,.Some(move b)) }
-            else { d.pick(b.name,b.value) }
+            d.pick(b.name,b.value)
         },
         "resize"=>{
             let w=integer(value,0)
@@ -184,40 +177,43 @@ fn Dialog.drive(mut d:Dialog,mut stage:Stage,cmd:str,args:Vec<str>,mut clipboard
 }
 fn Dialog.live(mut d:Dialog,mut stage:Stage,event:ui.engine.HostEvent,mut clipboard:str) needs { ui.WindowHost,Platform } {
     if stage.window_event(event) { return }
+    if event.kind==12u32 { stage.dismiss_menu();stage.down=.None;return }
     if event.kind==10u32 { d.answer=.Some("");return }
     if event.kind==7u32 {
         let k=Chord { code:event.a,mods:event.mods.to_u64()&15u64 }
-        if d.kind is .Notices(_) { d.recent_input(mut stage,mut clipboard,.Some(k));return }
+        if d.menu_key(mut stage,k,mut clipboard) { return }
         field_clipboard(k,stage.host,stage.headless,mut clipboard,false)
         d.key(k,mut clipboard)
         field_clipboard(k,stage.host,stage.headless,mut clipboard,true)
-    } else if event.kind==8u32 && event.b>0 { d.text(std.text.from_scalar(event.b.to_u32())) }
+    } else if event.kind==8u32 && event.b>0 {
+        let text=std.text.from_scalar(event.b.to_u32())
+        if !stage.menu_text(text) { d.text(text) }
+    }
     else if stage.host.event_input(event,stage.x,stage.y) is .Some(evt) {
         match evt {
-            .Commit { text,.. }=>d.text(text),
-            .Preedit { text,.. }=>{ if d.active<d.fields.len() { d.fields[d.active].marked=text.clone() } },
+            .Commit { text,.. }=>if !stage.menu_text(text) { d.text(text) },
+            .Preedit { text,.. }=>{ if !stage.menu_text(text,true) && d.active<d.fields.len() { d.fields[d.active].marked=text.clone() } },
             .Move { x,y }=>{
                 stage.x=x;stage.y=y
+                if d.menu_pointer(mut stage,"move",x,y) { return }
                 if stage.down is .Some(start) && d.field_point(start,x,y,true) { stage.dirty=true;return }
-                if stage.under(x,y) is .Some(hit) && hit.name=="row" && d.kind is .Picker { .. } {
-                    let index=integer(hit.value,99999999)
-                    d.selected=d.matches.find_index({ i=>i==index }) ?? d.selected
-                } else { return }
+                return
             },
             .Down { x,y }=>{
+                if d.menu_pointer(mut stage,"down",x,y) { return }
                 let _=stage.press(x,y,true)
                 if stage.down is .Some(b) { let _=d.field_point(b,x,y,false) }
             },
             .Up { x,y }=>{
+                if d.menu_pointer(mut stage,"up",x,y) { return }
                 if stage.down is .Some(b) { let _=d.field_point(b,x,y,true) }
                 if stage.press(x,y,false) is .Some(hit) {
-                    if d.kind is .Notices(_) { d.recent_input(mut stage,mut clipboard,.None,.Some(move hit)) }
-                    else { d.pick(hit.name,hit.value) }
+                    d.pick(hit.name,hit.value)
                 }
             },
             .Wheel { dy,.. }=>{
-                if d.kind is .Notices(_) { d.recent_input(mut stage,mut clipboard,.None,.None,dy,stage.x,stage.y) }
-                else { d.scroll_rows(dy) }
+                if stage.menu_wheel(dy) { return }
+                d.scroll_rows(dy)
             },
             .Resize { width,height }=>stage.resize(width.to_u64(),height.to_u64()),
             _=>return,

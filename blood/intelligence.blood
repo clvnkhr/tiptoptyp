@@ -1,6 +1,6 @@
 namespace tiptoptyp
 
-@derive(std.Json)
+@derive(std.Json,Eq)
 struct Diagnostic { key: Key, provider: str, severity: u64, message: str, span: Span, code:str="", line:u64=0, id:u64=0, spelling:bool=false, alternative:bool=false, suggestions:Vec<str>=[] }
 fn Workspace.diagnostics(mut w: Workspace, service: u64, params: std.json.Value) needs { Native } {
     let uri = string(params, "uri")
@@ -177,8 +177,9 @@ fn Workspace.language_result(mut w: Workspace, request: Request, value: std.json
                     let line = number(field(field(loc, "range"), "start"), "line") + 1
                     rows.push(choice("${basename(path)} · $line", "$n", dirname(path)))
                 }
-                let selected = if rows.len() == 1 { 0u64 } else { integer(choose("Locations", move rows), value.len()) }
-                if value.at_view(selected) is .Some(location) { w.goto_location(location) }
+                if rows.len()>1 { w.offer(.Locations(value.clone()),"Locations",move rows,"caret") }
+                else if value.at_view(0) is .Some(location) { w.goto_location(location) }
+                else { w.message("No locations found") }
             } else if value.is_object() { w.goto_location(value) }
             else { w.message("No locations found") }
         },

@@ -10,6 +10,8 @@ struct LeafForm {
     recent:bool=false
 }
 @derive(std.Json)
+struct LeafRequest { form:LeafForm,projects:Vec<Choice> }
+@derive(std.Json)
 struct LeafAnswer { action:str,form:LeafForm }
 fn leaf_dialog(move q:LeafForm) -> Dialog {
     let inputs:Vec<Input>=[input("overleaf.url","Project address",q.url),

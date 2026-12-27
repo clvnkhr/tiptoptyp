@@ -23,8 +23,8 @@ TITLE = "Convert numbered reference…"
 def choices(s, at):
     s.select(at)
     s.key("cmd+period")
-    wait_for("quick actions", lambda: s.focused("TeX Quick Fix"))
-    return {c["hint"] for c in s.post("controls")["controls"] if c["name"] == "row"}
+    wait_for("quick actions", lambda: s.menu_open("TeX Quick Fix"))
+    return {c["hint"] for c in s.post("controls")["controls"] if c["name"].startswith("menu.item.")}
 
 
 def check(s, search, replacement, cancel=False):

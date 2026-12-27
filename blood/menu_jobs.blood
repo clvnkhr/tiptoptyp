@@ -1,0 +1,137 @@
+namespace tiptoptyp
+
+// The workspace owns proposed edits. The surface only receives labels and
+// stable values. A replacement submenu receives a fresh ticket as well.
+enum MenuTask {
+    Quick(QuickContext),
+    Convert,
+    Workspaces,
+    Preference(str),
+    LeafReview { token:u64,epoch:u64,paths:Vec<str> },
+    Template(Vec<Template>),
+    Encoding(str),
+    Snippet(Vec<Suggestion>),
+    Correction(Diagnostic),
+    Locations(std.json.Value),
+    Manual(str),
+    Git { generation:u64,action:str },
+}
+struct MenuJob {
+    ticket:u64
+    key:Option<Key>
+    root:str
+    selection:Span
+    choices:Vec<str>
+    task:MenuTask
+}
+fn Workspace.menu_selection(w:Workspace) -> Span {
+    if w.tabs.is_empty() { Span {} } else { w.tabs[w.active].selection }
+}
+fn MenuJob.current(job:MenuJob,w:Workspace) -> bool {
+    if job.key!=w.current() || job.root!=w.root || job.selection!=w.menu_selection() || w.table.is_some() { return false }
+    match job.task {
+        .Quick(q)=>q.job.token==w.fixed.token && q.job.current(w) && w.leaf_lock(w.active).is_empty(),
+        .Convert | .Snippet(_)=>job.key.is_some() && w.leaf_lock(w.active).is_empty(),
+        .Correction(issue)=>job.key==.Some(issue.key) && w.leaf_lock(w.active).is_empty() && w.issues.contains(issue),
+        .LeafReview { token,epoch,paths }=>token==w.leaf.token && epoch==w.leaf.state.epoch && paths==w.leaf.state.conflicts,
+        .Git { generation,.. }=>generation==w.git.generation && !w.git.phase.busy() && !w.git_changed(),
+        _=>true,
+    }
+}
+fn Workspace.abandon_menu(mut w:Workspace,task:MenuTask) {
+    if task is .Quick(q) && w.fixed.token==q.job.token { w.fixed.state="cancelled" }
+}
+fn Workspace.retire_menu(mut w:Workspace) needs { Native } {
+    let .Some(job)=std.mem.replace(mut w.menu_job,.None) else { return }
+    w.abandon_menu(job.task)
+    post("withdrawMenu",job.ticket)
+}
+fn option_rows(values:Vec<str>) -> Vec<Choice> { values.map { value=>item(value,value) } }
+fn Workspace.offer(mut w:Workspace,move task:MenuTask,title:str,move items:Vec<Choice>,where:str="list",keys:bool=false,back:bool=false,checked:str="") needs { Native } {
+    if w.menu_job.is_some() || items.is_empty() && !keys {
+        w.abandon_menu(task)
+        return
+    }
+    let ticket=w.fresh()
+    let choices=items.map { c=>c.value.clone() }
+    let job=MenuJob { ticket,key:w.current(),root:w.root.clone(),selection:w.menu_selection(),choices:move choices,task:move task }
+    let model=MenuRequest { action:"workflow.$where",title:title.clone(),items:move items,ticket,keys,back,checked:checked.clone() }
+    if job.current(w) && ask("offerMenu",model)=="yes" { w.menu_job=.Some(move job) }
+    else { w.abandon_menu(job.task) }
+}
+fn Workspace.take_menu(mut w:Workspace,ticket:u64,value:str,commit:bool) -> Option<MenuTask> {
+    if !(w.menu_job is .Some(active) && active.ticket==ticket) { return .None }
+    let .Some(job)=std.mem.replace(mut w.menu_job,.None) else { return .None }
+    if !commit || !job.current(w) || !job.choices.contains(value) {
+        w.abandon_menu(job.task)
+        return .None
+    }
+    .Some(move job.task)
+}
+fn Workspace.answer_menu(mut w:Workspace,e:Event) needs { Native } {
+    let .Some(task)=w.take_menu(e.token,e.value,e.action=="menu.apply") else { return }
+    let before=w.current()
+    match move task {
+        .Quick(q)=>w.answer_quick(move q,e.value),
+        .Convert=>{ let _=w.convert_equation(e.value) },
+        .Workspaces=>w.recent_choice(e.value),
+        .Preference(name)=>w.settings_patch(name,e.value),
+        .LeafReview { .. }=>w.request_leaf_review(e.value),
+        .Template(items)=>w.template_choice(items,e.value),
+        .Encoding(path)=>w.read_encoded(path,e.value),
+        .Snippet(candidates)=>{
+            let i=integer(e.value.strip_prefix("snippet.") ?? "",candidates.len())
+            if i<candidates.len() { let _=w.use_snippet(candidates[i]) }
+        },
+        .Correction(issue)=>w.correct_issue("writing.choose","issue:${issue.id}",.Some(integer(e.value,issue.suggestions.len()))),
+        .Locations(value)=>{
+            if value.at_view(integer(e.value,value.len())) is .Some(location) { w.goto_location(location) }
+        },
+        .Manual(query)=>w.open_manual(query,e.value),
+        .Git { action,.. }=>w.git_choice(action,e.value),
+    }
+    w.finish_action(before,e.action)
+}
+test "a delayed or repeated menu answer never consumes a new request" {
+    let w=Workspace { id:1,prefs:Preferences {} }
+    w.add("/w/math.tex",.TeX,"$$x$$")
+    let key=w.tabs[0].key()
+    let fix=FixJob { key,token:7,intent:.Quick,selection:w.menu_selection() }
+    w.fixed=FixReport { token:7,state:"running" }
+    let job=MenuJob { ticket:8,key:.Some(key),root:w.root.clone(),selection:w.menu_selection(),choices:["x"],
+        task:.Quick(QuickContext { job:fix,report:FixReport { token:7 },fixes:[] }) }
+    w.menu_job=.Some(job.clone())
+    assert w.take_menu(6,"x",true).is_none()
+    assert w.take_menu(7,"",false).is_none()
+    assert w.menu_job.is_some() && w.fixed.state=="running"
+    assert w.take_menu(8,"x",true) is .Some(.Quick(_))
+    assert w.take_menu(8,"x",true).is_none()
+    w.menu_job=.Some(job.clone())
+    assert w.take_menu(8,"",false).is_none() && w.fixed.state=="cancelled"
+    w.fixed=FixReport { token:12,state:"running" }
+    w.menu_job=.Some(move job)
+    assert w.take_menu(8,"x",true).is_none() && w.fixed.token==12 && w.fixed.state=="running"
+}
+test "choices expire on revision, caret, tab and root changes and can be offered again" {
+    let w=Workspace { id:1,prefs:Preferences {} }
+    w.add("/w/math.tex",.TeX,"$$x$$")
+    let job=MenuJob { ticket:3,key:w.current(),root:w.root.clone(),selection:w.menu_selection(),choices:["one"],task:.Convert }
+    assert job.current(w)
+    w.tabs[0].selection=Span { start:1,end:1 }
+    assert !job.current(w)
+    w.tabs[0].selection=job.selection
+    w.tabs[0].revision+=1
+    assert !job.current(w)
+    job.key=w.current()
+    w.add("/w/next.tex",.TeX,"$$y$$")
+    assert !job.current(w)
+    w.active=0
+    w.root="/other"
+    assert !job.current(w)
+    w.root=job.root.clone()
+    w.menu_job=.Some(job.clone())
+    assert w.take_menu(3,"forged",true).is_none()
+    job.ticket=6
+    w.menu_job=.Some(move job)
+    assert w.take_menu(6,"one",true) is .Some(.Convert)
+}

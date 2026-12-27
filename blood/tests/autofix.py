@@ -18,7 +18,7 @@ def result(s):
 def explicit(opts):
     with workspace("fix.tex", SOURCE, opts, profile=DEFAULT) as s:
         s.key("cmd+period")
-        wait_for("quick fix", lambda: s.focused("TeX Quick Fix"))
+        wait_for("quick fix", lambda: s.menu_open("TeX Quick Fix"))
         assert "Non-breaking spaces before references" in [c["hint"] for c in s.controls().values()]
         if opts.capture:
             s.snapshot("quick fix")
@@ -27,8 +27,8 @@ def explicit(opts):
         assert info["fixes"] == 2 and info["state"] == "done", info
         assert s.source() == EXPECTED, repr(s.source())
         s.key("cmd+period")
-        wait_for("idempotent quick fix", lambda: s.focused("TeX Quick Fix"))
-        assert all(c["name"] != "row" for c in s.controls().values())
+        wait_for("idempotent quick fix", lambda: s.menu_open("TeX Quick Fix"))
+        assert s.post("menu")["menu"]["count"] == 0
         s.key("escape")
         assert result(s)["state"] == "cancelled"
         s.key("cmd+z")
@@ -58,9 +58,9 @@ def parser(opts):
     disabled = {**DEFAULT, "autofix": {"enabled": ["redundant-script-braces"]}}
     with workspace("disabled.tex", SOURCE + "$x^{2}$", opts, profile=disabled) as s:
         s.key("cmd+period")
-        wait_for("only enabled", lambda: s.focused("TeX Quick Fix"))
+        wait_for("only enabled", lambda: s.menu_open("TeX Quick Fix"))
         s.key("r")
-        assert s.focused("TeX Quick Fix")
+        assert s.menu_open("TeX Quick Fix")
         s.key("b")
         assert result(s)["fixes"] == 1 and s.source() == SOURCE + "$x^2$"
         s.key("cmd+z")
@@ -92,6 +92,8 @@ def settings(opts):
             s.key("cmd+a")
             s.post("text", "eqref")
             s.key("enter")
+            assert s.post("settings")["focus"] == "settings.autofix.rule.reference-ties"
+            s.key("space")
             s.key("cmd+w")
             wait_for("editor", lambda: s.focused("settings.tex"))
             s.trigger("edit.autofix")

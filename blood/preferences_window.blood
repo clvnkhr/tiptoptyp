@@ -106,6 +106,7 @@ fn SettingsPane.details(p:SettingsPane) -> WindowReport { p.stage.details("Setti
 fn SettingsPane.activate(mut p:SettingsPane,i:u64,value:str) {
     if i>=p.data.rows.len() { return }
     let f=p.data.rows[i].clone()
+    if f.name.starts_with("shortcut.") { p.choose_setting(f,i);return }
     if f.kind=="markers" { p.select_result(i);return }
     if f.kind=="preamble" {
         p.markdown.expanded=!p.markdown.expanded || p.searching()
@@ -125,7 +126,7 @@ fn SettingsPane.activate(mut p:SettingsPane,i:u64,value:str) {
         .Change { name:f.name.clone(),value:value.clone() }
     } else if f.kind=="number" && !value.is_empty() {
         .Change { name:f.name.clone(),value:value.clone() }
-    } else if f.name.starts_with("settings.") || f.name.starts_with("shortcut.") || f.name.starts_with("library.") {
+    } else if f.name.starts_with("settings.") || f.name.starts_with("library.") {
         .Edit(f.name.clone())
     } else { .Edit("settings.${f.name}") })
 }
@@ -156,7 +157,10 @@ fn SettingsPane.pick(mut p:SettingsPane,hit:Hot,x:f32,y:f32) {
     if hit.name.starts_with("dictionary.word.") { p.batch.toggle(hit.owner);p.stage.dirty=true;return }
     p.batch.cursor=.None
     if hit.name.starts_with("help.") {
-        p.action=.Some(.Edit("shortcut.${hit.value}"))
+        if p.data.rows.find_index({ f=>f.name=="shortcut.${hit.value}" }) is .Some(i) {
+            let f=p.data.rows[i].clone()
+            p.choose_setting(f,i,.Some(hit.box))
+        }
         return
     }
     if hit.name=="settings.group" {

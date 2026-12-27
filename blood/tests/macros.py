@@ -14,8 +14,8 @@ CONFIG = {"tex": {"formatter": "disabled"}, "preview_follow_edits": False}
 def quick(s, at, length=0):
     s.select(at, length)
     s.key("cmd+period")
-    wait_for("quick actions", lambda: s.focused("TeX Quick Fix"))
-    return {c["hint"] for c in s.post("controls")["controls"] if c["name"] == "row"}
+    wait_for("quick actions", lambda: s.menu_open("TeX Quick Fix"))
+    return {c["hint"] for c in s.post("controls")["controls"] if c["name"].startswith("menu.item.")}
 
 
 def review(s, expected, apply="Apply"):

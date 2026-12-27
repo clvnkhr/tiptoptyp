@@ -183,9 +183,8 @@ fn Workspace.insert_snippet(mut w: Workspace, manual: bool) -> bool needs { Nati
     let candidates = w.library.matches(w.tabs[w.active],manual)
     if manual {
         if candidates.is_empty() { w.message("No snippets for this document"); return false }
-        let pick = choose("Insert snippet",snippet_rows(candidates))
-        let n = integer(pick.strip_prefix("snippet.") ?? "",candidates.len())
-        if n < candidates.len() { return w.use_snippet(candidates[n]) }
+        let rows=snippet_rows(candidates)
+        w.offer(.Snippet(move candidates),"Insert snippet",move rows,"caret")
     } else {
         let query = snippet_prefix(w.tabs[w.active]).text(w.tabs[w.active].source)
         for candidate in candidates {

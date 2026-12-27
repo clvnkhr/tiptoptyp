@@ -134,6 +134,7 @@ fn Desktop.event(mut app: Desktop, mut sessions: Sessions, move e: Event) -> boo
             }
             if app.windows[i].documentation is .Some(job) && job.key!=app.windows[i].current() { app.windows[i].stop_texdoc() }
             if app.windows[i].renaming is .Some(job) && !job.current(app.windows[i]) { app.windows[i].cancel_rename() }
+            if app.windows[i].menu_job is .Some(job) && !job.current(app.windows[i]) { app.windows[i].retire_menu() }
             if !app.windows[i].fix_jobs.is_empty() { app.windows[i].prune_fixes() }
             if app.windows[i].completion.is_some() { app.windows[i].check_completion() }
             if app.windows[i].format_work.is_some() { app.windows[i].check_format() }
@@ -143,7 +144,7 @@ fn Desktop.event(mut app: Desktop, mut sessions: Sessions, move e: Event) -> boo
             app.windows[i].load_history()
             if app.windows[i].pending_read.is_some() { app.windows[i].check_read() }
             if app.windows[i].current() is .Some(k) && k.owner != owner ||
-                e.action.starts_with("file.") || e.action == "open" || e.action == "explore" { app.remember(i) }
+                e.action=="menu.apply" || e.action.starts_with("file.") || e.action == "open" || e.action == "explore" { app.remember(i) }
             if app.windows[i].settings_dirty { app.share(i) }
             if !e.action.starts_with("ui.draw.") && !e.action.starts_with("drive.") {
                 app.windows[i].render_activity()

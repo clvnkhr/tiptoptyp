@@ -121,6 +121,7 @@ fn StatusLog.error(log:StatusLog) -> bool {
     !log.items.is_empty() && log.items[log.items.len()-1].error
 }
 fn Screen.status_report(s:Screen) -> str {
+    if s.stage.menu is .Some(d) && d.reader is .Some(log) { return log.report() }
     let log:view StatusLog=s.notices
     let lane=log.lane
     let rows:Vec<str>=[]

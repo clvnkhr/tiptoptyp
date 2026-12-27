@@ -71,7 +71,7 @@ fn Screen.input(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) needs { Pl
 }
 fn wheel_flags(s:str) -> u64 { match s { "cmd"=>1,"ctrl"=>8,_=>0 } }
 fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
-    if s.stage.menu_wheel(dy) { return }
+    if s.stage.menu_wheel(dy,x,y) { return }
     let _=s.cancel_tip()
     s.parking.invalidate()
     if s.context_menu.is_some() {
@@ -139,6 +139,15 @@ fn Screen.selected(mut s:Screen,action:str,value:str="") {
     s.stage.dirty=true
 }
 fn Screen.insert_text(mut s:Screen,text:str) needs { Platform } {
+    if s.stage.menu is .Some(menu) && menu.model.keys && !menu.prompt() {
+        if menu.hotkey(text) is .Commit(m) {
+            s.stage.menu=.None
+            s.stage.down=.None
+            s.stage.dirty=true
+            s.emit("menu.apply",m.value,0,0,m.ticket)
+        }
+        return
+    }
     if s.stage.menu_text(text) { return }
     if s.versions.is_some() && !s.in_preview() && !s.field_active() && !s.terminal_active() { return }
     if s.suggestions.is_some() { s.hide_suggestions() }

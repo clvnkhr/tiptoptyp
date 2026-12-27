@@ -51,8 +51,8 @@ def adding(opts):
         s.select(SOURCE.index("Continuity"))
         original = s.selection()
         s.key("cmd+period")
-        wait_for("quick label", lambda: s.focused("TeX Quick Fix"))
-        rows = [c["hint"] for c in s.post("controls")["controls"] if c["name"] == "row"]
+        wait_for("quick label", lambda: s.menu_open("TeX Quick Fix"))
+        rows = [c["hint"] for c in s.post("controls")["controls"] if c["name"].startswith("menu.item.")]
         assert "Add label at cursor…" in rows and "Add missing labels in this file…" in rows
         s.key("5")
         wait_for("one theorem", lambda: s.focused("Review changes"))
