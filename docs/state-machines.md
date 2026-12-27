@@ -1624,3 +1624,22 @@ A context action carries both the key and the target index. Retired targets
 cannot apply to a new source. A comparison materializes only the chosen pair.
 It owns the read-only diff while the document and disk remain untouched.
 Selectors replace its ticket. Escape and owner changes remove both markers.
+### Blood saved undo checkpoints
+
+Each local file save dispatches a private worker with its own job token,
+disk identity, content digest, projection and immutable history snapshot.
+Edits after Save cannot change that snapshot. The worker retains the origin,
+current edit, recent edits and older representatives. It collapses grouped
+edits, validates the resulting tree and respects the 12 MiB source budget
+and 32 MiB archive bound. Publication checks the disk identity twice and
+renames a synced temporary file. Replaced files supersede older jobs.
+Window shutdown allows pending writes a bounded grace period.
+
+An untouched tab can own one active read. A pending write to that path
+delays the read. Selection of a different tab cancels it and allows another
+try on return. An edit or a new document owner invalidates the ticket.
+Undo and redo while reading queue at most 32 steps for this reader only.
+A read must still match the document key, path, disk identity, source,
+fingerprint and projection before it installs a tree or applies those steps.
+An invalid archive leaves the editor unchanged. A graph jump records the
+selection being left and updates all preferred edges back to the shared fork.

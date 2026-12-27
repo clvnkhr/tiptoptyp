@@ -148,7 +148,7 @@ fn Workspace.save_to(mut w: Workspace, i: u64, save_as: bool, automatic: bool, d
         return false
     }
     let ok = w.saved(key, path, reply == "ok")
-    if ok { w.leaf_saved(i) }
+    if ok { w.leaf_saved(i);w.save_history(i) }
     if !w.git_changed() { w.git_refresh() }
     if !ok && !automatic { alert("Could not verify save", w.status) }
     if path != previous { w.observe_files();w.show(false) } else { w.chrome() }

@@ -4,7 +4,7 @@ This package builds the macOS editor in Blood. [Blood UI](https://github.com/ano
 
 ## Build and run
 
-Use Blood 0.0.23 on Apple Silicon with recent Command Line Tools for Xcode and Homebrew LLVM. A full Xcode installation in `/Applications` is selected for this build when available. Install Blood on PATH or set `BLOOD` to its absolute path. The makefile also finds an installation in `.toolchain/bin` in this directory. The compiler wrapper selects Apple Clang for C and Objective-C and Homebrew Clang for Blood’s generated code.
+Use Blood 0.0.23 on Apple Silicon with recent Command Line Tools for Xcode, Homebrew LLVM and Zstandard (`brew install llvm zstd`). The wrapper links Zstandard statically. Set `ZSTD_PREFIX` to use an alternate installation. A full Xcode installation in `/Applications` is selected for this build when available. Install Blood on PATH or set `BLOOD` to its absolute path. The makefile also finds an installation in `.toolchain/bin` in this directory. The compiler wrapper selects Apple Clang for C and Objective-C and Homebrew Clang for Blood’s generated code.
 
 ```sh
 cd blood
@@ -37,6 +37,15 @@ restores one and Shift-F10 opens its menu.
 Consecutive typing at the same caret groups into one edit while the gap
 between strokes stays within one second. Navigation, pasting and changing
 documents end a run. The preview sees each intermediate edit.
+
+Saving a local document also saves a private, compressed undo checkpoint
+in the adjacent `.tiptoptyp` directory. This v1 store can contain **deleted
+text and alternate branches**. Keep it out of source control. A matching
+file and miTeX mode recover history on reopen. History is optional and
+bounded. A missing, damaged or out-of-date checkpoint leaves the document
+editable. The original full-snapshot JSON format can also be read.
+A separate process performs compression, reconstruction and validation.
+Use [the restart test](tests/history_archive.py) to exercise both formats.
 
 ## Local versions
 

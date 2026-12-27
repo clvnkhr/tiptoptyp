@@ -1,0 +1,176 @@
+namespace tiptoptyp
+
+// A read follows a pristine document revision. A write owns the bytes on
+// disk independently of later edits, tab changes or window teardown.
+struct ArchiveJob { key:Key,token:u64,path:str,stamp:str }
+@derive(Copy)
+enum HistoryMove { Undo,Redo,Alternate }
+struct ArchiveRead { job:ArchiveJob,steps:Vec<HistoryMove>=[] }
+struct ArchiveJobs { reading:Option<ArchiveRead>=.None,writes:Vec<ArchiveJob>=[] }
+fn Document.history_move(mut d:Document,step:HistoryMove) -> bool {
+    match step { .Undo=>d.undo(),.Redo=>d.redo(false),.Alternate=>d.redo(true) }
+}
+fn Workspace.move_history(mut w:Workspace,step:HistoryMove) -> bool {
+    if w.archives.reading is .Some(read) && read.job.active(w) {
+        if std.mem.replace(mut w.archives.reading,.None) is .Some(pending) {
+            if pending.steps.len()<32 { pending.steps.push(step) }
+            w.archives.reading=.Some(move pending)
+        }
+        return false
+    }
+    w.tabs[w.active].history_move(step)
+}
+fn ArchiveRead.resume(read:ArchiveRead,mut w:Workspace,move h:History) -> bool {
+    if !read.job.active(w) || !w.archive_local(w.active) { return false }
+    let i=w.active
+    w.tabs[i].history=move h
+    w.tabs[i].typing=.None
+    if w.table.is_some() || w.review.is_some() { return false }
+    let moved=false
+    for step in read.steps {
+        if w.tabs[i].history_move(step) { moved=true }
+    }
+    moved
+}
+@derive(std.Json)
+struct ArchiveState { loading:bool=false,saving:u64=0 }
+
+fn ArchiveJobs.publish(j:ArchiveJobs) needs { Native } {
+    post("undoStatus",ArchiveState { loading:j.reading.is_some(),saving:j.writes.len() })
+}
+fn ArchiveJobs.saving(j:ArchiveJobs,path:str) -> bool {
+    j.writes.any({ job=>job.path==path })
+}
+fn ArchiveJob.active(j:ArchiveJob,w:Workspace) -> bool {
+    w.current()==.Some(j.key) && w.tabs[w.active].path==j.path && w.tabs[w.active].history.nodes.is_empty()
+}
+fn Workspace.archive_local(w:Workspace,i:u64) -> bool {
+    let d:view Document=w.tabs[i]
+    !d.lang.asset() && !d.path.is_empty() && (!w.leaf.active() || !inside(d.path,w.leaf.root)) &&
+        d.source.len()<=12582912 && d.saved.len()<=16777216 && !d.dirty()
+}
+fn Workspace.start_archive(mut w:Workspace,i:u64,save:bool) -> Option<ArchiveJob> needs { Native } {
+    let token=w.fresh()
+    let d:view Document=w.tabs[i]
+    let stamp=send("fileStamp",d.path)
+    if stamp.is_empty() || stamp=="missing" { return .None }
+    let projection:Option<str>=if d.mitex is .Some(m) { .Some("@preview/mitex:${m.version}") } else { .None }
+    let file=ArchiveFile { path:d.path.clone(),stamp:stamp.clone(),projection:move projection }
+    let request=ArchiveRequest { file:move file,cursor:d.selection,digest:send("digest",d.saved),
+        history:if save { .Some(d.history.clone()) } else { .None },
+        projected:if d.mitex.is_some() { .Some(d.source.clone()) } else { .None } }
+    let proc=Process { token,tool:send("executable",""),args:[if save { "--history-write" } else { "--history-read" }],
+        seconds:20,source_output:!save,close_stream_ms:if save { 3500 } else { 0 } }
+    let payload=std.json.encode(request)
+    if payload.len()>67108864 || !proc.launch(payload).is_empty() { return .None }
+    .Some(ArchiveJob { key:d.key(),token,path:d.path.clone(),stamp:move stamp })
+}
+fn Workspace.save_history(mut w:Workspace,i:u64) needs { Native } {
+    if w.tabs[i].history.nodes.is_empty() || !w.archive_local(i) { return }
+    w.tabs[i].history.stamp_edit()
+    if w.start_archive(i,true) is .Some(job) {
+        w.archives.writes.push(move job)
+        w.archives.publish()
+    }
+}
+fn Workspace.load_history(mut w:Workspace) needs { Native } {
+    if w.archives.reading is .Some(j) {
+        if j.job.active(w) { return }
+        cancel(j.job.token)
+        w.archives.reading=.None
+        w.archives.publish()
+    }
+    let i=w.active
+    if i>=w.tabs.len() || w.tabs[i].archive_seen { return }
+    if !w.tabs[i].history.nodes.is_empty() || !w.archive_local(i) { w.tabs[i].archive_seen=true;return }
+    if w.archives.saving(w.tabs[i].path) { return }
+    if send("history.exists",w.tabs[i].path)=="yes" {
+        if w.start_archive(i,false) is .Some(job) {
+            w.archives.reading=.Some(ArchiveRead { job:move job })
+            w.archives.publish()
+            return
+        }
+    }
+    w.tabs[i].archive_seen=true
+}
+fn Workspace.archive_result(mut w:Workspace,e:Event) -> bool needs { Native } {
+    if w.archives.writes.find_index({ item=>item.token==e.token }) is .Some(index) {
+        let _=w.archives.writes.try_remove(index)
+        w.archives.publish()
+        return true
+    }
+    if !(w.archives.reading is .Some(item) && item.job.token==e.token) { return false }
+    let .Some(read)=std.mem.replace(mut w.archives.reading,.None) else { return false }
+    let owned=read.job.active(w)
+    w.archives.publish()
+    if !owned { return true }
+    let i=w.active
+    w.tabs[i].archive_seen=true
+    if e.value!="0" || !w.archive_local(i) || read.job.stamp!=send("fileStamp",read.job.path) { return true }
+    let .Ok(output)=try std.json.decode<Output>(send("payload","")) else { return true }
+    let .Ok(history)=try std.json.decode<History>(output.out) else { return true }
+    let moved=read.resume(mut w,move history)
+    tell("undoReset","")
+    if moved { w.show(true);w.after_edit() }
+    else { w.render_undo() }
+    true
+}
+test "a checkpoint read belongs to exactly one pristine revision and path while writes outlive their tabs" {
+    let w=Workspace { id:1,prefs:Preferences {} }
+    w.add("/tmp/a.txt",.Text,"a")
+    let job=ArchiveJob { key:w.tabs[0].key(),token:1,path:"/tmp/a.txt",stamp:"1" }
+    w.leaf.root="/tmp"
+    assert job.active(w) && w.archive_local(0)
+    w.leaf.token=10
+    assert !w.archive_local(0)
+    w.leaf.token=0
+    w.tabs[0].path="/tmp/b.txt"
+    assert !job.active(w)
+    w.tabs[0].path="/tmp/a.txt"
+    w.archives.writes.push(job.clone())
+    w.add("/tmp/b.txt",.Text,"b")
+    assert !job.active(w)
+    w.active=0
+    assert job.active(w) && w.tabs[0].update("ab",Span {})
+    assert !job.active(w) && !w.archive_local(0)
+    assert w.tabs[0].undo() && !job.active(w)
+    assert w.retire(w.tabs[0].key()) && w.archives.saving("/tmp/a.txt")
+    w.add("/tmp/a.txt",.Text,"a")
+    assert !job.active(w)
+}
+// Only user edits receive dates. An imported undated checkpoint stays
+// undated, including when the user moves back to it and saves again.
+fn History.stamp_edit(mut h:History) needs { Native } {
+    if !h.pending_time || h.cursor==0 { return }
+    h.pending_time=false
+    let time=integer(send("history.now",""),0)
+    if time==0 { return }
+    let tick=EditTime { secs_since_epoch:time/1000000000,nanos_since_epoch:time%1000000000 }
+    if h.cursor==1 { h.root_time=.Some(tick) }
+    h.nodes[h.cursor-1].timestamp=.Some(tick)
+}
+test "a jump across branches remembers selection and chooses every edge of the return path" {
+    let d=Document { owner:1,lang:.Text,source:"base",selection:Span.caret(4) }
+    for i in 1..=3 { assert d.update("${d.source} $i",Span.caret(4+2*i)) }
+    d.selection=Span { start:1,end:3 }
+    assert d.restore(1) && d.update("base 1 4",Span.caret(8))
+    assert d.restore(3) && d.selection==Span { start:1,end:3 }
+    assert d.restore(0) && d.selection==Span.caret(4)
+    assert d.redo(false) && d.redo(false) && d.source=="base 1 2"
+    assert d.redo(false) && d.source=="base 1 2 3" && d.selection==Span { start:1,end:3 }
+    assert d.restore(1) && d.redo(true) && d.source=="base 1 4"
+}
+test "early undo waits for its exact reader and cannot erase typing on a newer owner revision" {
+    let w=Workspace { id:1,prefs:Preferences {} }
+    w.add("/tmp/a.txt",.Text,"abc")
+    let job=ArchiveJob { key:w.tabs[0].key(),token:9,path:"/tmp/a.txt",stamp:"0" }
+    let prior=Document { owner:5,lang:.Text,source:"a" }
+    assert prior.update("ab",Span.caret(2)) && prior.update("abc",Span.caret(3))
+    w.archives.reading=.Some(ArchiveRead { job })
+    assert !w.move_history(.Undo) && !w.move_history(.Undo) && !w.move_history(.Redo)
+    let .Some(read)=std.mem.replace(mut w.archives.reading,.None) else { assert false;return }
+    assert read.resume(mut w,prior.history.clone()) && w.tabs[0].source=="ab"
+    assert w.tabs[0].update("abd",Span.caret(3))
+    assert !read.resume(mut w,prior.history.clone()) && w.tabs[0].source=="abd"
+    assert w.tabs[0].undo() && w.tabs[0].source=="ab"
+}

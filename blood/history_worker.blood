@@ -1,0 +1,50 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct ArchiveFile { path:str,stamp:str,projection:Option<str> }
+@derive(std.Json)
+struct ArchiveRequest {
+    file:ArchiveFile
+    cursor:Span
+    history:Option<History>=.None
+    // A projected view can preserve surface spellings that cannot be
+    // reconstructed from the canonical bytes alone.
+    projected:Option<str>=.None
+    digest:str
+}
+
+fn archive_tag(text:str) -> Option<u64> needs { Native } {
+    let value:Option<u64>=try std.num.parse_u64(send("history.fingerprint",text))
+    value
+}
+
+fn archive_worker(save:bool) -> u8 needs { std.sys.Stdio,Native } {
+    let .Ok(bytes)=try std.sys.Stdio.read_all_bytes(67108865) else { return 1 }
+    let .Ok(raw)=try std.bytes.Bytes.into_str(move bytes) else { return 1 }
+    let .Ok(req)=try std.json.decode<ArchiveRequest>(raw) else { return 1 }
+    let file:view ArchiveFile=req.file
+    if !file.path.starts_with("/") || file.stamp.is_empty() || file.stamp=="missing" || file.stamp!=send("fileStamp",file.path) { return 1 }
+    let .Some(disk)=file_text(file.path) else { return 1 }
+    if disk.len()>16777216 || send("digest",disk)!=req.digest || file.stamp!=send("fileStamp",file.path) { return 1 }
+    let .Some(checksum)=archive_tag(disk) else { return 1 }
+    let view_source=if req.projected is .Some(v) { v.clone() } else { move disk }
+    if view_source.len()>12582912 || file.projection.is_some()!=req.projected.is_some() { return 1 }
+    if save {
+        let .Some(h)=req.history else { return 1 }
+        for limit in [200u64,64,16,4,0] {
+            let .Some(tree)=h.compact(view_source,req.cursor,limit) else { continue }
+            let encoded=std.json.encode(EditArchive { version:1,history:move tree,fingerprint:checksum,projection:file.projection.clone() })
+            if encoded.len()>33554432 { continue }
+            if invoke("history.publish",std.json.encode(file),encoded)=="ok" { return 0 }
+            return 1
+        }
+        return 1
+    }
+    let saved=send("history.read",file.path)
+    if saved.is_empty() || saved.len()>33554432 { return 1 }
+    let .Ok(archive)=try std.json.decode<EditArchive>(saved) else { return 1 }
+    let .Some(history)=archive.open(view_source,checksum,file.projection) else { return 1 }
+    let output=std.json.encode(history)
+    if output.len()>33554432 || (try std.sys.Stdio.write_out(output)) is .Err(_) { return 1 }
+    0
+}

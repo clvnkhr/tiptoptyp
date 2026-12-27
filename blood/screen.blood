@@ -13,6 +13,7 @@ struct Screen {
     context_menu:Option<EditorMenu>=.None
     ime_cursor:ui.ImeCursor=ui.ImeCursor.inactive()
     blurred:bool=false
+    archives:ArchiveState=ArchiveState {}
     graph:UndoGraph=UndoGraph {}
     versions:Option<VersionPane>=.None
     table:Option<TablePane> = .None
@@ -265,6 +266,8 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "undoFocus"=>{
             if s.graph.order.len()>1 { s.focus="undo";s.graph.keyboard=s.graph.tree.current;s.graph.seek=.Some(s.graph.keyboard) }
         },
+        "undoReset"=>s.graph=UndoGraph {},
+        "undoStatus"=>s.archives=std.json.decode<ArchiveState>(json) ?? ArchiveState {},
         "undoNeeded"=>{
             if s.expanded.contains("Undo History") && (s.graph.tree.parents.is_empty() ||
                 (std.json.decode<Key>(json) ?? s.graph.tree.key)!=s.graph.tree.key) { return "yes" }

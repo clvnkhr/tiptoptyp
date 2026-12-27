@@ -3,7 +3,10 @@ namespace tiptoptyp
 @derive(Copy, Eq, std.Json)
 struct Key { owner: u64, revision: u64 }
 
+@derive(std.Json)
 struct Patch {
+    sequence:u64=0
+    timestamp:Option<EditTime>=.None
     group: u64 = 0
     parent: u64
     preferred: Option<u64> = .None
@@ -31,23 +34,32 @@ fn difference(old: str, new: str, before: Span, after: Span, parent: u64) -> Pat
     }
 }
 
+@derive(std.Json)
 struct History {
+    next_sequence:u64=1
+    root_time:Option<EditTime>=.None
+    pending_time:bool=false
     group: u64 = 0
     nodes: Vec<Patch> = []
     cursor: u64 = 0
     root_choice: Option<u64> = .None
+    root_cursor:Span=Span {}
     bytes: u64 = 0
 }
 
 fn History.record(mut h: History, old: str, new: str, before: Span, after: Span) {
-    if h.nodes.len() >= 20000 || h.bytes >= 32000000 { h = History {} }
+    if h.nodes.len() >= 20000 || h.bytes >= 32000000 || h.next_sequence>=18446744073709551614 { h = History {} }
+    h.remember_cursor(before)
     let delta = difference(old, new, before, after, h.cursor)
     delta.group = h.group
+    delta.sequence=h.next_sequence
+    h.next_sequence+=1
     h.bytes += delta.added.len() + delta.removed.len()
     let index = h.nodes.len() + 1
     if h.cursor == 0 { h.root_choice = .Some(index) }
     else { h.nodes[h.cursor - 1].preferred = .Some(index) }
     h.nodes.push(move delta)
+    h.pending_time=true
     h.cursor = index
 }
 fn History.redo_target(h: History, alternate: bool) -> Option<u64> {
@@ -61,25 +73,35 @@ fn History.redo_target(h: History, alternate: bool) -> Option<u64> {
     .None
 }
 fn History.materialize(h: History, current: str, target: u64) -> Option<str> {
-    if target > h.nodes.len() { return .None }
+    h.between(current,h.cursor,target)
+}
+fn History.between(h:History,current:str,origin:u64,target:u64) -> Option<str> {
+    if target > h.nodes.len() || origin>h.nodes.len() { return .None }
     let base = current.clone()
-    let at = h.cursor
+    let at = origin
     let goal = target
     let branch: Vec<u64> = []
     while at != goal {
         if goal > at {
+            if h.nodes[goal-1].parent>=goal { return .None }
             branch.push(goal)
             goal = h.nodes[goal - 1].parent
         } else {
-            let p = h.nodes[at - 1]
-            base = splice(base, Span { start: p.at, end: p.at + p.added.len() }, p.removed)
+            let p:view Patch = h.nodes[at - 1]
+            if p.parent>=at || p.at>base.len() || p.added.len()>base.len()-p.at { return .None }
+            let r=Span { start:p.at,end:p.at+p.added.len() }
+            if !r.valid(base) || base[r.start..r.end]!=p.added { return .None }
+            base = splice(base, r, p.removed)
             at = p.parent
         }
     }
     branch.reverse()
     for node in branch {
-        let p = h.nodes[node - 1]
-        base = splice(base, Span { start: p.at, end: p.at + p.removed.len() }, p.added)
+        let p:view Patch = h.nodes[node - 1]
+        if p.at>base.len() || p.removed.len()>base.len()-p.at { return .None }
+        let r=Span { start:p.at,end:p.at+p.removed.len() }
+        if !r.valid(base) || base[r.start..r.end]!=p.removed { return .None }
+        base = splice(base, r, p.added)
     }
     .Some(move base)
 }
@@ -97,6 +119,7 @@ struct Document {
     mi_possible:bool=false
     history: History = History {}
     typing:Option<TypingRun>=.None
+    archive_seen:bool=false
     scroll: u64 = 0
     folds: Vec<Fold> = []
     closer: Option<CloserStep> = .None
@@ -135,19 +158,37 @@ fn Document.edit(mut d: Document, r: Span, replacement: str, selection: Span) ->
     let new = splice(d.source, r, replacement)
     d.update(move new, selection)
 }
+fn History.remember_cursor(mut h:History,selection:Span) {
+    if h.cursor==0 { h.root_cursor=selection }
+    else { h.nodes[h.cursor-1].after=selection }
+}
+fn History.choose_branch(mut h:History,child:u64) -> u64 {
+    let parent=h.nodes[child-1].parent
+    if parent==0 { h.root_choice=.Some(child) }
+    else { h.nodes[parent-1].preferred=.Some(child) }
+    parent
+}
+fn History.jump(mut h:History,target:u64,selection:Span) -> Span {
+    h.remember_cursor(selection)
+    // Child ids are larger than their parent. Follow each path to the
+    // shared fork, then give the chosen destination priority at the fork.
+    let from=h.cursor
+    let to=target
+    let chosen=0u64
+    while from!=to {
+        if from>to { from=h.choose_branch(from) }
+        else { chosen=to;to=h.choose_branch(to) }
+    }
+    if chosen>0 { let _=h.choose_branch(chosen) }
+    h.cursor=target
+    h.pending_time=false
+    if target==0 { h.root_cursor } else { h.nodes[target-1].after }
+}
 fn Document.restore(mut d: Document, target: u64) -> bool {
     let cur = d.history.cursor
     if target == cur { return false }
     let .Some(s) = d.history.materialize(d.source, target) else { return false }
-    if cur != 0 && d.history.nodes[cur - 1].parent == target {
-        d.selection = d.history.nodes[cur - 1].before
-    } else if target > 0 {
-        d.selection = d.history.nodes[target - 1].after
-        let parent = d.history.nodes[target - 1].parent
-        if parent == 0 { d.history.root_choice = .Some(target) }
-        else { d.history.nodes[parent - 1].preferred = .Some(target) }
-    } else { d.selection = Span {} }
-    d.history.cursor = target
+    d.selection=d.history.jump(target,d.selection)
     d.history.group = 0
     d.source = move s
     d.folds.clear()
@@ -167,11 +208,8 @@ fn Document.undo(mut d: Document) -> bool {
         if parent == 0 || d.history.nodes[parent-1].group != group { break }
         first = parent
     }
-    let cursor = d.history.nodes[first-1].before
     let parent = d.history.nodes[first-1].parent
-    if !d.restore(parent) { return false }
-    d.selection = cursor
-    true
+    d.restore(parent)
 }
 fn Document.redo(mut d: Document, alternate: bool) -> bool {
     let .Some(target) = d.history.redo_target(alternate) else { return false }

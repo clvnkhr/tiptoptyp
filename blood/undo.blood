@@ -78,8 +78,9 @@ fn Workspace.undo_event(mut w:Workspace,e:Event) needs { Native } {
 fn Workspace.history_action(mut w: Workspace, action: str) -> bool needs { Native } {
     if w.tabs.is_empty() { return false }
     let i = w.active
-    if action == "edit.undo" { return w.tabs[i].undo() }
-    if action.starts_with("edit.redo") { return w.tabs[i].redo(action == "edit.redo_alternate") }
+    if action == "edit.undo" { return w.move_history(.Undo) }
+    if action == "edit.redo" { return w.move_history(.Redo) }
+    if action == "edit.redo_alternate" { return w.move_history(.Alternate) }
     if action=="view.undo_history" {
         w.sidebar=true
         w.explorer="Undo History"

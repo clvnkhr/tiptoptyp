@@ -46,6 +46,7 @@ fn Document.swap_representation(mut d:Document,move text:str,next:Span,move mode
     d.selection=if next.valid(d.source) { next } else { Span {} }
     d.revision+=1
     d.history=History {}
+    d.archive_seen=false
     d.folds.clear()
     d.closer=.None
     d.session=.None

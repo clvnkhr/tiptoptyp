@@ -188,9 +188,11 @@ static NSString *clearBiberCache(TTContext *w, NSString *scratch, NSString *repo
     // The project worker reads EOF, closes its private browser and waits
     // for the profile lock to be released before its own task can exit.
     // Completion is signalled off the main queue by the launch task.
-    self.retiring = YES;
     [self.timeout invalidate];
-    [self write:nil close:YES];
+    if (self.lsp) {
+        self.retiring = YES;
+        [self write:nil close:YES];
+    }
     int64_t grace = MIN(4000, [self.spec[@"close_stream_ms"] unsignedIntegerValue]);
     if (dispatch_semaphore_wait(self.stopped, dispatch_time(DISPATCH_TIME_NOW, grace*NSEC_PER_MSEC)))
         [self cancel];
@@ -221,6 +223,7 @@ static NSString *clearBiberCache(TTContext *w, NSString *scratch, NSString *repo
 }
 - (void)drain:(NSFileHandle *)handle into:(NSMutableData *)buffer frames:(BOOL)frames {
     const NSUInteger maxBytes = self.imageLimit && buffer == self.output ? self.imageLimit :
+        buffer == self.output && [[self.spec[@"args"] firstObject] isEqual:@"--history-read"] ? 32 * 1024 * 1024 :
         [self.spec[@"large_output"] boolValue] ||
         (buffer == self.output && [[self.spec[@"args"] firstObject] isEqual:@"--bibliography-worker"])
         ? 16 * 1024 * 1024 : outputLimit;
@@ -410,7 +413,8 @@ static NSString *clearBiberCache(TTContext *w, NSString *scratch, NSString *repo
     self.group = dispatch_group_create();
     self.writes = dispatch_queue_create("tiptoptyp.input", DISPATCH_QUEUE_SERIAL);
     self.lsp = [self.spec[@"lsp"] boolValue];
-    if (self.lsp && [self.spec[@"close_stream_ms"] unsignedIntegerValue])
+    // Allow a pending local checkpoint to flush after its document closes.
+    if ((self.lsp || [[self.spec[@"args"] firstObject] isEqual:@"--history-write"]) && [self.spec[@"close_stream_ms"] unsignedIntegerValue])
         self.stopped = dispatch_semaphore_create(0);
     NSTimeInterval timeout = [self.spec[@"seconds"] doubleValue];
     if (timeout > 0) {

@@ -132,7 +132,7 @@ fn Screen.history_report(s:Screen) -> str {
     for h in s.stage.frame.hits {
         if h.name.starts_with("undo.") && g.target(h) is .Some(t) { visible.push(t.node) }
     }
-    "{\"tree\":${std.json.encode(g.tree)},\"visible\":${std.json.encode(visible)},\"lanes\":${g.lanes},\"start\":${g.start},\"comparison\":${std.json.encode(s.edit_pair())}}"
+    "{\"archive\":${std.json.encode(s.archives)},\"tree\":${std.json.encode(g.tree)},\"visible\":${std.json.encode(visible)},\"lanes\":${g.lanes},\"start\":${g.start},\"comparison\":${std.json.encode(s.edit_pair())}}"
 }
 test "undo lanes reuse a column for siblings and follow each active checkpoint only once" {
     let g=UndoGraph {}

@@ -1,0 +1,144 @@
+namespace tiptoptyp
+
+// Preserve the origin, active branch head, 200 most recent edits and
+// one representative from each successively older age band.
+struct CheckpointPlan {
+    ids:Vec<u64>=[]
+    nearest:Vec<u64>=[]
+    preferred:Vec<Option<u64>>=[]
+}
+fn History.preference(h:History,node:u64) -> Option<u64> {
+    if node==0 { h.root_choice } else { h.nodes[node-1].preferred }
+}
+fn History.plan_archive(h:History,limit:u64) -> Option<CheckpointPlan> {
+    let n=h.nodes.len()+1
+    if n<=1 || h.cursor>=n || h.next_sequence<2 || n>20001 { return .None }
+    let plan=CheckpointPlan { ids:[0],nearest:[0],preferred:[.None] }
+    let base=0u64
+    let last_band=65u64
+    let fallback:Vec<Option<u64>>=[.None]
+    for i in 1..n {
+        let patch:view Patch=h.nodes[i-1]
+        if patch.parent>=i || patch.sequence<=base || patch.sequence>=h.next_sequence { return .None }
+        base=patch.sequence
+        let age=h.next_sequence-1-base
+        let keep=i==h.cursor || age<limit
+        if limit==200 && age>=200 {
+            let years=age-199
+            let band=0u64
+            while years>1 { years/=2;band+=1 }
+            if band!=last_band { keep=true;last_band=band }
+        }
+        if patch.group!=0 && i+1<n && h.nodes[i].group==patch.group && h.nodes[i].parent==i && i!=h.cursor { keep=false }
+        if keep { plan.nearest.push(plan.ids.len());plan.ids.push(i) }
+        else { let mapped=plan.nearest[patch.parent];plan.nearest.push(mapped) }
+        plan.preferred.push(.None)
+        fallback.push(.None)
+    }
+    let k=n
+    while k>0 {
+        k-=1
+        let branch=fallback[k]
+        if h.preference(k) is .Some(child) {
+            if child<=k || child>=n || h.nodes[child-1].parent!=k { return .None }
+            let j=plan.nearest[child]
+            if plan.ids[j]==child { branch=.Some(j) }
+            else if plan.preferred[child].is_some() { branch=plan.preferred[child] }
+        }
+        plan.preferred[k]=branch
+        let index=plan.nearest[k]
+        if plan.ids[index]==k { branch=.Some(index) }
+        if k>0 {
+            let parent=h.nodes[k-1].parent
+            if fallback[parent].is_none() { fallback[parent]=branch }
+        }
+    }
+    if plan.ids.len()<2 || plan.ids.len()>266 { return .None }
+    .Some(move plan)
+}
+fn History.cursor_at(h:History,i:u64,selection:Span) -> Span {
+    if h.cursor==i { return selection }
+    if i==0 { h.root_cursor } else { h.nodes[i-1].after }
+}
+fn StoredTree.insert_source(mut t:StoredTree,index:u64,source:str,mut bytes:u64) -> bool {
+    if source.len()>12582912 { return false }
+    if t.nodes[index].parent is .Some(parent) && t.nodes[parent].anchor() is .Some(anchor) &&
+            anchor<t.anchors.len() && t.anchors[anchor] is .Some(base) {
+        if base==source { t.nodes[index].source=parse("{\"Anchor\":$anchor}");return true }
+        let delta=difference(base,source,Span {},Span {},0)
+        if delta.added.len()<=65536 && delta.added.len()+32<source.len() {
+            let tail=base.len()-delta.at-delta.removed.len()
+            bytes+=delta.added.len()
+            t.nodes[index].source=parse("{\"Splice\":{\"anchor\":$anchor,\"prefix\":${delta.at},\"suffix\":$tail,\"replacement\":${quote(delta.added)}}}")
+            return bytes<=12582912
+        }
+    }
+    let slot=t.anchors.len()
+    t.nodes[index].source=parse("{\"Anchor\":$slot}")
+    bytes+=source.len()
+    if bytes>12582912 { return false }
+    t.anchors.push(.Some(source.clone()))
+    true
+}
+fn History.compact(h:History,source:str,selection:Span,limit:u64) -> Option<StoredTree> {
+    let plan=h.plan_archive(limit)?
+    let tree=StoredTree { current:plan.nearest[h.cursor],next_sequence:h.next_sequence }
+    for i in plan.ids {
+        let edit=StoredEdit { preferred:plan.preferred[i],timestamp:h.root_time }
+        if i>0 {
+            let patch:view Patch=h.nodes[i-1]
+            edit.parent=.Some(plan.nearest[patch.parent])
+            edit.sequence=patch.sequence
+            edit.timestamp=patch.timestamp
+        }
+        tree.nodes.push(move edit)
+    }
+    // Depth-first traversal crosses each history edge at most twice. Only
+    // a single full working buffer is needed in addition to stored anchors.
+    let parents:Vec<u64>=[0]
+    for edit in h.nodes { parents.push(edit.parent) }
+    let traversal=UndoGraph {}
+    traversal.load(UndoTree { current:h.cursor,parents:move parents })
+    let last=h.cursor
+    let current=source.clone()
+    let bytes=0u64
+    for i in traversal.order {
+        let slot=plan.nearest[i]
+        if plan.ids[slot]!=i { continue }
+        current=h.between(current,last,i)?
+        if !tree.insert_source(slot,current,mut bytes) { return .None }
+        tree.nodes[slot].cursor=.Some(archive_cursor(current,h.cursor_at(i,selection)))
+        last=i
+    }
+    if !tree.valid() { return .None }
+    .Some(move tree)
+}
+test "archive roundtrip restores both forked branches, cursor offsets and exact full-width cache tags" {
+    let d=Document { owner:1,lang:.Text,source:"é😀",selection:Span.caret(6) }
+    assert d.update("é😀 first",Span.caret(12))
+    assert d.undo() && d.update("é😀 second",Span.caret(13))
+    let .Some(t)=d.history.compact(d.source,d.selection,200) else { assert false;return }
+    let archive=EditArchive { version:1,history:move t,fingerprint:16780820959996823378,projection:.None }
+    let encoded=std.json.encode(archive)
+    let .Ok(a)=try std.json.decode<EditArchive>(encoded) else { assert false;return }
+    assert a.fingerprint==archive.fingerprint
+    assert a.open("changed",a.fingerprint,.None).is_none()
+    assert a.open(d.source,a.fingerprint,.Some("@preview/mitex:0.2.7")).is_none()
+    assert a.open(d.source,0,.None).is_none()
+    let .Some(h)=a.open(d.source,a.fingerprint,.None) else { assert false;return }
+    assert h.cursor==2 && h.nodes[1].after==Span.caret(13)
+    assert h.materialize(d.source,1)==.Some("é😀 first")
+    assert h.nodes[0].before==Span.caret(6) && h.nodes[0].after==Span.caret(12)
+}
+test "history checkpoints retain recently typed edits, the root and distant active branches" {
+    let d=Document { owner:1,lang:.Text }
+    for i in 0..500 { assert d.update("line $i",Span {}) }
+    assert d.restore(7)
+    let .Some(t)=d.history.compact(d.source,d.selection,200) else { assert false;return }
+    assert t.nodes.len()<=266 && t.nodes.len()>201 && t.nodes[t.current].sequence==7
+    assert t.text(0)==.Some("") && t.text(t.current)==.Some("line 6")
+    let last=t.nodes.len()-1
+    assert t.text(last)==.Some("line 499") && t.text(last-199)==.Some("line 300")
+    t.nodes[0].preferred=.Some(last)
+    assert !t.valid()
+}

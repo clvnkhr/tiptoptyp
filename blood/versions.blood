@@ -120,6 +120,7 @@ fn Workspace.restore_revision(mut w:Workspace,rev:Revision) needs { Native } {
     if w.saved(key,path,result=="ok") {
         w.message("Restored ${basename(path)} from local history")
         w.leaf_saved(i)
+        w.save_history(i)
     }
     w.show(true)
     w.sync_preview()

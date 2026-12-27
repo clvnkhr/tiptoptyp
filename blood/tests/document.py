@@ -87,27 +87,34 @@ def workspace(path, content, opts, files=None, profile=None, extra=(), session=D
             import json
             (root / "prefs").mkdir()
             (root / "prefs/app.ron").write_text(json.dumps({"tiptoptyp.settings.v1": json.dumps(profile)}))
-        log = EVIDENCE / f"journey-{file.name}.log"
-        with log.open("w") as stream:
-            renderer = "--partial" if opts.interactive else "--pdfium"
-            app = subprocess.Popen([opts.binary, "drive", renderer, "--data-dir", root / "prefs", *extra, file],
-                                   text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stream,
-                                   start_new_session=True, env={**os.environ, "TIPTOPTYP_UI_TRACE": "1",
-                                                               "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
-                                                               **(env or {})})
-            try:
-                s = session(app, file)
-                wait_for("Blood UI source window", lambda: s.focused(file.name))
-                assert s.source() == content
-                yield s
-                s.post("quit")
-                assert app.wait(timeout=8) == 0
-                browser = root / "prefs/overleaf-browser"
-                if browser.is_dir():
-                    assert not any(os.path.lexists(p / "SingletonLock") for p in browser.iterdir()), "Browser retained a private profile lock on exit"
-            finally:
-                if app.poll() is None:
-                    app.terminate()
-                    app.wait(timeout=5)
-                if app.returncode != 0:
-                    print("See", log, flush=True)
+        with opened(file, opts, root, extra, session, env) as app:
+            assert app.source() == content
+            yield app
+
+
+@contextmanager
+def opened(file, opts, root, extra=(), session=Document, env=None):
+    """Start a fresh process without changing a fixture or its saved state."""
+    log = EVIDENCE / f"journey-{file.name}.log"
+    with log.open("w") as stream:
+        renderer = "--partial" if opts.interactive else "--pdfium"
+        app = subprocess.Popen([opts.binary, "drive", renderer, "--data-dir", root / "prefs", *extra, file],
+                               text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stream,
+                               start_new_session=True, env={**os.environ, "TIPTOPTYP_UI_TRACE": "1",
+                                                           "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+                                                           **(env or {})})
+        try:
+            s = session(app, file)
+            wait_for("Blood UI source window", lambda: s.focused(file.name))
+            yield s
+            s.post("quit")
+            assert app.wait(timeout=8) == 0
+            browser = root / "prefs/overleaf-browser"
+            if browser.is_dir():
+                assert not any(os.path.lexists(p / "SingletonLock") for p in browser.iterdir()), "Browser retained a private profile lock on exit"
+        finally:
+            if app.poll() is None:
+                app.terminate()
+                app.wait(timeout=5)
+            if app.returncode != 0:
+                print("See", log, flush=True)

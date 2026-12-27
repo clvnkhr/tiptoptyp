@@ -1,0 +1,139 @@
+namespace tiptoptyp
+
+// Existing v1 archives use Unicode character offsets for cursor ranges
+// and byte offsets for splices. The editor holds only UTF-8 byte positions.
+@derive(Copy,std.Json)
+struct EditTime { secs_since_epoch:u64,nanos_since_epoch:u64 }
+@derive(Copy,std.Json)
+struct CursorPoint { index:u64,prefer_next_row:bool=false }
+@derive(Copy,std.Json)
+struct ArchiveCursor { primary:CursorPoint,secondary:CursorPoint,h_pos:Option<f32>=.None }
+@derive(std.Json)
+struct StoredEdit {
+    parent:Option<u64>=.None
+    preferred:Option<u64>=.None
+    source:std.json.Value=.Null
+    cursor:Option<ArchiveCursor>=.None
+    sequence:u64=0
+    timestamp:Option<EditTime>=.None
+}
+@derive(std.Json)
+struct StoredTree {
+    current:u64
+    next_sequence:u64=0
+    nodes:Vec<StoredEdit>=[]
+    anchors:Vec<Option<str>>=[]
+}
+@derive(std.Json)
+struct EditArchive { version:u64,fingerprint:u64,projection:Option<str>,history:StoredTree }
+
+fn archive_cursor(source:str,range:Span) -> ArchiveCursor {
+    let cursor=if range.valid(source) { range } else { Span {} }
+    let start=source[0..cursor.start].char_count()
+    let end=start+source[cursor.start..cursor.end].char_count()
+    ArchiveCursor { primary:CursorPoint { index:end },secondary:CursorPoint { index:start } }
+}
+fn ArchiveCursor.bytes(c:ArchiveCursor,text:str) -> Option<Span> {
+    let start=std.num.min(c.primary.index,c.secondary.index)
+    let end=std.num.max(c.primary.index,c.secondary.index)
+    if end>text.len() { return .None }
+    if text.is_ascii() { return .Some(Span { start,end }) }
+    let i=0u64
+    let pos=0u64
+    let result=Span {}
+    while i<end && pos<text.len() {
+        pos+=text.decode_char(pos).len
+        i+=1
+        if i==start { result.start=pos }
+    }
+    if i!=end { return .None }
+    result.end=pos
+    .Some(result)
+}
+fn StoredEdit.anchor(n:StoredEdit) -> Option<u64> {
+    if field(n.source,"Anchor").as_u64() is .Some(a) { return .Some(a) }
+    field(field(n.source,"Splice"),"anchor").as_u64()
+}
+fn StoredTree.text(t:StoredTree,index:u64) -> Option<str> {
+    if index>=t.nodes.len() { return .None }
+    let n:view StoredEdit=t.nodes[index]
+    if t.anchors.is_empty() { return n.source.as_str() }
+    let a=n.anchor()?
+    if a>=t.anchors.len() { return .None }
+    let .Some(base)=t.anchors[a] else { return .None }
+    if field(n.source,"Anchor").as_u64().is_some() { return .Some(base.clone()) }
+    let edge=field(n.source,"Splice")
+    let start=field(edge,"prefix").as_u64()?
+    let suffix=field(edge,"suffix").as_u64()?
+    if suffix>base.len() { return .None }
+    let range=Span { start,end:base.len()-suffix }
+    if !range.valid(base) { return .None }
+    .Some(splice(base,range,field(edge,"replacement").as_str()?))
+}
+fn StoredTree.valid(t:StoredTree) -> bool {
+    let count=t.nodes.len()
+    if count<2 || count>266 || t.current>=count || t.anchors.len()>267 { return false }
+    let legacy=t.anchors.is_empty()
+    let bytes=0u64
+    let used=Set.new<u64>()
+    for base in t.anchors { if base is .Some(text) { bytes+=text.len() } }
+    for i in 0..count {
+        let n:view StoredEdit=t.nodes[i]
+        if i==0 {
+            if n.parent.is_some() || n.sequence!=0 { return false }
+        } else if (n.parent ?? i)>=i || !legacy && t.nodes[i-1].sequence>=n.sequence { return false }
+        if n.preferred is .Some(child) && (child>=count || t.nodes[child].parent!=.Some(i)) { return false }
+        if n.cursor.is_none() && i!=t.current { return false }
+        if n.timestamp is .Some(time) && time.nanos_since_epoch>=1000000000 { return false }
+        if legacy {
+            let .Some(text)=n.source.as_str() else { return false }
+            bytes+=text.len()
+        } else {
+            let .Some(index)=n.anchor() else { return false }
+            if index>=t.anchors.len() || t.anchors[index].is_none() { return false }
+            let _=used.insert(index)
+            let anchored=field(n.source,"Anchor").as_u64().is_some()
+            if anchored==n.source.get_view("Splice").is_some() { return false }
+            if !anchored {
+                let .Some(extra)=field(field(n.source,"Splice"),"replacement").as_str() else { return false }
+                bytes+=extra.len()
+            }
+        }
+        if bytes>12582912 { return false }
+    }
+    for i in 0..t.anchors.len() { if t.anchors[i].is_some()!=used.contains(i) { return false } }
+    legacy || t.nodes[count-1].sequence<t.next_sequence && t.next_sequence<18446744073709551615
+}
+fn StoredTree.range(t:StoredTree,i:u64,source:str) -> Option<Span> {
+    if t.nodes[i].cursor is .Some(c) { return c.bytes(source) }
+    .Some(Span {})
+}
+fn EditArchive.open(a:EditArchive,source:str,checksum:u64,projection:Option<str>) -> Option<History> {
+    if a.version!=1 || a.fingerprint!=checksum || a.projection!=projection { return .None }
+    let t:view StoredTree=a.history
+    if !t.valid() || t.text(t.current)?!=source { return .None }
+    let legacy=t.anchors.is_empty()
+    let h=History { cursor:t.current,root_choice:t.nodes[0].preferred,root_time:t.nodes[0].timestamp,
+        next_sequence:if legacy { t.nodes.len() } else { t.next_sequence } }
+    let last=0u64
+    let old=t.text(0)?
+    h.root_cursor=t.range(0,old)?
+    for i in 1..t.nodes.len() {
+        let node:view StoredEdit=t.nodes[i]
+        let parent=node.parent?
+        if parent!=last { old=t.text(parent)? }
+        let next=t.text(i)?
+        let before=t.range(parent,old)?
+        let after=t.range(i,next)?
+        let change=difference(old,next,before,after,parent)
+        change.preferred=node.preferred
+        change.sequence=if legacy { i } else { node.sequence }
+        change.timestamp=node.timestamp
+        h.bytes+=change.added.len()+change.removed.len()
+        if h.bytes>32000000 { return .None }
+        h.nodes.push(move change)
+        old=move next
+        last=i
+    }
+    .Some(move h)
+}

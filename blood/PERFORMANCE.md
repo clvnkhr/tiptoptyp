@@ -21,6 +21,23 @@ Both probes create the same 1,600 lines of prose and inline math (92,180 ASCII b
 
 This compares two application paths with different visual features, UI libraries, fonts and optimization settings. It cannot isolate language speed. The Blood release probe was built during the miTeX work, SHA-256 `18e95f9bbc6ad1ba89a2c4c8fe6171db3e3182fc88bf3cf53c44534e3b28b8e9`. The Rust tree was unchanged from `676a1fd`.
 
+### Branching history and saved checkpoints
+
+Repeated on the same machine after the graph and persistent history work.
+These are the same in-memory editor operations. The timed loop excludes
+file loading and archive storage.
+
+| Blood release and document | Three frame medians in ms | Three frame p95s in ms |
+| --- | --- | --- |
+| Graph, LaTeX | 2.245, 2.013, 2.012 | 5.269, 4.073, 4.165 |
+| Graph, Typst | 1.979, 2.002, 1.994 | 3.942, 4.010, 4.162 |
+| Checkpoints, LaTeX | 2.075, 2.229, 2.182 | 3.826, 4.477, 4.192 |
+| Checkpoints, Typst | 2.011, 2.030, 1.974 | 3.761, 3.929, 3.982 |
+
+The graph build was `aff52c3625a2cd7933499bb841c8ac57d7af2b5fb321ee49271ee49a49a85cc1`.
+The checkpoint build was `53f1c3fa13f3f3a59a06ad441776f23d59a3c07123f8513848d3cd9185e1732d`.
+The range across runs matters more than very small differences between these builds.
+
 ## Blood launch and first preview
 
 ```sh

@@ -34,7 +34,7 @@ fn compose_patches(first:Patch,last:Patch,source:str) -> Patch {
         if end<b { removed.push(source[end..b]) }
         removed.push(last.removed[std.num.max(end,b)-b..last.removed.len()])
     }
-    Patch { parent:first.parent,at,removed:move removed,added:source[at..next].clone(),before:first.before,after:last.after }
+    Patch { parent:first.parent,sequence:first.sequence,timestamp:last.timestamp,at,removed:move removed,added:source[at..next].clone(),before:first.before,after:last.after }
 }
 fn History.amend(mut h:History,node:u64,source:str) {
     if node==0 || h.cursor!=node+1 || h.cursor!=h.nodes.len() || h.nodes[node].parent!=node { return }
@@ -46,6 +46,7 @@ fn History.amend(mut h:History,node:u64,source:str) {
     h.nodes[node-1]=move patch
     h.nodes.truncate(node)
     h.cursor=node
+    h.next_sequence=h.nodes[node-1].sequence+1
 }
 fn Document.stroke(mut d:Document,op:str,text:str,p:Preferences,now:u64) -> bool {
     let prev=std.mem.replace(mut d.typing,.None)

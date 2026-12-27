@@ -50,6 +50,7 @@ struct Workspace {
     services:Vec<PanelItem>=[]
     paused: bool = false
     can_autosave: bool = true
+    archives:ArchiveJobs=ArchiveJobs {}
     pending_read: Option<PendingRead> = .None
     page_index:Option<IndexJob>=.None
     find: Search = Search {}

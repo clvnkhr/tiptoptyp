@@ -36,6 +36,7 @@ dispatch_block_t TTDecodePicture(TTContext *host, NSData *data, NSNumber *ticket
 void TTSetObservers(TTContext *context, NSArray<TTDict> *specs);
 NSString *TTProcess(TTContext *w, NSString *op, id data, NSString *body);
 NSString *TTWeb(NSString *op, TTDict spec, NSString *body);
+NSString *TTHistory(NSString *op, TTDict data, NSString *body);
 NSString *TTFile(NSString *op, TTDict data, NSString *body);
 BOOL TTPDFReady(void);
 NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body);

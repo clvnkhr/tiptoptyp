@@ -22,6 +22,7 @@ fn Desktop.open(mut app: Desktop, path: str, move saved: Option<WindowLayout>) n
     w.render_explorer()
     w.observe_files()
     w.discover_leaf()
+    w.load_history()
     tell("present", "")
     w.sync_preview()
     w.git_refresh()
@@ -135,6 +136,7 @@ fn Desktop.event(mut app: Desktop, mut sessions: Sessions, move e: Event) -> boo
             if app.windows[i].git_changed() { app.windows[i].git_refresh() }
             if app.windows[i].review is .Some(v) && !v.current(app.windows[i]) { app.windows[i].close_versions() }
             if app.windows[i].page_index is .Some(j) && !j.current(app.windows[i]) { app.windows[i].stop_index() }
+            app.windows[i].load_history()
             if app.windows[i].pending_read.is_some() { app.windows[i].check_read() }
             if app.windows[i].current() is .Some(k) && k.owner != owner ||
                 e.action.starts_with("file.") || e.action == "open" || e.action == "explore" { app.remember(i) }
@@ -204,6 +206,7 @@ fn interactive(path: str, capture: bool, can_autosave: bool, scene: str, move pr
 }
 
 fn run(args: Vec<str>) -> u8 needs { Native, Platform, std.sys.Fs, std.sys.Stdio, ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Process } {
+    if args.len()==1 && (args[0]=="--history-read" || args[0]=="--history-write") { return archive_worker(args[0]=="--history-write") }
     if args.len()==1 && args[0]=="--overleaf-worker" { return leaf_worker() }
     if args.len()==1 && args[0]=="--prose-worker" { return prose_entry() }
     if args.len()==3 && args[0]=="--image-worker" { return image_entry(integer(args[1],0),integer(args[2],0)) }
