@@ -1,7 +1,7 @@
 namespace tiptoptyp
 
 struct CitationTag { name:str,value:str }
-struct Ris { tags:Vec<CitationTag>=[] }
+struct CitationTags { tags:Vec<CitationTag>=[] }
 struct Publication {
     kind:str="misc"
     fields:Vec<CitationTag>=[]
@@ -10,9 +10,9 @@ struct Publication {
     error:str=""
 }
 fn ris_tag(b:u8) -> bool { is_digit(b) || b>=65 && b<=90 }
-fn read_ris(s:str) -> Option<Ris> {
+fn read_ris(s:str) -> Option<CitationTags> {
     if s.len()>262144 { return .None }
-    let result=Ris {}
+    let result=CitationTags {}
     let closed=false
     for line in s.lines() {
         if line.trim().is_empty() { continue }
@@ -30,7 +30,7 @@ fn read_ris(s:str) -> Option<Ris> {
     }
     if closed { .Some(move result) } else { .None }
 }
-fn Ris.all_tags(r:Ris,names:str) -> Vec<str> {
+fn CitationTags.all_tags(r:CitationTags,names:str) -> Vec<str> {
     let values:Vec<str>=[]
     for name in names.split(" ") {
         for f in r.tags { if f.name==name && !f.value.is_empty() { values.push(f.value.clone()) } }
@@ -38,7 +38,7 @@ fn Ris.all_tags(r:Ris,names:str) -> Vec<str> {
     }
     move values
 }
-fn Ris.first_tag(r:Ris,names:str) -> str { r.all_tags(names).get(0) ?? "" }
+fn CitationTags.first_tag(r:CitationTags,names:str) -> str { r.all_tags(names).get(0) ?? "" }
 fn bib_escape(raw:str) -> str {
     let s=""
     let space=false

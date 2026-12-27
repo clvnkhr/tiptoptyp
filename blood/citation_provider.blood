@@ -1,0 +1,125 @@
+namespace tiptoptyp
+
+fn publisher_accept() -> str {
+    "text/html,application/xhtml+xml,application/x-bibtex;q=0.8,application/x-research-info-systems;q=0.7,text/plain;q=0.5"
+}
+fn known_source(text:str) -> PaperHit needs { Native } {
+    let q=text.trim()
+    if q.starts_with("http://") { q="https://${q[7..q.len()]}" }
+    let host=web_host(q)
+    let raw=if matches_name(host,"doi.org www.doi.org dx.doi.org arxiv.org www.arxiv.org export.arxiv.org") { send("web.decode",q) } else { q.clone() }
+    let id=PaperHit { title:"",doi:citation_doi(raw),arxiv:citation_arxiv(raw,true),zbl:citation_zbl(q) }
+    if !id.link().is_empty() { return move id }
+    if matches_name(host,"doi.org www.doi.org dx.doi.org arxiv.org www.arxiv.org export.arxiv.org zbmath.org www.zbmath.org") { return move id }
+    if !host.is_empty() { id.url=move q }
+    else if q.ascii_lower_str().starts_with("hexagon:") {
+        let number=citation_arxiv(q[8..q.len()],true)
+        if !number.is_empty() && !number.contains("/") { id.url="https://hexagonmath.org/$number" }
+    }
+    move id
+}
+fn checked_export(raw:str,doi:str,source:str) -> CitationData needs { Native } {
+    let ris=raw.trim().starts_with("TY  -")
+    let result=citation_data(raw,ris,if ris { "Publisher RIS export" } else { source.clone() })
+    let .Some(record)=citation_single(result.bibtex) else { return move result }
+    if record.field(result.bibtex,"title").is_empty() { return CitationData { error:"The publisher returned an entry without a title." } }
+    if !doi.is_empty() && record.cite_id(result.bibtex,true)!=doi {
+        return CitationData { error:"The returned citation has a different or missing DOI." }
+    }
+    move result
+}
+fn registry_doi(doi:str) -> CitationData needs { Native } {
+    let response=citation_fetch(doi_link(doi),"application/x-bibtex",registry_hosts(),262144)
+    if response.body.is_empty() { return CitationData { error:"The DOI registry could not return a citation. Try a publisher export." } }
+    let source=match web_host(response.url) {
+        "api.crossref.org"|"data.crossref.org"=>"Crossref BibTeX",
+        "api.datacite.org"|"data.datacite.org"|"data.crosscite.org"|"citation.crosscite.org"=>"DataCite BibTeX",
+        _=>"DOI registry",
+    }
+    checked_export(response.body,doi,source)
+}
+fn arxiv_export(id:str,only_publisher:bool) -> CitationData needs { Native } {
+    let url="https://arxiv.org/bibtex/${web_escape(id,true)}"
+    let raw=citation_fetch(url,"application/x-bibtex","arxiv.org www.arxiv.org",262144)
+    let bib=citation_export(raw.body)
+    if citation_single(bib) is .Some(entry) && entry.cite_id(bib,false)==citation_arxiv(id) {
+        let version=citation_arxiv(entry.field(bib,"eprint"),true)
+        if id==citation_arxiv(id) || version==id { return CitationData { provider:"arXiv BibTeX export",bibtex:move bib } }
+    }
+    if only_publisher { return CitationData { error:"arXiv did not return a matching BibTeX export." } }
+    let api="https://export.arxiv.org/api/query?id_list=${web_escape(id)}&max_results=1"
+    let page=citation_fetch(api,"application/atom+xml","export.arxiv.org")
+    let p=atom_publication(page.body,id)
+    if !p.error.is_empty() { return CitationData { error:move p.error } }
+    citation_data(p.as_bib("arxiv${id.replace("/",":")}"),false,"arXiv metadata")
+}
+fn publisher_hosts(host:str) -> str {
+    let name=host.strip_prefix("www.") ?? host.clone()
+    let hosts="$name www.$name"
+    if name=="link.springer.com" || name=="nature.com" { hosts.push(" citation-needed.springer.com") }
+    if name=="sciencedirect.com" { hosts.push(" linkinghub.elsevier.com") }
+    move hosts
+}
+fn path_doi(url:str) -> str needs { Native } {
+    let path=url.split("?").get(0) ?? ""
+    let .Ok(at)=try path.find("/10.") else { return "" }
+    let raw=send("web.decode",path[at+1..path.len()].clone())
+    if raw.ends_with(".pdf") { raw=raw[0..raw.len()-4].clone() }
+    citation_doi(raw)
+}
+fn hexagon_export(url:str) -> CitationData needs { Native } {
+    let part=basename(url)
+    let id=citation_arxiv(part,true)
+    if id.is_empty() || id.contains("/") { return CitationData { error:"Enter the Hexagon work number." } }
+    let response=citation_fetch("https://hexagonmath.org/api/bibtex/$id","application/x-bibtex","hexagonmath.org",262144)
+    let text=citation_export(response.body)
+    if citation_single(text) is .Some(entry) {
+        let link=entry.field(text,"url")
+        if link=="https://hexagonmath.org/$id" || link=="https://hexagonmath.org/pdf/$id" { return CitationData { provider:"Hexagon BibTeX",bibtex:move text } }
+    }
+    CitationData { error:"Hexagon did not return a matching export." }
+}
+fn published_article(hit:PaperHit,source:str) -> CitationData needs { Native } {
+    let url=hit.link()
+    if web_host(url)=="hexagonmath.org" { return hexagon_export(url) }
+    let expected=if !hit.doi.is_empty() { hit.doi.clone() } else { path_doi(url) }
+    let page=citation_fetch(url,publisher_accept(),"",2097152)
+    if expected.is_empty() { expected=path_doi(page.url) }
+    if page.body.trim().starts_with("@") || page.body.trim().starts_with("TY  -") {
+        let direct=checked_export(page.body,expected,"Publisher BibTeX")
+        if direct.error.is_empty() {
+            if source!="zbMATH" { return move direct }
+            if citation_single(direct.bibtex) is .Some(e) { expected=e.cite_id(direct.bibtex,true) }
+        }
+    }
+    let meta=article_page(page.body)
+    let declared=meta.fields.first_tag("doi")
+    let conflict=meta.conflict || !expected.is_empty() && !declared.is_empty() && declared!=expected
+    if expected.is_empty() && !conflict { expected=declared.clone() }
+    if source=="zbMATH" {
+        if expected.is_empty() { return CitationData { error:"No unambiguous DOI for zbMATH. Enter an ID or DOI." } }
+        return zbmath_export(PaperHit { title:"",doi:move expected })
+    }
+    if !page.url.is_empty() && !conflict {
+        for item in journal_exports(page.url,expected) { meta.links.push(item.clone()) }
+        let hosts=publisher_hosts(web_host(page.url))
+        let attempts=0u64
+        for href in meta.links {
+            let absolute=invoke("web.absolute",std.json.encode(WebBase { base:page.url.clone() }),href)
+            if !matches_name(web_host(absolute),hosts) || attempts>=3 { continue }
+            attempts+=1
+            let export_page=citation_fetch(absolute,"application/x-bibtex,application/x-research-info-systems,text/plain",hosts,262144)
+            if export_page.body.is_empty() { continue }
+            let data=checked_export(export_page.body,expected,"Publisher BibTeX")
+            if data.error.is_empty() { return move data }
+        }
+        let record=meta.record(page.url,expected)
+        if record.error.is_empty() { return citation_data(record.export_text(),false,"Publisher metadata") }
+    }
+    if expected.starts_with("10.1103/") {
+        let aps=aps_article(expected)
+        if aps.error.is_empty() { return move aps }
+    }
+    if source=="Automatic" && !expected.is_empty() { return registry_doi(expected) }
+    CitationData { error:if conflict { "The publisher page identifies a different paper." } else { "No matching publisher export. Try Automatic or open a downloaded file." } }
+}

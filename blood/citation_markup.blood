@@ -1,0 +1,121 @@
+namespace tiptoptyp
+
+// A forward-only reader for metadata tags. No DOM, scripts, stylesheets,
+// external entities or resources from the publication are evaluated.
+struct MarkTag { name:str,attrs:Map<str,str>=Map.new<str,str>(),closing:bool=false,end:u64 }
+fn entity_value(s:str) -> str {
+    match s {
+        "amp"=>"&","lt"=>"<","gt"=>">","quot"=>"\"","apos"=>"'","nbsp"=>" ",
+        "ndash"=>"–","mdash"=>"—","lsquo"=>"‘","rsquo"=>"’","ldquo"=>"“","rdquo"=>"”",
+        _=>{
+            let code=if s.starts_with("#x") || s.starts_with("#X") { std.num.parse_u64_radix(s[2..s.len()],16) ?? 0 }
+                else if s.starts_with("#") { integer(s[1..s.len()],0) } else { 0u64 }
+            if code<32 || code>1114111 || code>=55296 && code<=57343 { return "" }
+            std.text.from_scalar(code.to_u32())
+        },
+    }
+}
+fn entity_text(s:str) -> str {
+    if !s.contains("&") { return s.clone() }
+    let text=""
+    let start=0u64
+    let i=0u64
+    while i<s.len() {
+        if s.byte(i)!=38 { i+=1;continue }
+        let end=i+1
+        while end<s.len() && end-i<16 && s.byte(end)!=59 && s.byte(end)!=38 { end+=1 }
+        if end<s.len() && s.byte(end)==59 {
+            let value=entity_value(s[i+1..end])
+            if !value.is_empty() { text.push(s[start..i]);text.push(value);start=end+1;i=start;continue }
+        }
+        i+=1
+    }
+    text.push(s[start..s.len()])
+    move text
+}
+fn markup_name(b:u8) -> bool { is_alpha(b) || is_digit(b) || b==45 || b==58 || b==95 }
+fn markup_end(s:str,pos:u64,stop:str) -> u64 {
+    if (try s[pos..s.len()].find(stop)) is .Ok(delta) { pos+delta+stop.len() } else { s.len() }
+}
+fn markup_tag(s:str,at:u64) -> MarkTag {
+    let i=at+1
+    if s[at..s.len()].starts_with("<!--") { return MarkTag { name:"",end:markup_end(s,i+3,"-->") } }
+    let closing=i<s.len() && s.byte(i)==47
+    if closing { i+=1 }
+    let name=i
+    while i<s.len() && markup_name(s.byte(i)) { i+=1 }
+    if i==name { return MarkTag { name:"",end:i } }
+    let tag=MarkTag { name:s[name..i].clone().ascii_lower_str(),closing,end:i }
+    let read_attrs=matches_name(tag.name,"meta link script a")
+    while i<s.len() && i-at<65536 {
+        let b=s.byte(i)
+        if b==62 { i+=1;break }
+        if !markup_name(b) { i+=1;continue }
+        let begin=i
+        while i<s.len() && markup_name(s.byte(i)) { i+=1 }
+        let end=i
+        i=grid_skip(s,i)
+        if i>=s.len() || s.byte(i)!=61 { continue }
+        i=grid_skip(s,i+1)
+        if i>=s.len() { break }
+        let q=s.byte(i)
+        let quoted=q==34 || q==39
+        if quoted { i+=1 }
+        let start=i
+        while i<s.len() && (if quoted { s.byte(i)!=q } else { !grid_space(s.byte(i)) && s.byte(i)!=62 }) { i+=1 }
+        if read_attrs && tag.attrs.len()<64 { tag.attrs.insert(s[begin..end].clone().ascii_lower_str(),entity_text(s[start..i].clone())) }
+        if quoted && i<s.len() { i+=1 }
+    }
+    tag.end=i
+    move tag
+}
+fn MarkTag.attr(t:MarkTag,name:str) -> str { t.attrs.get(name) ?? "" }
+
+fn atom_publication(xml:str,requested:str) -> Publication {
+    let bad=Publication { error:"arXiv returned no unique match for this identifier." }
+    if xml.len()>524288 || xml.contains("<!DOCTYPE") || xml.contains("<!ENTITY") { return move bad }
+    let i=0u64
+    let entries=0u64
+    let inside_entry=false
+    let in_author=false
+    let fields=CitationTags {}
+    while i<xml.len() {
+        if xml.byte(i)!=60 { i+=1;continue }
+        let tag=markup_tag(xml,i)
+        i=tag.end
+        if tag.name=="entry" {
+            if !tag.closing { entries+=1 }
+            inside_entry=!tag.closing
+            if entries>1 { return move bad }
+        }
+        if tag.name=="author" { in_author=!tag.closing }
+        if tag.closing || !inside_entry || !matches_name(tag.name,"id title published name arxiv:doi") || tag.name=="name" && !in_author { continue }
+        let start=i
+        while i<xml.len() && xml.byte(i)!=60 { i+=1 }
+        if i==xml.len() || !xml[i..xml.len()].starts_with("</${tag.name}>") { return move bad }
+        let value=entity_text(xml[start..i].clone()).trim()
+        if !value.is_empty() { fields.tags.push(CitationTag { name:move tag.name,value:move value }) }
+    }
+    if entries!=1 || inside_entry || fields.all_tags("id").len()!=1 || fields.all_tags("title").len()!=1 || fields.all_tags("published").len()!=1 { return move bad }
+    let actual=fields.first_tag("id")
+    let base=citation_arxiv(requested)
+    if base.is_empty() || citation_arxiv(actual)!=base || base!=requested && citation_arxiv(actual,true)!=requested { return move bad }
+    let raw=fields.first_tag("arxiv:doi")
+    let doi=citation_doi(raw)
+    if !raw.is_empty() && doi.is_empty() { return move bad }
+    let record=publication("misc",fields.first_tag("title"),fields.all_tags("name"),fields.first_tag("published"),doi,"https://arxiv.org/abs/$requested")
+    if !record.error.is_empty() { return move record }
+    record.fields[0].value="{${record.fields[0].value}}"
+    record.add_tag("eprint",requested)
+    record.add_tag("archivePrefix","arXiv")
+    move record
+}
+
+test "citation Atom reader requires a single matching article and honors exact arXiv versions" {
+    let record="<entry><id>http://arxiv.org/abs/2401.01234v2</id><title>Test &amp; &#x3B1;</title><published>2024-12-11</published><author><name>A. Author</name></author><arxiv:doi>10.1234/EX</arxiv:doi></entry>"
+    let p=atom_publication("<feed><title>feed</title>$record</feed>","2401.01234")
+    assert p.error.is_empty() && p.doi=="10.1234/ex" && p.fields[0].value=="{Test \\& α}"
+    assert !atom_publication(record,"2401.01234v1").error.is_empty()
+    assert !atom_publication("$record$record","2401.01234").error.is_empty()
+    assert !atom_publication("<!DOCTYPE feed>$record","2401.01234").error.is_empty()
+}

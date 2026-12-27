@@ -2,7 +2,7 @@ namespace tiptoptyp
 
 enum DialogType {
     Picker { items:Vec<Choice> },
-    CiteSearch { query:str,results:Vec<PaperHit> },
+    CiteSearch { query:str,results:Vec<PaperHit>,menu:bool },
     CiteReview { provider:str,manual:bool },
     CiteDone { key:str,added:bool },
     Confirm,
@@ -197,6 +197,7 @@ fn Dialog.text(mut d:Dialog,text:str) needs { Platform } {
     if d.kind is .Picker { .. } { d.refresh() }
 }
 fn Dialog.key(mut d:Dialog,k:Chord,mut clipboard:str) needs { Platform } {
+    if d.kind is .CiteSearch { menu:true,.. } && k.code==27 { d.cite_menu(false);return }
     if k.code==27 || (k.code==119 && k.mods==1) { d.answer=.Some("");return }
     if d.kind is .Review(v) {
         if v.text.files>1 && k.code==9 {

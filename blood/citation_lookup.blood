@@ -1,0 +1,76 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct CitationLookup { query:str,source:str,paper:Option<PaperHit>=.None }
+@derive(std.Json)
+struct FoundPapers { results:Vec<PaperHit>=[],data:CitationData=CitationData {} }
+fn lookup_paper(hit:PaperHit,source:str) -> CitationData needs { Native } {
+    if !hit.zbl.is_empty() && source=="Publisher" {
+        let record=hit.zb_record()
+        let doi=zbmath_link(record,"doi")
+        if !doi.is_empty() { return published_article(PaperHit { title:"",doi:move doi },source) }
+        let id=zbmath_link(record,"arxiv")
+        if !id.is_empty() { return arxiv_export(id,true) }
+        return CitationData { error:"This record has no publisher DOI or arXiv identifier." }
+    }
+    if !hit.zbl.is_empty() || source=="zbMATH" && hit.url.is_empty() { return zbmath_export(hit) }
+    let preprint=if !hit.arxiv.is_empty() { hit.arxiv.clone() }
+        else if (try hit.doi.strip_prefix("10.48550/arxiv.")) is .Ok(id) { citation_arxiv(id,true) }
+        else { "" }
+    if !preprint.is_empty() { return arxiv_export(preprint,source=="Publisher") }
+    published_article(hit,source)
+}
+fn CitationLookup.perform(req:CitationLookup) -> FoundPapers needs { Native } {
+    if req.paper is .Some(hit) { return FoundPapers { data:lookup_paper(hit,req.source) } }
+    let query=req.query.trim()
+    let direct=known_source(query)
+    if !direct.link().is_empty() { return FoundPapers { data:lookup_paper(direct,req.source) } }
+    let lower=query.ascii_lower_str()
+    for prefix in ["10.","doi:","arxiv:","zbmath:","zbl:","hexagon:","http:","https:"] {
+        if lower.starts_with(prefix) { return FoundPapers { data:CitationData { error:"Check the identifier or article URL." } } }
+    }
+    let text=work_query(query)
+    if text.is_empty() || text.contains("://") { return FoundPapers { data:CitationData { error:"Enter one identifier or a short title or author query." } } }
+    let results=paper_search(text,req.source)
+    if results.is_empty() { return FoundPapers { data:CitationData { error:"No papers found. Try a different query or a citation file." } } }
+    FoundPapers { results:move results }
+}
+fn citation_worker() -> u8 needs { Native,std.sys.Stdio } {
+    let .Ok(bytes)=try std.sys.Stdio.read_all_bytes(16384) else { return 1 }
+    let .Ok(input)=try std.bytes.Bytes.into_str(move bytes) else { return 1 }
+    let .Ok(req)=try std.json.decode<CitationLookup>(input) else { return 1 }
+    if req.query.len()>4096 || !matches_name(req.source,"Automatic Publisher zbMATH") { return 1 }
+    print_line(std.json.encode(req.perform()))
+    0
+}
+fn Workspace.lookup_citation(mut w:Workspace,mut q:CitationSearch,action:str) -> Option<CitationData> needs { Native } {
+    if (try action.strip_prefix("citation.paper_link.")) is .Ok(n) {
+        let i=integer(n,q.results.len())
+        if i<q.results.len() {
+            let url=q.results[i].link()
+            if !web_host(url).is_empty() {
+                tell("externalURL",url)
+                if send("isolated","")=="yes" { q.notice="Link   ·   $url" }
+            }
+        }
+        return .None
+    }
+    if send("web.offline","")=="yes" { q.notice="This isolated session supports local citation files and pasted metadata.";return .None }
+    if q.query.len()>4096 || q.query.trim().is_empty() { q.notice="Enter a title, author or identifier.";return .None }
+    let req=CitationLookup { query:q.query.clone(),source:q.source.clone() }
+    if (try action.strip_prefix("citation.paper.")) is .Ok(n) {
+        let i=integer(n,q.results.len())
+        if i>=q.results.len() { return .None }
+        req.paper=.Some(q.results[i].clone())
+    }
+    let token=w.fresh()
+    let task=Process { token,tool:send("executable",""),args:["--citation-lookup"],seconds:45,source_output:true }
+    let .Some(reply)=w.run_modal(task,std.json.encode(req),"Looking up citation","Fetching publication metadata…") else { q.notice="Lookup cancelled.";return .None }
+    if reply.ok && (try std.json.decode<FoundPapers>(reply.out)) is .Ok(found) {
+        if !found.results.is_empty() { q.results=move found.results;return .None }
+        if !found.data.error.is_empty() { q.notice=move found.data.error;return .None }
+        if citation_single(found.data.bibtex).is_some() { return .Some(move found.data) }
+    }
+    q.notice="Could not complete the lookup. Retry or open a citation file."
+    .None
+}

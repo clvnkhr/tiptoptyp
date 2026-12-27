@@ -65,6 +65,8 @@ def files(opts):
         bib = s.path.parent / "references.bib"
         start(s, True)
         s.post("text", original.CITATION_DOI)
+        s.key("enter")
+        assert "isolated session" in dialog(s, "query")["notice"]
         open_file(s, "citation-metadata.bib")
         state = dialog(s, "review")
         assert state["provider"] == "BibTeX file"

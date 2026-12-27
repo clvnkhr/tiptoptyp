@@ -19,7 +19,7 @@ cat > "$tmp/probe.c" <<'PROBE'
 uint64_t blood_ui_post_event(uint64_t a, uint64_t b, uint64_t c, int64_t d, int64_t e) { return 0; }
 int main(void) { return 0; }
 PROBE
-xcrun clang "$tmp"/*.o "$tmp/probe.c" -framework Foundation -framework CoreGraphics -framework ImageIO -o "$tmp/probe"
+xcrun clang "$tmp"/*.o "$tmp/probe.c" -lcurl -framework Foundation -framework CoreGraphics -framework ImageIO -o "$tmp/probe"
 if xcrun otool -L "$tmp/probe" | grep -E '/(AppKit|WebKit|Cocoa|PDFKit).framework'; then
     exit 1
 fi

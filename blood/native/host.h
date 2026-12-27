@@ -30,6 +30,7 @@ NSString *TTNavigation(TTContext *w, NSString *op, NSNumber *identifier, NSStrin
 void TTDisconnect(TTContext *w);
 void TTStopTasks(TTContext *w);
 NSString *TTProcess(TTContext *w, NSString *op, id data, NSString *body);
+NSString *TTWeb(NSString *op, TTDict spec, NSString *body);
 NSString *TTFile(NSString *op, TTDict data, NSString *body);
 BOOL TTPDFReady(void);
 NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body);

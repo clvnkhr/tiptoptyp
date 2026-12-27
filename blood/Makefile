@@ -29,6 +29,7 @@ dev: | out
 fixtures: | out
 	BLOOD_CC="$(CURDIR)/tests/clang-fixtures.sh" $(BLOOD) build --dev -o out/ttt-fixtures
 	@strings out/ttt-fixtures | grep -q 'TTT_GITHUB_FIXTURE' || { echo "Test-only provider missing"; exit 1; }
+	@strings out/ttt-fixtures | grep -q 'TTT_CITATION_FIXTURE' || { echo "Test-only citation transport missing"; exit 1; }
 
 run: dev
 	out/tiptoptyp-dev $(ARGS)

@@ -1,0 +1,133 @@
+namespace tiptoptyp
+
+struct Article { fields:CitationTags=CitationTags {},links:Vec<str>=[],conflict:bool=false }
+fn CitationTags.add(mut tags:CitationTags,name:str,value:str) {
+    let clean=available_record(value)
+    if !clean.is_empty() && tags.tags.len()<1024 { tags.tags.push(CitationTag { name:name.clone(),value:move clean }) }
+}
+fn article_kind(kind:str) -> bool {
+    let name=kind.split("/")
+    matches_name(name[name.len()-1],"ScholarlyArticle MedicalScholarlyArticle Article")
+}
+fn article_type(v:std.json.Value) -> bool {
+    if v.is_array() {
+        for i in 0..v.len() { if v.at_view(i) is .Some(kind) && article_kind(kind.as_str() ?? "") { return true } }
+    }
+    article_kind(v.as_str() ?? "")
+}
+fn json_person(person:std.json.Value) -> str {
+    if person.is_str() { return person.as_str() ?? "" }
+    let name=string(person,"name")
+    if !name.is_empty() { return move name }
+    "${string(person,"givenName")} ${string(person,"familyName")}".trim()
+}
+fn CitationTags.article_json(mut tags:CitationTags,v:std.json.Value,depth:u64=0) {
+    if depth>8 || tags.tags.len()>=1024 { return }
+    if v.is_array() {
+        for i in 0..std.num.min(v.len(),256u64) {
+            if v.at_view(i) is .Some(x) { tags.article_json(x,depth+1) }
+        }
+        return
+    }
+    if v.get_view("@graph") is .Some(graph) { tags.article_json(graph,depth+1) }
+    if !article_type(field(v,"@type")) { return }
+    tags.add("json_title",string(v,"headline"))
+    tags.add("json_title",string(v,"name"))
+    tags.add("json_date",string(v,"datePublished"))
+    tags.add("json_volume",string(v,"volumeNumber"))
+    tags.add("json_issue",string(v,"issueNumber"))
+    tags.add("json_pages",string(v,"pagination"))
+    tags.add("json_journal",string(field(v,"isPartOf"),"name"))
+    tags.add("json_doi",string(v,"doi"))
+    tags.add("json_doi",string(v,"sameAs"))
+    let id=field(v,"identifier")
+    if id.is_array() {
+        for n in 0..id.len() {
+            if id.at_view(n) is .Some(val) { tags.add("json_doi",val.as_str() ?? string(val,"value")) }
+        }
+    } else { tags.add("json_doi",id.as_str() ?? string(id,"value")) }
+    let authors=field(v,"author")
+    if authors.is_array() {
+        for i in 0..authors.len() { if authors.at_view(i) is .Some(person) { tags.add("json_author",json_person(person)) } }
+    } else { tags.add("json_author",json_person(authors)) }
+}
+fn article_page(s:str) -> Article {
+    let page=Article {}
+    if s.len()>2097152 { return move page }
+    let i=0u64
+    let lower=s.ascii_lower_str()
+    while i<s.len() {
+        if s.byte(i)!=60 { i+=1;continue }
+        let tag=markup_tag(s,i)
+        i=tag.end
+        if tag.closing { continue }
+        if matches_name(tag.name,"script style noscript template") {
+            let close="</${tag.name}>"
+            let end=markup_end(lower,i,close)
+            if tag.name=="script" && tag.attr("type").ascii_lower_str()=="application/ld+json" && end>i+close.len() && end-i<524288 {
+                page.fields.article_json(parse(s[i..end-close.len()]))
+            }
+            i=end
+        } else if tag.name=="meta" {
+            let name=tag.attr("name")
+            if name.is_empty() { name=tag.attr("property") }
+            name=name.trim().ascii_lower_str()
+            if name.starts_with("citation_") || name.starts_with("dc.") || name.starts_with("dc:") || name=="prism.doi" {
+                page.fields.add(name,tag.attr("content"))
+            }
+        } else if matches_name(tag.name,"link a") && page.links.len()<8 {
+            let href=tag.attr("href")
+            let mime=tag.attr("type").ascii_lower_str()
+            let path=href.ascii_lower_str().split("?").get(0) ?? ""
+            if href.is_empty() || href.len()>4096 { continue }
+            if mime.contains("bibtex") || mime.contains("ris") || mime.contains("research-info-systems") ||
+                tag.name=="a" && (path.ends_with(".bib") || path.ends_with(".ris") || path.ends_with(".bibtex")) {
+                page.links.push(move href)
+            }
+        }
+    }
+    let doi=""
+    for tag in page.fields.tags {
+        if !matches_name(tag.name,"citation_doi dc.identifier dc:identifier prism.doi json_doi") { continue }
+        let id=citation_doi(tag.value)
+        if id.is_empty() { continue }
+        if !doi.is_empty() && id!=doi { page.conflict=true;break }
+        doi=move id
+    }
+    page.fields.add("doi",doi)
+    move page
+}
+fn Article.record(page:Article,url:str,expected:str) -> Publication {
+    let f:view CitationTags=page.fields
+    let doi=f.first_tag("doi")
+    if page.conflict || !expected.is_empty() && !doi.is_empty() && doi!=expected { return Publication { error:"The publisher page identifies another paper." } }
+    if doi.is_empty() { doi=expected.clone() }
+    let journal=f.first_tag("citation_journal_title json_journal")
+    let book=f.first_tag("citation_book_title citation_conference_title")
+    let kind=if !journal.is_empty() { "article" } else if !book.is_empty() { "inproceedings" } else { "misc" }
+    let record=publication(kind,f.first_tag("citation_title dc.title dc:title json_title"),
+        f.all_tags("citation_author dc.creator dc:creator json_author"),f.first_tag("citation_publication_date citation_date dc.date dc:date json_date"),doi,url)
+    if !record.error.is_empty() { return move record }
+    record.add_tag("journal",journal)
+    record.add_tag("booktitle",book)
+    record.add_tag("publisher",f.first_tag("citation_publisher dc.publisher dc:publisher"))
+    record.add_tag("volume",f.first_tag("citation_volume json_volume"))
+    record.add_tag("number",f.first_tag("citation_issue json_issue"))
+    record.add_tag("issn",f.first_tag("citation_issn"))
+    record.add_tag("isbn",f.first_tag("citation_isbn"))
+    let start=f.first_tag("citation_firstpage json_pages")
+    let end=f.first_tag("citation_lastpage")
+    if !start.is_empty() && !end.is_empty() && start!=end { start.push("--$end") }
+    record.add_tag("pages",start)
+    move record
+}
+test "citation publisher tags skip comments, scripts and unrelated JSON, reject conflicting identities" {
+    let html="<!-- <meta name='citation_doi' content='10.1234/Comment'> --><script>\"<meta name='citation_doi' content='10.1234/script'>\"</script><meta name='citation_title' content='Notes &amp; corrections'><META name='citation_author' content='Anne Smith'><meta content='2021/04/08' name='citation_publication_date'><meta name='citation_doi' content='https://doi.org/10.1234/X'><link href='/download?a=1&amp;b=2' type='application/x-bibtex'>"
+    let page=article_page(html)
+    assert !page.conflict && page.links.len()==1 && page.links[0]=="/download?a=1&b=2"
+    let record=page.record("https://journal.org/article","10.1234/x")
+    assert record.error.is_empty() && record.fields[0].value=="Notes \\& corrections"
+    assert article_page("$html<meta name='dc.identifier' content='10.1234/another'>").conflict
+    let ld="<script type='application/ld+json'>{\"@graph\":[{\"@type\":\"WebSite\",\"name\":\"Wrong\"},{\"@type\":\"Article\",\"headline\":\"Correct\",\"datePublished\":\"2001\",\"author\":[{\"name\":\"Ada\"}]}]}</script>"
+    assert article_page(ld).record("","").fields[0].value=="Correct"
+}

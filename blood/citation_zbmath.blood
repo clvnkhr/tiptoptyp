@@ -1,0 +1,79 @@
+namespace tiptoptyp
+
+fn PaperHit.zb_request(hit:PaperHit) -> str {
+    let base="https://api.zbmath.org/v1/document/"
+    if decimal_id(hit.zbl) { return "$base${hit.zbl}" }
+    let query=if !hit.zbl.is_empty() { "zbMATH%20Open%20document%20ID=${web_escape(hit.zbl)}" }
+        else if !hit.doi.is_empty() { "DOI=${web_escape(hit.doi)}" }
+        else { "arXiv%20ID=${web_escape(citation_arxiv(hit.arxiv))}" }
+    "${base}_structured_search?$query&results_per_page=3"
+}
+fn PaperHit.zb_match(hit:PaperHit,item:std.json.Value) -> bool {
+    if zbmath_number(item).is_empty() { return false }
+    if !hit.zbl.is_empty() { return hit.zbl==zbmath_number(item) || hit.zbl==string(item,"identifier") }
+    if !hit.doi.is_empty() { return hit.doi==zbmath_link(item,"doi") }
+    !hit.arxiv.is_empty() && citation_arxiv(hit.arxiv)==zbmath_link(item,"arxiv")
+}
+fn PaperHit.zb_record(hit:PaperHit) -> std.json.Value needs { Native } {
+    let response=citation_fetch(hit.zb_request(),"application/json","api.zbmath.org")
+    let result=field(parse(response.body),"result")
+    if result.is_object() && hit.zb_match(result) { return move result }
+    if !result.is_array() { return .Null }
+    let found:std.json.Value=.Null
+    for i in 0..result.len() {
+        let .Some(item)=result.at_view(i) else { continue }
+        if !hit.zb_match(item) { continue }
+        if !found.is_null() { return .Null }
+        found=item.to_owned()
+    }
+    move found
+}
+fn zbmath_paper(item:std.json.Value) -> Publication {
+    let id=zbmath_number(item)
+    let authors=field(field(item,"contributors"),"authors")
+    let names=credited_names(authors)
+    if names.len()!=authors.len() { return Publication { error:"The record omits author information." } }
+    let series=field(field(item,"source"),"series")
+    let journal=""
+    if string(field(item,"document_type"),"code")=="j" && series.len()==1 && series.at_view(0) is .Some(s) {
+        journal=available_record(string(s,"title"))
+    }
+    let kind=if journal.is_empty() { "misc" } else { "article" }
+    let p=publication(kind,zbmath_title(item),names,available_record(string(item,"year")),zbmath_link(item,"doi"),"https://zbmath.org/$id")
+    p.add_tag("zbmath",id)
+    p.add_tag("journal",journal)
+    if !journal.is_empty() && series.at_view(0) is .Some(s) {
+        p.add_tag("volume",available_record(string(s,"volume")))
+        p.add_tag("number",available_record(string(s,"issue")))
+    }
+    p.add_tag("pages",available_record(string(field(item,"source"),"pages")))
+    move p
+}
+fn zbmath_export(hit:PaperHit) -> CitationData needs { Native } {
+    let item:std.json.Value=.Null
+    let id=hit.zbl.clone()
+    if !decimal_id(id) {
+        item=hit.zb_record()
+        id=zbmath_number(item)
+    }
+    if !id.is_empty() {
+        let pad="0".repeat(8-std.num.min(8u64,id.len()))
+        let response=citation_fetch("https://zbmath.org/bibtex/$pad$id.bib","text/x-bibtex","zbmath.org",262144)
+        let bib=citation_export(response.body)
+        if !available_record(bib).is_empty() && citation_single(bib) is .Some(e) &&
+            integer(e.key_field(bib,"zbmath"),0)==integer(id,0) && integer(id,0)>0 {
+            let doi=e.cite_id(bib,true)
+            if hit.doi.is_empty() || doi.is_empty() || hit.doi==doi { return CitationData { provider:"zbMATH BibTeX",bibtex:move bib } }
+        }
+        if item.is_null() { item=hit.zb_record() }
+        if !item.is_null() {
+            let record=zbmath_paper(item)
+            if record.error.is_empty() { return citation_data(record.export_text(),false,"zbMATH metadata") }
+        }
+    }
+    let doi=if hit.doi.is_empty() { zbmath_link(item,"doi") } else { hit.doi.clone() }
+    if !doi.is_empty() { return registry_doi(doi) }
+    let arxiv=if hit.arxiv.is_empty() { zbmath_link(item,"arxiv") } else { hit.arxiv.clone() }
+    if !arxiv.is_empty() { return arxiv_export(arxiv,false) }
+    CitationData { error:"No exact zbMATH record or verified metadata. Try a downloaded citation file." }
+}

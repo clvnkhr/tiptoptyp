@@ -1136,11 +1136,14 @@ original source revision and selection if insertion is requested. It checks
 the destination for unsaved edits and a changed file identity, then compares
 the reviewed bytes again during coordinated replacement.
 
-Large bibliographies use a cancellable child. A progress dialog consumes
+Network lookups and large bibliographies each use a cancellable child. A progress dialog consumes
 only a final reply for its own window and token. It defers unrelated events
 to their owners. Escape and closing the dialog cancel the process. The
-completed receipt has no pending import. Source undo never rolls back a
-published bibliography entry.
+completed receipt has no pending import. A lookup receives only the query,
+source and selected result. Changing the source preserves the results.
+Editing the query discards them. The isolated CLI disables network access
+for citations. The separate test binary serves fixture responses only.
+Source undo never rolls back a published bibliography entry.
 
 ### Blood project renames
 

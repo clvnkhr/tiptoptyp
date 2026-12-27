@@ -1,0 +1,108 @@
+#import "host.h"
+#import <arpa/inet.h>
+#import <curl/curl.h>
+#import <netinet/in.h>
+#import <sys/socket.h>
+#import <unistd.h>
+
+// One request per handle. Blood owns provider selection, identity checks
+// and each redirect. Limit the decompressed body and check the destination
+// at socket creation, even if the DNS answer changes between requests.
+static BOOL publicSocket(const struct sockaddr *sa) {
+    if (sa->sa_family == AF_INET) {
+        uint32_t n = ntohl(((const struct sockaddr_in *)sa)->sin_addr.s_addr);
+        unsigned a=n>>24, b=(n>>16)&255, c=(n>>8)&255;
+        return a && a!=10 && a!=127 && a<224 &&
+            !(a==100 && (b>>6)==1) && !(a==169 && b==254) &&
+            !(a==172 && b>=16 && b<=31) &&
+            !(a==192 && ((b==0 && (c==0 || c==2)) || (b==88 && c==99) || b==168)) &&
+            !(a==198 && (b==18 || b==19 || (b==51 && c==100))) &&
+            !(a==203 && b==0 && c==113);
+    }
+    if (sa->sa_family == AF_INET6) {
+        const uint8_t *p=((const struct sockaddr_in6 *)sa)->sin6_addr.s6_addr;
+        return (p[0]&0xe0)==0x20 && !(p[0]==0x20 && p[1]==2) &&
+            !(p[0]==0x20 && p[1]==1 && (p[2]<2 || (p[2]==13 && p[3]==184))) &&
+            !(p[0]==0x3f && (p[1]&0xf0)==0xf0);
+    }
+    return NO;
+}
+static curl_socket_t openPublic(void *unused, curlsocktype purpose, struct curl_sockaddr *address) {
+    if (purpose!=CURLSOCKTYPE_IPCXN || !publicSocket(&address->addr)) return CURL_SOCKET_BAD;
+    return socket(address->family,address->socktype,address->protocol);
+}
+static size_t collectBody(char *data, size_t size, size_t count, void *ctx) {
+    NSMutableData *buf=(__bridge NSMutableData *)ctx;
+    if (!size || count>(2*1024*1024-buf.length)/size) return 0;
+    [buf appendBytes:data length:size*count];
+    return size*count;
+}
+static NSString *httpsGet(NSString *url, NSString *accept) {
+    NSURLComponents *parts = [NSURLComponents componentsWithString:url];
+    if (![parts.scheme isEqual:@"https"] || !parts.host.length || parts.user || parts.password ||
+        parts.port || parts.fragment || url.length>8192 || !accept.length || accept.length>256 ||
+        [accept rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location!=NSNotFound)
+        return @"";
+#ifdef TTT_CITATION_FIXTURE
+    NSString *fixture = NSProcessInfo.processInfo.environment[@"TTT_CITATION_FIXTURE"];
+    if (!fixture.length) return @"";
+    NSDictionary *routes = TTParse([NSString stringWithContentsOfFile:fixture encoding:NSUTF8StringEncoding error:nil]);
+    NSDictionary *hit = routes[[NSString stringWithFormat:@"%@ %@",accept,url]] ?: routes[url];
+    if (![hit isKindOfClass:NSDictionary.class]) return @"";
+    if ([hit[@"delay"] boolValue]) usleep(2500000);
+    return TTJSON(hit);
+#else
+    static dispatch_once_t once;
+    static CURLcode initialized;
+    dispatch_once(&once, ^{ initialized=curl_global_init(CURL_GLOBAL_DEFAULT); });
+    if (initialized!=CURLE_OK) return @"";
+    CURL *h = curl_easy_init();
+    if (!h) return @"";
+    struct curl_slist *headers = curl_slist_append(NULL,[[@"Accept: " stringByAppendingString:accept] UTF8String]);
+    NSMutableData *buf=[NSMutableData data];
+    NSString *result=@"";
+    if (headers && !curl_easy_setopt(h,CURLOPT_URL,url.UTF8String) &&
+        !curl_easy_setopt(h,CURLOPT_OPENSOCKETFUNCTION,openPublic) &&
+        !curl_easy_setopt(h,CURLOPT_PROXY,"") &&
+        !curl_easy_setopt(h,CURLOPT_FOLLOWLOCATION,0L) &&
+        !curl_easy_setopt(h,CURLOPT_CONNECTTIMEOUT,6L) &&
+        !curl_easy_setopt(h,CURLOPT_TIMEOUT,14L) &&
+        !curl_easy_setopt(h,CURLOPT_NOSIGNAL,1L) &&
+        !curl_easy_setopt(h,CURLOPT_HTTPHEADER,headers) &&
+        !curl_easy_setopt(h,CURLOPT_USERAGENT,"tiptoptyp/0.1 citation import (https://github.com/clvnkhr/tiptoptyp)") &&
+        !curl_easy_setopt(h,CURLOPT_ACCEPT_ENCODING,"") &&
+        !curl_easy_setopt(h,CURLOPT_WRITEFUNCTION,collectBody) &&
+        !curl_easy_setopt(h,CURLOPT_WRITEDATA,(__bridge void *)buf) &&
+        curl_easy_perform(h)==CURLE_OK) {
+        long status=0;
+        char *redirect=NULL,*mime=NULL;
+        curl_easy_getinfo(h,CURLINFO_RESPONSE_CODE,&status);
+        curl_easy_getinfo(h,CURLINFO_REDIRECT_URL,&redirect);
+        curl_easy_getinfo(h,CURLINFO_CONTENT_TYPE,&mime);
+        NSString *body = [[NSString alloc] initWithData:buf encoding:NSUTF8StringEncoding];
+        result=TTJSON(@{@"status":@(status),@"body":body ?: @"",
+            @"redirect":redirect ? [NSString stringWithUTF8String:redirect] ?: @"" : @"",
+            @"mime":mime ? [NSString stringWithUTF8String:mime] ?: @"" : @""});
+    }
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(h);
+    return result;
+#endif
+}
+
+NSString *TTWeb(NSString *op, TTDict spec, NSString *body) {
+    if ([op isEqual:@"web.get"]) return httpsGet(body,spec[@"accept"]);
+    if ([op isEqual:@"web.offline"]) {
+#ifdef TTT_CITATION_FIXTURE
+        return @"fixture";
+#else
+        return TTIsolated() ? @"yes" : @"no";
+#endif
+    }
+    if ([op isEqual:@"web.absolute"]) {
+        NSURL *base=[NSURL URLWithString:spec[@"base"]];
+        return [NSURL URLWithString:body relativeToURL:base].absoluteString ?: @"";
+    }
+    if ([op isEqual:@"web.decode"]) return body.stringByRemovingPercentEncoding ?: @"";
+    return @"";
+}

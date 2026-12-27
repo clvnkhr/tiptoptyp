@@ -1,0 +1,91 @@
+namespace tiptoptyp
+
+fn journal_exports(url:str,doi:str) -> Vec<str> {
+    let host=web_host(url)
+    let name=host.strip_prefix("www.") ?? host.clone()
+    let items:Vec<str>=[]
+    if name=="sciencedirect.com" {
+        let path=url.split("?").get(0) ?? ""
+        let .Ok(parts)=try path.split_once("/pii/") else { return move items }
+        let pii=parts.after.clone()
+        if pii.is_empty() { return move items }
+        for i in 0..pii.len() { if !is_alpha(pii.byte(i)) && !is_digit(pii.byte(i)) { return move items } }
+        for mime in ["application/x-bibtex","application/x-research-info-systems"] {
+            items.push("https://$host/sdfe/arp/cite?pii=$pii&format=${web_escape(mime)}&withabstract=false")
+        }
+        return move items
+    }
+    if doi.is_empty() { return move items }
+    let path=web_escape(doi,true)
+    if name=="link.springer.com" || name=="nature.com" {
+        for kind in ["bibtex","refman"] { items.push("https://citation-needed.springer.com/v2/references/$path?format=$kind&flavour=citation") }
+    } else if name=="journals.aps.org" {
+        let journal=url.split("/").get(3) ?? ""
+        if !journal.is_empty() && !journal.contains(".") {
+            for kind in ["bibtex","endnote"] { items.push("https://journals.aps.org/${web_escape(journal)}/export/$path?download=true&type=$kind") }
+        }
+    } else if name.ends_with(".onlinelibrary.wiley.com") || name=="onlinelibrary.wiley.com" || name=="tandfonline.com" {
+        for kind in ["bibtex","ris"] { items.push("https://$host/action/downloadCitation?doi=${web_escape(doi)}&format=$kind&include=cite") }
+    }
+    move items
+}
+fn journal_title(html:str) -> str {
+    let value=""
+    let i=0u64
+    let start=0u64
+    while i<html.len() {
+        if html.byte(i)!=60 { i+=1;continue }
+        value.push(html[start..i])
+        let tag=markup_tag(html,i)
+        i=tag.end
+        if tag.name.ends_with("annotation") || tag.name.ends_with("annotation-xml") { i=markup_end(html,i,"</${tag.name}>") }
+        start=i
+    }
+    value.push(html[start..html.len()])
+    entity_text(value).trim()
+}
+fn aps_record(json:str,doi:str) -> Publication {
+    let item=field(parse(json),"data")
+    let title=field(item,"title")
+    let journal=string(field(item,"journal"),"name")
+    if string(item,"type")!="article" || citation_doi(string(field(item,"identifiers"),"doi"))!=doi ||
+        string(title,"format")!="html" || journal.trim().is_empty() { return Publication { error:"No matching APS article." } }
+    let authors=field(item,"authors")
+    let names:Vec<str>=[]
+    for i in 0..authors.len() {
+        let .Some(person)=authors.at_view(i) else { continue }
+        let family=string(person,"surname").trim()
+        let first=string(person,"firstname").trim()
+        let name=if family.is_empty() || first.is_empty() { string(person,"name").trim() } else { "$family, $first" }
+        if !name.is_empty() { names.push(move name) }
+    }
+    let p=publication("article",journal_title(string(title,"value")),names,string(item,"date"),doi,doi_link(doi))
+    p.add_tag("journal",journal)
+    p.add_tag("volume",string(field(item,"volume"),"number"))
+    p.add_tag("number",string(field(item,"issue"),"number"))
+    let pages=string(item,"pageStart")
+    let end=string(item,"pageEnd")
+    if !flag(item,"hasArticleId") && !pages.is_empty() && !end.is_empty() && pages!=end { pages.push("--$end") }
+    p.add_tag("pages",pages)
+    move p
+}
+fn aps_article(doi:str) -> CitationData needs { Native } {
+    let url="https://harvest.aps.org/v2/journals/articles/10.1103/${web_escape(doi[8..doi.len()])}"
+    let response=citation_fetch(url,"application/vnd.tesseract.article+json","harvest.aps.org")
+    let p=aps_record(response.body,doi)
+    if !p.error.is_empty() { return CitationData { error:move p.error } }
+    citation_data(p.export_text(),false,"APS article metadata")
+}
+test "citation publisher exports stay bound to the article path and APS does not duplicate markup" {
+    let doi="10.1103/physrevx.5.021001"
+    let items=journal_exports("https://journals.aps.org/prx/abstract/$doi",doi)
+    assert items.len()==2 && items[0]=="https://journals.aps.org/prx/export/$doi?download=true&type=bibtex"
+    assert journal_exports("https://www.sciencedirect.com/science/article/pii/invalid/other","").is_empty()
+    assert journal_exports("https://www.nature.com/articles/key",doi).len()==2
+    assert journal_exports("https://www.nature.com.elsewhere.org/articles/key",doi).is_empty()
+    assert journal_title("A &amp; <i>B</i><m:annotation>duplicate</m:annotation>")=="A & B"
+    let article="{\"data\":{\"type\":\"article\",\"identifiers\":{\"doi\":\"$doi\"},\"title\":{\"format\":\"html\",\"value\":\"A <i>test</i>\"},\"authors\":[{\"firstname\":\"Ada\",\"surname\":\"Smith\"}],\"date\":\"2026-02-12\",\"journal\":{\"name\":\"J\"},\"pageStart\":\"123\",\"pageEnd\":\"135\",\"hasArticleId\":true}}"
+    let p=aps_record(article,doi)
+    assert p.error.is_empty() && p.fields[1].value=="Smith, Ada" && p.as_bib("A").contains("pages = {123}")
+    assert !aps_record(article,"10.1103/other").error.is_empty()
+}

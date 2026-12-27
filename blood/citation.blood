@@ -1,5 +1,6 @@
 namespace tiptoptyp
 
+@derive(std.Json)
 struct CitationData { provider:str="",bibtex:str="",error:str="" }
 fn citation_data(s:str,ris:bool,provider:str) -> CitationData needs { Native } {
     if s.len()>262144 { return CitationData { error:"Choose an entry of at most 256 KiB." } }
@@ -118,8 +119,8 @@ fn Workspace.import_citation(mut w:Workspace) needs { Native } {
         } else if q.query.trim().starts_with("@") || q.query.trim().starts_with("TY  -") {
             citation_data(q.query,q.query.trim().starts_with("TY  -"),"Pasted metadata")
         } else {
-            q.notice="Paste one BibTeX or RIS record, or open a citation file."
-            continue
+            let .Some(found)=w.lookup_citation(mut q,reply.action) else { continue }
+            move found
         }
         if !data.error.is_empty() { q.notice=move data.error;continue }
         if !w.review_citation(data,target,mut destination) { return }

@@ -178,6 +178,7 @@ static void TTDriveReply(TTDict result) {
 static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
     if ([op isEqual:@"driveReply"]) { TTDriveReply(TTParse(body)); return @""; }
     if ([op isEqual:@"isolate"]) { isolated = YES; drive = [body isEqual:@"drive"]; return @""; }
+    if ([op hasPrefix:@"web."]) return TTWeb(op,data,body);
     if ([op hasPrefix:@"github."]) return TTGitHub(op,data,body);
     if ([op isEqual:@"base"]) return TTBase();
     if ([op isEqual:@"executable"]) return NSBundle.mainBundle.executablePath;

@@ -1,0 +1,114 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct HttpPage { body:str="",status:u64=0,mime:str="",redirect:str="",url:str="" }
+@derive(std.Json)
+struct WebRequest { accept:str }
+@derive(std.Json)
+struct WebBase { base:str }
+
+// Restrict registry requests to the relevant service, including redirects.
+// Publisher pages may redirect between sites. The native transport also
+// checks the actual socket address before connecting.
+fn web_host(url:str) -> str {
+    if !url.starts_with("https://") || url.len()>8192 || url.contains("#") || url.contains("\\") { return "" }
+    for c in url.chars() { if c<33 || c==127 { return "" } }
+    let i=8u64
+    while i<url.len() && url.byte(i)!=47 && url.byte(i)!=63 {
+        let b=url.byte(i)
+        if !is_alpha(b) && !is_digit(b) && b!=45 && b!=46 { return "" }
+        i+=1
+    }
+    let host=url[8..i].clone().ascii_lower_str()
+    if host.len()>253 || !host.contains(".") || host.ends_with(".home.arpa") { return "" }
+    let parts=host.split(".")
+    for part in parts {
+        if part.is_empty() || part.len()>63 || part.starts_with("-") || part.ends_with("-") { return "" }
+    }
+    let tld=parts[parts.len()-1].clone()
+    if tld.len()<2 || decimal_id(tld) || matches_name(tld,"localhost local internal lan test invalid onion") { return "" }
+    move host
+}
+fn web_escape(value:str,slash:bool=false) -> str {
+    let out=""
+    let digits="0123456789ABCDEF"
+    for i in 0..value.len() {
+        let b=value.byte(i)
+        if is_alpha(b) || is_digit(b) || b==45 || b==46 || b==95 || b==126 || b==47 && slash {
+            out.push(value[i..i+1])
+        } else {
+            let hi=b.to_u64()/16
+            let lo=b.to_u64()%16
+            out.push("%")
+            out.push(digits[hi..hi+1]);out.push(digits[lo..lo+1])
+        }
+    }
+    move out
+}
+fn citation_fetch(url:str,accept:str,hosts:str,max_bytes:u64=524288) -> HttpPage needs { Native } {
+    let next=url.clone()
+    let visited=Set.new<str>()
+    for _ in 0..7 {
+        let host=web_host(next)
+        if host.is_empty() || !hosts.is_empty() && !matches_name(host,hosts) || !visited.insert(next.clone()) { break }
+        let body=invoke("web.get",std.json.encode(WebRequest { accept:accept.clone() }),next)
+        let .Ok(page)=try std.json.decode<HttpPage>(body) else { break }
+        if page.status>=300 && page.status<400 && !page.redirect.is_empty() { next=move page.redirect;continue }
+        if page.status!=200 || page.body.len()>max_bytes || page.body.contains("\u{0}") { return HttpPage { status:page.status,url:move next } }
+        page.url=move next
+        return move page
+    }
+    HttpPage {}
+}
+fn doi_link(doi:str) -> str { "https://doi.org/${web_escape(doi,true)}" }
+fn registry_hosts() -> str {
+    "doi.org dx.doi.org data.crossref.org api.crossref.org data.datacite.org api.datacite.org data.crosscite.org citation.crosscite.org"
+}
+fn citation_zbl(query:str) -> str {
+    let text=query.trim().ascii_lower_str()
+    let name=""
+    for prefix in ["zbl:","zbmath:","https://zbmath.org/","https://www.zbmath.org/","http://zbmath.org/"] {
+        if text.starts_with(prefix) { name=text[prefix.len()..text.len()].trim();break }
+    }
+    for part in ["document/","documents/","?q=an:","?q=an%3a"] {
+        if name.starts_with(part) { name=name[part.len()..name.len()].trim();break }
+    }
+    if name.ends_with("/") { name=name[0..name.len()-1].clone() }
+    if name.len()<=10 && decimal_id(name) { return move name }
+    if (try name.split_once(".")) is .Ok(parts) && parts.before.len()<=6 && parts.after.len()==5 &&
+        decimal_id(parts.before) && decimal_id(parts.after) { return move name }
+    ""
+}
+fn PaperHit.link(hit:PaperHit) -> str {
+    if !hit.zbl.is_empty() { return "https://zbmath.org/${hit.zbl}" }
+    if !hit.doi.is_empty() { return doi_link(hit.doi) }
+    if !hit.arxiv.is_empty() { return "https://arxiv.org/abs/${hit.arxiv}" }
+    if !web_host(hit.url).is_empty() { hit.url.clone() } else { "" }
+}
+fn work_query(text:str) -> str {
+    let out=""
+    let space=false
+    let letters=false
+    if text.len()>1024 { return "" }
+    for c in text.chars() {
+        if c==32 || c==10 || c==13 || c==9 { space=!out.is_empty();continue }
+        if c<32 || c==127 { return "" }
+        if space { out.push(" ");space=false }
+        if c>=128 || c>=48 && c<=57 || c>=65 && c<=90 || c>=97 && c<=122 { letters=true }
+        out.push(std.text.from_scalar(c))
+    }
+    if letters { move out } else { "" }
+}
+test "citation HTTPS policy restricts service hosts and escapes URL components" {
+    assert web_host("https://doi.org/10.1010/ab")=="doi.org"
+    for url in ["file:///tmp/abc","http://doi.org/a","https://user@doi.org/x","https://doi.org:80/a","https://127.0.0.1/a",
+        "https://doi.org.local","https://[::1]/","https://doi.org#part","https://doi.org\\@a.com"] {
+        assert web_host(url).is_empty()
+    }
+    assert !matches_name(web_host("https://doi.org.evil.org/"),registry_hosts())
+    assert doi_link("10.1000/a?b#c%")=="https://doi.org/10.1000/a%3Fb%23c%25"
+    assert web_escape("α beta")=="%CE%B1%20beta"
+    assert citation_zbl("https://zbmath.org/document/177")=="177" && citation_zbl("zbl:1234.12345")=="1234.12345"
+    assert citation_zbl("zbl:1.12").is_empty()
+    assert work_query("  Wiles, \n Andrew")=="Wiles, Andrew" && work_query("...").is_empty()
+}

@@ -7,8 +7,6 @@
 #import <fcntl.h>
 #import <unistd.h>
 
-// Used only in a one-shot Git worker. No credential or helper output is
-// returned to the editor. The browser is always opened by a separate action.
 NSString *TTDataDigest(NSData *data) {
     if (!data.length || data.length > 64000000) return @"";
     uint8_t bytes[CC_SHA256_DIGEST_LENGTH];
@@ -17,6 +15,8 @@ NSString *TTDataDigest(NSData *data) {
     for (int i=0;i<CC_SHA256_DIGEST_LENGTH;i++) [value appendFormat:@"%02x",bytes[i]];
     return value;
 }
+// Helper verification runs only in a Git worker. No credential or helper
+// output is returned to the editor.
 static BOOL regular(NSString *file, NSUInteger length, NSString *expected) {
     struct stat st;
     if (lstat(file.fileSystemRepresentation,&st) || !S_ISREG(st.st_mode) || st.st_size!=length) return NO;

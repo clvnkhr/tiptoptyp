@@ -46,6 +46,8 @@ python3 tests/references.py --mactex
 python3 tests/rename.py
 python3 tests/bibliography.py
 python3 tests/citation.py
+make fixtures
+python3 tests/providers.py --binary out/ttt-fixtures
 python3 -B tests/live.py
 sh tests/boundary.sh
 ```
@@ -155,6 +157,13 @@ you change the pattern or toggle canonical keys. Copy BibTeX uses the
 reviewed key without writing any files. Import reuses matching DOI and
 arXiv records and refuses conflicting keys. With **Insert citation** on,
 Undo restores the selected source text and keeps the bibliography entry.
+
+Enter a DOI, arXiv or zbMATH identifier or paste an article link to look
+up a paper. A title or author search displays ranked results. Select a
+result to review it. Choose Publisher or zbMATH to change the source.
+Back keeps your search and its results. The app sends the submitted query
+or link to the selected services. It does not include source text or the
+destination path. Press Escape while looking up a citation to cancel.
 
 The default pattern is `camelcase names(1) year title(2)`. Other styles
 are `snakecase`, `kebabcase` and `pascalcase`. Use `initials` for given

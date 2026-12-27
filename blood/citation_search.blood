@@ -1,0 +1,139 @@
+namespace tiptoptyp
+
+fn available_record(text:str) -> str {
+    let s=text.trim().replace("\r"," ").replace("\n"," ").replace("\t"," ")
+    if s.ascii_lower_str().contains("unavailable due to conflicting licenses") { return "" }
+    move s
+}
+fn short_record(text:str,n:u64) -> str {
+    let s=available_record(text)
+    if s.len()<=n { return move s }
+    "${s[0..s.floor_char_boundary(n)]}…"
+}
+fn first_text(items:std.json.Value) -> str {
+    if items.is_array() {
+        for i in 0..items.len() {
+            if items.at_view(i) is .Some(v) && v.is_str() {
+                let text=available_record(v.as_str() ?? "")
+                if !text.is_empty() { return move text }
+            }
+        }
+    }
+    ""
+}
+fn record_detail(names:str,year:str,source:str) -> str {
+    let parts:Vec<str>=[]
+    for v in [short_record(names,220),short_record(year,12),short_record(source,160)] {
+        if !v.is_empty() { parts.push(v.clone()) }
+    }
+    std.text.join(parts,"   ·   ")
+}
+fn credited_names(authors:std.json.Value) -> Vec<str> {
+    let names:Vec<str>=[]
+    if !authors.is_array() { return move names }
+    for i in 0..authors.len() {
+        let .Some(author)=authors.at_view(i) else { continue }
+        let name=available_record("${string(author,"given")} ${string(author,"family")}")
+        if name.is_empty() { name=available_record(string(author,"name")) }
+        if !name.is_empty() { names.push(move name) }
+    }
+    move names
+}
+fn crossref_hit(item:std.json.Value) -> PaperHit {
+    let title=short_record(first_text(field(item,"title")),300)
+    let names=credited_names(field(item,"author"))
+    let year=""
+    let parts=field(field(item,"published"),"date-parts")
+    if parts.at_view(0) is .Some(row) && row.at_view(0) is .Some(value) && value.as_u64() is .Some(n) && n>0 { year="$n" }
+    let venue=first_text(field(item,"container-title"))
+    PaperHit { title:move title,doi:citation_doi(string(item,"DOI")),detail:record_detail(std.text.join(names,", "),year,venue) }
+}
+fn zbmath_number(data:std.json.Value) -> str {
+    let id=number(data,"id")
+    if id==0 { "" } else { "$id" }
+}
+fn zbmath_title(item:std.json.Value) -> str {
+    let meta=field(item,"title")
+    let title=available_record(string(meta,"title"))
+    if title.is_empty() { available_record(string(meta,"original")) } else { move title }
+}
+fn zbmath_link(item:std.json.Value,kind:str) -> str {
+    let links=field(item,"links")
+    let found=""
+    for i in 0..links.len() {
+        let .Some(link)=links.at_view(i) else { continue }
+        if string(link,"type")!=kind { continue }
+        let id=string(link,"identifier")
+        let value=if kind=="doi" { citation_doi(id) } else { citation_arxiv(id) }
+        if !found.is_empty() && found!=value { return "" }
+        found=move value
+    }
+    move found
+}
+fn zbmath_hit(item:std.json.Value) -> PaperHit {
+    let title=short_record(zbmath_title(item),300)
+    let names=credited_names(field(field(item,"contributors"),"authors"))
+    let venue=string(field(item,"source"),"source")
+    PaperHit { title:move title,zbl:zbmath_number(item),doi:zbmath_link(item,"doi"),arxiv:zbmath_link(item,"arxiv"),
+        detail:record_detail(std.text.join(names,", "),string(item,"year"),venue) }
+}
+fn matcher_hit(item:std.json.Value) -> PaperHit {
+    let id=string(item,"zbl_id")
+    let zbl=citation_zbl("zbl:$id")
+    let arxiv=if id.starts_with("arXiv:") { citation_arxiv(id) } else { citation_arxiv(string(item,"arxiv_id")) }
+    PaperHit { title:short_record(string(item,"title"),300),zbl:move zbl,arxiv:move arxiv,
+        detail:record_detail(string(item,"authors"),string(item,"year"),string(item,"source")) }
+}
+@derive(Copy,Eq)
+enum PaperIndex { Crossref, Matcher, ZbMath }
+fn PaperIndex.hits(index:PaperIndex,body:str) -> Vec<PaperHit> {
+    let json=parse(body)
+    let items=match index {
+        .Crossref=>field(field(json,"message"),"items"),
+        .Matcher=>field(json,"results"),
+        .ZbMath=>field(json,"result"),
+    }
+    let results:Vec<PaperHit>=[]
+    let seen=Set.new<str>()
+    if !items.is_array() { return move results }
+    for i in 0..std.num.min(128u64,items.len()) {
+        let .Some(item)=items.at_view(i) else { continue }
+        let hit=match index { .Crossref=>crossref_hit(item),.Matcher=>matcher_hit(item),.ZbMath=>zbmath_hit(item) }
+        if hit.title.is_empty() { continue }
+        let link=hit.link()
+        if !link.is_empty() && !web_host(link).is_empty() && seen.insert(move link) { results.push(move hit) }
+        if results.len()==10 { break }
+    }
+    move results
+}
+fn PaperIndex.endpoint(index:PaperIndex,q:str) -> str {
+    let text=web_escape(q)
+    match index {
+        .Crossref=>"https://api.crossref.org/works?query.bibliographic=$text&rows=10&select=DOI%2Ctitle%2Cauthor%2Cpublished%2Ccontainer-title",
+        .Matcher=>"https://zbmath.org/citationmatching/match?q=$text&n=10",
+        .ZbMath=>"https://api.zbmath.org/v1/document/_structured_search?Anywhere=$text&results_per_page=10",
+    }
+}
+fn paper_search(query:str,source:str) -> Vec<PaperHit> needs { Native } {
+    let sources:Vec<PaperIndex>=match source {
+        "zbMATH"=>[.Matcher,.ZbMath,.Crossref],"Publisher"=>[.Crossref],_=>[.Crossref,.Matcher,.ZbMath],
+    }
+    for index in sources {
+        let url=index.endpoint(query)
+        let page=citation_fetch(url,"application/json",web_host(url))
+        let results=index.hits(page.body)
+        if !results.is_empty() { return move results }
+    }
+    []
+}
+test "citation paper search retains ranked unique records, visible author, date and venue" {
+    let item="{\"DOI\":\"10.1234/X\",\"title\":[\"First title\"],\"author\":[{\"given\":\"Ada\",\"family\":\"Lovelace\"}],\"published\":{\"date-parts\":[[2025,1]]},\"container-title\":[\"Letters\"]}"
+    let json="{\"message\":{\"items\":[$item,$item,{\"DOI\":\"10.1234/b\",\"title\":[\"Second\"]},{\"title\":[\"No identifier\"]}]}}"
+    let hits=PaperIndex.Crossref.hits(json)
+    assert hits.len()==2 && hits[0].doi=="10.1234/x" && hits[1].title=="Second"
+    assert hits[0].detail=="Ada Lovelace   ·   2025   ·   Letters"
+    assert PaperIndex.Matcher.hits("{\"results\":[{\"zbl_id\":\"1234.12345\",\"title\":\"Study\"}]}").len()==1
+    let id="{\"id\":7123,\"title\":{\"title\":\"Another\"},\"links\":[{\"type\":\"doi\",\"identifier\":\"10.5555/ABC\"}]}"
+    let other=PaperIndex.ZbMath.hits("{\"result\":[$id]}")
+    assert other.len()==1 && other[0].zbl=="7123" && other[0].doi=="10.5555/abc"
+}
