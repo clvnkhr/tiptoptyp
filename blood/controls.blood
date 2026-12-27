@@ -6,6 +6,7 @@ namespace tiptoptyp
 enum Treatment { Flat, Raised, Selected, Accent, Logo, Space, Flexible, Rule, Text, Note }
 
 struct Control {
+    tint:Option<ui.Color>=.None
     key: str
     action: str = ""
     label: str = ""
@@ -87,7 +88,7 @@ fn paint_cell(mut v: ui.View<ViewEvent>, b: Controls, i: u64) {
         face:if c.look == .Logo || b.mono { ui.FACE_MONO } else if c.look == .Text { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR },
         explicit_face:true,size_pt:c.size*scale,
     }
-    let ink = match c.look { .Accent => p.accent, .Note => p.muted, _ => p.ink }
+    let ink = c.tint ?? (match c.look { .Accent => p.accent, .Note => p.muted, _ => p.ink })
     let backdrop = v.style(ui.Style {
         radius:2.0,bg:.Some(fill),hover_bg:.Some(p.line.with_alpha(0.42)),
         pressed_bg:.Some(p.accent.with_alpha(0.25)),clip_children:true,
@@ -124,7 +125,7 @@ fn paint_controls(b: Controls, mut v: ui.View<ViewEvent>) {
 fn tab_width(d: Document, uniform: bool) -> f32 {
     if uniform { return 184.0 }
     let len = d.name().char_count().to_f32()
-    std.num.clamp(81.0+len*6.7,121.0,234.0)
+    std.num.clamp(82.0+len*7.5,121.0,234.0)
 }
 fn tab_display(name: str, width: f32, dirty: bool) -> str {
     let max = std.num.max(2u64,(width/7.5).to_u64())
@@ -213,7 +214,11 @@ fn Workspace.title_controls(w: Workspace, rev: u64, width: u64, fullscreen: bool
         } else if preview is .Some(index) {
             let kind=w.tabs[index].lang
             let title = if compact { "" } else { match kind { .TeX => "TeX",.Markdown => "Markdown",_ => "Typst" } }
-            tail.push(control("build.options",title,"gearshape",if compact { 26.0 } else if kind == .Markdown { 97.0 } else { 65.0 },"Compiler and preview"))
+            let interactive=w.interactive_source(index)
+            tail.push(control("build.preview",title,"gearshape",if compact { 26.0 } else if kind == .Markdown { 97.0 } else { 65.0 },
+                if interactive { "Refresh live preview" } else { "Compile and save PDF" }))
+            if interactive { tail.push(w.pdf_control(index,compact)) }
+            if !tiny { tail.push(control("build.options","","chevron.down",18.0,"Compiler and preview")) }
         }
     }
     tail.push(control("application.settings","","wrench",26.0,"Settings"))

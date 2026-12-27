@@ -5,12 +5,14 @@ struct FieldEdit {
     range:Span = Span {}
     anchor:u64 = 0
     marked:str = ""
+    scroll:Option<u64>=.None
 }
 fn FieldEdit.reset(mut f:FieldEdit,s:str,all:bool=true) {
     f.value=s.clone()
     f.range=Span { start:if all { 0u64 } else { s.len() },end:s.len() }
     f.anchor=f.range.start
     f.marked=""
+    f.scroll=.None
 }
 fn FieldEdit.replace(mut f:FieldEdit,insert:str) {
     if !f.range.valid(f.value) { return }
@@ -18,6 +20,7 @@ fn FieldEdit.replace(mut f:FieldEdit,insert:str) {
     f.anchor=f.range.start+insert.len()
     f.range=Span.caret(f.anchor)
     f.marked=""
+    f.scroll=.None
 }
 fn FieldEdit.caret(f:FieldEdit) -> u64 {
     if f.range.start==f.anchor { f.range.end } else { f.range.start }
@@ -27,6 +30,7 @@ fn FieldEdit.select(mut f:FieldEdit,offset:u64,shift:bool) {
     f.range=Span { start:std.num.min(f.anchor,offset),end:std.num.max(f.anchor,offset) }
 }
 fn FieldEdit.key(mut f:FieldEdit,key:Chord,mut clipboard:str,area:bool) -> bool {
+    f.scroll=.None
     let code=key.code
     let cmd=key.mods&1u64!=0
     let shift=key.mods&2u64!=0
@@ -70,6 +74,22 @@ fn FieldEdit.key(mut f:FieldEdit,key:Chord,mut clipboard:str,area:bool) -> bool 
     }
     true
 }
+fn FieldEdit.first_row(f:FieldEdit,current:u64,visible:u64,count:u64) -> u64 {
+    let first=f.scroll ?? (if current>=visible { current+1-visible } else { 0u64 })
+    std.num.min(first,std.num.max(count,visible)-visible)
+}
+fn FieldEdit.wheel(mut f:FieldEdit,r:ui.Rect,dy:f32) -> bool {
+    if dy==0.0 { return false }
+    let rows=visual_rows(f.value,std.num.max(1u64,(ui.nonneg_f32(r.w-16.0)/7.83).to_u64()),2)
+    let visible=std.num.max(1u64,(r.h/18.0).to_u64())
+    if visible>=rows.len() { return false }
+    let at=f.caret()
+    let first=f.first_row(rows.find_index({ row=>row.span.end>=at }) ?? 0,visible,rows.len())
+    let step=std.num.max(1.0f32,std.f32.round(std.f32.abs(dy)/18.0))
+    let top=std.num.clamp(first.to_f32()+if dy>0.0 { step } else { -step },0.0,(rows.len()-visible).to_f32()).to_u64()
+    f.scroll=.Some(top)
+    first!=top
+}
 fn FieldEdit.paint(f:FieldEdit,mut sheet:Sheet,r:ui.Rect,p:Swatches,focused:bool,hint:str,area:bool=false) {
     sheet.fill(r,p.bg.with_alpha(0.87),4.0)
     sheet.stroke(r,if focused { p.accent } else { p.line },4.0)
@@ -82,7 +102,7 @@ fn FieldEdit.paint(f:FieldEdit,mut sheet:Sheet,r:ui.Rect,p:Swatches,focused:bool
     let visible=std.num.max(1u64,(r.h/18.0).to_u64())
     let pos=f.caret()
     let current=lines.find_index({ l=> l.span.end>=pos }) ?? 0
-    let first=if current>=visible { current+1-visible } else { 0u64 }
+    let first=f.first_row(current,visible,lines.len())
     let y=r.y+if area { 4.0 } else { (r.h-18.0)*0.5 }
     if f.value.is_empty() && f.marked.is_empty() { sheet.text(rect(x,y,w,18.0),hint,p.muted,pt) }
     for i in first..std.num.min(lines.len(),first+visible) {
@@ -230,7 +250,7 @@ fn FieldEdit.point(f:FieldEdit,box:ui.Rect,x:f32,y:f32,area:bool) -> u64 {
     let visible=std.num.max(1u64,(box.h/18.0).to_u64())
     let cursor=f.caret()
     let active=rows.find_index({ r=>r.span.end>=cursor }) ?? 0
-    let first=if active>=visible { active+1-visible } else { 0u64 }
+    let first=f.first_row(active,visible,rows.len())
     let line=first+if area { (ui.nonneg_f32(y-box.y-4.0)/18.0).to_u64() } else { 0u64 }
     if line>=rows.len() { return f.value.len() }
     let r=rows[line].span

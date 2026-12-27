@@ -94,7 +94,7 @@ fn Workspace.export_asset(mut w:Workspace) needs { Native } {
     if !asset_snapshot(w.tabs[i].path,dir) { w.message("Could not read the open PDF");return }
     let saved=invoke("publish",std.json.encode(Publish { path:path.clone(),force }),"$dir/print.pdf")
     if saved!="ok" { w.message("PDF save failed · $saved");return }
-    w.builds.published=.Some((key,w.build_inputs(i)))
+    w.published(key,w.build_inputs(i))
     w.message("Saved ${basename(path)}")
 }
 fn Workspace.start_print(mut w:Workspace) needs { Native } {

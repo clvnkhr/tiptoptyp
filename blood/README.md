@@ -174,6 +174,9 @@ returns to the editor.
 make test
 make dev
 python3 tests/compile.py
+python3 tests/markdown.py
+python3 tests/pdf_output.py
+python3 tests/pdf_output.py --interactive
 python3 tests/projects.py
 python3 tests/explorer.py
 make services
@@ -469,6 +472,22 @@ Preferences live in `~/Library/Application Support/tiptoptyp-Blood/app.ron`. The
 Use Command-Comma to search settings, Command-Option-Comma to change shortcuts and Command-Shift-P to search both. Finder-style file actions are available from the Explorer context menu. Command-Option-F opens replacement fields. The regex option accepts ICU expressions and numbered replacements such as `$1`. Select a Tinymist mode with `--partial` or `--interactive` or use `--pdfium` for local PDF rendering.
 
 Run `python3 tests/settings.py` for startup validation and `python3 tests/desktop.py --interactive` to repeat the native journeys with Tinymist.
+
+## Markdown and PDF output
+
+Open a Markdown file to preview it with Typst and PDFium. The editor uses the
+document folder to resolve image paths. In Settings, search for Markdown
+preamble to edit the shared Typst source. Define `render-markdown(body)` to
+accept the Markdown string. Reset preamble restores the bundled cmarker and
+miTeX setup. The field keeps incomplete groups local while you type. Check
+Problems for diagnostics from Typst.
+
+With PDFium, the engine button and Command-R compile the current source and
+save the adjacent PDF. With Tinymist, the engine button refreshes the live
+preview and the PDF button or Command-R writes the file. A green check marks
+a confirmed save. An amber icon signals that the output is stale or a build
+is in progress. A red warning means the attempt failed. Switching backends
+and editing preferences only update private preview files.
 
 ## Interactive preview
 

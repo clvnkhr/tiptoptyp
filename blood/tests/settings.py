@@ -31,6 +31,10 @@ def main():
             path.write_text(body)
             check(path, ok)
             assert path.read_text() == body
+        for preamble, ok in [(False, False), (" \n", False), ("#let render-markdown(body) = [", False),
+                             ("#let render-markdown(body) = [#body]", True)]:
+            path.write_text(json.dumps({"tiptoptyp.settings.v1": json.dumps({"markdown_preamble": preamble})}))
+            check(path, ok)
         for tex, ok in [
             ({"tex_fmt": {"command": {"argv": "--stdin --quiet"}}}, True),
             ({"tex_fmt": {"command": {"argv": "--stdin --quiet --check"}}}, False),

@@ -21,7 +21,7 @@ struct Artifact {
 }
 struct Builds {
     settings:u64=0
-    published: Option<(Key,BuildInputs)> = .None
+    published: Option<Key> = .None
     live: Option<Build> = .None
     export: Option<Build> = .None
     retained: Option<Artifact> = .None
@@ -118,34 +118,36 @@ fn Workspace.start_build(mut w: Workspace, destination: str, force: bool) needs 
     let doc=w.resolve_root(i)
     w.start_project(i,doc,destination,force)
 }
-fn Workspace.build_problem(mut w:Workspace,error:str) needs { Native } {
+fn Workspace.build_problem(mut w:Workspace,error:str,export:Option<Key>=.None) needs { Native } {
+    if export is .Some(k) { w.pdf_failure(k) }
     w.problems=[error.clone()]
     w.message(error)
     w.render_panel()
     w.chrome()
 }
 fn Workspace.start_project(mut w:Workspace,i:u64,doc:TexRoot,destination:str,force:bool) needs { Native } {
+    let attempt:Option<Key>=if destination.is_empty() { .None } else { .Some(w.tabs[i].key()) }
     let base=w.build_root(w.tabs[i].path)
     for d in w.tabs {
         if !d.ready() && (d.owner==w.tabs[i].owner || project_source(d.path,base)) {
-            w.build_problem("${d.name()} · ${d.mi_error()}")
+            w.build_problem("${d.name()} · ${d.mi_error()}",attempt)
             return
         }
     }
-    if !doc.failure.is_empty() { w.build_problem(doc.failure);return }
+    if !doc.failure.is_empty() { w.build_problem(doc.failure,attempt);return }
     if w.tabs[i].lang == .TeX && !(field(w.prefs.get("tex"), "build_enabled").as_bool() ?? true) {
-        w.build_problem("TeX builds are disabled")
+        w.build_problem("TeX builds are disabled",attempt)
         return
     }
     if destination.is_empty() { w.builds.stop(false) }
     else if w.builds.export.is_some() { w.message("A PDF export is already running"); return }
     if !destination.is_empty() { w.builds.published = .None }
     let dir = send("scratch", "")
-    if dir.is_empty() { w.build_problem("Could not create private build directory"); return }
+    if dir.is_empty() { w.build_problem("Could not create private build directory",attempt); return }
     let token = w.fresh()
     let build = w.plan_project(i,doc,dir,token,destination,force)
     let err = w.launch_build(mut build,i,doc)
-    if !err.is_empty() { tell("release", dir); w.build_problem(err); return }
+    if !err.is_empty() { tell("release", dir); w.build_problem(err,attempt); return }
     let name = if doc.path.is_empty() { w.tabs[i].name() } else { basename(doc.path) }
     w.message("${build.engine} · Compiling $name…")
     if destination.is_empty() { w.builds.live = .Some(move build) }
@@ -160,14 +162,15 @@ fn Workspace.request_pdf(mut w: Workspace, export: bool) needs { Native } {
     let .Some(i) = w.preview_index() else { return }
     if !w.tabs[i].lang.compiles() { return }
     let doc=w.resolve_root(i)
+    let attempt:Option<Key>=.Some(w.tabs[i].key())
     let base=w.build_root(w.tabs[i].path)
     for d in w.tabs {
         if !d.ready() && (d.owner==w.tabs[i].owner || project_source(d.path,base)) {
-            w.build_problem("${d.name()} · ${d.mi_error()}")
+            w.build_problem("${d.name()} · ${d.mi_error()}",attempt)
             return
         }
     }
-    if !doc.failure.is_empty() { w.build_problem(doc.failure);return }
+    if !doc.failure.is_empty() { w.build_problem(doc.failure,attempt);return }
     let path = doc.path.clone()
     let destination = if export || path.is_empty() {
         send("saveAs",pdf_path(if path.is_empty() { w.tabs[i].name() } else { basename(path) }))
@@ -201,6 +204,7 @@ fn Workspace.finish_build(mut w: Workspace, move b: Build, status: str, output: 
             if live { w.builds.live=.Some(move b) } else { w.builds.export=.Some(move b) }
             return false
         }
+        if !live { w.pdf_failure(b.source) }
         w.activity_error("${b.engine} build failed · see Problems", errors)
         w.problems = errors.lines()
         if w.problems.is_empty() { w.problems.push("Compiler did not produce a readable PDF.") }
@@ -214,14 +218,15 @@ fn Workspace.finish_build(mut w: Workspace, move b: Build, status: str, output: 
         let result = invoke("publish", std.json.encode(spec), b.pdf)
         if result != "ok" {
             tell("release", b.temp)
+            w.pdf_failure(b.source)
             w.message("PDF save failed · $result")
             return false
         }
-        w.builds.published = .Some((b.source,b.inputs.clone()))
+        w.published(b.source,b.inputs)
         let _ = w.exports.insert(b.destination.clone())
         w.message("Saved ${basename(b.destination)}")
     } else { w.message("${b.engine} · Preview up to date") }
-    if !live && (w.preview_index()!=w.index(b.source.owner) || b.engine == "Typst" && w.prefs.viewer() != "Pdfium") {
+    if !live && (w.preview_index()!=w.index(b.source.owner) || w.interactive_source(w.index(b.source.owner) ?? w.tabs.len())) {
         tell("release", b.temp)
         return true
     }

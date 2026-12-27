@@ -1669,3 +1669,18 @@ PTY reads, resize responses and protocol replies keep flowing. Activation
 invalidates the retained panes before input dispatch and requests the
 current terminal frame once. Hidden driver windows use the same host
 focus messages and expose work counters only in isolated sessions.
+### Blood PDF output and Markdown drafts
+
+Each tab owns its last durable PDF receipt and the revision of its last failed
+attempt. A private preview can change independently. The export worker owns
+the pending state until its token returns or is cancelled. Publication needs
+the original document revision, project dependencies and build settings.
+A successful write clears the prior error. An older receipt stays stale until
+the next successful write. Switching tabs retains those receipts in memory,
+and closing the owner discards them. The CLI also checks the last explicit
+export request so an older success cannot satisfy a cancelled retry.
+
+The Markdown preamble field owns its selection, scroll and incomplete input
+until the Settings window closes. Complete edits and reset use the same
+validation and settings update path. A changed preamble invalidates the
+previous build inputs, including outstanding automatic and export requests.

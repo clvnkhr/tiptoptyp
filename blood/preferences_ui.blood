@@ -46,7 +46,8 @@ fn Setting.modify(f: Setting, current: std.json.Value) -> Option<std.json.Value>
             if selected.is_empty() { .None } else { .Some(.Str(move selected)) }
         },
         .Text => {
-            let answer = edit_text(f.label, current.as_str() ?? "", f.name)?
+            let initial=current.as_str() ?? (if f.name=="markdown_preamble" { markdown_default() } else { "" })
+            let answer = edit_text(f.label,initial,f.name)?
             if f.name.ends_with("_font_family") && answer.is_empty() { return .Some(.Null) }
             .Some(.Str(move answer))
         },

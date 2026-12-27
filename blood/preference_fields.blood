@@ -184,7 +184,10 @@ fn Setting.error(f: Setting, v: std.json.Value) -> str {
             let s = v.as_str() ?? ""
             if !choices.contains(s) { return "Choose one of ${std.text.join(choices, ", ")}" }
         },
-        .Text => { if v.as_str().is_none() { return "Expected text" } },
+        .Text => {
+            let .Some(text)=v.as_str() else { return "Expected text" }
+            if f.name=="markdown_preamble" { return markdown_error(text) }
+        },
         .Json(example) => {
             if example == "[]" && !v.is_array() { return "Expected an array" }
             if example == "{}" && !v.is_object() { return "Expected an object" }

@@ -102,6 +102,7 @@ fn Workspace.settings_form(w: Workspace, group: str) needs { Native } {
     let appearance: Vec<PrefRow> = []
     for f in settings_fields() {
         let row = pref_row(f,w.prefs)
+        if f.name=="markdown_preamble" { row.kind="preamble";row.value=w.prefs.preamble() }
         if row.group == "Snippets" || row.group == "Templates" { continue }
         if row.group == "Appearance" { appearance.push(move row) }
         else { rows.push(move row) }
@@ -175,6 +176,7 @@ fn Workspace.settings_patch(mut w: Workspace, key: str, value: str) needs { Nati
             .Toggle(_) => std.json.Value.Bool(value == "On"),
             .Count { .. } => std.json.Value.from_i64(std.num.parse_i64(value) ?? 999999999),
             .Select(_) => std.json.Value.Str(value.clone()),
+            .Text if key=="markdown_preamble" => std.json.Value.Str(if value.is_empty() { markdown_default() } else { value.clone() }),
             _ => return,
         }
         new.put(key,move v)

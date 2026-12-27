@@ -133,6 +133,7 @@ fn Workspace.message(mut w: Workspace, s: str) {
 struct TabInfo { owner: u64, name: str, path: str, dirty: bool, pinned: bool }
 @derive(std.Json)
 struct Chrome {
+    pdf:PdfReport=PdfReport {}
     failed:bool=false
     linked:bool=false
     project:str=""
@@ -164,6 +165,7 @@ fn Workspace.chrome(w: Workspace) needs { Native } {
     } }
     let info = if w.tabs.is_empty() { "" } else { w.tabs[w.active].info() }
     post("chrome", Chrome {
+        pdf:w.output_status(),
         linked:w.leaf.active(),project:w.leaf.state.name.clone(),connection:w.leaf.state.phase.clone(),
         failed:!w.git.snapshot.error.is_empty() && w.status.starts_with("Git · "),
         rejection:w.leaf_warning(),locked:!w.leaf_lock(w.active).is_empty(),

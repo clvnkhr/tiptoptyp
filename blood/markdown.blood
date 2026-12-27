@@ -1,0 +1,112 @@
+namespace tiptoptyp
+
+fn markdown_default() -> str needs { Native } {
+    file_text("${send("base","")}/src/compiler/markdown.typ") ?? ""
+}
+fn Preferences.preamble(p:Preferences) -> str needs { Native } {
+    p.get("markdown_preamble").as_str() ?? markdown_default()
+}
+
+// Keep partial groups in the editor. Typst handles complete syntax, imports
+// and evaluation with the document's real project root in the build worker.
+fn markup_group(s:str,i:u64) -> bool {
+    let at=i
+    while at>0 && (is_ident(s.byte(at-1)) || s.byte(at-1)==46) { at-=1 }
+    at>0 && s.byte(at-1)==35
+}
+fn markdown_error(s:str) -> str {
+    if s.trim().is_empty() { return "Define render-markdown(body) in Typst." }
+    let stack:Vec<u8>=[]
+    let i=0u64
+    let statement=false
+    while i<s.len() {
+        let b=s.byte(i)
+        let next=if i+1<s.len() { s.byte(i+1) } else { 0u8 }
+        let top=if stack.is_empty() { 0u8 } else { stack[stack.len()-1] }
+        let markup=top==91 || top==0 && !statement
+        if b==47 && next==47 && (i==0 || s.byte(i-1)!=58) { i=line_end(s,i);continue }
+        if b==47 && next==42 {
+            i=block_comment_end(s,i)
+            if i==s.len() && !s.ends_with("*/") { return "Close the Typst comment." }
+            continue
+        }
+        if b==92 {
+            i+=1
+            if i<s.len() { i+=s.decode_char(i).len }
+            continue
+        }
+        if b==96 {
+            let at=i
+            while i<s.len() && s.byte(i)==96 { i+=1 }
+            let .Ok(end)=try s.find_from(s[at..i],i) else { return "Close the Typst raw text." }
+            i=end+i-at
+            continue
+        }
+        if b==34 && (!markup || i>0 && s.byte(i-1)==35) {
+            i=mi_string_end(s,i)
+            if i==0 { return "Close the Typst string." }
+            continue
+        }
+        if b==10 || b==59 { statement=false }
+        if b==35 && top==0 && is_ident(next) {
+            let name=s[i+1..mi_name_end(s,i+1)]
+            statement=matches_name(name,"let import include set show for if while")
+        }
+        if opener(b) && (!markup || b==91 || markup_group(s,i)) {
+            stack.push(b)
+        } else if closing(b) && (!markup || b==93) {
+            if bracket(top)!=bracket(b) { return "Check the closing Typst delimiter." }
+            let _=try stack.pop()
+        }
+        i+=1
+    }
+    if !stack.is_empty() || statement && s.trim().ends_with("=") { return "Finish the Typst expression to apply it." }
+    ""
+}
+
+struct MarkdownEditor {
+    field:FieldEdit=FieldEdit {}
+    expanded:bool=false
+    editing:bool=false
+    error:str=""
+}
+fn MarkdownEditor.load(mut d:MarkdownEditor,value:str) {
+    if d.field.value==value { return }
+    d.field.reset(value)
+    d.field.select(0,false)
+    d.error=""
+}
+fn MarkdownEditor.change(mut d:MarkdownEditor) -> Option<PreferenceAction> {
+    d.error=markdown_error(d.field.value)
+    if !d.error.is_empty() { return .None }
+    .Some(.Change { name:"markdown_preamble",value:d.field.value.clone() })
+}
+fn MarkdownEditor.draw(d:MarkdownEditor,mut sheet:Sheet,mut frame:Frame,index:u64,y:f32,c:Swatches) {
+    let b=sheet.bounds
+    let w=b.w-22.0
+    let title=if d.expanded { "▾  Markdown preamble" } else { "▸  Markdown preamble" }
+    sheet.text(rect(9.0,y,w,21.0),title,c.ink,12.5,ui.FACE_MEDIUM)
+    if y>=0.0 { frame.hit(rect(b.x+9.0,b.y+y,w,21.0),"settings.item","","Markdown preamble",index) }
+    if !d.expanded { return }
+    sheet.text(rect(20.0,y+23.0,100.0,21.0),"Typst source",c.ink,12.5,ui.FACE_MEDIUM)
+    if y+23.0>=0.0 { sheet.button(mut frame,rect(121.0,y+23.0,114.0,21.0),"settings.markdown.reset","Reset preamble",c) }
+    let message=if d.error.is_empty() { "Define render-markdown(body), where body is the Markdown source." } else { d.error.clone() }
+    sheet.text(rect(20.0,y+45.0,w-12.0,21.0),message,if d.error.is_empty() { c.muted } else { c.accent },12.0)
+    let area=rect(20.0,y+68.0,w-12.0,188.0)
+    if area.bottom()>0.0 && area.y<b.h {
+        d.field.paint(mut sheet,area,c,d.editing,"Typst source",true)
+        frame.hit(rect(b.x+area.x,b.y+area.y,area.w,area.h),"settings.markdown.preamble","","Typst source")
+    }
+}
+test "Markdown settings protect unfinished edits and accept literal delimiters" {
+    let d=MarkdownEditor {}
+    for text in [" \n", "#let render-markdown(body) = [", "#let x = (]", "#let x = \"oops", "#let x = /* "] {
+        d.field.reset(text)
+        assert d.change().is_none() && !d.error.is_empty()
+    }
+    for text in ["#let render-markdown(body) = [#body]", "#let render-markdown(body) = [#link(\"https://example.org\")[example] f(x]", "#let x = \"[\" // )\n#let render-markdown(body) = [\u{60}]\u{60} #body]",
+        "#let render-markdown(body) = { /* [ */ text(body) }"] {
+        d.field.reset(text)
+        assert d.change().is_some() && d.error.is_empty()
+    }
+}

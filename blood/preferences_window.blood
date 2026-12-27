@@ -9,6 +9,7 @@ enum PreferenceAction {
 struct SettingsPane {
     stage:Stage
     data:SettingsForm
+    markdown:MarkdownEditor=MarkdownEditor {}
     batch:WordChecklist=WordChecklist {}
     group:str
     filter:FieldEdit = FieldEdit {}
@@ -37,7 +38,10 @@ fn SettingsPane.refresh(mut p:SettingsPane) {
             rows.push((0u64,i))
         } else {
             let score=rank_choice(query,f.label,f.name,f.group)
-            if score<99 { rows.push((score,i)) }
+            if score<99 {
+                if f.kind=="preamble" && query.len()>=3 { p.markdown.expanded=true }
+                rows.push((score,i))
+            }
         }
     }
     rows.sort_by_key { pair=>pair.0*10000000+pair.1 }
@@ -58,11 +62,15 @@ fn Screen.settings_window(mut s:Screen,json:str) needs { Platform,ui.WindowHost 
     let .Some(p)=move old else { return }
     if open {
         p.focus=true
+        p.markdown.editing=false
         if s.stage.headless { s.window_focus(false) }
         p.group=model.group.clone()
         p.offset=0.0
         p.filter=FieldEdit {}
         if !p.stage.headless { p.stage.host.set_visible(true) }
+    }
+    for row in model.rows {
+        if row.kind=="preamble" && (open || p.markdown.error.is_empty()) { p.markdown.load(row.value) }
     }
     p.data=move model
     p.stage.style(s.theme,s.stage.frame.color.a)
@@ -71,10 +79,20 @@ fn Screen.settings_window(mut s:Screen,json:str) needs { Platform,ui.WindowHost 
     p.draw(s.theme.swatches())
     s.settings=.Some(move p)
 }
-fn SettingsPane.details(p:SettingsPane) -> WindowReport { p.stage.details("Settings",p.focus,"settings.search") }
+fn SettingsPane.details(p:SettingsPane) -> WindowReport { p.stage.details("Settings",p.focus,if p.markdown.editing { "settings.markdown.preamble" } else { "settings.search" }) }
 fn SettingsPane.activate(mut p:SettingsPane,i:u64,value:str) {
     if i>=p.data.rows.len() { return }
     let f=p.data.rows[i].clone()
+    if f.kind=="preamble" {
+        p.markdown.expanded=!p.markdown.expanded || !p.filter.value.is_empty()
+        p.markdown.editing=p.markdown.expanded
+        if p.markdown.expanded && p.filtered.find_index({ value=>value==i }) is .Some(pos) {
+            let top=25.0+21.5*pos.to_f32()
+            p.offset=std.num.min(top,std.num.max(p.offset,top+268.0-(p.stage.height.to_f32()-68.0)))
+        }
+        p.stage.dirty=true
+        return
+    }
     if f.kind=="guide" { p.offset=0.0;p.stage.dirty=true;return }
     p.action=.Some(if f.kind=="check" {
         .Change { name:f.name.clone(),value:if f.value=="On" { "Off" } else { "On" } }
@@ -86,7 +104,19 @@ fn SettingsPane.activate(mut p:SettingsPane,i:u64,value:str) {
         .Edit(f.name.clone())
     } else { .Edit("settings.${f.name}") })
 }
-fn SettingsPane.pick(mut p:SettingsPane,hit:Hot,x:f32) {
+fn SettingsPane.pick(mut p:SettingsPane,hit:Hot,x:f32,y:f32) {
+    p.markdown.editing=hit.name=="settings.markdown.preamble"
+    if p.markdown.editing && y<64.0 { p.markdown.editing=false;return }
+    if p.markdown.editing {
+        let at=p.markdown.field.point(hit.box,x,y,true)
+        p.markdown.field.select(at,false)
+        return
+    }
+    if hit.name=="settings.markdown.reset" {
+        p.markdown.error=""
+        p.action=.Some(.Change { name:"markdown_preamble",value:"" })
+        return
+    }
     if hit.name=="dictionary.add" { p.commit_dictionary();return }
     if hit.name.starts_with("dictionary.word.") { p.batch.toggle(hit.owner);p.stage.dirty=true;return }
     p.batch.cursor=.None
@@ -108,6 +138,16 @@ fn SettingsPane.pick(mut p:SettingsPane,hit:Hot,x:f32) {
 }
 fn SettingsPane.key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.WindowHost } {
     if k.code==27 || (k.code==119 && k.mods==1) { p.action=.Some(.Close);return }
+    if k.code==102 && k.mods==1 { p.markdown.editing=false;p.filter.reset(p.filter.value.clone());p.stage.dirty=true;return }
+    if p.markdown.editing {
+        field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,false)
+        let before=p.markdown.field.value.clone()
+        let _=p.markdown.field.key(k,mut clipboard,true)
+        if p.markdown.field.value!=before { p.action=p.markdown.change() }
+        field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,true)
+        p.stage.dirty=true
+        return
+    }
     if p.batch_key(k) { return }
     if k.code==13 {
         if !p.filtered.is_empty() { p.activate(p.filtered[0],"") }
@@ -124,6 +164,12 @@ fn SettingsPane.key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.Win
     field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,true)
 }
 fn SettingsPane.text(mut p:SettingsPane,value:str) {
+    if p.markdown.editing {
+        p.markdown.field.replace(value)
+        p.action=p.markdown.change()
+        p.stage.dirty=true
+        return
+    }
     if value==" " && p.batch.cursor.is_some() && p.dictionary() { return }
     p.batch.cursor=.None
     p.filter.replace(value)
@@ -163,6 +209,14 @@ fn Workspace.preference_choice(mut w:Workspace) needs { Native } {
     let answer=choose(f.label,move rows)
     if !answer.is_empty() { w.settings_patch(f.name,answer) }
 }
+fn SettingsPane.wheel(mut p:SettingsPane,x:f32,y:f32,dy:f32) {
+    if y>=64.0 && p.stage.under(x,y) is .Some(hit) && hit.name=="settings.markdown.preamble" && p.markdown.field.wheel(hit.box,dy) { return }
+    p.offset=std.num.clamp(p.offset+dy,0.0,p.max_offset)
+}
+fn SettingsPane.down(mut p:SettingsPane,x:f32,y:f32) {
+    let _=p.stage.press(x,y,true)
+    if p.stage.down is .Some(hit) && hit.name=="settings.markdown.preamble" { p.pick(hit.clone(),x,y) }
+}
 fn SettingsPane.live(mut p:SettingsPane,e:ui.engine.HostEvent,mut clipboard:str) needs { ui.WindowHost } {
     if e.kind==10u32 { p.action=.Some(.Close);return }
     if e.kind==13u32 { p.focus=true;return }
@@ -171,16 +225,19 @@ fn SettingsPane.live(mut p:SettingsPane,e:ui.engine.HostEvent,mut clipboard:str)
     let .Some(evt)=p.stage.host.event_input(e,p.stage.x,p.stage.y) else { return }
     match evt {
         .Commit { text,.. }=>p.text(text),
-        .Preedit { text,.. }=>p.filter.marked=text.clone(),
+        .Preedit { text,.. }=>if p.markdown.editing { p.markdown.field.marked=text.clone() } else { p.filter.marked=text.clone() },
         .Resize { width,height }=>p.stage.resize(width.to_u64(),height.to_u64()),
         .Move { x,y }=>{
             p.stage.x=x;p.stage.y=y
-            if p.stage.down is .Some(hit) && hit.name=="settings.slider" { p.pick(hit.clone(),x) }
-            else { return }
+            if p.stage.down is .Some(hit) && hit.name=="settings.slider" { p.pick(hit.clone(),x,y) }
+            else if p.stage.down is .Some(hit) && hit.name=="settings.markdown.preamble" {
+                let offset=p.markdown.field.point(hit.box,x,y,true)
+                p.markdown.field.select(offset,true)
+            } else { return }
         },
-        .Down { x,y }=>{ let _=p.stage.press(x,y,true) },
-        .Up { x,y }=>{ if p.stage.press(x,y,false) is .Some(hit) { p.pick(hit,x) } },
-        .Wheel { dy,.. }=>p.offset=std.num.clamp(p.offset+dy,0.0,p.max_offset),
+        .Down { x,y }=>p.down(x,y),
+        .Up { x,y }=>{ if p.stage.press(x,y,false) is .Some(hit) && hit.name!="settings.markdown.preamble" { p.pick(hit,x,y) } },
+        .Wheel { dy,.. }=>p.wheel(p.stage.x,p.stage.y,dy),
         _=>return,
     }
     p.stage.dirty=true
@@ -192,7 +249,7 @@ fn SettingsPane.driver(mut p:SettingsPane,cmd:str,args:Vec<str>,mut clipboard:st
             let matches=p.filtered.map { i=>p.data.rows[i].label.clone() }
             return "{\"topics\":${std.json.encode(matches)}}"
         },
-        "wheel"=>p.offset=std.num.clamp(p.offset+(parse(arg(args,2)).as_f64() ?? 0.0).to_f32(),0.0,p.max_offset),
+        "wheel"=>p.wheel((parse(arg(args,3)).as_f64() ?? 0.0).to_f32(),(parse(arg(args,4)).as_f64() ?? 0.0).to_f32(),(parse(arg(args,2)).as_f64() ?? 0.0).to_f32()),
         "controls"=>return "{\"controls\":${std.json.encode(p.stage.frame.report())}}",
         "snapshot"=>return "{\"path\":${quote(p.stage.capture())}}",
         "key"=>{
@@ -203,10 +260,11 @@ fn SettingsPane.driver(mut p:SettingsPane,cmd:str,args:Vec<str>,mut clipboard:st
         "button"|"click"=>{
             let .Some(hit)=p.stage.control_at(args) else { return rejected("No matching setting") }
             let x=if cmd=="click" { (parse(value).as_f64() ?? 0.0).to_f32() } else { hit.box.x+hit.box.w*0.5 }
-            p.pick(hit,x)
+            let y=if cmd=="click" { (parse(arg(args,2)).as_f64() ?? 0.0).to_f32() } else { hit.box.y+hit.box.h*0.5 }
+            p.pick(hit,x,y)
         },
         "focus" if value=="source"=>p.focus=false,
-        "focus" if value=="settings.search"=>p.filter.reset(p.filter.value.clone()),
+        "focus" if value=="settings.search"=>{ p.markdown.editing=false;p.filter.reset(p.filter.value.clone()) },
         "clipboard"=>return "{\"clipboard\":${quote(clipboard)}}",
         "resize"=>{
             let w=integer(value,0)
@@ -289,8 +347,8 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { ui.WindowHost } {
     let hint=if guide { "Search help" } else { "Search settings" }
     if p.filter.value.is_empty() && p.filter.range.empty() {
         head.text(rect(10.0,30.0,w-20.0,30.0),hint,c.muted,12.5)
-    } else { p.filter.paint(mut head,rect(7.0,32.0,w-14.0,26.0),c,true,hint) }
-    p.stage.frame.hit(rect(7.0,32.0,w-14.0,26.0),"settings.search")
+    } else { p.filter.paint(mut head,rect(7.0,32.0,w-14.0,26.0),c,!p.markdown.editing,hint) }
+    let search_box=rect(7.0,32.0,w-14.0,26.0)
     head.fill(rect(6.0,60.0,w-12.0,1.0),c.muted.with_alpha(0.72))
     head.fill(rect(134.0,65.0,1.0,h-72.0),c.muted.with_alpha(0.72))
     let y:f32=65.0
@@ -308,13 +366,16 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { ui.WindowHost } {
     let sheet=Sheet { bounds:b }
     if guide {
         p.help(mut sheet,c)
+        p.stage.frame.hit(search_box,"settings.search")
         p.stage.frame.sheets.push(move sheet)
         p.stage.present(false)
         return
     }
     let page=p.group=="Appearance" && !search
     let extra=if p.dictionary() { 32.0+22.0*p.batch.words.len().to_f32() } else { 0.0 }
-    let total=30.0+21.5*p.filtered.len().to_f32()+extra+if page { 89.0 } else { 0.0 }
+    let expanded=p.markdown.expanded && p.filtered.any({ i=>p.data.rows[i].kind=="preamble" })
+    let section=if expanded { 243.0f32 } else { 0.0f32 }
+    let total=30.0+21.5*p.filtered.len().to_f32()+section+extra+if page { 89.0 } else { 0.0 }
     p.max_offset=ui.nonneg_f32(total-b.h)
     p.offset=std.num.clamp(p.offset,0.0,p.max_offset)
     y= -p.offset
@@ -339,6 +400,11 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { ui.WindowHost } {
             y+=25.0
         }
         if y>=b.h { break }
+        if f.kind=="preamble" {
+            p.markdown.draw(mut sheet,mut p.stage.frame,index,y,c)
+            y+=21.5+section
+            continue
+        }
         if y+21.0>0.0 { pref_control(mut sheet,mut p.stage.frame,f,index,y,c) }
         y+=21.5
         if f.name=="harper_dictionary" { y+=extra }
@@ -354,6 +420,7 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { ui.WindowHost } {
         let thumb=b.h*b.h/total
         sheet.fill(rect(b.w-4.0,p.offset/p.max_offset*(b.h-thumb),3.0,thumb),c.muted.with_alpha(0.63),2.0)
     }
+    p.stage.frame.hit(search_box,"settings.search")
     p.stage.frame.sheets.push(move sheet)
     p.stage.present(false)
 }

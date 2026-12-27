@@ -1,0 +1,94 @@
+"""Exercise the title bar and verify the file, separately from preview rendering."""
+import argparse
+import subprocess
+import sys
+from document import ROOT, configure, workspace, wait_for
+
+sys.path.insert(0, str(ROOT / "scripts"))
+from desktop_ui_journeys import PREVIEW_SOURCE
+
+EDITED = PREVIEW_SOURCE.replace("Black text on white paper.", "A changed paragraph awaiting PDF export.")
+RECOVERED = PREVIEW_SOURCE.replace("Black text on white paper.", "Recovered after a deliberate syntax error.")
+
+
+def receipt(s, state):
+    data = s.post("state")["chrome"]
+    pdf = data["pdf"]
+    assert pdf["state"] == state and not pdf["pending"], (state, pdf, data["status"])
+    assert pdf["owner"] == data["preview_owner"]
+    if state == "Saved":
+        assert pdf["revision"] > 0
+    return pdf["revision"]
+
+
+def edition(dest):
+    data = dest.read_bytes()
+    assert data.startswith(b"%PDF-")
+    return data, dest.stat().st_mtime_ns
+
+
+def save(s, dest, phrase):
+    assert s.post("wait", "export", 30000)["exported"]
+    receipt(s, "Saved")
+    text = subprocess.check_output(["pdftotext", dest, "-"], timeout=10, text=True)
+    assert phrase in " ".join(text.split()), text
+    return edition(dest)
+
+
+def main():
+    opts = configure(argparse.ArgumentParser())
+    renderer = "Tinymist" if opts.interactive else "PDFium"
+    action = "build.pdf" if opts.interactive else "build.preview"
+    with workspace("journey.typ", PREVIEW_SOURCE, opts, profile={"auto_save": False, "ltex": {"enabled": False}}) as s:
+        dest = s.path.with_suffix(".pdf")
+        s.key("cmd+alt+p")
+        s.renderer(renderer)
+        assert s.post("state")["preview"]["count"] == 3
+        assert not dest.exists()
+        receipt(s, "Unverified")
+        assert ("build.pdf" in s.controls()) == opts.interactive
+        s.button(action)
+        first = save(s, dest, "Black text on white paper.")
+        s.renderer(renderer)
+        assert edition(dest) == first
+        if opts.capture:
+            s.snapshot("Saved PDF")
+        s.replace(EDITED)
+        receipt(s, "Stale")
+        s.renderer(renderer)
+        if opts.interactive:
+            current = s.post("geometry")["admissions"]
+            s.button("build.preview")
+            s.renderer("Tinymist")
+            wait_for("new Tinymist pages", lambda: s.post("geometry")["admissions"] > current, 20)
+        receipt(s, "Stale")
+        assert edition(dest) == first
+        s.key("cmd+r")
+        second = save(s, dest, "A changed paragraph awaiting PDF export.")
+        assert second[0] != first[0]
+        second_revision = receipt(s, "Saved")
+        s.replace("#let broken = {\n")
+        s.button(action)
+        wait_for("failed PDF write", lambda: s.post("state")["chrome"]["pdf"]["state"] == "Failed", 30)
+        assert receipt(s, "Failed") == second_revision and edition(dest) == second
+        if opts.capture:
+            s.snapshot("Failed PDF")
+        s.replace(RECOVERED)
+        receipt(s, "Stale")
+        s.button(action)
+        final = save(s, dest, "Recovered after a deliberate syntax error.")
+        assert final[0] != second[0] and s.path.read_text() == PREVIEW_SOURCE
+        s.renderer(renderer)
+        s.key("cmd+,")
+        s.post("text", "Typst renderer")
+        s.button("PDFium" if opts.interactive else "Tinymist partial")
+        s.key("cmd+w")
+        s.renderer("PDFium" if opts.interactive else "Tinymist")
+        receipt(s, "Saved")
+        assert edition(dest) == final
+        s.restore()
+    print("PASS", renderer, "PDF receipt, stale on edit, private preview, failure, recovery, renderer switch")
+
+
+if __name__ == "__main__":
+    main()

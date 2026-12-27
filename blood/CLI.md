@@ -69,7 +69,9 @@ END
 | `controls` | List the visible Blood UI controls with their identifiers, labels, center points and dimensions |
 | `window inspect [ID]` | Read one document window's focus, editor owner, preview mode and surface, parking phase, retained panes and counts of pane rebuilds, retained frames and terminal uploads. The window ID comes from `state` or `window inspect` |
 | `window deactivate`, `window activate [ID]` | Dispatch focus loss and return through the hidden Blood UI input path. Activation can switch between open document windows |
-| `state`, `windows` | Inspect active tabs, selection, mode, status, renderer, panel or dialogs |
+| `state`, `windows` | Inspect active tabs, selection, mode, status, renderer, panel or dialogs. `chrome.pdf` reports the preview owner's last saved revision, pending flag and output state |
+| `button build.preview` | Refresh Tinymist or save a PDF from a compiler-fed preview. Use `button build.pdf` to save from Tinymist, then `wait export` |
+| `button settings.markdown.preamble` | Focus the multiline Typst field after searching for Markdown preamble in Settings. Use `button settings.markdown.reset` to restore the default |
 | `source`, `display` | Read canonical source and revision or the visible editor text with fold markers. Incomplete miTeX input has only a display value |
 | `topics` | List matching topics in Help & Tips. Use `button help.edit.undo` to open its shortcut editor |
 | `mitex` | Inspect availability, active mode, pinned version, conversion result and canonical selection in UTF-8 bytes |

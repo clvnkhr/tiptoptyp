@@ -58,7 +58,7 @@ fn Workspace.launch_build(w:Workspace,mut build:Build,i:u64,doc:TexRoot) -> str 
 }
 fn Workspace.launch_text(w:Workspace,mut build:Build,i:u64,doc:TexRoot,text:str) -> str needs { Native } {
     let result=if w.tabs[i].lang==.Markdown {
-        let preamble=w.prefs.get("markdown_preamble").as_str() ?? (file_text("${send("base","")}/src/compiler/markdown.typ") ?? "")
+        let preamble=w.prefs.preamble()
         build.job.launch(markdown_source(preamble,text))
     } else if doc.body is .Some(parent) { build.job.launch(parent) }
     else { build.job.launch(text) }
