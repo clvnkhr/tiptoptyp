@@ -33,7 +33,7 @@ fn reply(value:str) needs { Platform } { let _=platform("driveReply","",value) }
 fn rejected(message:str) -> str { "{\"error\":${quote(message)}}" }
 fn arg(args:Vec<str>,i:u64) -> str { if i<args.len() { args[i].clone() } else { "" } }
 fn driver_help() -> str {
-    let commands:Vec<str>=["state","controls","windows","window activate|deactivate|inspect [ID]","commands","command ID","open PATH","text TEXT",
+    let commands:Vec<str>=["state","controls","windows","appearance light|dark|system","window activate|deactivate|inspect [ID]","commands","command ID","open PATH","text TEXT",
         "select START LENGTH","key cmd+s","button TITLE","focus ID","click X Y [cmd]","resize WIDTH HEIGHT",
         "source","display","mitex","overleaf","topics","drawing","image","stroke X Y ...","tex-hints","tooltip","effects","editor","hover X Y","context [X Y]","citation","latexdiff","definition","drag X Y X2 Y2","pointer down|move|up X Y","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY [X Y [cmd|ctrl]]","geometry [asset]","links [asset]","versions","history","status","cues","panel","problems","writing","wait preview [ms]","wait export [ms]","wait writing [ms]","wait bibliography [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]","wait overleaf [ms]",
         "terminal","await TEXT [ms]","clipboard","paste TEXT","frame","snapshot","preview-window OP","save","save-as PATH","quit"]
@@ -43,6 +43,16 @@ fn ShellRoot.control(mut r:ShellRoot,payload:str) needs { Platform,ui.WindowHost
     let args=std.json.decode<Vec<str>>(payload) ?? []
     let cmd=arg(args,0)
     let i=r.active
+    if cmd=="appearance" && r.headless {
+        let mode=match arg(args,1) {
+            "light"=>"Light","dark"=>"Dark","system"=>"",
+            _=>{ reply(rejected("Use appearance light, dark or system"));return },
+        }
+        r.system_appearance=move mode
+        for screen in mut r.windows { screen.emit("system.appearance") }
+        reply("{}")
+        return
+    }
     if cmd=="window" { reply(r.window_command(args));return }
     if cmd=="windows" {
         let rows:Vec<WindowReport>=[]
@@ -251,8 +261,9 @@ fn Stage.inspect(mut stage:Stage,cmd:str) -> str needs { Platform,ui.WindowHost 
         if path.is_empty() { return rejected("Viewport capture failed") }
     }
     let size="[${stage.width},${stage.height}]"
-    let b=stage.backdrop
-    "{\"path\":${quote(path)},\"frame\":{\"size\":$size,\"scale\":2,\"unifiedToolbar\":false,\"conflicts\":${stage.frame.title_conflicts()},\"palette\":${quote(stage.palette)},\"backdrop\":${std.json.encode(b)},\"transparent\":${b.translucent()}}}"
+    let b=stage.backdrop.displayed(stage.fullscreen)
+    let conflicts=if stage.fullscreen { 0u64 } else { stage.frame.title_conflicts() }
+    "{\"path\":${quote(path)},\"frame\":{\"size\":$size,\"scale\":2,\"unifiedToolbar\":${stage.unified},\"tabbed\":${stage.tabbed},\"fullscreen\":${stage.fullscreen},\"materials\":${stage.material_count},\"conflicts\":$conflicts,\"palette\":${quote(stage.palette)},\"backdrop\":${std.json.encode(b)},\"transparent\":${b.translucent()}}}"
 }
 
 test "the title exclusion catches a popup title or button crossing the native controls" {

@@ -1,7 +1,31 @@
 --- a/mac/shell_mac.m
 +++ b/mac/shell_mac.m
-@@ -825,9 +825,17 @@
-     CGFloat fop = clamp01(k->frost_opacity);
+@@ -25,4 +25,5 @@
+ #import <Carbon/Carbon.h>
+ #import <QuartzCore/CAMetalLayer.h>
++#import <QuartzCore/CAGradientLayer.h>
+ #import <QuartzCore/CADisplayLink.h>
+ #import <QuartzCore/CATransaction.h>
+@@ -143,4 +144,7 @@
+     bool               glass_was_active;
+     GlassKnobs         glass;
++    float              glass_from, glass_to;
++    bool               glass_vertical;
++    CAGradientLayer   *glass_mask;
+     UiMetal         *metal;
+     bool               metal_trace;
+@@ -746,4 +750,10 @@
+     }
+     if (s->content_bg) s->content_bg.frame = NSMakeRect(side, 0, size.width - side, size.height);
++    if (s->glass_mask && !CGSizeEqualToSize(s->glass_mask.bounds.size, size)) {
++        [CATransaction begin];
++        [CATransaction setDisableActions:YES];
++        s->glass_mask.frame = CGRectMake(0, 0, size.width, size.height);
++        [CATransaction commit];
++    }
+ }
+
+@@ -826,7 +836,15 @@
      bool want_frost = fop > 0.002;
      bool want_glass = gop > 0.002;
 -    bool want = want_glass || want_frost;
@@ -19,4 +43,95 @@
 +    }
      NSRect full = root.bounds;
      if (!s->frost_view && want_frost) {
-         NSVisualEffectView *fv = [[NSVisualEffectView alloc] initWithFrame:full];
+@@ -868,4 +886,24 @@
+         gv.alphaValue = gop;
+         gv.hidden = !want_glass;
++        // Mask only the native material. Window content and controls keep
++        // their own independent Metal alpha, including during live resize.
++        if (want_glass && s->glass_from != s->glass_to) {
++            gv.wantsLayer = YES;
++            [CATransaction begin];
++            [CATransaction setDisableActions:YES];
++            if (!s->glass_mask) s->glass_mask = [CAGradientLayer layer];
++            CAGradientLayer *mask = s->glass_mask;
++            mask.frame = gv.bounds;
++            CGFloat top = gv.isFlipped ? 0 : 1;
++            mask.startPoint = s->glass_vertical ? CGPointMake(0.5, top) : CGPointMake(0, 0.5);
++            mask.endPoint = s->glass_vertical ? CGPointMake(0.5, 1-top) : CGPointMake(1, 0.5);
++            mask.colors = @[(id)[NSColor colorWithWhite:1 alpha:s->glass_from/gop].CGColor,
++                            (id)[NSColor colorWithWhite:1 alpha:s->glass_to/gop].CGColor];
++            gv.layer.mask = mask;
++            [CATransaction commit];
++        } else if (s->glass_mask) {
++            gv.layer.mask = nil;
++            s->glass_mask = nil;
++        }
+         NSColor *tint = nil;
+         if (k->tint_alpha > 0.002f) {
+@@ -2078,26 +2116,28 @@
+     NSWindow *target = n ? (NSWindow *)n.object : nil;
+     if (!target) return;
+-    bool wake = false;
++    bool notify = false;
+     {
+         BORROW_SHELL(s, self.shellHandle);
+         if (s && s->window == target) {
+             s->entering_fullscreen = false;
+-            wake = shell_sync_fullscreen_toolbar(s, target) && !s->headless;
+-        }
+-    }
+-    if (wake) post_wakeup_event();
++            (void)shell_sync_fullscreen_toolbar(s, target);
++            notify = !s->headless;
++        }
++    }
++    if (notify) (void)blood_ui_post_event(self.shellHandle, 207, 0, 1, 0);
+ }
+ - (void)windowDidExitFullScreen:(NSNotification *)n {
+     NSWindow *target = n ? (NSWindow *)n.object : nil;
+     if (!target) return;
+-    bool wake = false;
++    bool notify = false;
+     {
+         BORROW_SHELL(s, self.shellHandle);
+         if (s && s->window == target) {
+             s->entering_fullscreen = false;
+-            wake = shell_sync_fullscreen_toolbar(s, target) && !s->headless;
+-        }
+-    }
+-    if (wake) post_wakeup_event();
++            (void)shell_sync_fullscreen_toolbar(s, target);
++            notify = !s->headless;
++        }
++    }
++    if (notify) (void)blood_ui_post_event(self.shellHandle, 207, 0, 0, 0);
+ }
+ - (void)windowDidFailToEnterFullScreen:(NSWindow *)window {
+@@ -2243,4 +2283,5 @@
+     s->vibrancy = nil;
+     s->content_bg = nil;
++    s->glass_mask = nil;
+     s->glass_view = nil;
+     s->frost_view = nil;
+@@ -3741,5 +3782,21 @@
+     BORROW_SHELL(s, host);
+     if (!s || !knobs || count < 1) return 0;
++    // One record is uniform. Four describe TL, TR, BL, BR in content
++    // coordinates. Only the opacity varies, along at most one axis.
++    float from = (float)clamp01(knobs[0].glass_opacity);
++    float to = from;
++    bool vertical = false;
++    if (count == 4) {
++        float right = (float)clamp01(knobs[1].glass_opacity);
++        float bottom = (float)clamp01(knobs[2].glass_opacity);
++        to = (float)clamp01(knobs[3].glass_opacity);
++        if (from == right && bottom == to) vertical = true;
++        else if (from != bottom || right != to) return 0;
++    }
+     s->glass = knobs[0];
++    s->glass_from = from;
++    s->glass_to = to;
++    s->glass_vertical = vertical;
++    s->glass.glass_opacity = fmaxf(from, to);
+     if (s->headless) return 1;
+     @autoreleasepool {

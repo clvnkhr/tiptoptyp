@@ -141,6 +141,10 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
 }
 fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform,ui.WindowHost } {
     match op {
+        "fullscreen"=>{
+            if s.stage.headless { let full= !s.stage.fullscreen;s.stage.fullscreen_changed(full);s.reflow() }
+            else { let _=ui.WindowHost.toggle_fullscreen(s.stage.host.host_handle()) }
+        },
         "probe.size" if s.stage.headless=>s.stage.resize(850,500),
         "probe.frame" if s.stage.headless=>{ s.draw();return "" },
         "probe.verify" if s.stage.headless=>{

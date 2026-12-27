@@ -32,6 +32,7 @@ struct Workspace {
     library: Library = Library {}
     vim: Vim = Vim {}
     theme: Option<std.json.Value> = .None
+    followed_dark: Option<bool> = .None
     settings_dirty: bool = false
     root: str = ""
     directory: str = ""

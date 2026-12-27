@@ -46,6 +46,7 @@ fn ShellRoot.poll(mut r:ShellRoot) needs { Platform,ui.WindowHost } {
     }
 }
 fn Screen.input(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) needs { Platform,ui.WindowHost } {
+    if s.stage.window_event(e) { s.reflow();return }
     if s.blurred && (e.kind==7u32 || e.kind==8u32) { s.window_focus(true) }
     match e.kind {
         10u32=>s.emit("window.close"),

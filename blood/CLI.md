@@ -108,6 +108,7 @@ END
 | `hover X Y` | Move the private pointer in the viewport and read the connection status hint. The system pointer stays where it is |
 | `click X Y` | Hit-test a button in content points from the top left |
 | `resize WIDTH HEIGHT` | Resize the current window in points |
+| `appearance light\|dark\|system` | Simulate a system appearance change in this isolated driver process. Choose `system` to resume using the host appearance |
 | `frame`, `preview-window frame` | Read size and scale, resolved palette, tint endpoints, glass strength and the number of items under the native window controls |
 | `snapshot`, `preview-window snapshot` | Save the current Metal viewport with its original alpha under `.tiptoptyp/screenshots/blood` and return the path and frame metadata |
 | `effects` | Inspect the active document's effects or the separate Settings preview. Reports options, live styles, feedback, bounded render counts and intervals |
@@ -151,8 +152,27 @@ and glass settings directly. It cannot show the compositor's blur.
 runs light, dark, narrow, solid, clear, gradient, picker, table and detached
 preview scenes. It checks visible ink against native button centers, drags
 the real opacity control and verifies persistence. Add `--interactive` for
-Tinymist. Results include raw and inspected paths in
+Tinymist. Run `tests/window_themes.py` from the Blood package for
+independent fade directions, full-screen restoration and system appearance.
+The CLI simulates the full-screen state within the app. The standalone
+window check sends native transition notifications to a hidden host. Neither
+operation changes macOS Spaces. It checks the actual gradient mask in
+memory including after a resize.
+
+The frame reports `materials`, the number of accepted glass configurations
+for that isolated stage. Tint-only changes leave this count alone.
+`glass_from` and `glass_to` describe the two native material strengths.
+`glass_vertical` selects top-to-bottom or left-to-right, independently of
+the tint direction. Results include raw and inspected paths in
 `.tiptoptyp/blood/alignment-{pdfium,tinymist}.json`.
+
+Use `wait preview` again after changing the theme and before capturing
+a split view. The preview can still be displaying the previous texture
+while a page renders. `python3 blood/tests/theme_gallery.py --binary
+blood/out/ttt --capture` switches through the maintained gallery manifest
+and checks the rendered title, controls, alpha and page color. Add
+`--interactive` to check Tinymist. Its raw and inspected paths and measured
+colors are in `.tiptoptyp/blood/theme-gallery-{pdfium,tinymist}.json`.
 
 ## Scope and limitations
 

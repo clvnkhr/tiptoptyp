@@ -58,7 +58,7 @@ fn Screen.settings_window(mut s:Screen,json:str) needs { Platform,ui.WindowHost 
     let open=!model.group.is_empty()
     if s.settings.is_none() {
         if !open { return }
-        let .Some(stage)=Stage.open(730,560,"Settings",s.stage.headless,s.theme.dark,true) else { return }
+        let .Some(stage)=Stage.open(730,560,"Settings",s.stage.headless,s.theme.dark,false) else { return }
         if !stage.headless { stage.host.set_visible(true) }
         s.settings=.Some(SettingsPane { stage:move stage,data:model.clone(),group:model.group.clone() })
     }
@@ -264,6 +264,7 @@ fn SettingsPane.settings_pointer(mut p:SettingsPane,kind:str,x:f32,y:f32) -> boo
     true
 }
 fn SettingsPane.live(mut p:SettingsPane,e:ui.engine.HostEvent,mut clipboard:str) needs { ui.WindowHost } {
+    if p.stage.window_event(e) { return }
     if e.kind==10u32 { p.action=.Some(.Close);return }
     if e.kind==13u32 { p.focus=true;return }
     if e.kind==7u32 { p.key(Chord { code:e.a,mods:e.mods.to_u64()&15u64 },mut clipboard);return }

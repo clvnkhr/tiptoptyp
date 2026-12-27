@@ -180,6 +180,7 @@ fn Dialog.drive(mut d:Dialog,mut stage:Stage,cmd:str,args:Vec<str>,mut clipboard
     "{}"
 }
 fn Dialog.live(mut d:Dialog,mut stage:Stage,event:ui.engine.HostEvent,mut clipboard:str) needs { ui.WindowHost,Platform } {
+    if stage.window_event(event) { return }
     if event.kind==10u32 { d.answer=.Some("");return }
     if event.kind==7u32 {
         let k=Chord { code:event.a,mods:event.mods.to_u64()&15u64 }

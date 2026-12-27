@@ -188,8 +188,13 @@ struct Stage {
     scene:ui.Scene<ViewEvent>
     frame:Frame = Frame {}
     backdrop:Backdrop = Backdrop {}
+    applied:Option<Backdrop>=.None
+    fullscreen:bool=false
+    material_count:u64=0
     palette:str = ""
     headless:bool
+    tabbed:bool
+    unified:bool
     width:u64
     height:u64
     dirty:bool = true
@@ -200,8 +205,10 @@ struct Stage {
 fn Stage.open(width:u64,height:u64,title:str,headless:bool,dark:bool,main:bool) -> Option<Stage> needs { ui.WindowHost } {
     let w=width.to_f32()
     let h=height.to_f32()
+    // Keep the offscreen inspection flags in sync with the visible host.
+    let unified=false
     let mode:ui.SurfaceMode = if headless { .Headless {} } else {
-        .Standard { start_hidden:true,unified_toolbar:false,tabbed:main,
+        .Standard { start_hidden:true,unified_toolbar:unified,tabbed:main,
             min_w_pt:if title=="Settings" { 360.0 } else if title=="Table workbench" { 620.0 } else if main { 640.0 } else { 320.0 },min_h_pt:if title=="Settings" { 280.0 } else if title=="Table workbench" { 420.0 } else if main { 400.0 } else { 180.0 } }
     }
     let host=ui.Window.open(w,h,title,if dark { .Dark } else { .Light },mode)
@@ -210,7 +217,7 @@ fn Stage.open(width:u64,height:u64,title:str,headless:bool,dark:bool,main:bool) 
     scene.reserve_paint(2048)
     scene.reserve_paint_text(4096)
     scene.set_pixel_scale(if headless { 2.0 } else { host.ui_scale() })
-    .Some(Stage { host:move host,scene:move scene,width,height,headless })
+    .Some(Stage { host:move host,scene:move scene,width,height,headless,tabbed:main,unified })
 }
 fn Stage.close(mut stage:Stage) needs { ui.WindowHost } {
     stage.scene.close()

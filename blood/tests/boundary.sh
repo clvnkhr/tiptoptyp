@@ -15,13 +15,9 @@ for src in native/*.m; do
 done
 # A standalone link checks the imports of all app-owned translation units.
 # Only the library wake-up function is provided by Blood UI at runtime.
-cat > "$tmp/probe.c" <<'PROBE'
-#include <stdint.h>
-uint64_t blood_ui_post_event(uint64_t a, uint64_t b, uint64_t c, int64_t d, int64_t e) { return 0; }
-int main(void) { return 0; }
-PROBE
-xcrun clang "$tmp"/*.o "$tmp/probe.c" "$zstd/lib/libzstd.a" -lcurl -framework Foundation -framework Accelerate -framework CoreGraphics -framework ImageIO -o "$tmp/probe"
+xcrun clang -fobjc-arc "$tmp"/*.o tests/appearance_watch.m "$zstd/lib/libzstd.a" -lcurl -framework Foundation -framework Accelerate -framework CoreGraphics -framework ImageIO -o "$tmp/probe"
 if xcrun otool -L "$tmp/probe" | grep -E '/(AppKit|WebKit|Cocoa|PDFKit).framework'; then
     exit 1
 fi
+"$tmp/probe"
 printf '%s\n' 'PASS app sources and standalone service link'

@@ -276,6 +276,8 @@ fn Workspace.after_edit(mut w: Workspace) needs { Native } {
 fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
     let i = w.active
     let a = e.action.clone()
+    if a=="system.appearance" { w.refresh_system_theme();return }
+    if a=="active" { w.refresh_system_theme() }
     let current = w.current()
     if current.is_some() && w.tabs[i].typing.is_some() && (matches_name(a,"selection changed inactive escape explore open paste") ||
             a.starts_with("edit.") || a.starts_with("editor.") || a.starts_with("view.") || a.starts_with("tabs.") || a.starts_with("file.")) {

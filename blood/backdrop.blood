@@ -8,11 +8,18 @@ struct Backdrop {
     end:f32=1.0
     vertical:bool=false
     glass:f32=0.0
+    glass_from:f32=0.0
+    glass_to:f32=0.0
+    glass_vertical:bool=false
     dark:bool=false
 }
 fn Backdrop.translucent(b:Backdrop) -> bool { b.start<1.0 || b.end<1.0 }
 fn directional(value:str) -> bool {
     value=="left" || value=="right" || value=="up" || value=="down"
+}
+fn glass_mix(radius:u64) -> f32 {
+    let r=std.num.min(50u64,radius).to_f32()
+    r/(r+6.0)
 }
 fn backdrop(prefs:Preferences,dark:bool) -> Backdrop {
     let b=Backdrop { dark }
@@ -26,13 +33,14 @@ fn backdrop(prefs:Preferences,dark:bool) -> Backdrop {
     b.end=if reverse { alpha } else { other }
     b.vertical=fade=="up" || fade=="down"
     if b.translucent() && (field(fields,"blur").as_bool() ?? true) {
-        // The native glass material exposes a single mix for the whole
-        // window. Use the mean strength when a saved profile has a fade.
-        let radius=std.num.min(50u64,field(fields,"blur_radius").as_u64() ?? 8).to_f32()
-        if directional(string(fields,"blur_fade")) {
-            radius=(radius+std.num.min(50u64,field(fields,"blur_end_radius").as_u64() ?? 0).to_f32())*0.5
-        }
-        b.glass=radius/(radius+6.0)
+        let direction=string(fields,"blur_fade")
+        let main=glass_mix(field(fields,"blur_radius").as_u64() ?? 8)
+        let far=if directional(direction) { glass_mix(field(fields,"blur_end_radius").as_u64() ?? 0) } else { main }
+        let flip=direction=="left" || direction=="up"
+        b.glass_from=if flip { far } else { main }
+        b.glass_to=if flip { main } else { far }
+        b.glass_vertical=direction=="up" || direction=="down"
+        b.glass=std.num.max(main,far)
     }
     b
 }
@@ -45,17 +53,81 @@ fn Backdrop.knobs(b:Backdrop) -> ui.GlassKnobs {
     }
     k
 }
-fn Stage.backing(mut stage:Stage,theme:Theme,b:Backdrop) needs { ui.WindowHost } {
-    let _=stage.host.set_theme(if b.dark { .Dark } else { .Light })
-    let _=stage.host.set_glass(b.knobs())
-    stage.backdrop=b
-    stage.palette=theme.id.clone()
-    let bg=theme.ink("background")
+// The patched host accepts four opacity samples in TL, TR, BL, BR order.
+// Standard set_glass remains the uniform and zero-strength path.
+fn Backdrop.corners(b:Backdrop) -> [ui.GlassKnobs;4] {
+    let first=b.knobs()
+    let last=first
+    first.glass_opacity=b.glass_from
+    last.glass_opacity=b.glass_to
+    if b.glass_vertical { [first,first,last,last] } else { [first,last,first,last] }
+}
+// The window keeps the user's requested tint while full screen temporarily
+// suspends both effects. Changing the tint does not replace the glass view.
+fn Backdrop.displayed(b:Backdrop,fullscreen:bool) -> Backdrop {
+    if fullscreen { Backdrop { dark:b.dark } } else { b }
+}
+fn Backdrop.same_material(b:Backdrop,previous:Backdrop) -> bool {
+    b.translucent()==previous.translucent() && b.glass_from==previous.glass_from &&
+        b.glass_to==previous.glass_to && (b.glass_from==b.glass_to || b.glass_vertical==previous.glass_vertical)
+}
+fn Stage.apply_backing(mut stage:Stage,bg:ui.Color) needs { ui.WindowHost } {
+    let b=stage.backdrop.displayed(stage.fullscreen)
+    if !(stage.applied is .Some(previous) && b.same_material(previous)) {
+        let ok=if b.glass_from==b.glass_to {
+            let one:[ui.GlassKnobs;1]=[b.knobs()]
+            ui.WindowHost.set_glass(stage.host.host_handle(),one)==1
+        } else {
+            let corners=b.corners()
+            ui.WindowHost.set_glass(stage.host.host_handle(),corners)==1
+        }
+        if ok {
+            stage.applied=.Some(b)
+            if stage.headless { stage.material_count+=1 }
+        } else { stage.applied=.None }
+    }
     stage.frame.color=bg.with_alpha(b.start)
     stage.frame.gradient=if b.start==b.end { .None } else {
         .Some(ui.Gradient { from:stage.frame.color,to:bg.with_alpha(b.end),vertical:b.vertical })
     }
     stage.dirty=true
+}
+fn Stage.backing(mut stage:Stage,theme:Theme,b:Backdrop) needs { ui.WindowHost } {
+    if stage.palette.is_empty() || stage.backdrop.dark!=b.dark {
+        let _=stage.host.set_theme(if b.dark { .Dark } else { .Light })
+    }
+    stage.backdrop=b
+    stage.palette=theme.id.clone()
+    stage.apply_backing(theme.ink("background"))
+}
+fn Stage.fullscreen_changed(mut stage:Stage,full:bool) needs { ui.WindowHost } {
+    if full==stage.fullscreen { return }
+    stage.fullscreen=full
+    let base=stage.frame.color
+    stage.apply_backing(base)
+}
+// The patched Mac host sends this event after the system confirms the
+// transition, including transitions started by the green window button.
+fn Stage.window_event(mut stage:Stage,e:ui.engine.HostEvent) -> bool needs { ui.WindowHost } {
+    if e.kind!=207u32 { return false }
+    stage.fullscreen_changed(e.a!=0)
+    true
+}
+
+test "full screen suspends glass only for this window and light changes keep the material" {
+    let b=backdrop(Preferences {},false)
+    let changed=b
+    changed.dark=true
+    changed.start=0.51
+    assert b.same_material(changed)
+    let full=changed.displayed(true)
+    assert full.dark && !full.translucent() && full.glass==0.0 && !full.same_material(b)
+    assert b.translucent() && changed.displayed(false).start==0.51
+    changed.glass_from=0.0
+    assert !changed.same_material(b)
+    let down=changed
+    down.glass_vertical=true
+    assert !changed.same_material(down)
 }
 
 test "clear backing is independent of soft blur and considers both gradient ends" {
@@ -77,4 +149,24 @@ test "clear backing is independent of soft blur and considers both gradient ends
     p.put("window_background.enabled",.Bool(false))
     let solid=backdrop(p,false)
     assert !solid.translucent() && solid.glass==0.0
+}
+test "glass fades are independent of tint direction and keep a clear endpoint" {
+    let p=Preferences {}
+    p.put("window_background.transparency_fade",.Str("up"))
+    p.put("window_background.blur_radius",.from_u64(18))
+    p.put("window_background.blur_end_radius",.from_u64(0))
+    for fade in ["right","left","up","down","none"] {
+        p.put("window_background.blur_fade",.Str(fade.clone()))
+        let b=backdrop(p,false)
+        assert b.start==1.0 && b.end==0.8 && b.vertical && b.glass==0.75
+        let c=b.corners()
+        assert (c[0].glass_opacity==0.0)==(fade=="left" || fade=="up")
+        assert (c[1].glass_opacity==0.0)==(fade=="right" || fade=="up")
+        assert (c[2].glass_opacity==0.0)==(fade=="left" || fade=="down")
+        assert (c[3].glass_opacity==0.0)==(fade=="right" || fade=="down")
+    }
+    p.put("window_background.blur_fade",.Str("down"))
+    p.put("window_background.blur",.Bool(false))
+    let clear=backdrop(p,false)
+    assert clear.translucent() && clear.glass==0.0 && clear.glass_from==clear.glass_to
 }

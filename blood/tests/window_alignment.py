@@ -29,10 +29,28 @@ def measure(binary, event, actual, controls, heading):
     frame = event["frame"]
     assert actual["alpha"] == int(not frame["transparent"])
     assert math.isclose(actual["glass"], frame["backdrop"]["glass"], abs_tol=.001)
+    b = frame["backdrop"]
+    assert actual["mask"] == (b["glass_from"] != b["glass_to"])
     centers = [r[1] for r in actual["centersAndSizes"]]
-    assert len(centers) == 3 and max(centers) == min(centers)
-    target = centers[0]
+    assert frame["fullscreen"] == actual["simulatedFullscreen"]
+    if frame["fullscreen"]:
+        assert not centers and not frame["transparent"] and actual["titleHeight"] == 0
+        target = 16
+    else:
+        assert len(centers) == 3 and max(centers) == min(centers)
+        target = centers[0]
     data, w, h, scale = pixels(binary, event)
+    if "background" in event:
+        expected = bytes.fromhex(event["background"].removeprefix("#")) + bytes([204])
+        for x in (2, w//2, w-3):
+            rgba = data[4*x:4*x+4]
+            assert max(abs(a-b) for a, b in zip(rgba, expected)) <= 2, (label, x, rgba.hex(), expected.hex())
+        actual["background"] = data[:4].hex()
+        # Near the outside edge of the page, well away from text and controls.
+        i = 4*((h//2)*w+round(.95*w))
+        actual["page"] = data[i:i+4].hex()
+        assert max(abs(a-b) for a, b in zip(data[i:i+4], expected[:3]+bytes([255]))) <= 2, (
+            label, "page", actual["page"], expected.hex())
     dark = frame["backdrop"]["dark"]
     results = {}
 
@@ -67,7 +85,7 @@ def measure(binary, event, actual, controls, heading):
     if heading == "settings":
         assert {"settings.json", "settings.help"} <= results.keys()
     # At the top edge of the editor there is no inset/sidebar material.
-    if label in ("main", "compact", "wide-dark", "solid", "clear", "fade"):
+    if label in ("main", "compact", "wide-dark", "solid", "clear", "fade", "fullscreen"):
         for x in (2, w//2, w-3):
             backdrop = frame["backdrop"]
             t = x/w
@@ -76,7 +94,7 @@ def measure(binary, event, actual, controls, heading):
     return results
 
 
-def frame_check(opts, group):
+def frame_check(opts, group, name="alignment"):
     stream = "".join(json.dumps(event)+"\n" for event, _, _ in group)
     tool = ROOT / "blood/out/window-frame"
     output = subprocess.check_output([tool, "--chart"], input=stream, text=True, timeout=50)
@@ -89,7 +107,7 @@ def frame_check(opts, group):
         if opts.capture:
             print("Capture", event["label"], actual["path"], flush=True)
     tag = "tinymist" if opts.interactive else "pdfium"
-    (EVIDENCE / f"alignment-{tag}.json").write_text(json.dumps(proof, indent=2)+"\n")
+    (EVIDENCE / f"{name}-{tag}.json").write_text(json.dumps(proof, indent=2)+"\n")
     print("PASS", len(proof), "windows,", sum(len(r["inkCenters"]) for r in proof),
           "visible labels and icons, native backing transitions, and viewport alpha", flush=True)
 
@@ -136,12 +154,21 @@ def check(opts):
             c = buttons[name]
             s.post("click", c["x"], c["y"])
             wait_for(name, lambda: mode(name == "Dark"))
+        assert s.post("frame")["frame"]["materials"] == 1
         s.button("Dark theme")
         snap("picker", "picker")
         s.post("text", "Forest Dark")
         s.key("enter")
         wait_for("selected palette also changes the interface", lambda: mode(True))
         assert snap("dark", "settings")["backdrop"]["glass"] > 0
+        for fade in ("Right", "Left", "Up", "Down", "Uniform"):
+            s.button("Blur fades toward")
+            s.button(fade)
+            b = snap("glass-" + fade.lower(), "settings")["backdrop"]
+            assert b["glass"] > 0 and b["start"] == b["end"]
+            assert b["glass_vertical"] == (fade in ("Up", "Down"))
+            assert (b["glass_from"] == 0) == (fade in ("Left", "Up"))
+            assert (b["glass_to"] == 0) == (fade in ("Right", "Down"))
         s.post("resize", 360, 458)
         snap("narrow", "settings")
         s.button("settings.group")
@@ -172,7 +199,25 @@ def check(opts):
         slider(s, 80)
         s.button("Soft blur")
         s.key("cmd+w")
-        assert snap("wide-dark")["backdrop"]["glass"] > 0
+        normal = snap("wide-dark")
+        assert normal["backdrop"]["glass"] > 0
+        for _ in range(2):
+            s.key("cmd+f")
+            s.post("text", "h")
+            s.key("escape")
+            assert s.post("frame")["frame"]["materials"] == normal["materials"]
+        for i in range(2):
+            s.trigger("window.toggle_fullscreen")
+            full = snap("fullscreen") if not i else s.post("frame")["frame"]
+            assert full["fullscreen"] and full["materials"] == normal["materials"] + 1
+            assert not full["transparent"] and not full["backdrop"]["glass"]
+            assert s.controls()["window.color"]["x"] < 35
+            s.key("cmd+ctrl+f")
+            after = s.post("frame")["frame"]
+            assert after["materials"] == full["materials"] + 1 and not after["fullscreen"], after
+            assert after["backdrop"] == normal["backdrop"]
+            assert s.controls()["window.color"]["x"] >= 85
+            normal = after
         s.trigger("preview.popout")
         snap("detached", preview=True)
         s.post("preview-window", "close")

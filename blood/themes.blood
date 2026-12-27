@@ -91,12 +91,22 @@ fn resolve_theme(choice: std.json.Value, all: Vec<Theme>) -> Option<Theme> needs
     let i = all.find_index({ t => t.id == id })?
     .Some(all[i].clone())
 }
-fn Workspace.apply_theme(mut w: Workspace) needs { Native } {
+fn Workspace.refresh_system_theme(mut w:Workspace) needs { Native } {
+    let .Some(old)=w.followed_dark else { return }
+    let dark=send("appearance","")=="Dark"
+    if dark==old { return }
+    w.apply_theme(.Some(dark))
+    if send("settingsVisible","")=="yes" { w.settings_form("") }
+    w.chrome()
+}
+fn Workspace.apply_theme(mut w: Workspace,system:Option<bool>=.None) needs { Native } {
     let all = palettes()
     if all.len() < 2 { return }
     let mode = w.prefs.text("interface_theme","System")
-    let dark = mode == "Dark" || mode == "System" && send("appearance", "") == "Dark"
     let choice = w.theme ?? field(w.prefs.get("workspace_themes"), w.root)
+    let follow = mode=="System" && choice.is_null()
+    let dark = mode=="Dark" || follow && (system ?? (send("appearance","")=="Dark"))
+    w.followed_dark=if follow { .Some(dark) } else { .None }
     if choice.is_null() { choice = w.prefs.get(if dark { "dark_theme" } else { "light_theme" }) }
     let selected = resolve_theme(choice, all) ?? all[if dark { 1u64 } else { 0u64 }].clone()
     selected.adjust(w.prefs.tone())

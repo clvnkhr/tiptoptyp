@@ -8,19 +8,75 @@
 #import <ImageIO/ImageIO.h>
 #include <sys/stat.h>
 
-static bool verify_backing(uint64_t host, bool dark, bool clear, float glass) {
-    GlassKnobs k = {.glass_opacity = glass, .style = clear ? GlassStyle_Clear : GlassStyle_Regular,
-                    .appearance = dark ? GlassAppearance_Dark : GlassAppearance_Light};
-    if (!blood_ui_set_theme(host, !dark) || !blood_ui_set_glass(host, &k, 1)) return false;
+static bool verify_gradient(MacShell *s, CGFloat from, CGFloat to, bool vertical) {
+    CAGradientLayer *mask = s->glass_mask;
+    NSView *gv = s->glass_view;
+    if (from == to) return !mask && (!gv || !gv.layer.mask);
+    if (!gv || mask != gv.layer.mask || !mask || !CGRectEqualToRect(mask.frame, gv.bounds)) return false;
+    // Draw just the alpha mask into a tiny bitmap and sample both axes.
+    // This tests the applied layer without reading the compositor or display.
+    uint8_t pixels[64*64*4] = {};
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(pixels, 64, 64, 8, 64*4, space,
+                                              (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(space);
+    if (!ctx) return false;
+    CGContextScaleCTM(ctx, 64.0/NSWidth(gv.bounds), 64.0/NSHeight(gv.bounds));
+    [mask renderInContext:ctx];
+    CGContextRelease(ctx);
+    for (int y=1; y<64; y+=20) for (int x=1; x<64; x+=20) {
+        double t = ((vertical ? (gv.isFlipped ? 63-y : y) : x)+0.5)/64.0;
+        double expected = from*(1-t) + to*t;
+        double measured = pixels[4*(y*64+x)+3]*gv.alphaValue/255.0;
+        if (fabs(measured-expected) > 0.02) {
+            fprintf(stderr,"Glass mask (%.2f to %.2f vertical=%d) sample %d,%d got %.3f expected %.3f\n",
+                    from,to,vertical,x,y,measured,expected);
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool verify_backing(uint64_t host, bool dark, bool clear, float from, float to, bool vertical) {
+    float glass = fmaxf(from,to);
+    GlassKnobs first = {.glass_opacity = from, .style = clear ? GlassStyle_Clear : GlassStyle_Regular,
+                        .appearance = dark ? GlassAppearance_Dark : GlassAppearance_Light};
+    GlassKnobs last = first;
+    last.glass_opacity = to;
+    GlassKnobs samples[4] = {first, vertical ? first : last, vertical ? last : first, last};
+    if (!blood_ui_set_theme(host, !dark) || !blood_ui_set_glass(host, samples, from == to ? 1 : 4)) return false;
     BORROW_SHELL(s, host);
     if (!s || !s->window || s->window.visible || s->window.keyWindow ||
         s->metal_view.layer.opaque || s->content_bg.hidden != clear ||
         s->window.opaque == clear || s->window.backgroundColor.alphaComponent != (clear ? 0 : 1) ||
         !(s->frost_view == nil || s->frost_view.hidden) ||
-        ![s->window.appearance.name isEqualToString:(dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua)])
+        ![s->window.appearance.name isEqualToString:(dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua)] ||
+        !verify_gradient(s, from, to, vertical))
         return false;
     return glass > 0.002f ? (s->glass_view && !s->glass_view.hidden && fabs(s->glass_view.alphaValue - glass)<0.001) :
                             (!s->glass_view || s->glass_view.hidden);
+}
+
+// Exercise delegate delivery separately. The test never actually changes Spaces.
+static bool verify_transitions(uint64_t host) {
+    BORROW_SHELL(s, host);
+    if (!s || !s->window || !s->delegate) return false;
+    for (int i=0; i<4; ++i) {
+        bool full = i%2 == 0;
+        NSNotificationName name = full ? NSWindowDidEnterFullScreenNotification : NSWindowDidExitFullScreenNotification;
+        NSNotification *note = [NSNotification notificationWithName:name object:s->window];
+        if (full) [s->delegate windowDidEnterFullScreen:note];
+        else [s->delegate windowDidExitFullScreen:note];
+        HostEvent event;
+        int count=0;
+        pthread_mutex_lock(&s->mu);
+        while (inbox_pop_paired_locked(s, 0, 1, INBOX_CAP, true, &event) > 0) {
+            if (event.kind == 207) count += event.a == full ? 1 : 10;
+        }
+        pthread_mutex_unlock(&s->mu);
+        if (count != 1 || s->window.visible || s->window.keyWindow) return false;
+    }
+    return true;
 }
 
 // This is a controlled contrast chart *behind* the PNG. It never samples
@@ -36,12 +92,17 @@ static void draw_chart(CGContextRef ctx, CGRect rect, bool dark) {
 }
 
 static NSDictionary *inspect(uint64_t host, NSDictionary *frame, NSURL *source, bool chart) {
+    if (!verify_transitions(host)) { fprintf(stderr, "Native full-screen notification failed\n"); return nil; }
+    bool full=[frame[@"fullscreen"] boolValue];
     NSDictionary *b=frame[@"backdrop"];
     bool dark=[b[@"dark"] boolValue], clear=[frame[@"transparent"] boolValue];
-    float glass=[b[@"glass"] floatValue];
-    if (!verify_backing(host, false, true, 0) || !verify_backing(host, true, false, 0) ||
-        !verify_backing(host, true, true, 0.6f) || !verify_backing(host, false, true, 0) ||
-        !verify_backing(host, true, false, 0) || !verify_backing(host, dark, clear, glass)) {
+    float from=[b[@"glass_from"] floatValue], to=[b[@"glass_to"] floatValue];
+    bool vertical=[b[@"glass_vertical"] boolValue];
+    if (!verify_backing(host, false, true, 0, 0, false) || !verify_backing(host, true, false, 0, 0, false) ||
+        !verify_backing(host, true, true, 0.6f, 0.6f, false) || !verify_backing(host, false, true, 0.7f, 0, true) ||
+        !verify_backing(host, false, true, 0, 0.5f, false) || !verify_backing(host, true, true, 0.3f, 0.8f, true) ||
+        !verify_backing(host, true, true, 0, 0, false) || !verify_backing(host, true, false, 0, 0, false) ||
+        !verify_backing(host, dark, clear, from, to, vertical)) {
         fprintf(stderr, "Blood UI backing transition failed\n");
         return nil;
     }
@@ -50,7 +111,17 @@ static NSDictionary *inspect(uint64_t host, NSDictionary *frame, NSURL *source, 
     NSView *root=window.contentView;
     [root.superview layoutSubtreeIfNeeded];
     CGFloat w=NSWidth(root.bounds), h=NSHeight(root.bounds);
-    CGFloat height=h-NSHeight(window.contentLayoutRect);
+    CGFloat height=full ? 0 : h-NSHeight(window.contentLayoutRect);
+    if (s->glass_mask) {
+        NSRect initial = window.frame;
+        [window setFrame:NSInsetRect(initial, 9, 7) display:NO];
+        [root.superview layoutSubtreeIfNeeded];
+        if (NSWidth(root.bounds) == w || !verify_gradient(s,from,to,vertical)) return nil;
+        [window setFrame:initial display:NO];
+        [root.superview layoutSubtreeIfNeeded];
+        if (NSWidth(root.bounds) != w || NSHeight(root.bounds) != h ||
+            !verify_gradient(s,from,to,vertical)) return nil;
+    }
     CGImageSourceRef stream=CGImageSourceCreateWithURL((__bridge CFURLRef)source,NULL);
     if (!stream) return nil;
     CGImageRef image=CGImageSourceCreateImageAtIndex(stream,0,NULL);
@@ -69,7 +140,7 @@ static NSDictionary *inspect(uint64_t host, NSDictionary *frame, NSURL *source, 
     CGContextScaleCTM(ctx,scale,scale);
     // Approximate the outer corner mask. Standard buttons are real native
     // views including the inactive appearance of an unordered window.
-    CGPathRef mask=CGPathCreateWithRoundedRect(root.bounds,16,16,NULL);
+    CGPathRef mask=full ? CGPathCreateWithRect(root.bounds,NULL) : CGPathCreateWithRoundedRect(root.bounds,16,16,NULL);
     CGContextAddPath(ctx,mask);
     CGPathRelease(mask);
     CGContextClip(ctx);
@@ -81,7 +152,7 @@ static NSDictionary *inspect(uint64_t host, NSDictionary *frame, NSURL *source, 
     [NSGraphicsContext saveGraphicsState];
     [NSGraphicsContext setCurrentContext:dest];
     bool fits=true;
-    for (int i=0; i<3; i++) {
+    for (int i=0; !full && i<3; i++) {
         NSButton *button=[window standardWindowButton:i];
         NSRect r=[button convertRect:button.bounds toView:root];
         [positions addObject:@[@(NSMidX(r)),@(h-NSMidY(r)),@(NSWidth(r)),@(NSHeight(r))]];
@@ -114,7 +185,7 @@ static NSDictionary *inspect(uint64_t host, NSDictionary *frame, NSURL *source, 
     if (![data writeToURL:output options:NSDataWritingWithoutOverwriting error:NULL]) return nil;
     return @{@"raw":source.path, @"path":output.path, @"centersAndSizes":positions, @"titleHeight":@(height),
              @"alpha":@(window.backgroundColor.alphaComponent), @"glass":@(s->glass_view.alphaValue),
-             @"nativeGlass":@(s->glass_native), @"visible":@(window.visible), @"fits":@(fits),
+             @"simulatedFullscreen":@(full), @"mask":@(s->glass_mask != nil), @"nativeGlass":@(s->glass_native), @"visible":@(window.visible), @"fits":@(fits),
              @"conflicts":frame[@"conflicts"], @"fixture":chart?@"gradient":@"transparent"};
 }
 
@@ -147,6 +218,7 @@ int main(int argc, const char **argv) { @autoreleasepool {
         if (!w || !h || w>4096 || h>4096) return 2;
         uint64_t flags=UI_WINDOW_STANDARD|UI_WINDOW_START_HIDDEN;
         if ([frame[@"unifiedToolbar"] boolValue]) flags|=UI_WINDOW_UNIFIED_TOOLBAR;
+        if ([frame[@"tabbed"] boolValue]) flags|=UI_WINDOW_TABBED;
         uint64_t host=blood_ui_open(w,h,NULL,0,flags);
         if (!host) return 3;
         NSDictionary *row=inspect(host,frame,file,chart);

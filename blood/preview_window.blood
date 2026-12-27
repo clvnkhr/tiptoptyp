@@ -177,6 +177,7 @@ fn Screen.preview_event(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) ne
         return
     }
     let .Some(win)=std.mem.replace(mut s.popout,.None) else { return }
+    if win.stage.window_event(e) { s.popout=.Some(move win);return }
     let action=""
     let value=""
     let input:Option<str>=.None

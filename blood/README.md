@@ -204,6 +204,8 @@ python3 tests/synctex.py
 python3 tests/desktop.py
 make window-frame
 python3 tests/window_alignment.py --capture
+python3 tests/window_themes.py --capture
+python3 tests/theme_gallery.py --capture
 python3 tests/appearance.py
 python3 tests/effects.py --capture
 make
@@ -609,7 +611,11 @@ the same pane.
 
 The window tint is translucent by default. **Background opacity** adjusts
 the tint. **Soft blur** adjusts the glass underneath it. Turning blur off
-leaves the tint transparent. The preview page has its own background.
+leaves the tint transparent. Choose separate fade directions for the tint
+and glass. Blur radius controls the strength of the native material. The
+preview page has its own background. Control-Command-F toggles full screen.
+The editor temporarily uses an opaque background there and restores the
+current choices on exit.
 
 The editor shares tiptoptyp’s built-in theme palettes and Hack fonts. Click the small ttt button to switch the current window’s color scheme or import a Sublime or TextMate scheme. Use `--ui-theme catppuccin-latte` or `--ui-theme catppuccin-mocha` for reproducible light and dark launches. Use the Preview commands for zoom, fit, page changes and navigation history. Click a sidebar header to collapse or expand it.
 

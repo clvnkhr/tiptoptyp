@@ -1709,7 +1709,19 @@ strength. The editor, Settings, picker, table and detached preview all use
 standard full-size content. Visible and offscreen stages have the same
 title layout. A tint with either endpoint below one needs a clear backing
 even if blur is zero. Returning to a solid tint restores the opaque window.
-Only the Blood UI host implements those changes.
+Only the Blood UI host implements those changes. The tint and material
+may fade on different axes. Changing just the tint leaves the material
+intact. An accepted full-screen notification suspends both and removes
+the traffic-light inset. Leaving full screen reapplies the latest requested
+values, even if the preferences changed while full screen was active.
+
+The system appearance observer belongs to the live window context. A
+queued notification checks its original context before delivery, even if
+a new window has taken the same numeric ID. Closing unregisters it. A
+window following the system remembers the resolved mode and updates the
+editor, auxiliary surfaces and terminal only on a change. An explicit
+choice stops following the system. Focus changes also check for a missed
+change. Isolated sessions use the same transition with a private input.
 
 A segment or switch commits on release over the same name, value and row.
 A slider also accepts motion from its own press. Selecting a palette from
@@ -1722,6 +1734,10 @@ The isolated driver returns the current stage's geometry and paint settings
 alongside each app-only Metal image. The separate Mac inspector checks
 backing transitions and measures system controls without ordering the test
 window in. It writes a second file, preserving the original alpha evidence.
+The theme gallery waits for a freshly painted preview after each change.
+A resident texture can keep the previous page visible during rendering.
+It cannot satisfy that wait. The gallery checks the current palette on
+the page as well as the transparent title bar.
 
 ### Blood action effects
 

@@ -41,7 +41,31 @@ static dispatch_semaphore_t admitted;
 
 BOOL TTIsolated(void) { return isolated; }
 
+static char appearanceObservation;
 @implementation TTContext
+// Foundation delivers defaults changes on the writer's thread. Route
+// notifications through the ordinary window queue and re-read the current
+// preference on delivery. A departed window cannot enqueue work.
+- (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object
+                       change:(NSDictionary *)change context:(void *)token {
+    if (token != &appearanceObservation) {
+        [super observeValueForKeyPath:path ofObject:object change:change context:token];
+        return;
+    }
+    __weak TTContext *owner = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        TTEnqueue(owner, @"system.appearance", nil, nil, NSMakeRange(0,0), 0);
+    });
+}
+- (void)watchAppearance:(NSUserDefaults *)defaults {
+    if (_appearanceSource == defaults) return;
+    [_appearanceSource removeObserver:self forKeyPath:@"AppleInterfaceStyle" context:&appearanceObservation];
+    _appearanceSource = defaults;
+    [defaults addObserver:self forKeyPath:@"AppleInterfaceStyle" options:0 context:&appearanceObservation];
+}
+- (void)dealloc {
+    [_appearanceSource removeObserver:self forKeyPath:@"AppleInterfaceStyle" context:&appearanceObservation];
+}
 - (instancetype)init {
     if (!(self = [super init])) return nil;
     _jobs = [NSMutableDictionary dictionary];
@@ -208,6 +232,7 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
     if ([op isEqual:@"window"]) {
         current = [TTContext new];
         current.identifier = [data unsignedIntegerValue];
+        if (!isolated) [current watchAppearance:NSUserDefaults.standardUserDefaults];
         windows[data] = current;
         return @"";
     }
@@ -225,6 +250,7 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
     if ([op isEqual:@"appearance"]) return [[NSUserDefaults.standardUserDefaults stringForKey:@"AppleInterfaceStyle"] isEqual:@"Dark"] ? @"Dark" : @"Light";
     if ([op isEqual:@"close"]) {
         for (NSTimer *timer in current.timers.allValues) [timer invalidate];
+        [current watchAppearance:nil];
         TTDisconnect(current);
         TTSetObservers(current, @[]);
         TTStopTasks(current);

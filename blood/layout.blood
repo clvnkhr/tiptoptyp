@@ -109,7 +109,9 @@ fn Screen.reflow(mut s:Screen) needs { Platform } {
     s.pending.retain { m=> !m.event.action.starts_with("ui.draw.") }
     for target in 2..6 {
         let b=p.region(target)
-        if b.w>0.0 && b.h>0.0 { s.emit("ui.draw.$target","",b.w.to_u64(),b.h.to_u64(),s.generation) }
+        if b.w<=0.0 || b.h<=0.0 { continue }
+        let mode=if target==2 && s.stage.fullscreen { "full" } else { "" }
+        s.emit("ui.draw.$target",mode,b.w.to_u64(),b.h.to_u64(),s.generation)
     }
     let terminal=s.chrome.panel=="Terminal"
     if terminal && (!s.terminal_visible || old.bottom.w!=p.bottom.w || old.bottom.h!=p.bottom.h) {
