@@ -177,9 +177,11 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
                 let shade=if row.group.ends_with("updating") { p.muted } else { p.ink }
                 let prefix=if !row.group.is_empty() && b.w>540.0*k { 135.0*k } else { 0.0 }
                 if prefix>0.0 { panel.text(rect(15.0,y,prefix-5.0,step),row.group,p.muted,11.0*k) }
-                panel.text(rect(15.0+prefix,y,b.w-prefix-155.0*k,step),row.label,shade,12.0*k)
-                panel.text(rect(b.w-134.0*k,y,125.0*k,step),row.detail,p.muted,11.0*k,ui.FACE_REGULAR,.Right)
-                s.stage.frame.hit(rect(b.x,b.y+y,b.w,step),"event",row.value,row.label,i)
+                let right=panel.issue_buttons(mut s.stage.frame,row,i,y,step,k,p)
+                let detail=if right-prefix>320.0*k { 130.0*k } else { 0.0 }
+                panel.text(rect(15.0+prefix,y,right-prefix-detail-18.0,step),row.label,shade,12.0*k)
+                if detail>0.0 { panel.text(rect(right-detail,y,detail-6.0*k,step),row.detail,p.muted,11.0*k,ui.FACE_REGULAR,.Right) }
+                s.stage.frame.hit(rect(b.x,b.y+y,right,step),"event",row.value,row.label,i)
                 y+=step
             }
             if last>0 && count>0 {

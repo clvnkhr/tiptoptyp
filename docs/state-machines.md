@@ -1264,3 +1264,22 @@ active owner can publish choices. The canvas also checks the generation.
 Picking a choice rechecks the document, generation, notation at the caret
 and index. The symbol and any preamble edits share one history entry.
 Text changes outside the equation can leave the sketch and results intact.
+
+### Blood prose and Harper
+
+The active owner, revision and settings determine one request per window.
+After the typing delay, a cancellable Blood worker maps markup to prose
+and records literal byte runs. The UI retains previous findings as
+non-actionable rows until completion. Owner departure retires those rows.
+
+An independent local Harper process runs one framed request at a time.
+Only its own token and request ID can clear a pending slot. The newest
+prepared check can then run. A late reply cannot edit the source or
+replace a newer result. Failure, idle expiry, disabling or configuration
+changes release the worker. The CLI waits on these transitions.
+
+Corrections require a current range in one literal run. Fix all coalesces
+duplicates and skips ambiguous and overlapping edits. Each Settings
+window owns its own marks over the union of current spelling findings.
+Disappearing words lose their marks. Applying a batch rechecks membership
+before publishing preferences to every window.

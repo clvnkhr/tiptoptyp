@@ -9,6 +9,7 @@ enum PreferenceAction {
 struct SettingsPane {
     stage:Stage
     data:SettingsForm
+    batch:WordChecklist=WordChecklist {}
     group:str
     filter:FieldEdit = FieldEdit {}
     offset:f32 = 0.0
@@ -85,6 +86,9 @@ fn SettingsPane.activate(mut p:SettingsPane,i:u64,value:str) {
     } else { .Edit("settings.${f.name}") })
 }
 fn SettingsPane.pick(mut p:SettingsPane,hit:Hot,x:f32) {
+    if hit.name=="dictionary.add" { p.commit_dictionary();return }
+    if hit.name.starts_with("dictionary.word.") { p.batch.toggle(hit.owner);p.stage.dirty=true;return }
+    p.batch.cursor=.None
     if hit.name.starts_with("help.") {
         p.action=.Some(.Edit("shortcut.${hit.value}"))
         return
@@ -103,6 +107,7 @@ fn SettingsPane.pick(mut p:SettingsPane,hit:Hot,x:f32) {
 }
 fn SettingsPane.key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.WindowHost } {
     if k.code==27 || (k.code==119 && k.mods==1) { p.action=.Some(.Close);return }
+    if p.batch_key(k) { return }
     if k.code==13 {
         if !p.filtered.is_empty() { p.activate(p.filtered[0],"") }
         return
@@ -117,7 +122,13 @@ fn SettingsPane.key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.Win
     if p.filter.key(k,mut clipboard,false) { p.offset=0.0;p.refresh() }
     field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,true)
 }
-fn SettingsPane.text(mut p:SettingsPane,value:str) { p.filter.replace(value);p.offset=0.0;p.refresh() }
+fn SettingsPane.text(mut p:SettingsPane,value:str) {
+    if value==" " && p.batch.cursor.is_some() && p.dictionary() { return }
+    p.batch.cursor=.None
+    p.filter.replace(value)
+    p.offset=0.0
+    p.refresh()
+}
 fn Screen.return_settings(mut s:Screen,move p:SettingsPane) needs { Platform,ui.WindowHost } {
     let intent=move p.action
     p.action=.None
@@ -295,7 +306,8 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { ui.WindowHost } {
         return
     }
     let page=p.group=="Appearance" && !search
-    let total=30.0+21.5*p.filtered.len().to_f32()+if page { 89.0 } else { 0.0 }
+    let extra=if p.dictionary() { 32.0+22.0*p.batch.words.len().to_f32() } else { 0.0 }
+    let total=30.0+21.5*p.filtered.len().to_f32()+extra+if page { 89.0 } else { 0.0 }
     p.max_offset=ui.nonneg_f32(total-b.h)
     p.offset=std.num.clamp(p.offset,0.0,p.max_offset)
     y= -p.offset
@@ -328,6 +340,7 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { ui.WindowHost } {
             y+=5.0
         }
     }
+    if p.dictionary() { p.draw_words(mut sheet,y,c) }
     if p.filtered.is_empty() { sheet.text(rect(10.0,30.0,b.w-20.0,22.0),"No matching settings",c.muted,13.0) }
     if p.max_offset>0.0 {
         let thumb=b.h*b.h/total

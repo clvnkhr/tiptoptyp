@@ -96,6 +96,7 @@ fn ShellRoot.dispatch(mut r:ShellRoot,op:str,json:str,body:str) -> str needs { P
                 let _=r.windows.try_remove(r.active)
                 let _=platform(op,json,body)
                 r.active=r.windows.len()
+                r.spelling_changed()
                 if r.active>0 { r.focus(r.active-1) }
                 else { let _=platform("wake","0","") }
             }
@@ -123,6 +124,17 @@ fn ShellRoot.dispatch(mut r:ShellRoot,op:str,json:str,body:str) -> str needs { P
     }
     if r.active>=r.windows.len() { return platform(op,json,body) }
     let i=r.active
+    if op=="spelling" {
+        let rows=std.json.decode<Vec<str>>(json) ?? []
+        if r.windows[i].spelling!=rows { r.windows[i].spelling=move rows;r.spelling_changed() }
+        return ""
+    }
+    if op=="spelling.words" { return std.json.encode(r.spelling()) }
+    if op=="settingsForm" {
+        r.windows[i].settings_window(json)
+        r.spelling_changed()
+        return ""
+    }
     if op=="command" {
         r.windows[i].command(body,"",mut r.clipboard)
         return ""

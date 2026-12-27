@@ -1,0 +1,125 @@
+namespace tiptoptyp
+
+fn Diagnostic.writing(f:Diagnostic) -> bool { f.provider=="Harper" || f.provider=="LTeX+" }
+fn Diagnostic.tools(f:Diagnostic) -> str {
+    let buttons=if f.suggestions.len()==1 { "fix all" } else if f.suggestions.len()>1 { "choose" } else { "" }
+    if f.spelling { buttons.push(" add") }
+    buttons.trim()
+}
+fn issue_button(action:str) -> (str,f32) {
+    match action {
+        "add"=>("Add word",68.0f32),
+        "all"=>("Fix all",46.0f32),
+        "choose"=>("Fix…",42.0f32),
+        _=>("Fix",32.0f32),
+    }
+}
+fn Sheet.issue_buttons(mut panel:Sheet,mut frame:Frame,row:Choice,i:u64,y:f32,step:f32,k:f32,p:Swatches) -> f32 {
+    let b=panel.bounds
+    let right=b.w-10.0*k
+    if row.buttons.is_empty() { return right }
+    for action in row.buttons.split(" ") {
+        let (label,size)=issue_button(action)
+        let width=size*k
+        if right<width+100.0*k { continue }
+        right-=width
+        let r=rect(right,y,width,step)
+        panel.text(r,label,p.accent,11.5*k,ui.FACE_MEDIUM,.Center)
+        frame.hit(rect(b.x+right,b.y+y,width,step),"writing.$action.$i",row.value,label,i)
+    }
+    right
+}
+// Reject both sides of overlapping edits. Two providers proposing exactly
+// the same edit agree, so apply it once.
+fn writing_fixes(key:Key,issues:Vec<Diagnostic>) -> Vec<Replacement> {
+    let items:Vec<Replacement>=[]
+    for issue in issues {
+        if !issue.writing() || issue.key!=key || issue.suggestions.len()!=1 || issue.span.empty() { continue }
+        items.push(Replacement { span:issue.span,text:issue.suggestions[0].clone() })
+    }
+    items.sort_by_key { r=>r.span.start }
+    let result:Vec<Replacement>=[]
+    let i=0u64
+    while i<items.len() {
+        let end=items[i].span.end
+        let j=i+1
+        let agree=true
+        while j<items.len() && items[j].span.start<end {
+            end=std.num.max(end,items[j].span.end)
+            if items[j].span!=items[i].span || items[j].text!=items[i].text { agree=false }
+            j+=1
+        }
+        if agree { result.push(items[i].clone()) }
+        i=j
+    }
+    move result
+}
+fn dictionary_with(p:Preferences,extra:Vec<str>) -> str {
+    let entries:Vec<str>=[]
+    let seen=Set.new<str>()
+    for word in p.text("harper_dictionary","").lines() {
+        if !word.trim_view().is_empty() && seen.insert(word.trim()) { entries.push(word.trim()) }
+    }
+    for word in extra {
+        if !word.trim_view().is_empty() && seen.insert(word.trim()) { entries.push(word.trim()) }
+    }
+    entries.sort_by_key { word=>word.ascii_lower_str() }
+    if entries.is_empty() { return "" }
+    "${std.text.join(entries,"\n")}\n"
+}
+fn Workspace.add_words(mut w:Workspace,words:Vec<str>) needs { Native } {
+    let settings=w.prefs.clone()
+    settings.set("harper_dictionary",.Str(dictionary_with(w.prefs,words)))
+    if w.install_preferences(move settings) { w.message("Personal dictionary updated") }
+}
+fn Workspace.correct_issue(mut w:Workspace,action:str,value:str) needs { Native } {
+    let id=integer(value.strip_prefix("issue:") ?? "",0)
+    let .Some(index)=w.issues.find_index({ d=>d.id==id && d.writing() && id!=0 }) else { return }
+    let key=w.issues[index].key
+    if w.current()!=.Some(key) || w.table.is_some() { return }
+    let i=w.active
+    let r=w.issues[index].span
+    if !r.valid(w.tabs[i].source) || r.empty() { return }
+    if action=="writing.add" {
+        if w.issues[index].spelling { w.add_words([r.text(w.tabs[i].source)]) }
+        return
+    }
+    let changes:Vec<Replacement>=[]
+    if action=="writing.all" { changes=writing_fixes(key,w.issues) }
+    else if action=="writing.fix" || action=="writing.choose" {
+        let values=w.issues[index].suggestions.clone()
+        if values.is_empty() { return }
+        let picked=0u64
+        if values.len()>1 {
+            let rows:Vec<Choice>=[]
+            for j in 0..values.len() {
+                let title=if values[j].is_empty() { "Delete" } else { values[j].clone() }
+                rows.push(item(title,"$j"))
+            }
+            picked=integer(choose("Choose a correction",move rows),values.len())
+        }
+        if picked>=values.len() || w.current()!=.Some(key) { return }
+        changes.push(Replacement { span:r,text:values[picked].clone() })
+    }
+    if changes.is_empty() { w.message("No unambiguous corrections");return }
+    if w.tabs[i].apply_changes(changes) {
+        w.message(if changes.len()==1 { "Applied correction" } else { "Applied ${changes.len()} corrections" })
+        w.show(true)
+        tell("focus","")
+    }
+}
+test "fix all applies identical edits once and rejects ambiguity, overlaps and stale revisions" {
+    let key=Key { owner:2,revision:4 }
+    let a=Diagnostic { provider:"Harper",key,severity:2,message:"",span:Span { start:1,end:4 },suggestions:["z"] }
+    let b=a.clone()
+    b.span=Span { start:8,end:10 }
+    let c=b.clone()
+    c.suggestions=["b","z"]
+    let stale=a.clone()
+    stale.key.revision=3
+    let items:Vec<Diagnostic>=[a.clone(),a.clone(),b.clone(),move c,move stale]
+    assert writing_fixes(key,items).len()==2
+    b.span.start=3
+    items.push(b.clone())
+    assert writing_fixes(key,items).is_empty()
+}

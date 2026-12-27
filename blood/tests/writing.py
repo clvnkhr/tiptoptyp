@@ -1,0 +1,189 @@
+"""Offline Harper diagnostics through the Blood UI, with real manual math fixtures."""
+import argparse
+
+from document import ROOT, configure, wait_for, workspace
+
+HARPER = {"english_grammar": True, "ltex": {"enabled": False}}
+
+
+def findings(s, provider="Harper"):
+    state = s.post("wait", "writing", 30000)
+    return [(i, row) for i, row in enumerate(state["issues"]) if provider in row["group"]]
+
+
+def prose(opts):
+    for ext, fmt in [("typ", "#emph[the]"), ("tex", r"\emph{the}")]:
+        file = "harper-math-prose." + ext
+        initial = (ROOT / "manual-tests" / file).read_text()
+        with workspace(file, initial, opts, profile=HARPER) as s:
+            s.trigger("view.problems")
+            clean = findings(s)
+            assert not clean, clean
+            s.renderer("Tinymist" if opts.interactive and ext == "typ" else "PDFium")
+            start = initial.index("We obtain")
+            s.select(start)
+            insert = f"This sentnce repeats the {fmt} word.\n\n"
+            s.post("text", insert)
+            written = initial[:start] + insert + initial[start:]
+            assert s.source() == written
+            issues = findings(s)
+            assert len(issues) == 2, issues
+            typo, = [i for i, r in issues if "sentnce" in r["label"]]
+            s.button(f"problem.{typo}")
+            assert s.selection() == [written.index("sentnce"), 7], s.selection()
+            if opts.capture:
+                s.snapshot("Harper " + ext)
+            s.replace(initial)
+            assert not findings(s)
+            assert s.path.read_text() == initial
+        print("PASS math, inline formatting, spelling jump and clean recovery", ext, flush=True)
+
+
+def change(s, title, value=None):
+    s.key("cmd+shift+p")
+    wait_for("Commands", lambda: s.focused("Commands"))
+    s.post("text", title)
+    s.key("enter")
+    if value is not None:
+        wait_for(title, lambda: s.focused(title))
+        s.key("cmd+a")
+        if value:
+            s.post("text", value)
+        else:
+            s.key("backspace")
+        s.key("cmd+enter")
+    wait_for("source after settings", lambda: s.focused(s.path.name))
+
+
+def actions(opts):
+    text = "😀 This sentnce contains a apple from the the tree.\n"
+    with workspace("words.typ", text, opts, profile=HARPER) as s:
+        s.trigger("view.problems")
+        rows = findings(s)
+        assert len(rows) == 3, rows
+        single, = [i for i, row in rows if "indefinite" in row["label"]]
+        spell, = [i for i, row in rows if "sentnce" in row["label"]]
+        s.button(f"problem.{spell}")
+        assert s.selection() == [text.index("sentnce") + 1, 7]
+        if opts.capture:
+            s.renderer("Tinymist" if opts.interactive else "PDFium")
+            s.snapshot("Problem actions")
+        s.button(f"writing.fix.{single}")
+        assert s.source() == text.replace("a apple", "an apple")
+        assert not any(k.startswith("writing.") for k in s.controls())
+        assert any(r["group"].endswith("updating") for r in s.post("problems")["issues"])
+        s.key("cmd+z")
+        assert s.source() == text
+        rows = findings(s)
+        s.button(f"writing.all.{single}")
+        assert s.source() == text.replace("a apple", "an apple").replace("the the", "the"), s.source()
+        assert len(findings(s)) == 1
+        s.key("cmd+z")
+        assert s.source() == text
+        rows = findings(s)
+        s.button(f"writing.choose.{spell}")
+        wait_for("suggestions", lambda: s.focused("Choose a correction"))
+        s.post("text", "sentence")
+        s.key("enter")
+        assert s.source() == text.replace("sentnce", "sentence")
+        s.key("cmd+z")
+        findings(s)
+        s.button(f"writing.add.{spell}")
+        assert len(findings(s)) == 2
+        change(s, "User dictionary", "")
+        assert len(findings(s)) == 3
+        change(s, "Harper grammar checks")
+        assert not findings(s)
+        change(s, "Harper grammar checks")
+        assert len(findings(s)) == 3
+        assert s.source() == s.path.read_text() == text
+    print("PASS Unicode, single and batch fixes, alternatives, undo, dictionary and disable/re-enable", flush=True)
+
+
+def boundaries(opts):
+    for ext, comment in [("typ", "//"), ("tex", "%")]:
+        sentence = "This sentnce repeats the the word.\n"
+        test = sentence + comment + " ttt: off\n" + sentence + comment + " ttt: on\n" + sentence
+        with workspace("guards." + ext, test, opts, profile=HARPER) as s:
+            assert len(findings(s)) == 4
+            s.replace(test.replace("ttt:", "test:"))
+            assert len(findings(s)) == 6
+            s.replace("Misspelld is a typo. We know Misspelld and misspelld.\n")
+            assert len(findings(s)) == 3
+            change(s, "Ignore capitalized names")
+            rows = findings(s)
+            assert len(rows) == 2, rows
+            s.replace("This is a good sentence.\n")
+            s.key("cmd+n")
+            assert not findings(s)
+            s.key("cmd+w")
+            assert not findings(s)
+            s.restore()
+    print("PASS controls, name filtering, supersession and tab recovery", flush=True)
+
+
+def dictionary(opts):
+    import json
+    first = "The sentnce includes a apple.\n"
+    second = "A diffrent document.\n"
+    with workspace("one.typ", first, opts, files={"two.typ": second}, profile=HARPER) as s:
+        prefs = s.path.parent / "prefs/app.ron"
+
+        def words():
+            return json.loads(json.loads(prefs.read_text())["tiptoptyp.settings.v1"]).get("harper_dictionary", "")
+
+        assert len(findings(s)) == 2
+        s.trigger("file.new_window")
+        wait_for("new window", lambda: len(s.post("windows")["windows"]) >= 2)
+        s.post("open", str(s.path.with_name("two.typ")))
+        wait_for("second window", lambda: s.focused("two.typ"))
+        assert len(findings(s)) == 1
+        s.trigger("application.settings")
+        wait_for("Settings", lambda: s.focused("Settings"))
+        s.button("Grammar & spelling")
+        controls = s.controls()
+        assert controls["dictionary.word.0"]["hint"] == "diffrent", controls
+        assert controls["dictionary.word.1"]["hint"] == "sentnce", controls
+        s.key("tab")
+        s.key("space")
+        s.key("down")
+        s.key("space")
+        assert not words() and "dictionary.add" in s.controls()
+        if opts.capture:
+            s.snapshot("Personal dictionary")
+        s.key("enter")
+        wait_for("shared dictionary", lambda: words() == "diffrent\nsentnce\n")
+        s.key("escape")
+        assert not findings(s)
+        assert s.source() == second == s.path.with_name("two.typ").read_text()
+        s.trigger("window.close")
+        wait_for("first window", lambda: s.focused("one.typ"))
+        issues = findings(s)
+        assert len(issues) == 1 and "indefinite" in issues[0][1]["label"], issues
+        assert first == s.source() == s.path.read_text()
+    print("PASS cross-window personal dictionary checklist, explicit commit and retained grammar", flush=True)
+
+
+def rules(opts):
+    text = ("We inspect qzorthal today.\nWe inspect QzorNim today.\n"
+            "This sentence contains a misspelld word.\nThis is the the simple result.\n"
+            "This is a short sentence.  This is another short sentence.\nMisspelld follows.\n")
+    with workspace("rules.typ", text, opts, profile=HARPER) as s:
+        current = findings(s)
+        assert len(current) == 5, current
+        change(s, "Harper rules", '{"NoFrenchSpaces":true}')
+        changed = findings(s)
+        assert len(changed) == 6, changed
+        change(s, "Harper rules", '{"NoFrenchSpaces":false}')
+        assert [r["label"] for _, r in findings(s)] == [r["label"] for _, r in current]
+        assert s.source() == text
+    print("PASS style rule override creates and retires only its own finding", flush=True)
+
+
+if __name__ == "__main__":
+    options = configure(argparse.ArgumentParser())
+    rules(options)
+    dictionary(options)
+    actions(options)
+    boundaries(options)
+    prose(options)

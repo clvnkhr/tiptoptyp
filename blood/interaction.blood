@@ -214,6 +214,7 @@ fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.Win
     if h.name=="source" || h.name=="Terminal" || h.name=="preview" { s.focus=h.name.clone();return }
     if h.name.starts_with("split.") { return }
     if h.name=="git.marker" { s.emit(h.name,h.value,0,0,s.git_generation);return }
+    if h.name.starts_with("writing.") { s.emit(h.name.strip_suffix(".${h.owner}") ?? h.name.clone(),h.value);return }
     if h.name.starts_with("ink.") { s.ink_action(h);return }
     if h.name=="shelf.pop" { s.maximize_shelf(h.value);return }
     if h.name.starts_with("shelf.") {

@@ -288,6 +288,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     }
     if w.completion.is_some() && (a=="inactive" || a=="escape" || a=="selection" || a.starts_with("edit.") ||
         a.starts_with("view.") || a.starts_with("editor.") || a.starts_with("file.") || a.starts_with("tabs.")) { w.dismiss_completions() }
+    if w.writing_event(e) { return }
     if a=="ink.draw" { w.request_ink(e);return }
     if a=="ink.delay" { w.start_ink(e.token);return }
     if a=="done" && w.ink_result(e) { return }
@@ -441,6 +442,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
         _ if a.starts_with("preview.") && a != "preview.unpin" => w.preview_command(a),
         "explore" => w.explore(e.value),
         _ if a.starts_with("tree.") => w.tree_action(a, e.value),
+        "writing.fix"|"writing.choose"|"writing.all"|"writing.add"=>w.correct_issue(a,e.value),
         "event" if e.value.starts_with("issue:") => w.open_issue(e.value),
         "editor.complete"=>w.suggest(true),
         "editor.definition" | "editor.references" | "editor.pointer_tooltip" | "editor.caret_tooltip" => w.intelligence(a),

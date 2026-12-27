@@ -1,0 +1,193 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct TexProseRule { name:str,body:str="",arguments:Vec<str>=[],optional_arguments:Vec<str>=[] }
+@derive(std.Json)
+struct ProseRules { commands:Vec<TexProseRule>=[],environments:Vec<TexProseRule>=[] }
+fn prose_role(v:str) -> bool { matches_name(v,"inline_prose separate_prose") }
+fn ProseRules.validate(rules:ProseRules) -> str {
+    if rules.commands.len()>256 || rules.environments.len()>128 { return "Use at most 256 commands and 128 environments." }
+    let names=Set.new<str>()
+    for table in [rules.commands.clone(),rules.environments.clone()] {
+        for item in table {
+            let name=item.name.clone()
+            if name.is_empty() || name.len()>80 || !names.insert(name.clone()) { return "Enter a short unique name for each TeX prose rule." }
+            for i in 0..name.len() {
+                let b=name.byte(i)
+                if is_alpha(b) || b==64 || !item.body.is_empty() && (is_digit(b) || b==42 || b==45 || b==95) { continue }
+                return "Enter TeX names without backslashes or spaces."
+            }
+            if item.arguments.len()>16 || item.optional_arguments.len()>16 { return "Use at most 16 arguments per TeX rule." }
+            let roles=item.arguments.clone()
+            for v in item.optional_arguments { roles.push(v.clone()) }
+            if !item.body.is_empty() { roles.push(item.body.clone()) }
+            for v in roles {
+                if !prose_role(v) && !matches_name(v,"math identifier path literal") { return "Unknown TeX prose role." }
+            }
+        }
+        names.clear()
+    }
+    ""
+}
+struct ProseTeX {
+    rules:ProseRules
+    pairs:Map<u64,DelimiterPair>=Map.new<u64,DelimiterPair>()
+}
+fn prose_tex_index(s:str,move rules:ProseRules) -> ProseTeX {
+    let ctx=ProseTeX { rules:move rules }
+    let parsed=lex(s,.TeX)
+    let pairs=structure(s,.TeX,parsed.tokens).pairs
+    for pair in pairs {
+        let ch=s.byte(pair.left.start)
+        if ch==36 || ch==92 { ctx.pairs.insert(pair.left.start,pair) }
+    }
+    move ctx
+}
+fn ProseTeX.command(c:ProseTeX,name:str) -> TexProseRule {
+    for rule in c.rules.commands { if rule.name==name { return rule.clone() } }
+    let r=TexProseRule { name:name.clone() }
+    if matches_name(name,"emph textbf textit textnormal textrm textsf texttt textup textsl textsc textmd textlf text underline sout uline uuline uwave textsuperscript textsubscript mbox hbox fbox hyperref") {
+        r.arguments=["inline_prose"]
+    } else if matches_name(name,"part chapter section subsection subsubsection paragraph subparagraph title author caption footnote footnotetext thanks intertext shortintertext") {
+        r.arguments=["separate_prose"]
+        r.optional_arguments=["separate_prose"]
+    } else if matches_name(name,"href textcolor colorbox foreignlanguage") { r.arguments=["identifier","inline_prose"] }
+    else if name=="fcolorbox" { r.arguments=["identifier","identifier","inline_prose"] }
+    else if name=="texorpdfstring" { r.arguments=["inline_prose","identifier"] }
+    else if matches_name(name,"captionof newtheorem") { r.arguments=["identifier","separate_prose"] }
+    else if matches_name(name,"centering raggedright raggedleft bfseries itshape normalfont small large Large TeX LaTeX maketitle par item noindent ignorespaces") { return move r }
+    else if matches_name(name,"setlength addtolength setcounter addtocounter") { r.arguments=["identifier","identifier"] }
+    else if name=="definecolor" { r.arguments=["identifier","identifier","identifier"] }
+    else {
+        if matches_name(name,"cite citep citet parencite textcite autocite footcite nocite") { r.optional_arguments=["separate_prose","separate_prose"] }
+        r.arguments=["identifier"]
+    }
+    move r
+}
+fn Prose.tex_argument(mut p:Prose,s:str,r:Span,role:str,c:ProseTeX,level:u64) {
+    if level>48 || r.empty() { return }
+    if role=="math" { p.formula(s,r);return }
+    if !prose_role(role) { return }
+    if role=="separate_prose" { p.break_paragraph() }
+    p.tex_chunk(s,r,c,level+1)
+    if role=="separate_prose" { p.break_paragraph() }
+}
+fn Prose.tex_arguments(mut p:Prose,s:str,r:Span,rule:TexProseRule,c:ProseTeX,level:u64) -> u64 {
+    let at=r.start
+    let n=0u64
+    let optional=0u64
+    while at<r.end {
+        let start=tex_space(s,at)
+        if start>=r.end { break }
+        let ch=s.byte(start)
+        if ch!=91 && (ch!=123 || n>=rule.arguments.len()) { break }
+        if ch==91 && optional>=std.num.max(1u64,rule.optional_arguments.len()) { break }
+        let .Some(arg)=tex_group(s,start) else { return r.end }
+        if arg.end>=r.end { return r.end }
+        if ch==91 {
+            if optional<rule.optional_arguments.len() { p.tex_argument(s,arg,rule.optional_arguments[optional],c,level) }
+            optional+=1
+        } else {
+            p.tex_argument(s,arg,rule.arguments[n],c,level)
+            n+=1
+        }
+        at=arg.end+1
+    }
+    at
+}
+fn Prose.tex_pair(mut p:Prose,s:str,pair:DelimiterPair,c:ProseTeX,level:u64) {
+    let kind=group_kind(s,pair)
+    let body=Span { start:pair.left.end,end:pair.right.start }
+    if kind.is_empty() || kind=="math" || is_tex_display(kind) || tex_math_kind(kind) { p.formula(s,body);return }
+    let role=TexProseRule { name:kind.clone(),body:"separate_prose" }
+    if matches_name(kind,"tabular tabular* tabularx array longtable bibliography thebibliography tikzpicture picture verbatim verbatim* Verbatim minted lstlisting comment") { role.body="literal" }
+    if !matches_name(kind,"figure table enumerate") { role.optional_arguments=["separate_prose"] }
+    for rule in c.rules.environments { if rule.name==kind { role=rule.clone();break } }
+    body.start=p.tex_arguments(s,body,role,c,level)
+    p.tex_argument(s,body,role.body,c,level)
+}
+fn Prose.tex_chunk(mut p:Prose,s:str,r:Span,c:ProseTeX,level:u64) {
+    if level>48 { return }
+    let i=r.start
+    let start=i
+    while i<r.end {
+        let b=s.byte(i)
+        if b!=36 && b!=92 && b!=37 && b!=123 && b!=125 && b!=126 { i+=1;continue }
+        p.literal(s,start,i)
+        if (try c.pairs.get(i)) is .Ok(pair) && pair.right.end<=r.end {
+            p.tex_pair(s,pair,c,level)
+            i=pair.right.end
+        } else if b==36 { i=r.end }
+        else if b==37 { i=std.num.min(line_end(s,i),r.end) }
+        else if b==92 {
+            let token=tex_name(s,i)
+            let name=token.text(s)
+            let end=tex_skip(s,i)
+            if end!=token.end { i=end }
+            else if declaration(name) {
+                if read_definition(s,token) is .Some(d) { i=d.end } else { i=r.end }
+            } else if name.len()==1 && !is_alpha(name.byte(0)) {
+                if matches_name(name,"( [") { i=r.end }
+                else if matches_name(name,"% # & _ $$ { }") { p.literal(s,token.start,token.end);i=end }
+                else { p.text.push(" ");i=end }
+            } else {
+                if matches_name(name,"par item") { p.break_paragraph() }
+                if matches_name(name,"ref pageref eqref cite citep citet textcite parencite autocite url TeX LaTeX") { p.text.push("0") }
+                let at=std.num.min(command_star(s,end),r.end)
+                i=p.tex_arguments(s,Span { start:at,end:r.end },c.command(name),c,level)
+            }
+        } else {
+            if b==126 { p.text.push(" ") }
+            i+=1
+        }
+        start=i
+    }
+    p.literal(s,start,r.end)
+}
+fn prose_convert(s:str,lang:Language,move rules:ProseRules) -> Prose {
+    let p=Prose {}
+    let all=Span { end:s.len() }
+    if lang==.Typst { p.typ_markup(s,all,0) }
+    else if lang==.TeX || lang==.Bib {
+        let ctx=prose_tex_index(s,move rules)
+        if lang==.TeX {
+            p.language=tex_header(s).spelling
+            p.tex_chunk(s,all,ctx,0)
+        } else {
+            for entry in bibliography(s).entries {
+                for f in entry.fields {
+                    if !matches_name(f.name.text(s).ascii_lower_str(),"title subtitle booktitle abstract note annotation addendum") { continue }
+                    if f.literal is .Some(r) { p.tex_argument(s,r,"separate_prose",ctx,0) }
+                }
+            }
+        }
+    } else { p.literal(s,0,s.len()) }
+    move p
+}
+@derive(std.Json)
+struct ProseInput { source:str,ext:str,rules:ProseRules=ProseRules {} }
+fn prose_entry() -> u8 needs { std.sys.Stdio } {
+    let .Ok(bytes)=try std.sys.Stdio.read_all_bytes(16777216) else { return 1 }
+    let .Ok(req)=try std.json.decode<ProseInput>(std.bytes.Bytes.into_str(move bytes) ?? "") else { return 1 }
+    if req.source.len()>2097152 || !req.rules.validate().is_empty() { return 1 }
+    let prose=prose_convert(req.source,language("s.${req.ext}"),move req.rules)
+    if prose.runs.len()>65536 { return 1 }
+    print_line(std.json.encode(prose))
+    0
+}
+test "TeX prose skips opaque text and equations, preserving their punctuation" {
+    let s="% !TeX spellcheck = en_US\n\\documentclass{Nonsensical}\n\\newcommand{\\x}{Hidden}\n\\begin{document}\nThe \\emph{estimate} is \\href{Ignored}{true} \\[ z=\\text{protected}, \\] so yes. $$x$$ is good.\n\\end{document}"
+    let p=prose_convert(s,.TeX,ProseRules {})
+    assert p.language=="en-US"
+    assert p.text.contains("The estimate is true 0, so yes. 0 is good.")
+    for word in ["Nonsensical","Ignored","Hidden","protected","spellcheck"] { assert !p.text.contains(word) }
+}
+test "custom prose argument selection and bibliography title offsets" {
+    let rules=ProseRules { commands:[TexProseRule { name:"citebook",arguments:["identifier","inline_prose"] }] }
+    let p=prose_convert("Use \\citebook{missing}{this book} now.",.TeX,move rules)
+    assert p.text=="Use this book now."
+    let s="@article{Id, author={Hidden Name},title={A \\textbf{title} here},doi={Secret}}"
+    let b=prose_convert(s,.Bib,ProseRules {})
+    assert b.text.trim()=="A title here"
+    assert b.runs[0].origin==(s.find("A ") ?? 0u64)
+}

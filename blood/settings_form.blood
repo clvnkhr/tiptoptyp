@@ -123,6 +123,12 @@ fn Workspace.settings_form(w: Workspace, group: str) needs { Native } {
 }
 fn Workspace.settings_patch(mut w: Workspace, key: str, value: str) needs { Native } {
     let new = w.prefs.clone()
+    if key=="dictionary.add" {
+        let current=std.json.decode<Vec<str>>(send("spelling.words","")) ?? []
+        let words=std.json.decode<Vec<str>>(value) ?? []
+        if words.len()>0 && words.all({ v=>current.contains(v) }) { w.add_words(words) }
+        return
+    }
     if key.starts_with("autofix.rule.") {
         new.toggle_fix(key.strip_prefix("autofix.rule.") ?? "",value=="On")
         if !w.install_preferences(move new) { w.settings_form("") }

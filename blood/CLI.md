@@ -210,3 +210,17 @@ to finish, then choose a visible `button ink.result.0` or another index.
 Use `button ink.next` or `button ink.previous` to scroll the list. Use
 `button ink.clear`, `button ink.undo` and `button ink.redo` for drawing
 history. Document undo remains independent. See [the UI test](tests/handwriting.py).
+
+## Writing checks
+
+Enable Harper in the private profile or use Commands → Harper grammar checks.
+Use `wait writing [ms]` to wait for the active revision and `problems` to
+read the current list including stale rows. The `buttons` field can contain
+`add`, `fix`, `choose` and `all`. For example, `button writing.fix.0`
+applies a single correction to the first visible problem in the list.
+Use the index reported by `controls`. The editor resolves a click against
+the original issue ID and document revision. `button problem.0` selects
+the source span. All of these use the app's normal Problems panel.
+
+Run `python3 -B blood/tests/writing.py --binary blood/out/ttt` after
+installing the local dependency described in [the readme](README.md).

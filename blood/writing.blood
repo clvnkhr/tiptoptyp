@@ -1,0 +1,199 @@
+namespace tiptoptyp
+
+@derive(Copy,Eq)
+struct WritingTicket { key:Key,id:u64 }
+enum WritingStep {
+    Idle,
+    Waiting(WritingTicket),
+    Preparing(WritingTicket),
+    Checking { request:WritingTicket,prose:Prose },
+    Finished(WritingTicket),
+}
+fn WritingStep.ticket(s:WritingStep) -> Option<WritingTicket> {
+    match s {
+        .Idle=>.None,
+        .Waiting(t) | .Preparing(t) | .Checking { request:t,.. } | .Finished(t)=>.Some(t),
+    }
+}
+fn WritingStep.waiting(s:WritingStep) -> bool { s is .Waiting(_) | .Preparing(_) | .Checking { .. } }
+struct HarperClient { token:u64=0,busy:Option<WritingTicket>=.None }
+fn HarperClient.stop(mut h:HarperClient) needs { Native } {
+    if h.token!=0 {
+        cancel(h.token)
+        schedule("harper.timeout",0,0)
+        schedule("harper.idle",0,0)
+    }
+    h.token=0
+    h.busy=.None
+}
+struct Writing {
+    step:WritingStep=.Idle
+    client:HarperClient=HarperClient {}
+    dictionary:Option<str>=.None
+    words:Set<str>=Set.new<str>()
+    harper:bool=false
+    checked:bool=false
+    failure:str=""
+}
+fn Writing.reset(mut g:Writing) needs { Native } {
+    if g.step is .Waiting(_) { schedule("writing.delay",0,0) }
+    if g.step is .Preparing(req) { cancel(req.id) }
+    g.step=.Idle
+    g.checked=false
+    g.failure=""
+}
+fn writing_pref_change(a:Preferences,b:Preferences) -> bool {
+    for k in ["english_grammar","writing_language","harper_dictionary","harper_ignore_capitalized_names","harper_rule_overrides","tex_prose_rules","ltex","comment_controls"] {
+        if a.get(k)!=b.get(k) { return true }
+    }
+    false
+}
+fn Workspace.writing_changed(mut w:Workspace) needs { Native } {
+    w.writing.reset()
+    w.writing.client.stop()
+    let _=invoke("spelling","[]","")
+    w.writing.dictionary=.None
+    w.writing.words.clear()
+    w.issues.retain { f=>f.provider!="Harper" && f.provider!="LTeX+" }
+    w.annotations()
+    if w.panel=="Problems" { w.render_panel() }
+}
+fn Workspace.sync_writing(mut w:Workspace) needs { Native } {
+    let harper=w.prefs.enabled("english_grammar",false) && !w.tabs.is_empty() && !w.tabs[w.active].lang.asset() && w.tabs[w.active].lang!=.Bib
+    w.writing.harper=harper
+    let active=w.current()
+    if w.writing.step.ticket() is .Some(previous) && !(active is .Some(now) && now.owner==previous.key.owner) {
+        w.issues.retain { f=>!f.writing() || f.key.owner!=previous.key.owner }
+        if w.panel=="Problems" { w.render_panel() }
+    }
+    if !harper {
+        if w.writing.step.ticket().is_some() { let _=invoke("spelling","[]","") }
+        w.writing.reset()
+        w.writing.client.stop()
+        return
+    }
+    let key=w.tabs[w.active].key()
+    if w.writing.step.ticket() is .Some(id) && id.key==key { return }
+    if w.writing.step.ticket().is_some() { let _=invoke("spelling","[]","") }
+    w.writing.reset()
+    let request=WritingTicket { key,id:w.fresh() }
+    if w.tabs[w.active].source.len()>2097152 {
+        w.writing.step=.Finished(request)
+        w.writing.failure="Writing checks support documents up to 2 MiB."
+    } else {
+        w.writing.step=.Waiting(request)
+        schedule("writing.delay",300,request.id)
+    }
+    if w.panel=="Problems" { w.render_panel() }
+}
+fn Workspace.writing_failed(mut w:Workspace,req:WritingTicket,why:str) needs { Native } {
+    if w.writing.step.ticket()!=.Some(req) || w.current()!=.Some(req.key) { return }
+    w.writing.step=.Finished(req)
+    w.writing.failure=why.clone()
+    w.message(why)
+    w.chrome()
+    if w.panel=="Problems" { w.render_panel() }
+}
+fn Workspace.prepare_writing(mut w:Workspace,token:u64) needs { Native } {
+    let .Waiting(request)=w.writing.step else { return }
+    if token!=request.id || w.current()!=.Some(request.key) { return }
+    let rules=std.json.decode<ProseRules>(w.prefs.get("tex_prose_rules").encode()) ?? ProseRules {}
+    let request_body=ProseInput { source:w.tabs[w.active].source.clone(),ext:w.tabs[w.active].lang.ext(),rules:move rules }
+    let job=Process { token,tool:send("executable",""),args:["--prose-worker"],seconds:20,large_output:true }
+    let err=job.launch(std.json.encode(request_body))
+    if !err.is_empty() { w.writing_failed(request,"Could not start prose analysis.");return }
+    w.writing.step=.Preparing(request)
+}
+fn Workspace.assign_findings(mut w:Workspace,request:WritingTicket,provider:str,items:Vec<WritingHint>) needs { Native } {
+    if w.current()!=.Some(request.key) { return }
+    let .Checking { request:expected,prose }=w.writing.step else { return }
+    if expected!=request { return }
+    let findings=prose_findings(w.tabs[w.active],provider,w.prefs,prose,items,w.writing.words)
+    w.issues.retain { f=>f.provider!=provider || f.key.owner!=request.key.owner }
+    for f in mut findings { f.id=w.fresh() }
+    w.issues.append_move(move findings)
+    w.publish_spelling()
+    w.writing.checked=true
+    w.writing.step=.Finished(request)
+    if w.panel=="Problems" { w.render_panel() }
+    w.annotations()
+    tell("trace","writing.complete $provider")
+}
+fn Workspace.poll_writing(mut w:Workspace) needs { Native } {
+    if !(w.writing.step is .Checking { .. }) || w.tabs.is_empty() { return }
+    if w.writing.dictionary.is_none() {
+        let dict=file_text("${send("base","")}/assets/dictionaries/mathematics.txt") ?? ""
+        for word in writing_words(w.prefs,dict) { let _=w.writing.words.insert(word.clone()) }
+        w.writing.dictionary=.Some(move dict)
+    }
+    if w.writing.harper && !w.writing.checked && w.writing.client.busy.is_none() { w.check_harper() }
+}
+fn Workspace.check_harper(mut w:Workspace) needs { Native } {
+    let .Checking { request,prose }=w.writing.step else { return }
+    if w.current()!=.Some(request.key) { return }
+    let lang=w.tabs[w.active].lang
+    let us=harper_dialect(w.prefs,lang,prose.language)
+    if us.is_none() || prose.text.trim_view().is_empty() { w.assign_findings(request,"Harper",[]);return }
+    let options=w.prefs.harper_options(w.writing.dictionary ?? "",us ?? false)
+    let params="{\"text\":${quote(prose.text)},\"markdown\":${lang==.Markdown},\"options\":${std.json.encode(options)}}"
+    let packet=message("check",params,request.id)
+    if w.writing.client.token==0 {
+        let token=w.fresh()
+        let root="${send("base","")}/blood/services"
+        let job=Process { token,tool:"node",args:["$root/harper.mjs"],cwd:root.clone(),lsp:true,seconds:0 }
+        if !job.launch(frame(packet)).is_empty() { w.writing_failed(request,"Cannot start Harper. Check Node.js and run make writing.");return }
+        w.writing.client.token=token
+    } else { let _=invoke("rpc","${w.writing.client.token}",packet) }
+    w.writing.client.busy=.Some(request)
+    schedule("harper.idle",0,0)
+    schedule("harper.timeout",30000,request.id)
+}
+fn Workspace.writing_event(mut w:Workspace,e:Event) -> bool needs { Native } {
+    if e.action=="writing.delay" { w.prepare_writing(e.token);return true }
+    if e.action=="done" && w.writing.step is .Preparing(req) && req.id==e.token {
+        if w.current()!=.Some(req.key) { return true }
+        let response=parse(send("payload",""))
+        if e.value=="0" && (try std.json.decode<Prose>(string(response,"out"))) is .Ok(prose) {
+            w.writing.step=.Checking { request:req,prose:move prose }
+            w.poll_writing()
+        } else { w.writing_failed(req,"Could not prepare prose. Check the document and TeX rules.") }
+        return true
+    }
+    if e.action=="harper.idle" {
+        if w.writing.client.token==e.token && w.writing.client.busy.is_none() { w.writing.client.stop() }
+        return true
+    }
+    let expired=e.action=="harper.timeout"
+    if !expired && ((e.action!="rpc" && e.action!="done") || e.token==0 || e.token!=w.writing.client.token) { return false }
+    if e.action=="done" || expired {
+        let request=w.writing.client.busy
+        if expired && !(request is .Some(active) && active.id==e.token) { return true }
+        w.writing.client.stop()
+        if request is .Some(req) { w.writing_failed(req,if expired { "Harper timed out." } else { "Harper stopped. Check Node.js and run make writing." }) }
+        w.poll_writing()
+        return true
+    }
+    let .Some(req)=w.writing.client.busy else { return true }
+    let packet=parse(send("payload",""))
+    if number(packet,"id")!=req.id { return true }
+    schedule("harper.timeout",0,0)
+    schedule("harper.idle",60000,w.writing.client.token)
+    w.writing.client.busy=.None
+    if w.current()==.Some(req.key) && w.writing.step.ticket()==.Some(req) {
+        let result=field(packet,"result")
+        if (try std.json.decode<Vec<WritingHint>>(result.encode())) is .Ok(items) {
+            w.assign_findings(req,"Harper",items)
+        } else { w.writing_failed(req,"Harper failed. Check rule names and the dictionary.") }
+    }
+    w.poll_writing()
+    true
+}
+test "writing tickets do not alias a newer edit or a second job at the same revision" {
+    let key=Key { owner:1,revision:2 }
+    let id=WritingTicket { key,id:4 }
+    let running=WritingStep.Preparing(id)
+    assert running.waiting() && running.ticket()==.Some(id)
+    assert running.ticket()!=.Some(WritingTicket { key,id:5 })
+    assert running.ticket()!=.Some(WritingTicket { key:Key { owner:2,revision:2 },id:4 })
+    assert !WritingStep.Finished(id).waiting()
+}

@@ -1,0 +1,158 @@
+namespace tiptoptyp
+
+fn harper_quiet() -> Map<str,bool> {
+    let rules=Map.new<str,bool>()
+    for name in ["LongSentences","Hedging","FillerWords","DiscourseMarkers","NoFrenchSpaces","OxfordComma","NoOxfordComma","Dashes","UseEllipsisCharacter","ExpandTimeShorthands","ExpandMemoryShorthands","ExpandMinimum"] {
+        rules.insert(name.clone(),false)
+    }
+    move rules
+}
+fn Preferences.writing_error(p:Preferences) -> str {
+    let words=p.text("harper_dictionary","")
+    if words.len()>65536 { return "Keep the personal dictionary under 64 KiB." }
+    let i=0u64
+    for line in words.lines() {
+        i+=1
+        let word=line.trim_view()
+        if word.char_count()>128 { return "Dictionary line $i exceeds 128 characters." }
+        for c in word.chars() {
+            if c<=32 || c>=127 && c<=160 || c>=8192 && c<=8203 || c==8232 || c==8233 || c==8239 || c==12288 {
+                return "Enter one word on dictionary line $i."
+            }
+        }
+    }
+    if p.values.contains("tex_prose_rules") {
+        let .Ok(rules)=try std.json.decode<ProseRules>(p.get("tex_prose_rules").encode()) else { return "Invalid TeX prose rules" }
+        let err=rules.validate()
+        if !err.is_empty() { return err.clone() }
+    }
+    if p.values.contains("harper_rule_overrides") {
+        let .Ok(rules)=try std.json.decode<Map<str,bool>>(p.get("harper_rule_overrides").encode()) else { return "Use true or false for each Harper rule." }
+        if (rules.get("OxfordComma") ?? false) && (rules.get("NoOxfordComma") ?? false) { return "Choose just one Oxford comma rule." }
+    }
+    ""
+}
+fn harper_dialect(p:Preferences,lang:Language,hint:str) -> Option<bool> {
+    if lang!=.TeX || hint.is_empty() {
+        match p.text("writing_language","auto").ascii_lower_str() {
+            "american"=>return .Some(true),
+            "british"=>return .Some(false),
+            _=>{},
+        }
+    }
+    match hint.ascii_lower_str() {
+        ""|"en"|"en-uk"|"en-gb"=>.Some(false),
+        "en-us"=>.Some(true),
+        _=>.None,
+    }
+}
+@derive(std.Json)
+struct WritingOptions {
+    american:bool=false
+    rules:Map<str,bool>=Map.new<str,bool>()
+    words:Vec<str>=[]
+}
+fn writing_words(p:Preferences,math:str) -> Vec<str> {
+    let words:Vec<str>=[]
+    for lines in [math.clone(),p.text("harper_dictionary","")] {
+        for line in lines.lines() {
+            let word=line.trim()
+            if word.is_empty() { continue }
+            if word.contains("-") {
+                words.push(word.replace("-","‐"))
+                words.push(word.replace("-","‑"))
+            }
+            words.push(move word)
+        }
+    }
+    move words
+}
+fn Preferences.harper_options(p:Preferences,math:str,us:bool) -> WritingOptions {
+    let rules=std.json.decode<Map<str,bool>>(p.get("harper_rule_overrides").encode()) ?? harper_quiet()
+    WritingOptions { american:us,rules:move rules,words:writing_words(p,math) }
+}
+fn writing_base(word:str) -> str {
+    if (try word.strip_suffix("'s")) is .Ok(base) { return base.clone() }
+    if (try word.strip_suffix("’s")) is .Ok(base) { return base.clone() }
+    word.clone()
+}
+fn writing_left(s:str,start:u64) -> u64 {
+    let pos=start
+    while pos>0 && grid_space(s.byte(pos-1)) { pos-=1 }
+    pos
+}
+fn writing_name(s:str,r:Span,skip:bool) -> bool {
+    if r.empty() || s.byte(r.start)<65 || s.byte(r.start)>90 { return false }
+    let base=writing_base(r.text(s))
+    if matches_name(base,"Barbato Romito Tao") { return true }
+    let pos=writing_left(s,r.start)
+    if pos==0 || r.start-pos>256 { return false }
+    let previous=s.byte(pos-1)
+    if previous==46 || previous==33 || previous==63 || s[pos..r.start].count("\n")>=2 { return false }
+    if skip { return !base.contains(" ") }
+    let start=pos
+    while start>0 && is_alpha(s.byte(start-1)) { start-=1 }
+    if matches_name(s[start..pos].clone().ascii_lower_str(),"of by following from") { return true }
+    let next=grid_skip(s,r.end)
+    let end=next
+    while end<s.len() && is_alpha(s.byte(end)) { end+=1 }
+    start<pos && matches_name(s[next..end],"theorem theorems lemma lemmas inequality inequalities estimate estimates equation equations conjecture conjectures operator operators space spaces method methods criterion criteria identity identities functional functionals formula formulas")
+}
+fn writing_compound(s:str,r:Span,words:Set<str>) -> bool {
+    let a=r.start
+    let b=r.end
+    while a>0 && (is_ident(s.byte(a-1)) || s.byte(a-1)==39) && r.start-a<512 { a-=1 }
+    while b<s.len() && (is_ident(s.byte(b)) || s.byte(b)==39) && b-r.end<512 { b+=1 }
+    if !s.is_char_boundary(a) || !s.is_char_boundary(b) { return false }
+    let value=s[a..b].clone()
+    words.contains(value) || words.contains(value.ascii_lower_str())
+}
+@derive(std.Json)
+struct WritingHint { span:Span,kind:str,message:str,suggestions:Vec<str>=[],code:str="" }
+fn prose_findings(d:Document,provider:str,p:Preferences,prose:Prose,items:Vec<WritingHint>,words:Set<str>) -> Vec<Diagnostic> {
+    let out:Vec<Diagnostic>=[]
+    if items.is_empty() { return [] }
+    let guards=source_guards(d.source,d.lang,p,false)
+    let lines=source_lines(d.source)
+    let skip=provider=="Harper" && p.enabled("harper_ignore_capitalized_names",false)
+    for hint in items {
+        let .Some(where)=prose.locate(hint.span) else { continue }
+        let r=where.span
+        if !r.valid(d.source) || guards.intersects(r) || hint.message.is_empty() { continue }
+        if hint.kind=="Spelling" && (writing_name(prose.text,hint.span,skip) || writing_compound(prose.text,hint.span,words)) { continue }
+        if hint.kind=="Formatting" && r.text(d.source).trim().is_empty() && d.source[line_start(d.source,r.start)..r.start].trim_view().is_empty() { continue }
+        let replacements:Vec<str>=[]
+        if where.literal && r.text(d.source)==hint.span.text(prose.text) {
+            for text in hint.suggestions {
+                if text.len()<4096 && !text.contains("\u{0}") && text!=d.source[r.start..r.end] && !replacements.contains(text) { replacements.push(text.clone()) }
+                if replacements.len()>=8 { break }
+            }
+        }
+        out.push(Diagnostic { key:d.key(),provider:provider.clone(),severity:2,message:hint.message.clone(),span:r,
+            code:if hint.code.is_empty() { hint.kind.clone() } else { hint.code.clone() },line:line_for(lines,r.start),
+            spelling:hint.kind=="Spelling" && where.literal,suggestions:move replacements })
+        if out.len()>=4096 { break }
+    }
+    move out
+}
+test "writing filters accept mathematical eponyms and reviewed compounds without swallowing typos" {
+    let s="Misspelld by Leray. A Barbato proof of well-posedness. Test Misspelld."
+    let at=s.find("Leray") ?? 0u64
+    assert writing_name(s,Span { start:at,end:at+5 },false)
+    assert !writing_name(s,Span { end:9 },true)
+    assert writing_name(s,Span { start:s.len()-10,end:s.len()-1 },true)
+    let words=Set.new<str>()
+    let _=words.insert("well-posedness")
+    let k=s.find("posedness") ?? 0u64
+    assert writing_compound(s,Span { start:k,end:k+9 },words)
+    assert !writing_compound(s,Span { end:9 },words)
+}
+test "writing language respects an explicit TeX spelling header and validates personal settings" {
+    let p=Preferences {}
+    assert harper_dialect(p,.Typst,"en-US")==.Some(true) && harper_dialect(p,.TeX,"")==.Some(false)
+    p.set("writing_language",.Str("american"))
+    assert harper_dialect(p,.TeX,"en-GB")==.Some(false) && harper_dialect(p,.Typst,"en-GB")==.Some(true)
+    assert harper_dialect(p,.TeX,"de-DE").is_none()
+    p.set("harper_dictionary",.Str("one\ntwo words\n"))
+    assert p.writing_error().contains("2")
+}

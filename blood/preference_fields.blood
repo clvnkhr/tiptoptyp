@@ -119,7 +119,7 @@ fn settings_fields() -> Vec<Setting> {
         setting("Citations", "bibliography.sort_entries", "Sort independent entries by key", .Toggle(false)),
         setting("Citations", "bibliography.sort_fields", "Sort BibTeX fields by name", .Toggle(false)),
         setting("Writing", "english_grammar", "Harper grammar checks", .Toggle(false)),
-        setting("Writing", "writing_language", "English variant", .Select(["Auto","American","British"])),
+        setting("Writing", "writing_language", "English variant", .Select(["auto","american","british"])),
         setting("Writing", "harper_dictionary", "User dictionary", .Text),
         setting("Writing", "harper_ignore_capitalized_names", "Ignore capitalized names", .Toggle(false)),
         setting("Writing", "harper_rule_overrides", "Harper rules", .Json("{}")),
@@ -167,6 +167,8 @@ fn Setting.error(f: Setting, v: std.json.Value) -> str {
     ""
 }
 fn Preferences.validate(p: Preferences) -> str {
+    let grammar=p.writing_error()
+    if !grammar.is_empty() { return grammar }
     if !mi_version(p.text("mitex_version","0.2.7")) { return "Choose a numeric miTeX version such as 0.2.7" }
     if key_pattern(p.text("citation_key_pattern",default_key_pattern())).is_none() {
         return "Invalid citation key pattern · try ${default_key_pattern()}"

@@ -47,7 +47,7 @@ fn Setting.modify(f: Setting, current: std.json.Value) -> Option<std.json.Value>
             .Some(.Str(move answer))
         },
         .Json(example) => {
-            let text = if current.is_null() { example.clone() } else { std.json.encode_pretty(current) }
+            let text = if !current.is_null() { std.json.encode_pretty(current) } else if f.name=="harper_rule_overrides" { std.json.encode_pretty(harper_quiet()) } else { example.clone() }
             loop {
                 let answer = edit_text(f.label, text, "JSON · ${f.name}")?
                 if (try std.json.Value.parse(answer)) is .Ok(v) {
@@ -80,6 +80,7 @@ fn Workspace.install_preferences(mut w: Workspace, move new: Preferences) -> boo
             if recheck || i==w.active { w.tabs[i].configure_mitex(new,enable && i==w.active) }
         }
     }
+    if writing_pref_change(new,w.prefs) { w.writing_changed() }
     w.prefs = move new
     w.settings_dirty = true
     w.settings_changed()

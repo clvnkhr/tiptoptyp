@@ -1,3 +1,4 @@
 /.blood/
 /.toolchain/
 /out/
+/services/node_modules/

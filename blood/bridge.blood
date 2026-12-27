@@ -42,6 +42,7 @@ struct Choice {
     detail: str = ""
     value: str
     group: str = ""
+    buttons: str = ""
 }
 
 fn item(label: str, value: str) -> Choice { Choice { label: label.clone(), value: value.clone() } }

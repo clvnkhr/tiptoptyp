@@ -1,0 +1,184 @@
+namespace tiptoptyp
+
+// Rendering text for a checker must never confer permission to edit markup.
+// A suggestion requires a literal run covering its entire source range.
+@derive(Copy,std.Json)
+struct ProseRun { at:u64,origin:u64,size:u64 }
+@derive(std.Json)
+struct Prose {
+    text:str=""
+    runs:Vec<ProseRun>=[]
+    language:str=""
+}
+fn Prose.literal(mut p:Prose,s:str,a:u64,b:u64) {
+    if a>=b || b>s.len() { return }
+    let last=p.runs.len()
+    let at=p.text.len()
+    if last>0 && p.runs[last-1].at+p.runs[last-1].size==at && p.runs[last-1].origin+p.runs[last-1].size==a {
+        p.runs[last-1].size+=b-a
+    } else { p.runs.push(ProseRun { at,origin:a,size:b-a }) }
+    p.text.push(s[a..b])
+}
+fn Prose.break_paragraph(mut p:Prose) {
+    if p.text.is_empty() || p.text.ends_with("\n\n") { return }
+    if !p.text.ends_with("\n") { p.text.push("\n") }
+    p.text.push("\n")
+}
+fn Prose.formula(mut p:Prose,s:str,r:Span) {
+    let end=r.end
+    while end>r.start && grid_space(s.byte(end-1)) { end-=1 }
+    p.text.push("0")
+    if end>r.start && matches_name(s[s.floor_char_boundary(end-1)..end],". , ; : ! ?") { p.literal(s,end-1,end) }
+}
+fn Prose.run(p:Prose,at:u64) -> Option<u64> {
+    let low=0u64
+    let high=p.runs.len()
+    while low<high {
+        let k=low+(high-low)/2
+        if p.runs[k].at+p.runs[k].size<=at { low=k+1 } else { high=k }
+    }
+    if low<p.runs.len() && p.runs[low].at<=at { .Some(low) } else { .None }
+}
+@derive(Copy)
+struct ProseLocation { span:Span,literal:bool }
+fn Prose.locate(p:Prose,r:Span) -> Option<ProseLocation> {
+    if !r.valid(p.text) || r.empty() { return .None }
+    let first=p.run(r.start)?
+    let last=p.run(r.end-1)?
+    let a=p.runs[first]
+    let b=p.runs[last]
+    .Some(ProseLocation { span:Span { start:a.origin+(r.start-a.at),end:b.origin+(r.end-b.at) },literal:first==last })
+}
+fn prose_math_end(s:str,start:u64,end:u64) -> u64 {
+    let i=start
+    while i<end {
+        if s.byte(i)==36 { return i }
+        let next=typ_skip(s,i)
+        i=if next>i { next } else { i+1 }
+    }
+    end
+}
+fn typ_statement_end(s:str,at:u64,end:u64) -> u64 {
+    let i=at
+    while i<end && s.byte(i)!=10 {
+        if s.byte(i)==59 { return i+1 }
+        if opener(s.byte(i)) { i=typ_group(s,i) ?? end;continue }
+        let next=typ_skip(s,i)
+        i=if next>i { next } else { i+1 }
+    }
+    std.num.min(i,end)
+}
+fn prose_typ_language(s:str,start:u64,end:u64) -> str {
+    let a=mi_skip(s,start)
+    if !starts_at(s,a,"text(") || end<a+6 { return "" }
+    let .Some(close)=typ_group(s,a+4) else { return "" }
+    let args=typ_parts(s,Span { start:a+5,end:close-1 },",") ?? []
+    let lang=""
+    let country=""
+    for part in args {
+        if typ_named(s,typ_trim(s,part)) is .Some(arg) {
+            let value=std.json.decode<str>(arg.value) ?? ""
+            if arg.name=="lang" { lang=value.ascii_lower_str() }
+            if arg.name=="region" { country=value.ascii_upper_str() }
+        }
+    }
+    if lang.len()!=2 { return "" }
+    if country.len()==2 { "$lang-$country" } else { move lang }
+}
+fn Prose.typ_call(mut p:Prose,s:str,i:u64,end:u64,level:u64) -> u64 {
+    let at=mi_name_end(s,i+1)
+    let name=s[i+1..at].clone()
+    if matches_name(name,"let set show import include for while if return context") {
+        let last=typ_statement_end(s,at,end)
+        if name=="set" {
+            let lang=prose_typ_language(s,at,last)
+            if !lang.is_empty() { p.language=move lang }
+        }
+        return last
+    }
+    while at+1<end && s.byte(at)==46 && is_ident(s.byte(at+1)) { at=mi_name_end(s,at+1) }
+    let render=matches_name(name,"emph strong text underline smallcaps strike overline highlight lower upper sub super heading quote footnote link align block box pad")
+    if at<end && (s.byte(at)==40 || s.byte(at)==123) {
+        let close=std.num.min(end,typ_group(s,at) ?? end)
+        if render && close>at+1 {
+            let args=typ_parts(s,Span { start:at+1,end:close-1 },",") ?? []
+            let pos=0u64
+            for part in args {
+                let r=typ_trim(s,part)
+                if r.empty() || typ_named(s,r).is_some() { continue }
+                pos+=1
+                if name=="link" && pos==1 { continue }
+                if r.end>=r.start+2 {
+                    if s.byte(r.start)==34 && mi_string_end(s,r.start)==r.end { p.literal(s,r.start+1,r.end-1) }
+                    if s.byte(r.start)==91 && s.byte(r.end-1)==93 { p.typ_markup(s,Span { start:r.start+1,end:r.end-1 },level+1) }
+                }
+            }
+        }
+        at=close
+    }
+    if at<end && s.byte(at)==91 {
+        // Even unknown functions may enclose markup in a content block.
+        let .Some(last)=typ_group(s,at) else { return end }
+        if last>end { return end }
+        if !matches_name(name,"raw code verbatim equation math") { p.typ_markup(s,Span { start:at+1,end:last-1 },level+1) }
+        return last
+    }
+    if !render { p.text.push("0") }
+    at
+}
+fn Prose.typ_markup(mut p:Prose,s:str,r:Span,level:u64) {
+    if level>48 { return }
+    let i=r.start
+    let start=i
+    while i<r.end {
+        let b=s.byte(i)
+        if b!=35 && b!=36 && b!=92 && b!=96 && b!=47 && b!=60 && b!=64 && b!=42 && b!=95 && b!=61 && b!=126 && b!=10 {
+            i+=1;continue
+        }
+        p.literal(s,start,i)
+        if b==36 {
+            let stop=prose_math_end(s,i+1,r.end)
+            p.formula(s,Span { start:i+1,end:stop })
+            i=std.num.min(stop+1,r.end)
+        } else if b==35 {
+            i=p.typ_call(s,i,r.end,level)
+        } else if b==96 || b==92 || b==47 && typ_skip(s,i)>i {
+            let stop=std.num.min(typ_skip(s,i),r.end)
+            if b==96 { p.text.push("0") }
+            if b==92 { p.literal(s,i+1,stop) }
+            i=std.num.max(stop,i+1)
+        } else if b==64 || b==60 {
+            let j=i+1
+            while j<r.end && (is_ident(s.byte(j)) || s.byte(j)==58 || s.byte(j)==46 || s.byte(j)==45) { j+=1 }
+            if b==60 && j<r.end && s.byte(j)==62 && j>i+1 { i=j+1 }
+            else if b==64 && j>i+1 { p.text.push("0");i=j }
+            else { p.literal(s,i,i+1);i+=1 }
+        } else if b==61 && (i==r.start || s.byte(i-1)==10) {
+            let last=std.num.min(line_end(s,i),r.end)
+            while i<last && s.byte(i)==61 { i+=1 }
+            p.break_paragraph()
+            if i<last { p.typ_markup(s,Span { start:i,end:last },level+1) }
+            p.break_paragraph()
+            i=last
+        } else {
+            if b==126 { p.text.push(" ") }
+            else if b!=42 && b!=95 { p.literal(s,i,i+1) }
+            i+=1
+        }
+        start=i
+    }
+    p.literal(s,start,r.end)
+}
+test "projected Typst preserves display punctuation, prose arguments and literal byte offsets" {
+    let s="#set text(lang: \"en\", region: \"gb\", font: \"IgnoreMe\")\n= Heading\n😀 These #emph[proofs] are #text(\"realy\") clear. $$x=1,$$ yes.\n// Protected\n#let f(x) = (x, \"Internal\")\n#link(\"url\", \"Use this\")"
+    let p=Prose {}
+    p.typ_markup(s,Span { end:s.len() },0)
+    assert p.language=="en-GB" && p.text.contains("😀 These proofs are realy clear. 0, yes.")
+    assert p.text.contains("Use this") && !p.text.contains("Internal") && !p.text.contains("IgnoreMe") && !p.text.contains("Protected")
+    let a=p.text.find("realy") ?? p.text.len()
+    let .Some(at)=p.locate(Span { start:a,end:a+5 }) else { assert false;return }
+    assert at.literal && at.span.text(s)=="realy"
+    let i=p.text.find("These") ?? p.text.len()
+    let .Some(mixed)=p.locate(Span { start:i,end:i+12 }) else { assert false;return }
+    assert !mixed.literal && mixed.span.text(s)=="These #emph[proofs"
+}

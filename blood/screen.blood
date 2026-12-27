@@ -8,6 +8,7 @@ struct Screen {
     id:u64
     suggestions:Option<Suggestions>=.None
     drawing:Drawing=Drawing {}
+    spelling:Vec<str>=[]
     previous_shelves:Vec<str>=[]
     context_menu:Option<EditorMenu>=.None
     ime_cursor:ui.ImeCursor=ui.ImeCursor.inactive()
@@ -207,7 +208,6 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "tableClose"|"tableSamples"|"tableError"=>return s.table_response(op,json,body),
         "capture" if s.table.is_some()=>return s.table_response(op,json,body),
         "settingsVisible"=>return if s.settings.is_some() { "yes" } else { "" },
-        "settingsForm"=>{ s.settings_window(json);return "" },
         "capture" if s.settings.is_some() && (body.starts_with("settings") || body.is_empty())=>{
             let saved=move s.settings
             s.settings=.None

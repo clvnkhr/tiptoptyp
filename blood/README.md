@@ -50,6 +50,29 @@ for six sketches. Only this check needs NumPy and ONNX Runtime.
 uv run --no-project --python 3.13 --with numpy --with onnxruntime python3 -B tests/recognition.py --binary out/tiptoptyp-dev
 ```
 
+## Local grammar and spelling
+
+Use `make writing` from this directory with Node.js and npm to install
+the pinned [Harper](https://writewithharper.com/docs/harperjs/introduction)
+3.2.0 WebAssembly package. Enable Harper in **Grammar & spelling**.
+After installation the checker works offline. The small Node adapter
+reads framed requests on stdin. Blood handles markup, preferences,
+cancellation, document mapping, filtering and edits.
+
+Open Problems to jump to a reported range. **Fix** applies a single
+choice, **Fix…** opens alternatives and **Fix all** applies unambiguous,
+non-overlapping suggestions in the active file in one edit. Under
+Grammar & spelling, use Tab to reach the spelling checklist, arrows to
+move, Space to mark words from open windows and Return to add them
+together. The personal dictionary is also editable one word per line.
+
+Checks use the mathematical vocabulary in `assets/dictionaries`, the
+source language where available and a British English fallback. Set
+`% !TeX spellcheck = en_US` to override a TeX file or use `none` to
+disable checks there. The markup scanner skips math, code, comments and
+technical arguments. Inline formatting keeps sentence context. It does
+not expand macros. A finding crossing markup has no automatic edit.
+
 ## Verify
 
 ```sh
@@ -63,6 +86,8 @@ python3 tests/formatting.py
 python3 tests/mitex.py
 python3 tests/help.py
 python3 tests/handwriting.py
+make writing
+python3 tests/writing.py
 python3 tests/tex.py
 python3 tests/previews.py
 python3 tests/printing.py
