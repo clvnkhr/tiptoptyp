@@ -151,8 +151,8 @@ fn at_params(uri: str, d: Document) -> str {
     let pos = position(d.canonical(), d.mapped(d.selection).end)
     "{\"textDocument\":{\"uri\":${quote(uri)}},\"position\":${std.json.encode(pos)}}"
 }
-fn scroll_params(path: str, d: Document) -> str {
-    let offset = d.mapped(d.selection).end
+fn scroll_params(path: str, d: Document, position:Option<u64>=.None) -> str {
+    let offset = if position is .Some(at) { d.mapped(Span.caret(at)).end } else { d.mapped(d.selection).end }
     let text:view str=d.canonical()
     let line = line_index(text, offset)
     let col = text[line_start(text, offset)..offset].char_count()

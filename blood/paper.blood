@@ -36,6 +36,7 @@ struct Paper {
     revision:u64=0
     automatic:bool=false
     marker:Option<PaperPoint> = .None
+    cue:RevealCue=RevealCue {}
     path:str = ""
     renderer:str = ""
     sizes:Vec<PageSize> = []
@@ -80,6 +81,7 @@ fn Paper.jump_to(mut p:Paper,page:u64,record:bool) {
         p.history.push(p.page)
         p.future.clear()
     }
+    p.cue.stop()
     p.marker=.None
     p.geom.zoom=.Idle
     p.reveal=.None
@@ -159,7 +161,9 @@ fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform
             s.paper.revision=files.revision
             s.paper.generation=files.generation
             s.paper.renderer="Tinymist"
+            s.paper.cue.stop()
             s.paper.marker=.None
+            s.page_clicks=JumpGesture {}
             s.paper.sources=PageSources {}
             s.paper.sizes.clear()
             s.paper.geom.dirty=true
@@ -184,6 +188,7 @@ fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform
             s.paper.jump_to(point.page_no,op=="previewJump")
             s.paper.automatic=op=="previewFollow"
             s.paper.marker=.Some(move point)
+            if !s.paper.automatic { s.paper.cue.start(s.prefs.cue("preview_reveal_animation")) }
             s.preview_dirty()
         }
         return ""
@@ -211,10 +216,12 @@ fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform
         s.paper.sizes=move sizes
         s.paper.geom.dirty=true
         s.paper.path=body.clone()
+        s.page_clicks=JumpGesture {}
         s.paper.revision=number(parse(json),"revision")
         s.paper.token=0
         s.paper.generation=0
         s.paper.sources=PageSources {}
+        s.paper.cue.stop()
         s.paper.marker=.None
         s.paper.renderer=if op=="pdf" { "PDFium" } else { "Image" }
         s.refresh_bar()
@@ -354,6 +361,7 @@ fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.
     p.visible.clear()
     let factor=p.geom.factor
     let pick=PageCoverage { preferred:p.page }
+    let marker_ready=false
     p.painted=false
     let used=0u64
     for tex in p.pixels { used+=tex.width*tex.height }
@@ -368,6 +376,7 @@ fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.
         if b.y>=box.h { break }
         p.visible.push(VisiblePage { page:i+1,box:b,scale:factor })
         let (img,ready)=p.page_texture(i,b,bg,fg,mut host)
+        if ready && p.marker is .Some(m) && m.page_no==i+1 { marker_ready=true }
         pick.consider(i+1,b.y,b.bottom(),box.h,ready)
         if pick.page==i+1 { p.presented=!img.is_none() }
         if !img.is_none() { sheet.image(b,img) }
@@ -376,13 +385,16 @@ fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.
     frame.sheets.push(move sheet)
     let overlay=Sheet { bounds:box }
     p.highlight_hits(mut overlay,theme)
-    if !p.automatic && p.marker is .Some(m) {
+    if !p.automatic && (marker_ready || p.cue.report.live) && p.marker is .Some(m) {
+        let drawn=false
         for v in p.visible {
             if v.page!=m.page_no { continue }
             let x=v.box.x+m.x*v.scale
             let y=v.box.y+m.y*v.scale
-            overlay.fill(rect(x-3.0,y-12.0,6.0,16.0),theme.ink("accent").with_alpha(0.60),2.0)
+            p.cue.draw(mut overlay,x,y,theme.ink("accent"))
+            drawn=true
         }
+        if !drawn { p.cue.stop() }
     }
     if p.max_scroll>0.0 {
         let h=std.num.max(25.0,box.h*box.h/(box.h+p.max_scroll))
@@ -400,24 +412,20 @@ fn Paper.point(p:Paper,x:f32,y:f32) -> Option<PaperPoint> {
     }
     .None
 }
-fn Screen.paper_click(mut s:Screen,asset:bool,x:f32,y:f32) needs { Platform } {
+fn Screen.paper_click(mut s:Screen,asset:bool,x:f32,y:f32,mods:u64) needs { Platform } {
     s.set_preview_focus(asset,"preview")
     if s.reading_asset() {
         if s.asset.point(x,y) is .Some(point) { let _=s.asset.pdf_click(point);s.stage.dirty=true }
         return
     }
-    s.document_click(x,y)
+    s.document_click(x,y,mods)
 }
-fn Screen.document_click(mut s:Screen,x:f32,y:f32) needs { Platform } {
+fn Screen.document_click(mut s:Screen,x:f32,y:f32,mods:u64=0) needs { Platform } {
     let .Some(point)=s.paper.point(x,y) else { return }
-    if s.paper.token!=0 {
-        s.emit("tinymist.point",std.json.encode(point),0,s.paper.generation,s.paper.token)
-    } else {
-        if !s.paper.pdf_click(point) && s.paper.renderer=="PDFium" && !s.paper.path.is_empty() {
-            s.emit("synctex.point",std.json.encode(MapPoint {point:move point,pdf:s.paper.path.clone()}))
-        }
-        s.preview_dirty()
-    }
+    if s.paper.pdf_click(point) { s.emit("preview.manual");s.preview_dirty();return }
+    if s.chrome.paused { return }
+    let trigger=s.page_clicks.record(s.paper.owner,x,y,mods,Platform.nanos(),point.page_no)
+    if !trigger.is_empty() && trigger==s.prefs.text("preview_source_trigger","Click") { s.inverse(point) }
 }
 fn Paper.pdf_click(mut p:Paper,point:PaperPoint) -> bool needs { Platform } {
     if p.renderer=="PDFium" {

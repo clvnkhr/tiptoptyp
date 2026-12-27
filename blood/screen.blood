@@ -56,6 +56,12 @@ struct Screen {
     terminal_wheel:f32=0.0
     terminal_image:ui.ImageId = ui.ImageId.none()
     terminal_visible:bool = false
+    source_clicks:JumpGesture=JumpGesture {}
+    page_clicks:JumpGesture=JumpGesture {}
+    motion_timer:Option<u64>=.None
+    motion_serial:u64=0
+    target_caret:u64=0
+    source_cue:RevealCue=RevealCue {}
     zoom_serial:u64=0
     scan_serial:u64=0
     document_focus:bool=false
@@ -79,9 +85,12 @@ fn Screen.close(mut s:Screen) needs { ui.WindowHost } {
 }
 fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform } {
     let switched=s.owner!=model.owner
+    if switched || s.code.value!=body { s.source_cue.stop() }
     s.context_menu=.None
     s.code.preedit=""
     if switched {
+        s.source_clicks=JumpGesture {}
+        s.page_clicks=JumpGesture {}
         s.comparing=false
         s.git_compare=false
         s.markers.clear()
@@ -153,6 +162,10 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             let pen=s.prefs.get("handwriting")
             let old_mode=s.prefs.text("document_theme","FollowInterface")
             s.prefs=preferences(json) ?? Preferences {}
+            s.source_clicks=JumpGesture {}
+            s.page_clicks=JumpGesture {}
+            if !s.prefs.cue("source_reveal_animation").enabled { s.source_cue.stop() }
+            if !s.prefs.cue("preview_reveal_animation").enabled { s.paper.cue.stop();s.preview_dirty() }
             if s.prefs.text("document_theme","FollowInterface")!=old_mode { s.paper.inverted=false }
             if s.drawing.points>0 && pen!=s.prefs.get("handwriting") { s.ink_refresh(true) }
             s.scale=std.num.clamp(s.prefs.count("ui_scale_percent",100),75u64,150u64).to_f32()/100.0
@@ -169,6 +182,8 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         },
         "complete.hide"=>s.suggestions=.None,
         "focus"=>s.focus="source",
+        "sourceDestination"=>s.source_destination(),
+        "motionTick"=>s.motion(integer(json,0)),
         "restoreFocus"=>s.focus=body.clone(),
         "vimPane"=>return s.focus.clone(),
         "vimFocus"=>{ s.focus=body.clone();let _=platform("trace","","vim.focus target=$body") },

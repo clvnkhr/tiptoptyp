@@ -1,6 +1,6 @@
 namespace tiptoptyp
 
-struct EditorMenu { x:f32,y:f32,rows:Vec<Choice>,index:u64=0,path:str="",facet:str="",panel:str="" }
+struct EditorMenu { x:f32,y:f32,rows:Vec<Choice>,index:u64=0,path:str="",facet:str="",panel:str="",location:Option<MenuLocation>=.None,source:Option<u64>=.None }
 fn url_char(c:u8) -> bool {
     c>32 && c!=34 && c!=39 && c!=60 && c!=62 && c!=92 && c!=96 && c!=123 && c!=125
 }
@@ -37,8 +37,10 @@ fn url_at(s:str,at:u64) -> str {
 fn Screen.menu(mut s:Screen,x:f32,y:f32,point:bool) {
     let b=s.layout.code
     if b.w<1.0 || s.owner==0 { return }
+    let at:Option<u64>=.None
     if point {
         let pos=s.code.point(x-b.x,y-b.y)
+        at=.Some(units(s.code.value[0..pos]))
         if pos<s.code.selection.start || pos>=s.code.selection.end { s.code.highlight(pos,false) }
     }
     s.focus="source"
@@ -72,12 +74,12 @@ fn Screen.menu(mut s:Screen,x:f32,y:f32,point:bool) {
     ids.push("edit.format")
     for id in ids {
         if s.commands.find_index({ c=>c.id==id }) is .Some(i) {
-            let title=if id=="editor.caret_tooltip" { "Show documentation" } else { s.commands[i].label.clone() }
+            let title=if id=="edit.sync_preview" { "Reveal in Preview" } else if id=="editor.caret_tooltip" { "Show documentation" } else { s.commands[i].label.clone() }
             rows.push(choice(title,id,s.commands[i].key))
         }
     }
     if rows.is_empty() { return }
-    s.context_menu=.Some(EditorMenu { x,y,rows:move rows })
+    s.context_menu=.Some(EditorMenu { x,y,rows:move rows,source:at })
     s.stage.down=.None
     s.stage.dirty=true
 }
@@ -90,6 +92,8 @@ fn Screen.menu_choose(mut s:Screen,index:u64,mut clipboard:str) needs { Platform
     s.stage.dirty=true
     if index>=menu.rows.len() { return }
     let row:view Choice=menu.rows[index]
+    if menu.location is .Some(target) { s.page_choose(target);return }
+    if row.value=="edit.sync_preview" && menu.source is .Some(at) { s.emit("source.reveal","",at);return }
     if !menu.facet.is_empty() {
         if menu.panel==s.chrome.panel { s.panel_facet(menu.facet,row.value) }
         return

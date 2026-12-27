@@ -298,7 +298,7 @@ fn Workspace.on_rpc(mut w: Workspace, e: Event) needs { Native } {
             else if w.servers[i].pages.reverse is .Some(edition) && w.has_edition(i,edition) {
                 w.servers[i].pages.reverse=.None
                 tell("trace","tinymist.location")
-                w.goto_location(params)
+                w.goto_location(params,true)
             }
         }
         if method == "textDocument/publishDiagnostics" { w.diagnostics(i, params) }

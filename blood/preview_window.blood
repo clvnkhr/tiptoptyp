@@ -1,6 +1,6 @@
 namespace tiptoptyp
 
-struct PreviewWindow { stage:Stage, focus:bool=false,responder:str="preview" }
+struct PreviewWindow { stage:Stage,menu:Option<EditorMenu>=.None, focus:bool=false,responder:str="preview" }
 fn Screen.reading_asset(s:Screen) -> bool {
     s.layout.asset.w>0.0 && (!s.document_focus || s.layout.paper.w==0.0)
 }
@@ -13,6 +13,7 @@ fn Screen.update_viewers(mut s:Screen,old:Placement,p:Placement) {
     if old.paper.w>0.0 && p.paper.w==0.0 && s.popout.is_none() {
         s.paper.painted=false
         s.paper.presented=false
+        s.paper.cue.stop()
         if s.paper.bar.open { let _=s.paper.bar_control("preview.minimize","");s.queue_query(false) }
     }
     if s.in_preview() && (s.document_focus && p.paper.w<=0.0 || !s.document_focus && p.asset.w<=0.0 && old.asset.w>0.0) {
@@ -42,6 +43,7 @@ fn Screen.close_preview(mut s:Screen) needs { ui.WindowHost } {
 }
 fn Screen.dock(mut s:Screen) needs { Platform,ui.WindowHost } {
     if s.popout.is_none() { return }
+    s.page_clicks=JumpGesture {}
     s.close_preview()
     let _=platform("trace","","preview.dock")
     s.reflow()
@@ -56,6 +58,7 @@ fn PreviewWindow.trace(win:PreviewWindow) needs { Platform } {
 }
 fn Screen.detach_preview(mut s:Screen) needs { Platform,ui.WindowHost } {
     if s.popout.is_some() { return }
+    s.page_clicks=JumpGesture {}
     if s.chrome.preview_owner==0 { s.emit("preview.error","Open a typesetting document first");return }
     let .Some(stage)=Stage.open(720,855,"Document Preview",s.stage.headless,s.theme.dark,false) else {
         s.emit("preview.error","Could not open preview window")
@@ -104,6 +107,10 @@ fn Screen.draw_previews(mut s:Screen,b:ui.Rect) needs { Platform,ui.WindowHost }
         win.stage.frame.sheets.push(move bar)
         s.paper.draw(box,s.theme,s.prefs,mut win.stage.host,mut win.stage.frame,win.focus)
         s.paper.controls(mut win.stage.frame,box,s.theme,win.responder,true)
+        if win.menu is .Some(m) {
+            if m.location is .Some(at) && at.current(s.paper) { win.stage.frame.draw_context(m,p,box.w,box.h+36.0,s.scale) }
+            else { win.menu=.None }
+        }
         win.stage.present(false)
         s.popout=.Some(move win)
     } else if b.w>0.0 {
@@ -116,10 +123,19 @@ fn Screen.preview_dirty(mut s:Screen) {
     if std.mem.replace(mut s.popout,.None) is .Some(win) { win.stage.dirty=true;s.popout=.Some(move win) }
     s.stage.dirty=true
 }
-fn Screen.preview_action(mut s:Screen,name:str,x:f32=0.0,y:f32=0.0,value:str="") needs { Platform,ui.WindowHost } {
+fn Screen.preview_action(mut s:Screen,name:str,x:f32=0.0,y:f32=0.0,value:str="",mods:u64=0) needs { Platform,ui.WindowHost } {
+    if s.popout is .Some(w) && w.menu.is_some() && name!="dock" {
+        if std.mem.replace(mut s.popout,.None) is .Some(win) {
+            if std.mem.replace(mut win.menu,.None) is .Some(m) && m.location is .Some(at) && name=="context.preview.reveal_source" { s.page_choose(at) }
+            win.stage.dirty=true
+            s.popout=.Some(move win)
+        }
+        s.stage.dirty=true
+        return
+    }
     match name {
         "dock"=>s.dock(),
-        "preview"=>{ s.set_preview_focus(false,"preview");s.document_click(x,ui.nonneg_f32(y-36.0)) },
+        "preview"=>{ s.set_preview_focus(false,"preview");s.document_click(x,ui.nonneg_f32(y-36.0),mods) },
         _ if name.starts_with("preview.")=>s.viewer_button(false,name,value),
         _=>{ s.emit("preview.manual");s.paper.control(PreviewControl { action:name.clone() }) },
     }
@@ -127,6 +143,11 @@ fn Screen.preview_action(mut s:Screen,name:str,x:f32=0.0,y:f32=0.0,value:str="")
 }
 fn Screen.detached_key(mut s:Screen,k:Chord,mut clipboard:str) needs { Platform,ui.WindowHost } {
     let .Some(win)=s.popout else { return }
+    if win.menu.is_some() {
+        if k.code==27 { s.preview_action("dismiss") }
+        else if k.code==13 || k.code==32 { s.preview_action("context.preview.reveal_source") }
+        return
+    }
     let focus=win.responder.clone()
     if s.viewer_key(false,focus,k,mut clipboard) { return }
     if s.commands.find_index({ c=>!c.key.is_empty() && chord(c.key)==.Some(k) && c.id.starts_with("edit.find") }) is .Some(i) {
@@ -154,7 +175,7 @@ fn Screen.preview_event(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) ne
     let marked=false
     match e.kind {
         10u32=>action="dock",
-        12u32=>win.focus=false,
+        12u32=>{ win.focus=false;win.menu=.None },
         13u32=>win.focus=true,
         8u32=>if e.b>0 { input=.Some(std.text.from_scalar(e.b.to_u32())) },
         _=>{
@@ -167,7 +188,13 @@ fn Screen.preview_event(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) ne
                     .Commit { text,.. }=>input=.Some(text.clone()),
                     .Preedit { text,.. }=>{ input=.Some(text.clone());marked=true },
                     .Down { x,y }=>{
-                        let _=win.stage.press(x,y,true)
+                        if e.mods&8u32!=0 || ui.engine.button_from_mods(e.mods)==.Right {
+                            win.stage.down=.None
+                            if win.stage.under(x,y) is .Some(h) && h.name=="preview" { win.menu=s.page_menu(win.bounds(),x,y) }
+                        } else if win.menu.is_some() && !(win.stage.under(x,y) is .Some(h) && h.name.starts_with("context.")) {
+                            win.menu=.None
+                            win.stage.down=.None
+                        } else { let _=win.stage.press(x,y,true) }
                         if win.stage.down is .Some(h) && h.name=="preview.drag" { s.paper.bar.drag("down",x,y,win.bounds()) }
                     },
                     .Move { x,y }=>{
@@ -179,7 +206,7 @@ fn Screen.preview_event(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) ne
                         else if win.stage.press(x,y,false) is .Some(hit) { action=hit.name.clone();value=hit.value.clone() }
                         win.stage.x=x;win.stage.y=y
                     },
-                    .Wheel { x,y,dx,dy,.. }=>{ if !s.paper.bar.scroll_outline(x,y,dy) { s.emit("preview.manual");s.paper.scroll_input(x,y-36.0,dx,dy,e.mods.to_u64()) } },
+                    .Wheel { x,y,dx,dy,.. }=>{ if win.menu.is_none() && !s.paper.bar.scroll_outline(x,y,dy) { s.emit("preview.manual");s.paper.scroll_input(x,y-36.0,dx,dy,e.mods.to_u64()) } },
                     _=>{},
                 }
             }
@@ -193,7 +220,7 @@ fn Screen.preview_event(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) ne
         if focus=="preview" && text=="t" && !marked { s.flip_preview() }
         else { s.viewer_text(false,focus,text,marked) }
     }
-    else if !action.is_empty() { s.preview_action(action,x,y,value) }
+    else if !action.is_empty() { s.preview_action(action,x,y,value,e.mods.to_u64()) }
     else { s.preview_dirty() }
 }
 fn Screen.preview_driver(mut s:Screen,args:Vec<str>,mut clipboard:str) -> str needs { Platform,ui.WindowHost } {
@@ -260,6 +287,16 @@ fn Screen.preview_driver(mut s:Screen,args:Vec<str>,mut clipboard:str) -> str ne
             win.stage.dirty=true
             s.stage.dirty=true
         },
+        "context"=>{
+            x=(parse(a).as_f64() ?? -1.0).to_f32()
+            y=(parse(b).as_f64() ?? -1.0).to_f32()
+            if win.stage.under(x,y) is .Some(h) && h.name=="preview" {
+                win.menu=s.page_menu(win.bounds(),x,y)
+                win.stage.down=.None
+                win.stage.dirty=true
+                s.stage.dirty=true
+            } else { result=rejected("Choose a point on a preview page") }
+        },
         "button"|"click"=>{
             if win.stage.control_at([op.clone(),a.clone(),b.clone()]) is .Some(hit) {
                 x=if op=="button" { hit.box.x+hit.box.w*0.5 } else { (parse(a).as_f64() ?? 0.0).to_f32() }
@@ -269,9 +306,9 @@ fn Screen.preview_driver(mut s:Screen,args:Vec<str>,mut clipboard:str) -> str ne
             } else { result=rejected("No matching preview control") }
         },
         "close"=>action="dock",
-        _=>result=rejected("Use state, controls, click, button, pointer, key, text, resize, wheel, snapshot or close"),
+        _=>result=rejected("Use state, geometry, controls, click, context, button, pointer, key, text, resize, wheel, snapshot or close"),
     }
     s.popout=.Some(move win)
-    if !action.is_empty() { s.preview_action(action,x,y,value) }
+    if !action.is_empty() { s.preview_action(action,x,y,value,if op=="click" { wheel_flags(arg(args,4)) } else { 0u64 }) }
     move result
 }

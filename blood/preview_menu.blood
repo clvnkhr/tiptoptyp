@@ -1,0 +1,69 @@
+namespace tiptoptyp
+
+// Keep page coordinates until the user chooses the command. The menu can
+// move to stay inside the window and can outlive a compilation.
+struct MenuLocation {
+    owner:u64,server:u64,revision:u64,generation:u64,pdf:str,point:PaperPoint
+}
+fn MenuLocation.current(at:MenuLocation,p:Paper) -> bool {
+    at.owner==p.owner && at.server==p.token && at.revision==p.revision && at.generation==p.generation &&
+        at.pdf==p.path && p.visible.any({ v=>v.page==at.point.page_no })
+}
+fn Screen.page_menu(s:Screen,b:ui.Rect,x:f32,y:f32) -> Option<EditorMenu> {
+    let p:view Paper=s.paper
+    if p.owner==0 || !p.painted || s.chrome.paused { return .None }
+    if p.token==0 && !s.chrome.tabs.any({ t=>t.owner==p.owner && language(t.name)==.TeX }) { return .None }
+    let point=p.point(x-b.x,y-b.y)?
+    let target=MenuLocation { owner:p.owner,server:p.token,revision:p.revision,generation:p.generation,pdf:p.path.clone(),point:move point }
+    .Some(EditorMenu { x,y,rows:[item("Reveal in Source","preview.reveal_source")],location:.Some(move target) })
+}
+fn Screen.page_choose(mut s:Screen,target:MenuLocation) {
+    if target.current(s.paper) && !s.chrome.paused { s.inverse(target.point) }
+}
+fn Screen.inverse(mut s:Screen,point:PaperPoint) {
+    if s.paper.token!=0 {
+        s.emit("tinymist.point",std.json.encode(point),0,s.paper.generation,s.paper.token)
+    } else if s.paper.renderer=="PDFium" && !s.paper.path.is_empty() {
+        s.emit("synctex.point",std.json.encode(MapPoint { point:point.clone(),pdf:s.paper.path.clone() }))
+    }
+}
+
+struct JumpGesture { clicks:ui.terminal.ClickTracker=ui.terminal.ClickTracker.new(),owner:u64=0,page:u64=0 }
+fn JumpGesture.record(mut g:JumpGesture,owner:u64,x:f32,y:f32,mods:u64,now:u64,page:u64=0) -> str {
+    if g.owner!=owner || g.page!=page || mods&15u64!=0 {
+        g.owner=owner
+        g.page=page
+        g.clicks=ui.terminal.ClickTracker.new()
+    }
+    if mods&15u64==1 { return "ModifierClick" }
+    if mods&15u64!=0 { return "" }
+    match g.clicks.record(.Left,x,y,now) { .Single=>"Click",.Double=>"DoubleClick",.Triple=>"" }
+}
+test "reveal gestures are bound to the pane owner and unmodified clicks" {
+    let clicks=JumpGesture {}
+    assert clicks.record(2,30.0,20.0,0,1000000000)=="Click"
+    assert clicks.record(2,30.0,20.0,0,1100000000)=="DoubleClick"
+    assert clicks.record(2,30.0,20.0,0,1200000000)==""
+    assert clicks.record(3,30.0,20.0,0,1300000000)=="Click"
+    assert clicks.record(3,30.0,20.0,1,1400000000)=="ModifierClick"
+    assert clicks.record(3,30.0,20.0,2,1500000000)==""
+    assert clicks.record(3,30.0,20.0,0,1600000000,2)=="Click"
+    assert clicks.record(3,30.0,20.0,0,1700000000,3)=="Click"
+    assert clicks.record(3,30.0,20.0,0,1800000000,3)=="DoubleClick"
+}
+test "a menu cannot reveal the same page number in a different revision, PDF or server" {
+    let at=MenuLocation { owner:1,server:11,generation:3,revision:7,pdf:"",point:PaperPoint { page_no:2,x:55.0,y:34.0 } }
+    let p=Paper { owner:1,token:11,generation:3,revision:7,visible:[VisiblePage { page:2,box:rect(0.0,0.0,300.0,400.0),scale:1.0 }] }
+    assert at.current(p)
+    p.generation+=1
+    assert !at.current(p)
+    p.generation=3
+    p.token=9
+    assert !at.current(p)
+    p.token=11
+    p.revision+=1
+    assert !at.current(p)
+    p.revision=7
+    p.path="/other.pdf"
+    assert !at.current(p)
+}

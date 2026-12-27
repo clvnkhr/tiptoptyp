@@ -200,7 +200,9 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
         s.stage.frame.sheets.push(move panel)
     }
     let presented=s.paper.painted
+    s.caret_cue()
     s.draw_previews(place.paper)
+    s.request_motion()
     if s.paper.geom.zoom is .New {
         s.zoom_serial+=1
         s.paper.geom.zoom=.Settling(s.zoom_serial)

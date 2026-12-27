@@ -150,6 +150,8 @@ python3 tests/resize.py
 python3 tests/resize.py --interactive
 python3 tests/preview_follow.py
 python3 tests/preview_follow.py --interactive
+python3 tests/preview_jump.py
+python3 tests/preview_jump.py --interactive
 python3 tests/preview_pixels.py
 python3 tests/preview_pixels.py --interactive
 python3 tests/printing.py
@@ -405,6 +407,16 @@ Use Command-Comma to search settings, Command-Option-Comma to change shortcuts a
 Run `python3 tests/settings.py` for startup validation and `python3 tests/desktop.py --interactive` to repeat the native journeys with Tinymist.
 
 ## Interactive preview
+
+Right-click a source position and choose **Reveal in Preview**. Right-click
+a page in the docked or detached preview and choose **Reveal in Source**.
+Typst uses the live Tinymist connection and LaTeX uses the compiled SyncTeX
+map. The mouse defaults are a double-click in the editor and a single
+click in the preview. Each direction also supports Command-click or
+Disabled. In Preview settings you can configure the source and page cues
+separately with Rings, Pulse or Spotlight, a duration from 250 to 2000 ms,
+and a size from 50 to 200%. The explicit commands still work with cues
+and mouse gestures disabled.
 
 Editing LaTeX keeps the preview at your reading position by default.
 Turn on **Follow LaTeX edits** to bring the edited line into view with

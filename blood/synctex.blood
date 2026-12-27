@@ -9,6 +9,7 @@ struct MapRequest {
     tab:Key
     selection:Span
     direction:MapDirection
+    position:Option<u64>=.None
 }
 enum MapWork {
     Idle,
@@ -74,7 +75,7 @@ fn Workspace.check_map(mut w:Workspace) needs { Native } {
     }
     if !valid { w.stop_map() }
 }
-fn Workspace.request_map(mut w:Workspace,move direction:MapDirection,clicked:str) needs { Native } {
+fn Workspace.request_map(mut w:Workspace,move direction:MapDirection,clicked:str,position:Option<u64>=.None) needs { Native } {
     let .Some(tab)=w.current() else { return }
     let .Some(i)=w.preview_index() else { return }
     if w.tabs[i].lang!=.TeX { return }
@@ -95,7 +96,7 @@ fn Workspace.request_map(mut w:Workspace,move direction:MapDirection,clicked:str
     if !forward && !(w.builds.retained is .Some(a) && a.pdf==clicked && w.valid_inputs(a.source,a.inputs)) { return }
     if w.layout==.Code { w.layout=.Split;w.chrome();w.sync_preview() }
     w.stop_map()
-    let r=MapRequest { displayed:w.tabs[i].key(),inputs:w.build_inputs(i),tab,selection:w.tabs[w.active].selection,direction:move direction }
+    let r=MapRequest { displayed:w.tabs[i].key(),inputs:w.build_inputs(i),tab,selection:w.tabs[w.active].selection,direction:move direction,position }
     if !r.current(w) { return }
     w.map_work=.Waiting(move r)
     w.run_map()
@@ -117,8 +118,10 @@ fn Workspace.run_map(mut w:Workspace) needs { Native } {
         let d:view Document=w.tabs[w.active]
         if !project_source(d.path,a.root) { return }
         let path=std.path.join(a.mirror,std.path.relative(a.root,d.path))
-        let line=line_index(d.source,r.selection.start)+1
-        let col=d.source[line_start(d.source,r.selection.start)..r.selection.start].char_count()+1
+        let start=r.position ?? r.selection.start
+        if start>d.source.len() || !d.source.is_char_boundary(start) { return }
+        let line=line_index(d.source,start)+1
+        let col=d.source[line_start(d.source,start)..start].char_count()+1
         args=["view","-i","$line:$col:$path","-o",a.pdf.clone()]
     }
     let pdf=a.pdf.clone()
@@ -162,7 +165,7 @@ fn Workspace.map_result(mut w:Workspace,e:Event) -> bool needs { Native } {
         if i!=w.active { w.visit(i) }
         let offset=target.offset(w.tabs[i].source)
         w.select(Span.caret(offset))
-        tell("focus","")
+        tell("sourceDestination","")
         tell("trace","synctex.reverse")
         w.message("${basename(path)} · line ${target.line}")
         w.chrome()

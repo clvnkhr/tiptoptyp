@@ -34,8 +34,8 @@ fn rejected(message:str) -> str { "{\"error\":${quote(message)}}" }
 fn arg(args:Vec<str>,i:u64) -> str { if i<args.len() { args[i].clone() } else { "" } }
 fn driver_help() -> str {
     let commands:Vec<str>=["state","controls","windows","commands","command ID","open PATH","text TEXT",
-        "select START LENGTH","key cmd+s","button TITLE","focus ID","click X Y","resize WIDTH HEIGHT",
-        "source","display","mitex","overleaf","topics","drawing","image","stroke X Y ...","editor","hover X Y","context [X Y]","citation","latexdiff","definition","drag X Y X2 Y2","pointer down|move|up X Y","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY [X Y [cmd|ctrl]]","geometry [asset]","panel","problems","writing","wait preview [ms]","wait export [ms]","wait writing [ms]","wait bibliography [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]","wait overleaf [ms]",
+        "select START LENGTH","key cmd+s","button TITLE","focus ID","click X Y [cmd]","resize WIDTH HEIGHT",
+        "source","display","mitex","overleaf","topics","drawing","image","stroke X Y ...","editor","hover X Y","context [X Y]","citation","latexdiff","definition","drag X Y X2 Y2","pointer down|move|up X Y","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY [X Y [cmd|ctrl]]","geometry [asset]","cues","panel","problems","writing","wait preview [ms]","wait export [ms]","wait writing [ms]","wait bibliography [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]","wait overleaf [ms]",
         "terminal","await TEXT [ms]","clipboard","paste TEXT","snapshot","preview-window OP","save","save-as PATH","quit"]
     "{\"commands\":${std.json.encode(commands)}}"
 }
@@ -84,6 +84,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
         "preview-window"=>return s.preview_driver(args,mut clipboard),
         "state"=>return s.state(s.details(true),false),
         "controls"=>return "{\"controls\":${std.json.encode(s.stage.frame.report())}}",
+        "cues"=>return "{\"source\":${std.json.encode(s.source_cue.report)},\"preview\":${std.json.encode(s.paper.cue.report)},\"scheduled\":${s.motion_timer.is_some()}}",
         "geometry"=>return if value=="asset" { s.asset.geometry() } else { s.paper.geometry() },
         "panel"=>{
             if s.chrome.panel!="Problems" && s.chrome.panel!="Activity" { return rejected("Open Problems or Activity first") }
@@ -114,7 +115,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
             let x=(parse(value).as_f64() ?? -1.0).to_f32()
             let y=(parse(third).as_f64() ?? -1.0).to_f32()
             let .Some(target)=s.stage.under(x,y) else { return rejected("Point outside the workspace") }
-            if target.name!="source" && target.tree_target(s.chrome.root).is_empty() { return rejected("Choose the editor or a file in Explorer") }
+            if target.name!="source" && target.name!="preview" && target.tree_target(s.chrome.root).is_empty() { return rejected("Choose the editor, preview or a file in Explorer") }
             s.pointer("down",x,y,8,mut clipboard)
             s.pointer("up",x,y,8,mut clipboard)
         },
@@ -130,7 +131,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
         "commit" if args.len()==2=>s.commit_text(value),
         "ime"=>{
             let c=s.ime_cursor
-            return "{\"composing\":${!s.code.preedit.is_empty()},\"enabled\":${c.active!=0u32},\"x\":${c.x},\"y\":${c.y},\"selection\":[${c.sel_start},${c.sel_end}]}"
+            return "{\"composing\":${!s.code.preedit.is_empty()},\"enabled\":${c.active!=0u32},\"x\":${c.x},\"y\":${c.y},\"height\":${c.h},\"selection\":[${c.sel_start},${c.sel_end}]}"
         },
         "editor"=>{
             let code:view TextArea=s.code
@@ -187,8 +188,9 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
                 y=(parse(third).as_f64() ?? -1.0).to_f32()
             }
             if s.stage.frame.at(x,y).is_none() { return rejected("No control at that point") }
-            s.pointer("down",x,y,0,mut clipboard)
-            s.pointer("up",x,y,0,mut clipboard)
+            let mods=if cmd=="click" && arg(args,3)=="cmd" { 1u64 } else { 0u64 }
+            s.pointer("down",x,y,mods,mut clipboard)
+            s.pointer("up",x,y,mods,mut clipboard)
         },
         "focus" if !value.is_empty()=>{
             if !s.stage.frame.hits.any({ h=>h.name==value }) { return rejected("No matching focusable control") }

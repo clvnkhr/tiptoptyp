@@ -188,6 +188,11 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
         if hit is .Some(target) {
             if mods&8u64!=0 || ui.engine.button_from_mods(mods.to_u32())==.Right {
                 if target.name=="source" { s.menu(x,y,true) }
+                else if target.name=="preview" {
+                    s.context_menu=s.page_menu(target.box,x,y)
+                    s.stage.down=.None
+                    s.stage.dirty=true
+                }
                 else { let _=s.tree_menu(target,x,y) }
                 return
             }
@@ -226,7 +231,11 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
         s.stage.down=.None
         s.stage.input(.Up { x,y })
         if down is .Some(a) && hit is .Some(b) {
-            if (a.name=="preview" || a.name=="asset") && a.name==b.name { s.paper_click(a.name=="asset",x-b.box.x,y-b.box.y) }
+            if (a.name=="preview" || a.name=="asset") && a.name==b.name { s.paper_click(a.name=="asset",x-b.box.x,y-b.box.y,mods) }
+            else if a.name=="source" && b.name=="source" && s.code.selection.empty() {
+                let trigger=s.source_clicks.record(s.owner,x,y,mods,Platform.nanos())
+                if trigger==s.prefs.text("source_preview_trigger","DoubleClick") && !trigger.is_empty() { s.selected("source.click",trigger) }
+            }
             else if a.name=="tabs.select" && b.name=="tabs.select" && a.owner!=b.owner { s.emit("ui.reorder","",a.owner,b.owner) }
             else if a.name==b.name && a.value==b.value && (a.target==0 || s.stage.frame.activated.is_some()) {
                 s.activate(b,mut clipboard)

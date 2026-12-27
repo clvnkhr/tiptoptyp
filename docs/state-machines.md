@@ -1553,3 +1553,19 @@ active Tinymist server and generation. A manual scroll, page change,
 explicit reveal or source selection retires the automatic request,
 including a running SyncTeX process. Automatic jumps do not add history
 or a visual cue. Explicit jumps remain independent of both preferences.
+
+### Explicit reveal
+
+A source context menu stores the original UTF-16 hit, including a hit
+inside a selection. The editor converts it through the current folded
+projection when the action runs. The preview stores page coordinates
+alongside its owner, revision, server, generation and PDF path. A click
+can only resolve against the same visible page. Docking retires the
+detached window’s menu. Changing gestures clears in-progress click counts.
+
+Each destination owns an independent cue. An explicit reveal starts
+`Waiting` only when enabled. The first visible caret or painted page starts
+`Showing(start)`. A monotonic clock and a single pending frame deadline
+advance the current cues. Selection changes, owner changes, a hidden pane,
+disabled cues and elapsed time can retire the animation. A stale tick
+cannot start a new one. The view requests no more ticks when both are idle.

@@ -1,0 +1,138 @@
+namespace tiptoptyp
+
+// The clock starts on the first frame with a real destination. A request
+// waiting for a page to paint must not animate a stale page or poll for it.
+@derive(Copy,Eq)
+enum RevealPhase { Idle,Waiting,Showing(u64) }
+@derive(std.Json)
+struct CueOptions {
+    enabled:bool=true
+    duration_ms:u64=900
+    size_percent:u64=100
+    style:str="Rings"
+}
+@derive(std.Json)
+struct CueReport {
+    live:bool=false,waiting:bool=false,frames:u64=0,x:f32=0.0,y:f32=0.0,radius:f32=0.0
+    options:CueOptions=CueOptions {}
+}
+struct RevealCue {
+    phase:RevealPhase=.Idle
+    report:CueReport=CueReport {}
+}
+fn Preferences.cue(p:Preferences,name:str) -> CueOptions {
+    let val=p.get(name)
+    let style=field(val,"style").as_str() ?? "Rings"
+    CueOptions { enabled:field(val,"enabled").as_bool() ?? true,
+        duration_ms:std.num.clamp(field(val,"duration_ms").as_u64() ?? 900,250u64,2000u64),
+        size_percent:std.num.clamp(field(val,"size_percent").as_u64() ?? 100,50u64,200u64),
+        style:if style=="Pulse" || style=="Spotlight" { move style } else { "Rings" } }
+}
+fn RevealCue.start(mut c:RevealCue,move options:CueOptions) {
+    let enabled=options.enabled
+    c.phase=if enabled { .Waiting } else { .Idle }
+    c.report=CueReport { options:move options,waiting:enabled }
+}
+fn RevealCue.stop(mut c:RevealCue) {
+    c.phase=.Idle
+    c.report.live=false
+    c.report.waiting=false
+    c.report.radius=0.0
+}
+fn RevealCue.step(mut c:RevealCue,now:u64) -> Option<f32> {
+    if c.phase==.Waiting { c.phase=.Showing(now) }
+    let .Showing(start)=c.phase else { return .None }
+    let duration=c.report.options.duration_ms*1000000
+    if now<start || now-start>=duration { c.stop();return .None }
+    c.report.frames+=1
+    c.report.live=true
+    c.report.waiting=false
+    .Some((now-start).to_f32()/duration.to_f32())
+}
+fn Sheet.circle(mut sh:Sheet,x:f32,y:f32,r:f32,ink:ui.Color,thickness:f32) {
+    let area=rect(x-r,y-r,2.0*r,2.0*r)
+    if thickness<=0.0 { sh.fill(area,ink,r) }
+    else { sh.fills.push(ui.PaintRect { at:area,fill:ui.Color.clear(),border_w:thickness,border_color:ink,radius:r }) }
+}
+fn RevealCue.draw(mut c:RevealCue,mut sh:Sheet,x:f32,y:f32,ink:ui.Color) needs { Platform } {
+    if c.phase==.Idle { return }
+    if x<0.0 || y<0.0 || x>sh.bounds.w || y>sh.bounds.h { c.stop();return }
+    let .Some(t)=c.step(Platform.nanos()) else { return }
+    let unit=c.report.options.size_percent.to_f32()*0.01
+    let fade=1.0-t
+    let spread=1.0-fade*fade
+    let r=(10.0+24.0*spread)*unit
+    c.report.x=sh.bounds.x+x
+    c.report.y=sh.bounds.y+y
+    c.report.radius=r
+    match c.report.options.style {
+        "Pulse"=>{
+            sh.circle(x,y,r,ink.with_alpha(0.24*fade),0.0)
+            sh.circle(x,y,r,ink.with_alpha(0.92*fade),2.3*unit)
+        },
+        "Spotlight"=>{
+            for i in 1..9 { sh.circle(x,y,r*i.to_f32()/8.0,ink.with_alpha(0.065*fade),0.0) }
+            sh.circle(x,y,r,ink.with_alpha(0.42*fade),1.0*unit)
+        },
+        _=>{
+            sh.circle(x,y,r,ink.with_alpha(0.78*fade),1.75*unit)
+            sh.circle(x,y,r*0.65,ink.with_alpha(0.94*fade),2.0*unit)
+        },
+    }
+    sh.circle(x,y,3.0*unit,ink.with_alpha(0.9*fade),0.0)
+}
+fn Screen.source_destination(mut s:Screen) needs { ui.WindowHost } {
+    s.page_clicks=JumpGesture {}
+    s.focus="source"
+    if std.mem.replace(mut s.popout,.None) is .Some(win) {
+        if !s.stage.headless && win.focus { s.stage.host.set_visible(true) }
+        win.focus=false
+        win.stage.dirty=true
+        s.popout=.Some(move win)
+    }
+    s.target_caret=s.code.caret()
+    s.source_cue.start(s.prefs.cue("source_reveal_animation"))
+    s.stage.dirty=true
+}
+fn Screen.caret_cue(mut s:Screen) needs { Platform } {
+    if s.source_cue.phase==.Idle { return }
+    let b=s.layout.code
+    let a:view TextArea=s.code
+    if s.focus!="source" || s.target_caret!=a.caret() || a.lines.is_empty() || b.w<1.0 { s.source_cue.stop();return }
+    let i=a.row(a.caret())
+    let row=a.lines[i].span
+    let x=a.gutter+display_width(a.value[row.start..std.num.min(row.end,a.caret())],a.tab).to_f32()*a.width-a.pan
+    let y=(i.to_f32()+0.5)*a.height-a.scroll
+    let sh=Sheet { bounds:b }
+    s.source_cue.draw(mut sh,x,y,s.theme.ink("accent"))
+    s.stage.frame.sheets.push(move sh)
+}
+fn Screen.request_motion(mut s:Screen) {
+    if (s.paper.cue.report.live || s.source_cue.report.live) && s.motion_timer.is_none() {
+        s.motion_serial+=1
+        s.motion_timer=.Some(s.motion_serial)
+        s.emit("motion.request","",16,0,s.motion_serial)
+    }
+}
+fn Screen.motion(mut s:Screen,id:u64) {
+    if s.motion_timer!=.Some(id) { return }
+    s.motion_timer=.None
+    if s.paper.cue.report.live { s.preview_dirty() }
+    if s.source_cue.report.live { s.stage.dirty=true }
+}
+
+test "a reveal only spends its lifetime while visible and never restarts on a stray frame" {
+    let c=RevealCue {}
+    c.start(CueOptions {})
+    assert !c.report.live && c.report.waiting
+    assert c.step(2000000000)==.Some(0.0f32)
+    assert c.step(2450000000)==.Some(0.5f32)
+    assert c.step(2900000000).is_none()
+    assert c.step(3000000000).is_none() && !c.report.live && c.report.frames==2
+    c.start(CueOptions { enabled:false })
+    assert c.step(3000000000).is_none()
+    c.start(CueOptions { duration_ms:1500 })
+    assert c.step(3000000000).is_some() && c.step(4250000000).is_some()
+    c.stop()
+    assert c.step(4250000001).is_none()
+}
