@@ -1542,3 +1542,14 @@ and a neighboring batch keeps any higher resolution already available.
 An error on the additional export lets the current edition use the
 original images without retrying on every frame. Pausing or hiding the
 viewer cancels the export and releases the pending page request.
+
+### Automatic preview navigation
+
+Each edit replaces the previous follow ticket. The ticket records the
+source key, selection and displayed root key. Navigation requires all
+three to survive the delay with the correct language preference enabled.
+LaTeX waits for the exact SyncTeX inputs. Typst binds its reply to the
+active Tinymist server and generation. A manual scroll, page change,
+explicit reveal or source selection retires the automatic request,
+including a running SyncTeX process. Automatic jumps do not add history
+or a visual cue. Explicit jumps remain independent of both preferences.

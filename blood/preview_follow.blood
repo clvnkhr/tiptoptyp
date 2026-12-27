@@ -1,0 +1,76 @@
+namespace tiptoptyp
+
+// An automatic reveal belongs to the edited caret and preview, even if
+// the preview is pinned to another file. Timer tokens are never reused.
+@derive(Copy,Eq)
+struct FollowEdit { ticket:u64,tab:Key,selection:Span,displayed:Key }
+@derive(Copy,Eq)
+struct ScrollTarget { tab:Key,selection:Span,generation:u64,automatic:bool }
+fn Workspace.follows(w:Workspace) -> bool {
+    if w.paused || w.layout==.Code || w.tabs.is_empty() || !w.tabs[w.active].ready() { return false }
+    let .Some(i)=w.preview_index() else { return false }
+    let lang=w.tabs[w.active].lang
+    if w.tabs[i].lang!=lang { return false }
+    match lang {
+        .TeX=>w.prefs.enabled("tex_preview_follow_edits",false) && (w.prefs.read("tex.synctex").as_bool() ?? true),
+        .Typst=>w.prefs.enabled("preview_follow_edits",true) && w.prefs.viewer()!="Pdfium",
+        _=>false,
+    }
+}
+fn FollowEdit.current(f:FollowEdit,w:Workspace) -> bool {
+    w.current()==.Some(f.tab) && w.tabs[w.active].selection==f.selection && w.follows() &&
+        w.preview_index()==w.index(f.displayed.owner) && w.owns(f.displayed)
+}
+fn Workspace.stop_follow(mut w:Workspace) needs { Native } {
+    if w.follow.is_some() { schedule("follow",0,0);w.follow=.None }
+    let mapping=match w.map_work {
+        .Idle=>false,
+        .Waiting(r)=>r.automatic(),
+        .Searching { request,.. }=>request.automatic(),
+    }
+    if mapping { w.stop_map() }
+    for s in mut w.servers {
+        if s.pages.forward is .Some(f) && f.automatic { s.pages.forward=.None }
+    }
+}
+fn Workspace.queue_follow(mut w:Workspace) needs { Native } {
+    w.stop_follow()
+    if !w.follows() { return }
+    let .Some(i)=w.preview_index() else { return }
+    let ticket=w.fresh()
+    w.follow=.Some(FollowEdit { ticket,tab:w.tabs[w.active].key(),selection:w.tabs[w.active].selection,displayed:w.tabs[i].key() })
+    schedule("follow",360,ticket)
+}
+fn Workspace.apply_follow(mut w:Workspace,ticket:u64) needs { Native } {
+    let .Some(f)=w.follow else { return }
+    if f.ticket!=ticket { return }
+    w.follow=.None
+    if f.current(w) { w.reveal(true) }
+}
+test "following an edit requires its own language preference and exact parent and caret" {
+    let w=Workspace { id:1,prefs:Preferences {} }
+    w.add("/p/root.tex",.TeX,"a")
+    w.pinned=.Some(w.tabs[0].owner)
+    w.add("/p/child.tex",.TeX,"b")
+    let f=FollowEdit { ticket:9,tab:w.tabs[1].key(),displayed:w.tabs[0].key(),selection:w.tabs[1].selection }
+    assert !f.current(w)
+    w.prefs.set("preview_follow_edits",.Bool(false))
+    w.prefs.set("tex_preview_follow_edits",.Bool(true))
+    assert f.current(w)
+    w.tabs[1].selection=Span.caret(1)
+    assert !f.current(w)
+    w.tabs[1].selection=f.selection
+    w.paused=true
+    assert !f.current(w)
+    w.paused=false
+    w.tabs[0].revision+=1
+    assert !f.current(w)
+    w.pinned=.None
+    w.add("/p/doc.typ",.Typst,"Hello")
+    w.prefs.set("preview_preference",.Str("Interactive"))
+    assert !w.follows()
+    w.prefs.set("preview_follow_edits",.Bool(true))
+    assert w.follows()
+    w.prefs.set("preview_preference",.Str("Pdfium"))
+    assert !w.follows()
+}

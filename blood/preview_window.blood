@@ -121,7 +121,7 @@ fn Screen.preview_action(mut s:Screen,name:str,x:f32=0.0,y:f32=0.0,value:str="")
         "dock"=>s.dock(),
         "preview"=>{ s.set_preview_focus(false,"preview");s.document_click(x,ui.nonneg_f32(y-36.0)) },
         _ if name.starts_with("preview.")=>s.viewer_button(false,name,value),
-        _=>s.paper.control(PreviewControl { action:name.clone() }),
+        _=>{ s.emit("preview.manual");s.paper.control(PreviewControl { action:name.clone() }) },
     }
     s.preview_dirty()
 }
@@ -179,7 +179,7 @@ fn Screen.preview_event(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) ne
                         else if win.stage.press(x,y,false) is .Some(hit) { action=hit.name.clone();value=hit.value.clone() }
                         win.stage.x=x;win.stage.y=y
                     },
-                    .Wheel { x,y,dx,dy,.. }=>{ if !s.paper.bar.scroll_outline(x,y,dy) { s.paper.scroll_input(x,y-36.0,dx,dy,e.mods.to_u64()) } },
+                    .Wheel { x,y,dx,dy,.. }=>{ if !s.paper.bar.scroll_outline(x,y,dy) { s.emit("preview.manual");s.paper.scroll_input(x,y-36.0,dx,dy,e.mods.to_u64()) } },
                     _=>{},
                 }
             }
@@ -255,6 +255,7 @@ fn Screen.preview_driver(mut s:Screen,args:Vec<str>,mut clipboard:str) -> str ne
             let area=win.bounds()
             x=(parse(arg(args,4)).as_f64() ?? (area.w*0.5).to_f64()).to_f32()
             y=(parse(arg(args,5)).as_f64() ?? (area.y+area.h*0.5).to_f64()).to_f32()
+            s.emit("preview.manual")
             s.paper.scroll_input(x,y-area.y,dx,dy,wheel_flags(arg(args,6)))
             win.stage.dirty=true
             s.stage.dirty=true

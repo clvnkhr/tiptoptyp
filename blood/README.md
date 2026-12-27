@@ -148,6 +148,8 @@ python3 tests/preview_find.py
 python3 tests/assets.py
 python3 tests/resize.py
 python3 tests/resize.py --interactive
+python3 tests/preview_follow.py
+python3 tests/preview_follow.py --interactive
 python3 tests/preview_pixels.py
 python3 tests/preview_pixels.py --interactive
 python3 tests/printing.py
@@ -403,6 +405,12 @@ Use Command-Comma to search settings, Command-Option-Comma to change shortcuts a
 Run `python3 tests/settings.py` for startup validation and `python3 tests/desktop.py --interactive` to repeat the native journeys with Tinymist.
 
 ## Interactive preview
+
+Editing LaTeX keeps the preview at your reading position by default.
+Turn on **Follow LaTeX edits** to bring the edited line into view with
+SyncTeX. **Follow Typst edits** is independently enabled by default in
+Tinymist. Scrolling the preview cancels a pending automatic reveal.
+Automatic navigation stays quiet and keeps the keyboard in the editor.
 
 Zooming in can request a sharper Tinymist image of an individual page,
 up to 360 ppi and 12 million pixels. The original page size stays fixed

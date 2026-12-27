@@ -89,7 +89,11 @@ fn Paper.position(mut p:Paper,b:ui.Rect,hold:bool) {
     if p.jump is .Some(page) && n>0 {
         let i=std.num.clamp(page,1u64,n)-1
         p.scroll=p.geom.top(i)
-        if p.marker is .Some(m) { p.scroll+=std.num.max(0.0,m.y*scale-0.35*b.h) }
+        if p.marker is .Some(m) {
+            p.scroll+=std.num.max(0.0,m.y*scale-0.35*b.h)
+            let x=p.geom.left(p.sizes[i].w*scale)+m.x*scale
+            if x-p.pan<12.0 || x-p.pan>b.w-12.0 { p.pan=x-b.w*0.5 }
+        }
         if p.reveal is .Some(m) {
             p.scroll+=std.num.max(0.0,m.y*scale-0.42*b.h)
             p.pan=std.num.max(0.0,p.geom.left(p.sizes[i].w*scale)+(m.x+m.w*0.5)*scale-0.5*b.w)
@@ -119,6 +123,7 @@ struct PageFrame { page:u64,x:f32,y:f32,w:f32,h:f32 }
 struct GeometryReport {
     width:f32,height:f32,scale:f32,top:f32,left:f32,page:u64,zoom:f32,
     ready:bool,presented:bool,held:bool,requests:u64,admissions:u64,feedback:u64,
+    revision:u64,automatic:bool,marker:Option<PaperPoint>,
     ppi:u64,refinements:u64,detail_failed:bool,
     requests_pending:u64,cached:u64,cache:bool,settling:bool,pages:Vec<PageFrame>
 }
@@ -130,6 +135,7 @@ fn Paper.geometry(p:Paper) -> str {
     std.json.encode(GeometryReport { width:p.geom.width,height:p.geom.height,scale:p.geom.factor,
         top:p.scroll,left:p.pan,page:p.page,zoom:p.zoom,ready:p.painted,presented:p.presented,
         held:p.geom.held,requests:p.serial,admissions:p.admissions,feedback:p.geom.feedback,
+        revision:p.revision,automatic:p.automatic && p.marker.is_some(),marker:p.marker.clone(),
         ppi:if p.page>0 { p.sources.density(p.page-1) } else { 0u64 },refinements:p.sources.refinements,detail_failed:p.sources.failed,
         requests_pending:p.requests.len()+if p.sources.pending.is_some() { 1u64 } else { 0u64 },cached:p.pixels.len(),cache:p.geom.cache,settling:!(p.geom.zoom is .Idle),pages:move frames })
 }

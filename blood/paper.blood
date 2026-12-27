@@ -33,6 +33,8 @@ struct Paper {
     generation:u64 = 0
     sources:PageSources=PageSources {}
     visible:Vec<VisiblePage> = []
+    revision:u64=0
+    automatic:bool=false
     marker:Option<PaperPoint> = .None
     path:str = ""
     renderer:str = ""
@@ -154,6 +156,7 @@ fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform
             s.paper.path=""
             s.paper.owner=files.owner
             s.paper.token=files.token
+            s.paper.revision=files.revision
             s.paper.generation=files.generation
             s.paper.renderer="Tinymist"
             s.paper.marker=.None
@@ -179,6 +182,7 @@ fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform
     if op=="previewJump" || op=="previewFollow" {
         if (try std.json.decode<PaperPoint>(json)) is .Ok(point) {
             s.paper.jump_to(point.page_no,op=="previewJump")
+            s.paper.automatic=op=="previewFollow"
             s.paper.marker=.Some(move point)
             s.preview_dirty()
         }
@@ -207,6 +211,7 @@ fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform
         s.paper.sizes=move sizes
         s.paper.geom.dirty=true
         s.paper.path=body.clone()
+        s.paper.revision=number(parse(json),"revision")
         s.paper.token=0
         s.paper.generation=0
         s.paper.sources=PageSources {}
@@ -371,7 +376,7 @@ fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.
     frame.sheets.push(move sheet)
     let overlay=Sheet { bounds:box }
     p.highlight_hits(mut overlay,theme)
-    if p.marker is .Some(m) {
+    if !p.automatic && p.marker is .Some(m) {
         for v in p.visible {
             if v.page!=m.page_no { continue }
             let x=v.box.x+m.x*v.scale

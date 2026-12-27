@@ -55,6 +55,7 @@ struct Workspace {
     completion:Option<CompletionJob>=.None
     issues: Vec<Diagnostic> = []
     servers: Vec<Server> = []
+    follow:Option<FollowEdit>=.None
     map_work:MapWork=.Idle
     printing: PrintPhase = .Idle
     builds: Builds = Builds {}

@@ -62,7 +62,7 @@ fn MapRequest.automatic(r:MapRequest) -> bool { r.direction is .Forward { automa
 fn MapRequest.current(r:MapRequest,w:Workspace) -> bool {
     w.current()==.Some(r.tab) && w.tabs[w.active].selection==r.selection &&
         w.preview_index()==w.index(r.displayed.owner) && w.valid_inputs(r.displayed,r.inputs) &&
-        w.layout!=.Code && !w.paused
+        w.layout!=.Code && !w.paused && (!r.automatic() || w.follows())
 }
 fn Workspace.stop_map(mut w:Workspace) needs { Native } {
     if std.mem.replace(mut w.map_work,.Idle) is .Searching { token,.. } { cancel(token) }
@@ -93,7 +93,6 @@ fn Workspace.request_map(mut w:Workspace,move direction:MapDirection,clicked:str
         return
     }
     if !forward && !(w.builds.retained is .Some(a) && a.pdf==clicked && w.valid_inputs(a.source,a.inputs)) { return }
-    if explicit { schedule("follow",0,0) }
     if w.layout==.Code { w.layout=.Split;w.chrome();w.sync_preview() }
     w.stop_map()
     let r=MapRequest { displayed:w.tabs[i].key(),inputs:w.build_inputs(i),tab,selection:w.tabs[w.active].selection,direction:move direction }

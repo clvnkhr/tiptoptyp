@@ -267,9 +267,7 @@ fn Workspace.after_edit(mut w: Workspace) needs { Native } {
     w.queue_autosave(w.active)
     if w.find.panel.visible && w.find.key != .Some(key) { schedule("find.refresh", 140, key.revision) }
     w.sync_preview()
-    if w.tabs[w.active].lang is .Typst | .TeX && w.prefs.enabled("preview_follow_edits", true) {
-        schedule("follow", 360, key.revision)
-    }
+    w.queue_follow()
     if w.sidebar { schedule("reindex", 210, 0) }
     if w.git.snapshot.file.editable || w.git.comparison.is_some() { schedule("diff",50,key.revision) }
     w.chrome()
@@ -297,6 +295,8 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
             w.render_explorer()
         }
     }
+    if a=="preview.manual" { w.stop_follow();return }
+    if a.starts_with("preview.") && a!="preview.error" || a=="synctex.point" || a=="tinymist.point" { w.stop_follow() }
     if a=="peer.scroll" { return }
     if a=="completion.delay" { w.launch_completions(e.token);return }
     if a=="completion.accept" { w.accept_completion(e);return }
@@ -351,6 +351,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
         }
         w.tabs[i].selection = r
         if a == "selection" {
+            w.stop_follow()
             w.check_map()
             tell("info", w.tabs[i].info())
             return
@@ -384,10 +385,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
         if current is .Some(k) && k.owner == e.owner && k.revision == e.token && w.git.key != current { w.git_diff() }
         return
     }
-    if a == "follow" {
-        if current is .Some(k) && k.owner == e.owner && k.revision == e.token && !w.paused { w.reveal(true) }
-        return
-    }
+    if a=="follow" { w.apply_follow(e.token);return }
     if a == "compile" || a == "done" { w.job_event(e); return }
     if a == "preview.error" { w.message(e.value); w.chrome(); return }
     if a == "pdf.painted" || a == "tinymist.painted" { tell("trace", a); return }

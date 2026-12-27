@@ -87,7 +87,7 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
     if covers(s.layout.asset,x,y) {
         if !s.asset.bar.scroll_outline(x,y,dy) { let b=s.asset_area();s.asset.scroll_input(x-b.x,y-b.y,dx,dy,mods) }
     } else if covers(s.layout.paper,x,y) {
-        if !s.paper.bar.scroll_outline(x,y,dy) { let b=s.layout.paper;s.paper.scroll_input(x-b.x,y-b.y,dx,dy,mods) }
+        if !s.paper.bar.scroll_outline(x,y,dy) { s.emit("preview.manual");let b=s.layout.paper;s.paper.scroll_input(x-b.x,y-b.y,dx,dy,mods) }
     }
     else if covers(s.layout.code,x,y) || covers(s.layout.before,x,y) {
         if !s.code.carets.is_empty() { s.emit("peer.scroll") }

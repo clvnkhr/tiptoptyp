@@ -162,7 +162,7 @@ fn Screen.key(mut s:Screen,raw:i32,flags:u64,mut clipboard:str) -> bool needs { 
         let action=preview_key(code)
         if !action.is_empty() {
             let c=PreviewControl { action:move action }
-            if s.reading_asset() { s.asset.control(c) } else { s.paper.control(c) }
+            if s.reading_asset() { s.asset.control(c) } else { s.emit("preview.manual");s.paper.control(c) }
             s.preview_dirty()
         }
         return true

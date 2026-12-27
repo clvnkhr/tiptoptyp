@@ -14,6 +14,7 @@ fn Workspace.sync_preview(mut w: Workspace) needs { Native } {
             }
         } else if d.lang.compiles() { w.last_source=.Some(d.owner) }
     }
+    if w.follow is .Some(f) && !f.current(w) { w.stop_follow() }
     w.check_map()
     w.sync_servers()
     let .Some(i) = w.preview_index() else {
@@ -38,7 +39,7 @@ fn Workspace.sync_preview(mut w: Workspace) needs { Native } {
         return
     }
     if w.builds.retained is .Some(pdf) && pdf.source == key && w.valid_inputs(key,pdf.inputs) {
-        let _=invoke("pdf","{\"owner\":${pdf.source.owner}}",pdf.pdf)
+        let _=invoke("pdf","{\"owner\":${pdf.source.owner},\"revision\":${pdf.source.revision}}",pdf.pdf)
         return
     }
     if w.builds.live is .Some(job) && job.source == key && w.valid_inputs(key,job.inputs) { return }

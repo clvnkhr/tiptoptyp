@@ -19,7 +19,7 @@ struct LivePages {
     retained:Option<Edition> = .None
     failed:Option<Edition> = .None
     reverse:Option<Edition> = .None
-    forward:Option<Key> = .None
+    forward:Option<ScrollTarget> = .None
 }
 fn LivePages.admit(mut live:LivePages,id:u64) -> Option<PageBatch> {
     let .Exporting(batch)=live.work else { return .None }
@@ -66,7 +66,7 @@ fn Workspace.has_edition(w:Workspace,i:u64,edition:Edition) -> bool {
 @derive(std.Json)
 struct PageFile { page:u64,path:str }
 @derive(std.Json)
-struct PageFiles { total:u64,items:Vec<PageFile>,replace:bool,token:u64,generation:u64,owner:u64,ppi:u64 }
+struct PageFiles { total:u64,items:Vec<PageFile>,replace:bool,token:u64,generation:u64,owner:u64,revision:u64,ppi:u64 }
 
 fn PageBatch.files(b:PageBatch,result:std.json.Value,token:u64,replace:bool) -> Option<PageFiles> {
     if b.ppi>144 && (replace || b.last!=b.first || b.ppi>360 || b.ppi%36!=0) { return .None }
@@ -81,7 +81,7 @@ fn PageBatch.files(b:PageBatch,result:std.json.Value,token:u64,replace:bool) -> 
         if page>=total || page+1!=b.first+i || page+1>b.last || path.is_empty() { return .None }
         items.push(PageFile { page,path:move path })
     }
-    .Some(PageFiles { total,items:move items,replace,token,generation:b.edition.generation,owner:b.edition.key.owner,ppi:b.ppi })
+    .Some(PageFiles { total,items:move items,replace,token,generation:b.edition.generation,owner:b.edition.key.owner,revision:b.edition.key.revision,ppi:b.ppi })
 }
 fn Workspace.pages_failed(mut w:Workspace,i:u64,b:PageBatch) needs { Native } {
     if b.ppi>144 {
@@ -145,11 +145,12 @@ fn Workspace.live_event(mut w:Workspace,e:Event) needs { Native } {
         return
     }
     if e.action=="tinymist.jump" {
-        let .Some(key)=w.servers[i].pages.forward else { return }
-        if w.current()!=.Some(key) || w.paused { return }
+        let .Some(target)=w.servers[i].pages.forward else { return }
+        if w.current()!=.Some(target.tab) || w.tabs[w.active].selection!=target.selection || w.paused ||
+            w.layout==.Code || w.servers[i].pages.generation!=target.generation || target.automatic && !w.follows() { return }
         let .Some(point)=jump_point(e.value) else { return }
         w.servers[i].pages.forward=.None
-        post("previewJump",point)
+        post(if target.automatic { "previewFollow" } else { "previewJump" },point)
         tell("trace","tinymist.jump")
         return
     }
