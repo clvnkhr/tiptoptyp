@@ -44,16 +44,31 @@ fn Screen.sidebar(mut s:Screen) {
     let p=s.theme.swatches()
     let sheet=Sheet { bounds:b }
     let k=s.scale
-    let title=if s.chrome.root.is_empty() { "Open workspace…" } else { basename(s.chrome.root) }
+    let title=if s.chrome.linked && !s.chrome.project.is_empty() { s.chrome.project.clone() } else if s.chrome.root.is_empty() { "Open workspace…" } else { basename(s.chrome.root) }
     let pitch=20.0*k
     let top=28.0*k
     sheet.fill(rect(0.0,0.0,b.w,b.h),p.surface.with_alpha(0.10))
     let filtering=s.focus=="rail.search" || !s.filter.value.is_empty()
     if filtering {
         s.filter.paint(mut sheet,rect(5.0,2.0,b.w-36.0,top-4.0),p,s.focus=="rail.search","Search files…")
+    } else if s.chrome.linked {
+        let room=ui.nonneg_f32(b.w-60.0*k)
+        let name=title.clone()
+        let budget=std.num.max(1u64,(room/(7.2*k)).to_u64())
+        if name.char_count()>budget {
+            let end=0u64
+            for _ in 0..budget-1 { end+=name.decode_char(end).len }
+            name=name[0..end].clone()
+            name.push("…")
+        }
+        sheet.text(rect(5.0,0.0,room,top),name,p.ink,12.0*k,ui.FACE_MEDIUM,.Center)
+        let online=s.chrome.connection=="Connected"
+        let dot=if online { s.theme.ink("success") } else { s.theme.ink("warning") }
+        sheet.fill(rect(b.w-43.0*k,(top-8.0*k)*0.5,8.0*k,8.0*k),dot,4.0*k)
+        s.stage.frame.hit(rect(b.x+b.w-50.0*k,b.y,20.0*k,top),"overleaf.status","","Overleaf · ${s.chrome.connection}")
     } else { sheet.text(rect(5.0,0.0,b.w-35.0,top),title,p.muted,12.0*k,ui.FACE_REGULAR,.Center) }
     sheet.text(rect(b.w-24.0,0.0,20.0,top),"⟳",p.ink,14.0*k)
-    s.stage.frame.hit(rect(0.0,b.y,b.w-32.0,top),if filtering { "rail.search" } else { "file.change_workspace_root" })
+    s.stage.frame.hit(rect(0.0,b.y,b.w-if s.chrome.linked && !filtering { 50.0*k } else { 32.0 },top),if filtering { "rail.search" } else { "file.change_workspace_root" })
     s.stage.frame.hit(rect(b.w-30.0,b.y,30.0,top),"workspace.refresh")
     let y=top
     let sections=shelf_names()
@@ -119,9 +134,9 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     let line=p.muted.with_alpha(0.78)
     sheet.fill(rect(0.0,place.title.bottom()-1.0,w,1.0),line)
     sheet.fill(rect(0.0,foot.y,w,1.0),line)
-    let message:view str=s.chrome.status
+    let message:view str=if !s.chrome.rejection.is_empty() { s.chrome.rejection } else { s.chrome.status }
     let ready=!message.starts_with("Overleaf") && (message.contains("Connected") || message.contains("up to date"))
-    let failed=message.contains("fail") || message.contains("error")
+    let failed=!s.chrome.rejection.is_empty() || message.contains("fail") || message.contains("error")
     let label=if s.table.is_some() { "Read-only · Table workbench open" } else if ready { "Preview ready" } else { message.to_owned() }
     let lead=if s.chrome.vim.is_empty() { 0.0 } else { 90.0*k }
     sheet.text(rect(6.0,foot.y,lead,foot.h),s.chrome.vim,p.accent,12.0*k,ui.FACE_MONO)
@@ -195,6 +210,26 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     }
     let presented=s.paper.painted
     s.draw_previews(place.paper)
+    s.hint=""
+    if s.hover_status && s.chrome.linked && s.stage.frame.hits.any({ h=>h.name=="overleaf.status" && covers(h.box,s.stage.x,s.stage.y) }) {
+        let hint="Overleaf · ${s.chrome.connection}"
+        let width=std.num.min(244.0*k,w)
+        let left=std.num.clamp(s.stage.x-20.0,0.0,w-width)
+        let tip=Sheet { bounds:rect(left,place.sidebar.y+28.0*k,width,29.0*k),overlay:true }
+        tip.fill(rect(0.0,0.0,width,29.0*k),p.surface,6.0)
+        tip.stroke(rect(0.0,0.0,width,29.0*k),p.line,6.0)
+        tip.text(rect(10.0,0.0,width-18.0,29.0*k),hint,p.ink,12.0*k,ui.FACE_MEDIUM)
+        s.stage.frame.sheets.push(move tip)
+        s.hint=move hint
+    }
+    if !s.chrome.rejection.is_empty() && place.code.w>120.0 {
+        let width=std.num.min(place.code.w-16.0,480.0*k)
+        let banner=Sheet { bounds:rect(place.code.x+(place.code.w-width)*0.5,place.code.bottom()-62.0*k,width,50.0*k),overlay:true }
+        banner.fill(rect(0.0,0.0,width,50.0*k),p.surface,7.0*k)
+        banner.stroke(rect(0.0,0.0,width,50.0*k),s.theme.ink("warning"),7.0*k)
+        banner.paragraph(s.chrome.rejection,rect(12.0*k,8.0*k,width-24.0*k,36.0*k),p.ink,12.5*k)
+        s.stage.frame.sheets.push(move banner)
+    }
     if s.suggestions.is_some() { s.draw_suggestions(p) }
     if s.context_menu is .Some(menu) { s.stage.frame.draw_context(menu,p,w,s.stage.height.to_f32(),k) }
     s.stage.present(false)

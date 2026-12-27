@@ -83,11 +83,12 @@ END
 | `wait autofix [ms]` | Read the current fix count, completion state, save result and any provider error |
 | `wait bibliography [ms]` | Wait for the current BibTeX check, then read `enabled` and the Problems pane `issues` |
 | `wait format [ms]` | Wait for formatting and inspect provider, completion state, whether source changed, whether it was saved and any error |
-| `overleaf` | Read the active connection state, pending saves, conflicts, collaborators and whether the window is following one. Inside the connection dialog, inspect the proposed form instead |
+| `overleaf` | Read the active connection state, pending saves, conflicts, collaborators and whether the window is following one. Inside the connection dialog, inspect the proposed form instead. The window state includes `chrome.locked` and the current `chrome.rejection` warning |
 | `wait overleaf [ms]` | Wait for earlier requests to reach the worker and for a connected project to finish downloading and saving. Offline and sign-in states also return. Check `phase`, `message`, `conflicts` and `queued` |
 | `wait git [ms]` | Wait for the current Git selection and read its branch, changed paths, zero-based hunk ranges and any Git error |
 | `wait export [ms]` | Wait for a successful explicit export of the current revision |
 | `focus ID`, `button TITLE` | Focus a named control or click a button by identifier or title |
+| `hover X Y` | Move the private pointer in the viewport and read the connection status hint. The system pointer stays where it is |
 | `click X Y` | Hit-test a button in content points from the top left |
 | `resize WIDTH HEIGHT` | Resize the current window in points |
 | `snapshot` | Save a viewport PNG under `.tiptoptyp/screenshots/blood` and return its path |

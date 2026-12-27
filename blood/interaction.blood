@@ -129,6 +129,8 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     s.stage.x=x;s.stage.y=y
     let slot=s.stage.frame.at(x,y)
     let hit:Option<Hot>=if slot is .Some(i) { .Some(s.stage.frame.hits[i].clone()) } else { .None }
+    let status=kind=="move" && s.stage.down.is_none() && hit is .Some(tip) && tip.name=="overleaf.status"
+    if s.hover_status!=status { s.hover_status=status;s.stage.dirty=true }
     if kind=="down" && hit is .Some(ink) && ink.name=="ink.surface" {
         s.stage.down=hit.clone()
         s.ink_stroke(kind,ink.box,x,y)

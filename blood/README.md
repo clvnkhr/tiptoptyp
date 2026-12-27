@@ -108,6 +108,7 @@ python3 tests/overleaf_sync.py
 python3 tests/overleaf.py
 python3 tests/overleaf_files.py
 python3 tests/presence.py
+python3 tests/overleaf_auth.py
 python3 tests/reload.py
 python3 tests/synctex.py
 python3 tests/desktop.py
@@ -168,6 +169,11 @@ collaborators. Click a name to place the caret there. Double-click to
 follow a collaborator across files while keeping your local selections.
 Triple-click or navigate locally to stop. A colored caret and name appear
 only when the displayed document matches the version on Overleaf.
+
+The dot beside the project name shows its current status on hover. Temporary
+copies are read-only during sign-in, disconnection and incomplete downloads.
+A verified file in a persistent copy remains editable offline. Conflicts
+require a review before editing or saving the affected file.
 
 Selecting the connection opens its controls. After the first
 download, open local project files and pin a preview as usual. Save writes

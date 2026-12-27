@@ -14,12 +14,16 @@ struct LeafPanel {
     temporary:str=""
     profile:str=""
     pending:u64=0
+    awaiting:u64=0
     initialized:bool=false
     barrier:u64=0
     response:u64=0
     choice:Option<LeafChoice>=.None
     peers:Vec<str>=[]
     group:LeafGroup=LeafGroup {}
+    committed:Set<str>=Set.new<str>()
+    deferred:Vec<u64>=[]
+    warning:Option<LeafRejection>=.None
 }
 fn LeafPanel.active(p:LeafPanel) -> bool { p.token!=0 }
 fn LeafPanel.post(p:LeafPanel,name:str,args:str="") needs { Native } {
@@ -33,7 +37,7 @@ fn LeafPanel.label(p:LeafPanel) -> str {
     "Overleaf · ${state.phase}$extra"
 }
 fn Workspace.stop_leaf(mut w:Workspace) needs { Native } {
-    if w.leaf.active() { schedule("peer.seek",0,0);cancel(w.leaf.token) }
+    if w.leaf.active() { schedule("peer.seek",0,0);schedule("leaf.warning",0,0);cancel(w.leaf.token) }
     if !w.leaf.temporary.is_empty() { tell("release",w.leaf.temporary) }
     post("collaborators",LeafOverlay { owner:0 })
     w.leaf=LeafPanel {}
@@ -167,11 +171,15 @@ fn Workspace.leaf_saved(mut w:Workspace,i:u64) needs { Native } {
     }
     w.leaf.group.invalidate()
     let hash=send("overleaf.hash",w.tabs[i].saved)
-    w.leaf.post("saved",",\"path\":${quote(path)},\"hash\":${quote(hash)},\"review\":${quote(review)}")
+    w.leaf.awaiting=w.fresh()
+    w.leaf.post("saved",",\"ticket\":${w.leaf.awaiting},\"path\":${quote(path)},\"hash\":${quote(hash)},\"review\":${quote(review)}")
 }
 fn Workspace.leaf_pages(mut w:Workspace,v:std.json.Value) needs { Native } {
-    if w.leaf.restored { w.render_explorer();return }
     let .Ok(pages)=try std.json.decode<LeafPages>(v.encode()) else { return }
+    w.leaf.committed=Set.new<str>()
+    for path in pages.documents { let _=w.leaf.committed.insert(path.clone()) }
+    w.refresh_access()
+    if w.leaf.restored { w.chrome();w.render_explorer();return }
     w.leaf.restored=true
     if w.tabs.is_empty() {
         for path in pages.paths {
@@ -262,6 +270,7 @@ fn Workspace.leaf_event(mut w:Workspace,e:Event) needs { Native } {
         w.leaf.group.depart()
         post("collaborators",LeafOverlay { owner:0 })
         w.leaf.state.phase="Offline"
+        w.refresh_access()
         if w.leaf.state.message.is_empty() { w.leaf.state.message="The Overleaf worker stopped. Reconnect to try again." }
         w.message(w.leaf.state.message)
         w.chrome()
@@ -272,6 +281,7 @@ fn Workspace.leaf_event(mut w:Workspace,e:Event) needs { Native } {
     let v=parse(raw)
     match string(v,"event") {
         "barrier"=>{ w.leaf.response=number(v,"ticket");return },
+        "checkpoint"=>{ if w.leaf.awaiting==number(v,"ticket") { w.leaf.awaiting=0 };return },
         "failure"=>{ w.leaf.state.message=string(v,"message");w.message(w.leaf.state.message) },
         "status"=>{
             let .Ok(status)=try std.json.decode<LeafStatus>(raw) else { return }
@@ -282,6 +292,7 @@ fn Workspace.leaf_event(mut w:Workspace,e:Event) needs { Native } {
                 w.leaf.group.depart()
             } else if status.phase=="Connected" && prior!="Connected" { w.leaf.group.invalidate() }
             w.leaf.state=move status
+            w.refresh_access()
             if w.leaf.state.phase=="Connected" && w.leaf.requested { w.record_leaf();w.leaf.requested=false }
             if !w.leaf.state.message.is_empty() { w.message(w.leaf.state.message) }
             else if w.leaf.state.phase!=prior { w.message(w.leaf.label()) }

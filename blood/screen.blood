@@ -28,6 +28,8 @@ struct Screen {
     lang:str = ""
     owner:u64 = 0
     focus:str = "source"
+    hover_status:bool=false
+    hint:str=""
     code:TextArea = TextArea {}
     before:TextArea = TextArea {}
     comparing:bool = false

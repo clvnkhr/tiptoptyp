@@ -1399,3 +1399,18 @@ remote position. A third click, local navigation or loss of that peer
 stops following. A late timer from an earlier gesture cannot move the
 caret. The renderer reports only the collaborator marks in the current
 viewport and discards their geometry before each frame.
+### Overleaf source availability
+
+The project worker admits a source path after checking the journal and
+working copy. A verified persistent document can still be edited offline.
+A temporary workspace can show the first document early, but changes
+wait for the complete tree and all binary downloads. Navigation away,
+sign-in or a lost connection revokes that permission. An unresolved
+conflict admits only its explicitly reviewed draft and owner.
+
+Revocation cancels completion, formatting and pending fixes. Autosave
+resumes only for retained dirty owners after access returns. The read-only
+notice belongs to the active owner and a single timer ticket. A new
+reason or successful reconnect clears the old notice. Closing a temporary
+workspace checks the latest outstanding local checkpoint ticket as well
+as acknowledged worker state, unsaved tabs and pending remote saves.

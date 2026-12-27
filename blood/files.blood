@@ -116,6 +116,10 @@ fn Workspace.save_to(mut w: Workspace, i: u64, save_as: bool, automatic: bool, d
         return false
     }
     let spec = Write { path: path.clone(), version: true }
+    if !w.leaf.root.is_empty() && inside(path,w.leaf.root) && (w.leaf.active() || !w.leaf.state.url.is_empty()) {
+        if path!=previous { alert("Choose a different destination","Create a document with Files in the Overleaf project or save a copy outside it.");return false }
+        if !w.leaf_lock(i).is_empty() { if !automatic { w.read_only(i) };return false }
+    }
     if path == previous { spec.expected = .Some(w.tabs[i].saved.clone()) }
     let reply = commit(spec, w.tabs[i].canonical().to_owned())
     if reply == "conflict" {
@@ -168,7 +172,7 @@ fn Workspace.approve_all(mut w: Workspace) -> bool needs { Native } {
     for i in 0..w.tabs.len() {
         if !w.approve(i) { return false }
     }
-    if temporary && (edits || w.leaf.state.queued!=0 || !w.leaf.state.conflicts.is_empty() || w.leaf.state.phase=="Saving") {
+    if temporary && (edits || w.leaf.awaiting!=0 || w.leaf.state.queued!=0 || !w.leaf.state.conflicts.is_empty() || w.leaf.state.phase=="Saving") {
         return confirm("Remove the temporary project?","Unconfirmed changes in this temporary folder will be lost. Wait for Overleaf to finish or save a copy.",["Wait","Remove temporary copy"])=="Remove temporary copy"
     }
     true

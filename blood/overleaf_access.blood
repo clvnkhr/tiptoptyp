@@ -1,0 +1,107 @@
+namespace tiptoptyp
+
+struct LeafRejection { owner:u64,ticket:u64,reason:str }
+fn LeafPanel.access(p:LeafPanel,d:Document) -> str {
+    if d.path.is_empty() || p.root.is_empty() || !inside(d.path,p.root) || p.state.url.is_empty() && p.token==0 && p.temporary.is_empty() { return "" }
+    if !p.state.persistent {
+        if p.state.phase=="Sign in" { return "Sign in to Overleaf to continue editing." }
+        if p.state.phase=="Downloading" { return "Wait for all Overleaf files to finish downloading." }
+        if p.state.phase=="Updating files" { return "Wait for Overleaf to confirm the file change." }
+        if !matches_name(p.state.phase,"Connected Saving") || !p.active() { return "Reconnect to edit this temporary Overleaf project." }
+    }
+    let path=git_relative(d.path,p.root)
+    if !p.committed.contains(path) { return "Overleaf has not verified this file. Reconnect to refresh the project." }
+    if p.state.conflicts.contains(path) {
+        if p.choice is .Some(choice) && choice.owner==d.owner && choice.path==path { return "" }
+        return "Review the Overleaf conflict before editing."
+    }
+    ""
+}
+fn Workspace.leaf_lock(w:Workspace,i:u64) -> str {
+    if i>=w.tabs.len() { return "" }
+    w.leaf.access(w.tabs[i])
+}
+fn Workspace.leaf_warning(w:Workspace) -> str {
+    let .Some(note)=w.leaf.warning else { return "" }
+    if w.current() is .Some(key) && key.owner==note.owner { return note.reason.clone() }
+    ""
+}
+fn Workspace.read_only(mut w:Workspace,i:u64) needs { Native } {
+    let reason=w.leaf_lock(i)
+    if reason.is_empty() { return }
+    let ticket=w.fresh()
+    w.leaf.warning=.Some(LeafRejection { owner:w.tabs[i].owner,ticket,reason:"Read-only · $reason" })
+    schedule("leaf.warning",1450,ticket)
+    w.chrome()
+}
+fn Workspace.refresh_access(mut w:Workspace) needs { Native } {
+    if w.leaf.warning is .Some(note) {
+        if w.index(note.owner) is .Some(i) && note.reason!="Read-only · ${w.leaf_lock(i)}" {
+            schedule("leaf.warning",0,0)
+            w.leaf.warning=.None
+        }
+    }
+    if !w.leaf_lock(w.active).is_empty() {
+        w.cancel_format()
+        w.cancel_rename()
+        w.dismiss_completions()
+    }
+    for i in 0..w.tabs.len() {
+        if w.leaf_lock(i).is_empty() { continue }
+        w.prune_fixes(w.tabs[i].owner)
+        if w.tabs[i].autosave.is_some() {
+            schedule("autosave.${w.tabs[i].owner}",0,0)
+            w.tabs[i].autosave=.None
+            if !w.leaf.deferred.contains(w.tabs[i].owner) { w.leaf.deferred.push(w.tabs[i].owner) }
+        }
+    }
+    let pending=std.mem.replace(mut w.leaf.deferred,[])
+    for owner in pending {
+        if w.index(owner) is .Some(i) {
+            if !w.leaf_lock(i).is_empty() { w.leaf.deferred.push(owner);continue }
+            if w.tabs[i].dirty() { w.queue_autosave(i) }
+        }
+    }
+}
+fn leaf_mutation(e:Event) -> bool {
+    let a=e.action
+    if a.starts_with("edit.") { return !a.starts_with("edit.find") && !matches_name(a,"edit.copy edit.select_all edit.sync_preview") }
+    if a=="explore" { return e.value.starts_with("undo:") }
+    if a.starts_with("editor.") { return matches_name(a,"editor.convert_math editor.insert_snippet") }
+    if a.starts_with("tex.") || a.starts_with("latex.") || a.starts_with("library.") { return true }
+    matches_name(a,"typed paste changed newline indent outdent backspace drop vim.text vim.key completion.accept table.apply ink.pick fold.cut writing.fix writing.choose writing.all file.save file.revert_to file.import_citation file.comment_unused_tex_labels file.unnumber_unused_tex_equations file.add_missing_tex_labels view.undo_history view.compare_undo_versions")
+}
+fn Workspace.guard_leaf(mut w:Workspace,e:Event) -> bool needs { Native } {
+    if e.action=="leaf.warning" {
+        if w.leaf.warning is .Some(note) && note.ticket==e.token { w.leaf.warning=.None;w.chrome() }
+        return true
+    }
+    if !leaf_mutation(e) || w.leaf_lock(w.active).is_empty() { return false }
+    if e.action=="table.apply" { tell("tableError",w.leaf_lock(w.active)) }
+    if matches_name(e.action,"changed backspace") { w.show(false) }
+    w.read_only(w.active)
+    true
+}
+test "Temporary projects wait for full hydration and persistent edits need a verified document" {
+    let p=LeafPanel { token:3,root:"/work",state:LeafStatus { url:"project",phase:"Downloading",persistent:false } }
+    let d=Document { owner:1,lang:.Text,path:"/work/main.txt" }
+    let _=p.committed.insert("main.txt")
+    assert !p.access(d).is_empty()
+    p.state.phase="Connected"
+    assert p.access(d).is_empty()
+    p.state.phase="Sign in"
+    assert !p.access(d).is_empty()
+    p.state.persistent=true
+    p.state.phase="Offline"
+    assert p.access(d).is_empty()
+    p.state.conflicts.push("main.txt")
+    assert !p.access(d).is_empty()
+    p.choice=.Some(LeafChoice { owner:1,path:"main.txt",hash:"base" })
+    assert p.access(d).is_empty()
+    d.owner=2
+    assert !p.access(d).is_empty()
+    d.path="/work/unknown.txt"
+    assert !p.access(d).is_empty()
+    d.path="/outside/main.txt"
+    assert p.access(d).is_empty()
+}

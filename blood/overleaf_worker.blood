@@ -69,7 +69,11 @@ fn LeafSync.pages(s:LeafSync) needs { Native } {
             if e.kind=="doc" && s.book.checked.contains(e.id) { paths.push(e.path.clone());break }
         }
     }
-    leaf_emit("{\"event\":\"pages\",\"paths\":${std.json.encode(paths)},\"active\":${quote(active)},\"preview\":${quote(preview)}}")
+    let docs:Vec<str>=[]
+    for e in s.book.tree.entries {
+        if e.kind=="doc" && s.book.checked.contains(e.id) { docs.push(e.path.clone()) }
+    }
+    leaf_emit("{\"event\":\"pages\",\"documents\":${std.json.encode(docs)},\"paths\":${std.json.encode(paths)},\"active\":${quote(active)},\"preview\":${quote(preview)}}")
 }
 fn LeafSync.begin(mut s:LeafSync) needs { Native } {
     schedule("leaf.retry",0,0)
@@ -227,6 +231,7 @@ fn LeafSync.download(mut s:LeafSync,v:std.json.Value) -> str needs { Native } {
     if e.kind=="doc" && matches_name(action,"document ack conflict") {
         let error=s.document(e,v)
         if !error.is_empty() { return error.clone() }
+        if s.pipe.phase is .Receiving(_) && !s.book.session.has_page_state && s.book.tree.main==.Some(id.clone()) { s.pages() }
     } else if e.kind=="file" && matches_name(action,"file filepart") {
         let .Some(data)=field(v,"base64").as_str() else { return "Missing attachment." }
         let size=if action=="filepart" { number(v,"length") } else {
@@ -330,7 +335,11 @@ fn LeafSync.client(mut s:LeafSync,v:std.json.Value) -> str needs { Native } {
             if !error.is_empty() { s.report(error) }
         },
         "cursor"=>s.position(v),
-        "saved"=>return s.saved(v),
+        "saved"=>{
+            let error=s.saved(v)
+            if !error.is_empty() { return error.clone() }
+            if number(v,"ticket")!=0 { leaf_emit("{\"event\":\"checkpoint\",\"ticket\":${number(v,"ticket")}}") }
+        },
         "pages"=>return s.remember(v),
         "review"=>return s.review(v),
         "state"=>{ s.sent="";s.report("") },
@@ -374,7 +383,7 @@ fn leaf_worker() -> u8 needs { Native,Platform } {
     }
 }
 @derive(std.Json)
-struct LeafPages { paths:Vec<str>=[],active:str="",preview:str="" }
+struct LeafPages { documents:Vec<str>=[],paths:Vec<str>=[],active:str="",preview:str="" }
 @derive(std.Json)
 struct LeafReview { event:str="review",ticket:u64,path:str,id:str,hash:str,comparison:LeafConflict }
 fn LeafSync.review(s:LeafSync,v:std.json.Value) -> str needs { Native } {

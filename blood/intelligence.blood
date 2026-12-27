@@ -126,6 +126,7 @@ fn completion_rows(result: std.json.Value) -> Vec<Choice> {
     rows
 }
 fn Workspace.apply_completion(mut w:Workspace,selection:str,entries:std.json.Value,snippets:Vec<Suggestion>) needs { Native } {
+    if !w.leaf_lock(w.active).is_empty() { return }
     if selection.starts_with("snippet.") {
         let n = integer(selection.strip_prefix("snippet.") ?? "",snippets.len())
         if n < snippets.len() && w.use_snippet(snippets[n]) { w.after_edit() }

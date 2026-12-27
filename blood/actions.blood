@@ -284,6 +284,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
         w.tabs[i].closer=.None
     }
     if (a=="rpc" || a=="done") && e.token!=0 && w.leaf.token==e.token { w.leaf_event(e);return }
+    if (w.leaf.active() || !w.leaf.state.url.is_empty() || a=="leaf.warning") && w.guard_leaf(e) { return }
     if a=="peer.seek" { w.single_seek(e.token);return }
     if w.leaf.active() {
         if a.starts_with("editor.") { w.leaf.group.refresh=true }
@@ -456,6 +457,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
         "file.print_pdf" => w.start_print(),
         "build.cancel" => { w.stop_map();w.cancel_print(); w.builds.stop(true); w.message("Build cancelled") },
         _ if a.starts_with("preview.") && a != "preview.unpin" => w.preview_command(a),
+        "overleaf.status"=>w.overleaf(),
         "explore" => w.explore(e.value),
         _ if a.starts_with("tree.") => w.tree_action(a, e.value),
         "writing.fix"|"writing.choose"|"writing.all"|"writing.add"=>w.correct_issue(a,e.value),

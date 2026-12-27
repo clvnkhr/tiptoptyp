@@ -144,6 +144,7 @@ fn Dialog.pick(mut d:Dialog,tag:str,value:str) needs { Platform } {
             let i=options.find_index({ s=>s==d.fields[at].value }) ?? 0
             d.fields[at].reset(options[(i+1)%options.len()])
         }
+        if d.kind is .Leaf(_) && at==1 { d.leaf_change() }
         if d.kind is .Diff(_) && d.inputs[at].kind!="text" { d.diff_change(at) }
         if d.kind is .CiteReview { .. } && at==1 { d.citation_change(at) }
         return
@@ -157,6 +158,7 @@ fn Dialog.pick(mut d:Dialog,tag:str,value:str) needs { Platform } {
         .Review(_)=>d.review_pick(tag),
         .Define=>d.define_action(tag),
         .Diff(_)=>d.diff_pick(tag),
+        .Leaf(_) if tag=="overleaf.keep"=>d.pick("field","1"),
         .Leaf(_)=>d.answer=.Some(std.json.encode(d.leaf_answer(tag))),
         .Progress(_)=>d.answer=.Some(""),
         .Confirm=>d.answer=.Some(tag.clone()),
