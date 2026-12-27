@@ -68,6 +68,13 @@ fn VersionPane.side(v:VersionPane,mut sh:Sheet,mut f:Frame,side:u64,width:f32,p:
     let x=side.to_f32()*width+6.0
     let w=width-12.0
     let tag=version_name(side)
+    if v.info.undo.is_some() {
+        let role=if side==0 { "− Earlier" } else { "+ Later" }
+        let color=if side==0 { ui.Color.srgb(205u8,65u8,79u8,1.0) } else { ui.Color.srgb(30u8,166u8,105u8,1.0) }
+        sh.text(rect(x+4.0,34.0,w-4.0,26.0),role,color,12.0,ui.FACE_SEMIBOLD)
+        sh.button(mut f,rect(x,63.0,w,26.0),"versions.select.$tag","${l.name}  ▾",p,v.menu==.Some(side))
+        return
+    }
     let title=if l.selected is .Some(i) { "${i+1} · ${l.name}" } else { l.name.clone() }
     let sel=if w<105.0 { "Choose" } else { "$title  ▾" }
     sh.button(mut f,rect(x,38.0,w,25.0),"versions.select.$tag",sel,p,v.menu==.Some(side))
@@ -85,20 +92,22 @@ fn VersionPane.side(v:VersionPane,mut sh:Sheet,mut f:Frame,side:u64,width:f32,p:
 fn VersionPane.dropdown(mut v:VersionPane,mut frame:Frame,b:ui.Rect,p:Swatches) {
     let .Some(side)=v.menu else { return }
     let labels:view Vec<str>=v.info.labels
-    let n=labels.len()+1
-    v.shown=std.num.min(n,std.num.max(1u64,(ui.nonneg_f32(b.h-75.0)/26.0).to_u64()))
+    let history=v.info.undo.is_some()
+    let top=if history { 91.0 } else { 65.0 }
+    let n=if history { labels.len() } else { labels.len()+1 }
+    v.shown=std.num.min(n,std.num.max(1u64,(ui.nonneg_f32(b.h-top-10.0)/26.0).to_u64()))
     v.skip=std.num.min(v.skip,n-v.shown)
     let width=std.num.min(b.w-6.0,std.num.max(236.0,b.w/2.0-6.0))
     let x=if side==0 { b.x+3.0 } else { b.right()-width-3.0 }
     let h=v.shown.to_f32()*26.0+8.0
-    let sh=Sheet { bounds:rect(x,b.y+65.0,width,h),overlay:true }
+    let sh=Sheet { bounds:rect(x,b.y+top,width,h),overlay:true }
     sh.fill(rect(0.0,0.0,width,h),p.bg,5.0)
     sh.stroke(rect(0.0,0.0,width,h),p.line,5.0)
     let selected=if side==0 { v.info.older.selected } else { v.info.newer.selected }
     for j in 0..v.shown {
         let i=v.skip+j
         let y=4.0+j.to_f32()*26.0
-        let title=if i==labels.len() { "Current document" } else { "${i+1} · ${labels[i]}" }
+        let title=if history { labels[i].clone() } else if i==labels.len() { "Current document" } else { "${i+1} · ${labels[i]}" }
         let row=rect(4.0,y,width-8.0,26.0)
         if (selected ?? labels.len())==i { sh.fill(row,p.accent.with_alpha(0.18),4.0) }
         sh.text(rect(12.0,y,width-24.0,26.0),title,p.ink,12.0,ui.FACE_MEDIUM)
@@ -137,7 +146,7 @@ fn Screen.draw_versions(mut s:Screen,b:ui.Rect) {
         .Building(side)=>"Rendering ${version_name(side)} PDF…",
         .PDF(side)=>"Local versions  ·  ${version_name(side)} PDF",
         .Failed(error)=>error.clone(),
-        .Live=>if n==0 { "Local versions  ·  Identical" } else { "Local versions  ·  ${v.block+1} of $n" },
+        .Live=>if v.info.undo.is_some() { "Undo History Diff" } else if n==0 { "Local versions  ·  Identical" } else { "Local versions  ·  ${v.block+1} of $n" },
     }
     let arrows=n>1 && b.w>310.0
     let color=if v.phase is .Failed(_) { s.theme.ink("error") } else { p.ink }

@@ -18,6 +18,7 @@ struct VersionPair {
     newer:RevisionLabel
     split:u64
     compiles:bool
+    undo:Option<UndoPair>=.None
 }
 struct VersionBuild { side:u64,build:Build }
 enum VersionPhase { Live, Compiling(VersionBuild), Ready(str), Failed }
@@ -28,6 +29,7 @@ struct VersionReview {
     rows:Vec<Choice>
     older:Revision
     newer:Revision
+    undo:Option<UndoPair>=.None
     phase:VersionPhase=.Live
 }
 fn revision_input(rows:Vec<Choice>,d:Document,idx:Option<u64>) -> Option<Revision> needs { Native } {
@@ -51,8 +53,9 @@ fn VersionReview.matches(v:VersionReview,e:Event) -> bool {
 fn VersionReview.owns_build(v:VersionReview,token:u64) -> bool {
     v.phase is .Compiling(job) && job.build.job.token==token
 }
-fn VersionReview.publish(v:VersionReview,compiles:bool) needs { Native } {
-    let info=VersionPair { ticket:v.ticket,labels:v.rows.map { r=>r.label.clone() },
+fn VersionReview.publish(v:VersionReview,compiles:bool,move labels:Vec<str>=[]) needs { Native } {
+    if v.undo.is_none() { labels=v.rows.map { r=>r.label.clone() } }
+    let info=VersionPair { ticket:v.ticket,labels:move labels,undo:v.undo,
         older:v.older.label.clone(),newer:v.newer.label.clone(),split:v.older.text.len(),compiles }
     let _=invoke("versionPair",std.json.encode(info),"${v.older.text}${v.newer.text}")
 }
@@ -128,6 +131,13 @@ fn Workspace.version_action(mut w:Workspace,e:Event) needs { Native } {
     if !active.matches(e) || !active.current(w) { return }
     if e.action=="versions.close" { w.close_versions();return }
     let i=w.active
+    if active.undo is .Some(pair) {
+        if e.action=="versions.select" && e.length<=w.tabs[i].history.nodes.len() {
+            let other=if e.start==0 { pair.later } else { pair.earlier }
+            w.compare_edits(ordered_edits(e.length,other))
+        }
+        return
+    }
     if e.action=="versions.restore" {
         if active.phase is .Compiling(_) { return }
         let rev=if e.start==0 { active.older.clone() } else { active.newer.clone() }

@@ -13,6 +13,7 @@ struct Screen {
     context_menu:Option<EditorMenu>=.None
     ime_cursor:ui.ImeCursor=ui.ImeCursor.inactive()
     blurred:bool=false
+    graph:UndoGraph=UndoGraph {}
     versions:Option<VersionPane>=.None
     table:Option<TablePane> = .None
     settings:Option<SettingsPane> = .None
@@ -93,6 +94,7 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
     if switched {
         s.source_clicks=JumpGesture {}
         s.page_clicks=JumpGesture {}
+        s.graph=UndoGraph {}
         s.comparing=false
         s.git_compare=false
         s.markers.clear()
@@ -260,6 +262,17 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             }
         },
         "panel.focus"=>s.panel_focus(),
+        "undoFocus"=>{
+            if s.graph.order.len()>1 { s.focus="undo";s.graph.keyboard=s.graph.tree.current;s.graph.seek=.Some(s.graph.keyboard) }
+        },
+        "undoNeeded"=>{
+            if s.expanded.contains("Undo History") && (s.graph.tree.parents.is_empty() ||
+                (std.json.decode<Key>(json) ?? s.graph.tree.key)!=s.graph.tree.key) { return "yes" }
+            return ""
+        },
+        "undoGraph"=>{
+            if (try std.json.decode<UndoTree>(json)) is .Ok(tree) { s.graph.load(move tree) }
+        },
         "shelves"=>{
             if (try std.json.decode<Map<str,Vec<Choice>>>(json)) is .Ok(lists) {
                 for key in shelf_names() {

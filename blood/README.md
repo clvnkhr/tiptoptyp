@@ -24,6 +24,20 @@ The Blood UI dialog offers page ranges, copies, duplex settings and an option
 to save the entire PDF. Physical printing uses macOS CUPS. Isolated sessions
 allow saving a copy and skip printer discovery and submission.
 
+## Undo History
+
+Expand Undo History in Explorer. Click a node to restore that edit and its
+caret. The outlined dot marks the current edit and the other lanes keep
+alternate branches available. Right-click a node and choose **Compare
+versions…** to inspect it beside the active edit. Change either side with
+the selectors. Escape closes the diff. Use **View → Undo History** to
+navigate the graph by keyboard. The arrow keys move through edits, Enter
+restores one and Shift-F10 opens its menu.
+
+Consecutive typing at the same caret groups into one edit while the gap
+between strokes stays within one second. Navigation, pasting and changing
+documents end a run. The preview sees each intermediate edit.
+
 ## Local versions
 
 Choose **File → Revert to…** or press Command-Option-F1 and select it in
@@ -168,6 +182,8 @@ python3 tests/preview_follow.py --interactive
 python3 tests/preview_jump.py
 python3 tests/preview_jump.py --interactive
 python3 tests/preview_links.py
+python3 tests/undo.py
+python3 tests/undo.py --interactive
 python3 tests/versions.py
 python3 tests/versions.py --interactive
 python3 tests/preview_pixels.py

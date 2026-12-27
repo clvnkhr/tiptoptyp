@@ -82,6 +82,11 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
         }
         return
     }
+    if covers(s.graph.bounds,x,y) && s.layout.sidebar.w>0.0 && s.expanded.contains("Undo History") {
+        s.graph.scroll(dx,dy,s.scale)
+        s.stage.dirty=true
+        return
+    }
     if s.versions.is_some() && covers(s.layout.code,x,y) { s.scroll_versions(dy);return }
     if s.asset.links.wheel(x,y,dy) { s.stage.dirty=true;return }
     if s.popout.is_none() && s.paper.links.wheel(x,y,dy) { s.stage.dirty=true;return }
@@ -153,6 +158,8 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
         if s.layout.asset.w>0.0 && s.link_input(true,kind,x,y,hit is .Some(h) && h.name=="asset") { return }
         if s.layout.paper.w>0.0 && s.link_input(false,kind,x,y,hit is .Some(h) && h.name=="preview") { return }
     }
+    let edit:Option<u64>=if kind=="move" && hit is .Some(row) && row.name.starts_with("undo.") && s.graph.target(row) is .Some(t) { .Some(t.node) } else { .None }
+    if edit!=s.graph.hover { s.graph.hover=edit;s.stage.dirty=true }
     let status=kind=="move" && s.stage.down.is_none() && hit is .Some(tip) && tip.name=="overleaf.status"
     let hovered=if kind=="move" && s.stage.down.is_none() && hit is .Some(c) && c.name=="service" { c.value.clone() } else { "" }
     if hovered!=s.hover_control { s.hover_control=move hovered;s.stage.dirty=true }
@@ -201,6 +208,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
                     s.stage.down=.None
                     s.stage.dirty=true
                 }
+                else if target.name.starts_with("undo.") { s.undo_menu(target,x,y) }
                 else { let _=s.tree_menu(target,x,y) }
                 return
             }
@@ -267,11 +275,14 @@ fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.Win
     if h.name=="git.marker" { s.emit(h.name,h.value,0,0,s.git_generation);return }
     if h.name.starts_with("writing.") { s.emit(h.name.strip_suffix(".${h.owner}") ?? h.name.clone(),h.value);return }
     if h.name.starts_with("ink.") { s.ink_action(h);return }
+    if h.name.starts_with("undo.") { s.undo_click(h);return }
     if h.name=="shelf.pop" { s.maximize_shelf(h.value);return }
     if h.name.starts_with("shelf.") {
         if s.expanded.find_index({ n=>n==h.value }) is .Some(i) { let _=s.expanded.try_remove(i) }
         else { s.expanded.push(h.value.clone()) }
         s.previous_shelves.clear()
+        if h.value=="Undo History" && s.expanded.contains(h.value) { s.emit("undo.refresh") }
+        else if s.focus=="undo" { s.focus="source" }
         if h.value=="Draw symbol" && s.drawing.points>0 { s.ink_refresh(true) }
         s.stage.dirty=true
         return

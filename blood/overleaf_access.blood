@@ -66,10 +66,10 @@ fn Workspace.refresh_access(mut w:Workspace) needs { Native } {
 fn leaf_mutation(e:Event) -> bool {
     let a=e.action
     if a.starts_with("edit.") { return !a.starts_with("edit.find") && !matches_name(a,"edit.copy edit.select_all edit.sync_preview") }
-    if a=="explore" { return e.value.starts_with("undo:") }
+    if a=="undo.restore" { return true }
     if a.starts_with("editor.") { return matches_name(a,"editor.convert_math editor.insert_snippet") }
     if a.starts_with("tex.") || a.starts_with("latex.") || a.starts_with("library.") { return true }
-    matches_name(a,"typed paste changed newline indent outdent backspace drop vim.text vim.key completion.accept table.apply ink.pick fold.cut writing.fix writing.choose writing.all file.save file.revert_to file.import_citation file.comment_unused_tex_labels file.unnumber_unused_tex_equations file.add_missing_tex_labels view.undo_history view.compare_undo_versions")
+    matches_name(a,"typed paste changed newline indent outdent backspace drop vim.text vim.key completion.accept table.apply ink.pick fold.cut writing.fix writing.choose writing.all file.save file.revert_to file.import_citation file.comment_unused_tex_labels file.unnumber_unused_tex_equations file.add_missing_tex_labels")
 }
 fn Workspace.guard_leaf(mut w:Workspace,e:Event) -> bool needs { Native } {
     if e.action=="leaf.warning" {

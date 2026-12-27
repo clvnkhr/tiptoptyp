@@ -35,7 +35,7 @@ fn arg(args:Vec<str>,i:u64) -> str { if i<args.len() { args[i].clone() } else { 
 fn driver_help() -> str {
     let commands:Vec<str>=["state","controls","windows","commands","command ID","open PATH","text TEXT",
         "select START LENGTH","key cmd+s","button TITLE","focus ID","click X Y [cmd]","resize WIDTH HEIGHT",
-        "source","display","mitex","overleaf","topics","drawing","image","stroke X Y ...","editor","hover X Y","context [X Y]","citation","latexdiff","definition","drag X Y X2 Y2","pointer down|move|up X Y","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY [X Y [cmd|ctrl]]","geometry [asset]","links [asset]","versions","cues","panel","problems","writing","wait preview [ms]","wait export [ms]","wait writing [ms]","wait bibliography [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]","wait overleaf [ms]",
+        "source","display","mitex","overleaf","topics","drawing","image","stroke X Y ...","editor","hover X Y","context [X Y]","citation","latexdiff","definition","drag X Y X2 Y2","pointer down|move|up X Y","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY [X Y [cmd|ctrl]]","geometry [asset]","links [asset]","versions","history","cues","panel","problems","writing","wait preview [ms]","wait export [ms]","wait writing [ms]","wait bibliography [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]","wait overleaf [ms]",
         "terminal","await TEXT [ms]","clipboard","paste TEXT","snapshot","preview-window OP","save","save-as PATH","quit"]
     "{\"commands\":${std.json.encode(commands)}}"
 }
@@ -85,6 +85,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
         "state"=>return s.state(s.details(true),false),
         "controls"=>return "{\"controls\":${std.json.encode(s.stage.frame.report())}}",
         "versions"=>return s.version_report(),
+        "history"=>return s.history_report(),
         "cues"=>return "{\"source\":${std.json.encode(s.source_cue.report)},\"preview\":${std.json.encode(s.paper.cue.report)},\"scheduled\":${s.motion_timer.is_some()}}",
         "links"=>return if value=="asset" { s.asset.links.report() } else { s.paper.links.report() },
         "geometry"=>return if value=="asset" { s.asset.geometry() } else { s.paper.geometry() },
@@ -117,7 +118,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
             let x=(parse(value).as_f64() ?? -1.0).to_f32()
             let y=(parse(third).as_f64() ?? -1.0).to_f32()
             let .Some(target)=s.stage.under(x,y) else { return rejected("Point outside the workspace") }
-            if target.name!="source" && target.name!="preview" && target.tree_target(s.chrome.root).is_empty() { return rejected("Choose the editor, preview or a file in Explorer") }
+            if target.name!="source" && target.name!="preview" && !target.name.starts_with("undo.") && target.tree_target(s.chrome.root).is_empty() { return rejected("Choose the editor, preview or a file in Explorer") }
             s.pointer("down",x,y,8,mut clipboard)
             s.pointer("up",x,y,8,mut clipboard)
         },
@@ -198,6 +199,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
         "focus" if !value.is_empty()=>{
             if !s.stage.frame.hits.any({ h=>h.name==value }) { return rejected("No matching focusable control") }
             if value=="preview" || value=="asset" { s.set_preview_focus(value=="asset","preview") }
+            else if value.starts_with("undo.") { s.focus="undo";s.graph.keyboard=integer(value.strip_prefix("undo.") ?? "",s.graph.tree.current) }
             else { s.focus=value.clone() }
             s.stage.dirty=true
         },

@@ -1,0 +1,249 @@
+namespace tiptoptyp
+
+@derive(Copy)
+struct UndoTarget { key:Key,node:u64 }
+@derive(std.Json)
+struct UndoTree { key:Key=Key { owner:0,revision:0 },current:u64=0,parents:Vec<u64>=[] }
+@derive(Copy)
+struct UndoPoint { lane:u64=0,row:u64=0,active:bool=false,child:u64=0 }
+struct UndoGraph {
+    tree:UndoTree=UndoTree {}
+    order:Vec<u64>=[]
+    pos:Vec<UndoPoint>=[]
+    lanes:u64=0
+    start:u64=0
+    left:u64=0
+    visible:u64=0
+    columns:u64=0
+    seek:Option<u64>=.None
+    bounds:ui.Rect=blank()
+    hover:Option<u64>=.None
+    keyboard:u64=0
+}
+
+// Visit older sibling trees before continuing the parent's lane. The
+// stack is bounded by the number of edits even for a long single branch.
+fn UndoGraph.load(mut g:UndoGraph,move tree:UndoTree) {
+    let current=tree.current
+    let n=tree.parents.len()
+    if current>=n { return }
+    if g.tree.key.owner==tree.key.owner && g.tree.parents==tree.parents && g.tree.current==current {
+        g.tree.key=tree.key
+        return
+    }
+    let pos:Vec<UndoPoint>=[]
+    let last:Vec<u64>=[]
+    let previous:Vec<u64>=[]
+    for i in 0..n {
+        pos.push(UndoPoint {})
+        last.push(0)
+        if i==0 { previous.push(0);continue }
+        let parent=tree.parents[i]
+        if parent>=i { return }
+        previous.push(last[parent])
+        last[parent]=i
+        if pos[parent].child==0 { pos[parent].child=i }
+    }
+    let at=current
+    loop {
+        pos[at].active=true
+        if at==0 { break }
+        at=tree.parents[at]
+    }
+    let stack:Vec<(u64,u64)>=[(0,0)]
+    let order:Vec<u64>=[]
+    let lanes=1u64
+    while (try stack.pop()) is .Ok(next) {
+        let i=next.0
+        let lane=next.1
+        pos[i].row=order.len()
+        pos[i].lane=lane
+        order.push(i)
+        lanes=std.num.max(lanes,lane+1)
+        let j=last[i]
+        while j>0 {
+            stack.push((j,if j==last[i] { lane } else { lane+1 }))
+            j=previous[j]
+        }
+    }
+    g.tree=move tree
+    g.order=move order
+    g.pos=move pos
+    g.lanes=lanes
+    g.keyboard=current
+    g.seek=.Some(current)
+    g.hover=.None
+}
+fn visible_start(first:u64,count:u64,view:u64,seek:Option<u64>) -> u64 {
+    let next=first
+    if view==0 || view>=count { return 0 }
+    if seek is .Some(n) {
+        if n<first { next=n }
+        else if n>=first+view { next=n+1-view }
+    }
+    std.num.min(next,count-view)
+}
+fn UndoGraph.fit(mut g:UndoGraph,box:ui.Rect,k:f32) {
+    g.bounds=box
+    g.visible=(ui.nonneg_f32(box.h-4.0*k)/(24.0*k)).to_u64()
+    g.columns=(ui.nonneg_f32(box.w-8.0*k)/(22.0*k)).to_u64()
+    let index=g.seek
+    g.start=visible_start(g.start,g.order.len(),g.visible,index.map { move i=>g.pos[i].row })
+    g.left=visible_start(g.left,g.lanes,g.columns,index.map { move i=>g.pos[i].lane })
+    g.seek=.None
+}
+fn undo_scroll(n:u64,delta:f32,step:f32) -> u64 {
+    if delta==0.0 { return n }
+    let move_by=std.num.max(1u64,(std.num.min(delta.abs(),1.0e6)/step).to_u64())
+    if delta<0.0 { n-std.num.min(n,move_by) } else { n+move_by }
+}
+fn UndoGraph.scroll(mut g:UndoGraph,dx:f32,dy:f32,k:f32) {
+    g.start=undo_scroll(g.start,dy,24.0*k)
+    g.left=undo_scroll(g.left,dx,22.0*k)
+    g.seek=.None
+}
+fn UndoGraph.target(g:UndoGraph,h:Hot) -> Option<UndoTarget> {
+    let key=g.tree.key
+    let node=integer(h.name.strip_prefix("undo.") ?? "",g.pos.len())
+    if node>=g.pos.len() || h.value!="${key.owner}.${key.revision}" { return .None }
+    .Some(UndoTarget { key,node })
+}
+fn Screen.send_undo(mut s:Screen,t:UndoTarget,compare:bool) {
+    if t.key!=s.graph.tree.key || t.key.owner!=s.owner { return }
+    s.emit(if compare { "undo.compare" } else { "undo.restore" },"",t.node,0,t.key.revision)
+}
+fn Screen.undo_menu(mut s:Screen,h:Hot,x:f32,y:f32) {
+    let .Some(t)=s.graph.target(h) else { return }
+    if s.graph.pos.len()<2 { return }
+    s.context_menu=.Some(EditorMenu { x,y,rows:[item("Compare versions…","undo.compare")],undo:.Some(t) })
+    s.stage.down=.None
+    s.stage.dirty=true
+}
+fn Screen.undo_click(mut s:Screen,h:Hot) {
+    if s.graph.target(h) is .Some(t) { s.send_undo(t,false) }
+}
+fn Screen.edit_pair(s:Screen) -> Option<UndoPair> {
+    if s.versions is .Some(v) { return v.info.undo }
+    .None
+}
+fn Screen.history_report(s:Screen) -> str {
+    let g:view UndoGraph=s.graph
+    let visible:Vec<u64>=[]
+    for h in s.stage.frame.hits {
+        if h.name.starts_with("undo.") && g.target(h) is .Some(t) { visible.push(t.node) }
+    }
+    "{\"tree\":${std.json.encode(g.tree)},\"visible\":${std.json.encode(visible)},\"lanes\":${g.lanes},\"start\":${g.start},\"comparison\":${std.json.encode(s.edit_pair())}}"
+}
+test "undo lanes reuse a column for siblings and follow each active checkpoint only once" {
+    let g=UndoGraph {}
+    g.load(UndoTree { parents:[0,0,1,1,1,4],current:5 })
+    assert g.order==[0,1,2,3,4,5] && g.lanes==2
+    assert g.pos[2].lane==1 && g.pos[3].lane==1 && g.pos[4].lane==0 && g.pos[4].active
+    assert !g.pos[2].active && !g.pos[3].active
+    let box=rect(0.0,0.0,100.0,78.0)
+    g.fit(box,1.0)
+    assert g.start==3
+    g.scroll(0.0,-99.0,1.0)
+    g.fit(box,1.0)
+    assert g.start==0
+    g.load(UndoTree { parents:[0,0,1,1,1,4],current:4 })
+    g.fit(box,1.0)
+    assert g.start==2
+}
+fn Screen.undo_graph(mut s:Screen,mut sh:Sheet,y:f32,bottom:f32,p:Swatches,shelf:u64) {
+    let k=s.scale
+    let b=sh.bounds
+    s.graph.fit(rect(b.x,b.y+y,b.w,bottom-y),k)
+    let g:view UndoGraph=s.graph
+    if g.tree.key.owner!=s.owner || g.order.len()<2 {
+        sh.text(rect(12.0,y,b.w-20.0,23.0*k),"No edits yet",p.muted,12.0*k)
+        return
+    }
+    let pair=s.edit_pair()
+    let side_color=s.theme.ink("error")
+    let top=y+2.0*k
+    let start=g.start
+    let stop=std.num.min(g.order.len(),start+g.visible)
+    let x0=18.0*k
+    let step=24.0*k
+    let lane=22.0*k
+    let dim=p.muted.with_alpha(0.53)
+    for row in start..stop {
+        let n=g.order[row]
+        let node=g.pos[n]
+        let cy=top+step*((row-start).to_f32()+0.5)
+        let x=x0+(node.lane.to_f32()-g.left.to_f32())*lane
+        let color=if node.active { p.accent } else { p.muted }
+        let parent=g.pos[g.tree.parents[n]]
+        for j in g.left..std.num.min(node.lane,g.left+g.columns) {
+            let left=x0+(j-g.left).to_f32()*lane
+            sh.fill(rect(left-0.65,cy-step*0.5,1.3,step+0.5),dim)
+        }
+        if node.lane<g.left || node.lane>=g.left+g.columns { continue }
+        if n>0 {
+            if node.lane>parent.lane { sh.fill(rect(x-lane,cy-step*0.5,lane+0.65,1.5),color) }
+            sh.fill(rect(x-0.65,cy-step*0.5,1.3,step*0.5),color)
+        }
+        if node.child!=0 { sh.fill(rect(x-0.65,cy,1.3,step*0.5),color) }
+        let current=g.tree.current==n
+        let minus=pair is .Some(edits) && edits.earlier==n
+        let plus=pair is .Some(edits) && edits.later==n
+        let accent=if minus && plus { p.accent } else if minus { side_color } else if plus { s.theme.ink("success") } else { color }
+        let outer=if current || minus || plus { 7.0*k } else { 4.5*k }
+        let selected=g.hover==.Some(n) || s.focus=="undo" && g.keyboard==n
+        if selected || current && (minus || plus) {
+            sh.stroke(rect(x-9.5*k,cy-9.5*k,19.0*k,19.0*k),p.accent,10.0*k)
+        }
+        sh.fill(rect(x-outer,cy-outer,2.0*outer,2.0*outer),accent,outer)
+        if current || minus || plus || n==0 {
+            let inner=outer-1.6*k
+            sh.fill(rect(x-inner,cy-inner,inner*2.0,inner*2.0),p.bg,inner)
+        }
+        if minus || plus {
+            let my=if minus && plus { cy-1.5*k } else { cy }
+            sh.fill(rect(x-3.7*k,my-k,7.4*k,2.0*k),accent,k)
+            if plus { sh.fill(rect(x-k,my-3.4*k,2.0*k,6.8*k),accent,k) }
+            if plus && minus { sh.fill(rect(x-3.7*k,cy+2.5*k,7.4*k,1.5*k),accent,k) }
+        } else if current { sh.fill(rect(x-3.4*k,cy-3.4*k,6.8*k,6.8*k),p.accent,3.5*k) }
+        let role=if minus && plus { "± Both" } else if minus { "− Earlier" } else if plus { "+ Later" } else if current { "Current" } else { "" }
+        let hint=if role.is_empty() { undo_name(n) } else { "$role · ${undo_name(n)}" }
+        s.stage.frame.hit(rect(b.x+x-10.0*k,b.y+cy-10.0*k,20.0*k,20.0*k),"undo.$n","${g.tree.key.owner}.${g.tree.key.revision}",hint,shelf)
+        if selected {
+            sh.text(rect(x+14.0*k,cy-10.0*k,b.w-x-17.0*k,20.0*k),hint,p.ink,11.0*k)
+        }
+    }
+    if g.visible<g.order.len() && g.visible>0 {
+        let unit=(bottom-y)/g.order.len().to_f32()
+        sh.fill(rect(b.w-6.0,y+unit*start.to_f32(),3.0,unit*g.visible.to_f32()),dim,1.5)
+    }
+}
+fn Screen.graph_key(mut s:Screen,code:i32,mods:u64) -> bool {
+    if code==27 || code==9 || s.graph.keyboard>=s.graph.pos.len() { s.focus="source";s.stage.dirty=true;return true }
+    let n=s.graph.keyboard
+    let point=s.graph.pos[n]
+    if code==63245 && mods==2 {
+        if s.stage.frame.hits.find_index({ h=>h.name=="undo.$n" }) is .Some(i) {
+            let h=s.stage.frame.hits[i].clone()
+            s.undo_menu(h,h.box.x,h.box.bottom())
+        }
+        return true
+    }
+    if mods!=0 { return false }
+    if code==13 || code==32 {
+        s.send_undo(UndoTarget { key:s.graph.tree.key,node:n },false)
+        return true
+    }
+    let target=match code {
+        63232 if point.row>0=>s.graph.order[point.row-1],
+        63233 if point.row+1<s.graph.order.len()=>s.graph.order[point.row+1],
+        63234=>s.graph.tree.parents[n],
+        63235 if point.child!=0=>point.child,
+        63273=>0u64,
+        63275=>s.graph.order[s.graph.order.len()-1],
+        _=>return true,
+    }
+    s.graph.keyboard=target
+    s.graph.seek=.Some(target)
+    s.stage.dirty=true
+    true
+}

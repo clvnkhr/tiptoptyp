@@ -1607,3 +1607,20 @@ coordination. It must checkpoint the existing bytes and any confirmed
 unsaved draft in macOS version history before exchanging files. On a
 conflict or a checkpoint failure, the editor remains unchanged. A successful
 exchange replaces the same tab in one edit and restarts the live preview.
+### Blood branching undo
+
+A typing run records a revision, leaf node, byte caret and monotonic time.
+A stroke within one second at that same caret and revision can amend the
+same leaf. Ordinary input applies the new patch first, including fold and
+projection updates. Composing the two patches then keeps the first undo
+cursor and the latest redo cursor. Every changed stroke publishes a fresh
+revision. A paste, source navigation, tab change, history move, snippet
+session or intervening edit separates runs. Vim has its own grouping.
+
+The visible graph receives parent indices and a current index for one
+document key. It lays out sibling subtrees in reusable lanes. Manual scroll
+persists across redraws. New nodes and branch moves reveal the current node.
+A context action carries both the key and the target index. Retired targets
+cannot apply to a new source. A comparison materializes only the chosen pair.
+It owns the read-only diff while the document and disk remain untouched.
+Selectors replace its ticket. Escape and owner changes remove both markers.

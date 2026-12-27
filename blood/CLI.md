@@ -59,6 +59,7 @@ END
 | `key cmd+shift+p` | Dispatch one local keyboard shortcut. Use `ctrl`, `alt`, `shift`, `cmd`, a letter, `enter`, `tab`, `esc` or an arrow name |
 | `text TEXT` | Insert committed text through the focused responder |
 | `select START LENGTH` | Select a range in UTF-16 units in the focused native text view |
+| `history` | Inspect the open Undo History graph’s parents, current node, visible rows, lane count and comparison. Use `button Undo History`, `button undo.2` or `context X Y` on a node followed by `button context.undo.compare` |
 | `versions` | Inspect the docked comparison opened by `command file.revert_to`. Read selected rows, digests, hunk count and PDF side. Use `button versions.select.older`, `button versions.choice.older.0`, `button versions.older.pdf` or the `newer` equivalents. The restore buttons write the file. `button versions.close` leaves it alone |
 | `latexdiff` | Read the open comparison draft. Use `focus latexdiff.older`, `focus latexdiff.newer`, `focus latexdiff.output`, `focus latexdiff.options.arguments` and `button latexdiff.generate` |
 | `citation` | Inspect the current import phase, editable fields, provider, and completion result. In isolated sessions use downloaded files or pasted metadata. Use `focus citation.key`, `focus citation.bibtex`, `button citation.copy` and `button citation.import` in review |

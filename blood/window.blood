@@ -192,6 +192,7 @@ fn Workspace.show(w: Workspace, reveal: bool) needs { Native } {
         for range in mut data.islands { range=p.visible(range) }
         let _ = invoke("source", std.json.encode(data), p.text)
     }
+    w.render_undo()
     w.annotations()
 }
 fn Workspace.select(mut w: Workspace, r: Span) needs { Native } {
@@ -228,27 +229,4 @@ fn Workspace.event_source(mut w: Workspace, e: Event, move text: str) -> bool {
     if e.owner != key.owner { return false }
     let .Some(r) = native_span(text, e.start, e.length) else { return false }
     w.tabs[w.active].accept_visible(move text, r)
-}
-
-fn Workspace.history_action(mut w: Workspace, action: str) -> bool needs { Native } {
-    if w.tabs.is_empty() { return false }
-    let i = w.active
-    if action == "edit.undo" { return w.tabs[i].undo() }
-    if action.starts_with("edit.redo") { return w.tabs[i].redo(action == "edit.redo_alternate") }
-    let rows: Vec<Choice> = [item("Initial text", "0")]
-    for n in 0..w.tabs[i].history.nodes.len() {
-        let p: view Patch = w.tabs[i].history.nodes[n]
-        let label = "Revision ${n + 1}    +${p.added.char_count()}  −${p.removed.char_count()}"
-        rows.push(choice(label, "${n + 1}", "From ${p.parent}"))
-    }
-    rows.reverse()
-    let id = choose("Undo history", move rows)
-    if id.is_empty() { return false }
-    let target = integer(id, 0)
-    if action == "view.compare_undo_versions" {
-        let .Some(base) = w.tabs[i].history.materialize(w.tabs[i].source, target) else { return false }
-        tell("compare", base)
-        return false
-    }
-    w.tabs[i].restore(target)
 }

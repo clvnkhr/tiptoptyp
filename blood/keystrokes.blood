@@ -123,9 +123,10 @@ fn Screen.key(mut s:Screen,raw:i32,flags:u64,mut clipboard:str) -> bool needs { 
     let mods=flags&15u64
     let code=if raw>=65 && raw<=90 { raw+32 } else { raw }
     if code<=0 { return false }
-    if s.versions.is_some() && s.version_key(code,mods) { return true }
-    if s.suggestions.is_some() && s.suggest_key(code,mods) { return true }
     if s.context_menu.is_some() { s.menu_key(code,mut clipboard);return true }
+    if s.versions.is_some() && s.version_key(code,mods) { return true }
+    if s.focus=="undo" && s.graph_key(code,mods) { return true }
+    if s.suggestions.is_some() && s.suggest_key(code,mods) { return true }
     let closed=s.asset.links.dismiss()
     let page=s.popout.is_none() && s.paper.links.dismiss()
     if closed || page { s.stage.dirty=true;if code==27 { return true } }

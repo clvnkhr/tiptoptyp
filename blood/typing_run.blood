@@ -1,0 +1,96 @@
+namespace tiptoptyp
+
+// Only the last, unbranched patch may absorb a stroke. Each stroke first
+// goes through the ordinary edit path so folds and observers see its delta.
+@derive(Copy)
+struct TypingRun { revision:u64,node:u64,caret:u64,time:u64 }
+
+fn TypingRun.continues(run:TypingRun,d:Document,now:u64) -> bool {
+    run.revision==d.revision && d.selection==Span.caret(run.caret) &&
+        run.node>0 && run.node==d.history.cursor && run.node==d.history.nodes.len() &&
+        now>=run.time && now-run.time<=1000000000
+}
+
+// Compose touching edits in their shared intermediate coordinates. For
+// separated edits (e.g. linked snippet fields) the untouched gap comes
+// from final text, where the second edit may have shifted its offset.
+fn compose_patches(first:Patch,last:Patch,source:str) -> Patch {
+    let a=first.at
+    let b=last.at
+    let end=a+first.added.len()
+    let stop=b+last.removed.len()
+    let at=std.num.min(a,b)
+    let next=std.num.max(end,stop)-last.removed.len()+last.added.len()
+    let removed=""
+    if b<a {
+        removed.push(last.removed[0..std.num.min(a-b,last.removed.len())])
+        if stop<a {
+            let gap=b+last.added.len()
+            removed.push(source[gap..gap+a-stop])
+        }
+    }
+    removed.push(first.removed)
+    if end<stop {
+        if end<b { removed.push(source[end..b]) }
+        removed.push(last.removed[std.num.max(end,b)-b..last.removed.len()])
+    }
+    Patch { parent:first.parent,at,removed:move removed,added:source[at..next].clone(),before:first.before,after:last.after }
+}
+fn History.amend(mut h:History,node:u64,source:str) {
+    if node==0 || h.cursor!=node+1 || h.cursor!=h.nodes.len() || h.nodes[node].parent!=node { return }
+    let a:view Patch=h.nodes[node-1]
+    let b:view Patch=h.nodes[node]
+    let size=a.added.len()+a.removed.len()+b.added.len()+b.removed.len()
+    let patch=compose_patches(a,b,source)
+    h.bytes=h.bytes-size+patch.removed.len()+patch.added.len()
+    h.nodes[node-1]=move patch
+    h.nodes.truncate(node)
+    h.cursor=node
+}
+fn Document.stroke(mut d:Document,op:str,text:str,p:Preferences,now:u64) -> bool {
+    let prev=std.mem.replace(mut d.typing,.None)
+    let typing=op!="paste" && d.history.group==0 && d.session.is_none() && !p.enabled("vim_mode",false)
+    let continues=typing && prev is .Some(run) && run.continues(d,now)
+    let node=d.history.cursor
+    let changed=d.input(op,text,p)
+    if changed && continues { d.history.amend(node,d.source) }
+    if typing && (changed || continues) && d.selection.empty() && d.history.cursor>0 {
+        d.typing=.Some(TypingRun { revision:d.revision,node:d.history.cursor,caret:d.selection.start,time:now })
+    }
+    changed
+}
+test "overlap and separated patch composition preserve parent bytes and both cursors" {
+    let inputs=["","x","éa🍏","alfa beta","alpha βeta","xxa","xxb","a x","🍏\nb 水"]
+    for a in inputs {
+        for b in inputs {
+            let first=difference(a,b,Span.caret(a.len()),Span.caret(b.len()),6)
+            for c in inputs {
+                let last=difference(b,c,Span.caret(b.len()),Span.caret(c.len()),7)
+                let combined=compose_patches(first,last,c)
+                assert combined.parent==6 && combined.before==first.before && combined.after==last.after
+                let at=combined.at
+                assert splice(a,Span { start:at,end:at+combined.removed.len() },combined.added)==c
+                assert splice(c,Span { start:at,end:at+combined.added.len() },combined.removed)==a
+            }
+        }
+    }
+}
+test "typing run follows consecutive gaps while paste, caret moves and branches create new edits" {
+    let d=Document { owner:1,lang:.Typst }
+    let p=Preferences {}
+    assert d.stroke("typed","α",p,1)
+    assert d.stroke("typed","β",p,1000000001)
+    assert d.stroke("typed","水",p,2000000001)
+    assert d.revision==4 && d.history.nodes.len()==1 && d.history.bytes=="αβ水".len()
+    assert d.stroke("typed","c",p,3000000002)
+    assert d.undo() && d.source=="αβ水"
+    assert d.stroke("typed","d",p,3000000003)
+    assert d.undo() && d.redo(true) && d.source=="αβ水c"
+    assert d.stroke("paste","e",p,3000000004)
+    d.selection=Span.caret(0)
+    assert d.stroke("typed","x",p,3000000005)
+    assert d.stroke("backspace","",p,3000000006) && d.source=="αβ水ce"
+    assert d.undo() && d.source=="αβ水ce" && d.selection==Span.caret(0)
+    assert d.undo() && d.source=="αβ水c"
+    assert d.undo() && d.undo() && d.source.is_empty()
+}

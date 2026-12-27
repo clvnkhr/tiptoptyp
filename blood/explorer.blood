@@ -124,18 +124,7 @@ fn Workspace.render_index(w: Workspace) needs { Native } {
         }
         rows.insert(kind.clone(), move matches)
     }
-    let versions: Vec<Choice> = []
-    if !w.tabs.is_empty() {
-        let h: view History = w.tabs[w.active].history
-        for n in 0..std.num.min(1000u64, h.nodes.len()) {
-            let version = h.nodes.len() - n
-            let patch: view Patch = h.nodes[version - 1]
-            let prefix = if h.cursor == version { "● " } else { "" }
-            versions.push(choice("${prefix}Edit $version", "undo:$version", "+${patch.added.len()} −${patch.removed.len()}"))
-        }
-        versions.push(item("Original", "undo:0"))
-    }
-    rows.insert("Undo History", move versions)
+    w.render_undo()
     post("shelves", rows)
 }
 fn Workspace.render_explorer(w: Workspace) needs { Native } {
@@ -165,9 +154,6 @@ fn Workspace.explore(mut w: Workspace, value: str) needs { Native } {
             else { let _ = w.expanded.insert(pair.after.clone()); w.directory = pair.after.clone() }
         },
         "run" => tell("command", pair.after),
-        "undo" => {
-            if !w.tabs.is_empty() && w.tabs[w.active].restore(integer(pair.after, 0)) { w.show(true) }
-        },
         "at" => { w.select(Span.caret(integer(pair.after, 0))); tell("focus", "") },
         "include" => {
             if w.tabs.is_empty() { return }

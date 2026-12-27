@@ -1,0 +1,104 @@
+namespace tiptoptyp
+
+@derive(Copy,Eq,std.Json)
+struct UndoPair { earlier:u64,later:u64 }
+
+fn ordered_edits(a:u64,b:u64) -> UndoPair {
+    UndoPair { earlier:std.num.min(a,b),later:std.num.max(a,b) }
+}
+fn History.compare_at(h:History,node:u64) -> Option<UndoPair> {
+    if node>h.nodes.len() { return .None }
+    if node!=h.cursor { return .Some(ordered_edits(node,h.cursor)) }
+    if node>0 { return .Some(ordered_edits(node,h.nodes[node-1].parent)) }
+    let i=h.nodes.len()
+    while i>0 {
+        if h.nodes[i-1].parent==0 { return .Some(ordered_edits(0,i)) }
+        i-=1
+    }
+    .None
+}
+fn undo_name(n:u64) -> str { if n==0 { "Initial version" } else { "Edit $n" } }
+fn Document.checkpoint(d:Document,n:u64) -> Option<Revision> needs { Native } {
+    let text=d.history.materialize(d.source,n)?
+    let label=RevisionLabel { selected:.Some(n),name:undo_name(n),restore:false,digest:send("digest",text) }
+    .Some(Revision { label:move label,text:move text })
+}
+fn Workspace.compare_edits(mut w:Workspace,pair:UndoPair) needs { Native } {
+    let .Some(source)=w.current() else { return }
+    let i=w.active
+    if w.table.is_some() || w.tabs[i].lang.asset() || w.review is .Some(v) && v.undo.is_none() { return }
+    let .Some(older)=w.tabs[i].checkpoint(pair.earlier) else { return }
+    let .Some(newer)=w.tabs[i].checkpoint(pair.later) else { return }
+    if w.find.panel.visible { w.close_search() }
+    w.stop_follow()
+    w.stop_map()
+    w.cancel_format()
+    w.dismiss_completions()
+    w.git.comparison=.None
+    tell("compare.close","")
+    w.maximized=false
+    if w.layout==.Preview { w.layout=.Split }
+    w.chrome()
+    w.sync_preview()
+    let ticket=w.fresh()
+    let v=VersionReview { ticket,source,inputs:w.build_inputs(i),rows:[],older:move older,newer:move newer,undo:.Some(pair) }
+    let labels:Vec<str>=[]
+    for n in 0..=w.tabs[i].history.nodes.len() { labels.push(undo_name(n)) }
+    v.publish(false,move labels)
+    w.review=.Some(move v)
+}
+fn Workspace.render_undo(w:Workspace) needs { Native } {
+    if !w.sidebar || w.tabs.is_empty() { return }
+    let d:view Document=w.tabs[w.active]
+    if d.lang.asset() || ask("undoNeeded",d.key())!="yes" { return }
+    let parents:Vec<u64>=[0]
+    for patch in d.history.nodes { parents.push(patch.parent) }
+    post("undoGraph",UndoTree { key:d.key(),current:d.history.cursor,parents:move parents })
+}
+fn Workspace.undo_event(mut w:Workspace,e:Event) needs { Native } {
+    if e.action=="undo.refresh" { w.render_undo();return }
+    let .Some(key)=w.current() else { return }
+    let i=w.active
+    if key.owner!=e.owner || key.revision!=e.token || e.start>w.tabs[i].history.nodes.len() ||
+       w.tabs[i].lang.asset() || w.table.is_some() || w.review is .Some(v) && v.undo.is_none() { return }
+    w.tabs[i].typing=.None
+    if e.action=="undo.compare" {
+        if w.tabs[i].history.compare_at(e.start) is .Some(pair) { w.compare_edits(pair) }
+        return
+    }
+    if e.action!="undo.restore" { return }
+    w.close_versions()
+    if w.tabs[i].restore(e.start) {
+        w.message("Restored edit from ${undo_name(e.start)}")
+        w.show(true)
+        w.after_edit()
+    }
+    tell("focus","")
+}
+fn Workspace.history_action(mut w: Workspace, action: str) -> bool needs { Native } {
+    if w.tabs.is_empty() { return false }
+    let i = w.active
+    if action == "edit.undo" { return w.tabs[i].undo() }
+    if action.starts_with("edit.redo") { return w.tabs[i].redo(action == "edit.redo_alternate") }
+    if action=="view.undo_history" {
+        w.sidebar=true
+        w.explorer="Undo History"
+        tell("section",w.explorer)
+        w.render_undo()
+        tell("undoFocus","")
+    } else if action=="view.compare_undo_versions" {
+        if w.tabs[i].history.compare_at(w.tabs[i].history.cursor) is .Some(pair) { w.compare_edits(pair) }
+        else { w.message("No undo versions to compare") }
+    }
+    false
+}
+test "undo branch comparison orders checkpoint identities and chooses the nearest neighbor" {
+    let d=Document { owner:1,lang:.Text }
+    assert d.history.compare_at(0).is_none()
+    assert d.update("a",Span.caret(1)) && d.update("ab",Span.caret(2)) && d.undo()
+    assert d.update("ac",Span.caret(2))
+    assert d.history.compare_at(3)==.Some(ordered_edits(1,3))
+    assert d.history.compare_at(2)==.Some(ordered_edits(2,3))
+    assert d.history.compare_at(4).is_none()
+    assert d.restore(0) && d.history.compare_at(0)==.Some(ordered_edits(0,1))
+}

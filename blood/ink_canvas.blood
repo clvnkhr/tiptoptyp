@@ -132,6 +132,7 @@ fn Screen.maximize_shelf(mut s:Screen,name:str) {
         if s.previous_shelves.is_empty() { s.previous_shelves=s.expanded.clone() }
         s.expanded=[name.clone()]
     }
+    if s.expanded.contains("Undo History") { s.emit("undo.refresh") }
     if s.drawing.points>0 { s.ink_refresh(true) }
     s.stage.dirty=true
 }

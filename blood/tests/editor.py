@@ -89,7 +89,9 @@ def editing(opts):
             s.post("text", "$")
         assert s.source() == src + "$$$$" and s.selection() == [units(src)+2, 0]
         s.key("cmd+z")
-        assert s.source() == src + "$$"
+        assert s.source() == src
+        s.key("cmd+shift+z")
+        assert s.source() == src + "$$$$" and s.selection() == [units(src)+2, 0]
         s.key("cmd+z")
         assert s.source() == src
         print("PASS tex_editing folds, gutter, menu, paired typing, undo, redo", flush=True)

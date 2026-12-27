@@ -277,6 +277,10 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     let i = w.active
     let a = e.action.clone()
     let current = w.current()
+    if current.is_some() && w.tabs[i].typing.is_some() && (matches_name(a,"selection changed inactive escape explore open paste") ||
+            a.starts_with("edit.") || a.starts_with("editor.") || a.starts_with("view.") || a.starts_with("tabs.") || a.starts_with("file.")) {
+        w.tabs[i].typing=.None
+    }
     if a.starts_with("versions.") { w.version_action(e);return }
     if w.review.is_some() && w.version_event(e) { return }
     if current is .Some(k) && w.tabs[i].closer.is_some() && (
@@ -286,6 +290,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     }
     if (a=="rpc" || a=="done") && e.token!=0 && w.leaf.token==e.token { w.leaf_event(e);return }
     if (w.leaf.active() || !w.leaf.state.url.is_empty() || a=="leaf.warning") && w.guard_leaf(e) { return }
+    if a.starts_with("undo.") { w.undo_event(e);return }
     if a=="pdf.link.delay" { schedule("pdf.link.open",e.start,e.token);return }
     if a=="pdf.link.open" { post("linkOpen",e.token);return }
     if a=="pdf.link.citation" { w.link_citation(e);return }
@@ -372,7 +377,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
             }
             if a == "indent" && w.insert_snippet(false) { w.after_edit(); return }
         }
-        if w.tabs[i].input(a, e.value, w.prefs) {
+        if w.tabs[i].stroke(a,e.value,w.prefs,Native.nanos()) {
             w.show(true); w.after_edit()
             if a=="typed" || a=="backspace" { w.suggest(false) }
         }

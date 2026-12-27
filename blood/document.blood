@@ -96,6 +96,7 @@ struct Document {
     mi_version:str="0.2.7"
     mi_possible:bool=false
     history: History = History {}
+    typing:Option<TypingRun>=.None
     scroll: u64 = 0
     folds: Vec<Fold> = []
     closer: Option<CloserStep> = .None

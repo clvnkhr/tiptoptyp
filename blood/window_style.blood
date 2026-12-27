@@ -84,7 +84,7 @@ fn Screen.sidebar(mut s:Screen) {
         sheet.text(rect(13.0,y,14.0,pitch),if expanded { "▾" } else { "▸" },p.ink,12.0*k)
         sheet.text(rect(26.0,y,b.w-52.0,pitch),name,p.ink,12.0*k,ui.FACE_MEDIUM)
         sheet.text(rect(b.w-24.0,y,20.0,pitch),"❐",p.muted,11.0*k)
-        s.stage.frame.hit(rect(b.x+5.0,b.y+y,b.w-32.0,pitch),"shelf.$i",name)
+        s.stage.frame.hit(rect(b.x+5.0,b.y+y,b.w-32.0,pitch),"shelf.$i",name,name,i)
         s.stage.frame.hit(rect(b.x+b.w-27.0,b.y+y,22.0,pitch),"shelf.pop",name)
         if s.focus=="rail.$i" { sheet.stroke(rect(6.0,y+1.0,b.w-12.0,pitch-1.0),p.accent,2.0) }
         y+=pitch
@@ -92,6 +92,11 @@ fn Screen.sidebar(mut s:Screen) {
         let bottom=std.num.min(b.h,y+if name=="Git" { git_height } else { extent })
         if name=="Draw symbol" {
             s.ink_sidebar(mut sheet,y,bottom,p)
+            y=bottom
+            continue
+        }
+        if name=="Undo History" {
+            s.undo_graph(mut sheet,y,bottom,p,i)
             y=bottom
             continue
         }
@@ -162,6 +167,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
         s.stage.frame.hit(b,"panel.header")
     }
     s.stage.frame.sheets.push(move sheet)
+    if s.focus=="undo" && (place.sidebar.w==0.0 || !s.expanded.contains("Undo History")) { s.focus="source" }
     s.sidebar()
     s.search_bar()
     if s.versions.is_some() { s.draw_versions(place.code) }
