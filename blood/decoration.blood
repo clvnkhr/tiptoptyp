@@ -6,7 +6,7 @@ struct Decorations {
     syntax:SyntaxView=SyntaxView {}
 }
 
-fn highlight_source(source:str,lang:Language,visible:Span,offset:u64,options:Preferences,selection:Span,islands:Vec<Span>=[]) -> Decorations {
+fn highlight_source(source:str,lang:Language,visible:Span,offset:u64,options:Preferences,selection:Span,islands:Vec<Span>=[],dark:bool=false) -> Decorations {
     let start=visible.start
     let floor=start-std.num.min(2048u64,start)
     while start>floor && source.byte(start-1)!=10 { start-=1 }
@@ -31,9 +31,10 @@ fn highlight_source(source:str,lang:Language,visible:Span,offset:u64,options:Pre
             if next<chunk.len() && (chunk.byte(next)==91 || chunk.byte(next)==123) { ink=Brush { bold:.Some(true),underline:true } }
         }
         let role=if lang==.Typst && token.role=="string" && chunk.byte(token.span.start)==96 { "raw" } else { token.role.clone() }
+        if lang==.Typst && role=="link" { ink.underline=true }
         result.marks.push(Mark { start:span.start,end:span.end,role:move role,ink })
     }
-    result.customize(slice,lang,options)
+    result.customize(slice,lang,options,dark)
     if options.enabled("highlight_local_uses",false) {
         let name=word_range(source,selection.start).text(source)
         let extra=marks(slice,base,mark_uses(slice,name))
@@ -43,8 +44,8 @@ fn highlight_source(source:str,lang:Language,visible:Span,offset:u64,options:Pre
     move result
 }
 
-fn TextArea.refresh_styles(mut a:TextArea,lang:Language,h:f32,options:Preferences) {
-    a.refresh_sticky(lang,h,options)
+fn TextArea.refresh_styles(mut a:TextArea,lang:Language,h:f32,options:Preferences,dark:bool=false) {
+    a.refresh_sticky(lang,h,options,dark)
     if a.lines.is_empty() || a.first()>=a.lines.len() || h<1.0 { return }
     let first=a.lines[a.first()]
     let last=a.lines[a.last(h)-1]
@@ -53,7 +54,7 @@ fn TextArea.refresh_styles(mut a:TextArea,lang:Language,h:f32,options:Preference
     a.seen=.Some(visible)
     a.seen_offset=first.offset
     a.styled_at=a.selection.start
-    a.styles=highlight_source(a.value,lang,visible,first.offset,options,a.selection,a.islands)
+    a.styles=highlight_source(a.value,lang,visible,first.offset,options,a.selection,a.islands,dark)
     a.mark_annotations()
 }
 fn TextArea.mark_annotations(mut a:TextArea) {

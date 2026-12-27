@@ -1,0 +1,299 @@
+namespace tiptoptyp
+
+@derive(Copy)
+struct SyntaxLayout { rail:ui.Rect,body:ui.Rect }
+fn syntax_layout(w:f32,h:f32) -> SyntaxLayout {
+    let rail=if w<618.0 || h<400.0 { 0.0f32 } else { 190.0f32 }
+    let pad=if rail>0.0 { 19.0f32 } else { 11.0f32 }
+    let width=std.num.min(w-rail-pad*2.0,658.0)
+    SyntaxLayout { rail:rect(0.0,79.0,rail,h-86.0),body:rect(rail+(w-rail-width)*0.5,79.0,width,h-86.0) }
+}
+fn SyntaxEditor.extent(e:SyntaxEditor) -> f32 {
+    match e.phase {
+        .Reset(_)=>256.0,
+        .Edit(d)=>if d.key=="weight" { 311.0 } else { 427.0 },
+        .Inspect=>414.0,
+    }
+}
+fn SettingsPane.syntax_scroll(mut p:SettingsPane,x:f32,y:f32,dy:f32) {
+    let .Some(e)=std.mem.replace(mut p.syntax,.None) else { return }
+    let b=syntax_layout(p.stage.width.to_f32(),p.stage.height.to_f32())
+    if covers(b.rail,x,y) { e.top+=dy } else { e.scroll+=dy }
+    p.stage.down=.None
+    p.stage.dirty=true
+    p.syntax=.Some(move e)
+}
+fn Sheet.syntax_scrollbar(mut sh:Sheet,total:f32,offset:f32,c:Swatches) {
+    let h=sh.bounds.h
+    if total<=h { return }
+    let bar=std.num.max(20.0,h*h/total)
+    sh.fill(rect(sh.bounds.w-3.5,(h-bar)*offset/(total-h),3.0,bar),c.muted.with_alpha(0.36),1.5)
+}
+priv fn Sheet.syntax_button(mut sh:Sheet,mut frame:Frame,r:ui.Rect,name:str,title:str,c:Swatches,primary:bool=false,enabled:bool=true) {
+    let selected=primary && enabled
+    let ink=if !enabled { c.muted.with_alpha(0.65) } else if selected { c.bg } else { c.ink }
+    sh.fill(r,if selected { c.accent } else { c.muted.with_alpha(0.12) },8.0)
+    sh.text(line_box(r,12.5),title,ink,12.5,ui.FACE_MEDIUM,.Center)
+    if enabled { frame.setting_hit(sh.bounds,r,name,"",title,0) }
+}
+fn Sheet.syntax_sides(mut sh:Sheet,mut frame:Frame,x:f32,dark:bool,c:Swatches) {
+    sh.fill(rect(x,41.0,162.0,30.0),c.muted.with_alpha(0.13),9.0)
+    for side in [false,true] {
+        let r=rect(x+if side { 81.0 } else { 2.0 },43.0,79.0,26.0)
+        let on=side==dark
+        if on { sh.fill(r,c.bg,7.0) }
+        let ink=if on { c.accent } else { c.ink }
+        let title=if side { "Dark" } else { "Light" }
+        sh.symbol(rect(r.x+6.0,r.y,20.0,r.h),if side { "moon.fill" } else { "sun.max.fill" },ink,13.0)
+        sh.text(line_box(rect(r.x+29.0,r.y,47.0,r.h),12.5),title,ink,12.5,ui.FACE_MEDIUM)
+        frame.hit(r,"syntax.${style_mode(side)}","",title)
+    }
+}
+fn SyntaxEditor.navigation(e:SyntaxEditor,mut frame:Frame,w:f32,h:f32,b:SyntaxLayout,c:Swatches) {
+    let sh=Sheet { bounds:rect(0.0,0.0,w,h) }
+    sh.heading("Typst syntax",c)
+    sh.tool(mut frame,title_slot(79.0,32.0,28.0),"syntax.back","Back to Settings","chevron.left",c)
+    sh.tool(mut frame,title_slot(w-48.0,34.0,28.0),"syntax.reset.all","Restore styles for this appearance","arrow.counterclockwise",c)
+    if b.rail.w>0.0 {
+        sh.fill(rect(0.0,0.0,b.rail.w,h),c.surface.with_alpha(0.35))
+        sh.fill(rect(b.rail.w,0.0,0.5,h),c.muted.with_alpha(0.23))
+        sh.text(rect(18.0,44.0,148.0,24.0),"Syntax styles",c.ink,14.0,ui.FACE_SEMIBOLD)
+        sh.text(rect(b.body.x+2.0,44.0,164.0,24.0),"Appearance",c.muted,12.5,ui.FACE_MEDIUM)
+    } else {
+        let r=rect(11.0,41.0,w-193.0,30.0)
+        let title=e.roles[e.selected].label.clone()
+        sh.fill(r,c.surface.with_alpha(0.85),8.0)
+        sh.text(rect(r.x+9.0,45.0,r.w-35.0,22.0),title,c.ink,12.0,ui.FACE_MEDIUM)
+        sh.symbol(rect(r.right()-27.0,r.y,22.0,r.h),"chevron.up.chevron.down",c.muted,11.0)
+        frame.hit(r,"syntax.roles","",title)
+    }
+    sh.syntax_sides(mut frame,b.body.right()-162.0,e.dark,c)
+    frame.sheets.push(move sh)
+    if b.rail.w<=0.0 { return }
+    let list=Sheet { bounds:b.rail }
+    let styles=typst_styles(e.options,e.dark)
+    let theme:view Theme=e.theme()
+    for i in 0..e.roles.len() {
+        let y=i.to_f32()*32.0-e.top
+        if y+30.0<=0.0 || y>=b.rail.h { continue }
+        let role:view StyleRole=e.roles[i]
+        let active=i==e.selected
+        let r=rect(8.0,y,b.rail.w-16.0,30.0)
+        if active { list.fill(r,c.accent.with_alpha(0.15),8.0) }
+        let value=field(styles,role.key)
+        let ink=typst_brush(value,role.key).fg ?? theme.ink(style_palette(role.key))
+        let swatch=rect(18.0,y+9.5,11.0,11.0)
+        list.fill(swatch,ink,5.5)
+        list.stroke(swatch,c.ink.with_alpha(0.16),5.5)
+        list.text(rect(39.0,y+4.0,b.rail.w-57.0,22.0),role.label,c.ink,12.3,ui.FACE_MEDIUM)
+        if value.len()>0 { list.fill(rect(b.rail.w-21.0,y+13.0,4.0,4.0),c.accent,2.0) }
+        frame.setting_hit(b.rail,r,"syntax.role.${role.key}",role.key,role.label,i)
+    }
+    list.syntax_scrollbar(e.roles.len().to_f32()*32.0,e.top,c)
+    frame.sheets.push(move list)
+}
+fn style_over(ink:ui.Color,base:color.Rgb) -> color.Rgb {
+    let a=ink.a
+    color.Rgb.new(ink.r*a+base.r*(1.0-a),ink.g*a+base.g*(1.0-a),ink.b*a+base.b*(1.0-a))
+}
+fn style_contrast(fg:ui.Color,bg:ui.Color,paper:ui.Color) -> str {
+    let surface=style_over(bg,color.Rgb.new(paper.r,paper.g,paper.b))
+    let ratio=color.contrast_ratio(style_over(fg,surface),surface)
+    let tenths=std.f32.round(ratio.to_f32()*10.0).to_u64()
+    "${tenths/10}.${tenths%10}∶1"
+}
+fn SyntaxEditor.sample(e:SyntaxEditor,mut sh:Sheet,y:f32,c:Swatches) {
+    let w=sh.bounds.w
+    let theme:view Theme=e.theme()
+    let role:view StyleRole=e.roles[e.selected]
+    let ink=e.preview()
+    let fg=ink.fg ?? theme.ink(style_palette(role.key))
+    let bg=ink.bg ?? ui.Color.clear()
+    let paper=theme.ink("background").with_alpha(1.0)
+    let helper=theme.ink("muted")
+    let r=rect(0.5,y,w-1.0,92.0)
+    sh.fill(r,paper,12.0)
+    sh.stroke(r,c.muted.with_alpha(0.24),12.0)
+    sh.text(rect(16.0,y+9.0,w-154.0,19.0),theme.name,helper,11.5,ui.FACE_MEDIUM)
+    sh.text(rect(w-141.0,y+9.0,125.0,19.0),"Contrast  ${style_contrast(fg,bg,paper)}",helper,11.5,ui.FACE_MEDIUM,.Right)
+    let pt=std.num.min(20.0f32,(w-38.0)/(0.6021*role.sample.char_count().to_f32()))
+    let width=display_width(role.sample,2).to_f32()*pt*0.6021
+    let x=std.f32.round((w-width)*0.5)
+    let line=rect(x,y+39.0,width+1.0,26.0)
+    if ink.bg.is_some() { sh.fill(line,bg) }
+    sh.text(line,role.sample,fg,pt,ink.face(role.key))
+    if ink.underline { sh.fill(rect(x,line.bottom()-1.5,width,1.0),fg) }
+    if ink.strike { sh.fill(rect(x,line.y+13.5,width,1.0),fg) }
+}
+fn syntax_label(key:str) -> str {
+    match key {
+        "foreground"=>"Foreground","background"=>"Background","weight"=>"Weight",
+        "italic"=>"Italic","underline"=>"Underline",_=>"Strikethrough",
+    }
+}
+fn SyntaxEditor.properties(e:SyntaxEditor,mut sh:Sheet,mut frame:Frame,top:f32,c:Swatches) {
+    let width=sh.bounds.w
+    let w=std.num.min(235.0f32,width-114.0)
+    let x=width-w-3.0
+    let row=e.style()
+    let y=top
+    let i=0u64
+    for key in ["foreground","background","weight","italic","underline","strikethrough"] {
+        if key=="italic" {
+            sh.fill(rect(0.0,y+1.5,width-4.0,0.5),c.muted.with_alpha(0.21))
+            y+=12.0
+        }
+        let label=syntax_label(key)
+        sh.text(rect(3.0,y+3.0,x-5.0,24.0),label,c.ink,13.0,ui.FACE_MEDIUM)
+        let r=rect(x,y,w,30.0)
+        let value=field(row,key)
+        if i<3 {
+            sh.fill(r,c.muted.with_alpha(0.10),8.0)
+            let weight=key=="weight"
+            let auto=value.is_null()
+            let text=if auto { "Default" } else if weight { value.encode() } else { style_hex(value) }
+            if !weight {
+                let sample=rect(r.x+9.0,y+6.0,18.0,18.0)
+                let theme:view Theme=e.theme()
+                let palette:view str=if key=="background" { "background" } else { style_palette(e.roles[e.selected].key) }
+                let ink=rgba_ink(value) ?? theme.ink(palette)
+                sh.fill(sample,ink,5.0)
+                sh.stroke(sample,c.ink.with_alpha(0.18),5.0)
+            } else {
+                sh.text(rect(r.x+6.0,y+4.0,24.0,22.0),"Aa",c.ink,13.0,e.preview().face(e.roles[e.selected].key),.Center)
+            }
+            sh.text(rect(x+36.0,y+4.0,w-65.0,22.0),text,if auto { c.muted } else { c.ink },12.3,if auto { ui.FACE_MEDIUM } else { ui.FACE_USER })
+            sh.symbol(rect(r.right()-26.0,y,21.0,30.0),"pencil",c.muted,13.5)
+            frame.setting_hit(sh.bounds,r,"syntax.$key",key,label,i)
+        } else {
+            sh.fill(r,c.muted.with_alpha(0.12),8.0)
+            let active=if value.as_bool() is .Some(on) { if on { 1u64 } else { 2u64 } } else { 0u64 }
+            let parts:Vec<str>=["Default","On","Off"]
+            let left=x+2.0
+            for j in 0..parts.len() {
+                let size=(w-4.0)*if j==0 { 0.40 } else { 0.30 }
+                let part=rect(left,y+2.0,size,26.0)
+                let ink=if j==active { c.accent } else { c.ink }
+                if j==active { sh.fill(part,c.bg,6.5) }
+                sh.text(line_box(part,12.0),parts[j],ink,12.0,ui.FACE_MEDIUM,.Center)
+                frame.setting_hit(sh.bounds,part,"syntax.flag.$key.${parts[j].ascii_lower_str()}",key,parts[j],j)
+                left+=size
+            }
+        }
+        i+=1
+        y+=41.0
+    }
+}
+fn syntax_tint(r:u64,g:u64,b:u64,a:u64) -> ui.Color {
+    ui.Color.srgb(r.to_u8(),g.to_u8(),b.to_u8(),a.to_f32()/255.0)
+}
+fn Sheet.channels(mut sh:Sheet,mut frame:Frame,value:std.json.Value,y:f32,c:Swatches) {
+    let red=field(value,"r").as_u64() ?? 128
+    let green=field(value,"g").as_u64() ?? 128
+    let blue=field(value,"b").as_u64() ?? 128
+    let width=sh.bounds.w-111.0
+    let i=0u64
+    let channels:Vec<str>=["Red","Green","Blue","Opacity"]
+    for key in ["r","g","b","a"] {
+        let n=field(value,key).as_u64() ?? (if key=="a" { 255u64 } else { 128u64 })
+        let top=y+i.to_f32()*31.0
+        sh.text(rect(3.0,top,61.0,22.0),channels[i],c.ink,12.0)
+        let r=rect(65.0,top+6.5,width,9.0)
+        let top_clip=std.num.max(0.0f32,r.y)
+        let visible=std.num.min(sh.bounds.h,r.bottom())-top_clip
+        if visible>0.0 {
+            let from=match key {
+                "r"=>syntax_tint(0,green,blue,255),
+                "g"=>syntax_tint(red,0,blue,255),
+                "b"=>syntax_tint(red,green,0,255),
+                _=>c.surface,
+            }
+            let to=match key {
+                "r"=>syntax_tint(255,green,blue,255),
+                "g"=>syntax_tint(red,255,blue,255),
+                "b"=>syntax_tint(red,green,255,255),
+                _=>syntax_tint(red,green,blue,255),
+            }
+            frame.sheets.push(Sheet { bounds:rect(sh.bounds.x+r.x,sh.bounds.y+top_clip,width,visible),ramp:.Some(ui.Gradient {from,to}) })
+        }
+        let x=r.x+width*n.to_f32()/255.0
+        sh.fill(rect(x-7.5,top+3.5,15.0,15.0),c.ink.with_alpha(0.55),7.5)
+        sh.fill(rect(x-6.0,top+5.0,12.0,12.0),ui.Color.srgb(255u8,255u8,255u8,1.0),6.0)
+        sh.text(rect(r.right()+9.0,top,32.0,22.0),"$n",c.muted,12.0,ui.FACE_USER,.Right)
+        frame.setting_hit(sh.bounds,rect(r.x,top-2.0,width,26.0),"syntax.channel.$key",key,channels[i],i)
+        i+=1
+    }
+}
+fn SyntaxEditor.edit_controls(e:SyntaxEditor,mut sh:Sheet,mut frame:Frame,d:StyleDraft,y:f32,c:Swatches) {
+    let w=sh.bounds.w
+    let weight=d.key=="weight"
+    let value=d.parsed()
+    let field_width=std.num.min(w-129.0,219.0)
+    let input=rect(w-field_width-4.0,y,field_width,31.0)
+    sh.text(rect(3.0,y+4.0,input.x-8.0,23.0),syntax_label(d.key),c.ink,13.0,ui.FACE_SEMIBOLD)
+    d.field.paint(mut sh,input,c,true,if weight { "1–1000" } else { "#RRGGBB" })
+    frame.setting_hit(sh.bounds,input,"syntax.input",d.key,syntax_label(d.key),e.selected)
+    if value.is_none() {
+        let note=if weight { "Use a weight from 1 to 1000." } else { "Use 3, 4, 6 or 8 hex digits." }
+        sh.text(rect(3.0,y+36.0,w-6.0,19.0),note,c.ink,12.0,ui.FACE_MEDIUM,.Right)
+    }
+    let bottom=y+87.0
+    if weight {
+        let size=(w-18.0)*0.5
+        for n in [400u64,700u64] {
+            let left=if n==400 { 3.0 } else { 12.0+size }
+            let r=rect(left,y+59.0,size,29.0)
+            let title=if n==400 { "Regular  400" } else { "Bold  700" }
+            sh.fill(r,c.muted.with_alpha(0.12),8.0)
+            sh.text(line_box(r,12.0),title,c.ink,12.0,if n==400 { ui.FACE_USER } else { ui.FACE_USER+1u8 },.Center)
+            frame.setting_hit(sh.bounds,r,"syntax.preset.$n","$n",title,n)
+        }
+        bottom=y+111.0
+    } else {
+        let theme:view Theme=e.theme()
+        let keys:Vec<str>=["foreground","muted","heading","keyword","link","string","number","error","accent","background"]
+        let width=(w-5.0)/keys.len().to_f32()
+        for i in 0..keys.len() {
+            let key:view str=keys[i]
+            let hex=theme.colors.get(key) ?? "#808080"
+            let x=2.5+i.to_f32()*width
+            let r=rect(x+(width-24.0)*0.5,y+59.0,24.0,24.0)
+            sh.fill(r,theme.ink(key),7.0)
+            sh.stroke(r,c.muted.with_alpha(0.26),7.0)
+            frame.setting_hit(sh.bounds,rect(x,y+55.0,width,32.0),"syntax.preset.$key",hex,hex,i)
+        }
+        sh.channels(mut frame,value ?? std.json.Value.Null,y+98.0,c)
+        bottom=y+232.0
+    }
+    sh.syntax_button(mut frame,rect(3.0,bottom,83.0,31.0),"syntax.default","Default",c)
+    sh.syntax_button(mut frame,rect(w-168.0,bottom,78.0,31.0),"syntax.cancel","Cancel",c)
+    sh.syntax_button(mut frame,rect(w-82.0,bottom,78.0,31.0),"syntax.apply","Apply",c,true,value.is_some())
+}
+fn SyntaxEditor.draw(mut e:SyntaxEditor,mut frame:Frame,w:f32,h:f32,c:Swatches) {
+    let b=syntax_layout(w,h)
+    e.top=std.num.clamp(e.top,0.0,ui.nonneg_f32(e.roles.len().to_f32()*32.0-b.rail.h))
+    e.scroll=std.num.clamp(e.scroll,0.0,ui.nonneg_f32(e.extent()-b.body.h))
+    e.navigation(mut frame,w,h,b,c)
+    let sh=Sheet { bounds:b.body }
+    let width=b.body.w
+    let y= -e.scroll
+    let title=e.roles[e.selected].label.clone()
+    sh.text(rect(2.0,y+4.0,width-91.0,27.0),title,c.ink,19.0,ui.FACE_SEMIBOLD)
+    if e.phase is .Inspect && e.style().len()>0 {
+        sh.syntax_button(mut frame,rect(width-76.0,y+3.0,72.0,27.0),"syntax.reset","Reset",c)
+    }
+    e.sample(mut sh,y+41.0,c)
+    match e.phase {
+        .Inspect=>e.properties(mut sh,mut frame,y+151.0,c),
+        .Edit(d)=>e.edit_controls(mut sh,mut frame,d,y+151.0,c),
+        .Reset(_)=>{
+            let side=style_mode(e.dark)
+            sh.text(rect(2.0,y+149.0,width-4.0,24.0),"Reset all $side syntax styles?",c.ink,14.0,ui.FACE_SEMIBOLD)
+            sh.text(rect(2.0,y+175.0,width-4.0,21.0),"This restores the colors and type from the theme.",c.muted,12.0)
+            sh.syntax_button(mut frame,rect(width-186.0,y+211.0,78.0,31.0),"syntax.cancel","Cancel",c)
+            sh.syntax_button(mut frame,rect(width-100.0,y+211.0,96.0,31.0),"syntax.confirm","Reset all",c,true)
+        },
+    }
+    sh.syntax_scrollbar(e.extent(),e.scroll,c)
+    frame.sheets.push(move sh)
+}

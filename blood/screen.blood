@@ -265,6 +265,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             if s.stage.menu is .Some(m) && m.model.ticket==integer(json,0) { s.stage.dismiss_menu() }
         },
         "showMenu"=>if (try std.json.decode<MenuRequest>(json)) is .Ok(req) { s.open_menu(move req) },
+        "settingsSyntax"=>s.edit_syntax(json),
         "settingsJson"|"settingsReload"|"settingsSaved"|"settingsUnsaved"|"settingsStale"=>s.settings_json(op,json),
         "settingsDraft"=>{
             if s.settings is .Some(p) { return p.json.change(integer(json,0)) }
@@ -393,11 +394,11 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "tableClose"|"tableSamples"|"tableError"=>return s.table_response(op,json,body),
         "capture" if s.table.is_some()=>return s.table_response(op,json,body),
         "settingsVisible"=>return if s.settings.is_some() { "yes" } else { "" },
-        "capture" if s.settings.is_some() && (body.starts_with("settings") || body.is_empty())=>{
+        "capture" if !settings_scene(body).is_empty() || body.is_empty() && s.settings.is_some()=>{
             let saved=move s.settings
             s.settings=.None
             let .Some(p)=move saved else { return "" }
-            let file=p.stage.capture()
+            let file=p.capture_page(body,s.theme.swatches())
             s.settings=.Some(move p)
             return file
         },

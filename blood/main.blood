@@ -178,8 +178,10 @@ fn interactive(path: str, capture: bool, can_autosave: bool, scene: str, move pr
         app.windows[0].console.fixture = true
         tell("command","view.terminal")
     }
-    if capture && scene.starts_with("settings") {
-        app.windows[0].settings_form(if scene == "settings-editor" { "Editor" } else { "Appearance" })
+    if capture {
+        let section=settings_scene(scene)
+        if scene=="typst-overrides-window" { app.windows[0].syntax_page() }
+        else if !section.is_empty() { app.windows[0].settings_form(section) }
     }
     if capture { schedule("snapshot", if app.windows[0].preview_index().is_some() { 6500u64 } else { 650u64 }, 1) }
     loop {

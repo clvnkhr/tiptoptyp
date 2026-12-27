@@ -55,19 +55,25 @@ fn rainbow_color(dark:bool,palette:str,depth:u64) -> ui.Color {
     ui.Color.srgb((value>>16u64).to_u8(),((value>>8u64)&255u64).to_u8(),(value&255u64).to_u8(),1.0)
 }
 fn SyntaxView.ink(v:SyntaxView,theme:Theme,role:str) -> ui.Color {
-    if role.starts_with("bracket") && role.len()==10 {
+    if role.starts_with("bracket") && (role.len()==10 || role.len()==15 && role.ends_with(".math")) {
         let family=role.byte(7).to_u64()-49
         if family>=v.palettes.len() { return theme.ink("foreground") }
         return rainbow_color(theme.dark,v.palettes[family],role.byte(9).to_u64()-48)
     }
+    theme.ink(style_palette(role))
+}
+fn style_palette(role:str) -> view str from { role } {
     match role {
-        "math_delimiter"=>theme.ink("keyword"),
-        "math_operator"|"escape"|"punctuation"=>theme.ink("operator"),
-        "function"=>theme.ink("interpolated"),
-        "strong"=>theme.ink("emphasis"),
-        "reference"=>theme.ink("link"),
-        "raw"=>theme.ink("string"),
-        _=>theme.ink(role),
+        "plain"=>"foreground",
+        "math_grouping_parens"|"math_operator"|"escape"|"punctuation"=>"operator",
+        "syntax_error"=>"error",
+        "list_marker"|"list_term"=>"heading",
+        "math_delimiter"=>"keyword",
+        "function"=>"interpolated",
+        "strong"=>"emphasis",
+        "reference"=>"link",
+        "raw"=>"string",
+        _=>role,
     }
 }
 fn Decorations.structure(mut style:Decorations,source:str,lang:Language,options:Preferences,index:UnitIndex,

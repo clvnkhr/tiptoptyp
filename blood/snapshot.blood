@@ -1,0 +1,28 @@
+namespace tiptoptyp
+
+// Use the very same Settings hosts and controls as a user action. Only
+// the capture route has a scene name. An ordinary snapshot keeps focus.
+fn settings_scene(scene:str) -> str {
+    match scene {
+        "settings-window"|"settings-theme-picker"|"settings-dark-theme-picker"|"typst-overrides-window"=>"Appearance",
+        "settings-editor"=>"Editor",
+        "settings-tools"=>"Typst tools",
+        "shortcuts"=>"Shortcuts",
+        "snippets"=>"Snippets",
+        "templates"=>"Templates",
+        _=>"",
+    }
+}
+fn SettingsPane.capture_page(mut p:SettingsPane,scene:str,c:Swatches) -> str needs { Platform,ui.WindowHost } {
+    if !scene.is_empty() {
+        if scene=="typst-overrides-window" && p.syntax.is_none() { return "" }
+        if scene=="settings-theme-picker" || scene=="settings-dark-theme-picker" {
+            let key=if scene=="settings-theme-picker" { "light_theme" } else { "dark_theme" }
+            let .Some(i)=p.data.rows.find_index({ row=>row.name==key }) else { return "" }
+            p.activate(i,"")
+            if p.stage.menu.is_none() { return "" }
+            p.draw(c)
+        }
+    }
+    p.stage.capture()
+}

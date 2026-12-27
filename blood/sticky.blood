@@ -183,7 +183,7 @@ fn TextArea.sticky_annotations(mut a:TextArea) {
         add_annotations(mut a.sticky.marks,a.value,a.annotations,zone,from.offset)
     }
 }
-fn TextArea.refresh_sticky(mut a:TextArea,lang:Language,h:f32,options:Preferences) {
+fn TextArea.refresh_sticky(mut a:TextArea,lang:Language,h:f32,options:Preferences,dark:bool) {
     if a.scroll<=0.0 || a.lines.is_empty() || h<1.0 || lang==.Text || !options.enabled("sticky_context_rows",true) {
         a.sticky.rows.clear()
         return
@@ -222,7 +222,7 @@ fn TextArea.refresh_sticky(mut a:TextArea,lang:Language,h:f32,options:Preference
             i+=1
         }
         let range=Span { start:first.span.start,end }
-        let detail=highlight_source(a.value,lang,range,first.offset,options,a.selection,a.islands)
+        let detail=highlight_source(a.value,lang,range,first.offset,options,a.selection,a.islands,dark)
         a.sticky.marks.append_move(move detail.marks)
         a.sticky.folds.append_move(move detail.syntax.folds)
     }

@@ -28,7 +28,12 @@ fn SettingsPane.choose_setting(mut p:SettingsPane,f:PrefRow,index:u64,source:Opt
 fn SettingsPane.menu_result(mut p:SettingsPane,move result:MenuInput) -> bool {
     if result is .Pass { return false }
     if move result is .Commit(m) {
-        if m.action=="settings.group" {
+        if m.action=="syntax.roles" {
+            if std.mem.replace(mut p.syntax,.None) is .Some(editor) {
+                if m.owner==editor.selected { editor.choose(m.value,p.stage.height.to_f32()) }
+                p.syntax=.Some(move editor)
+            }
+        } else if m.action=="settings.group" {
             if p.data.sections.contains(m.value) { p.category(m.value) }
         } else if m.action.starts_with("effects.") {
             p.action=.Some(.Change { name:move m.action,value:move m.value })

@@ -1,0 +1,192 @@
+namespace tiptoptyp
+
+// Persisted role names follow the editor profile, independent of the lexer.
+struct StyleRole { key:str,label:str,sample:str }
+fn style_role(key:str,label:str,sample:str) -> StyleRole {
+    StyleRole {key:key.clone(),label:label.clone(),sample:sample.clone()}
+}
+fn typst_roles() -> Vec<StyleRole> {
+    [
+        style_role("plain","Plain text","A quiet morning"),
+        style_role("comment","Comment","// a note to self"),
+        style_role("punctuation","Punctuation","(width: 4cm)"),
+        style_role("escape","Escape","\\#"),
+        style_role("strong","Strong","*important*"),
+        style_role("emphasis","Emphasis","_a thought_"),
+        style_role("link","Link","https://typst.app"),
+        style_role("raw","Raw text","\u{60}let x = 2\u{60}"),
+        style_role("label","Label","<introduction>"),
+        style_role("reference","Reference","@introduction"),
+        style_role("heading","Heading","= A new chapter"),
+        style_role("list_marker","List marker","- An item"),
+        style_role("list_term","List term","/ Notation:"),
+        style_role("math_delimiter","Math delimiter","$$ x + y $$"),
+        style_role("math_operator","Math operator","x + y"),
+        style_role("math_grouping_parens","Math parentheses","(x + y)"),
+        style_role("keyword","Keyword","#let"),
+        style_role("operator","Operator","x => y"),
+        style_role("number","Number","12.5pt"),
+        style_role("string","String","\"Hello, world\""),
+        style_role("function","Function","#text(…)"),
+        style_role("interpolated","Interpolated","#value"),
+        style_role("error","Error","invalid syntax"),
+    ]
+}
+fn style_mode(dark:bool) -> str { if dark { "dark" } else { "light" } }
+fn typst_styles(all:std.json.Value,dark:bool) -> std.json.Value {
+    let scoped=field(all,style_mode(dark))
+    if scoped.is_null() { field(all,"styles") } else { field(scoped,"styles") }
+}
+fn style_property(key:str,value:std.json.Value) -> bool {
+    match key {
+        "foreground"|"background"=>value.is_null() || rgba_ink(value).is_some(),
+        "italic"|"underline"|"strikethrough"=>value.is_null() || value.as_bool().is_some(),
+        "weight"=>value.is_null() || value.as_u64() is .Some(n) && n>0 && n<=1000,
+        _=>false,
+    }
+}
+fn typst_style_error(all:std.json.Value) -> str {
+    if all.is_null() { return "" }
+    if !all.is_object() { return "Expected Typst style settings" }
+    for group in [field(all,"light"),field(all,"dark"),all.clone()] {
+        if group.is_null() { continue }
+        if !group.is_object() { return "Expected an object for Typst styles" }
+        if group.get_view("styles") is .Some(styles) {
+            let .Some(rows)=preferences(styles.encode()) else { return "Expected a map of Typst styles" }
+            for (name,entry) in rows.values.entries() {
+                if !entry.is_object() { return "Invalid Typst style · $name" }
+                for k in ["foreground","background","italic","underline","strikethrough","weight"] {
+                    if !style_property(k,field(entry,k)) { return "Invalid Typst $name $k" }
+                }
+            }
+        }
+    }
+    ""
+}
+
+// Only one field of one appearance is changed. A reset carries the exact
+// style or map that was visible when the user requested it.
+@derive(std.Json)
+struct StyleChange {
+    dark:bool
+    role:str
+    key:str
+    previous:std.json.Value
+    value:std.json.Value
+}
+fn style_target(styles:std.json.Value,role:str,key:str) -> std.json.Value {
+    if role.is_empty() { return styles.clone() }
+    let row=field(styles,role)
+    if key.is_empty() { row } else { field(row,key) }
+}
+fn style_map(value:std.json.Value) -> Preferences {
+    if value.is_null() { return Preferences {} }
+    preferences(value.encode()) ?? Preferences {}
+}
+fn Preferences.adjust_style(mut prefs:Preferences,change:StyleChange) -> bool {
+    let all=prefs.get("typst_overrides")
+    let styles=typst_styles(all,change.dark)
+    if change.previous!=style_target(styles,change.role,change.key) { return false }
+    if !change.role.is_empty() && !typst_roles().any({ r=>r.key==change.role }) { return false }
+    let rows=style_map(styles)
+    if change.key.is_empty() {
+        if !change.value.is_null() { return false }
+        if change.role.is_empty() { rows.values.clear() }
+        else { let _=rows.values.remove(change.role) }
+    } else {
+        if change.role.is_empty() || !style_property(change.key,change.value) { return false }
+        let ink=style_map(rows.get(change.role))
+        if change.value.is_null() { let _=ink.values.remove(change.key) }
+        else { ink.set(change.key,change.value.clone()) }
+        if ink.values.entries().all({ pair=>pair.1.is_null() }) { let _=rows.values.remove(change.role) }
+        else { rows.set(change.role,parse(ink.json())) }
+    }
+    let result=style_map(all)
+    result.put("${style_mode(change.dark)}.styles",parse(rows.json()))
+    prefs.set("typst_overrides",parse(result.json()))
+    true
+}
+fn typst_style_key(role:str) -> str {
+    if role=="foreground" { "plain" }
+    else if role.starts_with("bracket") && role.ends_with(".math") { "math_grouping_parens" }
+    else if role.starts_with("bracket") { "punctuation" }
+    else if role=="syntax_error" { "error" }
+    else { role.clone() }
+}
+fn typst_brush(style:std.json.Value,key:str) -> Brush {
+    let ink=brush(style)
+    ink.underline=field(style,"underline").as_bool() ?? (key=="link")
+    ink
+}
+test "edits only replace the displayed role on the displayed side, and stale or malformed values cannot commit" {
+    let p=Preferences {}
+    p.set("typst_overrides",parse("{\"light\":{\"styles\":{\"heading\":{\"weight\":600},\"keyword\":{\"italic\":true}}},\"dark\":{\"styles\":{\"heading\":{\"weight\":400}}}}"))
+    let tweak=StyleChange { dark:false,role:"heading",key:"weight",previous:.from_u64(600),value:.from_u64(700) }
+    assert p.adjust_style(tweak) && !p.adjust_style(tweak)
+    let all=p.get("typst_overrides")
+    assert number(field(typst_styles(all,false),"heading"),"weight")==700
+    assert number(field(typst_styles(all,true),"heading"),"weight")==400
+    tweak.previous=.from_u64(700)
+    tweak.value=.from_u64(0)
+    assert !p.adjust_style(tweak)
+    tweak.value=.Null
+    assert p.adjust_style(tweak)
+    let rows=typst_styles(p.get("typst_overrides"),false)
+    assert rows.len()==1 && flag(field(rows,"keyword"),"italic")
+    let clear=StyleChange {dark:false,role:"",key:"",previous:rows,value:.Null}
+    assert p.adjust_style(clear) && !p.adjust_style(clear)
+    assert typst_styles(p.get("typst_overrides"),false).len()==0
+    assert typst_styles(p.get("typst_overrides"),true)==typst_styles(all,true)
+    assert p.validate().is_empty()
+    assert !typst_style_error(parse("{\"light\":{\"styles\":{\"comment\":{\"italic\":2}}}}")).is_empty()
+    assert !typst_style_error(parse("{\"dark\":{\"styles\":{\"raw\":{\"foreground\":{\"r\":999,\"b\":2,\"g\":3}}}}}")).is_empty()
+}
+
+test "visible Typst styles follow the resolved appearance without replacing literal highlights" {
+    let src="= Heading\n// note\n"
+    let p=Preferences {}
+    p.set("typst_overrides",parse("{\"light\":{\"styles\":{\"heading\":{\"weight\":300},\"comment\":{\"italic\":false}}},\"dark\":{\"styles\":{\"heading\":{\"weight\":800},\"comment\":{\"strikethrough\":true}}}}"))
+    for dark in [false,true] {
+        let d=highlight_source(src,.Typst,Span {start:0,end:src.len()},0,p,Span {},[],dark)
+        assert d.marks[0].ink.bold==.Some(dark)
+        assert d.marks.any({ m=>m.role=="comment" && m.ink.strike==dark && (dark || m.ink.italic==.Some(false)) })
+    }
+    p.set("highlight_rules",parse("[{\"text\":\"Heading\",\"style\":{\"weight\":800}}]"))
+    let changed=highlight_source(src,.Typst,Span {start:0,end:src.len()},0,p,Span {})
+    assert changed.marks[0].ink.bold==.Some(false) && changed.marks[1].ink.bold==.Some(true)
+    assert typst_brush(.Null,"link").underline && !typst_brush(parse("{\"underline\":false}"),"link").underline
+}
+test "every selectable Typst role reaches a painted mark, including Unicode terms and math parentheses" {
+    let s="plain\n// a note\n#let x = 42\n#text(\"string\") #x\n\\# *bold* _soft_\nhttps://typst.app/docs, \u{60}raw\u{60}\n<label> @label\n= Title\n- entry\n/ 世界: definition\n$$ (x+y) $$\n#\n"
+    let p=Preferences {}
+    let rows=Preferences {}
+    let n=0u64
+    for role in typst_roles() {
+        n+=1
+        rows.set(role.key,parse("{\"foreground\":{\"r\":$n,\"g\":41,\"b\":52,\"a\":234}}"))
+    }
+    let all=Preferences {}
+    all.put("light.styles",parse(rows.json()))
+    p.set("typst_overrides",parse(all.json()))
+    let d=highlight_source(s,.Typst,Span { start:0,end:s.len() },0,p,Span {})
+    n=0
+    for role in typst_roles() {
+        n+=1
+        let painted=d.marks.any({ m=>typst_style_key(m.role)==role.key && m.ink.fg==.Some(ui.Color.srgb(n.to_u8(),41u8,52u8,234.0/255.0)) })
+        assert (if painted { "" } else { role.key.clone() })==""
+    }
+    assert n==23
+    assert d.marks.any({ m=>m.role=="link" && m.ink.underline && m.end-m.start==22 })
+    assert d.marks.any({ m=>m.role=="list_term" && m.end-m.start==2 })
+    assert d.syntax.pairs.len()>=3
+}
+test "style colors parse alpha shorthand, compute contrast and reject malformed channels" {
+    assert style_hex(style_color(" #C4d8 ") ?? .Null)=="#CC44DD88"
+    assert style_hex(style_color("369") ?? .Null)=="#336699"
+    assert style_hex(style_color("#978BCDFF") ?? .Null)=="#978BCD"
+    assert style_color("#FGD").is_none() && style_color("00x").is_none() && style_color("#12345").is_none()
+    assert style_contrast(ui.Color.srgb(255u8,255u8,255u8,1.0),ui.Color.clear(),ui.Color.srgb(0u8,0u8,0u8,1.0))=="21.0∶1"
+    let black=ui.Color.srgb(0u8,0u8,0u8,1.0)
+    assert style_contrast(ui.Color.clear(),black,black)=="1.0∶1"
+    assert !typst_style_error(parse("{\"light\":{\"styles\":{\"plain\":{\"background\":{\"r\":10,\"g\":30,\"b\":40,\"a\":\"oops\"}}}}}")).is_empty()
+}

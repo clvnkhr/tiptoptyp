@@ -252,6 +252,8 @@ fn Preferences.validate(p: Preferences) -> str {
     if !fix_problem.is_empty() { return fix_problem }
     let controls=controls_error(p)
     if !controls.is_empty() { return controls }
+    let syntax=typst_style_error(p.get("typst_overrides"))
+    if !syntax.is_empty() { return syntax }
     let highlight=highlight_error(p.get("highlight_rules"))
     if !highlight.is_empty() { return highlight }
     let .Some(t) = preferences(p.get("tinymist_configuration").encode()) else { return p.validate_shortcuts() }

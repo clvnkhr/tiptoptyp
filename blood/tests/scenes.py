@@ -1,0 +1,52 @@
+"""Compare named viewport captures with the surfaces reached by driving the actual app."""
+import argparse
+from pathlib import Path
+import subprocess
+
+from document import configure, workspace, wait_for
+from window_alignment import pixels, frame_check
+from menus import menu
+
+
+def standalone(opts, theme, scene, *paths):
+    engine = "--partial" if opts.interactive else "--pdfium"
+    run = subprocess.run([opts.binary, engine, "--ui-theme", theme, "--ui-snapshot-scene", scene,
+                          "--ui-screenshot-exit", *paths], text=True, capture_output=True, timeout=25)
+    assert run.returncode == 0, (scene, run.returncode, run.stderr[-400:])
+    path = Path(run.stdout.strip())
+    assert path.is_file() and path.suffix == ".png", (scene, run.stdout)
+    return str(path)
+
+
+def settings(opts):
+    frames = []
+    theme = "forest-dark" if not opts.interactive else "ocean-light"
+    with workspace("Scene.typ", "= Sample\n", opts, extra=("--ui-theme", theme)) as s:
+        s.renderer("Tinymist" if opts.interactive else "PDFium")
+        s.key("cmd+,")
+        wait_for("Settings", lambda: s.focused("Settings"))
+        for scene, key in (("settings-window", None), ("settings-theme-picker", "Light theme"),
+                           ("settings-dark-theme-picker", "Dark theme"), ("typst-overrides-window", "Typst syntax")):
+            if key:
+                s.button(key)
+            syntax = key == "Typst syntax"
+            if syntax:
+                assert s.post("syntax")["syntax"]["role"] == "plain"
+            elif key:
+                menu(s, key)
+            driven = s.post("snapshot")
+            raw = dict(driven, label=scene, path=standalone(opts, theme, scene))
+            assert raw["path"] != driven["path"]
+            assert pixels(opts.binary, raw) == pixels(opts.binary, driven), (scene, raw["path"], driven["path"])
+            frames.append((raw, s.post("controls")["controls"], "syntax" if syntax else "settings"))
+            if key:
+                s.key("escape")
+        s.key("cmd+w")
+        assert s.source() == "= Sample\n"
+    frame_check(opts, frames, "scenes")
+    print("PASS four named Settings scenes match independent CLI interactions, including alpha", flush=True)
+
+
+if __name__ == "__main__":
+    options = configure(argparse.ArgumentParser())
+    settings(options)

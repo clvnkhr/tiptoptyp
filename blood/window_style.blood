@@ -4,6 +4,7 @@ fn shelf_names() -> Vec<str> {
     ["Files","Git","Contents","Subfiles","Symbols","Packages","Labels","References","Draw symbol","Undo History"]
 }
 fn Screen.apply_palette(mut s:Screen,move t:Theme) needs { Platform,ui.WindowHost } {
+    if s.theme.dark!=t.dark { s.code.seen=.None;s.before.seen=.None }
     s.theme=move t
     let b=backdrop(s.prefs,s.theme.dark)
     s.stage.backing(s.theme,b)
@@ -16,15 +17,18 @@ fn Screen.apply_palette(mut s:Screen,move t:Theme) needs { Platform,ui.WindowHos
         pane.draw(s.theme)
         s.table=.Some(move pane)
     }
-    let path=s.prefs.text("code_font_path","")
-    if path.is_empty() { path=s.prefs.text("code_font_family","") }
-    if path.is_empty() { path="${platform("base","","")}/assets/fonts/hack/Hack-Regular.ttf" }
-    let _=s.stage.host.font(ui.FACE_USER,path,4u8)
-    let _=s.stage.host.font(ui.FACE_USER+1u8,"${platform("base","","")}/assets/fonts/hack/Hack-Bold.ttf",7u8)
-    let _=s.stage.host.font(ui.FACE_USER+2u8,"${platform("base","","")}/assets/fonts/hack/Hack-Italic.ttf",4u8)
-    let _=s.stage.host.font(ui.FACE_USER+3u8,"${platform("base","","")}/assets/fonts/hack/Hack-BoldItalic.ttf",7u8)
+    s.stage.editor_fonts(s.prefs)
     s.preview_dirty()
     s.reflow()
+}
+fn Stage.editor_fonts(mut stage:Stage,prefs:Preferences) needs { Platform,ui.WindowHost } {
+    let path=prefs.text("code_font_path","")
+    if path.is_empty() { path=prefs.text("code_font_family","") }
+    if path.is_empty() { path="${platform("base","","")}/assets/fonts/hack/Hack-Regular.ttf" }
+    let _=stage.host.font(ui.FACE_USER,path,4u8)
+    let _=stage.host.font(ui.FACE_USER+1u8,"${platform("base","","")}/assets/fonts/hack/Hack-Bold.ttf",7u8)
+    let _=stage.host.font(ui.FACE_USER+2u8,"${platform("base","","")}/assets/fonts/hack/Hack-Italic.ttf",4u8)
+    let _=stage.host.font(ui.FACE_USER+3u8,"${platform("base","","")}/assets/fonts/hack/Hack-BoldItalic.ttf",7u8)
 }
 fn Screen.sidebar(mut s:Screen) {
     let b=s.layout.sidebar
@@ -208,11 +212,11 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
         let pt=15.0*k
         let lang:Language=match s.lang { "Typst"=>.Typst,"LaTeX"=>.TeX,"Markdown"=>.Markdown,"BibTeX"=>.Bib,_=>.Text }
         s.code.arrange(place.code,pt,s.prefs,true)
-        s.code.refresh_styles(lang,place.code.h,s.prefs)
+        s.code.refresh_styles(lang,place.code.h,s.prefs,s.theme.dark)
         if s.comparing {
             s.before.arrange(place.before,pt,s.prefs,false)
             s.before.scroll=s.code.scroll
-            s.before.refresh_styles(lang,place.before.h,s.prefs)
+            s.before.refresh_styles(lang,place.before.h,s.prefs,s.theme.dark)
             s.before.paint(mut s.stage.frame,place.before,s.theme,pt,false,true,s.markers,[],true,false)
             s.stage.frame.hit(rect(place.before.right(),place.before.y,5.0,place.before.h),"split.compare")
         }

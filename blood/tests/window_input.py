@@ -37,16 +37,17 @@ def interaction(opts):
             target = control(s, mode)
             click(s, "settings", target, "right")
             assert prefs(s)["interface_theme"] != mode
-            custom = control(s, "Typst syntax")
-            click(s, "settings", custom)
-            wait_for("syntax customization", lambda: s.focused("Typst syntax"))
+            number = control(s, "Interface scale (%)")
+            click(s, "settings", dict(number, x=number["x"] - number["width"]/2 + 8))
+            wait_for("number editor", lambda: s.focused("Interface scale (%)"))
+            assert s.post("state")["modal"]
             if opts.capture and iteration == 0:
-                s.snapshot("typst syntax")
+                s.snapshot("numeric draft")
             for _ in range(3):
                 click(s, "settings", target)
                 click(s, "editor", editor, "right")
                 s.post("window", "key", "editor", "cmd+n")
-            assert s.focused("Typst syntax")
+            assert s.focused("Interface scale (%)")
             s.key("escape")
             wait_for("settings after dismissing draft", lambda: s.focused("Settings"))
             now = s.post("state")
@@ -63,7 +64,7 @@ def interaction(opts):
         wait_for("new tab from fresh key", lambda: len(s.post("state")["chrome"]["tabs"]) == 2)
         s.key("cmd+w")
         assert s.source() == source
-        print("PASS three Customize cycles, discarded Settings clicks, right clicks and new-tab keys, fresh actions and unchanged source", flush=True)
+        print("PASS three numeric dialog cycles, discarded Settings clicks, right clicks and new-tab keys, fresh actions and unchanged source", flush=True)
 
 
 if __name__ == "__main__":

@@ -21,6 +21,7 @@ struct Sheet {
     images:Vec<Sprite> = []
     symbols:Vec<SymbolMark> = []
     overlay:bool = false
+    ramp:Option<ui.Gradient>=.None
     canvas:Option<InkCanvas>=.None
 }
 fn Sheet.fill(mut s:Sheet,r:ui.Rect,ink:ui.Color,radius:f32 = 0.0) {
@@ -114,7 +115,13 @@ fn sprite_placement(r:ui.Rect) -> SpritePlacement {
         x:if w>0.0 { left/(r.w-w) } else { 0.0 },y:if h>0.0 { top/(r.h-h) } else { 0.0 } }
 }
 fn paint_sheet(s:Sheet,mut v:ui.View<ViewEvent>) {
-    let clip=v.style(ui.Style { clip_children:true,overlay:s.overlay })
+    let style=ui.Style { clip_children:true,overlay:s.overlay }
+    if s.ramp is .Some(g) {
+        style.gradient=.Some(g)
+        style.bg=.Some(g.from)
+        style.radius=s.bounds.h*0.5
+    }
+    let clip=v.style(style)
     v.stack("pane",ui.Box { w:.Fixed(s.bounds.w),h:.Fixed(s.bounds.h),style:clip }) { mut v =>
         for mark in s.fills { let _=v.paint_rect(mark) }
         for run in s.words { let _=v.paint_text(run.value,run.style) }

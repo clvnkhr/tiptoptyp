@@ -22,6 +22,7 @@ fn SettingsPane.focused_row(p:SettingsPane) -> str {
 }
 fn SettingsPane.responder(p:SettingsPane) -> str {
     if p.stage.menu.is_some() { return "menu" }
+    if p.syntax is .Some(e) { return if e.phase is .Edit(_) { "syntax.input" } else { "syntax.roles" } }
     if p.json.page is .Find { return "settings.json.find" }
     if p.json.page is .Text { return "settings.json.editor" }
     if p.markdown.editing { return "settings.markdown.preamble" }

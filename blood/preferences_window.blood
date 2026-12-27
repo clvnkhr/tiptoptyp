@@ -6,6 +6,7 @@ enum PreferenceAction {
     Edit(str),
 }
 struct SettingsPane {
+    syntax:Option<SyntaxEditor>=.None
     paper:PaperSwatch=PaperSwatch {}
     fx:EffectControls=EffectControls {}
     stage:Stage
@@ -78,6 +79,7 @@ fn Screen.settings_window(mut s:Screen,json:str) needs { Platform,ui.WindowHost 
     s.settings=.None
     let .Some(p)=move old else { return }
     if open {
+        p.syntax=.None
         p.focus=true
         p.markdown.editing=false
         if s.stage.headless { s.window_focus(false) }
@@ -94,6 +96,10 @@ fn Screen.settings_window(mut s:Screen,json:str) needs { Platform,ui.WindowHost 
             p.fx.demo.configure(move values,s.stage.headless)
         }
         if row.kind=="preamble" && (open || p.markdown.error.is_empty()) { p.markdown.load(row.value) }
+    }
+    if std.mem.replace(mut p.syntax,.None) is .Some(editor) {
+        editor.options=s.prefs.get("typst_overrides")
+        p.syntax=.Some(move editor)
     }
     p.paper=page_sample(s.theme,s.prefs)
     p.data=move model
@@ -131,6 +137,7 @@ fn SettingsPane.activate(mut p:SettingsPane,i:u64,value:str) {
     } else { .Edit("settings.${f.name}") })
 }
 fn SettingsPane.pick(mut p:SettingsPane,hit:Hot,x:f32,y:f32) {
+    if p.syntax.is_some() { p.syntax_pick(hit,x,y);return }
     if p.json.visible() { p.json_pick(hit,x,y);return }
     if hit.name=="settings.comments.reset" {
         p.comments.replace(control_values(Preferences {}))
@@ -191,6 +198,7 @@ fn SettingsPane.key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.Win
         let answer=p.stage.menu_key(k,mut clipboard)
         if p.menu_result(move answer) { return }
     }
+    if p.syntax.is_some() && !(k.code==119 && k.mods==1) { p.syntax_key(k,mut clipboard);return }
     if k.code==27 || (k.code==119 && k.mods==1) { p.action=.Some(.Close);return }
     if k.code==102 && k.mods==1 { p.focus_filter();return }
     if p.markdown.editing {
@@ -228,6 +236,7 @@ fn SettingsPane.key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.Win
 }
 fn SettingsPane.text(mut p:SettingsPane,value:str) {
     if p.stage.menu_text(value) { return }
+    if p.syntax.is_some() { p.syntax_text(value);return }
     if p.json.visible() { p.json.text(value);p.stage.dirty=true;return }
     if p.search.focus is .Marker(i) {
         p.comments.fields[i].replace(value)
@@ -289,6 +298,7 @@ fn SettingsPane.wheel(mut p:SettingsPane,x:f32,y:f32,dy:f32) {
         return
     }
     if p.stage.menu_wheel(dy) { return }
+    if p.syntax.is_some() { p.syntax_scroll(x,y,dy);return }
     p.fx.demo.stop()
     if y>=p.settings_box().y && p.stage.under(x,y) is .Some(hit) && hit.name=="settings.markdown.preamble" && p.markdown.field.wheel(hit.box,dy) { return }
     p.offset=std.num.clamp(p.offset+dy,0.0,p.max_offset)
@@ -304,6 +314,7 @@ fn SettingsPane.settings_pointer(mut p:SettingsPane,kind:str,x:f32,y:f32) -> boo
         let answer=p.stage.menu_pointer(kind,x,y)
         if p.menu_result(move answer) { return true }
     }
+    if p.syntax.is_some() { return p.syntax_pointer(kind,x,y) }
     if p.json.visible() {
         if kind=="down" {
             let _=p.stage.press(x,y,true)
@@ -351,7 +362,8 @@ fn SettingsPane.live(mut p:SettingsPane,e:ui.engine.HostEvent,mut clipboard:str)
     let .Some(evt)=p.stage.host.event_input(e,p.stage.x,p.stage.y) else { return }
     match evt {
         .Commit { text,.. }=>p.text(text),
-        .Preedit { text,.. }=>if p.stage.menu_text(text,true) {} else if p.json.page is .Find { p.json.find.marked=text.clone() }
+        .Preedit { text,.. }=>if p.stage.menu_text(text,true) {} else if p.syntax.is_some() { p.syntax_text(text,true) }
+            else if p.json.page is .Find { p.json.find.marked=text.clone() }
             else if p.json.page is .Text { p.json.editor.marked=text.clone() }
             else if p.search.focus is .Marker(i) { p.comments.fields[i].marked=text.clone() } else if p.markdown.editing { p.markdown.field.marked=text.clone() } else { p.filter.marked=text.clone() },
         .Resize { width,height }=>p.stage.resize(width.to_u64(),height.to_u64()),
@@ -367,6 +379,7 @@ fn SettingsPane.driver(mut p:SettingsPane,cmd:str,args:Vec<str>,mut clipboard:st
     let value=arg(args,1)
     match cmd {
         "menu"=>return p.stage.menu_report(),
+        "syntax"=>return if p.syntax is .Some(editor) { editor.report() } else { "{\"syntax\":null}" },
         "settings"=>return p.search_info(),
         "effects"=>return p.fx.demo.report(),
         "topics" if p.group=="Help & Tips"=>{
@@ -397,7 +410,7 @@ fn SettingsPane.driver(mut p:SettingsPane,cmd:str,args:Vec<str>,mut clipboard:st
             } else { p.pick(hit,x,y) }
         },
         "focus" if value=="source"=>p.resign(),
-        "focus" if value=="settings.search" && !p.json.visible()=>p.focus_filter(),
+        "focus" if value=="settings.search" && p.syntax.is_none() && !p.json.visible()=>p.focus_filter(),
         "clipboard"=>return "{\"clipboard\":${quote(clipboard)}}",
         "resize"=>{
             let w=integer(value,0)

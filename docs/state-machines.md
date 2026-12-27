@@ -1824,6 +1824,16 @@ claims the pending draft, checks the previous profile and validates it
 before installing it. Only the matching reply after the profile write
 can mark the draft saved. A failed write keeps a retryable in-session copy.
 
+Typst syntax is a page of Settings. Its selected appearance and role
+have one active state at a time. Inspect holds no draft. Edit holds one
+property, its prior value and the field being edited. Reset holds the
+selected appearance's style map until confirmation. A property change
+checks the previous value for that appearance, role and key, preserving
+unrelated changes. Reset checks the whole role or map it would clear.
+Changing the role or appearance, leaving the page or closing Settings
+drops uncommitted input. The main editor continues receiving events.
+Only committed style changes invalidate its normal and pinned text.
+
 ### Blood action effects
 
 An accepted edit posts one impulse only if its document still owns the

@@ -115,6 +115,7 @@ fn Screen.settings_json(mut s:Screen,op:str,json:str) needs { Platform,ui.Window
     let .Some(p)=std.mem.replace(mut s.settings,.None) else { return }
     if op=="settingsJson" || op=="settingsReload" {
         p.stage.dismiss_menu()
+        p.syntax=.None
         p.fx.demo.stop()
         p.stage.down=.None
         p.search.highlight=.Idle

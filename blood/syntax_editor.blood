@@ -1,0 +1,270 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct SyntaxThemes { light:Theme,dark:Theme }
+
+fn Workspace.syntax_page(w:Workspace) needs { Native } {
+    if send("settingsVisible","")!="yes" { w.settings_form("Appearance") }
+    let all=palettes()
+    if all.len()<2 { return }
+    let light=resolve_theme(w.prefs.get("light_theme"),all) ?? all[0].clone()
+    let dark=resolve_theme(w.prefs.get("dark_theme"),all) ?? all[1].clone()
+    light.adjust(w.prefs.tone())
+    dark.adjust(w.prefs.tone())
+    post("settingsSyntax",SyntaxThemes {light:move light,dark:move dark})
+}
+fn Screen.edit_syntax(mut s:Screen,json:str) needs { Platform,ui.WindowHost } {
+    let .Ok(themes)=try std.json.decode<SyntaxThemes>(json) else { return }
+    let .Some(p)=std.mem.replace(mut s.settings,.None) else { return }
+    if s.theme.dark { themes.dark=s.theme.clone() } else { themes.light=s.theme.clone() }
+    p.stage.dismiss_menu()
+    p.stage.down=.None
+    p.fx.demo.stop()
+    p.search.highlight=.Idle
+    p.json.page=.Form
+    p.markdown.editing=false
+    p.focus=true
+    p.syntax=.Some(SyntaxEditor { themes:move themes,roles:typst_roles(),dark:s.theme.dark,
+        options:s.prefs.get("typst_overrides") })
+    p.stage.editor_fonts(s.prefs)
+    if !p.stage.headless { p.stage.host.set_visible(true) }
+    p.draw(s.theme.swatches())
+    s.settings=.Some(move p)
+}
+
+struct StyleDraft {
+    key:str
+    previous:std.json.Value
+    field:FieldEdit=FieldEdit {}
+}
+enum StylePhase { Inspect, Edit(StyleDraft), Reset(std.json.Value) }
+struct SyntaxEditor {
+    themes:SyntaxThemes
+    roles:Vec<StyleRole>
+    options:std.json.Value
+    dark:bool
+    selected:u64=0
+    top:f32=0.0
+    scroll:f32=0.0
+    phase:StylePhase=.Inspect
+}
+fn SyntaxEditor.theme(e:SyntaxEditor) -> view Theme from { e } {
+    if e.dark { e.themes.dark } else { e.themes.light }
+}
+fn SyntaxEditor.style(e:SyntaxEditor) -> std.json.Value {
+    field(typst_styles(e.options,e.dark),e.roles[e.selected].key)
+}
+fn SyntaxEditor.step(mut e:SyntaxEditor,i:u64,height:f32) {
+    if i>=e.roles.len() { return }
+    e.selected=i
+    e.phase=.Inspect
+    e.scroll=0.0
+    let first=32.0*i.to_f32()
+    e.top=std.num.max(0.0,std.num.clamp(e.top,first+32.0-std.num.max(32.0,height-94.0),first))
+}
+fn SyntaxEditor.select_side(mut e:SyntaxEditor,dark:bool) {
+    if e.dark==dark { return }
+    e.dark=dark
+    e.phase=.Inspect
+    e.scroll=0.0
+}
+fn style_hex(value:std.json.Value) -> str {
+    if rgba_ink(value).is_none() { return "" }
+    let hex="#"
+    let digits="0123456789ABCDEF"
+    for name in ["r","g","b","a"] {
+        let byte=field(value,name).as_u64() ?? 255
+        if name=="a" && byte==255 { break }
+        for i in [byte/16,byte%16] { hex.push(digits[i..i+1]) }
+    }
+    move hex
+}
+fn style_color(input:str) -> Option<std.json.Value> {
+    let value=input.trim()
+    let bits=color.parse_hex(if value.starts_with("#") { value } else { "#$value" })?.to_u64()
+    let rgba=Preferences {}
+    let shift=24u64
+    for key in ["r","g","b","a"] {
+        rgba.set(key,.from_u64((bits>>shift)&255u64))
+        if shift>0 { shift-=8 }
+    }
+    .Some(parse(rgba.json()))
+}
+fn StyleDraft.parsed(d:StyleDraft) -> Option<std.json.Value> {
+    if d.key!="weight" { return style_color(d.field.value) }
+    let n=std.num.parse_u64(d.field.value.trim()) ?? 0
+    if n==0 || n>1000 { return .None }
+    .Some(.from_u64(n))
+}
+fn SyntaxEditor.edit(mut e:SyntaxEditor,key:str) {
+    let row=e.style()
+    let previous=field(row,key)
+    let draft=StyleDraft {key:key.clone(),previous:previous.clone()}
+    let role=e.roles[e.selected].key.clone()
+    let value=if key=="weight" {
+        "${previous.as_u64() ?? (if role=="heading" || role=="strong" { 700u64 } else { 400u64 })}"
+    } else if !previous.is_null() { style_hex(previous) } else {
+        let bg=key=="background"
+        let t:view Theme=e.theme()
+        let palette:view str=if bg { "accent" } else { style_palette(role) }
+        let code=t.colors.get(palette) ?? "#64748B"
+        if bg && code.len()>=7 && code.is_char_boundary(7) { "${code[0..7]}38" } else { code }
+    }
+    draft.field.reset(value)
+    e.phase=.Edit(move draft)
+    e.scroll=0.0
+}
+fn SyntaxEditor.report(e:SyntaxEditor) -> str {
+    let key:view str=e.roles[e.selected].key
+    let editing=if e.phase is .Edit(d) { d.key.clone() } else { "" }
+    let valid=if e.phase is .Edit(d) { d.parsed().is_some() } else { true }
+    "{\"syntax\":{\"role\":${quote(key)},\"mode\":${quote(style_mode(e.dark))},\"editing\":${quote(editing)},\"valid\":$valid,\"style\":${e.style().encode()}}}"
+}
+fn SyntaxEditor.change(e:SyntaxEditor,key:str,move previous:std.json.Value,move value:std.json.Value,all:bool=false) -> Option<PreferenceAction> {
+    let role=if all { "" } else { e.roles[e.selected].key.clone() }
+    let change=StyleChange { dark:e.dark,role:move role,key:key.clone(),previous:move previous,value:move value }
+    .Some(.Change { name:"typst_overrides",value:std.json.encode(change) })
+}
+fn SyntaxEditor.commit(mut e:SyntaxEditor,reset:bool) -> Option<PreferenceAction> {
+    let phase=std.mem.replace(mut e.phase,.Inspect)
+    e.scroll=0.0
+    match move phase {
+        .Inspect=>.None,
+        .Reset(styles)=>e.change("",move styles,.Null,true),
+        .Edit(d)=>{
+            let value:Option<std.json.Value>=if reset { .Some(.Null) } else { d.parsed() }
+            if move value is .Some(next) { return e.change(d.key,move d.previous,move next) }
+            e.phase=.Edit(move d)
+            .None
+        },
+    }
+}
+fn SyntaxEditor.preview(e:SyntaxEditor) -> Brush {
+    let key:view str=e.roles[e.selected].key
+    let row=e.style()
+    if e.phase is .Edit(d) && d.parsed() is .Some(value) {
+        let edited=style_map(row)
+        edited.set(d.key,move value)
+        return typst_brush(parse(edited.json()),key)
+    }
+    typst_brush(row,key)
+}
+fn SyntaxEditor.choose(mut e:SyntaxEditor,key:str,height:f32) {
+    if e.roles.find_index({ role=>role.key==key }) is .Some(i) { e.step(i,height) }
+}
+fn SettingsPane.syntax_pick(mut p:SettingsPane,hit:Hot,x:f32,y:f32) {
+    let .Some(e)=std.mem.replace(mut p.syntax,.None) else { return }
+    p.stage.dirty=true
+    p.stage.down=.None
+    match hit.name {
+        "syntax.back"=>return,
+        "syntax.light"|"syntax.dark"=>e.select_side(hit.name=="syntax.dark"),
+        "syntax.roles"=>{
+            let rows=e.roles.map { role=>item(role.label,role.key) }
+            p.stage.show_menu(MenuRequest { action:"syntax.roles",title:"Syntax styles",items:move rows,
+                checked:e.roles[e.selected].key.clone() },e.selected,hit.box)
+        },
+        "syntax.reset.all"=>{
+            e.phase=.Reset(typst_styles(e.options,e.dark))
+            e.scroll=0.0
+        },
+        "syntax.reset"=>p.action=e.change("",e.style(),.Null),
+        "syntax.apply"|"syntax.confirm"=>p.action=e.commit(false),
+        "syntax.default"=>p.action=e.commit(true),
+        "syntax.cancel"=>{ e.phase=.Inspect;e.scroll=0.0 },
+        "syntax.foreground"|"syntax.background"|"syntax.weight"=>e.edit(hit.value),
+        "syntax.input"=>e.input_point(hit,x,y,false),
+        _=>{
+            if hit.name.starts_with("syntax.role.") { e.choose(hit.value,p.stage.height.to_f32()) }
+            else if hit.name.starts_with("syntax.preset.") { e.preset(hit.value) }
+            else if hit.name.starts_with("syntax.channel.") { e.drag(hit,x) }
+            else if hit.name.starts_with("syntax.flag.") {
+                let key=hit.value
+                let value=match hit.owner { 1=>std.json.Value.Bool(true),2=>std.json.Value.Bool(false),_=>std.json.Value.Null }
+                p.action=e.change(key,field(e.style(),key),move value)
+            }
+        },
+    }
+    p.syntax=.Some(move e)
+}
+fn SyntaxEditor.input_point(mut e:SyntaxEditor,hit:Hot,x:f32,y:f32,extend:bool) {
+    if std.mem.replace(mut e.phase,.Inspect) is .Edit(d) {
+        let at=d.field.point(hit.box,x,y,false)
+        d.field.select(at,extend)
+        e.phase=.Edit(move d)
+    }
+}
+fn SyntaxEditor.preset(mut e:SyntaxEditor,value:str) {
+    if std.mem.replace(mut e.phase,.Inspect) is .Edit(d) {
+        d.field.reset(value)
+        e.phase=.Edit(move d)
+    }
+}
+fn SyntaxEditor.drag(mut e:SyntaxEditor,hit:Hot,x:f32) {
+    if std.mem.replace(mut e.phase,.Inspect) is .Edit(d) {
+        let t=std.num.clamp((x-hit.box.x)/std.num.max(1.0,hit.box.w),0.0,1.0)
+        let color=style_map(d.parsed() ?? style_color("#888") ?? std.json.Value.Null)
+        color.set(hit.value,.from_u64(std.f32.round(t*255.0).to_u64()))
+        d.field.reset(style_hex(parse(color.json())))
+        e.phase=.Edit(move d)
+    }
+}
+fn SettingsPane.syntax_pointer(mut p:SettingsPane,kind:str,x:f32,y:f32) -> bool {
+    if kind=="up" {
+        if p.stage.press(x,y,false) is .Some(hit) && hit.name!="syntax.input" && !hit.name.starts_with("syntax.channel.") {
+            p.syntax_pick(hit,x,y)
+        }
+    } else {
+        if kind=="down" { let _=p.stage.press(x,y,true) }
+        let .Some(hit)=p.stage.down else { return false }
+        let .Some(e)=std.mem.replace(mut p.syntax,.None) else { return false }
+        if hit.name=="syntax.input" { e.input_point(hit,x,y,kind=="move") }
+        else if hit.name.starts_with("syntax.channel.") { e.drag(hit,x) }
+        p.syntax=.Some(move e)
+    }
+    p.stage.dirty=true
+    true
+}
+fn SettingsPane.syntax_key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.WindowHost } {
+    let .Some(e)=std.mem.replace(mut p.syntax,.None) else { return }
+    p.stage.down=.None
+    p.stage.dirty=true
+    if k.code==27 {
+        if e.phase is .Inspect { return }
+        e.phase=.Inspect
+        e.scroll=0.0
+    } else if k.code==13 {
+        if e.phase is .Inspect { e.edit("foreground") }
+        else { p.action=e.commit(false) }
+    } else if e.phase is .Edit(_) {
+        if std.mem.replace(mut e.phase,.Inspect) is .Edit(d) {
+            field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,false)
+            let _=d.field.key(k,mut clipboard,false)
+            field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,true)
+            e.phase=.Edit(move d)
+        }
+    } else if e.phase is .Inspect {
+        let height=p.stage.height.to_f32()
+        if k.code==63232 && e.selected>0 { e.step(e.selected-1,height) }
+        else if k.code==63233 { e.step(e.selected+1,height) }
+        else if k.code==63234 || k.code==63235 { e.select_side(k.code==63235) }
+        else if k.code==63273 { e.step(0,height) }
+        else if k.code==63275 { e.step(e.roles.len()-1,height) }
+    }
+    p.syntax=.Some(move e)
+}
+fn SettingsPane.syntax_text(mut p:SettingsPane,value:str,marked:bool=false) {
+    let .Some(e)=std.mem.replace(mut p.syntax,.None) else { return }
+    if e.phase is .Edit(_) && std.mem.replace(mut e.phase,.Inspect) is .Edit(d) {
+        if marked { d.field.marked=value.clone() } else { d.field.replace(value) }
+        e.phase=.Edit(move d)
+    } else if e.phase is .Inspect && !marked && !value.is_empty() {
+        let query=value.ascii_lower_str()
+        if e.roles.find_index({ r=>r.label.ascii_lower_str().starts_with(query) }) is .Some(i) {
+            e.step(i,p.stage.height.to_f32())
+        }
+    }
+    p.stage.down=.None
+    p.syntax=.Some(move e)
+    p.stage.dirty=true
+}

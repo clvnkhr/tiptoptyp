@@ -95,6 +95,7 @@ fn Workspace.install_preferences(mut w: Workspace, move new: Preferences) -> boo
     true
 }
 fn Workspace.configure(mut w: Workspace, action: str) needs { Native } {
+    if action=="settings.typst_overrides" { w.syntax_page();return }
     if action=="settings.biber.clear" { w.clear_biber();return }
     if action.starts_with("settings.ltex.") && w.grammar_command(action) { return }
     if action=="settings.json" || action=="settings.json.reload" {

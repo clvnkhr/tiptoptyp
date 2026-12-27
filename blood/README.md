@@ -257,6 +257,8 @@ python3 tests/macros.py
 python3 tests/equations.py
 python3 tests/context.py --capture
 python3 tests/sticky.py --capture
+python3 tests/syntax.py --capture
+python3 tests/scenes.py --capture
 python3 tests/references.py --mactex
 python3 tests/rename.py
 python3 tests/bibliography.py
@@ -620,6 +622,16 @@ Selecting a light or dark palette also activates that appearance. An explicit
 selection here returns this window and project to the shared colors. It
 keeps other projects' overrides. Change page appearance independently in
 the same pane.
+
+Open **Typst syntax → Customize** in Appearance to style any of 23 roles.
+Select Light or Dark to edit that palette without switching the whole app.
+The sample updates as you type a hex color, choose a swatch or drag the
+red, green, blue and alpha controls. Return applies a valid draft.
+Escape cancels an edit, then returns to Appearance. The editor stays
+usable throughout. The same styles appear on pinned lines.
+**Default** restores an inherited value. You can also reset the selected
+role or confirm a reset of the selected palette. The profile stores weights
+from 1 to 1000. With the bundled Hack faces, 600 and above renders bold.
 
 The window tint is translucent by default. **Background opacity** adjusts
 the tint. For **Window effect**, choose **Soft blur** for a frosted backdrop,

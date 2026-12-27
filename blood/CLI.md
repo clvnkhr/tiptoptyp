@@ -78,6 +78,7 @@ END
 | `source`, `display` | Read canonical source and revision or the visible editor text with fold markers. Incomplete miTeX input has only a display value |
 | `topics` | List matching topics in Help & Tips. Use `button help.edit.undo` to open its shortcut editor |
 | `mitex` | Inspect availability, active mode, pinned version, conversion result and canonical selection in UTF-8 bytes |
+| `syntax` | Read the selected Typst role, appearance, saved values and validity of the active property draft in Settings |
 | `editor` | Read the language, current matching pair, visible fold headers, collapsed markers, `scroll`, `lineHeight`, `stickyRows`, guides, rainbow settings and visible collaborator carets with their frame coordinates. Text positions are UTF-16 offsets |
 | `button editor.sticky`, `button editor.sticky.N` | Jump to the innermost pinned line or an ancestor with one-based line number N. In `editor`, each sticky row includes its one-based `line`, zero-based visual `first` and `last`, UTF-16 `target`, unclipped `y`, visible top `clip` and visible `height`. Geometry is in points relative to the source pane |
 | `window click TARGET X Y [right\|ctrl]` | Post a button press and release to the private Blood UI host for `editor`, `settings`, `table` or `preview` |
@@ -151,6 +152,25 @@ it expire when it closes. Run `make -C blood window-input` and
 `python3 blood/tests/window_input.py --binary blood/out/ttt --capture`
 to check this and the separate hidden macOS window test. It sends
 right-button events to its own process with activation prohibited.
+
+## Capture Settings
+
+Run `key cmd+,`, `button Typst syntax`, `button syntax.role.comment` and
+`button syntax.foreground` in a drive session. Use `syntax` to check
+the selected role or `snapshot` to save the current window. Press Escape
+to discard an edit. The document and the Settings window remain independent.
+
+For a fresh profile and a single viewport run
+
+```sh
+blood/out/ttt --ui-theme forest-dark --ui-snapshot-scene typst-overrides-window --ui-screenshot-exit
+```
+
+Other Settings scenes include `settings-window`, `settings-editor`,
+`settings-tools`, `settings-theme-picker`, `settings-dark-theme-picker`,
+`shortcuts`, `snippets` and `templates`. The two theme menus open on top
+of the Appearance pane. `tests/scenes.py` compares unmodified RGBA frames
+from the standalone command and from user actions in separate processes.
 
 ## Verify title bars and translucency
 
