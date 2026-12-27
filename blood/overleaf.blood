@@ -264,6 +264,7 @@ fn Workspace.leaf_event(mut w:Workspace,e:Event) needs { Native } {
             if !w.leaf.state.message.is_empty() { w.message(w.leaf.state.message) }
             else if w.leaf.state.phase!=prior { w.message(w.leaf.label()) }
         },
+        "file"=>{ w.leaf_created(v);return },
         "pages"=>{ w.leaf_pages(v);return },
         "review"=>{ w.review_leaf(v);return },
         "presence"=>{
@@ -281,4 +282,57 @@ fn Workspace.leaf_event(mut w:Workspace,e:Event) needs { Native } {
     }
     w.chrome()
     w.render_explorer()
+}
+fn Workspace.leaf_file(mut w:Workspace,job:LeafFile,source:str="") needs { Native } {
+    if !job.valid() { alert("Invalid Overleaf path","Use a single file name and a folder in this project.");return }
+    if w.leaf.state.phase!="Connected" || !w.leaf.state.writable {
+        w.message("Reconnect with write access before changing the Overleaf project.")
+        return
+    }
+    if !job.path.is_empty() {
+        let path=std.path.join(w.root,job.path)
+        for d in w.tabs {
+            if inside(d.path,path) && d.dirty() { alert("Local edits pending","Save or undo the changes in ${d.name()} first.");return }
+        }
+    }
+    let status:view LeafStatus=w.leaf.state
+    w.leaf.post("mutate",",\"source\":${quote(source)},\"job\":${std.json.encode(job)},\"epoch\":${status.epoch},\"generation\":${status.generation},\"tree\":${quote(status.tree)}")
+    w.message("Waiting for Overleaf to confirm the file change…")
+}
+fn Workspace.leaf_created(mut w:Workspace,v:std.json.Value) needs { Native } {
+    let action=string(v,"action")
+    let path=string(v,"path")
+    let target=string(v,"target")
+    let old=std.path.join(w.root,path)
+    let new=std.path.join(w.root,target)
+    if !target.is_empty() && (!leaf_path(target) || send("path",new)!=new) { return }
+    if !target.is_empty() && dirname(new)!=w.root { let _=w.expanded.insert(dirname(new)) }
+    match action {
+        "createfile" | "duplicate"=>w.open(new),
+        "createfolder"=>{ let _=w.expanded.insert(new.clone()) },
+        "upload"=>w.message("Overleaf · Uploaded $target"),
+        "rename" | "move"=>{ if leaf_path(path) { w.repath(old,new) } },
+        "delete"=>{
+            if !leaf_path(path) { return }
+            let i=w.tabs.len()
+            while i>0 {
+                i-=1
+                if !inside(w.tabs[i].path,old) { continue }
+                if w.tabs[i].dirty() {
+                    w.tabs[i].path=""
+                    w.tabs[i].saved=""
+                    w.tabs[i].revision+=1
+                    w.tabs[i].autosave=.None
+                } else { let _=w.retire(w.tabs[i].key()) }
+            }
+            w.closed.retain { p=>!inside(p,old) }
+            if inside(w.directory,old) { w.directory=dirname(old) }
+        },
+        _=>return,
+    }
+    w.observe_files()
+    w.show(false)
+    w.render_explorer()
+    w.sync_preview()
+    w.git_refresh()
 }

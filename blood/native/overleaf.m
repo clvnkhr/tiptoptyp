@@ -152,6 +152,46 @@ static NSString *address(NSString *raw, BOOL localOnly) {
     u.path = [@"/project/" stringByAppendingString:key];
     return u.string ?: @"";
 }
+// A confirmed delete retires the local copy under the private sync
+// directory. The destination is never overwritten, even if it appears
+// while Overleaf is processing the request.
+static NSString *relocate(TTDict spec, NSString *path) {
+    NSString *target = spec[@"to"];
+    BOOL retiring = !target.length;
+    if (retiring) target = [NSString stringWithFormat:@".tiptoptyp/overleaf-sync/removed/%@/%@",
+        NSUUID.UUID.UUIDString,path.lastPathComponent];
+    int from = parent(path,NO);
+    if (from < 0) return @"";
+    int to = parent(target,retiring);
+    if (to < 0) { close(from); return @""; }
+    const char *name = path.lastPathComponent.fileSystemRepresentation;
+    struct stat st;
+    BOOL ok = !fstatat(from,name,&st,AT_SYMLINK_NOFOLLOW);
+    if ([spec[@"expected"] isEqual:@"folder"]) ok = ok && S_ISDIR(st.st_mode);
+    else {
+        BOOL readable = NO;
+        NSData *bytes = ok ? readBytes(from,name,50*1024*1024,&readable) : nil;
+        ok = readable && bytes && [digest(bytes) isEqual:spec[@"expected"]];
+    }
+    if (ok) ok = !renameatx_np(from,name,to,target.lastPathComponent.fileSystemRepresentation,RENAME_EXCL);
+    close(from);
+    close(to);
+    return ok ? @"ok" : @"";
+}
+
+static NSData *sending;
+static NSString *beginUpload(NSString *source) {
+    sending = nil;
+    if (!source.isAbsolutePath || ![source isEqual:source.stringByResolvingSymlinksInPath]) return @"";
+    int dir = open(source.stringByDeletingLastPathComponent.fileSystemRepresentation,O_DIRECTORY|O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
+    if (dir < 0) return @"";
+    BOOL ok = NO;
+    NSData *data = readBytes(dir,source.lastPathComponent.fileSystemRepresentation,50*1024*1024,&ok);
+    close(dir);
+    if (!data || !ok) return @"";
+    sending = data;
+    return @(data.length).stringValue;
+}
 static NSMutableDictionary<NSString *,NSMutableData *> *transfers;
 static NSString *uploadChunk(TTDict spec, NSString *body) {
     NSString *key = spec[@"id"];
@@ -216,7 +256,17 @@ NSString *TTOverleaf(TTContext *w, NSString *op, TTDict spec, NSString *body) {
         return validRoot() && lockWorkspace() ? @"ok" : @"";
     }
     if (lease < 0 || !validRoot()) return @"";
-    if ([op isEqual:@"overleaf.reset"]) { transfers = nil; return @""; }
+    if ([op isEqual:@"overleaf.move"]) return relocate(spec,body);
+    if ([op isEqual:@"overleaf.upload"]) return beginUpload(body);
+    if ([op isEqual:@"overleaf.chunk"]) {
+        NSUInteger offset = [spec[@"offset"] unsignedIntegerValue];
+        if (!sending || offset > sending.length) return @"";
+        NSRange range = NSMakeRange(offset, MIN(768*1024,sending.length-offset));
+        NSString *part = [[sending subdataWithRange:range] base64EncodedStringWithOptions:0];
+        if (NSMaxRange(range)==sending.length) sending = nil;
+        return part;
+    }
+    if ([op isEqual:@"overleaf.reset"]) { sending = nil; transfers = nil; return @""; }
     if ([op isEqual:@"overleaf.drop"]) { [transfers removeObjectForKey:body]; return @""; }
     if ([op isEqual:@"overleaf.part"]) return uploadChunk(spec,body);
     BOOL writing = [op isEqual:@"overleaf.write"] || [op isEqual:@"overleaf.install"];

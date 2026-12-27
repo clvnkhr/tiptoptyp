@@ -1371,3 +1371,16 @@ Cancellation or a newer comparison keeps the conflict available.
 
 The CLI's wait operation first sends a numbered request through this same
 worker queue so a previously connected state cannot satisfy a later Save.
+File operations use a separate sequence of idle, sent, replaying and
+verifying phases. The worker checks the current epoch, page generation,
+project listing and affected file contents. It stages incremental listings
+and file events that arrive before the matching HTTP receipt. A bounded
+replay admits the confirmed identity and path. The window rebinds tabs
+only after the new or moved entries finish downloading. Changed destinations
+are never replaced. Deletes move the local item to a unique recovery path.
+
+Each upload uses a private snapshot of the explicitly chosen attachment.
+Only an acknowledgement for the next byte offset can advance the transfer.
+A tree revision invalidates partial downloads. Every affected descendant
+of a renamed directory must finish its new download before another file
+operation can begin. Departure retires the request and all partial bytes.

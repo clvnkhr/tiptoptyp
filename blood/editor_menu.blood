@@ -156,7 +156,7 @@ fn Hot.tree_target(h:Hot,root:str) -> str {
     if !matches_name(pair.before,"open dir") || !inside(pair.after,root) { return "" }
     pair.after.clone()
 }
-fn explorer_menu(path:str,root:str,directory:bool) -> Vec<Choice> {
+fn explorer_menu(path:str,root:str,directory:bool,linked:bool=false) -> Vec<Choice> {
     let rows:Vec<Choice>=[]
     if !directory {
         rows.push(item("Open","tree.open"))
@@ -164,20 +164,21 @@ fn explorer_menu(path:str,root:str,directory:bool) -> Vec<Choice> {
     }
     rows.push(item("New Document…","tree.new"))
     rows.push(item("New Folder…","tree.folder"))
+    if linked { rows.push(item("Upload File to Overleaf…","tree.upload")) }
     rows.push(item("Reveal in Finder","tree.reveal"))
     rows.push(item("Copy Path","tree.copy_path"))
     if path!=root {
         rows.push(item("Rename…","tree.rename"))
         rows.push(item("Duplicate","tree.duplicate"))
         rows.push(item("Move to Folder…","tree.move"))
-        rows.push(item("Move to Trash…","tree.trash"))
+        rows.push(item(if linked { "Delete from Overleaf…" } else { "Move to Trash…" },"tree.trash"))
     }
     rows
 }
 fn Screen.tree_menu(mut s:Screen,h:Hot,x:f32,y:f32) -> bool {
     let path=h.tree_target(s.chrome.root)
     if path.is_empty() { return false }
-    let rows=explorer_menu(path,s.chrome.root,path==s.chrome.root || h.value.starts_with("dir:"))
+    let rows=explorer_menu(path,s.chrome.root,path==s.chrome.root || h.value.starts_with("dir:"),s.chrome.linked)
     s.context_menu=.Some(EditorMenu { x,y,rows:move rows,path:move path })
     s.stage.down=.None
     s.stage.dirty=true

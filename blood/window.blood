@@ -129,6 +129,7 @@ fn Workspace.message(mut w: Workspace, s: str) {
 struct TabInfo { owner: u64, name: str, path: str, dirty: bool, pinned: bool }
 @derive(std.Json)
 struct Chrome {
+    linked:bool=false
     root: str, tabs: Vec<TabInfo>, active: u64, layout: str, sidebar: bool, panel: str, maximized: bool,
     vim: str, status: str, info: str, paused: bool, explorer: str, preview_owner:u64=0,
 }
@@ -154,6 +155,7 @@ fn Workspace.chrome(w: Workspace) needs { Native } {
     } }
     let info = if w.tabs.is_empty() { "" } else { w.tabs[w.active].info() }
     post("chrome", Chrome {
+        linked:w.leaf.active(),
         root: w.root.clone(), tabs: move tabs, active: w.active, layout: w.visible_layout().name(), sidebar: w.sidebar,
         panel: w.panel.clone(), maximized: w.maximized, status: w.status.clone(), info: move info,
         preview_owner:if w.preview_index() is .Some(idx) { w.tabs[idx].owner } else { 0u64 },

@@ -86,6 +86,7 @@ fn Workspace.file_action(mut w: Workspace, action: str, value: str) needs { Nati
             if w.root.is_empty() { return }
             let name = prompt("New folder", "")
             if !safe_name(name) { return }
+            if w.leaf.active() { w.leaf_file(LeafFile { action:"createfolder",parent:git_relative(w.folder(),w.root),name:move name });return }
             let result = send("mkdir", std.path.join(w.folder(), name))
             if result != "ok" { alert("Could not create folder", result) }
         },

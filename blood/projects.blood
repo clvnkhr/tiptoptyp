@@ -119,6 +119,12 @@ fn copy_name(path: str, directory: bool, number: u64) -> str {
 }
 fn Workspace.trash(mut w: Workspace, path: str) needs { Native } {
     if path == w.root || !inside(path, w.root) { return }
+    if w.leaf.active() {
+        if confirm("Delete ${basename(path)} from Overleaf?","This will remove the item from the shared project. A local backup is kept in .tiptoptyp/overleaf-sync/removed.",["Cancel","Delete from Overleaf"])=="Delete from Overleaf" {
+            w.leaf_file(LeafFile { action:"delete",path:git_relative(path,w.root) })
+        }
+        return
+    }
     if confirm("Move ${basename(path)} to Trash?", "This closes any files inside it.", ["Cancel", "Move to Trash"]) != "Move to Trash" { return }
     for i in 0..w.tabs.len() {
         if inside(w.tabs[i].path, path) && !w.approve(i) { return }
@@ -147,11 +153,21 @@ fn Workspace.tree_action(mut w: Workspace, action: str, path: str) needs { Nativ
         },
         "tree.reveal" => tell("reveal", path),
         "tree.copy_path" => tell("copy", path),
+        "tree.upload" if w.leaf.active()=>{
+            let source=send("open","file")
+            if !source.is_empty() {
+                w.leaf_file(LeafFile { action:"upload",parent:git_relative(folder,w.root),name:basename(source) },source)
+            }
+        },
         "tree.new" | "tree.folder" => {
             let file = action == "tree.new"
             let name = prompt(if file { "New document" } else { "New folder" }, "")
             if name.is_empty() { return }
             if !safe_name(name) || file && language(name).asset() { alert("Invalid name", "Enter a single name for the new item."); return }
+            if w.leaf.active() {
+                w.leaf_file(LeafFile { action:if file { "createfile" } else { "createfolder" },parent:git_relative(folder,w.root),name:move name })
+                return
+            }
             let p = std.path.join(folder, name)
             let status = if file { commit(Write { path: p.clone() }, "") } else { send("mkdir", p) }
             if status != "ok" { alert("Cannot create $name", if status == "conflict" { "The file already exists." } else { status }); return }

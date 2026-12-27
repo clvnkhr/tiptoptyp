@@ -106,6 +106,7 @@ make services
 python3 tests/overleaf_bridge.py
 python3 tests/overleaf_sync.py
 python3 tests/overleaf.py
+python3 tests/overleaf_files.py
 python3 tests/reload.py
 python3 tests/synctex.py
 python3 tests/desktop.py
@@ -170,6 +171,13 @@ can be edited offline. Reconnect fetches the server versions before sending
 queued changes. The editor merges separate changes when possible.
 **Review changes** compares conflicts side by side. Choose **Keep local**,
 **Use Overleaf** or **Edit merge**, then save the draft to confirm.
+
+Control-click a project entry in Files to create documents and folders,
+duplicate a saved document, rename or move an entry, or upload an attachment
+up to 50 MiB. These operations use the connected project’s write permission.
+Deleting an item needs confirmation. After Overleaf confirms removal the
+local copy moves into `.tiptoptyp/overleaf-sync/removed` inside the project.
+Files in a removed temporary workspace have the same lifetime as its folder.
 
 The browser adapter reuses the repository’s [Overleaf frontend bridge](../src/overleaf_bridge.js).
 It relies on the site’s internal interfaces. The automated tests use a

@@ -206,6 +206,13 @@ fn Workspace.rename(mut w: Workspace, old: str, new: str, copy: bool) needs { Na
     if w.for_path(new).is_some() || send("kind", new) != "missing" {
         alert("Already exists", "Choose a different name."); return
     }
+    if w.leaf.active() && inside(old,w.root) {
+        let same=dirname(old)==dirname(new)
+        if !inside(new,w.root) || !same && (copy || basename(new)!=basename(old)) { w.message("Choose a destination in this project.");return }
+        w.leaf_file(LeafFile { action:if copy { "duplicate" } else if same { "rename" } else { "move" },
+            path:git_relative(old,w.root),name:basename(new),parent:git_relative(dirname(new),w.root) })
+        return
+    }
     let op = if copy { "duplicateFile" } else { "rename" }
     let result = invoke(op, std.json.encode(FromPath { from: old.clone() }), new)
     if result != "ok" { alert("File operation failed", result); return }
@@ -213,6 +220,11 @@ fn Workspace.rename(mut w: Workspace, old: str, new: str, copy: bool) needs { Na
         if send("kind", new) == "file" { w.open(new) }
         return
     }
+    w.repath(old,new)
+    w.observe_files()
+    w.show(false)
+}
+fn Workspace.repath(mut w:Workspace,old:str,new:str) {
     for d in mut w.tabs {
         if d.path == old || inside(d.path, old) {
             let suffix = d.path[old.len()..d.path.len()].clone()
@@ -221,8 +233,8 @@ fn Workspace.rename(mut w: Workspace, old: str, new: str, copy: bool) needs { Na
             d.revision += 1
         }
     }
-    w.observe_files()
-    w.show(false)
+    if inside(w.directory,old) { w.directory="$new${w.directory[old.len()..w.directory.len()]}" }
+    if w.expanded.remove(old) { let _=w.expanded.insert(new.clone()) }
 }
 fn Workspace.versions(mut w: Workspace) needs { Native } {
     if w.tabs.is_empty() { return }

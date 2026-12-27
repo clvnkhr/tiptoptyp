@@ -1,0 +1,243 @@
+namespace tiptoptyp
+
+// One file mutation at a time. The hosted editor may publish its new
+// listing before the HTTP receipt. Buffer those updates until the
+// operation, the affected identity and the resulting path all agree.
+@derive(std.Json)
+struct LeafFile {
+    action:str
+    path:str=""
+    parent:str=""
+    name:str=""
+    id:str=""
+    request:u64=0
+}
+fn leaf_child(path:str,parent:str) -> bool { path==parent || path.starts_with("$parent/") }
+fn leaf_parent(path:str) -> str { if path.contains("/") { dirname(path) } else { "" } }
+fn leaf_join(parent:str,name:str) -> str {
+    if parent.is_empty() { name.clone() } else { "$parent/$name" }
+}
+fn LeafFile.destination(f:LeafFile) -> str {
+    match f.action {
+        "createfile" | "createfolder" | "upload"=>leaf_join(f.parent,f.name),
+        "duplicate" | "rename"=>leaf_join(leaf_parent(f.path),f.name),
+        "move"=>leaf_join(f.parent,basename(f.path)),
+        _=>"",
+    }
+}
+fn LeafFile.relocates(f:LeafFile) -> bool { matches_name(f.action,"move rename delete") }
+fn LeafFile.creates(f:LeafFile) -> bool { matches_name(f.action,"createfile createfolder upload") }
+fn LeafFile.valid(f:LeafFile) -> bool {
+    if !(f.creates() || f.relocates() || f.action=="duplicate") { return false }
+    if f.creates() && !f.path.is_empty() || !f.creates() && !leaf_path(f.path) { return false }
+    if !f.parent.is_empty() && !leaf_path(f.parent) { return false }
+    if f.action=="delete" { return true }
+    if f.action!="move" && (!leaf_path(f.name) || f.name.contains("/") || f.name.trim()!=f.name || f.name.contains("*") || f.name.len()>=150) { return false }
+    let target=f.destination()
+    leaf_path(target) && (f.path.is_empty() || !leaf_child(target,f.path))
+}
+struct LeafUpload { offset:u64=0,length:u64 }
+struct LeafPendingFile {
+    upload:Option<LeafUpload>=.None
+    job:LeafFile
+    evidence:str
+    events:Vec<str>=[]
+    size:u64=0
+}
+enum LeafMutation { Idle,Sent(LeafPendingFile),Replaying,Verifying(LeafFile) }
+fn LeafMutation.active(m:LeafMutation) -> bool { !(m is .Idle) }
+
+fn LeafBook.file_evidence(b:LeafBook,job:LeafFile) -> str needs { Native } {
+    if job.creates() { return "new" }
+    let manifest:Vec<str>=[]
+    let has_entry=false
+    for e in b.tree.entries {
+        if !leaf_child(e.path,job.path) { continue }
+        if e.path==job.path {
+            if e.id!=job.id { return "" }
+            has_entry=true
+        }
+        if e.kind=="folder" { manifest.push(std.json.encode(e));continue }
+        let content=leaf_digest(e.path)
+        if content.len()!=64 { return "" }
+        if e.kind=="doc" {
+            let .Some(input)=b.input(e) else { return "" }
+            let .Some(old)=input.previous else { return "" }
+            if old.document.baseline!=input.disk.text || old.document.conflict.is_some() || content!=input.disk.hash { return "" }
+        } else {
+            let .Some(k)=leaf_read(leaf_asset(e.id),16384) else { return "" }
+            let .Ok(a)=try std.json.decode<LeafAsset>(k.text) else { return "" }
+            if a.digest!=content || a.entry.path!=e.path || a.entry.id!=e.id { return "" }
+        }
+        manifest.push("${std.json.encode(e)} $content")
+    }
+    if !has_entry { return "" }
+    manifest.sort_by_key { x=>x.clone() }
+    send("overleaf.hash",std.json.encode(manifest))
+}
+fn LeafBook.relocate(mut b:LeafBook,job:LeafFile,evidence:str,next:LeafTree) -> str needs { Native } {
+    let target=job.destination()
+    if !job.relocates() { return "" }
+    if !next.valid(b.session.project_url) || b.file_evidence(job)!=evidence { return "A local change arrived during the file operation. Check both copies." }
+    let by_id=Map.new<str,str>()
+    for e in next.entries { by_id.insert(e.id.clone(),e.path.clone()) }
+    let key=b.by_id.get(job.id) ?? b.tree.entries.len()
+    if key>=b.tree.entries.len() { return "That file is no longer in this project." }
+    let expected=if b.tree.entries[key].kind=="folder" { "folder" } else { leaf_digest(job.path) }
+    let paths:Vec<str>=[]
+    let ids:Vec<str>=[]
+    let contents:Vec<str>=[]
+    for e in b.tree.entries {
+        if !leaf_child(e.path,job.path) { continue }
+        let renamed=if target.is_empty() { "" } else { "$target${e.path[job.path.len()..e.path.len()]}" }
+        if (by_id.get(e.id) ?? "")!=renamed { return "The confirmed paths differ from the requested change. Reconnect to refresh them." }
+        if target.is_empty() || e.kind=="folder" { continue }
+        let path=if e.kind=="doc" { leaf_journal(e.id) } else { leaf_asset(e.id) }
+        let .Some(raw)=leaf_read(path,64000000) else { return "Cannot move the local journal." }
+        if raw.hash!=(b.checked.get(e.id) ?? "") { return "The local checkpoint changed during the move." }
+        let text=""
+        if e.kind=="doc" {
+            let .Ok(r)=try std.json.decode<LeafRecord>(raw.text) else { return "Cannot read the text checkpoint." }
+            r.entry.path=move renamed
+            r.pending=.None
+            text=std.json.encode(r)
+        } else {
+            let .Ok(r)=try std.json.decode<LeafAsset>(raw.text) else { return "Cannot read the attachment checkpoint." }
+            r.entry.path=move renamed
+            text=std.json.encode(r)
+        }
+        paths.push(move path)
+        ids.push(e.id.clone())
+        contents.push(move text)
+    }
+    let payload="{\"expected\":${quote(expected)},\"to\":${quote(target)}}"
+    if invoke("overleaf.move",payload,job.path)!="ok" { return "The local path changed. The original is still available." }
+    for i in 0..paths.len() {
+        let prior=b.checked.get(ids[i]) ?? ""
+        if !leaf_write(paths[i],prior,contents[i]) { return "The file moved but its checkpoint changed. Inspect the working folder." }
+        b.checked.insert(ids[i].clone(),send("overleaf.hash",contents[i]))
+    }
+    ""
+}
+
+fn LeafSync.request_file(mut s:LeafSync,v:std.json.Value) -> str needs { Native } {
+    if !(s.pipe.phase is .Ready) || s.files.active() || !s.book.queued.is_empty() { return "Wait for the current sync to finish." }
+    if !s.pipe.writable { return "Overleaf has not granted file access for this project." }
+    if number(v,"epoch")!=s.pipe.token || number(v,"generation")!=s.pipe.generation || string(v,"tree")!=s.book.tree_hash {
+        return "The project changed. Reopen the menu before continuing."
+    }
+    let .Ok(job)=try std.json.decode<LeafFile>(field(v,"job").encode()) else { return "Invalid file operation." }
+    if !job.valid() { return "Check the file name and destination." }
+    if !job.parent.is_empty() {
+        let .Ok(i)=try s.book.by_path.get(job.parent) else { return "Choose a synchronized folder." }
+        if s.book.tree.entries[i].kind!="folder" { return "The destination must be a folder." }
+    }
+    if !job.creates() {
+        let .Ok(i)=try s.book.by_path.get(job.path) else { return "The original file no longer belongs to this project." }
+        job.id=s.book.tree.entries[i].id.clone()
+        if job.action=="duplicate" && s.book.tree.entries[i].kind!="doc" { return "Only editable Overleaf documents can be duplicated." }
+    }
+    let destination=job.destination()
+    if !destination.is_empty() && (s.book.by_path.contains(destination) || leaf_digest(destination)!="missing") {
+        return "An item already exists at the requested destination."
+    }
+    let evidence=s.book.file_evidence(job)
+    if evidence.is_empty() { return "Save and sync every affected file first." }
+    job.request=s.fresh()
+    let op=LeafPendingFile { job:move job,evidence:move evidence }
+    if op.job.action=="upload" {
+        let source=string(v,"source")
+        if basename(source)!=op.job.name { return "Choose the original attachment again." }
+        let length=integer(send("overleaf.upload",source),52428801)
+        if length>52428800 { return "Choose a regular attachment up to 50 MiB." }
+        op.upload=.Some(LeafUpload { length })
+        if !s.pipe.upload(mut op) { return "Cannot read this attachment." }
+    } else {
+        let raw=std.json.encode(op.job)
+        s.pipe.command("fileaction",",${raw[1..raw.len()-1]}")
+    }
+    s.files=.Sent(move op)
+    s.report("")
+    ""
+}
+fn LeafPipe.upload(pipe:LeafPipe,mut op:LeafPendingFile) -> bool needs { Native } {
+    let .Some(part)=std.mem.replace(mut op.upload,.None) else { return false }
+    let offset=part.offset
+    let length=part.length
+    let data=invoke("overleaf.chunk","{\"offset\":$offset}","")
+    if data.is_empty() && length!=0 { return false }
+    part.offset=std.num.min(length,offset+786432)
+    let job:view LeafFile=op.job
+    pipe.command("uploadpart",",\"parent\":${quote(job.parent)},\"name\":${quote(job.name)},\"request\":${job.request},\"length\":$length,\"offset\":$offset,\"base64\":${quote(data)}")
+    if part.offset<length { op.upload=.Some(move part) }
+    true
+}
+fn LeafSync.upload_next(mut s:LeafSync,v:std.json.Value) -> str needs { Native } {
+    let .Sent(active)=s.files else { return "" }
+    if active.job.request!=number(v,"request") || active.upload.is_none() { return "" }
+    let .Sent(op)=std.mem.replace(mut s.files,.Idle) else { return "" }
+    if op.upload is .Some(part) {
+        if part.offset==number(v,"offset") && !s.pipe.upload(mut op) {
+            return "The attachment transfer was interrupted."
+        }
+    }
+    s.files=.Sent(move op)
+    ""
+}
+fn LeafSync.hold_file(mut s:LeafSync,v:std.json.Value) -> str {
+    let .Sent(op)=std.mem.replace(mut s.files,.Idle) else { return "The file operation ended." }
+    let raw=v.encode()
+    op.size+=raw.len()
+    if op.events.len()>=128 || op.size>67108864 { return "Too many changes arrived. Reconnect to check the operation." }
+    op.events.push(move raw)
+    s.files=.Sent(move op)
+    ""
+}
+fn LeafSync.receipt(mut s:LeafSync,v:std.json.Value) -> str needs { Native } {
+    let .Sent(p)=s.files else { return "" }
+    if number(v,"request")!=p.job.request { return "" }
+    let .Sent(op)=std.mem.replace(mut s.files,.Replaying) else { return "" }
+    let error=string(v,"error")
+    if !error.is_empty() { return error.clone() }
+    let id=string(v,"id")
+    let target=op.job.destination()
+    if string(v,"path")!=target || !target.is_empty() && (!leaf_identifier(id) || op.job.relocates() && op.job.id!=id ||
+        !op.job.relocates() && s.book.by_id.contains(id)) { return "The Overleaf file receipt did not match the requested identity." }
+    let listing:Option<LeafTree>=.None
+    for raw in op.events {
+        let update=parse(raw)
+        if string(update,"event")!="project" { continue }
+        if string(update,"project_id")!=basename(s.config.url) { return "The operation returned a different project." }
+        let .Ok(entries)=try std.json.decode<Vec<LeafEntry>>(field(update,"entries").encode()) else { return "Invalid file listing." }
+        let tree=LeafTree { project_url:s.config.url.clone(),entries:move entries,main:field(update,"root_doc").as_str(),name:string(update,"name") }
+        if !tree.valid(s.config.url) { return "Invalid file listing." }
+        listing=.Some(move tree)
+    }
+    let .Some(updated)=move listing else { return "Overleaf did not confirm the new listing. Reconnect before retrying." }
+    if target.is_empty() {
+        if updated.entries.any({ e=>e.id==op.job.id || leaf_child(e.path,op.job.path) }) { return "Overleaf has not removed the selected item." }
+    } else if !updated.entries.any({ e=>e.id==id && e.path==target }) { return "The new path is absent from the project." }
+    let problem=s.book.relocate(op.job,op.evidence,updated)
+    if !problem.is_empty() { return problem.clone() }
+    for raw in op.events {
+        let data=parse(raw)
+        let action=string(data,"event")
+        let reason=if action=="project" { s.listing(data) } else { s.download(data) }
+        if !reason.is_empty() { return reason.clone() }
+    }
+    s.files=.Verifying(move op.job)
+    s.advance()
+}
+fn LeafSync.finish_file(mut s:LeafSync) needs { Native } {
+    let .Verifying(job)=std.mem.replace(mut s.files,.Idle) else { return }
+    let target=job.destination()
+    leaf_emit("{\"event\":\"file\",\"action\":${quote(job.action)},\"path\":${quote(job.path)},\"target\":${quote(target)}}")
+}
+test "Overleaf file destinations require one name and an exact workspace parent" {
+    assert LeafFile { action:"createfolder",parent:"docs",name:"new" }.destination()=="docs/new"
+    assert LeafFile { action:"move",path:"docs/a.typ",parent:"notes" }.destination()=="notes/a.typ"
+    assert LeafFile { action:"rename",path:"fig/a",name:"b" }.destination()=="fig/b"
+    assert !LeafFile { action:"move",path:"folder",parent:"folder/child" }.valid()
+    assert !LeafFile { action:"rename",path:"a",name:"../other" }.valid()
+    assert !LeafFile { action:"delete",path:".git/config" }.valid()
+}
