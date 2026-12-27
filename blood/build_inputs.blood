@@ -24,7 +24,7 @@ fn Workspace.overlays(w:Workspace,root:str,entry:str) -> Vec<OverlayFile> {
     let files:Vec<OverlayFile>=[]
     for d in w.tabs {
         if d.lang.asset() || d.path==entry || !project_source(d.path,root) || !d.dirty() { continue }
-        files.push(OverlayFile { relative:std.path.relative(root,d.path),text:d.source.clone() })
+        files.push(OverlayFile { relative:std.path.relative(root,d.path),text:d.canonical().to_owned() })
     }
     move files
 }
@@ -58,7 +58,7 @@ fn Workspace.launch_build(w:Workspace,mut build:Build,i:u64,doc:TexRoot) -> str 
         let preamble=w.prefs.get("markdown_preamble").as_str() ?? (file_text("${send("base","")}/src/compiler/markdown.typ") ?? "")
         build.job.launch(markdown_source(preamble,w.tabs[i].source))
     } else if doc.body is .Some(text) { build.job.launch(text) }
-    else { build.job.launch(w.tabs[i].source) }
+    else { build.job.launch(w.tabs[i].canonical().to_owned()) }
     build.job.overlays.clear()
     move result
 }

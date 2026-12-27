@@ -62,7 +62,8 @@ END
 | `paste TEXT`, `clipboard` | Paste or inspect text held in this process only |
 | `controls` | List the visible Blood UI controls with their identifiers, labels, center points and dimensions |
 | `state`, `windows` | Inspect active tabs, selection, mode, status, renderer, panel or dialogs |
-| `source`, `display` | Read canonical source and revision or the visible editor text with fold markers |
+| `source`, `display` | Read canonical source and revision or the visible editor text with fold markers. Incomplete miTeX input has only a display value |
+| `mitex` | Inspect availability, active mode, pinned version, conversion result and canonical selection in UTF-8 bytes |
 | `editor` | Read the language, current matching pair, visible fold headers, collapsed markers, sticky context, guides and rainbow settings. Positions are UTF-16 offsets |
 | `context [X Y]` | Open the editor menu at the caret or Control-click the specified point. Use `controls`, `button`, arrow keys and Escape |
 | `wheel DX DY [X Y]` | Scroll at the point or in the active editor or preview |

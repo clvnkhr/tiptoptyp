@@ -1227,3 +1227,25 @@ A local documentation lookup is owned by the current document key and
 one process token. Changing the document or cancelling the search stops
 the lookup. The first matching reply produces a list of regular files.
 Selecting an entry rechecks eligibility before opening the new tab.
+### Blood miTeX notation
+
+An ordinary Typst tab retains a cached eligibility result. Enabling miTeX
+validates its bindings and converts simple markup calls, retaining exact
+originals and the active package version. A mode transition remaps selection,
+advances the revision, drops the former history and derived UI state, and
+restarts Tinymist. Preferences apply independently of a tab's active pin.
+Manual toggles leave auto-enable unchanged.
+
+Each projected revision has one snapshot. A successful snapshot owns
+ordinary Typst, equation spans and the bidirectional UTF-8 byte map. An
+incomplete snapshot retains its editable spans and failure reason. Saving,
+publishing and disabling require a successful snapshot. The previous
+preview can remain on screen. Undo, redo or further editing re-evaluate
+the revision. Reloading incompatible disk text returns to ordinary Typst.
+
+The saved baseline, Git comparisons, project compiler overlays, language
+service files and formatter requests use canonical bytes. The editor and
+history own the visible text. Diagnostic admission checks the exact
+owner and version in projected mode, including after switching notation.
+Edits from a service must either map to unchanged literal spans or survive
+a full conversion before becoming one editor transaction.

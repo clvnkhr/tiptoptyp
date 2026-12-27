@@ -74,7 +74,7 @@ fn Server.request(mut s: Server, method: str, params: str, d: Document) needs { 
     schedule(rpc_alarm(s.token, s.sequence), 15000, s.token)
 }
 fn Server.sync(mut s: Server, d: Document) needs { Native } {
-    if !s.stable() { return }
+    if !s.stable() || !d.ready() { return }
     let path = if d.owner == s.owner { s.path.clone() } else { d.path.clone() }
     if path.is_empty() { return }
     if s.for_document(d.owner) is .Some(i) {
@@ -138,6 +138,10 @@ fn Workspace.stop_server(mut w: Workspace, name: str) needs { Native } {
     }
 }
 fn Workspace.ensure(mut w: Workspace, name: str, i: u64, viewer: str) needs { Native } {
+    if !w.tabs[i].ready() {
+        if w.servers.find_index({ s=>s.name==name }) is .Some(k) { w.servers[k].sync_workspace(w.tabs) }
+        return
+    }
     if i >= w.tabs.len() { w.stop_server(name); return }
     let owner = w.tabs[i].owner
     let path = w.tabs[i].path.clone()
@@ -156,7 +160,7 @@ fn Workspace.ensure(mut w: Workspace, name: str, i: u64, viewer: str) needs { Na
         scratch = send("scratch", "")
         if scratch.is_empty() { w.message("Cannot create a private language server document"); return }
         path = std.path.join(scratch, w.tabs[i].name())
-        if commit(Write { path: path.clone() }, w.tabs[i].source) != "ok" {
+        if commit(Write { path: path.clone() }, w.tabs[i].canonical().to_owned()) != "ok" {
             tell("release", scratch)
             w.message("Cannot prepare the unsaved source")
             return

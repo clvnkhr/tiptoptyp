@@ -7,7 +7,7 @@ struct Decorations {
     syntax:SyntaxView=SyntaxView {}
 }
 
-fn highlight_source(source:str,lang:Language,visible:Span,offset:u64,options:Preferences,selection:Span) -> Decorations {
+fn highlight_source(source:str,lang:Language,visible:Span,offset:u64,options:Preferences,selection:Span,islands:Vec<Span>=[]) -> Decorations {
     let start=visible.start
     let floor=start-std.num.min(2048u64,start)
     while start>floor && source.byte(start-1)!=10 { start-=1 }
@@ -20,7 +20,7 @@ fn highlight_source(source:str,lang:Language,visible:Span,offset:u64,options:Pre
     let first=source.floor_char_boundary(start-std.num.min(start,16384u64))
     let last=source.floor_char_boundary(std.num.min(end+16384,source.len()))
     let chunk:view str=source[first..last]
-    let tokens=lex(chunk,lang)
+    let tokens=if islands.is_empty() { lex(chunk,lang) } else { mi_lex(chunk,first,islands) }
     let index=unit_index(chunk,base-units(source[first..start]))
     let result=Decorations { range:Span { start:base,end:base+units(slice) } }
     for token in tokens.tokens {
@@ -53,7 +53,7 @@ fn TextArea.refresh_styles(mut a:TextArea,lang:Language,h:f32,options:Preference
     a.seen=.Some(visible)
     a.seen_offset=first.offset
     a.styled_at=a.selection.start
-    a.styles=highlight_source(a.value,lang,visible,first.offset,options,a.selection)
+    a.styles=highlight_source(a.value,lang,visible,first.offset,options,a.selection,a.islands)
     a.mark_annotations()
 }
 fn TextArea.mark_annotations(mut a:TextArea) {

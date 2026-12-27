@@ -245,7 +245,7 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
     }
 }
 fn Workspace.queue_autosave(mut w:Workspace,i:u64) needs { Native } {
-    if w.can_autosave && !w.tabs[i].path.is_empty() && w.prefs.enabled("auto_save", true) {
+    if w.can_autosave && w.tabs[i].ready() && !w.tabs[i].path.is_empty() && w.prefs.enabled("auto_save", true) {
         let key=w.tabs[i].key()
         let token = w.fresh()
         w.tabs[i].autosave = .Some((token, key))
@@ -308,7 +308,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     if a == "selection" || a == "typed" || a == "paste" || a == "changed" || a == "newline" || a == "indent" || a == "outdent" || a == "backspace" {
         if current.is_none() || w.tabs[i].owner != e.owner { return }
         if a == "changed" {
-            let projection = !w.tabs[i].folds.is_empty() || w.tabs[i].session.is_some()
+            let projection = !w.tabs[i].folds.is_empty() || w.tabs[i].session.is_some() || w.tabs[i].mitex.is_some()
             if w.event_source(e, send("payload", "")) {
                 if projection { w.show(false) }
                 w.after_edit()
@@ -394,6 +394,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
         "edit.undo" | "edit.redo" | "edit.redo_alternate" | "view.undo_history" | "view.compare_undo_versions" => {
             if w.history_action(a) { w.show(true) }
         },
+        "editor.toggle_tex_mode" => w.toggle_mitex(),
         "editor.convert_math" => { let _=w.convert_equation(e.value) },
         "editor.insert_snippet" => { let _ = w.insert_snippet(true) },
         "escape" if current.is_some() && w.tabs[i].session.is_some() => { w.tabs[i].session = .None; w.annotations() },

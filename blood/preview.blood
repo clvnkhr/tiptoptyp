@@ -23,7 +23,8 @@ fn Workspace.sync_preview(mut w: Workspace) needs { Native } {
     }
     let key = w.tabs[i].key()
     let lang = w.tabs[i].lang
-    if w.paused || w.layout == .Code {
+    if !w.tabs[i].ready() { w.message(w.tabs[i].mi_error()) }
+    if w.paused || w.layout == .Code || !w.tabs[i].ready() {
         w.builds.stop(false)
         for server in mut w.servers { server.cancel_pages() }
         return

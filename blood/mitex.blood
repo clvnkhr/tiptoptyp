@@ -1,0 +1,166 @@
+namespace tiptoptyp
+
+// Each unchanged run needs just one entry. An escape or renderer boundary
+// maps to its start, leaving both endpoints on scalar boundaries.
+@derive(Copy)
+struct MiPiece { input:Span,output:Span }
+struct MiText { source:str="",pieces:Vec<MiPiece>=[] }
+fn MiText.push(mut t:MiText,from:u64,to:u64,text:str) {
+    let start=t.source.len()
+    t.source.push(text)
+    t.pieces.push(MiPiece { input:Span { start:from,end:to },output:Span { start,end:t.source.len() } })
+}
+fn MiText.identity(mut t:MiText,s:str,from:u64,to:u64) {
+    if from<to { t.push(from,to,s[from..to]) }
+}
+fn MiText.byte(t:MiText,offset:u64,reverse:bool) -> u64 {
+    let lo=0u64
+    let hi=t.pieces.len()
+    while lo<hi {
+        let mid=lo+(hi-lo)/2
+        let piece=t.pieces[mid]
+        let at=if reverse { piece.output.start } else { piece.input.start }
+        if at<=offset { lo=mid+1 } else { hi=mid }
+    }
+    if lo==0 { return 0 }
+    let piece=t.pieces[lo-1]
+    let a=if reverse { piece.output } else { piece.input }
+    let b=if reverse { piece.input } else { piece.output }
+    if offset>=a.end { b.end }
+    else if a.end-a.start==b.end-b.start { b.start+(offset-a.start) }
+    else { b.start }
+}
+fn MiText.convert(t:MiText,r:Span,reverse:bool=false) -> Span {
+    Span { start:t.byte(r.start,reverse),end:t.byte(r.end,reverse) }
+}
+fn mi_escape(s:str,at:u64,end:u64) -> (u64,str) {
+    if at+1>=end { return (at+1,"\\") }
+    let value=s.byte(at+1)
+    if value==92 || value==34 { return (at+2,s[at+1..at+2].clone()) }
+    if value==110 { return (at+2,"\n") }
+    if value==114 { return (at+2,"\r") }
+    if value==116 { return (at+2,"\t") }
+    if value==117 && at+3<end && s.byte(at+2)==123 {
+        let i=at+3
+        while i<end && i-at<=9 && s.byte(i)!=125 { i+=1 }
+        if i<end && s.byte(i)==125 {
+            let scalar=std.num.parse_u64_radix(s[at+3..i],16) ?? 1114112
+            if scalar<=1114111 && (scalar<55296 || scalar>57343) { return (i+1,std.text.from_scalar(scalar.to_u32())) }
+        }
+    }
+    // A TeX command may look like an unknown Typst escape.
+    (at+1,"\\")
+}
+struct MiOriginal { spelling:str,decoded:MiText,next:u64=0 }
+fn mi_decode(s:str,call:MiCall) -> Option<MiOriginal> {
+    let spelling=call.span.text(s)
+    let start=call.content.start-call.span.start
+    let end=call.content.end-call.span.start
+    let t=MiText {}
+    t.push(0,start,"$$")
+    let last=start
+    let i=start
+    while !call.raw && i<end {
+        if spelling.byte(i)!=92 { i+=1;continue }
+        t.identity(spelling,last,i)
+        let (stop,value)=mi_escape(spelling,i,end)
+        t.push(i,stop,value)
+        i=stop
+        last=i
+    }
+    t.identity(spelling,last,end)
+    let block=mi_block(t.source[1..t.source.len()])
+    if block && !call.block { return .None }
+    if call.block && !block {
+        for k in 1..t.pieces.len() { t.pieces[k].output.start+=1;t.pieces[k].output.end+=1 }
+        t.pieces[0].output.end+=1
+        t.source="$$ ${t.source[1..t.source.len()]}"
+        t.push(end,spelling.len()," $$")
+    } else { t.push(end,spelling.len(),"$$") }
+    if mi_math_end(t.source,1)!=t.source.len()-1 { return .None }
+    .Some(MiOriginal { spelling:move spelling,decoded:move t })
+}
+fn MiText.original(mut t:MiText,at:u64,item:MiOriginal) {
+    let base=t.source.len()
+    t.source.push(item.spelling)
+    for part in item.decoded.pieces {
+        t.pieces.push(MiPiece {
+            input:Span { start:at+part.output.start,end:at+part.output.end },
+            output:Span { start:base+part.input.start,end:base+part.input.end },
+        })
+    }
+}
+fn MiText.render(mut t:MiText,s:str,m:MiIsland) {
+    let prefix=if m.code { "" } else { "#" }
+    let name=if m.block { "mitex" } else { "mi" }
+    let i=m.span.start+1
+    let end=m.span.end-1
+    t.push(m.span.start,i,"$prefix$name(\"")
+    let last=i
+    while i<end {
+        let escape=match s.byte(i) {
+            92=>"\\\\",34=>"\\\"",9=>"\\t",13=>"\\r",_=>"",
+        }
+        if !escape.is_empty() { t.identity(s,last,i);t.push(i,i+1,escape);last=i+1 }
+        i+=1
+    }
+    t.identity(s,last,end)
+    t.push(end,m.span.end,"\")")
+}
+struct MiSnapshot { text:MiText=MiText {},islands:Vec<MiIsland>=[],error:str="" }
+struct MiDocument { version:str,originals:Vec<MiOriginal>=[],snapshot:MiSnapshot=MiSnapshot {} }
+fn MiDocument.encode(m:MiDocument,view:str) -> MiSnapshot {
+    let parsed=mi_parse(view,m.version,true)
+    if !parsed.error.is_empty() { return MiSnapshot { error:move parsed.error,islands:move parsed.islands } }
+    let next=Map.new<str,u64>()
+    let count=m.originals.len()
+    while count>0 {
+        count-=1
+        next.insert(m.originals[count].decoded.source.clone(),count+1)
+    }
+    let t=MiText {}
+    let names:Vec<str>=[]
+    if parsed.inline_used && !parsed.imported { names.push("mi") }
+    if parsed.block_used && !parsed.imported_block { names.push("mitex") }
+    if !names.is_empty() { t.push(0,0,"#import \"@preview/mitex:${m.version}\": ${std.text.join(names, ", ")}\n") }
+    let last=0u64
+    for equation in parsed.islands {
+        t.identity(view,last,equation.span.start)
+        let key=equation.span.text(view)
+        let index=next.get(key) ?? 0
+        if !equation.code && index>0 {
+            t.original(equation.span.start,m.originals[index-1])
+            next.insert(move key,m.originals[index-1].next)
+        } else { t.render(view,equation) }
+        last=equation.span.end
+    }
+    t.identity(view,last,view.len())
+    MiSnapshot { text:move t,islands:move parsed.islands }
+}
+struct MiOpening { view:str="",mode:MiDocument }
+fn mi_open(s:str,version:str) -> MiOpening {
+    let parsed=mi_parse(s,version,false)
+    let m=MiDocument { version:version.clone() }
+    if !parsed.error.is_empty() {
+        m.snapshot.error=move parsed.error
+        return MiOpening { mode:move m }
+    }
+    let view=""
+    let last=0u64
+    let tails=Map.new<str,u64>()
+    for call in parsed.calls {
+        if mi_decode(s,call) is .Some(original) {
+            view.push(s[last..call.span.start])
+            view.push(original.decoded.source)
+            let index=m.originals.len()+1
+            if (try tails.get(original.decoded.source)) is .Ok(prev) { m.originals[prev-1].next=index }
+            tails.insert(original.decoded.source.clone(),index)
+            m.originals.push(move original)
+            last=call.span.end
+        }
+    }
+    view.push(s[last..s.len()])
+    m.snapshot=m.encode(view)
+    if m.snapshot.text.source!=s && m.snapshot.error.is_empty() { m.snapshot.error="This document cannot safely round-trip through miTeX." }
+    MiOpening { view:move view,mode:move m }
+}

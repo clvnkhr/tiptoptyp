@@ -153,6 +153,7 @@ fn Document.expand(mut d: Document, at: Span, move value: Expansion, move extra:
     extra.push(Replacement { span: at, text: value.text.clone() })
     extra.sort_by_key { edit => edit.span.start }
     let .Some(text) = apply_replacements(d.source,extra) else { return false }
+    if d.mitex is .Some(m) && d.ready() && !d.island(at.start) && !m.encode(text).error.is_empty() { return false }
     let target = session_target(value.slots,0,false) ?? Slot { id: 0, span: fallback }
     d.session = .None
     let _ = d.update(move text,target.span)

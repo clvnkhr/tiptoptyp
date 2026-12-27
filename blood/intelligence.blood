@@ -9,6 +9,7 @@ fn Workspace.diagnostics(mut w: Workspace, service: u64, params: std.json.Value)
     if field(params, "version").as_u64() is .Some(version) && version != key.revision { return }
     let provider = w.servers[service].name.clone()
     let doc = w.index(key.owner) ?? 0
+    if w.tabs[doc].mitex.is_some() && field(params,"version").as_u64()!=.Some(key.revision) { return }
     let items = field(params, "diagnostics")
     if !items.is_array() { return }
     w.issues.retain { issue => issue.provider != provider || issue.key.owner != key.owner }
@@ -65,7 +66,7 @@ fn Workspace.goto_location(mut w: Workspace, value: std.json.Value) needs { Nati
     let .Some(i) = index else { return }
     if w.layout == .Preview { w.layout = .Split }
     w.visit(i)
-    if object_range(range, w.tabs[i].source) is .Some(span) { w.select(span) }
+    if w.tabs[i].ready() && object_range(range, w.tabs[i].canonical()) is .Some(span) { w.select(w.tabs[i].unmapped(span)) }
     tell("focus", "")
     w.sync_preview()
 }
@@ -73,7 +74,7 @@ fn Workspace.reveal(mut w: Workspace, automatic: bool) needs { Native } {
     if w.tabs.is_empty() { return }
     if w.tabs[w.active].lang==.TeX { w.request_map(.Forward { automatic },"");return }
     let d: view Document = w.tabs[w.active]
-    if d.lang == .Typst {
+    if d.lang == .Typst && d.ready() {
         let .Some(i) = w.servers.find_index({ s => s.name == "tinymist" }) else { return }
         if !(w.servers[i].phase is .Running(_)) { return }
         let .Some(n) = w.servers[i].for_document(d.owner) else { return }
@@ -85,6 +86,7 @@ fn Workspace.reveal(mut w: Workspace, automatic: bool) needs { Native } {
 }
 fn Workspace.intelligence(mut w: Workspace, action: str) needs { Native } {
     if w.tabs.is_empty() { return }
+    if !w.tabs[w.active].ready() { w.message(w.tabs[w.active].mi_error());return }
     w.sync_servers()
     let lang = w.tabs[w.active].lang
     if lang is .TeX | .Bib {
@@ -135,14 +137,19 @@ fn Workspace.apply_completion(mut w:Workspace,selection:str,entries:std.json.Val
     let text = field(entry, "insertText").as_str() ?? string(entry, "label")
     if edit.is_object() {
         let range = if field(edit, "range").is_object() { field(edit, "range") } else { field(edit, "replace") }
-        let .Some(at) = object_range(range, w.tabs[w.active].source) else { return }
-        span = at
+        let .Some(at) = object_range(range, w.tabs[w.active].canonical()) else { return }
+        let .Some(mapped)=w.tabs[w.active].direct_range(at) else { w.message("Completion crosses generated miTeX text");return }
+        span = mapped
         text = string(edit, "newText")
     }
     let additional = field(entry,"additionalTextEdits")
     let extra: Vec<Replacement> = []
     if !additional.is_null() {
-        let .Some(edits) = replacements(w.tabs[w.active].source,additional) else { w.message("Invalid additional edits"); return }
+        let .Some(edits) = replacements(w.tabs[w.active].canonical(),additional) else { w.message("Invalid additional edits"); return }
+        for item in mut edits {
+            let .Some(mapped)=w.tabs[w.active].direct_range(item.span) else { w.message("Import crosses generated miTeX text");return }
+            item.span=mapped
+        }
         extra = move edits
     }
     let value = Expansion { text: text.clone() }

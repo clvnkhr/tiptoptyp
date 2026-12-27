@@ -1,0 +1,229 @@
+namespace tiptoptyp
+
+// Recognize the small safe subset of Typst that we can render as editable TeX.
+// Never treat dollars in literals or comments as equations. In particular,
+// quotes in plain markup are punctuation, unlike quotes in a code expression.
+@derive(Copy)
+struct MiIsland { span:Span,code:bool,block:bool,closed:bool=true }
+@derive(Copy)
+struct MiCall { span:Span,content:Span,block:bool,raw:bool }
+struct MiParse {
+    islands:Vec<MiIsland>=[]
+    calls:Vec<MiCall>=[]
+    imported:bool=false
+    imported_block:bool=false
+    inline_used:bool=false
+    block_used:bool=false
+    error:str=""
+}
+fn mi_version(v:str) -> bool {
+    let parts=v.split(".")
+    parts.len()==3 && decimal_id(parts[0]) && decimal_id(parts[1]) && decimal_id(parts[2]) && v.len()<=32
+}
+fn mi_string_end(s:str,start:u64) -> u64 {
+    let i=start+1
+    while i<s.len() {
+        if s.byte(i)==34 { return i+1 }
+        if s.byte(i)==92 { i+=1 }
+        i+=1
+    }
+    0
+}
+fn mi_math_end(s:str,start:u64) -> u64 {
+    let i=start
+    while i<s.len() {
+        let b=s.byte(i)
+        if b==36 { return i }
+        if b==37 { i=line_end(s,i);continue }
+        if b==92 && i+1<s.len() { i+=1 }
+        i+=1
+    }
+    s.len()
+}
+fn mi_block(value:str) -> bool {
+    !value.is_empty() && grid_space(value.byte(0)) && grid_space(value.byte(value.len()-1))
+}
+fn mi_name_end(s:str,start:u64) -> u64 {
+    let i=start
+    while i<s.len() && is_ident(s.byte(i)) { i+=1 }
+    i
+}
+fn mi_skip(s:str,start:u64,multiline:bool=false) -> u64 {
+    let i=start
+    while i<s.len() {
+        if s.byte(i)==10 && !multiline { break }
+        if grid_space(s.byte(i)) { i+=1;continue }
+        if s[i..s.len()].starts_with("/*") { i=block_comment_end(s,i);continue }
+        if multiline && s[i..s.len()].starts_with("//") { i=line_end(s,i);continue }
+        break
+    }
+    i
+}
+fn MiParse.conflict(mut p:MiParse) {
+    p.error="miTeX needs unambiguous mi and mitex bindings from the pinned package."
+}
+fn MiParse.read_import(mut p:MiParse,s:str,start:u64,top:bool,version:str) -> u64 {
+    let i=mi_skip(s,start,true)
+    let path=""
+    if i<s.len() && s.byte(i)==34 {
+        let stop=mi_string_end(s,i)
+        if stop==0 { p.conflict();return s.len() }
+        path=s[i+1..stop-1].clone()
+        i=stop
+    } else {
+        i=mi_name_end(s,i)
+    }
+    i=mi_skip(s,i)
+    let mi=false
+    let block=false
+    let renamed=false
+    if i<s.len() && s.byte(i)==58 {
+        i=mi_skip(s,i+1,true)
+        let paren=i<s.len() && s.byte(i)==40
+        if paren { i+=1 }
+        let more=true
+        while i<s.len() {
+            i=mi_skip(s,i,paren || more)
+            if i>=s.len() { break }
+            let b=s.byte(i)
+            if b==41 && paren { i+=1;break }
+            if b==42 { mi=true;block=true;i+=1 }
+            else if b==44 || b==46 { i+=1;more=true;continue }
+            else if is_ident(b) {
+                let stop=mi_name_end(s,i)
+                let name=s[i..stop].clone()
+                if name=="mi" { mi=true }
+                if name=="mitex" { block=true }
+                if name=="as" { renamed=true }
+                i=stop
+            } else { break }
+            more=false
+        }
+        if mi || block {
+            if !top || renamed || path!="@preview/mitex:$version" { p.conflict() }
+            p.imported=p.imported || mi
+            p.imported_block=p.imported_block || block
+        }
+    } else {
+        let name=basename(path)
+        if (try name.find(".")) is .Ok(dot) { name=name[0..dot].clone() }
+        if (try name.find(":")) is .Ok(colon) { name=name[0..colon].clone() }
+        let end=mi_name_end(s,i)
+        if s[i..end]=="as" {
+            let at=mi_skip(s,end,true)
+            i=mi_name_end(s,at)
+            name=s[at..i].clone()
+        }
+        if name=="mi" || name=="mitex" { p.conflict() }
+    }
+    i
+}
+fn mi_simple_call(s:str,start:u64,paren:u64,block:bool) -> Option<MiCall> {
+    let at=grid_skip(s,paren+1)
+    if at>=s.len() { return .None }
+    let raw=s.byte(at)==96
+    let stop=0u64
+    if raw {
+        if at+1>=s.len() || s.byte(at+1)==96 { return .None }
+        let .Ok(end)=try s.find_from("`",at+1) else { return .None }
+        stop=end+1
+    } else if s.byte(at)==34 { stop=mi_string_end(s,at) }
+    if stop==0 { return .None }
+    let close=grid_skip(s,stop)
+    if close>=s.len() || s.byte(close)!=41 { return .None }
+    .Some(MiCall { span:Span { start,end:close+1 },content:Span { start:at+1,end:stop-1 },block,raw })
+}
+@derive(Copy)
+struct MiContext { open:u8=0,statement:bool=false,binding:bool=false }
+fn mi_parse(s:str,version:str,projected:bool) -> MiParse {
+    let p=MiParse {}
+    if !mi_version(version) { p.error="Choose a numeric miTeX version such as 0.2.7.";return move p }
+    let stack:Vec<MiContext>=[]
+    let scope=MiContext {}
+    let i=0u64
+    while i<s.len() {
+        let b=s.byte(i)
+        let next=if i+1<s.len() { s.byte(i+1) } else { 0u8 }
+        let code=scope.open==40 || scope.open==123 || scope.statement
+        if b==47 && next==47 { i=line_end(s,i);continue }
+        if b==47 && next==42 {
+            i=block_comment_end(s,i)
+            if i==s.len() && !s.ends_with("*/") { p.error="Close the Typst comment before using miTeX." }
+            continue
+        }
+        if b==92 {
+            i+=1
+            if i<s.len() { i+=s.decode_char(i).len }
+            continue
+        }
+        if b==96 {
+            let at=i
+            while i<s.len() && s.byte(i)==96 { i+=1 }
+            let .Ok(end)=try s.find_from(s[at..i],i) else { p.error="Close the Typst raw text before using miTeX.";break }
+            i=end+(i-at)
+            continue
+        }
+        if b==34 && code || b==35 && next==34 {
+            i=mi_string_end(s,if b==35 { i+1 } else { i })
+            if i==0 { p.error="Close the Typst string before using miTeX.";break }
+            continue
+        }
+        if b==36 {
+            if !projected { p.error="Convert native Typst math before enabling miTeX.";break }
+            let stop=mi_math_end(s,i+1)
+            let closed=stop<s.len()
+            let block=mi_block(s[i+1..stop])
+            let end=if closed { stop+1 } else { stop }
+            p.islands.push(MiIsland { span:Span { start:i,end },code,block,closed })
+            if !closed { p.error="Close the unfinished TeX equation before saving.";break }
+            if block { p.block_used=true } else { p.inline_used=true }
+            i=end
+            continue
+        }
+        if b==10 || b==59 { scope.statement=false;scope.binding=false }
+        if b==61 && next!=61 { scope.binding=false }
+        if b==35 && is_ident(next) || code && is_ident(b) {
+            let at=if b==35 { i+1 } else { i }
+            let stop=mi_name_end(s,at)
+            let name=s[at..stop].clone()
+            if name=="import" {
+                i=p.read_import(s,stop,b==35 && stack.is_empty() && !code,version)
+                continue
+            }
+            if name=="let" || name=="for" { scope.binding=true }
+            if name=="let" || name=="for" || name=="if" || name=="set" || name=="show" || name=="while" || name=="include" { scope.statement=true }
+            if name=="in" { scope.binding=false }
+            if name=="mi" || name=="mitex" {
+                let after=mi_skip(s,stop)
+                if scope.binding || s[after..s.len()].starts_with("=>") { p.conflict() }
+                if stop<s.len() && (s.byte(stop)==40 || s.byte(stop)==91) && (i==0 || s.byte(i-1)!=46 || b==35) {
+                    let block=name=="mitex"
+                    if block { p.block_used=true } else { p.inline_used=true }
+                    if b==35 && s.byte(stop)==40 && !projected && mi_simple_call(s,i,stop,block) is .Some(call) {
+                        p.calls.push(call)
+                        i=call.span.end
+                        continue
+                    }
+                }
+            }
+            i=stop
+            if i>=s.len() || !opener(s.byte(i)) { continue }
+        } else if b==35 && opener(next) { i+=1 }
+        else if !code && b!=91 && b!=93 {
+            i+=1;continue
+        }
+        let c=s.byte(i)
+        if opener(c) {
+            stack.push(scope)
+            scope=MiContext { open:c,binding:scope.binding }
+        } else if closing(c) {
+            if bracket(scope.open)!=bracket(c) || stack.is_empty() { p.error="Check the Typst delimiters before using miTeX.";break }
+            let .Ok(previous)=try stack.pop() else { break }
+            scope=previous
+        }
+        i+=1
+    }
+    if !stack.is_empty() && p.error.is_empty() { p.error="Close the unfinished Typst expression before using miTeX." }
+    if p.islands.is_empty() && (p.inline_used && !p.imported || p.block_used && !p.imported_block) { p.conflict() }
+    move p
+}

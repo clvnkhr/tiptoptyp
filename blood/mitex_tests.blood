@@ -1,0 +1,141 @@
+namespace tiptoptyp
+
+fn mi_fixture(s:str) -> MiOpening { mi_open(s,"0.2.7") }
+test "miTeX protects literals and rejects native math and broken bindings" {
+    for s in ["$$x$$","plain \"$$x$$\"","#let x = $$x$$","#let x = (","#let mi(x) = x","#let f(mi) = x",
+        "#import \"other.typ\": mi","#import \"other.typ\": *","#mi(`x`)","#import \"mi.typ\"",
+        "#import \"@preview/mitex:0.2.7\": mi\tas\tother","#import \"other.typ\" as mi",
+        "#import \"@preview/mitex:0.2.6\": mi\n#mi(`x`)","#[#import \"@preview/mitex:0.2.7\": mi]"] {
+        assert !mi_fixture(s).mode.snapshot.error.is_empty()
+    }
+    for s in ["`$$x$$`","// $$x$$","#let s = \"$$x$$\"","/* $$x$$ */","\\$$", "#import \"@preview/mitex:0.2.7\": mi\n#let x = mi(\"x\")"] {
+        let p=mi_fixture(s)
+        assert p.mode.snapshot.error.is_empty() && p.view==s && p.mode.snapshot.text.source==s
+    }
+    assert !mi_open("","0.2.7\"\n#evil()").mode.snapshot.error.is_empty()
+}
+test "miTeX preserves repeated literals and untouched block padding exactly" {
+    let prefix="#import \"@preview/mitex:0.2.7\": *\n"
+    let original="#mi( `\\alpha` ) #mi(\"\\\\alpha\") #mi(\"\\epsilon\") #mitex(\"x\") #mitex(\"\")"
+    let p=mi_fixture("$prefix$original end")
+    assert p.view=="$prefix$$\\alpha$$ $$\\alpha$$ $$\\epsilon$$ $$ x $$ $$  $$ end"
+    assert p.mode.snapshot.error.is_empty()
+    assert p.mode.encode(p.view.replace("end","next")).text.source=="$prefix$original next"
+    for call in ["#mi(`$$x$$`)","#mi(\"x\", scope: (:))","#mi(```tex\n x\n```)","#mi(\" x \")"] {
+        let input="$prefix$call"
+        assert mi_fixture(input).view==input
+    }
+}
+test "miTeX maps unicode escapes both directions and keeps copied runs compact" {
+    let source="#import \"@preview/mitex:0.2.7\": mi\n😀 #mi(\"\\u{3b1} + \\\\beta\") tail"
+    let p=mi_fixture(source)
+    assert p.view.contains("$$α + \\beta$$")
+    for token in ["😀"," + ","beta","tail","α"] {
+        let from=source.find(if token=="α" { "\\u{" } else { token }) ?? 0
+        let to=p.view.find(token) ?? 0
+        assert p.mode.snapshot.text.byte(to,false)==from && p.mode.snapshot.text.byte(from,true)==to
+    }
+    let plain=mi_fixture("plain text\n".repeat(10000))
+    assert plain.mode.snapshot.text.pieces.len()==1
+}
+test "miTeX encodes block and inline calls with one safe import and valid monotone offsets" {
+    let m=mi_fixture("").mode
+    let prefix="#import \"@preview/mitex:0.2.7\": mi\n"
+    assert m.encode("#let x = $$\\alpha$$").text.source=="${prefix}#let x = mi(\"\\\\alpha\")"
+    assert !m.encode("$$unfinished").error.is_empty() && !m.encode("#mi(`x`)").error.is_empty()
+    assert m.encode("#mi(`x`) $$ y $$").text.source.starts_with("#import \"@preview/mitex:0.2.7\": mi, mitex\n")
+    for view in ["","😀 text","文 $$\\alpha + β$$ tail","$$a$$ $$b$$","$$\n\\text{\"😀\"}\n$$",
+            "$$ x$$","$$x $$","$$ x $$","$$\\$$ + x % $$ ignored\n + y$$","$$\\alpha + \\\"quoted\\\"$$ and $$\n\t\\beta\n$$"] {
+        let q=m.encode(view)
+        assert q.error.is_empty()
+        let opened=mi_fixture(q.text.source)
+        assert opened.view.ends_with(view) && opened.mode.snapshot.text.source==q.text.source
+        for reverse in [false,true] {
+            let from:view str=if reverse { q.text.source } else { view }
+            let to:view str=if reverse { view } else { q.text.source }
+            let previous=0u64
+            for i in 0..from.len()+1 {
+                if !from.is_char_boundary(i) { continue }
+                let pos=q.text.byte(i,reverse)
+                assert pos>=previous && to.is_char_boundary(pos)
+                previous=pos
+            }
+            assert previous==to.len()
+        }
+    }
+}
+test "miTeX ownership, failed edits, saved bytes and incompatible reload" {
+    let w=Workspace { id:1,prefs:Preferences {} }
+    let raw="#import \"@preview/mitex:0.2.7\": mi\n#mi(\"\\\\beta\")"
+    w.add("/a.typ",.Typst,raw.clone())
+    let old=w.tabs[0].key()
+    assert w.tabs[0].toggle_mitex().is_empty() && !w.tabs[0].dirty()
+    let shown=w.tabs[0].source.clone()
+    assert w.tabs[0].history.nodes.is_empty() && !w.saved(old,"/a.typ",true)
+    let key=w.tabs[0].key()
+    assert w.tabs[0].update("$$open",Span.caret(5))
+    assert w.tabs[0].dirty() && !w.tabs[0].ready() && w.tabs[0].island(5)
+    assert !w.saved(key,"/a.typ",true) && !w.saved(w.tabs[0].key(),"/a.typ",true)
+    assert !w.tabs[0].toggle_mitex().is_empty() && w.tabs[0].source=="$$open"
+    assert w.tabs[0].undo() && w.tabs[0].source==shown && !w.tabs[0].dirty()
+    assert w.tabs[0].update("$$abc$$",Span.caret(2))
+    assert w.saved(w.tabs[0].key(),"/a.typ",true)
+    assert w.tabs[0].saved.ends_with("#mi(\"abc\")") && !w.tabs[0].dirty()
+    w.tabs[0].reload_canonical(raw.clone(),Span {})
+    assert w.tabs[0].mitex.is_some() && w.tabs[0].source==shown
+    w.tabs[0].reload_canonical("$$x$$",Span {})
+    assert w.tabs[0].mitex.is_none() && !w.tabs[0].mi_possible && w.tabs[0].source=="$$x$$"
+}
+test "miTeX preferences are independent from a document and its active pin" {
+    let w=Workspace { id:4,prefs:Preferences {} }
+    w.prefs.set("mitex_auto_enable",.Bool(true))
+    w.add("",.Typst,"")
+    assert w.tabs[0].mitex.is_some() && w.tabs[0].source.is_empty() && !w.tabs[0].dirty()
+    w.prefs.set("mitex_version",.Str("0.2.6"))
+    w.tabs[0].configure_mitex(w.prefs,false)
+    assert w.tabs[0].update("$$a$$",Span.caret(2))
+    assert w.tabs[0].canonical().contains("0.2.7")
+    assert w.tabs[0].toggle_mitex().is_empty() && w.tabs[0].mitex.is_none()
+    w.tabs[0].configure_mitex(w.prefs,false)
+    assert w.tabs[0].mitex.is_none() && !w.tabs[0].mi_possible
+    w.add("/other.typ",.Typst,"$$x$$")
+    assert w.tabs[1].mitex.is_none() && !w.tabs[1].mi_possible
+}
+test "miTeX maps editor cursor, compiler, LSP service edits, diagnostics and Git gutter" {
+    let d=Document { owner:1,lang:.Typst }
+    assert d.toggle_mitex().is_empty()
+    let view="😀 $$\\alpha$$\nSee #foo\n"
+    assert d.update(view.clone(),Span.caret(view.len()-2))
+    let bytes=d.canonical().to_owned()
+    assert bytes=="#import \"@preview/mitex:0.2.7\": mi\n😀 #mi(\"\\\\alpha\")\nSee #foo\n"
+    assert string(field(parse(open_params("file:///a",d)),"textDocument"),"text")==bytes
+    let cursor=field(parse(at_params("file:///a",d)),"position")
+    assert number(cursor,"line")==2 && number(cursor,"character")==7 && scroll_params("/a",d).contains("\"line\":2")
+    let line=d.mapped(Span { start:view.len()-4,end:view.len()-1 })
+    assert d.direct_range(line)==.Some(Span { start:view.len()-4,end:view.len()-1 })
+    assert d.direct_range(Span.caret(3)).is_none() && d.service_text("$$x$$").is_none()
+    assert d.service_text(bytes.replace("See","More"))==.Some(view.replace("See","More"))
+    let diag=parse("[{\"message\":\"unknown\",\"range\":{\"start\":{\"line\":2,\"character\":5},\"end\":{\"line\":2,\"character\":8}}}]")
+    let items=provider_findings(d,"tinymist",diag,Preferences {})
+    assert items.len()==1 && items[0].line==1 && items[0].span.text(view)=="foo"
+    let base=bytes.replace("#foo","#bar")
+    let diff=compare_lines(base,bytes)
+    let marks=GitMarks { owner:1,generation:1,count:diff.b.len(),comparing:false,markers:diff.markers(base,bytes) }
+    marks.project_markers(d,diff)
+    assert marks.markers.len()==1 && marks.markers[0].start==1 && marks.markers[0].end==2
+    let word=marks.markers[0].right_word
+    let selected=native_span(view,word.start,word.end-word.start) ?? Span {}
+    assert selected.text(view)=="foo"
+}
+test "miTeX highlighted TeX comments and indentation stay local to dollar pairs" {
+    let d=Document { owner:1,lang:.Typst }
+    assert d.toggle_mitex().is_empty()
+    assert d.type_text("$$",Preferences {}) && next_line(mut d,"  ")
+    assert d.source=="$$\n  \n$$" && d.selection==Span.caret(4) && d.canonical().contains("#mitex(\"")
+    let s="$$x %$$ hidden\n + \\alpha$$ #let a=1"
+    let island=mi_parse(s,"0.2.7",true).islands
+    assert island.len()==1
+    let data=mi_lex(s,0,[island[0].span])
+    assert data.tokens.any({ t=>t.role=="comment" && t.span.text(s)=="%$$ hidden" })
+    assert data.tokens.any({ t=>t.role=="keyword" && t.span.text(s)=="#let" })
+}

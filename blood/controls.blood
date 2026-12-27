@@ -202,6 +202,10 @@ fn Workspace.title_controls(w: Workspace, rev: u64, width: u64, fullscreen: bool
         let lang = w.tabs[w.active].lang
         let preview=w.preview_index()
         if !tiny { tail.push(control("editor.line_wrap","","text.alignleft",26.0,"Line wrapping")) }
+        if !tiny && lang==.Typst && w.tabs[w.active].mi_possible {
+            let look:Treatment=if w.tabs[w.active].mitex.is_some() { .Selected } else { .Raised }
+            tail.push(control("editor.toggle_tex_mode",if compact { "TeX" } else { "miTeX" },"",if compact { 38.0 } else { 51.0 },"Toggle miTeX notation").styled(look))
+        }
         tail.push(control("edit.find","","magnifyingglass",26.0,"Find"))
         if !tiny && preview.is_some() { tail.push(control("build.toggle_automatic_compilation","",if w.paused { "play.fill" } else { "pause.fill" },26.0,"Pause or resume preview")) }
         if lang==.Bib {

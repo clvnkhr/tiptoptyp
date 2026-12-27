@@ -1,0 +1,160 @@
+namespace tiptoptyp
+
+// A revision owns one conversion result, including failure. A failed
+// projection remains editable, but has no bytes suitable for publication.
+fn Document.canonical(d:Document) -> view str from { d } {
+    if d.mitex is .Some(m) { return m.snapshot.text.source }
+    d.source
+}
+fn Document.ready(d:Document) -> bool {
+    if d.mitex is .Some(m) { return m.snapshot.error.is_empty() }
+    true
+}
+fn Document.mi_error(d:Document) -> str {
+    if d.mitex is .Some(m) { return m.snapshot.error.clone() }
+    ""
+}
+fn Document.mapped(d:Document,span:Span) -> Span {
+    if d.mitex is .Some(m) { return m.snapshot.text.convert(span) }
+    span
+}
+fn Document.unmapped(d:Document,span:Span) -> Span {
+    if d.mitex is .Some(m) { return m.snapshot.text.convert(span,true) }
+    span
+}
+fn Document.island(d:Document,at:u64) -> bool {
+    if d.mitex is .Some(m) {
+        for x in m.snapshot.islands {
+            if x.span.start>=at { return false }
+            if at<x.span.end || !x.closed && at==x.span.end { return true }
+        }
+    }
+    false
+}
+fn Document.refresh_mitex(mut d:Document) {
+    if d.mitex.is_some() {
+        let .Some(m)=std.mem.replace(mut d.mitex,.None) else { return }
+        m.snapshot=m.encode(d.source)
+        d.mitex=.Some(move m)
+    } else {
+        d.mi_possible=d.lang==.Typst && mi_parse(d.source,d.mi_version,false).error.is_empty()
+    }
+}
+fn Document.swap_representation(mut d:Document,move text:str,next:Span,move mode:Option<MiDocument>) {
+    d.source=move text
+    d.mitex=move mode
+    d.selection=if next.valid(d.source) { next } else { Span {} }
+    d.revision+=1
+    d.history=History {}
+    d.folds.clear()
+    d.closer=.None
+    d.session=.None
+    d.autosave=.None
+    d.scroll=0
+    d.mi_possible=d.mitex.is_some() || d.lang==.Typst && mi_parse(d.source,d.mi_version,false).error.is_empty()
+}
+fn Document.toggle_mitex(mut d:Document) -> str {
+    if d.lang!=.Typst { return "miTeX is available in Typst documents." }
+    if !d.ready() { return d.mi_error() }
+    if d.mitex.is_some() {
+        let next=d.mapped(d.selection)
+        let .Some(m)=std.mem.replace(mut d.mitex,.None) else { return "miTeX is off." }
+        d.swap_representation(move m.snapshot.text.source,next,.None)
+    } else {
+        let p=mi_open(d.source,d.mi_version)
+        if !p.mode.snapshot.error.is_empty() { return move p.mode.snapshot.error }
+        let next=p.mode.snapshot.text.convert(d.selection,true)
+        d.swap_representation(move p.view,next,.Some(move p.mode))
+    }
+    ""
+}
+fn Document.configure_mitex(mut d:Document,prefs:Preferences,enable:bool) {
+    if d.lang!=.Typst { return }
+    d.mi_version=prefs.text("mitex_version","0.2.7")
+    if d.mitex.is_some() { return }
+    if enable && d.toggle_mitex().is_empty() { return }
+    d.refresh_mitex()
+}
+fn Document.reload_canonical(mut d:Document,move text:str,next:Span) {
+    if d.mitex is .Some(m) {
+        let p=mi_open(text,m.version)
+        if p.mode.snapshot.error.is_empty() {
+            let selection=p.mode.snapshot.text.convert(next,true)
+            d.swap_representation(move p.view,selection,.Some(move p.mode))
+        } else { d.swap_representation(move text,next,.None) }
+    } else {
+        let selection=if next.valid(text) { next } else { Span {} }
+        let _=d.update(move text,selection)
+    }
+}
+fn Workspace.toggle_mitex(mut w:Workspace) needs { Native } {
+    if w.tabs.is_empty() { return }
+    let i=w.active
+    let error=w.tabs[i].toggle_mitex()
+    if !error.is_empty() { w.message(error);return }
+    w.cancel_format()
+    w.stop_server("tinymist")
+    w.issues.retain { f=>f.key.owner!=w.tabs[i].owner }
+    w.message(if w.tabs[i].mitex.is_some() { "miTeX · TeX dollar notation" } else { "Typst notation" })
+    w.show(true)
+}
+// Only service ranges covering a verbatim run can be replaced directly.
+// A formatter or hunk replacement goes through a full checked projection.
+fn Document.direct_range(d:Document,pos:Span) -> Option<Span> {
+    if !d.ready() || !pos.valid(d.canonical()) { return .None }
+    if d.mitex.is_none() { return .Some(pos) }
+    let shown=d.unmapped(pos)
+    if !shown.valid(d.source) || d.mapped(shown)!=pos ||
+            d.source[shown.start..shown.end]!=d.canonical()[pos.start..pos.end] { return .None }
+    .Some(shown)
+}
+fn Document.service_text(d:Document,move text:str,strict:bool=false) -> Option<str> {
+    let .Some(m)=d.mitex else { return .Some(move text) }
+    if !d.ready() { return .None }
+    if text==d.canonical() { return .Some(d.source.clone()) }
+    let p=mi_open(text,m.version)
+    if !p.mode.snapshot.error.is_empty() { return .None }
+    let hidden=m.snapshot.text.byte(0,false)
+    if hidden>0 && p.view.starts_with(d.canonical()[0..hidden]) {
+        let shorter=p.view[hidden..p.view.len()].clone()
+        let checked=m.encode(shorter)
+        if checked.error.is_empty() && checked.text.source==text { return .Some(move shorter) }
+    }
+    let checked=m.encode(p.view)
+    if !checked.error.is_empty() || strict && checked.text.source!=text { return .None }
+    .Some(move p.view)
+}
+fn Document.tex_context(d:Document,at:u64) -> str {
+    if d.mitex is .Some(m) {
+        for item in m.snapshot.islands {
+            if item.span.start>=at { break }
+            if at<item.span.end || !item.closed && at==item.span.end {
+                let text=d.source[item.span.start..at].clone()
+                return snippet_scope(text,text.len(),.TeX)
+            }
+        }
+    }
+    snippet_scope(d.source,at,d.lang)
+}
+fn Lexed.run(mut data:Lexed,s:str,start:u64,end:u64,lang:Language) {
+    if end<=start { return }
+    let part=lex(s[start..end],lang)
+    for t in mut part.tokens { t.span.start+=start;t.span.end+=start }
+    data.tokens.append_move(move part.tokens)
+}
+fn mi_lex(s:str,base:u64,islands:Vec<Span>) -> Lexed {
+    let data=Lexed {}
+    let i=0u64
+    for span in islands {
+        if span.end<=base { continue }
+        if span.start>=base+s.len() { break }
+        let start=std.num.max(base,span.start)-base
+        let end=std.num.min(s.len(),span.end-base)
+        if start<i || end<=start || !s.is_char_boundary(start) || !s.is_char_boundary(end) { continue }
+        data.run(s,i,start,.Typst)
+        data.run(s,start,end,.TeX)
+        i=end
+    }
+    data.run(s,i,s.len(),.Typst)
+    move data
+}

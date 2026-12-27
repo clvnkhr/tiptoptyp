@@ -69,9 +69,17 @@ fn Workspace.drive_request(mut w: Workspace, e: Event) needs { Native } {
         schedule("drive.timeout",std.num.clamp(e.token,1u64,300000u64),ticket)
         return
     }
+    if e.action=="drive.mitex" {
+        if w.tabs.is_empty() { drive_error("No open document");return }
+        let d:view Document=w.tabs[w.active]
+        let version=if d.mitex is .Some(m) { m.version.clone() } else { d.mi_version.clone() }
+        tell("driveReply","{\"mitex\":{\"active\":${d.mitex.is_some()},\"available\":${d.mi_possible},\"version\":${quote(version)},\"valid\":${d.ready()},\"error\":${quote(d.mi_error())},\"selection\":${std.json.encode(d.mapped(d.selection))}}}")
+        return
+    }
     if e.action == "drive.source" {
         if w.tabs.is_empty() { drive_error("No open document"); return }
-        tell("driveReply","{\"source\":${quote(w.tabs[w.active].source)},\"revision\":${w.tabs[w.active].revision}}")
+        if !w.tabs[w.active].ready() { drive_error(w.tabs[w.active].mi_error());return }
+        tell("driveReply","{\"source\":${quote(w.tabs[w.active].canonical())},\"revision\":${w.tabs[w.active].revision}}")
         return
     }
     if e.action == "drive.problems" {

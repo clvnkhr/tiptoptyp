@@ -51,13 +51,17 @@ fn ignored_codes(p:Preferences,provider:str) -> Set<str> {
 fn provider_findings(d:Document,provider:str,items:std.json.Value,p:Preferences) -> Vec<Diagnostic> {
     if items.len()==0 || provider=="badness" && p.read("tex.lint").as_bool()==.Some(false)
         || provider=="texlab" && p.read("tex.diagnostics").as_bool()==.Some(false) { return [] }
-    let lines=source_lines(d.source)
+    if !d.ready() { return [] }
+    let text:view str=d.canonical()
+    let lines=source_lines(text)
     let findings:Vec<Diagnostic>=[]
     let ignored=ignored_codes(p,provider)
     let guards=source_guards(d.source,d.lang,p,false)
     for i in 0..std.num.min(1000u64,items.len()) {
         let .Some(v)=items.at_view(i) else { continue }
-        let .Some(span)=located(field(v,"range"),d.source,lines) else { continue }
+        let .Some(original)=located(field(v,"range"),text,lines) else { continue }
+        let span=d.unmapped(original)
+        if !span.valid(d.source) { continue }
         let message=string(v,"message")
         if message.is_empty() { continue }
         let raw=field(v,"code")
@@ -69,7 +73,7 @@ fn provider_findings(d:Document,provider:str,items:std.json.Value,p:Preferences)
             if start<span.end { span.start=start }
         }
         findings.push(Diagnostic { key:d.key(),provider:provider.clone(),severity:number(v,"severity"),
-            message:move message,code:move code,span,line:line_for(lines,span.start) })
+            message:move message,code:move code,span,line:if d.mitex.is_some() { line_index(d.source,span.start) } else { line_for(lines,span.start) } })
     }
     if provider=="badness" { normalize_display(d.source,lines,mut findings) }
     findings.retain { f=>!guards.silences(f.span.start) && !ignored.contains(f.code) }

@@ -155,7 +155,9 @@ fn Workspace.terminal_link(mut w: Workspace, i: u64, link: ui.terminal.LinkTarge
             w.open(file)
             if w.for_path(file) is .Some(n) && n == w.active && !w.tabs[n].lang.asset() && line is .Some(row) {
                 let pos = Position { line: std.num.max(1u64,row)-1,character:std.num.max(1u64,col ?? 1)-1 }
-                w.select(Span.caret(pos.offset(w.tabs[n].source) ?? line_offset(w.tabs[n].source,pos.line)))
+                let text:view str=w.tabs[n].canonical()
+                let offset=pos.offset(text) ?? line_offset(text,pos.line)
+                if w.tabs[n].ready() { w.select(w.tabs[n].unmapped(Span.caret(offset))) }
             }
             w.sync_preview()
         },

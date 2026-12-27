@@ -1,0 +1,104 @@
+"""Opt-in isolated measurement of the optimized Blood app and its own children."""
+
+import argparse
+import ctypes
+import hashlib
+import json
+import os
+from pathlib import Path
+import statistics
+import subprocess
+import tempfile
+import time
+
+from desktop import EVIDENCE, ROOT, Session
+
+
+class Usage(ctypes.Structure):
+    # macOS sys/resource.h, rusage_info_v0
+    _fields_ = [("uuid", ctypes.c_uint8 * 16)] + [
+        (field, ctypes.c_uint64) for field in (
+            "user", "system", "idle", "interrupts", "pageins", "wired", "resident",
+            "physical", "started", "exited",
+        )
+    ]
+
+
+libproc = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+
+
+def usage(pid):
+    info = Usage()
+    if libproc.proc_pid_rusage(pid, 0, ctypes.byref(info)):
+        raise OSError(ctypes.get_errno(), "proc_pid_rusage")
+    children = (ctypes.c_int * 128)()
+    n = libproc.proc_listchildpids(pid, children, ctypes.sizeof(children))
+    if not 0 <= n < len(children):
+        raise ValueError("Unexpected process count")
+    return [info.physical] + [size for child in children[:n] if child > 0 for size in usage(child)]
+
+
+def measure(binary, renderer):
+    with tempfile.TemporaryDirectory(prefix="ttt runtime ") as folder:
+        path = Path(folder).resolve() / "fixture.typ"
+        path.write_bytes((ROOT / "docs/ui-snapshots/theme-fixture.typ").read_bytes())
+        log = EVIDENCE / f"runtime-{renderer}.log"
+        with log.open("w") as stream:
+            cmd = [binary, "drive", "--" + renderer, "--data-dir", path.parent / "prefs", path]
+            env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+                   "TIPTOPTYP_UI_TRACE": "0"}
+            t0 = time.perf_counter_ns()
+            app = subprocess.Popen(cmd, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=stream, start_new_session=True, env=env)
+            try:
+                s = Session(app, path)
+                state = s.post("state")
+                ready = time.perf_counter_ns()
+                assert state["window"]["hidden"] and state["owner"] > 0, state
+                preview = s.post("wait", "preview", 15000)["preview"]
+                rendered = time.perf_counter_ns()
+                assert preview["painted"] and ("PDFium" in preview["renderer"]) == (renderer == "pdfium")
+                # Five readings of the settled owner and all its descendants.
+                samples = []
+                for _ in range(5):
+                    time.sleep(0.2)
+                    samples.append(usage(app.pid))
+                s.post("select", 0, 0)
+                edits = []
+                for i in range(48):
+                    start = time.perf_counter_ns()
+                    s.post("text", "x")
+                    selection = s.post("state")["selection"]
+                    edits.append((time.perf_counter_ns() - start) / 1e6)
+                    assert selection == [i + 1, 0], selection
+                assert s.post("source")["source"] == "x" * 48 + path.read_text()
+                for _ in range(48):
+                    s.post("key", "cmd+z")
+                assert s.post("source")["source"] == path.read_text()
+                s.post("quit")
+                assert app.wait(timeout=10) == 0
+                return {
+                    "renderer": preview["renderer"], "ready_ms": (ready - t0) / 1e6,
+                    "first_preview_ms": (rendered - t0) / 1e6,
+                    "main_mib": statistics.median(row[0] for row in samples) / 2**20,
+                    "tree_mib": statistics.median(map(sum, samples)) / 2**20,
+                    "processes": list(map(len, samples)),
+                    "edit_roundtrip_p50_ms": statistics.median(edits),
+                    "edit_roundtrip_p95_ms": sorted(edits)[45],
+                }
+            finally:
+                if app.poll() is None:
+                    app.terminate()
+                    app.wait(timeout=5)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path, default=ROOT / "blood/out/ttt")
+    parser.add_argument("--runs", type=int, default=3)
+    args = parser.parse_args()
+    EVIDENCE.mkdir(exist_ok=True, parents=True)
+    print("Build", hashlib.sha256(args.binary.read_bytes()).hexdigest(), flush=True)
+    for run in range(args.runs):
+        for mode in ("pdfium", "partial"):
+            print(json.dumps(measure(args.binary.resolve(), mode)), flush=True)

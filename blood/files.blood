@@ -68,11 +68,19 @@ fn Workspace.open(mut w: Workspace, path: str) needs { Native } {
 fn Workspace.saved(mut w: Workspace, key: Key, path: str, durable: bool) -> bool {
     if !w.owns(key) { return false }
     let i = w.index(key.owner) ?? 0
-    w.tabs[i].saved = w.tabs[i].source.clone()
+    if !w.tabs[i].ready() { return false }
+    w.tabs[i].saved = w.tabs[i].canonical().to_owned()
     if w.tabs[i].path != path {
         w.tabs[i].path = path.clone()
         w.tabs[i].lang = language(path)
-        w.tabs[i].revision += 1
+        if w.tabs[i].lang!=.Typst && w.tabs[i].mitex.is_some() {
+            let next=w.tabs[i].mapped(w.tabs[i].selection)
+            let text=w.tabs[i].saved.clone()
+            w.tabs[i].swap_representation(move text,next,.None)
+        } else {
+            w.tabs[i].revision += 1
+            if w.tabs[i].mitex.is_none() { w.tabs[i].configure_mitex(w.prefs,false) }
+        }
         if w.root.is_empty() { w.root = dirname(path) }
     }
     if durable { w.message("Saved ${basename(path)}") }
@@ -85,6 +93,12 @@ fn Workspace.save(mut w: Workspace, i: u64, save_as: bool, automatic: bool) -> b
 fn Workspace.save_to(mut w: Workspace, i: u64, save_as: bool, automatic: bool, destination: str) -> bool needs { Native } {
     if i >= w.tabs.len() || w.tabs[i].lang.asset() { return false }
     let key = w.tabs[i].key()
+    if !w.tabs[i].ready() {
+        let reason=w.tabs[i].mi_error()
+        w.message(reason)
+        if !automatic { alert("Cannot save miTeX",reason) }
+        return false
+    }
     let previous = w.tabs[i].path.clone()
     let path = previous.clone()
     if path.is_empty() || save_as {
@@ -102,7 +116,7 @@ fn Workspace.save_to(mut w: Workspace, i: u64, save_as: bool, automatic: bool, d
     }
     let spec = Write { path: path.clone(), version: true }
     if path == previous { spec.expected = .Some(w.tabs[i].saved.clone()) }
-    let reply = commit(spec, w.tabs[i].source)
+    let reply = commit(spec, w.tabs[i].canonical().to_owned())
     if reply == "conflict" {
         if automatic { w.message("Disk contents changed. Save manually to review."); return false }
         let inspected = file_text(path)
@@ -119,7 +133,7 @@ fn Workspace.save_to(mut w: Workspace, i: u64, save_as: bool, automatic: bool, d
         }
         if decision != "Overwrite" { return false }
         spec.expected = move inspected
-        reply = commit(spec, w.tabs[i].source)
+        reply = commit(spec, w.tabs[i].canonical().to_owned())
     }
     if reply != "ok" && reply != "uncertain" {
         if !automatic { alert("Save failed", reply) }
@@ -171,10 +185,9 @@ fn Workspace.check_disk(mut w: Workspace) needs { Native } {
     if w.tabs[i].dirty() {
         w.message("File changed on disk. Save manually to review.")
     } else {
-        let r = w.tabs[i].selection
-        let selection = if r.valid(text) { r } else { Span {} }
+        let selection=w.tabs[i].mapped(w.tabs[i].selection)
         w.tabs[i].saved = text.clone()
-        let _ = w.tabs[i].update(move text, selection)
+        w.tabs[i].reload_canonical(move text,selection)
         w.message("Reloaded changed file")
         w.show(false)
     }
@@ -218,7 +231,7 @@ fn Workspace.versions(mut w: Workspace) needs { Native } {
     let .Some(text) = file_text(path) else { alert("Unavailable version", "Could not read the earlier file."); return }
     match confirm("Use this version?", "Restoring changes the editor. Save to write the restored text.", ["Compare", "Cancel", "Restore"]) {
         "Compare" => tell("compare", text),
-        "Restore" => { let _ = w.tabs[i].update(move text, Span {}); w.show(true) },
+        "Restore" => { w.tabs[i].reload_canonical(move text, Span {}); w.show(true) },
         _ => {},
     }
 }

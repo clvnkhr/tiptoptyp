@@ -92,6 +92,9 @@ struct Document {
     source: str = ""
     saved: str = ""
     selection: Span = Span {}
+    mitex:Option<MiDocument>=.None
+    mi_version:str="0.2.7"
+    mi_possible:bool=false
     history: History = History {}
     scroll: u64 = 0
     folds: Vec<Fold> = []
@@ -101,7 +104,7 @@ struct Document {
 }
 
 fn Document.key(d: Document) -> Key { Key { owner: d.owner, revision: d.revision } }
-fn Document.dirty(d: Document) -> bool { d.source != d.saved }
+fn Document.dirty(d: Document) -> bool { !d.ready() || d.canonical() != d.saved }
 fn Document.name(d: Document) -> str {
     if d.path.is_empty() { "Untitled-${d.owner}.${d.lang.ext()}" } else { basename(d.path) }
 }
@@ -123,6 +126,7 @@ fn Document.update(mut d: Document, move text: str, next: Span) -> bool {
     d.autosave = .None
     d.closer = .None
     d.revision += 1
+    d.refresh_mitex()
     true
 }
 fn Document.edit(mut d: Document, r: Span, replacement: str, selection: Span) -> bool {
@@ -150,6 +154,7 @@ fn Document.restore(mut d: Document, target: u64) -> bool {
     d.autosave = .None
     d.closer = .None
     d.revision += 1
+    d.refresh_mitex()
     true
 }
 fn Document.undo(mut d: Document) -> bool {

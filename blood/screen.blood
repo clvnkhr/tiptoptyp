@@ -83,6 +83,8 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
     s.lang=move model.lang
     if s.code.value!=body { s.code.set(body) }
     s.code.folds=move model.folds
+    if s.code.islands!=model.islands { s.code.seen=.None }
+    s.code.islands=move model.islands
     if !s.code.folds.is_empty() { let _=platform("trace","","editor.folded count=${s.code.folds.len()}") }
     s.code.select(model.selection,model.reveal)
     s.reflow()
@@ -90,6 +92,13 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
 }
 fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform,ui.WindowHost } {
     match op {
+        "probe.size" if s.stage.headless=>s.stage.resize(850,500),
+        "probe.frame" if s.stage.headless=>{ s.draw();return "" },
+        "probe.verify" if s.stage.headless=>{
+            if s.code.value==body && !s.code.lines.is_empty() && s.code.lines[s.code.lines.len()-1].span.end==body.len() &&
+                    s.code.selection==Span.caret(body.len()) && !s.stage.dirty { return "ok" }
+            return "text=${s.code.value.len()} same=${s.code.value==body} rows=${s.code.lines.len()} caret=${s.code.selection.start} dirty=${s.stage.dirty}"
+        },
         "present"=>{
             if s.stage.headless && s.stage.host.mode is .Headless { .. } {
                 let _=platform("trace","","window.headless backend=BloodUI")

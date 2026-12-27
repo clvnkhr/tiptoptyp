@@ -143,6 +143,13 @@ fn Workspace.build_problem(mut w:Workspace,error:str) needs { Native } {
     w.chrome()
 }
 fn Workspace.start_project(mut w:Workspace,i:u64,doc:TexRoot,destination:str,force:bool) needs { Native } {
+    let base=w.build_root(w.tabs[i].path)
+    for d in w.tabs {
+        if !d.ready() && (d.owner==w.tabs[i].owner || project_source(d.path,base)) {
+            w.build_problem("${d.name()} · ${d.mi_error()}")
+            return
+        }
+    }
     if !doc.failure.is_empty() { w.build_problem(doc.failure);return }
     if w.tabs[i].lang == .TeX && !(field(w.prefs.get("tex"), "build_enabled").as_bool() ?? true) {
         w.build_problem("TeX builds are disabled")
@@ -171,6 +178,13 @@ fn Workspace.request_pdf(mut w: Workspace, export: bool) needs { Native } {
     let .Some(i) = w.preview_index() else { return }
     if !w.tabs[i].lang.compiles() { return }
     let doc=w.resolve_root(i)
+    let base=w.build_root(w.tabs[i].path)
+    for d in w.tabs {
+        if !d.ready() && (d.owner==w.tabs[i].owner || project_source(d.path,base)) {
+            w.build_problem("${d.name()} · ${d.mi_error()}")
+            return
+        }
+    }
     if !doc.failure.is_empty() { w.build_problem(doc.failure);return }
     let path = doc.path.clone()
     let destination = if export || path.is_empty() {

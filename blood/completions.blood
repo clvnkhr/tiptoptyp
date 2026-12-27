@@ -55,6 +55,10 @@ fn Workspace.launch_completions(mut w:Workspace,token:u64) needs { Native } {
     if job.token!=token || !(job.phase is .Delay) { return }
     let i=w.active
     if w.tabs.is_empty() || !job.at(w.tabs[i]) { w.dismiss_completions();return }
+    if !w.tabs[i].ready() || w.tabs[i].island(w.tabs[i].selection.start) {
+        w.display_completions(.Null)
+        return
+    }
     let provider=if w.tabs[i].lang==.Typst { "tinymist" } else { "texlab" }
     w.sync_servers()
     if provider!="texlab" || w.prefs.read("tex.completion").as_bool()!=.Some(false) {

@@ -189,10 +189,9 @@ fn Workspace.git_reload(mut w: Workspace) needs { Native } {
         if w.tabs[i].dirty() || w.tabs[i].lang.asset() || !inside(w.tabs[i].path,w.git.snapshot.review.root) { continue }
         let .Some(text) = file_text(w.tabs[i].path) else { continue }
         if text == w.tabs[i].saved { continue }
-        let r = w.tabs[i].selection
-        let selection = if r.valid(text) { r } else { Span {} }
+        let selection=w.tabs[i].mapped(w.tabs[i].selection)
         w.tabs[i].saved = text.clone()
-        let _ = w.tabs[i].update(move text,selection)
+        w.tabs[i].reload_canonical(move text,selection)
         if i == w.active { w.show(false) }
     }
 }

@@ -44,7 +44,10 @@ fn next_line(mut d: Document, indent: str, pair: bool = true) -> bool {
     let before = left.trim_end()
     let body = "\n$space"
     let tail = ""
-    if d.lang == .TeX && before.ends_with("}") && tex_newline(before) is .Some(name) {
+    if pair && r.empty() && left.ends_with("$$") && right.starts_with("$$") && d.island(r.start) {
+        body.push(indent)
+        tail="\n$space"
+    } else if d.lang == .TeX && before.ends_with("}") && tex_newline(before) is .Some(name) {
         if pair && !tex_has_end(d.source,r.end,name) { tail = "\n$space\\end{$name}" }
         if name!="document" { body.push(indent) }
     } else if before.ends_with("{") || before.ends_with("[") || before.ends_with("(") {

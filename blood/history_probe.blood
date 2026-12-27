@@ -1,0 +1,62 @@
+namespace tiptoptyp
+
+// Same source, edit sequence, warmup and sample order as the repository's
+// editor_history_frames_probe. The clock includes Blood UI's offscreen
+// presentation and excludes validation, document services and CLI transport.
+fn history_probe() -> u8 needs { Native,std.sys.Stdio } {
+    tell("isolate","probe")
+    tell("start","")
+    let body=""
+    for i in 0..1600 { body.push("Prose on line $i with emphasis and $$x_$i$$ inline math.\n") }
+    if body.len()!=92180 { std.sys.Stdio.eprintln("Unexpected history fixture size ${body.len()}");return 1 }
+    for kind in [Language.TeX,Language.Typst] {
+        let w=Workspace { id:1,prefs:Preferences {},layout:.Code,sidebar:false,can_autosave:false }
+        if ask("window",w.id)!="ok" { std.sys.Stdio.eprintln("Offscreen window unavailable");return 1 }
+        tell("probe.size","")
+        w.settings_changed()
+        w.add("",kind,body.clone())
+        for i in 0..48 {
+            let at=body.len()+i
+            w.tabs[0].selection=Span.caret(at)
+            if !w.tabs[0].edit(Span.caret(at),"x",Span.caret(at+1)) { std.sys.Stdio.eprintln("Edit failed $i");return 1 }
+        }
+        let frames:Vec<u64>=[]
+        let actions:Vec<u64>=[]
+        let updates:Vec<u64>=[]
+        let final_text="${body}${"x".repeat(48)}"
+        w.show(true)
+        for _ in 0..4 {
+            tell("probe.frame","")
+            let checked=send("probe.verify",final_text)
+            if checked!="ok" { std.sys.Stdio.eprintln("Warmup failed · $checked");return 1 }
+        }
+        for _ in 0..2 {
+            for redo in [false,true] {
+                let command=if redo { "edit.redo" } else { "edit.undo" }
+                for j in 0..48 {
+                    let start=Native.nanos()
+                    if !w.history_action(command) { std.sys.Stdio.eprintln("History failed at ${frames.len()}");return 1 }
+                    let action=Native.nanos()-start
+                    w.show(true)
+                    let updated=Native.nanos()-start
+                    tell("probe.frame","")
+                    let elapsed=Native.nanos()-start
+                    let n=body.len()+if redo { j+1 } else { 47-j }
+                    if w.tabs[0].source!=final_text[0..n] || send("probe.verify",final_text[0..n].clone())!="ok" {
+                        std.sys.Stdio.eprintln("History frame validation failed at ${frames.len()}")
+                        return 1
+                    }
+                    frames.push(elapsed/1000)
+                    actions.push(action/1000)
+                    updates.push(updated/1000)
+                }
+            }
+        }
+        tell("close","")
+        frames.sort_by_key { n=>n }
+        actions.sort_by_key { n=>n }
+        updates.sort_by_key { n=>n }
+        print_line("kind=${kind.name()} bytes=${body.len()} count=${frames.len()} frame us p50=${frames[96]} p95=${frames[182]} max=${frames[191]} action p50=${actions[96]} update p50=${updates[96]}")
+    }
+    0
+}

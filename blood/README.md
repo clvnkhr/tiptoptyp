@@ -24,6 +24,12 @@ The Blood UI dialog offers page ranges, copies, duplex settings and an option
 to save the entire PDF. Physical printing uses macOS CUPS. Isolated sessions
 allow saving a copy and skip printer discovery and submission.
 
+## TeX inside Typst
+
+Click **miTeX** or press Command-Option-M for TeX dollar notation in a compatible Typst file. The active pin defaults to 0.2.7. Enable it for new documents under the Typst settings. Inline `$x$` and display `$ x $` generate ordinary Typst renderer calls. The editor supplies missing imports and retains the original spelling of untouched simple calls. Backticks, comments and code strings are protected. Native Typst equations and ambiguous renderer bindings prevent enabling the mode. The conservative scanner covers common Typst constructs and can decline complex syntax.
+
+Use Control-Space inside an equation for local TeX snippets. Unclosed equations are editable and undoable. Save, export and preview updates resume when the TeX pair closes. Switching notation clears the previous undo history. See [the CLI](CLI.md) for the two text representations and [the offscreen performance measurements](PERFORMANCE.md) for reproducible benchmarks.
+
 ## Verify
 
 ```sh
@@ -34,6 +40,7 @@ python3 tests/projects.py
 python3 tests/synctex.py
 python3 tests/desktop.py
 python3 tests/formatting.py
+python3 tests/mitex.py
 python3 tests/tex.py
 python3 tests/previews.py
 python3 tests/printing.py

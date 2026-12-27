@@ -133,14 +133,15 @@ fn Library.matches(lib: Library, d: Document, manual: bool) -> Vec<Suggestion> {
     if !manual && !d.selection.empty() { return result }
     let typed = snippet_prefix(d)
     let query = typed.text(d.source)
-    if !manual && query.is_empty() && d.lang != .TeX { return result }
-    let scope = if manual { "" } else { snippet_scope(d.source, typed.start,d.lang) }
+    let lang=if d.island(d.selection.start) { Language.TeX } else { d.lang }
+    if !manual && query.is_empty() && lang != .TeX { return result }
+    let scope = if manual { "" } else { d.tex_context(typed.start) }
     let overrides = Set.new<str>()
     for stock in [false,true] {
         let entries: view Vec<Snippet> = if stock { lib.presets } else { lib.custom }
         for idx in 0..entries.len() {
             let s: view Snippet = entries[idx]
-            if !s.accepts(d.lang) || stock && overrides.contains(s.prefix) { continue }
+            if !s.accepts(lang) || stock && overrides.contains(s.prefix) { continue }
             let span = if manual { d.selection } else { typed }
             if !manual {
                 if s.body.starts_with("% !") {
@@ -149,7 +150,7 @@ fn Library.matches(lib: Library, d: Document, manual: bool) -> Vec<Suggestion> {
                 } else {
                     if query.is_empty() || !s.prefix.starts_with(query) || scope.is_empty() ||
                             s.scope != "anywhere" && s.scope != scope { continue }
-                    if d.lang == .TeX && s.body.starts_with("\\") && escaped_at(d.source,span.start) { span.start -= 1 }
+                    if lang == .TeX && s.body.starts_with("\\") && escaped_at(d.source,span.start) { span.start -= 1 }
                     if s.line_start {
                         let left = d.source[line_start(d.source,span.start)..span.start].clone()
                         if d.lang == .Typst && scope == "code" { left = left.strip_suffix("#") ?? left.clone() }

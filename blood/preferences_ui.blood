@@ -72,10 +72,22 @@ fn Workspace.install_preferences(mut w: Workspace, move new: Preferences) -> boo
         w.stop_server("texlab")
         w.stop_server("badness")
     }
+    let enable=new.enabled("mitex_auto_enable",false) && !w.prefs.enabled("mitex_auto_enable",false)
+    let recheck=new.get("mitex_version")!=w.prefs.get("mitex_version")
+    let before=w.current()
+    if enable || recheck {
+        for i in 0..w.tabs.len() {
+            if recheck || i==w.active { w.tabs[i].configure_mitex(new,enable && i==w.active) }
+        }
+    }
     w.prefs = move new
     w.settings_dirty = true
     w.settings_changed()
-    w.sync_preview()
+    if before!=w.current() {
+        w.stop_server("tinymist")
+        w.show(true)
+        w.after_edit()
+    } else { w.sync_preview() }
     w.message("Settings applied")
     true
 }

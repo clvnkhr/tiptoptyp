@@ -16,6 +16,7 @@ struct TextArea {
     selection:Span = Span {}
     anchor:u64 = 0
     folds:Vec<FoldMark> = []
+    islands:Vec<Span>=[]
     styles:Decorations=Decorations {}
     seen:Option<Span>=.None
     seen_offset:u64=0
@@ -41,6 +42,7 @@ fn TextArea.set(mut a:TextArea,text:str) {
     a.styles=Decorations {}
     a.seen=.None
     a.annotations.clear()
+    a.islands.clear()
     a.preedit=""
 }
 fn TextArea.select(mut a:TextArea,r:Span,reveal:bool) {

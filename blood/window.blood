@@ -92,6 +92,7 @@ fn Workspace.add(mut w: Workspace, path: str, lang: Language, move text: str) {
     if !path.is_empty() && w.root.is_empty() { w.root = dirname(path) }
     w.active = w.tabs.len()
     w.tabs.push(Document { owner, path: path.clone(), lang, source: move text, saved: move saved })
+    w.tabs[w.active].configure_mitex(w.prefs,w.prefs.enabled("mitex_auto_enable",false))
 }
 fn Workspace.retire(mut w: Workspace, key: Key) -> bool {
     let .Some(i) = w.index(key.owner) else { return false }
@@ -155,7 +156,7 @@ fn Workspace.chrome(w: Workspace) needs { Native } {
 }
 
 @derive(std.Json)
-struct Surface { owner: u64, selection: Span, scroll: u64, lang: str, path: str, reveal: bool, folds: Vec<FoldMark> = [] }
+struct Surface { owner: u64, selection: Span, scroll: u64, lang: str, path: str, reveal: bool, folds: Vec<FoldMark> = [], islands:Vec<Span>=[] }
 
 fn Workspace.show(w: Workspace, reveal: bool) needs { Native } {
     w.chrome()
@@ -165,12 +166,14 @@ fn Workspace.show(w: Workspace, reveal: bool) needs { Native } {
         owner: d.owner, selection: d.selection.utf16(d.source), scroll: d.scroll,
         lang: d.lang.name(), path: d.path.clone(), reveal,
     }
+    if d.mitex is .Some(m) { data.islands=m.snapshot.islands.map { x=>x.span } }
     if d.folds.is_empty() {
         let _ = invoke("source", std.json.encode(data), d.source)
     } else {
         let p = project(d.source, d.folds)
         data.selection = p.visible(d.selection).utf16(p.text)
         data.folds = p.marks.clone()
+        for range in mut data.islands { range=p.visible(range) }
         let _ = invoke("source", std.json.encode(data), p.text)
     }
     w.annotations()

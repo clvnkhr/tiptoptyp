@@ -38,6 +38,10 @@ fn Workspace.apply_format(mut w:Workspace,move value:str) needs { Native } {
     let .Some(job)=std.mem.replace(mut w.format_work,.None) else { return }
     if w.current()!=.Some(job.key) || w.table.is_some() { w.formatted.state="cancelled";return }
     let i=w.active
+    if w.tabs[i].mitex.is_some() {
+        let .Some(converted)=w.tabs[i].service_text(move value) else { w.format_failed("Formatter result conflicts with miTeX");return }
+        value=move converted
+    }
     if value.trim().is_empty() && !w.tabs[i].source.trim().is_empty() || value.contains("\u{0}") {
         w.format_failed("Formatter returned empty or invalid source")
         return
@@ -90,11 +94,12 @@ fn Workspace.format_reply(mut w:Workspace,service:u64,r:Request,result:std.json.
     if !job.language(r.key,service,r.id) || w.current()!=.Some(r.key) { return }
     if !error.is_null() { w.format_failed(string(error,"message"));return }
     if result.is_null() || result.is_array() && result.len()==0 {
-        w.apply_format(w.tabs[w.active].source.clone())
+        w.apply_format(w.tabs[w.active].canonical().to_owned())
         return
     }
     let d:view Document=w.tabs[w.active]
-    if replacements(d.source,result) is .Some(edits) && apply_replacements(d.source,edits) is .Some(text) {
+    let text:view str=d.canonical()
+    if replacements(text,result) is .Some(edits) && apply_replacements(text,edits) is .Some(text) {
         w.apply_format(move text)
     } else { w.format_failed("Invalid or conflicting edits") }
 }
@@ -151,6 +156,7 @@ fn Workspace.format_source(mut w:Workspace,intent:FormatIntent) needs { Native }
     w.cancel_format()
     w.prune_fixes(key.owner)
     let i=w.active
+    if !w.tabs[i].ready() { w.format_failed(w.tabs[i].mi_error());return }
     let lang=w.tabs[i].lang
     let provider=if example { "tex-fmt" }
         else if lang==.Typst && string(w.prefs.get("tinymist_configuration"),"formatterMode")!="disable" { "tinymist" }

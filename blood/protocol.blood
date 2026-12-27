@@ -141,20 +141,21 @@ fn server_settings(p: Preferences, provider: str, path: str, paused: bool, outpu
 struct OpenedText { uri: str, languageId: str, version: u64, text: str }
 fn open_params(uri: str, d: Document) -> str {
     let name = match d.lang { .Typst => "typst", .TeX => "latex", .Bib => "bibtex", .Markdown => "markdown", _ => "plaintext" }
-    let doc = OpenedText { uri: uri.clone(), languageId: move name, version: d.revision, text: d.source.clone() }
+    let doc = OpenedText { uri: uri.clone(), languageId: move name, version: d.revision, text: d.canonical().to_owned() }
     "{\"textDocument\":${std.json.encode(doc)}}"
 }
 fn change_params(uri: str, d: Document) -> str {
-    "{\"textDocument\":{\"uri\":${quote(uri)},\"version\":${d.revision}},\"contentChanges\":[{\"text\":${quote(d.source)}}]}"
+    "{\"textDocument\":{\"uri\":${quote(uri)},\"version\":${d.revision}},\"contentChanges\":[{\"text\":${quote(d.canonical())}}]}"
 }
 fn at_params(uri: str, d: Document) -> str {
-    let pos = position(d.source, d.selection.end)
+    let pos = position(d.canonical(), d.mapped(d.selection).end)
     "{\"textDocument\":{\"uri\":${quote(uri)}},\"position\":${std.json.encode(pos)}}"
 }
 fn scroll_params(path: str, d: Document) -> str {
-    let offset = d.selection.end
-    let line = line_index(d.source, offset)
-    let col = d.source[line_start(d.source, offset)..offset].char_count()
+    let offset = d.mapped(d.selection).end
+    let text:view str=d.canonical()
+    let line = line_index(text, offset)
+    let col = text[line_start(text, offset)..offset].char_count()
     "{\"command\":\"tinymist.scrollPreview\",\"arguments\":[\"default_preview\",{\"event\":\"panelScrollTo\",\"filepath\":${quote(path)},\"line\":$line,\"character\":$col}]}"
 }
 
