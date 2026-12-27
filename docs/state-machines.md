@@ -1308,6 +1308,7 @@ progress dialog. A successful response returns the name of a verified
 installation. The active pointer can change only after the window accepts
 its completion and checks the previous pointer. A cancellation, stale reply
 or integrity failure leaves the previous installation active.
+
 ### Blood file changes
 
 The binding of a tab owner and file path owns a notification token. Reordering
@@ -1323,3 +1324,22 @@ changed bytes, remapping its selection and refreshing the associated preview
 and diagnostics. A conflicting dirty document retains its editor text and
 saved base. Save checks the original bytes again before committing. A missing
 or unreadable file never clears the document.
+### Blood TeX build recovery
+
+The preview and export lanes each own a build snapshot and one process
+token. A result must match its token, source revision and every input
+before it can start recovery or publish a PDF. The system driver owns its
+reruns. Direct builds have a two-pass cap. Tectonic manages its reruns.
+
+A Biber control-file mismatch can request one package retry for the default
+Tectonic bundle. A failed PAR launch can request one private-cache retry.
+Each retry gets a new token and reuses the original project mirror and tool
+adapters. Only a package retry may stage files. It checks the expected
+control-file version and refuses to replace a locally supplied package.
+A cache retry preserves staged files. Success, cancellation or failure
+retires the snapshot unless it is retained by the preview.
+
+Manual reset needs confirmation and a separate cancellable cache query.
+The service checks for live and terminating TeX jobs before accepting the
+cache path. The directory must match the user-owned Biber cache layout.
+In isolated sessions the only eligible root is the query’s private folder.

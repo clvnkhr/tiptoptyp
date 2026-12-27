@@ -19,7 +19,10 @@ END
 ```
 
 `commands [filter]` prints a JSON array of command names, shortcuts and IDs.
-`compile INPUT NEW-PDF` creates a new PDF and refuses to replace an existing path.
+Import the editor’s build settings with `compile --data-dir DIR INPUT NEW-PDF`.
+Use `compile INPUT NEW-PDF` for the default settings. Both forms refuse to
+replace an existing path. Supply only trusted profiles because an imported
+profile can specify custom executable paths and arguments.
 Use `drive [--interactive | --pdfium | --partial] [file or folder]` for an
 interactive session or a pipeline. Startup uses an in-memory profile unless
 you supply `--data-dir DIR`. Automatic source saves are disabled in this mode

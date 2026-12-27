@@ -1,0 +1,28 @@
+namespace tiptoptyp
+
+fn Workspace.clear_biber(mut w:Workspace) needs { Native } {
+    if send("biber.busy","")=="yes" { alert("TeX build in progress","Wait for the build to stop before clearing Biber’s runtime cache.");return }
+    if confirm("Clear Biber’s runtime cache?","Biber will unpack its runtime again the next time it runs. This can take several seconds.",["Cancel","Clear"])!="Clear" { return }
+    let exe=send("tool",w.prefs.tex_tool("biber").name("biber"))
+    if exe.is_empty() { alert("Biber unavailable","Choose the Biber executable under Tools.");return }
+    let dir=send("scratch","")
+    if dir.is_empty() { alert("Biber unavailable","Could not create a private folder.");return }
+    defer tell("release",dir)
+    let env=std.json.decode<Map<str,str>>(w.prefs.system_args().environment) ?? Map.new<str,str>()
+    if w.prefs.read("tex.build_engine").as_str().is_none() || w.prefs.read("tex.build_engine").as_str()==.Some("tectonic") {
+        let tool=w.prefs.process("tectonic",0,"","")
+        env=move tool.env
+    }
+    env.insert("LC_ALL","C")
+    if send("isolated","")=="yes" {
+        env.insert("PAR_GLOBAL_TMPDIR",dir.clone())
+        let _=env.remove("PAR_TMPDIR")
+    }
+    let helper="${send("base","")}/blood/services/biber.sh"
+    let query=Process { token:w.fresh(),tool:"/bin/sh",args:[helper,dir.clone(),exe,"--cache"],cwd:dir.clone(),seconds:90,env:move env }
+    let .Some(reply)=w.run_modal(query,"","Biber runtime cache","Looking up Biber’s private cache…") else { w.message("Biber cache reset cancelled");return }
+    if !reply.ok { alert("Could not query Biber",reply.error.lines().get(0) ?? "Check your Biber settings.");return }
+    let result=invoke("biber.clear",quote(dir),reply.out.trim())
+    if result!="ok" { alert("Biber cache unchanged",result);return }
+    w.message("Cleared Biber’s runtime cache")
+}

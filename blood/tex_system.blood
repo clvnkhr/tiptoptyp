@@ -1,0 +1,133 @@
+namespace tiptoptyp
+
+// System tools have independent literal argv. Only the driver owns the
+// finite rerun graph. Input and output paths belong to the build snapshot.
+@derive(std.Json)
+struct TexTool {
+    executable:str=""
+    arguments:str=""
+}
+fn TexTool.name(o:TexTool,default_name:str) -> str {
+    if o.executable.trim_view().is_empty() { default_name.clone() } else { o.executable.trim() }
+}
+fn Preferences.tex_tool(p:Preferences,name:str) -> TexTool {
+    let options=p.read("tex.$name")
+    if !options.is_null() { return std.json.decode<TexTool>(options.encode()) ?? TexTool {} }
+    TexTool { arguments:match name { "latexmk"=>"-quiet -bibtex-cond","bibtex"=>"-terse",_=>"" } }
+}
+fn tex_flag(arg:str) -> str {
+    let i=0u64
+    while i<arg.len() && arg.byte(i)==45 { i+=1 }
+    let end=arg.find("=") ?? arg.len()
+    arg[std.num.min(i,end)..end].clone()
+}
+fn engine_owned(arg:str) -> bool {
+    arg=="--" || matches_name(tex_flag(arg),"output-directory aux-directory jobname shell-escape shell_escape enable-write18 enable-write-18")
+}
+fn driver_owned(arg:str) -> bool {
+    if !arg.starts_with("-") || engine_owned(arg) { return true }
+    let name=tex_flag(arg)
+    if name=="latexoption" {
+        let .Ok(v)=try arg.split_once("=") else { return true }
+        let .Some(args)=argv(v.after) else { return true }
+        if args.is_empty() || args.any({ a=>engine_owned(a) }) { return true }
+    }
+    matches_name(name,"pvc pvc- pv pv- p view new-viewer c C CA CF gg e r norc cd cd- outdir auxdir out2dir latex pdflatex pdfxelatex pdflualatex xelatex lualatex dvilualatex stdtexcmds pretex usepretex use-make dF pF h help v version dir-report-only")
+}
+fn TexTool.error(o:TexTool,name:str) -> str {
+    if o.executable.contains("\u{0}") || o.executable.contains("\n") { return "Invalid $name executable." }
+    let .Some(args)=argv(o.arguments) else { return "Check quotes and escapes in $name arguments." }
+    for arg in args {
+        if name=="biber" && matches_name(tex_flag(arg),"output-directory output_directory output-file output_file") {
+            return "The app manages Biber output paths."
+        }
+        if name=="latexmk" && driver_owned(arg) { return "Use finite latexmk options such as -quiet and -bibtex-cond." }
+    }
+    ""
+}
+fn Preferences.system_args(p:Preferences) -> ToolOptions {
+    std.json.decode<ToolOptions>(p.read("tex.system_command").encode()) ?? ToolOptions {}
+}
+fn Preferences.tex_build_error(p:Preferences) -> str {
+    for key in ["latexmk","bibtex","biber"] {
+        let raw=p.read("tex.$key")
+        if raw.is_null() { continue }
+        let .Ok(o)=try std.json.decode<TexTool>(raw.encode()) else { return "Enter an executable and arguments as strings for $key." }
+        let problem=o.error(key)
+        if !problem.is_empty() { return problem }
+    }
+    let raw=p.read("tex.system_command")
+    if raw.is_null() { return "" }
+    let .Ok(custom)=try std.json.decode<ToolOptions>(raw.encode()) else { return "Invalid system TeX command options." }
+    let error=custom.error()
+    if !error.is_empty() { return error }
+    if (argv(custom.argv) ?? []).any({ arg=>engine_owned(arg) }) { return "TeX output, job name and shell escape are managed by the app." }
+    ""
+}
+fn Process.child_tool(mut job:Process,name:str,tool:TexTool) {
+    let program=tool.name(name)
+    if name!="biber" && program==name && tool.arguments.trim_view().is_empty() { return }
+    job.tools.push(ToolAdapter { name:name.clone(),program:move program,args:argv(tool.arguments) ?? [] })
+}
+fn Preferences.system_tex(p:Preferences,token:u64,engine:str,working:str,output:str,entry:str,sync:bool) -> Process {
+    let family=match engine { "xe-latex" | "xelatex"=>"xelatex","lua-latex" | "lualatex"=>"lualatex",_=>"pdflatex" }
+    let custom=p.system_args()
+    let tool=p.tex_tool("latexmk")
+    let driver=p.read("tex.build_driver").as_str()!=.Some("direct")
+    let bib=p.read("tex.bibliography_enabled").as_bool() ?? true
+    let cwd=if custom.directory.is_empty() { working.clone() } else { custom.directory.clone() }
+    let env=std.json.decode<Map<str,str>>(custom.environment) ?? Map.new<str,str>()
+    if !env.contains("NO_COLOR") { env.insert("NO_COLOR","1") }
+    if !env.contains("LC_ALL") { env.insert("LC_ALL","C") }
+    let job=Process { token,tool:if driver { tool.name("latexmk") } else { family.clone() },cwd:move cwd,env:move env }
+    if driver {
+        job.args=["-norc","-pvc-","-pv-","-view=none","-f-"]
+        for arg in (argv(tool.arguments) ?? []) {
+            if !bib && matches_name(tex_flag(arg),"bibtex bibtex-cond bibtex-cond1") { continue }
+            job.args.push(arg.clone())
+        }
+        job.args.push(match family { "xelatex"=>"-pdfxe","lualatex"=>"-pdflua",_=>"-pdf" })
+        job.args.push("-outdir=$output")
+        job.args.push("-auxdir=$output")
+        job.args.push("-e")
+        job.args.push("$$max_repeat = 5;")
+        job.child_tool(family,TexTool { arguments:custom.argv.clone() })
+        if bib {
+            job.child_tool("bibtex",p.tex_tool("bibtex"))
+            job.child_tool("biber",p.tex_tool("biber"))
+        } else { job.args.push("-bibtex-") }
+    } else {
+        job.args=argv(custom.argv) ?? []
+        job.args.push("-output-directory=$output")
+        job.passes=2
+    }
+    for arg in ["-interaction=nonstopmode","-file-line-error","-halt-on-error","-no-shell-escape"] { job.args.push(arg.clone()) }
+    if sync { job.args.push("-synctex=1") }
+    job.args.push(if custom.directory.is_empty() { "./${basename(entry)}" } else { entry.clone() })
+    move job
+}
+test "managed engine options, nested latexmk options and Biber output overrides are rejected" {
+    for arg in ["-pvc","--pvc","-output-directory=/tmp","-e","-latexoption=-shell-escape","--latexoption=--jobname=other","source.tex"] {
+        assert driver_owned(arg)
+    }
+    assert !driver_owned("-quiet") && !driver_owned("-bibtex-cond")
+    assert !TexTool { arguments:"--output_file=outside" }.error("biber").is_empty()
+    assert TexTool { arguments:"--sortlocale en_GB" }.error("biber").is_empty()
+}
+test "latexmk dispatch and direct passes keep command settings independent" {
+    let p=Preferences {}
+    p.put("tex.latexmk",parse("{\"executable\":\"/tex tools/driver\",\"arguments\":\"-quiet\"}"))
+    p.put("tex.system_command",parse("{\"argv\":\"-draftmode\",\"environment\":\"{\\\"TEST\\\":\\\"local\\\"}\"}"))
+    p.put("tex.biber",parse("{\"arguments\":\"--sortlocale en_GB\"}"))
+    let j=p.system_tex(4,"xe-latex","/w","/out","/w/test.tex",true)
+    assert j.tool=="/tex tools/driver" && j.args.contains("-pdfxe") && !j.args.contains("-draftmode")
+    assert j.args.contains("$$max_repeat = 5;")
+    assert j.tools.len()==3 && j.tools[0].name=="xelatex" && j.tools[0].args[0]=="-draftmode"
+    assert (j.env.get("TEST") ?? "")=="local" && j.tools[2].args[1]=="en_GB"
+    p.put("tex.bibliography_enabled",.Bool(false))
+    let disabled=p.system_tex(5,"pdf-latex","/w","/out","/w/test.tex",false)
+    assert disabled.args.contains("-bibtex-") && disabled.tools.len()==1
+    p.put("tex.build_driver",.Str("direct"))
+    let direct=p.system_tex(6,"lua-latex","/w","/out","/w/test.tex",false)
+    assert direct.passes==2 && direct.tools.is_empty() && direct.tool=="lualatex" && direct.args[0]=="-draftmode"
+}

@@ -1,0 +1,62 @@
+namespace tiptoptyp
+
+// Only a specific Biber mismatch can request a paired distribution.
+// Limit each recovery to one new process token on the same private snapshot.
+fn bcf_number(raw:str) -> bool {
+    let .Ok(v)=try raw.split_once(".") else { return false }
+    v.before.len()<=5 && v.after.len()<=5 && decimal_id(v.before) && decimal_id(v.after)
+}
+fn expected_bcf(log:str) -> str {
+    for line in log.lines() {
+        let .Ok(start)=try line.split_once("Found biblatex control file version ") else { continue }
+        let .Ok(pair)=try start.after.split_once(", expected version ") else { continue }
+        let full=pair.after.trim()
+        let desired=full.strip_suffix(".") ?? full.clone()
+        if desired!=pair.before && bcf_number(pair.before) && bcf_number(desired) { return desired.clone() }
+    }
+    ""
+}
+fn default_tectonic(args:Vec<str>) -> bool {
+    !args.any { a=>matches_name(tex_flag(a),"bundle b format f web-bundle") }
+}
+fn biber_interrupted(log:str) -> bool {
+    log.contains("Can't locate PAR.pm in @INC") || log.contains("This is Biber") &&
+        !log.contains("ERROR - ") && !log.contains("Output to ") && !log.contains("WARN - ")
+}
+enum TexRetry { Package(str),Cache }
+fn Build.recovery(b:Build,log:str) -> Option<TexRetry> {
+    if b.engine=="Typst" || !b.job.tools.any({ t=>t.name=="biber" }) { return .None }
+    if b.engine=="tectonic" && b.job.bcf.is_empty() && default_tectonic(b.job.args) {
+        let version=expected_bcf(log)
+        if !version.is_empty() { return .Some(.Package(move version)) }
+    }
+    if !b.job.private_par && biber_interrupted(log) { return .Some(.Cache) }
+    .None
+}
+fn Workspace.recover_build(mut w:Workspace,mut b:Build,reason:TexRetry) -> bool needs { Native } {
+    let label=match reason {
+        .Package(version)=>{ b.job.retry="package";b.job.bcf=version.clone();"Retrying Tectonic with BibLaTeX from Biber’s TeX Live installation" },
+        .Cache=>{ b.job.retry="cache";b.job.private_par=true;"Retrying Biber with a private cache" },
+    }
+    b.job.token=w.fresh()
+    if !b.job.launch("").is_empty() { return false }
+    w.message(label)
+    true
+}
+test "Biber recovery requires a reported protocol mismatch and a standard Tectonic bundle" {
+    let log="ERROR - Error: Found biblatex control file version 3.8, expected version 3.11."
+    assert expected_bcf(log)=="3.11" && expected_bcf(log.replace("3.11","3.8")).is_empty()
+    assert expected_bcf(log.replace("3.11","3.4.8")).is_empty()
+    assert expected_bcf(log.replace("3.11","../3")).is_empty()
+    assert !default_tectonic(["--bundle=/test"]) && !default_tectonic(["-b","/test"])
+    assert default_tectonic(["--only-cached"])
+    assert biber_interrupted("This is Biber") && !biber_interrupted("This is Biber\nERROR - could not load references")
+    let d=Document { owner:4,path:"/p/d.tex",lang:.TeX }
+    let b=build_plan(d,"/p","/temp",Preferences {},11,"",false)
+    assert b.recovery(log) is .Some(.Package(_))
+    b.job.bcf="3.11"
+    assert b.recovery(log).is_none()
+    assert b.recovery("Can't locate PAR.pm in @INC") is .Some(.Cache)
+    b.job.private_par=true
+    assert b.recovery("Can't locate PAR.pm in @INC").is_none()
+}

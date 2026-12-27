@@ -37,6 +37,11 @@ def main():
             ({"tex_fmt": {"command": {"argv": "--stdin --help"}}}, False),
             ({"badness_ignored_codes": [0]}, False),
             ({"badness_ignored_codes": []}, True),
+            ({"latexmk": {"arguments": "-pvc"}}, False),
+            ({"latexmk": {"arguments": "-latexoption=-shell-escape"}}, False),
+            ({"system_command": {"argv": "-jobname=mine"}}, False),
+            ({"biber": {"arguments": "--output-directory=here"}}, False),
+            ({"bibtex": {"arguments": "-terse"}}, True),
         ]:
             path.write_text(json.dumps({"tiptoptyp.settings.v1": json.dumps({"tex": tex})}))
             check(path, ok)

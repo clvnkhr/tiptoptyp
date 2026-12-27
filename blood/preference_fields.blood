@@ -87,6 +87,10 @@ fn settings_fields() -> Vec<Setting> {
         setting("TeX", "tex.build_engine", "Engine", .Select(["tectonic","pdf-latex","xe-latex","lua-latex"])),
         setting("TeX", "tex.build_driver", "System build driver", .Select(["latexmk","direct"])),
         setting("TeX", "tex.bibliography_enabled", "Build bibliography", .Toggle(true)),
+        setting("TeX", "tex.system_command", "System TeX engine options", .Json("{\"argv\":\"\",\"environment\":\"{}\",\"directory\":\"\"}")),
+        setting("TeX", "tex.latexmk", "latexmk options", .Json("{\"executable\":\"\",\"arguments\":\"-quiet -bibtex-cond\"}")),
+        setting("TeX", "tex.bibtex", "BibTeX options", .Json("{\"executable\":\"\",\"arguments\":\"-terse\"}")),
+        setting("TeX", "tex.biber", "Biber options", .Json("{\"executable\":\"\",\"arguments\":\"\"}")),
         setting("TeX", "tex.only_cached", "Use cached resources only", .Toggle(false)),
         setting("TeX", "tex.synctex", "SyncTeX", .Toggle(true)),
         setting("TeX", "tex.texlab_enabled", "TexLab language server", .Toggle(true)),
@@ -176,6 +180,8 @@ fn Setting.error(f: Setting, v: std.json.Value) -> str {
     ""
 }
 fn Preferences.validate(p: Preferences) -> str {
+    let build_error=p.tex_build_error()
+    if !build_error.is_empty() { return build_error }
     let grammar=p.writing_error()
     if !grammar.is_empty() { return grammar }
     if !mi_version(p.text("mitex_version","0.2.7")) { return "Choose a numeric miTeX version such as 0.2.7" }

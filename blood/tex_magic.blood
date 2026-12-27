@@ -106,7 +106,15 @@ fn TexHeader.settings(h:TexHeader,original:Preferences) -> Preferences {
     if h.program.ends_with("mk") || !h.bibliography.is_empty() && engine!="tectonic" {
         p.put("tex.build_driver",.Str("latexmk"))
     }
-    if !h.bibliography.is_empty() { p.put("tex.bibliography_enabled",.Bool(true)) }
+    if !h.bibliography.is_empty() {
+        p.put("tex.bibliography_enabled",.Bool(true))
+        if engine!="tectonic" {
+            let selected=p.tex_tool(h.bibliography)
+            selected.executable=selected.name(h.bibliography)
+            p.put("tex.bibtex",parse(std.json.encode(selected)))
+            p.put("tex.biber",parse(std.json.encode(selected)))
+        }
+    }
     move p
 }
 fn project_source(path:str,root:str) -> bool {

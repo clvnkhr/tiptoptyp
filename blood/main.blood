@@ -223,7 +223,17 @@ fn run(args: Vec<str>) -> u8 needs { Native, Platform, std.sys.Fs, std.sys.Stdio
         return 0
     }
     if drive { storage.path = "" }
-    if args.len() == 3 && (args[0] == "--compile" || args[0] == "compile") { return compile_file(args[1], args[2], prefs) }
+    if !args.is_empty() && (args[0] == "--compile" || args[0] == "compile") {
+        if args.len()==3 { return compile_file(args[1],args[2],prefs) }
+        if args.len()==5 && args[1]=="--data-dir" {
+            storage.path=std.path.join(send("path",args[2]),"app.ron")
+            let problem=storage.read(mut prefs)
+            if !problem.is_empty() { std.sys.Stdio.eprintln(problem);return 1 }
+            return compile_file(args[3],args[4],prefs)
+        }
+        std.sys.Stdio.eprintln("Usage: ttt compile [--data-dir DIR] INPUT NEW-PDF")
+        return 2
+    }
     if !args.is_empty() && args[0] == "--check-settings" {
         if args.len() > 2 { std.sys.Stdio.eprintln("Usage: tiptoptyp --check-settings [app.ron]"); return 2 }
         if args.len() == 2 { storage.path = args[1].clone() }
@@ -247,7 +257,7 @@ fn run(args: Vec<str>) -> u8 needs { Native, Platform, std.sys.Fs, std.sys.Stdio
                 "--help" | "-h" => {
                     print_line("ttt drive [--pdfium | --interactive] [--autosave] [--data-dir DIR] [file or folder]")
                     print_line("Read commands or JSON arrays from stdin. Type help for actions. Results are JSON lines.")
-                    print_line("ttt commands [filter] | ttt compile INPUT NEW-PDF")
+                    print_line("ttt commands [filter] | ttt compile [--data-dir DIR] INPUT NEW-PDF")
                     print_line("Usage: tiptoptyp [--data-dir DIR] [--pdfium | --interactive | --partial] [--dark] [--ui-screenshot-exit] [--] [file or workspace]")
                     print_line("       tiptoptyp --compile INPUT NEW-PDF")
                     print_line("       tiptoptyp --check-settings [app.ron] | --check-toolchain | --check-runtime")

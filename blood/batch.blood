@@ -34,6 +34,7 @@ fn compile_file(path: str, output: str, prefs: Preferences) -> u8 needs { Native
         let .Some(build) = w.builds.take(e.token) else { continue }
         let reply = std.json.decode<Output>(send("payload", "")) ?? Output { err: "Invalid tool response", out: "" }
         if !w.finish_build(move build, e.value, reply) {
+            if w.builds.export.is_some() { continue }
             std.sys.Stdio.eprintln(w.status)
             for message in w.problems { std.sys.Stdio.eprintln(message) }
             return 1

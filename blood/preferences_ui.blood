@@ -18,6 +18,7 @@ fn Preferences.settings_list(p: Preferences) -> Vec<Choice> {
         choice("Keyboard shortcuts", "application.shortcuts", "Change, disable or reset"),
         choice("Edit settings JSON", "settings.json", "All shared preferences"),
         choice("Interface color theme", "settings.theme", "Light and dark palettes"),
+        choice("Clear Biber runtime cache…","settings.biber.clear","Rebuild Biber’s private cache on next use"),
         choice("Window theme", "window.theme", "Choose a theme or import a color scheme"),
     ]
     for f in settings_fields() {
@@ -96,6 +97,7 @@ fn Workspace.install_preferences(mut w: Workspace, move new: Preferences) -> boo
     true
 }
 fn Workspace.configure(mut w: Workspace, action: str) needs { Native } {
+    if action=="settings.biber.clear" { w.clear_biber();return }
     if action.starts_with("settings.ltex.") && w.grammar_command(action) { return }
     if action == "settings.json" {
         let text = std.json.encode_pretty(w.prefs.values)

@@ -114,6 +114,8 @@ make ltex
 python3 tests/ltex.py
 python3 tests/ltex_resources.py
 python3 tests/tex.py
+python3 tests/tex_builds.py
+python3 tests/tex_ui.py
 python3 tests/previews.py
 python3 tests/printing.py
 python3 tests/completions.py
@@ -161,6 +163,20 @@ root selects the build program with `% !TeX program = xelatexmk`, for example.
 TeXShop `TS-program` is supported. Roots must stay inside the open workspace.
 Header options, scripts and executable paths are rejected. Adjust the engine
 and driver in Settings for projects without directives.
+
+Use latexmk for system TeX projects with a bibliography. Choose pdfLaTeX,
+XeLaTeX or LuaLaTeX in TeX settings and configure the separate latexmk,
+Biber and BibTeX executables and arguments under Tools. A header such as
+`% !BIB program = biber` selects the bibliography tool for system TeX.
+Direct system builds run the engine twice without a bibliography helper.
+Tectonic manages its own reruns and can use the configured Biber.
+
+If the default Tectonic bundle and Biber disagree on their control-file
+version, the editor looks in Biber’s TeX Live installation for a matching
+BibLaTeX package. This uses the private build folder and preserves local
+styles. A damaged Biber runtime can retry in a fresh private cache. Use
+**Clear Biber runtime cache** in Commands to request a reset of the
+configured Biber installation’s user cache. Reset requires confirmation.
 
 For TeX navigation, enable SyncTeX and install a TeX distribution with
 `synctex` on PATH or in `/Library/TeX/texbin`. Command-Shift-J reveals

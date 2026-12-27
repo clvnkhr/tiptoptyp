@@ -3,7 +3,13 @@ namespace tiptoptyp
 @derive(std.Json)
 struct OverlayFile { relative:str, text:str }
 @derive(std.Json)
+struct ToolAdapter { name:str,program:str,args:Vec<str> }
+@derive(std.Json)
 struct Process {
+    tools:Vec<ToolAdapter>=[]
+    retry:str=""
+    bcf:str=""
+    private_par:bool=false
     token: u64
     tool: str
     args: Vec<str> = []

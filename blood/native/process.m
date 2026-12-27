@@ -35,6 +35,129 @@ static NSString *executable(NSString *tool) {
     return @"";
 }
 
+// Some compilers can invoke helpers only by name. Install adapters in the
+// build's own directory. The shell receives each configured word literally.
+static NSString *shellWord(NSString *value) {
+    return [NSString stringWithFormat:@"'%@'", [value stringByReplacingOccurrencesOfString:@"'" withString:@"'\\''"]];
+}
+// Only copy the package paired with the configured Biber executable. It
+// has to declare the exact control-file version requested in the failure.
+static NSString *stageBiblatex(TTDict spec) {
+    NSString *protocol = spec[@"bcf"];
+    if (!protocol.length) return nil;
+    NSString *failed = @"No compatible BibLaTeX found for this Biber. Choose a matching executable in Tools → Biber options.";
+    NSString *binary = nil;
+    for (TTDict tool in spec[@"tools"]) if ([tool[@"name"] isEqual:@"biber"]) binary = executable(tool[@"program"]);
+    NSString *bin = binary.stringByResolvingSymlinksInPath.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent;
+    if (![bin.lastPathComponent isEqual:@"bin"]) return failed;
+    NSString *package = [bin.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"texmf-dist/tex/latex/biblatex"];
+    NSString *shadow = [spec[@"stage"] stringByAppendingPathComponent:spec[@"entry"]].stringByDeletingLastPathComponent;
+    NSString *main = [shadow stringByAppendingPathComponent:@"biblatex.sty"];
+    NSFileManager *fm = NSFileManager.defaultManager;
+    if ([fm fileExistsAtPath:main]) {
+        return @"This project supplies biblatex.sty. Choose a compatible Biber under Tools → Biber options.";
+    }
+    NSString *version = [NSString stringWithFormat:@"\\def\\blx@bcfversion{%@}",protocol];
+    NSString *style = [package stringByAppendingPathComponent:@"biblatex.sty"];
+    NSFileHandle *file = [NSFileHandle fileHandleForReadingAtPath:style];
+    NSData *header = [file readDataUpToLength:8192 error:nil];
+    [file closeFile];
+    if (!header || ![decoded(header) containsString:version]) return failed;
+    unsigned long long bytes = 0, count = 0;
+    NSArray *extensions = @[@"sty",@"def",@"bbx",@"cbx",@"lbx",@"dbx"];
+    for (NSString *sub in @[@"",@"bbx",@"cbx",@"lbx"]) {
+        NSString *path = [package stringByAppendingPathComponent:sub];
+        struct stat directory;
+        if (lstat(path.fileSystemRepresentation,&directory) || !S_ISDIR(directory.st_mode)) continue;
+        for (NSString *name in [fm contentsOfDirectoryAtPath:path error:nil]) {
+            if (![extensions containsObject:name.pathExtension]) continue;
+            NSString *from = [path stringByAppendingPathComponent:name];
+            NSString *to = [shadow stringByAppendingPathComponent:name];
+            struct stat entry;
+            if (lstat(from.fileSystemRepresentation,&entry) || !S_ISREG(entry.st_mode)) continue;
+            bytes += entry.st_size;
+            if (++count > 1024 || bytes > 16*1024*1024) return @"BibLaTeX exceeds the private package size limit.";
+            if (![fm fileExistsAtPath:to] && ![fm copyItemAtPath:from toPath:to error:nil]) return failed;
+        }
+    }
+    return [fm fileExistsAtPath:main] ? nil : failed;
+}
+
+static NSString *prepareTools(TTDict spec, NSString **directory) {
+    NSArray *tools = spec[@"tools"];
+    if (!tools.count) return nil;
+    NSString *stage = spec[@"stage"];
+    if (!stage.isAbsolutePath || ![stage.lastPathComponent isEqual:@"project"]) return @"Missing tool staging directory.";
+    NSString *bin = [stage.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"tools"];
+    if ([spec[@"retry"] length]) {
+        *directory = bin;
+        return [spec[@"retry"] isEqual:@"package"] ? stageBiblatex(spec) : nil;
+    }
+    if (mkdir(bin.fileSystemRepresentation,0700)) return @"Could not create the private tool directory.";
+    for (TTDict tool in tools) {
+        NSString *name = tool[@"name"];
+        if (![@[@"pdflatex",@"xelatex",@"lualatex",@"bibtex",@"biber"] containsObject:name]) return @"Invalid TeX adapter.";
+        NSString *program = executable(tool[@"program"]);
+        NSMutableString *script = [NSMutableString stringWithString:@"#!/bin/sh\n"];
+        if (!program.length) {
+            // An optional bibliography program may be absent on machines
+            // where the current project has no bibliography.
+            [script appendFormat:@"echo '%@ is not installed or executable.' >&2\nexit 127\n",name];
+        } else {
+            if ([tool[@"program"] isEqual:@"biber"] || [program.lastPathComponent isEqual:@"biber"]) {
+                NSString *helper = [TTBase() stringByAppendingPathComponent:@"blood/services/biber.sh"];
+                [script appendFormat:@"exec /bin/sh %@ %@ %@",shellWord(helper),shellWord(bin),shellWord(program)];
+            } else [script appendFormat:@"exec %@",shellWord(program)];
+            for (NSString *arg in tool[@"args"]) [script appendFormat:@" %@",shellWord(arg)];
+            [script appendString:@" \"$@\"\n"];
+        }
+        NSString *file = [bin stringByAppendingPathComponent:name];
+        if (![script writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:nil] || chmod(file.fileSystemRepresentation,0700))
+            return @"Could not prepare a TeX helper.";
+    }
+    *directory = bin;
+    return nil;
+}
+
+// Accessed only on the main queue, including after cancellation. A
+// cancelled compiler can still be terminating while its window is gone.
+static NSUInteger texTasks;
+
+static BOOL privateFolder(NSString *path) {
+    struct stat entry;
+    return !lstat(path.fileSystemRepresentation, &entry) && S_ISDIR(entry.st_mode)
+        && entry.st_uid == getuid() && !(entry.st_mode & 0022);
+}
+static BOOL cacheName(NSString *value, NSString *prefix, NSUInteger length) {
+    if (![value hasPrefix:prefix] || value.length <= prefix.length) return NO;
+    NSString *suffix = [value substringFromIndex:prefix.length];
+    NSCharacterSet *hex = [NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdefABCDEF"];
+    return (!length || suffix.length == length) && [suffix rangeOfCharacterFromSet:hex.invertedSet].location == NSNotFound;
+}
+static NSString *clearBiberCache(TTContext *w, NSString *scratch, NSString *reported) {
+    NSString *invalid = @"Biber did not report a private runtime cache. No files were removed.";
+    if (texTasks) return @"Wait for the TeX build to finish before clearing Biber’s cache.";
+    if (![w.scratch containsObject:scratch] || !reported.isAbsolutePath) return invalid;
+    NSString *root = (TTIsolated() ? scratch : NSTemporaryDirectory()).stringByResolvingSymlinksInPath;
+    NSString *parent = reported.stringByDeletingLastPathComponent;
+    if (!privateFolder(reported) || !privateFolder(parent) ||
+        !cacheName(reported.lastPathComponent, @"cache-", 40) || !cacheName(parent.lastPathComponent, @"par-", 0)) return invalid;
+    NSString *expected = [[root stringByAppendingPathComponent:parent.lastPathComponent] stringByAppendingPathComponent:reported.lastPathComponent];
+    if (![expected isEqual:reported.stringByResolvingSymlinksInPath]) return invalid;
+    for (NSString *name in @[@"biber",@"inc/lib/Biber.pm"]) {
+        NSString *file = [expected stringByAppendingPathComponent:name];
+        struct stat st;
+        if (![file isEqual:file.stringByResolvingSymlinksInPath] || lstat(file.fileSystemRepresentation,&st)
+            || !S_ISREG(st.st_mode) || st.st_uid != getuid()) return invalid;
+    }
+    NSString *retired = [scratch stringByAppendingPathComponent:@"retired-biber"];
+    if (renamex_np(expected.fileSystemRepresentation,retired.fileSystemRepresentation,RENAME_EXCL))
+        return @"Could not retire the Biber cache. Close other builds and retry.";
+    // Scratch release removes this one leaf. Other PAR programs and the
+    // user's TeX packages are outside it.
+    return @"ok";
+}
+
 @interface TTTask : NSObject
 @property (weak) TTContext *host;
 @property NSTask *task;
@@ -44,7 +167,7 @@ static NSString *executable(NSString *tool) {
 @property NSFileHandle *writer;
 @property dispatch_queue_t writes;
 @property (atomic) BOOL cancelled;
-@property BOOL lsp;
+@property BOOL lsp, usesTeX;
 @property dispatch_group_t group;
 @property NSString *failure;
 @property NSMutableData *output, *errors;
@@ -239,6 +362,7 @@ static NSString *executable(NSString *tool) {
 - (void)finish:(NSInteger)status {
     dispatch_async(dispatch_get_main_queue(), ^{
         [self.timeout invalidate];
+        if (self.usesTeX) { self.usesTeX = NO; texTasks--; }
         if (self.host.jobs[self.token] != self) return;
         [self.host.jobs removeObjectForKey:self.token];
         NSString *text = @"";
@@ -254,6 +378,8 @@ static NSString *executable(NSString *tool) {
     });
 }
 - (void)start {
+    self.usesTeX = [self.spec[@"entry"] length] && ![self.spec[@"tool"] isEqual:@"typst"];
+    if (self.usesTeX) texTasks++;
     self.output = [NSMutableData data];
     self.errors = [NSMutableData data];
     self.group = dispatch_group_create();
@@ -272,7 +398,9 @@ static NSString *executable(NSString *tool) {
             NSString *tool = self.spec[@"tool"];
             NSString *binary = executable(tool);
             if (!binary.length) { self.failure = [NSString stringWithFormat:@"%@ is not installed or executable.", tool]; [self finish:127]; return; }
-            NSString *error = [self mirror];
+            NSString *error = [self.spec[@"retry"] length] ? nil : [self mirror];
+            NSString *privateTools = nil;
+            if (!error && !self.cancelled) error = prepareTools(self.spec, &privateTools);
             if (error || self.cancelled) { self.failure = error ?: @"Cancelled"; [self finish:1]; return; }
             NSInteger passes = MIN(4, MAX(1, [self.spec[@"passes"] integerValue]));
             NSInteger status = 1;
@@ -294,6 +422,17 @@ static NSString *executable(NSString *tool) {
                         @"GIT_NAMESPACE",@"GIT_OBJECT_DIRECTORY",@"GIT_ALTERNATE_OBJECT_DIRECTORIES",@"GIT_PREFIX"]];
                 }
                 [env addEntriesFromDictionary:self.spec[@"env"]];
+                if ([self.spec[@"private_par"] boolValue]) {
+                    NSString *folder = [self.spec[@"stage"] stringByDeletingLastPathComponent];
+                    NSString *privateCache = [folder stringByAppendingPathComponent:@"biber-cache"];
+                    if (![NSFileManager.defaultManager createDirectoryAtPath:privateCache withIntermediateDirectories:YES attributes:nil error:nil]) {
+                        self.failure = @"Cannot create a private Biber cache.";
+                        break;
+                    }
+                    [env removeObjectForKey:@"PAR_TMPDIR"];
+                    env[@"PAR_GLOBAL_TMPDIR"] = privateCache;
+                }
+                if (privateTools) env[@"PATH"] = [NSString stringWithFormat:@"%@:%@", privateTools, env[@"PATH"]];
                 task.environment = env;
                 if ([self.spec[@"cwd"] length]) task.currentDirectoryURL = [NSURL fileURLWithPath:self.spec[@"cwd"] isDirectory:YES];
                 NSPipe *input = [NSPipe pipe], *output = [NSPipe pipe], *errors = [NSPipe pipe];
@@ -331,6 +470,8 @@ void TTStopTasks(TTContext *w) {
 }
 NSString *TTProcess(TTContext *w, NSString *op, id data, NSString *body) {
     if ([op isEqual:@"tool"]) return executable(body);
+    if ([op isEqual:@"biber.busy"]) return texTasks ? @"yes" : @"";
+    if ([op isEqual:@"biber.clear"]) return clearBiberCache(w,data,body);
     if ([op isEqual:@"uri"]) return [NSURL fileURLWithPath:body].absoluteString;
     if ([op isEqual:@"unuri"]) {
         NSURL *url = [NSURL URLWithString:body];

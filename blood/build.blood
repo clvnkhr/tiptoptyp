@@ -94,32 +94,14 @@ fn build_plan(d: Document, root: str, temp: str, prefs: Preferences, token: u64,
     let sync = field(tex, "synctex").as_bool() ?? true
     let job = prefs.process("tectonic", token, working, "--untrusted --keep-logs --keep-intermediates --color never")
     if engine == "tectonic" {
+        job.child_tool("biber",prefs.tex_tool("biber"))
         if flag(tex, "only_cached") { job.args.push("--only-cached") }
         if sync { job.args.push("--synctex") }
         job.args.push("--outdir")
         job.args.push(temp.clone())
-        job.args.push("./$name")
+        job.args.push(if job.cwd==working { "./$name" } else { source_path.clone() })
     } else {
-        let family = match engine { "xe-latex" | "xelatex" => "xelatex", "lua-latex" | "lualatex" => "lualatex", _ => "pdflatex" }
-        let auto = string(tex, "build_driver") != "direct"
-        let tool = if auto { "latexmk" } else { family.clone() }
-        job = Process { token, tool, cwd: working.clone() }
-        if auto {
-            job.args.push("-norc")
-            job.args.push("-quiet")
-            job.args.push(match family { "xelatex" => "-xelatex", "lualatex" => "-lualatex", _ => "-pdf" })
-            job.args.push(if field(tex, "bibliography_enabled").as_bool() ?? true { "-bibtex-cond" } else { "-bibtex-" })
-            job.args.push("-outdir=$temp")
-        } else {
-            job.args.push("-output-directory=$temp")
-            job.passes = 2
-        }
-        job.args.push("-interaction=nonstopmode")
-        job.args.push("-file-line-error")
-        job.args.push("-halt-on-error")
-        job.args.push("-no-shell-escape")
-        if sync { job.args.push("-synctex=1") }
-        job.args.push("./$name")
+        job=prefs.system_tex(token,engine,working,temp,source_path,sync)
     }
     job.mirror = base.clone()
     job.stage = mirror.clone()
@@ -212,7 +194,13 @@ fn Workspace.finish_build(mut w: Workspace, move b: Build, status: str, output: 
         return false
     }
     if status != "0" || send("verifyPdf", b.pdf) != "ok" {
-        let errors = if output.err.trim().is_empty() { output.out.clone() } else { output.err.clone() }
+        let errors = if output.err.trim().is_empty() { output.out.clone() }
+            else if b.engine=="Typst" || output.out.trim().is_empty() { output.err.clone() }
+            else { "${output.err}\n${output.out}" }
+        if status!="0" && b.recovery(errors) is .Some(retry) && w.recover_build(mut b,retry) {
+            if live { w.builds.live=.Some(move b) } else { w.builds.export=.Some(move b) }
+            return false
+        }
         w.activity_error("${b.engine} build failed · see Problems", errors)
         w.problems = errors.lines()
         if w.problems.is_empty() { w.problems.push("Compiler did not produce a readable PDF.") }
