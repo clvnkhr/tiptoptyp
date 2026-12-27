@@ -18,10 +18,10 @@ Package {
     ffi: Ffi {
         symbols: ["ttt_*"]
         macos: Link {
-            c_sources: ["native/host.m", "native/navigation.m", "native/process.m", "native/pdf.m", "native/files.m", "native/github.m", "native/https.m"]
+            c_sources: ["native/host.m", "native/navigation.m", "native/process.m", "native/pdf.m", "native/files.m", "native/github.m", "native/https.m", "native/product.m"]
             libs: ["curl"]
             c_flags: ["-fobjc-arc"]
-            frameworks: ["Foundation", "CoreGraphics", "ImageIO"]
+            frameworks: ["Foundation", "Accelerate", "CoreGraphics", "ImageIO"]
         }
     }
 }

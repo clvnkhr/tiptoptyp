@@ -1,6 +1,6 @@
 # tiptoptyp in Blood
 
-This package builds the macOS editor in Blood. [Blood UI](https://github.com/anomalyco/blood/tree/v0.0.23/pkg/ui) owns each window and renders the editor, tabs, sidebar, menus, dialogs, document pages, panels and Settings. It handles platform input, glass and Metal presentation. The terminal runs Anomaly’s BTerm through `ui.terminal`, `vt` and `pty`. The app has no direct AppKit, WebKit or PDFKit dependency. Blood UI handles the underlying macOS window system. The Objective-C files in `native/` provide Foundation services, file coordination, subprocesses, image decoding, PDFium and local preview transport. The build runs independently of the Rust editor.
+This package builds the macOS editor in Blood. [Blood UI](https://github.com/anomalyco/blood/tree/v0.0.23/pkg/ui) owns each window and renders the editor, tabs, sidebar, menus, dialogs, document pages, panels and Settings. It handles platform input, glass and Metal presentation. The terminal runs Anomaly’s BTerm through `ui.terminal`, `vt` and `pty`. The app has no direct AppKit, WebKit or PDFKit dependency. Blood UI handles the underlying macOS window system. The Objective-C files in `native/` provide Foundation services, file coordination, subprocesses, image decoding, PDFium, Accelerate matrix products and local preview transport. The build runs independently of the Rust editor.
 
 ## Build and run
 
@@ -34,6 +34,22 @@ Click **miTeX** or press Command-Option-M for TeX dollar notation in a compatibl
 
 Use Control-Space inside an equation for local TeX snippets. Unclosed equations are editable and undoable. Save, export and preview updates resume when the TeX pair closes. Switching notation clears the previous undo history. See [the CLI](CLI.md) for the two text representations and [the offscreen performance measurements](PERFORMANCE.md) for reproducible benchmarks.
 
+## Draw a symbol
+
+Use Draw Symbol from Commands or open the Draw symbol section in Explorer.
+Draw one or more strokes, then pick a result to insert at the caret. The
+sidebar keeps the sketch when you switch tabs. TeX and miTeX offer TeX
+commands. Standalone LaTeX documents can also add the required package in
+the same undo step. The engine name opens the selector for Detexify and
+Detypify. Both run locally with the [existing model files](../assets/handwriting).
+
+The optional reference check compares both engines' top eight TeX results
+for six sketches. Only this check needs NumPy and ONNX Runtime.
+
+```sh
+uv run --no-project --python 3.13 --with numpy --with onnxruntime python3 -B tests/recognition.py --binary out/tiptoptyp-dev
+```
+
 ## Verify
 
 ```sh
@@ -46,6 +62,7 @@ python3 tests/desktop.py
 python3 tests/formatting.py
 python3 tests/mitex.py
 python3 tests/help.py
+python3 tests/handwriting.py
 python3 tests/tex.py
 python3 tests/previews.py
 python3 tests/printing.py

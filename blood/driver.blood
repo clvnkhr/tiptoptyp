@@ -34,7 +34,7 @@ fn arg(args:Vec<str>,i:u64) -> str { if i<args.len() { args[i].clone() } else { 
 fn driver_help() -> str {
     let commands:Vec<str>=["state","controls","windows","commands","command ID","open PATH","text TEXT",
         "select START LENGTH","key cmd+s","button TITLE","focus ID","click X Y","resize WIDTH HEIGHT",
-        "source","display","mitex","topics","editor","context [X Y]","citation","latexdiff","definition","drag X Y X2 Y2","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY","problems","wait preview [ms]","wait export [ms]","wait bibliography [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]",
+        "source","display","mitex","topics","drawing","stroke X Y ...","editor","context [X Y]","citation","latexdiff","definition","drag X Y X2 Y2","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY","problems","wait preview [ms]","wait export [ms]","wait bibliography [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]",
         "terminal","await TEXT [ms]","clipboard","paste TEXT","snapshot","preview-window OP","save","save-as PATH","quit"]
     "{\"commands\":${std.json.encode(commands)}}"
 }
@@ -85,6 +85,23 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
         "controls"=>return "{\"controls\":${std.json.encode(s.stage.frame.report())}}",
         "commands"=>return "{\"commands\":${std.json.encode(s.commands)}}",
         "clipboard"=>return "{\"clipboard\":${quote(clipboard)}}",
+        "drawing"=>return "{\"points\":${s.drawing.points},\"strokes\":${s.drawing.ink.strokes.len()},\"generation\":${s.drawing.generation},\"working\":${s.drawing.working},\"engine\":${quote(s.prefs.pen().engine)},\"failure\":${quote(s.drawing.error)},\"choices\":${std.json.encode(s.drawing.choices)}}",
+        "stroke" | "drag" if args.len()>=3 && args.len()%2==1 && args.len()<=8193=>{
+            let points:Vec<InkPoint>=[]
+            for i in 0..args.len()/2 {
+                let x=(parse(args[1+2*i]).as_f64() ?? -1.0).to_f32()
+                let y=(parse(args[2+2*i]).as_f64() ?? -1.0).to_f32()
+                if !x.is_finite() || !y.is_finite() || x<0.0 || y<0.0 || x>s.stage.width.to_f32() || y>s.stage.height.to_f32() { return rejected("Point outside window") }
+                points.push(InkPoint { x,y })
+            }
+            let a=points[0]
+            let .Some(hit)=s.stage.frame.at(a.x,a.y) else { return rejected("No control at that point") }
+            if cmd=="stroke" && s.stage.frame.hits[hit].name!="ink.surface" { return rejected("Start the stroke inside the drawing area") }
+            s.pointer("down",a.x,a.y,0,mut clipboard)
+            for j in 1..points.len() { s.pointer("move",points[j].x,points[j].y,0,mut clipboard) }
+            let end=points[points.len()-1]
+            s.pointer("up",end.x,end.y,0,mut clipboard)
+        },
         "context" if args.len()==1=>s.menu_at_caret(),
         "context" if args.len()==3=>{
             let x=(parse(value).as_f64() ?? -1.0).to_f32()

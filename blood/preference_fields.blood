@@ -125,7 +125,9 @@ fn settings_fields() -> Vec<Setting> {
         setting("Writing", "harper_rule_overrides", "Harper rules", .Json("{}")),
         setting("Writing", "tex_prose_rules", "TeX prose rules", .Json("{}")),
         setting("Writing", "ltex", "LTeX+ settings", .Json("{}")),
-        setting("Writing", "handwriting", "Handwriting recognition", .Json("{}")),
+        setting("Writing", "handwriting.engine", "Handwriting recognition", .Select(["detexify","detypify"])),
+        setting("Writing", "handwriting.prefer_typst_names", "Prefer Typst symbol names", .Toggle(true)),
+        setting("Writing", "handwriting.prefer_math_mode", "Prefer math mode for symbols", .Toggle(true)),
     ]
 }
 

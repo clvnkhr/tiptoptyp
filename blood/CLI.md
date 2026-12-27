@@ -194,3 +194,19 @@ END
 
 Run `python3 -B blood/tests/tables.py --binary blood/out/ttt` for the
 maintained math grids, TeX packages, arXiv excerpts and compiler samples.
+
+## Handwriting
+
+Use `command editor.handwriting` followed by `controls`. Find
+`ink.surface` and use its center (`x`, `y`), width and height in window
+points. Send one `stroke X Y [X2 Y2 ...]` per line. The starting point must
+be inside the surface. Send up to 4,096 points per drawing. Each stroke
+goes through Blood UI's press, move and release handlers. `drag` also
+accepts a sequence of points, starting on any control.
+
+`drawing` reports the engine, generation, stroke and point counts,
+`working`, `failure` and ranked `choices`. Wait for the current generation
+to finish, then choose a visible `button ink.result.0` or another index.
+Use `button ink.next` or `button ink.previous` to scroll the list. Use
+`button ink.clear`, `button ink.undo` and `button ink.redo` for drawing
+history. Document undo remains independent. See [the UI test](tests/handwriting.py).

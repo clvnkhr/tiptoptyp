@@ -11,6 +11,8 @@ struct Workspace {
     id: u64
     prefs: Preferences
     biblint:BibLint=.Idle
+    ink:InkWork=.Idle
+    ink_generation:u64=0
     format_work:Option<FormatJob>=.None
     formatted:FormatReport=FormatReport {}
     fix_jobs:Vec<FixJob>=[]

@@ -76,6 +76,11 @@ fn Screen.sidebar(mut s:Screen) {
         y+=pitch
         if !expanded { continue }
         let bottom=std.num.min(b.h,y+if name=="Git" { git_height } else { extent })
+        if name=="Draw symbol" {
+            s.ink_sidebar(mut sheet,y,bottom,p)
+            y=bottom
+            continue
+        }
         let at=y
         let skip=s.shelf_scroll.get(name) ?? 0u64
         let rows=s.shelves.get(name) ?? []

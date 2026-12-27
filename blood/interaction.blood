@@ -84,6 +84,14 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32) {
         else { s.panel_start-=std.num.min(step,s.panel_start) }
     } else if covers(s.layout.sidebar,x,y) {
         if s.stage.frame.at(x,y) is .Some(i) {
+            if s.stage.frame.hits[i].name.starts_with("ink.") {
+                let step=(dy.abs()/(22.0*s.scale)).to_u64()
+                let delta=if dy==0.0 { 0u64 } else { std.num.max(1u64,step) }
+                if dy>0.0 { s.drawing.first+=std.num.min(delta,s.drawing.choices.len()) }
+                else { s.drawing.first-=std.num.min(delta,s.drawing.first) }
+                s.stage.dirty=true
+                return
+            }
             let names=shelf_names()
             let shelf=s.stage.frame.hits[i].owner
             if shelf>=names.len() { return }
@@ -100,6 +108,7 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32) {
 fn Screen.selected(mut s:Screen,action:str,value:str="") {
     let r=s.code.selection.utf16(s.code.value)
     s.emit(action,value,r.start,r.end-r.start)
+    if action=="selection" { s.ink_context() }
     s.stage.dirty=true
 }
 fn Screen.insert_text(mut s:Screen,text:str) needs { Platform } {
@@ -119,6 +128,17 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     s.stage.x=x;s.stage.y=y
     let slot=s.stage.frame.at(x,y)
     let hit:Option<Hot>=if slot is .Some(i) { .Some(s.stage.frame.hits[i].clone()) } else { .None }
+    if kind=="down" && hit is .Some(ink) && ink.name=="ink.surface" {
+        s.stage.down=hit.clone()
+        s.ink_stroke(kind,ink.box,x,y)
+        return
+    }
+    if s.stage.down is .Some(ink) && ink.name=="ink.surface" {
+        let bounds=ink.box
+        if kind=="up" { s.stage.down=.None }
+        s.ink_stroke(kind,bounds,x,y)
+        return
+    }
     if s.suggestions.is_some() && s.suggest_pointer(kind,hit) { return }
     if s.context_menu.is_some() {
         if hit is .Some(h) && h.name.starts_with("context.") {
@@ -194,9 +214,13 @@ fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.Win
     if h.name=="source" || h.name=="Terminal" || h.name=="preview" { s.focus=h.name.clone();return }
     if h.name.starts_with("split.") { return }
     if h.name=="git.marker" { s.emit(h.name,h.value,0,0,s.git_generation);return }
+    if h.name.starts_with("ink.") { s.ink_action(h);return }
+    if h.name=="shelf.pop" { s.maximize_shelf(h.value);return }
     if h.name.starts_with("shelf.") {
         if s.expanded.find_index({ n=>n==h.value }) is .Some(i) { let _=s.expanded.try_remove(i) }
         else { s.expanded.push(h.value.clone()) }
+        s.previous_shelves.clear()
+        if h.value=="Draw symbol" && s.drawing.points>0 { s.ink_refresh(true) }
         s.stage.dirty=true
         return
     }

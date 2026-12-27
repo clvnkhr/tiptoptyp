@@ -19,6 +19,7 @@ struct Sheet {
     words:Vec<Glyph> = []
     images:Vec<Sprite> = []
     overlay:bool = false
+    canvas:Option<InkCanvas>=.None
 }
 fn Sheet.fill(mut s:Sheet,r:ui.Rect,ink:ui.Color,radius:f32 = 0.0) {
     if r.w>0.0 && r.h>0.0 { s.fills.push(ui.PaintRect { at:r,fill:ink,radius }) }
@@ -79,6 +80,11 @@ fn paint_sheet(s:Sheet,mut v:ui.View<ViewEvent>) {
     v.stack("pane",ui.Box { w:.Fixed(s.bounds.w),h:.Fixed(s.bounds.h),style:clip }) { mut v =>
         for mark in s.fills { let _=v.paint_rect(mark) }
         for run in s.words { let _=v.paint_text(run.value,run.style) }
+        if s.canvas is .Some(c) {
+            v.stack("artboard",anchored(c.area)) { mut v =>
+                v.canvas_static("drawing",ui.Size { w:c.area.w,h:c.area.h }) { mut ctx=>c.paint(mut ctx) }
+            }
+        }
         for i in 0..s.images.len() {
             let r=s.images[i].bounds
             v.stack_ix(i,anchored(r)) { mut v =>

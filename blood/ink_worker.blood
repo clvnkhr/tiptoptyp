@@ -1,0 +1,93 @@
+namespace tiptoptyp
+
+// Recognition belongs to the canvas generation. Text revisions can change
+// independently while the artist draws. Recheck the recipient at insertion.
+@derive(Copy,Eq)
+struct InkTicket { owner:u64,generation:u64,token:u64,tex:bool }
+enum InkWork {
+    Idle,
+    Waiting { request:InkTicket,payload:str },
+    Running(InkTicket),
+    Ready { request:InkTicket,choices:Vec<InkChoice> },
+}
+fn InkWork.accepts(work:InkWork,owner:u64,token:u64) -> bool {
+    if work is .Running(id) { return id.owner==owner && id.token==token }
+    false
+}
+fn Workspace.drop_ink(mut w:Workspace) needs { Native } {
+    if w.ink is .Running(id) { cancel(id.token) }
+    if w.ink is .Waiting { .. } { schedule("ink.delay",0,0) }
+    w.ink=.Idle
+}
+fn Document.draw_tex(d:Document) -> bool { d.lang==.TeX || d.island(d.selection.start) }
+fn Workspace.request_ink(mut w:Workspace,e:Event) needs { Native } {
+    if e.token<=w.ink_generation || (!w.tabs.is_empty() && e.owner!=w.tabs[w.active].owner) { return }
+    w.ink_generation=e.token
+    w.drop_ink()
+    if w.tabs.is_empty() || e.value.is_empty() { return }
+    let .Ok(ink)=try std.json.decode<Ink>(e.value) else { return }
+    if ink.bounds().is_none() { return }
+    let tex=w.tabs[w.active].draw_tex()
+    let token=w.fresh()
+    let request=InkTicket { owner:e.owner,generation:e.token,token,tex }
+    let body=InkRequest { ink:move ink,options:w.prefs.pen(),tex }
+    w.ink=.Waiting { request,payload:std.json.encode(body) }
+    schedule("ink.delay",170,token)
+}
+@derive(std.Json)
+struct InkResponse { owner:u64,generation:u64,choices:Vec<InkChoice>=[],error:str="" }
+fn Workspace.start_ink(mut w:Workspace,token:u64) needs { Native } {
+    if !(w.ink is .Waiting { request,.. } && request.token==token) { return }
+    let .Waiting { request,payload }=std.mem.replace(mut w.ink,.Idle) else { return }
+    if w.tabs.is_empty() || w.tabs[w.active].owner!=request.owner { return }
+    let job=Process { token,tool:send("executable",""),args:["--symbol-worker"],seconds:15 }
+    let error=job.launch(payload)
+    if !error.is_empty() {
+        post("ink.reply",InkResponse { owner:request.owner,generation:request.generation,error:move error })
+        return
+    }
+    w.ink=.Running(request)
+}
+fn Workspace.ink_result(mut w:Workspace,e:Event) -> bool needs { Native } {
+    if w.tabs.is_empty() || !w.ink.accepts(w.tabs[w.active].owner,e.token) { return false }
+    let .Running(request)=std.mem.replace(mut w.ink,.Idle) else { return false }
+    let raw=parse(send("payload",""))
+    let reply=InkResponse { owner:request.owner,generation:request.generation }
+    if e.value=="0" && (try std.json.decode<Vec<InkChoice>>(string(raw,"out"))) is .Ok(options) && options.len()<=16 {
+        reply.choices=options.clone()
+        w.ink=.Ready { request,choices:move options }
+    } else { reply.error="Recognition failed · check model" }
+    post("ink.reply",reply)
+    true
+}
+fn Workspace.insert_symbol(mut w:Workspace,e:Event) needs { Native } {
+    if w.tabs.is_empty() || w.table.is_some() { return }
+    let i=w.active
+    let .Ready { request,choices }=w.ink else { return }
+    if request.owner!=e.owner || request.generation!=e.token || w.tabs[i].owner!=request.owner ||
+            request.tex!=w.tabs[i].draw_tex() || e.start>=choices.len() || w.tabs[i].lang.asset() { return }
+    let symbol=choices[e.start].clone()
+    let extra:Vec<Replacement>=[]
+    let span=w.tabs[i].selection
+    let feedback=""
+    if w.tabs[i].lang==.TeX {
+        let needs=tex_needs(symbol.insert)
+        needs.add(symbol.package)
+        let plan=needs.plan(w.tabs[i].source)
+        feedback=plan.error.clone()
+        if !plan.insert.is_empty() && plan.at<span.start { extra.push(Replacement { span:Span.caret(plan.at),text:plan.insert.clone() }) }
+    }
+    if w.tabs[i].expand(span,Expansion { text:symbol.insert.clone() },move extra) {
+        w.message(if feedback.is_empty() { "Inserted ${symbol.insert}" } else { feedback.clone() })
+        w.show(true)
+        tell("focus","")
+    }
+}
+test "handwriting replies belong to the running worker and receiving document" {
+    let request=InkTicket { owner:7,generation:4,token:89,tex:true }
+    let queued=InkWork.Waiting { request,payload:"" }
+    let running=InkWork.Running(request)
+    let done=InkWork.Ready { request,choices:[] }
+    assert running.accepts(7,89) && !running.accepts(8,89) && !running.accepts(7,90)
+    assert !queued.accepts(7,89) && !done.accepts(7,89)
+}

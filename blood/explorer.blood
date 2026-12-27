@@ -136,7 +136,6 @@ fn Workspace.render_index(w: Workspace) needs { Native } {
         versions.push(item("Original", "undo:0"))
     }
     rows.insert("Undo History", move versions)
-    rows.insert("Draw symbol", [item("Draw a symbol…", "run:editor.handwriting")])
     post("shelves", rows)
 }
 fn Workspace.render_explorer(w: Workspace) needs { Native } {

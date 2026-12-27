@@ -1249,3 +1249,18 @@ history own the visible text. Diagnostic admission checks the exact
 owner and version in projected mode, including after switching notation.
 Edits from a service must either map to unchanged literal spans or survive
 a full conversion before becoming one editor transaction.
+
+### Blood handwriting recognition
+
+Each window retains its sketch and bounded stroke history. A new stroke,
+clear, history change, engine selection, language change or document switch
+invalidates the previous generation. The workspace cancels its scheduled
+delay or running child and accepts a newer generation from the active
+owner. An empty request closes the job when the shelf or sidebar hides.
+
+After 170 ms of inactivity the waiting request hands its payload to a
+single local worker. Only a running request with the exact token and
+active owner can publish choices. The canvas also checks the generation.
+Picking a choice rechecks the document, generation, notation at the caret
+and index. The symbol and any preamble edits share one history entry.
+Text changes outside the equation can leave the sketch and results intact.

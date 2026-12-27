@@ -178,6 +178,11 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
             w.chrome()
             tell("focus", "")
         },
+        "editor.handwriting"=>{
+            w.sidebar=true
+            w.explorer="Draw symbol"
+            tell("ink.open","")
+        },
         "workspace.search" => { w.sidebar = true; w.chrome(); tell("searchExplorer", "") },
         "workspace.refresh" => { w.check_disk(); w.git_refresh() },
         "view.contents" | "view.symbols" | "view.git" | "view.packages" | "section" => {
@@ -283,6 +288,9 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     }
     if w.completion.is_some() && (a=="inactive" || a=="escape" || a=="selection" || a.starts_with("edit.") ||
         a.starts_with("view.") || a.starts_with("editor.") || a.starts_with("file.") || a.starts_with("tabs.")) { w.dismiss_completions() }
+    if a=="ink.draw" { w.request_ink(e);return }
+    if a=="ink.delay" { w.start_ink(e.token);return }
+    if a=="done" && w.ink_result(e) { return }
     if a=="done" && w.map_result(e) { return }
     if a=="synctex.point" {
         if current is .Some(origin) && origin.owner==e.owner && (try std.json.decode<MapPoint>(e.value)) is .Ok(click) { w.request_map(.Reverse(move click.point),click.pdf) }
@@ -394,6 +402,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
         "edit.undo" | "edit.redo" | "edit.redo_alternate" | "view.undo_history" | "view.compare_undo_versions" => {
             if w.history_action(a) { w.show(true) }
         },
+        "ink.pick"=>w.insert_symbol(e),
         "editor.toggle_tex_mode" => w.toggle_mitex(),
         "editor.convert_math" => { let _=w.convert_equation(e.value) },
         "editor.insert_snippet" => { let _ = w.insert_snippet(true) },

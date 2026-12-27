@@ -1,0 +1,211 @@
+namespace tiptoptyp
+
+@derive(Copy,std.Json)
+struct InkPoint { x:f32=0.0,y:f32=0.0 }
+@derive(std.Json)
+struct Ink { strokes:Vec<Vec<InkPoint>>=[] }
+struct InkBounds { x:f32,y:f32,size:f32 }
+fn Ink.bounds(ink:Ink) -> Option<InkBounds> {
+    let n=0u64
+    let left=100000.0
+    let top=100000.0
+    let right= -100000.0
+    let bottom= -100000.0
+    for stroke in ink.strokes {
+        if stroke.is_empty() || stroke.len()>4096-n { return .None }
+        n+=stroke.len()
+        for p in stroke {
+            if !p.x.is_finite() || !p.y.is_finite() || p.x.abs()>100000.0 || p.y.abs()>100000.0 { return .None }
+            left=std.f32.min(p.x,left);top=std.f32.min(p.y,top)
+            right=std.f32.max(p.x,right);bottom=std.f32.max(p.y,bottom)
+        }
+    }
+    if n==0 { return .None }
+    .Some(InkBounds { x:(left+right)*0.5,y:(top+bottom)*0.5,size:std.f32.max(right-left,bottom-top) })
+}
+fn InkPoint.project(p:InkPoint,b:InkBounds,scale:f32,origin:f32) -> InkPoint {
+    InkPoint { x:(p.x-b.x)*scale+origin,y:(p.y-b.y)*scale+origin }
+}
+fn InkPoint.square(p:InkPoint,q:InkPoint) -> f32 {
+    let x=p.x-q.x
+    let y=p.y-q.y
+    x*x+y*y
+}
+fn InkPoint.blend(p:InkPoint,q:InkPoint,t:f32) -> InkPoint {
+    InkPoint { x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t }
+}
+struct InkEdge { a:InkPoint,b:InkPoint,length:f32 }
+fn Ink.cloud(ink:Ink,b:InkBounds) -> Vec<InkPoint> {
+    let result=Vec.filled(32,InkPoint {})
+    if b.size<=0.0 { return move result }
+    let edges:Vec<InkEdge>=[]
+    let length:f32=0.0
+    for stroke in ink.strokes {
+        for j in 1..stroke.len() {
+            let a=stroke[j-1]
+            let to=stroke[j]
+            let n=std.f32.sqrt(a.square(to))
+            if n<=0.0 { continue }
+            edges.push(InkEdge { a,b:to,length:n })
+            length+=n
+        }
+    }
+    let index=0u64
+    let start:f32=0.0
+    for i in 0..32 {
+        let p=ink.strokes[i%ink.strokes.len()][0]
+        if !edges.is_empty() {
+            let at=length*(i.to_f32()+0.5)/32.0
+            while index+1<edges.len() && start+edges[index].length<at {
+                start+=edges[index].length
+                index+=1
+            }
+            let e:view InkEdge=edges[index]
+            p=e.a.blend(e.b,(at-start)/e.length)
+        }
+        result[i]=p.project(b,1.0/b.size,0.0)
+    }
+    move result
+}
+fn ink_raster(ink:Ink,b:InkBounds) -> Vec<f32> {
+    let pixels=Vec.filled(224*224,0.0f32)
+    let scale=204.0/std.f32.max(b.size,1.0)
+    for stroke in ink.strokes {
+        for i in 0..std.num.max(1u64,stroke.len()-1) {
+            let a=stroke[i].project(b,scale,112.0)
+            let z=stroke[std.num.min(i+1,stroke.len()-1)].project(b,scale,112.0)
+            let left=(std.f32.min(a.x,z.x)-5.0).to_u64()
+            let right=(std.f32.max(a.x,z.x)+6.0).to_u64()
+            let top=(std.f32.min(a.y,z.y)-5.0).to_u64()
+            let bottom=(std.f32.max(a.y,z.y)+6.0).to_u64()
+            let n=std.f32.max(a.square(z),0.001)
+            for y in top..bottom {
+                for x in left..right {
+                    let p=InkPoint { x:x.to_f32()+0.5,y:y.to_f32()+0.5 }
+                    let t=std.f32.clamp(((p.x-a.x)*(z.x-a.x)+(p.y-a.y)*(z.y-a.y))/n,0.0,1.0)
+                    let value=std.f32.clamp(4.5-std.f32.sqrt(p.square(a.blend(z,t))),0.0,1.0)
+                    pixels[y*224+x]=std.f32.max(pixels[y*224+x],value)
+                }
+            }
+        }
+    }
+    move pixels
+}
+
+@derive(std.Json)
+struct SymbolPreferences { engine:str="detexify",prefer_typst_names:bool=true,prefer_math_mode:bool=true }
+fn Preferences.pen(p:Preferences) -> SymbolPreferences {
+    std.json.decode<SymbolPreferences>(p.get("handwriting").encode()) ?? SymbolPreferences {}
+}
+@derive(std.Json)
+struct InkChoice { glyph:str,insert:str,package:str="" }
+fn ink_glyph(code:str,name:str) -> str {
+    if !code.is_empty() { return code.clone() }
+    if !name.is_ascii() { return name.clone() }
+    if name.starts_with("\"") { return std.json.decode<str>(name) ?? "" }
+    if name.starts_with("scr(") && name.len()==6 {
+        let alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+        let .Ok(i)=try alphabet.find(name[4..5]) else { return "" }
+        let glyphs="𝒜ℬ𝒞𝒟ℰℱ𝒢ℋℐ𝒥𝒦ℒℳ𝒩𝒪𝒫𝒬ℛ𝒮𝒯𝒰𝒱𝒲𝒳𝒴𝒵𝒶𝒷𝒸𝒹ℯ𝒻ℊ𝒽𝒾𝒿𝓀𝓁𝓂𝓃ℴ𝓅𝓆𝓇𝓈𝓉𝓊𝓋𝓌𝓍𝓎𝓏"
+        let j=0u64
+        for c in glyphs.chars() { if j==i { return std.text.from_scalar(c) };j+=1 }
+    }
+    match name {
+        "dash.em.three"=>"⸻","bb(h)"=>"𝕙","bb(k)"=>"𝕜","integral dots.h integral"=>"∫⋯∫",
+        "colon approx"=>":≈","colon.double approx"=>"::≈","colon tilde.op"=>":∼","colon.double tilde.op"=>"::∼",
+        "minus colon.double"=>"−::","eq colon.double"=>"=::",
+        "upright(Delta)"=>"Δ","upright(Gamma)"=>"Γ","upright(Lambda)"=>"Λ","upright(Omega)"=>"Ω","upright(Phi)"=>"Φ",
+        "upright(Pi)"=>"Π","upright(Psi)"=>"Ψ","upright(Sigma)"=>"Σ","upright(Theta)"=>"Θ",
+        "upright(Upsilon)"=>"Υ","upright(Xi)"=>"Ξ",_=>"",
+    }
+}
+fn ink_candidate(item:std.json.Value,tex:bool,options:SymbolPreferences,names:Map<str,str>) -> Option<InkChoice> {
+    let command=string(item,"tex")
+    if command=="\\\\" { return .None }
+    let typst=string(item,"typst")
+    let glyph=ink_glyph(string(item,"char"),typst)
+    let insert=glyph.clone()
+    let package=""
+    if tex {
+        if !command.is_empty() { insert=command.clone() }
+        package=string(item,"package")
+    } else {
+        if flag(item,"tex_only") || glyph.char_count()!=1 { return .None }
+        let b=glyph.byte(0)
+        if glyph.len()==1 && !is_alpha(b) && !is_digit(b) && b>=33 && b<=126 { insert="\\$glyph" }
+        else if options.prefer_typst_names {
+            if (try names.get(glyph)) is .Ok(name) { insert=if options.prefer_math_mode { name.clone() } else { "#sym.$name" } }
+            else {
+                for prefix in ["cal(","scr(","frak(","bb(","bold(","italic(","sans(","mono(","upright("] {
+                    if typst.starts_with(prefix) { insert=typst.clone();break }
+                }
+            }
+        }
+    }
+    if insert.is_empty() { return .None }
+    .Some(InkChoice { glyph:move glyph,insert:move insert,package:move package })
+}
+@derive(std.Json)
+struct InkRequest { ink:Ink,options:SymbolPreferences,tex:bool }
+fn ink_asset(name:str) -> Option<std.bytes.Bytes> needs { Native,std.sys.Fs } {
+    let path="${send("base","")}/assets/handwriting/$name"
+    let .Ok(bytes)=try std.sys.Fs.read_regular_bounded_nofollow(path,6000000) else { return .None }
+    .Some(move bytes)
+}
+fn ink_predictions(req:InkRequest) -> Option<Vec<InkChoice>> needs { Native,std.sys.Fs,Platform } {
+    let bounds=req.ink.bounds()?
+    let neural=req.options.engine=="detypify"
+    if !neural && req.options.engine!="detexify" { return .None }
+    let bytes=ink_asset(if neural { "detypify.onnx" } else { "detexify-samples.bin" })?
+    let metadata=ink_asset(if neural { "symbols.json" } else { "detexify-symbols.json" })?
+    let labels=parse(std.bytes.Bytes.into_str(move metadata) ?? "")
+    if !labels.is_array() || labels.len()!=if neural { 411u64 } else { 1123u64 } { return .None }
+    let ranking=if neural { detypify(bytes.view_of(),ink_raster(req.ink,bounds)) }
+        else { detexify(bytes.view_of(),req.ink.cloud(bounds),labels.len()) }
+    if ranking.is_empty() { return .None }
+    let names=Map.new<str,str>()
+    if !req.tex && req.options.prefer_typst_names {
+        let lookup=ink_asset("typst-symbol-names.json")?
+        let .Ok(map)=try std.json.decode<Map<str,str>>(std.bytes.Bytes.into_str(move lookup) ?? "") else { return .None }
+        names=move map
+    }
+    let choices:Vec<InkChoice>=[]
+    let commands=Set.new<str>()
+    for i in ranking {
+        let item=labels.at_view(i)?
+        if !neural {
+            if !commands.insert(string(item,"tex")) { continue }
+            if commands.len()>16 { break }
+        }
+        if ink_candidate(item,req.tex,req.options,names) is .Some(choice) &&
+                !choices.any({ c=>c.insert==choice.insert }) { choices.push(move choice) }
+        if choices.len()==16 { break }
+    }
+    .Some(move choices)
+}
+fn ink_entry() -> u8 needs { Native,Platform,std.sys.Stdio,std.sys.Fs } {
+    let .Ok(bytes)=try std.sys.Stdio.read_all_bytes(524288) else { return 1 }
+    let .Ok(req)=try std.json.decode<InkRequest>(std.bytes.Bytes.into_str(move bytes) ?? "") else { return 1 }
+    let .Some(options)=ink_predictions(req) else {
+        std.sys.Stdio.eprintln("Could not recognize the drawing with the selected local model.")
+        return 1
+    }
+    print_line(std.json.encode(options))
+    0
+}
+test "drawn symbol options preserve punctuation, package needs and math mode names" {
+    let names=Map.new<str,str>()
+    names.insert("α","alpha")
+    let p=SymbolPreferences {}
+    let a=parse("{\"char\":\"α\",\"tex\":\"\\\\alpha\",\"package\":\"test\"}")
+    assert (ink_candidate(a,false,p,names) ?? InkChoice { insert:"",glyph:"" }).insert=="alpha"
+    p.prefer_math_mode=false
+    assert (ink_candidate(a,false,p,names) ?? InkChoice { insert:"",glyph:"" }).insert=="#sym.alpha"
+    p.prefer_typst_names=false
+    assert (ink_candidate(a,false,p,names) ?? InkChoice { insert:"",glyph:"" }).insert=="α"
+    let .Some(command)=ink_candidate(a,true,p,names) else { assert false;return }
+    assert command.insert=="\\alpha" && command.package=="test"
+    let literal=parse("{\"char\":\"$$\"}")
+    assert (ink_candidate(literal,false,p,names) ?? InkChoice { insert:"",glyph:"" }).insert=="\\$$"
+    assert ink_glyph("","scr(A)")=="𝒜" && ink_glyph("","scr(g)")=="ℊ"
+}

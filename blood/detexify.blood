@@ -1,0 +1,106 @@
+namespace tiptoptyp
+
+// The local Detexify reference set stores one little-endian class and
+// 32 pairs of normalized u16 coordinates per record. Keep the three
+// closest coarse matches per class, then compare at most 192 clouds.
+fn ink_feature(points:Vec<InkPoint>,mut bins:Vec<f32>) {
+    for i in 0..64 { bins[i]=0.0 }
+    for p in points {
+        let x=std.f32.clamp((p.x+0.5)*6.0,0.0,6.0)
+        let y=std.f32.clamp((p.y+0.5)*6.0,0.0,6.0)
+        let ix=x.to_u64()
+        let iy=y.to_u64()
+        let fx=x-ix.to_f32()
+        let fy=y-iy.to_f32()
+        let at=iy*8+ix
+        bins[at]+=(1.0-fx)*(1.0-fy)/32.0
+        bins[at+1]+=fx*(1.0-fy)/32.0
+        bins[at+8]+=(1.0-fx)*fy/32.0
+        bins[at+9]+=fx*fy/32.0
+    }
+}
+fn ink_distance(a:Vec<InkPoint>,b:Vec<InkPoint>) -> f32 {
+    let total:f32=0.0
+    for p in a {
+        let best:f32=4.0
+        for q in b { best=std.f32.min(best,p.square(q)) }
+        total+=best
+    }
+    total
+}
+fn ink_decode(data:[u8],at:u64,mut cloud:Vec<InkPoint>) {
+    for i in 0..32 {
+        let pos=at+2+4*i
+        cloud[i]=InkPoint { x:std.bytes.load_u16_le(data,pos).to_f32()/65535.0-0.5,
+            y:std.bytes.load_u16_le(data,pos+2).to_f32()/65535.0-0.5 }
+    }
+}
+@derive(Copy)
+struct InkMatch { error:f32=1000.0,index:u64=0 }
+fn ink_order(m:InkMatch) -> u64 { (m.error.to_bits().to_u64()<<32u64)+m.index }
+fn detexify(data:[u8],query:Vec<InkPoint>,classes:u64) -> Vec<u64> {
+    if data.len()==0 || data.len()%130!=0 || classes<1 || classes>8192 || query.len()!=32 { return [] }
+    let key=Vec.filled(64,0.0f32)
+    ink_feature(query,mut key)
+    let sample=Vec.filled(32,InkPoint {})
+    let bins=Vec.filled(64,0.0f32)
+    let short=Vec.filled(classes*3,InkMatch {})
+    for i in 0..data.len()/130 {
+        let at=i*130
+        let label=std.bytes.load_u16_le(data,at).to_u64()
+        if label>=classes { return [] }
+        ink_decode(data,at,mut sample)
+        ink_feature(sample,mut bins)
+        let score:f32=0.0
+        for k in 0..64 {
+            let delta=bins[k]-key[k]
+            score+=delta*delta
+        }
+        let first=3*label
+        let j=first+2
+        if score>=short[j].error { continue }
+        while j>first && score<short[j-1].error { short[j]=short[j-1];j-=1 }
+        short[j]=InkMatch { error:score,index:at }
+    }
+    let best:Vec<InkMatch>=[]
+    for index in 0..classes {
+        let error=short[index*3].error
+        if error<1000.0 { best.push(InkMatch { error,index }) }
+    }
+    best.sort_by_key { item=>ink_order(item) }
+    let last=std.num.min(best.len(),64u64)
+    let scores:Vec<InkMatch>=[]
+    for k in 0..last {
+        let index=best[k].index
+        let error:f32=1000.0
+        for j in 0..3 {
+            let entry=short[3*index+j]
+            if entry.error>=1000.0 { break }
+            ink_decode(data,entry.index,mut sample)
+            error=std.f32.min(error,ink_distance(query,sample)+ink_distance(sample,query))
+        }
+        scores.push(InkMatch { error,index })
+    }
+    scores.sort_by_key { item=>ink_order(item) }
+    scores.map { item=>item.index }
+}
+test "handwriting transform is isotropic, bounded and stable under resize" {
+    let a=Ink { strokes:[[InkPoint { x:1.0 },InkPoint { x:5.0 }]] }
+    let b=Ink { strokes:[[InkPoint { x:2.0,y:3.0 },InkPoint { x:10.0,y:3.0 }]] }
+    let .Some(first)=a.bounds() else { assert false;return }
+    let .Some(last)=b.bounds() else { assert false;return }
+    let query=a.cloud(first)
+    assert ink_distance(query,b.cloud(last))==0.0
+    assert ink_raster(a,first)==ink_raster(b,last)
+    assert Ink {}.bounds().is_none()
+    let bad=Ink { strokes:[Vec.filled(4097,InkPoint {})] }
+    assert bad.bounds().is_none()
+    let bytes=Vec.zeroed_u8(260)
+    bytes[130]=1
+    for i in 0..32 {
+        bytes[132+4*i+1]=(i*8+4).to_u8()
+        bytes[134+4*i+1]=128
+    }
+    let labels=detexify(bytes.view_of(),query,2)
+    assert labels.len()==2 && labels[0]==1 && detexify(bytes.view_of(),query,1).is_empty()
+}

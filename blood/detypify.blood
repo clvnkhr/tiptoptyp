@@ -1,0 +1,190 @@
+namespace tiptoptyp
+
+// This reader supports exactly the fixed, bundled Detypify network. Verify
+// the asset before using its known shapes, padding and identity gathers.
+struct InkKernel { name:str="",shape:Vec<u64>=[],bytes:Span=Span {} }
+struct InkOp { kind:str="",output:str="",inputs:Vec<str>=[],stride:u64=1,group:u64=1 }
+struct InkNet { ops:Vec<InkOp>=[],kernels:Map<str,InkKernel>=Map.new<str,InkKernel>(),keep:Set<str>=Set.new<str>() }
+@derive(Copy)
+struct InkField { id:u64,value:u64=0,data:Span=Span {} }
+fn ink_number(mut r:std.bytes.Reader) -> Option<u64> {
+    let n=0u64
+    for i in 0..9 {
+        let b=r.u8()?
+        n|=(b.to_u64()&127u64)<<(7*i)
+        if b<128 { return .Some(n) }
+    }
+    .None
+}
+fn ink_fields(bytes:[u8],span:Span) -> Option<Vec<InkField>> {
+    if span.start>span.end || span.end>bytes.len() { return .None }
+    let reader=std.bytes.Reader.new(bytes[span.start..span.end])
+    let parts:Vec<InkField>=[]
+    while !reader.is_empty() {
+        let tag=ink_number(mut reader)?
+        let id=tag/8
+        let wire=tag%8
+        if wire==0 { parts.push(InkField { id,value:ink_number(mut reader)? });continue }
+        let n=match wire { 1=>8u64,2=>ink_number(mut reader)?,5=>4u64,_=>return .None }
+        let start=reader.pos()+span.start
+        let _=reader.skip(n)?
+        parts.push(InkField { id,data:Span { start,end:start+n } })
+    }
+    .Some(move parts)
+}
+fn ink_name(bytes:[u8],field:InkField) -> str {
+    std.text.from_utf8_slice(bytes[field.data.start..field.data.end]) ?? ""
+}
+fn ink_op(bytes:[u8],item:Span) -> Option<InkOp> {
+    let op=InkOp {}
+    let fields=ink_fields(bytes,item)?
+    for f in fields {
+        if f.id==1 { op.inputs.push(ink_name(bytes,f)) }
+        if f.id==2 { op.output=ink_name(bytes,f) }
+        if f.id==4 { op.kind=ink_name(bytes,f) }
+        if f.id!=5 { continue }
+        let attributes=ink_fields(bytes,f.data)?
+        let name=""
+        for a in attributes {
+            if a.id==1 { name=ink_name(bytes,a) }
+            if a.id==3 && name=="group" { op.group=a.value }
+            if a.id==8 && name=="strides" { op.stride=a.value }
+        }
+    }
+    .Some(move op)
+}
+fn ink_net(bytes:[u8]) -> Option<InkNet> {
+    if bytes.len()!=4617963 { return .None }
+    let digest=std.crypto.sha256(bytes)
+    if std.enc.hex_str(digest[0..32])!="efb7ba853905d4532e83409b0ab82462b9b7b19af2048927f092368abb2d49e0" { return .None }
+    let model=ink_fields(bytes,Span { end:bytes.len() })?
+    let at=model.find_index({ f=>f.id==7 })?
+    let graph=ink_fields(bytes,model[at].data)?
+    let net=InkNet {}
+    for item in graph {
+        if item.id==1 {
+            let op=ink_op(bytes,item.data)?
+            if op.kind=="Add" && op.inputs.len()==2 { let _=net.keep.insert(op.inputs[1].clone()) }
+            net.ops.push(move op)
+        } else if item.id==5 {
+            let fields=ink_fields(bytes,item.data)?
+            let k=InkKernel {}
+            for f in fields {
+                if f.id==1 { k.shape.push(f.value) }
+                if f.id==8 { k.name=ink_name(bytes,f) }
+                if f.id==9 { k.bytes=f.data }
+            }
+            let name=k.name.clone()
+            net.kernels.insert(move name,move k)
+        }
+    }
+    if net.ops.len()!=95 { return .None }
+    .Some(move net)
+}
+fn InkKernel.values(k:InkKernel,data:[u8]) -> Vec<f32> {
+    let count=(k.bytes.end-k.bytes.start)/4
+    let weights=Vec.filled(count,0.0f32)
+    for i in 0..count { weights[i]=std.f32.from_bits(std.bytes.load_u32_le(data,k.bytes.start+4*i)) }
+    move weights
+}
+struct InkPlane { channels:u64,width:u64,values:Vec<f32> }
+fn InkPlane.average(input:InkPlane) -> InkPlane {
+    let count=input.width*input.width
+    let values:Vec<f32>=[]
+    for i in 0..input.channels {
+        let sum:f32=0.0
+        for j in 0..count { sum+=input.values[count*i+j] }
+        values.push(sum/count.to_f32())
+    }
+    InkPlane { channels:input.channels,width:1,values:move values }
+}
+// NCHW convolution. Pointwise projections multiply the existing tensor.
+// Only the first three dense spatial kernels need an im2col buffer.
+fn InkPlane.layer(input:InkPlane,op:InkOp,net:InkNet,data:[u8]) -> Option<InkPlane> needs { Platform } {
+    if op.inputs.len()<2 || op.stride==0 { return .None }
+    let .Ok(kernel)=try net.kernels.get(op.inputs[1]) else { return .None }
+    let weights=kernel.values(data)
+    let channels=kernel.shape[0]
+    let side=if kernel.shape.len()==4 { kernel.shape[2] } else { 1u64 }
+    let width=input.width/op.stride
+    let count=width*width
+    let n=input.channels*side*side
+    let out=Vec.filled(channels*count,0.0f32)
+    if side==1 {
+        if Platform.product(weights.view_of(),input.values.view_of(),mut out.view_of_mut(),channels,count,n)!=1 { return .None }
+    } else {
+        let depthwise=op.group!=1
+        if depthwise && (op.group!=input.channels || channels!=op.group) { return .None }
+        let columns=Vec.filled(if depthwise { 0u64 } else { n*count },0.0f32)
+        let pad=side/2
+        for channel in 0..input.channels {
+            for v in 0..side {
+                for u in 0..side {
+                    let k=(channel*side+v)*side+u
+                    let factor=weights[k]
+                    for y in 0..width {
+                        let row=y*op.stride+v
+                        if row<pad || row>=input.width+pad { continue }
+                        let origin=(channel*input.width+(row-pad))*input.width
+                        for x in 0..width {
+                            let col=x*op.stride+u
+                            if col<pad || col>=input.width+pad { continue }
+                            let pixel=input.values[origin+(col-pad)]
+                            let pos=y*width+x
+                            if depthwise { out[channel*count+pos]+=factor*pixel }
+                            else { columns[k*count+pos]=pixel }
+                        }
+                    }
+                }
+            }
+        }
+        if !depthwise && Platform.product(weights.view_of(),columns.view_of(),mut out.view_of_mut(),channels,count,n)!=1 { return .None }
+    }
+    if op.inputs.len()==3 {
+        let .Ok(bias)=try net.kernels.get(op.inputs[2]) else { return .None }
+        let values=bias.values(data)
+        if values.len()!=channels { return .None }
+        for i in 0..channels {
+            let delta=values[i]
+            for j in 0..count { out[i*count+j]+=delta }
+        }
+    }
+    .Some(InkPlane { channels,width,values:move out })
+}
+fn detypify_scores(bytes:[u8],move pixels:Vec<f32>) -> Option<Vec<f32>> needs { Platform } {
+    if pixels.len()!=224*224 { return .None }
+    let net=ink_net(bytes)?
+    let input=InkPlane { channels:1,width:224,values:move pixels }
+    let residual:Vec<f32>=[]
+    for op in net.ops {
+        match op.kind {
+            "Conv" | "Gemm"=>input=input.layer(op,net,bytes)?,
+            "Relu"=>{ for x in mut input.values { if x<0.0 { x=0.0 } } },
+            "Add"=>{
+                if residual.len()!=input.values.len() { return .None }
+                for i in 0..residual.len() { input.values[i]+=residual[i] }
+                residual.clear()
+            },
+            "ReduceMean"=>input=input.average(),
+            // The pinned reshape/gather sequence preserves contiguous order.
+            "Reshape" | "Gather"=>{},
+            _=>return .None,
+        }
+        if net.keep.contains(op.output) { residual=input.values.clone() }
+    }
+    if input.values.len()!=411 { return .None }
+    .Some(move input.values)
+}
+fn detypify(bytes:[u8],move pixels:Vec<f32>) -> Vec<u64> needs { Platform } {
+    let .Some(scores)=detypify_scores(bytes,move pixels) else { return [] }
+    let best:Vec<u64>=[]
+    for i in 0..scores.len() {
+        if !scores[i].is_finite() { return [] }
+        let k=0u64
+        while k<best.len() && scores[best[k]]>=scores[i] { k+=1 }
+        if k>=16 { continue }
+        if (try best.insert(k,i)) is .Err(_) { return [] }
+        if best.len()>16 { let _=try best.pop() }
+    }
+    move best
+}
