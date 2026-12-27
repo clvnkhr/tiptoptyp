@@ -111,12 +111,12 @@ fn Dialog.citation_pick(mut d:Dialog,tag:str) needs { Platform } {
     fields.insert("_action",move action)
     d.answer=.Some(std.json.encode(fields))
 }
-fn Dialog.cite_field(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,i:u64,b:ui.Rect,hint:str="") {
+fn Dialog.field_box(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,i:u64,b:ui.Rect,hint:str="") {
     let f:view Input=d.inputs[i]
     d.fields[i].paint(mut sh,b,p,d.active==i,hint,f.kind=="area")
     frame.hit(b,"field","$i",f.key)
 }
-fn Dialog.cite_toggle(d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,i:u64,b:ui.Rect) {
+fn Dialog.check_box(d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,i:u64,b:ui.Rect) {
     let title=d.inputs[i].label.clone()
     let on=d.fields[i].value=="On"
     sh.button(mut frame,b,d.inputs[i].key,if on { "✓   $title" } else { title.clone() },p,on)
@@ -130,7 +130,7 @@ fn Dialog.cite_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h
     }
     if d.kind is .CiteSearch { .. } {
         sh.text(rect(19.0,46.0,w-38.0,21.0),"Find a paper by title, author, DOI, arXiv ID or article URL",p.muted,13.0)
-        d.cite_field(mut frame,mut sh,p,0,rect(18.0,77.0,w-184.0,34.0),"Search for a paper…")
+        d.field_box(mut frame,mut sh,p,0,rect(18.0,77.0,w-184.0,34.0),"Search for a paper…")
         sh.button(mut frame,rect(w-154.0,77.0,136.0,34.0),"citation.source","${d.fields[1].value}   ▾",p,d.active==1)
         let .CiteSearch { results,.. }=d.kind else { return }
         let shown=std.num.max(1u64,(ui.nonneg_f32(h-215.0)/56.0).to_u64())
@@ -168,17 +168,17 @@ fn Dialog.cite_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h
     let .CiteReview { provider,.. }=d.kind else { return }
     sh.text(rect(w-282.0,13.0,260.0,25.0),provider.clone(),p.accent,13.0,ui.FACE_MEDIUM,.Right)
     sh.text(rect(19.0,54.0,115.0,30.0),"Citation key",p.ink,13.0)
-    d.cite_field(mut frame,mut sh,p,0,rect(136.0,54.0,w-304.0,30.0))
-    d.cite_toggle(mut frame,mut sh,p,1,rect(w-158.0,54.0,140.0,30.0))
+    d.field_box(mut frame,mut sh,p,0,rect(136.0,54.0,w-304.0,30.0))
+    d.check_box(mut frame,mut sh,p,1,rect(w-158.0,54.0,140.0,30.0))
     sh.text(rect(19.0,95.0,115.0,30.0),"Key pattern",p.ink,13.0)
-    d.cite_field(mut frame,mut sh,p,2,rect(136.0,95.0,w-154.0,30.0))
+    d.field_box(mut frame,mut sh,p,2,rect(136.0,95.0,w-154.0,30.0))
     sh.text(rect(19.0,138.0,w-38.0,23.0),"BibTeX",p.ink,13.0,ui.FACE_MEDIUM)
     sh.text(rect(148.0,138.0,w-166.0,23.0),"Shift-Enter for a new line",p.muted,12.0,ui.FACE_REGULAR,.Right)
-    d.cite_field(mut frame,mut sh,p,3,rect(18.0,166.0,w-36.0,ui.nonneg_f32(h-370.0)))
+    d.field_box(mut frame,mut sh,p,3,rect(18.0,166.0,w-36.0,ui.nonneg_f32(h-370.0)))
     sh.text(rect(19.0,h-189.0,115.0,30.0),"Bibliography",p.ink,13.0)
-    d.cite_field(mut frame,mut sh,p,4,rect(136.0,h-189.0,w-252.0,30.0))
+    d.field_box(mut frame,mut sh,p,4,rect(136.0,h-189.0,w-252.0,30.0))
     sh.button(mut frame,rect(w-106.0,h-189.0,88.0,30.0),"citation.choose","Choose…",p)
-    if d.inputs.len()>5 { d.cite_toggle(mut frame,mut sh,p,5,rect(18.0,h-145.0,148.0,29.0)) }
+    if d.inputs.len()>5 { d.check_box(mut frame,mut sh,p,5,rect(18.0,h-145.0,148.0,29.0)) }
     let hint=if d.hint.is_empty() { "Import and Copy use the citation key above. An existing DOI or preprint reuses its saved key on import." } else { d.hint.clone() }
     sh.paragraph(hint,rect(19.0,h-99.0,w-38.0,41.0),if d.hint.is_empty() { p.muted } else { p.accent },12.5)
     sh.button(mut frame,rect(18.0,h-46.0,82.0,29.0),"citation.back","‹   Back",p)

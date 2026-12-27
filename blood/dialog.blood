@@ -9,6 +9,7 @@ enum DialogType {
     Progress(WorkPrompt),
     Review(ReviewView),
     Define,
+    Diff(DiffState),
     Prompt { multiline:bool },
     Form,
     Files { mode:str, directory:str, entries:Vec<FileEntry> },
@@ -43,6 +44,10 @@ fn dialog(op:str,json:str,body:str,root:str) -> Option<Dialog> needs { Platform 
             let n=p.items.len()
             Dialog { kind:.Picker { items:move p.items },title:move p.title,keys:p.keys,width:640,height:if p.keys { std.num.clamp(118u64+((n+1)/2)*64,200u64,650u64) } else { 460u64 },
                 inputs:[input("query","Search",p.query)] }
+        },
+        "latexdiff"=>{
+            let .Ok(q)=try std.json.decode<DiffForm>(json) else { return .None }
+            diff_dialog(move q)
         },
         "define"=>{
             let .Ok(q)=try std.json.decode<DefinitionDraft>(json) else { return .None }
@@ -134,6 +139,7 @@ fn Dialog.pick(mut d:Dialog,tag:str,value:str) needs { Platform } {
             let i=options.find_index({ s=>s==d.fields[at].value }) ?? 0
             d.fields[at].reset(options[(i+1)%options.len()])
         }
+        if d.kind is .Diff(_) && d.inputs[at].kind!="text" { d.diff_change(at) }
         if d.kind is .CiteReview { .. } && at==1 { d.citation_change(at) }
         return
     }
@@ -145,6 +151,7 @@ fn Dialog.pick(mut d:Dialog,tag:str,value:str) needs { Platform } {
         },
         .Review(_)=>d.review_pick(tag),
         .Define=>d.define_action(tag),
+        .Diff(_)=>d.diff_pick(tag),
         .Progress(_)=>d.answer=.Some(""),
         .Confirm=>d.answer=.Some(tag.clone()),
         .Prompt { multiline }=>d.answer=.Some(if multiline { "+${d.fields[0].value}" } else { d.fields[0].value.clone() }),
@@ -193,6 +200,7 @@ fn Dialog.text(mut d:Dialog,text:str) needs { Platform } {
         d.fields[i].range.start-=1
     }
     d.fields[i].replace(text)
+    if d.kind is .Diff(_) { d.diff_change(i) }
     if d.kind is .CiteSearch { .. } | .CiteReview { .. } { d.citation_change(i) }
     if d.kind is .Picker { .. } { d.refresh() }
 }
@@ -224,6 +232,14 @@ fn Dialog.key(mut d:Dialog,k:Chord,mut clipboard:str) needs { Platform } {
             return
         }
     }
+    if k.code==9 && d.kind is .Diff(diff) {
+        let n=if diff.advanced { 10u64 } else { 7u64 }
+        let skip=diff.current.is_empty() || diff.current!=d.fields[1].value
+        let step=if k.mods&2u64==0 { 1u64 } else { n-1 }
+        d.active=(d.active+step)%n
+        if skip && d.active==6 { d.active=(d.active+step)%n }
+        return
+    }
     if k.code==9 && d.active>=d.inputs.len() && !d.inputs.is_empty() { d.active=if k.mods&2u64==0 { 0u64 } else { d.inputs.len()-1 };return }
     if k.code==9 { d.shift(k.mods&2u64==0);return }
     let i=d.active
@@ -241,6 +257,7 @@ fn Dialog.key(mut d:Dialog,k:Chord,mut clipboard:str) needs { Platform } {
     }
     let before=d.fields[i].value.clone()
     let _=d.fields[i].key(k,mut clipboard,area)
+    if d.kind is .Diff(_) && d.fields[i].value!=before { d.diff_change(i) }
     if (d.kind is .CiteSearch { .. } | .CiteReview { .. }) && d.fields[i].value!=before { d.citation_change(i) }
     if d.kind is .Picker { .. } && d.fields[i].value!=before { d.refresh() }
 }

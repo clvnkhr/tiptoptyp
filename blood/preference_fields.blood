@@ -168,6 +168,11 @@ fn Preferences.validate(p: Preferences) -> str {
     if key_pattern(p.text("citation_key_pattern",default_key_pattern())).is_none() {
         return "Invalid citation key pattern · try ${default_key_pattern()}"
     }
+    if p.values.contains("latexdiff") {
+        let .Ok(settings)=try std.json.decode<DiffSettings>(p.get("latexdiff").encode()) else { return "Invalid LaTeXdiff options" }
+        let invalid=settings.error()
+        if !invalid.is_empty() { return "LaTeXdiff · $invalid" }
+    }
     let label_error=prefix_error(p.get("tex_label_prefixes"))
     if !label_error.is_empty() { return label_error }
     for key in ["window_background","theme_colors","tex"] {

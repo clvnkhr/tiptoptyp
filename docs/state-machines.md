@@ -1145,6 +1145,16 @@ Editing the query discards them. The isolated CLI disables network access
 for citations. The separate test binary serves fixture responses only.
 Source undo never rolls back a published bibliography entry.
 
+### Blood LaTeXdiff
+
+The form owns the options and all three paths. Its suggested output follows
+the newer file until explicitly edited. Generate starts one process with a
+window token and a deadline. The worker owns any temporary copy of the
+active unsaved source and removes it on success, error or cancellation.
+The inputs must retain their file stamps and the active tab its revision.
+Only an admitted success can exclusively install the new file. The new tab
+then owns its independent PDF export and preview.
+
 ### Blood project renames
 
 Quick Fix owns the naming prompt. The project scanner runs as a separate

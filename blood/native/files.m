@@ -297,6 +297,11 @@ NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
         if (!txt || [txt rangeOfString:@"\0"].location != NSNotFound) return @"Use a UTF-8 or UTF-16 citation file.";
         return [@"+" stringByAppendingString:txt];
     }
+    if ([op isEqual:@"texInputStamp"]) {
+        struct stat st;
+        if (lstat(body.fileSystemRepresentation,&st) || !S_ISREG(st.st_mode) || st.st_size>16*1024*1024) return @"";
+        return fileStamp(body);
+    }
     if ([op isEqual:@"texRoot"]) {
         NSDictionary *attrs = [fm attributesOfItemAtPath:body error:nil];
         if (attrs.fileSize > 16 * 1024 * 1024) return @"TeX root exceeds 16 MiB.";

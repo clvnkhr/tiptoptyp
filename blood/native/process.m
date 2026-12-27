@@ -80,7 +80,8 @@ static NSString *executable(NSString *tool) {
     });
 }
 - (void)drain:(NSFileHandle *)handle into:(NSMutableData *)buffer frames:(BOOL)frames {
-    const NSUInteger maxBytes = buffer == self.output && [[self.spec[@"args"] firstObject] isEqual:@"--bibliography-worker"]
+    const NSUInteger maxBytes = [self.spec[@"large_output"] boolValue] ||
+        (buffer == self.output && [[self.spec[@"args"] firstObject] isEqual:@"--bibliography-worker"])
         ? 16 * 1024 * 1024 : outputLimit;
     dispatch_group_async(self.group, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSData *sep = [@"\r\n\r\n" dataUsingEncoding:NSASCIIStringEncoding];
@@ -207,6 +208,34 @@ static NSString *executable(NSString *tool) {
     }
     return nil;
 }
+// A tool that resolves relative includes needs the draft beside its input.
+// Keep the labels and cwd stable and replace only the final positional path.
+- (NSString *)snapshotLast:(NSMutableArray<NSString *> *)args {
+    NSString *source = args.lastObject;
+    if (!source.isAbsolutePath) return nil;
+    NSString *pattern = [source.stringByDeletingLastPathComponent stringByAppendingPathComponent:@".tiptoptyp-latexdiff-XXXXXXXX.tex"];
+    char *name = strdup(pattern.fileSystemRepresentation);
+    if (!name) return nil;
+    int fd = mkstemps(name,4);
+    NSString *path = fd < 0 ? nil : [NSString stringWithUTF8String:name];
+    free(name);
+    if (fd < 0) return nil;
+    NSData *bytes = [self.input dataUsingEncoding:NSUTF8StringEncoding];
+    NSUInteger offset=0;
+    while (offset<bytes.length && !self.cancelled) {
+        ssize_t n = write(fd,(const uint8_t *)bytes.bytes+offset,MIN(65536,bytes.length-offset));
+        if (n==-1 && errno==EINTR) continue;
+        if (n<=0) break;
+        offset+=n;
+    }
+    if (close(fd) || !bytes || offset!=bytes.length || self.cancelled) {
+        unlink(path.fileSystemRepresentation);
+        return nil;
+    }
+    args[args.count-1]=path;
+    self.input=@"";
+    return path;
+}
 - (void)finish:(NSInteger)status {
     dispatch_async(dispatch_get_main_queue(), ^{
         [self.timeout invalidate];
@@ -216,7 +245,7 @@ static NSString *executable(NSString *tool) {
         if ([self.spec[@"source_output"] boolValue]) {
             text = [[NSString alloc] initWithData:self.output encoding:NSUTF8StringEncoding];
             if (!text) {
-                if (!self.failure) self.failure = @"Formatter returned invalid UTF-8.";
+                if (!self.failure) self.failure = @"Tool returned invalid UTF-8.";
                 text = @"";
             }
         } else if (!self.lsp) text = decoded(self.output);
@@ -247,10 +276,16 @@ static NSString *executable(NSString *tool) {
             if (error || self.cancelled) { self.failure = error ?: @"Cancelled"; [self finish:1]; return; }
             NSInteger passes = MIN(4, MAX(1, [self.spec[@"passes"] integerValue]));
             NSInteger status = 1;
+            NSMutableArray *args = [self.spec[@"args"] mutableCopy];
+            NSString *snapshot = nil;
+            if ([self.spec[@"snapshot_last"] boolValue]) {
+                snapshot = [self snapshotLast:args];
+                if (!snapshot) { self.failure = @"Could not snapshot the unsaved TeX document."; [self finish:1]; return; }
+            }
             for (NSInteger pass = 0; pass < passes && !self.cancelled; pass++) {
                 NSTask *task = [NSTask new];
                 task.executableURL = [NSURL fileURLWithPath:binary];
-                task.arguments = self.spec[@"args"];
+                task.arguments = args;
                 NSMutableDictionary *env = NSProcessInfo.processInfo.environment.mutableCopy;
                 env[@"PATH"] = [NSString stringWithFormat:@"%@:/Library/TeX/texbin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin", env[@"PATH"] ?: @""];
                 if ([task.arguments.firstObject isEqual:@"--git-worker"]) {
@@ -281,6 +316,7 @@ static NSString *executable(NSString *tool) {
                 dispatch_group_wait(self.group, DISPATCH_TIME_FOREVER);
                 if (status) break;
             }
+            if (snapshot) unlink(snapshot.fileSystemRepresentation);
             [self finish:status];
         }
     });

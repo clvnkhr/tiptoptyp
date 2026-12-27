@@ -39,6 +39,7 @@ python3 tests/previews.py
 python3 tests/printing.py
 python3 tests/completions.py
 python3 tests/autofix.py
+python3 tests/latexdiff.py
 python3 tests/labels.py
 python3 tests/macros.py
 python3 tests/equations.py
@@ -113,6 +114,15 @@ plain brackets, 2 for automatic sizing, or 3 through 6 for fixed sizes.
 Press 4 in the main Quick Fix window to review switching between
 `\to` with braced scripts and `\xrightarrow`. Required imports are part
 of the same edit.
+
+## LaTeXdiff
+
+Choose **Create LaTeX Diff** to compare two source files. The newer field
+starts with the active TeX file. By default, unsaved edits in that tab and
+relative subfiles are included. The output must be a new file. On success
+the editor opens it and uses the selected compiler to create a PDF beside
+it, preserving an existing PDF. Set an executable, working directory or
+JSON environment in Advanced. Custom arguments follow the markup preset.
 
 ## TeX refactoring
 

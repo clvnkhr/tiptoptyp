@@ -46,11 +46,12 @@ fn Dialog.draw(mut d:Dialog,mut stage:Stage,p:Swatches) needs { ui.WindowHost } 
     stage.frame.sheets.clear()
     sheet.text(rect(19.0,13.0,w-38.0,25.0),d.title,p.ink,16.0,ui.FACE_SEMIBOLD)
     let cite=d.kind is .CiteSearch { .. } | .CiteReview { .. } | .CiteDone { .. }
-    if !d.hint.is_empty() && !cite {
+    if !d.hint.is_empty() && !cite && !(d.kind is .Diff(_)) {
         sheet.paragraph(d.hint,rect(20.0,46.0,w-40.0,if d.kind is .Confirm { h-116.0 } else { 45.0 }),p.muted,13.0)
     }
     let top=if d.hint.is_empty() { 48.0 } else { 88.0 }
     if cite { d.cite_draw(mut stage.frame,mut sheet,p,w,h) }
+    else if d.kind is .Diff(_) { d.diff_draw(mut stage.frame,mut sheet,p,w,h) }
     else if d.keys { d.quick_cards(mut stage.frame,mut sheet,p,w,h) }
     else if d.kind is .Review(_) { d.review_draw(mut stage.frame,mut sheet,p,w,h) }
     else if d.kind is .Picker { items } {
@@ -132,6 +133,7 @@ fn Dialog.drive(mut d:Dialog,mut stage:Stage,cmd:str,args:Vec<str>,mut clipboard
     let value=arg(args,1)
     let third=arg(args,2)
     match cmd {
+        "latexdiff" if d.kind is .Diff(_)=>return "{\"latexdiff\":${std.json.encode(d.diff_form())}}",
         "citation"=>return d.citation_state(),
         "definition" if d.kind is .Define=>{
             let r=d.fields[0].range.utf16(d.fields[0].value)

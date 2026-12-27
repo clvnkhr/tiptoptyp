@@ -1,0 +1,88 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct DiffAnswer { action:str,form:DiffForm }
+struct DiffState { current:str,fixed:bool,advanced:bool }
+fn diff_dialog(move d:DiffForm) -> Dialog {
+    let options:view DiffSettings=d.settings
+    let markup=match options.markup { "color"=>"Colour","traditional"=>"Traditional",_=>"Underline" }
+    let inputs:Vec<Input>=[
+        input("latexdiff.older","Older file",d.older),
+        input("latexdiff.newer","Newer file",d.newer),
+        input("latexdiff.output","Output file",d.output),
+        input("latexdiff.options.arguments","Arguments",options.command.argv),
+        dropdown("latexdiff.markup","Markup",markup,["Underline","Colour","Traditional"]),
+        checkbox("latexdiff.flatten","Include subfiles",options.flatten),
+        checkbox("latexdiff.include","Use unsaved edits",d.include),
+        input("latexdiff.executable","Executable",options.executable),
+        input("latexdiff.environment","Environment",options.command.environment),
+        input("latexdiff.directory","Working directory",options.command.directory),
+    ]
+    Dialog { title:"Create LaTeX Diff",kind:.Diff(DiffState { current:move d.current,fixed:d.fixed,advanced:d.advanced }),
+        inputs:move inputs,width:808,height:594,hint:move d.error }
+}
+fn Dialog.diff_form(d:Dialog) -> DiffForm {
+    let .Diff(state)=d.kind else { return DiffForm {} }
+    let markup=match d.fields[4].value { "Colour"=>"color","Traditional"=>"traditional",_=>"underline" }
+    let options=ToolOptions { argv:d.fields[3].value.clone(),directory:d.fields[9].value.trim(),environment:d.fields[8].value.clone() }
+    DiffForm { older:d.fields[0].value.trim(),newer:d.fields[1].value.trim(),output:d.fields[2].value.trim(),fixed:state.fixed,
+        advanced:state.advanced,current:state.current.clone(),include:d.fields[6].value=="On",error:d.hint.clone(),
+        settings:DiffSettings { markup:move markup,flatten:d.fields[5].value=="On",command:move options,executable:d.fields[7].value.trim() } }
+}
+fn Dialog.diff_change(mut d:Dialog,i:u64) {
+    let .Diff(state)=std.mem.replace(mut d.kind,.Confirm) else { return }
+    d.hint=""
+    if i==2 { state.fixed=!d.fields[2].value.is_empty() }
+    if i==1 && !state.fixed { d.fields[2].reset(suggested_diff(d.fields[1].value)) }
+    if i>=7 { state.advanced=true }
+    d.kind=.Diff(move state)
+}
+fn Dialog.diff_pick(mut d:Dialog,tag:str) needs { Platform } {
+    if tag=="latexdiff.advanced" {
+        let .Diff(state)=std.mem.replace(mut d.kind,.Confirm) else { return }
+        state.advanced=!state.advanced
+        if !state.advanced && d.active>=7 { d.active=3 }
+        d.kind=.Diff(move state)
+        return
+    }
+    if tag=="latexdiff.markup" { d.pick("field","4");return }
+    if tag=="latexdiff.flatten" { d.pick("field","5");return }
+    if tag=="latexdiff.include" { d.pick("field","6");return }
+    let action=if tag=="accept" { "latexdiff.generate" } else { tag.clone() }
+    d.answer=.Some(std.json.encode(DiffAnswer { action:move action,form:d.diff_form() }))
+}
+fn Dialog.diff_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h:f32) {
+    let .Diff(state)=d.kind else { return }
+    let advanced=state.advanced
+    let include=!state.current.is_empty() && d.fields[1].value==state.current
+    sh.fill(rect(18.0,43.0,w-36.0,1.0),p.line)
+    for i in 0..3 {
+        let y=51.0+i.to_f32()*58.0
+        sh.text(rect(18.0,y,w-36.0,20.0),d.inputs[i].label.clone(),p.ink,12.5,ui.FACE_MEDIUM)
+        d.field_box(mut frame,mut sh,p,i,rect(18.0,y+21.0,w-134.0,28.0))
+        let name=match i { 0=>"older",1=>"newer",_=>"output" }
+        sh.button(mut frame,rect(w-108.0,y+21.0,90.0,28.0),"latexdiff.choose_$name","Choose…",p)
+    }
+    sh.text(rect(18.0,230.0,69.0,29.0),"Markup",p.ink,12.5)
+    sh.button(mut frame,rect(82.0,230.0,129.0,29.0),"latexdiff.markup","${d.fields[4].value}   ▾",p,d.active==4)
+    d.check_box(mut frame,mut sh,p,5,rect(221.0,230.0,148.0,29.0))
+    if include { d.check_box(mut frame,mut sh,p,6,rect(379.0,230.0,158.0,29.0)) }
+    sh.text(rect(18.0,269.0,w-36.0,20.0),"Arguments",p.ink,12.5,ui.FACE_MEDIUM)
+    d.field_box(mut frame,mut sh,p,3,rect(18.0,290.0,w-36.0,28.0),"--math-markup=1")
+    let head=rect(18.0,326.0,w-36.0,28.0)
+    sh.text(head,if advanced { "▾   Advanced" } else { "▸   Advanced" },p.ink,13.0,ui.FACE_MEDIUM)
+    frame.hit(head,"latexdiff.advanced","","Advanced")
+    if advanced {
+        for i in 7..10 {
+            let y=362.0+(i-7).to_f32()*39.0
+            let hint=match i { 7=>"latexdiff (auto-detect)",8=>"JSON object",_=>"Newer file’s directory" }
+            sh.text(rect(18.0,y,155.0,29.0),d.inputs[i].label.clone(),p.muted,12.5)
+            d.field_box(mut frame,mut sh,p,i,rect(170.0,y,w-188.0,29.0),hint)
+        }
+    }
+    if !d.hint.is_empty() { sh.paragraph(d.hint,rect(18.0,h-107.0,w-36.0,45.0),p.accent,13.0) }
+    sh.fill(rect(18.0,h-58.0,w-36.0,1.0),p.line)
+    if advanced { sh.button(mut frame,rect(18.0,h-46.0,128.0,29.0),"latexdiff.reset","Reset options",p) }
+    sh.button(mut frame,rect(w-223.0,h-46.0,87.0,29.0),"Cancel","Cancel",p)
+    sh.button(mut frame,rect(w-127.0,h-46.0,109.0,29.0),"latexdiff.generate","Create diff",p,true)
+}

@@ -13,6 +13,8 @@ struct Process {
     passes: u64 = 1
     lsp: bool = false
     source_output: bool = false
+    snapshot_last: bool = false
+    large_output: bool = false
     mirror: str = ""
     stage: str = ""
     overlays:Vec<OverlayFile>=[]

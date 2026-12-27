@@ -56,6 +56,7 @@ END
 | `key cmd+shift+p` | Dispatch one local keyboard shortcut. Use `ctrl`, `alt`, `shift`, `cmd`, a letter, `enter`, `tab`, `esc` or an arrow name |
 | `text TEXT` | Insert committed text through the focused responder |
 | `select START LENGTH` | Select a range in UTF-16 units in the focused native text view |
+| `latexdiff` | Read the open comparison draft. Use `focus latexdiff.older`, `focus latexdiff.newer`, `focus latexdiff.output`, `focus latexdiff.options.arguments` and `button latexdiff.generate` |
 | `citation` | Inspect the current import phase, editable fields, provider, and completion result. In isolated sessions use downloaded files or pasted metadata. Use `focus citation.key`, `focus citation.bibtex`, `button citation.copy` and `button citation.import` in review |
 | `definition`, `drag X Y X2 Y2` | Read the draft command and its UTF-16 selection, or drag across the definition field in dialog coordinates |
 | `paste TEXT`, `clipboard` | Paste or inspect text held in this process only |
