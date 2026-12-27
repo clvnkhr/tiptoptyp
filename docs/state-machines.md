@@ -750,6 +750,12 @@ ordinary lookup at invocation. The compiled format retains one executable
 replay launcher. Each invocation still gets its own seed inputs and proof of
 reuse.
 
+On macOS, a universal Biber that exits 255 while extracting its architecture
+with lipo gets one native invocation from the same binary. This happens inside
+the owned build or cache query. Its private directory owns the extracted file.
+The original installation still identifies the matching BibLaTeX package and
+the document cache. Other exit reasons pass through unchanged.
+
 On a Biber protocol mismatch, Tectonic can retry once with the matching BibLaTeX
 package from the selected Biber installation. The retained document owns a
 validated private package snapshot. Unix build mirrors can link its read-only

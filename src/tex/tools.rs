@@ -92,6 +92,19 @@ pub(crate) struct SystemProgram {
     pub(crate) arguments: String,
 }
 
+#[cfg(any(target_os = "macos", all(test, unix)))]
+mod macos_biber;
+
+pub(crate) fn biber_launcher(program: &Path, private: &Path) -> std::io::Result<PathBuf> {
+    #[cfg(target_os = "macos")]
+    if macos_biber::universal(program) {
+        return macos_biber::launcher(program, private, Path::new("/usr/bin/lipo"));
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = private;
+    Ok(program.to_owned())
+}
+
 fn resolve_system_tool(name: &str, settings: &SystemTool) -> Option<PathBuf> {
     if settings.executable.trim().is_empty() {
         distribution_tool(name)
@@ -164,7 +177,9 @@ fn clear_biber_cache_with_gate(
         .map_err(|e| e.to_string())?;
     let stdout = logs.path().join("stdout");
     let stderr = logs.path().join("stderr");
-    let mut command = Command::new(executable);
+    let mut command = Command::new(
+        biber_launcher(executable, &logs.path().join("bootstrap")).map_err(|e| e.to_string())?,
+    );
     command.arg("--cache").env("LC_ALL", "C");
     // Match the build's environment, including PAR cache overrides, while
     // retaining only the maintenance command's own arguments/directory.

@@ -480,14 +480,7 @@ impl Backend {
                 .diagnostics
                 .extend(bibliography_diagnostics(&bibliography_log));
         } else if tectonic {
-            let mut bibliography =
-                tectonic_bibliography_diagnostics(if bibliography_log.is_empty() {
-                    &console
-                } else {
-                    &bibliography_log
-                });
-            bibliography.append(&mut report.diagnostics);
-            report.diagnostics = bibliography;
+            add_tectonic_tool_diagnostics(&mut report, &console, &bibliography_log);
         }
         report.raw = std::mem::take(&mut session.previous_log);
         if report.raw.is_empty() {
@@ -1181,10 +1174,15 @@ fn launch(
             )
             .unwrap_or(None);
         }
+        let launcher = if biber_job.is_some() {
+            &program.program
+        } else {
+            &crate::tex::tools::biber_launcher(&program.program, &output.with_extension("biber"))?
+        };
         configure_tectonic_biber(
             &mut command,
             output,
-            &program.program,
+            launcher,
             &program.arguments,
             biber_job.as_ref().map(biber::Job::bin),
         )?;
@@ -1381,7 +1379,12 @@ fn latexmk_command(options: &TexOptions, entry: &Path, output: &Path) -> std::io
             }
             .validate(if name == "biber" { "Biber" } else { "BibTeX" })
             .map_err(std::io::Error::other)?;
-            let text = literal_tool_command(&tool.program, &tool.arguments)?;
+            let launcher = if name == "biber" && system.bibliography_enabled {
+                crate::tex::tools::biber_launcher(&tool.program, &output.with_extension("biber"))?
+            } else {
+                tool.program.clone()
+            };
+            let text = literal_tool_command(&launcher, &tool.arguments)?;
             Ok(format!(
                 "${name} = {};",
                 perl_string(&format!("{text} %O %S"))
@@ -1502,6 +1505,65 @@ fn bibliography_diagnostics(log: &str) -> Vec<Diagnostic> {
             Some(diagnostic)
         })
         .collect()
+}
+
+fn add_tectonic_tool_diagnostics(report: &mut DiagnosticReport, console: &str, blg: &str) {
+    const STDOUT: &str = "the external tool exited with an error code; its stdout was:";
+    const STDERR: &str = "its stderr was:";
+    const EXIT: &str = "the external tool exited with error code ";
+    let mut tools = tectonic_bibliography_diagnostics(if blg.is_empty() { console } else { blg });
+    if let Some((_, output)) = console.split_once(STDOUT)
+        && let Some((stdout, rest)) = output.split_once("error: its stderr was:")
+        && let Some((stderr, exit)) = rest.rsplit_once("\nerror: ")
+        && let Some(code) = exit
+            .strip_prefix(EXIT)
+            .and_then(|s| s.lines().next())
+            .and_then(|s| s.trim().parse::<i32>().ok())
+    {
+        report.diagnostics.retain(|d| {
+            d.location.is_some()
+                || d.severity != DiagnosticSeverity::Error
+                || !(matches!(d.message.as_str(), STDOUT | STDERR) || d.message.starts_with(EXIT))
+        });
+        let status = format!("External tool exited with code {code}");
+        if let Some(error) = tools
+            .iter_mut()
+            .find(|d| d.severity == DiagnosticSeverity::Error)
+        {
+            error.details.push(status);
+        } else {
+            let detail = stderr
+                .lines()
+                .rev()
+                .chain(stdout.lines().rev())
+                .map(str::trim)
+                .find(|s| !s.trim_matches('=').is_empty() && !s.starts_with("INFO - "));
+            let biber = detail
+                .is_some_and(|line| line.starts_with("biber:") || line.contains("/biber:"))
+                || console.contains("Running external tool biber")
+                || stdout.contains("This is Biber");
+            let mut message = detail.unwrap_or(&status).to_owned();
+            let mut details = Vec::new();
+            if detail.is_some() {
+                details.push(status);
+                if biber && message.contains("binary with lipo failed") {
+                    details.push(message);
+                    message = "Biber could not unpack its macOS executable with lipo. Choose a compatible Biber in Settings → TeX tools.".into();
+                }
+            }
+            tools.push(Diagnostic {
+                correction: None,
+                provider: Some(if biber { "Biber" } else { "Tectonic" }.into()),
+                severity: DiagnosticSeverity::Error,
+                source: DiagnosticSource::Global,
+                location: None,
+                message,
+                details,
+            });
+        }
+    }
+    tools.append(&mut report.diagnostics);
+    report.diagnostics = tools;
 }
 
 fn tectonic_bibliography_diagnostics(log: &str) -> Vec<Diagnostic> {
@@ -2609,6 +2671,39 @@ esac
                         .is_none()
                 );
             }
+        }
+    }
+
+    #[test]
+    fn external_tool_failures_show_the_cause_instead_of_empty_stream_headers() {
+        for (stdout, stderr, provider, cause) in [
+            (
+                "",
+                "usage: lipo\n/Library/TeX/texbin/biber: extracting arm64 binary with lipo failed (wstatus=256)",
+                "Biber",
+                "lipo",
+            ),
+            (
+                "INFO - This is Biber 2.20\nERROR - Cannot find library.bib",
+                "",
+                "Biber",
+                "Cannot find library.bib",
+            ),
+            ("", "font helper failed", "Tectonic", "font helper failed"),
+            ("loader failure", "", "Tectonic", "loader failure"),
+            ("", "", "Tectonic", "code 255"),
+        ] {
+            let log = format!(
+                "warning: main.tex:2: real warning\nerror: the external tool exited with an error code; its stdout was:\n\n======\n{stdout}\n======\nerror: its stderr was:\n\n======\n{stderr}\n======\nerror: the external tool exited with error code 255\n"
+            );
+            let mut report = diagnostics(&log, Path::new("main.tex"), "text\ntext");
+            add_tectonic_tool_diagnostics(&mut report, &log, "");
+            assert_eq!(report.raw, log);
+            assert_eq!(report.diagnostics.len(), 2, "{report:?}");
+            let error = &report.diagnostics[0];
+            assert_eq!(error.provider.as_deref(), Some(provider));
+            assert!(error.message.contains(cause), "{error:?}");
+            assert_eq!(report.diagnostics[1].line(), Some(2));
         }
     }
 

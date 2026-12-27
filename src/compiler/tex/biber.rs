@@ -79,12 +79,17 @@ impl Job {
         else {
             return Ok(None);
         };
-        let Some(program) = program.to_str() else {
-            return Ok(None);
-        };
         let directory = tempfile::Builder::new()
             .prefix("biber-job-")
             .tempdir_in(output.parent().unwrap())?;
+        let program = if reuse_only {
+            program
+        } else {
+            &crate::tex::tools::biber_launcher(program, &directory.path().join("bootstrap"))?
+        };
+        let Some(program) = program.to_str() else {
+            return Ok(None);
+        };
         let Some(state) = directory.path().to_str() else {
             return Ok(None);
         };
