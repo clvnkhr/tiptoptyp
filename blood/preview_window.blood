@@ -43,7 +43,6 @@ fn Screen.close_preview(mut s:Screen) needs { ui.WindowHost } {
 fn Screen.dock(mut s:Screen) needs { Platform,ui.WindowHost } {
     if s.popout.is_none() { return }
     s.close_preview()
-    if s.paper.page>0 { s.paper.jump=.Some(s.paper.page) }
     let _=platform("trace","","preview.dock")
     s.reflow()
 }
@@ -63,7 +62,6 @@ fn Screen.detach_preview(mut s:Screen) needs { Platform,ui.WindowHost } {
         return
     }
     s.paper.invalidate(mut s.stage.host)
-    if s.paper.page>0 { s.paper.jump=.Some(s.paper.page) }
     stage.style(s.theme,s.stage.frame.color.a)
     if !stage.headless { stage.host.set_visible(true) }
     let win=PreviewWindow { stage:move stage,responder:if !s.reading_asset() && preview_field(s.focus) { s.focus.clone() } else { "preview" } }
@@ -73,12 +71,13 @@ fn Screen.detach_preview(mut s:Screen) needs { Platform,ui.WindowHost } {
     s.reflow()
 }
 fn Screen.draw_previews(mut s:Screen,b:ui.Rect) needs { Platform,ui.WindowHost } {
+    let hold=s.stage.down is .Some(h) && h.name.starts_with("split.")
     if s.layout.asset.w>0.0 {
         let painted=s.asset.painted
         let area=s.asset_area()
         let focus=if s.reading_asset() { s.focus.clone() } else { "" }
         if s.lang=="Image" { s.image_controls() }
-        s.asset.draw(area,s.theme,s.prefs,mut s.stage.host,mut s.stage.frame,s.in_preview() && s.reading_asset())
+        s.asset.draw(area,s.theme,s.prefs,mut s.stage.host,mut s.stage.frame,s.in_preview() && s.reading_asset(),hold)
         let start=s.stage.frame.hits.len()
         s.asset.controls(mut s.stage.frame,area,s.theme,focus,false)
         for i in start..s.stage.frame.hits.len() {
@@ -109,7 +108,7 @@ fn Screen.draw_previews(mut s:Screen,b:ui.Rect) needs { Platform,ui.WindowHost }
         s.popout=.Some(move win)
     } else if b.w>0.0 {
         let focus=if !s.reading_asset() { s.focus.clone() } else { "" }
-        s.paper.draw(b,s.theme,s.prefs,mut s.stage.host,mut s.stage.frame,s.in_preview() && !s.reading_asset())
+        s.paper.draw(b,s.theme,s.prefs,mut s.stage.host,mut s.stage.frame,s.in_preview() && !s.reading_asset(),hold)
         s.paper.controls(mut s.stage.frame,b,s.theme,focus,false)
     }
 }
@@ -137,8 +136,8 @@ fn Screen.detached_key(mut s:Screen,k:Chord,mut clipboard:str) needs { Platform,
     }
     let action=match k.code {
         27=>"dock",119 if k.mods==1=>"dock",
-        63232|63276=>"previous",63233|63277|32=>"next",
-        45=>"zoom-out",43|61=>"zoom-in",48=>"fit",_=>"",
+        116 if k.mods==0=>{ s.flip_preview();return },
+        _=>preview_key(k.code),
     }
     if !action.is_empty() { s.preview_action(action) }
 }
@@ -163,7 +162,6 @@ fn Screen.preview_event(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) ne
                 match event {
                     .Resize { width,height }=>{
                         win.stage.resize(width.to_u64(),height.to_u64())
-                        if s.paper.page>0 { s.paper.jump=.Some(s.paper.page) }
                         win.trace()
                     },
                     .Commit { text,.. }=>input=.Some(text.clone()),
@@ -181,7 +179,7 @@ fn Screen.preview_event(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) ne
                         else if win.stage.press(x,y,false) is .Some(hit) { action=hit.name.clone();value=hit.value.clone() }
                         win.stage.x=x;win.stage.y=y
                     },
-                    .Wheel { x,y,dx,dy,.. }=>{ if !s.paper.bar.scroll_outline(x,y,dy) { s.paper.scroll+=dy;s.paper.pan+=dx } },
+                    .Wheel { x,y,dx,dy,.. }=>{ if !s.paper.bar.scroll_outline(x,y,dy) { s.paper.scroll_input(x,y-36.0,dx,dy,e.mods.to_u64()) } },
                     _=>{},
                 }
             }
@@ -191,7 +189,10 @@ fn Screen.preview_event(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) ne
     let y=win.stage.y
     let focus=win.responder.clone()
     s.popout=.Some(move win)
-    if input is .Some(text) { s.viewer_text(false,focus,text,marked) }
+    if input is .Some(text) {
+        if focus=="preview" && text=="t" && !marked { s.flip_preview() }
+        else { s.viewer_text(false,focus,text,marked) }
+    }
     else if !action.is_empty() { s.preview_action(action,x,y,value) }
     else { s.preview_dirty() }
 }
@@ -215,6 +216,7 @@ fn Screen.preview_driver(mut s:Screen,args:Vec<str>,mut clipboard:str) -> str ne
         "text"|"commit"|"preedit"=>{
             let focus=win.responder.clone()
             s.popout=.Some(move win)
+            if focus=="preview" && op!="preedit" && a=="t" { s.flip_preview();return "{}" }
             if !preview_field(focus) { return rejected("Focus a preview field") }
             s.viewer_text(false,focus,a,op=="preedit")
             return "{}"
@@ -234,6 +236,7 @@ fn Screen.preview_driver(mut s:Screen,args:Vec<str>,mut clipboard:str) -> str ne
             }
         },
         "snapshot"=>result="{\"path\":${quote(win.stage.capture())}}",
+        "geometry"=>result=s.paper.geometry(),
         "controls"=>result="{\"controls\":${std.json.encode(win.stage.frame.report())}}",
         "state"=>result="{\"preview\":${s.paper.report()},\"window\":${std.json.encode(win.stage.details("Document Preview",win.focus,win.responder))}}",
         "resize"=>{
@@ -242,14 +245,17 @@ fn Screen.preview_driver(mut s:Screen,args:Vec<str>,mut clipboard:str) -> str ne
             if width<320 || height<180 || width>4096 || height>4096 { result=rejected("Invalid preview size") }
             else {
                 win.stage.resize(width,height)
-                if s.paper.page>0 { s.paper.jump=.Some(s.paper.page) }
                 win.trace()
                 s.stage.dirty=true
             }
         },
         "wheel"=>{
-            s.paper.pan+=(parse(a).as_f64() ?? 0.0).to_f32()
-            s.paper.scroll+=(parse(b).as_f64() ?? 0.0).to_f32()
+            let dx=(parse(a).as_f64() ?? 0.0).to_f32()
+            let dy=(parse(b).as_f64() ?? 0.0).to_f32()
+            let area=win.bounds()
+            x=(parse(arg(args,4)).as_f64() ?? (area.w*0.5).to_f64()).to_f32()
+            y=(parse(arg(args,5)).as_f64() ?? (area.y+area.h*0.5).to_f64()).to_f32()
+            s.paper.scroll_input(x,y-area.y,dx,dy,wheel_flags(arg(args,6)))
             win.stage.dirty=true
             s.stage.dirty=true
         },

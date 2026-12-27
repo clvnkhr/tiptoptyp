@@ -27,7 +27,7 @@ fn Screen.details(s:Screen,focused:bool) -> WindowReport {
 fn Screen.state(s:Screen,window:WindowReport,modal:bool) -> str needs { Platform } {
     let sel=s.code.selection.utf16(s.code.value)
     let jobs=integer(platform("jobs","",""),0)
-    "{\"window\":${std.json.encode(window)},\"id\":${s.id},\"owner\":${s.owner},\"chrome\":${std.json.encode(s.chrome)},\"selection\":[${sel.start},${sel.end-sel.start}],\"preview\":${s.shown_report()},\"documentPreview\":${s.paper.report()},\"assetPreview\":${s.asset.report()},\"detached\":${s.popout.is_some()},\"compare\":${s.comparing},\"pane\":${quote(s.focus)},\"modal\":$modal,\"jobs\":$jobs}"
+    "{\"window\":${std.json.encode(window)},\"id\":${s.id},\"owner\":${s.owner},\"chrome\":${std.json.encode(s.chrome)},\"selection\":[${sel.start},${sel.end-sel.start}],\"preview\":${s.shown_report()},\"documentPreview\":${s.paper.report()},\"assetPreview\":${s.asset.report()},\"detached\":${s.popout.is_some()},\"compare\":${s.comparing},\"pane\":${quote(s.focus)},\"pageDark\":${page_dark(s.theme,s.prefs)!=s.paper.inverted},\"modal\":$modal,\"jobs\":$jobs}"
 }
 fn reply(value:str) needs { Platform } { let _=platform("driveReply","",value) }
 fn rejected(message:str) -> str { "{\"error\":${quote(message)}}" }
@@ -35,7 +35,7 @@ fn arg(args:Vec<str>,i:u64) -> str { if i<args.len() { args[i].clone() } else { 
 fn driver_help() -> str {
     let commands:Vec<str>=["state","controls","windows","commands","command ID","open PATH","text TEXT",
         "select START LENGTH","key cmd+s","button TITLE","focus ID","click X Y","resize WIDTH HEIGHT",
-        "source","display","mitex","overleaf","topics","drawing","image","stroke X Y ...","editor","hover X Y","context [X Y]","citation","latexdiff","definition","drag X Y X2 Y2","pointer down|move|up X Y","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY","panel","problems","writing","wait preview [ms]","wait export [ms]","wait writing [ms]","wait bibliography [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]","wait overleaf [ms]",
+        "source","display","mitex","overleaf","topics","drawing","image","stroke X Y ...","editor","hover X Y","context [X Y]","citation","latexdiff","definition","drag X Y X2 Y2","pointer down|move|up X Y","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY [X Y [cmd|ctrl]]","geometry [asset]","panel","problems","writing","wait preview [ms]","wait export [ms]","wait writing [ms]","wait bibliography [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]","wait overleaf [ms]",
         "terminal","await TEXT [ms]","clipboard","paste TEXT","snapshot","preview-window OP","save","save-as PATH","quit"]
     "{\"commands\":${std.json.encode(commands)}}"
 }
@@ -84,6 +84,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
         "preview-window"=>return s.preview_driver(args,mut clipboard),
         "state"=>return s.state(s.details(true),false),
         "controls"=>return "{\"controls\":${std.json.encode(s.stage.frame.report())}}",
+        "geometry"=>return if value=="asset" { s.asset.geometry() } else { s.paper.geometry() },
         "panel"=>{
             if s.chrome.panel!="Problems" && s.chrome.panel!="Activity" { return rejected("Open Problems or Activity first") }
             return s.lists[s.panel_index()].report(s.focus)
@@ -117,13 +118,13 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
             s.pointer("down",x,y,8,mut clipboard)
             s.pointer("up",x,y,8,mut clipboard)
         },
-        "wheel" if args.len()==3 || args.len()==5=>{
+        "wheel" if args.len()==3 || args.len()==5 || args.len()==6=>{
             let dx=(parse(value).as_f64() ?? 0.0).to_f32()
             let dy=(parse(third).as_f64() ?? 0.0).to_f32()
             let box=if s.panel_active() || s.terminal_active() { s.layout.bottom } else if s.in_preview() && s.reading_asset() { s.layout.asset } else if s.in_preview() { s.layout.paper } else { s.layout.code }
             let x=(parse(arg(args,3)).as_f64() ?? (box.x+box.w*0.5).to_f64()).to_f32()
             let y=(parse(arg(args,4)).as_f64() ?? (box.y+box.h*0.5).to_f64()).to_f32()
-            s.wheel(x,y,dx,dy)
+            s.wheel(x,y,dx,dy,wheel_flags(arg(args,5)))
         },
         "preedit" if args.len()>=2=>s.compose(value,integer(third,value.len())),
         "commit" if args.len()==2=>s.commit_text(value),

@@ -76,6 +76,22 @@ fn Frame.at(f:Frame,x:f32,y:f32) -> Option<u64> {
 fn anchored(r:ui.Rect) -> ui.Box {
     ui.Box { w:.Fixed(r.x+r.w),h:.Fixed(r.y+r.h),pad:ui.Insets { left:r.x,top:r.y } }
 }
+// Node padding is nonnegative. Place a smaller image at the clipped
+// origin, then expand about the exact anchor that projects its top left
+// to the requested (possibly negative) point. The enclosing pane clips
+// the full texture without creating or uploading a cropped copy.
+@derive(Copy)
+struct SpritePlacement { frame:ui.Rect,scale:f32=1.0,x:f32=0.0,y:f32=0.0 }
+fn sprite_placement(r:ui.Rect) -> SpritePlacement {
+    if r.x>=0.0 && r.y>=0.0 { return SpritePlacement { frame:r } }
+    let left=ui.nonneg_f32(-r.x)
+    let top=ui.nonneg_f32(-r.y)
+    let scale=std.num.max(2.0,std.num.max(r.w/std.num.max(0.001,r.w-left),r.h/std.num.max(0.001,r.h-top)))
+    let w=r.w/scale
+    let h=r.h/scale
+    SpritePlacement { frame:rect(r.x+left,r.y+top,w,h),scale,
+        x:if w>0.0 { left/(r.w-w) } else { 0.0 },y:if h>0.0 { top/(r.h-h) } else { 0.0 } }
+}
 fn paint_sheet(s:Sheet,mut v:ui.View<ViewEvent>) {
     let clip=v.style(ui.Style { clip_children:true,overlay:s.overlay })
     v.stack("pane",ui.Box { w:.Fixed(s.bounds.w),h:.Fixed(s.bounds.h),style:clip }) { mut v =>
@@ -87,9 +103,13 @@ fn paint_sheet(s:Sheet,mut v:ui.View<ViewEvent>) {
             }
         }
         for i in 0..s.images.len() {
-            let r=s.images[i].bounds
+            let place=sprite_placement(s.images[i].bounds)
+            let r=place.frame
             v.stack_ix(i,anchored(r)) { mut v =>
-                v.image("pixels",ui.Size { w:r.w,h:r.h },s.images[i].bitmap)
+                let style=if place.scale==1.0 { ui.StyleId.none() } else {
+                    v.style(ui.Style { scale:place.scale,anchor_x:place.x,anchor_y:place.y,transition:.Snap })
+                }
+                v.image_styled("pixels",ui.Size { w:r.w,h:r.h },s.images[i].bitmap,style)
             }
         }
     }
@@ -185,4 +205,15 @@ fn Stage.capture(mut stage:Stage) -> str needs { ui.WindowHost,Platform } {
     let path=platform("capturePath","","")
     if path.is_empty() || !stage.host.screenshot(path) { return "" }
     platform("finishCapture","",path)
+}
+test "partially visible image projections preserve the bitmap coordinate origin" {
+    for r in [rect(2.0,41.0,619.0,1800.0),rect(2.0,-550.0,619.0,1800.0),rect(-510.0,-1792.0,619.0,1800.0),
+        rect(-148.0,33.0,246.0,159.0),rect(-215.875,-99.875,216.0,100.0)] {
+        let pos=sprite_placement(r)
+        let b=pos.frame
+        assert b.x>=0.0 && b.y>=0.0 && pos.x>=0.0 && pos.y>=0.0 && pos.x<1.00001 && pos.y<1.00001
+        assert (b.w*pos.scale-r.w).abs()<0.001 && (b.h*pos.scale-r.h).abs()<0.001
+        assert (b.x+b.w*(1.0-pos.scale)*pos.x-r.x).abs()<0.001
+        assert (b.y+b.h*(1.0-pos.scale)*pos.y-r.y).abs()<0.001
+    }
 }

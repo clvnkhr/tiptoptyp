@@ -56,6 +56,7 @@ struct Screen {
     terminal_wheel:f32=0.0
     terminal_image:ui.ImageId = ui.ImageId.none()
     terminal_visible:bool = false
+    zoom_serial:u64=0
     scan_serial:u64=0
     document_focus:bool=false
     asset:Paper = Paper { asset:true }
@@ -149,7 +150,9 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "prefs"=>{
             s.code.seen=.None;s.before.seen=.None
             let pen=s.prefs.get("handwriting")
+            let old_mode=s.prefs.text("document_theme","FollowInterface")
             s.prefs=preferences(json) ?? Preferences {}
+            if s.prefs.text("document_theme","FollowInterface")!=old_mode { s.paper.inverted=false }
             if s.drawing.points>0 && pen!=s.prefs.get("handwriting") { s.ink_refresh(true) }
             s.scale=std.num.clamp(s.prefs.count("ui_scale_percent",100),75u64,150u64).to_f32()/100.0
             s.reflow()

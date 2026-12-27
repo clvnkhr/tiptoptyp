@@ -64,13 +64,14 @@ fn Screen.input(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) needs { Pl
                 .Down { x,y }=>s.pointer("down",x,y,e.mods.to_u64(),mut clipboard),
                 .Move { x,y }=>s.pointer("move",x,y,e.mods.to_u64(),mut clipboard),
                 .Up { x,y }=>s.pointer("up",x,y,e.mods.to_u64(),mut clipboard),
-                .Wheel { x,y,dx,dy,.. }=>s.wheel(x,y,dx,dy),
+                .Wheel { x,y,dx,dy,.. }=>s.wheel(x,y,dx,dy,e.mods.to_u64()),
                 _=>{},
             }
         },
     }
 }
-fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32) {
+fn wheel_flags(s:str) -> u64 { match s { "cmd"=>1,"ctrl"=>8,_=>0 } }
+fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
     if s.context_menu.is_some() {
         if dy!=0.0 && std.mem.replace(mut s.context_menu,.None) is .Some(menu) {
             let n=std.num.max(1u64,(dy.abs()/(24.0*s.scale)).to_u64())
@@ -84,9 +85,9 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32) {
     if s.suggestions.is_some() && s.suggest_scroll(x,y,dy) { return }
     if covers(s.layout.bottom,x,y) && s.chrome.panel=="Terminal" { s.terminal_scroll(x,y,dy);return }
     if covers(s.layout.asset,x,y) {
-        if !s.asset.bar.scroll_outline(x,y,dy) { s.asset.scroll+=dy;s.asset.pan+=dx }
+        if !s.asset.bar.scroll_outline(x,y,dy) { let b=s.asset_area();s.asset.scroll_input(x-b.x,y-b.y,dx,dy,mods) }
     } else if covers(s.layout.paper,x,y) {
-        if !s.paper.bar.scroll_outline(x,y,dy) { s.paper.scroll+=dy;s.paper.pan+=dx }
+        if !s.paper.bar.scroll_outline(x,y,dy) { let b=s.layout.paper;s.paper.scroll_input(x-b.x,y-b.y,dx,dy,mods) }
     }
     else if covers(s.layout.code,x,y) || covers(s.layout.before,x,y) {
         if !s.code.carets.is_empty() { s.emit("peer.scroll") }
@@ -133,6 +134,7 @@ fn Screen.insert_text(mut s:Screen,text:str) needs { Platform } {
         s.prefix="";s.emit("vim.panel",text);return
     }
     if s.terminal_active() { s.emit("terminal.text",text,0,0,s.terminal);return }
+    if s.focus=="preview" && text=="t" && !s.reading_asset() { s.flip_preview();return }
     if s.focus!="source" || s.owner==0 { return }
     if s.prefs.enabled("vim_mode",false) { s.selected("vim.text",text) }
     else { s.selected("typed",text) }

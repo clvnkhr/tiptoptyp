@@ -201,6 +201,11 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     }
     let presented=s.paper.painted
     s.draw_previews(place.paper)
+    if s.paper.geom.zoom is .New {
+        s.zoom_serial+=1
+        s.paper.geom.zoom=.Settling(s.zoom_serial)
+        s.emit("pdf.zoom","",0,0,s.zoom_serial)
+    }
     s.hint=""
     if s.hover_status && s.chrome.linked && s.stage.frame.hits.any({ h=>h.name=="overleaf.status" && covers(h.box,s.stage.x,s.stage.y) }) {
         let hint="Overleaf · ${s.chrome.connection}"

@@ -69,3 +69,26 @@ Per-run variation is visible across the two Blood builds.
 | Plain text | 51.3 MiB | – | – |
 | LaTeX with PDFium | 806.9 MiB | 105.5 MiB | 7.47 s |
 | Typst with Tinymist partial | 840.5 MiB | 138.0 MiB | 7.36 s |
+
+## Divider and zoom work
+
+On the same Mac, I used a three-page Typst file with 400 × 1600 point
+pages and PDFium. I moved the divider in four 24-point steps, pausing
+140 ms at each one. At `5ee05a2`, the release build requested four new
+rasters while held. Build
+`784bcb3e9a8a873910bd2196a0f8d09d8ad01d4ec5704b4fe23983f4710b6c08`
+requested zero while held and admitted one new raster after release.
+These counts measure submitted work. They do not measure presentation
+latency or how fast a user can drag.
+
+`tests/resize.py` repeats the interaction with three tall TeX pages in
+PDFium and page 48 of a variable-size Typst document in both Tinymist
+modes. Four PDFium drags and six per Tinymist mode held the top point
+within 0.005 points. Off-center zoom drift stayed within 0.001 points.
+Four quick keyboard zooms in partial mode produced one new raster.
+Returning to fit immediately reused the original texture.
+
+`tests/preview_pixels.py` separately measures ink in five app-only Metal
+captures per renderer during scrolling, zoom and horizontal panning.
+The largest observed discrepancy was 0.400 points in PDFium and 0.150
+in partial mode. These measurements cover hidden Blood UI windows.

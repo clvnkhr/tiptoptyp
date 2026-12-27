@@ -45,6 +45,8 @@ fn Workspace.index_reply(mut w:Workspace,e:Event) needs { Native } {
     } else { post("previewIndexFailed",job.owner) }
 }
 fn Workspace.page_event(mut w:Workspace,e:Event) needs { Native } {
+    if e.action=="pdf.zoom" { schedule("pdf.zoom.settle",100,e.token);return }
+    if e.action=="pdf.zoom.settle" { post("previewSettled",e.token);return }
     if e.action=="pdf.index" {
         let k=IndexOwner { server:e.start,generation:e.length }
         if !w.make_index(k) { post("previewIndexFailed",k) }

@@ -21,6 +21,8 @@ struct VisiblePage { page:u64,box:ui.Rect,scale:f32 }
 struct Paper {
     asset:bool=false
     picture:Picture=Picture {}
+    geom:PageGeometry=PageGeometry {}
+    inverted:bool=false
     last_bg:Vec<u64>=[]
     last_fg:Vec<u64>=[]
     bar:PreviewBar=PreviewBar {}
@@ -59,6 +61,7 @@ fn Paper.report(p:Paper) -> str {
 fn Paper.supersede(mut p:Paper) {
     for image in mut p.pixels { image.current=false }
     p.requests.clear()
+    p.geom.zoom=.Idle
     p.painted=false
 }
 fn Paper.invalidate(mut p:Paper,mut host:ui.Window) needs { ui.WindowHost } {
@@ -66,6 +69,7 @@ fn Paper.invalidate(mut p:Paper,mut host:ui.Window) needs { ui.WindowHost } {
     p.pixels.clear()
     p.presented=false
     p.requests.clear()
+    p.geom.zoom=.Idle
     p.painted=false
 }
 fn Paper.jump_to(mut p:Paper,page:u64,record:bool) {
@@ -77,6 +81,7 @@ fn Paper.jump_to(mut p:Paper,page:u64,record:bool) {
         p.future.clear()
     }
     p.marker=.None
+    p.geom.zoom=.Idle
     p.reveal=.None
     p.painted=false
     p.jump=.Some(n)
@@ -84,6 +89,8 @@ fn Paper.jump_to(mut p:Paper,page:u64,record:bool) {
 }
 fn Paper.control(mut p:Paper,c:PreviewControl) {
     match c.action {
+        "home"=>p.jump_to(1,true),
+        "end"=>p.jump_to(p.sizes.len(),true),
         "page"=>p.jump_to(c.value,true),
         "next"=>p.jump_to(p.page+1,true),
         "previous"=>if p.page>1 { p.jump_to(p.page-1,true) },
@@ -91,15 +98,16 @@ fn Paper.control(mut p:Paper,c:PreviewControl) {
         "forward"=>if (try p.future.pop()) is .Ok(n) { p.history.push(p.page);p.jump_to(n,false) },
         "fit"|"zoom-in"|"zoom-out"=>{
             let zoom=if c.action=="fit" { 1.0 } else if c.action=="zoom-in" { p.zoom*1.15 } else { p.zoom/1.15 }
-            let z=std.num.clamp(zoom,0.1,8.0)
-            p.scroll*=z/p.zoom
-            p.pan=if z<=1.0 { 0.0 } else { p.pan*z/p.zoom }
-            p.zoom=z
+            p.zoom_at(zoom,p.geom.width*0.5,p.geom.height*0.5)
         },
         _=>{},
     }
 }
 fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform,ui.WindowHost } {
+    if op=="previewSettled" {
+        if s.paper.geom.settle(integer(json,0)) { s.preview_dirty() }
+        return ""
+    }
     if op=="previewScan" { s.scan_pages(integer(json,0));return "" }
     if op=="previewIndexed" || op=="previewIndexFailed" { s.indexed(json,op=="previewIndexed");return "" }
     if op=="previewFind" {
@@ -144,11 +152,15 @@ fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform
             s.paper.renderer="Tinymist"
             s.paper.marker=.None
             s.paper.sizes.clear()
+            s.paper.geom.dirty=true
             let size=PageSize { w:batch.sizes[0].w,h:batch.sizes[0].h }
             for i in 0..files.total { s.paper.sizes.push(size.clone()) }
         }
         for item in batch.sizes {
-            if item.page<s.paper.sizes.len() { s.paper.sizes[item.page]=PageSize { w:item.w,h:item.h } }
+            if item.page<s.paper.sizes.len() && (s.paper.sizes[item.page].w!=item.w || s.paper.sizes[item.page].h!=item.h) {
+                s.paper.sizes[item.page]=PageSize { w:item.w,h:item.h }
+                s.paper.geom.dirty=true
+            }
         }
         s.paper.available=move batch.available
         s.paper.requested=0
@@ -185,6 +197,7 @@ fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform
     if op!="previewClear" {
         s.paper.page=std.num.clamp(s.paper.page,1u64,sizes.len())
         s.paper.sizes=move sizes
+        s.paper.geom.dirty=true
         s.paper.path=body.clone()
         s.paper.token=0
         s.paper.generation=0
@@ -213,7 +226,7 @@ fn Paper.texture(mut p:Paper,token:u64,mut host:ui.Window) -> bool needs { Platf
         let j=p.pixels.len()
         while j>0 {
             j-=1
-            if !p.pixels[j].current && p.pixels[j].index==job.index && p.pixels.try_remove(j) is .Some(old) {
+            if (!p.pixels[j].current || !p.geom.cache) && p.pixels[j].index==job.index && p.pixels.try_remove(j) is .Some(old) {
                 host.release_image(old.texture)
             }
         }
@@ -239,8 +252,8 @@ fn rgb(t:Theme,name:str) -> Vec<u64> {
 fn page_dark(t:Theme,prefs:Preferences) -> bool {
     match prefs.text("document_theme","FollowInterface") { "Light"=>false,"Dark"=>true,_=>t.dark }
 }
-fn page_colors(t:Theme,prefs:Preferences) -> (Vec<u64>,Vec<u64>) {
-    let dark=page_dark(t,prefs)
+fn page_colors(t:Theme,prefs:Preferences,inverted:bool=false) -> (Vec<u64>,Vec<u64>) {
+    let dark=page_dark(t,prefs)!=inverted
     let bg:Vec<u64>=if dark { [0,0,0] } else { [255,255,255] }
     let fg:Vec<u64>=if dark { [255,255,255] } else { [0,0,0] }
     if prefs.enabled("comfy_background",true) { bg=rgb(t,if dark==t.dark { "background" } else { "foreground" }) }
@@ -268,6 +281,11 @@ fn Paper.page_texture(mut p:Paper,index:u64,r:ui.Rect,bg:Vec<u64>,fg:Vec<u64>,mu
         if texture.is_none() { return (p.resident(index),false) }
         return (texture,true)
     }
+    if p.geom.held || !(p.geom.zoom is .Idle) {
+        let resident=p.resident(index)
+        if !resident.is_none() { p.geom.feedback+=1 }
+        return (resident,false)
+    }
     if p.token!=0 && !p.available.contains(index) {
         if p.missing==0 { p.missing=index+1 }
         return (p.resident(index),false)
@@ -291,20 +309,27 @@ fn PageCoverage.consider(mut pick:PageCoverage,page:u64,top:f32,bottom:f32,heigh
         pick.painted=painted
     }
 }
-fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.Window,mut frame:Frame,focused:bool) needs { Platform,ui.WindowHost } {
-    p.visible.clear()
+fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.Window,mut frame:Frame,focused:bool,hold:bool=false) needs { Platform,ui.WindowHost } {
     p.presented=false
     p.missing=0
     if box.w<5.0 || box.h<5.0 { p.painted=false;return }
     let sheet=Sheet { bounds:box }
-    let (bg,fg)=page_colors(theme,prefs)
+    let (bg,fg)=page_colors(theme,prefs,p.inverted)
     let ink=ui.Color.srgb(bg[0].to_u8(),bg[1].to_u8(),bg[2].to_u8(),1.0)
     sheet.fill(rect(0.0,0.0,box.w,box.h),ink)
     let image=p.renderer=="Image"
-    let y=0.0
-    let widest=1.0
-    for size in p.sizes { widest=std.num.max(widest,size.w) }
-    let factor=(box.w-4.0)*p.zoom/widest
+    let cache=p.token>0 && prefs.enabled("preview_zoom_snapshot",true)
+    if p.geom.cache && !cache {
+        p.geom.zoom=.Idle
+        let j=p.pixels.len()
+        while j>0 {
+            j-=1
+            let duplicate=false
+            for i in j+1..p.pixels.len() { if p.pixels[i].index==p.pixels[j].index { duplicate=true;break } }
+            if duplicate && p.pixels.try_remove(j) is .Some(old) { host.release_image(old.texture) }
+        }
+    }
+    p.geom.cache=cache
     if !image && (bg!=p.last_bg || fg!=p.last_fg) {
         p.supersede()
         p.last_bg=bg.clone()
@@ -313,26 +338,10 @@ fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.
     if image && !p.sizes.is_empty() {
         let dark=prefs.enabled("dark_images",true) && page_dark(theme,prefs)
         if p.picture.dark!=dark { p.picture.dark=dark;p.supersede() }
-        if !p.picture.fit { factor=p.zoom*0.5 }
     }
-    for i in 0..p.sizes.len() {
-        if p.jump==.Some(i+1) {
-            p.scroll=y
-            if p.marker is .Some(m) { p.scroll+=std.num.max(0.0,m.y*factor-0.35*box.h) }
-            if p.reveal is .Some(m) {
-                p.scroll+=std.num.max(0.0,m.y*factor-0.42*box.h)
-                p.pan=std.num.max(0.0,(m.x+m.w*0.5)*factor-0.5*box.w)
-                p.reveal=.None
-            }
-            p.jump=.None
-        }
-        y+=p.sizes[i].h*factor+8.0
-    }
-    p.max_scroll=ui.nonneg_f32(y-8.0-box.h)
-    p.scroll=std.num.clamp(p.scroll,0.0,p.max_scroll)
-    p.pan=std.num.clamp(p.pan,0.0,ui.nonneg_f32(widest*factor-box.w))
-    y=if image { std.num.max(0.0,(box.h-y+8.0)/2.0) } else { 0.0 }
-    y-=p.scroll
+    p.position(box,hold)
+    p.visible.clear()
+    let factor=p.geom.factor
     let pick=PageCoverage { preferred:p.page }
     p.painted=false
     let used=0u64
@@ -343,12 +352,8 @@ fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.
             used-=old.width*old.height
         }
     }
-    for i in 0..p.sizes.len() {
-        let w=p.sizes[i].w*factor
-        let h=p.sizes[i].h*factor
-        let b=rect(std.num.max(0.0,(box.w-w)/2.0)-p.pan,y,w,h)
-        y+=h+8.0
-        if b.bottom()<=0.0 { continue }
+    for i in p.geom.first(p.scroll)..p.sizes.len() {
+        let b=p.frame_rect(i)
         if b.y>=box.h { break }
         p.visible.push(VisiblePage { page:i+1,box:b,scale:factor })
         let (img,ready)=p.page_texture(i,b,bg,fg,mut host)

@@ -1,0 +1,187 @@
+namespace tiptoptyp
+
+// A vertical anchor is either a point inside a page or a distance above
+// the following page. Page gaps are measured in view points, even at zoom.
+@derive(Copy)
+struct PageAnchor { page:u64,local:f32,gap:bool,x:f32,y:f32,column:f32 }
+enum ZoomPhase { Idle, New, Settling(u64) }
+struct PageGeometry {
+    heights:Vec<f64>=[]
+    widest:f32=1.0
+    width:f32=0.0
+    height:f32=0.0
+    factor:f32=0.0
+    dirty:bool=true
+    held:bool=false
+    zoom:ZoomPhase=.Idle
+    anchor:Option<PageAnchor>=.None
+    cache:bool=true
+    feedback:u64=0
+}
+fn PageGeometry.rebuild(mut g:PageGeometry,sizes:Vec<PageSize>) {
+    g.heights.clear()
+    g.widest=1.0
+    let total=0.0f64
+    g.heights.push(total)
+    for size in sizes {
+        total+=size.h.to_f64()
+        g.heights.push(total)
+        g.widest=std.num.max(g.widest,size.w)
+    }
+    g.dirty=false
+}
+fn PageGeometry.top(g:PageGeometry,i:u64) -> f32 {
+    (g.heights[i]*g.factor.to_f64()+i.to_f64()*8.0).to_f32()
+}
+fn PageGeometry.first(g:PageGeometry,scroll:f32) -> u64 {
+    let lo=0u64
+    let hi=g.heights.len()-1
+    while lo<hi {
+        let k=lo+(hi-lo)/2
+        if g.top(k+1)-8.0>scroll { hi=k } else { lo=k+1 }
+    }
+    lo
+}
+fn PageGeometry.left(g:PageGeometry,w:f32) -> f32 {
+    (std.num.max(g.width,g.widest*g.factor)-w)*0.5
+}
+fn Paper.sample(mut p:Paper,x:f32,y:f32) {
+    if p.geom.anchor.is_some() || p.jump.is_some() { return }
+    for item in p.visible {
+        if item.box.bottom()<=y || item.scale<=0.0 { continue }
+        let above=y<item.box.y
+        let local=if above { y-item.box.y } else { (y-item.box.y)/item.scale }
+        p.geom.anchor=.Some(PageAnchor { page:item.page,local,gap:above,x,y,column:(x-item.box.x)/item.scale })
+        break
+    }
+}
+fn Paper.zoom_at(mut p:Paper,value:f32,x:f32,y:f32) {
+    let z=std.num.clamp(value,0.1,8.0)
+    if z==p.zoom { return }
+    p.sample(x,y)
+    if p.geom.cache && !p.pixels.is_empty() { p.geom.zoom=.New }
+    p.zoom=z
+}
+fn Paper.scroll_input(mut p:Paper,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
+    if mods&9u64!=0 && dy!=0.0 {
+        if p.renderer=="Image" && p.picture.fit {
+            p.zoom=std.num.clamp(p.geom.factor*2.0,0.1,8.0)
+            p.picture.fit=false
+        }
+        let factor=1.0+std.num.min(0.5,std.num.max(0.015,dy.abs()*0.01))
+        p.zoom_at(if dy<0.0 { p.zoom*factor } else { p.zoom/factor },x,y)
+    } else {
+        p.scroll=std.num.clamp(p.scroll+dy,0.0,p.max_scroll)
+        p.pan+=dx
+    }
+}
+fn Paper.position(mut p:Paper,b:ui.Rect,hold:bool) {
+    if p.geom.dirty || p.geom.heights.len()!=p.sizes.len()+1 || p.geom.width!=b.w || p.geom.height!=b.h || hold {
+        p.sample(0.0,0.0)
+    }
+    if p.geom.dirty || p.geom.heights.len()!=p.sizes.len()+1 { p.geom.rebuild(p.sizes) }
+    p.geom.width=b.w
+    p.geom.height=b.h
+    p.geom.held=hold
+    p.geom.factor=if p.renderer=="Image" && !p.picture.fit { p.zoom*0.5 } else { (b.w-4.0)*p.zoom/p.geom.widest }
+    let scale=p.geom.factor
+    let n=p.sizes.len()
+    if p.jump is .Some(page) && n>0 {
+        let i=std.num.clamp(page,1u64,n)-1
+        p.scroll=p.geom.top(i)
+        if p.marker is .Some(m) { p.scroll+=std.num.max(0.0,m.y*scale-0.35*b.h) }
+        if p.reveal is .Some(m) {
+            p.scroll+=std.num.max(0.0,m.y*scale-0.42*b.h)
+            p.pan=std.num.max(0.0,p.geom.left(p.sizes[i].w*scale)+(m.x+m.w*0.5)*scale-0.5*b.w)
+            p.reveal=.None
+        }
+        p.geom.anchor=.None
+        p.jump=.None
+    } else if p.geom.anchor is .Some(a) && a.page>0 && a.page<=n {
+        let y=if a.gap { a.local } else { a.local*scale }
+        p.scroll=p.geom.top(a.page-1)+y-a.y
+        p.pan=p.geom.left(p.sizes[a.page-1].w*scale)+a.column*scale-a.x
+    }
+    if !hold { p.geom.anchor=.None }
+    p.max_scroll=ui.nonneg_f32(p.geom.top(n)-8.0-b.h)
+    p.scroll=std.num.clamp(p.scroll,0.0,p.max_scroll)
+    p.pan=std.num.clamp(p.pan,0.0,ui.nonneg_f32(p.geom.widest*scale-b.w))
+}
+fn Paper.frame_rect(p:Paper,i:u64) -> ui.Rect {
+    let w=p.sizes[i].w*p.geom.factor
+    let h=p.sizes[i].h*p.geom.factor
+    let pad=if p.renderer=="Image" { ui.nonneg_f32((p.geom.height-h)*0.5) } else { 0.0 }
+    rect(p.geom.left(w)-p.pan,p.geom.top(i)+pad-p.scroll,w,h)
+}
+@derive(std.Json)
+struct PageFrame { page:u64,x:f32,y:f32,w:f32,h:f32 }
+@derive(std.Json)
+struct GeometryReport {
+    width:f32,height:f32,scale:f32,top:f32,left:f32,page:u64,zoom:f32,
+    ready:bool,presented:bool,held:bool,requests:u64,admissions:u64,feedback:u64,
+    requests_pending:u64,cached:u64,cache:bool,settling:bool,pages:Vec<PageFrame>
+}
+fn Paper.geometry(p:Paper) -> str {
+    let frames:Vec<PageFrame>=[]
+    for v in p.visible {
+        frames.push(PageFrame { page:v.page,x:v.box.x,y:v.box.y,w:v.box.w,h:v.box.h })
+    }
+    std.json.encode(GeometryReport { width:p.geom.width,height:p.geom.height,scale:p.geom.factor,
+        top:p.scroll,left:p.pan,page:p.page,zoom:p.zoom,ready:p.painted,presented:p.presented,
+        held:p.geom.held,requests:p.serial,admissions:p.admissions,feedback:p.geom.feedback,
+        requests_pending:p.requests.len(),cached:p.pixels.len(),cache:p.geom.cache,settling:!(p.geom.zoom is .Idle),pages:move frames })
+}
+fn preview_key(code:i32) -> str {
+    match code {
+        63273=>"home",63275=>"end",
+        63232|63276=>"previous",63233|63277|32=>"next",
+        45=>"zoom-out",43|61=>"zoom-in",48=>"fit",_=>"",
+    }
+}
+fn Screen.flip_preview(mut s:Screen) {
+    if s.paper.token==0 { return }
+    s.paper.inverted=!s.paper.inverted
+    s.preview_dirty()
+}
+fn PageGeometry.settle(mut g:PageGeometry,id:u64) -> bool {
+    if g.zoom is .Settling(n) && n==id { g.zoom=.Idle;return true }
+    false
+}
+test "a deadline cannot end the next zoom or create a second raster after release" {
+    let g=PageGeometry { zoom:.Settling(1) }
+    g.zoom=.New
+    assert !g.settle(1)
+    g.zoom=.Settling(2)
+    assert !g.settle(1)
+    assert g.settle(2)
+    assert !g.settle(2)
+}
+test "fractional pages preserve the visible source point across a held divider and release" {
+    let p=Paper { page:3,scroll:1937.5,sizes:[PageSize { w:590.5,h:848.5 },PageSize { w:595.5,h:845.0 },PageSize { w:594.0,h:1379.0 }] }
+    let initial=rect(0.0,0.0,599.5,670.0)
+    p.position(initial,false)
+    assert p.geom.first(p.scroll)==2
+    p.visible.push(VisiblePage { page:3,box:p.frame_rect(2),scale:p.geom.factor })
+    let source_y= -p.visible[0].box.y
+    for width in [538.0f32,453.0,381.0,381.0,418.0,599.5] {
+        p.position(rect(0.0,0.0,width,670.0),true)
+        assert (p.frame_rect(2).y+source_y*p.geom.factor).abs()<0.02
+        p.visible[0]=VisiblePage { page:3,box:p.frame_rect(2),scale:p.geom.factor }
+    }
+    p.position(initial,false)
+    assert (p.scroll-1937.5).abs()<0.02 && p.geom.anchor.is_none()
+    p.zoom_at(1.4,281.0,192.0)
+    let old=p.visible[0].box
+    p.position(initial,false)
+    let current=p.frame_rect(2)
+    assert (current.y+(192.0-old.y)*1.4-192.0).abs()<0.02
+    assert (current.x+(281.0-old.x)*1.4-281.0).abs()<0.02
+}
+test "a gap is independent of page zoom and a viewport before the last page stays bounded" {
+    let p=Paper { page:1,scroll:604.0,sizes:[PageSize { w:400.0,h:600.0 },PageSize { w:400.0,h:800.0 }] }
+    p.position(rect(0.0,0.0,404.0,412.0),false)
+    assert p.geom.first(p.scroll)==1
+    p.visible.push(VisiblePage { page:2,box:p.frame_rect(1),scale:p.geom.factor })
+    p.position(rect(0.0,0.0,604.0,412.0),false)
+    assert (p.frame_rect(1).y-4.0).abs()<0.01
+}

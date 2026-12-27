@@ -1514,3 +1514,20 @@ ID. A switch or a close discards pending input for the departed owner.
 A subscribed shell receives one report when the effective palette
 changes. An explicit one-shot drain delivers that report even if the
 client produces no output. Equal palettes preserve terminal overrides.
+
+## Blood viewport geometry
+
+Each document preview and asset view owns a scale, cumulative page heights,
+horizontal offset and vertical scroll. A divider press retains the top visible
+page and page-local coordinate. The last move and release apply that same
+anchor. A wheel zoom anchors at the pointer. A requested destination wins
+over either anchor. Gaps retain their size in points.
+
+With zoom snapshots enabled on a Tinymist view, a scale change enters
+`New`. The window schedules one deadline and records `Settling(ticket)`.
+Each further scale change supersedes that ticket. Only a matching expiry
+can return the current view to `Idle`. Disabling the preference cancels
+the delay and releases alternate sizes. A held divider or unsettled zoom
+can display a resident page at the new size. It defers missing raster work
+until both conditions clear. A retained texture counts as presented while
+the current-size texture determines readiness.

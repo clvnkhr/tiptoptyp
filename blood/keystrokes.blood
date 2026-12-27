@@ -155,10 +155,16 @@ fn Screen.key(mut s:Screen,raw:i32,flags:u64,mut clipboard:str) -> bool needs { 
         s.emit("terminal.key",key_text(code,mods),code.to_u64(),mods,s.terminal)
         return true
     }
+    if code==27 && s.focus=="preview" && s.layout.code.w>0.0 { s.focus="source";s.stage.dirty=true;return true }
     if code==27 { s.emit("escape");return true }
     if s.focus=="preview" {
-        let action=match code { 63232|63276=>"preview.previous_page",63233|63277|32=>"preview.next_page",_=>"" }
-        if !action.is_empty() { s.emit(action) }
+        if mods==0 && code==116 && !s.reading_asset() { s.flip_preview();return true }
+        let action=preview_key(code)
+        if !action.is_empty() {
+            let c=PreviewControl { action:move action }
+            if s.reading_asset() { s.asset.control(c) } else { s.paper.control(c) }
+            s.preview_dirty()
+        }
         return true
     }
     if preview_field(s.focus) { return true }
