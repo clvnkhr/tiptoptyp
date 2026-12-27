@@ -1,0 +1,127 @@
+namespace tiptoptyp
+
+struct CitationData { provider:str="",bibtex:str="",error:str="" }
+fn citation_data(s:str,ris:bool,provider:str) -> CitationData needs { Native } {
+    if s.len()>262144 { return CitationData { error:"Choose an entry of at most 256 KiB." } }
+    let input=(s.strip_prefix("\u{feff}") ?? s.clone()).trim()
+    let bib=if ris {
+        let p=ris_publication(input)
+        if !p.error.is_empty() { return CitationData { error:move p.error } }
+        p.export_text()
+    } else { citation_export(input) }
+    if citation_single(bib).is_none() { return CitationData { error:"Choose a single complete BibTeX entry with a valid key." } }
+    CitationData { provider:provider.clone(),bibtex:move bib }
+}
+fn load_citation(path:str) -> CitationData needs { Native } {
+    let ext=extension(path)
+    if !matches_name(ext,"bib bibtex ris") { return CitationData { error:"Choose a .bib, .bibtex or .ris file." } }
+    let raw=send("citationFile",path)
+    if !raw.starts_with("+") { return CitationData { error:move raw } }
+    citation_data(raw[1..raw.len()],ext=="ris",if ext=="ris" { "RIS file" } else { "BibTeX file" })
+}
+fn citation_answer(op:str,encoded:str) -> Option<Answer> needs { Native } {
+    let raw=invoke(op,encoded,"")
+    let .Ok(values)=try std.json.decode<Map<str,str>>(raw) else { return .None }
+    let action=values.get("_action") ?? ""
+    .Some(Answer { action:move action,fields:move values })
+}
+fn citation_path(input:str) -> str needs { Native } {
+    if !input.starts_with("/") && !input.starts_with("~/") || extension(input)!="bib" || input.contains("\u{0}") { return "" }
+    std.path.join(send("path",dirname(input)),basename(input))
+}
+fn Workspace.citation_settings(mut w:Workspace,d:CitationReview) {
+    if key_pattern(d.pattern).is_none() { return }
+    if d.canonical==w.prefs.enabled("citation_canonical_keys",true) && d.pattern==w.prefs.text("citation_key_pattern",default_key_pattern()) { return }
+    w.prefs.set("citation_canonical_keys",.Bool(d.canonical))
+    w.prefs.set("citation_key_pattern",parse(quote(d.pattern)))
+    w.settings_dirty=true
+}
+fn Workspace.review_citation(mut w:Workspace,data:CitationData,target:Option<CitationTarget>,mut destination:str) -> bool needs { Native } {
+    let .Some(entry)=citation_single(data.bibtex) else { return false }
+    let d=CitationReview { provider:data.provider.clone(),key:entry.key.text(data.bibtex),bibtex:data.bibtex.clone(),
+        pattern:w.prefs.text("citation_key_pattern",default_key_pattern()),canonical:w.prefs.enabled("citation_canonical_keys",true),
+        destination:destination.clone(),insertable:target.is_some(),insert:target.is_some() }
+    if d.canonical && key_pattern(d.pattern) is .Some(pattern) {
+        let latin=send("latin",d.bibtex)
+        if citation_single(latin) is .Some(e) { d.key=pattern.generate(e,latin) }
+        else { d.key=pattern.generate(entry,d.bibtex) }
+    }
+    let path=citation_path(destination)
+    let stamp=send("fileStamp",path)
+    loop {
+        let .Some(reply)=citation_answer("citation.review",std.json.encode(d)) else { return false }
+        d.key=reply.value("key").trim()
+        d.pattern=reply.value("pattern")
+        d.canonical=reply.checked("canonical_key")
+        d.manual=reply.checked("manual")
+        d.bibtex=reply.value("bibtex")
+        d.insert=d.insertable && reply.checked("insert")
+        d.destination=reply.value("destination")
+        destination=d.destination.clone()
+        d.notice=""
+        w.citation_settings(d)
+        if reply.action=="citation.back" { return true }
+        if reply.action=="citation.choose" {
+            let result=send("saveAs",d.destination)
+            if !result.is_empty() { d.destination=result.clone();destination=move result }
+            path=citation_path(d.destination)
+            stamp=send("fileStamp",path)
+            continue
+        }
+        if key_pattern(d.pattern).is_none() { d.notice="Use a pattern such as ${default_key_pattern()}.";continue }
+        if !bib_key(d.key) { d.notice="Use 1–128 letters, digits, underscores, hyphens, colons, periods or plus signs for the key.";continue }
+        let .Some(reviewed)=citation_rekey(d.bibtex,d.key) else {
+            d.notice="Review one complete BibTeX entry with no external string macros."
+            continue
+        }
+        if reply.action=="citation.copy" {
+            tell("copy",reviewed)
+            d.notice="Copied BibTeX for ${d.key}."
+            continue
+        }
+        if reply.action!="citation.import" { continue }
+        let selected=citation_path(d.destination)
+        if selected.is_empty() { d.notice="Use an absolute path ending in .bib.";continue }
+        if selected!=path { path=move selected;stamp=send("fileStamp",path) }
+        let plan=w.apply_citation(path,stamp,reviewed,d.insert,target)
+        if !plan.error.is_empty() {
+            d.notice=move plan.error
+            stamp=send("fileStamp",path)
+            continue
+        }
+        let name=basename(path)
+        let summary=if d.insert { "Cited ${plan.key} from $name. Undo restores the source and keeps the bibliography." } else { "Bibliography   ·   $path" }
+        w.message(if plan.added { "Added ${plan.key} to $name" } else { "Reused ${plan.key} in $name" })
+        w.chrome()
+        post("citation.done",CitationReceipt { key:move plan.key,added:plan.added,description:move summary })
+        return false
+    }
+}
+fn Workspace.import_citation(mut w:Workspace) needs { Native } {
+    if w.table.is_some() { w.message("Finish editing the table first.");return }
+    w.cancel_format()
+    w.dismiss_completions()
+    if w.find.panel.visible { w.close_search() }
+    let target=w.citation_target()
+    let destination=w.bibliography_path()
+    let q=CitationSearch {}
+    loop {
+        let .Some(reply)=citation_answer("citation.query",std.json.encode(q)) else { return }
+        if q.query!=reply.value("query") { q.results.clear() }
+        q.query=reply.value("query")
+        q.source=reply.value("source")
+        q.notice=""
+        let data=if reply.action=="citation.open_file" {
+            let path=send("open","file")
+            if path.is_empty() { continue }
+            load_citation(path)
+        } else if q.query.trim().starts_with("@") || q.query.trim().starts_with("TY  -") {
+            citation_data(q.query,q.query.trim().starts_with("TY  -"),"Pasted metadata")
+        } else {
+            q.notice="Paste one BibTeX or RIS record, or open a citation file."
+            continue
+        }
+        if !data.error.is_empty() { q.notice=move data.error;continue }
+        if !w.review_citation(data,target,mut destination) { return }
+    }
+}

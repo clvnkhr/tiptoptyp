@@ -1,0 +1,157 @@
+namespace tiptoptyp
+
+fn default_key_pattern() -> str { "camelcase names(1) year title(2)" }
+struct KeyPart { name:str,limit:u64 }
+struct KeyPattern { style:str="",parts:Vec<KeyPart>=[] }
+fn key_pattern(input:str) -> Option<KeyPattern> {
+    if input.len()>256 || input.contains("\n") || input.contains("\r") { return .None }
+    let p=KeyPattern {}
+    for token in input.replace("\t"," ").split(" ") {
+        if token.is_empty() { continue }
+        if p.style.is_empty() {
+            if !matches_name(token,"camelcase pascalcase snakecase kebabcase") { return .None }
+            p.style=token.clone()
+            continue
+        }
+        let name=token.clone()
+        let limit=if name=="title" || name=="journal" { 2u64 } else { 1u64 }
+        if (try token.find("(")) is .Ok(at) {
+            if !token.ends_with(")") || at+2>=token.len() { return .None }
+            let n=token[at+1..token.len()-1].clone()
+            name=token[0..at].clone()
+            limit=integer(n,0)
+            if !decimal_id(n) || limit<1 || limit>20 || name=="year" { return .None }
+        }
+        if !matches_name(name,"names initials year title journal") { return .None }
+        p.parts.push(KeyPart { name:move name,limit })
+    }
+    if p.parts.is_empty() { .None } else { .Some(move p) }
+}
+fn BibEntry.key_field(e:BibEntry,s:str,fields:str) -> str {
+    for name in fields.split(" ") {
+        for f in e.fields {
+            if f.name.text(s).ascii_lower_str()!=name { continue }
+            if f.literal is .Some(span) { return span.text(s).trim() }
+            if decimal_id(f.value.text(s)) { return f.value.text(s) }
+        }
+    }
+    ""
+}
+// Consume braces and simple TeX accent macros before splitting ASCII words.
+// The host transliterates non-Latin characters only in the metadata copy.
+fn key_words(s:str) -> Vec<str> {
+    let words:Vec<str>=[]
+    let word=""
+    let i=0u64
+    while i<s.len() {
+        let c=s.byte(i)
+        i+=1
+        if c==123 || c==125 { continue }
+        if c==92 && i<s.len() {
+            if is_alpha(s.byte(i)) {
+                while i<s.len() && is_alpha(s.byte(i)) { i+=1 }
+            } else { i+=s.decode_char(i).len }
+            continue
+        }
+        if is_alpha(c) || is_digit(c) { word.push(s[i-1..i]) }
+        else if !word.is_empty() { words.push(move word);word="" }
+    }
+    if !word.is_empty() { words.push(move word) }
+    move words
+}
+fn key_authors(text:str,limit:u64) -> Vec<str> {
+    let names:Vec<str>=[]
+    let i=0u64
+    let start=0u64
+    let depth=0u64
+    while i<=text.len() {
+        if i==text.len() || depth==0 && text.byte(i)==32 && text[i..text.len()].starts_with(" and ") {
+            let name=text[start..i].trim()
+            if !name.is_empty() && name.ascii_lower_str()!="others" { names.push(move name) }
+            if names.len()>=limit || i==text.len() { break }
+            i+=5;start=i
+        } else {
+            if text.byte(i)==123 { depth+=1 }
+            if text.byte(i)==125 && depth>0 { depth-=1 }
+            i+=1
+        }
+    }
+    move names
+}
+fn key_name_parts(name:str,initials:bool) -> Vec<str> {
+    if name.starts_with("{") && name.ends_with("}") {
+        if initials { return [] }
+        return key_words(name)
+    }
+    let words:Vec<str>=[]
+    if (try name.find(",")) is .Ok(comma) {
+        let last=name.rfind(",") ?? comma
+        words=key_words(if initials { name[last+1..name.len()].clone() } else { name[0..comma].clone() })
+    } else {
+        let parts=key_words(name)
+        if parts.is_empty() { return [] }
+        let start=parts.len()-1
+        for i in 0..start {
+            let b=parts[i].byte(0)
+            if b>=97 && b<=122 { start=i;break }
+        }
+        for i in 0..parts.len() { if (i<start)==initials { words.push(parts[i].clone()) } }
+    }
+    if !initials || words.is_empty() { return move words }
+    let first=""
+    for item in words { first.push(item[0..1]) }
+    [move first]
+}
+fn KeyPart.words(part:KeyPart,e:BibEntry,s:str) -> Vec<str> {
+    let words:Vec<str>=[]
+    if part.name=="year" {
+        let date=e.key_field(s,"year date")
+        if date.len()>=4 && date.floor_char_boundary(4)==4 && decimal_id(date[0..4]) { words.push(date[0..4].clone()) }
+    } else if part.name=="names" || part.name=="initials" {
+        for name in key_authors(e.key_field(s,"author editor"),part.limit) {
+            for item in key_name_parts(name,part.name=="initials") { words.push(item.clone()) }
+        }
+    } else {
+        let text=e.key_field(s,if part.name=="title" { "title" } else { "journaltitle journal" })
+        for word in key_words(text) {
+            if words.len()==part.limit { break }
+            words.push(word.clone())
+        }
+    }
+    move words
+}
+fn KeyPattern.generate(p:KeyPattern,e:BibEntry,s:str) -> str {
+    let key=""
+    for part in p.parts {
+        for word in part.words(e,s) {
+            if word.is_empty() { continue }
+            if !key.is_empty() && p.style=="snakecase" { key.push("_") }
+            if !key.is_empty() && p.style=="kebabcase" { key.push("-") }
+            let upper=p.style=="pascalcase" || p.style=="camelcase" && !key.is_empty()
+            key.push(if upper { word[0..1].clone().ascii_upper_str() } else { word[0..1].clone().ascii_lower_str() })
+            key.push(word[1..word.len()].clone().ascii_lower_str())
+            if key.len()>=128 {
+                let end=if key.byte(127)==95 || key.byte(127)==45 { 127u64 } else { 128u64 }
+                return key[0..end].clone()
+            }
+        }
+    }
+    if key.is_empty() { e.key.text(s) } else { move key }
+}
+
+test "citation patterns use BibLaTeX dates, initials, corporate authors, name particles and title limits" {
+    let paper="@article{PublisherKey, author = {Garcia M{\\'a}rquez, Jr., Gabriel Jose and Ludwig van Beethoven and {Research and Development Council} and others}, date={2026-12-01},title={A {\\emph{very useful}} $$x$$ result}, journaltitle={J. Comp. Physics}}"
+    let db=bibliography(paper)
+    assert db.entries.len()==1
+    for pair in [(default_key_pattern(),"garciaMarquez2026AVery"),
+        ("pascalcase initials(2) names(3) year","GjLGarciaMarquezVanBeethovenResearchAndDevelopmentCouncil2026"),
+        ("snakecase names(2) year title(3)","garcia_marquez_van_beethoven_2026_a_very_useful"),
+        ("kebabcase names year journal(2)","garcia-marquez-2026-j-comp")] {
+        let (pattern,expected)=pair
+        let p=key_pattern(pattern) ?? KeyPattern {}
+        assert p.generate(db.entries[0],paper)==expected
+    }
+    for invalid in ["", "camelcase", "snakecase year(4)", "kebabcase names(0)", "camelcase journal(21)", "camelcase yes"] {
+        assert key_pattern(invalid).is_none()
+    }
+}

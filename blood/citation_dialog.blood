@@ -1,0 +1,165 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct PaperHit { title:str,detail:str="",doi:str="",arxiv:str="",url:str="" }
+@derive(std.Json)
+struct CitationSearch {
+    query:str=""
+    source:str="Automatic"
+    results:Vec<PaperHit>=[]
+    notice:str=""
+}
+@derive(std.Json)
+struct CitationReview {
+    provider:str
+    key:str
+    bibtex:str
+    pattern:str
+    destination:str
+    insertable:bool
+    insert:bool
+    canonical:bool
+    manual:bool=false
+    notice:str=""
+}
+@derive(std.Json)
+struct CitationReceipt { key:str,added:bool,description:str }
+fn citation_dialog(op:str,json:str) -> Option<Dialog> {
+    let title="Import Citation"
+    if op=="citation.query" {
+        let .Ok(q)=try std.json.decode<CitationSearch>(json) else { return .None }
+        let height=if q.results.is_empty() { 252u64 } else { 585u64 }
+        let inputs:Vec<Input>=[input("citation.query","Search",q.query),dropdown("citation.source","Source",q.source,["Automatic","Crossref","Publisher","zbMATH"])]
+        return .Some(Dialog { title:move title,inputs:move inputs,hint:move q.notice,width:774,height,
+            kind:.CiteSearch { query:move q.query,results:move q.results } })
+    }
+    if op=="citation.review" {
+        let .Ok(q)=try std.json.decode<CitationReview>(json) else { return .None }
+        let inputs:Vec<Input>=[input("citation.key","Citation key",q.key),checkbox("citation.canonical_key","Canonical key",q.canonical),
+            input("citation.pattern","Key pattern",q.pattern),multiline("citation.bibtex","BibTeX",q.bibtex),input("citation.destination","Bibliography",q.destination)]
+        if q.insertable { inputs.push(checkbox("citation.insert","Insert citation",q.insert)) }
+        let active=inputs.len()
+        return .Some(Dialog { title:move title,inputs:move inputs,hint:move q.notice,width:814,height:612,active,
+            kind:.CiteReview { provider:move q.provider,manual:q.manual } })
+    }
+    if op=="citation.done" {
+        let .Ok(q)=try std.json.decode<CitationReceipt>(json) else { return .None }
+        return .Some(Dialog { title:move title,hint:move q.description,kind:.CiteDone { key:move q.key,added:q.added },width:558,height:197,buttons:["Done"] })
+    }
+    .None
+}
+fn Dialog.citation_state(d:Dialog) -> str {
+    let values=Map.new<str,str>()
+    for i in 0..d.inputs.len() {
+        let name=d.inputs[i].key.strip_prefix("citation.") ?? d.inputs[i].key.clone()
+        values.insert(move name,d.fields[i].value.clone())
+    }
+    let extra=match d.kind {
+        .CiteSearch { results,.. }=>if results.is_empty() { "\"phase\":\"query\"" } else { "\"phase\":\"results\",\"results\":${std.json.encode(results)}" },
+        .CiteReview { provider,manual }=>"\"phase\":\"review\",\"provider\":${quote(provider)},\"manual\":$manual",
+        .CiteDone { key,added }=>"\"phase\":\"completed\",\"key\":${quote(key)},\"added\":$added",
+        _=>return rejected("Open Import Citation first"),
+    }
+    "{$extra,\"fields\":${std.json.encode(values)},\"notice\":${quote(d.hint)}}"
+}
+fn Dialog.citation_change(mut d:Dialog,i:u64) needs { Platform } {
+    if d.kind is .CiteSearch { query,.. } && i==0 && d.fields[0].value!=query {
+        d.kind=.CiteSearch { query:d.fields[0].value.clone(),results:[] }
+        d.hint="";d.first=0;d.selected=0
+        return
+    }
+    if !(d.kind is .CiteReview { .. }) || i>3 { return }
+    let .CiteReview { provider,manual }=std.mem.replace(mut d.kind,.Confirm) else { return }
+    let keep=i==0 || i==3 && manual
+    d.kind=.CiteReview { provider:move provider,manual:keep }
+    d.hint=""
+    if keep { return }
+    let s=d.fields[3].value.clone()
+    let .Some(entry)=citation_single(s) else { d.hint="Review one complete standalone BibTeX entry.";return }
+    if d.fields[1].value=="Off" { d.fields[0].reset(entry.key.text(s));return }
+    let .Some(pattern)=key_pattern(d.fields[2].value) else { d.hint="Use a pattern such as ${default_key_pattern()}.";return }
+    let latin=if s.len()==s.char_count() { s.clone() } else { platform("latin","",s) }
+    let key=if citation_single(latin) is .Some(e) { pattern.generate(e,latin) } else { pattern.generate(entry,s) }
+    d.fields[0].reset(key)
+}
+fn Dialog.citation_pick(mut d:Dialog,tag:str) needs { Platform } {
+    if d.kind is .CiteDone { .. } { d.answer=.Some("");return }
+    if tag=="citation.source" { d.pick("field","1");return }
+    if tag=="citation.canonical_key" { d.pick("field","1");return }
+    if tag=="citation.insert" { d.pick("field","5");return }
+    let fields=Map.new<str,str>()
+    for i in 0..d.inputs.len() {
+        let name=d.inputs[i].key.strip_prefix("citation.") ?? d.inputs[i].key.clone()
+        fields.insert(move name,d.fields[i].value.clone())
+    }
+    if d.kind is .CiteReview { manual,.. } { fields.insert("manual",if manual { "On" } else { "Off" }) }
+    let action=if tag=="accept" { if d.kind is .CiteReview { .. } { "citation.import" } else { "citation.lookup" } } else { tag.clone() }
+    fields.insert("_action",move action)
+    d.answer=.Some(std.json.encode(fields))
+}
+fn Dialog.cite_field(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,i:u64,b:ui.Rect,hint:str="") {
+    let f:view Input=d.inputs[i]
+    d.fields[i].paint(mut sh,b,p,d.active==i,hint,f.kind=="area")
+    frame.hit(b,"field","$i",f.key)
+}
+fn Dialog.cite_toggle(d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,i:u64,b:ui.Rect) {
+    let title=d.inputs[i].label.clone()
+    let on=d.fields[i].value=="On"
+    sh.button(mut frame,b,d.inputs[i].key,if on { "✓   $title" } else { title.clone() },p,on)
+    if i==d.active { sh.stroke(b,p.accent,4.0) }
+}
+fn Dialog.cite_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h:f32) {
+    if d.kind is .CiteDone { key,added } {
+        sh.text(rect(20.0,51.0,w-40.0,22.0),if added { "Added $key" } else { "Using existing entry   ·   $key" },p.accent,14.0,ui.FACE_SEMIBOLD)
+        sh.paragraph(d.hint,rect(20.0,82.0,w-40.0,h-128.0),p.ink,13.0)
+        return
+    }
+    if d.kind is .CiteSearch { .. } {
+        sh.text(rect(19.0,46.0,w-38.0,21.0),"Find a paper by title, author, DOI, arXiv ID or article URL",p.muted,13.0)
+        d.cite_field(mut frame,mut sh,p,0,rect(18.0,77.0,w-184.0,34.0),"Search for a paper…")
+        sh.button(mut frame,rect(w-154.0,77.0,136.0,34.0),"citation.source","${d.fields[1].value}   ▾",p,d.active==1)
+        let .CiteSearch { results,.. }=d.kind else { return }
+        let shown=std.num.max(1u64,(ui.nonneg_f32(h-215.0)/56.0).to_u64())
+        d.visible=shown
+        for i in d.first..std.num.min(d.first+shown,results.len()) {
+            let y=124.0+(i-d.first).to_f32()*56.0
+            let box=rect(18.0,y,w-102.0,51.0)
+            sh.fill(box,if i==d.selected { p.accent.with_alpha(0.12) } else { p.surface },5.0)
+            sh.text(rect(27.0,y+4.0,w-122.0,21.0),results[i].title,p.ink,13.5,ui.FACE_MEDIUM)
+            sh.text(rect(27.0,y+25.0,w-122.0,21.0),results[i].detail,p.muted,12.0)
+            frame.hit(box,"citation.paper.$i","",results[i].title)
+            if !results[i].doi.is_empty() || !results[i].url.is_empty() || !results[i].arxiv.is_empty() {
+                sh.button(mut frame,rect(w-77.0,y+8.0,60.0,33.0),"citation.paper_link.$i","Open ↗",p)
+            }
+        }
+        let hint=if d.hint.is_empty() {
+            if results.is_empty() { "Open a .bib, .bibtex or .ris file to review downloaded metadata offline." }
+            else { "${results.len()} results   ·   Select a paper to review its BibTeX." }
+        } else { d.hint.clone() }
+        sh.paragraph(hint,rect(19.0,h-99.0,w-38.0,40.0),if d.hint.is_empty() { p.muted } else { p.accent },13.0)
+        sh.button(mut frame,rect(18.0,h-46.0,118.0,29.0),"citation.open_file","Open file…",p)
+        sh.button(mut frame,rect(w-207.0,h-46.0,86.0,29.0),"Cancel","Cancel",p)
+        sh.button(mut frame,rect(w-113.0,h-46.0,95.0,29.0),"citation.lookup","Look up",p,true)
+        return
+    }
+    let .CiteReview { provider,.. }=d.kind else { return }
+    sh.text(rect(w-282.0,13.0,260.0,25.0),provider.clone(),p.accent,13.0,ui.FACE_MEDIUM,.Right)
+    sh.text(rect(19.0,54.0,115.0,30.0),"Citation key",p.ink,13.0)
+    d.cite_field(mut frame,mut sh,p,0,rect(136.0,54.0,w-304.0,30.0))
+    d.cite_toggle(mut frame,mut sh,p,1,rect(w-158.0,54.0,140.0,30.0))
+    sh.text(rect(19.0,95.0,115.0,30.0),"Key pattern",p.ink,13.0)
+    d.cite_field(mut frame,mut sh,p,2,rect(136.0,95.0,w-154.0,30.0))
+    sh.text(rect(19.0,138.0,w-38.0,23.0),"BibTeX",p.ink,13.0,ui.FACE_MEDIUM)
+    sh.text(rect(148.0,138.0,w-166.0,23.0),"Shift-Enter for a new line",p.muted,12.0,ui.FACE_REGULAR,.Right)
+    d.cite_field(mut frame,mut sh,p,3,rect(18.0,166.0,w-36.0,ui.nonneg_f32(h-370.0)))
+    sh.text(rect(19.0,h-189.0,115.0,30.0),"Bibliography",p.ink,13.0)
+    d.cite_field(mut frame,mut sh,p,4,rect(136.0,h-189.0,w-252.0,30.0))
+    sh.button(mut frame,rect(w-106.0,h-189.0,88.0,30.0),"citation.choose","Choose…",p)
+    if d.inputs.len()>5 { d.cite_toggle(mut frame,mut sh,p,5,rect(18.0,h-145.0,148.0,29.0)) }
+    let hint=if d.hint.is_empty() { "Import and Copy use the citation key above. An existing DOI or preprint reuses its saved key on import." } else { d.hint.clone() }
+    sh.paragraph(hint,rect(19.0,h-99.0,w-38.0,41.0),if d.hint.is_empty() { p.muted } else { p.accent },12.5)
+    sh.button(mut frame,rect(18.0,h-46.0,82.0,29.0),"citation.back","‹   Back",p)
+    sh.button(mut frame,rect(w-337.0,h-46.0,120.0,29.0),"citation.copy","Copy BibTeX",p)
+    sh.button(mut frame,rect(w-207.0,h-46.0,86.0,29.0),"Cancel","Cancel",p)
+    sh.button(mut frame,rect(w-113.0,h-46.0,95.0,29.0),"citation.import","Import",p,true)
+}

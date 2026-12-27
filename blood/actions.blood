@@ -58,6 +58,7 @@ fn Workspace.file_action(mut w: Workspace, action: str, value: str) needs { Nati
         },
         "file.change_workspace_root" => w.open(send("folder", w.root)),
         "file.texdoc" => w.texdoc(),
+        "file.import_citation" => w.import_citation(),
         "file.comment_unused_tex_labels"|"file.unnumber_unused_tex_equations"|"file.add_missing_tex_labels"=>{
             let _=w.label_action(action)
         },

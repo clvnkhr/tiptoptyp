@@ -165,6 +165,9 @@ fn Setting.error(f: Setting, v: std.json.Value) -> str {
     ""
 }
 fn Preferences.validate(p: Preferences) -> str {
+    if key_pattern(p.text("citation_key_pattern",default_key_pattern())).is_none() {
+        return "Invalid citation key pattern · try ${default_key_pattern()}"
+    }
     let label_error=prefix_error(p.get("tex_label_prefixes"))
     if !label_error.is_empty() { return label_error }
     for key in ["window_background","theme_colors","tex"] {

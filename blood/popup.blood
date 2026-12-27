@@ -45,11 +45,13 @@ fn Dialog.draw(mut d:Dialog,mut stage:Stage,p:Swatches) needs { ui.WindowHost } 
     stage.frame.hits.clear()
     stage.frame.sheets.clear()
     sheet.text(rect(19.0,13.0,w-38.0,25.0),d.title,p.ink,16.0,ui.FACE_SEMIBOLD)
-    if !d.hint.is_empty() {
+    let cite=d.kind is .CiteSearch { .. } | .CiteReview { .. } | .CiteDone { .. }
+    if !d.hint.is_empty() && !cite {
         sheet.paragraph(d.hint,rect(20.0,46.0,w-40.0,if d.kind is .Confirm { h-116.0 } else { 45.0 }),p.muted,13.0)
     }
     let top=if d.hint.is_empty() { 48.0 } else { 88.0 }
-    if d.keys { d.quick_cards(mut stage.frame,mut sheet,p,w,h) }
+    if cite { d.cite_draw(mut stage.frame,mut sheet,p,w,h) }
+    else if d.keys { d.quick_cards(mut stage.frame,mut sheet,p,w,h) }
     else if d.kind is .Review(_) { d.review_draw(mut stage.frame,mut sheet,p,w,h) }
     else if d.kind is .Picker { items } {
         d.fields[0].paint(mut sheet,rect(16.0,45.0,w-32.0,33.0),p,true,"Type to filter…")
@@ -130,6 +132,7 @@ fn Dialog.drive(mut d:Dialog,mut stage:Stage,cmd:str,args:Vec<str>,mut clipboard
     let value=arg(args,1)
     let third=arg(args,2)
     match cmd {
+        "citation"=>return d.citation_state(),
         "definition" if d.kind is .Define=>{
             let r=d.fields[0].range.utf16(d.fields[0].value)
             return "{\"definition\":${quote(d.fields[0].value)},\"selection\":[${r.start},${r.end-r.start}]}"
@@ -219,7 +222,11 @@ fn ShellRoot.dialogue(mut r:ShellRoot,move dlg:Dialog) -> str needs { Platform,u
     let .Some(stage)=Stage.open(dlg.width,dlg.height,dlg.title,r.headless,r.windows[i].theme.dark,false) else { return "" }
     let colors=r.windows[i].theme.swatches()
     stage.style(r.windows[i].theme,r.windows[i].stage.frame.color.a)
-    if !r.headless { stage.host.set_visible(true) }
+    let progress=dlg.kind is .Progress(_)
+    if !r.headless {
+        if progress { let _=platform("wake",std.json.encode(stage.host.host_handle()),"") }
+        stage.host.set_visible(true)
+    }
     let buffer:Vec<ui.engine.HostEvent>=[empty_event()]
     while dlg.answer.is_none() {
         if stage.dirty { dlg.draw(mut stage,colors) }
@@ -229,6 +236,7 @@ fn ShellRoot.dialogue(mut r:ShellRoot,move dlg:Dialog) -> str needs { Platform,u
                 r.windows[i].emit("drive.unsaved")
                 break
             }
+            if progress && dlg.finish_work(note) { break }
             if note.event.action!="control" {
                 r.pending.push(move note)
                 continue
@@ -241,9 +249,17 @@ fn ShellRoot.dialogue(mut r:ShellRoot,move dlg:Dialog) -> str needs { Platform,u
             } else if cmd=="state" { reply(r.windows[i].state(dlg.details(stage),true)) }
             else { reply(dlg.drive(mut stage,cmd,args,mut r.clipboard)) }
         } else {
+            if progress {
+                while receive(false) is .Some(note) {
+                    if dlg.finish_work(note) { break }
+                    r.pending.push(move note)
+                }
+                if dlg.answer.is_some() { break }
+            }
             if stage.host.poll(60000,mut buffer.view_of_mut())>0 { dlg.live(mut stage,buffer[0],mut r.clipboard) }
         }
     }
+    if progress && !r.headless { let _=platform("wake",std.json.encode(r.windows[i].stage.host.host_handle()),"") }
     stage.close()
     dlg.answer ?? ""
 }

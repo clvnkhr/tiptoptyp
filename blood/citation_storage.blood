@@ -1,0 +1,131 @@
+namespace tiptoptyp
+
+struct CitationTarget { key:Key,span:Span,language:Language }
+fn Workspace.citation_target(w:Workspace) -> Option<CitationTarget> {
+    let key=w.current()?
+    let d:view Document=w.tabs[w.active]
+    if !(d.lang is .Typst | .TeX) || !d.selection.valid(d.source) { return .None }
+    .Some(CitationTarget { key,span:d.selection,language:d.lang })
+}
+fn CitationTarget.admits(target:CitationTarget,w:Workspace) -> bool {
+    w.current()==.Some(target.key) && w.tabs[w.active].lang==target.language &&
+        w.tabs[w.active].selection==target.span && target.span.valid(w.tabs[w.active].source)
+}
+
+fn linked_bib(s:str,lang:Language) -> str {
+    if lang==.TeX {
+        for link in tex_keys(s).links { if link.lang==.Bib && extension(link.name)=="bib" { return link.name.clone() } }
+    } else if lang==.Typst {
+        for line in s.lines() {
+            let .Ok(start)=try line.trim().strip_prefix("#bibliography") else { continue }
+            let .Ok(args)=try start.trim().strip_prefix("(") else { continue }
+            let .Ok(raw)=try args.trim().strip_prefix("\"") else { continue }
+            let .Ok(end)=try raw.find("\"") else { continue }
+            let value=raw[0..end].trim()
+            if value.is_empty() || value.contains("\\") || value.contains("#") || value.contains("\u{0}") { continue }
+            if extension(value).is_empty() { return "$value.bib" }
+            if extension(value)=="bib" { return move value }
+        }
+    }
+    ""
+}
+fn Workspace.bibliography_path(w:Workspace) -> str needs { Native } {
+    let base=w.root.clone()
+    if !w.tabs.is_empty() {
+        let d:view Document=w.tabs[w.active]
+        if extension(d.path)=="bib" { return d.path.clone() }
+        if !d.path.is_empty() { base=dirname(d.path) }
+        let name=linked_bib(d.source,d.lang)
+        if d.lang==.TeX && name.is_empty() {
+            let doc=w.resolve_root(w.active)
+            if doc.failure.is_empty() && doc.path!=d.path && !doc.path.is_empty() {
+                base=dirname(doc.path)
+                if w.for_path(doc.path) is .Some(i) { name=linked_bib(w.tabs[i].source,.TeX) }
+                else {
+                    let raw=send("texRoot",doc.path)
+                    if raw.starts_with("+") { name=linked_bib(raw[1..raw.len()],.TeX) }
+                }
+            }
+        }
+        if !name.is_empty() {
+            let path=send("path",if name.starts_with("/") { name.clone() } else { std.path.join(base,name) })
+            if inside(path,base) || inside(path,w.root) { return move path }
+        }
+    }
+    if base.is_empty() { base=send("path","~") }
+    std.path.join(base,"references.bib")
+}
+
+fn citation_plan_entry() -> u8 needs { std.sys.Stdio } {
+    let .Ok(input)=try std.sys.Stdio.read_all_bytes(17039392) else { return 1 }
+    let .Ok(raw)=try std.bytes.Bytes.into_str(move input) else { return 1 }
+    let .Ok(nl)=try raw.find("\n") else { return 1 }
+    if nl>9 { return 1 }
+    let n=integer(raw[0..nl],0)
+    if n==0 || n>262144 || nl+1+n>raw.len() || raw.floor_char_boundary(nl+1+n)!=nl+1+n { return 1 }
+    print_line(std.json.encode(citation_plan(raw[nl+1+n..raw.len()],raw[nl+1..nl+1+n])))
+    0
+}
+fn Workspace.plan_citation(mut w:Workspace,original:str,reviewed:str) -> CitationPlan needs { Native } {
+    if original.len()<65536 { return citation_plan(original,reviewed) }
+    let token=w.fresh()
+    let task=Process { token,tool:send("executable",""),args:["--citation-plan"],seconds:25,source_output:true }
+    let .Some(reply)=w.run_modal(task,"${reviewed.len()}\n$reviewed$original","Import Citation","Checking the destination bibliography…") else {
+        return CitationPlan { error:"Import cancelled." }
+    }
+    if reply.ok && (try std.json.decode<CitationPlan>(reply.out)) is .Ok(plan) { return move plan }
+    CitationPlan { error:"Could not check the destination bibliography." }
+}
+fn Workspace.apply_citation(mut w:Workspace,path:str,stamp:str,reviewed:str,insert:bool,target:Option<CitationTarget>) -> CitationPlan needs { Native } {
+    if insert && !(target is .Some(t) && t.admits(w)) { return CitationPlan { error:"The source changed. Start the import again." } }
+    if !path.starts_with("/") || extension(path)!="bib" || stamp.is_empty() {
+        return CitationPlan { error:"Choose a regular .bib file or a new .bib path." }
+    }
+    if send("otherTab",path)=="yes" { return CitationPlan { error:"Close this bibliography in the other window before importing." } }
+    let changed="The bibliography changed on disk. Review it again before importing."
+    if send("fileStamp",path)!=stamp { return CitationPlan { error:move changed } }
+    let existing=stamp!="missing"
+    let raw=if existing { send("texRoot",path) } else { "+" }
+    if !raw.starts_with("+") { return CitationPlan { error:"Choose a UTF-8 bibliography of at most 16 MiB." } }
+    let original=raw[1..raw.len()].clone()
+    let tab=w.for_path(path)
+    if tab is .Some(i) && (w.tabs[i].dirty() || w.tabs[i].source!=original) {
+        return CitationPlan { error:"Save or reload the open bibliography before importing." }
+    }
+    let plan=w.plan_citation(original,reviewed)
+    if !plan.error.is_empty() { return move plan }
+    if send("fileStamp",path)!=stamp { return CitationPlan { error:move changed } }
+    if plan.added {
+        let .Some(next)=citation_append(original,plan.bibtex) else { return CitationPlan { error:"Import would exceed the 16 MiB bibliography limit." } }
+        let expected:Option<str>=if existing { .Some(move original) } else { .None }
+        let status=commit(Write { path:path.clone(),expected:move expected,stamp:stamp.clone(),version:existing },next)
+        if status=="conflict" { return CitationPlan { error:move changed } }
+        if status!="ok" && status!="uncertain" { return CitationPlan { error:move status } }
+        if tab is .Some(j) {
+            let pos=w.tabs[j].selection
+            w.tabs[j].history.group=0
+            w.tabs[j].session=.None
+            let _=w.tabs[j].update(next.clone(),pos)
+            w.tabs[j].saved=move next
+            if j==w.active { w.show(false) }
+        }
+        if status=="uncertain" { return CitationPlan { error:"Entry written, but directory sync failed. Check the bibliography before retrying." } }
+    }
+    if insert && target is .Some(t) && t.admits(w) {
+        let i=w.active
+        let s=w.tabs[i].source.clone()
+        let text=citation_text(t.language,plan.key,s[t.span.end..s.len()])
+        w.tabs[i].history.group=0
+        w.tabs[i].session=.None
+        let _=w.change(t.span,text,Span { start:t.span.start,end:t.span.start+text.len() })
+    }
+    w.sync_preview()
+    move plan
+}
+
+test "citation destination follows explicit Typst and TeX files and ignores unrelated examples" {
+    assert linked_bib("// #bibliography(\"ignored.bib\")\n#bibliography ( \"refs/real.bib\",style: \"ieee\")",.Typst)=="refs/real.bib"
+    assert linked_bib("% \\bibliography{ignored}\n\\addbibresource[location=local]{ref.bib}",.TeX)=="ref.bib"
+    assert linked_bib("\\bibliography{first,second}",.TeX)=="first.bib"
+    assert linked_bib("#bibliography(\"other.yml\")",.Typst).is_empty()
+}

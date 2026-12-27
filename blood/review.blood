@@ -143,7 +143,7 @@ fn Dialog.review_pick(mut d:Dialog,action:str) {
     d.first=v.blocks[d.selected]-std.num.min(4u64,v.blocks[d.selected])
 }
 fn Dialog.scroll_rows(mut d:Dialog,dy:f32) {
-    let n=match d.kind { .Picker { .. }=>d.matches.len(),.Files { entries,.. }=>entries.len(),.Review(v)=>v.rows.len(),_=>0u64 }
+    let n=match d.kind { .CiteSearch { results,.. }=>results.len(),.Picker { .. }=>d.matches.len(),.Files { entries,.. }=>entries.len(),.Review(v)=>v.rows.len(),_=>0u64 }
     let shift=std.num.max(1u64,(dy.abs()/25.0).to_u64())
     d.first=if dy>0.0 { std.num.min(d.first+shift,n-std.num.min(n,d.visible)) } else { d.first-std.num.min(d.first,shift) }
 }

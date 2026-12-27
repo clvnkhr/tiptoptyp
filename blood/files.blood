@@ -4,6 +4,7 @@ namespace tiptoptyp
 struct Write {
     path: str
     expected: Option<str> = .None
+    stamp: str = ""
     force: bool = false
     version: bool = false
 }

@@ -61,6 +61,8 @@ static NSString *commit(NSString *path, NSData *data, TTDict spec) {
             return;
         }
         NSString *expected = [spec[@"expected"] isKindOfClass:NSString.class] ? spec[@"expected"] : nil;
+        NSString *stamp = spec[@"stamp"];
+        if (stamp.length && ![fileStamp(url.path) isEqual:stamp]) { reply = @"conflict"; return; }
         if (![spec[@"force"] boolValue]) {
             if ((expected != nil) != exists) { reply = @"conflict"; return; }
             if (exists && ![[NSData dataWithContentsOfURL:url] isEqualToData:[expected dataUsingEncoding:NSUTF8StringEncoding]]) {
@@ -261,6 +263,39 @@ NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
         BOOL dir;
         if (![fm fileExistsAtPath:body isDirectory:&dir]) return @"missing";
         return dir ? @"directory" : @"file";
+    }
+    if ([op isEqual:@"digest"]) return TTDataDigest([body dataUsingEncoding:NSUTF8StringEncoding]);
+    if ([op isEqual:@"latin"]) {
+        NSString *value = [body stringByApplyingTransform:NSStringTransformToLatin reverse:NO] ?: body;
+        return [value stringByApplyingTransform:NSStringTransformStripCombiningMarks reverse:NO] ?: body;
+    }
+    if ([op isEqual:@"citationFile"]) {
+        int fd = open(body.fileSystemRepresentation, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+        if (fd < 0) return @"Could not open the citation file.";
+        struct stat st;
+        if (fstat(fd,&st) || !S_ISREG(st.st_mode) || st.st_size > 262144) {
+            close(fd);
+            return @"Choose a regular citation file of at most 256 KiB.";
+        }
+        NSMutableData *buf = [NSMutableData dataWithLength:262145];
+        NSUInteger used=0;
+        while (used<buf.length) {
+            ssize_t n = read(fd,(uint8_t *)buf.mutableBytes+used,buf.length-used);
+            if (n<0 && errno==EINTR) continue;
+            if (n<=0) {
+                if (n<0) used=buf.length;
+                break;
+            }
+            used+=n;
+        }
+        close(fd);
+        if (used>262144) return @"Could not read a citation file of at most 256 KiB.";
+        buf.length=used;
+        const uint8_t *p=buf.bytes;
+        BOOL bom = used>=2 && ((p[0]==0xff && p[1]==0xfe) || (p[0]==0xfe && p[1]==0xff));
+        NSString *txt = [[NSString alloc] initWithData:buf encoding:bom ? NSUTF16StringEncoding : NSUTF8StringEncoding];
+        if (!txt || [txt rangeOfString:@"\0"].location != NSNotFound) return @"Use a UTF-8 or UTF-16 citation file.";
+        return [@"+" stringByAppendingString:txt];
     }
     if ([op isEqual:@"texRoot"]) {
         NSDictionary *attrs = [fm attributesOfItemAtPath:body error:nil];

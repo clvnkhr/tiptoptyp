@@ -1,0 +1,125 @@
+namespace tiptoptyp
+
+fn citation_single(source:str) -> Option<BibEntry> {
+    if source.len()>262144 || source.contains("\u{0}") { return .None }
+    let start=tex_space(source,0)
+    if start>=source.len() || source.byte(start)!=64 { return .None }
+    let entry=bib_entry(source,start)?
+    if tex_space(source,entry.span.end)!=source.len() || !bib_key(entry.key.text(source)) { return .None }
+    for f in entry.fields {
+        if f.literal.is_some() { continue }
+        let value=f.value.text(source)
+        let i=0u64
+        loop {
+            if i>=value.len() { return .None }
+            if value.byte(i)==34 || value.byte(i)==123 {
+                let span=bib_quoted(value,i)?
+                i=span.end+1
+            } else {
+                let part=bib_name(value,i)
+                let raw=part.text(value)
+                if !decimal_id(raw) && !matches_name(raw.ascii_lower_str(),"jan feb mar apr may jun jul aug sep oct nov dec") { return .None }
+                i=part.end
+            }
+            i=tex_space(value,i)
+            if i==value.len() { break }
+            if value.byte(i)!=35 { return .None }
+            i=tex_space(value,i+1)
+        }
+    }
+    .Some(move entry)
+}
+fn citation_export(s:str) -> str {
+    let source=(s.strip_prefix("\u{feff}") ?? s.clone()).trim()
+    if citation_single(source) is .Some(e) { return e.span.text(source) }
+    if !source.starts_with("@") || source.len()>262144 { return "" }
+    let .Some(entry)=bib_entry(source,0) else { return "" }
+    for f in entry.fields {
+        let raw=f.value.text(source)
+        if f.name.text(source).ascii_lower_str()=="month" && matches_name(raw.ascii_lower_str(),
+            "january february march april may june july august september october november december") {
+            let changed=splice(source,f.value,"{$raw}")
+            if citation_single(changed) is .Some(e) { return e.span.text(changed) }
+        }
+    }
+    ""
+}
+fn citation_rekey(source:str,key:str) -> Option<str> {
+    if !bib_key(key) { return .None }
+    let entry=citation_single(source)?
+    let text=entry.span.text(source)
+    let updated=splice(text,Span { start:entry.key.start-entry.span.start,end:entry.key.end-entry.span.start },key)
+    if updated.len()>262144 { return .None }
+    .Some(move updated)
+}
+fn BibField.comparable(f:BibField,s:str) -> str {
+    if f.literal is .Some(span) { return span.text(s) }
+    f.value.text(s)
+}
+fn same_citation(original:str,a:BibEntry,reviewed:str,b:BibEntry) -> bool {
+    if a.fields.len()!=b.fields.len() { return false }
+    let fields=Map.new<str,str>()
+    for f in a.fields { fields.insert(f.name.text(original).ascii_lower_str(),f.comparable(original)) }
+    for f in b.fields {
+        let .Ok(existing)=try fields.get(f.name.text(reviewed).ascii_lower_str()) else { return false }
+        if existing!=f.comparable(reviewed) { return false }
+    }
+    true
+}
+@derive(std.Json)
+struct CitationPlan { key:str="",bibtex:str="",added:bool=false,error:str="" }
+fn existing_citation(entry:BibEntry,s:str) -> CitationPlan {
+    let key=entry.key.text(s)
+    if !bib_key(key) { return CitationPlan { error:"The existing entry needs a valid citation key." } }
+    CitationPlan { key:move key,bibtex:entry.span.text(s) }
+}
+fn citation_plan(original:str,reviewed:str) -> CitationPlan {
+    let .Some(incoming)=citation_single(reviewed) else { return CitationPlan { error:"Review one complete standalone BibTeX entry." } }
+    let db=bibliography(original)
+    if db.invalid.is_some() || original.contains("\u{0}") { return CitationPlan { error:"Fix the destination bibliography before importing." } }
+    let doi=incoming.cite_id(reviewed,true)
+    let arxiv=incoming.cite_id(reviewed,false)
+    let key=incoming.key.text(reviewed)
+    let lower=key.ascii_lower_str()
+    let conflict:Option<u64>=.None
+    for i in 0..db.entries.len() {
+        let e:view BibEntry=db.entries[i]
+        if !doi.is_empty() && e.cite_id(original,true)==doi || !arxiv.is_empty() && e.cite_id(original,false)==arxiv {
+            return existing_citation(e,original)
+        }
+        if e.key.text(original).ascii_lower_str()==lower { conflict=.Some(i) }
+    }
+    if conflict is .Some(i) {
+        if same_citation(original,db.entries[i],reviewed,incoming) { return existing_citation(db.entries[i],original) }
+        return CitationPlan { error:"Key “$key” belongs to a different entry. Choose another key." }
+    }
+    CitationPlan { key:move key,bibtex:incoming.span.text(reviewed),added:true }
+}
+fn citation_append(original:str,bibtex:str) -> Option<str> {
+    let nl=if original.contains("\r\n") { "\r\n" } else { "\n" }
+    let sep=if original.is_empty() || original.ends_with("$nl$nl") { "" } else if original.ends_with("\n") { nl.clone() } else { "$nl$nl" }
+    let next="$original$sep$bibtex$nl"
+    if next.len()>16777216 { .None } else { .Some(move next) }
+}
+test "citation imports validate one bounded record and preserve exactly the reviewed fields" {
+    let s="@article{key,  title = {the key}, year=2026}"
+    assert citation_rekey("% comment\n$s\n","new+") == .Some("@article{new+,  title = {the key}, year=2026}")
+    assert citation_rekey(s,"bad key").is_none() && citation_rekey("$s$s","K").is_none()
+    assert citation_single("@string{j={J}}\n$s").is_none()
+    assert citation_export("@book{A,month=September}")=="@book{A,month={September}}"
+    assert citation_export("@book{A,foo=missing}").is_empty()
+    assert citation_export("@article{a,title=\"A\" # {B}}")=="@article{a,title=\"A\" # {B}}"
+    assert citation_append("a\n",s)==.Some("a\n\n$s\n") && citation_append("a\r\n",s)==.Some("a\r\n\r\n$s\r\n")
+}
+test "citation plans reuse DOI and preprint identities, reject conflicting keys and keep originals intact" {
+    let original="@book{Existing,title={Book},doi={10.1234/A}}"
+    let paper="@article{new,title={Other},doi=\"https://doi.org/10.1234/a\"}"
+    let reuse=citation_plan(original,paper)
+    assert reuse.error.is_empty() && !reuse.added && reuse.key=="Existing" && reuse.bibtex==original
+    assert !citation_plan(original,"@book{existing,title={Other}}").error.is_empty()
+    assert citation_plan(original,"@book{new,title={Other}}").added
+    assert !citation_plan(original,"@article{EXISTING,doi=\"10.1234/A\",title={Book}}").added
+    assert citation_plan("@book{old,eprint={2401.12345v1}}","@misc{new,url={https://arxiv.org/abs/2401.12345v3}}").key=="old"
+    assert citation_plan("@book{old,doi={10.48550/arXiv.2401.12345}}","@misc{new,eprint={2401.12345}}").key=="old"
+    assert !citation_plan("@book{broken",paper).error.is_empty()
+}

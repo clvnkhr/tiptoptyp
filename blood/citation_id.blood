@@ -1,0 +1,81 @@
+namespace tiptoptyp
+
+fn decimal_id(s:str) -> bool {
+    if s.is_empty() { return false }
+    for i in 0..s.len() { if !is_digit(s.byte(i)) { return false } }
+    true
+}
+fn citation_doi(raw:str) -> str {
+    let s=raw.trim().ascii_lower_str()
+    for prefix in ["doi:","https://doi.org/","https://dx.doi.org/","http://doi.org/","http://dx.doi.org/","https://www.doi.org/"] {
+        if s.starts_with(prefix) {
+            if prefix!="doi:" && (s.contains("?") || s.contains("#")) { return "" }
+            s=s[prefix.len()..s.len()].trim()
+            break
+        }
+    }
+    let .Ok(slash)=try s.find("/") else { return "" }
+    if !s.starts_with("10.") || s.len()>512 || slash<7 || slash>12 || !decimal_id(s[3..slash]) || slash+1>=s.len() { return "" }
+    for c in s.chars() {
+        if c<=32 || c==127 || c==60 || c==62 || c==34 || c==92 { return "" }
+    }
+    move s
+}
+fn citation_arxiv(raw:str,version:bool=false) -> str {
+    let s=raw.trim().ascii_lower_str()
+    if s.starts_with("arxiv:") { s=s[6..s.len()].trim() }
+    if s.starts_with("https://") || s.starts_with("http://") {
+        let .Ok(at)=try s.find("://") else { return "" }
+        let path=s[at+3..s.len()].clone().split("/")
+        if path.len()<3 || !matches_name(path[0],"arxiv.org www.arxiv.org export.arxiv.org") || !matches_name(path[1],"abs pdf html") { return "" }
+        s=s[at+5+path[0].len()+path[1].len()..s.len()].clone()
+        if s.ends_with(".pdf") { s=s[0..s.len()-4].clone() }
+    }
+    let full=s.clone()
+    if (try s.rfind("v")) is .Ok(at) && at+1<s.len() && decimal_id(s[at+1..s.len()]) {
+        if s.byte(at+1)==48 { return "" }
+        s=s[0..at].clone()
+    }
+    if s.len()>256 { return "" }
+    let num=s.clone()
+    if (try s.find("/")) is .Ok(slash) {
+        if slash==0 || !is_alpha(s.byte(0)) { return "" }
+        let cats=s[0..slash].clone().split(".")
+        if cats.len()>2 || cats.len()==2 && (cats[1].len()!=2 || !is_alpha(cats[1].byte(0)) || !is_alpha(cats[1].byte(1))) { return "" }
+        for i in 0..cats[0].len() { if !is_alpha(cats[0].byte(i)) && cats[0].byte(i)!=45 { return "" } }
+        num=s[slash+1..s.len()].clone()
+        if num.len()!=7 || !decimal_id(num) { return "" }
+    } else if (s.len()!=9 && s.len()!=10) || s.byte(4)!=46 || !decimal_id(s[0..4]) || !decimal_id(s[5..s.len()]) { return "" }
+    let month=integer(num[2..4],0)
+    if month<1 || month>12 { return "" }
+    if version { move full } else { move s }
+}
+fn BibEntry.cite_id(e:BibEntry,s:str,doi:bool) -> str {
+    let names:Vec<str>=if doi { ["doi","url"] } else { ["eprint","arxiv","url"] }
+    for name in names {
+        let value=e.field(s,name).replace("\\_","_").replace("\\%","%").replace("\\&","&").replace("\\#","#")
+        let id=if doi { citation_doi(value) } else { citation_arxiv(value) }
+        if !id.is_empty() { return move id }
+    }
+    if !doi && (try e.cite_id(s,true).strip_prefix("10.48550/arxiv.")) is .Ok(id) { return citation_arxiv(id) }
+    ""
+}
+fn citation_text(lang:Language,key:str,suffix:str) -> str {
+    if lang==.TeX { return "\\cite{$key}" }
+    let continues=!suffix.is_empty() && (is_ident(suffix.byte(0)) || suffix.byte(0)==58 || suffix.byte(0)==46)
+    if continues || key.contains("+") || key.ends_with(".") || key.ends_with(":") { "#cite(label(\"$key\"))" }
+    else { "@$key" }
+}
+
+test "citation identity normalizes resolver URLs, DOI case and preprint versions" {
+    assert citation_doi("DOI: 10.1234/A.B")=="10.1234/a.b"
+    assert citation_doi("https://doi.org/10.1234/A.B")=="10.1234/a.b"
+    assert citation_doi("10.1/bad").is_empty() && citation_doi("10.1234/ba d").is_empty()
+    assert citation_arxiv("https://arxiv.org/pdf/2401.01234v2.pdf")=="2401.01234"
+    assert citation_arxiv("ArXiv: math/0301234v2",true)=="math/0301234v2"
+    assert citation_arxiv("2413.01234").is_empty() && citation_arxiv("2401.01234v0").is_empty()
+    assert citation_text(.TeX,"A+B","x")=="\\cite{A+B}"
+    assert citation_text(.Typst,"A-B"," ")=="@A-B"
+    assert citation_text(.Typst,"A-B","x")=="#cite(label(\"A-B\"))"
+    assert citation_text(.Typst,"A+B"," ")=="#cite(label(\"A+B\"))"
+}

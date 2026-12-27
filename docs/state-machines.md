@@ -1127,6 +1127,21 @@ current document key can finish the check. Edits, changing tabs or disabling
 lint discard the old findings and cancel any delay or process. Formatting
 uses the independent format request and its existing save and undo rules.
 
+### Blood citation import
+
+Query owns the search text, provider choice and any ranked results. Review
+owns the BibTeX draft, proposed key and its manual override. Back returns to
+the saved query. Copy validates only the draft and key. Apply checks the
+original source revision and selection if insertion is requested. It checks
+the destination for unsaved edits and a changed file identity, then compares
+the reviewed bytes again during coordinated replacement.
+
+Large bibliographies use a cancellable child. A progress dialog consumes
+only a final reply for its own window and token. It defers unrelated events
+to their owners. Escape and closing the dialog cancel the process. The
+completed receipt has no pending import. Source undo never rolls back a
+published bibliography entry.
+
 ### Blood project renames
 
 Quick Fix owns the naming prompt. The project scanner runs as a separate

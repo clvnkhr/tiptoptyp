@@ -2,7 +2,11 @@ namespace tiptoptyp
 
 enum DialogType {
     Picker { items:Vec<Choice> },
+    CiteSearch { query:str,results:Vec<PaperHit> },
+    CiteReview { provider:str,manual:bool },
+    CiteDone { key:str,added:bool },
     Confirm,
+    Progress(WorkPrompt),
     Review(ReviewView),
     Define,
     Prompt { multiline:bool },
@@ -33,6 +37,7 @@ fn files_at(dir:str) -> Vec<FileEntry> needs { Platform } {
 }
 fn dialog(op:str,json:str,body:str,root:str) -> Option<Dialog> needs { Platform } {
     let d=match op {
+        "citation.query"|"citation.review"|"citation.done"=>citation_dialog(op,json)?,
         "picker"=>{
             let .Ok(p)=try std.json.decode<Picker>(json) else { return .None }
             let n=p.items.len()
@@ -53,6 +58,10 @@ fn dialog(op:str,json:str,body:str,root:str) -> Option<Dialog> needs { Platform 
             let buttons:Vec<str>=[text.accept.clone(),"Cancel"]
             Dialog { kind:.Review(ReviewView { text:move text,diff:move diff }),title:move title,hint:move hint,
                 buttons:move buttons,width:1050,height:640 }
+        },
+        "progress"=>{
+            let .Ok(job)=try std.json.decode<WorkPrompt>(json) else { return .None }
+            Dialog { title:job.title.clone(),hint:job.description.clone(),kind:.Progress(move job),buttons:["Cancel"],height:185 }
         },
         "confirm"=>{
             let .Ok(q)=try std.json.decode<Question>(json) else { return .None }
@@ -125,15 +134,18 @@ fn Dialog.pick(mut d:Dialog,tag:str,value:str) needs { Platform } {
             let i=options.find_index({ s=>s==d.fields[at].value }) ?? 0
             d.fields[at].reset(options[(i+1)%options.len()])
         }
+        if d.kind is .CiteReview { .. } && at==1 { d.citation_change(at) }
         return
     }
     match d.kind {
+        .CiteSearch { .. } | .CiteReview { .. } | .CiteDone { .. }=>d.citation_pick(tag),
         .Picker { items }=>{
             let i=if tag=="row" { integer(value,items.len()) } else if d.selected<d.matches.len() { d.matches[d.selected] } else { return }
             if i<items.len() { d.answer=.Some(items[i].value.clone()) }
         },
         .Review(_)=>d.review_pick(tag),
         .Define=>d.define_action(tag),
+        .Progress(_)=>d.answer=.Some(""),
         .Confirm=>d.answer=.Some(tag.clone()),
         .Prompt { multiline }=>d.answer=.Some(if multiline { "+${d.fields[0].value}" } else { d.fields[0].value.clone() }),
         .Form=>{
@@ -173,7 +185,7 @@ fn Dialog.shift(mut d:Dialog,down:bool) {
         if next>=d.first+d.visible { d.first=next-d.visible+1 }
     } else { d.active=next }
 }
-fn Dialog.text(mut d:Dialog,text:str) {
+fn Dialog.text(mut d:Dialog,text:str) needs { Platform } {
     if d.keys { d.hotkey(text);return }
     let i=d.active
     if i>=d.inputs.len() || d.inputs[i].kind=="check" || d.inputs[i].kind=="choice" { return }
@@ -181,6 +193,7 @@ fn Dialog.text(mut d:Dialog,text:str) {
         d.fields[i].range.start-=1
     }
     d.fields[i].replace(text)
+    if d.kind is .CiteSearch { .. } | .CiteReview { .. } { d.citation_change(i) }
     if d.kind is .Picker { .. } { d.refresh() }
 }
 fn Dialog.key(mut d:Dialog,k:Chord,mut clipboard:str) needs { Platform } {
@@ -199,10 +212,22 @@ fn Dialog.key(mut d:Dialog,k:Chord,mut clipboard:str) needs { Platform } {
     }
     if d.kind is .Define && k.mods==0 && k.code==92 { d.text("\\");return }
     if d.keys && k.mods==0 && k.code>=32 && k.code<127 { d.hotkey(key_text(k.code,0));return }
+    if d.kind is .CiteReview { .. } && k.code==127 && d.active>=d.fields.len() { d.citation_pick("citation.back");return }
+    if d.kind is .CiteSearch { results,.. } && !results.is_empty() && d.active==0 {
+        let n=results.len()
+        if k.code==13 { d.citation_pick("citation.paper.${d.selected}");return }
+        if k.code==63232 || k.code==63233 {
+            d.selected=(d.selected+if k.code==63233 { 1u64 } else { n-1 })%n
+            if d.selected<d.first { d.first=d.selected }
+            if d.selected>=d.first+d.visible { d.first=d.selected-d.visible+1 }
+            return
+        }
+    }
+    if k.code==9 && d.active>=d.inputs.len() && !d.inputs.is_empty() { d.active=if k.mods&2u64==0 { 0u64 } else { d.inputs.len()-1 };return }
     if k.code==9 { d.shift(k.mods&2u64==0);return }
     let i=d.active
     let area=i<d.inputs.len() && d.inputs[i].kind=="area"
-    if k.code==13 && (!area || d.kind is .Define || k.mods&1u64!=0) {
+    if k.code==13 && (!area || d.kind is .Define || d.kind is .CiteReview { .. } && k.mods&2u64==0 || k.mods&1u64!=0) {
         let tag=d.buttons.get(0) ?? "accept"
         d.pick(tag,"")
         return
@@ -215,6 +240,7 @@ fn Dialog.key(mut d:Dialog,k:Chord,mut clipboard:str) needs { Platform } {
     }
     let before=d.fields[i].value.clone()
     let _=d.fields[i].key(k,mut clipboard,area)
+    if (d.kind is .CiteSearch { .. } | .CiteReview { .. }) && d.fields[i].value!=before { d.citation_change(i) }
     if d.kind is .Picker { .. } && d.fields[i].value!=before { d.refresh() }
 }
 fn Dialog.hotkey(mut d:Dialog,text:str) {

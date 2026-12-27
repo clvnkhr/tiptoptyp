@@ -9,7 +9,7 @@
 
 // Used only in a one-shot Git worker. No credential or helper output is
 // returned to the editor. The browser is always opened by a separate action.
-static NSString *digest(NSData *data) {
+NSString *TTDataDigest(NSData *data) {
     if (!data.length || data.length > 64000000) return @"";
     uint8_t bytes[CC_SHA256_DIGEST_LENGTH];
     CC_SHA256(data.bytes,(CC_LONG)data.length,bytes);
@@ -20,7 +20,7 @@ static NSString *digest(NSData *data) {
 static BOOL regular(NSString *file, NSUInteger length, NSString *expected) {
     struct stat st;
     if (lstat(file.fileSystemRepresentation,&st) || !S_ISREG(st.st_mode) || st.st_size!=length) return NO;
-    return [digest([NSData dataWithContentsOfFile:file options:NSDataReadingMappedIfSafe error:nil]) isEqual:expected];
+    return [TTDataDigest([NSData dataWithContentsOfFile:file options:NSDataReadingMappedIfSafe error:nil]) isEqual:expected];
 }
 static BOOL folder(NSString *path) {
     NSFileManager *fm=NSFileManager.defaultManager;
@@ -109,10 +109,10 @@ static NSString *install(NSString *root,NSString *profile) {
 #else
     NSString *assets=[TTBase() stringByAppendingPathComponent:@"resources/github-cli"];
     NSData *manifest=[NSData dataWithContentsOfFile:[assets stringByAppendingPathComponent:@"manifest.json"]];
-    if (![digest(manifest) isEqual:@"1ff9958be44af54b8674f6018404452a368af642e3a332386b728e3d17cc3083"]) return nil;
+    if (![TTDataDigest(manifest) isEqual:@"1ff9958be44af54b8674f6018404452a368af642e3a332386b728e3d17cc3083"]) return nil;
     TTDict spec=[NSJSONSerialization JSONObjectWithData:manifest options:0 error:nil];
     NSData *license=[NSData dataWithContentsOfFile:[assets stringByAppendingPathComponent:@"LICENSE"]];
-    if (![digest(license) isEqual:spec[@"license_sha256"]]) return nil;
+    if (![TTDataDigest(license) isEqual:spec[@"license_sha256"]]) return nil;
 #if defined(__arm64__)
     TTDict asset=spec[@"assets"][@"aarch64-apple-darwin"];
 #else
@@ -167,7 +167,7 @@ NSString *TTGitHub(NSString *op,TTDict data,NSString *workspace) {
         NSString *records=[root stringByAppendingPathComponent:@"receipts"];
         if (!folder(profile) || !folder(records)) return @"Cannot prepare the GitHub profile";
         if (!secureProfile(profile)) return @"GitHub requires the system credential store. Sign in again.";
-        NSString *key=digest([workspace dataUsingEncoding:NSUTF8StringEncoding]);
+        NSString *key=TTDataDigest([workspace dataUsingEncoding:NSUTF8StringEncoding]);
         record=[records stringByAppendingPathComponent:[key stringByAppendingString:@".json"]];
         tool=install(root,profile);
         if (!tool.length) return @"Could not download or verify the pinned GitHub CLI";

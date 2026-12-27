@@ -1,0 +1,39 @@
+namespace tiptoptyp
+
+// Modal work has one owner. Leave all unrelated tool replies in the
+// window queue so the ordinary reducers can deliver them after dismissal.
+@derive(std.Json)
+struct WorkPrompt { window:u64,token:u64,title:str,description:str }
+@derive(std.Json)
+struct WorkReply { ok:bool=false,out:str="",error:str="" }
+fn WorkPrompt.owns(job:WorkPrompt,e:Event) -> bool {
+    e.window==job.window && e.token==job.token && e.action=="done"
+}
+fn Dialog.finish_work(mut d:Dialog,note:Note) -> bool {
+    let .Progress(job)=d.kind else { return false }
+    if d.answer.is_some() || !job.owns(note.event) { return false }
+    let value=parse(note.payload)
+    d.answer=.Some(std.json.encode(WorkReply { ok:note.event.value=="0",out:string(value,"out"),error:string(value,"err") }))
+    true
+}
+fn Workspace.run_modal(w:Workspace,task:Process,input:str,title:str,description:str) -> Option<WorkReply> needs { Native } {
+    let error=task.launch(input)
+    if !error.is_empty() { return .Some(WorkReply { error:move error }) }
+    let answer=ask("progress",WorkPrompt { window:w.id,token:task.token,title:title.clone(),description:description.clone() })
+    if (try std.json.decode<WorkReply>(answer)) is .Ok(reply) { return .Some(move reply) }
+    cancel(task.token)
+    .None
+}
+
+test "work dialog ignores the wrong window, token, intermediate data and repeated completion" {
+    let job=WorkPrompt { window:3,token:7,title:"Work",description:"Checking" }
+    let n=Note { event:Event { window:2,owner:1,token:7,action:"done",value:"0",start:0,length:0 },payload:"{\"out\":\"yes\"}" }
+    let d=Dialog { title:"Work",kind:.Progress(move job) }
+    assert !d.finish_work(n)
+    n.event.window=3;n.event.token=8
+    assert !d.finish_work(n)
+    n.event.token=7;n.event.action="progress"
+    assert !d.finish_work(n)
+    n.event.action="done"
+    assert d.finish_work(n) && !d.finish_work(n)
+}

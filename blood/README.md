@@ -45,6 +45,7 @@ python3 tests/equations.py
 python3 tests/references.py --mactex
 python3 tests/rename.py
 python3 tests/bibliography.py
+python3 tests/citation.py
 python3 -B tests/live.py
 sh tests/boundary.sh
 ```
@@ -146,6 +147,18 @@ as you type. Click an issue in Problems to jump to its source. Manual saves
 format by default. The lint and save switches are independent. Sorting
 entries and sorting fields are both optional. A standalone bibliography
 uses the full source area. Pin a paper to keep its preview beside the file.
+
+Use **Import citation** to open a single BibTeX or RIS export or paste an
+entry. Review the key, fields and destination before importing. Shift-Enter
+adds a line in BibTeX. A manual key takes precedence over the pattern until
+you change the pattern or toggle canonical keys. Copy BibTeX uses the
+reviewed key without writing any files. Import reuses matching DOI and
+arXiv records and refuses conflicting keys. With **Insert citation** on,
+Undo restores the selected source text and keeps the bibliography entry.
+
+The default pattern is `camelcase names(1) year title(2)`. Other styles
+are `snakecase`, `kebabcase` and `pascalcase`. Use `initials` for given
+names and `journal` for venue words. Limits range from 1 to 20.
 
 ## Project renames
 

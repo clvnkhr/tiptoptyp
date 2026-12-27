@@ -103,6 +103,12 @@ fn ShellRoot.dispatch(mut r:ShellRoot,op:str,json:str,body:str) -> str needs { P
         },
         "next" => return r.next(),
         "payload" => { let answer=move r.payload; r.payload="";return move answer },
+        "otherTab"=>{
+            for j in 0..r.windows.len() {
+                if j!=r.active && r.windows[j].chrome.tabs.any({ t=>t.path==body }) { return "yes" }
+            }
+            return ""
+        },
         "clipboard" => {
             if r.headless { return r.clipboard.clone() }
             if r.active<r.windows.len() { return r.windows[r.active].stage.host.clipboard_read() ?? "" }
@@ -121,7 +127,7 @@ fn ShellRoot.dispatch(mut r:ShellRoot,op:str,json:str,body:str) -> str needs { P
         r.windows[i].command(body,"",mut r.clipboard)
         return ""
     }
-    if op=="define" || op=="review" || op=="prompt" || op=="picker" || op=="form" || op=="confirm" || op=="open" || op=="folder" || op=="saveAs" {
+    if op=="progress" || op.starts_with("citation.") || op=="define" || op=="review" || op=="prompt" || op=="picker" || op=="form" || op=="confirm" || op=="open" || op=="folder" || op=="saveAs" {
         let .Some(d)=dialog(op,json,body,r.windows[i].chrome.root) else { return "" }
         return r.dialogue(move d)
     }

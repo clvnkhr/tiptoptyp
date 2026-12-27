@@ -19,6 +19,7 @@ typedef NSDictionary<NSString *, id> *TTDict;
 @end
 
 BOOL TTIsolated(void);
+NSString *TTDataDigest(NSData *data);
 NSString *TTJSON(id value);
 id TTParse(NSString *text);
 NSString *TTBase(void);

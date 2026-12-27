@@ -1,0 +1,136 @@
+namespace tiptoptyp
+
+struct CitationTag { name:str,value:str }
+struct Ris { tags:Vec<CitationTag>=[] }
+struct Publication {
+    kind:str="misc"
+    fields:Vec<CitationTag>=[]
+    doi:str=""
+    url:str=""
+    error:str=""
+}
+fn ris_tag(b:u8) -> bool { is_digit(b) || b>=65 && b<=90 }
+fn read_ris(s:str) -> Option<Ris> {
+    if s.len()>262144 { return .None }
+    let result=Ris {}
+    let closed=false
+    for line in s.lines() {
+        if line.trim().is_empty() { continue }
+        if closed { return .None }
+        if line.len()>=5 && ris_tag(line.byte(0)) && ris_tag(line.byte(1)) && line[2..line.len()].starts_with("  -") {
+            let tag=line[0..2].clone()
+            if result.tags.is_empty()!=(tag=="TY") { return .None }
+            if tag=="ER" { closed=true;continue }
+            result.tags.push(CitationTag { name:move tag,value:line[5..line.len()].trim() })
+        } else if grid_space(line.byte(0)) && !result.tags.is_empty() {
+            let i=result.tags.len()-1
+            result.tags[i].value.push(" ")
+            result.tags[i].value.push(line.trim())
+        } else { return .None }
+    }
+    if closed { .Some(move result) } else { .None }
+}
+fn Ris.all_tags(r:Ris,names:str) -> Vec<str> {
+    let values:Vec<str>=[]
+    for name in names.split(" ") {
+        for f in r.tags { if f.name==name && !f.value.is_empty() { values.push(f.value.clone()) } }
+        if !values.is_empty() { break }
+    }
+    move values
+}
+fn Ris.first_tag(r:Ris,names:str) -> str { r.all_tags(names).get(0) ?? "" }
+fn bib_escape(raw:str) -> str {
+    let s=""
+    let space=false
+    for c in raw.chars() {
+        if c<=32 { space=!s.is_empty();continue }
+        if c==127 { continue }
+        if space { s.push(" ");space=false }
+        match c {
+            92=>s.push("\\textbackslash{}"),
+            94=>s.push("\\textasciicircum{}"),
+            126=>s.push("\\textasciitilde{}"),
+            123|125|36|38|35|95|37=>{ s.push("\\");s.push(std.text.from_scalar(c)) },
+            _=>s.push(std.text.from_scalar(c)),
+        }
+    }
+    move s
+}
+fn Publication.add_tag(mut p:Publication,name:str,value:str) {
+    if !value.trim().is_empty() { p.fields.push(CitationTag { name:name.clone(),value:bib_escape(value) }) }
+}
+fn publication(kind:str,title:str,authors:Vec<str>,date:str,doi:str,url:str) -> Publication {
+    if title.trim().is_empty() { return Publication { error:"The citation has no title." } }
+    if authors.is_empty() { return Publication { error:"The citation has no authors." } }
+    if date.len()<4 || !decimal_id(date[0..date.floor_char_boundary(4)]) || date.floor_char_boundary(4)!=4 {
+        return Publication { error:"The citation has no publication year." }
+    }
+    let record=Publication { kind:kind.clone(),doi:doi.clone(),url:url.clone() }
+    record.add_tag("title",title)
+    let names:Vec<str>=[]
+    for author in authors {
+        let name=bib_escape(author)
+        if " ${name.ascii_lower_str()} ".contains(" and ") { name="{$name}" }
+        names.push(move name)
+    }
+    record.fields.push(CitationTag { name:"author",value:std.text.join(names," and ") })
+    record.add_tag("year",date[0..4])
+    move record
+}
+fn Publication.identity(p:Publication) -> str {
+    if !p.doi.is_empty() { return p.doi.clone() }
+    if !p.url.is_empty() { return p.url.clone() }
+    let bytes=p.kind.clone()
+    for f in p.fields { bytes.push("\u{0}${f.name}\u{0}${f.value}") }
+    move bytes
+}
+fn Publication.as_bib(p:Publication,key:str) -> str {
+    let bib="@${p.kind}{$key"
+    for f in p.fields { bib.push(",\n  ${f.name} = {${f.value}}") }
+    if !p.doi.is_empty() { bib.push(",\n  doi = {${bib_escape(p.doi)}}") }
+    if !p.url.is_empty() { bib.push(",\n  url = {${p.url.replace("{","%7B").replace("}","%7D")}}") }
+    bib.push("\n}")
+    move bib
+}
+fn Publication.export_text(p:Publication) -> str needs { Native } {
+    let digest=send("digest",p.identity())
+    if digest.len()!=64 { return "" }
+    p.as_bib("paper${digest[0..10]}")
+}
+fn ris_publication(s:str) -> Publication {
+    let .Some(r)=read_ris(s) else { return Publication { error:"Choose exactly one complete RIS record." } }
+    let kind=match r.first_tag("TY") {
+        "JOUR"|"JFULL"|"EJOUR"|"INPR"|"MGZN"=>"article",
+        "BOOK"|"EBOOK"=>"book","CHAP"|"ECHAP"=>"incollection",
+        "CONF"|"CPAPER"=>"inproceedings","RPRT"=>"techreport","THES"=>"phdthesis",_=>"misc",
+    }
+    let url=r.first_tag("UR")
+    let raw=r.first_tag("DO")
+    let doi=citation_doi(if raw.is_empty() { url.clone() } else { raw.clone() })
+    if !raw.is_empty() && doi.is_empty() { return Publication { error:"Invalid DOI in the RIS export." } }
+    if !url.starts_with("https://") || url.contains("\\") || url.contains(" ") || url.contains("#") || url.contains("@") { url="" }
+    let p=publication(kind,r.first_tag("TI T1 CT BT"),r.all_tags("AU A1"),r.first_tag("PY Y1 DA"),doi,url)
+    if !p.error.is_empty() { return move p }
+    if kind=="article" { p.add_tag("journal",r.first_tag("JF JO T2 JA")) }
+    else if matches_name(kind,"incollection inproceedings") { p.add_tag("booktitle",r.first_tag("T2 BT")) }
+    else { p.add_tag("series",r.first_tag("T3")) }
+    let start=r.first_tag("SP")
+    let end=r.first_tag("EP")
+    if !start.is_empty() && !end.is_empty() && start!=end { start.push("--$end") }
+    p.add_tag("pages",start)
+    p.add_tag("publisher",r.first_tag("PB"))
+    p.add_tag("volume",r.first_tag("VL"))
+    p.add_tag("number",r.first_tag("IS"))
+    p.add_tag("edition",r.first_tag("ET"))
+    p.add_tag("address",r.first_tag("CY PP"))
+    p.add_tag(if kind=="article" { "issn" } else { "isbn" },r.first_tag("SN"))
+    move p
+}
+test "citation RIS conversion preserves author boundaries, field ordering, escapes and page ranges" {
+    let raw="TY  - JOUR\r\nTI  - A  title\r\n    & 10%\r\nAU  - García, Ana\r\nAU  - Science and Art\r\nPY  - 2026/02\r\nT2  - Journal\r\nSP  - 8\r\nEP  - 14\r\nDO  - 10.5555/Paper\r\nER  -\r\n"
+    let p=ris_publication(raw)
+    assert p.error.is_empty() && p.identity()=="10.5555/paper"
+    assert p.as_bib("x")=="@article{x,\n  title = {A title \\& 10\\%},\n  author = {García, Ana and {Science and Art}},\n  year = {2026},\n  journal = {Journal},\n  pages = {8--14},\n  doi = {10.5555/paper}\n}"
+    assert read_ris("$raw$raw").is_none() && read_ris("TY  - BOOK").is_none()
+    assert !ris_publication("TY  - JOUR\nTI  - missing author\nPY  - 1993\nER  -").error.is_empty()
+}
