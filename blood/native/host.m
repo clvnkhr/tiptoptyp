@@ -202,6 +202,7 @@ static void TTDriveReply(TTDict result) {
 static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
     if ([op isEqual:@"driveReply"]) { TTDriveReply(TTParse(body)); return @""; }
     if ([op isEqual:@"isolate"]) { isolated = YES; drive = [body isEqual:@"drive"]; return @""; }
+    if ([op hasPrefix:@"fonts."]) return TTFonts(op,data);
     if ([op hasPrefix:@"history."]) return TTHistory(op,data,body);
     if ([op hasPrefix:@"web."]) return TTWeb(op,data,body);
     if ([op hasPrefix:@"overleaf."]) return TTOverleaf(current,op,data,body);

@@ -1,0 +1,94 @@
+namespace tiptoptyp
+
+fn font_field(key:str) -> bool { key=="code_font_family" || key=="ui_font_family" }
+fn font_label(code:bool) -> str { if code { "Hack (default)" } else { "System default" } }
+fn PrefRow.font_label(mut f:PrefRow,prefs:Preferences) {
+    let code=f.name=="code_font_family"
+    f.kind="font"
+    f.choices=[":default"]
+    f.labels=[font_label(code)]
+    if !code {
+        f.choices.push(":editor")
+        f.labels.push("Use editor font")
+    }
+    let req=prefs.font_request(if code { "code" } else { "ui" })
+    f.value=if !code && prefs.enabled("ui_font_monospace",false) { ":editor" }
+        else if req.system() { ":default" }
+        else if req.family.is_empty() { basename(req.path) } else { req.family.clone() }
+}
+
+fn Screen.font_menu(mut s:Screen,key:str) needs { Platform,ui.WindowHost } {
+    let .Some(p)=std.mem.replace(mut s.settings,.None) else { return }
+    if p.focus && font_field(key) {
+        if p.data.rows.find_index({ row=>row.name==key }) is .Some(i) {
+            if p.syntax.is_some() || p.json.visible() || !p.stage.frame.hits.any({ h=>h.name=="settings.item" && h.owner==i }) {
+                p.syntax=.None
+                p.json.page=.Form
+                p.select_result(i)
+                p.search.highlight=.Idle
+                p.draw(s.theme.swatches())
+            }
+            let f=p.data.rows[i].clone()
+            f.font_label(s.prefs)
+            let families=std.json.decode<Vec<str>>(platform("fonts.list","","")) ?? []
+            for name in families {
+                if name.is_empty() || name.starts_with(".") || name.starts_with(":") { continue }
+                f.choices.push(name.clone())
+                f.labels.push(name.clone())
+            }
+            p.choose_setting(f,i)
+            p.data.rows[i]=move f
+            p.draw(s.theme.swatches())
+        }
+    }
+    s.settings=.Some(move p)
+}
+fn Preferences.pick_font(mut p:Preferences,key:str,value:str) -> bool needs { Native } {
+    if !font_field(key) { return false }
+    let prefix=if key=="code_font_family" { "code" } else { "ui" }
+    if value==":editor" {
+        if prefix=="code" { return false }
+        p.set("ui_font_monospace",.Bool(true))
+        return true
+    }
+    let name:std.json.Value=.Null
+    let path:std.json.Value=.Null
+    let index=0u64
+    if value!=":default" {
+        let request=FontRequest { family:value.clone(),weight:p.count("${prefix}_font_weight",400) }
+        let matches=std.json.decode<Vec<FontMatch>>(ask("fonts.faces",request)) ?? []
+        let .Some(pos)=closest_face(matches,request.weight,false) else { return false }
+        let face:view FontMatch=matches[pos]
+        name=.Str(face.family.clone())
+        path=.Str(face.path.clone())
+        index=face.index
+    }
+    if prefix=="ui" { p.set("ui_font_monospace",.Bool(false)) }
+    p.set(key,move name)
+    p.set("${prefix}_font_path",move path)
+    p.set("${prefix}_font_face_index",.from_u64(index))
+    true
+}
+
+// Use one extra face for the current selection. Filtering through hundreds
+// of families does not register a list of fonts or touch the editor slots.
+struct FontSample { name:str,face:u8 }
+fn Dropdown.sample_font(mut d:Dropdown,mut host:ui.Window) needs { ui.WindowHost,Platform } {
+    if !font_field(d.model.action) { return }
+    if d.selected>=d.results.len() { d.font=.None;return }
+    let name=d.model.items[d.results[d.selected]].value.clone()
+    if d.font is .Some(active) && active.name==name { return }
+    let face=ui.FACE_REGULAR
+    if name==":editor" { face=ui.FACE_USER }
+    else if name!=":default" || d.model.action=="code_font_family" {
+        let sample=if name==":default" { hack_path(false,false) } else { name.clone() }
+        if host.font(ui.FACE_USER+8u8,sample,0u8) { face=ui.FACE_USER+8u8 }
+    }
+    d.font=.Some(FontSample { name:move name,face })
+}
+fn SettingsPane.draw_fonts(mut p:SettingsPane) needs { ui.WindowHost,Platform } {
+    if std.mem.replace(mut p.stage.menu,.None) is .Some(d) {
+        d.sample_font(mut p.stage.host)
+        p.stage.menu=.Some(move d)
+    }
+}

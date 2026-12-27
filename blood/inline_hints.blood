@@ -36,7 +36,7 @@ fn TextArea.paint_hints(a:TextArea,mut sheet:Sheet,mut frame:Frame,row:ScreenRow
     while i<a.hints.len() && a.hints[i].at<=row.span.end {
         let h:view EditorHint=a.hints[i]
         while at<h.at { col+=cell_count(a.value,at,col,a.tab);at=cell_end(a.value,at) }
-        let x=a.gutter-a.pan+col.to_f32()*a.width
+        let x=a.gutter-a.pan+a.advance(row.span.start,col)
         if x>=box.w { break }
         let r=rect(x+2.0,y+1.0,h.cells.to_f32()*a.width-4.0,a.height-2.0)
         if r.right()>a.gutter && y+a.height>0.0 && y<box.h {
@@ -57,11 +57,11 @@ fn hinted_run(mut sheet:Sheet,a:TextArea,row:ScreenRow,line:str,from:u64,end:u64
     let cells=col
     while i<a.hints.len() && a.hints[i].at<=row.span.start+end {
         let at=a.hints[i].at-row.span.start
-        cells=display_run(mut sheet,a,line,start,at,cells,y,ink,pt,face)+a.hints[i].cells
+        cells=display_run(mut sheet,a,row,line,start,at,cells,y,ink,pt,face)+a.hints[i].cells
         start=at
         i+=1
     }
-    display_run(mut sheet,a,line,start,end,cells,y,ink,pt,face)
+    display_run(mut sheet,a,row,line,start,end,cells,y,ink,pt,face)
 }
 fn TextArea.hint(mut a:TextArea,projection:Projection,range:Span,role:str,text:str,label:u64=0) {
     if text.is_empty() { return }

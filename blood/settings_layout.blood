@@ -47,7 +47,7 @@ fn SettingsPane.navigation(mut p:SettingsPane,c:Swatches,b:ui.Rect) {
     sh.tool(mut p.stage.frame,title_slot(w-47.0,34.0,28.0),"settings.help","Help & Tips","questionmark.circle",c)
     let hint=if guide { "Search help" } else { "Search settings" }
     let area=rect(10.0,42.0,if compact { w-178.0 } else { rail-20.0 },30.0)
-    p.filter.paint(mut sh,area,c,p.search.focus is .Search && !p.filter.value.is_empty() && !p.markdown.editing,hint,false,true)
+    p.filter.paint(mut sh,area,c,p.focus && p.stage.menu.is_none() && p.search.focus is .Search && !p.filter.value.is_empty() && !p.markdown.editing,hint,false,true)
     p.stage.frame.hit(area,"settings.search","",hint)
     if compact {
         let menu=rect(w-157.0,42.0,146.0,30.0)
@@ -228,6 +228,7 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { Platform,ui.WindowHo
         }
     }
     p.stage.frame.sheets.push(move sh)
+    p.draw_fonts()
     p.stage.draw_menu(c)
     p.stage.present(false)
 }

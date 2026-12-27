@@ -40,7 +40,7 @@ fn TextArea.sample(a:TextArea,b:ui.Rect) -> Option<CursorSample> {
     let caret=a.caret()
     let row=a.row(caret)
     let line=a.lines[row].span
-    let x=a.gutter+a.distance(line.start,std.num.min(line.end,caret)).to_f32()*a.width-a.pan
+    let x=a.gutter+a.offset_x(line.start,std.num.min(line.end,caret))-a.pan
     let y=(row.to_f32()+0.5)*a.height-a.scroll
     .Some(CursorSample { caret,at:FxPoint { x,y },width:b.w,height:b.h,scroll:a.scroll,pan:a.pan })
 }

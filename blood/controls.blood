@@ -52,7 +52,6 @@ struct Controls {
     revision: u64
     colors: Swatches
     scale: f32
-    mono: bool
     vertical: bool = false
     titlebar: bool = false
 }
@@ -64,10 +63,10 @@ fn Controls.rule(mut b: Controls) { b.add(Control { key:"rule.${b.items.len()}",
 
 fn Workspace.controls(w: Workspace, revision: u64) -> Controls {
     let scale = std.num.clamp(w.prefs.count("ui_scale_percent",100),75u64,150u64).to_f32()/100.0
-    Controls { colors:w.console.palette.swatches(),revision,scale,mono:w.prefs.enabled("ui_font_monospace",false) }
+    Controls { colors:w.console.palette.swatches(),revision,scale }
 }
 
-fn paint_cell(mut v: ui.View<ViewEvent>, b: Controls, i: u64) {
+fn paint_cell(mut v: ui.View<ViewEvent>, b: Controls, i: u64,faces:InterfaceFaces) {
     let c: view Control = b.items[i]
     let scale = b.scale
     let w = std.f32.round(c.width*scale)
@@ -88,7 +87,7 @@ fn paint_cell(mut v: ui.View<ViewEvent>, b: Controls, i: u64) {
         _ => ui.Color.clear(),
     }
     let font = ui.Font {
-        face:if c.look == .Logo || b.mono { ui.FACE_MONO } else if c.look == .Text { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR },
+        face:if c.look == .Logo { ui.FACE_MONO } else if c.look == .Text { faces.semibold } else { faces.normal },
         explicit_face:true,size_pt:c.size*scale,
     }
     let ink = c.tint ?? (match c.look { .Accent => p.accent, .Note => p.muted, _ => p.ink })
@@ -122,15 +121,15 @@ fn paint_cell(mut v: ui.View<ViewEvent>, b: Controls, i: u64) {
         }
     }
 }
-fn paint_controls(b: Controls, mut v: ui.View<ViewEvent>) {
+fn paint_controls(b: Controls,faces:InterfaceFaces,mut v:ui.View<ViewEvent>) {
     let layout = ui.Box { h:.Fill,align:.Center,justify:if b.vertical { .Center } else { .Start },gap:if b.vertical { 7.0*b.scale } else { 0.0 },snap:true }
     if b.vertical {
         v.col("controls",layout) { mut v =>
-            for i in 0..b.items.len() { paint_cell(mut v,b,i) }
+            for i in 0..b.items.len() { paint_cell(mut v,b,i,faces) }
         }
     } else {
         v.row("controls",layout) { mut v =>
-            for i in 0..b.items.len() { paint_cell(mut v,b,i) }
+            for i in 0..b.items.len() { paint_cell(mut v,b,i,faces) }
         }
     }
 }

@@ -6,25 +6,26 @@ fn Sheet.highlight(mut s:Sheet,a:TextArea,row:ScreenRow,y:f32,start:u64,end:u64,
     let left=if start<=row.offset { 0u64 } else { byte_at(line,start-row.offset) ?? line.len() }
     let right=byte_at(line,end-row.offset) ?? line.len()
     if left>=right { return }
-    let x=a.gutter-a.pan+a.distance(row.span.start,row.span.start+left).to_f32()*a.width
-    let w=a.width*(a.distance(row.span.start,row.span.start+right)-a.distance(row.span.start,row.span.start+left)).to_f32()
+    let x=a.gutter-a.pan+a.offset_x(row.span.start,row.span.start+left)
+    let w=a.offset_x(row.span.start,row.span.start+right)-a.offset_x(row.span.start,row.span.start+left)
     s.fill(rect(x,if underline { y+a.height-2.0 } else { y },w,if underline { 1.5 } else { a.height }),ink)
 }
-fn display_run(mut sheet:Sheet,a:TextArea,line:str,from:u64,end:u64,col:u64,y:f32,ink:ui.Color,pt:f32,face:u8) -> u64 {
+fn display_run(mut sheet:Sheet,a:TextArea,row:ScreenRow,line:str,from:u64,end:u64,col:u64,y:f32,ink:ui.Color,pt:f32,face:u8) -> u64 {
     if end<=from || end>line.len() { return col }
     let begin=from
     let start=col
     let pos=from
     let cells=col
     let left=a.gutter-a.pan
+    let shape=a.shape_index(row.span.start)
     while pos<end {
         let tabs=line.byte(pos)==9
         let width=cell_count(line,pos,cells,a.tab)
         let next=cell_end(line,pos)
         if next>end { break }
-        if tabs || left+cells.to_f32()*a.width< -a.width {
+        if tabs || left+a.column_x(shape,cells)< -a.width {
             if tabs && begin<pos {
-                let x=left+start.to_f32()*a.width
+                let x=left+a.column_x(shape,start)
                 sheet.text(rect(x,y,sheet.bounds.w-x,a.height),line[begin..pos].clone(),ink,pt,face)
             }
             begin=next
@@ -32,10 +33,10 @@ fn display_run(mut sheet:Sheet,a:TextArea,line:str,from:u64,end:u64,col:u64,y:f3
         }
         cells+=width
         pos=next
-        if left+cells.to_f32()*a.width>sheet.bounds.w+a.width { break }
+        if left+a.column_x(shape,cells)>sheet.bounds.w+a.width { break }
     }
     if pos>begin {
-        let x=left+start.to_f32()*a.width
+        let x=left+a.column_x(shape,start)
         sheet.text(rect(x,y,sheet.bounds.w-x,a.height),line[begin..pos].clone(),ink,pt,face)
     }
     cells
@@ -50,22 +51,21 @@ fn TextArea.paint_line(a:TextArea,mut sheet:Sheet,row:ScreenRow,y:f32,theme:Them
     for mark in marks {
         if mark.start>=end || mark.end<=row.offset { continue }
         let role:view str=mark.role
-        if role=="error" || role=="warning" || role=="info" || role=="usage" || role=="snippet" {
+        if mark.overlay() {
             let under=role!="usage" && role!="snippet"
             let ink=if under { theme.ink(role) } else { theme.ink("accent").with_alpha(0.2) }
             sheet.highlight(a,row,y,mark.start,mark.end,ink,under)
             continue
         }
-        if mark.end<=u { continue }
-        let left=if mark.start<=u { pos } else { pos+(byte_at(t[pos..t.len()],mark.start-u) ?? 0) }
-        let right=pos+(byte_at(t[pos..t.len()],mark.end-u) ?? (t.len()-pos))
-        if right<=left { continue }
+        let .Some(run)=mark.fragment(t,pos,u) else { continue }
+        let left=run.start
+        let right=run.end
         col=hinted_run(mut sheet,a,row,t,pos,left,col,y,normal,pt,ui.FACE_USER)
         let ink=mark.ink.fg ?? a.styles.syntax.ink(theme,role)
-        let x=a.gutter+col.to_f32()*a.width-a.pan
+        let x=a.gutter+a.advance(row.span.start,col)-a.pan
         let start=col
         col=hinted_run(mut sheet,a,row,t,left,right,col,y,ink,pt,mark.ink.face(role))
-        let w=(col-start).to_f32()*a.width
+        let w=a.advance(row.span.start,col)-a.advance(row.span.start,start)
         if mark.ink.bg is .Some(color) { sheet.fill(rect(x,y,w,a.height),color) }
         if mark.ink.underline { sheet.fill(rect(x,y+a.height-2.0,w,1.0),ink) }
         if mark.ink.strike { sheet.fill(rect(x,y+a.height*0.52,w,1.0),ink) }
@@ -131,7 +131,7 @@ fn TextArea.paint_row(a:TextArea,mut frame:Frame,mut sheet:Sheet,i:u64,y:f32,pin
     for hit in matches { sheet.highlight(a,row,y,hit.start,hit.end,theme.ink("warning").with_alpha(0.27)) }
     if !old { sheet.highlight(a,row,y,selection.start,selection.end,theme.ink("selection").with_alpha(0.38)) }
     if !pinned && !old && focused && i==active {
-        let x=a.gutter+a.distance(r.start,std.num.min(r.end,a.caret())).to_f32()*a.width-a.pan
+        let x=a.gutter+a.offset_x(r.start,std.num.min(r.end,a.caret()))-a.pan
         if selection.empty() {
             let ink=theme.ink("caret")
             sheet.fill(rect(x,y,if block { a.width } else { 1.5 },a.height),if block { ink.with_alpha(0.45) } else { ink })

@@ -36,6 +36,7 @@ fn settings_section(f: Setting) -> str {
 fn pref_row(f: Setting, p: Preferences) -> PrefRow {
     let raw = p.read(f.name)
     let row = PrefRow { name: f.name.clone(), label: f.label.clone(), group: settings_section(f), value: f.display(raw) }
+    if font_field(f.name) { row.font_label(p) }
     if f.name=="comment_controls" { row.kind="markers";row.labels=control_values(p);row.value="Edit markers" }
     match f.kind {
         .Toggle(_) => row.kind = "check",
@@ -161,6 +162,10 @@ fn Workspace.settings_patch(mut w: Workspace, key: str, value: str) needs { Nati
         if !options.update(id,value) { w.settings_form("");return }
         new.set("editor_effects",parse(std.json.encode(options)))
         if !w.install_preferences(move new) { w.settings_form("") }
+        return
+    }
+    if font_field(key) {
+        if !new.pick_font(key,value) || !w.install_preferences(move new) { w.settings_form("") }
         return
     }
     if key=="typst_overrides" {

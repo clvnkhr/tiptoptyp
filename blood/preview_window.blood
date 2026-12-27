@@ -69,7 +69,7 @@ fn Screen.detach_preview(mut s:Screen) needs { Platform,ui.WindowHost } {
         return
     }
     s.paper.invalidate(mut s.stage.host)
-    stage.style(s.theme,s.stage.backdrop)
+    stage.style(s.theme,s.stage.backdrop,s.prefs)
     if !stage.headless { stage.host.set_visible(true) }
     let win=PreviewWindow { stage:move stage,responder:if !s.reading_asset() && preview_field(s.focus) { s.focus.clone() } else { "preview" } }
     win.trace()

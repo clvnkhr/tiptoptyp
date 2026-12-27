@@ -1,0 +1,137 @@
+namespace tiptoptyp
+
+// Source positions and hints still use logical columns. For proportional
+// fonts project them to the caret stops of the very same shaped runs as
+// the painter. Only the viewport and the pinned rows own these arrays.
+struct RowAdvances {
+    start:u64
+    x:Vec<f32>=[0.0f32]
+}
+fn RowAdvances.last_x(row:RowAdvances) -> f32 { row.x[row.x.len()-1] }
+fn RowAdvances.pad(mut row:RowAdvances,cells:u64,advance:f32) {
+    for _ in 0..cells { row.x.push(row.last_x()+advance) }
+}
+fn RowAdvances.shape(mut row:RowAdvances,text:str,face:u8,host:u64,pt:f32,advance:f32) needs { ui.WindowHost } {
+    if text.is_empty() { return }
+    let bytes:Vec<u64>=[0u64]
+    let at=0u64
+    while at<text.len() { at=cell_end(text,at);bytes.push(at) }
+    let offsets:Vec<f32>=[]
+    let count=ui.host_field_offsets(host,std.bytes.of_str(text),pt,face.to_u64(),bytes,mut offsets)
+    let left=row.last_x()
+    for i in 1..bytes.len() {
+        let cells=cell_count(text,bytes[i-1],0,1)
+        if count!=bytes.len() { row.pad(cells,advance);continue }
+        let right=left+offsets[i]
+        if cells==2 { row.x.push((row.last_x()+right)*0.5) }
+        row.x.push(right)
+    }
+}
+fn RowAdvances.run(mut row:RowAdvances,a:TextArea,first:u64,end:u64,face:u8,host:u64,pt:f32) needs { ui.WindowHost } {
+    if end<=first { return }
+    let j=hint_after(a.hints,first)
+    let start=first
+    let i=first
+    while i<end {
+        let tab=a.value.byte(i)==9
+        if tab {
+            row.shape(a.value[start..i].clone(),face,host,pt,a.width)
+            row.pad(a.tab-(row.x.len()-1)%a.tab,a.width)
+            start=i+1
+        }
+        i=cell_end(a.value,i)
+        while j<a.hints.len() && a.hints[j].at<=i {
+            row.shape(a.value[start..i].clone(),face,host,pt,a.width)
+            row.pad(a.hints[j].cells,a.width)
+            start=i
+            j+=1
+        }
+    }
+    row.shape(a.value[start..end].clone(),face,host,pt,a.width)
+}
+fn Mark.overlay(m:Mark) -> bool {
+    m.role=="error" || m.role=="warning" || m.role=="info" || m.role=="usage" || m.role=="snippet"
+}
+fn Mark.fragment(m:Mark,t:str,pos:u64,u:u64) -> Option<Span> {
+    if m.end<=u { return .None }
+    let left=if m.start<=u { pos } else { pos+(byte_at(t[pos..t.len()],m.start-u) ?? 0) }
+    let right=pos+(byte_at(t[pos..t.len()],m.end-u) ?? (t.len()-pos))
+    if right<=left { .None } else { .Some(Span { start:left,end:right }) }
+}
+fn TextArea.shape_row(a:TextArea,row:ScreenRow,marks:Vec<Mark>,host:u64,pt:f32) -> RowAdvances needs { ui.WindowHost } {
+    let result=RowAdvances { start:row.span.start }
+    let line:view str=a.value[row.span.start..row.span.end]
+    let end=row.offset+units(line)
+    let pos=0u64
+    let u=row.offset
+    for m in marks {
+        if m.start>=end || m.end<=row.offset || m.overlay() { continue }
+        let .Some(run)=m.fragment(line,pos,u) else { continue }
+        result.run(a,row.span.start+pos,row.span.start+run.start,ui.FACE_USER,host,pt)
+        result.run(a,row.span.start+run.start,row.span.start+run.end,m.ink.face(m.role),host,pt)
+        pos=run.end
+        u=m.end
+    }
+    result.run(a,row.span.start+pos,row.span.end,ui.FACE_USER,host,pt)
+    result
+}
+fn TextArea.shape_visible(mut a:TextArea,host:u64,pt:f32,b:ui.Rect) needs { ui.WindowHost } {
+    if !a.proportional || a.lines.is_empty() { return }
+    let lo=a.first()
+    let hi=a.last(b.h)
+    let zone=Span {start:lo,end:hi}
+    if !a.shapes.is_empty() && a.shape_zone==zone && a.sticky.rows.all({ p=>
+        a.shapes.any({ r=>r.start==a.lines[p.first].span.start }) && a.shapes.any({ r=>r.start==a.lines[p.last].span.start }) }) { return }
+    a.shape_zone=zone
+    let old=std.mem.replace(mut a.shapes,[])
+    let rows:Vec<RowAdvances>=[]
+    for pin in a.sticky.rows {
+        for i in pin.first..pin.last+1 {
+            let r=a.lines[i]
+            if old.find_index({ m=>m.start==r.span.start }) is .Some(index) && (try old.swap_remove(index)) is .Ok(saved) { rows.push(move saved) }
+            else { rows.push(a.shape_row(r,a.sticky.marks,host,pt)) }
+        }
+    }
+    for i in lo..hi {
+        let r=a.lines[i]
+        if r.spacer || rows.any({ m=>m.start==r.span.start }) { continue }
+        if old.find_index({ m=>m.start==r.span.start }) is .Some(index) && (try old.swap_remove(index)) is .Ok(saved) { rows.push(move saved) }
+        else { rows.push(a.shape_row(r,a.styles.marks,host,pt)) }
+    }
+    a.shapes=move rows
+    if a.reveal_row is .Some(i) && i<a.lines.len() && a.columns>=999999999 {
+        let run=a.lines[i]
+        let x=a.offset_x(run.span.start,std.num.min(run.span.end,a.caret()))
+        a.pan=std.num.clamp(a.pan,ui.nonneg_f32(x-b.w+a.gutter+5.0),x)
+    }
+}
+fn TextArea.shape_index(a:TextArea,start:u64) -> Option<u64> {
+    if a.proportional { a.shapes.find_index({ r=>r.start==start }) } else { .None }
+}
+fn TextArea.column_x(a:TextArea,index:Option<u64>,col:u64) -> f32 {
+    if index is .Some(i) && col<a.shapes[i].x.len() { a.shapes[i].x[col] }
+    else { col.to_f32()*a.width }
+}
+fn TextArea.advance(a:TextArea,start:u64,col:u64) -> f32 {
+    a.column_x(a.shape_index(start),col)
+}
+fn TextArea.offset_x(a:TextArea,start:u64,end:u64) -> f32 {
+    a.advance(start,a.distance(start,end))
+}
+
+test "measured wrapping retains byte and UTF-16 positions while fixed-width fonts keep their grid" {
+    let widths:Vec<f32>=[]
+    for i in 0..127 { widths.push(if i==87 { 2.0f32 } else if i==105 { 0.5f32 } else { 1.0f32 }) }
+    let text="WWWW\niiiiiiii\n🍎\nA"
+    let rows=visual_rows(text,4,2,[],widths)
+    assert rows.len()==5 && rows[0].span.text(text)=="WW" && rows[1].span.text(text)=="WW"
+    assert rows[2].span.text(text)=="iiiiiiii" && rows[2].offset==5 && rows[4].offset==17
+    let mono=visual_rows(text,4,2)
+    assert mono[0].span.text(text)=="WWWW" && mono[1].span.text(text)=="iiii" && mono[2].span.text(text)=="iiii"
+    let a=TextArea {gutter:0.0,height:20.0,proportional:true,value:"iW",lines:visual_rows("iW",8,2),
+        shapes:[RowAdvances {start:0,x:[0.0f32,4.0f32,18.5f32]}]}
+    assert a.offset_x(0,1)==4.0 && a.offset_x(0,2)==18.5
+    assert a.point(1.9,0.0)==0 && a.point(3.0,0.0)==1 && a.point(10.5,0.0)==1 && a.point(11.5,0.0)==2
+    a.set("W")
+    assert a.shapes.is_empty()
+}

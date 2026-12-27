@@ -66,9 +66,9 @@ fn Screen.tip_anchor(s:Screen,at:u64,keyboard:bool) -> Option<TipAnchor> {
     range.start=std.num.max(row.start,range.start)
     range.end=std.num.min(row.end,range.end)
     if !range.valid(a.value) || range.empty() { return .None }
-    let x=b.x+a.gutter-a.pan+a.distance(row.start,range.start).to_f32()*a.width
+    let x=b.x+a.gutter-a.pan+a.offset_x(row.start,range.start)
     let y=b.y+index.to_f32()*a.height-a.scroll
-    let right=b.x+a.gutter-a.pan+a.distance(row.start,range.end).to_f32()*a.width
+    let right=b.x+a.gutter-a.pan+a.offset_x(row.start,range.end)
     if right<=b.x+a.gutter || x>b.right() || y<b.y-a.height || y>b.bottom() { return .None }
     let left=std.num.max(x,b.x+a.gutter)
     .Some(TipAnchor { token:s.tip_serial+1,range,at:source,origin:rect(left,y,std.num.min(b.right(),right)-left,a.height),keyboard,label })

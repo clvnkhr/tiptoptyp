@@ -26,7 +26,6 @@ fn Screen.edit_syntax(mut s:Screen,json:str) needs { Platform,ui.WindowHost } {
     p.focus=true
     p.syntax=.Some(SyntaxEditor { themes:move themes,roles:typst_roles(),dark:s.theme.dark,
         options:s.prefs.get("typst_overrides") })
-    p.stage.editor_fonts(s.prefs)
     if !p.stage.headless { p.stage.host.set_visible(true) }
     p.draw(s.theme.swatches())
     s.settings=.Some(move p)

@@ -5,9 +5,9 @@ fn TextArea.ime(a:TextArea,b:ui.Rect) -> ui.ImeCursor {
     let row=a.row(a.caret())
     let span=a.lines[row].span
     let marked=a.preedit.floor_char_boundary(std.num.min(a.preedit.len(),a.clause))
-    let columns=a.distance(span.start,std.num.min(span.end,a.caret()))+display_width(a.preedit[0..marked],a.tab)
+    let advance=a.offset_x(span.start,std.num.min(span.end,a.caret()))+display_width(a.preedit[0..marked],a.tab).to_f32()*a.width
     let sel=a.selection.utf16(a.value)
-    let left=std.num.clamp(a.gutter+columns.to_f32()*a.width-a.pan,0.0,b.w)
+    let left=std.num.clamp(a.gutter+advance-a.pan,0.0,b.w)
     let top=std.num.clamp(row.to_f32()*a.height-a.scroll,0.0,ui.nonneg_f32(b.h-a.height))
     ui.ImeCursor.at(rect(b.x+left,b.y+top,1.5,a.height),sel.start.to_u32(),sel.end.to_u32())
 }

@@ -1,0 +1,165 @@
+namespace tiptoptyp
+
+// Blood's system weights occupy slots 0..3. Keep the editor quartet
+// separate from interface fonts and from the menu's temporary sample.
+@derive(Copy)
+struct InterfaceFaces {
+    normal:u8=ui.FACE_REGULAR
+    medium:u8=ui.FACE_MEDIUM
+    semibold:u8=ui.FACE_SEMIBOLD
+    bold:u8=ui.FACE_BOLD
+}
+fn InterfaceFaces.resolve(f:InterfaceFaces,face:u8) -> u8 {
+    if face==ui.FACE_REGULAR { f.normal }
+    else if face==ui.FACE_MEDIUM { f.medium }
+    else if face==ui.FACE_SEMIBOLD { f.semibold }
+    else if face==ui.FACE_BOLD { f.bold }
+    else { face }
+}
+@derive(std.Json,Eq)
+struct FontRequest {
+    family:str=""
+    path:str=""
+    index:u64=0
+    weight:u64=400
+}
+@derive(std.Json)
+struct FontMatch { family:str,path:str,index:u64,weight:u64,italic:bool,spec:str }
+fn Preferences.font_request(p:Preferences,prefix:str) -> FontRequest {
+    FontRequest { family:p.text("${prefix}_font_family",""),path:p.text("${prefix}_font_path",""),
+        index:p.count("${prefix}_font_face_index",0),weight:std.num.clamp(p.count("${prefix}_font_weight",400),1u64,1000u64) }
+}
+fn FontRequest.system(req:FontRequest) -> bool { req.family.is_empty() && req.path.is_empty() }
+fn FontRequest.faces(req:FontRequest) -> Vec<FontMatch> needs { Platform } {
+    if req.system() { return [] }
+    std.json.decode<Vec<FontMatch>>(platform("fonts.faces",std.json.encode(req),"")) ?? []
+}
+fn closest_face(faces:Vec<FontMatch>,weight:u64,italic:bool) -> Option<u64> {
+    let best:Option<u64>=.None
+    let score=10000u64
+    for i in 0..faces.len() {
+        let face:view FontMatch=faces[i]
+        let delta=if weight>=face.weight { weight-face.weight } else { face.weight-weight }
+        let cost=delta+if face.italic==italic { 0u64 } else { 1200u64 }
+        if cost<score { score=cost;best=.Some(i) }
+    }
+    best
+}
+fn system_weight(weight:u64) -> u8 {
+    if weight<350 { ui.FACE_LIGHT }
+    else if weight<450 { ui.FACE_REGULAR }
+    else if weight<550 { ui.FACE_MEDIUM }
+    else if weight<650 { ui.FACE_SEMIBOLD }
+    else { ui.FACE_BOLD }
+}
+priv fn hack_path(bold:bool,italic:bool) -> str needs { Platform } {
+    let variant=if bold && italic { "BoldItalic" } else if italic { "Italic" } else if bold { "Bold" } else { "Regular" }
+    "${platform("base","","")}/assets/fonts/hack/Hack-$variant.ttf"
+}
+struct FontBindings {
+    code:Option<FontRequest>=.None
+    interface:Option<FontRequest>=.None
+    mono:bool=false
+    advance:f32=0.6021
+    proportional:bool=false
+    widths:Vec<f32>=[]
+    generation:u64=0
+}
+fn Stage.bind_editor(mut stage:Stage,req:FontRequest,faces:Vec<FontMatch>) needs { ui.WindowHost,Platform } {
+    for i in 0..4 {
+        let weight=if i%2==1 { std.num.max(700u64,req.weight+200) } else { req.weight }
+        let italic=i>=2
+        let slot=ui.FACE_USER+i.to_u8()
+        let loaded=false
+        if closest_face(faces,weight,italic) is .Some(pos) {
+            loaded=stage.host.font(slot,faces[pos].spec,0u8)
+        }
+        if !loaded { let _=stage.host.font(slot,hack_path(weight>=600,italic),0u8) }
+    }
+    stage.fonts.advance=0.6021
+    stage.fonts.proportional=false
+    if !faces.is_empty() {
+        // Measure the bound face in this host. Search, sticky rows, hit testing,
+        // folds, wrap and the caret all use this same column advance.
+        let thin=stage.host.measure_text("iiiiiiii",15.0,ui.FACE_USER,"")
+        let wide=stage.host.measure_text("WWWWWWWW",15.0,ui.FACE_USER,"")
+        if thin>0.0 && wide>0.0 {
+            stage.fonts.proportional=(thin-wide).abs()>0.05
+            stage.fonts.advance=if stage.fonts.proportional { std.num.clamp((thin+wide)/240.0,0.61,1.1) }
+                else { wide/120.0 }
+        }
+    }
+    stage.fonts.generation+=1
+    stage.fonts.widths.clear()
+    if stage.fonts.proportional && stage.tabbed {
+        // The row index is document-wide. Use a small table of measured
+        // advances for wrapping, reserving space for the widest styled face.
+        for i in 0..127 {
+            let width=1.0f32
+            if i>=32 {
+                let byte:Vec<u8>=[i.to_u8()]
+                let ch=std.text.from_utf8_lossy(byte.view_of())
+                let points=0.0f32
+                for f in 0..4 {
+                    points=std.num.max(points,stage.host.measure_text(ch,15.0,ui.FACE_USER+f.to_u8(),""))
+                }
+                if points>0.0 { width=points/(15.0*stage.fonts.advance) }
+            }
+            stage.fonts.widths.push(width)
+        }
+    }
+    stage.fonts.code=.Some(req.clone())
+}
+fn Stage.bind_interface(mut stage:Stage,req:FontRequest,faces:Vec<FontMatch>,mono:bool) needs { ui.WindowHost,Platform } {
+    let slots:Vec<u8>=[]
+    for i in 0..4 {
+        let weight=req.weight+i*100
+        let slot=ui.FACE_USER+4u8+i.to_u8()
+        let id=system_weight(weight)
+        if closest_face(faces,weight,false) is .Some(pos) {
+            if stage.host.font(slot,faces[pos].spec,0u8) { id=slot }
+        } else if mono && stage.host.font(slot,hack_path(weight>=600,false),0u8) { id=slot }
+        slots.push(id)
+    }
+    stage.frame.faces=InterfaceFaces { normal:slots[0],medium:slots[1],semibold:slots[2],bold:slots[3] }
+    stage.fonts.interface=.Some(req.clone())
+    stage.fonts.mono=mono
+}
+fn Stage.typography(mut stage:Stage,prefs:Preferences) needs { Platform,ui.WindowHost } {
+    let code=prefs.font_request("code")
+    let mono=prefs.enabled("ui_font_monospace",false)
+    let chrome=prefs.font_request("ui")
+    if mono {
+        chrome.family=code.family.clone()
+        chrome.index=code.index
+        chrome.path=code.path.clone()
+    }
+    let change_code=!(stage.fonts.code is .Some(old) && old==code)
+    let change_ui=stage.fonts.mono!=mono || !(stage.fonts.interface is .Some(old) && old==chrome)
+    if !change_code && !change_ui { return }
+    let faces=if change_code || mono { code.faces() } else { [] }
+    if change_code { stage.bind_editor(code,faces) }
+    if change_ui {
+        if mono { stage.bind_interface(chrome,faces,true) }
+        else { stage.bind_interface(chrome,chrome.faces(),false) }
+    }
+}
+
+test "font matching preserves emphasis and falls back to the nearest available weight of that face" {
+    let normal=FontMatch {family:"Example",path:"/Example.ttc",spec:"Example",index:0,weight:400,italic:false}
+    let bold=normal.clone()
+    bold.weight=700
+    let slanted=normal.clone()
+    slanted.italic=true
+    let family:Vec<FontMatch>=[normal,bold,slanted]
+    assert closest_face(family,500,false)==.Some(0)
+    assert closest_face(family,600,false)==.Some(1)
+    assert closest_face(family,800,true)==.Some(2)
+    assert closest_face([],400,false).is_none()
+    assert system_weight(100)==ui.FACE_LIGHT && system_weight(400)==ui.FACE_REGULAR
+    assert system_weight(500)==ui.FACE_MEDIUM && system_weight(600)==ui.FACE_SEMIBOLD
+    assert system_weight(1000)==ui.FACE_BOLD
+    let custom=InterfaceFaces {normal:24u8}
+    assert custom.resolve(ui.FACE_USER)==ui.FACE_USER && custom.resolve(ui.FACE_MONO)==ui.FACE_MONO
+    assert custom.resolve(ui.FACE_REGULAR)==24u8
+}

@@ -56,6 +56,23 @@ have no pinned sections. This measures the cost of maintaining the index
 for ordinary edits. Structural edits and rendering a deep stack have
 different costs. The ranges overlap and background load varied between runs.
 
+### Font choices on Blood 0.0.25
+
+On the same Mac and OS, three more alternating runs of the same release
+history probe compared the build immediately before custom typefaces
+(`69d7b64a9210`) with `c4abc3be1299`. Both used the default Hack font.
+
+| Build and document | Frame medians in ms | Frame p95s in ms |
+| --- | --- | --- |
+| Before, Typst | 2.114, 2.638, 2.092 | 4.913, 5.859, 4.401 |
+| With font choices, Typst | 2.175, 2.265, 2.145 | 4.868, 6.079, 4.927 |
+| Before, LaTeX | 2.165, 2.281, 2.242 | 5.578, 5.446, 5.836 |
+| With font choices, LaTeX | 2.137, 2.114, 2.145 | 4.818, 5.018, 5.008 |
+
+These timings cover the fixed-width path only. Proportional fonts add
+caret measurements in visible and pinned lines. Font lookup, dropdown
+interaction, GPU presentation and other workloads require separate tests.
+
 ## Blood launch and first preview
 
 ```sh

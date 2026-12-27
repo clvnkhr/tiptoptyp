@@ -103,7 +103,7 @@ fn Screen.settings_window(mut s:Screen,json:str) needs { Platform,ui.WindowHost 
     }
     p.paper=page_sample(s.theme,s.prefs)
     p.data=move model
-    p.stage.style(s.theme,s.stage.backdrop)
+    p.stage.style(s.theme,s.stage.backdrop,s.prefs)
     p.refresh()
     p.draw(s.theme.swatches())
     s.settings=.Some(move p)

@@ -182,6 +182,7 @@ fn interactive(path: str, capture: bool, can_autosave: bool, scene: str, move pr
         let section=settings_scene(scene)
         if scene=="typst-overrides-window" { app.windows[0].syntax_page() }
         else if !section.is_empty() { app.windows[0].settings_form(section) }
+        if scene=="settings-font-picker" { tell("settingsFont","code_font_family") }
     }
     if capture { schedule("snapshot", if app.windows[0].preview_index().is_some() { 6500u64 } else { 650u64 }, 1) }
     loop {

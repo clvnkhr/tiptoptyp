@@ -101,7 +101,7 @@ fn Screen.caret_cue(mut s:Screen) needs { Platform } {
     if s.focus!="source" || s.target_caret!=a.caret() || a.lines.is_empty() || b.w<1.0 { s.source_cue.stop();return }
     let i=a.row(a.caret())
     let row=a.lines[i].span
-    let x=a.gutter+a.distance(row.start,std.num.min(row.end,a.caret())).to_f32()*a.width-a.pan
+    let x=a.gutter+a.offset_x(row.start,std.num.min(row.end,a.caret()))-a.pan
     let y=(i.to_f32()+0.5)*a.height-a.scroll
     let sh=Sheet { bounds:b }
     s.source_cue.draw(mut sh,x,y,s.theme.ink("accent"))

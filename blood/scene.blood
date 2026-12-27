@@ -11,7 +11,7 @@ fn covers(r:ui.Rect,x:f32,y:f32) -> bool {
 }
 fn font(face:u8,pt:f32) -> ui.Font { ui.Font { face,explicit_face:true,size_pt:pt } }
 
-struct Glyph { value:str, style:ui.PaintText }
+struct Glyph { value:str, style:ui.PaintText,interface:bool=true }
 struct SymbolMark { bounds:ui.Rect,name:str,ink:ui.Color,size:f32,weight:u8 }
 struct Sprite { bounds:ui.Rect, bitmap:ui.ImageId }
 struct Sheet {
@@ -30,9 +30,9 @@ fn Sheet.fill(mut s:Sheet,r:ui.Rect,ink:ui.Color,radius:f32 = 0.0) {
 fn Sheet.stroke(mut s:Sheet,r:ui.Rect,ink:ui.Color,radius:f32 = 0.0) {
     s.fills.push(ui.PaintRect { at:r,fill:ui.Color.clear(),border_w:1.0,border_color:ink,radius })
 }
-fn Sheet.text(mut s:Sheet,r:ui.Rect,value:str,ink:ui.Color,pt:f32,face:u8 = ui.FACE_REGULAR,align:ui.TextAlign = .Left) {
+fn Sheet.text(mut s:Sheet,r:ui.Rect,value:str,ink:ui.Color,pt:f32,face:u8 = ui.FACE_REGULAR,align:ui.TextAlign = .Left,interface:bool=true) {
     if value.is_empty() || r.w <= 0.0 || r.h <= 0.0 || r.y+r.h <= 0.0 || r.y >= s.bounds.h { return }
-    s.words.push(Glyph { value:value.clone(),style:ui.PaintText {
+    s.words.push(Glyph { value:value.clone(),interface,style:ui.PaintText {
         at:r,color:ink,font:ui.Font { face,explicit_face:true,size_pt:pt,align },
     } })
 }
@@ -75,6 +75,7 @@ struct Toolbar {
     model:Controls
 }
 struct Frame {
+    faces:InterfaceFaces=InterfaceFaces {}
     collaborators:Vec<PaintedPeer>=[]
     color:ui.Color = ui.Color.clear()
     gradient:Option<ui.Gradient> = .None
@@ -114,7 +115,7 @@ fn sprite_placement(r:ui.Rect) -> SpritePlacement {
     SpritePlacement { frame:rect(r.x+left,r.y+top,w,h),scale,
         x:if w>0.0 { left/(r.w-w) } else { 0.0 },y:if h>0.0 { top/(r.h-h) } else { 0.0 } }
 }
-fn paint_sheet(s:Sheet,mut v:ui.View<ViewEvent>) {
+fn paint_sheet(s:Sheet,faces:InterfaceFaces,mut v:ui.View<ViewEvent>) {
     let style=ui.Style { clip_children:true,overlay:s.overlay }
     if s.ramp is .Some(g) {
         style.gradient=.Some(g)
@@ -124,7 +125,11 @@ fn paint_sheet(s:Sheet,mut v:ui.View<ViewEvent>) {
     let clip=v.style(style)
     v.stack("pane",ui.Box { w:.Fixed(s.bounds.w),h:.Fixed(s.bounds.h),style:clip }) { mut v =>
         for mark in s.fills { let _=v.paint_rect(mark) }
-        for run in s.words { let _=v.paint_text(run.value,run.style) }
+        for run in s.words {
+            let text=run.style
+            if run.interface { text.font.face=faces.resolve(text.font.face) }
+            let _=v.paint_text(run.value,text)
+        }
         if s.canvas is .Some(c) {
             v.stack("artboard",anchored(c.area)) { mut v =>
                 v.canvas_static("drawing",ui.Size { w:c.area.w,h:c.area.h }) { mut ctx=>c.paint(mut ctx) }
@@ -162,12 +167,12 @@ fn paint_frame(f:Frame,mut v:ui.View<ViewEvent>) {
         for i in 0..f.sheets.len() {
             let s:view Sheet=f.sheets[i]
             if s.bounds.w > 0.0 && s.bounds.h > 0.0 {
-                v.stack_ix(i,anchored(s.bounds)) { mut v => paint_sheet(s,mut v) }
+                v.stack_ix(i,anchored(s.bounds)) { mut v => paint_sheet(s,f.faces,mut v) }
             }
         }
         for bar in f.bars {
             if bar.bounds.w <= 0.0 || bar.bounds.h <= 0.0 { continue }
-            v.stack(bar.name,anchored(bar.bounds)) { mut v => paint_controls(bar.model,mut v) }
+            v.stack(bar.name,anchored(bar.bounds)) { mut v => paint_controls(bar.model,f.faces,mut v) }
         }
     }
 }
@@ -192,6 +197,7 @@ fn Frame.collect(mut f:Frame,scene:ui.Scene<ViewEvent>) {
 }
 
 struct Stage {
+    fonts:FontBindings=FontBindings {}
     menu:Option<Dropdown>=.None
     dismissed:u64=0
     host:ui.Window

@@ -20,10 +20,10 @@ Package {
     ffi: Ffi {
         symbols: ["ttt_*"]
         macos: Link {
-            c_sources: ["native/host.m", "native/overleaf.m", "native/navigation.m", "native/process.m", "native/pdf.m", "native/files.m", "native/observations.m", "native/github.m", "native/https.m", "native/product.m", "native/history.m"]
+            c_sources: ["native/host.m", "native/overleaf.m", "native/navigation.m", "native/process.m", "native/pdf.m", "native/files.m", "native/observations.m", "native/github.m", "native/https.m", "native/product.m", "native/history.m", "native/fonts.m"]
             libs: ["curl", "zstd"]
             c_flags: ["-fobjc-arc"]
-            frameworks: ["Foundation", "Accelerate", "CoreGraphics", "ImageIO"]
+            frameworks: ["Foundation", "Accelerate", "CoreGraphics", "ImageIO", "CoreText"]
         }
     }
 }

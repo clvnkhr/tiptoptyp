@@ -63,7 +63,7 @@ fn Sheet.setting_control(mut sh:Sheet,mut frame:Frame,f:PrefRow,index:u64,y:f32,
     }
     let number=f.kind=="number"
     let scheme=f.name=="light_theme" || f.name=="dark_theme"
-    let select=f.kind=="choice"
+    let select=f.kind=="choice" || f.kind=="font"
     let syntax=f.name=="typst_overrides"
     let selected=if f.choices.find_index({ x=>x==f.value }) is .Some(i) { f.labels.get(i) ?? f.value.clone() } else { f.value.clone() }
     let value=if syntax { "Customize" } else { selected.clone() }

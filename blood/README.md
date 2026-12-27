@@ -1,6 +1,6 @@
 # tiptoptyp in Blood
 
-This package builds the macOS editor in Blood. [Blood UI](https://github.com/anomalyco/blood/tree/v0.0.25/pkg/ui) owns each window and renders the editor, tabs, sidebar, menus, dialogs, document pages, panels and Settings. It handles platform input, glass and Metal presentation. The terminal runs Anomaly’s BTerm through `ui.terminal`, `vt` and `pty`. The app has no direct AppKit, WebKit or PDFKit dependency. Blood UI handles the underlying macOS window system. The Objective-C files in `native/` provide Foundation services, file coordination, subprocesses, image decoding, PDFium, Accelerate matrix products and local preview transport. The build runs independently of the Rust editor.
+This package builds the macOS editor in Blood. [Blood UI](https://github.com/anomalyco/blood/tree/v0.0.25/pkg/ui) owns each window and renders the editor, tabs, sidebar, menus, dialogs, document pages, panels and Settings. It handles platform input, glass and Metal presentation. The terminal runs Anomaly’s BTerm through `ui.terminal`, `vt` and `pty`. The app has no direct AppKit, WebKit or PDFKit dependency. Blood UI handles the underlying macOS window system. The Objective-C files in `native/` provide Foundation services, Core Text font discovery, file coordination, subprocesses, image decoding, PDFium, Accelerate matrix products and local preview transport. The build runs independently of the Rust editor.
 
 ## Build and run
 
@@ -258,6 +258,7 @@ python3 tests/equations.py
 python3 tests/context.py --capture
 python3 tests/sticky.py --capture
 python3 tests/syntax.py --capture
+python3 tests/fonts.py --capture
 python3 tests/scenes.py --capture
 python3 tests/references.py --mactex
 python3 tests/rename.py
@@ -632,6 +633,15 @@ usable throughout. The same styles appear on pinned lines.
 **Default** restores an inherited value. You can also reset the selected
 role or confirm a reset of the selected palette. The profile stores weights
 from 1 to 1000. With the bundled Hack faces, 600 and above renders bold.
+
+In **Typography**, open **Editor font family** or **Interface font family**
+and type to filter the installed fonts. The menu previews the selected face.
+Use Return to accept or Escape to cancel. **Use editor font** shares the
+source family with the interface while keeping distinct weights. Choose
+**System default** for the interface or **Hack (default)** for the editor
+to clear the custom family. The renderer uses the closest available face
+for the requested weight and slant. Proportional source fonts use Blood's
+measured text positions for the caret, selection and inline hints.
 
 The window tint is translucent by default. **Background opacity** adjusts
 the tint. For **Window effect**, choose **Soft blur** for a frosted backdrop,

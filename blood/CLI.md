@@ -79,7 +79,7 @@ END
 | `topics` | List matching topics in Help & Tips. Use `button help.edit.undo` to open its shortcut editor |
 | `mitex` | Inspect availability, active mode, pinned version, conversion result and canonical selection in UTF-8 bytes |
 | `syntax` | Read the selected Typst role, appearance, saved values and validity of the active property draft in Settings |
-| `editor` | Read the language, current matching pair, visible fold headers, collapsed markers, `scroll`, `lineHeight`, `stickyRows`, guides, rainbow settings and visible collaborator carets with their frame coordinates. Text positions are UTF-16 offsets |
+| `editor` | Read the language, current matching pair, visible fold headers, collapsed markers, `scroll`, `lineHeight`, `cellWidth`, `gutter`, `proportional`, `stickyRows`, guides, rainbow settings and visible collaborator carets with their frame coordinates. Text positions are UTF-16 offsets |
 | `button editor.sticky`, `button editor.sticky.N` | Jump to the innermost pinned line or an ancestor with one-based line number N. In `editor`, each sticky row includes its one-based `line`, zero-based visual `first` and `last`, UTF-16 `target`, unclipped `y`, visible top `clip` and visible `height`. Geometry is in points relative to the source pane |
 | `window click TARGET X Y [right\|ctrl]` | Post a button press and release to the private Blood UI host for `editor`, `settings`, `table` or `preview` |
 | `window key TARGET CHORD` | Post a key to the named host, even while a modal form has focus |
@@ -168,9 +168,15 @@ blood/out/ttt --ui-theme forest-dark --ui-snapshot-scene typst-overrides-window 
 
 Other Settings scenes include `settings-window`, `settings-editor`,
 `settings-tools`, `settings-theme-picker`, `settings-dark-theme-picker`,
-`shortcuts`, `snippets` and `templates`. The two theme menus open on top
+`settings-font-picker`, `shortcuts`, `snippets` and `templates`. The two theme menus open on top
 of the Appearance pane. `tests/scenes.py` compares unmodified RGBA frames
 from the standalone command and from user actions in separate processes.
+
+In a drive session enter `key cmd+shift+p`, `text code_font_family` and
+`key return` to open the editor font selector. Use `text Menlo`, `menu`
+and `key return` to inspect and select it. For a proportional editor font,
+`cellWidth` is the tab and hint unit. Use `ime` after `select` to get the
+measured position of a specific offset.
 
 ## Verify title bars and translucency
 

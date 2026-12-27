@@ -1834,6 +1834,14 @@ Changing the role or appearance, leaving the page or closing Settings
 drops uncommitted input. The main editor continues receiving events.
 Only committed style changes invalidate its normal and pinned text.
 
+Settings creates its searchable font menu on demand. The selected family
+changes one preview slot in the Settings host. A commit must match the
+current menu row and choice. Escape, focus loss, refresh and resize abandon
+the preview. Applying the preference saves the family, file and collection
+index together. Each host rebinds only changed face groups. A source face
+change discards wrapped lines and measured positions. Scroll retains the
+shaped text positions shared by visible and pinned lines.
+
 ### Blood action effects
 
 An accepted edit posts one impulse only if its document still owns the

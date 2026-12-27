@@ -29,6 +29,10 @@ struct TextArea {
     tab:u64 = 2
     scroll:f32 = 0.0
     pan:f32 = 0.0
+    proportional:bool=false
+    shapes:Vec<RowAdvances>=[]
+    shape_zone:Span=Span {}
+    font_generation:u64=0
     width:f32 = 9.0
     height:f32 = 17.5
     gutter:f32 = 45.0
@@ -47,6 +51,7 @@ fn TextArea.set(mut a:TextArea,text:str) {
     a.value=text.clone()
     a.hints.clear()
     a.lines.clear()
+    a.shapes.clear()
     a.carets.clear()
     a.seek=.None
     a.reveal_row=.None
@@ -94,7 +99,7 @@ fn display_width(t:str,tab:u64) -> u64 {
     }
     n
 }
-fn visual_rows(source:str,cols:u64,tab:u64,hints:Vec<EditorHint>=[]) -> Vec<ScreenRow> {
+fn visual_rows(source:str,cols:u64,tab:u64,hints:Vec<EditorHint>=[],advances:Vec<f32>=[]) -> Vec<ScreenRow> {
     let rows:Vec<ScreenRow>=[]
     let line=0u64
     let at=0u64
@@ -107,6 +112,7 @@ fn visual_rows(source:str,cols:u64,tab:u64,hints:Vec<EditorHint>=[]) -> Vec<Scre
             let j=at
             let index=hint_after(hints,at)
             let width=0u64
+            let measured=0.0f32
             let split=at
             let fit=0u64
             while j<end {
@@ -116,7 +122,15 @@ fn visual_rows(source:str,cols:u64,tab:u64,hints:Vec<EditorHint>=[]) -> Vec<Scre
                     n+=hints[index].cells
                     index+=1
                 }
-                if j>at && width+n>cols {
+                let exceeds=width+n>cols
+                if !advances.is_empty() && cols<999999999 {
+                    let first=source.byte(j).to_u64()
+                    measured+=n.to_f32()
+                    if first<advances.len() { measured+=advances[first]-1.0 }
+                    else { measured+=0.6 }
+                    exceeds=measured>cols.to_f32()
+                }
+                if j>at && exceeds {
                     if split>at { j=split;width=fit }
                     break
                 }
@@ -159,9 +173,11 @@ fn TextArea.visible(a:TextArea,h:f32) -> Span {
 fn TextArea.limit(mut a:TextArea,h:f32) {
     a.scroll=std.num.clamp(a.scroll,0.0,std.num.max(0.0,a.height*(a.lines.len()+1).to_f32()-h))
 }
-fn TextArea.arrange(mut a:TextArea,r:ui.Rect,pt:f32,prefs:Preferences,gutter:bool) {
+fn TextArea.arrange(mut a:TextArea,r:ui.Rect,pt:f32,prefs:Preferences,gutter:bool,fonts:FontBindings) {
     if r.w<=0.0 || r.h<=0.0 { return }
-    a.width=pt*0.6021
+    if a.seen.is_none() || a.width!=pt*fonts.advance || a.proportional!=fonts.proportional { a.shapes.clear() }
+    a.proportional=fonts.proportional
+    a.width=pt*fonts.advance
     a.height=std.f32.round(pt*2.34)*0.5
     a.gutter=if gutter && prefs.enabled("line_numbers",true) { std.f32.round(pt*3.0) } else { 9.0 }
     let cols=if prefs.enabled("line_wrap",true) {
@@ -169,10 +185,12 @@ fn TextArea.arrange(mut a:TextArea,r:ui.Rect,pt:f32,prefs:Preferences,gutter:boo
     } else { 999999999u64 }
     let indent=prefs.count("indent_spaces",2)
     let tab=if indent==0 { 4u64 } else { std.num.min(indent,16u64) }
-    if cols!=a.columns || tab!=a.tab || a.lines.is_empty() {
+    if cols!=a.columns || tab!=a.tab || a.lines.is_empty() || fonts.generation!=a.font_generation {
+        a.font_generation=fonts.generation
         a.columns=cols
         a.tab=tab
-        a.lines=visual_rows(a.value,cols,tab,a.hints)
+        a.shapes.clear()
+        a.lines=visual_rows(a.value,cols,tab,a.hints,fonts.widths)
     }
     a.reveal_row=.None
     if a.reveal || a.seek.is_some() {
@@ -187,7 +205,7 @@ fn TextArea.arrange(mut a:TextArea,r:ui.Rect,pt:f32,prefs:Preferences,gutter:boo
         if y<a.scroll { a.scroll=y }
         if y+a.height>a.scroll+r.h { a.scroll=y+a.height-r.h }
         let run=a.lines[row]
-        let x=a.distance(run.span.start,std.num.min(run.span.end,pos)).to_f32()*a.width
+        let x=a.offset_x(run.span.start,std.num.min(run.span.end,pos))
         if x<a.pan { a.pan=x }
         if x>a.pan+r.w-a.gutter-5.0 { a.pan=ui.nonneg_f32(x-r.w+a.gutter+5.0) }
         a.reveal=false
@@ -200,13 +218,14 @@ fn TextArea.point(a:TextArea,x:f32,y:f32) -> u64 {
     let index=(ui.nonneg_f32(y+a.scroll)/a.height).to_u64()
     if index>=a.lines.len() { return a.value.len() }
     let row=a.lines[index]
-    let col=(x-a.gutter+a.pan)/a.width
+    let col=x-a.gutter+a.pan
+    let shape=a.shape_index(row.span.start)
     let at=row.span.start
     let hint=hint_after(a.hints,at)
     let n=0u64
     while at<row.span.end {
         let width=cell_count(a.value,at,n,a.tab)
-        if n.to_f32()+width.to_f32()*0.5>col { break }
+        if (a.column_x(shape,n)+a.column_x(shape,n+width))*0.5>col { break }
         n+=width
         at=cell_end(a.value,at)
         while hint<a.hints.len() && a.hints[hint].at<=at { n+=a.hints[hint].cells;hint+=1 }

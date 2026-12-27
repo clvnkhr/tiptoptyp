@@ -15,6 +15,7 @@ struct MenuRequest {
 struct MenuSelection { owner:u64, action:str, value:str, ticket:u64=0 }
 enum MenuInput { Pass, Keep, Close, Commit(MenuSelection), Copy(str) }
 struct Dropdown {
+    font:Option<FontSample>=.None
     model:MenuRequest
     reader:Option<NoticeReader>=.None
     owner:u64
@@ -32,7 +33,7 @@ struct Dropdown {
 fn Dropdown.palette(d:Dropdown) -> bool { d.model.action=="application.command_palette" || d.model.action=="workflow.list" }
 fn Dropdown.prompt(d:Dropdown) -> bool { d.search || !d.filter.value.is_empty() || !d.filter.marked.is_empty() }
 fn Dropdown.pitch(d:Dropdown) -> f32 { if d.palette() { 33.0 } else { 31.0 } }
-fn Dropdown.header(d:Dropdown) -> f32 { if d.prompt() { 45.0 } else if d.model.keys { 30.0 } else { 0.0 } }
+fn Dropdown.header(d:Dropdown) -> f32 { if font_field(d.model.action) { 88.0 } else if d.prompt() { 45.0 } else if d.model.keys { 30.0 } else { 0.0 } }
 fn Dropdown.capacity(d:Dropdown) -> u64 {
     let below=d.height-d.anchor.bottom()-12.0
     let above=d.anchor.y-40.0
@@ -56,7 +57,7 @@ fn Dropdown.bounds(d:Dropdown) -> ui.Rect {
             let extra=if item.sample.len()==6 { 88.0f32 } else if d.model.keys { 81.0f32 } else if item.detail.is_empty() { 43.0f32 } else { 120.0f32 }
             width=std.num.max(width,std.num.min(410.0,item.label.char_count().to_f32()*7.5+extra))
         }
-        if d.prompt() { width=std.num.max(width,266.0) }
+        if d.prompt() { width=std.num.max(width,if font_field(d.model.action) { 320.0f32 } else { 266.0f32 }) }
     }
     width=std.num.min(width,d.width-18.0)
     let count=std.num.max(1u64,std.num.min(d.results.len(),d.capacity()))
@@ -91,7 +92,7 @@ fn Dropdown.refilter(mut d:Dropdown) {
     d.track()
 }
 fn open_dropdown(move model:MenuRequest,owner:u64,anchor:ui.Rect,w:f32,h:f32) -> Dropdown {
-    let search=!model.keys && (model.items.len()>10 || model.action=="application.command_palette" || model.action=="workflow.list")
+    let search=!model.keys && (font_field(model.action) || model.items.len()>10 || model.action=="application.command_palette" || model.action=="workflow.list")
     let d=Dropdown { model:move model,owner,anchor,width:w,height:h,search }
     d.refilter()
     move d
@@ -250,6 +251,10 @@ fn Dropdown.paint(mut d:Dropdown,mut frame:Frame,c:Swatches) {
     } else if d.model.keys {
         sh.text(rect(16.0,4.0,b.w-32.0,27.0),d.model.title,c.muted,12.0,ui.FACE_MEDIUM)
         sh.fill(rect(13.0,31.0,b.w-26.0,0.5),c.muted.with_alpha(0.23))
+    }
+    if d.font is .Some(sample) {
+        sh.text(line_box(rect(12.0,48.0,b.w-24.0,38.0),17.0),"Aa  Quick fox  0123",c.ink,17.0,sample.face,.Center,false)
+        sh.fill(rect(13.0,88.0,b.w-26.0,0.5),c.muted.with_alpha(0.23))
     }
     let count=d.capacity()
     let n=d.results.len()

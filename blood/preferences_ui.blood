@@ -45,7 +45,6 @@ fn Setting.modify(f: Setting, current: std.json.Value) -> Option<std.json.Value>
         .Text => {
             let initial=current.as_str() ?? (if f.name=="markdown_preamble" { markdown_default() } else { "" })
             let answer = edit_text(f.label,initial,f.name)?
-            if f.name.ends_with("_font_family") && answer.is_empty() { return .Some(.Null) }
             .Some(.Str(move answer))
         },
         .Json(example) => {
@@ -95,6 +94,11 @@ fn Workspace.install_preferences(mut w: Workspace, move new: Preferences) -> boo
     true
 }
 fn Workspace.configure(mut w: Workspace, action: str) needs { Native } {
+    if action=="settings.code_font_family" || action=="settings.ui_font_family" {
+        if send("settingsVisible","")!="yes" { w.settings_form("Appearance") }
+        tell("settingsFont",action.strip_prefix("settings.") ?? "")
+        return
+    }
     if action=="settings.typst_overrides" { w.syntax_page();return }
     if action=="settings.biber.clear" { w.clear_biber();return }
     if action.starts_with("settings.ltex.") && w.grammar_command(action) { return }

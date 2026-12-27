@@ -42,9 +42,21 @@ def settings(opts):
             if key:
                 s.key("escape")
         s.key("cmd+w")
+        s.key("cmd+shift+p")
+        s.post("text", "code_font_family")
+        assert menu(s, "Commands")["selected"] == "settings.code_font_family"
+        s.key("return")
+        assert menu(s, "Editor font family")["selected"] == ":default"
+        scene = "settings-font-picker"
+        driven = s.post("snapshot")
+        raw = dict(driven, label=scene, path=standalone(opts, theme, scene))
+        assert pixels(opts.binary, raw) == pixels(opts.binary, driven)
+        frames.append((raw, s.post("controls")["controls"], "settings"))
+        s.key("escape")
+        s.key("cmd+w")
         assert s.source() == "= Sample\n"
     frame_check(opts, frames, "scenes")
-    print("PASS four named Settings scenes match independent CLI interactions, including alpha", flush=True)
+    print("PASS five named Settings scenes match independent CLI interactions, including alpha", flush=True)
 
 
 if __name__ == "__main__":
