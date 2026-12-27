@@ -142,6 +142,12 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
             let command=choose(group,move rows)
             if !command.is_empty() { tell("command",command) }
         },
+        "bibliography.options"=>{
+            let command=choose("Bibliography",[item("Format bibliography","edit.format"),item("Quick Fix…","edit.tex_quick_fix"),
+                item("Show problems","view.problems"),item("Citation settings…","settings")])
+            if command=="settings" { w.settings_form("Citations") }
+            else if !command.is_empty() { tell("command",command) }
+        },
         "application.settings" => w.settings_form("Appearance"),
         "application.shortcuts" => w.settings_form("Shortcuts"),
         "settings.choice"=>w.preference_choice(),
@@ -284,6 +290,8 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     if a=="escape" && w.printing.preparing() { w.cancel_print();w.message("Print cancelled");w.chrome();return }
     if a=="done" && w.manual_result(e) { return }
     if a=="escape" && w.documentation.is_some() { w.stop_texdoc();return }
+    if a=="bib.lint" { w.request_biblint(e.token);return }
+    if a=="done" && w.biblint_result(e) { return }
     if a=="done" && w.rename_result(e) { return }
     if a=="escape" && w.renaming.is_some() { w.cancel_rename();return }
     if a=="done" && w.fix_result(e) { return }

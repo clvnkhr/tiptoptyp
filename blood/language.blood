@@ -188,6 +188,7 @@ fn Workspace.ensure(mut w: Workspace, name: str, i: u64, viewer: str) needs { Na
     schedule("server.timeout.$name", 30000, token)
 }
 fn Workspace.sync_servers(mut w: Workspace) needs { Native } {
+    w.sync_biblint()
     let count = w.tabs.len()
     let i = w.preview_index() ?? count
     let active = w.active

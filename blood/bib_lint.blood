@@ -1,0 +1,87 @@
+namespace tiptoptyp
+
+@derive(Copy,Eq)
+enum BibLint {
+    Idle,
+    Waiting { key:Key,token:u64 },
+    Running { key:Key,token:u64 },
+    Complete { key:Key },
+}
+fn BibLint.expected(phase:BibLint) -> Option<Key> {
+    match phase {
+        .Idle=>.None,
+        .Waiting { key,.. } | .Running { key,.. } | .Complete { key }=>.Some(key),
+    }
+}
+fn BibLint.admits(phase:BibLint,key:Option<Key>,token:u64) -> bool {
+    phase is .Running { key:owner,token:id } && key==.Some(owner) && token==id
+}
+fn Workspace.sync_biblint(mut w:Workspace) needs { Native } {
+    let wanted:Option<Key>=if !w.tabs.is_empty() && w.tabs[w.active].lang==.Bib && w.prefs.bib().lint { w.current() } else { .None }
+    if wanted==w.biblint.expected() { return }
+    match w.biblint {
+        .Running { token,.. }=>cancel(token),
+        .Waiting { .. }=>schedule("bib.lint",0,0),
+        _=>{},
+    }
+    w.biblint=.Idle
+    let size=w.issues.len()
+    w.issues.retain { issue=>issue.provider!="BibTeX" }
+    if w.issues.len()!=size {
+        w.annotations()
+        if w.panel=="Problems" { w.render_panel() }
+    }
+    if wanted is .Some(key) {
+        let token=w.fresh()
+        w.biblint=.Waiting { key,token }
+        schedule("bib.lint",240,token)
+    }
+}
+fn Workspace.bib_problems(mut w:Workspace,key:Key,findings:Vec<BibFinding>) needs { Native } {
+    if w.current()!=.Some(key) { return }
+    w.biblint=.Complete { key }
+    let lines=source_lines(w.tabs[w.active].source)
+    for f in findings {
+        if !f.span.valid(w.tabs[w.active].source) { continue }
+        let id=w.fresh()
+        w.issues.push(Diagnostic { key,id,provider:"BibTeX",severity:1,message:f.message.clone(),span:f.span,code:f.code.clone(),line:line_for(lines,f.span.start) })
+    }
+    if w.panel=="Problems" { w.render_panel() }
+    w.annotations()
+    w.chrome()
+}
+fn Workspace.request_biblint(mut w:Workspace,token:u64) needs { Native } {
+    let .Waiting { key,token:id }=w.biblint else { return }
+    if token!=id || w.current()!=.Some(key) { return }
+    let task=Process { token,tool:send("executable",""),args:["--bibliography-worker","lint"],seconds:20,source_output:true }
+    let error=if w.tabs[w.active].source.len()>16777216 { "The bibliography exceeds 16 MiB." } else { task.launch(w.tabs[w.active].source) }
+    if !error.is_empty() {
+        w.bib_problems(key,[BibFinding { span:Span {},message:move error,code:"bibtex-reader" }])
+        return
+    }
+    w.biblint=.Running { key,token }
+}
+fn Workspace.biblint_result(mut w:Workspace,e:Event) -> bool needs { Native } {
+    if !w.biblint.admits(w.current(),e.token) { return false }
+    let .Running { key,.. }=w.biblint else { return false }
+    let raw=parse(send("payload",""))
+    if e.value=="0" && (try std.json.decode<Vec<BibFinding>>(string(raw,"out"))) is .Ok(findings) {
+        w.bib_problems(key,findings)
+    } else {
+        w.bib_problems(key,[BibFinding { span:Span {},message:"Cannot check this bibliography.",code:"bibtex-reader" }])
+    }
+    true
+}
+
+test "bibliography diagnostics require a running request on the current tab and revision" {
+    let key=Key { owner:1,revision:3 }
+    let active=BibLint.Running { key,token:7 }
+    assert active.admits(.Some(key),7)
+    assert !active.admits(.None,7) && !active.admits(.Some(key),8)
+    assert !active.admits(.Some(Key { owner:2,revision:3 }),7)
+    assert !active.admits(.Some(Key { owner:1,revision:4 }),7)
+    let waiting=BibLint.Waiting { key,token:7 }
+    let done=BibLint.Complete { key }
+    assert !waiting.admits(.Some(key),7) && !done.admits(.Some(key),7)
+    assert waiting.expected()==done.expected() && active.expected()==waiting.expected()
+}

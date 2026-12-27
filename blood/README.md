@@ -44,6 +44,7 @@ python3 tests/macros.py
 python3 tests/equations.py
 python3 tests/references.py --mactex
 python3 tests/rename.py
+python3 tests/bibliography.py
 python3 -B tests/live.py
 sh tests/boundary.sh
 ```
@@ -136,6 +137,15 @@ and right arrows to jump between blocks, Return to apply, or Escape to
 cancel. One undo reverses the entire operation. Label checks use literal
 TeX declarations and references, including current buffers from input
 files. Manually check uses hidden behind dynamically generated commands.
+
+## Bibliographies
+
+Open a `.bib` file and choose **BibTeX** in the toolbar to format it or
+adjust bibliography settings. The editor checks syntax and duplicate keys
+as you type. Click an issue in Problems to jump to its source. Manual saves
+format by default. The lint and save switches are independent. Sorting
+entries and sorting fields are both optional. A standalone bibliography
+uses the full source area. Pin a paper to keep its preview beside the file.
 
 ## Project renames
 

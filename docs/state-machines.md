@@ -1118,6 +1118,15 @@ language provider still permits local snippets.
 Accepting a choice consumes the ticket before applying its changes.
 Snippet fields and additional edits are rebased together. Undo restores
 the original source including any generated TeX package imports.
+
+### Blood bibliography checks
+
+A BibTeX tab with lint enabled owns a short delay, then a child process,
+then the completed findings for that revision. Only the running token and
+current document key can finish the check. Edits, changing tabs or disabling
+lint discard the old findings and cancel any delay or process. Formatting
+uses the independent format request and its existing save and undo rules.
+
 ### Blood project renames
 
 Quick Fix owns the naming prompt. The project scanner runs as a separate

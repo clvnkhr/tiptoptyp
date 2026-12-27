@@ -59,3 +59,15 @@ test "file and directory duplication keeps the appropriate extension" {
     assert copy_name("/a/b.dir", true, 2) == "b.dir copy 2"
     assert copy_name("/a/.env", false, 1) == ".env copy"
 }
+test "standalone bibliographies use the editor width while pinned previews retain the chosen layout" {
+    let w=Workspace { id:1,prefs:Preferences {},layout:.Split }
+    w.add("/paper/main.tex",.TeX,"paper")
+    let owner=w.tabs[0].owner
+    w.add("/paper/papers.bib",.Bib,"")
+    assert w.visible_layout()==.Code && w.layout==.Split
+    w.pinned=.Some(owner)
+    assert w.visible_layout()==.Split
+    w.pinned=.None
+    w.active=0
+    assert w.visible_layout()==.Split
+}

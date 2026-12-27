@@ -87,21 +87,25 @@ fn bib_entry(s:str,start:u64) -> Option<BibEntry> {
     result.key.start=pos
     while pos<s.len() && !grid_space(s.byte(pos)) && s.byte(pos)!=44 && s.byte(pos)!=close && s.byte(pos)!=37 { pos+=1 }
     result.key.end=pos
-    if !literal_label(result.key.text(s)) { return .None }
+    let key=result.key.text(s)
+    if !literal_label(key) || key.contains("(") || key.contains(")") || key.contains("\"") || key.contains("@") || key.contains("=") { return .None }
+    let names=Set.new<str>()
     pos=tex_space(s,pos)
     while pos<s.len() && s.byte(pos)==44 {
         pos=tex_space(s,pos+1)
         if pos>=s.len() || s.byte(pos)==close { break }
         let field=bib_field(s,pos)?
+        if !names.insert(field.name.text(s).ascii_lower_str()) { return .None }
         pos=tex_space(s,field.value.end)
         result.fields.push(move field)
     }
-    if pos>=s.len() || s.byte(pos)!=close { return .None }
+    if pos>=s.len() || s.byte(pos)!=close || pos+1-start>262144 { return .None }
     result.span.end=pos+1
     .Some(move result)
 }
 fn bibliography(s:str) -> Bibliography {
     let db=Bibliography {}
+    if s.len()>16777216 { db.invalid=.Some(0u64);return move db }
     let i=0u64
     while i<s.len() {
         if s.byte(i)==37 { i=line_end(s,i);continue }

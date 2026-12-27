@@ -5,6 +5,7 @@ namespace tiptoptyp
 @derive(Copy, Eq)
 enum WaitFor { Preview, Export }
 enum PendingRead {
+    Bib { ticket:u64,key:Key },
     Format { ticket:u64 },
     Autofix { ticket:u64 },
     Git { ticket: u64, target: GitTarget, hosting: bool },
@@ -12,7 +13,7 @@ enum PendingRead {
     Terminal { ticket: u64, owner: u64, contains: str },
 }
 fn PendingRead.ticket(r: PendingRead) -> u64 {
-    match r { .Autofix { ticket } | .Format { ticket } | .Git { ticket,.. } | .Render { ticket,.. } | .Terminal { ticket,.. } => ticket }
+    match r { .Bib { ticket,.. } | .Autofix { ticket } | .Format { ticket } | .Git { ticket,.. } | .Render { ticket,.. } | .Terminal { ticket,.. } => ticket }
 }
 @derive(std.Json)
 struct HostingReport {
@@ -77,6 +78,14 @@ fn Workspace.drive_request(mut w: Workspace, e: Event) needs { Native } {
         tell("driveReply","{\"issues\":${std.json.encode(w.issue_rows())},\"compiler\":${std.json.encode(w.problems)}}")
         return
     }
+    if e.value=="bibliography" {
+        let .Some(key)=w.current() else { drive_error("Open a bibliography first");return }
+        if w.tabs[w.active].lang!=.Bib { drive_error("Open a bibliography first");return }
+        let ticket=w.fresh()
+        w.pending_read=.Some(.Bib { ticket,key })
+        schedule("drive.timeout",std.num.clamp(e.token,1u64,300000u64),ticket)
+        return
+    }
     if e.value=="format" || e.value=="autofix" {
         let ticket=w.fresh()
         w.pending_read=.Some(if e.value=="format" { .Format { ticket } } else { .Autofix { ticket } })
@@ -104,6 +113,15 @@ fn Workspace.check_read(mut w: Workspace) needs { Native } {
     let .Some(p) = w.pending_read else { return }
     let error = ""
     let result = ""
+    if p is .Bib { key,.. } {
+        if w.current()==.Some(key) && w.biblint is .Waiting { .. } | .Running { .. } { return }
+        schedule("drive.timeout",0,0)
+        w.pending_read=.None
+        if w.current()!=.Some(key) { drive_error("The bibliography changed");return }
+        let on=w.biblint!=.Idle
+        tell("driveReply","{\"enabled\":$on,\"issues\":${std.json.encode(w.issue_rows())}}")
+        return
+    }
     if p is .Autofix { .. } {
         if w.fixed.state=="running" { return }
         schedule("drive.timeout",0,0)

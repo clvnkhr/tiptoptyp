@@ -72,7 +72,7 @@ fn Workspace.format_tool(mut w:Workspace,e:Event) -> bool needs { Native } {
     let result=parse(send("payload",""))
     if e.value!="0" {
         let error=string(result,"err")
-        w.format_failed(error.lines().get(0) ?? "tex-fmt exited with an error")
+        w.format_failed(error.lines().get(0) ?? "Formatter exited with an error")
         return true
     }
     let text=string(result,"out")
@@ -154,12 +154,22 @@ fn Workspace.format_source(mut w:Workspace,intent:FormatIntent) needs { Native }
     let lang=w.tabs[i].lang
     let provider=if example { "tex-fmt" }
         else if lang==.Typst && string(w.prefs.get("tinymist_configuration"),"formatterMode")!="disable" { "tinymist" }
+        else if lang==.Bib && (!save || w.prefs.bib().format_on_manual_save) { "BibTeX" }
         else if lang==.TeX { w.prefs.read("tex.formatter").as_str() ?? "badness" }
         else { "disabled" }
     w.formatted=FormatReport { state:"running",provider:provider.clone() }
     if provider=="disabled" {
         w.formatted.state="disabled"
         if !save && intent!=.Math { w.message("Formatting disabled for this document") }
+        return
+    }
+    if provider=="BibTeX" {
+        if w.tabs[i].source.len()>16777216 { w.format_failed("The bibliography exceeds 16 MiB.");return }
+        let token=w.fresh()
+        let task=Process { token,tool:send("executable",""),args:["--bibliography-worker",std.json.encode(w.prefs.bib())],seconds:20,source_output:true }
+        let error=task.launch(w.tabs[i].source)
+        if !error.is_empty() { w.format_failed(error);return }
+        w.format_work=.Some(FormatJob { key,intent,work:.Tool { token,example:.None } })
         return
     }
     if provider=="tex-fmt" {

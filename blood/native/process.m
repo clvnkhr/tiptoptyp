@@ -80,6 +80,8 @@ static NSString *executable(NSString *tool) {
     });
 }
 - (void)drain:(NSFileHandle *)handle into:(NSMutableData *)buffer frames:(BOOL)frames {
+    const NSUInteger maxBytes = buffer == self.output && [[self.spec[@"args"] firstObject] isEqual:@"--bibliography-worker"]
+        ? 16 * 1024 * 1024 : outputLimit;
     dispatch_group_async(self.group, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSData *sep = [@"\r\n\r\n" dataUsingEncoding:NSASCIIStringEncoding];
         NSUInteger remaining = 0;
@@ -89,7 +91,7 @@ static NSString *executable(NSString *tool) {
             if (!chunk.length) break;
             if (self.cancelled) continue;
             if (!frames) {
-                NSUInteger n = MIN(chunk.length, outputLimit - buffer.length);
+                NSUInteger n = MIN(chunk.length, maxBytes - buffer.length);
                 [buffer appendBytes:chunk.bytes length:n];
                 if (!deviceSent && buffer == self.errors && [self.spec[@"args"] containsObject:@"--git-worker"] && buffer.length<=65536) {
                     NSString *s = decoded(buffer);
@@ -106,7 +108,7 @@ static NSString *executable(NSString *tool) {
                     }
                 }
                 if (chunk.length != n && buffer == self.output) {
-                    self.failure = @"Tool output exceeded 8 MiB.";
+                    self.failure = [NSString stringWithFormat:@"Tool output exceeded %lu MiB.", (unsigned long)(maxBytes / 1048576)];
                     [self cancel];
                 }
                 continue;

@@ -1,0 +1,118 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct BibOptions {
+    lint:bool=true
+    format_on_manual_save:bool=true
+    sort_entries:bool=false
+    sort_fields:bool=false
+}
+fn Preferences.bib(p:Preferences) -> BibOptions {
+    std.json.decode<BibOptions>(p.get("bibliography").encode()) ?? BibOptions {}
+}
+fn BibEntry.render(entry:BibEntry,s:str,nl:str,options:BibOptions) -> str {
+    if entry.span.text(s).contains("%") { return entry.span.text(s) }
+    let out=s[entry.span.start..entry.kind.end].clone()
+    out.push(if entry.open==123 { "{" } else { "(" })
+    out.push(entry.key.text(s))
+    if !entry.fields.is_empty() {
+        out.push(",$nl")
+        let fields=entry.fields.clone()
+        if options.sort_fields { fields.sort_by_key { f=>f.name.text(s).ascii_lower_str() } }
+        for f in fields { out.push("  ${f.name.text(s)} = ${f.value.text(s)},$nl") }
+    }
+    out.push(if entry.open==123 { "}" } else { ")" })
+    move out
+}
+fn Bibliography.pinned(db:Bibliography,s:str,i:u64) -> bool {
+    let entry:view BibEntry=db.entries[i]
+    let start=if i==0 { 0u64 } else { db.entries[i-1].span.end }
+    let end=if i+1<db.entries.len() { db.entries[i+1].span.start } else { s.len() }
+    if !s[start..entry.span.start].trim_view().is_empty() || !s[entry.span.end..end].trim_view().is_empty() ||
+        entry.span.text(s).contains("%") { return true }
+    entry.fields.any({ f=>matches_name(f.name.text(s).ascii_lower_str(),"crossref xref xdata entryset") })
+}
+fn Bibliography.format_bib(db:Bibliography,s:str,options:BibOptions) -> Option<str> {
+    if db.invalid.is_some() { return .None }
+    let nl=if s.contains("\r\n") { "\r\n" } else { "\n" }
+    let order:Vec<u64>=[]
+    let run:Vec<u64>=[]
+    for i in 0..db.entries.len() {
+        if !options.sort_entries || db.pinned(s,i) {
+            if !run.is_empty() {
+                run.sort_by_key { n=>db.entries[n].key.text(s) }
+                order.append_move(move run)
+                run=[]
+            }
+            order.push(i)
+        } else { run.push(i) }
+    }
+    run.sort_by_key { n=>db.entries[n].key.text(s) }
+    order.append_move(move run)
+    let out=""
+    let pos=0u64
+    for i in 0..order.len() {
+        let location=db.entries[i].span
+        out.push(s[pos..location.start])
+        out.push(db.entries[order[i]].render(s,nl,options))
+        pos=location.end
+    }
+    out.push(s[pos..s.len()])
+    .Some(move out)
+}
+@derive(std.Json)
+struct BibFinding { span:Span,code:str,message:str }
+fn Bibliography.findings(db:Bibliography,s:str) -> Vec<BibFinding> {
+    let issues:Vec<BibFinding>=[]
+    if db.invalid is .Some(start) {
+        let span=Span { start,end:line_end(s,start) }
+        let detail=if s.len()>16777216 { "The bibliography exceeds 16 MiB." }
+            else { "Invalid BibTeX entry. Check braces, quotation marks, commas and repeated fields." }
+        issues.push(BibFinding { span,code:"bibtex-syntax",message:move detail })
+        return move issues
+    }
+    let seen=Set.new<str>()
+    for entry in db.entries {
+        let key=entry.key.text(s)
+        if !seen.insert(key.ascii_lower_str()) {
+            issues.push(BibFinding { span:entry.key,code:"bibtex-duplicate-key",message:"Duplicate citation key “$key”" })
+            if issues.len()==1000 { break }
+        }
+    }
+    move issues
+}
+fn bibliography_entry(mode:str) -> u8 needs { std.sys.Stdio } {
+    let .Ok(input)=try std.sys.Stdio.read_all_bytes(16777217) else { return 1 }
+    let .Ok(text)=try std.bytes.Bytes.into_str(move input) else { return 1 }
+    let db=bibliography(text)
+    if mode=="lint" {
+        print_line(std.json.encode(db.findings(text)))
+        return 0
+    }
+    let .Ok(p)=try std.json.decode<BibOptions>(mode) else { return 1 }
+    let .Some(out)=db.format_bib(text,p) else {
+        std.sys.Stdio.eprintln("Check the bibliography syntax in Problems before formatting.")
+        return 1
+    }
+    if (try std.sys.Stdio.write_out(out)) is .Err(_) { return 1 }
+    0
+}
+test "bibliography formatting keeps macros, protected comments, field expressions, dependencies and stable sort runs" {
+    let s="@string{j = \"Évariste\"}\n\n@misc{anchor, note=j}\n\n@misc{z, Year=2026,title = {A {Case}}}\n@misc{a, title=j # \" result\"}\n@inbook{child,crossref={z}}\n% File comments stay put.\n@book{other, title={B}, % keep\n publisher={X}}\n"
+    let options=BibOptions { sort_fields:true,sort_entries:true }
+    let .Some(ready)=bibliography(s).format_bib(s,options) else { assert false;return }
+    assert ready.starts_with("@string{j = \"Évariste\"}\n\n@misc{anchor,\n  note = j,\n}\n\n@misc{a,\n  title = j # \" result\",\n}")
+    assert ready.contains("@misc{z,\n  title = {A {Case}},\n  Year = 2026,\n}\n@inbook{child,\n  crossref = {z},\n}")
+    assert ready.ends_with("% File comments stay put.\n@book{other, title={B}, % keep\n publisher={X}}\n")
+    assert bibliography(ready).format_bib(ready,options)==.Some(ready.clone())
+    let windows="@misc(key, title={Ok})\r\n"
+    assert bibliography(windows).format_bib(windows,options)==.Some("@misc(key,\r\n  title = {Ok},\r\n)\r\n")
+}
+test "bibliography diagnostics point to duplicate citation keys case insensitively and reject repeated fields" {
+    let s="@book{Key}\n@misc{key}\n"
+    let issues=bibliography(s).findings(s)
+    assert issues.len()==1 && issues[0].span.text(s)=="key" && issues[0].code=="bibtex-duplicate-key"
+    let invalid="@book{A,year=1990,Year=2020}"
+    assert bibliography(invalid).findings(invalid)[0].code=="bibtex-syntax"
+    assert bibliography(invalid).format_bib(invalid,BibOptions {}).is_none()
+}

@@ -200,11 +200,17 @@ fn Workspace.title_controls(w: Workspace, rev: u64, width: u64, fullscreen: bool
     let tail: Vec<Control> = []
     if !w.tabs.is_empty() {
         let lang = w.tabs[w.active].lang
+        let preview=w.preview_index()
         if !tiny { tail.push(control("editor.line_wrap","","text.alignleft",26.0,"Line wrapping")) }
         tail.push(control("edit.find","","magnifyingglass",26.0,"Find"))
-        if !tiny { tail.push(control("build.toggle_automatic_compilation","",if w.paused { "play.fill" } else { "pause.fill" },26.0,"Pause or resume preview")) }
-        let title = if compact { "" } else { match lang { .TeX => "TeX",.Markdown => "Markdown",_ => "Typst" } }
-        tail.push(control("build.options",title,"gearshape",if compact { 26.0 } else if lang == .Markdown { 97.0 } else { 65.0 },"Compiler and preview"))
+        if !tiny && preview.is_some() { tail.push(control("build.toggle_automatic_compilation","",if w.paused { "play.fill" } else { "pause.fill" },26.0,"Pause or resume preview")) }
+        if lang==.Bib {
+            tail.push(control("bibliography.options",if compact { "" } else { "BibTeX" },"gearshape",if compact { 26.0 } else { 85.0 },"Bibliography"))
+        } else if preview is .Some(index) {
+            let kind=w.tabs[index].lang
+            let title = if compact { "" } else { match kind { .TeX => "TeX",.Markdown => "Markdown",_ => "Typst" } }
+            tail.push(control("build.options",title,"gearshape",if compact { 26.0 } else if kind == .Markdown { 97.0 } else { 65.0 },"Compiler and preview"))
+        }
     }
     tail.push(control("application.settings","","wrench",26.0,"Settings"))
     tail.push(control("view.layout",if compact { "" } else { "Layout" },"rectangle.split.2x1",if compact { 26.0 } else { 72.0 },"Layout"))
