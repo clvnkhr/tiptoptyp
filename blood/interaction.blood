@@ -75,6 +75,7 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32) {
     if covers(s.layout.paper,x,y) && s.reading_asset() { s.asset.scroll+=dy;s.asset.pan+=dx }
     else if covers(s.layout.paper,x,y) { s.paper.scroll+=dy;s.paper.pan+=dx }
     else if covers(s.layout.code,x,y) || covers(s.layout.before,x,y) {
+        if !s.code.carets.is_empty() { s.emit("peer.scroll") }
         s.code.scroll+=dy
         s.code.pan=ui.nonneg_f32(s.code.pan+dx)
         s.code.limit(s.layout.code.h)

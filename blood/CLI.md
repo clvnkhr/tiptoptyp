@@ -68,7 +68,7 @@ END
 | `source`, `display` | Read canonical source and revision or the visible editor text with fold markers. Incomplete miTeX input has only a display value |
 | `topics` | List matching topics in Help & Tips. Use `button help.edit.undo` to open its shortcut editor |
 | `mitex` | Inspect availability, active mode, pinned version, conversion result and canonical selection in UTF-8 bytes |
-| `editor` | Read the language, current matching pair, visible fold headers, collapsed markers, sticky context, guides and rainbow settings. Positions are UTF-16 offsets |
+| `editor` | Read the language, current matching pair, visible fold headers, collapsed markers, sticky context, guides, rainbow settings and visible collaborator carets with their frame coordinates. Text positions are UTF-16 offsets |
 | `context [X Y]` | Open the editor menu at the caret or Control-click the specified point in the editor or Explorer. Use `controls`, `button`, arrow keys and Escape |
 | `wheel DX DY [X Y]` | Scroll at the point or in the active editor or preview |
 | `preedit TEXT [BYTE]`, `commit TEXT`, `ime` | Set marked text and its UTF-8 clause offset, commit it, or inspect composition state and candidate placement |
@@ -83,7 +83,7 @@ END
 | `wait autofix [ms]` | Read the current fix count, completion state, save result and any provider error |
 | `wait bibliography [ms]` | Wait for the current BibTeX check, then read `enabled` and the Problems pane `issues` |
 | `wait format [ms]` | Wait for formatting and inspect provider, completion state, whether source changed, whether it was saved and any error |
-| `overleaf` | Read the active connection state, pending saves, conflicts and collaborators. Inside the connection dialog, inspect the proposed form instead |
+| `overleaf` | Read the active connection state, pending saves, conflicts, collaborators and whether the window is following one. Inside the connection dialog, inspect the proposed form instead |
 | `wait overleaf [ms]` | Wait for earlier requests to reach the worker and for a connected project to finish downloading and saving. Offline and sign-in states also return. Check `phase`, `message`, `conflicts` and `queued` |
 | `wait git [ms]` | Wait for the current Git selection and read its branch, changed paths, zero-based hunk ranges and any Git error |
 | `wait export [ms]` | Wait for a successful explicit export of the current revision |

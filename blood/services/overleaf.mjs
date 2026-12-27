@@ -1,7 +1,7 @@
 // Sign-in belongs to a dedicated browser profile. Only the selected
 // project's main page receives the existing hosted editor bridge.
 import {existsSync, lstatSync, mkdirSync, readFileSync, realpathSync} from "node:fs"
-import {randomUUID} from "node:crypto"
+import {createHash, randomUUID} from "node:crypto"
 import {isAbsolute, join} from "node:path"
 
 const isolated = process.argv[2] === "--isolated"
@@ -76,6 +76,19 @@ function receive({page, frame}, key, value) {
     try { data = JSON.parse(value) } catch { return fail("Malformed Overleaf event.") }
     if (!data || data.epoch !== epoch || !known.has(data.event)) return fail("Unexpected Overleaf event.")
     if (data.event === "status" && data.state === "connected") signedOut = returned = false
+    if (data.event === "presence") {
+        if (!Array.isArray(data.peers) || data.peers.length > 128 || value.length > 1048576) return
+        for (const peer of data.peers) {
+            if (!peer || typeof peer !== "object") return
+            // Overleaf uses MD5 to choose a stable hue for each signed-in user.
+            if (!peer.user_id) peer.hue = 100
+            else if (peer.user_id === data.self_user_id) peer.hue = 200
+            else if (typeof peer.user_id === "string" && peer.user_id.length <= 256) {
+                const h = createHash("md5").update(peer.user_id).digest().readUInt32BE(0) % 320
+                peer.hue = h > 180 && h < 220 ? h + 140 : h
+            } else return
+        }
+    }
     send(data)
 }
 function initScript() {

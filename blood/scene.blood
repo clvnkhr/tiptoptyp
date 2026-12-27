@@ -53,6 +53,7 @@ struct Toolbar {
     model:Controls
 }
 struct Frame {
+    collaborators:Vec<PaintedPeer>=[]
     color:ui.Color = ui.Color.clear()
     gradient:Option<ui.Gradient> = .None
     sheets:Vec<Sheet> = []

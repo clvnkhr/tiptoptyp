@@ -284,6 +284,18 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
         w.tabs[i].closer=.None
     }
     if (a=="rpc" || a=="done") && e.token!=0 && w.leaf.token==e.token { w.leaf_event(e);return }
+    if a=="peer.seek" { w.single_seek(e.token);return }
+    if w.leaf.active() {
+        if a.starts_with("editor.") { w.leaf.group.refresh=true }
+        if !(w.leaf.group.navigation is .Idle) && (matches_name(a,"peer.scroll selection typed changed paste newline indent outdent backspace vim.key vim.text open escape editor.goto_line edit.undo edit.redo") ||
+                a.starts_with("tabs.") || a=="explore" && !e.value.starts_with("peer:")) {
+            schedule("peer.seek",0,0)
+            w.leaf.group.navigation=.Idle
+            w.leaf.group.click=""
+            w.render_explorer()
+        }
+    }
+    if a=="peer.scroll" { return }
     if a=="completion.delay" { w.launch_completions(e.token);return }
     if a=="completion.accept" { w.accept_completion(e);return }
     if a=="completion.hide" {

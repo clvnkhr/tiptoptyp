@@ -1,0 +1,361 @@
+namespace tiptoptyp
+
+// Cursor updates have no authority to edit or persist a document. Rebuild the
+// list as a unit and resolve identifiers only against the leased project tree.
+@derive(Eq,std.Json)
+struct LeafParticipant {
+    id:str,name:str,hue:u64,path:str="",fingerprint:str="",offset:u64=0,length:u64=0
+}
+fn LeafBook.participants(b:LeafBook,v:std.json.Value) -> Option<Vec<LeafParticipant>> {
+    let peers=field(v,"peers")
+    let docs=field(v,"documents")
+    let own=string(v,"own_id")
+    if peers.len()>128 || docs.len()>128 { return .None }
+    let list:Vec<LeafParticipant>=[]
+    let users=Map.new<str,u64>()
+    for i in 0..peers.len() {
+        let p=peers.at_view(i)?
+        let id=string(p,"id")
+        let name=string(p,"name")
+        let hue=number(p,"hue")
+        if !leaf_identifier(id) || !leaf_identifier(name) || hue>=360 || users.contains(id) { return .None }
+        if id==own { continue }
+        let path=""
+        if (try b.by_id.get(string(p,"doc_id"))) is .Ok(at) {
+            let entry=b.tree.entries[at]
+            if entry.kind=="doc" { path=entry.path.clone() }
+        }
+        users.insert(id.clone(),list.len())
+        list.push(LeafParticipant { id:move id,name:move name,hue,path:move path })
+    }
+    let seen=Set.new<str>()
+    let count=0u64
+    for i in 0..docs.len() {
+        let doc=docs.at_view(i)?
+        let key=string(doc,"id")
+        let .Ok(at)=try b.by_id.get(key) else { return .None }
+        let e=b.tree.entries[at]
+        let hash=string(doc,"source_fingerprint")
+        let size=field(doc,"source_utf16").as_u64()?
+        let cursors=field(doc,"cursors")
+        count+=cursors.len()
+        if !seen.insert(key) || e.kind!="doc" || count>128 || hash.len()!=16 || size>4194304 { return .None }
+        for j in 0..cursors.len() {
+            let c=cursors.at_view(j)?
+            let .Ok(slot)=try users.get(string(c,"id")) else { return .None }
+            let offset=field(c,"head").as_u64()?
+            if offset>size || offset!=field(c,"anchor").as_u64()? || list[slot].path!=e.path || !list[slot].fingerprint.is_empty() { return .None }
+            list[slot].fingerprint=hash.clone()
+            list[slot].offset=offset
+            list[slot].length=size
+        }
+    }
+    .Some(move list)
+}
+fn LeafSync.presence(s:LeafSync,v:std.json.Value) needs { Native } {
+    if v.encode().len()>1048576 { return }
+    let .Some(list)=s.book.participants(v) else { return }
+    leaf_emit("{\"event\":\"presence\",\"epoch\":${s.pipe.token},\"generation\":${s.pipe.generation},\"list\":${std.json.encode(list)}}")
+}
+fn LeafSync.position(s:LeafSync,v:std.json.Value) needs { Native } {
+    if !(s.pipe.phase is .Ready) || s.files.active() || number(v,"epoch")!=s.pipe.token || number(v,"generation")!=s.pipe.generation { return }
+    let .Ok(at)=try s.book.by_path.get(string(v,"path")) else { return }
+    let e=s.book.tree.entries[at]
+    let fp=string(v,"fingerprint")
+    let a=number(v,"anchor")
+    let h=number(v,"head")
+    if e.kind!="doc" || fp.len()!=16 || a>h || h>4194304 || s.book.conflicts.contains(e.path) { return }
+    s.pipe.command("cursor",",\"id\":${quote(e.id)},\"source_fingerprint\":${quote(fp)},\"anchor\":$a,\"head\":$h")
+}
+
+// Sparse byte/UTF-16 checkpoints keep a moving caret bounded on long lines.
+struct LeafIndex { key:Key,fp:str,length:u64,points:Vec<Span>,ascii:bool }
+fn leaf_index(key:Key,source:str,fp:str) -> LeafIndex {
+    let idx=LeafIndex { key,fp:fp.clone(),length:source.len(),points:[],ascii:source.is_ascii() }
+    if idx.ascii { return move idx }
+    let n=0u64
+    let pos=0u64
+    while pos<source.len() {
+        idx.points.push(Span { start:pos,end:n })
+        let end=source.floor_char_boundary(std.num.min(source.len(),pos+2048))
+        n+=units(source[pos..end])
+        pos=end
+    }
+    idx.length=n
+    move idx
+}
+fn LeafIndex.offset(idx:LeafIndex,source:str,n:u64,from_bytes:bool) -> Option<u64> {
+    if idx.ascii { return if n<=idx.length { .Some(n) } else { .None } }
+    let lo=0u64
+    let hi=idx.points.len()
+    while lo<hi {
+        let mid=(lo+hi)/2
+        let p=idx.points[mid]
+        if (if from_bytes { p.start } else { p.end })<=n { lo=mid+1 } else { hi=mid }
+    }
+    if lo==0 { return .None }
+    let p=idx.points[lo-1]
+    if from_bytes {
+        if n>source.len() || !source.is_char_boundary(n) { return .None }
+        return .Some(p.end+units(source[p.start..n]))
+    }
+    if n>idx.length { return .None }
+    .Some(p.start+byte_at(source[p.start..source.len()],n-p.end)?)
+}
+test "Overleaf cursor offsets survive astral scalars and cross sparse index boundaries" {
+    let text=""
+    for _ in 0..1050 { text.push("😀α") }
+    let idx=leaf_index(Key { owner:1,revision:2 },text,"")
+    assert idx.length==3150 && idx.points.len()==4
+    assert idx.offset(text,3061,false).is_none()
+    assert idx.offset(text,3062,false)==.Some(6124)
+    assert idx.offset(text,6124,true)==.Some(3062)
+    assert idx.offset(text,6123,true).is_none()
+    assert idx.offset(text,3150,false)==.Some(6300)
+}
+@derive(Eq,std.Json)
+struct LeafCaret { name:str,hue:u64,at:u64 }
+@derive(std.Json)
+struct LeafOverlay { owner:u64,carets:Vec<LeafCaret>=[] }
+@derive(std.Json)
+struct LeafSeek { owner:u64,at:u64 }
+@derive(Copy,Eq)
+struct LeafLocal { key:Key,selection:Span }
+struct LeafSeekJob { ticket:u64,id:str }
+enum LeafNavigation { Idle,Waiting(LeafSeekJob),Following(str) }
+struct LeafGroup {
+    list:Vec<LeafParticipant>=[]
+    navigation:LeafNavigation=.Idle
+    click:str=""
+    time:u64=0
+    count:u64=0
+    index:Option<LeafIndex>=.None
+    sent:Option<LeafLocal>=.None
+    shown:Option<Key>=.None
+    refresh:bool=false
+}
+fn LeafGroup.following(g:LeafGroup) -> str {
+    if g.navigation is .Following(id) { return id.clone() }
+    ""
+}
+fn LeafGroup.click_peer(mut g:LeafGroup,id:str,now:u64,ticket:u64) {
+    if id!=g.click || now<g.time || now-g.time>450000000 || g.count>=3 { g.count=0 }
+    g.time=now
+    g.click=id.clone()
+    g.count+=1
+    g.navigation=match g.count {
+        1=>.Waiting(LeafSeekJob { ticket,id:id.clone() }),
+        2=>.Following(id.clone()),
+        _=>.Idle,
+    }
+}
+fn LeafGroup.depart(mut g:LeafGroup) {
+    g=LeafGroup { refresh:true }
+}
+fn LeafGroup.invalidate(mut g:LeafGroup) {
+    g.refresh=true
+    g.index=.None
+    g.sent=.None
+}
+fn LeafGroup.prepare(mut g:LeafGroup,d:Document) -> bool needs { Native } {
+    if g.index is .Some(idx) { if idx.key==d.key() { return true } }
+    g.index=.None
+    if d.lang.asset() || d.saved.len()>4194304 || d.dirty() { return false }
+    let hash=send("overleaf.fingerprint",d.saved)
+    if hash.len()!=16 { return false }
+    g.index=.Some(leaf_index(d.key(),d.saved,hash))
+    true
+}
+fn LeafParticipant.cursor(p:LeafParticipant,idx:LeafIndex,d:Document) -> Option<Span> {
+    if p.fingerprint!=idx.fp || p.length!=idx.length || d.key()!=idx.key { return .None }
+    let head=idx.offset(d.saved,p.offset,false)?
+    let actual=d.unmapped(Span.caret(head))
+    if !actual.valid(d.source) { return .None }
+    .Some(actual)
+}
+fn LeafPanel.pointer(mut p:LeafPanel,d:Document) needs { Native } {
+    let local=LeafLocal { key:d.key(),selection:d.selection }
+    if !p.group.refresh && p.group.shown==.Some(d.key()) && (p.state.phase!="Connected" || p.group.sent==.Some(local) || p.group.navigation is .Following(_)) { return }
+    let g=std.mem.replace(mut p.group,LeafGroup {})
+    let path=git_relative(d.path,p.root)
+    if g.shown!=.Some(d.key()) { g.refresh=true }
+    if g.refresh {
+        g.refresh=false
+        g.shown=.Some(d.key())
+        let layer=LeafOverlay { owner:d.owner }
+        if !g.list.is_empty() && g.prepare(d) && g.index is .Some(idx) {
+            for user in g.list {
+                if user.path!=path { continue }
+                let .Some(r)=user.cursor(idx,d) else { continue }
+                if d.folds.any({ f=>inside_body(f.body,r.start) }) { continue }
+                let at=if d.folds.is_empty() { r.start } else { project(d.source,d.folds).visible(r).start }
+                layer.carets.push(LeafCaret { name:user.name.clone(),hue:user.hue,at })
+            }
+        }
+        post("collaborators",layer)
+    }
+    if p.state.phase=="Connected" && !(g.navigation is .Following(_)) && g.sent!=.Some(local) && !path.is_empty() {
+        g.sent=.Some(local)
+        if g.prepare(d) && g.index is .Some(idx) {
+            let r=d.mapped(d.selection)
+            if idx.offset(d.saved,r.start,true) is .Some(a) && idx.offset(d.saved,r.end,true) is .Some(h) {
+                p.post("cursor",",\"epoch\":${p.state.epoch},\"generation\":${p.state.generation},\"path\":${quote(path)},\"fingerprint\":${quote(idx.fp)},\"anchor\":$a,\"head\":$h")
+            }
+        }
+    }
+    p.group=move g
+}
+fn Workspace.seek_peer(mut w:Workspace,peer:LeafParticipant) -> bool needs { Native } {
+    if !leaf_path(peer.path) || peer.fingerprint.len()!=16 || w.leaf.state.phase!="Connected" || w.table.is_some() { return false }
+    let prior=send("vimPane","")
+    let path=std.path.join(w.root,peer.path)
+    let previous=w.current()
+    if w.for_path(path).is_none() {
+        if send("path",path)!=path || send("kind",path)!="file" || language(path).asset() { return false }
+        let .Some(text)=file_text(path) else { return false }
+        if send("overleaf.fingerprint",text)!=peer.fingerprint || units(text)!=peer.length || byte_at(text,peer.offset).is_none() { return false }
+        w.open(path)
+    }
+    let .Some(i)=w.for_path(path) else { return false }
+    if !w.leaf.group.prepare(w.tabs[i]) { return false }
+    let .Some(idx)=w.leaf.group.index else { return false }
+    let .Some(r)=peer.cursor(idx,w.tabs[i]) else { return false }
+    if i!=w.active { w.visit(i) }
+    if previous!=w.current() {
+        w.dismiss_completions()
+        w.vim.focus(0)
+        if w.find.panel.visible { w.find.scan(w.tabs[i]);w.find.paint(false) }
+        w.sync_preview()
+        w.render_index()
+    }
+    if w.tabs[i].uncover(r) { w.show(false) }
+    let d:view Document=w.tabs[i]
+    let at=if d.folds.is_empty() { r.start } else { project(d.source,d.folds).visible(r).start }
+    w.leaf.group.refresh=true
+    post("peer.seek",LeafSeek { owner:d.owner,at })
+    if w.leaf.group.navigation is .Following(_) { tell("restoreFocus",prior) }
+    else { w.select(r);tell("focus","") }
+    true
+}
+fn Workspace.click_peer(mut w:Workspace,id:str) needs { Native } {
+    let .Some(i)=w.leaf.group.list.find_index({ p=>p.id==id }) else { return }
+    let ticket=w.fresh()
+    let peer=w.leaf.group.list[i].clone()
+    w.leaf.group.click_peer(id,Native.nanos(),ticket)
+    match w.leaf.group.navigation {
+        .Idle=>{ schedule("peer.seek",0,0);w.message("Stopped following ${peer.name}") },
+        .Waiting(_)=>schedule("peer.seek",450,ticket),
+        .Following(_)=>{
+            schedule("peer.seek",0,0)
+            if w.seek_peer(peer) { w.message("Following ${peer.name} · Navigate to stop") }
+            else { w.message("Waiting for ${peer.name}’s location in this version") }
+        },
+    }
+}
+fn Workspace.single_seek(mut w:Workspace,token:u64) needs { Native } {
+    let .Waiting(job)=w.leaf.group.navigation else { return }
+    if job.ticket!=token { return }
+    let id=job.id.clone()
+    w.leaf.group.navigation=.Idle
+    let .Some(i)=w.leaf.group.list.find_index({ p=>p.id==id }) else { return }
+    let peer=w.leaf.group.list[i].clone()
+    if w.seek_peer(peer) { w.message("${peer.name} · ${peer.path}") }
+    else { w.message("No location in this version for ${peer.name}") }
+    w.chrome()
+}
+fn Workspace.presence(mut w:Workspace,v:std.json.Value) needs { Native } {
+    if number(v,"epoch")!=w.leaf.state.epoch || number(v,"generation")!=w.leaf.state.generation { return }
+    let .Ok(group)=try std.json.decode<Vec<LeafParticipant>>(field(v,"list").encode()) else { return }
+    if group==w.leaf.group.list { return }
+    let following=w.leaf.group.following()
+    let names=group.map { p=>p.name.clone() }
+    if w.leaf.group.navigation is .Waiting(job) && !group.any({ p=>p.id==job.id }) {
+        schedule("peer.seek",0,0)
+        w.leaf.group.navigation=.Idle
+        w.leaf.group.click=""
+    }
+    let changed=names!=w.leaf.peers || group.map({ p=>p.id.clone() })!=w.leaf.group.list.map({ p=>p.id.clone() })
+    w.leaf.peers=move names
+    let previous=std.mem.replace(mut w.leaf.group.list,move group)
+    w.leaf.group.refresh=true
+    if !following.is_empty() {
+        if !w.leaf.group.list.any({ p=>p.id==following }) {
+            w.leaf.group.navigation=.Idle
+            w.leaf.group.click=""
+            w.message("Collaborator left")
+            w.chrome()
+        } else {
+            for p in w.leaf.group.list {
+                if p.id==following && !previous.contains(p) {
+                    let peer=p.clone()
+                    let _=w.seek_peer(peer)
+                    break
+                }
+            }
+        }
+    }
+    if changed { w.render_explorer() }
+}
+test "Overleaf click sequences distinguish seeks, repeated follows, stops and departure" {
+    let g=LeafGroup {}
+    g.click_peer("p",1,1)
+    assert g.navigation is .Waiting(_)
+    g.click_peer("p",10,2)
+    assert g.following()=="p"
+    g.click_peer("p",1000000000,3)
+    g.click_peer("p",1000000001,4)
+    assert g.following()=="p"
+    g.click_peer("p",1000000002,5)
+    assert g.navigation is .Idle
+    g.click_peer("p",1000000003,6)
+    g.click_peer("q",1000000004,7)
+    assert g.navigation is .Waiting(_)
+    g.depart()
+    g.click_peer("q",1000000005,8)
+    assert g.navigation is .Waiting(_)
+}
+@derive(std.Json)
+struct PaintedPeer { name:str,at:u64,x:f32,y:f32 }
+fn site_color(hue:u64) -> ui.Color {
+    let h=hue%120
+    let m=if h<=60 { h } else { 120-h }
+    let x=((2295u64+178u64*m+m/2+30)/60).to_u8()
+    let high=217u8
+    let low=38u8
+    match hue/60 {
+        0=>ui.Color.srgb(high,x,low,1.0),
+        1=>ui.Color.srgb(x,high,low,1.0),
+        2=>ui.Color.srgb(low,high,x,1.0),
+        3=>ui.Color.srgb(low,x,high,1.0),
+        4=>ui.Color.srgb(x,low,high,1.0),
+        _=>ui.Color.srgb(high,low,x,1.0),
+    }
+}
+fn TextArea.paint_peers(a:TextArea,mut f:Frame,b:ui.Rect,theme:Theme) {
+    if b.w<a.gutter+6.0 || b.h<a.height || a.lines.is_empty() { return }
+    let layer=Sheet { bounds:b,overlay:true }
+    let p=theme.swatches()
+    for user in a.carets {
+        if !Span.caret(user.at).valid(a.value) { continue }
+        let i=a.row(user.at)
+        if i<a.first() || i>=a.last(b.h) { continue }
+        let row=a.lines[i]
+        if row.spacer || user.at<row.span.start { continue }
+        let y=i.to_f32()*a.height-a.scroll
+        let x=a.gutter+display_width(a.value[row.span.start..std.num.min(user.at,row.span.end)],a.tab).to_f32()*a.width-a.pan
+        if y+a.height<=0.0 || y>=b.h || x<a.gutter || x+2.0>b.w { continue }
+        let color=site_color(user.hue)
+        layer.fill(rect(x,y,2.0,a.height),color)
+        layer.fill(rect(x-1.5,y,5.0,3.0),color,1.0)
+        let width=std.num.min(b.w-a.gutter,std.num.min(172.0,16.0+7.0*user.name.char_count().to_f32()))
+        let left=std.num.min(x,b.w-width)
+        let top=if y>19.0 { y-18.0 } else { y+a.height }
+        layer.fill(rect(left,top,width,18.0),p.surface,3.0)
+        layer.fill(rect(left,top,width,18.0),color.with_alpha(0.22),3.0)
+        layer.stroke(rect(left,top,width,18.0),color,3.0)
+        layer.text(rect(left+5.0,top,width-9.0,18.0),user.name,p.ink,11.5)
+        let offset=row.offset+units(a.value[row.span.start..user.at])
+        f.collaborators.push(PaintedPeer { name:user.name.clone(),at:offset,x:b.x+x,y:b.y+y })
+    }
+    if !layer.fills.is_empty() { f.sheets.push(move layer) }
+}

@@ -235,6 +235,15 @@ NSString *TTOverleaf(TTContext *w, NSString *op, TTDict spec, NSString *body) {
         return !lstat(path.fileSystemRepresentation,&st) && S_ISREG(st.st_mode) ? @"yes" : @"";
     }
     if ([op isEqual:@"overleaf.key"]) return body.precomposedStringWithCanonicalMapping.lowercaseString;
+    if ([op isEqual:@"overleaf.fingerprint"]) {
+        // Same FNV-1a over UTF-8 as the hosted editor. Only a cursor hint.
+        NSData *data = [body dataUsingEncoding:NSUTF8StringEncoding];
+        const uint8_t *bytes = data.bytes;
+        uint64_t value = UINT64_C(14695981039346656037);
+        for (NSUInteger i = 0; i < data.length; ++i)
+            value = (value ^ bytes[i]) * UINT64_C(1099511628211);
+        return [NSString stringWithFormat:@"%016llx", (unsigned long long)value];
+    }
     if ([op isEqual:@"overleaf.hash"]) return digest([body dataUsingEncoding:NSUTF8StringEncoding]);
     if ([op isEqual:@"overleaf.profile"]) {
         if (!body.isAbsolutePath || [body isEqual:@"/"]) return @"";

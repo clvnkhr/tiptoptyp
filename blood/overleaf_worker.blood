@@ -289,7 +289,7 @@ fn LeafSync.browser(mut s:LeafSync,v:std.json.Value) -> str needs { Native } {
         },
         "error"=>return string(v,"message"),
         "fileaccess"=>{ s.pipe.writable=flag(v,"writable");s.report("") },
-        "presence"=>{ if v.encode().len()<=1048576 { leaf_emit(v.encode()) } },
+        "presence"=>s.presence(v),
         _=>return "Overleaf sent an unknown event.",
     }
     ""
@@ -329,6 +329,7 @@ fn LeafSync.client(mut s:LeafSync,v:std.json.Value) -> str needs { Native } {
             let error=s.request_file(v)
             if !error.is_empty() { s.report(error) }
         },
+        "cursor"=>s.position(v),
         "saved"=>return s.saved(v),
         "pages"=>return s.remember(v),
         "review"=>return s.review(v),

@@ -8,6 +8,9 @@ struct LeafPanel {
     restored:bool=false
     requested:bool=false
     previous:str=""
+    open_paths:Vec<str>=[]
+    active_tab:u64=0
+    pin:Option<u64>=.None
     temporary:str=""
     profile:str=""
     pending:u64=0
@@ -16,6 +19,7 @@ struct LeafPanel {
     response:u64=0
     choice:Option<LeafChoice>=.None
     peers:Vec<str>=[]
+    group:LeafGroup=LeafGroup {}
 }
 fn LeafPanel.active(p:LeafPanel) -> bool { p.token!=0 }
 fn LeafPanel.post(p:LeafPanel,name:str,args:str="") needs { Native } {
@@ -29,8 +33,9 @@ fn LeafPanel.label(p:LeafPanel) -> str {
     "Overleaf · ${state.phase}$extra"
 }
 fn Workspace.stop_leaf(mut w:Workspace) needs { Native } {
-    if w.leaf.active() { cancel(w.leaf.token) }
+    if w.leaf.active() { schedule("peer.seek",0,0);cancel(w.leaf.token) }
     if !w.leaf.temporary.is_empty() { tell("release",w.leaf.temporary) }
+    post("collaborators",LeafOverlay { owner:0 })
     w.leaf=LeafPanel {}
 }
 fn Workspace.leaf_directory(mut w:Workspace) -> str needs { Native } {
@@ -160,6 +165,7 @@ fn Workspace.leaf_saved(mut w:Workspace,i:u64) needs { Native } {
         review=c.hash.clone()
         w.leaf.choice=.None
     }
+    w.leaf.group.invalidate()
     let hash=send("overleaf.hash",w.tabs[i].saved)
     w.leaf.post("saved",",\"path\":${quote(path)},\"hash\":${quote(hash)},\"review\":${quote(review)}")
 }
@@ -179,9 +185,19 @@ fn Workspace.leaf_pages(mut w:Workspace,v:std.json.Value) needs { Native } {
     }
     w.render_explorer()
 }
+fn Workspace.leaf_retained(w:Workspace) -> bool {
+    if w.leaf.previous.is_empty() || w.active!=w.leaf.active_tab || w.pinned!=w.leaf.pin || w.tabs.len()!=w.leaf.open_paths.len() { return false }
+    for i in 0..w.tabs.len() { if w.tabs[i].path!=w.leaf.open_paths[i] { return false } }
+    true
+}
 fn Workspace.leaf_track(mut w:Workspace) needs { Native } {
     if w.leaf.root!=w.root { w.discover_leaf() }
     if !w.leaf.active() || !w.leaf.restored { return }
+    if !w.tabs.is_empty() { w.leaf.pointer(w.tabs[w.active]) }
+    if w.leaf_retained() { return }
+    w.leaf.open_paths=w.tabs.map { d=>d.path.clone() }
+    w.leaf.active_tab=w.active
+    w.leaf.pin=w.pinned
     let pages=LeafPages {}
     for i in 0..w.tabs.len() {
         let path=git_relative(w.tabs[i].path,w.root)
@@ -242,6 +258,9 @@ fn Workspace.leaf_event(mut w:Workspace,e:Event) needs { Native } {
     if w.leaf.token!=e.token || e.token==0 || w.root!=w.leaf.root { return }
     if e.action=="done" {
         w.leaf.token=0
+        w.leaf.peers=[]
+        w.leaf.group.depart()
+        post("collaborators",LeafOverlay { owner:0 })
         w.leaf.state.phase="Offline"
         if w.leaf.state.message.is_empty() { w.leaf.state.message="The Overleaf worker stopped. Reconnect to try again." }
         w.message(w.leaf.state.message)
@@ -258,8 +277,11 @@ fn Workspace.leaf_event(mut w:Workspace,e:Event) needs { Native } {
             let .Ok(status)=try std.json.decode<LeafStatus>(raw) else { return }
             w.leaf.initialized=true
             let prior=w.leaf.state.phase.clone()
+            if status.epoch==0 || status.phase=="Sign in" || status.epoch!=w.leaf.state.epoch || status.generation!=w.leaf.state.generation {
+                w.leaf.peers=[]
+                w.leaf.group.depart()
+            } else if status.phase=="Connected" && prior!="Connected" { w.leaf.group.invalidate() }
             w.leaf.state=move status
-            if w.leaf.state.epoch==0 || w.leaf.state.phase=="Sign in" { w.leaf.peers=[] }
             if w.leaf.state.phase=="Connected" && w.leaf.requested { w.record_leaf();w.leaf.requested=false }
             if !w.leaf.state.message.is_empty() { w.message(w.leaf.state.message) }
             else if w.leaf.state.phase!=prior { w.message(w.leaf.label()) }
@@ -267,17 +289,7 @@ fn Workspace.leaf_event(mut w:Workspace,e:Event) needs { Native } {
         "file"=>{ w.leaf_created(v);return },
         "pages"=>{ w.leaf_pages(v);return },
         "review"=>{ w.review_leaf(v);return },
-        "presence"=>{
-            let peers=field(v,"peers")
-            let names:Vec<str>=[]
-            for i in 0..std.num.min(peers.len(),128u64) {
-                let .Some(user)=peers.at_view(i) else { continue }
-                let name=string(user,"name")
-                if name.len()<=512 && !name.is_empty() { names.push(move name) }
-            }
-            if names==w.leaf.peers { return }
-            w.leaf.peers=move names
-        },
+        "presence"=>{ w.presence(v);return },
         _=>return,
     }
     w.chrome()

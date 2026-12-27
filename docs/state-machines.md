@@ -1384,3 +1384,18 @@ Only an acknowledgement for the next byte offset can advance the transfer.
 A tree revision invalidates partial downloads. Every affected descendant
 of a renamed directory must finish its new download before another file
 operation can begin. Departure retires the request and all partial bytes.
+### Overleaf collaborator navigation
+
+The worker accepts a bounded replacement list for its current project,
+browser epoch and page generation. Remote positions require the active
+document identity, matching UTF-16 length, matching source fingerprint
+and a valid text boundary. A sparse offset index belongs to one local
+revision. No remote caret can write a file or change the undo history.
+
+A click arms a one-shot seek. Its ticket expires on a second click,
+departure or local navigation. The second click starts following that
+participant without changing the local selection or broadcasting the
+remote position. A third click, local navigation or loss of that peer
+stops following. A late timer from an earlier gesture cannot move the
+caret. The renderer reports only the collaborator marks in the current
+viewport and discards their geometry before each frame.

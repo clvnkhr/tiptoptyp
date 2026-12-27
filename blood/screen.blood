@@ -152,10 +152,20 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         },
         "complete.hide"=>s.suggestions=.None,
         "focus"=>s.focus="source",
+        "restoreFocus"=>s.focus=body.clone(),
         "vimPane"=>return s.focus.clone(),
         "vimFocus"=>{ s.focus=body.clone();let _=platform("trace","","vim.focus target=$body") },
         "scroll"=>return "${s.code.scroll.to_u64()}",
         "vimScroll"=>{ s.stage.dirty=true;return s.code.page(body,s.layout.code.h) },
+        "collaborators"=>{
+            if (try std.json.decode<LeafOverlay>(json)) is .Ok(layer) && (layer.owner==0 || layer.owner==s.owner) {
+                s.code.carets=move layer.carets
+            }
+        },
+        "peer.seek"=>{
+            let .Ok(target)=try std.json.decode<LeafSeek>(json) else { return "" }
+            if target.owner==s.owner && Span.caret(target.at).valid(s.code.value) { s.code.seek=.Some(target.at) }
+        },
         "annotations"=>{
             s.code.annotations=std.json.decode<Vec<Token>>(json) ?? []
             s.code.mark_annotations()

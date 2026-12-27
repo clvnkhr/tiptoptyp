@@ -105,7 +105,10 @@ fn Workspace.tree_rows(w: Workspace) -> Vec<Choice> needs { Native } {
     if w.leaf.active() {
         rows.push(choice(w.leaf.label(),"run:file.overleaf",w.leaf.state.name))
         if !w.leaf.state.conflicts.is_empty() { rows.push(item("Review changes…","leaf:review")) }
-        for name in w.leaf.peers { rows.push(item("●  $name","run:file.overleaf")) }
+        for peer in w.leaf.group.list {
+            let icon=if peer.id==w.leaf.group.following() { "◎" } else { "●" }
+            rows.push(choice("$icon  ${peer.name}","peer:${peer.id}","${peer.hue}"))
+        }
     }
     w.tree(w.root, 0, mut rows)
     rows

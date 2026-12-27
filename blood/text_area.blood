@@ -31,12 +31,16 @@ struct TextArea {
     height:f32 = 17.5
     gutter:f32 = 36.0
     reveal:bool = false
+    seek:Option<u64>=.None
+    carets:Vec<LeafCaret>=[]
     preedit:str = ""
     clause:u64=0
 }
 fn TextArea.set(mut a:TextArea,text:str) {
     a.value=text.clone()
     a.lines.clear()
+    a.carets.clear()
+    a.seek=.None
     a.selection=Span {}
     a.anchor=0
     a.styles=Decorations {}
@@ -58,6 +62,7 @@ fn TextArea.highlight(mut a:TextArea,at:u64,extend:bool) {
     if !extend { a.anchor=at }
     a.selection=Span { start:std.num.min(at,a.anchor),end:std.num.max(at,a.anchor) }
     a.reveal=true
+    a.seek=.None
 }
 fn cell_end(text:str,i:u64) -> u64 {
     if text.byte(i)<128 && (i+1==text.len() || text.byte(i+1)<128) { return i+1 }
@@ -153,13 +158,18 @@ fn TextArea.arrange(mut a:TextArea,r:ui.Rect,pt:f32,prefs:Preferences,gutter:boo
         a.tab=tab
         a.lines=visual_rows(a.value,cols,tab)
     }
-    if a.reveal {
-        let row=a.row(a.caret())
+    if a.reveal || a.seek.is_some() {
+        let pos=a.seek ?? a.caret()
+        let row=a.row(pos)
         let y=row.to_f32()*a.height
+        if a.seek.is_some() && (y<a.scroll+2.0*a.height || y+a.height>a.scroll+r.h) {
+            a.scroll=ui.nonneg_f32(y-r.h*0.4)
+        }
+        a.seek=.None
         if y<a.scroll { a.scroll=y }
         if y+a.height>a.scroll+r.h { a.scroll=y+a.height-r.h }
         let run=a.lines[row]
-        let x=display_width(a.value[run.span.start..std.num.min(run.span.end,a.caret())],tab).to_f32()*a.width
+        let x=display_width(a.value[run.span.start..std.num.min(run.span.end,pos)],tab).to_f32()*a.width
         if x<a.pan { a.pan=x }
         if x>a.pan+r.w-a.gutter-5.0 { a.pan=ui.nonneg_f32(x-r.w+a.gutter+5.0) }
         a.reveal=false

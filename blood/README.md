@@ -107,6 +107,7 @@ python3 tests/overleaf_bridge.py
 python3 tests/overleaf_sync.py
 python3 tests/overleaf.py
 python3 tests/overleaf_files.py
+python3 tests/presence.py
 python3 tests/reload.py
 python3 tests/synctex.py
 python3 tests/desktop.py
@@ -163,7 +164,12 @@ window open during synchronization. The application does not import other
 browser profiles, fill sign-in fields or read cookies.
 
 The Files section reports the connection, outstanding updates and
-collaborators. Selecting the connection opens its controls. After the first
+collaborators. Click a name to place the caret there. Double-click to
+follow a collaborator across files while keeping your local selections.
+Triple-click or navigate locally to stop. A colored caret and name appear
+only when the displayed document matches the version on Overleaf.
+
+Selecting the connection opens its controls. After the first
 download, open local project files and pin a preview as usual. Save writes
 to the local folder first. An edit remains pending until the hosted editor
 confirms the server text. Disconnect pauses the session. Retained folders

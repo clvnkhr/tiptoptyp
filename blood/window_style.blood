@@ -93,7 +93,7 @@ fn Screen.sidebar(mut s:Screen) {
             let row=rows[j].clone()
             let detail=if name=="Contents" || name=="Undo History" { row.detail.clone() } else { "" }
             let w=if detail.is_empty() { b.w-19.0 } else { b.w-49.0 }
-            let ink=if row.value.starts_with("dir:") { p.accent } else { p.ink }
+            let ink=if row.value.starts_with("dir:") { p.accent } else if row.value.starts_with("peer:") { site_color(integer(row.detail,0)) } else { p.ink }
             sheet.text(rect(12.0,y,w,pitch),row.label,ink,12.0*k)
             sheet.text(rect(b.w-39.0,y,29.0,pitch),detail,p.muted,11.0*k,ui.FACE_REGULAR,.Right)
             s.stage.frame.hit(rect(b.x+7.0,b.y+y,b.w-14.0,pitch),"explore",row.value,row.label,i)
@@ -111,6 +111,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     let place=s.layout
     let k=s.scale
     s.stage.frame.sheets.clear()
+    s.stage.frame.collaborators.clear()
     s.stage.frame.hits.clear()
     let sheet=Sheet { bounds:rect(0.0,0.0,s.stage.width.to_f32(),s.stage.height.to_f32()) }
     let w=sheet.bounds.w
@@ -119,7 +120,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     sheet.fill(rect(0.0,place.title.bottom()-1.0,w,1.0),line)
     sheet.fill(rect(0.0,foot.y,w,1.0),line)
     let message:view str=s.chrome.status
-    let ready=message.contains("Connected") || message.contains("up to date")
+    let ready=!message.starts_with("Overleaf") && (message.contains("Connected") || message.contains("up to date"))
     let failed=message.contains("fail") || message.contains("error")
     let label=if s.table.is_some() { "Read-only · Table workbench open" } else if ready { "Preview ready" } else { message.to_owned() }
     let lead=if s.chrome.vim.is_empty() { 0.0 } else { 90.0*k }
@@ -160,6 +161,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
         s.stage.frame.hit(rect(place.before.right(),place.before.y,5.0,place.before.h),"split.compare")
     }
     s.code.paint(mut s.stage.frame,place.code,s.theme,pt,s.focus=="source",false,s.markers,s.matches,s.comparing,s.chrome.vim=="NORMAL")
+    if !s.code.carets.is_empty() { s.code.paint_peers(mut s.stage.frame,place.code,s.theme) }
     if place.bottom.h>0.0 {
         let b=place.bottom
         let panel=Sheet { bounds:b }
