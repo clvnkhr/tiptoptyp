@@ -4,32 +4,70 @@ namespace tiptoptyp
 // Byte spans include the terminator so a formatter cannot modify marker lines.
 struct Guards { lines:Vec<Span>=[], markers:Vec<u64>=[] }
 fn compact_marker(raw:str) -> str {
-    raw.replace(" ","").replace("\t","").replace("\r","")
+    let marker=""
+    for c in raw.chars() {
+        if !std.text.is_whitespace(c) {
+            marker.push(std.text.from_scalar(c))
+            // No configured marker can match a longer comment.
+            if marker.len()>128 { break }
+        }
+    }
+    move marker
 }
-fn control_names(p:Preferences) -> Vec<str> {
+fn control_group(i:u64) -> str {
+    match i/2 { 0=>"both",1=>"formatting",_=>"diagnostics" }
+}
+fn control_state(i:u64) -> str { if i%2==0 { "off" } else { "on" } }
+fn control_values(p:Preferences) -> Vec<str> {
     let raw=p.get("comment_controls")
     let out:Vec<str>=[]
-    for name in ["both","formatting","diagnostics"] {
-        let label=match name { "formatting"=>"fmt","diagnostics"=>"diag",_=>"ttt" }
-        let pair=field(raw,name)
-        for k in ["off","on"] {
-            let text=field(pair,k).as_str() ?? "$label: $k"
-            out.push(compact_marker(text))
-        }
+    for i in 0..6 {
+        let label=match i/2 { 0=>"ttt",1=>"fmt",_=>"diag" }
+        let k=control_state(i)
+        out.push(field(field(raw,control_group(i)),k).as_str() ?? "$label: $k")
     }
     move out
 }
-fn controls_error(p:Preferences) -> str {
-    if p.get("comment_controls").is_null() { return "" }
-    let names=control_names(p)
-    for i in 0..names.len() {
-        let item:view str=names[i]
-        if item.is_empty() || item.len()>128 || item.contains("\n") || item.starts_with("%") || item.starts_with("//") || item.starts_with("/*") {
-            return "Use marker text of up to 128 bytes on one line without the comment prefix"
+fn control_names(p:Preferences) -> Vec<str> {
+    control_values(p).map { v=>compact_marker(v) }
+}
+fn marker_problem(values:Vec<str>) -> str {
+    if values.len()!=6 { return "Enter all six markers" }
+    let seen=Set.new<str>()
+    for value in values {
+        if value.len()>128 { return "Keep each marker within 128 bytes" }
+        for c in value.chars() {
+            if (c<32 && c!=9) || (c>=127 && c<=159) || c==8232 || c==8233 { return "Use one line without control characters" }
         }
-        if names.find_index({ v=>v==item })!=.Some(i) { return "Comment controls must be distinct" }
+        let item=compact_marker(value)
+        if item.is_empty() { return "Enter text for every marker" }
+        if item.starts_with("%") || item.starts_with("//") || item.starts_with("/*") {
+            return "Omit the comment prefix from the marker"
+        }
+        if !seen.insert(move item) { return "Markers must differ, ignoring whitespace" }
     }
     ""
+}
+fn controls_error(p:Preferences) -> str {
+    let raw=p.get("comment_controls")
+    if raw.is_null() { return "" }
+    if !raw.is_object() { return "Expected an object for comment controls" }
+    for i in 0..6 {
+        if raw.get_view(control_group(i)) is .Some(pair) {
+            if !pair.is_object() { return "Expected an off and on marker pair" }
+            if pair.get_view(control_state(i)) is .Some(v) && v.as_str().is_none() { return "Expected marker text" }
+        }
+    }
+    marker_problem(control_values(p))
+}
+fn Preferences.put_controls(mut p:Preferences,values:Vec<str>) -> bool {
+    if !marker_problem(values).is_empty() { return false }
+    let controls=preferences(p.get("comment_controls").encode()) ?? Preferences {}
+    for i in 0..6 {
+        controls.put("${control_group(i)}.${control_state(i)}",.Str(values[i].clone()))
+    }
+    p.set("comment_controls",parse(controls.json()))
+    true
 }
 fn Guards.add(mut g:Guards,a:u64,b:u64) {
     if b<=a { return }

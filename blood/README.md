@@ -206,6 +206,7 @@ make window-frame
 python3 tests/window_alignment.py --capture
 python3 tests/window_themes.py --capture
 python3 tests/theme_gallery.py --capture
+python3 tests/settings_search.py --capture
 python3 tests/appearance.py
 python3 tests/effects.py --capture
 make
@@ -623,7 +624,21 @@ Toggle a Typst, TeX or Markdown fold with Command-Option-L or its gutter arrow. 
 
 For the standard split fixture, `tests/alpha.m` compares alpha in the title, sidebar, source, status and preview against the maintained app-only gallery. The blur effect belongs to the compositor and is not part of the captured framebuffer.
 
-Settings is a separate window. Search by label or JSON key and press Return to edit the first match. The Snippets and Templates sections support adding, editing, duplicating and removing entries, and restoring the bundled lists. The braces button edits the shared settings JSON. For an isolated Settings viewport, add `--ui-snapshot-scene settings-window` to the screenshot command.
+Settings opens in a separate window. Command-F selects the search field.
+Use Up and Down to choose a result, then Return to focus it. Press Space
+to toggle a switch. Category changes retain the query and selection.
+Entering a complete preference key such as `line_wrap` or
+`tex.formatter` and pressing Return edits it directly.
+**Comment controls** has separate off and on fields for both features,
+formatting and diagnostics. Searching for a marker such as `%fmt:on`
+also finds the section. Only distinct, valid markers are applied.
+
+The braces button shows the shared settings JSON. Command-F searches
+inside it and Command-S saves a valid draft. Switch to the form and
+back without losing edits. If another change makes a draft stale, copy
+your changes and use Reload to read the current preferences.
+
+The Snippets and Templates sections support adding, editing, duplicating and removing entries, and restoring the bundled lists. For an isolated Settings viewport, add `--ui-snapshot-scene settings-window` to the screenshot command.
 
 Control-Space opens completions at the caret. Typing a word also requests
 suggestions after a short pause. Use the arrow keys, Page Up and Page Down

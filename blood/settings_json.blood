@@ -1,0 +1,246 @@
+namespace tiptoptyp
+
+enum JsonPage { Form, Text, Find }
+enum JsonStatus { Clean, Edited, Requested, Saving(u64), Saved, Failed }
+@derive(std.Json)
+struct JsonChange { previous:str, draft:str }
+struct SettingsJson {
+    page:JsonPage=.Form
+    status:JsonStatus=.Clean
+    previous:str=""
+    stale:bool=false
+    problem:str=""
+    editor:FieldEdit=FieldEdit {}
+    find:FieldEdit=FieldEdit {}
+    hits:Vec<Span>=[]
+    index:u64=0
+}
+fn SettingsJson.visible(d:SettingsJson) -> bool { !(d.page is .Form) }
+fn SettingsJson.enabled(d:SettingsJson) -> bool {
+    (d.status is .Edited | .Failed) && d.problem.is_empty() && !d.stale
+}
+fn SettingsJson.message(d:SettingsJson) -> str {
+    if d.stale { return "Settings changed elsewhere. Reload before saving." }
+    if !d.problem.is_empty() { return d.problem.clone() }
+    match d.status {
+        .Clean=>"Valid JSON",
+        .Edited=>"Unsaved changes",
+        .Requested | .Saving(_)=>"Saving…",
+        .Saved=>"Settings saved",
+        .Failed=>"Applied in this session. Could not save to disk.",
+    }
+}
+fn SettingsJson.report(d:SettingsJson) -> str {
+    let saved=d.status is .Saved
+    let modified=d.status is .Edited
+    "{\"visible\":${d.visible()},\"valid\":${d.problem.is_empty()},\"stale\":${d.stale},\"edited\":$modified,\"saved\":$saved,\"canSave\":${d.enabled()},\"hits\":${d.hits.len()},\"bytes\":${d.editor.value.len()}}"
+}
+fn SettingsJson.pick_hit(mut d:SettingsJson,i:u64) {
+    if d.hits.is_empty() { return }
+    d.index=i%d.hits.len()
+    d.editor.range=d.hits[d.index]
+    d.editor.anchor=d.editor.range.start
+    d.editor.scroll=.None
+}
+fn SettingsJson.next(mut d:SettingsJson,reverse:bool) {
+    if !d.hits.is_empty() { d.pick_hit(if reverse { d.index+d.hits.len()-1 } else { d.index+1 }) }
+}
+fn SettingsJson.scan(mut d:SettingsJson) {
+    d.index=0
+    d.hits.clear()
+    if d.find.value.is_empty() { return }
+    let needle=d.find.value.ascii_lower_str()
+    let text=d.editor.value.ascii_lower_str()
+    let at=0u64
+    while at<text.len() && d.hits.len()<10000 {
+        let .Ok(pos)=try text.find_from(needle,at) else { break }
+        at=pos+needle.len()
+        d.hits.push(Span { start:pos,end:at })
+    }
+    if d.page is .Find {
+        if d.hits.is_empty() { d.editor.select(d.editor.caret(),false) }
+        else { d.pick_hit(0) }
+    }
+}
+fn SettingsJson.load(mut d:SettingsJson,prefs:Preferences) {
+    d.previous=std.json.encode_pretty(prefs.values)
+    d.editor.reset(d.previous,false)
+    d.editor.select(0,false)
+    d.editor.scroll=.None
+    d.stale=false
+    d.status=.Clean
+    d.problem=prefs.validate()
+    d.scan()
+}
+fn SettingsJson.refresh(mut d:SettingsJson,prefs:Preferences) {
+    if d.previous.is_empty() || d.status is .Saving(_) | .Requested { return }
+    let changed=std.json.encode_pretty(prefs.values)!=d.previous
+    if d.status is .Edited | .Failed { d.stale=changed }
+    else if changed { d.load(prefs) }
+}
+fn SettingsJson.open(mut d:SettingsJson,prefs:Preferences,reload:bool) {
+    d.page=.Text
+    if reload || d.previous.is_empty() { d.load(prefs) }
+    else { d.refresh(prefs) }
+}
+fn SettingsJson.changed(mut d:SettingsJson) {
+    d.status=if d.editor.value==d.previous { .Clean } else { .Edited }
+    d.problem=if d.editor.value.len()>4000000 { "Settings exceed the size limit" }
+        else if preferences(d.editor.value) is .Some(p) { p.validate() }
+        else { "Enter a valid JSON object" }
+    d.scan()
+}
+fn SettingsJson.submit(mut d:SettingsJson) {
+    if d.enabled() { d.status=.Requested }
+}
+fn SettingsJson.change(d:SettingsJson,id:u64) -> str {
+    if d.status is .Saving(active) && id==active {
+        return std.json.encode(JsonChange { previous:d.previous.clone(),draft:d.editor.value.clone() })
+    }
+    ""
+}
+fn SettingsJson.acknowledge(mut d:SettingsJson,id:u64,p:Preferences,saved:bool) -> bool {
+    if !(d.status is .Saving(token) && id==token) { return false }
+    if saved { d.load(p);d.status=.Saved }
+    else { d.status=.Edited;d.stale=true }
+    true
+}
+fn Workspace.save_settings_json(mut w:Workspace,id:u64) needs { Native } {
+    let .Ok(request)=try std.json.decode<JsonChange>(ask("settingsDraft",id)) else { return }
+    if std.json.encode_pretty(w.prefs.values)==request.previous && preferences(request.draft) is .Some(new) && w.install_preferences(move new) {
+        w.settings_receipt=.Some(id)
+    } else { post("settingsStale",id) }
+}
+fn Screen.settings_json(mut s:Screen,op:str,json:str) needs { Platform,ui.WindowHost } {
+    let .Some(p)=std.mem.replace(mut s.settings,.None) else { return }
+    if op=="settingsJson" || op=="settingsReload" {
+        p.fx.menu=.None
+        p.fx.demo.stop()
+        p.stage.down=.None
+        p.search.highlight=.Idle
+        // The workspace also owns recent project paths. These can
+        // advance since the last appearance and editor preferences update.
+        let current=preferences(json) ?? s.prefs.clone()
+        p.json.open(current,op=="settingsReload")
+        p.draw(s.theme.swatches())
+    } else if p.json.acknowledge(integer(json,0),s.prefs,op!="settingsStale") {
+        if op=="settingsUnsaved" { p.json.status=.Failed }
+        p.draw(s.theme.swatches())
+    }
+    s.settings=.Some(move p)
+}
+fn SettingsJson.find_mode(mut d:SettingsJson) {
+    d.page=.Find
+    d.find.reset(d.find.value.clone())
+    d.scan()
+}
+fn SettingsJson.key(mut d:SettingsJson,k:Chord,stage:Stage,mut clipboard:str) needs { ui.WindowHost } {
+    if k.code==27 { d.page=if d.page is .Find { .Text } else { .Form };return }
+    if k.code==102 && k.mods==1 { d.find_mode();return }
+    if k.code==115 && k.mods==1 { d.submit();return }
+    if k.code==103 && k.mods&1u64!=0 || k.code==13 && d.page is .Find {
+        d.next(k.mods&2u64!=0)
+        return
+    }
+    field_clipboard(k,stage.host,stage.headless,mut clipboard,false)
+    if d.page is .Find {
+        let before=d.find.value.clone()
+        let _=d.find.key(k,mut clipboard,false)
+        if d.find.value!=before { d.scan() }
+    } else {
+        let before=d.editor.value.clone()
+        let _=d.editor.key(k,mut clipboard,true)
+        if d.editor.value!=before { d.changed() }
+    }
+    field_clipboard(k,stage.host,stage.headless,mut clipboard,true)
+}
+fn SettingsJson.text(mut d:SettingsJson,value:str) {
+    if d.page is .Find { d.find.replace(value);d.scan() }
+    else { d.editor.replace(value);d.changed() }
+}
+fn SettingsJson.pointer(mut d:SettingsJson,hit:Hot,x:f32,y:f32,extend:bool) {
+    if hit.name=="settings.json.editor" {
+        d.page=.Text
+        let n=d.editor.point(hit.box,x,y,true)
+        d.editor.select(n,extend)
+    } else if hit.name=="settings.json.find" {
+        d.page=.Find
+        let n=d.find.point(search_content(hit.box),x,y,false)
+        d.find.select(n,extend)
+    }
+}
+fn SettingsPane.json_pick(mut p:SettingsPane,hit:Hot,x:f32,y:f32) {
+    match hit.name {
+        "settings.json"=>p.json.page=.Form,
+        "settings.help"=>{ p.json.page=.Form;p.action=.Some(.Edit("settings.help")) },
+        "settings.json.reload"=>p.action=.Some(.Edit("settings.json.reload")),
+        "settings.json.save"=>p.json.submit(),
+        "settings.json.prev"=>p.json.next(true),
+        "settings.json.next"=>p.json.next(false),
+        _=>p.json.pointer(hit,x,y,false),
+    }
+    p.stage.dirty=true
+}
+test "Settings JSON validation, parked changes and single-owner replies" {
+    let prefs=preferences("{\"line_wrap\":true}") ?? Preferences {}
+    let d=SettingsJson {}
+    d.open(prefs,false)
+    d.editor.reset("{broken")
+    d.changed()
+    d.submit()
+    assert !d.enabled() && d.status is .Edited && !d.problem.is_empty()
+    d.page=.Form
+    d.open(prefs,false)
+    assert d.editor.value=="{broken"
+    d.editor.reset("{\"line_wrap\":1}")
+    d.changed()
+    assert !d.enabled() && !d.problem.is_empty()
+    d.open(prefs,true)
+    d.editor.reset("{\"line_wrap\":false}")
+    d.changed()
+    assert d.enabled()
+    prefs.set("elsewhere",.Bool(true))
+    d.refresh(prefs)
+    assert d.stale && !d.enabled() && d.editor.value=="{\"line_wrap\":false}"
+    d.open(prefs,true)
+    assert !d.stale && d.editor.value.contains("elsewhere")
+    d.status=.Saving(7)
+    assert d.change(6).is_empty() && !d.change(7).is_empty()
+    assert !d.acknowledge(6,prefs,true) && d.acknowledge(7,prefs,true)
+    assert !d.acknowledge(7,prefs,true) && d.change(7).is_empty()
+}
+fn SettingsJson.draw(d:SettingsJson,mut frame:Frame,w:f32,h:f32,c:Swatches) {
+    let sh=Sheet { bounds:rect(0.0,0.0,w,h) }
+    sh.heading("Settings",c)
+    sh.tool(mut frame,title_slot(w-83.0,34.0,28.0),"settings.json","Show settings form","slider.horizontal.3",c)
+    sh.tool(mut frame,title_slot(w-47.0,34.0,28.0),"settings.help","Help & Tips","questionmark.circle",c)
+    let pad=if w>=530.0 { 19.0f32 } else { 11.0f32 }
+    sh.text(rect(pad+1.0,40.0,w-2.0*pad-164.0,31.0),"Settings JSON",c.ink,20.0,ui.FACE_SEMIBOLD)
+    sh.button(mut frame,rect(w-pad-147.0,43.0,71.0,27.0),"settings.json.reload","Reload",c)
+    let save=rect(w-pad-68.0,43.0,68.0,27.0)
+    if d.enabled() { sh.button(mut frame,save,"settings.json.save","Save",c,true) }
+    else {
+        sh.fill(save,c.muted.with_alpha(0.11),8.0)
+        sh.text(save,"Save",c.muted,12.0,ui.FACE_MEDIUM,.Center)
+    }
+    let bar=rect(pad,81.0,w-pad*2.0-77.0,29.0)
+    d.find.paint(mut sh,bar,c,d.page is .Find,"Find in JSON",false,true)
+    frame.hit(bar,"settings.json.find","","Find in JSON")
+    let count=d.hits.len()
+    if !d.find.value.is_empty() {
+        let tally=if count==0 { "No matches" } else { "${d.index+1} of $count" }
+        sh.text(rect(w-pad-140.0,h-36.0,138.0,24.0),tally,c.muted,12.0,ui.FACE_MEDIUM,.Right)
+    }
+    sh.tool(mut frame,rect(bar.right()+5.0,81.0,34.0,29.0),"settings.json.prev","Previous match","chevron.up",c)
+    sh.tool(mut frame,rect(bar.right()+43.0,81.0,34.0,29.0),"settings.json.next","Next match","chevron.down",c)
+    let editor=rect(pad,120.0,w-2.0*pad,h-162.0)
+    d.editor.paint(mut sh,editor,c,d.page is .Text || !d.editor.range.empty(),"Enter a JSON object",true)
+    frame.hit(editor,"settings.json.editor","","Settings JSON")
+    let ok=d.problem.is_empty() && !d.stale
+    let color=if ok { c.muted } else { c.accent }
+    let icon=if !ok { "exclamationmark.triangle" } else if d.status is .Edited { "pencil" } else { "checkmark.circle" }
+    sh.symbol(rect(pad,h-36.0,20.0,24.0),icon,color,13.0)
+    let space=if d.find.value.is_empty() { 0.0f32 } else { 104.0f32 }
+    sh.text(rect(pad+23.0,h-36.0,w-2.0*pad-space-23.0,24.0),d.message(),color,12.0)
+    frame.sheets.push(move sh)
+}

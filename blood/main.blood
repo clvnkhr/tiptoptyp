@@ -66,6 +66,9 @@ fn Desktop.share(mut app: Desktop, index: u64) needs { Native } {
     }
     post("target", app.windows[index].id)
     let error = app.storage.flush(app.prefs, .None)
+    if std.mem.replace(mut app.windows[index].settings_receipt,.None) is .Some(id) {
+        post(if error.is_empty() { "settingsSaved" } else { "settingsUnsaved" },id)
+    }
     if !error.is_empty() { alert("Could not save preferences", error) }
 }
 

@@ -14,6 +14,9 @@ struct SettingsPane {
     markdown:MarkdownEditor=MarkdownEditor {}
     batch:WordChecklist=WordChecklist {}
     group:str
+    json:SettingsJson=SettingsJson {}
+    comments:MarkerDraft=MarkerDraft {}
+    search:SettingsSearch=SettingsSearch {}
     filter:FieldEdit = FieldEdit {}
     offset:f32 = 0.0
     max_offset:f32 = 0.0
@@ -22,7 +25,7 @@ struct SettingsPane {
     action:Option<PreferenceAction> = .None
 }
 fn SettingsPane.refresh(mut p:SettingsPane) {
-    let query=p.filter.value.trim().ascii_lower_str()
+    let query=if p.searching() || p.group=="Help & Tips" { p.filter.value.trim().ascii_lower_str() } else { "" }
     let rows:Vec<(u64,u64)>=[]
     for i in 0..p.data.rows.len() {
         let f:view PrefRow=p.data.rows[i]
@@ -35,20 +38,29 @@ fn SettingsPane.refresh(mut p:SettingsPane) {
             if f.group!=p.group { continue }
             if f.name=="window_background.opacity_end_percent" || f.name=="window_background.blur_end_radius" {
                 let key=if f.name.ends_with("radius") { "window_background.blur_fade" } else { "window_background.transparency_fade" }
-                if p.data.rows.any({ r=>r.name==key && r.value=="none" }) { continue }
+                if p.focused_row()!=f.name && p.data.rows.any({ r=>r.name==key && r.value=="none" }) { continue }
             }
             rows.push((0u64,i))
         } else {
-            let score=rank_choice(query,f.label,f.name,f.group)
-            if f.kind=="effects" && "particles explosion shotgun flamethrower plasma railgun lingering smoke embers shake flash glow cursor afterburner trail stardust ribbon ripple".contains(query) { score=std.num.min(1u64,score) }
+            let score=f.relevance(query)
             if score<99 {
                 if f.kind=="preamble" && query.len()>=3 { p.markdown.expanded=true }
                 rows.push((score,i))
             }
         }
     }
+    // Fuzzy subsequences are a fallback. Otherwise common terms such
+    // as "line" also surface dozens of unrelated commands and snippets.
+    if p.searching() && rows.any({ pair=>pair.0%10<9 }) { rows.retain { pair=>pair.0%10<9 } }
     rows.sort_by_key { pair=>pair.0*10000000+pair.1 }
     p.filtered=rows.map { pair=>pair.1 }
+    if p.searching() && !p.filtered.any({ n=>p.data.rows[n].name==p.search.selected }) {
+        p.search.selected=if p.filtered.is_empty() { "" } else { p.data.rows[p.filtered[0]].name.clone() }
+    }
+    if p.search.focus is .Control(key) && !p.filtered.any({ n=>p.data.rows[n].name==key }) {
+        p.search.focus=.Category
+        p.search.highlight=.Idle
+    }
     p.fx.menu=.None
     p.fx.demo.stop()
     p.stage.dirty=true
@@ -56,7 +68,8 @@ fn SettingsPane.refresh(mut p:SettingsPane) {
 fn Screen.settings_window(mut s:Screen,json:str) needs { Platform,ui.WindowHost } {
     let .Ok(model)=try std.json.decode<SettingsForm>(json) else { return }
     let open=!model.group.is_empty()
-    if s.settings.is_none() {
+    let fresh=s.settings.is_none()
+    if fresh {
         if !open { return }
         let .Some(stage)=Stage.open(730,560,"Settings",s.stage.headless,s.theme.dark,false) else { return }
         if !stage.headless { stage.host.set_visible(true) }
@@ -69,12 +82,14 @@ fn Screen.settings_window(mut s:Screen,json:str) needs { Platform,ui.WindowHost 
         p.focus=true
         p.markdown.editing=false
         if s.stage.headless { s.window_focus(false) }
-        p.group=model.group.clone()
-        p.offset=0.0
-        p.filter=FieldEdit {}
+        if fresh {
+            p.search.focus=.Search
+            p.offset=0.0
+        } else { p.category(model.group) }
         if !p.stage.headless { p.stage.host.set_visible(true) }
     }
     for row in model.rows {
+        if row.kind=="markers" { p.comments.load(row.labels) }
         if row.kind=="effects" {
             let values=std.json.decode<EditorEffects>(row.value) ?? EditorEffects {}
             p.fx.demo.configure(move values,s.stage.headless)
@@ -88,12 +103,13 @@ fn Screen.settings_window(mut s:Screen,json:str) needs { Platform,ui.WindowHost 
     p.draw(s.theme.swatches())
     s.settings=.Some(move p)
 }
-fn SettingsPane.details(p:SettingsPane) -> WindowReport { p.stage.details("Settings",p.focus,if p.markdown.editing { "settings.markdown.preamble" } else { "settings.search" }) }
+fn SettingsPane.details(p:SettingsPane) -> WindowReport { p.stage.details("Settings",p.focus,p.responder()) }
 fn SettingsPane.activate(mut p:SettingsPane,i:u64,value:str) {
     if i>=p.data.rows.len() { return }
     let f=p.data.rows[i].clone()
+    if f.kind=="markers" { p.select_result(i);return }
     if f.kind=="preamble" {
-        p.markdown.expanded=!p.markdown.expanded || !p.filter.value.is_empty()
+        p.markdown.expanded=!p.markdown.expanded || p.searching()
         p.markdown.editing=p.markdown.expanded
         if p.markdown.expanded && p.filtered.find_index({ value=>value==i }) is .Some(pos) {
             let top=p.row_top(pos)
@@ -114,6 +130,15 @@ fn SettingsPane.activate(mut p:SettingsPane,i:u64,value:str) {
     } else { .Edit("settings.${f.name}") })
 }
 fn SettingsPane.pick(mut p:SettingsPane,hit:Hot,x:f32,y:f32) {
+    if p.json.visible() { p.json_pick(hit,x,y);return }
+    if hit.name=="settings.comments.reset" {
+        p.comments.replace(control_values(Preferences {}))
+        p.action=p.comments.change()
+        p.search.focus=.Category
+        p.stage.dirty=true
+        return
+    }
+    if hit.name.starts_with("settings.comments.") { p.marker_drag(hit,x,y,false);return }
     if p.effect_pick(hit) { p.markdown.editing=false;return }
     p.markdown.editing=hit.name=="settings.markdown.preamble"
     if p.markdown.editing && y<p.settings_box().y { p.markdown.editing=false;return }
@@ -138,8 +163,9 @@ fn SettingsPane.pick(mut p:SettingsPane,hit:Hot,x:f32,y:f32) {
         p.action=.Some(.Choose(PrefRow { group:"",name:"settings.group",label:"Settings",choices:p.data.sections.clone(),value:p.group.clone() }))
         return
     }
-    if hit.name=="settings.section" { p.group=hit.value.clone();p.filter=FieldEdit {};p.offset=0.0;p.refresh();return }
-    if hit.name=="settings.search" { p.filter.reset(p.filter.value.clone());return }
+    if hit.name=="settings.section" { p.category(hit.value);return }
+    if hit.name=="settings.result" { p.select_result(hit.owner);return }
+    if hit.name=="settings.search" { p.focus_filter();return }
     if hit.name=="settings.json" || hit.name=="settings.help" { p.action=.Some(.Edit(hit.name.clone()));return }
     if hit.name=="settings.slider" && hit.owner<p.data.rows.len() {
         let row=p.data.rows[hit.owner].clone()
@@ -151,9 +177,14 @@ fn SettingsPane.pick(mut p:SettingsPane,hit:Hot,x:f32,y:f32) {
     if hit.name=="settings.item" { p.activate(hit.owner,hit.value) }
 }
 fn SettingsPane.key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.WindowHost } {
+    if p.json.visible() && !(k.code==119 && k.mods==1) {
+        p.json.key(k,p.stage,mut clipboard)
+        p.stage.dirty=true
+        return
+    }
     if p.effect_key(k.code) { return }
     if k.code==27 || (k.code==119 && k.mods==1) { p.action=.Some(.Close);return }
-    if k.code==102 && k.mods==1 { p.markdown.editing=false;p.filter.reset(p.filter.value.clone());p.stage.dirty=true;return }
+    if k.code==102 && k.mods==1 { p.focus_filter();return }
     if p.markdown.editing {
         field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,false)
         let before=p.markdown.field.value.clone()
@@ -163,7 +194,8 @@ fn SettingsPane.key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.Win
         p.stage.dirty=true
         return
     }
-    if p.batch_key(k) { return }
+    if p.search.focus is .Marker(_) { p.marker_key(k,mut clipboard);return }
+    if p.batch_key(k) || p.form_key(k) { return }
     if k.code==13 {
         if !p.filtered.is_empty() { p.activate(p.filtered[0],"") }
         return
@@ -175,10 +207,25 @@ fn SettingsPane.key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.Win
         return
     }
     field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,false)
-    if p.filter.key(k,mut clipboard,false) { p.offset=0.0;p.refresh() }
+    if !(p.search.focus is .Search) {
+        if k.mods==0 && !key_text(k.code,k.mods).is_empty() { p.focus_filter() }
+        else { return }
+    }
+    let before=p.filter.value.clone()
+    if p.filter.key(k,mut clipboard,false) {
+        if p.filter.value!=before { p.search.selected="";p.offset=0.0;p.refresh() }
+        else { p.stage.dirty=true }
+    }
     field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,true)
 }
 fn SettingsPane.text(mut p:SettingsPane,value:str) {
+    if p.json.visible() { p.json.text(value);p.stage.dirty=true;return }
+    if p.search.focus is .Marker(i) {
+        p.comments.fields[i].replace(value)
+        p.action=p.comments.change()
+        p.stage.dirty=true
+        return
+    }
     if p.markdown.editing {
         p.markdown.field.replace(value)
         p.action=p.markdown.change()
@@ -187,6 +234,11 @@ fn SettingsPane.text(mut p:SettingsPane,value:str) {
     }
     if value==" " && p.batch.cursor.is_some() && p.dictionary() { return }
     p.batch.cursor=.None
+    if !(p.search.focus is .Search) {
+        if value==" " { return }
+        p.focus_filter()
+    }
+    p.search.selected=""
     p.filter.replace(value)
     p.offset=0.0
     p.refresh()
@@ -208,6 +260,16 @@ fn Screen.return_settings(mut s:Screen,move p:SettingsPane) needs { Platform,ui.
                 window:s.id,owner:s.owner,action:"settings.choice",value:f.name.clone(),start:0,length:0,token:0 },payload:std.json.encode(f) }),
             .Edit(name)=>s.emit(name),
         }
+    }
+    if p.json.status is .Requested {
+        s.setting_serial+=1
+        p.json.status=.Saving(s.setting_serial)
+        s.emit("settings.json.save","",0,0,s.setting_serial)
+    }
+    if p.search.highlight is .Requested {
+        s.setting_serial+=1
+        p.search.highlight=.Showing(s.setting_serial)
+        s.emit("settings.highlight","",0,0,s.setting_serial)
     }
     if p.stage.dirty { p.draw(s.theme.swatches()) }
     if s.stage.headless && !p.focus { s.window_focus(true) }
@@ -231,27 +293,45 @@ fn Workspace.preference_choice(mut w:Workspace) needs { Native } {
     }
 }
 fn SettingsPane.wheel(mut p:SettingsPane,x:f32,y:f32,dy:f32) {
+    if p.json.visible() {
+        if p.stage.under(x,y) is .Some(hit) && hit.name=="settings.json.editor" { let _=p.json.editor.wheel(hit.box,dy) }
+        return
+    }
     p.fx.menu=.None;p.fx.demo.stop()
     if y>=p.settings_box().y && p.stage.under(x,y) is .Some(hit) && hit.name=="settings.markdown.preamble" && p.markdown.field.wheel(hit.box,dy) { return }
     p.offset=std.num.clamp(p.offset+dy,0.0,p.max_offset)
 }
 fn SettingsPane.down(mut p:SettingsPane,x:f32,y:f32) {
     let _=p.stage.press(x,y,true)
-    if p.stage.down is .Some(hit) && hit.name=="settings.markdown.preamble" { p.pick(hit.clone(),x,y) }
+    if p.stage.down is .Some(hit) && (hit.name=="settings.markdown.preamble" ||
+        hit.name.starts_with("settings.comments.") && hit.name!="settings.comments.reset") { p.pick(hit.clone(),x,y) }
 }
 fn SettingsPane.settings_pointer(mut p:SettingsPane,kind:str,x:f32,y:f32) -> bool {
     p.stage.x=x;p.stage.y=y
+    if p.json.visible() {
+        if kind=="down" {
+            let _=p.stage.press(x,y,true)
+            if p.stage.down is .Some(hit) { p.json.pointer(hit,x,y,false) }
+        } else if kind=="up" {
+            if p.stage.press(x,y,false) is .Some(hit) && hit.name!="settings.json.editor" && hit.name!="settings.json.find" { p.json_pick(hit,x,y) }
+        } else if kind=="move" && p.stage.down is .Some(hit) { p.json.pointer(hit,x,y,true) }
+        else { return false }
+        p.stage.dirty=true
+        return true
+    }
     if kind=="down" {
         p.down(x,y)
         if p.stage.down is .Some(hit) && hit.name=="settings.search" {
-            p.markdown.editing=false
+            p.focus_filter()
             let at=p.filter.point(search_content(hit.box),x,y,false)
             p.filter.select(at,false)
         }
     } else if kind=="up" {
-        if p.stage.press(x,y,false) is .Some(hit) && hit.name!="settings.markdown.preamble" && hit.name!="settings.search" { p.pick(hit,x,y) }
+        if p.stage.press(x,y,false) is .Some(hit) && hit.name!="settings.markdown.preamble" && hit.name!="settings.search" &&
+            (!hit.name.starts_with("settings.comments.") || hit.name=="settings.comments.reset") { p.pick(hit,x,y) }
     } else if kind=="move" {
         if p.stage.down is .Some(hit) && hit.name=="settings.slider" { p.pick(hit.clone(),x,y) }
+        else if p.stage.down is .Some(hit) && hit.name.starts_with("settings.comments.") && hit.name!="settings.comments.reset" { p.marker_drag(hit,x,y,true) }
         else if p.stage.down is .Some(hit) && hit.name=="settings.markdown.preamble" {
             let offset=p.markdown.field.point(hit.box,x,y,true)
             p.markdown.field.select(offset,true)
@@ -272,7 +352,9 @@ fn SettingsPane.live(mut p:SettingsPane,e:ui.engine.HostEvent,mut clipboard:str)
     let .Some(evt)=p.stage.host.event_input(e,p.stage.x,p.stage.y) else { return }
     match evt {
         .Commit { text,.. }=>p.text(text),
-        .Preedit { text,.. }=>if p.markdown.editing { p.markdown.field.marked=text.clone() } else { p.filter.marked=text.clone() },
+        .Preedit { text,.. }=>if p.json.page is .Find { p.json.find.marked=text.clone() }
+            else if p.json.page is .Text { p.json.editor.marked=text.clone() }
+            else if p.search.focus is .Marker(i) { p.comments.fields[i].marked=text.clone() } else if p.markdown.editing { p.markdown.field.marked=text.clone() } else { p.filter.marked=text.clone() },
         .Resize { width,height }=>p.stage.resize(width.to_u64(),height.to_u64()),
         .Move { x,y }=>{ if !p.settings_pointer("move",x,y) { return } },
         .Down { x,y }=>{ let _=p.settings_pointer("down",x,y) },
@@ -285,6 +367,7 @@ fn SettingsPane.live(mut p:SettingsPane,e:ui.engine.HostEvent,mut clipboard:str)
 fn SettingsPane.driver(mut p:SettingsPane,cmd:str,args:Vec<str>,mut clipboard:str) -> str needs { Platform,ui.WindowHost } {
     let value=arg(args,1)
     match cmd {
+        "settings"=>return p.search_info(),
         "effects"=>return p.fx.demo.report(),
         "topics" if p.group=="Help & Tips"=>{
             let matches=p.filtered.map { i=>p.data.rows[i].label.clone() }
@@ -314,7 +397,7 @@ fn SettingsPane.driver(mut p:SettingsPane,cmd:str,args:Vec<str>,mut clipboard:st
             } else { p.pick(hit,x,y) }
         },
         "focus" if value=="source"=>p.focus=false,
-        "focus" if value=="settings.search"=>{ p.markdown.editing=false;p.filter.reset(p.filter.value.clone()) },
+        "focus" if value=="settings.search" && !p.json.visible()=>p.focus_filter(),
         "clipboard"=>return "{\"clipboard\":${quote(clipboard)}}",
         "resize"=>{
             let w=integer(value,0)

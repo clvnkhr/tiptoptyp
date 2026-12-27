@@ -1739,6 +1739,23 @@ A resident texture can keep the previous page visible during rendering.
 It cannot satisfy that wait. The gallery checks the current palette on
 the page as well as the transparent title bar.
 
+### Blood Settings navigation and drafts
+
+Search keeps a preference key independent of the visible category and
+scroll position. Return moves focus to that key. Its transient highlight
+expires once, only for the latest selection in that window. Section
+changes cancel the highlight. Help has a separate query. The comment
+editor retains an invalid draft across unrelated updates. It applies
+all six markers together and follows a changed set from another window.
+
+Settings owns its JSON text and Find field until close. Form navigation
+parks the draft. A different applied profile makes an edited draft stale.
+Reload reads the current workspace, including recently opened paths.
+A save request carries the screen's increasing serial. The workspace
+claims the pending draft, checks the previous profile and validates it
+before installing it. Only the matching reply after the profile write
+can mark the draft saved. A failed write keeps a retryable in-session copy.
+
 ### Blood action effects
 
 An accepted edit posts one impulse only if its document still owns the

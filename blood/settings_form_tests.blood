@@ -14,7 +14,7 @@ test "the settings panel and shortcuts use the same nested values and defaults" 
         if row.name == "interface_theme" {
             assert row.value == "System" && row.choices.len() == row.labels.len()
         }
-        if row.name == "tex.formatter" { assert row.group == "Tools" }
+        if row.name == "tex.formatter" { assert row.group == "TeX tools" }
         if row.name == "snippet_presets" { assert row.group == "Snippets" }
     }
 }

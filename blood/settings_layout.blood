@@ -21,7 +21,9 @@ fn section_icon(group:str) -> str {
         "Autofixing"=>"wand.and.stars",
         "Writing"=>"pencil.line",
         "Preview"=>"doc.richtext",
-        "Tools"=>"wrench.and.screwdriver",
+        "Typst tools"=>"wrench.and.screwdriver",
+        "TeX tools"=>"textformat.123",
+        "Resources"=>"archivebox",
         "Shortcuts"=>"keyboard",
         "Snippets"=>"chevron.left.forwardslash.chevron.right",
         "Templates"=>"square.grid.2x2",
@@ -34,7 +36,7 @@ fn SettingsPane.navigation(mut p:SettingsPane,c:Swatches,b:ui.Rect) {
     let sh=Sheet { bounds:rect(0.0,0.0,w,h) }
     let rail=b.x-10.0
     let guide=p.group=="Help & Tips"
-    let search=!p.filter.value.is_empty()
+    let search=p.searching()
     let compact=rail<=0.0
     if !compact {
         sh.fill(rect(0.0,0.0,rail,h),c.surface.with_alpha(0.35))
@@ -45,7 +47,7 @@ fn SettingsPane.navigation(mut p:SettingsPane,c:Swatches,b:ui.Rect) {
     sh.tool(mut p.stage.frame,title_slot(w-47.0,34.0,28.0),"settings.help","Help & Tips","questionmark.circle",c)
     let hint=if guide { "Search help" } else { "Search settings" }
     let area=rect(10.0,42.0,if compact { w-178.0 } else { rail-20.0 },30.0)
-    p.filter.paint(mut sh,area,c,search && !p.markdown.editing,hint,false,true)
+    p.filter.paint(mut sh,area,c,p.search.focus is .Search && !p.filter.value.is_empty() && !p.markdown.editing,hint,false,true)
     p.stage.frame.hit(area,"settings.search","",hint)
     if compact {
         let menu=rect(w-157.0,42.0,146.0,30.0)
@@ -68,7 +70,7 @@ fn SettingsPane.navigation(mut p:SettingsPane,c:Swatches,b:ui.Rect) {
     }
     p.stage.frame.sheets.push(move sh)
 }
-fn SettingsPane.appearance(p:SettingsPane) -> bool { p.group=="Appearance" && p.filter.value.is_empty() }
+fn SettingsPane.appearance(p:SettingsPane) -> bool { p.group=="Appearance" && !p.searching() }
 fn PrefRow.group_title(f:PrefRow) -> str {
     match f.name {
         "window_background.enabled"=>"Window",
@@ -83,9 +85,11 @@ fn PrefRow.stacked(f:PrefRow,w:f32) -> bool {
     f.kind=="segment" && (f.name=="document_theme" || w<435.0)
 }
 fn SettingsPane.row_height(p:SettingsPane,f:PrefRow,w:f32) -> f32 {
-    if f.kind=="effects" { return p.fx.height(w) }
-    if f.kind=="preamble" && p.markdown.expanded { return 266.0 }
-    let h=pref_pitch()
+    if f.kind=="markers" && p.markers() { return 335.0 }
+    let header=if p.searching() { 24.0f32 } else { 0.0f32 }
+    if f.kind=="effects" { return header+p.fx.height(w) }
+    if f.kind=="preamble" && p.markdown.expanded { return header+266.0 }
+    let h=header+pref_pitch()
     if f.stacked(w) && !(f.name=="document_theme" && p.appearance()) { h+=21.0 }
     if f.name=="harper_dictionary" && p.dictionary() { h+=32.0+22.0*p.batch.words.len().to_f32() }
     if p.appearance() && !f.group_title().is_empty() { h+=35.0 }
@@ -130,6 +134,11 @@ test "Settings keeps search and sidebar clear of the title area with room for a 
 fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { Platform,ui.WindowHost } {
     p.stage.frame.hits.clear()
     p.stage.frame.sheets.clear()
+    if p.json.visible() {
+        p.json.draw(mut p.stage.frame,p.stage.width.to_f32(),p.stage.height.to_f32(),c)
+        p.stage.present(false)
+        return
+    }
     let b=p.settings_box()
     p.navigation(c,b)
     let sh=Sheet { bounds:b }
@@ -141,7 +150,13 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { Platform,ui.WindowHo
         p.offset=std.num.clamp(p.offset,0.0,p.max_offset)
         let y= -p.offset
         let page=p.appearance()
-        sh.text(rect(10.0,y+1.0,b.w-22.0,31.0),if p.filter.value.is_empty() { p.group.clone() } else { "Search results" },c.ink,20.0,ui.FACE_SEMIBOLD)
+        let search=p.searching()
+        let focus=p.focused_row()
+        let title=if search { "Search results" } else { p.group.clone() }
+        sh.text(rect(10.0,y+1.0,b.w-22.0,31.0),title,c.ink,20.0,ui.FACE_SEMIBOLD)
+        if search && !p.filtered.is_empty() {
+            sh.text(rect(167.0,y+4.0,b.w-185.0,24.0),"↑ ↓   Select     ↵   Open",c.muted,11.5,ui.FACE_MEDIUM,.Right)
+        }
         y+=42.0
         let sample=page && b.w>=475.0
         let first=true
@@ -152,6 +167,17 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { Platform,ui.WindowHo
             let heading=if page { f.group_title() } else { "" }
             let h=p.row_height(f,b.w)
             let bottom=y+h
+            if search && bottom>0.0 {
+                let chosen=f.name==p.search.selected
+                let area=rect(4.0,y+1.0,b.w-12.0,h-3.0)
+                if chosen { sh.fill(area,c.accent.with_alpha(0.12),9.0) }
+                let tint=if chosen { c.accent } else { c.muted }
+                sh.symbol(rect(15.0,y+4.0,18.0,21.0),section_icon(f.group),tint,12.0)
+                sh.text(rect(38.0,y+4.0,b.w-87.0,21.0),f.group,tint,11.4,ui.FACE_MEDIUM)
+                sh.symbol(rect(b.w-42.0,y+4.0,22.0,21.0),"arrow.turn.down.left",tint,11.0)
+                p.stage.frame.setting_hit(b,rect(6.0,y,b.w-16.0,24.0),"settings.result",f.name,"Open ${f.label}",index)
+                y+=24.0
+            }
             if !heading.is_empty() {
                 sh.text(rect(10.0,y+8.0,b.w-20.0,23.0),heading,c.ink,13.0,ui.FACE_SEMIBOLD)
                 y+=35.0
@@ -173,8 +199,14 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { Platform,ui.WindowHo
             }
             if bottom>0.0 {
                 let edge=if sample && (f.name=="document_theme" || f.name=="comfy_background" || f.name=="comfy_text" || f.name=="dark_images") { b.w-110.0 } else { b.w }
-                if !first && f.kind!="effects" { sh.fill(rect(18.0,y-0.5,edge-39.0,0.5),c.muted.with_alpha(0.2)) }
-                if f.kind=="effects" { p.fx.draw(mut sh,mut p.stage.frame,y,c) }
+                if !first && !search && f.kind!="effects" { sh.fill(rect(18.0,y-0.5,edge-39.0,0.5),c.muted.with_alpha(0.2)) }
+                if !focus.is_empty() && f.name==focus {
+                    let area=rect(6.0,y+1.0,edge-15.0,bottom-y-2.0)
+                    if !(p.search.highlight is .Idle) { sh.fill(area,c.accent.with_alpha(0.15),7.0) }
+                    sh.stroke(area,c.accent.with_alpha(0.7),7.0)
+                }
+                if f.kind=="markers" && p.markers() { p.comments.draw(mut sh,mut p.stage.frame,p.search.focus,y,c) }
+                else if f.kind=="effects" { p.fx.draw(mut sh,mut p.stage.frame,y,c) }
                 else if f.kind=="preamble" { p.markdown.draw(mut sh,mut p.stage.frame,index,y,c) }
                 else { sh.setting_control(mut p.stage.frame,f,index,y,c,edge,page) }
             }

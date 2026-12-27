@@ -1,0 +1,123 @@
+namespace tiptoptyp
+
+// Invalid drafts stay local. A publish from another window replaces the
+// draft only when the six applied markers actually changed.
+struct MarkerDraft {
+    applied:Vec<str>=[]
+    fields:Vec<FieldEdit>=[]
+    problem:str=""
+}
+fn MarkerDraft.values(d:MarkerDraft) -> Vec<str> { d.fields.map { f=>f.value.clone() } }
+fn MarkerDraft.replace(mut d:MarkerDraft,values:Vec<str>) {
+    d.fields.clear()
+    for text in values {
+        let field=FieldEdit {}
+        field.reset(text,false)
+        d.fields.push(move field)
+    }
+}
+fn MarkerDraft.load(mut d:MarkerDraft,values:Vec<str>) {
+    if values==d.applied { return }
+    if values!=d.values() { d.replace(values) }
+    d.applied=values.clone()
+    d.problem=""
+}
+fn MarkerDraft.change(mut d:MarkerDraft) -> Option<PreferenceAction> {
+    let values=d.values()
+    d.problem=marker_problem(values)
+    if !d.problem.is_empty() || values==d.applied { return .None }
+    .Some(.Change { name:"comment_controls",value:std.json.encode(values) })
+}
+fn marker_hit(i:u64) -> str { "settings.comments.${control_group(i)}.${control_state(i)}" }
+fn SettingsPane.marker_focus(mut p:SettingsPane,i:u64) {
+    if i>=p.comments.fields.len() { return }
+    p.search.focus=.Marker(i)
+    p.batch.cursor=.None
+    p.markdown.editing=false
+    let bottom=42.0+104.0+72.0*(i/2).to_f32()
+    p.offset=std.num.max(0.0,std.num.min(bottom-65.0,std.num.max(p.offset,bottom+10.0-p.settings_box().h)))
+    p.stage.dirty=true
+}
+fn SettingsPane.marker_key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.WindowHost } {
+    let .Marker(i)=p.search.focus else { return }
+    if k.code==9 || k.code==13 { p.marker_focus((i+if k.mods&2u64!=0 { 5u64 } else { 1u64 })%6);return }
+    let before=p.comments.fields[i].value.clone()
+    field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,false)
+    let _=p.comments.fields[i].key(k,mut clipboard,false)
+    if before!=p.comments.fields[i].value { p.action=p.comments.change() }
+    field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,true)
+    p.stage.dirty=true
+}
+fn SettingsPane.marker_drag(mut p:SettingsPane,hit:Hot,x:f32,y:f32,extend:bool) {
+    let i=hit.owner
+    if i>=p.comments.fields.len() || y<p.settings_box().y && !extend { return }
+    if !extend { p.marker_focus(i) }
+    let at=p.comments.fields[i].point(hit.box,x,y,false)
+    p.comments.fields[i].select(at,extend)
+    p.stage.dirty=true
+}
+fn SettingsPane.markers(p:SettingsPane) -> bool {
+    p.group=="Comment controls" && !p.searching() && p.comments.fields.len()==6
+}
+fn MarkerDraft.draw(d:MarkerDraft,mut sh:Sheet,mut frame:Frame,focus:FormFocus,y:f32,c:Swatches) {
+    let b=sh.bounds
+    let w=b.w-18.0
+    sh.text(rect(10.0,y,w,20.0),"Use // in Typst or % in TeX on a separate line.",c.muted,12.0)
+    sh.text(rect(10.0,y+18.0,w,20.0),"Enter only the text after the comment prefix.",c.muted,12.0)
+    let start=y+47.0
+    for j in 0..3 {
+        let top=start+j.to_f32()*72.0
+        let row=rect(5.0,top,w+4.0,66.0)
+        sh.fill(row,c.bg.with_alpha(0.48),10.0)
+        sh.stroke(row,c.muted.with_alpha(0.2),10.0)
+        let name=match j { 0=>"Formatting and diagnostics",1=>"Formatting only",_=>"Diagnostics only" }
+        sh.text(rect(17.0,top+3.0,w-19.0,21.0),name,c.ink,12.8,ui.FACE_SEMIBOLD)
+        for k in 0..2 {
+            let i=2*j+k
+            let width=(w-14.0)*0.5
+            let x=16.0+k.to_f32()*width
+            let r=rect(x+29.0,top+28.0,width-37.0,29.0)
+            let active=focus is .Marker(n) && n==i
+            sh.text(rect(x,top+29.0,27.0,27.0),if k==0 { "Off" } else { "On" },c.muted,12.0,ui.FACE_MEDIUM)
+            d.fields[i].paint(mut sh,r,c,active,"Marker")
+            if r.y>=0.0 && r.bottom()<=b.h { frame.setting_hit(b,r,marker_hit(i),"",marker_hit(i),i) }
+        }
+    }
+    let y2=start+222.0
+    if !d.problem.is_empty() {
+        sh.text(rect(10.0,y2,b.w-22.0,22.0),d.problem,c.accent,12.0,ui.FACE_MEDIUM)
+    } else {
+        sh.text(rect(10.0,y2,b.w-22.0,22.0),"Markers are case-sensitive. Spaces are ignored.",c.muted,12.0)
+    }
+    let reset=rect(9.0,y2+29.0,141.0,28.0)
+    if reset.y>=0.0 && reset.bottom()<=b.h { sh.button(mut frame,reset,"settings.comments.reset","Restore defaults",c) }
+}
+test "comment marker validation preserves future fields and rejects whitespace collisions" {
+    let p=preferences("{\"comment_controls\":{\"both\":{\"later\":true}}}") ?? Preferences {}
+    let labels=control_values(p)
+    labels[2]="layout : pause"
+    assert p.put_controls(labels)
+    assert field(field(p.get("comment_controls"),"both"),"later").as_bool()==.Some(true)
+    let before=p.json()
+    for bad in ["", "  ", "\t　 ", "\r","a\nb","a b","/ /ttt: off"," % pause","lay　out:pause","/*test","ttt:off"] {
+        labels[4]=bad.clone()
+        assert !p.put_controls(labels)
+        assert p.json()==before
+    }
+    assert control_values(p)[2]=="layout : pause"
+    let src="// layout　: pause\nkeep\n// fmt: on\nvisible\n"
+    let spans=source_guards(src,.Typst,p,true)
+    assert spans.silences(src.find("keep")?) && !spans.silences(src.find("visible")?)
+}
+test "unrelated refresh retains invalid markers and a changed publication supersedes them" {
+    let draft=MarkerDraft {}
+    let labels=control_values(Preferences {})
+    draft.load(labels)
+    draft.fields[0].reset("diag:off")
+    assert draft.change().is_none() && !draft.problem.is_empty()
+    draft.load(labels)
+    assert draft.fields[0].value=="diag:off"
+    labels[0]="pause"
+    draft.load(labels)
+    assert draft.fields[0].value=="pause" && draft.problem.is_empty()
+}

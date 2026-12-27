@@ -100,15 +100,10 @@ fn Workspace.install_preferences(mut w: Workspace, move new: Preferences) -> boo
 fn Workspace.configure(mut w: Workspace, action: str) needs { Native } {
     if action=="settings.biber.clear" { w.clear_biber();return }
     if action.starts_with("settings.ltex.") && w.grammar_command(action) { return }
-    if action == "settings.json" {
-        let text = std.json.encode_pretty(w.prefs.values)
-        loop {
-            let .Some(value) = edit_text("Settings JSON", text, "Changes apply to every open window.") else { return }
-            if preferences(value) is .Some(new) {
-                if w.install_preferences(move new) { return }
-            } else { alert("Invalid settings", "Enter a JSON object.") }
-            text = move value
-        }
+    if action=="settings.json" || action=="settings.json.reload" {
+        if send("settingsVisible","")!="yes" { w.settings_form("Resources") }
+        post(if action=="settings.json" { "settingsJson" } else { "settingsReload" },w.prefs.values)
+        return
     }
     if action == "settings.reset" {
         if confirm("Reset shared settings?", "Project locations and recent files will stay available.", ["Cancel", "Reset"]) != "Reset" { return }

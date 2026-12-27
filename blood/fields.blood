@@ -81,7 +81,7 @@ fn FieldEdit.first_row(f:FieldEdit,current:u64,visible:u64,count:u64) -> u64 {
 fn FieldEdit.wheel(mut f:FieldEdit,r:ui.Rect,dy:f32) -> bool {
     if dy==0.0 { return false }
     let rows=visual_rows(f.value,std.num.max(1u64,(ui.nonneg_f32(r.w-16.0)/7.83).to_u64()),2)
-    let visible=std.num.max(1u64,(r.h/18.0).to_u64())
+    let visible=std.num.max(1u64,(ui.nonneg_f32(r.h-8.0)/18.0).to_u64())
     if visible>=rows.len() { return false }
     let at=f.caret()
     let first=f.first_row(rows.find_index({ row=>row.span.end>=at }) ?? 0,visible,rows.len())
@@ -105,7 +105,7 @@ fn FieldEdit.paint(f:FieldEdit,mut sheet:Sheet,r:ui.Rect,p:Swatches,focused:bool
     let cell:f32=7.83
     let cols=std.num.max(1u64,(w/cell).to_u64())
     let lines=visual_rows(f.value,if area { cols } else { 999999999u64 },2)
-    let visible=std.num.max(1u64,(r.h/18.0).to_u64())
+    let visible=std.num.max(1u64,(ui.nonneg_f32(r.h-8.0)/18.0).to_u64())
     let pos=f.caret()
     let current=lines.find_index({ l=> l.span.end>=pos }) ?? 0
     let first=f.first_row(current,visible,lines.len())
@@ -254,7 +254,7 @@ fn FieldEdit.point(f:FieldEdit,box:ui.Rect,x:f32,y:f32,area:bool) -> u64 {
     let cell=7.83f32
     let cols=std.num.max(1u64,(ui.nonneg_f32(box.w-16.0)/cell).to_u64())
     let rows=visual_rows(f.value,if area { cols } else { 999999999u64 },2)
-    let visible=std.num.max(1u64,(box.h/18.0).to_u64())
+    let visible=std.num.max(1u64,(ui.nonneg_f32(box.h-8.0)/18.0).to_u64())
     let cursor=f.caret()
     let active=rows.find_index({ r=>r.span.end>=cursor }) ?? 0
     let first=f.first_row(active,visible,rows.len())

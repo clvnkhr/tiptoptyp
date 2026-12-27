@@ -151,7 +151,7 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
         "bibliography.options"=>{
             let command=choose("Bibliography",[item("Format bibliography","edit.format"),item("Quick Fix…","edit.tex_quick_fix"),
                 item("Show problems","view.problems"),item("Citation settings…","settings")])
-            if command=="settings" { w.settings_form("Citations") }
+            if command=="settings" { w.settings_form("Writing") }
             else if !command.is_empty() { tell("command",command) }
         },
         "application.settings" => w.settings_form("Appearance"),
@@ -302,6 +302,9 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
     if a=="pdf.link.citation" { w.link_citation(e);return }
     if a=="status.request" { schedule("status.tick",e.start,e.token);return }
     if a=="status.tick" { post("statusTick",e.token);return }
+    if a=="settings.json.save" { w.save_settings_json(e.token);return }
+    if a=="settings.highlight" { schedule("settings.expire",1800,e.token);return }
+    if a=="settings.expire" { post("settingsExpire",e.token);return }
     if a=="motion.request" { schedule("motion.tick",motion_delay(e.start,Native.nanos()),e.token);return }
     if a=="motion.tick" { post("motionTick",e.token);return }
     if a=="peer.seek" { w.single_seek(e.token);return }

@@ -68,6 +68,7 @@ struct Screen {
     terminal_visible:bool = false
     source_clicks:JumpGesture=JumpGesture {}
     page_clicks:JumpGesture=JumpGesture {}
+    setting_serial:u64=0
     motion_timer:MotionClock=.Idle
     motion_serial:u64=0
     target_caret:u64=0
@@ -206,6 +207,10 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             let pen=s.prefs.get("handwriting")
             let old_mode=s.prefs.text("document_theme","FollowInterface")
             s.prefs=preferences(json) ?? Preferences {}
+            if std.mem.replace(mut s.settings,.None) is .Some(p) {
+                p.json.refresh(s.prefs)
+                s.settings=.Some(move p)
+            }
             s.effects.configure(s.prefs.effects(),s.stage.headless)
             s.notices.configure(s.prefs.float_options())
             if s.tex.data.ticket!=0 { s.code.decorate(s.tex.projection,s.tex.data,s.prefs) }
@@ -240,6 +245,17 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             if !s.blurred && s.versions.is_none() && (try std.json.decode<EditorImpulse>(json)) is .Ok(effect) {
                 s.effects.accept(s.owner,move effect)
                 s.stage.dirty=true
+            }
+        },
+        "settingsJson"|"settingsReload"|"settingsSaved"|"settingsUnsaved"|"settingsStale"=>s.settings_json(op,json),
+        "settingsDraft"=>{
+            if s.settings is .Some(p) { return p.json.change(integer(json,0)) }
+            return ""
+        },
+        "settingsExpire"=>{
+            if std.mem.replace(mut s.settings,.None) is .Some(p) {
+                if p.search.finish(integer(json,0)) { p.draw(s.theme.swatches()) }
+                s.settings=.Some(move p)
             }
         },
         "motionTick"=>s.motion(integer(json,0)),

@@ -1,0 +1,186 @@
+namespace tiptoptyp
+
+// The retained result is a preference key, independent of the currently
+// visible category. Rebuilding dynamic sections can change row numbers.
+enum FormFocus { Search, Category, Control(str), Marker(u64) }
+enum FormHighlight { Idle, Requested, Showing(u64) }
+struct SettingsSearch {
+    focus:FormFocus=.Search
+    selected:str=""
+    highlight:FormHighlight=.Idle
+    parked:FieldEdit=FieldEdit {}
+}
+fn SettingsSearch.finish(mut nav:SettingsSearch,id:u64) -> bool {
+    if nav.highlight is .Showing(active) && active==id { nav.highlight=.Idle;return true }
+    false
+}
+fn SettingsPane.searching(p:SettingsPane) -> bool {
+    p.search.focus is .Search && !p.filter.value.trim().is_empty() && p.group!="Help & Tips"
+}
+fn SettingsPane.focused_row(p:SettingsPane) -> str {
+    if p.search.focus is .Control(key) { key.clone() } else { "" }
+}
+fn SettingsPane.responder(p:SettingsPane) -> str {
+    if p.json.page is .Find { return "settings.json.find" }
+    if p.json.page is .Text { return "settings.json.editor" }
+    if p.markdown.editing { return "settings.markdown.preamble" }
+    if p.batch.cursor.is_some() && p.dictionary() { return "dictionary.words" }
+    match p.search.focus {
+        .Control(key)=>if key.starts_with("settings.") { key.clone() } else { "settings.$key" },
+        .Marker(i)=>marker_hit(i),
+        .Search=>"settings.search",
+        .Category=>"settings.section",
+    }
+}
+fn SettingsPane.search_info(p:SettingsPane) -> str {
+    let index=p.data.rows.find_index({ f=>f.name==p.search.selected })
+    let label=if index is .Some(i) { p.data.rows[i].label.clone() } else { "" }
+    let count=if p.searching() { p.filtered.len() } else { 0u64 }
+    let glow=!(p.search.highlight is .Idle)
+    "{\"group\":${quote(p.group)},\"query\":${quote(p.filter.value)},\"selected\":${quote(label)},\"results\":$count,\"highlight\":$glow,\"focus\":${quote(p.responder())},\"json\":${p.json.report()}}"
+}
+fn PrefRow.relevance(f:PrefRow,query:str) -> u64 {
+    let name=f.name
+    if name==query { return 0 }
+    let label=f.label.ascii_lower_str()
+    if label==query { return 1 }
+    if name=="comment_controls" {
+        let marker=compact_marker(query)
+        let text=marker.strip_prefix("//") ?? (marker.strip_prefix("%") ?? marker.clone())
+        let part=text.strip_suffix("/on") ?? text
+        if !part.is_empty() && f.labels.any({ v=>compact_marker(v.ascii_lower_str()).contains(part) }) { return 1 }
+    }
+    let keywords=match name {
+        "interface_theme"=>"appearance color scheme system light mode dark mode",
+        "preview_preference"=>"backend typst preview backend renderer",
+        "tex.formatter"=>"tex-fmt badness tex formatter",
+        "tex_label_prefixes"=>"tex label prefixes",
+        "typst"=>"compiler typst compiler",
+        "tinymist_configuration"=>"json formatterprosewrap formatterprintwidth formatterindentstyle formatterindentsize formattermode tinymist configuration",
+        "english_grammar"=>"harper spelling and grammar",
+        "ltex.enabled"=>"ltex spelling and grammar",
+        "dark_images"=>"dark images invert",
+        "editor_effects"=>"particles explosion shotgun flamethrower plasma railgun lingering smoke embers shake flash glow cursor afterburner trail stardust ribbon ripple",
+        _=>"",
+    }
+    if !keywords.is_empty() && keywords.contains(query) { return 2 }
+    if label.starts_with(query) { return 3 }
+    let score=rank_choice(query,f.label,name,f.group)
+    if score>=99 { return 99 }
+    let penalty=if name.starts_with("shortcut.") || name.starts_with("library.") { 10u64 } else { 0u64 }
+    score+4+penalty
+}
+fn SettingsPane.category(mut p:SettingsPane,group:str) {
+    if (group=="Help & Tips")!=(p.group=="Help & Tips") {
+        let parked=std.mem.replace(mut p.search.parked,FieldEdit {})
+        p.search.parked=std.mem.replace(mut p.filter,move parked)
+    }
+    p.group=group.clone()
+    p.search.focus=if group=="Help & Tips" { .Search } else { .Category }
+    p.search.highlight=.Idle
+    p.markdown.editing=false
+    p.batch.cursor=.None
+    p.offset=0.0
+    p.refresh()
+}
+fn SettingsPane.focus_filter(mut p:SettingsPane) {
+    p.markdown.editing=false
+    p.batch.cursor=.None
+    p.search.focus=.Search
+    p.search.highlight=.Idle
+    p.filter.reset(p.filter.value.clone())
+    p.offset=0.0
+    p.refresh()
+    p.reveal_row(p.search.selected)
+}
+fn SettingsPane.reveal_row(mut p:SettingsPane,key:str) {
+    let .Some(i)=p.filtered.find_index({ n=>p.data.rows[n].name==key }) else { return }
+    let b=p.settings_box()
+    let start=p.row_top(i)
+    let h=p.row_height(p.data.rows[p.filtered[i]],b.w)
+    let end=start+std.num.min(b.h-12.0,h)
+    p.offset=std.num.max(0.0,std.num.min(start-6.0,std.num.max(p.offset,end+6.0-b.h)))
+    p.stage.dirty=true
+}
+fn SettingsPane.select_result(mut p:SettingsPane,index:u64) {
+    if index>=p.data.rows.len() { return }
+    let row=p.data.rows[index].clone()
+    p.search.selected=row.name.clone()
+    p.category(row.group)
+    if row.kind=="markers" { p.marker_focus(0);return }
+    p.search.focus=.Control(row.name.clone())
+    p.search.highlight=.Requested
+    p.refresh()
+    p.reveal_row(row.name)
+}
+fn SettingsPane.step_result(mut p:SettingsPane,next:bool) {
+    let size=p.filtered.len()
+    if size==0 { return }
+    let key=if p.searching() { p.search.selected.clone() } else { p.focused_row() }
+    let i=p.filtered.find_index({ n=>p.data.rows[n].name==key })
+    let pos=if i is .Some(index) {
+        if next { (index+1)%size } else { (index+size-1)%size }
+    } else if next { 0u64 } else { size-1 }
+    let name=p.data.rows[p.filtered[pos]].name.clone()
+    if p.searching() { p.search.selected=name.clone() }
+    else { p.search.focus=.Control(name.clone());p.search.highlight=.Idle }
+    p.reveal_row(name)
+}
+fn SettingsPane.form_key(mut p:SettingsPane,k:Chord) -> bool {
+    if p.group=="Help & Tips" || k.mods>2 || k.mods==1 { return false }
+    let results=p.searching()
+    if (k.code==63232 || k.code==63233) && (results || p.search.focus is .Control(_)) || k.code==9 {
+        p.step_result(if k.code==9 { k.mods==0 } else { k.code==63233 })
+        return true
+    }
+    if k.code==13 && results {
+        let .Some(i)=p.filtered.find_index({ n=>p.data.rows[n].name==p.search.selected }) else { return true }
+        let index=p.filtered[i]
+        // An exact key is also the CLI's direct-edit shortcut. Human
+        // searches only move focus. Space or Return then edits the row.
+        let key=p.data.rows[index].name.clone()
+        if key==p.filter.value.trim() && (key.contains("_") || key.contains(".")) && key!="comment_controls" && key!="editor_effects" {
+            p.activate(index,"")
+        } else { p.select_result(index) }
+        return true
+    }
+    if p.search.focus is .Control(key) && (k.code==13 || k.code==32 || k.code==63234 || k.code==63235) {
+        let .Some(pos)=p.filtered.find_index({ n=>p.data.rows[n].name==key }) else { return true }
+        let i=p.filtered[pos]
+        let f=p.data.rows[i].clone()
+        if k.code==13 || k.code==32 { p.activate(i,"") }
+        else if f.kind=="number" {
+            let value=std.num.clamp((std.num.parse_i64(f.value) ?? f.low)+if k.code==63234 { -1i64 } else { 1i64 },f.low,f.high)
+            p.activate(i,"$value")
+        } else if f.kind=="segment" && f.choices.find_index({ choice=>choice==f.value }) is .Some(index) {
+            let n=f.choices.len()
+            p.activate(i,f.choices[if k.code==63234 { (index+n-1)%n } else { (index+1)%n }])
+        }
+        return true
+    }
+    false
+}
+
+test "Settings ranks visible names, aliases and exact keys before incidental matches" {
+    let p=Preferences {}
+    let rows=settings_fields().map { f=>pref_row(f,p) }
+    for pair in [("line","line_numbers"),("wrap lines","line_wrap"),("backend","preview_preference"),
+        ("tex-fmt","tex.formatter"),("compiler","typst"),("formatterprosewrap","tinymist_configuration"),
+        ("harper","english_grammar"),("ltex","ltex.enabled"),("dark images","dark_images"),("appearance","interface_theme")] {
+        let best=99u64
+        let name=""
+        for row in rows {
+            let score=row.relevance(pair.0)
+            if score<best { best=score;name=row.name.clone() }
+        }
+        assert name==pair.1
+    }
+}
+test "stale Settings highlights cannot clear a later result" {
+    let nav=SettingsSearch { highlight:.Showing(4) }
+    assert !nav.finish(3)
+    assert nav.finish(4)
+    assert !nav.finish(4)
+    nav.highlight=.Requested
+    assert !nav.finish(4)
+}

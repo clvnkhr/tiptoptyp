@@ -34,6 +34,7 @@ struct Workspace {
     theme: Option<std.json.Value> = .None
     followed_dark: Option<bool> = .None
     settings_dirty: bool = false
+    settings_receipt:Option<u64>=.None
     root: str = ""
     directory: str = ""
     tabs: Vec<Document> = []

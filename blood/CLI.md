@@ -71,6 +71,9 @@ END
 | `window deactivate`, `window activate [ID]` | Dispatch focus loss and return through the hidden Blood UI input path. Activation can switch between open document windows |
 | `state`, `windows` | Inspect active tabs, selection, mode, status, renderer, panel or dialogs. `chrome.pdf` reports the preview owner's last saved revision, pending flag and output state |
 | `button build.preview` | Refresh Tinymist or save a PDF from a compiler-fed preview. Use `button build.pdf` to save from Tinymist, then `wait export` |
+| `settings` | Inspect the focused Settings category, query, selected result, responder and JSON validation and save state. The report omits the draft text |
+| `button settings.json`, `button settings.json.reload`, `button settings.json.save` | Switch between form and JSON, reload the applied settings or save a valid draft. Command-F searches the current mode |
+| `button settings.comments.both.off` | Select a marker field. Use `both`, `formatting` or `diagnostics` and `off` or `on`. `button settings.comments.reset` restores defaults |
 | `button settings.markdown.preamble` | Focus the multiline Typst field after searching for Markdown preamble in Settings. Use `button settings.markdown.reset` to restore the default |
 | `source`, `display` | Read canonical source and revision or the visible editor text with fold markers. Incomplete miTeX input has only a display value |
 | `topics` | List matching topics in Help & Tips. Use `button help.edit.undo` to open its shortcut editor |
