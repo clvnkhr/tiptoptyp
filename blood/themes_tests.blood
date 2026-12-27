@@ -5,6 +5,10 @@ test "scheme imports distinguish legacy scopes, variable references and cycles" 
     assert scheme_color("var(a)", variables) == .Some("#3399ff")
     assert scheme_color("var(bad)", variables).is_none()
     assert scheme_color("#xyz", variables).is_none()
+    assert scheme_color("#3aF8", variables)==.Some("#33aaFF88")
+    assert scheme_color("#12345670",variables)==.Some("#12345670")
+    assert scheme_color("#e💡",variables).is_none()
+    assert scheme_color("#-11111",variables).is_none()
     assert dark_color("#222222ee") && !dark_color("#ffffcc")
     let palettes: Vec<Theme> = [Theme { id: "d", name: "Dark", family: "Core", dark: true, colors: Map.new<str,str>() }]
     let old = parse("{\"settings\":[{\"settings\":{\"background\":\"#000\",\"foreground\":\"#fff\"}},{\"scope\":\"entity.name.function\",\"settings\":{\"foreground\":\"#345678\"}}]}")

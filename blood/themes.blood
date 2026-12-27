@@ -18,18 +18,16 @@ fn scheme_color(text: str, variables: std.json.Value) -> Option<str> {
         if !value.starts_with("var(") || !value.ends_with(")") { break }
         value = string(variables, value[4..value.len() - 1].trim())
     }
-    if !value.starts_with("#") { return .None }
-    let digits = value[1..value.len()].clone()
-    let parsed: Option<u64> = try std.num.parse_u64_radix(digits, 16)
-    if parsed.is_none() { return .None }
-    if digits.len() == 3 {
-        let r = digits[0..1].clone()
-        let g = digits[1..2].clone()
-        let b = digits[2..3].clone()
-        return .Some("#$r$r$g$g$b$b")
+    // Blood's CSS parser handles short and long sRGB with optional alpha.
+    // Normalize shorthand once, before storing colors used by all panes.
+    let _=color.parse_hex(value)?
+    if value.len()==7 || value.len()==9 { return .Some(move value) }
+    let full="#"
+    for i in 1..value.len() {
+        full.push(value[i..i+1])
+        full.push(value[i..i+1])
     }
-    if digits.len() == 6 || digits.len() == 8 { return .Some(move value) }
-    .None
+    .Some(move full)
 }
 fn scheme_role(scope: str) -> str {
     for key in ["comment","string","keyword","operator","number","heading","link","label","emphasis"] {

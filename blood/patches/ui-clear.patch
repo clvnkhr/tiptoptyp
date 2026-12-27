@@ -6,13 +6,7 @@
 +#import <QuartzCore/CAGradientLayer.h>
  #import <QuartzCore/CADisplayLink.h>
  #import <QuartzCore/CATransaction.h>
-@@ -132,4 +133,5 @@
-     // Main-thread-only: true while pointer hover last routed to a hosted sibling (latches one leave event).
-     bool               pointer_on_sibling;
-+    bool               right_drag_blood;
-     // Left-button drag owner latched at LeftMouseDown (main thread only): 0 none, 1 Blood, 2 hosted sibling.
-     uint8_t            left_drag_owner;
-@@ -143,4 +145,7 @@
+@@ -149,4 +150,7 @@
      bool               glass_was_active;
      GlassKnobs         glass;
 +    float              effect_from, effect_to;
@@ -20,7 +14,7 @@
 +    CAGradientLayer   *glass_mask;
      UiMetal         *metal;
      bool               metal_trace;
-@@ -746,4 +751,10 @@
+@@ -755,4 +759,10 @@
      }
      if (s->content_bg) s->content_bg.frame = NSMakeRect(side, 0, size.width - side, size.height);
 +    if (s->glass_mask && !CGSizeEqualToSize(s->glass_mask.bounds.size, size)) {
@@ -31,7 +25,7 @@
 +    }
  }
 
-@@ -826,7 +837,15 @@
+@@ -835,7 +845,15 @@
      bool want_frost = fop > 0.002;
      bool want_glass = gop > 0.002;
 -    bool want = want_glass || want_frost;
@@ -49,7 +43,7 @@
 +    }
      NSRect full = root.bounds;
      if (!s->frost_view && want_frost) {
-@@ -865,4 +884,32 @@
+@@ -874,4 +892,32 @@
      }
      NSView *gv = s->glass_view;
 +    NSView *material = want_glass ? gv : (want_frost ? s->frost_view : nil);
@@ -82,7 +76,7 @@
 +    }
      if (gv) {
          gv.alphaValue = gop;
-@@ -2078,26 +2125,28 @@
+@@ -2123,26 +2169,28 @@
      NSWindow *target = n ? (NSWindow *)n.object : nil;
      if (!target) return;
 -    bool wake = false;
@@ -121,39 +115,27 @@
 +    if (notify) (void)blood_ui_post_event(self.shellHandle, 207, 0, 0, 0);
  }
  - (void)windowDidFailToEnterFullScreen:(NSWindow *)window {
-@@ -2243,4 +2292,5 @@
+@@ -2288,4 +2336,5 @@
      s->vibrancy = nil;
      s->content_bg = nil;
 +    s->glass_mask = nil;
      s->glass_view = nil;
      s->frost_view = nil;
-@@ -3247,6 +3297,23 @@
-                         }
-                     } else if (t == NSEventTypeRightMouseDown || t == NSEventTypeRightMouseUp || t == NSEventTypeRightMouseDragged) {
--                        bool over_overlay = overlay_active && shell_hit_view(dst, e.locationInWindow) == dst->overlay_metal_view;
--                        if (!over_overlay) {
-+                        // Latch the press target. Native controls and hosted views
-+                        // retain their own contextual actions for the whole drag.
-+                        if (t == NSEventTypeRightMouseDown) {
-+                            NSView *hit = shell_hit_view(dst, e.locationInWindow);
-+                            dst->right_drag_blood = hit && (hit == dst->metal_view ||
-+                                (overlay_active && hit == dst->overlay_metal_view));
-+                        }
-+                        if (dst->right_drag_blood && dst->metal_view) {
-+                            if (t == NSEventTypeRightMouseUp) dst->right_drag_blood = false;
-+                            dst->pointer_on_sibling = false;
-+                            NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
-+                            uint32_t button = 1u << 16; // ui.engine.BUTTON_SHIFT, Right
-+                            uint32_t kind = t == NSEventTypeRightMouseDown ? 4u :
-+                                t == NSEventTypeRightMouseUp ? 5u : 3u;
-+                            inbox_push(dst, (HostEvent){ .kind = kind,
-+                                .mods = translate_mods(e.modifierFlags) | button,
-+                                .a = (int32_t)lround(pt.x * inv_ui * 16.0),
-+                                .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
-+                        } else {
-                             end_shell_borrow(dst);
-                             dst = NULL;
-@@ -3741,5 +3808,30 @@
+@@ -3231,7 +3280,11 @@
+                         NSView *__strong *sib_ptr = (btn == UI_BUTTON_LEFT) ? &dst->left_drag_sibling
+                             : (btn == UI_BUTTON_RIGHT ? &dst->right_drag_sibling : &dst->middle_drag_sibling);
+-                        NSView *hit_v = (overlay_active || has_sibling) ? shell_hit_view(dst, e.locationInWindow) : nil;
++                        // A non-key window may receive rightMouseUp without
++                        // rightMouseDown. Use Blood's own direct overlay route
++                        // for a secondary press hitting its Metal surface.
++                        bool secondary = btn == UI_BUTTON_RIGHT && !dst->is_panel;
++                        NSView *hit_v = (overlay_active || has_sibling || secondary) ? shell_hit_view(dst, e.locationInWindow) : nil;
+                         bool over_overlay = overlay_active && hit_v == dst->overlay_metal_view;
+-                        if (over_overlay) {
++                        if (over_overlay || (secondary && hit_v && hit_v == dst->metal_view)) {
+                             *owner_ptr = 1u;
+                             *sib_ptr = nil;
+@@ -3878,5 +3931,30 @@
      BORROW_SHELL(s, host);
      if (!s || !knobs || count < 1) return 0;
 +    // One record is uniform. Four describe TL, TR, BL, BR in content

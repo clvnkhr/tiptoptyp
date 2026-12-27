@@ -1,10 +1,10 @@
 # tiptoptyp in Blood
 
-This package builds the macOS editor in Blood. [Blood UI](https://github.com/anomalyco/blood/tree/v0.0.23/pkg/ui) owns each window and renders the editor, tabs, sidebar, menus, dialogs, document pages, panels and Settings. It handles platform input, glass and Metal presentation. The terminal runs Anomaly’s BTerm through `ui.terminal`, `vt` and `pty`. The app has no direct AppKit, WebKit or PDFKit dependency. Blood UI handles the underlying macOS window system. The Objective-C files in `native/` provide Foundation services, file coordination, subprocesses, image decoding, PDFium, Accelerate matrix products and local preview transport. The build runs independently of the Rust editor.
+This package builds the macOS editor in Blood. [Blood UI](https://github.com/anomalyco/blood/tree/v0.0.25/pkg/ui) owns each window and renders the editor, tabs, sidebar, menus, dialogs, document pages, panels and Settings. It handles platform input, glass and Metal presentation. The terminal runs Anomaly’s BTerm through `ui.terminal`, `vt` and `pty`. The app has no direct AppKit, WebKit or PDFKit dependency. Blood UI handles the underlying macOS window system. The Objective-C files in `native/` provide Foundation services, file coordination, subprocesses, image decoding, PDFium, Accelerate matrix products and local preview transport. The build runs independently of the Rust editor.
 
 ## Build and run
 
-Use Blood 0.0.23 on Apple Silicon with recent Command Line Tools for Xcode, Homebrew LLVM and Zstandard (`brew install llvm zstd`). The wrapper links Zstandard statically. Set `ZSTD_PREFIX` to use an alternate installation. A full Xcode installation in `/Applications` is selected for this build when available. Install Blood on PATH or set `BLOOD` to its absolute path. The makefile also finds an installation in `.toolchain/bin` in this directory. The compiler wrapper selects Apple Clang for C and Objective-C and Homebrew Clang for Blood’s generated code.
+Use Blood 0.0.25 on Apple Silicon with recent Command Line Tools for Xcode, Homebrew LLVM and Zstandard (`brew install llvm zstd`). The wrapper links Zstandard statically. Set `ZSTD_PREFIX` to use an alternate installation. A full Xcode installation in `/Applications` is selected for this build when available. Install Blood on PATH or set `BLOOD` to its absolute path. The makefile also finds an installation in `.toolchain/bin` in this directory. The compiler wrapper selects Apple Clang for C and Objective-C and Homebrew Clang for Blood’s generated code.
 
 ```sh
 cd blood
@@ -24,9 +24,11 @@ the same build again preserves its settings and documents.
 
 The build verifies the locked Blood packages, stages a local workspace under
 `out/mac-ui`, and applies [the clear-window fix](patches/ui-clear.patch) to
-Blood UI 0.0.23 there. Without this patch macOS puts an opaque background
-behind the translucent Metal layer. `make` leaves both the toolchain and the
-shared package cache untouched. Use `make dev` or `make` for runnable builds.
+Blood UI 0.0.25 there. The patch keeps the backing transparent, routes
+secondary presses on the Metal surface, and clips glass or frost to the
+selected fade. The shared Blood color package handles theme hex parsing,
+including short RGBA colors. `make` leaves both the toolchain and the shared
+package cache untouched. Use `make dev` or `make` for runnable builds.
 
 Use a document path or a workspace folder, or launch without a path. Command-Shift-P opens Commands. Command-R compiles to a PDF beside the document. Automatic previews use private output. For a single compilation use `out/tiptoptyp-dev --compile input.typ new-output.pdf`. The command refuses to replace an existing file.
 
