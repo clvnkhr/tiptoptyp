@@ -36,3 +36,17 @@ test "page coordinates and navigation stay in page points" {
     assert jump_point("0 1 2").is_none()
     assert jump_point("4 NaN 2").is_none()
 }
+
+test "a detail batch cannot replace an edition or request adjacent pages" {
+    let b=PageBatch { id:4,edition:Edition { key:Key { owner:5,revision:8 },generation:3 },first:1,last:1,ppi:288 }
+    let data=parse("{\"total_pages\":3,\"items\":[{\"page\":0,\"path\":\"render-1.png\"}]}")
+    assert b.params("/tmp/n.typ").contains("\"ppi\":288")
+    assert b.files(data,4,true).is_none()
+    let .Some(files)=b.files(data,4,false) else { assert false;return }
+    assert files.ppi==288 && files.generation==3 && files.owner==5 && !files.replace
+    b.last=2
+    assert b.files(data,4,false).is_none()
+    b.last=1
+    b.ppi=396
+    assert b.files(data,4,false).is_none()
+}

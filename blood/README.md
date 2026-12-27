@@ -404,6 +404,11 @@ Run `python3 tests/settings.py` for startup validation and `python3 tests/deskto
 
 ## Interactive preview
 
+Zooming in can request a sharper Tinymist image of an individual page,
+up to 360 ppi and 12 million pixels. The original page size stays fixed
+so the text index and click targets still line up. At fit, new documents
+start at 144 ppi.
+
 Both Tinymist modes use live buffers, including edits to files included by a pinned document. The editor asks Tinymist for pages in a private directory. Partial mode requests up to two pages at a time. Interactive mode requests up to eight. A bounded texture cache serves repeat visits. Command-Shift-J reveals the source position. Click text on a page to return to the source. Location requests stay on the server’s loopback connection. The editor renders the returned pages in the same Metal scene as the source. The PDFium mode uses a separate compiler job and supports PDF text search, outlines and links.
 
 Hold Command or Control while scrolling to zoom at the pointer. With the

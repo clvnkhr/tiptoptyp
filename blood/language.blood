@@ -267,7 +267,7 @@ fn Workspace.on_rpc(mut w: Workspace, e: Event) needs { Native } {
     if e.action.starts_with("rpc.timeout.") {
         if w.servers[i].pages.work is .Exporting(batch) && rpc_alarm(e.token,batch.id)==e.action {
             w.servers[i].cancel_pages()
-            if w.has_edition(i,batch.edition) { w.pages_failed(i,batch.edition) }
+            if w.has_edition(i,batch.edition) { w.pages_failed(i,batch) }
             return
         }
         let .Some(n) = w.servers[i].pending.find_index({ r => rpc_alarm(e.token, r.id) == e.action }) else { return }

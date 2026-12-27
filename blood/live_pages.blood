@@ -5,7 +5,7 @@ namespace tiptoptyp
 @derive(Copy,Eq)
 struct Edition { key:Key,generation:u64 }
 @derive(Copy,Eq)
-struct PageBatch { id:u64,edition:Edition,first:u64,last:u64 }
+struct PageBatch { id:u64,edition:Edition,first:u64,last:u64,ppi:u64=144 }
 @derive(Copy,Eq)
 enum PageWork {
     Idle
@@ -45,18 +45,18 @@ fn Server.refresh_pages(mut s:Server,key:Key) needs { Native } {
     schedule("tinymist.delay.${s.sequence}",if s.pages.retained.is_none() { 10u64 } else { 130u64 },s.token)
 }
 fn PageBatch.params(b:PageBatch,path:str) -> str {
-    "{\"command\":\"tinymist.exportPng\",\"arguments\":[${quote(path)},{\"pages\":[\"${b.first}-${b.last}\"],\"ppi\":144,\"fill\":\"#ffffff\"}]}"
+    "{\"command\":\"tinymist.exportPng\",\"arguments\":[${quote(path)},{\"pages\":[\"${b.first}-${b.last}\"],\"ppi\":${b.ppi},\"fill\":\"#ffffff\"}]}"
 }
-fn Server.export_pages(mut s:Server,edition:Edition,page:u64) needs { Native } {
+fn Server.export_pages(mut s:Server,edition:Edition,page:u64,ppi:u64=144) needs { Native } {
     if s.pages.folder.is_empty() || s.pages.generation!=edition.generation { return }
     let first=std.num.clamp(page,1u64,100000u64)
-    let last=first+if s.viewer=="InteractivePartial" { 1u64 } else { 7u64 }
+    let last=first+if ppi>144 { 0u64 } else if s.viewer=="InteractivePartial" { 1u64 } else { 7u64 }
     s.sequence+=1
-    let batch=PageBatch { id:s.sequence,edition,first,last }
+    let batch=PageBatch { id:s.sequence,edition,first,last,ppi }
     s.pages.work=.Exporting(batch)
     s.send("workspace/executeCommand",batch.params(s.path),batch.id)
     schedule(rpc_alarm(s.token,batch.id),30000,s.token)
-    tell("trace","tinymist.render first=$first last=$last")
+    tell("trace","tinymist.render first=$first last=$last ppi=$ppi")
 }
 fn Workspace.has_edition(w:Workspace,i:u64,edition:Edition) -> bool {
     !w.paused && w.layout!=.Code && w.servers[i].phase is .Running(_) &&
@@ -66,9 +66,10 @@ fn Workspace.has_edition(w:Workspace,i:u64,edition:Edition) -> bool {
 @derive(std.Json)
 struct PageFile { page:u64,path:str }
 @derive(std.Json)
-struct PageFiles { total:u64,items:Vec<PageFile>,replace:bool,token:u64,generation:u64,owner:u64 }
+struct PageFiles { total:u64,items:Vec<PageFile>,replace:bool,token:u64,generation:u64,owner:u64,ppi:u64 }
 
 fn PageBatch.files(b:PageBatch,result:std.json.Value,token:u64,replace:bool) -> Option<PageFiles> {
+    if b.ppi>144 && (replace || b.last!=b.first || b.ppi>360 || b.ppi%36!=0) { return .None }
     let total=number(result,"total_pages")
     let values=field(result,"items")
     if total==0 || total>100000 || !values.is_array() || values.len()>8 || values.len()==0 { return .None }
@@ -80,10 +81,15 @@ fn PageBatch.files(b:PageBatch,result:std.json.Value,token:u64,replace:bool) -> 
         if page>=total || page+1!=b.first+i || page+1>b.last || path.is_empty() { return .None }
         items.push(PageFile { page,path:move path })
     }
-    .Some(PageFiles { total,items:move items,replace,token,generation:b.edition.generation,owner:b.edition.key.owner })
+    .Some(PageFiles { total,items:move items,replace,token,generation:b.edition.generation,owner:b.edition.key.owner,ppi:b.ppi })
 }
-fn Workspace.pages_failed(mut w:Workspace,i:u64,edition:Edition) needs { Native } {
-    w.servers[i].pages.failed=.Some(edition)
+fn Workspace.pages_failed(mut w:Workspace,i:u64,b:PageBatch) needs { Native } {
+    if b.ppi>144 {
+        post("previewDetailFailed",DetailFailure { token:w.servers[i].token,generation:b.edition.generation,page:b.first,ppi:b.ppi })
+        tell("trace","tinymist.detail_failed")
+        return
+    }
+    w.servers[i].pages.failed=.Some(b.edition)
     tell("trace","tinymist.failed")
     w.message("Tinymist · Preview failed. Check Problems")
     w.chrome()
@@ -93,7 +99,7 @@ fn Workspace.pages_reply(mut w:Workspace,i:u64,b:PageBatch,result:std.json.Value
     schedule(rpc_alarm(token,b.id),0,0)
     if !w.has_edition(i,b.edition) { return }
     let replace=w.servers[i].pages.retained!=.Some(b.edition)
-    if b.first>1 && number(result,"total_pages")<b.first {
+    if b.ppi==144 && b.first>1 && number(result,"total_pages")<b.first {
         w.servers[i].export_pages(b.edition,1)
         return
     }
@@ -106,7 +112,7 @@ fn Workspace.pages_reply(mut w:Workspace,i:u64,b:PageBatch,result:std.json.Value
         }
         tell("trace","tinymist.invalid_pages")
     }
-    w.pages_failed(i,b.edition)
+    w.pages_failed(i,b)
 }
 
 @derive(std.Json)
@@ -150,7 +156,8 @@ fn Workspace.live_event(mut w:Workspace,e:Event) needs { Native } {
     let .Some(edition)=w.servers[i].pages.retained else { return }
     if !w.has_edition(i,edition) || e.length!=edition.generation { return }
     if e.action=="tinymist.missing" && e.start>0 && w.servers[i].pages.work==.Idle {
-        w.servers[i].export_pages(edition,e.start)
+        let ppi=integer(e.value,144)
+        if ppi>=144 && ppi<=360 && ppi%36==0 { w.servers[i].export_pages(edition,e.start,ppi) }
     }
     if e.action=="tinymist.point" {
         if invoke("navigation.point","${e.token}",e.value)=="ok" {

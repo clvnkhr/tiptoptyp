@@ -1531,3 +1531,14 @@ the delay and releases alternate sizes. A held divider or unsettled zoom
 can display a resident page at the new size. It defers missing raster work
 until both conditions clear. A retained texture counts as presented while
 the current-size texture determines readiness.
+
+A Tinymist page batch belongs to one server, source revision and included
+file generation. A higher-resolution request also names one page and a
+density. It uses the same export slot and cancellation path as the base
+image. Missing pages take priority over additional detail. The host checks
+the supplied PNG dimensions against the existing physical page before
+replacing the bytes. A late export cannot replace a different generation,
+and a neighboring batch keeps any higher resolution already available.
+An error on the additional export lets the current edition use the
+original images without retrying on every frame. Pausing or hiding the
+viewer cancels the export and releases the pending page request.

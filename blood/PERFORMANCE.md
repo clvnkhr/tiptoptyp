@@ -92,3 +92,15 @@ Returning to fit immediately reused the original texture.
 captures per renderer during scrolling, zoom and horizontal panning.
 The largest observed discrepancy was 0.400 points in PDFium and 0.150
 in partial mode. These measurements cover hidden Blood UI windows.
+
+### Fine detail after zoom
+
+The Tinymist test in `tests/preview_pixels.py --interactive` draws 80
+black lines 0.4 points wide separated by 0.4-point gaps. In the release
+build at `ecd80e8`, a central scan across the viewport resolved 48 lines
+at fit and 48 after five quick zoom steps. Release build
+`5fdfcc9af3c9f6af2aaccbb15ba6638ec9d3a26aa16998d5c30907bd74722d3f`
+resolved 48 at fit and 80 at 2.01× with a single 360 ppi export and one
+new texture in each Tinymist mode. Search still found the test text.
+The partial-mode ink positioning check on this build measured a maximum
+error of 0.224 points. These counts describe one synthetic pattern.

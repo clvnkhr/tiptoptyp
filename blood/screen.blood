@@ -135,6 +135,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                     s.context_menu=.None
                     s.filter=FieldEdit {}
                 }
+                if c.paused!=s.chrome.paused || c.layout!=s.chrome.layout { s.preview_dirty() }
                 let rail_changed=s.chrome.sidebar!=c.sidebar
                 s.chrome=move c
                 if rail_changed && s.drawing.points>0 { s.ink_refresh(true) }

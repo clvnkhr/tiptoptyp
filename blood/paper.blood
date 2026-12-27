@@ -16,7 +16,7 @@ struct PreviewReport { page:u64,count:u64,renderer:str,painted:bool,presented:bo
 @derive(std.Json)
 struct PageSample { page:u64,w:f32,h:f32 }
 @derive(std.Json)
-struct Samples { sizes:Vec<PageSample>,available:Vec<u64> }
+struct Samples { sizes:Vec<PageSample>,available:Vec<PageDensity> }
 struct VisiblePage { page:u64,box:ui.Rect,scale:f32 }
 struct Paper {
     asset:bool=false
@@ -31,9 +31,7 @@ struct Paper {
     reveal:Option<HitBox>=.None
     token:u64 = 0
     generation:u64 = 0
-    available:Vec<u64> = []
-    missing:u64 = 0
-    requested:u64 = 0
+    sources:PageSources=PageSources {}
     visible:Vec<VisiblePage> = []
     marker:Option<PaperPoint> = .None
     path:str = ""
@@ -136,8 +134,16 @@ fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform
         s.stage.dirty=true
         return "ok"
     }
+    if op=="previewDetailFailed" {
+        if (try std.json.decode<DetailFailure>(json)) is .Ok(e) && s.paper.detail_failed(e) { s.preview_dirty() }
+        return ""
+    }
     if op=="previewPages" {
         let .Ok(files)=try std.json.decode<PageFiles>(json) else { return "error" }
+        if !files.replace && (s.paper.token!=files.token || s.paper.owner!=files.owner ||
+            s.paper.generation!=files.generation || s.paper.sizes.len()!=files.total) { return "error" }
+        if files.ppi>144 && (files.replace || files.items.len()!=1 ||
+            s.paper.sources.pending!=.Some(Detail { page:files.items[0].page+1,ppi:files.ppi })) { return "error" }
         let .Ok(batch)=try std.json.decode<Samples>(platform(op,json,body)) else { return "error" }
         if batch.sizes.is_empty() { return "error" }
         let replace=files.replace || s.paper.sizes.len()!=files.total
@@ -151,6 +157,7 @@ fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform
             s.paper.generation=files.generation
             s.paper.renderer="Tinymist"
             s.paper.marker=.None
+            s.paper.sources=PageSources {}
             s.paper.sizes.clear()
             s.paper.geom.dirty=true
             let size=PageSize { w:batch.sizes[0].w,h:batch.sizes[0].h }
@@ -162,8 +169,9 @@ fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform
                 s.paper.geom.dirty=true
             }
         }
-        s.paper.available=move batch.available
-        s.paper.requested=0
+        s.paper.sources.available=move batch.available
+        s.paper.sources.pending=.None
+        if files.ppi>144 { s.paper.sources.refinements+=1 }
         if replace { s.refresh_bar() }
         s.preview_dirty()
         return "ok"
@@ -201,8 +209,7 @@ fn Screen.preview(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform
         s.paper.path=body.clone()
         s.paper.token=0
         s.paper.generation=0
-        s.paper.available.clear()
-        s.paper.requested=0
+        s.paper.sources=PageSources {}
         s.paper.marker=.None
         s.paper.renderer=if op=="pdf" { "PDFium" } else { "Image" }
         s.refresh_bar()
@@ -286,8 +293,7 @@ fn Paper.page_texture(mut p:Paper,index:u64,r:ui.Rect,bg:Vec<u64>,fg:Vec<u64>,mu
         if !resident.is_none() { p.geom.feedback+=1 }
         return (resident,false)
     }
-    if p.token!=0 && !p.available.contains(index) {
-        if p.missing==0 { p.missing=index+1 }
+    if p.token!=0 && p.sources.needs(index,detail_density(p.sizes[index],width,p.zoom)) {
         return (p.resident(index),false)
     }
     if p.requests.len()<4 && !p.requests.any({ j=>j.index==index && j.width==width && j.height==height }) {
@@ -311,7 +317,7 @@ fn PageCoverage.consider(mut pick:PageCoverage,page:u64,top:f32,bottom:f32,heigh
 }
 fn Paper.draw(mut p:Paper,box:ui.Rect,theme:Theme,prefs:Preferences,mut host:ui.Window,mut frame:Frame,focused:bool,hold:bool=false) needs { Platform,ui.WindowHost } {
     p.presented=false
-    p.missing=0
+    p.sources.wanted=.None
     if box.w<5.0 || box.h<5.0 { p.painted=false;return }
     let sheet=Sheet { bounds:box }
     let (bg,fg)=page_colors(theme,prefs,p.inverted)

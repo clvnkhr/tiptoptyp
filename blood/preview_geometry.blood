@@ -119,6 +119,7 @@ struct PageFrame { page:u64,x:f32,y:f32,w:f32,h:f32 }
 struct GeometryReport {
     width:f32,height:f32,scale:f32,top:f32,left:f32,page:u64,zoom:f32,
     ready:bool,presented:bool,held:bool,requests:u64,admissions:u64,feedback:u64,
+    ppi:u64,refinements:u64,detail_failed:bool,
     requests_pending:u64,cached:u64,cache:bool,settling:bool,pages:Vec<PageFrame>
 }
 fn Paper.geometry(p:Paper) -> str {
@@ -129,7 +130,8 @@ fn Paper.geometry(p:Paper) -> str {
     std.json.encode(GeometryReport { width:p.geom.width,height:p.geom.height,scale:p.geom.factor,
         top:p.scroll,left:p.pan,page:p.page,zoom:p.zoom,ready:p.painted,presented:p.presented,
         held:p.geom.held,requests:p.serial,admissions:p.admissions,feedback:p.geom.feedback,
-        requests_pending:p.requests.len(),cached:p.pixels.len(),cache:p.geom.cache,settling:!(p.geom.zoom is .Idle),pages:move frames })
+        ppi:if p.page>0 { p.sources.density(p.page-1) } else { 0u64 },refinements:p.sources.refinements,detail_failed:p.sources.failed,
+        requests_pending:p.requests.len()+if p.sources.pending.is_some() { 1u64 } else { 0u64 },cached:p.pixels.len(),cache:p.geom.cache,settling:!(p.geom.zoom is .Idle),pages:move frames })
 }
 fn preview_key(code:i32) -> str {
     match code {

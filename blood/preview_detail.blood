@@ -1,0 +1,89 @@
+namespace tiptoptyp
+
+// A visible page first acquires its physical size at 144 ppi. A zoom
+// can improve the source image without changing that coordinate system.
+@derive(std.Json)
+struct PageDensity { page:u64,ppi:u64 }
+@derive(Copy,Eq)
+struct Detail { page:u64,ppi:u64 }
+@derive(std.Json)
+struct DetailFailure { token:u64,generation:u64,page:u64,ppi:u64 }
+struct PageSources {
+    available:Vec<PageDensity>=[]
+    wanted:Option<Detail>=.None
+    pending:Option<Detail>=.None
+    refinements:u64=0
+    failed:bool=false
+}
+fn PageSources.density(s:PageSources,index:u64) -> u64 {
+    for item in s.available { if item.page==index { return item.ppi } }
+    0
+}
+fn detail_density(size:PageSize,width:u64,zoom:f32) -> u64 {
+    if zoom<=1.08 || size.w<=0.0 || size.h<=0.0 { return 144 }
+    let demand=width.to_f32()/size.w
+    if demand<=2.1 { return 144 }
+    let step=4u64
+    while step<10 && step.to_f32()*0.5<demand {
+        let ratio=(step+1).to_f32()*0.5
+        let w=size.w*ratio
+        let h=size.h*ratio
+        if w>8190.0 || h>8190.0 || (w+4.0)*(h+4.0)>12000000.0 { break }
+        step+=1
+    }
+    36*step
+}
+fn PageSources.needs(mut s:PageSources,index:u64,target:u64) -> bool {
+    let current=s.density(index)
+    if current>=target || current>0 && s.failed { return false }
+    // Fill holes before sharpening pages that already have visible ink.
+    let fill=current==0
+    if s.wanted.is_none() || (fill && s.wanted is .Some(prev) && prev.ppi>144) {
+        s.wanted=.Some(Detail { page:index+1,ppi:if fill { 144u64 } else { target } })
+    }
+    true
+}
+fn PageSources.take(mut s:PageSources) -> Option<Detail> {
+    if s.pending.is_some() { return .None }
+    s.pending=s.wanted
+    s.wanted=.None
+    s.pending
+}
+fn Paper.detail_failed(mut p:Paper,e:DetailFailure) -> bool {
+    if e.token!=p.token || e.generation!=p.generation || e.ppi<=144 { return false }
+    if p.sources.pending!=.Some(Detail { page:e.page,ppi:e.ppi }) { return false }
+    p.sources.pending=.None
+    p.sources.failed=true
+    true
+}
+
+test "Tinymist detail follows the display density within a page budget" {
+    let page=PageSize { w:400.0,h:1000.0 }
+    assert detail_density(page,1200,1.0)==144
+    assert detail_density(page,720,1.5)==144
+    assert detail_density(page,1190,1.5)==216
+    assert detail_density(page,6000,8.0)==360
+    assert detail_density(PageSize { w:600.0,h:1400.0 },4900,8.0)==252
+    assert detail_density(PageSize { w:4000.0,h:6000.0 },8000,8.0)==144
+}
+test "missing images precede detail and only a matching reply can enable fallback" {
+    let p=Paper { token:41,generation:3 }
+    p.sources.available.push(PageDensity { page:3,ppi:144 })
+    assert p.sources.needs(3,324)
+    assert p.sources.needs(4,324)
+    assert p.sources.take()==.Some(Detail { page:5,ppi:144 })
+    p.sources.pending=.None
+    assert p.sources.needs(3,324)
+    assert p.sources.take()==.Some(Detail { page:4,ppi:324 })
+    assert p.sources.take().is_none()
+    let e=DetailFailure { token:41,generation:2,page:4,ppi:324 }
+    assert !p.detail_failed(e)
+    e.generation=3
+    e.page=5
+    assert !p.detail_failed(e)
+    e.page=4
+    assert p.detail_failed(e)
+    assert !p.detail_failed(e)
+    assert !p.sources.needs(3,324)
+    assert p.sources.needs(8,324)
+}

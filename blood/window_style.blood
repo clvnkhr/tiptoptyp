@@ -232,8 +232,10 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     s.stage.present(false)
     s.ime()
     if !presented && s.paper.painted { s.emit(if s.paper.token==0 { "pdf.painted" } else { "tinymist.painted" }) }
-    if s.paper.missing>0 && s.paper.requested==0 {
-        s.paper.requested=s.paper.missing
-        s.emit("tinymist.missing","",s.paper.missing,s.paper.generation,s.paper.token)
+    if s.chrome.paused || s.chrome.layout=="Code" {
+        s.paper.sources.pending=.None
+        s.paper.sources.wanted=.None
+    } else if s.paper.sources.take() is .Some(request) {
+        s.emit("tinymist.missing","${request.ppi}",request.page,s.paper.generation,s.paper.token)
     }
 }

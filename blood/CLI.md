@@ -71,7 +71,7 @@ END
 | `editor` | Read the language, current matching pair, visible fold headers, collapsed markers, sticky context, guides, rainbow settings and visible collaborator carets with their frame coordinates. Text positions are UTF-16 offsets |
 | `context [X Y]` | Open the editor menu at the caret or Control-click the specified point in the editor or Explorer. Use `controls`, `button`, arrow keys and Escape |
 | `wheel DX DY [X Y [cmd\|ctrl]]` | Scroll at the point or in the active editor or preview. Hold Command or Control to zoom at the point |
-| `geometry`, `geometry asset`, `preview-window geometry` | Read visible page rectangles relative to the viewport in points, scale, scroll, held divider and zoom state, pending requests, texture admissions and feedback counts |
+| `geometry`, `geometry asset`, `preview-window geometry` | Read visible page rectangles relative to the viewport in points, scale, scroll, held divider and zoom state, pending requests, texture admissions, feedback counts, Tinymist source density in ppi and the number of higher-resolution exports accepted for this edition |
 | `preedit TEXT [BYTE]`, `commit TEXT`, `ime` | Set marked text and its UTF-8 clause offset, commit it, or inspect composition state and candidate placement |
 | `terminal` | Read the active pane's visible grid, shell state, dimensions and search results |
 | `await TEXT [ms]` | Wait for visible terminal output. Send a JSON array when the expected text contains spaces |

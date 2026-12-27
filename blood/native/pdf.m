@@ -94,6 +94,7 @@ BOOL TTPDFReady(void) {
 @property BOOL image;
 @property NSString *source;
 @property NSMutableDictionary<NSNumber *,NSData *> *images;
+@property NSDictionary<NSNumber *,TTDict> *densities;
 @property (atomic) BOOL retired;
 @property (atomic) uint64_t searchID;
 @property uint64_t server, generation;
@@ -167,6 +168,14 @@ static NSString *takePages(TTContext *w, TTDict spec, NSString *dir) {
     NSArray *items = spec[@"items"];
     NSUInteger count = [spec[@"total"] unsignedIntegerValue];
     if (!count || count > 100000 || !items.count || items.count > 8) return @"";
+    NSUInteger ppi = [spec[@"ppi"] unsignedIntegerValue];
+    BOOL replace = [spec[@"replace"] boolValue];
+    if (ppi < 144 || ppi > 360 || ppi%36 || (ppi > 144 && (replace || items.count != 1))) return @"";
+    TTArchive *a = w.archive;
+    if (!replace && (![a.source isEqual:dir] || a.total != count ||
+        a.server != [spec[@"token"] unsignedLongLongValue] ||
+        a.generation != [spec[@"generation"] unsignedLongLongValue])) return @"";
+    NSMutableDictionary *densities = [NSMutableDictionary dictionary];
     NSMutableDictionary *images = [NSMutableDictionary dictionary];
     NSMutableArray *sizes = [NSMutableArray array];
     NSUInteger total = 0;
@@ -187,11 +196,27 @@ static NSString *takePages(TTContext *w, TTDict spec, NSString *dir) {
         NSUInteger width = [meta[(__bridge NSString *)kCGImagePropertyPixelWidth] unsignedIntegerValue];
         NSUInteger height = [meta[(__bridge NSString *)kCGImagePropertyPixelHeight] unsignedIntegerValue];
         if (!width || !height || width>65536 || height>65536 || width*height>120000000) return @"";
-        [sizes addObject:@{@"page":index, @"w":@(width*0.5), @"h":@(height*0.5)}];
-        images[index] = bytes;
+        // Keep coordinates from the first export. Fractional page sizes
+        // round to slightly different pixel counts at each resolution.
+        double wpt = width*72.0/ppi, hpt = height*72.0/ppi;
+        TTDict old = replace ? nil : a.densities[index];
+        if (ppi > 144 && (!old || width*height > 12000000 || width > 8192 || height > 8192)) return @"";
+        if (old) {
+            if (fabs([old[@"w"] doubleValue]-wpt) > 1 || fabs([old[@"h"] doubleValue]-hpt) > 1) return @"";
+            wpt = [old[@"w"] doubleValue];
+            hpt = [old[@"h"] doubleValue];
+        }
+        [sizes addObject:@{@"page":index, @"w":@(wpt), @"h":@(hpt)}];
+        if (old && [old[@"ppi"] unsignedIntegerValue] > ppi && total-bytes.length+a.images[index].length<=64*1024*1024) {
+            total = total-bytes.length+a.images[index].length;
+            images[index] = a.images[index];
+            densities[index] = old;
+        } else {
+            images[index] = bytes;
+            densities[index] = @{@"page":index,@"ppi":@(ppi),@"w":@(wpt),@"h":@(hpt)};
+        }
     }
-    TTArchive *a = w.archive;
-    if (![a.source isEqual:dir] || [spec[@"replace"] boolValue]) {
+    if (replace) {
         a.retired = YES;
         a = [TTArchive new];
         a.source = dir;
@@ -209,11 +234,13 @@ static NSString *takePages(TTContext *w, TTDict spec, NSString *dir) {
             NSData *page = a.images[key];
             if (total+page.length>64*1024*1024) continue;
             images[key] = page;
+            densities[key] = a.densities[key];
             total += page.length;
         }
         a.images = images;
     }
-    return TTJSON(@{@"sizes":sizes,@"available":images.allKeys});
+    a.densities = densities;
+    return TTJSON(@{@"sizes":sizes,@"available":densities.allValues});
 }
 
 static NSData *raster(TTArchive *a, TTDict spec, NSData *png) {
@@ -449,13 +476,9 @@ NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body) {
         TTArchive *doc = openDocument(body,NO);
         if (!doc || doc.pages.count != a.total) return @"";
         for (NSNumber *page in a.images) {
-            CGImageSourceRef src = CGImageSourceCreateWithData((__bridge CFDataRef)a.images[page],NULL);
-            if (!src) return @"";
-            NSDictionary *meta = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(src,0,NULL));
-            CFRelease(src);
-            TTDict size = doc.pages[page.unsignedIntegerValue];
-            if (fabs([meta[(__bridge NSString *)kCGImagePropertyPixelWidth] doubleValue]*0.5 - [size[@"w"] doubleValue])>1 ||
-                fabs([meta[(__bridge NSString *)kCGImagePropertyPixelHeight] doubleValue]*0.5 - [size[@"h"] doubleValue])>1) return @"";
+            TTDict logical = a.densities[page], size = doc.pages[page.unsignedIntegerValue];
+            if (!logical || fabs([logical[@"w"] doubleValue] - [size[@"w"] doubleValue])>1 ||
+                fabs([logical[@"h"] doubleValue] - [size[@"h"] doubleValue])>1) return @"";
         }
         a.index = doc;
         return @"ok";
