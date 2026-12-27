@@ -3,7 +3,6 @@ namespace tiptoptyp
 struct Decorations {
     range:Span=Span {}
     marks:Vec<Mark>=[]
-    context:str=""
     syntax:SyntaxView=SyntaxView {}
 }
 
@@ -45,6 +44,7 @@ fn highlight_source(source:str,lang:Language,visible:Span,offset:u64,options:Pre
 }
 
 fn TextArea.refresh_styles(mut a:TextArea,lang:Language,h:f32,options:Preferences) {
+    a.refresh_sticky(lang,h,options)
     if a.lines.is_empty() || a.first()>=a.lines.len() || h<1.0 { return }
     let first=a.lines[a.first()]
     let last=a.lines[a.last(h)-1]
@@ -58,15 +58,19 @@ fn TextArea.refresh_styles(mut a:TextArea,lang:Language,h:f32,options:Preference
 }
 fn TextArea.mark_annotations(mut a:TextArea) {
     if a.seen.is_none() { return }
-    a.styles.marks.retain { m=>m.role!="snippet" && m.role!="error" && m.role!="warning" && m.role!="info" }
-    if a.annotations.is_empty() { return }
-    let zone=a.seen ?? Span {}
-    for item in a.annotations {
+    clear_annotations(mut a.styles.marks)
+    add_annotations(mut a.styles.marks,a.value,a.annotations,a.seen ?? Span {},a.seen_offset)
+}
+fn clear_annotations(mut marks:Vec<Mark>) {
+    marks.retain { m=>m.role!="snippet" && m.role!="error" && m.role!="warning" && m.role!="info" }
+}
+fn add_annotations(mut marks:Vec<Mark>,source:str,items:Vec<Token>,zone:Span,offset:u64) {
+    for item in items {
         let left=std.num.max(item.span.start,zone.start)
         let right=std.num.min(item.span.end,zone.end)
-        if right<=left || !item.span.valid(a.value) { continue }
-        let start=a.seen_offset+units(a.value[zone.start..left])
-        a.styles.marks.push(Mark { start,end:start+units(a.value[left..right]),role:item.role.clone() })
+        if right<=left || !item.span.valid(source) { continue }
+        let start=offset+units(source[zone.start..left])
+        marks.push(Mark { start,end:start+units(source[left..right]),role:item.role.clone() })
     }
 }
 fn Workspace.annotations(w:Workspace) needs { Native } {

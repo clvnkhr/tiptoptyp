@@ -78,7 +78,8 @@ END
 | `source`, `display` | Read canonical source and revision or the visible editor text with fold markers. Incomplete miTeX input has only a display value |
 | `topics` | List matching topics in Help & Tips. Use `button help.edit.undo` to open its shortcut editor |
 | `mitex` | Inspect availability, active mode, pinned version, conversion result and canonical selection in UTF-8 bytes |
-| `editor` | Read the language, current matching pair, visible fold headers, collapsed markers, sticky context, guides, rainbow settings and visible collaborator carets with their frame coordinates. Text positions are UTF-16 offsets |
+| `editor` | Read the language, current matching pair, visible fold headers, collapsed markers, `scroll`, `lineHeight`, `stickyRows`, guides, rainbow settings and visible collaborator carets with their frame coordinates. Text positions are UTF-16 offsets |
+| `button editor.sticky`, `button editor.sticky.N` | Jump to the innermost pinned line or an ancestor with one-based line number N. In `editor`, each sticky row includes its one-based `line`, zero-based visual `first` and `last`, UTF-16 `target`, unclipped `y`, visible top `clip` and visible `height`. Geometry is in points relative to the source pane |
 | `window click TARGET X Y [right\|ctrl]` | Post a button press and release to the private Blood UI host for `editor`, `settings`, `table` or `preview` |
 | `window key TARGET CHORD` | Post a key to the named host, even while a modal form has focus |
 | `context [X Y]` | Open the editor menu at the caret or Control-click the specified point in the editor, preview or Explorer. Use `controls`, `button`, arrow keys and Escape |

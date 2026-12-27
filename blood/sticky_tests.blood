@@ -1,0 +1,130 @@
+namespace tiptoptyp
+
+fn sticky_area(s:str,cols:u64=100) -> TextArea {
+    TextArea { value:s.clone(),lines:visual_rows(s,cols,2),height:20.0 }
+}
+fn pinned_lines(rows:Vec<StickyRow>) -> Vec<u64> {
+    let list:Vec<u64>=[]
+    for item in rows { list.push(item.line) }
+    move list
+}
+test "sticky headers pin at fractional crossings, stack, clip, and hand off continuously in both directions" {
+    let a=sticky_area("= A\nx\n== B\nx\n=== C\nx\nx\nx\n== D\nx\n= E\nx\nx")
+    let index=sticky_index(a.value,.Typst)
+    assert a.sticky_rows(index,300.0).is_empty()
+    a.scroll=0.5
+    assert pinned_lines(a.sticky_rows(index,300.0))==[1]
+    a.scroll=20.0
+    assert pinned_lines(a.sticky_rows(index,300.0))==[1]
+    a.scroll=20.5
+    assert pinned_lines(a.sticky_rows(index,300.0))==[1,3]
+    a.scroll=40.5
+    assert pinned_lines(a.sticky_rows(index,300.0))==[1,3,5]
+    for step in 0..81 {
+        a.scroll=100.0+step.to_f32()*0.5
+        let rows=a.sticky_rows(index,300.0)
+        assert rows[0].y==0.0 && rows[0].height==20.0 && rows[0].line==1
+        let bottom=0.0f32
+        for r in rows {
+            assert r.clip==bottom && r.height>0.0
+            bottom=r.clip+r.height
+        }
+        assert bottom==160.0-a.scroll
+        if step<40 {
+            assert rows[1].y==120.0-a.scroll && rows[2].y==140.0-a.scroll
+        } else if step<80 { assert rows[1].line==5 && rows[1].y==140.0-a.scroll }
+    }
+    a.scroll=140.5
+    assert pinned_lines(a.sticky_rows(index,300.0))==[1,9]
+    a.scroll=200.5
+    assert pinned_lines(a.sticky_rows(index,300.0))==[11]
+    a.scroll=100.0
+    assert pinned_lines(a.sticky_rows(index,300.0))==[1,3,5]
+    assert pinned_lines(a.sticky_rows(index,95.0))==[1,3]
+}
+test "sticky multiline declarations retain the complete signature, exclude body lines and jump by UTF16" {
+    let s="  #let café(\r\n    世界,\r\n\r\n  ) = {\r\n  let x = \"🍎\"\r\n  let inner(\r\n    y,\r\n  ) = {\r\n    y\r\n    x\r\n  }\r\n}\r\n"
+    let a=sticky_area(s)
+    let index=sticky_index(s,.Typst)
+    a.scroll=65.0
+    let rows=a.sticky_rows(index,400.0)
+    assert pinned_lines(rows)==[1,2,4,6,7,8]
+    assert rows[0].target==2
+    assert rows[1].target==units("  #let café(\r\n    ")
+    assert rows[4].target==units(s[0..a.lines[6].span.start])+4
+    assert rows[2].clip==40.0 && rows[5].clip==100.0
+    a.scroll=180.0
+    assert pinned_lines(a.sticky_rows(index,400.0))==[1,2,4]
+}
+test "wrapped sticky rows occupy their real number of visual lines, keep outer headers and survive reflow" {
+    let s="= A long heading\ntext\n== B\nbody\none\ntwo\nthree\n= End\nbody"
+    let a=sticky_area(s,8)
+    let index=sticky_index(s,.Typst)
+    a.scroll=20.5
+    let rows=a.sticky_rows(index,300.0)
+    assert pinned_lines(rows)==[1,3]
+    assert rows[0].height==60.0 && rows[1].y==60.0
+    assert a.sticky_rows(index,70.0).is_empty()
+    a.lines=visual_rows(s,120,2)
+    let wide=a.sticky_rows(index,300.0)
+    assert wide[0].height==20.0 && wide[1].y==20.0
+}
+test "a distant active heading survives syntax window changes, language changes and the next revision" {
+    let s="= Outside\n"
+    s.push("body\n".repeat(4000))
+    s.push("== Local\n")
+    s.push("inside\n".repeat(30))
+    let a=sticky_area(s)
+    a.scroll=4004.0*20.0
+    a.refresh_styles(.Typst,200.0,Preferences {})
+    assert pinned_lines(a.sticky.rows)==[1,4002]
+    assert a.sticky.marks[0].role=="heading" && a.sticky.marks[0].start==0
+    a.seen=.None
+    a.refresh_styles(.Markdown,200.0,Preferences {})
+    assert a.sticky.rows.is_empty()
+    a.set("plain\ntext\n")
+    assert a.sticky.index.is_none() && a.sticky.rows.is_empty()
+}
+test "moving region offsets after prose edits agrees with a full index across insertions, deletions and multibyte changes" {
+    for lang in [Language.Typst,Language.TeX,Language.Markdown] {
+        let a=TextArea {}
+        let prefix=match lang {
+            .TeX=>"\\section{A}\n\\begin{quote}\n",
+            .Typst=>"= A\n#block[\n",
+            _=>"# A\n## B\n",
+        }
+        let suffix=match lang {
+            .TeX=>"\n\\end{quote}\n\\section{B}\nMore\n",
+            .Typst=>"\n]\n= B\nMore\n",
+            _=>"\n# B\nMore\n",
+        }
+        // Room around the edited line also keeps it out of a possible
+        // environment-name argument split by whitespace.
+        let pad="line\n".repeat(30)
+        let start="${prefix}${pad}plain\n${pad}${suffix}"
+        a.set(start)
+        a.sticky.index=.Some(sticky_index(a.value,lang))
+        for line in ["alpha beta","αβ 🐦.","αβ 🐦‍⬛.","xy","x","an ordinary word"] {
+            let next="${prefix}${pad}${line}\n${pad}${suffix}"
+            a.set(next)
+            let .Some(index)=a.sticky.index else { assert false;return }
+            assert index.scopes==sticky_index(next,lang).scopes
+        }
+        a.set("${prefix}${pad}== new\n${pad}${suffix}")
+        assert a.sticky.index.is_none()
+    }
+}
+test "structural and embedded edits always invalidate the sticky index" {
+    let plain="= Title\nword\nMore"
+    for next in ["= Title\nx\ny\nMore","= Title\n#let a\nMore","= Title\n\nMore","= Title\n/*\nMore","= Title\nalpha\nAfter"] {
+        let index=sticky_index(plain,.Typst)
+        assert !index.rebase(plain,next)
+    }
+    let tex="\\begin{\nabc\n}\ntext\n\\end{\nabc\n}"
+    let index=sticky_index(tex,.TeX)
+    assert !index.rebase(tex,"\\begin{\nxyz\n}\ntext\n\\end{\nabc\n}")
+    let a=TextArea { value:plain.clone(),islands:[Span { start:8,end:12 }] }
+    a.sticky.index=.Some(sticky_index(plain,.Typst,a.islands))
+    a.set("= Title\nchanged\nMore")
+    assert a.sticky.index.is_none()
+}

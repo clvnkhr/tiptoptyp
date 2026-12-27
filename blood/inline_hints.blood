@@ -27,7 +27,7 @@ fn TextArea.distance(a:TextArea,start:u64,end:u64) -> u64 {
     }
     n
 }
-fn TextArea.paint_hints(a:TextArea,mut sheet:Sheet,mut frame:Frame,row:ScreenRow,y:f32,theme:Theme,pt:f32) {
+fn TextArea.paint_hints(a:TextArea,mut sheet:Sheet,mut frame:Frame,row:ScreenRow,y:f32,theme:Theme,pt:f32,pinned:bool=false) {
     let i=hint_after(a.hints,row.span.start)
     if i==a.hints.len() || a.hints[i].at>row.span.end { return }
     let col=0u64
@@ -39,12 +39,12 @@ fn TextArea.paint_hints(a:TextArea,mut sheet:Sheet,mut frame:Frame,row:ScreenRow
         let x=a.gutter-a.pan+col.to_f32()*a.width
         if x>=box.w { break }
         let r=rect(x+2.0,y+1.0,h.cells.to_f32()*a.width-4.0,a.height-2.0)
-        if r.right()>a.gutter && y>=0.0 && y<box.h {
+        if r.right()>a.gutter && y+a.height>0.0 && y<box.h {
             let accent=h.role=="number" || h.role=="label_refs"
             let color=theme.ink(if accent { "accent" } else { "muted" })
             sheet.fill(r,color.with_alpha(0.095),3.0)
             sheet.text(r,h.text,color,pt*0.78,ui.FACE_USER,.Center)
-            frame.hit(rect(box.x+r.x,box.y+r.y,r.w,r.h),"editor.tex_${h.role}.${h.at}","$i",h.text,h.label)
+            if !pinned { frame.hit(rect(box.x+r.x,box.y+r.y,r.w,r.h),"editor.tex_${h.role}.${h.at}","$i",h.text,h.label) }
         }
         col+=h.cells
         i+=1

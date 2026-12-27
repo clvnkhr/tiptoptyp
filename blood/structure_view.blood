@@ -30,7 +30,6 @@ struct SyntaxView {
     pairs:Vec<DelimiterPair>=[]
     folds:Vec<u64>=[]
     palettes:Vec<str>=[]
-    sticky:u64=0
     guide:str=""
 }
 fn rainbow_settings(options:Preferences) -> Vec<str> {
@@ -83,10 +82,6 @@ fn Decorations.structure(mut style:Decorations,source:str,lang:Language,options:
         if f.header>visible.end { break }
         if f.header>=visible.start {
             data.folds.push(index.offset(f.header))
-        } else if f.body.start<visible.start && f.body.end>=visible.start && options.enabled("sticky_context_rows",true) {
-            let last=std.num.min(f.body.start,f.header+256)
-            style.context=source[f.header..source.floor_char_boundary(last)].trim()
-            data.sticky=index.offset(f.header)
         }
     }
     for p in detail.pairs {

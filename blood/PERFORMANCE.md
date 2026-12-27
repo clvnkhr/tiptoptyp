@@ -38,6 +38,24 @@ The graph build was `aff52c3625a2cd7933499bb841c8ac57d7af2b5fb321ee49271ee49a49a
 The checkpoint build was `53f1c3fa13f3f3a59a06ad441776f23d59a3c07123f8513848d3cd9185e1732d`.
 The range across runs matters more than very small differences between these builds.
 
+### Sticky context on Blood 0.0.25
+
+Repeated the history probe on the same Mac and OS with Blood 0.0.25, three
+alternating runs per release build. Each cell lists three times in ms.
+
+| Build and document | Frame medians | Frame p95s |
+| --- | --- | --- |
+| Before, Typst | 2.299, 2.704, 2.579 | 5.599, 6.727, 6.620 |
+| Stacked, Typst | 2.299, 2.836, 2.273 | 5.562, 6.788, 4.980 |
+| Before, LaTeX | 2.350, 2.210, 2.510 | 5.451, 5.445, 5.738 |
+| Stacked, LaTeX | 2.263, 3.148, 2.411 | 5.870, 7.359, 5.845 |
+
+Builds are identified by SHA-256 prefixes `4f66df2aa1e1` and `fcfff9cb384b`.
+The probe exercises edits in a scrolled document. Its prose and inline math
+have no pinned sections. This measures the cost of maintaining the index
+for ordinary edits. Structural edits and rendering a deep stack have
+different costs. The ranges overlap and background load varied between runs.
+
 ## Blood launch and first preview
 
 ```sh

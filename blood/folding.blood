@@ -127,6 +127,9 @@ fn structure(source:str,lang:Language,tokens:Vec<Token>) -> Structure {
     if tex {
         for start in brackets { if start.fold { add_fold(mut result,lines,start.row,last) } }
     }
+    Structure { folds:unique_folds(move result),pairs:move pairs }
+}
+fn unique_folds(move result:Vec<Fold>) -> Vec<Fold> {
     result.sort_by_key { f => f.header }
     let unique: Vec<Fold> = []
     for f in result {
@@ -135,7 +138,7 @@ fn structure(source:str,lang:Language,tokens:Vec<Token>) -> Structure {
             unique[i].body.end = std.num.max(f.body.end,unique[i].body.end)
         } else { unique.push(f) }
     }
-    Structure { folds:move unique,pairs:move pairs }
+    move unique
 }
 
 fn project(source: str, folds: Vec<Fold>) -> Projection {

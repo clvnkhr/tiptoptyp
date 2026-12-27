@@ -39,7 +39,7 @@ fn Sheet.symbol(mut sheet:Sheet,r:ui.Rect,name:str,ink:ui.Color,size:f32,weight:
     let side=std.num.min(std.num.min(r.w,r.h),size+4.0)
     if side<=0.0 { return }
     let box=rect(std.f32.round(r.x*2.0+r.w-side)*0.5,std.f32.round(r.y*2.0+r.h-side)*0.5,side,side)
-    if box.x<0.0 || box.y<0.0 || box.y>=sheet.bounds.h { return }
+    if box.x<0.0 || box.bottom()<=0.0 || box.y>=sheet.bounds.h { return }
     sheet.symbols.push(SymbolMark { bounds:box,name:name.clone(),ink,size,weight })
 }
 // Constrain single-line glyphs to the line box. Large rectangles select
@@ -127,9 +127,10 @@ fn paint_sheet(s:Sheet,mut v:ui.View<ViewEvent>) {
             v.stack("symbols",ui.Box { w:.Fill,h:.Fill }) { mut v =>
                 for i in 0..s.symbols.len() {
                     let icon:view SymbolMark=s.symbols[i]
-                    let r=icon.bounds
+                    let place=sprite_placement(icon.bounds)
+                    let r=place.frame
                     v.stack_ix(i,anchored(r)) { mut v =>
-                        let ink=v.style(ui.Style { color:.Some(icon.ink) })
+                        let ink=v.style(ui.Style { color:.Some(icon.ink),scale:place.scale,anchor_x:place.x,anchor_y:place.y,transition:.Snap })
                         v.icon_styled("glyph",icon.name,ui.Size { w:r.w,h:r.h },
                             ui.IconSpec { pt_size:icon.size,weight:icon.weight,overlay:s.overlay },ink)
                     }

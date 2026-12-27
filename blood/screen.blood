@@ -98,7 +98,11 @@ fn Screen.close(mut s:Screen) needs { ui.WindowHost } {
 fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform } {
     s.parking.invalidate()
     let switched=s.owner!=model.owner
-    if switched || s.code.value!=body { s.source_cue.stop();let _=s.cancel_tip() }
+    if switched || s.code.value!=body {
+        if s.stage.down is .Some(hit) && hit.name.starts_with("editor.sticky") { s.stage.down=.None }
+        s.source_cue.stop()
+        let _=s.cancel_tip()
+    }
     s.context_menu=.None
     s.code.preedit=""
     if switched {
@@ -133,7 +137,7 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
     s.tex.projection.links=move model.projection
     if new_view && s.tex.data.owner==s.owner && s.owner!=0 { s.code.decorate(s.tex.projection,s.tex.data,s.prefs) }
     s.code.folds=move model.folds
-    if s.code.islands!=model.islands { s.code.seen=.None }
+    if s.code.islands!=model.islands { s.code.seen=.None;s.code.sticky=StickyState {} }
     s.code.islands=move model.islands
     if !s.code.folds.is_empty() { let _=platform("trace","","editor.folded count=${s.code.folds.len()}") }
     s.code.select(model.selection,model.reveal)
@@ -291,6 +295,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "annotations"=>{
             s.code.annotations=std.json.decode<Vec<Token>>(json) ?? []
             s.code.mark_annotations()
+            s.code.sticky_annotations()
         },
         "select"=>{ if (try std.json.decode<Span>(json)) is .Ok(r) { let _=s.cancel_tip();s.code.select(r,true);s.ink_context() } },
         "git.clear"=>s.markers.clear(),

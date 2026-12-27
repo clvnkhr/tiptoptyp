@@ -20,7 +20,8 @@ test "TeX commands preserve escaped percent, math environments and active contex
     let s = "\\section{A}\n\\% % not $$\n\\[ x"
     let parsed = lex(s,.TeX)
     assert parsed.math && parsed.depth == 0
-    assert highlight_source(s,.TeX,Span.caret(s.len()),units(s),Preferences {},Span {}).context=="\\section{A}"
+    let rows=sticky_index(s,.TeX).near(Span.caret(s.len()))
+    assert rows.len()==1 && s[rows[0].header..rows[0].body.start]=="\\section{A}"
     assert !lex("`$$` /* $$ */ \\$$",.Typst).math
     assert !lex("$$$$ x $$$$", .TeX).math
 }

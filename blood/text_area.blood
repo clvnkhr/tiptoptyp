@@ -19,6 +19,7 @@ struct TextArea {
     folds:Vec<FoldMark> = []
     islands:Vec<Span>=[]
     styles:Decorations=Decorations {}
+    sticky:StickyState=StickyState {}
     seen:Option<Span>=.None
     seen_offset:u64=0
     styled_at:u64=0
@@ -33,19 +34,26 @@ struct TextArea {
     gutter:f32 = 45.0
     reveal:bool = false
     seek:Option<u64>=.None
+    reveal_row:Option<u64>=.None
     carets:Vec<LeafCaret>=[]
     preedit:str = ""
     clause:u64=0
 }
 fn TextArea.set(mut a:TextArea,text:str) {
+    let sticky=StickyState {}
+    if a.islands.is_empty() && std.mem.replace(mut a.sticky.index,.None) is .Some(index) && index.rebase(a.value,text,a.caret()) {
+        sticky.index=.Some(move index)
+    }
     a.value=text.clone()
     a.hints.clear()
     a.lines.clear()
     a.carets.clear()
     a.seek=.None
+    a.reveal_row=.None
     a.selection=Span {}
     a.anchor=0
     a.styles=Decorations {}
+    a.sticky=move sticky
     a.seen=.None
     a.annotations.clear()
     a.islands.clear()
@@ -166,9 +174,11 @@ fn TextArea.arrange(mut a:TextArea,r:ui.Rect,pt:f32,prefs:Preferences,gutter:boo
         a.tab=tab
         a.lines=visual_rows(a.value,cols,tab,a.hints)
     }
+    a.reveal_row=.None
     if a.reveal || a.seek.is_some() {
         let pos=a.seek ?? a.caret()
         let row=a.row(pos)
+        a.reveal_row=.Some(row)
         let y=row.to_f32()*a.height
         if a.seek.is_some() && (y<a.scroll+2.0*a.height || y+a.height>a.scroll+r.h) {
             a.scroll=ui.nonneg_f32(y-r.h*0.4)

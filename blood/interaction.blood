@@ -103,6 +103,7 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
     }
     else if covers(s.layout.code,x,y) || covers(s.layout.before,x,y) {
         if !s.code.carets.is_empty() { s.emit("peer.scroll") }
+        if s.stage.down is .Some(hit) && hit.name.starts_with("editor.sticky") { s.stage.down=.None }
         s.code.scroll+=dy
         s.code.pan=ui.nonneg_f32(s.code.pan+dx)
         s.code.limit(s.layout.code.h)
@@ -309,9 +310,11 @@ fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.Win
         s.stage.dirty=true
         return
     }
-    if h.name=="editor.sticky" {
+    if h.name=="editor.sticky" || h.name.starts_with("editor.sticky.") {
         if byte_at(s.code.value,integer(h.value,0)) is .Some(pos) {
+            s.focus="source"
             s.code.highlight(pos,false)
+            s.code.seek=.Some(pos)
             s.selected("selection")
         }
         return

@@ -256,6 +256,7 @@ python3 tests/tex_hints.py --interactive
 python3 tests/macros.py
 python3 tests/equations.py
 python3 tests/context.py --capture
+python3 tests/sticky.py --capture
 python3 tests/references.py --mactex
 python3 tests/rename.py
 python3 tests/bibliography.py
@@ -633,7 +634,13 @@ current choices on exit.
 
 The editor shares tiptoptyp’s built-in theme palettes and Hack fonts. Click the small ttt button to switch the current window’s color scheme or import a Sublime or TextMate scheme. Use `--ui-theme catppuccin-latte` or `--ui-theme catppuccin-mocha` for reproducible light and dark launches. Use the Preview commands for zoom, fit, page changes and navigation history. Click a sidebar header to collapse or expand it.
 
-Toggle a Typst, TeX or Markdown fold with Command-Option-L or its gutter arrow. Click a sticky heading to return to the enclosing section. Right-click or Control-click in the source, or press Shift-F10 to open the editor menu. Add Shift to collapse all and use Command-Option-Shift-E to expand all. Type a snippet prefix such as `mk`, then Tab to expand it. Tab and Shift-Tab move between numbered fields. Escape ends linked editing. Presets and custom entries have separate lists. An enabled matching custom prefix takes precedence in the same context.
+Toggle a Typst, TeX or Markdown fold with Command-Option-L or its gutter
+arrow. Command-Option-T toggles sticky context. Headings, enclosing blocks
+and multiline function signatures stack at the top as you scroll. A wrapped
+header keeps all its visual lines. Each row slides away at the end of its
+scope. Click any visible header to jump to that line.
+
+Right-click or Control-click in the source, or press Shift-F10 to open the editor menu. Add Shift to collapse all and use Command-Option-Shift-E to expand all. Type a snippet prefix such as `mk`, then Tab to expand it. Tab and Shift-Tab move between numbered fields. Escape ends linked editing. Presets and custom entries have separate lists. An enabled matching custom prefix takes precedence in the same context.
 
 For the standard split fixture, `tests/alpha.m` compares alpha in the title, sidebar, source, status and preview against the maintained app-only gallery. The blur effect belongs to the compositor and is not part of the captured framebuffer.
 

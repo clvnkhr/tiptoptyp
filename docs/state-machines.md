@@ -1075,6 +1075,15 @@ are a separate layer. Each requires a matching document key and maps through
 the current projection before it can be drawn. Composition updates the
 candidate location. Only a commit edits the document.
 
+The editor indexes sticky scopes by projected byte offset and language.
+An ordinary one-line prose edit can shift offsets after a verified common
+prefix and suffix. A structural edit, changed embedded ranges, a language
+switch or another owner requires a fresh index. Layout maps the enclosing
+scopes to wrapped rows and UTF-16 jump targets. Headers sharing an end
+move together beneath their parents. Only their visible rectangles accept
+input. Scrolling, replacing the text or leaving a window cancels a press.
+Revealing a selection leaves room for the pinned lines above it.
+
 Typing a backslash over a TeX math or environment closer records a provisional
 step with the owner, revision, full closer and current caret. Each matching
 character advances that step without history. A different character starts

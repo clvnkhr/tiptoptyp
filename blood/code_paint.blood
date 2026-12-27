@@ -40,14 +40,14 @@ fn display_run(mut sheet:Sheet,a:TextArea,line:str,from:u64,end:u64,col:u64,y:f3
     }
     cells
 }
-fn TextArea.paint_line(a:TextArea,mut sheet:Sheet,row:ScreenRow,y:f32,theme:Theme,pt:f32) {
+fn TextArea.paint_line(a:TextArea,mut sheet:Sheet,row:ScreenRow,y:f32,theme:Theme,pt:f32,marks:Vec<Mark>) {
     let t:view str=a.value[row.span.start..row.span.end]
     let u=row.offset
     let end=u+units(t)
     let pos=0u64
     let col=0u64
     let normal=theme.ink("foreground")
-    for mark in a.styles.marks {
+    for mark in marks {
         if mark.start>=end || mark.end<=row.offset { continue }
         let role:view str=mark.role
         if role=="error" || role=="warning" || role=="info" || role=="usage" || role=="snippet" {
@@ -75,84 +75,111 @@ fn TextArea.paint_line(a:TextArea,mut sheet:Sheet,row:ScreenRow,y:f32,theme:Them
     if pos<t.len() { let _=hinted_run(mut sheet,a,row,t,pos,t.len(),col,y,normal,pt,ui.FACE_USER) }
 }
 
+fn TextArea.code_sheet(a:TextArea,b:ui.Rect,p:Swatches) -> Sheet {
+    let sheet=Sheet { bounds:b }
+    sheet.fill(rect(0.0,0.0,b.w,b.h),p.bg.with_alpha(0.10))
+    if a.gutter>10.0 { sheet.fill(rect(a.gutter-7.0,0.0,0.5,b.h),p.muted.with_alpha(0.28)) }
+    move sheet
+}
+
+// Both scrollable and pinned lines use the same text runs, highlights,
+// gutter, indentation guides and inlay geometry. Only the hit targets differ.
+fn TextArea.paint_row(a:TextArea,mut frame:Frame,mut sheet:Sheet,i:u64,y:f32,pinned:bool,theme:Theme,p:Swatches,
+                      pt:f32,focused:bool,old:bool,markers:Vec<Marker>,matches:Vec<Span>,comparing:bool,block:bool,
+                      active:u64,paired:Option<DelimiterPair>,selection:Span) {
+    let row=a.lines[i]
+    let b=sheet.bounds
+    if row.spacer {
+        sheet.fill(rect(0.0,y,b.w,a.height),p.muted.with_alpha(0.08))
+        return
+    }
+    let marks:view Vec<Mark>=if pinned { a.sticky.marks } else { a.styles.marks }
+    let folds:view Vec<u64>=if pinned { a.sticky.folds } else { a.styles.syntax.folds }
+    let r=row.span
+    if active==i && !old { sheet.fill(rect(a.gutter,y,b.w-a.gutter,a.height),p.muted.with_alpha(0.12)) }
+    for m in markers {
+        let lo=if old { m.oldStart } else { m.start }
+        let hi=if old { m.oldEnd } else { m.end }
+        if row.line<lo || row.line>=std.num.max(hi,lo+1) { continue }
+        let tint=if old || m.kind=="delete" { theme.ink("error") }
+            else if m.kind=="add" || comparing { theme.ink("success") } else { p.accent }
+        if comparing {
+            let word=if old { m.left_word } else { m.right_word }
+            if hi>lo { sheet.fill(rect(a.gutter,y,b.w-a.gutter,a.height),tint.with_alpha(0.12)) }
+            sheet.highlight(a,row,y,word.start,word.end,tint.with_alpha(0.32))
+        }
+        if !old {
+            sheet.fill(rect(0.0,y,3.0,a.height),tint)
+            if !pinned && row.line==lo && row.first { frame.hit(rect(b.x,b.y+y,6.0,a.height),"git.marker","${m.index}",m.hint) }
+        }
+    }
+    a.guides(mut sheet,row,y,p,pt)
+    if paired is .Some(pair) {
+        for endpoint in [pair.left,pair.right] {
+            sheet.highlight(a,row,y,endpoint.start,endpoint.end,p.accent.with_alpha(0.26))
+            sheet.highlight(a,row,y,endpoint.start,endpoint.end,p.accent,true)
+        }
+    }
+    if a.gutter>10.0 && row.first {
+        sheet.text(rect(1.0,y,a.gutter-12.0,a.height),"${row.line+1}",p.muted,pt*0.94,ui.FACE_USER,.Right)
+        let collapsed=a.folds.any { m=> m.at>=row.offset && m.at<row.offset+units(a.value[r.start..r.end]) }
+        if !old && (collapsed || folds.contains(row.offset)) {
+            sheet.symbol(rect(2.0,y,13.0,a.height),if collapsed { "chevron.right" } else { "chevron.down" },p.muted,10.0,2u8)
+            if !pinned { frame.hit(rect(b.x+4.0,b.y+y,12.0,a.height),"gutter.fold","${r.start}") }
+        }
+    }
+    for hit in matches { sheet.highlight(a,row,y,hit.start,hit.end,theme.ink("warning").with_alpha(0.27)) }
+    if !old { sheet.highlight(a,row,y,selection.start,selection.end,theme.ink("selection").with_alpha(0.38)) }
+    if !pinned && !old && focused && i==active {
+        let x=a.gutter+a.distance(r.start,std.num.min(r.end,a.caret())).to_f32()*a.width-a.pan
+        if selection.empty() {
+            let ink=theme.ink("caret")
+            sheet.fill(rect(x,y,if block { a.width } else { 1.5 },a.height),if block { ink.with_alpha(0.45) } else { ink })
+        }
+    }
+    a.paint_line(mut sheet,row,y,theme,pt,marks)
+    if !a.hints.is_empty() { a.paint_hints(mut sheet,mut frame,row,y,theme,pt,pinned) }
+}
 fn TextArea.paint(a:TextArea,mut frame:Frame,b:ui.Rect,theme:Theme,pt:f32,focused:bool,old:bool,markers:Vec<Marker>,
                   matches:Vec<Span>,comparing:bool,block:bool) {
     if b.w<8.0 || b.h<8.0 { return }
-    let sheet=Sheet { bounds:b }
     let p=theme.swatches()
-    let ink=theme.ink("caret")
-    let numbers=a.gutter>10.0
     let active=a.row(a.caret())
     let paired:Option<DelimiterPair>=if old { .None } else { a.matching() }
     let selection=a.selection.utf16(a.value)
-    sheet.fill(rect(0.0,0.0,b.w,b.h),p.bg.with_alpha(0.10))
     frame.hit(b,if old { "comparison" } else { "source" })
-    if numbers { sheet.fill(rect(a.gutter-7.0,0.0,0.5,b.h),p.muted.with_alpha(0.28)) }
+    // Crop the source pane at the last visible pinned pixel. An opaque mask
+    // would break transparency and leave a stripe across the glass backing.
+    let top=a.sticky.bottom()
+    let sheet=a.code_sheet(rect(b.x,b.y+top,b.w,b.h-top),p)
     for i in a.first()..a.last(b.h) {
-        let row=a.lines[i]
-        let y=i.to_f32()*a.height-a.scroll
-        if y>=b.h { break }
-        if row.spacer {
-            sheet.fill(rect(0.0,y,b.w,a.height),p.muted.with_alpha(0.08))
-            continue
+        let y=i.to_f32()*a.height-a.scroll-top
+        if y>=sheet.bounds.h { break }
+        if y+a.height<=0.0 { continue }
+        a.paint_row(mut frame,mut sheet,i,y,false,theme,p,pt,focused,old,markers,matches,comparing,block,active,paired,selection)
+    }
+    if top>0.0 { sheet.fill(rect(0.0,0.0,b.w,0.5),p.muted.with_alpha(0.42)) }
+    frame.sheets.push(move sheet)
+    if focused && !old && !a.preedit.is_empty() && a.ime(b).y>=b.y+top { a.composition(mut frame,b,theme,pt) }
+    for n in 0..a.sticky.rows.len() {
+        let row=a.sticky.rows[n]
+        let bar=a.code_sheet(rect(b.x,b.y+row.clip,b.w,row.height),p)
+        for i in row.first..row.last+1 {
+            let y=row.y-row.clip+(i-row.first).to_f32()*a.height
+            if y+a.height<=0.0 { continue }
+            a.paint_row(mut frame,mut bar,i,y,true,theme,p,pt,focused,old,markers,matches,comparing,block,active,paired,selection)
         }
-        let r=row.span
-        if active==i && !old { sheet.fill(rect(a.gutter,y,b.w-a.gutter,a.height),p.muted.with_alpha(0.12)) }
-        for m in markers {
-            let lo=if old { m.oldStart } else { m.start }
-            let hi=if old { m.oldEnd } else { m.end }
-            if row.line<lo || row.line>=std.num.max(hi,lo+1) { continue }
-            let tint=if old || m.kind=="delete" { theme.ink("error") }
-                else if m.kind=="add" || comparing { theme.ink("success") } else { p.accent }
-            if comparing {
-                let word=if old { m.left_word } else { m.right_word }
-                if hi>lo { sheet.fill(rect(a.gutter,y,b.w-a.gutter,a.height),tint.with_alpha(0.12)) }
-                sheet.highlight(a,row,y,word.start,word.end,tint.with_alpha(0.32))
-            }
-            if !old {
-                sheet.fill(rect(0.0,y,3.0,a.height),tint)
-                if row.line==lo && row.first { frame.hit(rect(b.x,b.y+y,6.0,a.height),"git.marker","${m.index}",m.hint) }
-            }
+        if !old {
+            let id=if n+1==a.sticky.rows.len() { "editor.sticky" } else { "editor.sticky.${row.line}" }
+            frame.hit(bar.bounds,id,"${row.target}","Jump to line ${row.line}")
         }
-        a.guides(mut sheet,row,y,p,pt)
-        if paired is .Some(pair) {
-            for endpoint in [pair.left,pair.right] {
-                sheet.highlight(a,row,y,endpoint.start,endpoint.end,p.accent.with_alpha(0.26))
-                sheet.highlight(a,row,y,endpoint.start,endpoint.end,p.accent,true)
-            }
-        }
-        if numbers && row.first {
-            sheet.text(rect(1.0,y,a.gutter-12.0,a.height),"${row.line+1}",p.muted,pt*0.94,ui.FACE_USER,.Right)
-            let collapsed=a.folds.any { m=> m.at>=row.offset && m.at<row.offset+units(a.value[r.start..r.end]) }
-            if !old && (collapsed || a.styles.syntax.folds.contains(row.offset)) {
-                sheet.symbol(rect(2.0,y,13.0,a.height),if collapsed { "chevron.right" } else { "chevron.down" },p.muted,10.0,2u8)
-                frame.hit(rect(b.x+4.0,b.y+y,12.0,a.height),"gutter.fold","${r.start}")
-            }
-        }
-        for hit in matches { sheet.highlight(a,row,y,hit.start,hit.end,theme.ink("warning").with_alpha(0.27)) }
-        if !old { sheet.highlight(a,row,y,selection.start,selection.end,theme.ink("selection").with_alpha(0.38)) }
-        if !old && focused && i==active {
-            let x=a.gutter+a.distance(r.start,std.num.min(r.end,a.caret())).to_f32()*a.width-a.pan
-            if selection.empty() {
-                sheet.fill(rect(x,y,if block { a.width } else { 1.5 },a.height),if block { ink.with_alpha(0.45) } else { ink })
-            }
-        }
-        a.paint_line(mut sheet,row,y,theme,pt)
-        if !a.hints.is_empty() { a.paint_hints(mut sheet,mut frame,row,y,theme,pt) }
+        frame.sheets.push(move bar)
     }
     let extent=a.lines.len().to_f32()*a.height
     if extent>b.h {
         let h=std.num.max(23.0,b.h*b.h/extent)
-        sheet.fill(rect(b.w-5.0,(b.h-h)*a.scroll/(extent-b.h+a.height),4.0,h),p.muted.with_alpha(0.50),2.0)
-    }
-    frame.sheets.push(move sheet)
-    if focused && !old { a.composition(mut frame,b,theme,pt) }
-    if !a.styles.context.is_empty() && a.first()>0 && active!=a.first() && b.h>4.0*a.height {
-        let bar=Sheet { bounds:rect(b.x,b.y,b.w,a.height+1.0),overlay:true }
-        bar.fill(rect(0.0,0.0,b.w,a.height),p.surface)
-        bar.fill(rect(0.0,a.height,b.w,1.0),p.line)
-        bar.text(rect(a.gutter,0.0,b.w-a.gutter,a.height),a.styles.context,theme.ink("heading"),pt,ui.FACE_USER+1u8)
-        if !old { frame.hit(bar.bounds,"editor.sticky","${a.styles.syntax.sticky}","Jump to enclosing section") }
-        frame.sheets.push(move bar)
+        let scrollbar=Sheet { bounds:b }
+        scrollbar.fill(rect(b.w-5.0,(b.h-h)*a.scroll/(extent-b.h+a.height),4.0,h),p.muted.with_alpha(0.50),2.0)
+        frame.sheets.push(move scrollbar)
     }
 }

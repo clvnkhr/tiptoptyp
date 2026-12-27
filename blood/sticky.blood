@@ -1,0 +1,272 @@
+namespace tiptoptyp
+
+// The index is tied to the projected source, never to the current wrap width.
+// A link points to the preceding fold that is still open at this header.
+// Both the lookup and the height budget count actual visual lines.
+@derive(Copy,Eq)
+struct StickyScope { fold:Fold, parent:u64 }
+struct StickyIndex { lang:Language, scopes:Vec<StickyScope>=[] }
+
+fn sticky_index(source:str,lang:Language,islands:Vec<Span>=[]) -> StickyIndex {
+    let parsed=if islands.is_empty() { lex(source,lang) } else { mi_lex(source,0,islands) }
+    let folds=structure(source,lang,parsed.tokens).folds
+    if lang==.Typst {
+        let extra=declaration_rows(source,parsed.tokens,folds)
+        if !extra.is_empty() {
+            folds.append_move(move extra)
+            folds=unique_folds(move folds)
+        }
+    }
+    let index=StickyIndex { lang }
+    for f in folds {
+        let link=index.scopes.len()
+        while link>0 && index.scopes[link-1].fold.body.end<f.header { link=index.scopes[link-1].parent }
+        index.scopes.push(StickyScope { fold:f,parent:link })
+    }
+    move index
+}
+
+fn StickyIndex.near(index:StickyIndex,visible:Span) -> Vec<Fold> {
+    let rows:Vec<Fold>=[]
+    let low=0u64
+    let high=index.scopes.len()
+    while low<high {
+        let mid=low+(high-low)/2
+        if index.scopes[mid].fold.header<=visible.start { low=mid+1 } else { high=mid }
+    }
+    let link=low
+    while link>0 {
+        let entry=index.scopes[link-1]
+        if entry.fold.body.end>=visible.start { rows.push(entry.fold) }
+        link=entry.parent
+    }
+    rows.reverse()
+    while low<index.scopes.len() && index.scopes[low].fold.header<=visible.end {
+        rows.push(index.scopes[low].fold)
+        low+=1
+    }
+    move rows
+}
+
+@derive(Copy,std.Json)
+struct StickyRow {
+    first:u64
+    last:u64
+    line:u64
+    target:u64
+    y:f32
+    clip:f32
+    height:f32
+}
+struct StickyState {
+    index:Option<StickyIndex>=.None
+    rows:Vec<StickyRow>=[]
+    marks:Vec<Mark>=[]
+    folds:Vec<u64>=[]
+}
+// A multiline function has two different folding ranges for the argument
+// list and the body. Its complete signature stays with the body. Reuse the
+// lexer so that '=' inside comments, strings or defaults can't end it.
+fn declaration_body(s:str,tokens:Vec<Token>,start:u64) -> Option<u64> {
+    let depth=0u64
+    let origin=tokens[start].span.end
+    for i in start+1..tokens.len() {
+        let token:view Token=tokens[i]
+        let at=token.span.start
+        if at-origin>16384 || i-start>4096 || token.role=="heading" { break }
+        if token.role=="keyword" {
+            let name:view str=s[at..token.span.end]
+            if name=="let" || name=="#let" { break }
+        }
+        if token.role.starts_with("bracket") {
+            if opener(s.byte(at)) { depth+=1 }
+            else if depth==0 { break }
+            else { depth-=1 }
+        } else if depth==0 && token.role=="operator" {
+            if s.byte(at)==61 {
+                let pos=grid_skip(s,token.span.end)
+                if pos<s.len() { return .Some(pos) }
+            }
+            break
+        }
+    }
+    .None
+}
+fn declaration_rows(s:str,tokens:Vec<Token>,folds:Vec<Fold>) -> Vec<Fold> {
+    let result:Vec<Fold>=[]
+    let j=0u64
+    for i in 0..tokens.len() {
+        let t:view Token=tokens[i]
+        if t.role!="keyword" { continue }
+        let name:view str=s[t.span.start..t.span.end]
+        if name!="#let" && name!="let" { continue }
+        let .Some(body)=declaration_body(s,tokens,i) else { continue }
+        if !s[t.span.start..body].contains("\n") { continue }
+        let header=line_start(s,t.span.start)
+        let last=line_start(s,body)
+        while j<folds.len() && folds[j].header<last { j+=1 }
+        let end=if j<folds.len() && folds[j].header==last { folds[j].body.end } else { line_end(s,body) }
+        while header<=last {
+            let start=line_end(s,header)
+            if !s[header..start].trim().is_empty() {
+                result.push(Fold { header,body:Span { start,end } })
+            }
+            header=start+1
+        }
+    }
+    move result
+}
+
+// Equal boundaries slide out as a single block. Clip every departing row
+// against its parent. Only the remaining area is clickable. A new sibling
+// reaches that exact edge at the instant the preceding group is gone.
+fn TextArea.sticky_rows(a:TextArea,index:StickyIndex,h:f32) -> Vec<StickyRow> {
+    let rows:Vec<StickyRow>=[]
+    let first=a.first()
+    let budget=std.num.min(32u64,(ui.nonneg_f32(h)*0.45/a.height).to_u64())
+    if first>=a.lines.len() || a.scroll<=0.0 || budget==0 { return move rows }
+    let limit=std.num.min(a.lines.len(),first+budget)
+    let candidates=index.near(Span { start:a.lines[first].span.start,end:a.lines[limit-1].span.end })
+    let base=0.0f32
+    let i=0u64
+    while i<candidates.len() {
+        let end=candidates[i].body.end
+        let bottom=(a.row(end)+1).to_f32()*a.height-a.scroll
+        let group:Vec<StickyRow>=[]
+        let top=base
+        while i<candidates.len() && candidates[i].body.end==end {
+            let f=candidates[i]
+            i+=1
+            if bottom<=base { continue }
+            let start=a.row(f.header)
+            if start.to_f32()*a.height-a.scroll>=top { break }
+            let last=a.row(f.body.start)
+            let height=(last-start+1).to_f32()*a.height
+            if top+height>budget.to_f32()*a.height { i=candidates.len();break }
+            let row=a.lines[start]
+            let indent=first_indent(a.value[f.header..f.body.start]).len()
+            group.push(StickyRow { first:start,last,line:row.line+1,target:row.offset+indent,y:top,clip:top,height })
+            top+=height
+        }
+        if group.is_empty() { continue }
+        let pose=ui.motion.sticky_clamp(ui.motion.StickyOptions {
+            top_y:group[0].first.to_f32()*a.height-a.scroll,bottom_y:bottom,
+            stack_top:base,header_height:top-base,
+        })
+        if !pose.active { continue }
+        let shift=pose.offset_y
+        for item in group {
+            let placed=item
+            placed.y+=shift
+            placed.clip=std.num.max(base,placed.y)
+            placed.height-=placed.clip-placed.y
+            if placed.height>0.0 { rows.push(placed) }
+        }
+        base=std.num.max(base,top+shift)
+    }
+    move rows
+}
+fn same_sticky_rows(before:Vec<StickyRow>,after:Vec<StickyRow>) -> bool {
+    if before.len()!=after.len() { return false }
+    for i in 0..before.len() {
+        if before[i].first!=after[i].first || before[i].last!=after[i].last || before[i].target!=after[i].target { return false }
+    }
+    true
+}
+fn TextArea.sticky_annotations(mut a:TextArea) {
+    clear_annotations(mut a.sticky.marks)
+    if a.annotations.is_empty() { return }
+    for row in a.sticky.rows {
+        if row.last>=a.lines.len() { continue }
+        let from=a.lines[row.first]
+        let zone=Span { start:from.span.start,end:a.lines[row.last].span.end }
+        add_annotations(mut a.sticky.marks,a.value,a.annotations,zone,from.offset)
+    }
+}
+fn TextArea.refresh_sticky(mut a:TextArea,lang:Language,h:f32,options:Preferences) {
+    if a.scroll<=0.0 || a.lines.is_empty() || h<1.0 || lang==.Text || !options.enabled("sticky_context_rows",true) {
+        a.sticky.rows.clear()
+        return
+    }
+    if a.sticky.index.is_none() || (a.sticky.index is .Some(index) && index.lang!=lang) {
+        a.sticky.index=.Some(sticky_index(a.value,lang,a.islands))
+    }
+    let .Some(index)=a.sticky.index else { return }
+    let rows=a.sticky_rows(index,h)
+    // Navigation must expose the actual source line below the pinned stack.
+    // Wheel input carries no reveal request and never moves the caret.
+    if a.reveal_row is .Some(target) && !rows.is_empty() {
+        let last=rows[rows.len()-1]
+        let y=target.to_f32()*a.height
+        if y-a.scroll<last.clip+last.height {
+            a.scroll=ui.nonneg_f32(y-std.f32.ceil((last.clip+last.height)/a.height)*a.height)
+            rows=a.sticky_rows(index,h)
+        }
+    }
+    let reuse=a.seen.is_some() && (a.styled_at==a.selection.start || !options.enabled("highlight_local_uses",false)) &&
+        same_sticky_rows(rows,a.sticky.rows)
+    a.sticky.rows=move rows
+    if reuse { return }
+    a.sticky.marks.clear()
+    a.sticky.folds.clear()
+    // Coalesce adjacent headers but never extend a viewport through a long
+    // offscreen section. Moving a boundary by a pixel only changes geometry.
+    let i=0u64
+    while i<a.sticky.rows.len() {
+        let first=a.lines[a.sticky.rows[i].first]
+        let end=a.lines[a.sticky.rows[i].last].span.end
+        i+=1
+        while i<a.sticky.rows.len() && a.lines[a.sticky.rows[i].first].span.start<=end+2048 &&
+              a.lines[a.sticky.rows[i].last].span.end<=first.span.start+32768 {
+            end=a.lines[a.sticky.rows[i].last].span.end
+            i+=1
+        }
+        let range=Span { start:first.span.start,end }
+        let detail=highlight_source(a.value,lang,range,first.offset,options,a.selection,a.islands)
+        a.sticky.marks.append_move(move detail.marks)
+        a.sticky.folds.append_move(move detail.syntax.folds)
+    }
+    a.sticky_annotations()
+}
+fn StickyState.bottom(s:StickyState) -> f32 {
+    if s.rows.is_empty() { return 0.0 }
+    let last=s.rows[s.rows.len()-1]
+    last.clip+last.height
+}
+// A prose line can move a region's byte offsets without opening or closing
+// anything. Rebase only when both complete lines are plain nonempty text,
+// the untouched suffix is identical and embedded syntax cannot be involved.
+fn ordinary_line(line:str) -> bool {
+    if line.is_empty() || line.len()>4096 || line.trim().is_empty() || line.contains("let") { return false }
+    for i in 0..line.len() {
+        let b=line.byte(i)
+        if b<128 && !is_alpha(b) && !is_digit(b) && b!=32 && b!=9 && b!=46 && b!=63 && b!=13 { return false }
+    }
+    true
+}
+fn StickyIndex.rebase(mut index:StickyIndex,before:str,after:str,caret:u64=0) -> bool {
+    let n=std.num.min(before.len(),after.len())
+    let guess=before.floor_char_boundary(std.num.min(caret,n))
+    let pos=if guess>0 && after.starts_with(before[0..guess]) { guess } else { 0u64 }
+    while pos<n && before.byte(pos)==after.byte(pos) { pos+=1 }
+    let start=line_start(before,pos)
+    let old=line_end(before,pos)
+    let end=line_end(after,pos)
+    if !ordinary_line(before[start..old]) || !ordinary_line(after[start..end]) ||
+        before[old..before.len()]!=after[end..after.len()] { return false }
+    // A TeX environment name may itself span lines. The scanner accepts
+    // names up to 128 bytes inside braces.
+    if index.lang==.TeX {
+        let from=before.floor_char_boundary(start-std.num.min(start,129u64))
+        let to=before.floor_char_boundary(std.num.min(before.len(),old+130))
+        if before[from..start].contains("{") && before[old..to].contains("}") { return false }
+    }
+    if old!=end {
+        for entry in mut index.scopes {
+            if entry.fold.header>old { entry.fold.header=entry.fold.header-old+end }
+            if entry.fold.body.start>=old { entry.fold.body.start=entry.fold.body.start-old+end }
+            if entry.fold.body.end>=old { entry.fold.body.end=entry.fold.body.end-old+end }
+        }
+    }
+    true
+}
