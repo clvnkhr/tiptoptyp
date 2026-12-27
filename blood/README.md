@@ -253,6 +253,7 @@ python3 tests/tex_hints.py --capture
 python3 tests/tex_hints.py --interactive
 python3 tests/macros.py
 python3 tests/equations.py
+python3 tests/context.py --capture
 python3 tests/references.py --mactex
 python3 tests/rename.py
 python3 tests/bibliography.py
@@ -387,9 +388,10 @@ finding in View → Problems to select its source range.
 
 ## Math editing
 
-Place the caret inside a formula and open the context menu with Control-click
-or Shift-F10. Typst offers the other display mode directly. In TeX, choose a
-delimiter or a numbered or starred environment. Command-Period then 0 opens
+Right-click inside a formula, Control-click or press Shift-F10 at the caret.
+Typst offers the other display mode directly. In TeX, hover over **Convert to…**
+or press Right to see the delimiters and environments. Choose by click,
+number or Return. Left or Escape returns to the parent. Command-Period then 0 opens
 the same choices. TeX conversions move adjacent punctuation across the
 delimiter and keep literal labels in reversible comments when unnumbered.
 The **Format converted math** setting runs the configured formatter on the

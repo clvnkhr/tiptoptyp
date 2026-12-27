@@ -136,6 +136,13 @@ a pending choice. For repeatable navigation and terminal checks run
 `python3 blood/tests/menus.py --binary blood/out/ttt --capture` and
 repeat with `--interactive`.
 
+Hover over `context.editor.convert_math` in a LaTeX formula with `hover X Y`
+to expand the adjacent submenu. `menu` reports the child bounds and its
+parent. Choose `button context.convert.align` to convert, or `key left` to return
+without changing the text. Run
+`python3 blood/tests/context.py --binary blood/out/ttt --capture` to compare
+shortcut alignment and letter positions in consecutive Metal frames.
+
 The `window click` and `window key` commands exercise the host event
 queue. For example, `window click editor 440 223 right` sends a secondary
 button click. A modal dialog consumes its own input. Events sent behind

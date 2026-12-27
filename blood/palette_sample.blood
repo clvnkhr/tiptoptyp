@@ -48,13 +48,13 @@ fn Sheet.choice_row(mut sh:Sheet,item:Choice,box:ui.Rect,selected:bool,p:Swatche
         let key=rect(end-width,box.y+(box.h-20.0)*0.5,width,20.0)
         sh.fill(key,p.ink.with_alpha(if selected { 0.12 } else { 0.055 }),5.0)
         sh.stroke(key,p.muted.with_alpha(0.26),5.0)
-        sh.text(key,item.detail,p.ink,11.5,ui.FACE_MEDIUM,.Center)
+        sh.text(key,item.detail,p.ink,12.5,ui.FACE_MEDIUM,.Center)
         end-=width+10.0
     } else if !item.detail.is_empty() {
         let width=std.num.min(std.num.min(203.0,box.w/3.0),12.0+item.detail.char_count().to_f32()*10.0)
-        sh.text(rect(end-width,box.y+5.0,width,21.0),item.detail,p.muted,11.8,ui.FACE_REGULAR,.Right)
+        sh.text(line_box(rect(end-width,box.y,width,box.h),13.0),item.detail,p.muted,13.0,ui.FACE_REGULAR,.Right)
         end-=width+8.0
     }
     let label=if item.group.is_empty() { item.label.clone() } else { "${item.group}   ·   ${item.label}" }
-    sh.text(rect(x,box.y+4.0,end-x,23.0),label,p.ink,13.0,if checked || selected { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
+    sh.text(line_box(rect(x,box.y,end-x,box.h),13.0),label,p.ink,13.0,ui.FACE_REGULAR)
 }

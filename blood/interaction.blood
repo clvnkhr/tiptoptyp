@@ -77,6 +77,7 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
     if s.context_menu.is_some() {
         s.stage.down=.None
         if dy!=0.0 && std.mem.replace(mut s.context_menu,.None) is .Some(menu) {
+            menu.child=.None
             let n=std.num.max(1u64,(dy.abs()/(24.0*s.scale)).to_u64())
             if dy>0.0 { menu.index+=std.num.min(n,menu.rows.len()-1-menu.index) }
             else { menu.index-=std.num.min(n,menu.index) }
@@ -180,7 +181,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     }
     let slot=s.stage.frame.at(x,y)
     let hit:Option<Hot>=if slot is .Some(i) { .Some(s.stage.frame.hits[i].clone()) } else { .None }
-    if s.context_menu.is_some() && s.context_pointer(kind,hit,context,mut clipboard) { return }
+    if s.context_menu.is_some() && s.context_pointer(kind,hit,context,stage_x,mut clipboard) { return }
     if s.hover_card(kind,x,y,s.context_menu.is_none() && s.suggestions.is_none() && hit is .Some(c) && (c.name=="source" || c.name.starts_with("editor.tex_"))) { return }
     if s.context_menu.is_none() && s.stage.down.is_none() && s.suggestions.is_none() {
         if s.layout.asset.w>0.0 && s.link_input(true,kind,x,y,hit is .Some(h) && h.name=="asset") { return }

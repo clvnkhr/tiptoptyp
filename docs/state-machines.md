@@ -1778,6 +1778,13 @@ drag and release. Native controls keep their own clicks. The focused stage
 accepts a secondary click or Control-click as a context request. A right
 click on a Settings switch leaves the switch unchanged.
 
+The LaTeX conversion submenu belongs to the editor context menu. Hover
+or Right opens it without changing the source. Crossing the parent on a
+diagonal toward a child keeps that path open. Leaving the branch, pressing
+Left or Escape retires the child. A release requires its own matching press.
+Focus loss, document replacement or resize discards both menus. Choosing
+a destination runs the same checked equation edit as the keyboard command.
+
 Opening a modal form cancels gestures and menus on the windows behind it.
 After closing it, the shell remembers the host clock at dismissal. Each
 stage drops pending input through that instant, including shortcuts and

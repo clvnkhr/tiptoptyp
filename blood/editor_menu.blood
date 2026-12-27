@@ -1,6 +1,17 @@
 namespace tiptoptyp
 
-struct EditorMenu { undo:Option<UndoTarget>=.None,x:f32,y:f32,rows:Vec<Choice>,index:u64=0,path:str="",facet:str="",panel:str="",location:Option<MenuLocation>=.None,source:Option<u64>=.None }
+struct EditorMenu {
+    undo:Option<UndoTarget>=.None
+    x:f32,y:f32,rows:Vec<Choice>,index:u64=0
+    path:str="",facet:str="",panel:str=""
+    location:Option<MenuLocation>=.None,source:Option<u64>=.None
+    destinations:Vec<Choice>=[]
+    child:Option<ContextChild>=.None
+}
+struct ContextChild {
+    selected:Option<u64>=.None
+    aim:Option<(f32,f32)>=.None
+}
 fn url_char(c:u8) -> bool {
     c>32 && c!=34 && c!=39 && c!=60 && c!=62 && c!=92 && c!=96 && c!=123 && c!=125
 }
@@ -50,6 +61,7 @@ fn Screen.menu(mut s:Screen,x:f32,y:f32,point:bool) {
     s.code.preedit=""
     s.selected("selection")
     let rows:Vec<Choice>=[]
+    let destinations:Vec<Choice>=[]
     let url=url_at(s.code.value,s.code.caret())
     if !url.is_empty() {
         rows.push(choice("Open URL","open",url))
@@ -66,6 +78,7 @@ fn Screen.menu(mut s:Screen,x:f32,y:f32,point:bool) {
         let lang:Language=if s.lang=="Typst" { .Typst } else { .TeX }
         if equation_at(s.code.value,lang,s.code.selection.start) is .Some(q) {
             rows.push(item(q.title(),"editor.convert_math"))
+            if lang==.TeX { destinations=q.choices() }
         }
         ids.push("editor.definition")
         ids.push("editor.references")
@@ -82,7 +95,7 @@ fn Screen.menu(mut s:Screen,x:f32,y:f32,point:bool) {
         }
     }
     if rows.is_empty() { return }
-    s.context_menu=.Some(EditorMenu { x,y,rows:move rows,source:at })
+    s.context_menu=.Some(EditorMenu { x,y,rows:move rows,source:at,destinations:move destinations })
     s.stage.down=.None
     s.stage.dirty=true
 }
@@ -94,6 +107,12 @@ fn Screen.menu_choose(mut s:Screen,index:u64,mut clipboard:str) needs { Platform
     let .Some(menu)=std.mem.replace(mut s.context_menu,.None) else { return }
     s.stage.dirty=true
     if index>=menu.rows.len() { return }
+    if menu.branch(index) {
+        menu.index=index
+        menu.child=.Some(ContextChild { selected:.Some(0) })
+        s.context_menu=.Some(move menu)
+        return
+    }
     let row:view Choice=menu.rows[index]
     if menu.undo is .Some(point) { s.send_undo(point,true);return }
     if menu.location is .Some(target) { s.page_choose(target);return }
@@ -116,6 +135,28 @@ fn Screen.menu_key(mut s:Screen,code:i32,mods:u64,mut clipboard:str) needs { Pla
     let .Some(menu)=std.mem.replace(mut s.context_menu,.None) else { return }
     s.stage.dirty=true
     s.stage.down=.None
+    if std.mem.replace(mut menu.child,.None) is .Some(child) && menu.branch(menu.index) {
+        let count=menu.destinations.len()
+        let index=child.selected ?? 0u64
+        child.aim=.None
+        if code==27 || code==63234 { s.context_menu=.Some(move menu);return }
+        if code==13 || code==32 || code>=49 && code<49+count.to_i32() {
+            let i=if code>=49 { (code-49).to_u64() } else { index }
+            if i<count { s.command("editor.convert_math",menu.destinations[i].value,mut clipboard) }
+            return
+        }
+        match code {
+            63232=>child.selected=.Some((index+count-1)%count),
+            9 if mods==2=>child.selected=.Some((index+count-1)%count),
+            63273=>child.selected=.Some(0),
+            63275=>child.selected=.Some(count-1),
+            63233|9=>child.selected=.Some(if child.selected.is_none() { 0u64 } else { (index+1)%count }),
+            _=>{},
+        }
+        menu.child=.Some(move child)
+        s.context_menu=.Some(move menu)
+        return
+    }
     let n=menu.rows.len()
     if n==0 { return }
     match code {
@@ -125,6 +166,7 @@ fn Screen.menu_key(mut s:Screen,code:i32,mods:u64,mut clipboard:str) needs { Pla
         63273=>menu.index=0,
         63275=>menu.index=n-1,
         63233|9=>menu.index=(menu.index+1)%n,
+        63235 if menu.branch(menu.index)=>menu.child=.Some(ContextChild {selected:.Some(0)}),
         13|32=>{
             let index=menu.index
             s.context_menu=.Some(move menu)
@@ -141,19 +183,56 @@ fn Screen.dismiss_context(mut s:Screen) {
     s.stage.down=.None
     s.stage.dirty=true
 }
-fn Screen.context_pointer(mut s:Screen,kind:str,hit:Option<Hot>,right:bool,mut clipboard:str) -> bool needs { Platform,ui.WindowHost } {
+// Keep a diagonal route from the parent to any child row open. A vertical
+// move or a reversal still selects the adjacent parent row immediately.
+fn toward_submenu(origin:(f32,f32),side:ui.Rect,prev_x:f32,x:f32,y:f32) -> bool {
+    let edge=if side.x>origin.0 { side.x } else { side.right() }
+    if edge==origin.0 || (x-prev_x)*(edge-origin.0)<=0.0 { return false }
+    let t=(x-origin.0)/(edge-origin.0)
+    if t<=0.0 || t>1.0 { return false }
+    y>=origin.1+t*(side.y-6.0-origin.1) && y<=origin.1+t*(side.bottom()+6.0-origin.1)
+}
+fn Screen.context_hover(mut s:Screen,h:Hot,index:u64,prev_x:f32) {
+    let .Some(m)=std.mem.replace(mut s.context_menu,.None) else { return }
+    let x=s.stage.x
+    let y=s.stage.y
+    if h.name.starts_with("context.convert.") {
+        if index<m.destinations.len() && m.child is .Some(sub) && sub.selected!=.Some(index) {
+            m.child=.Some(ContextChild {selected:.Some(index)})
+            s.stage.dirty=true
+        }
+    } else if m.branch(index) {
+        if m.child.is_none() || m.child is .Some(sub) && sub.selected.is_some() { s.stage.dirty=true }
+        m.index=index
+        m.child=.Some(ContextChild { aim:.Some((x,y)) })
+    } else if index<m.rows.len() && m.index!=index {
+        let keep=false
+        if m.child is .Some(sub) && sub.aim is .Some(origin) {
+            let pos=m.layout(s.stage.width.to_f32(),s.stage.height.to_f32(),s.scale)
+            keep=toward_submenu(origin,pos.submenu,prev_x,x,y)
+        }
+        if !keep {
+            m.index=index
+            m.child=.None
+            s.stage.dirty=true
+        }
+    }
+    s.context_menu=.Some(move m)
+}
+fn Screen.context_pointer(mut s:Screen,kind:str,hit:Option<Hot>,right:bool,prev_x:f32,mut clipboard:str) -> bool needs { Platform,ui.WindowHost } {
     if hit is .Some(h) && h.name.starts_with("context.") {
         if right { s.dismiss_context();return true }
         let index=integer(h.value,0)
-        if kind=="move" && s.context_menu is .Some(menu) && menu.index!=index {
-            if std.mem.replace(mut s.context_menu,.None) is .Some(active) {
-                active.index=index
-                s.context_menu=.Some(move active)
-                s.stage.dirty=true
-            }
-        } else if kind=="down" { s.stage.down=.Some(h.clone()) }
+        if kind=="move" { s.context_hover(h,index,prev_x) }
+        else if kind=="down" { s.stage.down=.Some(h.clone()) }
         else if kind=="up" && std.mem.replace(mut s.stage.down,.None) is .Some(prev) && prev.name==h.name && prev.value==h.value {
-            s.menu_choose(index,mut clipboard)
+            if h.name.starts_with("context.convert.") {
+                if std.mem.replace(mut s.context_menu,.None) is .Some(m) && m.child.is_some() &&
+                    m.branch(m.index) && index<m.destinations.len() {
+                    s.stage.dirty=true
+                    s.command("editor.convert_math",m.destinations[index].value,mut clipboard)
+                }
+            } else { s.menu_choose(index,mut clipboard) }
         }
         return true
     }
@@ -164,9 +243,26 @@ fn Screen.context_pointer(mut s:Screen,kind:str,hit:Option<Hot>,right:bool,mut c
     !right && !(hit is .Some(h) && h.menu_navigation())
 }
 fn menu_shortcut(key:str) -> str {
-    key.replace("Primary+","⌘").replace("Shift+","⇧").replace("Alt+","⌥").replace("Ctrl+","⌃")
+    let text=""
+    for part in key.split("+") {
+        text.push(match part {
+            "Primary"|"Cmd"=>"⌘","Shift"=>"⇧","Alt"=>"⌥","Ctrl"=>"⌃",
+            "Slash"=>"/","Period"=>".","Comma"=>",","Backtick"=>"\u{60}",
+            "Plus"=>"+","Minus"=>"−","Enter"=>"↩","Tab"=>"⇥","Escape"=>"⎋",
+            "ArrowDown"=>"↓","ArrowUp"=>"↑","ArrowLeft"=>"←","ArrowRight"=>"→",
+            "PageUp"=>"⇞","PageDown"=>"⇟","Backspace"=>"⌫","Delete"=>"⌦",
+            _=>part.clone(),
+        })
+    }
+    move text
 }
-struct ContextLayout { box:ui.Rect,pitch:f32,first:u64,count:u64,scale:f32 }
+struct ContextLayout {
+    box:ui.Rect,pitch:f32,first:u64,count:u64,scale:f32
+    submenu:ui.Rect=blank()
+}
+fn EditorMenu.branch(m:EditorMenu,i:u64) -> bool {
+    !m.destinations.is_empty() && i<m.rows.len() && m.rows[i].value=="editor.convert_math"
+}
 fn EditorMenu.layout(menu:EditorMenu,w:f32,h:f32,scale:f32) -> ContextLayout {
     let n=std.num.max(1u64,menu.rows.len())
     let available=ui.nonneg_f32(h-58.0)
@@ -178,10 +274,27 @@ fn EditorMenu.layout(menu:EditorMenu,w:f32,h:f32,scale:f32) -> ContextLayout {
     let height=count.to_f32()*pitch+12.0
     let x=std.num.clamp(menu.x,8.0,w-width-8.0)
     let y=std.num.clamp(menu.y,36.0,h-height-8.0)
-    ContextLayout { box:rect(x,y,width,height),pitch,first,count,scale:k }
+    let child=blank()
+    if !menu.destinations.is_empty() {
+        // Reserve the space up front. Neither hover nor keyboard navigation
+        // should ever move the parent out from under the pointer.
+        let room=w-20.0
+        let side=std.num.min(218.0*k,room*0.40)
+        width=std.num.min(width,room-side)
+        let left=x-8.0
+        let right=w-x-width-8.0
+        let to_left=right<side+4.0 && left>right
+        x=if to_left { std.num.max(x,side+12.0) } else { std.num.min(x,w-side-width-12.0) }
+        let cx=if to_left { x-side-4.0 } else { x+width+4.0 }
+        let ch=pitch*menu.destinations.len().to_f32()+12.0
+        let cy=std.num.clamp(y+(menu.index-first).to_f32()*pitch,36.0,h-ch-8.0)
+        child=rect(cx,cy,side,ch)
+    }
+    ContextLayout { box:rect(x,y,width,height),pitch,first,count,scale:k,submenu:child }
 }
 fn EditorMenu.title(m:EditorMenu) -> str {
-    if m.undo.is_some() { "Undo history" }
+    if m.child.is_some() { "Convert math" }
+    else if m.undo.is_some() { "Undo history" }
     else if m.location.is_some() { "Preview actions" }
     else if !m.path.is_empty() { "File actions" }
     else if !m.facet.is_empty() { "Filter" }
@@ -191,28 +304,42 @@ fn EditorMenu.report(m:EditorMenu,stage:Stage,scale:f32,owner:u64) -> str {
     let pos=m.layout(stage.width.to_f32(),stage.height.to_f32(),scale)
     let b=pos.box
     let selected=if m.index<m.rows.len() { m.rows[m.index].value.clone() } else { "" }
+    if m.child is .Some(c) {
+        let side=pos.submenu
+        let key=if c.selected is .Some(i) && i<m.destinations.len() { m.destinations[i].value.clone() } else { "" }
+        return "{\"menu\":{\"title\":\"Convert math\",\"action\":\"editor.convert_math\",\"owner\":$owner,\"ticket\":0,\"count\":${m.destinations.len()},\"selected\":${quote(key)},\"first\":0,\"query\":\"\",\"parent\":${quote(selected)},\"bounds\":[${side.x},${side.y},${side.w},${side.h}],\"anchor\":[${b.x},${b.y},${b.w},${b.h}]}}"
+    }
     "{\"menu\":{\"title\":${quote(m.title())},\"action\":\"context\",\"owner\":$owner,\"ticket\":0,\"count\":${m.rows.len()},\"selected\":${quote(selected)},\"first\":${pos.first},\"query\":\"\",\"bounds\":[${b.x},${b.y},${b.w},${b.h}],\"anchor\":[${m.x},${m.y},0,0]}}"
+}
+fn Frame.context_row(mut frame:Frame,mut sheet:Sheet,at:ui.Rect,p:Swatches,row:Choice,active:bool,index:u64,branch:bool,child:bool,k:f32) {
+    if active { sheet.fill(at,p.accent.with_alpha(0.18),7.0) }
+    let end=at.right()-12.0
+    let pt=13.0*k
+    // Both runs use the same single-line metrics. Changing font weight on
+    // hover would also change the advance of every glyph in the label.
+    let line=line_box(at,pt)
+    if branch {
+        sheet.symbol(rect(end-15.0,at.y,18.0,at.h),"chevron.right",p.ink,11.5*k,2u8)
+        end-=20.0
+    } else if !row.detail.is_empty() && !row.detail.contains("://") {
+        let key=menu_shortcut(row.detail)
+        let width=std.num.min(107.0,10.0+key.char_count().to_f32()*10.0)*k
+        sheet.text(rect(end-width,line.y,width,line.h),key,p.muted,pt,ui.FACE_REGULAR,.Right)
+        end-=width+8.0
+    }
+    sheet.text(rect(at.x+10.0,line.y,end-at.x-10.0,line.h),row.label,p.ink,pt)
+    let name=if child { "context.convert.${row.value}" } else { "context.${row.value}" }
+    frame.hit(rect(sheet.bounds.x+at.x,sheet.bounds.y+at.y,at.w,at.h),name,"$index",row.label)
 }
 fn Frame.draw_context(mut frame:Frame,menu:EditorMenu,p:Swatches,w:f32,h:f32,scale:f32) {
     if menu.rows.is_empty() { return }
     let pos=menu.layout(w,h,scale)
     let b=pos.box
-    let k=pos.scale
     let sheet=frame.menu_sheet(b,p)
     for i in pos.first..pos.first+pos.count {
-        let row:view Choice=menu.rows[i]
         let top=6.0+(i-pos.first).to_f32()*pos.pitch
-        let active=i==menu.index
-        if active { sheet.fill(rect(6.0,top,b.w-12.0,pos.pitch),p.accent.with_alpha(0.18),7.0) }
-        let end=b.w-18.0
-        if !row.detail.is_empty() && !row.detail.contains("://") {
-            let key=menu_shortcut(row.detail)
-            let width=std.num.min(107.0,10.0+key.char_count().to_f32()*10.0)*k
-            sheet.text(rect(end-width,top,width,pos.pitch),key,p.muted,12.0*k,ui.FACE_REGULAR,.Right)
-            end-=width+8.0
-        }
-        sheet.text(rect(16.0,top,end-16.0,pos.pitch),row.label,p.ink,13.0*k,if active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
-        frame.hit(rect(b.x+6.0,b.y+top,b.w-12.0,pos.pitch),"context.${row.value}","$i",row.label)
+        let at=rect(6.0,top,b.w-12.0,pos.pitch)
+        frame.context_row(mut sheet,at,p,menu.rows[i],i==menu.index,i,menu.branch(i),false,pos.scale)
     }
     if pos.count<menu.rows.len() {
         let rail=b.h-12.0
@@ -221,6 +348,14 @@ fn Frame.draw_context(mut frame:Frame,menu:EditorMenu,p:Swatches,w:f32,h:f32,sca
         sheet.fill(rect(b.w-5.0,y,2.8,thumb),p.muted.with_alpha(0.55),1.4)
     }
     frame.sheets.push(move sheet)
+    if menu.child is .Some(child) && menu.branch(menu.index) {
+        let pop=frame.menu_sheet(pos.submenu,p)
+        for i in 0..menu.destinations.len() {
+            let at=rect(6.0,6.0+i.to_f32()*pos.pitch,pos.submenu.w-12.0,pos.pitch)
+            frame.context_row(mut pop,at,p,menu.destinations[i],child.selected==.Some(i),i,false,true,pos.scale)
+        }
+        frame.sheets.push(move pop)
+    }
 }
 
 test "context link picks balanced URL punctuation in TeX, Markdown, and Typst" {
@@ -275,4 +410,23 @@ test "Explorer menu commands use only paths from the current Files section" {
     assert h.tree_target("/work").is_empty()
     assert explorer_menu("/work/main.typ","/work",false).any({ c=>c.value=="tree.pin" })
     assert !explorer_menu("/work","/work",true).any({ c=>c.value=="tree.trash" })
+}
+test "conversion keeps the parent stationary and leaves a diagonal route to the submenu" {
+    let m=EditorMenu { x:32.0,y:340.0,rows:[item("Convert to…","editor.convert_math"),item("Copy","edit.copy")],
+        destinations:[item("Inline","switch"),item("Gather","gather")] }
+    for x in [32.0f32,608.0f32] {
+        m.x=x
+        let a=m.layout(640.0,400.0,1.0)
+        let b=a.submenu
+        assert b.x>=8.0 && b.right()<=632.0 && b.bottom()<=392.0
+        m.child=.Some(ContextChild {})
+        let shown=m.layout(640.0,400.0,1.0)
+        assert shown.box.x==a.box.x && shown.box.y==a.box.y && shown.submenu.x==b.x
+        let origin=(a.box.x+0.5*a.box.w,a.box.y+20.0)
+        let direction=if b.x<a.box.x { -1.0f32 } else { 1.0f32 }
+        assert toward_submenu(origin,b,origin.0,origin.0+direction*100.0,origin.1+15.0)
+        assert !toward_submenu(origin,b,origin.0,origin.0,origin.1+15.0)
+        m.child=.None
+    }
+    assert menu_shortcut("Primary+Slash")=="⌘/" && menu_shortcut("Primary+Period")=="⌘."
 }
