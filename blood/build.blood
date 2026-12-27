@@ -19,13 +19,29 @@ struct Artifact {
     mirror: str
     root: str
 }
+struct CompilerLog { token:u64,text:str }
+fn compiler_log(token:u64,console:str) -> Option<CompilerLog> {
+    if console.trim_view().is_empty() { return .None }
+    let n=console.len()
+    let text=if n<=131072 { console.clone() } else {
+        let a=console.floor_char_boundary(32768)
+        let b=console.floor_char_boundary(n-98304+3)
+        "${console[0..a]}\n… ${b-a} bytes omitted …\n${console[b..n]}"
+    }
+    .Some(CompilerLog { token,text:move text })
+}
 struct Builds {
+    failure: Option<CompilerLog> = .None
     settings:u64=0
     published: Option<Key> = .None
     live: Option<Build> = .None
     export: Option<Build> = .None
     retained: Option<Artifact> = .None
     delayed: Option<(u64, Key)> = .None
+}
+fn Builds.output(b:Builds,ticket:str) -> Option<str> {
+    let .Some(log)=b.failure else { return .None }
+    if ticket=="${log.token}" { .Some(log.text.clone()) } else { .None }
 }
 fn Builds.take(mut b: Builds, token: u64) -> Option<Build> {
     if b.live is .Some(active) && active.job.token == token {
@@ -120,6 +136,7 @@ fn Workspace.start_build(mut w: Workspace, destination: str, force: bool) needs 
 }
 fn Workspace.build_problem(mut w:Workspace,error:str,export:Option<Key>=.None) needs { Native } {
     if export is .Some(k) { w.pdf_failure(k) }
+    w.builds.failure=.None
     w.problems=[error.clone()]
     w.message(error)
     w.render_panel()
@@ -205,13 +222,15 @@ fn Workspace.finish_build(mut w: Workspace, move b: Build, status: str, output: 
             return false
         }
         if !live { w.pdf_failure(b.source) }
-        w.activity_error("${b.engine} build failed · see Problems", errors)
-        w.problems = errors.lines()
+        w.message("${b.engine} build failed · see Problems")
+        w.builds.failure=compiler_log(b.job.token,errors)
+        w.problems = b.compiler_problems(errors)
         if w.problems.is_empty() { w.problems.push("Compiler did not produce a readable PDF.") }
         tell("release", b.temp)
         if !live { w.panel = "Problems" }
         return false
     }
+    w.builds.failure=.None
     w.problems.clear()
     if !live {
         let spec = Publish { path: b.destination.clone(), force: b.force }

@@ -228,6 +228,7 @@ make ltex
 python3 tests/ltex.py
 python3 tests/ltex_resources.py
 python3 tests/tex.py
+python3 tests/biber.py
 python3 tests/tex_builds.py
 python3 tests/tex_ui.py
 python3 tests/previews.py
@@ -362,6 +363,14 @@ Biber and BibTeX executables and arguments under Tools. A header such as
 `% !BIB program = biber` selects the bibliography tool for system TeX.
 Direct system builds run the engine twice without a bibliography helper.
 Tectonic manages its own reruns and can use the configured Biber.
+
+On macOS, the editor runs the selected Biber first. If a universal MacTeX
+Biber exits with code 255 while extracting its architecture with `lipo`,
+the editor retries once with a native copy in the private build folder.
+The same rule applies to cache queries. The installation stays intact.
+After a failure, open **Output** in Problems or Activity to read or copy
+the compiler output. For large logs the viewer keeps the first 32 KiB
+and the last 96 KiB and marks the omitted section.
 
 If the default Tectonic bundle and Biber disagree on their control-file
 version, the editor looks in Biber’s TeX Live installation for a matching

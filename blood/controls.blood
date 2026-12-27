@@ -262,6 +262,13 @@ fn Workspace.panel_controls(w: Workspace, rev: u64, width: u64) -> Controls {
         b.add(control("panel.${name.ascii_lower_str()}",if narrow { "" } else { label.clone() },icon,size,label).styled(if name == w.panel { .Selected } else { .Flat }))
         b.space(2.0)
     }
+    if w.panel!="Terminal" && w.builds.failure is .Some(log) {
+        b.rule()
+        b.space(4.0)
+        let open=control("build.output",if narrow { "" } else { "Output" },"doc.text",if narrow { 28.0 } else { 84.0 },"Show compiler output")
+        open.owner=log.token
+        b.add(open.styled(.Flat))
+    }
     if w.panel == "Terminal" {
         b.space(4.0); b.rule(); b.space(4.0)
         let n = w.console.panes.len()

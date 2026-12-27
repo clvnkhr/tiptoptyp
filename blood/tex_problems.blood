@@ -1,0 +1,113 @@
+namespace tiptoptyp
+
+// Tectonic wraps a failed process in three errors. Only fold a complete
+// envelope, so truncated logs and diagnostics from TeX itself stay visible.
+struct ToolFailure { first:u64,split:u64,last:u64,code:i64 }
+fn tool_failure(lines:Vec<str>) -> Option<ToolFailure> {
+    let first=lines.len()
+    let split=lines.len()
+    for i in 0..lines.len() {
+        let line=lines[i].trim_view()
+        if line=="error: the external tool exited with an error code; its stdout was:" { first=i;split=lines.len() }
+        else if first<i && line=="error: its stderr was:" { split=i }
+        else if split<i && (try line.strip_prefix("error: the external tool exited with error code ")) is .Ok(number) {
+            let parsed:Option<i64>=try std.num.parse_i64(number.trim())
+            let .Some(code)=parsed else { continue }
+            return .Some(ToolFailure { first,split,last:i,code })
+        }
+    }
+    .None
+}
+fn tool_detail(lines:Vec<str>,first:u64,end:u64) -> str {
+    let i=end
+    while i>first {
+        i-=1
+        let line=lines[i].trim()
+        if line.is_empty() || line.starts_with("INFO - ") || line.contains(" INFO - ") { continue }
+        if line.starts_with("=") && line.replace("=","").is_empty() { continue }
+        return move line
+    }
+    ""
+}
+fn bibliography_messages(log:str) -> Vec<str> {
+    let rows:Vec<str>=[]
+    let seen=Set.new<str>()
+    for line in log.lines() {
+        let message=if line.contains("Can't locate PAR.pm in @INC") {
+            "Biber could not load its runtime. Try Clear Biber runtime cache in Settings → Tools."
+        } else if (try line.split_once("ERROR - ")) is .Ok(e) {
+            "Biber · ${e.after.trim()}"
+        } else if (try line.split_once("WARN - ")) is .Ok(w) {
+            "warning: Biber · ${w.after.trim()}"
+        } else if (try line.strip_prefix("Warning--")) is .Ok(w) {
+            "warning: BibTeX · ${w.trim()}"
+        } else { continue }
+        if seen.insert(message.clone()) { rows.push(move message) }
+        if rows.len()>=256 { break }
+    }
+    move rows
+}
+fn tex_problems(console:str,blg:str,tectonic:bool) -> Vec<str> {
+    let lines=console.lines()
+    if !tectonic || !console.contains("the external tool exited with") {
+        let rows=bibliography_messages(blg)
+        if rows.is_empty() { return move lines }
+        for line in lines { rows.push(line.clone()) }
+        return move rows
+    }
+    let .Some(f)=tool_failure(lines) else { return move lines }
+    let known=console.contains("Running external tool biber") || console.contains("This is Biber") ||
+        console.contains("Can't locate PAR.pm in @INC") || !expected_bcf(console).is_empty()
+    let rows=if !blg.is_empty() || !known { bibliography_messages(blg) } else { bibliography_messages(console) }
+    let i=0u64
+    while i<rows.len() && rows[i].starts_with("warning:") { i+=1 }
+    let result:Vec<str>=[]
+    if i<rows.len() {
+        result.push("${rows[i]} (exit ${f.code})")
+    } else {
+        let detail=tool_detail(lines,f.split+1,f.last)
+        if detail.is_empty() { detail=tool_detail(lines,f.first+1,f.split) }
+        let biber=known || blg.contains("This is Biber") ||
+            detail.starts_with("biber:") || detail.contains("/biber:")
+        if detail.is_empty() { result.push("External tool exited with code ${f.code}") }
+        else if biber && detail.contains("binary with lipo failed") {
+            result.push("Biber could not unpack its macOS executable with lipo (exit ${f.code}). Choose a compatible Biber in Settings → Tools.")
+        } else {
+            let tool=if biber { "Biber" } else { "Tectonic" }
+            result.push("$tool · $detail (exit ${f.code})")
+        }
+    }
+    for j in 0..rows.len() { if j!=i { result.push(rows[j].clone()) } }
+    for j in 0..lines.len() {
+        if j>=f.first && j<=f.last { continue }
+        let line=lines[j].trim_view()
+        if !line.is_empty() && !line.starts_with("note: ") { result.push(lines[j].clone()) }
+    }
+    move result
+}
+fn Build.compiler_problems(b:Build,console:str) -> Vec<str> needs { Native } {
+    if b.engine=="Typst" { return console.lines() }
+    let path=b.pdf.strip_suffix(".pdf") ?? b.pdf.clone()
+    let raw=send("texRoot","$path.blg")
+    let log=raw.strip_prefix("+") ?? ""
+    tex_problems(console,log,b.engine=="tectonic")
+}
+
+test "Tectonic exposes a single cause and exit status, keeping source warnings" {
+    let header="warning: main.tex:2: real warning\nerror: the external tool exited with an error code; its stdout was:\n\n======\n"
+    let middle="\n======\nerror: its stderr was:\n\n======\n"
+    let end="\n======\nerror: the external tool exited with error code 255\n"
+    let lipo="$header${middle}usage: lipo\n/Library/TeX/texbin/biber: extracting arm64 binary with lipo failed (wstatus=256)$end"
+    let errors=tex_problems(lipo,"",true)
+    assert errors.len()==2 && errors[0].contains("lipo") && errors[0].contains("255") && errors[1].starts_with("warning: main.tex:2")
+    let log="INFO - This is Biber 2.20\nERROR - Cannot find library.bib"
+    assert tex_problems("$header$log$middle$end","",true)[0]=="Biber · Cannot find library.bib (exit 255)"
+    let empty="$header$middle$end"
+    assert tex_problems(empty,"",true)[0]=="External tool exited with code 255"
+    assert tex_problems(empty,"[1] WARN - Skipping field\n[2] ERROR - Missing entry",true)==["Biber · Missing entry (exit 255)","warning: Biber · Skipping field","warning: main.tex:2: real warning"]
+    assert tex_problems("${header}loader failure$middle$end","",true)[0]=="Tectonic · loader failure (exit 255)"
+    assert tex_problems("${header}stdout${middle}font helper failed$end","",true)[0]=="Tectonic · font helper failed (exit 255)"
+    assert tex_problems(lipo,"",false)==lipo.lines()
+    assert tex_problems(header,"",true)==header.lines()
+    assert tex_problems(empty.replace("255","bad"),"",true)==empty.replace("255","bad").lines()
+}

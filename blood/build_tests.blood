@@ -25,3 +25,13 @@ test "automatic builds stay private and direct engines never enable shell escape
 test "markdown is a single escaped Typst string" {
     assert markdown_source("p", "a\n\"\\\u{2028}") == "p\n#render-markdown(\"a\\n\\\"\\\\\\u{2028}\")\n"
 }
+test "compiler output belongs to its build and preserves UTF-8 around omitted text" {
+    let builds=Builds { failure:compiler_log(12,"first\nfailed") }
+    assert builds.output("12")==.Some("first\nfailed") && builds.output("13").is_none()
+    builds.failure=compiler_log(13,"a${"🍎".repeat(33000)}z")
+    assert builds.output("12").is_none()
+    let .Some(text)=builds.output("13") else { assert false;return }
+    assert text.starts_with("a🍎") && text.ends_with("🍎z") && text.contains("bytes omitted") && text.len()<131130
+    builds.failure=compiler_log(14," \n")
+    assert builds.output("13").is_none() && builds.output("14").is_none()
+}

@@ -485,6 +485,9 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
             let line = integer(prompt("Go to line", ""), 0)
             if line > 0 { let at = line_offset(w.tabs[i].source, line - 1); w.select(Span.caret(at)) }
         },
+        "build.output"=>{
+            if w.builds.output(e.value) is .Some(log) { tell("compilerOutput",log) }
+        },
         "build.preview"=>w.refresh_build(),
         "build.pdf" | "build.compile" | "file.export_pdf" => w.request_pdf(a == "file.export_pdf"),
         "file.print_pdf" => w.start_print(),

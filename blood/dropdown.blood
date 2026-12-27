@@ -42,12 +42,13 @@ fn Dropdown.capacity(d:Dropdown) -> u64 {
     let available=std.num.max(1u64,(ui.nonneg_f32(span)/d.pitch()).to_u64())
     std.num.min(if d.palette() { 11u64 } else { 13u64 },available)
 }
+fn Dropdown.reader_bounds(d:Dropdown) -> ui.Rect {
+    let w=std.num.min(820.0f32,d.width-22.0)
+    let h=std.num.min(419.0f32,d.height-79.0)
+    rect(11.0,d.height-35.0-h,w,h)
+}
 fn Dropdown.bounds(d:Dropdown) -> ui.Rect {
-    if d.reader.is_some() {
-        let w=std.num.min(820.0f32,d.width-22.0)
-        let h=std.num.min(419.0f32,d.height-79.0)
-        return rect(11.0,d.height-35.0-h,w,h)
-    }
+    if d.reader.is_some() { return d.reader_bounds() }
     let palette=d.palette()
     let width=if palette { 562.0f32 } else { 186.0f32 }
     if !palette {

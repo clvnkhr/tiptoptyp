@@ -151,8 +151,8 @@ fn ShellRoot.dispatch(mut r:ShellRoot,op:str,json:str,body:str) -> str needs { P
         r.windows[i].command(body,"",mut r.clipboard)
         return ""
     }
-    if op=="recentStatus" {
-        r.windows[i].recent_status()
+    if op=="recentStatus" || op=="compilerOutput" {
+        r.windows[i].recent_status(if op=="compilerOutput" { body.clone() } else { "" })
         return ""
     }
     if op=="overleaf" || op=="latexdiff" || op=="progress" || op.starts_with("citation.") || op=="define" || op=="review" || op=="prompt" || op=="form" || op=="confirm" || op=="open" || op=="folder" || op=="saveAs" {

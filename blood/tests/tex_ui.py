@@ -1,5 +1,6 @@
 """Run the actual TeX renderer and Biber maintenance controls without foreground input."""
 import argparse
+from pathlib import Path
 import shlex
 import tempfile
 from document import configure, workspace, wait_for
@@ -36,6 +37,49 @@ def preview(opts):
     print("PASS PDFium, Biber package recovery, pinned unsaved bibliography and exported PDF", flush=True)
 
 
+def failed_launcher(opts):
+    with tempfile.TemporaryDirectory(prefix="ttt issue ") as tmp:
+        executable = Path(tmp) / "biber"
+        executable.write_text("""#!/bin/sh
+echo 'usage: lipo' >&2
+echo "$0: extracting arm64 binary with lipo failed (wstatus=256)" >&2
+exit 255
+""")
+        executable.chmod(0o700)
+        tex = {**SERVICES, "build_engine": "tectonic", "biber": {"executable": str(executable)}}
+        profile = {"tex": tex, "ltex": {"enabled": False}}
+        with workspace("main.draft.tex", BIBER, opts, files={"library.bib": LIBRARY}, profile=profile,
+                       env={"PAR_GLOBAL_TMPDIR": tmp}) as s:
+            wait_for("Biber cause", lambda: s.post("problems")["compiler"], 30)
+            messages = s.post("problems")["compiler"]
+            assert len(messages) == 1 and all(k in messages[0] for k in ("Biber", "lipo", "255", "Tools")), messages
+            s.trigger("view.problems")
+            rows = s.post("panel")["rows"]
+            assert [r["row"]["label"] for r in rows if r["source"] == "Compiler"] == messages, rows
+            if opts.capture:
+                s.snapshot("Biber failure in Problems")
+            for pane in ("problems", "activity"):
+                s.button("panel." + pane)
+                s.button("build.output")
+                assert s.menu_open("Compiler output")
+                s.key("cmd+c")
+                assert "wstatus=256" in s.post("clipboard")["clipboard"]
+                if opts.capture and pane == "activity":
+                    s.snapshot("Biber compiler output")
+                s.key("escape")
+                assert not s.menu_open("Compiler output")
+            s.key("cmd+5")
+            s.replace("\\documentclass{article}\n\\begin{document}Recovered\\end{document}\n")
+            s.renderer("PDFium")
+            assert not s.post("problems")["compiler"]
+            s.trigger("view.problems")
+            assert "build.output" not in s.controls()
+            s.key("cmd+5")
+            assert s.path.read_text() == BIBER
+            s.replace(BIBER)
+    print("PASS Tectonic Biber cause and exit status, original output from both panels and recovery after editing", flush=True)
+
+
 def request_reset(s):
     s.key("cmd+shift+p")
     wait_for("Commands", lambda: s.menu_open("Commands"))
@@ -44,7 +88,6 @@ def request_reset(s):
 
 
 def cache_controls(opts):
-    from pathlib import Path
     with tempfile.TemporaryDirectory(prefix="ttt cache test ") as tmp:
         root = Path(tmp)
         executable = root / "Biber cache fixture"
@@ -90,4 +133,5 @@ printf '%s\\n' "$folder"
 if __name__ == "__main__":
     opts = configure(argparse.ArgumentParser())
     cache_controls(opts)
+    failed_launcher(opts)
     preview(opts)

@@ -173,9 +173,51 @@ exec {shlex.quote(shutil.which("pdflatex"))} -interaction=batchmode -no-shell-es
     print("PASS private PAR retry, repeated failure, project style protection and custom bundle", flush=True)
 
 
+def reported_failure(opts):
+    with tempfile.TemporaryDirectory(prefix="ttt failed tool ") as tmp:
+        run = Path(tmp).resolve()
+        project = run / "project"
+        settings = run / "prefs"
+        project.mkdir()
+        settings.mkdir()
+        entry = project / "main.draft.tex"
+        entry.write_text(DIRECT)
+        target = run / "output.pdf"
+        engine = run / "Tool fixture"
+        engine.write_text("""#!/bin/sh
+set -eu
+while [ "$1" != --outdir ]; do shift; done
+echo '[0] INFO - This is Biber 2.20
+[1] ERROR - Cannot find library.bib
+[2] WARN - Skipping title' >"$2/main.draft.blg"
+echo 'warning: main.draft.tex:2: real warning
+error: the external tool exited with an error code; its stdout was:
+======
+======
+error: its stderr was:
+======
+======
+error: the external tool exited with error code 255' >&2
+exit 1
+""")
+        engine.chmod(0o700)
+        config = {"mode": "Custom", "custom_path": str(engine)}
+        tex = {**SERVICES, "build_engine": "tectonic", "tectonic": config}
+        (settings / "app.ron").write_text(json.dumps({"tiptoptyp.settings.v1": json.dumps({"tex": tex})}))
+        job = subprocess.run([opts.binary, "compile", "--data-dir", settings, entry, target],
+                             capture_output=True, text=True, timeout=15)
+        assert job.returncode == 1 and not target.exists(), job
+        assert job.stderr.splitlines()[1:] == [
+            "Biber · Cannot find library.bib (exit 255)", "warning: Biber · Skipping title",
+            "warning: main.draft.tex:2: real warning"], job.stderr
+        assert list(project.iterdir()) == [entry] and entry.read_text() == DIRECT
+    print("PASS Tectonic .blg error, warnings and exit code with empty stdout and stderr", flush=True)
+
+
 def builds(opts):
     if not opts.only or opts.only == "retry":
         recovery(opts)
+        reported_failure(opts)
     if not opts.only or opts.only == "direct":
         compile_fixture(opts, "pdf-latex", DIRECT, {"build_driver": "direct"})
         print("PASS two direct passes resolve references", flush=True)

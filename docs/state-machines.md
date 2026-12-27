@@ -1375,6 +1375,18 @@ token. A result must match its token, source revision and every input
 before it can start recovery or publish a PDF. The system driver owns its
 reruns. Direct builds have a two-pass cap. Tectonic manages its reruns.
 
+Within a build or cache query, a universal macOS Biber first runs in place.
+Exit 255 plus its specific lipo extraction error authorizes one native slice
+in a unique directory owned by that invocation. The retry keeps its arguments,
+cache and process cancellation group. Custom scripts and thin executables pass
+through. Releasing the enclosing job retires its scratch files.
+
+An admitted failure replaces the last compiler output and Problems together.
+A header click carries that build token. A matching click opens a read-only
+snapshot in the same window. The viewer keeps up to 128 KiB of console text
+and the Problems list condenses complete Tectonic tool failures. A successful
+build, new setup error or project departure clears the output action.
+
 A Biber control-file mismatch can request one package retry for the default
 Tectonic bundle. A failed PAR launch can request one private-cache retry.
 Each retry gets a new token and reuses the original project mirror and tool

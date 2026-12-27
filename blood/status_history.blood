@@ -1,6 +1,7 @@
 namespace tiptoptyp
 
 struct NoticeReader {
+    output:Vec<ScreenRow>=[]
     rows:Vec<Notice>
     prefs:Preferences
     error:ui.Color
@@ -10,18 +11,23 @@ struct NoticeReader {
     copy:bool=false
     press:str=""
 }
-fn Screen.recent_status(mut s:Screen) {
+fn Screen.recent_status(mut s:Screen,output:str="") {
     if s.blurred { return }
     s.stage.dismiss_menu()
     s.context_menu=.None
     s.hide_suggestions()
     let _=s.cancel_tip()
-    let rows=s.notices.items.clone()
+    let rows:Vec<Notice>=if output.is_empty() { s.notices.items.clone() } else { [Notice { text:output.clone() }] }
     rows.reverse()
     if !s.notices.style.inputs { for row in mut rows { row.input="" } }
     let log=NoticeReader { rows:move rows,prefs:s.prefs.clone(),error:s.theme.ink("error") }
-    let model=MenuRequest { action:"view.status_history",title:"Recent status",items:[] }
+    let model=if output.is_empty() { MenuRequest { action:"view.status_history",title:"Recent status",items:[] } }
+        else { MenuRequest { action:"build.output",title:"Compiler output",items:[] } }
     let d=open_dropdown(move model,s.owner,s.notices.lane,s.stage.width.to_f32(),s.stage.height.to_f32())
+    if !output.is_empty() {
+        let cols=std.num.max(1u64,(ui.nonneg_f32(d.reader_bounds().w-37.0)/7.8).to_u64())
+        log.output=visual_rows(output,cols,4)
+    }
     d.reader=.Some(move log)
     s.stage.menu=.Some(move d)
     s.stage.down=.None
@@ -39,7 +45,7 @@ fn NoticeReader.select(mut r:NoticeReader,index:u64) {
     if r.first+r.visible<=index { r.first=index+1-r.visible }
 }
 fn NoticeReader.scroll(mut r:NoticeReader,detail:bool,down:bool,by:u64) {
-    if detail {
+    if detail || !r.output.is_empty() {
         let max=r.lines-std.num.min(r.page,r.lines)
         r.start=if down { std.num.min(r.start+by,max) } else { r.start-std.num.min(by,r.start) }
     } else {
@@ -51,7 +57,15 @@ fn NoticeReader.action(mut r:NoticeReader,k:Chord) -> bool {
     if r.prefs.dialog_binding("dialog.cancel","Escape",k) || k==(Chord { code:119,mods:1 }) { return true }
     if r.rows.is_empty() { return false }
     if r.prefs.dialog_binding("dialog.accept","Enter",k) || r.prefs.dialog_binding("edit.copy","Primary+C",k) { r.copy=true }
-    else if k.mods==0 {
+    else if k.mods==0 && !r.output.is_empty() {
+        match k.code {
+            63232|63233=>r.scroll(true,k.code==63233,1),
+            63273=>r.start=0,
+            63275=>r.scroll(true,true,r.lines),
+            63276|63277=>r.scroll(true,k.code==63277,r.page),
+            _=>{},
+        }
+    } else if k.mods==0 {
         match k.code {
             63232=>r.select(r.selected-std.num.min(r.selected,1u64)),
             63233=>r.select(std.num.min(r.selected+1,r.rows.len()-1)),
@@ -82,6 +96,25 @@ fn NoticeReader.key(mut r:NoticeReader,k:Chord) -> MenuInput {
     .Keep
 }
 fn NoticeReader.draw(mut r:NoticeReader,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h:f32) {
+    if !r.output.is_empty() {
+        sh.text(rect(16.0,12.0,w-125.0,24.0),"Compiler output",p.ink,14.0,ui.FACE_SEMIBOLD)
+        sh.button(mut frame,rect(w-94.0,10.0,77.0,27.0),"status.copy","Copy",p)
+        sh.fill(rect(14.0,48.0,w-28.0,0.5),p.muted.with_alpha(0.27))
+        r.lines=r.output.len()
+        r.page=std.num.max(1u64,(ui.nonneg_f32(h-66.0)/18.0).to_u64())
+        r.start=std.num.min(r.start,r.lines-std.num.min(r.page,r.lines))
+        for index in r.start..std.num.min(r.lines,r.start+r.page) {
+            let line=r.output[index].span.text(r.rows[0].text)
+            let color=if line.starts_with("error:") { r.error } else { p.ink }
+            sh.text(rect(16.0,56.0+(index-r.start).to_f32()*18.0,w-34.0,18.0),line,color,12.3,ui.FACE_MONO)
+        }
+        if r.page<r.lines {
+            let size=std.num.max(12.0f32,(h-66.0)*r.page.to_f32()/r.lines.to_f32())
+            let y=56.0+(h-66.0-size)*r.start.to_f32()/(r.lines-r.page).to_f32()
+            sh.fill(rect(w-8.0,y,3.0,size),p.muted.with_alpha(0.6),1.5)
+        }
+        return
+    }
     sh.symbol(rect(16.0,12.0,22.0,22.0),"clock.arrow.circlepath",p.accent,15.0,1u8)
     sh.text(rect(44.0,10.0,116.0,27.0),"Recent status",p.ink,14.0,ui.FACE_SEMIBOLD)
     sh.fill(rect(14.0,48.0,w-28.0,0.5),p.muted.with_alpha(0.27))
