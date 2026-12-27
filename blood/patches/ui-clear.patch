@@ -6,15 +6,21 @@
 +#import <QuartzCore/CAGradientLayer.h>
  #import <QuartzCore/CADisplayLink.h>
  #import <QuartzCore/CATransaction.h>
-@@ -143,4 +144,7 @@
+@@ -132,4 +133,5 @@
+     // Main-thread-only: true while pointer hover last routed to a hosted sibling (latches one leave event).
+     bool               pointer_on_sibling;
++    bool               right_drag_blood;
+     // Left-button drag owner latched at LeftMouseDown (main thread only): 0 none, 1 Blood, 2 hosted sibling.
+     uint8_t            left_drag_owner;
+@@ -143,4 +145,7 @@
      bool               glass_was_active;
      GlassKnobs         glass;
-+    float              glass_from, glass_to;
-+    bool               glass_vertical;
++    float              effect_from, effect_to;
++    bool               effect_vertical;
 +    CAGradientLayer   *glass_mask;
      UiMetal         *metal;
      bool               metal_trace;
-@@ -746,4 +750,10 @@
+@@ -746,4 +751,10 @@
      }
      if (s->content_bg) s->content_bg.frame = NSMakeRect(side, 0, size.width - side, size.height);
 +    if (s->glass_mask && !CGSizeEqualToSize(s->glass_mask.bounds.size, size)) {
@@ -25,7 +31,7 @@
 +    }
  }
 
-@@ -826,7 +836,15 @@
+@@ -826,7 +837,15 @@
      bool want_frost = fop > 0.002;
      bool want_glass = gop > 0.002;
 -    bool want = want_glass || want_frost;
@@ -43,32 +49,40 @@
 +    }
      NSRect full = root.bounds;
      if (!s->frost_view && want_frost) {
-@@ -868,4 +886,24 @@
-         gv.alphaValue = gop;
-         gv.hidden = !want_glass;
-+        // Mask only the native material. Window content and controls keep
-+        // their own independent Metal alpha, including during live resize.
-+        if (want_glass && s->glass_from != s->glass_to) {
-+            gv.wantsLayer = YES;
-+            [CATransaction begin];
-+            [CATransaction setDisableActions:YES];
-+            if (!s->glass_mask) s->glass_mask = [CAGradientLayer layer];
-+            CAGradientLayer *mask = s->glass_mask;
-+            mask.frame = gv.bounds;
-+            CGFloat top = gv.isFlipped ? 0 : 1;
-+            mask.startPoint = s->glass_vertical ? CGPointMake(0.5, top) : CGPointMake(0, 0.5);
-+            mask.endPoint = s->glass_vertical ? CGPointMake(0.5, 1-top) : CGPointMake(1, 0.5);
-+            mask.colors = @[(id)[NSColor colorWithWhite:1 alpha:s->glass_from/gop].CGColor,
-+                            (id)[NSColor colorWithWhite:1 alpha:s->glass_to/gop].CGColor];
-+            gv.layer.mask = mask;
-+            [CATransaction commit];
-+        } else if (s->glass_mask) {
+@@ -865,4 +884,32 @@
+     }
+     NSView *gv = s->glass_view;
++    NSView *material = want_glass ? gv : (want_frost ? s->frost_view : nil);
++    CGFloat peak = want_glass ? gop : fop;
++    if (s->glass_mask) {
++        if (gv.layer.mask == s->glass_mask && (gv != material || s->effect_from == s->effect_to))
 +            gv.layer.mask = nil;
-+            s->glass_mask = nil;
-+        }
-         NSColor *tint = nil;
-         if (k->tint_alpha > 0.002f) {
-@@ -2078,26 +2116,28 @@
++        if (s->frost_view.layer.mask == s->glass_mask &&
++            (s->frost_view != material || s->effect_from == s->effect_to))
++            s->frost_view.layer.mask = nil;
++    }
++    // Mask only the native material. Window content and controls keep
++    // their own independent Metal alpha, including during live resize.
++    if (material && s->effect_from != s->effect_to) {
++        material.wantsLayer = YES;
++        [CATransaction begin];
++        [CATransaction setDisableActions:YES];
++        if (!s->glass_mask) s->glass_mask = [CAGradientLayer layer];
++        CAGradientLayer *mask = s->glass_mask;
++        mask.frame = material.bounds;
++        CGFloat top = material.isFlipped ? 0 : 1;
++        mask.startPoint = s->effect_vertical ? CGPointMake(0.5, top) : CGPointMake(0, 0.5);
++        mask.endPoint = s->effect_vertical ? CGPointMake(0.5, 1-top) : CGPointMake(1, 0.5);
++        mask.colors = @[(id)[NSColor colorWithWhite:1 alpha:s->effect_from/peak].CGColor,
++                        (id)[NSColor colorWithWhite:1 alpha:s->effect_to/peak].CGColor];
++        material.layer.mask = mask;
++        [CATransaction commit];
++    } else if (s->glass_mask) {
++        s->glass_mask = nil;
++    }
+     if (gv) {
+         gv.alphaValue = gop;
+@@ -2078,26 +2125,28 @@
      NSWindow *target = n ? (NSWindow *)n.object : nil;
      if (!target) return;
 -    bool wake = false;
@@ -107,31 +121,66 @@
 +    if (notify) (void)blood_ui_post_event(self.shellHandle, 207, 0, 0, 0);
  }
  - (void)windowDidFailToEnterFullScreen:(NSWindow *)window {
-@@ -2243,4 +2283,5 @@
+@@ -2243,4 +2292,5 @@
      s->vibrancy = nil;
      s->content_bg = nil;
 +    s->glass_mask = nil;
      s->glass_view = nil;
      s->frost_view = nil;
-@@ -3741,5 +3782,21 @@
+@@ -3247,6 +3297,23 @@
+                         }
+                     } else if (t == NSEventTypeRightMouseDown || t == NSEventTypeRightMouseUp || t == NSEventTypeRightMouseDragged) {
+-                        bool over_overlay = overlay_active && shell_hit_view(dst, e.locationInWindow) == dst->overlay_metal_view;
+-                        if (!over_overlay) {
++                        // Latch the press target. Native controls and hosted views
++                        // retain their own contextual actions for the whole drag.
++                        if (t == NSEventTypeRightMouseDown) {
++                            NSView *hit = shell_hit_view(dst, e.locationInWindow);
++                            dst->right_drag_blood = hit && (hit == dst->metal_view ||
++                                (overlay_active && hit == dst->overlay_metal_view));
++                        }
++                        if (dst->right_drag_blood && dst->metal_view) {
++                            if (t == NSEventTypeRightMouseUp) dst->right_drag_blood = false;
++                            dst->pointer_on_sibling = false;
++                            NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
++                            uint32_t button = 1u << 16; // ui.engine.BUTTON_SHIFT, Right
++                            uint32_t kind = t == NSEventTypeRightMouseDown ? 4u :
++                                t == NSEventTypeRightMouseUp ? 5u : 3u;
++                            inbox_push(dst, (HostEvent){ .kind = kind,
++                                .mods = translate_mods(e.modifierFlags) | button,
++                                .a = (int32_t)lround(pt.x * inv_ui * 16.0),
++                                .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
++                        } else {
+                             end_shell_borrow(dst);
+                             dst = NULL;
+@@ -3741,5 +3808,30 @@
      BORROW_SHELL(s, host);
      if (!s || !knobs || count < 1) return 0;
 +    // One record is uniform. Four describe TL, TR, BL, BR in content
 +    // coordinates. Only the opacity varies, along at most one axis.
-+    float from = (float)clamp01(knobs[0].glass_opacity);
-+    float to = from;
-+    bool vertical = false;
++    float from = 0, to = 0;
++    bool vertical = false, frost = false;
 +    if (count == 4) {
-+        float right = (float)clamp01(knobs[1].glass_opacity);
-+        float bottom = (float)clamp01(knobs[2].glass_opacity);
-+        to = (float)clamp01(knobs[3].glass_opacity);
-+        if (from == right && bottom == to) vertical = true;
-+        else if (from != bottom || right != to) return 0;
++        for (int i = 0; i < 4; i++) frost |= clamp01(knobs[i].frost_opacity) > 0;
++        float strength[4];
++        for (int i = 0; i < 4; i++) {
++            // A gradient belongs to exactly one material, even when its
++            // first endpoint is zero. Uniform knobs retain both channels.
++            if (frost && clamp01(knobs[i].glass_opacity) > 0) return 0;
++            strength[i] = (float)clamp01(frost ? knobs[i].frost_opacity : knobs[i].glass_opacity);
++        }
++        from = strength[0];
++        to = strength[3];
++        if (from == strength[1] && strength[2] == to) vertical = true;
++        else if (from != strength[2] || strength[1] != to) return 0;
 +    }
      s->glass = knobs[0];
-+    s->glass_from = from;
-+    s->glass_to = to;
-+    s->glass_vertical = vertical;
-+    s->glass.glass_opacity = fmaxf(from, to);
++    s->effect_from = from;
++    s->effect_to = to;
++    s->effect_vertical = vertical;
++    if (count == 4) {
++        if (frost) s->glass.frost_opacity = fmaxf(from, to);
++        else s->glass.glass_opacity = fmaxf(from, to);
++    }
      if (s->headless) return 1;
      @autoreleasepool {

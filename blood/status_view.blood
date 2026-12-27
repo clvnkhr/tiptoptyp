@@ -5,12 +5,34 @@ fn Notice.label(n:Notice,inputs:bool) -> str {
     if inputs && !n.input.is_empty() { raw.push("  ·  ${n.input}") }
     move raw
 }
+// Only glyphs cast a shadow. The soft edge uses the theme background so
+// dark text stays legible on light themes and the reverse on dark themes.
+fn Sheet.floating_text(mut sheet:Sheet,box:ui.Rect,text:str,ink:ui.Color,shade:ui.Color,pt:f32,alpha:f32,k:f32) {
+    if text.is_empty() || alpha<=0.0 { return }
+    let step=std.num.max(1.0f32,k)
+    for i in 0..12 {
+        let x=match i { 0|4|6=> -step,1|5|7=>step,8=> -2.0*step,9=>2.0*step,_=>0.0f32 }
+        let y=match i { 2|4|5=> -step,3|6|7=>step,10=> -2.0*step,11=>2.0*step,_=>0.0f32 }
+        let strength=if i<4 { 0.42f32 } else if i<8 { 0.29f32 } else { 0.13f32 }
+        sheet.text(rect(box.x+x,box.y+y+0.5,box.w,box.h),text,shade.with_alpha(strength*alpha),pt,ui.FACE_MEDIUM)
+    }
+    sheet.text(box,text,ink.with_alpha(alpha),pt,ui.FACE_MEDIUM)
+}
+// When Explorer is visible its bottom rows are permanent controls. Start
+// messages over the document instead. Keep the footer's width and height.
+fn Placement.notice_shift(p:Placement,lane:ui.Rect,gutter:f32,k:f32) -> f32 {
+    if p.sidebar.w<=0.0 { return 0.0 }
+    let x=p.sidebar.right()+5.0+std.num.max(gutter,24.0*k)
+    std.num.clamp(x-lane.x,0.0,ui.nonneg_f32(p.footer.right()-lane.right()-6.0*k))
+}
 fn Screen.float_status(mut s:Screen,p:Swatches) needs { Platform } {
     let now=Platform.nanos()/1000000
     let k=s.scale
-    if s.notices.arrange(now,k) is .Some(job) { s.emit("status.request","",job.at-now,0,job.ticket) }
-    if s.notices.shown.is_empty() || s.stage.menu is .Some(d) && d.reader.is_some() { return }
     let lane=s.notices.lane
+    let shift=s.layout.notice_shift(lane,s.code.gutter,k)
+    if s.notices.arrange(now,k,shift) is .Some(job) { s.emit("status.request","",job.at-now,0,job.ticket) }
+    if s.notices.shown.is_empty() || s.stage.menu is .Some(d) && d.reader.is_some() { return }
+    lane.x+=shift
     let left=ui.nonneg_f32(lane.x-21.0*k)
     let top=ui.nonneg_f32(lane.y-(s.notices.shown.len().to_f32()*20.0+5.0)*k-s.notices.style.rise)
     let sheet=Sheet { bounds:rect(left,top,lane.right()-left,lane.y-top),overlay:true }
@@ -22,12 +44,10 @@ fn Screen.float_status(mut s:Screen,p:Swatches) needs { Platform } {
         let dx=b.x-left
         let dy=b.y-top
         let width=std.num.min(b.w,row.span)
-        sheet.fill(rect(dx-4.0*k,dy-k,width+4.0*k,b.h+2.0*k),p.bg.with_alpha(row.alpha),3.0*k)
-        sheet.text(rect(dx,dy,width,b.h),label,ink.with_alpha(row.alpha),11.5*k)
+        sheet.floating_text(rect(dx,dy,width,b.h),label,ink,p.bg,11.5*k,row.alpha,k)
         if s.notices.held==.Some(row.index) {
-            let button=rect(0.0,dy,dx,b.h)
-            sheet.fill(button,p.bg.with_alpha(0.95),3.0)
-            sheet.text(button,"×",p.ink,14.0*k,ui.FACE_SEMIBOLD,.Center)
+            let button=rect(4.0*k,dy,dx,b.h)
+            sheet.floating_text(button,"×",p.ink,p.bg,13.0*k,1.0,k)
             s.stage.frame.hit(rect(left,b.y,dx,b.h),"status.dismiss","","Dismiss all floating messages")
         }
     }
@@ -55,4 +75,30 @@ test "the current notice stays in the bar and older messages hold, fade, hover a
     log.configure(FloatOptions { enabled:false })
     log.record("latest",false,18010,"")
     assert log.arrange(18010,1.0).is_none() && log.shown.is_empty()
+}
+test "floating status casts a fading glyph shadow with no opaque background" {
+    let sheet=Sheet { bounds:rect(0.0,0.0,410.0,80.0) }
+    let ink=ui.Color.srgb(235u8,246u8,252u8,1.0)
+    let shade=ui.Color.srgb(15u8,20u8,25u8,1.0)
+    let at=rect(22.0,31.0,168.0,16.0)
+    sheet.floating_text(at,"Ready",ink,shade,11.5,0.0,1.0)
+    assert sheet.fills.is_empty() && sheet.words.is_empty()
+    sheet.floating_text(at,"Ready",ink,shade,11.5,0.5,1.0)
+    assert sheet.fills.is_empty() && sheet.words.len()==13
+    assert sheet.words[12].style.color==ink.with_alpha(0.5)
+    assert sheet.words[0].style.color==shade.with_alpha(0.21)
+}
+test "floating messages clear the sidebar and keep their width and hover geometry" {
+    let p=Placement { sidebar:rect(0.0,32.0,230.0,605.0),footer:rect(0.0,637.0,820.0,23.0) }
+    let lane=rect(22.0,637.0,448.0,23.0)
+    let log=StatusLog { lane }
+    let shift=p.notice_shift(lane,45.0,1.0)
+    log.record("Hid explorer",false,10,"")
+    log.record("Showed explorer",false,20,"")
+    let _=log.arrange(30,1.0,shift)
+    let b=log.shown[0].bounds
+    assert b.x==280.0 && b.w==lane.w && b.right()<p.footer.right()
+    assert !log.hover(lane.x+12.0,b.y+6.0,31) && log.hover(b.x+12.0,b.y+6.0,31)
+    p.sidebar=blank()
+    assert p.notice_shift(lane,45.0,1.0)==0.0
 }

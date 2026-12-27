@@ -10,6 +10,7 @@ fn Screen.activity_report(s:Screen) -> str {
 fn ShellRoot.window_command(mut r:ShellRoot,args:Vec<str>) -> str needs { Platform,ui.WindowHost } {
     if !r.headless { return rejected("Window commands require drive") }
     let op=arg(args,1)
+    if op=="click" || op=="key" { return r.post_input(args) }
     let id=if args.len()>2 { integer(args[2],0) } else { r.focused }
     let .Some(i)=r.windows.find_index({ s=>s.id==id }) else { return rejected("Window closed") }
     if op=="inspect" { return r.windows[i].activity_report() }
@@ -40,4 +41,32 @@ fn ShellRoot.window_command(mut r:ShellRoot,args:Vec<str>) -> str needs { Platfo
 fn Screen.focus_document(mut s:Screen) {
     if std.mem.replace(mut s.table,.None) is .Some(t) { t.focus=false;s.table=.Some(move t) }
     if std.mem.replace(mut s.settings,.None) is .Some(p) { p.resign();s.settings=.Some(move p) }
+}
+fn Stage.post_input(stage:Stage,args:Vec<str>) -> bool needs { ui.WindowHost } {
+    if !stage.headless { return false }
+    if arg(args,1)=="key" {
+        let .Some(k)=chord(arg(args,3),"") else { return false }
+        return stage.host.post_event(ui.engine.EV_KEY,k.mods.to_u32(),k.code,0i32)
+    }
+    let x=(parse(arg(args,3)).as_f64() ?? -1.0).to_f32()
+    let y=(parse(arg(args,4)).as_f64() ?? -1.0).to_f32()
+    if !x.is_finite() || !y.is_finite() || x<0.0 || y<0.0 || x>=stage.width.to_f32() || y>=stage.height.to_f32() { return false }
+    let a=std.f32.round(x*16.0).to_i32()
+    let b=std.f32.round(y*16.0).to_i32()
+    let mods=match arg(args,5) { "right"=>1u32<<ui.engine.BUTTON_SHIFT,"ctrl"=>8u32,""=>0u32,_=>return false }
+    stage.host.post_event(ui.engine.EV_DOWN,mods,a,b) && stage.host.post_event(ui.engine.EV_UP,mods,a,b)
+}
+fn ShellRoot.post_input(mut r:ShellRoot,args:Vec<str>) -> str needs { ui.WindowHost } {
+    if !r.headless { return rejected("Window input requires drive") }
+    let .Some(i)=r.windows.find_index({ s=>s.id==r.focused }) else { return rejected("Window closed") }
+    let ok=match arg(args,2) {
+        "editor"=>r.windows[i].stage.post_input(args),
+        "settings"=>r.windows[i].settings is .Some(p) && p.stage.post_input(args),
+        "table"=>r.windows[i].table is .Some(t) && t.stage.post_input(args),
+        "preview"=>r.windows[i].popout is .Some(win) && win.stage.post_input(args),
+        _=>false,
+    }
+    if !ok { return rejected("Choose an open window and a valid point or key") }
+    r.host_input=true
+    "{}"
 }

@@ -342,6 +342,7 @@ fn SettingsPane.settings_pointer(mut p:SettingsPane,kind:str,x:f32,y:f32) -> boo
 }
 fn SettingsPane.live(mut p:SettingsPane,e:ui.engine.HostEvent,mut clipboard:str) needs { ui.WindowHost } {
     if p.stage.window_event(e) { return }
+    if secondary_event(e) { p.stage.dismiss_menu();p.stage.down=.None;return }
     if e.kind==10u32 { p.action=.Some(.Close);return }
     if e.kind==12u32 { p.resign();return }
     if e.kind==13u32 { p.focus=true;return }

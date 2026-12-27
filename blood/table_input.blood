@@ -65,6 +65,7 @@ fn TablePane.driver(mut p:TablePane,cmd:str,args:Vec<str>,mut clipboard:str) -> 
 }
 fn TablePane.live(mut p:TablePane,e:ui.engine.HostEvent,mut clipboard:str) needs { ui.WindowHost } {
     if p.stage.window_event(e) { return }
+    if secondary_event(e) { p.stage.down=.None;return }
     p.stage.dirty=true
     if e.kind==10u32 { p.action="table.cancel";return }
     if e.kind==13u32 { p.focus=true;return }

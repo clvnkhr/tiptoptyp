@@ -15,6 +15,7 @@ def menu(s, name, action=None):
     wait_for("Explorer entry " + name, lambda: target(s, name))
     item = target(s, name)
     s.post("context", item["x"], item["y"])
+    assert s.menu_open("File actions") and s.post("menu")["menu"]["bounds"][1] >= 32
     assert "context.tree.new" in s.controls()
     if action:
         s.button("context.tree." + action)

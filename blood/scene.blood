@@ -215,6 +215,8 @@ fn Stage.open(width:u64,height:u64,title:str,headless:bool,dark:bool,main:bool) 
     }
     let host=ui.Window.open(w,h,title,if dark { .Dark } else { .Light },mode)
     if !host.is_open() { host.close();return .None }
+    // Use the host clock and real event inbox for drive, never the scripted demo stream.
+    if headless { let _=host.post_event(ui.engine.EV_TICK,0u32,0i32,0i32) }
     let scene=ui.Scene.open<ViewEvent>(1024,w,h)
     scene.reserve_paint(2048)
     scene.reserve_paint_text(4096)

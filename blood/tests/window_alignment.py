@@ -30,7 +30,9 @@ def measure(binary, event, actual, controls, heading):
     assert actual["alpha"] == int(not frame["transparent"])
     assert math.isclose(actual["glass"], frame["backdrop"]["glass"], abs_tol=.001)
     b = frame["backdrop"]
-    assert actual["mask"] == (b["glass_from"] != b["glass_to"])
+    assert math.isclose(actual["frost"], b["frost"], abs_tol=.001)
+    assert not (b["glass"] and b["frost"])
+    assert actual["mask"] == (b["effect_from"] != b["effect_to"])
     centers = [r[1] for r in actual["centersAndSizes"]]
     assert frame["fullscreen"] == actual["simulatedFullscreen"]
     if frame["fullscreen"]:
@@ -162,14 +164,16 @@ def check(opts):
         s.key("enter")
         wait_for("selected palette also changes the interface", lambda: mode(True))
         assert snap("dark", "settings")["backdrop"]["glass"] > 0
-        for fade in ("Right", "Left", "Up", "Down", "Uniform"):
-            s.button("Blur fades toward")
-            s.button(fade)
-            b = snap("glass-" + fade.lower(), "settings")["backdrop"]
-            assert b["glass"] > 0 and b["start"] == b["end"]
-            assert b["glass_vertical"] == (fade in ("Up", "Down"))
-            assert (b["glass_from"] == 0) == (fade in ("Left", "Up"))
-            assert (b["glass_to"] == 0) == (fade in ("Right", "Down"))
+        for kind, channel in (("Glass", "glass"), ("Soft blur", "frost")):
+            s.button(kind)
+            for fade in ("Right", "Left", "Up", "Down", "Uniform"):
+                s.button("Effect fades toward")
+                s.button(fade)
+                b = snap(channel + "-" + fade.lower(), "settings")["backdrop"]
+                assert b[channel] > 0 and b["start"] == b["end"] == .8
+                assert b["effect_vertical"] == (fade in ("Up", "Down"))
+                assert (b["effect_from"] == 0) == (fade in ("Left", "Up"))
+                assert (b["effect_to"] == 0) == (fade in ("Right", "Down"))
         s.post("resize", 360, 458)
         snap("narrow", "settings")
         s.button("settings.group")
@@ -178,8 +182,9 @@ def check(opts):
         s.button("settings.group")
         s.button("Appearance")
         s.post("resize", 730, 560)
-        s.button("Soft blur")
-        assert s.post("frame")["frame"]["backdrop"]["glass"] == 0
+        s.button("Off")
+        disabled = s.post("frame")["frame"]["backdrop"]
+        assert disabled["glass"] == disabled["frost"] == 0 and disabled["start"] == .8
         s.button("Translucent background")
         s.key("cmd+w")
         assert not snap("solid")["transparent"]
@@ -198,7 +203,7 @@ def check(opts):
         s.button("Transparency fades toward")
         s.button("Uniform")
         slider(s, 80)
-        s.button("Soft blur")
+        s.button("Glass")
         s.key("cmd+w")
         normal = snap("wide-dark")
         assert normal["backdrop"]["glass"] > 0

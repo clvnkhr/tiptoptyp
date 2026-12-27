@@ -36,7 +36,10 @@ fn url_at(s:str,at:u64) -> str {
 }
 fn Screen.menu(mut s:Screen,x:f32,y:f32,point:bool) {
     let b=s.layout.code
-    if b.w<1.0 || s.owner==0 { return }
+    if b.w<1.0 || s.owner==0 || s.blurred { return }
+    s.stage.dismiss_menu()
+    s.hide_suggestions()
+    let _=s.cancel_tip()
     let at:Option<u64>=.None
     if point {
         let pos=s.code.point(x-b.x,y-b.y)
@@ -109,13 +112,18 @@ fn Screen.menu_choose(mut s:Screen,index:u64,mut clipboard:str) needs { Platform
         _=>s.command(row.value,"",mut clipboard),
     }
 }
-fn Screen.menu_key(mut s:Screen,code:i32,mut clipboard:str) needs { Platform,ui.WindowHost } {
+fn Screen.menu_key(mut s:Screen,code:i32,mods:u64,mut clipboard:str) needs { Platform,ui.WindowHost } {
     let .Some(menu)=std.mem.replace(mut s.context_menu,.None) else { return }
     s.stage.dirty=true
+    s.stage.down=.None
     let n=menu.rows.len()
+    if n==0 { return }
     match code {
         27=>return,
         63232=>menu.index=(menu.index+n-1)%n,
+        9 if mods==2=>menu.index=(menu.index+n-1)%n,
+        63273=>menu.index=0,
+        63275=>menu.index=n-1,
         63233|9=>menu.index=(menu.index+1)%n,
         13|32=>{
             let index=menu.index
@@ -127,27 +135,90 @@ fn Screen.menu_key(mut s:Screen,code:i32,mut clipboard:str) needs { Platform,ui.
     }
     s.context_menu=.Some(move menu)
 }
-fn Frame.draw_context(mut frame:Frame,menu:EditorMenu,p:Swatches,w:f32,h:f32,scale:f32) {
-    let k=std.num.max(0.9,std.num.min(scale,(h-20.0)/(menu.rows.len().to_f32()*24.0)))
-    let width=std.num.min(w-16.0,342.0*k)
-    let count=std.num.min(menu.rows.len(),((h-20.0)/(24.0*k)).to_u64())
+fn Screen.dismiss_context(mut s:Screen) {
+    if s.context_menu.is_none() { return }
+    s.context_menu=.None
+    s.stage.down=.None
+    s.stage.dirty=true
+}
+fn Screen.context_pointer(mut s:Screen,kind:str,hit:Option<Hot>,right:bool,mut clipboard:str) -> bool needs { Platform,ui.WindowHost } {
+    if hit is .Some(h) && h.name.starts_with("context.") {
+        if right { s.dismiss_context();return true }
+        let index=integer(h.value,0)
+        if kind=="move" && s.context_menu is .Some(menu) && menu.index!=index {
+            if std.mem.replace(mut s.context_menu,.None) is .Some(active) {
+                active.index=index
+                s.context_menu=.Some(move active)
+                s.stage.dirty=true
+            }
+        } else if kind=="down" { s.stage.down=.Some(h.clone()) }
+        else if kind=="up" && std.mem.replace(mut s.stage.down,.None) is .Some(prev) && prev.name==h.name && prev.value==h.value {
+            s.menu_choose(index,mut clipboard)
+        }
+        return true
+    }
+    if kind=="up" { s.stage.down=.None }
+    if kind!="down" { return true }
+    if hit is .Some(h) && h.name=="menu.surface" { s.stage.down=.None;return true }
+    s.dismiss_context()
+    !right && !(hit is .Some(h) && h.menu_navigation())
+}
+fn menu_shortcut(key:str) -> str {
+    key.replace("Primary+","⌘").replace("Shift+","⇧").replace("Alt+","⌥").replace("Ctrl+","⌃")
+}
+struct ContextLayout { box:ui.Rect,pitch:f32,first:u64,count:u64,scale:f32 }
+fn EditorMenu.layout(menu:EditorMenu,w:f32,h:f32,scale:f32) -> ContextLayout {
+    let n=std.num.max(1u64,menu.rows.len())
+    let available=ui.nonneg_f32(h-58.0)
+    let k=std.num.clamp(std.num.min(scale,available/(n.to_f32()*28.0)),0.90f32,1.50f32)
+    let pitch=28.0*k
+    let count=std.num.min(n,std.num.max(1u64,(available/pitch).to_u64()))
     let first=if menu.index>=count { menu.index+1-count } else { 0u64 }
-    let height=count.to_f32()*24.0*k+10.0
-    let x=std.num.clamp(menu.x,5.0,w-width-5.0)
-    let y=std.num.clamp(menu.y,5.0,h-height-5.0)
-    let sheet=Sheet { bounds:rect(x,y,width,height),overlay:true }
-    sheet.fill(rect(0.0,0.0,width,height),p.surface,8.0)
-    sheet.stroke(rect(0.0,0.0,width,height),p.line,8.0)
-    for i in first..first+count {
+    let width=std.num.min(w-16.0,324.0*k)
+    let height=count.to_f32()*pitch+12.0
+    let x=std.num.clamp(menu.x,8.0,w-width-8.0)
+    let y=std.num.clamp(menu.y,36.0,h-height-8.0)
+    ContextLayout { box:rect(x,y,width,height),pitch,first,count,scale:k }
+}
+fn EditorMenu.title(m:EditorMenu) -> str {
+    if m.undo.is_some() { "Undo history" }
+    else if m.location.is_some() { "Preview actions" }
+    else if !m.path.is_empty() { "File actions" }
+    else if !m.facet.is_empty() { "Filter" }
+    else { "Editor actions" }
+}
+fn EditorMenu.report(m:EditorMenu,stage:Stage,scale:f32,owner:u64) -> str {
+    let pos=m.layout(stage.width.to_f32(),stage.height.to_f32(),scale)
+    let b=pos.box
+    let selected=if m.index<m.rows.len() { m.rows[m.index].value.clone() } else { "" }
+    "{\"menu\":{\"title\":${quote(m.title())},\"action\":\"context\",\"owner\":$owner,\"ticket\":0,\"count\":${m.rows.len()},\"selected\":${quote(selected)},\"first\":${pos.first},\"query\":\"\",\"bounds\":[${b.x},${b.y},${b.w},${b.h}],\"anchor\":[${m.x},${m.y},0,0]}}"
+}
+fn Frame.draw_context(mut frame:Frame,menu:EditorMenu,p:Swatches,w:f32,h:f32,scale:f32) {
+    if menu.rows.is_empty() { return }
+    let pos=menu.layout(w,h,scale)
+    let b=pos.box
+    let k=pos.scale
+    let sheet=frame.menu_sheet(b,p)
+    for i in pos.first..pos.first+pos.count {
         let row:view Choice=menu.rows[i]
-        let top=5.0+(i-first).to_f32()*24.0*k
+        let top=6.0+(i-pos.first).to_f32()*pos.pitch
         let active=i==menu.index
-        if active { sheet.fill(rect(4.0,top,width-8.0,24.0*k),p.accent.with_alpha(0.23),5.0) }
-        sheet.text(rect(12.0,top,width-24.0,24.0*k),row.label,p.ink,13.0*k)
-        frame.hit(rect(x+4.0,y+top,width-8.0,24.0*k),"context.${row.value}","$i",row.label)
-        if row.detail.is_empty() || row.detail.contains("://") { continue }
-        let key=row.detail.replace("Primary+","⌘").replace("Shift+","⇧").replace("Alt+","⌥").replace("Ctrl+","⌃")
-        sheet.text(rect(width-110.0*k,top,98.0*k,24.0*k),key,p.muted,12.0*k,ui.FACE_REGULAR,.Right)
+        if active { sheet.fill(rect(6.0,top,b.w-12.0,pos.pitch),p.accent.with_alpha(0.18),7.0) }
+        let end=b.w-18.0
+        if !row.detail.is_empty() && !row.detail.contains("://") {
+            let key=menu_shortcut(row.detail)
+            let width=std.num.min(107.0,10.0+key.char_count().to_f32()*10.0)*k
+            sheet.text(rect(end-width,top,width,pos.pitch),key,p.muted,12.0*k,ui.FACE_REGULAR,.Right)
+            end-=width+8.0
+        }
+        sheet.text(rect(16.0,top,end-16.0,pos.pitch),row.label,p.ink,13.0*k,if active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
+        frame.hit(rect(b.x+6.0,b.y+top,b.w-12.0,pos.pitch),"context.${row.value}","$i",row.label)
+    }
+    if pos.count<menu.rows.len() {
+        let rail=b.h-12.0
+        let thumb=rail*pos.count.to_f32()/menu.rows.len().to_f32()
+        let y=6.0+rail*pos.first.to_f32()/menu.rows.len().to_f32()
+        sheet.fill(rect(b.w-5.0,y,2.8,thumb),p.muted.with_alpha(0.55),1.4)
     }
     frame.sheets.push(move sheet)
 }

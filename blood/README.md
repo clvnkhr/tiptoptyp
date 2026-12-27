@@ -202,7 +202,8 @@ python3 tests/overleaf_remote.py
 python3 tests/reload.py
 python3 tests/synctex.py
 python3 tests/desktop.py
-make window-frame
+make window-frame window-input
+python3 tests/window_input.py --capture
 python3 tests/window_alignment.py --capture
 python3 tests/window_themes.py --capture
 python3 tests/theme_gallery.py --capture
@@ -616,16 +617,19 @@ keeps other projects' overrides. Change page appearance independently in
 the same pane.
 
 The window tint is translucent by default. **Background opacity** adjusts
-the tint. **Soft blur** adjusts the glass underneath it. Turning blur off
-leaves the tint transparent. Choose separate fade directions for the tint
-and glass. Blur radius controls the strength of the native material. The
-preview page has its own background. Control-Command-F toggles full screen.
+the tint. For **Window effect**, choose **Soft blur** for a frosted backdrop,
+**Glass** for the system glass material or **Off** for plain transparency.
+**Effect strength** controls how much of the material shows through the tint.
+The two fades can run in different directions. An opaque window hides both
+effects. Existing profiles retain their blur switch and strength, with Glass
+as the default. The preview page has its own background.
+Control-Command-F toggles full screen.
 The editor temporarily uses an opaque background there and restores the
 current choices on exit.
 
 The editor shares tiptoptyp’s built-in theme palettes and Hack fonts. Click the small ttt button to switch the current window’s color scheme or import a Sublime or TextMate scheme. Use `--ui-theme catppuccin-latte` or `--ui-theme catppuccin-mocha` for reproducible light and dark launches. Use the Preview commands for zoom, fit, page changes and navigation history. Click a sidebar header to collapse or expand it.
 
-Toggle a Typst, TeX or Markdown fold with Command-Option-L or its gutter arrow. Click a sticky heading to return to the enclosing section. Control-click in the source or press Shift-F10 to open the editor menu. Add Shift to collapse all and use Command-Option-Shift-E to expand all. Type a snippet prefix such as `mk`, then Tab to expand it. Tab and Shift-Tab move between numbered fields. Escape ends linked editing. Presets and custom entries have separate lists. An enabled matching custom prefix takes precedence in the same context.
+Toggle a Typst, TeX or Markdown fold with Command-Option-L or its gutter arrow. Click a sticky heading to return to the enclosing section. Right-click or Control-click in the source, or press Shift-F10 to open the editor menu. Add Shift to collapse all and use Command-Option-Shift-E to expand all. Type a snippet prefix such as `mk`, then Tab to expand it. Tab and Shift-Tab move between numbered fields. Escape ends linked editing. Presets and custom entries have separate lists. An enabled matching custom prefix takes precedence in the same context.
 
 For the standard split fixture, `tests/alpha.m` compares alpha in the title, sidebar, source, status and preview against the maintained app-only gallery. The blur effect belongs to the compositor and is not part of the captured framebuffer.
 
@@ -639,8 +643,11 @@ focus when you finish using the palette.
 Snippet insertion, templates, local workspaces, file encodings, Git actions,
 writing suggestions, definitions and TeX manuals also use inline menus.
 Click the status bar for a scrollable history. Copy or Return copies the
-selected message and keeps the list open. Inside a form, Escape dismisses
-the active dropdown first so you can continue editing the draft.
+selected message and keeps the list open. Floating messages have a shadow
+around the lettering. Hover to hold them and click × to dismiss the stack.
+Inside a form, Escape dismisses the active dropdown first so you can continue
+editing the draft. A modal question or form discards input sent to the
+windows behind it. A new click or shortcut works as soon as the form closes.
 
 Settings opens in a separate window. Command-F selects the search field.
 Use Up and Down to choose a result, then Return to focus it. Press Space

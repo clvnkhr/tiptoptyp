@@ -184,13 +184,15 @@ fn Screen.preview_event(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) ne
     let marked=false
     match e.kind {
         10u32=>action="dock",
-        12u32=>{ win.focus=false;win.menu=.None;let _=s.paper.links.dismiss() },
+        12u32=>{ win.focus=false;win.menu=.None;win.stage.down=.None;win.stage.dirty=true;let _=s.paper.links.dismiss() },
         13u32=>win.focus=true,
         8u32=>if e.b>0 { input=.Some(std.text.from_scalar(e.b.to_u32())) },
         _=>{
             if win.stage.host.event_input(e,win.stage.x,win.stage.y) is .Some(event) {
                 match event {
                     .Resize { width,height }=>{
+                        win.menu=.None
+                        win.stage.down=.None
                         win.stage.resize(width.to_u64(),height.to_u64())
                         win.trace()
                     },
@@ -254,6 +256,7 @@ fn Screen.preview_driver(mut s:Screen,args:Vec<str>,mut clipboard:str) -> str ne
                 if s.detached_pointer(mut win,a,x,y,false) is .Some(hit) { action=hit.name.clone();value=hit.value.clone() }
             }
         },
+        "menu"=>result=if win.menu is .Some(m) { m.report(win.stage,s.scale,s.owner) } else { win.stage.menu_report() },
         "frame"|"snapshot"=>result=win.stage.inspect(op),
         "links"=>result=s.paper.links.report(),
         "geometry"=>result=s.paper.geometry(),
@@ -264,6 +267,8 @@ fn Screen.preview_driver(mut s:Screen,args:Vec<str>,mut clipboard:str) -> str ne
             let height=integer(b,0)
             if width<320 || height<180 || width>4096 || height>4096 { result=rejected("Invalid preview size") }
             else {
+                win.menu=.None
+                win.stage.down=.None
                 win.stage.resize(width,height)
                 win.trace()
                 s.stage.dirty=true

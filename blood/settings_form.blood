@@ -48,6 +48,11 @@ fn pref_row(f: Setting, p: Preferences) -> PrefRow {
                 row.kind = "segment"
                 row.label = "Interface"
                 row.labels = ["Follow system","Light","Dark"]
+            } else if f.name=="window_background.material" {
+                row.kind="segment"
+                row.choices=["Off","SoftBlur","Glass"]
+                row.labels=["Off","Soft blur","Glass"]
+                if !(p.read("window_background.blur").as_bool() ?? true) { row.value="Off" }
             } else if f.name=="tex_number_hint_placement" {
                 row.kind="segment"
                 row.labels=["Inline","Hover"]
@@ -76,7 +81,7 @@ fn appearance_rank(key: str) -> u64 {
         "window_background.opacity_percent" => 7,
         "window_background.transparency_fade" => 8,
         "window_background.opacity_end_percent" => 9,
-        "window_background.blur" => 10,
+        "window_background.material" => 10,
         "window_background.blur_radius" => 11,
         "window_background.blur_fade" => 12,
         "window_background.blur_end_radius" => 13,
@@ -110,6 +115,7 @@ fn Workspace.settings_form(w: Workspace, group: str) needs { Native } {
     let rows: Vec<PrefRow> = []
     let appearance: Vec<PrefRow> = []
     for f in settings_fields() {
+        if f.name=="window_background.blur" { continue }
         let row = pref_row(f,w.prefs)
         if f.name=="editor_effects" { row.kind="effects";row.value=std.json.encode(w.prefs.effects()) }
         if f.name=="markdown_preamble" { row.kind="preamble";row.value=w.prefs.preamble() }
@@ -138,6 +144,14 @@ fn Workspace.settings_form(w: Workspace, group: str) needs { Native } {
     rows.push(PrefRow { name: "settings.json",label: "Edit settings JSON",group: "Resources", value:"Open…" })
     post("settingsForm",SettingsForm { group: group.clone(),sections:move sections,rows:move rows })
 }
+// Keep the existing blur switch and strength values when changing materials.
+// Turning the effect off only disables it, preserving the saved choice.
+fn Preferences.window_effect(mut p:Preferences,value:str) -> bool {
+    if value!="Off" && value!="Glass" && value!="SoftBlur" { return false }
+    p.put("window_background.blur",.Bool(value!="Off"))
+    if value!="Off" { p.put("window_background.material",.Str(value.clone())) }
+    true
+}
 fn Workspace.settings_patch(mut w: Workspace, key: str, value: str) needs { Native } {
     if (try key.strip_prefix("shortcut.")) is .Ok(id) { w.shortcuts(id,value);return }
     if key=="settings.ltex.profile" { let _=w.grammar_command(key,value);return }
@@ -147,6 +161,10 @@ fn Workspace.settings_patch(mut w: Workspace, key: str, value: str) needs { Nati
         if !options.update(id,value) { w.settings_form("");return }
         new.set("editor_effects",parse(std.json.encode(options)))
         if !w.install_preferences(move new) { w.settings_form("") }
+        return
+    }
+    if key=="window_background.material" {
+        if !new.window_effect(value) || !w.install_preferences(move new) { w.settings_form("") }
         return
     }
     if key=="comment_controls" {

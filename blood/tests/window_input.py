@@ -1,0 +1,72 @@
+"""Physical right-button routing and rejection of stale native input."""
+import argparse
+import subprocess
+from document import ROOT, configure, workspace, wait_for
+from settings_search import prefs
+from menus import menu, closed
+
+
+def click(s, target, at, *flags):
+    s.post("window", "click", target, at["x"], at["y"], *flags)
+
+
+def control(s, hint):
+    return next(c for c in s.post("controls")["controls"] if c["hint"] == hint)
+
+
+def interaction(opts):
+    source = "= Hidden input\n\nWords in this document.\n"
+    profile = {"auto_save": False, "interface_theme": "Light"}
+    with workspace("Input.typ", source, opts, profile=profile) as s:
+        s.renderer("Tinymist" if opts.interactive else "PDFium")
+        editor = s.controls()["source"]
+        for flags in ("right", "ctrl"):
+            click(s, "editor", editor, flags)
+            menu(s, "Editor actions")
+            if flags == "right" and opts.capture:
+                s.snapshot("secondary button")
+            s.post("window", "key", "editor", "escape")
+            closed(s)
+        print("PASS secondary click and Control-click through the Blood UI event inbox", flush=True)
+
+        s.key("cmd+comma")
+        wait_for("Settings", lambda: s.focused("Settings"))
+        before = s.post("state")
+        for iteration in range(3):
+            mode = "Dark" if iteration % 2 == 0 else "Light"
+            target = control(s, mode)
+            click(s, "settings", target, "right")
+            assert prefs(s)["interface_theme"] != mode
+            custom = control(s, "Typst syntax")
+            click(s, "settings", custom)
+            wait_for("syntax customization", lambda: s.focused("Typst syntax"))
+            if opts.capture and iteration == 0:
+                s.snapshot("typst syntax")
+            for _ in range(3):
+                click(s, "settings", target)
+                click(s, "editor", editor, "right")
+                s.post("window", "key", "editor", "cmd+n")
+            assert s.focused("Typst syntax")
+            s.key("escape")
+            wait_for("settings after dismissing draft", lambda: s.focused("Settings"))
+            now = s.post("state")
+            assert now["owner"] == before["owner"] and len(now["chrome"]["tabs"]) == 1
+            assert s.source() == source and prefs(s)["interface_theme"] != mode
+            click(s, "settings", target)
+            wait_for("new click after dismissal", lambda: prefs(s)["interface_theme"] == mode)
+            assert s.focused("Settings")
+        s.key("cmd+w")
+        wait_for("editor", lambda: s.focused(s.path.name))
+        closed(s)
+        assert len(s.post("state")["chrome"]["tabs"]) == 1
+        s.post("window", "key", "editor", "cmd+n")
+        wait_for("new tab from fresh key", lambda: len(s.post("state")["chrome"]["tabs"]) == 2)
+        s.key("cmd+w")
+        assert s.source() == source
+        print("PASS three Customize cycles, discarded Settings clicks, right clicks and new-tab keys, fresh actions and unchanged source", flush=True)
+
+
+if __name__ == "__main__":
+    options = configure(argparse.ArgumentParser())
+    subprocess.run([ROOT / "blood/out/window-input"], check=True, timeout=12)
+    interaction(options)

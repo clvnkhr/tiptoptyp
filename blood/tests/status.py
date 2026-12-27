@@ -6,7 +6,8 @@ import sys
 import tempfile
 import time
 
-from document import ROOT, configure, opened, wait_for
+from document import ROOT, configure, opened, wait_for, workspace
+from window_alignment import pixels
 from preview_jump import changed
 
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -96,6 +97,41 @@ def notifications(opts):
         print("PASS Git failure, collapse, geometry, shortcut, full copy, compact inline history, dismiss and opt-out", flush=True)
 
 
+def shadow(opts):
+    # Compare the exact same viewport with and without the floating label.
+    # Blank spaces within the text and the hover button must keep the tint.
+    for mode in ("Light", "Dark"):
+        prefs = {"interface_theme": mode, "status_input": False,
+                 "window_background": {"enabled": True, "opacity_percent": 48, "blur": False},
+                 "floating_status": {"max_lines": 1, "hold_seconds": 40, "max_opacity_percent": 93}}
+        with workspace("Floating.typ", "= Title\n\nQuiet background\n", opts, profile=prefs) as s:
+            s.renderer("Tinymist" if opts.interactive else "PDFium")
+            s.key("cmd+1")
+            s.key("cmd+1")
+            report = status(s)
+            row = report["floating"][0]
+            x, y, width, h = row["bounds"]
+            assert row["text"] == "Hid Explorer" and width == report["lane"][2]
+            assert x > s.controls()["split.sidebar"]["x"] + 20
+            s.post("hover", x+4, y+h/2)
+            before = s.post("snapshot")
+            s.button("status.dismiss")
+            assert not status(s)["floating"]
+            after = s.post("snapshot")
+            p, w, _, scale = pixels(opts.binary, before)
+            q = pixels(opts.binary, after)[0]
+            for start, end in ((-20, 0), (0, 66)):
+                delta = [p[i] - q[i] for v in range(round(y*scale), round((y+h)*scale))
+                         for u in range(round((x+start)*scale), round((x+end)*scale))
+                         for i in [4*(u+v*w)+3]]
+                assert delta.count(0) > len(delta)*.20, (mode, start, "background fill")
+                assert sum(4 < d < 95 for d in delta) > len(delta)*.10, (mode, start, "shadow")
+                assert max(delta) > 100, (mode, start, "ink")
+            if opts.capture:
+                print("Capture", mode, "floating text", before["path"], flush=True)
+        print("PASS", mode, "floating glyphs, clear gaps, shadow and hover target", flush=True)
+
+
 def timing(opts):
     with tempfile.TemporaryDirectory(prefix="ttt timing ") as folder:
         root = Path(folder).resolve()
@@ -142,3 +178,4 @@ if __name__ == "__main__":
     options = configure(argparse.ArgumentParser())
     notifications(options)
     timing(options)
+    shadow(options)

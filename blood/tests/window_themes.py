@@ -61,14 +61,14 @@ def independent(opts):
             return event["frame"]
 
         s.key("cmd+,")
-        s.button("Blur fades toward")
+        s.button("Effect fades toward")
         s.button("Down")
         s.button("Transparency fades toward")
         s.button("Left")
         settings = capture("independent-settings", "settings")
         b = settings["backdrop"]
-        assert settings["materials"] == 2 and b["glass_vertical"] and not b["vertical"]
-        assert b["glass_from"] > 0 and b["glass_to"] == 0 and b["start"] == 1 and b["end"] == .8
+        assert settings["materials"] == 2 and b["effect_vertical"] and not b["vertical"]
+        assert b["effect_from"] > 0 and b["effect_to"] == 0 and b["start"] == 1 and b["end"] == .8
         s.key("cmd+w")
         main = capture("independent-editor")
         assert main["backdrop"] == b and main["materials"] == 2
@@ -91,11 +91,11 @@ def independent(opts):
         s.key("cmd+,")
         s.button("Transparency fades toward")
         s.button("Uniform")
-        s.button("Blur fades toward")
+        s.button("Effect fades toward")
         s.button("Uniform")
         s.key("cmd+w")
         restored = capture("restored-uniform")
-        assert restored["materials"] == 5 and restored["backdrop"]["glass_from"] == restored["backdrop"]["glass_to"]
+        assert restored["materials"] == 5 and restored["backdrop"]["effect_from"] == restored["backdrop"]["effect_to"]
         assert s.source() == SOURCE
     frame_check(opts, frames, "window-themes")
     print("PASS independent axes, no tint-driven glass churn, separate windows and full-screen recovery", flush=True)

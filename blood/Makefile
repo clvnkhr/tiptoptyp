@@ -13,7 +13,7 @@ export DEVELOPER_DIR
 endif
 endif
 
-.PHONY: all dev run check test fixtures writing services ltex prepare-ui window-frame preview-app
+.PHONY: all dev run check test fixtures writing services ltex prepare-ui window-frame window-input preview-app
 MAC_BLOOD = $(if $(findstring /,$(BLOOD)),$(abspath $(BLOOD)),$(BLOOD))
 MAC_BUILD = cd out/mac-ui && "$(MAC_BLOOD)" build tiptoptyp.main
 all: out/tiptoptyp out/ttt
@@ -33,8 +33,11 @@ out/tiptoptyp: $(wildcard *.blood native/* patches/*) package.lock Makefile | pr
 	$(MAC_BUILD) --release -o ../tiptoptyp
 
 window-frame: out/window-frame
-out/window-frame: tests/window_frame.m package.lock patches/ui-clear.patch | prepare-ui
-	xcrun clang -std=c23 -Wall -Wextra -Werror -fobjc-arc -Iout/mac-ui/pkg/ui/mac $< \
+window-input: out/window-input
+out/window-input: tests/window_input.m
+out/window-frame: tests/window_frame.m
+out/window-input out/window-frame: package.lock patches/ui-clear.patch | prepare-ui
+	xcrun clang -std=c23 -Wall -Wextra -Werror -fobjc-arc -Iout/mac-ui/pkg/ui/mac $(filter %.m,$^) \
 	    out/mac-ui/pkg/ui/mac/metal_mac.m out/mac-ui/pkg/ui/mac/a11y_mac.m \
 	    -framework Cocoa -framework Metal -framework QuartzCore -framework CoreText -framework ImageIO \
 	    -framework UniformTypeIdentifiers -framework Carbon -framework CoreVideo -framework IOSurface -o $@

@@ -177,6 +177,7 @@ fn Dialog.drive(mut d:Dialog,mut stage:Stage,cmd:str,args:Vec<str>,mut clipboard
 }
 fn Dialog.live(mut d:Dialog,mut stage:Stage,event:ui.engine.HostEvent,mut clipboard:str) needs { ui.WindowHost,Platform } {
     if stage.window_event(event) { return }
+    if secondary_event(event) { stage.dismiss_menu();stage.down=.None;return }
     if event.kind==12u32 { stage.dismiss_menu();stage.down=.None;return }
     if event.kind==10u32 { d.answer=.Some("");return }
     if event.kind==7u32 {
@@ -225,6 +226,7 @@ fn ShellRoot.dialogue(mut r:ShellRoot,move dlg:Dialog) -> str needs { Platform,u
     let i=r.active
     if r.capture || i>=r.windows.len() { return "" }
     let .Some(stage)=Stage.open(dlg.width,dlg.height,dlg.title,r.headless,r.windows[i].theme.dark,false) else { return "" }
+    r.suspend_presses()
     let colors=r.windows[i].theme.swatches()
     stage.style(r.windows[i].theme,r.windows[i].stage.backdrop)
     let progress=dlg.kind is .Progress(_)
@@ -252,7 +254,8 @@ fn ShellRoot.dialogue(mut r:ShellRoot,move dlg:Dialog) -> str needs { Platform,u
             if cmd=="windows" {
                 let rows:Vec<WindowReport>=[dlg.details(stage),r.windows[i].details(false)]
                 reply("{\"windows\":${std.json.encode(rows)}}")
-            } else if cmd=="state" { reply(r.windows[i].state(dlg.details(stage),true)) }
+            } else if cmd=="window" && (arg(args,1)=="click" || arg(args,1)=="key") { reply(r.post_input(args)) }
+            else if cmd=="state" { reply(r.windows[i].state(dlg.details(stage),true)) }
             else if cmd=="panel" { reply(r.windows[i].driver(cmd,args,mut r.clipboard)) }
             else { reply(dlg.drive(mut stage,cmd,args,mut r.clipboard)) }
         } else {
@@ -268,5 +271,6 @@ fn ShellRoot.dialogue(mut r:ShellRoot,move dlg:Dialog) -> str needs { Platform,u
     }
     if progress && !r.headless { let _=platform("wake",std.json.encode(r.windows[i].stage.host.host_handle()),"") }
     stage.close()
+    r.input_cutoff=ui.WindowHost.now_ns()
     dlg.answer ?? ""
 }

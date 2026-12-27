@@ -9,13 +9,14 @@ fn ShellRoot.poll(mut r:ShellRoot) needs { Platform,ui.WindowHost } {
     let primary=r.windows.find_index({ s=>s.id==r.focused }) ?? 0
     for pass in 0..r.windows.len()+1 {
         let block=pass==r.windows.len()
+        if block && r.headless { r.host_input=false;return }
         let i=if block { primary } else { pass }
-        if !block && r.windows[i].popout is .Some(win) && win.stage.host.poll(0,mut r.hosts.view_of_mut())>0 {
+        if !block && r.windows[i].popout is .Some(win) && win.stage.poll_input(0,r.input_cutoff,mut r.hosts.view_of_mut()) {
             if r.hosts[0].kind==13u32 { r.focus(i) } else { r.target(i) }
             r.windows[i].preview_event(r.hosts[0],mut r.clipboard)
             return
         }
-        if !block && r.windows[i].table is .Some(t) && t.stage.host.poll(0,mut r.hosts.view_of_mut())>0 {
+        if !block && r.windows[i].table is .Some(t) && t.stage.poll_input(0,r.input_cutoff,mut r.hosts.view_of_mut()) {
             r.target(i)
             let old=std.mem.replace(mut r.windows[i].table,.None)
             let .Some(grid)=move old else { return }
@@ -24,7 +25,7 @@ fn ShellRoot.poll(mut r:ShellRoot) needs { Platform,ui.WindowHost } {
             r.windows[i].return_table(move grid)
             return
         }
-        if !block && r.windows[i].settings is .Some(panel) && panel.stage.host.poll(0,mut r.hosts.view_of_mut())>0 {
+        if !block && r.windows[i].settings is .Some(panel) && panel.stage.poll_input(0,r.input_cutoff,mut r.hosts.view_of_mut()) {
             r.target(i)
             let previous=std.mem.replace(mut r.windows[i].settings,.None)
             let .Some(p)=move previous else { return }
@@ -33,8 +34,7 @@ fn ShellRoot.poll(mut r:ShellRoot) needs { Platform,ui.WindowHost } {
             r.windows[i].return_settings(move p)
             return
         }
-        let n=r.windows[i].stage.host.poll(if block { 60000u64 } else { 0u64 },mut r.hosts.view_of_mut())
-        if n==0 { continue }
+        if !r.windows[i].stage.poll_input(if block { 60000u64 } else { 0u64 },r.input_cutoff,mut r.hosts.view_of_mut()) { continue }
         r.target(i)
         let event=r.hosts[0]
         if event.kind==13u32 {
@@ -57,7 +57,7 @@ fn Screen.input(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) needs { Pl
         _=>{
             let .Some(event)=s.stage.host.event_input(e,s.stage.x,s.stage.y) else { return }
             match event {
-                .Resize { width,height }=>{ s.stage.resize(width.to_u64(),height.to_u64());s.reflow() },
+                .Resize { width,height }=>{ s.dismiss_context();s.stage.resize(width.to_u64(),height.to_u64());s.reflow() },
                 .Commit { text,.. }=>s.commit_text(text),
                 .Preedit { text,cursor_start,.. }=>s.compose(text,cursor_start.to_u64()),
                 .Down { x,y }=>s.pointer("down",x,y,e.mods.to_u64(),mut clipboard),
@@ -75,6 +75,7 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
     let _=s.cancel_tip()
     s.parking.invalidate()
     if s.context_menu.is_some() {
+        s.stage.down=.None
         if dy!=0.0 && std.mem.replace(mut s.context_menu,.None) is .Some(menu) {
             let n=std.num.max(1u64,(dy.abs()/(24.0*s.scale)).to_u64())
             if dy>0.0 { menu.index+=std.num.min(n,menu.rows.len()-1-menu.index) }
@@ -139,6 +140,7 @@ fn Screen.selected(mut s:Screen,action:str,value:str="") {
     s.stage.dirty=true
 }
 fn Screen.insert_text(mut s:Screen,text:str) needs { Platform } {
+    if s.context_menu.is_some() { return }
     if s.stage.menu is .Some(menu) && menu.model.keys && !menu.prompt() {
         if menu.hotkey(text) is .Commit(m) {
             s.stage.menu=.None
@@ -167,12 +169,18 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     let stage_x=s.stage.x
     let stage_y=s.stage.y
     s.stage.x=x;s.stage.y=y
+    let context=kind=="down" && (mods&8u64!=0 || ui.engine.button_from_mods(mods.to_u32())==.Right)
+    if context && s.stage.menu.is_some() {
+        s.stage.dismiss_menu()
+        if s.stage.under(x,y) is .Some(hit) && hit.name.starts_with("menu.") { return }
+    }
     if s.stage.menu.is_some() {
         let result=s.stage.menu_pointer(kind,x,y)
         if s.menu_result(move result,mut clipboard) { return }
     }
     let slot=s.stage.frame.at(x,y)
     let hit:Option<Hot>=if slot is .Some(i) { .Some(s.stage.frame.hits[i].clone()) } else { .None }
+    if s.context_menu.is_some() && s.context_pointer(kind,hit,context,mut clipboard) { return }
     if s.hover_card(kind,x,y,s.context_menu.is_none() && s.suggestions.is_none() && hit is .Some(c) && (c.name=="source" || c.name.starts_with("editor.tex_"))) { return }
     if s.context_menu.is_none() && s.stage.down.is_none() && s.suggestions.is_none() {
         if s.layout.asset.w>0.0 && s.link_input(true,kind,x,y,hit is .Some(h) && h.name=="asset") { return }
@@ -196,21 +204,6 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
         return
     }
     if s.suggestions.is_some() && s.suggest_pointer(kind,hit) { return }
-    if s.context_menu.is_some() {
-        if hit is .Some(h) && h.name.starts_with("context.") {
-            if kind=="move" {
-                if s.context_menu is .Some(m) {
-                    let index=integer(h.value,0)
-                    if index!=m.index { let next=m.clone();next.index=index;s.context_menu=.Some(move next);s.stage.dirty=true }
-                }
-            } else if kind=="down" { s.stage.down=.Some(h.clone()) }
-            else if kind=="up" && s.stage.down is .Some(prev) && prev.name==h.name {
-                s.stage.down=.None
-                s.menu_choose(integer(h.value,0),mut clipboard)
-            }
-        } else if kind=="down" { s.context_menu=.None;s.stage.down=.None;s.stage.dirty=true }
-        return
-    }
     if s.terminal_pointer(kind,x,y,mods,hit) { return }
     if kind=="down" && hit is .Some(h) && (h.name=="preview.drag" || h.name=="asset.drag") { s.stage.down=hit.clone() }
     if s.stage.down is .Some(h) && (h.name=="preview.drag" || h.name=="asset.drag") {
@@ -221,7 +214,9 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     }
     if kind=="down" {
         if hit is .Some(target) {
-            if mods&8u64!=0 || ui.engine.button_from_mods(mods.to_u32())==.Right {
+            if context {
+                s.hide_suggestions()
+                let _=s.cancel_tip()
                 if target.name=="source" { s.menu(x,y,true) }
                 else if target.name=="preview" {
                     s.context_menu=s.page_menu(target.box,x,y)

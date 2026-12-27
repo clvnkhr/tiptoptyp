@@ -79,10 +79,13 @@ END
 | `topics` | List matching topics in Help & Tips. Use `button help.edit.undo` to open its shortcut editor |
 | `mitex` | Inspect availability, active mode, pinned version, conversion result and canonical selection in UTF-8 bytes |
 | `editor` | Read the language, current matching pair, visible fold headers, collapsed markers, sticky context, guides, rainbow settings and visible collaborator carets with their frame coordinates. Text positions are UTF-16 offsets |
+| `window click TARGET X Y [right\|ctrl]` | Post a button press and release to the private Blood UI host for `editor`, `settings`, `table` or `preview` |
+| `window key TARGET CHORD` | Post a key to the named host, even while a modal form has focus |
 | `context [X Y]` | Open the editor menu at the caret or Control-click the specified point in the editor, preview or Explorer. Use `controls`, `button`, arrow keys and Escape |
 | `links`, `links asset`, `preview-window links` | Inspect a PDF link viewer's target, load state and viewport as fractions of the destination page. Use `hover X Y` or `preview-window hover X Y` on `preview.link.citation` or `preview.link.page` |
 | `cues` | Check whether source and preview cues are waiting or live, their center in window coordinates, drawn frames, options and pending timer |
 | `click X Y cmd`, `preview-window click X Y cmd` | Command-click in the editor or preview. Two nearby clicks drive the double-click gesture |
+| `preview-window menu` | Inspect the detached preview’s context menu or read `null` after dismissal |
 | `preview-window context X Y` | Open the detached preview menu. Choose `preview-window button context.preview.reveal_source` or dismiss with Escape |
 | `wheel DX DY [X Y [cmd\|ctrl]]` | Scroll at the point or in the active editor or preview. Hold Command or Control to zoom at the point |
 | `geometry`, `geometry asset`, `preview-window geometry` | Read the displayed source revision, mapped page point, automatic navigation flag, visible page rectangles relative to the viewport in points, scale, scroll, held divider and zoom state, pending requests, texture admissions, feedback counts, Tinymist source density in ppi and the number of higher-resolution exports accepted for this edition |
@@ -116,7 +119,7 @@ END
 | `button menu.item.view.split` | Choose a visible row by value. Use `button view.layout` to open the menu first |
 | `button form.choice.language` | Open the language dropdown in a snippet or template form. Escape leaves the draft intact |
 | `button view.status_history` | Open Recent status above the status bar. Use `status` to inspect the selected message |
-| `frame`, `preview-window frame` | Read size and scale, resolved palette, tint endpoints, glass strength and the number of items under the native window controls |
+| `frame`, `preview-window frame` | Read size and scale, resolved palette, tint endpoints, glass and frost strengths and the number of items under the native window controls |
 | `snapshot`, `preview-window snapshot` | Save the current Metal viewport with its original alpha under `.tiptoptyp/screenshots/blood` and return the path and frame metadata |
 | `effects` | Inspect the active document's effects or the separate Settings preview. Reports options, live styles, feedback, bounded render counts and intervals |
 | `quit` | Request normal shutdown. Answer outstanding save dialogs using `button` |
@@ -132,6 +135,14 @@ into view. `key escape`, window deactivation and owner changes cancel
 a pending choice. For repeatable navigation and terminal checks run
 `python3 blood/tests/menus.py --binary blood/out/ttt --capture` and
 repeat with `--interactive`.
+
+The `window click` and `window key` commands exercise the host event
+queue. For example, `window click editor 440 223 right` sends a secondary
+button click. A modal dialog consumes its own input. Events sent behind
+it expire when it closes. Run `make -C blood window-input` and
+`python3 blood/tests/window_input.py --binary blood/out/ttt --capture`
+to check this and the separate hidden macOS window test. It sends
+right-button events to its own process with activation prohibited.
 
 ## Verify title bars and translucency
 
@@ -161,7 +172,7 @@ its system buttons, and draws those buttons into the copy. They appear
 inactive. `--chart` puts a known gradient behind the Metal pixels. Omit it
 to keep the alpha. Neither mode reads the desktop. The corner mask is an
 approximation. The check verifies the native window opacity, backing layer
-and glass settings directly. It cannot show the compositor's blur.
+and selected material directly. It cannot show the compositor's blur.
 
 `python3 blood/tests/window_alignment.py --binary blood/out/ttt --capture`
 runs light, dark, narrow, solid, clear, gradient, picker, table and detached
@@ -174,10 +185,11 @@ window check sends native transition notifications to a hidden host. Neither
 operation changes macOS Spaces. It checks the actual gradient mask in
 memory including after a resize.
 
-The frame reports `materials`, the number of accepted glass configurations
+The frame reports `materials`, the number of accepted material configurations
 for that isolated stage. Tint-only changes leave this count alone.
-`glass_from` and `glass_to` describe the two native material strengths.
-`glass_vertical` selects top-to-bottom or left-to-right, independently of
+`glass` and `frost` report each effect’s peak opacity. At most one is active.
+`effect_from` and `effect_to` describe the strength at each end of the fade.
+`effect_vertical` selects top-to-bottom or left-to-right, independently of
 the tint direction. Results include raw and inspected paths in
 `.tiptoptyp/blood/alignment-{pdfium,tinymist}.json`.
 

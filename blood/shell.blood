@@ -47,6 +47,8 @@ struct ShellRoot {
     payload:str = ""
     clipboard:str = ""
     pending:Vec<Note> = []
+    input_cutoff:u64=0
+    host_input:bool=false
     hosts:Vec<ui.engine.HostEvent> = []
 }
 fn close_root(root:u64) needs { ui.WindowHost } {
@@ -188,6 +190,7 @@ fn ShellRoot.next(mut r:ShellRoot) -> str needs { Platform,ui.WindowHost } {
             r.target(previous)
             msg=r.pop()
         }
+        if msg.is_none() && r.host_input { r.poll();continue }
         if msg.is_none() { msg=receive(r.headless) }
         if msg.is_none() && !r.headless { r.poll();continue }
         let .Some(note)=move msg else { continue }

@@ -10,7 +10,9 @@
 
 static bool verify_gradient(MacShell *s, CGFloat from, CGFloat to, bool vertical) {
     CAGradientLayer *mask = s->glass_mask;
-    NSView *gv = s->glass_view;
+    NSView *gv = s->frost_view && !s->frost_view.hidden ? s->frost_view : s->glass_view;
+    NSView *other = gv == s->glass_view ? s->frost_view : s->glass_view;
+    if (other && (!other.hidden || other.layer.mask)) return false;
     if (from == to) return !mask && (!gv || !gv.layer.mask);
     if (!gv || mask != gv.layer.mask || !mask || !CGRectEqualToRect(mask.frame, gv.bounds)) return false;
     // Draw just the alpha mask into a tiny bitmap and sample both axes.
@@ -37,24 +39,29 @@ static bool verify_gradient(MacShell *s, CGFloat from, CGFloat to, bool vertical
     return true;
 }
 
-static bool verify_backing(uint64_t host, bool dark, bool clear, float from, float to, bool vertical) {
+static bool verify_backing(uint64_t host, bool dark, bool clear, float from, float to, bool vertical, bool frost) {
     float glass = fmaxf(from,to);
-    GlassKnobs first = {.glass_opacity = from, .style = clear ? GlassStyle_Clear : GlassStyle_Regular,
+    GlassKnobs first = {.glass_opacity = frost ? 0 : from, .frost_opacity = frost ? from : 0,
+                         .style = clear ? GlassStyle_Clear : GlassStyle_Regular,
                         .appearance = dark ? GlassAppearance_Dark : GlassAppearance_Light};
     GlassKnobs last = first;
-    last.glass_opacity = to;
+    if (frost) last.frost_opacity = to;
+    else last.glass_opacity = to;
     GlassKnobs samples[4] = {first, vertical ? first : last, vertical ? last : first, last};
     if (!blood_ui_set_theme(host, !dark) || !blood_ui_set_glass(host, samples, from == to ? 1 : 4)) return false;
     BORROW_SHELL(s, host);
     if (!s || !s->window || s->window.visible || s->window.keyWindow ||
         s->metal_view.layer.opaque || s->content_bg.hidden != clear ||
         s->window.opaque == clear || s->window.backgroundColor.alphaComponent != (clear ? 0 : 1) ||
-        !(s->frost_view == nil || s->frost_view.hidden) ||
         ![s->window.appearance.name isEqualToString:(dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua)] ||
         !verify_gradient(s, from, to, vertical))
         return false;
-    return glass > 0.002f ? (s->glass_view && !s->glass_view.hidden && fabs(s->glass_view.alphaValue - glass)<0.001) :
-                            (!s->glass_view || s->glass_view.hidden);
+    NSView *selected = frost ? s->frost_view : s->glass_view;
+    if (frost && glass > 0.002f &&
+        (s->frost_view.blendingMode != NSVisualEffectBlendingModeBehindWindow ||
+         s->frost_view.state != NSVisualEffectStateActive)) return false;
+    return glass > 0.002f ? (selected && !selected.hidden && fabs(selected.alphaValue - glass)<0.001) :
+                            (!selected || selected.hidden);
 }
 
 // Exercise delegate delivery separately. The test never actually changes Spaces.
@@ -96,13 +103,18 @@ static NSDictionary *inspect(uint64_t host, NSDictionary *frame, NSURL *source, 
     bool full=[frame[@"fullscreen"] boolValue];
     NSDictionary *b=frame[@"backdrop"];
     bool dark=[b[@"dark"] boolValue], clear=[frame[@"transparent"] boolValue];
-    float from=[b[@"glass_from"] floatValue], to=[b[@"glass_to"] floatValue];
-    bool vertical=[b[@"glass_vertical"] boolValue];
-    if (!verify_backing(host, false, true, 0, 0, false) || !verify_backing(host, true, false, 0, 0, false) ||
-        !verify_backing(host, true, true, 0.6f, 0.6f, false) || !verify_backing(host, false, true, 0.7f, 0, true) ||
-        !verify_backing(host, false, true, 0, 0.5f, false) || !verify_backing(host, true, true, 0.3f, 0.8f, true) ||
-        !verify_backing(host, true, true, 0, 0, false) || !verify_backing(host, true, false, 0, 0, false) ||
-        !verify_backing(host, dark, clear, from, to, vertical)) {
+    float from=[b[@"effect_from"] floatValue], to=[b[@"effect_to"] floatValue];
+    bool vertical=[b[@"effect_vertical"] boolValue];
+    if (!verify_backing(host, false, true, 0, 0, false, false) || !verify_backing(host, true, false, 0, 0, false, false) ||
+        !verify_backing(host, true, true, 0.6f, 0.6f, false, false) || !verify_backing(host, false, true, 0.7f, 0, true, false) ||
+        !verify_backing(host, false, true, 0, 0.5f, false, false) || !verify_backing(host, true, true, 0.3f, 0.8f, true, false) ||
+        !verify_backing(host, true, true, 0, 0, false, false) || !verify_backing(host, true, false, 0, 0, false, false) ||
+        !verify_backing(host, true, true, 0.6f, 0.6f, false, true) ||
+        !verify_backing(host, false, true, 0.7f, 0, true, true) ||
+        !verify_backing(host, true, true, 0, 0.5f, false, false) ||
+        !verify_backing(host, false, true, 0, 0.5f, false, true) ||
+        !verify_backing(host, true, true, 0.3f, 0.8f, true, true) ||
+        !verify_backing(host, dark, clear, from, to, vertical, [b[@"frost"] floatValue] > 0)) {
         fprintf(stderr, "Blood UI backing transition failed\n");
         return nil;
     }
@@ -185,6 +197,7 @@ static NSDictionary *inspect(uint64_t host, NSDictionary *frame, NSURL *source, 
     if (![data writeToURL:output options:NSDataWritingWithoutOverwriting error:NULL]) return nil;
     return @{@"raw":source.path, @"path":output.path, @"centersAndSizes":positions, @"titleHeight":@(height),
              @"alpha":@(window.backgroundColor.alphaComponent), @"glass":@(s->glass_view.alphaValue),
+             @"frost":@(s->frost_view.alphaValue),
              @"simulatedFullscreen":@(full), @"mask":@(s->glass_mask != nil), @"nativeGlass":@(s->glass_native), @"visible":@(window.visible), @"fits":@(fits),
              @"conflicts":frame[@"conflicts"], @"fixture":chart?@"gradient":@"transparent"};
 }

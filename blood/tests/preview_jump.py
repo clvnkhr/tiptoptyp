@@ -84,6 +84,7 @@ def menu(s, opts, detached, preview=BASE, source=BASE, capture=False):
     s.select(0, len(original))
     selection = s.selection()
     s.post("context", x, y)
+    assert s.menu_open("Editor actions") and s.post("menu")["menu"]["bounds"][1] >= 32
     hit = s.controls()["context.edit.sync_preview"]
     s.post("hover", hit["x"], hit["y"])
     assert s.selection() == selection and child(s, detached, "geometry")["page"] == 1
@@ -98,6 +99,8 @@ def menu(s, opts, detached, preview=BASE, source=BASE, capture=False):
     xy = (75, 78) if opts.interactive else (163, 133)
     x, y = page_position(s, detached, g, *xy)
     child(s, detached, "context", x, y)
+    selected = child(s, detached, "menu")["menu"]
+    assert selected["title"] == "Preview actions" and selected["bounds"][1] >= 32
     hit = next(c for c in child(s, detached, "controls")["controls"] if c["name"] == "context.preview.reveal_source")
     child(s, detached, "pointer", "move", hit["x"], hit["y"])
     assert s.selection() == [0, 0] and child(s, detached, "geometry")["page"] == 2
@@ -109,10 +112,13 @@ def menu(s, opts, detached, preview=BASE, source=BASE, capture=False):
     ime = s.post("ime")
     assert ime["enabled"]
     visible(s, "source", (ime["x"], ime["y"]+ime["height"]/2), source)
+    observed = time.monotonic()
     if capture:
         s.snapshot("source cue")
     if source["enabled"] and source["duration_ms"] > 1000:
-        time.sleep(1.02)
+        # PNG encoding takes time too. Sample the 1500 ms cue just over
+        # a second after observing it, including time spent in snapshot.
+        time.sleep(max(0, observed + 1.02 - time.monotonic()))
         assert s.post("cues")["source"]["live"]
     expired(s)
     assert original == s.source() == s.path.read_text()

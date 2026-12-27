@@ -131,8 +131,8 @@ def settings(opts, frames):
         point(s, "menu.item.forest-dark")
         closed(s)
         wait_for("dark theme", lambda: s.post("frame")["frame"]["palette"] == "forest-dark")
-        s.button("Blur fades toward")
-        menu(s, "Blur fades toward")
+        s.button("Effect fades toward")
+        menu(s, "Effect fades toward")
         shot(s, frames, "blur", True)
         s.key("escape")
         closed(s)
@@ -209,10 +209,56 @@ def palette(opts, frames):
         print("PASS palette zero matches, case, arrow keys, outside cancel, one-shot keyboard and click actions, terminal focus and live PTY", flush=True)
 
 
+def context(opts, frames):
+    with workspace("Pointer.typ", SOURCE, opts, profile=PROFILE, files={"Second.typ": "= Another\n"}) as s:
+        s.renderer("Tinymist" if opts.interactive else "PDFium")
+        s.post("open", str(s.path.with_name("Second.typ")))
+        wait_for("other tab", lambda: s.focused("Second.typ"))
+        s.select(0, 5)
+        s.post("context")
+        first = menu(s, "Editor actions")
+        assert first["action"] == "context"
+        point(s, "context.edit.cut", "down")
+        s.key("ctrl+shift+tab")
+        wait_for("tab switch", lambda: s.focused("Pointer.typ"))
+        closed(s)
+        s.post("pointer", "up", first["bounds"][0]+20, first["bounds"][1]+17)
+        assert s.source() == SOURCE
+        s.key("ctrl+tab")
+        wait_for("return", lambda: s.focused("Second.typ"))
+        assert s.source() == "= Another\n" and s.selection() == [0, 5]
+        s.post("context")
+        point(s, "context.edit.cut", "down")
+        point(s, "context.edit.copy", "up")
+        point(s, "context.edit.cut", "up")
+        menu(s, "Editor actions")
+        assert s.source() == "= Another\n"
+        point(s, "menu.file")
+        menu(s, "File")
+        s.post("context")
+        menu(s, "Editor actions")
+        s.post("resize", 640, 400)
+        closed(s)
+        s.key("shift+f10")
+        menu(s, "Editor actions")
+        s.key("end")
+        final = menu(s, "Editor actions")
+        assert final["selected"] == "edit.format"
+        shot(s, frames, "context")
+        s.key("home")
+        assert menu(s, "Editor actions")["selected"] == "edit.cut"
+        s.post("window", "deactivate")
+        s.post("window", "activate")
+        closed(s)
+        assert s.source() == "= Another\n"
+        print("PASS context keys, tab switch, stale presses, toolbar, resize, small window and focus change", flush=True)
+
+
 if __name__ == "__main__":
     opts = configure(argparse.ArgumentParser())
     frames = []
     navigation(opts, frames)
+    context(opts, frames)
     settings(opts, frames)
     palette(opts, frames)
     frame_check(opts, frames, "menus")

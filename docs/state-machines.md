@@ -1707,14 +1707,17 @@ the pending set, so a late response cannot reopen a card. The exact
 reference filter keeps its own prior sidebar layout and scroll offset.
 ### Blood window appearance and capture
 
-Each `Stage` retains the resolved palette, tint endpoints and material
-strength. The editor, Settings, picker, table and detached preview all use
+Each `Stage` retains the resolved palette, tint endpoints, material and
+effect strength. The editor, Settings, forms, table and detached preview use
 standard full-size content. Visible and offscreen stages have the same
 title layout. A tint with either endpoint below one needs a clear backing
 even if blur is zero. Returning to a solid tint restores the opaque window.
 Only the Blood UI host implements those changes. The tint and material
 may fade on different axes. Changing just the tint leaves the material
-intact. An accepted full-screen notification suspends both and removes
+intact. Glass and Soft blur use independent native views. A material change
+detaches any old gradient mask and hides the previous view before showing
+the new effect. Off retains the material choice and both strength settings.
+An accepted full-screen notification suspends both effects and removes
 the traffic-light inset. Leaving full screen reapplies the latest requested
 values, even if the preferences changed while full screen was active.
 
@@ -1769,6 +1772,18 @@ live document, table, access and additional state such as the Git snapshot,
 Overleaf session or writing issue before applying an answer. Once consumed,
 the same answer cannot edit again. A late provider cannot replace a visible
 menu. Closing a dropdown in a form leaves the actual form in progress.
+
+Right-button presses on a Blood UI surface stay with that surface through
+drag and release. Native controls keep their own clicks. The focused stage
+accepts a secondary click or Control-click as a context request. A right
+click on a Settings switch leaves the switch unchanged.
+
+Opening a modal form cancels gestures and menus on the windows behind it.
+After closing it, the shell remembers the host clock at dismissal. Each
+stage drops pending input through that instant, including shortcuts and
+the accompanying text and IME payloads. Focus, resize and full-screen
+notifications still update the owning stage. Fresh input follows the
+ordinary route. A dropdown leaves this cutoff unchanged.
 
 ### Blood Settings navigation and drafts
 
