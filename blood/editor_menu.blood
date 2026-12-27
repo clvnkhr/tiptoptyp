@@ -52,14 +52,20 @@ fn Screen.menu(mut s:Screen,x:f32,y:f32,point:bool) {
     s.hide_suggestions()
     let _=s.cancel_tip()
     let at:Option<u64>=.None
+    let pos=if point { s.code.point(x-b.x,y-b.y) } else { s.code.caret() }
     if point {
-        let pos=s.code.point(x-b.x,y-b.y)
         at=.Some(units(s.code.value[0..pos]))
         if pos<s.code.selection.start || pos>=s.code.selection.end { s.code.highlight(pos,false) }
     }
     s.focus="source"
     s.code.preedit=""
     s.selected("selection")
+    if s.lang=="Typst" && document_font_at(s.code.value,.Some(pos)).is_some() {
+        s.context_menu=.None
+        s.stage.down=.None
+        s.emit("editor.document_font","",at ?? units(s.code.value[0..pos]))
+        return
+    }
     let rows:Vec<Choice>=[]
     let destinations:Vec<Choice>=[]
     let url=url_at(s.code.value,s.code.caret())

@@ -228,7 +228,7 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { Platform,ui.WindowHo
         }
     }
     p.stage.frame.sheets.push(move sh)
-    p.draw_fonts()
+    p.stage.preview_font()
     p.stage.draw_menu(c)
     p.stage.present(false)
 }

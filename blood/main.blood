@@ -168,6 +168,11 @@ fn interactive(path: str, capture: bool, can_autosave: bool, scene: str, move pr
     }
     if app.windows.is_empty() { app.open(path, .None) }
     if app.windows.is_empty() { std.sys.Stdio.eprintln("Blood UI could not open a window");return 1 }
+    if capture && path.is_empty() && scene=="document-font-selector" {
+        app.windows[0].add("",.Typst,"#set text(font: \"Georgia\", size: 12pt)\n= Document fonts\nThe quick brown fox jumps over the lazy dog.\n")
+        app.windows[0].show(false)
+        app.windows[0].sync_preview()
+    }
     if capture && scene.starts_with("table-editor") && !app.windows[0].tabs.is_empty() {
         let d:view Document=app.windows[0].tabs[app.windows[0].active]
         let at=if d.lang==.TeX { d.source.find("\\begin{tabular") ?? 0 } else { d.source.find("#table(") ?? 0 }
@@ -195,6 +200,7 @@ fn interactive(path: str, capture: bool, can_autosave: bool, scene: str, move pr
         if e.action == "snapshot" && app.capture {
             std.sys.Stdio.eprintln(send("previewInfo", ""))
             let _ = app.windows[0].console.draw()
+            if scene=="document-font-selector" { app.windows[0].capture_font_menu() }
             let name = send("capture", scene)
             app.windows[0].release_ui()
             tell("close", "")

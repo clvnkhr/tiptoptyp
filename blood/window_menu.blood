@@ -18,7 +18,7 @@ fn Screen.open_menu(mut s:Screen,move model:MenuRequest) {
     for hit in s.stage.frame.hits {
         if hit.name==key { anchor=hit.box;break }
     }
-    if key=="workflow.caret" {
+    if key=="workflow.caret" || key=="workflow.document_font" {
         let cursor=s.code.ime(s.layout.code)
         if cursor.active!=0u32 { anchor=rect(cursor.x,cursor.y,2.0,cursor.h) }
     } else if key=="workflow.pointer" && s.stage.y>32.0 { anchor=rect(s.stage.x,s.stage.y,2.0,1.0) }

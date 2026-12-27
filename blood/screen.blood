@@ -403,6 +403,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             s.settings=.Some(move p)
             return file
         },
+        "capture" if body=="document-font-selector" && s.stage.menu_title()!="Document font"=>return "",
         "capture"=>{ if s.stage.dirty { s.draw() };return s.stage.capture() },
         "versionPair"|"versionLive"|"versionBuilding"|"versionPdf"|"versionError"|"versionClose"=>return s.version_dispatch(op,json,body),
         "image"|"pdf"=>return s.preview(op,json,body),

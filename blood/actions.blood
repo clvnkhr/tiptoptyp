@@ -453,6 +453,7 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
         },
         "ink.pick"=>w.insert_symbol(e),
         "editor.toggle_tex_mode" => w.toggle_mitex(),
+        "editor.document_font"=>w.request_document_font(e),
         "editor.convert_math" => { let _=w.convert_equation(e.value) },
         "editor.insert_snippet" => { let _ = w.insert_snippet(true) },
         "escape" if current.is_some() && w.tabs[i].session.is_some() => { w.tabs[i].session = .None; w.annotations() },

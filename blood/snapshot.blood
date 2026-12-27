@@ -27,3 +27,10 @@ fn SettingsPane.capture_page(mut p:SettingsPane,scene:str,c:Swatches) -> str nee
     }
     p.stage.capture()
 }
+fn Workspace.capture_font_menu(mut w:Workspace) needs { Native } {
+    if w.tabs.is_empty() || w.tabs[w.active].lang!=.Typst { return }
+    let .Some(value)=document_font_at(w.tabs[w.active].source) else { return }
+    w.select(Span.caret(value.start))
+    tell("probe.frame","")
+    w.document_fonts(value)
+}

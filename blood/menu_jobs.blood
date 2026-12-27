@@ -5,6 +5,7 @@ namespace tiptoptyp
 enum MenuTask {
     Quick(QuickContext),
     Convert,
+    DocumentFont(Span),
     Workspaces,
     Preference(str),
     LeafReview { token:u64,epoch:u64,paths:Vec<str> },
@@ -31,7 +32,7 @@ fn MenuJob.current(job:MenuJob,w:Workspace) -> bool {
     if job.key!=w.current() || job.root!=w.root || job.selection!=w.menu_selection() || w.table.is_some() { return false }
     match job.task {
         .Quick(q)=>q.job.token==w.fixed.token && q.job.current(w) && w.leaf_lock(w.active).is_empty(),
-        .Convert | .Snippet(_)=>job.key.is_some() && w.leaf_lock(w.active).is_empty(),
+        .Convert | .DocumentFont(_) | .Snippet(_)=>job.key.is_some() && w.leaf_lock(w.active).is_empty(),
         .Correction(issue)=>job.key==.Some(issue.key) && w.leaf_lock(w.active).is_empty() && w.issues.contains(issue),
         .LeafReview { token,epoch,paths }=>token==w.leaf.token && epoch==w.leaf.state.epoch && paths==w.leaf.state.conflicts,
         .Git { generation,.. }=>generation==w.git.generation && !w.git.phase.busy() && !w.git_changed(),
@@ -74,6 +75,7 @@ fn Workspace.answer_menu(mut w:Workspace,e:Event) needs { Native } {
     match move task {
         .Quick(q)=>w.answer_quick(move q,e.value),
         .Convert=>{ let _=w.convert_equation(e.value) },
+        .DocumentFont(span)=>w.set_document_font(span,e.value),
         .Workspaces=>w.recent_choice(e.value),
         .Preference(name)=>w.settings_patch(name,e.value),
         .LeafReview { .. }=>w.request_leaf_review(e.value),

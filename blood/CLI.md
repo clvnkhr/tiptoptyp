@@ -178,6 +178,18 @@ and `key return` to inspect and select it. For a proportional editor font,
 `cellWidth` is the tab and hint unit. Use `ime` after `select` to get the
 measured position of a specific offset.
 
+To inspect the Typst document font picker use
+
+```sh
+blood/out/ttt --ui-theme ocean-light --ui-snapshot-scene document-font-selector --ui-screenshot-exit paper.typ
+```
+
+The scene opens on the first literal font in a `#set text(...)` rule.
+Omit the path for an in-memory example. A file with no eligible value
+returns failure. In `drive`, use `select` on the name or value, then
+`context`, `text Menlo` and `key return`. The menu responds to the same
+keyboard and pointer events as the other inline selectors.
+
 ## Verify title bars and translucency
 
 Build the standalone Mac inspector and pipe isolated snapshot replies to it.

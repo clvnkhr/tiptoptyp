@@ -260,6 +260,7 @@ python3 tests/context.py --capture
 python3 tests/sticky.py --capture
 python3 tests/syntax.py --capture
 python3 tests/fonts.py --capture
+python3 tests/document_fonts.py --capture
 python3 tests/scenes.py --capture
 python3 tests/references.py --mactex
 python3 tests/rename.py
@@ -651,6 +652,12 @@ source family with the interface while keeping distinct weights. Choose
 to clear the custom family. The renderer uses the closest available face
 for the requested weight and slant. Proportional source fonts use Blood's
 measured text positions for the caret, selection and inline hints.
+
+To change the document itself, right-click the `font` argument in
+`#set text(font: "Georgia")` or put the caret there and press Shift-F10.
+Type to filter **Document font**, then press Return. This edits only the
+family inside the quotes in one undo step. Computed values, fallback
+lists and local `#text(...)` calls keep the normal editor menu.
 
 The window tint is translucent by default. **Background opacity** adjusts
 the tint. For **Window effect**, choose **Soft blur** for a frosted backdrop,

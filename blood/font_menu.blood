@@ -1,6 +1,7 @@
 namespace tiptoptyp
 
 fn font_field(key:str) -> bool { key=="code_font_family" || key=="ui_font_family" }
+fn font_picker(key:str) -> bool { font_field(key) || key=="workflow.document_font" }
 fn font_label(code:bool) -> str { if code { "Hack (default)" } else { "System default" } }
 fn PrefRow.font_label(mut f:PrefRow,prefs:Preferences) {
     let code=f.name=="code_font_family"
@@ -72,13 +73,17 @@ fn Preferences.pick_font(mut p:Preferences,key:str,value:str) -> bool needs { Na
 
 // Use one extra face for the current selection. Filtering through hundreds
 // of families does not register a list of fonts or touch the editor slots.
-struct FontSample { name:str,face:u8 }
+struct FontSample { name:str,face:u8,builtin:bool=false }
 fn Dropdown.sample_font(mut d:Dropdown,mut host:ui.Window) needs { ui.WindowHost,Platform } {
-    if !font_field(d.model.action) { return }
+    if !font_picker(d.model.action) { return }
     if d.selected>=d.results.len() { d.font=.None;return }
     let name=d.model.items[d.results[d.selected]].value.clone()
     if d.font is .Some(active) && active.name==name { return }
     let face=ui.FACE_REGULAR
+    if d.model.items[d.results[d.selected]].detail=="Typst" {
+        d.font=.Some(FontSample { name:move name,face,builtin:true })
+        return
+    }
     if name==":editor" { face=ui.FACE_USER }
     else if name!=":default" || d.model.action=="code_font_family" {
         let sample=if name==":default" { hack_path(false,false) } else { name.clone() }
@@ -86,9 +91,9 @@ fn Dropdown.sample_font(mut d:Dropdown,mut host:ui.Window) needs { ui.WindowHost
     }
     d.font=.Some(FontSample { name:move name,face })
 }
-fn SettingsPane.draw_fonts(mut p:SettingsPane) needs { ui.WindowHost,Platform } {
-    if std.mem.replace(mut p.stage.menu,.None) is .Some(d) {
-        d.sample_font(mut p.stage.host)
-        p.stage.menu=.Some(move d)
+fn Stage.preview_font(mut st:Stage) needs { ui.WindowHost,Platform } {
+    if std.mem.replace(mut st.menu,.None) is .Some(d) {
+        d.sample_font(mut st.host)
+        st.menu=.Some(move d)
     }
 }

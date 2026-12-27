@@ -1789,6 +1789,12 @@ discard the transient menu. An explicit tab, toolbar or category switch
 goes directly to its target. Other outside clicks only dismiss. No
 dropdown runs its own event loop or creates a native window.
 
+The Typst document font picker maps the UTF-16 hit through any folded
+projection. The workspace checks the literal again in the original
+source and owns its byte span until the user commits or dismisses the
+menu. Hovering changes only a temporary sample face. A matching commit
+edits just the quoted contents in the original revision.
+
 Workflow choices have a separate ticket for each list, including a
 submenu and a return to the previous list. The workspace retains the
 draft operation, root, owner and revision, selection and allowed values.

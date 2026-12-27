@@ -1,0 +1,90 @@
+namespace tiptoptyp
+
+// Keep the existing quotes, surrounding comments, other arguments and
+// whitespace. Only the bytes inside one string literal are editable.
+fn font_literal(s:str,part:Span,at:Option<u64>) -> Option<Span> {
+    let name=mi_skip(s,part.start,true)
+    if name>=part.end || !starts_at(s,name,"font") { return .None }
+    let colon=mi_skip(s,name+4,true)
+    if colon>=part.end || s.byte(colon)!=58 { return .None }
+    let quote=mi_skip(s,colon+1,true)
+    if quote>=part.end || s.byte(quote)!=34 { return .None }
+    let end=typ_skip(s,quote)
+    if end<=quote+1 || end>part.end || mi_skip(s,end,true)!=part.end { return .None }
+    if at is .Some(pos) && (pos<name || pos>end) { return .None }
+    .Some(Span { start:quote+1,end:end-1 })
+}
+fn document_font_at(s:str,at:Option<u64>=.None) -> Option<Span> {
+    if !s.contains("#set") || !s.contains("font") { return .None }
+    let i=0u64
+    let limit=at ?? s.len()
+    while i<s.len() && i<=limit {
+        let skip=typ_skip(s,i)
+        if skip>i { i=skip;continue }
+        if s.byte(i)!=35 || !starts_at(s,i,"#set") { i+=1;continue }
+        i+=4
+        let target=mi_skip(s,i)
+        if target==i || !starts_at(s,target,"text") { continue }
+        let open=mi_skip(s,target+4)
+        if open>=s.len() || s.byte(open)!=40 { continue }
+        let .Some(end)=typ_group(s,open) else { continue }
+        i=end
+        if at is .Some(pos) && pos>=end { continue }
+        let args=typ_parts(s,Span { start:open+1,end:end-1 },",")?
+        for arg in args {
+            if font_literal(s,arg,at) is .Some(value) { return .Some(value) }
+        }
+    }
+    .None
+}
+fn Workspace.document_fonts(mut w:Workspace,value:Span) needs { Native } {
+    let d:view Document=w.tabs[w.active]
+    if d.lang!=.Typst || !value.valid(d.source) || !w.leaf_lock(w.active).is_empty() { return }
+    let raw=value.text(d.source)
+    let checked=std.json.decode<str>("\"$raw\"") ?? raw.clone()
+    let rows:Vec<Choice>=[]
+    let seen=Set.new<str>()
+    let installed=std.json.decode<Vec<str>>(send("fonts.list","")) ?? []
+    for family in installed {
+        if family.is_empty() || family.starts_with(".") || family.starts_with(":") { continue }
+        if seen.insert(family.ascii_lower_str()) { rows.push(item(family,family)) }
+    }
+    // Families bundled by the pinned Typst compiler are available even
+    // when CoreText has no system face for the sample.
+    for family in ["DejaVu Sans Mono","Libertinus Serif","New Computer Modern","New Computer Modern Math"] {
+        if seen.insert(family.ascii_lower_str()) { rows.push(choice(family,family,"Typst")) }
+    }
+    w.offer(.DocumentFont(value),"Document font",move rows,"document_font",false,false,checked)
+}
+fn Workspace.request_document_font(mut w:Workspace,e:Event) needs { Native } {
+    if w.tabs.is_empty() { return }
+    let d:view Document=w.tabs[w.active]
+    if d.owner!=e.owner || d.lang!=.Typst { return }
+    let .Some(pos)=d.from_native(e.start,0) else { return }
+    let .Some(value)=document_font_at(d.source,.Some(pos.start)) else { return }
+    w.document_fonts(value)
+}
+fn escape_family(name:str) -> str { name.replace("\\","\\\\").replace("\"","\\\"") }
+fn Workspace.set_document_font(mut w:Workspace,span:Span,family:str) needs { Native } {
+    let replacement=escape_family(family)
+    if w.change(span,replacement,after_edit(span,replacement)) { w.message("Set document font to $family") }
+}
+
+test "document fonts replace only a literal on a Typst text set rule" {
+    let s="= 文稿 🍎\n#set text(fill: rgb(\"#fee\"),\n  /*family*/ font : // name\n \"A\\\"B\" /* note */, size: 11pt)\n#text(font: \"Wrong\")[body]"
+    let .Some(value)=document_font_at(s) else { assert false;return }
+    assert value.text(s)=="A\\\"B" && value.text(s)==escape_family("A\"B")
+    assert escape_family("a\\b")=="a\\\\b"
+    for i in (s.find("font") ?? s.len())..value.end+2 { assert document_font_at(s,.Some(i))==.Some(value) }
+    assert document_font_at(s,.Some(s.find("size") ?? 0)).is_none()
+    assert document_font_at(s,.Some(s.rfind("font") ?? 0)).is_none()
+    let second="$s\n#set text(font: \"Next\")"
+    let .Some(other)=document_font_at(second,.Some(second.rfind("font") ?? 0)) else { assert false;return }
+    assert other.text(second)=="Next"
+    for bad in ["#set par(font:\"X\")","#text(font:\"X\")","#set text(font: name)","#set text(font: (\"A\",\"B\"))",
+        "#set text(font: \"A\" + \"B\")","#set text(font: \"A\"","#set text(arg: (font: \"X\"))","#set text(fonts: \"A\")",
+        "// #set text(font:\"X\")","/* #set text(font:\"X\") */","`#set text(font:\"X\")`","\\#set text(font:\"X\")",
+        "#let s = \"#set text(font:\\\"X\\\")\"","#set text(font: \"Unfinished)"] {
+        assert document_font_at(bad).is_none()
+    }
+}
