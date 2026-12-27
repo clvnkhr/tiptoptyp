@@ -153,7 +153,7 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
         "application.settings" => w.settings_form("Appearance"),
         "application.shortcuts" => w.settings_form("Shortcuts"),
         "settings.choice"=>w.preference_choice(),
-        "settings.help"=>alert("Settings","Search by name or JSON key. Press Return to edit the first result. Changes apply to open windows."),
+        "application.help" | "settings.help"=>w.settings_form("Help & Tips"),
         "settings.patch" => w.settings_patch(value, send("payload","")),
         _ if action.starts_with("library.") => w.library_action(action),
         _ if action.starts_with("shortcut.") => w.shortcuts(action.strip_prefix("shortcut.") ?? ""),

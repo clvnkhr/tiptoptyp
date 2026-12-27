@@ -94,7 +94,7 @@ fn theme_row(p: Preferences, dark: bool, themes: Vec<Theme>) -> PrefRow {
 }
 fn Workspace.settings_form(w: Workspace, group: str) needs { Native } {
     let sections: Vec<str> = ["Appearance","Editor","Comment controls","Grammar & spelling","Autofixing",
-        "Writing","Preview","Tools","Shortcuts","Snippets","Templates"]
+        "Writing","Preview","Tools","Shortcuts","Snippets","Templates","Help & Tips"]
     let rows: Vec<PrefRow> = []
     let appearance: Vec<PrefRow> = []
     for f in settings_fields() {
@@ -110,7 +110,10 @@ fn Workspace.settings_form(w: Workspace, group: str) needs { Native } {
     appearance.push(theme_row(w.prefs,true,all))
     appearance.sort_by_key { row => appearance_rank(row.name) }
     rows.append_move(move appearance)
-    for c in w.prefs.commands() {
+    let commands=w.prefs.commands()
+    let help=help_rows(commands)
+    rows.append_move(move help)
+    for c in commands {
         rows.push(PrefRow { name: "shortcut.${c.id}", label: "${c.group}  ·  ${c.label}", group: "Shortcuts",
             value: if c.key.is_empty() { "Unassigned" } else { c.key.clone() } })
     }

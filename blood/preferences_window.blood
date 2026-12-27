@@ -22,6 +22,11 @@ fn SettingsPane.refresh(mut p:SettingsPane) {
     let rows:Vec<(u64,u64)>=[]
     for i in 0..p.data.rows.len() {
         let f:view PrefRow=p.data.rows[i]
+        if p.group=="Help & Tips" {
+            if f.kind=="guide" && guide_matches(f,query) { rows.push((0u64,i)) }
+            continue
+        }
+        if f.kind=="guide" { continue }
         if query.is_empty() {
             if f.group!=p.group { continue }
             if f.name=="window_background.opacity_end_percent" || f.name=="window_background.blur_end_radius" {
@@ -68,6 +73,7 @@ fn SettingsPane.details(p:SettingsPane) -> WindowReport { p.stage.details("Setti
 fn SettingsPane.activate(mut p:SettingsPane,i:u64,value:str) {
     if i>=p.data.rows.len() { return }
     let f=p.data.rows[i].clone()
+    if f.kind=="guide" { p.offset=0.0;p.stage.dirty=true;return }
     p.action=.Some(if f.kind=="check" {
         .Change { name:f.name.clone(),value:if f.value=="On" { "Off" } else { "On" } }
     } else if f.kind=="segment" || f.kind=="choice" {
@@ -79,6 +85,10 @@ fn SettingsPane.activate(mut p:SettingsPane,i:u64,value:str) {
     } else { .Edit("settings.${f.name}") })
 }
 fn SettingsPane.pick(mut p:SettingsPane,hit:Hot,x:f32) {
+    if hit.name.starts_with("help.") {
+        p.action=.Some(.Edit("shortcut.${hit.value}"))
+        return
+    }
     if hit.name=="settings.section" { p.group=hit.value.clone();p.filter=FieldEdit {};p.offset=0.0;p.refresh();return }
     if hit.name=="settings.search" { p.filter.reset(p.filter.value.clone());return }
     if hit.name=="settings.json" || hit.name=="settings.help" { p.action=.Some(.Edit(hit.name.clone()));return }
@@ -160,6 +170,11 @@ fn SettingsPane.live(mut p:SettingsPane,e:ui.engine.HostEvent,mut clipboard:str)
 fn SettingsPane.driver(mut p:SettingsPane,cmd:str,args:Vec<str>,mut clipboard:str) -> str needs { Platform,ui.WindowHost } {
     let value=arg(args,1)
     match cmd {
+        "topics" if p.group=="Help & Tips"=>{
+            let matches=p.filtered.map { i=>p.data.rows[i].label.clone() }
+            return "{\"topics\":${std.json.encode(matches)}}"
+        },
+        "wheel"=>p.offset=std.num.clamp(p.offset+(parse(arg(args,2)).as_f64() ?? 0.0).to_f32(),0.0,p.max_offset),
         "controls"=>return "{\"controls\":${std.json.encode(p.stage.frame.report())}}",
         "snapshot"=>return "{\"path\":${quote(p.stage.capture())}}",
         "key"=>{
@@ -252,24 +267,33 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { ui.WindowHost } {
     head.button(mut p.stage.frame,rect(w-60.0,5.0,29.0,20.0),"settings.json","{ }",c)
     head.button(mut p.stage.frame,rect(w-26.0,5.0,20.0,20.0),"settings.help","?",c)
     head.fill(rect(0.0,29.0,w,1.0),c.muted.with_alpha(0.7))
+    let guide=p.group=="Help & Tips"
+    let hint=if guide { "Search help" } else { "Search settings" }
     if p.filter.value.is_empty() && p.filter.range.empty() {
-        head.text(rect(10.0,30.0,w-20.0,30.0),"Search settings",c.muted,12.5)
-    } else { p.filter.paint(mut head,rect(7.0,32.0,w-14.0,26.0),c,true,"Search settings") }
+        head.text(rect(10.0,30.0,w-20.0,30.0),hint,c.muted,12.5)
+    } else { p.filter.paint(mut head,rect(7.0,32.0,w-14.0,26.0),c,true,hint) }
     p.stage.frame.hit(rect(7.0,32.0,w-14.0,26.0),"settings.search")
     head.fill(rect(6.0,60.0,w-12.0,1.0),c.muted.with_alpha(0.72))
     head.fill(rect(134.0,65.0,1.0,h-72.0),c.muted.with_alpha(0.72))
     let y:f32=65.0
     let search=!p.filter.value.is_empty()
+    let pitch=std.num.min(21.5,(h-70.0)/std.num.max(1u64,p.data.sections.len()).to_f32())
     for name in p.data.sections {
-        let r=rect(6.0,y,119.0,20.0)
-        if !search && p.group==name { head.fill(r,c.muted.with_alpha(0.27),2.0) }
-        head.text(rect(12.0,y,119.0,20.0),name,c.ink,12.4)
+        let r=rect(6.0,y,119.0,pitch-1.0)
+        if (!search || guide) && p.group==name { head.fill(r,c.muted.with_alpha(0.27),2.0) }
+        head.text(rect(12.0,y,119.0,pitch-1.0),name,c.ink,12.4)
         p.stage.frame.hit(r,"settings.section",name,name)
-        y+=21.5
+        y+=pitch
     }
     p.stage.frame.sheets.push(move head)
     let b=rect(135.0,64.0,w-138.0,h-68.0)
     let sheet=Sheet { bounds:b }
+    if guide {
+        p.help(mut sheet,c)
+        p.stage.frame.sheets.push(move sheet)
+        p.stage.present(false)
+        return
+    }
     let page=p.group=="Appearance" && !search
     let total=30.0+21.5*p.filtered.len().to_f32()+if page { 89.0 } else { 0.0 }
     p.max_offset=ui.nonneg_f32(total-b.h)

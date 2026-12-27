@@ -63,6 +63,7 @@ END
 | `controls` | List the visible Blood UI controls with their identifiers, labels, center points and dimensions |
 | `state`, `windows` | Inspect active tabs, selection, mode, status, renderer, panel or dialogs |
 | `source`, `display` | Read canonical source and revision or the visible editor text with fold markers. Incomplete miTeX input has only a display value |
+| `topics` | List matching topics in Help & Tips. Use `button help.edit.undo` to open its shortcut editor |
 | `mitex` | Inspect availability, active mode, pinned version, conversion result and canonical selection in UTF-8 bytes |
 | `editor` | Read the language, current matching pair, visible fold headers, collapsed markers, sticky context, guides and rainbow settings. Positions are UTF-16 offsets |
 | `context [X Y]` | Open the editor menu at the caret or Control-click the specified point. Use `controls`, `button`, arrow keys and Escape |

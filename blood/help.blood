@@ -1,0 +1,132 @@
+namespace tiptoptyp
+
+// Guides and the shortcut editor read the same effective command list.
+fn guide(title:str,keywords:str,body:str,ids:str) -> PrefRow {
+    PrefRow { group:"Help & Tips",kind:"guide",name:keywords.clone(),label:title.clone(),value:body.clone(),choices:ids.split(" ") }
+}
+fn help_rows(commands:Vec<Command>) -> Vec<PrefRow> {
+    let rows:Vec<PrefRow>=[
+        guide("Find an action","keyboard shortcuts keybindings search settings",
+            "Open Commands in the title bar to find actions and settings by name. Select a shortcut here to change it, turn it off or restore its default.",
+            "application.command_palette application.shortcuts edit.find"),
+        guide("Workspaces and tabs","project paths folder open root entry document",
+            "Choose your project folder as the workspace root. Use the eye on a tab to keep its preview visible while you edit another file. Open a Markdown file for PDF preview. Its preamble is in Tools.",
+            "file.change_workspace_root tabs.use_for_preview preview.unpin"),
+        guide("Preview and export","compilation pdfium tinymist zoom popout synctex",
+            "Automatic updates use private output. Compile PDF writes beside the previewed source. Export PDF lets you choose another path. In Preview settings, choose Tinymist partial for nearby pages or PDFium for compiled PDFs.",
+            "build.compile file.export_pdf edit.sync_preview preview.popout preview.find preview.outline"),
+        guide("Recover an earlier edit","branches backup restore revision history versions redo undo",
+            "Undo History lets you return to an earlier edit. After branching, use Redo Alternate Branch to follow a different path. Revert To lists saved versions you can compare or restore.",
+            "edit.undo edit.redo edit.redo_alternate view.undo_history file.revert_to"),
+        guide("Write TeX in Typst","mitex math dollars latex alpha",
+            "Turn on miTeX in a Typst file without native equations. Use $$x$$ inline or $$ x $$ for a display. Close the final dollar before saving. Files and preview receive ordinary Typst, including missing miTeX imports.",
+            "editor.toggle_tex_mode editor.insert_snippet"),
+        guide("Snippets and folding","fields linked tab placeholders collapse",
+            "Type a prefix and press Control-Space for suggestions. Tab accepts and advances through fields. Shift-Tab returns to the preceding field. Set custom field delimiters in Settings under Snippets.",
+            "editor.insert_snippet editor.toggle_fold editor.collapse_all editor.expand_all"),
+        guide("Tables and mathematics","tabular array aligned matrices grid edit formula",
+            "Place the caret inside a supported table or math grid and open the workbench. Edit literal cells directly. Computed samples stay locked. Apply changes to update the source in one undo step.",
+            "edit.new_table edit.edit_table editor.convert_math"),
+        guide("TeX projects and compilers","engine latexmk biber bibtex tectonic texlab magic comments",
+            "Set the main file with % !TeX root = ../main.tex in a chapter header. Keep the target inside your workspace. The main file controls the compiler. Open files can participate in previews before you save.",
+            "file.texdoc build.cancel build.toggle_automatic_compilation"),
+        guide("Tool options","arguments flags environment executable path presets badness tools",
+            "Open Tools and search for a compiler or language server. Edit its program and arguments separately. Each argument is one value, including spaces. Environment overrides apply to the child process.",
+            "application.settings edit.format"),
+        guide("Citations and bibliography","references article DOI arxiv publisher zbmath import bibtex ris",
+            "Choose a bibliography and look up a DOI or arXiv identifier, or import an entry from a local BibTeX or RIS file. Review the key and source before importing. Existing matching identifiers are reused.",
+            "file.import_citation editor.references"),
+        guide("TeX labels and repairs","refactoring numbering equation usage autofix quick fix diagnostics",
+            "Compile to assign numbers. Use Quick Fix at the caret to inspect a suggested change. Review document-wide edits before applying them. Keep diagnostics and formatter preferences separate under Tools.",
+            "edit.tex_quick_fix edit.autofix editor.definition editor.references"),
+        guide("Skip part of a document","fmt diag off on protected directives comments",
+            "Enclose a region in fmt: off and fmt: on comments to keep formatting out of it. Use diag: off and diag: on to suppress diagnostics. Use % for TeX or // for Typst. Configure comment controls in Settings.",
+            "edit.toggle_comment edit.format"),
+        guide("Git and GitHub","stage changes commit branch repository remote push fetch pull",
+            "Expand Git in Explorer to set up a repository and review changes. Stage files or hunks, enter a message and commit. Push sends commits to the configured remote. Creating a GitHub repository leaves commit and push under your control.",
+            "git.setup git.refresh git.stage_all git.commit git.push"),
+        guide("Terminal","shell panes scrollback links panel",
+            "Open Terminal in the bottom panel. Use its controls to create another session and switch between shells. The terminal has its own focus, scrollback and search.",
+            "view.terminal"),
+    ]
+    for k in 0..rows.len() {
+        let labels:Vec<str>=[]
+        for id in rows[k].choices {
+            if commands.find_index({ c=>c.id==id }) is .Some(i) {
+                let key=commands[i].key.replace("Primary","Cmd").replace("Alt","Option")
+                labels.push(if key.is_empty() { "Unassigned" } else { move key })
+                labels.push(commands[i].label.clone())
+            }
+        }
+        rows[k].labels=move labels
+    }
+    move rows
+}
+fn guide_matches(row:PrefRow,query:str) -> bool {
+    if query.is_empty() { return true }
+    let content="${row.label} ${row.name} ${row.value} ${std.text.join(row.labels," ")}".ascii_lower_str()
+    for word in query.ascii_lower_str().split(" ") {
+        if !word.is_empty() && !content.contains(word) { return false }
+    }
+    true
+}
+fn SettingsPane.help(mut p:SettingsPane,mut sheet:Sheet,c:Swatches) {
+    let b=sheet.bounds
+    let width=b.w-30.0
+    let columns=std.num.max(10u64,(width/7.3).to_u64())
+    let paragraphs:Vec<Vec<ScreenRow>>=[]
+    let total=10.0
+    for index in p.filtered {
+        let row:view PrefRow=p.data.rows[index]
+        let lines=visual_rows(row.value,columns,2)
+        total+=50.0+lines.len().to_f32()*17.0+row.choices.len().to_f32()*21.0
+        paragraphs.push(move lines)
+    }
+    p.max_offset=ui.nonneg_f32(total-b.h)
+    p.offset=std.num.clamp(p.offset,0.0,p.max_offset)
+    let y=4.0-p.offset
+    if p.filtered.is_empty() { sheet.text(rect(12.0,y+10.0,width,22.0),"No matching help topics",c.muted,13.0) }
+    for j in 0..p.filtered.len() {
+        if y>=b.h { break }
+        let row:view PrefRow=p.data.rows[p.filtered[j]]
+        if y> -26.0 { sheet.text(rect(12.0,y,width,25.0),row.label,c.ink,15.5,ui.FACE_SEMIBOLD) }
+        y+=27.0
+        for line in paragraphs[j] {
+            if y> -18.0 && y<b.h { sheet.text(rect(12.0,y,width,17.0),line.span.text(row.value),c.ink,12.5) }
+            y+=17.0
+        }
+        y+=5.0
+        for k in 0..row.choices.len() {
+            if y> -21.0 && y<b.h && 2*k+1<row.labels.len() {
+                let label=row.labels[2*k+1].clone()
+                let key=row.labels[2*k].clone()
+                let n=std.num.min(width*0.50,7.3*key.char_count().to_f32()+9.0)
+                sheet.text(rect(12.0,y,width-n,21.0),label,c.accent,12.5)
+                sheet.text(rect(12.0+width-n,y,n,21.0),key,c.muted,11.5,ui.FACE_MONO,.Right)
+                if y>=0.0 && y+21.0<=b.h {
+                    p.stage.frame.hit(rect(b.x+12.0,b.y+y,width,21.0),"help.${row.choices[k]}",row.choices[k],"$label · $key")
+                }
+            }
+            y+=21.0
+        }
+        sheet.fill(rect(12.0,y+8.0,width,1.0),c.muted.with_alpha(0.35))
+        y+=18.0
+    }
+    if p.max_offset>0.0 {
+        let height=std.num.max(16.0,b.h*b.h/total)
+        sheet.fill(rect(b.w-5.0,p.offset/p.max_offset*(b.h-height),3.0,height),c.muted.with_alpha(0.6),2.0)
+    }
+}
+test "help search matches all terms and reports current bindings including disabled shortcuts" {
+    let p=Preferences {}
+    p.set("shortcut_overrides",parse("{\"edit.undo\":\"Primary+Ctrl+Z\",\"edit.redo\":null}"))
+    let rows=help_rows(p.commands())
+    for f in rows {
+        assert f.choices.len()*2==f.labels.len()
+        if f.label=="Recover an earlier edit" {
+            assert f.labels[0]=="Cmd+Ctrl+Z" && f.labels[2]=="Unassigned"
+            assert guide_matches(f,"BRANCHES  undo") && !guide_matches(f,"branches unrelated")
+        }
+    }
+    assert rows.any({ row=>guide_matches(row,"MiTeX Dollar") })
+}
