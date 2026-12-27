@@ -138,9 +138,9 @@ fn Screen.ink_sidebar(mut s:Screen,mut sheet:Sheet,top:f32,bottom:f32,p:Swatches
     }
     let y=r.y
     let x=7.0
-    for tool in [("ink.clear","⌫","Clear drawing"),("ink.undo","‹","Undo stroke"),("ink.redo","›","Redo stroke")] {
+    for tool in [("ink.clear","trash","Clear drawing"),("ink.undo","arrow.uturn.backward","Undo stroke"),("ink.redo","arrow.uturn.forward","Redo stroke")] {
         let enabled=if tool.0=="ink.clear" { s.drawing.points>0 } else if tool.0=="ink.undo" { !s.drawing.undo.is_empty() } else { !s.drawing.redo.is_empty() }
-        sheet.text(rect(x,y,height,height),tool.1,if enabled { p.ink } else { p.muted.with_alpha(0.6) },14.0*k,ui.FACE_MEDIUM,.Center)
+        sheet.symbol(rect(x,y,height,height),tool.1,if enabled { p.ink } else { p.muted.with_alpha(0.6) },14.0*k)
         if enabled { s.stage.frame.hit(rect(box.x+x,box.y+y,height,height),tool.0,"",tool.2) }
         x+=height
     }

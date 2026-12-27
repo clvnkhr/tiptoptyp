@@ -8,18 +8,28 @@ test "Blood UI lays out and routes the toolbar for a narrow window and long acti
     assert w.reorder(current,a)
     assert w.active == 0 && w.tabs[0].owner == current
     assert !w.reorder(a,1000)
-    for width in [640u64,960u64,1512u64] {
-        let model = Frame { bars:[Toolbar { name:"strip.2",target:2,bounds:rect(0.0,0.0,width.to_f32(),30.0),model:w.title_controls(1,width,false) }] }
-        let window = ui.Scene.open<ViewEvent>(512,width.to_f32(),30.0)
+    for percent in [75u64,100u64,125u64,150u64] {
+        w.prefs.set("ui_scale_percent",std.json.Value.from_u64(percent))
+        check_toolbar(w)
+    }
+}
+
+fn check_toolbar(w:Workspace) {
+    for width in [640u64,740u64,960u64,1512u64] {
+        let model = Frame { bars:[Toolbar { name:"strip.2",target:2,bounds:rect(0.0,0.0,width.to_f32(),title_height()),model:w.title_controls(1,width,false) }] }
+        let window = ui.Scene.open<ViewEvent>(512,width.to_f32(),title_height())
         let host = ui.FakeShell {}
         let _ = window.step_with(model,mut host,ui.OutlineText {},paint_frame)
         let .Some(r) = window.rect_of(ui.key("window").child("strip.2").child("controls").child("application.command_palette")) else { assert false; return }
-        assert r.x >= 86.0 && r.h >= 18.0 && r.y >= 0.0 && r.y+r.h <= 30.0
+        assert (r.y+r.h*0.5-16.0).abs()<=0.25
+        assert r.x >= 86.0 && r.h >= 18.0 && r.y >= 0.0 && r.y+r.h <= title_height()
         window.input_with(mut model,.Down { x:r.x+5.0,y:r.y+9.0 },paint_frame,frame_action)
         window.input_with(mut model,.Up { x:r.x+5.0,y:r.y+9.0 },paint_frame,frame_action)
         assert model.activated is .Some(index) && model.bars[0].model.items[index].action == "application.command_palette"
         let .Some(last) = window.rect_of(ui.key("window").child("strip.2").child("controls").child("view.layout")) else { assert false; return }
         assert last.x+last.w <= width.to_f32()
+        let .Some(logo) = window.rect_of(ui.key("window").child("strip.2").child("controls").child("window.color")) else { assert false;return }
+        assert logo.x>=85.0 && (logo.y+logo.h*0.5-16.0).abs()<=0.25 && (last.y+last.h*0.5-16.0).abs()<=0.25
         assert window.rect_of(ui.key("window").child("strip.2").child("controls").child("tabs.list")).is_some()
         window.close()
     }
@@ -28,8 +38,8 @@ test "Blood UI routes keyboard activation to exact tab IDs and never fires a can
     let w = Workspace { id:1,prefs:Preferences {} }
     w.add("/w/a.typ",.Typst,"hello")
     w.add("/w/b.typ",.Typst,"bye")
-    let model = Frame { bars:[Toolbar { name:"strip.2",target:2,bounds:rect(0.0,0.0,1200.0,30.0),model:w.title_controls(2,1200,false) }] }
-    let window = ui.Scene.open<ViewEvent>(512,1200.0,30.0)
+    let model = Frame { bars:[Toolbar { name:"strip.2",target:2,bounds:rect(0.0,0.0,1200.0,title_height()),model:w.title_controls(2,1200,false) }] }
+    let window = ui.Scene.open<ViewEvent>(512,1200.0,title_height())
     let host = ui.FakeShell {}
     let _ = window.step_with(model,mut host,ui.OutlineText {},paint_frame)
     let name = "tabs.close.${w.tabs[0].owner}"

@@ -21,6 +21,7 @@ fn command_picker(prefs: Preferences) -> str needs { Native } {
 
 fn Workspace.settings_changed(mut w: Workspace) needs { Native } {
     w.cancel_format()
+    w.fx_enabled=w.prefs.read("editor_effects.enabled").as_bool() ?? false
     w.writing.options=w.prefs.ltex()
     w.prune_fixes(0,true)
     w.dismiss_completions()
@@ -272,7 +273,7 @@ fn Workspace.after_edit(mut w: Workspace) needs { Native } {
     w.chrome()
 }
 
-fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
+fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
     let i = w.active
     let a = e.action.clone()
     let current = w.current()
@@ -299,7 +300,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     if a=="pdf.link.citation" { w.link_citation(e);return }
     if a=="status.request" { schedule("status.tick",e.start,e.token);return }
     if a=="status.tick" { post("statusTick",e.token);return }
-    if a=="motion.request" { schedule("motion.tick",e.start,e.token);return }
+    if a=="motion.request" { schedule("motion.tick",motion_delay(e.start,Native.nanos()),e.token);return }
     if a=="motion.tick" { post("motionTick",e.token);return }
     if a=="peer.seek" { w.single_seek(e.token);return }
     if w.leaf.active() {
@@ -467,6 +468,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
                 w.show(false)
             } else if !r.empty() {
                 tell("copy", r.text(w.tabs[i].source))
+                if a=="fold.copy" && w.fx_enabled { post("editorImpulse",EditorImpulse { owner:e.owner,action:"Copy",bytes:r.end-r.start }) }
                 if a == "fold.cut" { let _ = w.change(r,"",Span.caret(r.start)) }
             }
         },

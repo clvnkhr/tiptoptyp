@@ -12,12 +12,14 @@ fn covers(r:ui.Rect,x:f32,y:f32) -> bool {
 fn font(face:u8,pt:f32) -> ui.Font { ui.Font { face,explicit_face:true,size_pt:pt } }
 
 struct Glyph { value:str, style:ui.PaintText }
+struct SymbolMark { bounds:ui.Rect,name:str,ink:ui.Color,size:f32,weight:u8 }
 struct Sprite { bounds:ui.Rect, bitmap:ui.ImageId }
 struct Sheet {
     bounds:ui.Rect
     fills:Vec<ui.PaintRect> = []
     words:Vec<Glyph> = []
     images:Vec<Sprite> = []
+    symbols:Vec<SymbolMark> = []
     overlay:bool = false
     canvas:Option<InkCanvas>=.None
 }
@@ -31,6 +33,25 @@ fn Sheet.text(mut s:Sheet,r:ui.Rect,value:str,ink:ui.Color,pt:f32,face:u8 = ui.F
     if value.is_empty() || r.w <= 0.0 || r.h <= 0.0 || r.y+r.h <= 0.0 || r.y >= s.bounds.h { return }
     s.words.push(Glyph { value:value.clone(),style:ui.PaintText {
         at:r,color:ink,font:ui.Font { face,explicit_face:true,size_pt:pt,align },
+    } })
+}
+fn Sheet.symbol(mut sheet:Sheet,r:ui.Rect,name:str,ink:ui.Color,size:f32,weight:u8=1u8) {
+    let side=std.num.min(std.num.min(r.w,r.h),size+4.0)
+    if side<=0.0 { return }
+    let box=rect(std.f32.round(r.x*2.0+r.w-side)*0.5,std.f32.round(r.y*2.0+r.h-side)*0.5,side,side)
+    if box.x<0.0 || box.y<0.0 || box.y>=sheet.bounds.h { return }
+    sheet.symbols.push(SymbolMark { bounds:box,name:name.clone(),ink,size,weight })
+}
+// Constrain single-line glyphs to the line box. Large rectangles select
+// the host's multi-line typesetter, whose first line sits at the top.
+fn line_box(r:ui.Rect,pt:f32) -> ui.Rect {
+    let h=std.num.min(r.h,std.f32.round(pt*1.6))
+    rect(r.x,r.y+(r.h-h)*0.5,r.w,h)
+}
+fn Sheet.heading(mut sheet:Sheet,title:str,p:Swatches) {
+    sheet.words.push(Glyph { value:title.clone(),style:ui.PaintText {
+        at:title_slot(84.0,sheet.bounds.w-168.0,26.0),color:p.ink,trim_cap:true,
+        font:ui.Font { face:ui.FACE_SEMIBOLD,explicit_face:true,size_pt:14.0,align:.Center },
     } })
 }
 fn Sheet.image(mut s:Sheet,r:ui.Rect,bitmap:ui.ImageId) {
@@ -102,6 +123,19 @@ fn paint_sheet(s:Sheet,mut v:ui.View<ViewEvent>) {
                 v.canvas_static("drawing",ui.Size { w:c.area.w,h:c.area.h }) { mut ctx=>c.paint(mut ctx) }
             }
         }
+        if !s.symbols.is_empty() {
+            v.stack("symbols",ui.Box { w:.Fill,h:.Fill }) { mut v =>
+                for i in 0..s.symbols.len() {
+                    let icon:view SymbolMark=s.symbols[i]
+                    let r=icon.bounds
+                    v.stack_ix(i,anchored(r)) { mut v =>
+                        let ink=v.style(ui.Style { color:.Some(icon.ink) })
+                        v.icon_styled("glyph",icon.name,ui.Size { w:r.w,h:r.h },
+                            ui.IconSpec { pt_size:icon.size,weight:icon.weight,overlay:s.overlay },ink)
+                    }
+                }
+            }
+        }
         for i in 0..s.images.len() {
             let place=sprite_placement(s.images[i].bounds)
             let r=place.frame
@@ -153,6 +187,8 @@ struct Stage {
     host:ui.Window
     scene:ui.Scene<ViewEvent>
     frame:Frame = Frame {}
+    backdrop:Backdrop = Backdrop {}
+    palette:str = ""
     headless:bool
     width:u64
     height:u64
@@ -165,8 +201,8 @@ fn Stage.open(width:u64,height:u64,title:str,headless:bool,dark:bool,main:bool) 
     let w=width.to_f32()
     let h=height.to_f32()
     let mode:ui.SurfaceMode = if headless { .Headless {} } else {
-        .Standard { start_hidden:true,unified_toolbar:main,tabbed:main,
-            min_w_pt:if title=="Table workbench" { 620.0 } else if main { 640.0 } else { 320.0 },min_h_pt:if title=="Table workbench" { 420.0 } else if main { 400.0 } else { 180.0 } }
+        .Standard { start_hidden:true,unified_toolbar:false,tabbed:main,
+            min_w_pt:if title=="Settings" { 360.0 } else if title=="Table workbench" { 620.0 } else if main { 640.0 } else { 320.0 },min_h_pt:if title=="Settings" { 280.0 } else if title=="Table workbench" { 420.0 } else if main { 400.0 } else { 180.0 } }
     }
     let host=ui.Window.open(w,h,title,if dark { .Dark } else { .Light },mode)
     if !host.is_open() { host.close();return .None }
@@ -216,4 +252,8 @@ test "partially visible image projections preserve the bitmap coordinate origin"
         assert (b.x+b.w*(1.0-pos.scale)*pos.x-r.x).abs()<0.001
         assert (b.y+b.h*(1.0-pos.scale)*pos.y-r.y).abs()<0.001
     }
+}
+fn Sheet.tool(mut s:Sheet,mut frame:Frame,r:ui.Rect,name:str,title:str,symbol:str,p:Swatches) {
+    s.symbol(r,symbol,p.ink,15.0)
+    frame.hit(rect(s.bounds.x+r.x,s.bounds.y+r.y,r.w,r.h),name,"",title)
 }

@@ -1,15 +1,8 @@
 namespace tiptoptyp
 
-fn Stage.style(mut stage:Stage,theme:Theme,opacity:f32) needs { ui.WindowHost,Platform } {
-    let _=stage.host.set_theme(if theme.dark { .Dark } else { .Light })
+fn Stage.style(mut stage:Stage,theme:Theme,b:Backdrop) needs { ui.WindowHost,Platform } {
+    stage.backing(theme,b)
     let _=stage.host.font(ui.FACE_USER,"${platform("base","","")}/assets/fonts/hack/Hack-Regular.ttf",4u8)
-    stage.frame.color=theme.ink("background").with_alpha(opacity)
-    if !stage.headless {
-        let knobs=ui.GlassKnobs.off()
-        knobs.appearance=if theme.dark { .Dark } else { .Light }
-        if opacity<1.0 { knobs.frost_opacity=1.0 }
-        let _=stage.host.set_glass(knobs)
-    }
 }
 fn Stage.details(st:Stage,title:str,focus:bool,responder:str) -> WindowReport {
     WindowReport { title:title.clone(),focused:focus,size:[st.width,st.height],responder:responder.clone(),hidden:st.headless }
@@ -24,7 +17,7 @@ fn Stage.press(mut st:Stage,x:f32,y:f32,down:bool) -> Option<Hot> {
     st.down=.None
     let .Some(a)=move old else { return .None }
     let b=st.under(x,y)?
-    if a.name==b.name && a.value==b.value { .Some(move b) } else { .None }
+    if a.name==b.name && a.value==b.value && a.owner==b.owner { .Some(move b) } else { .None }
 }
 fn Dialog.details(d:Dialog,stage:Stage) -> WindowReport {
     stage.details(d.title,true,if d.active<d.inputs.len() { d.inputs[d.active].key.clone() } else { "dialog" })
@@ -44,7 +37,7 @@ fn Dialog.draw(mut d:Dialog,mut stage:Stage,p:Swatches) needs { ui.WindowHost } 
     let sheet=Sheet { bounds:rect(0.0,0.0,w,h) }
     stage.frame.hits.clear()
     stage.frame.sheets.clear()
-    sheet.text(rect(19.0,13.0,w-38.0,25.0),d.title,p.ink,16.0,ui.FACE_SEMIBOLD)
+    sheet.heading(d.title,p)
     let cite=d.kind is .CiteSearch { .. } | .CiteReview { .. } | .CiteDone { .. }
     if !d.hint.is_empty() && !cite && !(d.kind is .Diff(_)) {
         sheet.paragraph(d.hint,rect(20.0,46.0,w-40.0,if d.kind is .Confirm { h-116.0 } else { 45.0 }),p.muted,13.0)
@@ -57,20 +50,16 @@ fn Dialog.draw(mut d:Dialog,mut stage:Stage,p:Swatches) needs { ui.WindowHost } 
     else if d.keys { d.quick_cards(mut stage.frame,mut sheet,p,w,h) }
     else if d.kind is .Review(_) { d.review_draw(mut stage.frame,mut sheet,p,w,h) }
     else if d.kind is .Picker { items } {
-        d.fields[0].paint(mut sheet,rect(16.0,45.0,w-32.0,33.0),p,true,"Type to filter…")
-        stage.frame.hit(rect(16.0,45.0,w-32.0,33.0),"field","0","Search")
-        sheet.fill(rect(0.0,87.0,w,1.0),p.line)
+        d.fields[0].paint(mut sheet,rect(14.0,41.0,w-28.0,34.0),p,true,"Type to filter…",false,true)
+        stage.frame.hit(rect(14.0,41.0,w-28.0,34.0),"field","0","Search")
+        sheet.fill(rect(16.0,84.0,w-32.0,0.5),p.muted.with_alpha(0.26))
         d.visible=std.num.max(1u64,((h-96.0)/32.0).to_u64())
         let y:f32=92.0
         for i in d.first..std.num.min(d.first+d.visible,d.matches.len()) {
             let index=d.matches[i]
             let item=items[index].clone()
             let box=rect(9.0,y,w-18.0,31.0)
-            if d.selected==i { sheet.fill(box,p.accent.with_alpha(0.18),5.0) }
-            let label=if item.group.is_empty() { item.label.clone() } else { "${item.group}   ·   ${item.label}" }
-            let right=if item.detail.is_empty() { 0.0 } else { std.num.min(203.0,w/3.0) }
-            sheet.text(rect(20.0,y,w-40.0-right,31.0),label,p.ink,13.0)
-            sheet.text(rect(w-right-22.0,y,right,31.0),item.detail,p.muted,11.5,ui.FACE_REGULAR,.Right)
+            sheet.choice_row(item,box,d.selected==i,p)
             stage.frame.hit(box,"row","$index",item.label)
             y+=32.0
         }
@@ -144,7 +133,7 @@ fn Dialog.drive(mut d:Dialog,mut stage:Stage,cmd:str,args:Vec<str>,mut clipboard
             return "{\"definition\":${quote(d.fields[0].value)},\"selection\":[${r.start},${r.end-r.start}]}"
         },
         "clipboard"=>return "{\"clipboard\":${quote(clipboard)}}",
-        "snapshot"=>return "{\"path\":${quote(stage.capture())}}",
+        "frame"|"snapshot"=>return stage.inspect(cmd),
         "controls"=>return "{\"controls\":${std.json.encode(stage.frame.report())}}",
         "focus" if !value.is_empty()=>{
             let .Some(index)=d.inputs.find_index({ f=>f.key==value || f.label==value }) else { return rejected("No matching field") }
@@ -237,7 +226,7 @@ fn ShellRoot.dialogue(mut r:ShellRoot,move dlg:Dialog) -> str needs { Platform,u
     if r.capture || i>=r.windows.len() { return "" }
     let .Some(stage)=Stage.open(dlg.width,dlg.height,dlg.title,r.headless,r.windows[i].theme.dark,false) else { return "" }
     let colors=r.windows[i].theme.swatches()
-    stage.style(r.windows[i].theme,r.windows[i].stage.frame.color.a)
+    stage.style(r.windows[i].theme,r.windows[i].stage.backdrop)
     let progress=dlg.kind is .Progress(_)
     if r.windows[i].chrome.panel=="Activity" && r.windows[i].stage.dirty { r.windows[i].draw() }
     if !r.headless {

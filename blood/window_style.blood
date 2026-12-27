@@ -4,28 +4,17 @@ fn shelf_names() -> Vec<str> {
     ["Files","Git","Contents","Subfiles","Symbols","Packages","Labels","References","Draw symbol","Undo History"]
 }
 fn Screen.apply_palette(mut s:Screen,move t:Theme) needs { Platform,ui.WindowHost } {
-    let dark=t.dark
     s.theme=move t
-    let _=s.stage.host.set_theme(if dark { .Dark } else { .Light })
-    let backdrop=s.prefs.get("window_background")
-    let enabled=field(backdrop,"enabled").as_bool() ?? true
-    let opacity=if enabled { (field(backdrop,"opacity_percent").as_u64() ?? 80).to_f32()/100.0 } else { 1.0 }
-    let bg=s.theme.ink("background")
-    s.stage.frame.color=bg.with_alpha(opacity)
-    let fade=string(backdrop,"transparency_fade")
-    s.stage.frame.gradient=.None
-    if enabled && (fade=="left" || fade=="right" || fade=="up" || fade=="down") {
-        let end=bg.with_alpha((field(backdrop,"opacity_end_percent").as_u64() ?? 100).to_f32()/100.0)
-        let reverse=fade=="left" || fade=="up"
-        s.stage.frame.gradient=.Some(ui.Gradient { from:if reverse { end } else { s.stage.frame.color },
-            to:if reverse { s.stage.frame.color } else { end },vertical:fade=="up" || fade=="down" })
+    let b=backdrop(s.prefs,s.theme.dark)
+    s.stage.backing(s.theme,b)
+    if std.mem.replace(mut s.popout,.None) is .Some(win) {
+        win.stage.backing(s.theme,b)
+        s.popout=.Some(move win)
     }
-    if !s.stage.headless {
-        let blur=field(backdrop,"blur").as_bool() ?? true
-        let glass=ui.GlassKnobs.off()
-        glass.appearance=if dark { .Dark } else { .Light }
-        if enabled && blur && opacity<1.0 { glass.frost_opacity=1.0 }
-        let _=s.stage.host.set_glass(glass)
+    if std.mem.replace(mut s.table,.None) is .Some(pane) {
+        pane.stage.backing(s.theme,b)
+        pane.draw(s.theme)
+        s.table=.Some(move pane)
     }
     let path=s.prefs.text("code_font_path","")
     if path.is_empty() { path=s.prefs.text("code_font_family","") }
@@ -44,12 +33,12 @@ fn Screen.sidebar(mut s:Screen) {
     let sheet=Sheet { bounds:b }
     let k=s.scale
     let title=if s.chrome.linked && !s.chrome.project.is_empty() { s.chrome.project.clone() } else if s.chrome.root.is_empty() { "Open workspace…" } else { basename(s.chrome.root) }
-    let pitch=20.0*k
-    let top=28.0*k
+    let pitch=22.0*k
+    let top=std.f32.round(34.0*k)
     sheet.fill(rect(0.0,0.0,b.w,b.h),p.surface.with_alpha(0.10))
     let filtering=s.focus=="rail.search" || !s.filter.value.is_empty()
     if filtering {
-        s.filter.paint(mut sheet,rect(5.0,2.0,b.w-36.0,top-4.0),p,s.focus=="rail.search","Search files…")
+        s.filter.paint(mut sheet,rect(6.0,4.0,b.w-40.0,top-8.0),p,s.focus=="rail.search","Search files…",false,true)
     } else if s.chrome.linked {
         let room=ui.nonneg_f32(b.w-60.0*k)
         let name=title.clone()
@@ -60,46 +49,59 @@ fn Screen.sidebar(mut s:Screen) {
             name=name[0..end].clone()
             name.push("…")
         }
-        sheet.text(rect(5.0,0.0,room,top),name,p.ink,12.0*k,ui.FACE_MEDIUM,.Center)
+        sheet.text(line_box(rect(5.0,0.0,room,top),12.0*k),name,p.ink,12.0*k,ui.FACE_MEDIUM,.Center)
         let online=s.chrome.connection=="Connected"
         let dot=if online { s.theme.ink("success") } else { s.theme.ink("warning") }
         sheet.fill(rect(b.w-43.0*k,(top-8.0*k)*0.5,8.0*k,8.0*k),dot,4.0*k)
         s.stage.frame.hit(rect(b.x+b.w-50.0*k,b.y,20.0*k,top),"overleaf.status","","Overleaf · ${s.chrome.connection}")
-    } else { sheet.text(rect(5.0,0.0,b.w-35.0,top),title,p.muted,12.0*k,ui.FACE_REGULAR,.Center) }
-    sheet.text(rect(b.w-24.0,0.0,20.0,top),"⟳",p.ink,14.0*k)
+    } else {
+        sheet.symbol(rect(9.0,0.0,22.0,top),"folder",p.accent,16.0*k)
+        sheet.text(line_box(rect(35.0,0.0,b.w-68.0,top),12.5*k),title,p.ink,12.5*k,ui.FACE_MEDIUM)
+    }
+    sheet.symbol(rect(b.w-30.0,0.0,25.0,top),"arrow.clockwise",p.muted,14.0*k)
     s.stage.frame.hit(rect(0.0,b.y,b.w-if s.chrome.linked && !filtering { 50.0*k } else { 32.0 },top),if filtering { "rail.search" } else { "file.change_workspace_root" })
     s.stage.frame.hit(rect(b.w-30.0,b.y,30.0,top),"workspace.refresh")
     let y=top
     let sections=shelf_names()
     let maximized=s.previous_shelves.is_some()
-    let room=ui.nonneg_f32(b.h-y-pitch*if maximized { 1.0 } else { sections.len().to_f32() })
+    let count=if maximized { 1.0 } else { sections.len().to_f32() }
+    let head=std.num.min(std.f32.round(28.0*k),std.f32.floor(ui.nonneg_f32(b.h-y)/count*0.80))
+    let room=ui.nonneg_f32(b.h-y-head*count)
     let git=s.expanded.contains("Git")
     let units=s.expanded.len()-if git { 1u64 } else { 0u64 }
-    let git_height=if units==0 { room } else { std.num.min(room/3.0,47.0*k) }
+    let git_height=if units==0 { room } else { std.num.min(room/3.0,49.0*k) }
     let extent=(room-if git { git_height } else { 0.0 })/std.num.max(units,1u64).to_f32()
     for i in 0..sections.len() {
         let name=sections[i].clone()
         if maximized && !s.expanded.contains(name) { continue }
-        if y+pitch>b.h+1.0 { break }
+        if y+head>b.h+1.0 { break }
         let expanded=s.expanded.contains(name)
-        sheet.fill(rect(8.0,y,b.w-16.0,1.0),p.muted.with_alpha(0.70))
-        sheet.text(rect(13.0,y,14.0,pitch),if expanded { "▾" } else { "▸" },p.ink,12.0*k)
-        sheet.text(rect(26.0,y,b.w-52.0,pitch),name,p.ink,12.0*k,ui.FACE_MEDIUM)
-        sheet.text(rect(b.w-24.0,y,20.0,pitch),if maximized { "❐" } else { "□" },p.muted,11.0*k)
-        s.stage.frame.hit(rect(b.x+5.0,b.y+y,b.w-32.0,pitch),"shelf.$i",name,name,i)
-        s.stage.frame.hit(rect(b.x+b.w-27.0,b.y+y,22.0,pitch),"shelf.pop",name)
+        let bar=rect(6.0,y+1.0,b.w-12.0,head-2.0)
+        if expanded { sheet.fill(bar,p.accent.with_alpha(0.085),6.0) }
+        else { sheet.fill(rect(12.0,y,b.w-24.0,0.5),p.muted.with_alpha(0.18)) }
+        sheet.symbol(rect(9.0,y,15.0,head),if expanded { "chevron.down" } else { "chevron.right" },p.muted,10.5*k,2u8)
+        let room_icons=b.w>=195.0*k
+        if room_icons {
+            sheet.symbol(rect(26.0,y,20.0,head),shelf_icon(name),if expanded { p.accent } else { p.muted },14.0*k)
+        }
+        let left=if room_icons { 52.0 } else { 28.0 }
+        let pt=std.num.min(12.4*k,head*0.62)
+        sheet.text(line_box(rect(left,y,b.w-left-32.0,head),pt),name,p.ink,pt,if expanded { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM })
+        sheet.symbol(rect(b.w-31.0,y,24.0,head),if maximized { "arrow.down.right.and.arrow.up.left" } else { "arrow.up.left.and.arrow.down.right" },p.muted.with_alpha(0.83),12.0*k)
+        s.stage.frame.hit(rect(b.x+5.0,b.y+y,b.w-35.0,head),"shelf.$i",name,name,i)
+        s.stage.frame.hit(rect(b.x+b.w-31.0,b.y+y,24.0,head),"shelf.pop",name,if maximized { "Restore sections" } else { "Expand section" })
         if name=="Git" && expanded && b.w>=185.0*k && (s.shelves.get(name) ?? []).any({ r=>r.value=="git:push" }) {
             let commands=["git.fetch","git.pull","git.push","git.setup"]
             let titles=["Fetch","Pull","Push","Configure Git"]
-            let labels=["⟳","↓","↑","⚙"]
+            let labels=["arrow.clockwise","arrow.down","arrow.up","gearshape"]
             for j in 0..commands.len() {
-                let x=b.w-28.0-(4-j).to_f32()*24.0*k
-                sheet.text(rect(x,y,24.0*k,pitch),labels[j],p.ink,14.0*k,ui.FACE_MEDIUM,.Center)
-                s.stage.frame.hit(rect(b.x+x,b.y+y,24.0*k,pitch),commands[j],"",titles[j])
+                let x=b.w-31.0-(4-j).to_f32()*23.0*k
+                sheet.symbol(rect(x,y,23.0*k,head),labels[j],p.ink,13.5*k)
+                s.stage.frame.hit(rect(b.x+x,b.y+y,23.0*k,head),commands[j],"",titles[j])
             }
         }
-        if s.focus=="rail.$i" { sheet.stroke(rect(6.0,y+1.0,b.w-12.0,pitch-1.0),p.accent,2.0) }
-        y+=pitch
+        if s.focus=="rail.$i" { sheet.stroke(bar,p.accent,6.0) }
+        y+=head
         if !expanded { continue }
         let bottom=std.num.min(b.h,y+if name=="Git" { git_height } else { extent })
         if name=="Draw symbol" {
@@ -122,12 +124,19 @@ fn Screen.sidebar(mut s:Screen) {
         let headings=name=="Contents" && s.tex.data.ticket!=0
         let rows=if headings { s.tex.headings.clone() } else { s.shelves.get(name) ?? [] }
         let order=if name=="Files" && filtering { filtered(rows,s.filter.value) } else { [] }
-        let count=if name=="Files" && filtering { order.len() } else { rows.len() }
-        for n in 0..count {
+        let size=if name=="Files" && filtering { order.len() } else { rows.len() }
+        for n in 0..size {
             let j=if name=="Files" && filtering { order[n] } else { n }
             if y+pitch>bottom+1.0 { break }
             if n<skip { continue }
             let row=rows[j].clone()
+            if name=="Files" && (row.value.starts_with("dir:") || row.value.starts_with("open:")) {
+                let active=s.chrome.active<s.chrome.tabs.len() && row.value=="open:${s.chrome.tabs[s.chrome.active].path}"
+                sheet.tree_entry(row,y,pitch,k,p,active)
+                s.stage.frame.hit(rect(b.x+7.0,b.y+y,b.w-14.0,pitch),"explore",row.value,row.label,i)
+                y+=pitch
+                continue
+            }
             let detail=if name=="Contents" || name=="Undo History" { row.detail.clone() } else { "" }
             let w=if detail.is_empty() { b.w-19.0 } else { b.w-49.0 }
             let ink=if row.value.starts_with("dir:") { p.accent } else if row.value.starts_with("peer:") { site_color(integer(row.detail,0)) } else { p.ink }
@@ -139,7 +148,7 @@ fn Screen.sidebar(mut s:Screen) {
         }
         if name=="Git" && rows.is_empty() { sheet.text(rect(12.0,at,b.w-26.0,pitch),"Set up Git…",p.muted,12.0*k,ui.FACE_REGULAR,.Right) }
         y=bottom
-        if !maximized && i+1<sections.len() { sheet.fill(rect(b.w/2.0-9.0,y-2.0,18.0,4.0),p.muted.with_alpha(0.6)) }
+        if !maximized && i+1<sections.len() { sheet.fill(rect(b.w/2.0-9.0,y-1.0,18.0,2.0),p.muted.with_alpha(0.31),1.0) }
     }
     s.stage.frame.sheets.push(move sheet)
 }
@@ -155,8 +164,8 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
     let sheet=Sheet { bounds:rect(0.0,0.0,s.stage.width.to_f32(),s.stage.height.to_f32()) }
     let w=sheet.bounds.w
     let foot=place.footer
-    let line=p.muted.with_alpha(0.78)
-    sheet.fill(rect(0.0,place.title.bottom()-1.0,w,1.0),line)
+    let line=p.muted.with_alpha(0.34)
+    sheet.fill(rect(0.0,place.title.bottom()-0.5,w,0.5),line)
     sheet.fill(rect(0.0,foot.y,w,1.0),line)
     let message:view str=if !s.chrome.rejection.is_empty() { s.chrome.rejection } else { s.chrome.status }
     let ready=!message.starts_with("Overleaf") && (message.contains("Connected") || message.contains("up to date"))
@@ -164,10 +173,12 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
     let label=if s.table.is_some() { "Read-only · Table workbench open" } else if ready { "Preview ready" } else { message.to_owned() }
     let lead=if s.chrome.vim.is_empty() { 0.0 } else { 90.0*k }
     sheet.text(rect(6.0,foot.y,lead,foot.h),s.chrome.vim,p.accent,12.0*k,ui.FACE_MONO)
-    let status=if failed { "!   $label" } else { "✓   $label" }
+    let status=label.clone()
     s.notices.lane=rect(lead+22.0*k,foot.y,std.num.max(40.0,w-372.0*k-lead),foot.h)
     s.stage.frame.hit(s.notices.lane,"view.status_history","","Recent status")
-    sheet.text(s.notices.lane,status,s.theme.ink(if failed { "error" } else { "success" }),11.5*k)
+    let color=s.theme.ink(if failed { "error" } else { "success" })
+    sheet.symbol(rect(lead+6.0*k,foot.y,18.0*k,foot.h),if failed { "exclamationmark.triangle" } else { "checkmark.circle" },color,12.0*k)
+    sheet.text(rect(s.notices.lane.x+6.0*k,foot.y,s.notices.lane.w-6.0*k,foot.h),status,color,11.5*k)
     sheet.text(rect(w-346.0,foot.y,338.0,foot.h),s.chrome.info,p.muted,11.5*k,ui.FACE_REGULAR,.Right)
     if place.sidebar.w>0.0 {
         let rail=place.sidebar
@@ -192,7 +203,7 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
     if s.focus=="undo" && (place.sidebar.w==0.0 || !s.expanded.contains("Undo History")) { s.focus="source" }
     s.sidebar()
     s.search_bar()
-    if s.versions.is_some() { s.draw_versions(place.code) }
+    if s.versions.is_some() { s.effects.stop();s.draw_versions(place.code) }
     else {
         let pt=15.0*k
         let lang:Language=match s.lang { "Typst"=>.Typst,"LaTeX"=>.TeX,"Markdown"=>.Markdown,"BibTeX"=>.Bib,_=>.Text }
@@ -205,7 +216,9 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
             s.before.paint(mut s.stage.frame,place.before,s.theme,pt,false,true,s.markers,[],true,false)
             s.stage.frame.hit(rect(place.before.right(),place.before.y,5.0,place.before.h),"split.compare")
         }
+        let layer=s.stage.frame.sheets.len()
         s.code.paint(mut s.stage.frame,place.code,s.theme,pt,s.focus=="source",false,s.markers,s.matches,s.comparing,s.chrome.vim=="NORMAL")
+        s.paint_effects(layer,p)
         if !s.code.carets.is_empty() { s.code.paint_peers(mut s.stage.frame,place.code,s.theme) }
     }
     if place.bottom.h>0.0 {
@@ -305,4 +318,33 @@ fn Screen.maximize_shelf(mut s:Screen,name:str) {
     if s.expanded.contains("Undo History") { s.emit("undo.refresh") }
     if s.drawing.points>0 { s.ink_refresh(true) }
     s.stage.dirty=true
+}
+fn shelf_icon(name:str) -> str {
+    match name {
+        "Files"=>"doc.on.doc",
+        "Git"=>"point.3.connected.trianglepath.dotted",
+        "Contents"=>"list.bullet.indent",
+        "Subfiles"=>"square.stack",
+        "Symbols"=>"function",
+        "Packages"=>"shippingbox",
+        "Labels"=>"tag",
+        "References"=>"books.vertical",
+        "Draw symbol"=>"pencil.and.scribble",
+        _=>"clock.arrow.circlepath",
+    }
+}
+fn Sheet.tree_entry(mut sh:Sheet,row:Choice,y:f32,pitch:f32,k:f32,p:Swatches,active:bool) {
+    let w=sh.bounds.w
+    let folder=row.value.starts_with("dir:")
+    let open=folder && row.detail=="open"
+    let x=std.num.min(13.0+row.group.len().to_f32()*13.0*k,w*0.43)
+    let color=if active || folder { p.accent } else { p.muted }
+    let icon=if folder { if open { "folder.fill" } else { "folder" } }
+        else if row.label.ends_with(".pdf") { "doc.richtext" }
+        else if row.label.ends_with(".png") || row.label.ends_with(".jpg") { "photo" }
+        else if row.label.ends_with(".typ") || row.label.ends_with(".tex") { "doc.text" } else { "doc" }
+    if active { sh.fill(rect(7.0,y,w-14.0,pitch),p.muted.with_alpha(0.14),5.0) }
+    if folder { sh.symbol(rect(x-3.0,y,12.0,pitch),if open { "chevron.down" } else { "chevron.right" },p.muted,9.0*k) }
+    sh.symbol(rect(x+9.0,y,20.0,pitch),icon,color,13.5*k)
+    sh.text(rect(x+33.0,y,w-x-43.0,pitch),row.label,p.ink,12.4*k,if active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
 }

@@ -30,7 +30,7 @@ fn TablePane.driver(mut p:TablePane,cmd:str,args:Vec<str>,mut clipboard:str) -> 
     let third=arg(args,2)
     match cmd {
         "table"=>return p.report(),
-        "snapshot"=>return "{\"path\":${quote(p.stage.capture())}}",
+        "frame"|"snapshot"=>return p.stage.inspect(cmd),
         "controls"=>return "{\"controls\":${std.json.encode(p.stage.frame.report())}}",
         "clipboard"=>return "{\"clipboard\":${quote(clipboard)}}",
         "button"|"click"=>{

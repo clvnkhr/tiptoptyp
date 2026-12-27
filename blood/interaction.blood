@@ -133,7 +133,7 @@ fn Screen.selected(mut s:Screen,action:str,value:str="") {
     let _=s.cancel_tip()
     let r=s.code.selection.utf16(s.code.value)
     s.emit(action,value,r.start,r.end-r.start)
-    if action=="selection" { s.ink_context() }
+    if action=="selection" { s.effects.nav=s.effects.options.cursor_afterburner;s.ink_context() }
     s.stage.dirty=true
 }
 fn Screen.insert_text(mut s:Screen,text:str) needs { Platform } {

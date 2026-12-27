@@ -2,6 +2,9 @@ BLOOD ?= $(if $(wildcard .toolchain/bin/blood),.toolchain/bin/blood,blood)
 ifneq ($(wildcard /opt/homebrew/opt/llvm/bin/clang),)
 BLOOD_CC ?= $(CURDIR)/native/clang.sh
 export BLOOD_CC
+# Always let the driver resolve SDK libraries and substitute the static
+# Zstandard archive, including on an uncached developer or fixture link.
+export BLOOD_DIRECT_LD = 0
 endif
 ifeq ($(shell uname -s),Darwin)
 ifneq ($(wildcard /Applications/Xcode.app/Contents/Developer),)
@@ -10,7 +13,9 @@ export DEVELOPER_DIR
 endif
 endif
 
-.PHONY: all dev run check test fixtures writing services ltex
+.PHONY: all dev run check test fixtures writing services ltex prepare-ui window-frame preview-app
+MAC_BLOOD = $(if $(findstring /,$(BLOOD)),$(abspath $(BLOOD)),$(BLOOD))
+MAC_BUILD = cd out/mac-ui && "$(MAC_BLOOD)" build tiptoptyp.main
 all: out/tiptoptyp out/ttt
 
 out/ttt: out/tiptoptyp
@@ -20,8 +25,22 @@ out/ttt: out/tiptoptyp
 out:
 	mkdir -p $@
 
-out/tiptoptyp: $(wildcard *.blood native/*) package.lock Makefile | out
-	$(BLOOD) build --release -o $@
+prepare-ui: | out
+	$(BLOOD) pkg fetch --offline
+	python3 patches/workspace.py
+
+out/tiptoptyp: $(wildcard *.blood native/* patches/*) package.lock Makefile | prepare-ui
+	$(MAC_BUILD) --release -o ../tiptoptyp
+
+window-frame: out/window-frame
+out/window-frame: tests/window_frame.m package.lock patches/ui-clear.patch | prepare-ui
+	xcrun clang -std=c23 -Wall -Wextra -Werror -fobjc-arc -Iout/mac-ui/pkg/ui/mac $< \
+	    out/mac-ui/pkg/ui/mac/metal_mac.m out/mac-ui/pkg/ui/mac/a11y_mac.m \
+	    -framework Cocoa -framework Metal -framework QuartzCore -framework CoreText -framework ImageIO \
+	    -framework UniformTypeIdentifiers -framework Carbon -framework CoreVideo -framework IOSurface -o $@
+
+preview-app: out/ttt
+	python3 preview_app.py
 
 ltex: | out
 	sh services/ltex.sh prepare
@@ -29,11 +48,11 @@ ltex: | out
 services writing:
 	npm ci --prefix services --ignore-scripts --no-fund --no-audit
 
-dev: | out
-	$(BLOOD) build --dev -o out/tiptoptyp-dev
+dev: prepare-ui
+	$(MAC_BUILD) --dev -o ../tiptoptyp-dev
 
-fixtures: | out
-	BLOOD_CC="$(CURDIR)/tests/clang-fixtures.sh" $(BLOOD) build --dev -o out/ttt-fixtures
+fixtures: prepare-ui
+	cd out/mac-ui && BLOOD_CC="$(CURDIR)/tests/clang-fixtures.sh" "$(MAC_BLOOD)" build tiptoptyp.main --dev -o ../ttt-fixtures
 	@strings out/ttt-fixtures | grep -q 'TTT_GITHUB_FIXTURE' || { echo "Test-only provider missing"; exit 1; }
 	@strings out/ttt-fixtures | grep -q 'TTT_CITATION_FIXTURE' || { echo "Test-only citation transport missing"; exit 1; }
 

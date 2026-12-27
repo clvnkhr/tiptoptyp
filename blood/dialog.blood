@@ -122,7 +122,11 @@ fn dialog(op:str,json:str,body:str,root:str) -> Option<Dialog> needs { Platform 
 fn Dialog.refresh(mut d:Dialog) {
     if d.kind is .Picker { items } { d.matches=filtered(items,d.fields[0].value) }
     d.selected=0
-    d.first=0
+    if d.kind is .Picker { items } && d.fields[0].value.is_empty() &&
+        d.matches.find_index({ i=>!items[i].sample.is_empty() && items[i].detail=="✓" }) is .Some(index) {
+        d.selected=index
+    }
+    d.first=if d.selected>10 { d.selected-10 } else { 0 }
 }
 fn Dialog.navigate(mut d:Dialog,path:str) needs { Platform } {
     let .Files { mode,.. }=d.kind else { return }

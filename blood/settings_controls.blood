@@ -1,0 +1,99 @@
+namespace tiptoptyp
+
+fn Frame.setting_hit(mut frame:Frame,b:ui.Rect,r:ui.Rect,name:str,value:str,hint:str,index:u64) {
+    let top=std.num.max(0.0,r.y)
+    let height=std.num.min(r.bottom(),b.h)-top
+    if height>0.0 { frame.hit(rect(b.x+r.x,b.y+top,r.w,height),name,value,hint,index) }
+}
+fn Sheet.toggle(mut sh:Sheet,r:ui.Rect,on:bool,c:Swatches) {
+    let box=rect(r.right()-32.0,r.y+7.0,32.0,19.0)
+    sh.fill(box,if on { c.accent } else { c.muted.with_alpha(0.34) },9.5)
+    let x=if on { box.right()-17.0 } else { box.x+2.0 }
+    sh.fill(rect(x,box.y+2.5,15.0,15.0),c.ink.with_alpha(0.2),7.5)
+    sh.fill(rect(x,box.y+2.0,15.0,15.0),ui.Color.srgb(255u8,255u8,255u8,1.0),7.5)
+}
+fn Sheet.segment(mut sh:Sheet,mut frame:Frame,r:ui.Rect,f:PrefRow,index:u64,c:Swatches) {
+    if f.choices.is_empty() { return }
+    let measures:Vec<f32>=[]
+    let total:f32=0.0
+    for name in f.labels {
+        let size=std.num.max(51.0,6.5*name.char_count().to_f32()+20.0)
+        measures.push(size)
+        total+=size
+    }
+    let area=rect(r.right()-std.num.min(r.w,total),r.y+3.0,std.num.min(r.w,total),27.0)
+    if area.w<=0.0 || total==0.0 { return }
+    sh.fill(area,c.muted.with_alpha(0.13),8.0)
+    let x=area.x+2.0
+    for i in 0..std.num.min(f.choices.len(),measures.len()) {
+        let selected=f.choices[i]==f.value
+        let width=(area.w-4.0)*measures[i]/total
+        let button=rect(x,area.y+2.0,width,23.0)
+        if selected {
+            sh.fill(rect(x,area.y+3.0,width,23.0),c.muted.with_alpha(0.18),6.0)
+            sh.fill(button,c.bg,6.0)
+        }
+        let pt=if area.w<total*0.92 { 11.3f32 } else { 12.4f32 }
+        sh.text(button,f.labels[i],if selected { c.accent } else { c.ink },pt,if selected { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR },.Center)
+        frame.setting_hit(sh.bounds,button,"settings.item",f.choices[i],f.labels[i],index)
+        x+=width
+    }
+}
+fn Sheet.setting_control(mut sh:Sheet,mut frame:Frame,f:PrefRow,index:u64,y:f32,c:Swatches,w:f32,page:bool) {
+    let row=rect(18.0,y,w-39.0,pref_pitch())
+    let name=f.label.clone()
+    let b=sh.bounds
+    let stacked=f.stacked(b.w)
+    let is_page=f.name=="document_theme" && page
+    let left=std.num.max(85.0,row.w*0.46)
+    let right=std.num.min(252.0,row.w-left)
+    if f.kind=="segment" {
+        if !is_page {
+            sh.text(rect(row.x,y+if stacked { 0.0 } else { 5.0 },row.w-8.0,23.0),name,c.ink,12.8)
+        }
+        let width=if stacked { row.w } else { std.num.min(282.0,row.w-93.0) }
+        sh.segment(mut frame,rect(row.right()-width,row.y+if stacked && !is_page { 21.0 } else { 0.0 },width,row.h),f,index,c)
+        return
+    }
+    frame.setting_hit(b,row,"settings.item","",name,index)
+    if f.kind=="check" {
+        sh.text(rect(row.x,y+5.0,row.w-40.0,23.0),name,c.ink,12.8)
+        sh.toggle(row,f.value=="On",c)
+        return
+    }
+    let number=f.kind=="number"
+    let scheme=f.name=="light_theme" || f.name=="dark_theme"
+    let select=f.kind=="choice"
+    let syntax=f.name=="typst_overrides"
+    let selected=if f.choices.find_index({ x=>x==f.value }) is .Some(i) { f.labels.get(i) ?? f.value.clone() } else { f.value.clone() }
+    let value=if syntax { "Customize" } else { selected.clone() }
+    let fixed=if syntax { 116.0f32 } else { std.num.max(86.0,value.char_count().to_f32()*7.1+36.0) }
+    let width=if scheme || number { right } else { std.num.min(right,fixed) }
+    let box=rect(row.right()-width,y+4.0,width,25.0)
+    sh.text(rect(row.x,y+5.0,box.x-row.x-6.0,23.0),name,c.ink,12.8)
+    if number {
+        let n=std.num.parse_i64(f.value) ?? f.low
+        let fraction=(std.num.clamp(n,f.low,f.high)-f.low).to_f32()/std.num.max(1i64,f.high-f.low).to_f32()
+        let x=box.x+7.0
+        let length=std.num.max(32.0,box.w-78.0)
+        let at=std.f32.round(x+fraction*length)
+        sh.fill(rect(x,y+15.0,length,3.0),c.muted.with_alpha(0.25),1.5)
+        sh.fill(rect(x,y+15.0,at-x,3.0),c.accent,1.5)
+        sh.fill(rect(at-7.0,y+10.0,14.0,14.0),c.ink.with_alpha(0.18),7.0)
+        let knob=rect(at-7.0,y+9.0,14.0,14.0)
+        sh.fill(knob,ui.Color.srgb(255u8,255u8,255u8,1.0),7.0)
+        sh.stroke(knob,c.muted.with_alpha(0.34),7.0)
+        frame.setting_hit(b,rect(x-7.0,y,length+14.0,row.h),"settings.slider","",name,index)
+        let val=rect(row.right()-53.0,y+5.0,53.0,23.0)
+        sh.fill(val,c.surface,6.0)
+        sh.text(val,if f.name.ends_with("percent") { "$n%" } else { "$n" },c.ink,12.0,ui.FACE_MEDIUM,.Center)
+        return
+    }
+    if scheme {
+        sh.fill(box,c.surface.with_alpha(0.9),7.0)
+        if f.sample.len()==6 { sh.miniature(f.sample,box.x+4.0,box.y+2.0) }
+    } else { sh.fill(box,c.muted.with_alpha(0.11),7.0) }
+    let start=box.x+if scheme && f.sample.len()==6 { 43.0 } else { 9.0 }
+    sh.text(rect(start,box.y,box.right()-start-24.0,box.h),value,c.ink,12.4)
+    sh.symbol(rect(box.right()-24.0,box.y,21.0,box.h),if select { "chevron.up.chevron.down" } else if syntax { "paintbrush" } else { "chevron.right" },c.muted,if syntax { 13.0 } else { 11.0 })
+}

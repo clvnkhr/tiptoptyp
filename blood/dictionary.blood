@@ -39,7 +39,7 @@ fn WordChecklist.install(mut d:WordChecklist,list:Vec<str>) {
     d.checked=move keep
     d.words=list.clone()
 }
-fn ShellRoot.spelling_changed(mut r:ShellRoot) needs { ui.WindowHost } {
+fn ShellRoot.spelling_changed(mut r:ShellRoot) needs { Platform,ui.WindowHost } {
     if !r.windows.any({ win=>win.settings.is_some() }) { return }
     let words=r.spelling()
     for i in 0..r.windows.len() {
@@ -61,12 +61,8 @@ fn SettingsPane.dictionary(p:SettingsPane) -> bool {
     p.group=="Grammar & spelling" && p.filter.value.is_empty() && !p.batch.words.is_empty()
 }
 fn SettingsPane.word_block(p:SettingsPane) -> f32 {
-    let top:f32=25.0
-    for index in p.filtered {
-        top+=21.5
-        if p.data.rows[index].name=="harper_dictionary" { break }
-    }
-    top
+    let slot=p.filtered.find_index({ i=>p.data.rows[i].name=="harper_dictionary" }) ?? 0
+    p.row_top(slot)+pref_pitch()
 }
 fn SettingsPane.commit_dictionary(mut p:SettingsPane) {
     let words:Vec<str>=[]

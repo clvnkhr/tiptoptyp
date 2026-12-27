@@ -1,5 +1,11 @@
 namespace tiptoptyp
 
+// A standard full-size-content window reserves a 32 pt row. Keep the
+// same center as the system traffic lights when the interface is scaled.
+fn title_height() -> f32 { 32.0 }
+fn title_slot(x:f32,w:f32,h:f32) -> ui.Rect {
+    rect(x,(title_height()-h)*0.5,w,h)
+}
 fn blank() -> ui.Rect { rect(0.0,0.0,0.0,0.0) }
 @derive(Copy)
 struct Placement {
@@ -24,7 +30,7 @@ struct Dividers {
 }
 fn placement(width:f32,height:f32,c:Chrome,scale:f32,d:Dividers,asset:bool,comparing:bool,git:bool,detached:bool,search:FindPanel) -> Placement {
     let p=Placement {}
-    let top=std.num.max(28.0,std.f32.round(30.0*scale))
+    let top=title_height()
     let foot=std.f32.round(23.0*scale)
     let h=height-top-foot
     p.title=rect(0.0,0.0,width,top)
@@ -70,6 +76,9 @@ fn placement(width:f32,height:f32,c:Chrome,scale:f32,d:Dividers,asset:bool,compa
         y+=bar
         content-=bar
     }
+    let pad=std.f32.round(6.0*scale)
+    y+=pad
+    content-=pad
     let old=if comparing { std.num.clamp(std.f32.round(source*d.comparison),35.0,source-68.0) } else { 0.0 }
     if comparing { p.before=rect(x,y,old-5.0,content) }
     p.code=rect(x+old,y,source-old,content)

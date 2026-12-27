@@ -1702,3 +1702,42 @@ match the target token. Pointer departure, typing, scrolling, dismissal
 and owner changes retire the target. A cancelled language request leaves
 the pending set, so a late response cannot reopen a card. The exact
 reference filter keeps its own prior sidebar layout and scroll offset.
+### Blood window appearance and capture
+
+Each `Stage` retains the resolved palette, tint endpoints and material
+strength. The editor, Settings, picker, table and detached preview all use
+standard full-size content. Visible and offscreen stages have the same
+title layout. A tint with either endpoint below one needs a clear backing
+even if blur is zero. Returning to a solid tint restores the opaque window.
+Only the Blood UI host implements those changes.
+
+A segment or switch commits on release over the same name, value and row.
+A slider also accepts motion from its own press. Selecting a palette from
+Appearance updates the corresponding light or dark choice and the active
+mode together. The current window and workspace overrides are removed on
+success. Other projects keep their own choices. An invalid scheme or
+cancelled picker leaves the selection alone.
+
+The isolated driver returns the current stage's geometry and paint settings
+alongside each app-only Metal image. The separate Mac inspector checks
+backing transitions and measures system controls without ordering the test
+window in. It writes a second file, preserving the original alpha evidence.
+
+### Blood action effects
+
+An accepted edit posts one impulse only if its document still owns the
+active revision and that revision changed. Copy posts on successful
+selection transfer. The receiving screen filters by owner and master
+switch, queues at most 64 impulses and retains at most 256 live particles.
+The cursor sampler ignores scrolling, reflow, repeated caret positions and
+large jumps. Changing trails retires the old trail independently. Switching
+documents, losing focus or disabling effects drops pending and live work.
+The Settings demo has its own pool and never sends document edits.
+
+Reveal cues, the document and the Settings demo share one one-shot timer
+per window. An idle clock schedules a new serial only while a consumer is
+live. A tick matching the scheduled serial begins the drawing phase. Every
+other tick is inert. The next request accounts for the elapsed render time,
+skips missed frames and leaves at least four milliseconds before the next
+tick. The final frame retires the timer. Only isolated sessions collect
+render intervals, capped at 256 samples per continuous burst.

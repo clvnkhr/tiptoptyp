@@ -1,0 +1,80 @@
+namespace tiptoptyp
+
+// The Metal surface supplies the tint. Clear glass underneath it must stay
+// clear even at zero blur. A fully opaque gradient does not need a material.
+@derive(Copy,std.Json)
+struct Backdrop {
+    start:f32=1.0
+    end:f32=1.0
+    vertical:bool=false
+    glass:f32=0.0
+    dark:bool=false
+}
+fn Backdrop.translucent(b:Backdrop) -> bool { b.start<1.0 || b.end<1.0 }
+fn directional(value:str) -> bool {
+    value=="left" || value=="right" || value=="up" || value=="down"
+}
+fn backdrop(prefs:Preferences,dark:bool) -> Backdrop {
+    let b=Backdrop { dark }
+    let fields=prefs.get("window_background")
+    if !(field(fields,"enabled").as_bool() ?? true) { return b }
+    let alpha=std.num.min(100u64,field(fields,"opacity_percent").as_u64() ?? 80).to_f32()/100.0
+    let fade=string(fields,"transparency_fade")
+    let other=if directional(fade) { std.num.min(100u64,field(fields,"opacity_end_percent").as_u64() ?? 100).to_f32()/100.0 } else { alpha }
+    let reverse=fade=="left" || fade=="up"
+    b.start=if reverse { other } else { alpha }
+    b.end=if reverse { alpha } else { other }
+    b.vertical=fade=="up" || fade=="down"
+    if b.translucent() && (field(fields,"blur").as_bool() ?? true) {
+        // The native glass material exposes a single mix for the whole
+        // window. Use the mean strength when a saved profile has a fade.
+        let radius=std.num.min(50u64,field(fields,"blur_radius").as_u64() ?? 8).to_f32()
+        if directional(string(fields,"blur_fade")) {
+            radius=(radius+std.num.min(50u64,field(fields,"blur_end_radius").as_u64() ?? 0).to_f32())*0.5
+        }
+        b.glass=radius/(radius+6.0)
+    }
+    b
+}
+fn Backdrop.knobs(b:Backdrop) -> ui.GlassKnobs {
+    let k=ui.GlassKnobs.off()
+    k.appearance=if b.dark { .Dark } else { .Light }
+    if b.translucent() {
+        k.style=.Clear
+        k.glass_opacity=b.glass
+    }
+    k
+}
+fn Stage.backing(mut stage:Stage,theme:Theme,b:Backdrop) needs { ui.WindowHost } {
+    let _=stage.host.set_theme(if b.dark { .Dark } else { .Light })
+    let _=stage.host.set_glass(b.knobs())
+    stage.backdrop=b
+    stage.palette=theme.id.clone()
+    let bg=theme.ink("background")
+    stage.frame.color=bg.with_alpha(b.start)
+    stage.frame.gradient=if b.start==b.end { .None } else {
+        .Some(ui.Gradient { from:stage.frame.color,to:bg.with_alpha(b.end),vertical:b.vertical })
+    }
+    stage.dirty=true
+}
+
+test "clear backing is independent of soft blur and considers both gradient ends" {
+    let p=Preferences {}
+    let standard=backdrop(p,false)
+    assert standard.start==0.8 && standard.end==0.8 && standard.glass>0.0 && standard.knobs().frost_opacity==0.0
+    p.put("window_background.blur",.Bool(false))
+    let clear=backdrop(p,true)
+    assert clear.translucent() && clear.glass==0.0 && clear.dark
+    p.put("window_background.opacity_percent",.from_i64(100))
+    assert !backdrop(p,true).translucent()
+    p.put("window_background.opacity_end_percent",.from_i64(12))
+    for fade in ["left","right","up","down"] {
+        p.put("window_background.transparency_fade",.Str(fade.clone()))
+        let gradient=backdrop(p,true)
+        assert gradient.translucent() && gradient.vertical==(fade=="up" || fade=="down")
+        assert (gradient.start<gradient.end)==(fade=="left" || fade=="up")
+    }
+    p.put("window_background.enabled",.Bool(false))
+    let solid=backdrop(p,false)
+    assert !solid.translucent() && solid.glass==0.0
+}

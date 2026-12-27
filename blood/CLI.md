@@ -108,12 +108,51 @@ END
 | `hover X Y` | Move the private pointer in the viewport and read the connection status hint. The system pointer stays where it is |
 | `click X Y` | Hit-test a button in content points from the top left |
 | `resize WIDTH HEIGHT` | Resize the current window in points |
-| `snapshot` | Save a viewport PNG under `.tiptoptyp/screenshots/blood` and return its path |
+| `frame`, `preview-window frame` | Read size and scale, resolved palette, tint endpoints, glass strength and the number of items under the native window controls |
+| `snapshot`, `preview-window snapshot` | Save the current Metal viewport with its original alpha under `.tiptoptyp/screenshots/blood` and return the path and frame metadata |
+| `effects` | Inspect the active document's effects or the separate Settings preview. Reports options, live styles, feedback, bounded render counts and intervals |
 | `quit` | Request normal shutdown. Answer outstanding save dialogs using `button` |
 
 Waits default to 30 seconds with a maximum of five minutes. Scripts should
 check replies and the final process status. Ending input with unsaved changes
 or an unanswered dialog exits with status 3. Use `quit` for normal shutdown.
+
+## Verify title bars and translucency
+
+Build the standalone Mac inspector and pipe isolated snapshot replies to it.
+From the repository root, run
+
+```sh
+make -C blood all window-frame
+blood/out/ttt drive --pdfium docs/ui-snapshots/theme-fixture.typ <<'END' | blood/out/window-frame --chart
+wait preview
+snapshot
+key cmd+,
+snapshot
+button Dark
+snapshot
+button Dark theme
+snapshot
+key escape
+key cmd+w
+quit
+END
+```
+
+Each reply includes the raw Metal PNG and the inspected copy. The test
+host opens a standard Blood UI window with activation prohibited, measures
+its system buttons, and draws those buttons into the copy. They appear
+inactive. `--chart` puts a known gradient behind the Metal pixels. Omit it
+to keep the alpha. Neither mode reads the desktop. The corner mask is an
+approximation. The check verifies the native window opacity, backing layer
+and glass settings directly. It cannot show the compositor's blur.
+
+`python3 blood/tests/window_alignment.py --binary blood/out/ttt --capture`
+runs light, dark, narrow, solid, clear, gradient, picker, table and detached
+preview scenes. It checks visible ink against native button centers, drags
+the real opacity control and verifies persistence. Add `--interactive` for
+Tinymist. Results include raw and inspected paths in
+`.tiptoptyp/blood/alignment-{pdfium,tinymist}.json`.
 
 ## Scope and limitations
 

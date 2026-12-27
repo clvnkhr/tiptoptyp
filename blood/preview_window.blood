@@ -52,7 +52,7 @@ fn Screen.dock(mut s:Screen) needs { Platform,ui.WindowHost } {
     s.reflow()
 }
 fn PreviewWindow.bounds(win:PreviewWindow) -> ui.Rect {
-    rect(0.0,36.0,win.stage.width.to_f32(),ui.nonneg_f32(win.stage.height.to_f32()-36.0))
+    rect(0.0,title_height(),win.stage.width.to_f32(),ui.nonneg_f32(win.stage.height.to_f32()-title_height()))
 }
 fn PreviewWindow.trace(win:PreviewWindow) needs { Platform } {
     let b=win.bounds()
@@ -69,7 +69,7 @@ fn Screen.detach_preview(mut s:Screen) needs { Platform,ui.WindowHost } {
         return
     }
     s.paper.invalidate(mut s.stage.host)
-    stage.style(s.theme,s.stage.frame.color.a)
+    stage.style(s.theme,s.stage.backdrop)
     if !stage.headless { stage.host.set_visible(true) }
     let win=PreviewWindow { stage:move stage,responder:if !s.reading_asset() && preview_field(s.focus) { s.focus.clone() } else { "preview" } }
     win.trace()
@@ -99,20 +99,20 @@ fn Screen.draw_previews(mut s:Screen,b:ui.Rect) needs { Platform,ui.WindowHost }
         let p=s.theme.swatches()
         win.stage.frame.sheets.clear()
         win.stage.frame.hits.clear()
-        let bar=Sheet { bounds:rect(0.0,0.0,box.w,36.0) }
-        bar.fill(rect(0.0,0.0,box.w,36.0),p.surface)
-        bar.button(mut win.stage.frame,rect(8.0,5.0,54.0,26.0),"dock","Dock",p)
-        bar.button(mut win.stage.frame,rect(69.0,5.0,27.0,26.0),"previous","‹",p)
-        bar.button(mut win.stage.frame,rect(99.0,5.0,27.0,26.0),"next","›",p)
-        bar.text(rect(134.0,4.0,box.w-250.0,28.0),"${s.paper.page} / ${s.paper.sizes.len()}",p.ink,12.0,ui.FACE_REGULAR,.Center)
-        bar.button(mut win.stage.frame,rect(box.w-108.0,5.0,28.0,26.0),"zoom-out","−",p)
-        bar.button(mut win.stage.frame,rect(box.w-77.0,5.0,36.0,26.0),"fit","Fit",p)
-        bar.button(mut win.stage.frame,rect(box.w-38.0,5.0,28.0,26.0),"zoom-in","+",p)
+        let bar=Sheet { bounds:rect(0.0,0.0,box.w,title_height()) }
+        bar.fill(rect(0.0,title_height()-0.5,box.w,0.5),p.muted.with_alpha(0.25))
+        bar.button(mut win.stage.frame,title_slot(83.0,50.0,26.0),"dock","Dock",p)
+        bar.tool(mut win.stage.frame,title_slot(137.0,28.0,26.0),"previous","Previous page","chevron.left",p)
+        bar.tool(mut win.stage.frame,title_slot(165.0,28.0,26.0),"next","Next page","chevron.right",p)
+        if box.w>=385.0 { bar.text(title_slot(197.0,box.w-313.0,22.0),"${s.paper.page} / ${s.paper.sizes.len()}",p.ink,12.0,ui.FACE_MEDIUM,.Center) }
+        bar.tool(mut win.stage.frame,title_slot(box.w-108.0,28.0,26.0),"zoom-out","Zoom out","minus",p)
+        bar.button(mut win.stage.frame,title_slot(box.w-77.0,36.0,26.0),"fit","Fit",p)
+        bar.tool(mut win.stage.frame,title_slot(box.w-38.0,28.0,26.0),"zoom-in","Zoom in","plus",p)
         win.stage.frame.sheets.push(move bar)
         s.paper.draw(box,s.theme,s.prefs,mut win.stage.host,mut win.stage.frame,mut s.link_serial,win.focus)
         s.paper.controls(mut win.stage.frame,box,s.theme,win.responder,true)
         if win.menu is .Some(m) {
-            if m.location is .Some(at) && at.current(s.paper) { win.stage.frame.draw_context(m,p,box.w,box.h+36.0,s.scale) }
+            if m.location is .Some(at) && at.current(s.paper) { win.stage.frame.draw_context(m,p,box.w,box.h+box.y,s.scale) }
             else { win.menu=.None }
         }
         win.stage.present(false)
@@ -139,7 +139,7 @@ fn Screen.preview_action(mut s:Screen,name:str,x:f32=0.0,y:f32=0.0,value:str="",
     }
     match name {
         "dock"=>s.dock(),
-        "preview"=>{ s.set_preview_focus(false,"preview");s.document_click(x,ui.nonneg_f32(y-36.0),mods) },
+        "preview"=>{ s.set_preview_focus(false,"preview");s.document_click(x,ui.nonneg_f32(y-title_height()),mods) },
         _ if name.starts_with("preview.")=>s.viewer_button(false,name,value),
         _=>{ s.emit("preview.manual");s.paper.control(PreviewControl { action:name.clone() }) },
     }
@@ -253,7 +253,7 @@ fn Screen.preview_driver(mut s:Screen,args:Vec<str>,mut clipboard:str) -> str ne
                 if s.detached_pointer(mut win,a,x,y,false) is .Some(hit) { action=hit.name.clone();value=hit.value.clone() }
             }
         },
-        "snapshot"=>result="{\"path\":${quote(win.stage.capture())}}",
+        "frame"|"snapshot"=>result=win.stage.inspect(op),
         "links"=>result=s.paper.links.report(),
         "geometry"=>result=s.paper.geometry(),
         "controls"=>result="{\"controls\":${std.json.encode(win.stage.frame.report())}}",
@@ -333,5 +333,5 @@ fn Screen.detached_pointer(mut s:Screen,mut win:PreviewWindow,kind:str,x:f32,y:f
 fn Screen.detached_wheel(mut s:Screen,win:PreviewWindow,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
     if win.menu.is_some() || s.paper.links.wheel(x,y,dy) || s.paper.bar.scroll_outline(x,y,dy) { return }
     s.emit("preview.manual")
-    s.paper.scroll_input(x,y-win.bounds().y,dx,dy,mods)
+    s.paper.scroll_input(x,y-title_height(),dx,dy,mods)
 }

@@ -87,7 +87,7 @@ fn TextArea.paint(a:TextArea,mut frame:Frame,b:ui.Rect,theme:Theme,pt:f32,focuse
     let selection=a.selection.utf16(a.value)
     sheet.fill(rect(0.0,0.0,b.w,b.h),p.bg.with_alpha(0.10))
     frame.hit(b,if old { "comparison" } else { "source" })
-    if numbers { sheet.fill(rect(a.gutter-2.0,0.0,1.0,b.h),p.muted.with_alpha(0.6)) }
+    if numbers { sheet.fill(rect(a.gutter-7.0,0.0,0.5,b.h),p.muted.with_alpha(0.28)) }
     for i in a.first()..a.last(b.h) {
         let row=a.lines[i]
         let y=i.to_f32()*a.height-a.scroll
@@ -122,10 +122,10 @@ fn TextArea.paint(a:TextArea,mut frame:Frame,b:ui.Rect,theme:Theme,pt:f32,focuse
             }
         }
         if numbers && row.first {
-            sheet.text(rect(1.0,y,a.gutter-5.0,a.height),"${row.line+1}",p.muted,pt*0.94,ui.FACE_USER,.Right)
+            sheet.text(rect(1.0,y,a.gutter-12.0,a.height),"${row.line+1}",p.muted,pt*0.94,ui.FACE_USER,.Right)
             let collapsed=a.folds.any { m=> m.at>=row.offset && m.at<row.offset+units(a.value[r.start..r.end]) }
             if !old && (collapsed || a.styles.syntax.folds.contains(row.offset)) {
-                sheet.text(rect(4.0,y,10.0,a.height),if collapsed { "▸" } else { "▾" },p.ink,12.0)
+                sheet.symbol(rect(2.0,y,13.0,a.height),if collapsed { "chevron.right" } else { "chevron.down" },p.muted,10.0,2u8)
                 frame.hit(rect(b.x+4.0,b.y+y,12.0,a.height),"gutter.fold","${r.start}")
             }
         }

@@ -90,12 +90,18 @@ fn FieldEdit.wheel(mut f:FieldEdit,r:ui.Rect,dy:f32) -> bool {
     f.scroll=.Some(top)
     first!=top
 }
-fn FieldEdit.paint(f:FieldEdit,mut sheet:Sheet,r:ui.Rect,p:Swatches,focused:bool,hint:str,area:bool=false) {
-    sheet.fill(r,p.bg.with_alpha(0.87),4.0)
-    sheet.stroke(r,if focused { p.accent } else { p.line },4.0)
-    let x=r.x+8.0
+fn search_content(box:ui.Rect) -> ui.Rect {
+    rect(box.x+25.0,box.y,box.w-31.0,box.h)
+}
+fn FieldEdit.paint(f:FieldEdit,mut sheet:Sheet,r:ui.Rect,p:Swatches,focused:bool,hint:str,area:bool=false,search:bool=false) {
+    let curve=if search { r.h*0.5 } else { 6.0 }
+    sheet.fill(r,if search { p.surface.with_alpha(0.62) } else { p.bg.with_alpha(0.87) },curve)
+    sheet.stroke(r,if focused { p.accent.with_alpha(0.82) } else { p.muted.with_alpha(0.19) },curve)
+    if search { sheet.symbol(rect(r.x+7.0,r.y,22.0,r.h),"magnifyingglass",if focused { p.accent } else { p.muted },14.0) }
+    let content=if search { search_content(r) } else { r }
+    let x=content.x+8.0
     let pt=13.0
-    let w=ui.nonneg_f32(r.w-16.0)
+    let w=ui.nonneg_f32(content.w-16.0)
     let cell:f32=7.83
     let cols=std.num.max(1u64,(w/cell).to_u64())
     let lines=visual_rows(f.value,if area { cols } else { 999999999u64 },2)
@@ -130,9 +136,10 @@ fn FieldEdit.paint(f:FieldEdit,mut sheet:Sheet,r:ui.Rect,p:Swatches,focused:bool
     }
 }
 fn Sheet.button(mut sheet:Sheet,mut frame:Frame,r:ui.Rect,name:str,title:str,colors:Swatches,selected:bool=false,value:str="") {
-    sheet.fill(r,if selected { colors.accent } else { colors.surface },4.0)
-    sheet.stroke(r,if selected { colors.accent } else { colors.line },4.0)
-    sheet.text(r,title,if selected { colors.bg } else { colors.ink },12.0,ui.FACE_MEDIUM,.Center)
+    let radius=std.num.min(8.0,r.h*0.30)
+    sheet.fill(r,if selected { colors.accent } else { colors.surface.with_alpha(0.85) },radius)
+    sheet.stroke(r,if selected { colors.accent } else { colors.muted.with_alpha(0.23) },radius)
+    sheet.text(line_box(r,12.0),title,if selected { colors.bg } else { colors.ink },12.0,ui.FACE_MEDIUM,.Center)
     frame.hit(rect(sheet.bounds.x+r.x,sheet.bounds.y+r.y,r.w,r.h),name,value,title)
 }
 fn rank_choice(query:str,label:str,id:str,detail:str) -> u64 {
@@ -270,7 +277,8 @@ fn Dialog.field_point(mut d:Dialog,hit:Hot,x:f32,y:f32,extend:bool) -> bool {
     if hit.name!="field" { return false }
     let i=integer(hit.value,d.fields.len())
     if i>=d.fields.len() || matches_name(d.inputs[i].kind,"choice check") { return false }
-    let at=d.fields[i].point(hit.box,x,y,d.inputs[i].kind=="area")
+    let box=if d.kind is .Picker { .. } && !d.keys { search_content(hit.box) } else { hit.box }
+    let at=d.fields[i].point(box,x,y,d.inputs[i].kind=="area")
     d.active=i
     d.fields[i].select(at,extend)
     true

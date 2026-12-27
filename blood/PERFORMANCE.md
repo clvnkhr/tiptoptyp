@@ -149,3 +149,33 @@ samples, unchanged PDF state, a fresh terminal frame on return and exact
 replacement and restoration of the selected unsaved text. Both inactive
 preview tests also required PDFium and full and partial Tinymist to paint
 in two document windows while Settings was focused.
+## Finite editor effects
+
+```sh
+make -C blood
+python3 blood/tests/effects_pacing.py --binary blood/out/ttt --interactive
+```
+
+This uses the existing 2,000-row saved plain text and Typst fixtures.
+The Typst case first waits for a live Tinymist preview. Each case sends
+seven typed characters and then copies the last character seven times
+using the private clipboard. Each request runs without inspection for
+900 ms. The harness verifies exact source and focus, one Low Explosion
+burst, 24 particles emitted for typing or 12 for copying, and retirement.
+The first burst is reported separately. The table pools the six warm
+bursts per action, in milliseconds, on the same machine as above.
+
+| Source and action | Earlier median | Earlier p95 | Updated median | Updated p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Plain text, typing | 24.504 | 27.952 | 18.659 | 20.311 |
+| Plain text, copy | 22.619 | 25.809 | 18.832 | 20.322 |
+| Typst, typing | 23.002 | 26.948 | 18.564 | 20.341 |
+| Typst, copy | 24.610 | 28.731 | 18.882 | 20.352 |
+
+Release builds `8cf206be49ff` and `d595255f7a5b` are identified by the
+first 12 digits of their SHA-256 hashes. The earlier timer waited 16 ms
+after submitting the frame. The revised timer accounts for time spent
+preparing and submitting it. Both runs measured intervals between Blood
+effect draws on the offscreen rendering path. They exclude display
+presentation and do not time GPU execution or establish a monitor refresh
+rate. Each result is one local run. No screenshot was taken during timing.

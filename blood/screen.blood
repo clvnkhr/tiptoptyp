@@ -5,6 +5,7 @@ fn empty_chrome() -> Chrome {
 }
 fn default_palette() -> Theme { Theme { id:"",name:"",family:"",dark:false,colors:Map.new<str,str>() } }
 struct Screen {
+    effects:Effects=Effects {}
     tex:ReferenceView=ReferenceView {}
     tip:SourceTip=.Idle
     tip_serial:u64=0
@@ -67,7 +68,7 @@ struct Screen {
     terminal_visible:bool = false
     source_clicks:JumpGesture=JumpGesture {}
     page_clicks:JumpGesture=JumpGesture {}
-    motion_timer:Option<u64>=.None
+    motion_timer:MotionClock=.Idle
     motion_serial:u64=0
     target_caret:u64=0
     source_cue:RevealCue=RevealCue {}
@@ -103,6 +104,8 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
         s.source_clicks=JumpGesture {}
         s.page_clicks=JumpGesture {}
         s.graph=UndoGraph {}
+        s.effects.stop()
+        s.effects.stats=EffectCounts {}
         s.close_ref_filter(false)
         s.tex=ReferenceView {}
         s.comparing=false
@@ -199,6 +202,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             let pen=s.prefs.get("handwriting")
             let old_mode=s.prefs.text("document_theme","FollowInterface")
             s.prefs=preferences(json) ?? Preferences {}
+            s.effects.configure(s.prefs.effects(),s.stage.headless)
             s.notices.configure(s.prefs.float_options())
             if s.tex.data.ticket!=0 { s.code.decorate(s.tex.projection,s.tex.data,s.prefs) }
             if s.parking.delay!=s.prefs.park_delay() { s.park_after_focus() }
@@ -228,6 +232,12 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             return ""
         },
         "statusTick"=>{ if s.notices.tick(integer(json,0)) { s.stage.dirty=true } },
+        "editorImpulse"=>{
+            if !s.blurred && s.versions.is_none() && (try std.json.decode<EditorImpulse>(json)) is .Ok(effect) {
+                s.effects.accept(s.owner,move effect)
+                s.stage.dirty=true
+            }
+        },
         "motionTick"=>s.motion(integer(json,0)),
         "linkOpen"=>s.link_deadline(integer(json,0)),
         "restoreFocus"=>s.focus=body.clone(),

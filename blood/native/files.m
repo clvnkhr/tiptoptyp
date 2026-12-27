@@ -234,6 +234,14 @@ NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
     if ([op isEqual:@"findScan"]) return scan(body,spec);
     NSFileManager *fm = NSFileManager.defaultManager;
     if ([op isEqual:@"profilePath"]) {
+        // Locally signed preview bundles get a per-build sandbox project.
+        // The installed app and ordinary CLI retain their original paths.
+        NSString *tag = [NSBundle.mainBundle objectForInfoDictionaryKey:@"TTTPreviewBuild"];
+        if ([tag isKindOfClass:NSString.class] && tag.length==12 &&
+            [tag rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"].invertedSet].location==NSNotFound) {
+            return [TTBase() stringByAppendingPathComponent:
+                [NSString stringWithFormat:@".tiptoptyp/blood/preview-%@/profile/app.ron", tag]];
+        }
         NSString *base = [fm URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject.path;
         return [base stringByAppendingPathComponent:@"tiptoptyp-Blood/app.ron"];
     }

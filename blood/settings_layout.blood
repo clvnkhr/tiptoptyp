@@ -1,0 +1,194 @@
+namespace tiptoptyp
+
+// At compact widths keep the entire form and trade the sidebar for a
+// section picker. Hit testing, scroll extents and drawing share this plan.
+fn settings_bounds(w:f32,h:f32) -> ui.Rect {
+    let compact=w<632.0 || h<428.0
+    let x=if compact { 8.0 } else { 194.0 }
+    let top=if compact { 82.0 } else { 39.0 }
+    rect(x,top,w-x-9.0,h-top-4.0)
+}
+fn SettingsPane.settings_box(p:SettingsPane) -> ui.Rect {
+    settings_bounds(p.stage.width.to_f32(),p.stage.height.to_f32())
+}
+fn section_icon(group:str) -> str {
+    match group {
+        "Appearance"=>"paintpalette",
+        "Editor"=>"square.and.pencil",
+        "Effects"=>"sparkles",
+        "Comment controls"=>"text.bubble",
+        "Grammar & spelling"=>"textformat.abc",
+        "Autofixing"=>"wand.and.stars",
+        "Writing"=>"pencil.line",
+        "Preview"=>"doc.richtext",
+        "Tools"=>"wrench.and.screwdriver",
+        "Shortcuts"=>"keyboard",
+        "Snippets"=>"chevron.left.forwardslash.chevron.right",
+        "Templates"=>"square.grid.2x2",
+        _=>"questionmark.circle",
+    }
+}
+fn SettingsPane.navigation(mut p:SettingsPane,c:Swatches,b:ui.Rect) {
+    let w=p.stage.width.to_f32()
+    let h=p.stage.height.to_f32()
+    let sh=Sheet { bounds:rect(0.0,0.0,w,h) }
+    let rail=b.x-10.0
+    let guide=p.group=="Help & Tips"
+    let search=!p.filter.value.is_empty()
+    let compact=rail<=0.0
+    if !compact {
+        sh.fill(rect(0.0,0.0,rail,h),c.surface.with_alpha(0.35))
+        sh.fill(rect(rail,0.0,0.5,h),c.muted.with_alpha(0.23))
+    }
+    sh.heading("Settings",c)
+    sh.tool(mut p.stage.frame,title_slot(w-83.0,34.0,28.0),"settings.json","Edit settings JSON","curlybraces",c)
+    sh.tool(mut p.stage.frame,title_slot(w-47.0,34.0,28.0),"settings.help","Help & Tips","questionmark.circle",c)
+    let hint=if guide { "Search help" } else { "Search settings" }
+    let area=rect(10.0,42.0,if compact { w-178.0 } else { rail-20.0 },30.0)
+    p.filter.paint(mut sh,area,c,search && !p.markdown.editing,hint,false,true)
+    p.stage.frame.hit(area,"settings.search","",hint)
+    if compact {
+        let menu=rect(w-157.0,42.0,146.0,30.0)
+        sh.fill(menu,c.surface.with_alpha(0.85),9.0)
+        sh.text(rect(menu.x+9.0,46.0,116.0,22.0),p.group,c.ink,12.0,ui.FACE_MEDIUM)
+        sh.symbol(rect(w-37.0,42.0,23.0,30.0),"chevron.up.chevron.down",c.muted,11.0)
+        p.stage.frame.hit(menu,"settings.group","",p.group)
+    } else {
+        let pitch=std.num.min(34.0,(h-94.0)/std.num.max(1u64,p.data.sections.len()).to_f32())
+        let y:f32=84.0
+        for name in p.data.sections {
+            let r=rect(8.0,y,rail-16.0,pitch-2.0)
+            let selected=(!search || guide) && p.group==name
+            if selected { sh.fill(r,c.accent.with_alpha(0.17),8.0) }
+            sh.symbol(rect(15.0,y,23.0,r.h),section_icon(name),if selected { c.accent } else { c.muted },15.0)
+            sh.text(line_box(rect(44.0,y,rail-52.0,r.h),12.3),name,c.ink,12.3,if selected { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR })
+            p.stage.frame.hit(r,"settings.section",name,name)
+            y+=pitch
+        }
+    }
+    p.stage.frame.sheets.push(move sh)
+}
+fn SettingsPane.appearance(p:SettingsPane) -> bool { p.group=="Appearance" && p.filter.value.is_empty() }
+fn PrefRow.group_title(f:PrefRow) -> str {
+    match f.name {
+        "window_background.enabled"=>"Window",
+        "document_theme"=>"Page appearance",
+        "theme_hue_shift_degrees"=>"Color adjustments",
+        "code_font_family"=>"Typography",
+        _=>"",
+    }
+}
+fn pref_pitch() -> f32 { 34.0 }
+fn PrefRow.stacked(f:PrefRow,w:f32) -> bool {
+    f.kind=="segment" && (f.name=="document_theme" || w<435.0)
+}
+fn SettingsPane.row_height(p:SettingsPane,f:PrefRow,w:f32) -> f32 {
+    if f.kind=="effects" { return p.fx.height(w) }
+    if f.kind=="preamble" && p.markdown.expanded { return 266.0 }
+    let h=pref_pitch()
+    if f.stacked(w) && !(f.name=="document_theme" && p.appearance()) { h+=21.0 }
+    if f.name=="harper_dictionary" && p.dictionary() { h+=32.0+22.0*p.batch.words.len().to_f32() }
+    if p.appearance() && !f.group_title().is_empty() { h+=35.0 }
+    h
+}
+fn SettingsPane.row_top(p:SettingsPane,pos:u64) -> f32 {
+    let w=p.settings_box().w
+    let y:f32=42.0
+    for n in 0..std.num.min(pos,p.filtered.len()) { y+=p.row_height(p.data.rows[p.filtered[n]],w) }
+    y
+}
+@derive(Copy)
+struct PaperSwatch { bg:ui.Color=ui.Color.clear(),fg:ui.Color=ui.Color.clear() }
+fn page_sample(theme:Theme,prefs:Preferences) -> PaperSwatch {
+    let (bg,fg)=page_colors(theme,prefs)
+    PaperSwatch { bg:ui.Color.srgb(bg[0].to_u8(),bg[1].to_u8(),bg[2].to_u8(),1.0),
+        fg:ui.Color.srgb(fg[0].to_u8(),fg[1].to_u8(),fg[2].to_u8(),1.0) }
+}
+fn Sheet.page_sample(mut sh:Sheet,y:f32,c:Swatches,paper:PaperSwatch) {
+    let x=sh.bounds.w-114.0
+    let r=rect(x,y+7.0,90.0,120.0)
+    sh.fill(rect(x,y+9.0,90.0,120.0),c.ink.with_alpha(0.10),5.0)
+    sh.fill(r,paper.bg,5.0)
+    sh.stroke(r,c.muted.with_alpha(0.3),5.0)
+    sh.text(rect(x+9.0,y+17.0,77.0,16.0),"Energy estimate",paper.fg,9.0,ui.FACE_SEMIBOLD)
+    sh.text(rect(x+9.0,y+35.0,74.0,14.0),"Let A generate a",paper.fg,8.8)
+    sh.text(rect(x+9.0,y+47.0,74.0,14.0),"semigroup on H.",paper.fg,8.8)
+    sh.text(rect(x+5.0,y+63.0,80.0,15.0),"∂ₜ u + A = 0",paper.fg,10.0,ui.FACE_REGULAR,.Center)
+    for j in 0..6 {
+        let a=j.to_f32()
+        sh.fill(rect(x+10.0+12.0*a,y+102.0-3.5*a,9.0,6.0+3.5*a),c.accent.with_alpha(0.44+0.11*a),1.5)
+    }
+    sh.text(rect(x+8.0,y+111.0,74.0,12.0),"1",paper.fg,7.0,ui.FACE_REGULAR,.Center)
+}
+test "Settings keeps search and sidebar clear of the title area with room for a compact form" {
+    for size in [rect(0.0,0.0,360.0,280.0),rect(0.0,0.0,730.0,560.0),rect(0.0,0.0,480.0,320.0)] {
+        let b=settings_bounds(size.w,size.h)
+        assert b.y>=36.0 && b.w>=343.0 && b.right()<size.w && b.bottom()<=size.h
+        assert (b.y>60.0)==(size.w<632.0)
+    }
+}
+fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { Platform,ui.WindowHost } {
+    p.stage.frame.hits.clear()
+    p.stage.frame.sheets.clear()
+    let b=p.settings_box()
+    p.navigation(c,b)
+    let sh=Sheet { bounds:b }
+    if p.group=="Help & Tips" {
+        p.help(mut sh,c)
+    } else {
+        let total=p.row_top(p.filtered.len())+10.0
+        p.max_offset=ui.nonneg_f32(total-b.h)
+        p.offset=std.num.clamp(p.offset,0.0,p.max_offset)
+        let y= -p.offset
+        let page=p.appearance()
+        sh.text(rect(10.0,y+1.0,b.w-22.0,31.0),if p.filter.value.is_empty() { p.group.clone() } else { "Search results" },c.ink,20.0,ui.FACE_SEMIBOLD)
+        y+=42.0
+        let sample=page && b.w>=475.0
+        let first=true
+        for i in 0..p.filtered.len() {
+            let index=p.filtered[i]
+            let f:view PrefRow=p.data.rows[index]
+            if y>=b.h { break }
+            let heading=if page { f.group_title() } else { "" }
+            let h=p.row_height(f,b.w)
+            let bottom=y+h
+            if !heading.is_empty() {
+                sh.text(rect(10.0,y+8.0,b.w-20.0,23.0),heading,c.ink,13.0,ui.FACE_SEMIBOLD)
+                y+=35.0
+                first=true
+            }
+            if first && page {
+                let end=bottom
+                for n in i+1..p.filtered.len() {
+                    let next:view PrefRow=p.data.rows[p.filtered[n]]
+                    if !next.group_title().is_empty() { break }
+                    end+=p.row_height(next,b.w)
+                }
+                if end>0.0 {
+                    let area=rect(5.0,y-1.0,b.w-13.0,end-y+1.0)
+                    sh.fill(area,c.bg.with_alpha(0.45),11.0)
+                    sh.stroke(area,c.muted.with_alpha(0.19),11.0)
+                    if sample && f.name=="document_theme" { sh.page_sample(y,c,p.paper) }
+                }
+            }
+            if bottom>0.0 {
+                let edge=if sample && (f.name=="document_theme" || f.name=="comfy_background" || f.name=="comfy_text" || f.name=="dark_images") { b.w-110.0 } else { b.w }
+                if !first && f.kind!="effects" { sh.fill(rect(18.0,y-0.5,edge-39.0,0.5),c.muted.with_alpha(0.2)) }
+                if f.kind=="effects" { p.fx.draw(mut sh,mut p.stage.frame,y,c) }
+                else if f.kind=="preamble" { p.markdown.draw(mut sh,mut p.stage.frame,index,y,c) }
+                else { sh.setting_control(mut p.stage.frame,f,index,y,c,edge,page) }
+            }
+            first=false
+            y=bottom
+        }
+        if p.dictionary() { let top=p.word_block()-p.offset;p.draw_words(mut sh,top,c) }
+        if p.filtered.is_empty() { sh.text(rect(10.0,47.0,b.w-20.0,22.0),"No matching settings",c.muted,13.0) }
+        if p.max_offset>0.0 {
+            let thumb=std.num.max(20.0,b.h*b.h/total)
+            sh.fill(rect(b.w-3.0,p.offset/p.max_offset*(b.h-thumb),3.0,thumb),c.muted.with_alpha(0.45),1.5)
+        }
+    }
+    p.stage.frame.sheets.push(move sh)
+    p.fx.popup(mut p.stage,c)
+    p.stage.present(false)
+}

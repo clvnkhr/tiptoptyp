@@ -38,6 +38,7 @@ struct Event {
 
 @derive(std.Json,Eq)
 struct Choice {
+    sample:Vec<u64>=[]
     label: str
     detail: str = ""
     value: str

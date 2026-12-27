@@ -1,0 +1,53 @@
+namespace tiptoptyp
+
+// Build the miniature from the actual scheme, once while assembling
+// the form or picker. No palette loading in a paint or pointer event.
+fn Theme.sample(t:Theme) -> Vec<u64> {
+    let colors:Vec<u64>=[]
+    for key in ["background","foreground","accent","keyword","string","number"] {
+        let s=t.colors.get(key) ?? ""
+        if s.len()<7 || !s.starts_with("#") || !s.is_char_boundary(7) { return [] }
+        colors.push(std.num.parse_u64_radix(s[1..7],16) ?? 0)
+    }
+    move colors
+}
+fn sample_ink(n:u64) -> ui.Color {
+    ui.Color.srgb((n>>16u64).to_u8(),((n>>8u64)&255u64).to_u8(),(n&255u64).to_u8(),1.0)
+}
+fn Sheet.miniature(mut sh:Sheet,sample:Vec<u64>,x:f32,y:f32) {
+    if sample.len()!=6 { return }
+    let r=rect(x,y,31.0,21.0)
+    sh.fill(r,sample_ink(sample[0]),4.5)
+    sh.stroke(r,sample_ink(sample[1]).with_alpha(0.2),4.5)
+    sh.fill(rect(x+4.0,y+4.0,9.0,2.0),sample_ink(sample[3]),1.0)
+    sh.fill(rect(x+15.0,y+4.0,10.0,2.0),sample_ink(sample[1]),1.0)
+    sh.fill(rect(x+8.0,y+9.0,9.0,2.0),sample_ink(sample[2]),1.0)
+    sh.fill(rect(x+19.0,y+9.0,5.0,2.0),sample_ink(sample[5]),1.0)
+    sh.fill(rect(x+8.0,y+14.0,14.0,2.0),sample_ink(sample[4]),1.0)
+}
+fn Sheet.choice_row(mut sh:Sheet,item:Choice,box:ui.Rect,selected:bool,p:Swatches) {
+    if selected { sh.fill(box,p.accent.with_alpha(0.16),8.0) }
+    let sample=item.sample.len()==6
+    let checked=item.detail=="✓"
+    let x=box.x+11.0
+    if sample {
+        sh.miniature(item.sample,x,box.y+5.0)
+        x+=42.0
+    }
+    let end=box.right()-12.0
+    if checked { sh.symbol(rect(end-20.0,box.y,21.0,box.h),"checkmark",p.accent,14.0,2u8) }
+    if sample {
+        end-=38.0
+        if box.w>380.0 {
+            for i in 0..4 { sh.fill(rect(end-66.0+i.to_f32()*17.0,box.y+10.0,11.0,11.0),sample_ink(item.sample[i+2]),5.5) }
+            end-=78.0
+        }
+    } else if checked { end-=32.0 }
+    else if !item.detail.is_empty() {
+        let width=std.num.min(203.0,box.w/3.0)
+        sh.text(rect(end-width,box.y+5.0,width,21.0),item.detail,p.muted,11.8,ui.FACE_REGULAR,.Right)
+        end-=width+8.0
+    }
+    let label=if item.group.is_empty() { item.label.clone() } else { "${item.group}   ·   ${item.label}" }
+    sh.text(rect(x,box.y+4.0,end-x,23.0),label,p.ink,13.0,if checked || selected { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
+}

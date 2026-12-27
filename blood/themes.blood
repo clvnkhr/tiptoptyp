@@ -107,22 +107,31 @@ fn Workspace.apply_theme(mut w: Workspace) needs { Native } {
     w.console.palette = move selected
     w.console.invalidate()
 }
+// The active window can override the shared pair. An explicit appearance
+// choice in this window must win, without erasing other projects' choices.
+fn Workspace.use_shared_theme(mut w:Workspace,move p:Preferences) -> bool needs { Native } {
+    let choices = preferences(p.get("workspace_themes").encode()) ?? Preferences {}
+    if choices.values.contains(w.root) {
+        let _ = choices.values.remove(w.root)
+        p.set("workspace_themes",parse(choices.json()))
+    }
+    let previous=std.mem.replace(mut w.theme,.None)
+    if w.install_preferences(move p) { return true }
+    w.theme=move previous
+    false
+}
 fn Workspace.theme_picker(mut w: Workspace, shared: bool) needs { Native } {
     let all = palettes()
     let rows: Vec<Choice> = [item("Follow shared settings", "reset"), item("Import Sublime or TextMate scheme…", "import")]
     for t in all {
-        rows.push(Choice { group: if t.dark { "Dark" } else { "Light" }, label: t.name.clone(), detail: t.id.clone(), value: t.id.clone() })
+        rows.push(Choice { group: if t.dark { "Dark" } else { "Light" }, label: t.name.clone(), detail: t.id.clone(), value: t.id.clone(),sample:t.sample() })
     }
     let name = choose(if shared { "Interface theme" } else { "Window theme" }, move rows)
     if name.is_empty() { return }
     if name == "reset" {
-        w.theme = .None
         let mut_prefs = w.prefs.clone()
-        let choices = preferences(mut_prefs.get("workspace_themes").encode()) ?? Preferences {}
-        let _ = choices.values.remove(w.root)
-        mut_prefs.set("workspace_themes",parse(choices.json()))
         if shared { mut_prefs.set("interface_theme", .Str("System")) }
-        let _ = w.install_preferences(move mut_prefs)
+        let _ = w.use_shared_theme(move mut_prefs)
         return
     }
     let choice = if name == "import" {
@@ -135,8 +144,7 @@ fn Workspace.theme_picker(mut w: Workspace, shared: bool) needs { Native } {
         let p = w.prefs.clone()
         p.set(if selected.dark { "dark_theme" } else { "light_theme" }, move choice)
         p.set("interface_theme", .Str(if selected.dark { "Dark" } else { "Light" }))
-        w.theme = .None
-        let _ = w.install_preferences(move p)
+        let _ = w.use_shared_theme(move p)
     } else {
         w.theme = .Some(move choice)
         w.apply_theme()

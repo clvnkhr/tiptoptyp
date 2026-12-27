@@ -1,0 +1,151 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct EditorImpulse { owner:u64,action:str,bytes:u64 }
+fn action_effect(action:str) -> str {
+    match action {
+        "typed"=>"Typing","paste"=>"Paste","backspace"=>"Delete","newline"=>"Newline",
+        "indent"|"outdent"=>"Indent","fold.cut"=>"Cut","edit.toggle_comment"=>"Comment",
+        "edit.undo"=>"Undo","edit.redo"|"edit.redo_alternate"=>"Redo",_=>"",
+    }
+}
+fn Workspace.route(mut w:Workspace,e:Event) needs { Native } {
+    // Inspect accepted input once, independently of how many times the UI
+    // repaints. Copy is reported by the branch that accepted the selection.
+    if !w.fx_enabled || w.tabs.is_empty() { w.handle_event(e);return }
+    let name=action_effect(e.action)
+    if name.is_empty() { w.handle_event(e);return }
+    let key=w.tabs[w.active].key()
+    let len=w.tabs[w.active].source.len()
+    w.handle_event(e)
+    if w.current() is .Some(now) && key.owner==now.owner && key!=now {
+        let end=w.tabs[w.active].source.len()
+        let bytes=std.num.max(std.num.max(len,end)-std.num.min(len,end),e.value.len())
+        post("editorImpulse",EditorImpulse { owner:key.owner,action:move name,bytes })
+    }
+}
+
+@derive(Copy)
+struct CursorSample { caret:u64,at:FxPoint,width:f32,height:f32,scroll:f32,pan:f32 }
+fn CursorSample.delta(sample:CursorSample,prior:CursorSample) -> Option<FxPoint> {
+    if sample.caret==prior.caret || sample.scroll!=prior.scroll || sample.pan!=prior.pan ||
+        sample.width!=prior.width || sample.height!=prior.height { return .None }
+    let x=sample.at.x-prior.at.x
+    let y=sample.at.y-prior.at.y
+    let squared=x*x+y*y
+    if squared<0.25 || squared>32400.0 { .None } else { .Some(FxPoint { x,y }) }
+}
+fn TextArea.sample(a:TextArea,b:ui.Rect) -> Option<CursorSample> {
+    if a.lines.is_empty() || b.w<=0.0 || b.h<=0.0 { return .None }
+    let caret=a.caret()
+    let row=a.row(caret)
+    let line=a.lines[row].span
+    let x=a.gutter+a.distance(line.start,std.num.min(line.end,caret)).to_f32()*a.width-a.pan
+    let y=(row.to_f32()+0.5)*a.height-a.scroll
+    .Some(CursorSample { caret,at:FxPoint { x,y },width:b.w,height:b.h,scroll:a.scroll,pan:a.pan })
+}
+
+@derive(std.Json)
+struct EffectCounts {
+    burst_count:u64=0,cursor_bursts:u64=0,feedback_count:u64=0,emitted_count:u64=0
+    last_action:str="",last_style:str="",last_feedback:str=""
+    frames:u64=0,marks:u64=0,peak:u64=0
+    intervals_us:Vec<u64>=[]
+}
+struct Effects {
+    options:EditorEffects=EditorEffects {}
+    generator:Generator=Generator {}
+    pool:Vec<Spark>=[]
+    pending:Vec<EditorImpulse>=[]
+    feedback:Option<Impulse>=.None
+    cursor:Option<CursorSample>=.None
+    nav:bool=false
+    stats:EffectCounts=EffectCounts {}
+    observed:bool=false
+    last_frame:u64=0
+}
+fn Effects.stop(mut fx:Effects) {
+    fx.pending.clear()
+    fx.pool.clear()
+    fx.feedback=.None
+    fx.cursor=.None
+    fx.nav=false
+    fx.last_frame=0
+}
+fn Effects.live(fx:Effects) -> bool { !fx.pending.is_empty() || !fx.pool.is_empty() || fx.feedback.is_some() }
+fn Effects.configure(mut fx:Effects,move options:EditorEffects,observed:bool) {
+    if !options.enabled { fx.stop() }
+    if !options.cursor_afterburner || options.cursor_trail!=fx.options.cursor_trail {
+        fx.cursor=.None
+        fx.nav=false
+        fx.pool.retain { p=>!p.kind.trail() }
+    }
+    fx.options=move options
+    fx.observed=observed
+}
+fn Effects.accept(mut fx:Effects,owner:u64,move event:EditorImpulse) {
+    if event.owner!=owner || !fx.options.enabled || fx.pending.len()>=64 { return }
+    if !fx.options.style(event.action).visible() { return }
+    fx.pending.push(move event)
+}
+fn Effects.scatter(mut fx:Effects,kind:SparkKind,pos:FxPoint,action:str,now:u64,n:u64,delta:FxPoint=FxPoint {}) {
+    let count=std.num.min(256u64,n)
+    let len=fx.pool.len()
+    if len+count>256 {
+        let skip=len+count-256
+        for i in skip..len { fx.pool[i-skip]=fx.pool[i] }
+        while fx.pool.len()>len-skip { if (try fx.pool.pop()) is .Err(_) { break } }
+    }
+    for i in 0..count { fx.pool.push(fx.generator.spark(kind,pos,action,now,i,count,delta)) }
+    if fx.observed {
+        fx.stats.emitted_count+=count
+        fx.stats.peak=std.num.max(fx.stats.peak,fx.pool.len())
+    }
+}
+fn Effects.emit(mut fx:Effects,action:str,at:FxPoint,now:u64,bytes:u64) {
+    let style=fx.options.style(action)
+    if style.particles is .Some(name) { fx.scatter(spark_kind(name),at,action,now,fx.options.count(action,bytes)) }
+    if style.lingering is .Some(name) { fx.scatter(spark_kind(name),at,action,now,fx.options.count("Typing",1)/4) }
+    if style.shake || style.flash || style.glow {
+        fx.feedback=.Some(Impulse { born:now,at,shake:style.shake,flash:style.flash,glow:style.glow })
+        if fx.observed { fx.stats.feedback_count+=1;fx.stats.last_feedback=action.clone() }
+    }
+    if fx.observed && (style.particles.is_some() || style.lingering.is_some()) {
+        fx.stats.burst_count+=1
+        fx.stats.last_action=action.clone()
+        fx.stats.last_style=style.particles ?? (style.lingering ?? "")
+    }
+}
+fn Effects.advance(mut fx:Effects,now:u64,current:CursorSample) {
+    fx.pool.retain { particle=>particle.live(now) }
+    let visible=current.at.x>=0.0 && current.at.x<current.width && current.at.y>=0.0 && current.at.y<current.height
+    if fx.nav && visible && fx.pending.is_empty() && fx.options.cursor_afterburner && fx.cursor is .Some(old) &&
+        current.delta(old) is .Some(delta) {
+        let style=spark_kind(fx.options.cursor_trail)
+        let count=fx.options.count("Typing",1)
+        count=match style { .Jet=>count/4,.Ripple=>count,_=>count/2 }
+        fx.scatter(style,current.at,"",now,std.num.min(count,24u64),delta)
+        if fx.observed { fx.stats.cursor_bursts+=1 }
+    }
+    fx.nav=false
+    fx.cursor=if visible && fx.options.cursor_afterburner { .Some(current) } else { .None }
+    if !fx.pending.is_empty() {
+        let events=std.mem.replace(mut fx.pending,[])
+        let at=FxPoint { x:std.num.clamp(current.at.x,0.0,current.width),y:std.num.clamp(current.at.y,0.0,current.height) }
+        for event in events {
+            if visible || event.action!="Typing" { fx.emit(event.action,at,now,event.bytes) }
+        }
+    }
+}
+
+test "cursor motion ignores repeated layouts, viewport changes and distant selections" {
+    let a=CursorSample { caret:1,at:FxPoint { x:10.0,y:30.0 },width:100.0,height:60.0,scroll:0.0,pan:0.0 }
+    let b=a
+    assert b.delta(a).is_none()
+    b.caret=2;b.at.x+=9.0
+    assert b.delta(a).is_some()
+    b.scroll=4.0
+    assert b.delta(a).is_none()
+    b.scroll=0.0;b.at.y=276.0
+    assert b.delta(a).is_none()
+}

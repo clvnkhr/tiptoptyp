@@ -1,0 +1,86 @@
+"""Build a local, ad-hoc signed playground without replacing an open copy."""
+import hashlib
+import json
+from pathlib import Path
+import plistlib
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+OUTPUT = ROOT / ".tiptoptyp"
+APP = "Tiptoptyp Preview"
+
+
+def icon(target, directory):
+    iconset = directory / "Preview.iconset"
+    iconset.mkdir()
+    for pt in (16, 32, 128, 256, 512):
+        for scale in (1, 2):
+            px = pt * scale
+            source = "512@2x" if px == 1024 else str(max(32, px))
+            png = ROOT / "assets/icons" / f"tiptoptyp-dev-{source}.png"
+            suffix = "@2x" if scale == 2 else ""
+            output = iconset / f"icon_{pt}x{pt}{suffix}.png"
+            if px == 16:
+                subprocess.run(["/usr/bin/sips", "-Z", "16", png, "--out", output], check=True, stdout=subprocess.DEVNULL)
+            else:
+                shutil.copyfile(png, output)
+    subprocess.run(["/usr/bin/iconutil", "-c", "icns", iconset, "-o", target], check=True)
+
+
+def seed(home):
+    # Never re-seed an existing playground, even if the user moved files.
+    if home.exists():
+        return
+    home.parent.mkdir(exist_ok=True, parents=True)
+    with tempfile.TemporaryDirectory(dir=home.parent) as tmp:
+        project = Path(tmp) / "play"
+        documents = project / "Playground"
+        documents.mkdir(parents=True)
+        (project / "profile").mkdir()
+        shutil.copyfile(ROOT / "docs/ui-snapshots/theme-fixture.typ", documents / "Playground.typ")
+        shutil.copyfile(ROOT / "manual-tests/tex-preview.tex", documents / "Example.tex")
+        folder = home / "Playground"
+        active = str(folder / "Playground.typ")
+        layouts = [{"workspace": str(folder), "documents": [active], "active_file": active}]
+        settings = {"interface_theme": "System", "preview_preference": "Interactive",
+                    "light_theme": {"source": "builtin", "value": "ocean-light"},
+                    "dark_theme": {"source": "builtin", "value": "forest-dark"}}
+        profile = {"tiptoptyp.settings.v1": json.dumps(settings), "tiptoptyp.document_windows": json.dumps(layouts)}
+        (project / "profile/app.ron").write_text(json.dumps(profile))
+        project.rename(home)
+
+
+def bundle():
+    binary = ROOT / "blood/out/ttt"
+    tag = hashlib.sha256(binary.read_bytes()).hexdigest()[:12]
+    target = OUTPUT / f"{APP} {tag}.app"
+    home = OUTPUT / "blood" / f"preview-{tag}"
+    seed(home)
+    if not target.exists():
+        with tempfile.TemporaryDirectory(dir=OUTPUT) as tmp:
+            bundle = Path(tmp) / target.name
+            contents = bundle / "Contents"
+            (contents / "MacOS").mkdir(parents=True)
+            (contents / "Resources").mkdir()
+            shutil.copy2(binary, contents / "MacOS" / APP)
+            icon(contents / "Resources/Preview.icns", Path(tmp))
+            info = {"CFBundleExecutable": APP, "CFBundleDisplayName": APP, "CFBundleName": APP,
+                    "CFBundleIdentifier": f"io.github.clvnkhr.tiptoptyp.blood.preview.{tag}",
+                    "CFBundlePackageType": "APPL", "CFBundleIconFile": "Preview.icns",
+                    "CFBundleShortVersionString": "0.1", "CFBundleVersion": "1",
+                    "NSHighResolutionCapable": True, "TTTPreviewBuild": tag}
+            (contents / "Info.plist").write_bytes(plistlib.dumps(info))
+            subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", "--timestamp=none", bundle], check=True)
+            bundle.rename(target)
+    subprocess.run(["/usr/bin/codesign", "--verify", "--strict", target], check=True)
+    executable = target / "Contents/MacOS" / APP
+    for option in ("--check-settings", "--check-runtime"):
+        subprocess.run([executable, option], check=True)
+    print("Playground", home)
+    print(target)
+
+
+if __name__ == "__main__":
+    bundle()

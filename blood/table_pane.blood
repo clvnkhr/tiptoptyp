@@ -228,7 +228,7 @@ fn TablePane.key(mut p:TablePane,k:Chord,mut clipboard:str) needs { ui.WindowHos
 fn Screen.open_table(mut s:Screen,token:u64,move grid:Grid) -> bool needs { Platform,ui.WindowHost } {
     if s.table.is_some() { return false }
     let .Some(stage)=Stage.open(860,560,"Table workbench",s.stage.headless,s.theme.dark,true) else { return false }
-    stage.style(s.theme,s.stage.frame.color.a)
+    stage.style(s.theme,s.stage.backdrop)
     let p=TablePane { stage:move stage,token,grid:move grid }
     p.select(0,false)
     p.draw(s.theme)

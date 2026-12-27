@@ -1,0 +1,112 @@
+namespace tiptoptyp
+
+// The editor keeps the hit boxes and IME target stationary. Only the
+// painted layer inside the source clip gets the transient shake.
+fn Sheet.displace(mut sh:Sheet,delta:FxPoint) {
+    if delta.x==0.0 && delta.y==0.0 { return }
+    for mark in mut sh.fills { mark.at.x+=delta.x;mark.at.y+=delta.y }
+    for word in mut sh.words { word.style.at.x+=delta.x;word.style.at.y+=delta.y }
+}
+fn Spark.color(p:Spark,palette:Swatches) -> ui.Color {
+    if p.kind is .Flame | .Embers {
+        if p.tint<0.34 { return ui.Color.srgb(249u8,74u8,35u8,1.0) }
+        if p.tint<0.68 { return ui.Color.srgb(255u8,146u8,22u8,1.0) }
+        return ui.Color.srgb(251u8,200u8,61u8,1.0)
+    }
+    if p.kind is .Plasma | .Stardust {
+        if p.tint<0.34 { return ui.Color.srgb(177u8,95u8,245u8,1.0) }
+        if p.tint<0.68 { return ui.Color.srgb(24u8,186u8,236u8,1.0) }
+        return palette.accent
+    }
+    if p.kind==.Smoke { return palette.muted }
+    if p.tint<0.14 { return palette.ink }
+    if p.tint>0.81 { return ui.Color.srgb(245u8,160u8,49u8,1.0) }
+    palette.accent
+}
+fn Spark.draw(p:Spark,mut sh:Sheet,now:u64,palette:Swatches) {
+    let dt=(now-p.born).to_f32()*0.000000001
+    let t=(now-p.born).to_f32()/p.kind.life().to_f32()
+    let fade=1.0-t
+    let color=p.color(palette)
+    if p.core {
+        let alpha=decay(dt,0.14)
+        if alpha>0.0 {
+            for i in 1..6 { sh.circle(p.at.x,p.at.y,(1.8+17.0*dt)*i.to_f32(),color.with_alpha(0.16*alpha),0.0) }
+        }
+        return
+    }
+    let drag=dt*(1.0-0.37*t)
+    let x=p.at.x+p.vx*drag
+    let y=p.at.y+p.vy*drag
+    let r=p.r*(1.0-0.55*t)
+    let opacity=fade
+    match p.kind {
+        .Smoke=>{ x+=std.f32.sin(t*7.0+p.tint*8.0)*8.0*t;r=p.r+10.0*t;opacity=0.18*fade },
+        .Embers=>{ x+=std.f32.sin(t*12.0+p.tint*8.0)*6.0*t;y+=5.0*dt*dt;opacity=fade*(0.8+0.2*std.f32.cos(15.0*dt+p.tint*6.0)) },
+        .Explosion|.Shotgun=>y+=175.0*dt*dt,
+        .Plasma=>{ x+=std.f32.cos(t*5.0)*t*26.0;y+=std.f32.sin(t*5.0)*t*26.0 },
+        .Flame=>{ x+=std.f32.cos(t*7.0+p.tint*6.0)*t*15.0;r*=1.0+t*0.7;opacity*=0.81 },
+        .Stardust=>y+=85.0*dt*dt,
+        _=>{},
+    }
+    if x< -24.0 || x>sh.bounds.w+24.0 || y< -24.0 || y>sh.bounds.h+24.0 { return }
+    if p.kind==.Rail {
+        let len=4.0+14.0*fade
+        sh.fill(rect(x-if p.vx>0.0 { len } else { 0.0 },y-r,len,r*2.0),color.with_alpha(opacity),r)
+    } else {
+        if p.kind is .Plasma | .Embers | .Flame | .Jet {
+            sh.circle(x,y,r*2.4,color.with_alpha(opacity*0.15),0.0)
+        }
+        if p.kind is .Explosion | .Shotgun | .Jet {
+            sh.circle(x-p.vx*0.012,y-p.vy*0.012,r*0.85,color.with_alpha(opacity*0.42),0.0)
+        }
+        sh.circle(x,y,r,color.with_alpha(opacity),0.0)
+    }
+}
+fn Effects.render(mut fx:Effects,mut sh:Sheet,p:Swatches,now:u64) -> FxPoint {
+    let shift=FxPoint {}
+    if fx.feedback is .Some(imp) {
+        if imp.sample(now) is .Some(frame) {
+            shift=frame.shift
+            if frame.flash>0.0 { sh.fill(rect(0.0,0.0,sh.bounds.w,sh.bounds.h),p.accent.with_alpha(frame.flash)) }
+            if frame.glow>0.0 {
+                for i in 1..17 { sh.circle(imp.at.x,imp.at.y,3.0*i.to_f32(),p.accent.with_alpha(frame.glow*0.082),0.0) }
+            }
+        } else { fx.feedback=.None }
+    }
+    for particle in fx.pool { particle.draw(mut sh,now,p) }
+    if fx.observed {
+        if fx.live() {
+            if fx.last_frame!=0 && now>fx.last_frame && fx.stats.intervals_us.len()<256 {
+                fx.stats.intervals_us.push((now-fx.last_frame)/1000)
+            }
+            if fx.last_frame==0 { fx.stats.intervals_us.clear() }
+            fx.last_frame=now
+            fx.stats.frames+=1
+            fx.stats.marks+=sh.fills.len()
+        } else { fx.last_frame=0 }
+    }
+    shift
+}
+fn Screen.paint_effects(mut s:Screen,index:u64,p:Swatches) needs { Platform } {
+    if !s.effects.options.enabled { return }
+    if s.blurred || s.versions.is_some() || s.focus!="source" || index>=s.stage.frame.sheets.len() { s.effects.stop();return }
+    if !s.effects.live() && !s.effects.options.cursor_afterburner { return }
+    let b=s.layout.code
+    let .Some(current)=s.code.sample(b) else { s.effects.stop();return }
+    let now=Platform.nanos()
+    s.effects.advance(now,current)
+    let sheet=Sheet { bounds:b }
+    let shift=s.effects.render(mut sheet,p,now)
+    s.stage.frame.sheets[index].displace(shift)
+    if !sheet.fills.is_empty() { s.stage.frame.sheets.push(move sheet) }
+}
+fn Effects.report(fx:Effects) -> str {
+    let live=Map.new<str,u64>()
+    for spark in fx.pool {
+        let key=spark.kind.name()
+        let count=(live.get(key) ?? 0u64)+1
+        live.insert(move key,count)
+    }
+    "{\"options\":${std.json.encode(fx.options)},\"live\":${fx.live()},\"active_count\":${fx.pool.len()},\"live_styles\":${std.json.encode(live)},\"feedback\":${fx.feedback.is_some()},\"counts\":${std.json.encode(fx.stats)}}"
+}

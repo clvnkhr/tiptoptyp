@@ -1,0 +1,22 @@
+--- a/mac/shell_mac.m
++++ b/mac/shell_mac.m
+@@ -825,9 +825,17 @@
+     CGFloat fop = clamp01(k->frost_opacity);
+     bool want_frost = fop > 0.002;
+     bool want_glass = gop > 0.002;
+-    bool want = want_glass || want_frost;
++    // Clear is also useful with no material. A Metal window can then
++    // remain translucent even with blur turned completely off.
++    bool clear = !s->is_panel && k->style == GlassStyle_Clear;
++    bool want = clear || want_glass || want_frost;
+     NSView *root = s->window.contentView;
+-    if (!root || (!want && !s->glass_view && !s->frost_view)) return;
++    if (!root || (!want && !s->glass_was_active && !s->glass_view && !s->frost_view)) return;
++    if (!s->is_panel && s->window.opaque == clear) {
++        s->window.opaque = !clear;
++        s->window.backgroundColor = clear ? NSColor.clearColor : NSColor.windowBackgroundColor;
++        [s->window invalidateShadow];
++    }
+     NSRect full = root.bounds;
+     if (!s->frost_view && want_frost) {
+         NSVisualEffectView *fv = [[NSVisualEffectView alloc] initWithFrame:full];

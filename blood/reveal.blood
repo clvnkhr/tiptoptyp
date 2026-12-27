@@ -107,18 +107,53 @@ fn Screen.caret_cue(mut s:Screen) needs { Platform } {
     s.source_cue.draw(mut sh,x,y,s.theme.ink("accent"))
     s.stage.frame.sheets.push(move sh)
 }
-fn Screen.request_motion(mut s:Screen) {
-    if (s.paper.cue.report.live || s.source_cue.report.live) && s.motion_timer.is_none() {
-        s.motion_serial+=1
-        s.motion_timer=.Some(s.motion_serial)
-        s.emit("motion.request","",16,0,s.motion_serial)
-    }
+@derive(Copy,Eq)
+enum MotionClock { Idle, Scheduled(u64), Drawing(u64) }
+fn MotionClock.begin(mut clock:MotionClock,id:u64,now:u64) -> bool {
+    if clock!=.Scheduled(id) { return false }
+    clock=.Drawing(now)
+    true
 }
-fn Screen.motion(mut s:Screen,id:u64) {
-    if s.motion_timer!=.Some(id) { return }
-    s.motion_timer=.None
+// A one-shot deadline includes time spent submitting the previous Metal
+// frame. Leave a short idle interval after overruns and skip missed frames.
+fn motion_delay(start:u64,now:u64) -> u64 {
+    if now<=start { return 17 }
+    let elapsed=now-start
+    if elapsed>=16666667 { return 4 }
+    std.num.max(4u64,(16666667-elapsed+500000)/1000000)
+}
+fn Screen.request_motion(mut s:Screen) needs { Platform } {
+    if s.motion_timer is .Scheduled(_) { return }
+    if !(s.paper.cue.report.live || s.source_cue.report.live || s.effects.live() || (s.settings is .Some(p) && p.fx.demo.live())) {
+        s.motion_timer=.Idle
+        return
+    }
+    let start=if s.motion_timer is .Drawing(at) { at } else { Platform.nanos() }
+    s.motion_serial+=1
+    s.motion_timer=.Scheduled(s.motion_serial)
+    s.emit("motion.request","",start,0,s.motion_serial)
+}
+fn Screen.motion(mut s:Screen,id:u64) needs { Platform,ui.WindowHost } {
+    if !s.motion_timer.begin(id,Platform.nanos()) { return }
+    s.settings_motion()
     if s.paper.cue.report.live { s.preview_dirty() }
-    if s.source_cue.report.live { s.stage.dirty=true }
+    if s.source_cue.report.live || s.effects.live() { s.stage.dirty=true }
+    else if !s.paper.cue.report.live && s.motion_timer is .Drawing(_) { s.motion_timer=.Idle }
+}
+
+test "a stale or duplicate motion tick cannot consume another frame" {
+    let clock:MotionClock=.Scheduled(12)
+    assert !clock.begin(10,3000) && clock==.Scheduled(12)
+    assert clock.begin(12,5000) && !clock.begin(12,8000)
+    assert clock==.Drawing(5000)
+    clock=.Idle
+    assert !clock.begin(12,11000) && clock==.Idle
+}
+
+test "motion deadlines include render work with no immediate catch-up ticks" {
+    assert motion_delay(1000,1000)==17 && motion_delay(1000,900)==17
+    assert motion_delay(1000,8001000)==9 && motion_delay(1000,15001000)==4
+    assert motion_delay(1000,33001000)==4 && motion_delay(1000,1000000000)==4
 }
 
 test "a reveal only spends its lifetime while visible and never restarts on a stray frame" {

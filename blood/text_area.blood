@@ -30,7 +30,7 @@ struct TextArea {
     pan:f32 = 0.0
     width:f32 = 9.0
     height:f32 = 17.5
-    gutter:f32 = 36.0
+    gutter:f32 = 45.0
     reveal:bool = false
     seek:Option<u64>=.None
     carets:Vec<LeafCaret>=[]
@@ -155,7 +155,7 @@ fn TextArea.arrange(mut a:TextArea,r:ui.Rect,pt:f32,prefs:Preferences,gutter:boo
     if r.w<=0.0 || r.h<=0.0 { return }
     a.width=pt*0.6021
     a.height=std.f32.round(pt*2.34)*0.5
-    a.gutter=if gutter && prefs.enabled("line_numbers",true) { std.f32.round(pt*2.4) } else { 5.0 }
+    a.gutter=if gutter && prefs.enabled("line_numbers",true) { std.f32.round(pt*3.0) } else { 9.0 }
     let cols=if prefs.enabled("line_wrap",true) {
         std.num.max(4u64,(ui.nonneg_f32(r.w-a.gutter-6.0)/a.width).to_u64())
     } else { 999999999u64 }

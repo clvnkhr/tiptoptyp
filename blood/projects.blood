@@ -87,7 +87,7 @@ fn Workspace.recent(mut w: Workspace) needs { Native } {
 fn Workspace.tree(w: Workspace, path: str, depth: u64, mut rows: Vec<Choice>) needs { Native } {
     if depth > 32 || rows.len() >= 20000 { return }
     let files = list(path)
-    let pad = "    ".repeat(depth)
+    let pad = " ".repeat(depth)
     for dir in [true, false] {
         for entry in files {
             if rows.len() >= 20000 { return }
@@ -95,10 +95,9 @@ fn Workspace.tree(w: Workspace, path: str, depth: u64, mut rows: Vec<Choice>) ne
             let p = std.path.join(path, entry.name)
             if dir {
                 let opened = w.expanded.contains(p)
-                let arrow = if opened { "▾" } else { "▸" }
-                rows.push(item("$pad$arrow  ${entry.name}", "dir:$p"))
+                rows.push(Choice { label:entry.name.clone(), value:"dir:$p", group:pad.clone(),detail:if opened { "open" } else { "" } })
                 if opened { w.tree(p, depth + 1, mut rows) }
-            } else { rows.push(item("$pad    ${entry.name}", "open:$p")) }
+            } else { rows.push(Choice { label:entry.name.clone(), value:"open:$p",group:pad.clone() }) }
         }
     }
 }

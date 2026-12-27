@@ -54,6 +54,7 @@ struct Controls {
     scale: f32
     mono: bool
     vertical: bool = false
+    titlebar: bool = false
 }
 fn Controls.add(mut b: Controls, move item: Control) { b.items.push(move item) }
 fn Controls.space(mut b: Controls, width: f32) {
@@ -70,7 +71,8 @@ fn paint_cell(mut v: ui.View<ViewEvent>, b: Controls, i: u64) {
     let c: view Control = b.items[i]
     let scale = b.scale
     let w = std.f32.round(c.width*scale)
-    let h = std.f32.round(if b.vertical { 29.0*scale } else { 20.0*scale })
+    let h = if b.titlebar { std.num.min(28.0,2.0*std.f32.round(13.0*scale)) }
+        else { std.f32.round(if b.vertical { 29.0*scale } else { 26.0*scale }) }
     if c.look == .Flexible { v.spacer(c.key,.Fill,.Fixed(1.0)); return }
     if c.look == .Space { v.spacer(c.key,.Fixed(w),.Fixed(1.0)); return }
     let p = b.colors
@@ -80,8 +82,9 @@ fn paint_cell(mut v: ui.View<ViewEvent>, b: Controls, i: u64) {
         return
     }
     let fill = match c.look {
-        .Raised => p.surface,
-        .Selected => p.line.with_alpha(0.37),
+        .Raised => p.surface.with_alpha(0.68),
+        .Selected => p.accent.with_alpha(0.15),
+        .Accent if c.action=="tabs.pin" => p.accent.with_alpha(0.15),
         _ => ui.Color.clear(),
     }
     let font = ui.Font {
@@ -89,8 +92,15 @@ fn paint_cell(mut v: ui.View<ViewEvent>, b: Controls, i: u64) {
         explicit_face:true,size_pt:c.size*scale,
     }
     let ink = c.tint ?? (match c.look { .Accent => p.accent, .Note => p.muted, _ => p.ink })
+    let radius=8.0*scale
+    let radii:Option<ui.CornerRadii>=match c.action {
+        "tabs.select"=>.Some(ui.CornerRadii { tl:radius,bl:radius }),
+        "tabs.pin"=>.Some(ui.CornerRadii {}),
+        "tabs.close"=>.Some(ui.CornerRadii { tr:radius,br:radius }),
+        _=>.None,
+    }
     let backdrop = v.style(ui.Style {
-        radius:2.0,bg:.Some(fill),hover_bg:.Some(p.line.with_alpha(0.42)),
+        radius,radii,bg:.Some(fill),hover_bg:.Some(p.muted.with_alpha(0.19)),
         pressed_bg:.Some(p.accent.with_alpha(0.25)),clip_children:true,
     })
     let body = v.style(ui.Style { color:.Some(ink),font })
@@ -103,8 +113,10 @@ fn paint_cell(mut v: ui.View<ViewEvent>, b: Controls, i: u64) {
             v.text("accent","t",accent)
         } else {
             if !c.symbol.is_empty() {
-                let pt = (if c.action == "tabs.close" { 9.0 } else { 12.0 })*scale
-                v.icon_styled("icon",c.symbol,ui.Size { w:pt+2.0,h:pt+2.0 },ui.IconSpec { pt_size:pt },body)
+                let small=c.action=="tabs.close" || c.symbol=="chevron.down"
+                let pt = (if small { 12.0 } else if c.action=="tabs.pin" { 14.0 } else { 15.0 })*scale
+                let side=std.num.min(w,pt+4.0*scale)
+                v.icon_styled("icon",c.symbol,ui.Size { w:side,h:side },ui.IconSpec { pt_size:pt,weight:1u8 },body)
             }
             if !c.label.is_empty() { v.text("label",c.label,body) }
         }
@@ -123,9 +135,9 @@ fn paint_controls(b: Controls, mut v: ui.View<ViewEvent>) {
     }
 }
 fn tab_width(d: Document, uniform: bool) -> f32 {
-    if uniform { return 184.0 }
+    if uniform { return 194.0 }
     let len = d.name().char_count().to_f32()
-    std.num.clamp(82.0+len*7.5,121.0,234.0)
+    std.num.clamp(91.0+len*7.5,130.0,245.0)
 }
 fn tab_display(name: str, width: f32, dirty: bool) -> str {
     let max = std.num.max(2u64,(width/7.5).to_u64())
@@ -166,12 +178,12 @@ fn Workspace.tab_controls(w: Workspace, mut b: Controls, room: f32) {
             let pinned = w.pinned == .Some(d.owner)
             let shown = pinned || w.pinned.is_none() && i == w.active
             let look: Treatment = if i == w.active { .Selected } else { .Flat }
-            let name = tab_display(d.name(),width-62.0,d.dirty())
+            let name = tab_display(d.name(),width-75.0,d.dirty())
             let hint = if d.path.is_empty() { d.name() } else { d.path.clone() }
             let symbol = match d.lang { .Typst => "textformat", .TeX => "function", .Markdown => "text.alignleft", _ => "doc" }
-            b.add(control("tabs.select",name,symbol,width-42.0,hint).styled(look).owner_id(d.owner))
-            b.add(control("tabs.pin","",if shown { "eye" } else { "eye.slash" },22.0,"Use for preview").styled(if pinned { .Accent } else { look }).owner_id(d.owner))
-            b.add(control("tabs.close","","xmark",20.0,"Close tab").styled(look).owner_id(d.owner))
+            b.add(control("tabs.select",name,symbol,width-48.0,hint).styled(look).owner_id(d.owner))
+            b.add(control("tabs.pin","",if shown { "eye" } else { "eye.slash" },25.0,"Use for preview").styled(if pinned { .Accent } else { look }).owner_id(d.owner))
+            b.add(control("tabs.close","","xmark",23.0,"Close tab").styled(look).owner_id(d.owner))
             if i+1 < end { b.space(5.0) }
         }
     }
@@ -182,13 +194,15 @@ fn Workspace.tab_controls(w: Workspace, mut b: Controls, room: f32) {
 }
 fn Workspace.title_controls(w: Workspace, rev: u64, width: u64, fullscreen: bool) -> Controls {
     let b = w.controls(rev)
-    let reserved = if fullscreen { 7.0 } else { 86.0 }
+    b.titlebar = true
+    b.scale = std.num.clamp(b.scale,0.875,1.25)
+    let reserved = if fullscreen { 9.0 } else { 86.0 }
     let available = (width.to_f32()-reserved)/b.scale
     let compact = available < 865.0
     let tiny = available < 460.0
     b.space(reserved/b.scale)
-    let logo = control("window.color","ttt","",30.0,"Window color").styled(.Logo)
-    logo.size = 14.0
+    let logo = control("window.color","ttt","",35.0,"Window color").styled(.Logo)
+    logo.size = 15.0
     b.add(move logo)
     if !compact && w.prefs.enabled("titlebar_menus",true) {
         for name in ["File","Edit","View","Help"] {
@@ -218,10 +232,10 @@ fn Workspace.title_controls(w: Workspace, rev: u64, width: u64, fullscreen: bool
             tail.push(control("build.preview",title,"gearshape",if compact { 26.0 } else if kind == .Markdown { 97.0 } else { 65.0 },
                 if interactive { "Refresh live preview" } else { "Compile and save PDF" }))
             if interactive { tail.push(w.pdf_control(index,compact)) }
-            if !tiny { tail.push(control("build.options","","chevron.down",18.0,"Compiler and preview")) }
+            if !tiny { tail.push(control("build.options","","chevron.down",22.0,"Compiler and preview")) }
         }
     }
-    tail.push(control("application.settings","","wrench",26.0,"Settings"))
+    tail.push(control("application.settings","","slider.horizontal.3",30.0,"Settings"))
     tail.push(control("view.layout",if compact { "" } else { "Layout" },"rectangle.split.2x1",if compact { 26.0 } else { 72.0 },"Layout"))
     let room = width.to_f32()/b.scale-16.0
     for item in b.items { room -= item.width }

@@ -1,0 +1,115 @@
+namespace tiptoptyp
+
+// The spelling in the shared settings envelope is significant. In particular
+// a missing particle style means Explosion, while null disables that layer.
+@derive(std.Json,Eq)
+struct ActionEffects {
+    particles:Option<str>=.Some("Explosion")
+    lingering:Option<str>=.None
+    shake:bool=false
+    flash:bool=false
+    glow:bool=false
+}
+@derive(std.Json)
+struct EditorEffects {
+    enabled:bool=false
+    same_for_all:bool=false
+    cursor_afterburner:bool=false
+    cursor_trail:str="Jet"
+    scale_with_edit:bool=false
+    density:str="Medium"
+    actions:Map<str,ActionEffects>=Map.new<str,ActionEffects>()
+}
+fn effect_actions() -> Vec<str> { ["Typing","Newline","Indent","Delete","Comment","Undo","Redo","Copy","Cut","Paste"] }
+fn burst_styles() -> Vec<str> { ["Off","Explosion","Shotgun","Flamethrower","Railgun","Plasma"] }
+fn lingering_styles() -> Vec<str> { ["Off","Smoke","Embers"] }
+fn cursor_styles() -> Vec<str> { ["Jet","Ribbon","Stardust","Ripple"] }
+fn effect_densities() -> Vec<str> { ["Low","Medium","High"] }
+fn EditorEffects.fill(mut options:EditorEffects) {
+    for action in effect_actions() {
+        let key=action.ascii_lower_str()
+        if !options.actions.contains(key) { options.actions.insert(move key,ActionEffects {}) }
+    }
+}
+fn Preferences.effects(p:Preferences) -> EditorEffects {
+    let config=std.json.decode<EditorEffects>(p.get("editor_effects").encode()) ?? EditorEffects {}
+    config.fill()
+    move config
+}
+fn EditorEffects.style(options:EditorEffects,name:str) -> ActionEffects {
+    let key=if options.same_for_all { "typing" } else { name.ascii_lower_str() }
+    options.actions.get(key) ?? ActionEffects {}
+}
+fn ActionEffects.visible(style:ActionEffects) -> bool {
+    style.particles.is_some() || style.lingering.is_some() || style.shake || style.glow || style.flash
+}
+fn Preferences.effect_error(p:Preferences) -> str {
+    if !p.values.contains("editor_effects") { return "" }
+    let .Ok(o)=try std.json.decode<EditorEffects>(p.get("editor_effects").encode()) else { return "Invalid editor effects" }
+    if !effect_densities().contains(o.density) { return "Choose Low, Medium or High for particle density" }
+    if !cursor_styles().contains(o.cursor_trail) { return "Unknown cursor trail" }
+    for action in effect_actions() {
+        let .Ok(style)=try o.actions.get(action.ascii_lower_str()) else { continue }
+        if style.particles is .Some(v) && (v=="Off" || !burst_styles().contains(v)) { return "Unknown $action particle style" }
+        if style.lingering is .Some(v) && (v=="Off" || !lingering_styles().contains(v)) { return "Unknown $action lingering style" }
+    }
+    ""
+}
+fn EditorEffects.count(o:EditorEffects,action:str,bytes:u64) -> u64 {
+    let n=match o.density { "Low"=>24u64,"High"=>80u64,_=>48u64 }
+    if action=="Cut" || action=="Paste" { n*=2 }
+    if matches_name(action,"Copy Newline Indent Delete") { n/=2 }
+    let changes=bytes
+    let factor=0u64
+    while o.scale_with_edit && changes>=4 && factor<6 { factor+=1;changes/=4 }
+    std.num.min(256u64,n+n*factor/2)
+}
+fn EditorEffects.update(mut o:EditorEffects,key:str,value:str) -> bool {
+    match key {
+        "enabled"=>o.enabled= !o.enabled,
+        "same_for_all"=>o.same_for_all= !o.same_for_all,
+        "cursor_afterburner"=>o.cursor_afterburner= !o.cursor_afterburner,
+        "scale_with_edit"=>o.scale_with_edit= !o.scale_with_edit,
+        "density" if effect_densities().contains(value)=>o.density=value.clone(),
+        "cursor_trail" if cursor_styles().contains(value)=>o.cursor_trail=value.clone(),
+        _=>{
+            let .Ok(pair)=try key.split_once(".") else { return false }
+            let name=if o.same_for_all { "typing" } else { pair.before.clone() }
+            let .Ok(row)=try o.actions.get(name) else { return false }
+            match pair.after {
+                "particles" if burst_styles().contains(value)=>row.particles=if value=="Off" { .None } else { .Some(value.clone()) },
+                "lingering" if lingering_styles().contains(value)=>row.lingering=if value=="Off" { .None } else { .Some(value.clone()) },
+                "flash"=>row.flash= !row.flash,
+                "glow"=>row.glow= !row.glow,
+                "shake"=>row.shake= !row.shake,
+                _=>return false,
+            }
+            o.actions.insert(move name,move row)
+        },
+    }
+    true
+}
+
+test "unified effects reuse typing without overwriting choices and null stays off on disk" {
+    let p=Preferences {}
+    let o=p.effects()
+    assert !o.enabled && o.density=="Medium" && o.actions.len()==10 && !o.same_for_all && o.cursor_trail=="Jet"
+    assert o.update("copy.particles","Railgun") && o.update("typing.particles","Off")
+    assert o.update("typing.glow","") && o.update("same_for_all","")
+    assert o.style("Copy").particles.is_none() && o.style("Copy").glow
+    p.set("editor_effects",parse(std.json.encode(o)))
+    assert p.validate().is_empty()
+    let restored=p.effects()
+    assert restored.style("Copy").particles.is_none()
+    assert restored.update("same_for_all","") && restored.style("Copy").particles==.Some("Railgun")
+    assert !restored.update("copy.particles","noise")
+    p.set("editor_effects",parse("{\"actions\":{\"cut\":{\"particles\":\"noise\"}}}"))
+    assert !p.validate().is_empty()
+}
+test "particle emission counts scale logarithmically and stay bounded" {
+    let o=EditorEffects {}
+    assert o.count("Typing",1)==48 && o.count("Copy",100)==24 && o.count("Paste",1)==96
+    o.scale_with_edit=true
+    assert o.count("Typing",3)==48 && o.count("Typing",4)==72 && o.count("Typing",16)==96
+    assert o.count("Paste",100000)==256 && o.count("Typing",100000)==192
+}

@@ -1,0 +1,123 @@
+namespace tiptoptyp
+
+@derive(Copy,Eq)
+enum SparkKind { Explosion,Shotgun,Flame,Rail,Plasma,Smoke,Embers,Jet,Ribbon,Stardust,Ripple }
+fn spark_kind(name:str) -> SparkKind {
+    match name {
+        "Shotgun"=>.Shotgun,"Flamethrower"=>.Flame,"Railgun"=>.Rail,"Plasma"=>.Plasma,
+        "Smoke"=>.Smoke,"Embers"=>.Embers,"Jet"=>.Jet,"Ribbon"=>.Ribbon,"Stardust"=>.Stardust,
+        "Ripple"=>.Ripple,_=>.Explosion,
+    }
+}
+fn SparkKind.name(k:SparkKind) -> str {
+    match k {
+        .Explosion=>"Explosion",.Shotgun=>"Shotgun",.Flame=>"Flamethrower",.Rail=>"Railgun",.Plasma=>"Plasma",
+        .Smoke=>"Smoke",.Embers=>"Embers",.Jet=>"Jet",.Ribbon=>"Ribbon",.Stardust=>"Stardust",.Ripple=>"Ripple",
+    }
+}
+fn SparkKind.trail(k:SparkKind) -> bool { k is .Jet | .Ribbon | .Stardust | .Ripple }
+test "cursor style identities are distinct from document edit effects" {
+    for style in cursor_styles() {
+        assert spark_kind(style).trail() && spark_kind(style).name()==style
+    }
+    for style in burst_styles() { assert !spark_kind(style).trail() }
+}
+fn SparkKind.life(k:SparkKind) -> u64 {
+    match k {
+        .Smoke=>2800000000,.Embers=>1800000000,.Jet|.Ribbon|.Stardust|.Ripple=>450000000,_=>640000000,
+    }
+}
+@derive(Copy)
+struct FxPoint { x:f32=0.0,y:f32=0.0 }
+@derive(Copy)
+struct Spark {
+    born:u64,kind:SparkKind,at:FxPoint,vx:f32=0.0,vy:f32=0.0,r:f32=1.0,tint:f32=0.0
+    core:bool=false
+}
+fn Spark.live(v:Spark,now:u64) -> bool { now>=v.born && now-v.born<v.kind.life() }
+struct Generator { state:u64=1723 }
+fn Generator.sample(mut g:Generator) -> f32 {
+    g.state=g.state*48271%2147483647
+    g.state.to_f32()/2147483647.0
+}
+fn Spark.steer(mut p:Spark,action:str) {
+    match action {
+        "Copy"=>{ p.vx*=0.65;p.vy= -p.vy.abs()-65.0 },
+        "Paste"=>{ p.vx*=1.35;p.vy= -p.vy.abs()*0.75-35.0 },
+        "Cut"=>{ p.vx*=1.2;p.vy=p.vy.abs()+70.0 },
+        "Comment"|"Redo"|"Indent"=>{ p.vx=p.vx.abs()+75.0;p.vy*=0.35 },
+        "Undo"=>{ p.vx= -p.vx.abs()-75.0;p.vy*=0.35 },
+        "Delete"=>{ p.vx*=0.6;p.vy=p.vy.abs()+45.0 },
+        "Newline"=>{ p.vx*=0.8;p.vy= -p.vy.abs()-85.0 },
+        _=>{},
+    }
+}
+fn Spark.launch(mut p:Spark,angle:f32,speed:f32,radius:f32) {
+    p.vx=std.f32.cos(angle)*speed
+    p.vy=std.f32.sin(angle)*speed
+    p.r=radius
+}
+fn Generator.spark(mut g:Generator,kind:SparkKind,pos:FxPoint,action:str,now:u64,index:u64,n:u64,delta:FxPoint) -> Spark {
+    let angle=g.sample()*6.2831853
+    let energy=g.sample()
+    let size=g.sample()
+    let spread=angle/6.2831853-0.5
+    let p=Spark { kind,at:pos,born:now,tint:g.sample() }
+    match kind {
+        .Smoke=>{ p.vx=22.0*spread;p.vy= -12.0-25.0*energy;p.r=2.0+3.0*size;return p },
+        .Embers=>{ p.vx=95.0*spread;p.vy= -24.0-80.0*energy;p.r=0.6+0.8*size;return p },
+        .Jet|.Ribbon|.Stardust|.Ripple=>{
+            let len=std.num.max(1.0f32,std.f32.sqrt(delta.x*delta.x+delta.y*delta.y))
+            let x= -delta.x/len
+            let y= -delta.y/len
+            let f=index.to_f32()/n.to_f32()
+            if kind==.Ripple { p.launch(f*6.2831853,95.0,1.3);return p }
+            p.at.x-=delta.x*f
+            p.at.y-=delta.y*f
+            let side=if index%2==1 { -1.0f32 } else { 1.0f32 }
+            if kind==.Jet {
+                p.vx=x*(55.0+110.0*energy)-y*spread*35.0
+                p.vy=y*(55.0+110.0*energy)+x*spread*35.0
+                p.r=0.8+size*1.4
+            } else if kind==.Ribbon {
+                let width=side*std.f32.sin(f*3.1415927)*4.0
+                p.at.x-=y*width;p.at.y+=x*width
+                p.vx=x*25.0-y*side*7.0;p.vy=y*25.0+x*side*7.0;p.r=2.4*(1.0-f)+0.5
+            } else {
+                p.at.x-=y*spread*9.0;p.at.y+=x*spread*9.0
+                p.vx=spread*55.0;p.vy=15.0+energy*80.0;p.r=0.5+1.5*size
+            }
+            return p
+        },
+        .Explosion=>p.launch(angle,65.0+energy*energy*255.0,0.7+size),
+        .Shotgun if p.tint>0.68 && p.tint<=0.9=>{ p.vx= -35.0-energy*65.0;p.vy= -55.0-90.0*size;p.r=1.0+size },
+        .Shotgun=>p.launch(-0.2+spread*0.8,180.0+energy*energy*270.0,0.7+size*0.7),
+        .Flame=>p.launch(-1.5707963+spread*1.1,65.0+energy*145.0,1.5+size*2.4),
+        .Rail=>p.launch(spread*0.06,400.0+energy*420.0,0.7+size*0.4),
+        .Plasma=>p.launch(angle,90.0+energy*135.0,1.7+size*1.7),
+    }
+    if index==0 { p.core=true;p.vx=0.0;p.vy=0.0;p.r=18.0 }
+    else { p.steer(action) }
+    p
+}
+@derive(Copy)
+struct Impulse { born:u64,at:FxPoint,shake:bool,flash:bool,glow:bool }
+@derive(Copy)
+struct ImpulseFrame { shift:FxPoint=FxPoint {},flash:f32=0.0,glow:f32=0.0 }
+fn decay(sec:f32,limit:f32) -> f32 {
+    let f=ui.nonneg_f32(1.0-sec/limit)
+    f*f
+}
+fn Impulse.sample(imp:Impulse,now:u64) -> Option<ImpulseFrame> {
+    if now<imp.born { return .None }
+    let age=(now-imp.born).to_f32()*0.000000001
+    if !(imp.shake && age<0.22 || imp.flash && age<0.16 || imp.glow && age<0.48) { return .None }
+    let frame=ImpulseFrame {}
+    if imp.shake {
+        let t=decay(age,0.22)
+        frame.shift=FxPoint { x:(std.f32.sin(age*97.0)*2.8+std.f32.sin(age*211.0)*0.8)*t,y:std.f32.sin(age*131.0)*2.4*t }
+    }
+    if imp.flash { frame.flash=decay(age,0.16)*0.16 }
+    if imp.glow { frame.glow=decay(age,0.48)*0.42 }
+    .Some(frame)
+}

@@ -1,0 +1,165 @@
+namespace tiptoptyp
+
+struct EffectChoice { id:str,anchor:ui.Rect,items:Vec<str>,index:u64 }
+struct EffectControls {
+    menu:Option<EffectChoice>=.None
+    demo:Effects=Effects {}
+    preview:bool=false
+}
+fn EffectControls.height(c:EffectControls,w:f32) -> f32 {
+    let rows=if c.demo.options.same_for_all { 1.0f32 } else { 10.0f32 }
+    169.0+rows*22.0+if w<445.0 { 44.0 } else { 0.0 }
+}
+fn Sheet.effect_control(mut sh:Sheet,mut frame:Frame,r:ui.Rect,key:str,label:str,selected:bool,c:Swatches,picker:bool=false) {
+    let b=sh.bounds
+    if r.y+r.h<=0.0 || r.y>=b.h { return }
+    let hint=label.clone()
+    if picker {
+        sh.fill(rect(r.x,r.y+1.0,r.w-3.0,r.h-2.5),c.surface,3.5)
+        sh.text(rect(r.x+6.0,r.y,r.w-19.0,r.h),label,c.ink,11.7)
+        sh.text(rect(r.right()-17.0,r.y,13.0,r.h),"▾",c.muted,11.0,ui.FACE_REGULAR,.Center)
+    } else {
+        let x=if label.is_empty() { r.x+(r.w-14.0)*0.5 } else { r.x }
+        let area=rect(x,r.y+(r.h-14.0)*0.5,14.0,14.0)
+        sh.fill(area,if selected { c.accent } else { c.surface },3.0)
+        if selected { sh.text(area,"✓",c.bg,11.0,ui.FACE_SEMIBOLD,.Center) }
+        else { sh.stroke(area,c.line,3.0) }
+        if !label.is_empty() { sh.text(rect(x+19.0,r.y,r.w-21.0,r.h),label,c.ink,12.0) }
+        else { hint=key.replace("."," ") }
+    }
+    let y=ui.nonneg_f32(r.y)
+    frame.hit(rect(b.x+r.x,b.y+y,r.w,std.num.min(r.bottom(),b.h)-y),"settings.editor.effects.$key",key,hint)
+}
+fn EffectControls.draw(mut ctrl:EffectControls,mut sh:Sheet,mut frame:Frame,start:f32,c:Swatches) needs { Platform } {
+    let b=sh.bounds
+    let w=b.w-21.0
+    let narrow=b.w<445.0
+    let y=start
+    let left=if narrow { w } else { w*0.49 }
+    let right=if narrow { 9.0f32 } else { 9.0+left }
+    let opts:view EditorEffects=ctrl.demo.options
+    sh.effect_control(mut frame,rect(9.0,y,left,22.0),"enabled","Editor effects",opts.enabled,c)
+    if narrow { y+=22.0 }
+    sh.text(rect(right,y,58.0,22.0),"Density",c.ink,12.0)
+    sh.effect_control(mut frame,rect(right+57.0,y,std.num.min(112.0,w+9.0-right-57.0),22.0),"density",opts.density,false,c,true)
+    y+=22.0
+    sh.effect_control(mut frame,rect(9.0,y,left,22.0),"same_for_all","Same effects for all actions",opts.same_for_all,c)
+    if narrow { y+=22.0 }
+    sh.effect_control(mut frame,rect(right,y,w+9.0-right,22.0),"cursor_afterburner","Cursor afterburner",opts.cursor_afterburner,c)
+    y+=22.0
+    sh.effect_control(mut frame,rect(9.0,y,if narrow { w-124.0 } else { left },22.0),"scale_with_edit","Scale particles with edit size",opts.scale_with_edit,c)
+    let trail=if narrow { w-106.0 } else { right+77.0 }
+    if !narrow { sh.text(rect(right,y,77.0,22.0),"Cursor trail",c.ink,12.0) }
+    sh.effect_control(mut frame,rect(trail,y,std.num.min(112.0,w+9.0-trail),22.0),"cursor_trail",opts.cursor_trail,false,c,true)
+    y+=25.0
+    let pitch=std.num.clamp(w*0.115,33.0,61.0)
+    let name=std.num.clamp(w*0.18,57.0,115.0)
+    let rest=w-3.0*pitch-name
+    let first=rest*0.56
+    let x=9.0+name
+    let flags=9.0+w-3.0*pitch
+    sh.fill(rect(7.0,y,w+5.0,20.0),c.muted.with_alpha(0.09),2.0)
+    for item in [(10.0f32,name,"Action"),(x+4.0,first,"Particles"),(x+first+3.0,rest-first,"Lingering")] {
+        sh.text(rect(item.0,y,item.1,20.0),item.2,c.muted,11.0,ui.FACE_MEDIUM)
+    }
+    for label in [("Shake",0.0f32),("Flash",1.0f32),("Glow",2.0f32)] {
+        sh.text(rect(flags+pitch*label.1,y,pitch,20.0),label.0,c.muted,if narrow { 9.5 } else { 11.0 },ui.FACE_MEDIUM,.Center)
+    }
+    y+=21.0
+    for action in effect_actions() {
+        let key=action.ascii_lower_str()
+        let style=opts.style(action)
+        let title=if opts.same_for_all { "All actions" } else { action.clone() }
+        sh.text(rect(11.0,y,name-3.0,22.0),title,c.ink,12.0)
+        sh.effect_control(mut frame,rect(x,y,first,22.0),"$key.particles",style.particles ?? "Off",false,c,true)
+        sh.effect_control(mut frame,rect(x+first,y,rest-first,22.0),"$key.lingering",style.lingering ?? "Off",false,c,true)
+        sh.effect_control(mut frame,rect(flags,y,pitch,22.0),"$key.shake","",style.shake,c)
+        sh.effect_control(mut frame,rect(flags+pitch,y,pitch,22.0),"$key.flash","",style.flash,c)
+        sh.effect_control(mut frame,rect(flags+pitch*2.0,y,pitch,22.0),"$key.glow","",style.glow,c)
+        y+=22.0
+        if opts.same_for_all { break }
+    }
+    let r=rect(9.0,y+5.0,w,65.0)
+    if r.y>=b.h || r.bottom()<=0.0 { ctrl.demo.stop();ctrl.preview=false;return }
+    sh.fill(r,c.muted.with_alpha(0.04),5.0)
+    sh.stroke(r,c.line,5.0)
+    let hint="Click to preview"
+    sh.text(rect(r.x+10.0,r.y+6.0,128.0,18.0),hint,c.muted,11.0)
+    let top=ui.nonneg_f32(r.y)
+    frame.hit(rect(b.x+r.x,b.y+top,r.w,std.num.min(r.bottom(),b.h)-top),"settings.effects.preview","",hint)
+    let anchor=FxPoint { x:w*0.52,y:r.h*0.5 }
+    let shift=FxPoint {}
+    if ctrl.preview || ctrl.demo.live() {
+        let fx=Sheet { bounds:r }
+        let now=Platform.nanos()
+        if ctrl.preview { ctrl.preview=false;ctrl.demo.emit("Typing",anchor,now,1) }
+        ctrl.demo.advance(now,CursorSample { caret:0,at:anchor,width:w,height:r.h,pan:0.0,scroll:0.0 })
+        shift=ctrl.demo.render(mut fx,c,now)
+        for mark in mut fx.fills {
+            if mark.at.x<0.0 || mark.at.y<0.0 || mark.at.right()>r.w || mark.at.bottom()>r.h { continue }
+            mark.at.x+=r.x;mark.at.y+=r.y
+            sh.fills.push(mark)
+        }
+    }
+    let x0=r.x+anchor.x+shift.x
+    let y0=r.y+anchor.y+shift.y
+    sh.text(rect(x0-90.0,y0-10.0,87.0,20.0),"tiptoptyp",c.ink,13.0,ui.FACE_USER,.Right)
+    sh.fill(rect(x0,y0-9.0,1.4,18.0),c.accent)
+}
+fn EffectControls.popup(c:EffectControls,mut stage:Stage,ink:Swatches) {
+    let .Some(picker)=c.menu else { return }
+    let w=std.num.max(132.0,picker.anchor.w)
+    let h=picker.items.len().to_f32()*22.0+8.0
+    let x=std.num.min(stage.width.to_f32()-w-4.0,picker.anchor.x)
+    let y=if picker.anchor.bottom()+h>stage.height.to_f32()-5.0 { picker.anchor.y-h } else { picker.anchor.bottom() }
+    let sh=Sheet { bounds:rect(x,y,w,h),overlay:true }
+    sh.fill(rect(0.0,0.0,w,h),ink.bg,5.0)
+    sh.stroke(rect(0.0,0.0,w,h),ink.line,5.0)
+    for i in 0..picker.items.len() {
+        let r=rect(4.0,4.0+i.to_f32()*22.0,w-8.0,22.0)
+        let name=picker.items[i].clone()
+        if i==picker.index { sh.fill(r,ink.accent.with_alpha(0.14),3.0) }
+        sh.text(rect(11.0,r.y,r.w-14.0,r.h),name,ink.ink,12.0)
+        stage.frame.hit(rect(x+r.x,y+r.y,r.w,r.h),"settings.editor.effects.${picker.id}.$name",name,name,i)
+    }
+    stage.frame.sheets.push(move sh)
+}
+fn SettingsPane.effect_pick(mut p:SettingsPane,hit:Hot) -> bool {
+    if std.mem.replace(mut p.fx.menu,.None) is .Some(menu) {
+        if hit.name.starts_with("settings.editor.effects.${menu.id}.") && menu.items.contains(hit.value) {
+            p.action=.Some(.Change { name:"effects.${menu.id}",value:hit.value.clone() })
+        }
+        p.stage.dirty=true
+        return true
+    }
+    if hit.name=="settings.effects.preview" { p.fx.preview=true;p.stage.dirty=true;return true }
+    if !hit.name.starts_with("settings.editor.effects.") { return false }
+    let key=hit.value.clone()
+    let options=match key {
+        "density"=>effect_densities(),"cursor_trail"=>cursor_styles(),
+        _ if key.ends_with(".particles")=>burst_styles(),
+        _ if key.ends_with(".lingering")=>lingering_styles(),
+        _=>{ p.action=.Some(.Change { name:"effects.$key",value:"" });return true },
+    }
+    let index=options.find_index({ item=>item==hit.hint }) ?? 0u64
+    p.fx.menu=.Some(EffectChoice { id:move key,anchor:hit.box,items:move options,index })
+    p.stage.dirty=true
+    true
+}
+fn SettingsPane.effect_key(mut p:SettingsPane,code:i32) -> bool {
+    let .Some(menu)=std.mem.replace(mut p.fx.menu,.None) else { return false }
+    p.stage.dirty=true
+    if code==13 { p.action=.Some(.Change { name:"effects.${menu.id}",value:menu.items[menu.index].clone() });return true }
+    if code==63232 { menu.index=(menu.index+menu.items.len()-1)%menu.items.len() }
+    else if code==63233 { menu.index=(menu.index+1)%menu.items.len() }
+    else { return code==27 }
+    p.fx.menu=.Some(move menu)
+    true
+}
+fn Screen.settings_motion(mut s:Screen) needs { Platform,ui.WindowHost } {
+    if !(s.settings is .Some(state) && state.fx.demo.live()) { return }
+    let .Some(p)=std.mem.replace(mut s.settings,.None) else { return }
+    p.draw(s.theme.swatches())
+    s.settings=.Some(move p)
+    s.request_motion()
+}

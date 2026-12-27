@@ -17,6 +17,17 @@ out/tiptoptyp-dev ../manual-tests/typst-preview.typ
 
 Use `make` for the optimized binary at `out/tiptoptyp` and the [command line](CLI.md) at `out/ttt`. Keep the binary in this checkout so it can find the existing templates, icons, Markdown preamble, scripts and fetched tools. The toolchain layout follows the [repository instructions](../README.md#prepare-tools-and-launch). The editor prefers the named `TIPTOPTYP_*` executable overrides, then `toolchain/bin`, then PATH. PDFium lives in `toolchain/pdfium-targets`.
 
+Run `make preview-app` for a signed local playground on macOS. Open the
+printed application path to try the release build with a disposable project
+and its own profile. Building a different binary creates a new copy. Running
+the same build again preserves its settings and documents.
+
+The build verifies the locked Blood packages, stages a local workspace under
+`out/mac-ui`, and applies [the clear-window fix](patches/ui-clear.patch) to
+Blood UI 0.0.23 there. Without this patch macOS puts an opaque background
+behind the translucent Metal layer. `make` leaves both the toolchain and the
+shared package cache untouched. Use `make dev` or `make` for runnable builds.
+
 Use a document path or a workspace folder, or launch without a path. Command-Shift-P opens Commands. Command-R compiles to a PDF beside the document. Automatic previews use private output. For a single compilation use `out/tiptoptyp-dev --compile input.typ new-output.pdf`. The command refuses to replace an existing file.
 
 Use Command-P to print the open PDF or prepare a copy of the current source.
@@ -191,6 +202,12 @@ python3 tests/overleaf_remote.py
 python3 tests/reload.py
 python3 tests/synctex.py
 python3 tests/desktop.py
+make window-frame
+python3 tests/window_alignment.py --capture
+python3 tests/appearance.py
+python3 tests/effects.py --capture
+make
+python3 tests/effects_pacing.py --binary out/ttt --interactive
 python3 tests/formatting.py
 python3 tests/mitex.py
 python3 tests/help.py
@@ -573,7 +590,26 @@ Use TeX Documentation in Commands to search installed Texdoc manuals.
 Select a result to open it in a new tab. The last two actions open an online
 search in your browser or start a new local search.
 
+## Action effects
+
+Open **Settings → Effects** and click the preview to try an effect in an
+isolated sample. Enable **Editor effects** to use the selected styles in a
+document. Choose particles, smoke or embers, and optional shake, flash and
+glow for each editing command. **Same effects for all actions** uses the
+Typing row and retains the other choices. The separate cursor trail follows
+keyboard navigation. All editor effects start disabled.
+
 ## Appearance
+
+Choose **Light**, **Dark** or **Follow system** in **Settings → Appearance**.
+Selecting a light or dark palette also activates that appearance. An explicit
+selection here returns this window and project to the shared colors. It
+keeps other projects' overrides. Change page appearance independently in
+the same pane.
+
+The window tint is translucent by default. **Background opacity** adjusts
+the tint. **Soft blur** adjusts the glass underneath it. Turning blur off
+leaves the tint transparent. The preview page has its own background.
 
 The editor shares tiptoptyp’s built-in theme palettes and Hack fonts. Click the small ttt button to switch the current window’s color scheme or import a Sublime or TextMate scheme. Use `--ui-theme catppuccin-latte` or `--ui-theme catppuccin-mocha` for reproducible light and dark launches. Use the Preview commands for zoom, fit, page changes and navigation history. Click a sidebar header to collapse or expand it.
 

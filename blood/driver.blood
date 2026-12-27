@@ -35,8 +35,8 @@ fn arg(args:Vec<str>,i:u64) -> str { if i<args.len() { args[i].clone() } else { 
 fn driver_help() -> str {
     let commands:Vec<str>=["state","controls","windows","window activate|deactivate|inspect [ID]","commands","command ID","open PATH","text TEXT",
         "select START LENGTH","key cmd+s","button TITLE","focus ID","click X Y [cmd]","resize WIDTH HEIGHT",
-        "source","display","mitex","overleaf","topics","drawing","image","stroke X Y ...","tex-hints","tooltip","editor","hover X Y","context [X Y]","citation","latexdiff","definition","drag X Y X2 Y2","pointer down|move|up X Y","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY [X Y [cmd|ctrl]]","geometry [asset]","links [asset]","versions","history","status","cues","panel","problems","writing","wait preview [ms]","wait export [ms]","wait writing [ms]","wait bibliography [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]","wait overleaf [ms]",
-        "terminal","await TEXT [ms]","clipboard","paste TEXT","snapshot","preview-window OP","save","save-as PATH","quit"]
+        "source","display","mitex","overleaf","topics","drawing","image","stroke X Y ...","tex-hints","tooltip","effects","editor","hover X Y","context [X Y]","citation","latexdiff","definition","drag X Y X2 Y2","pointer down|move|up X Y","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY [X Y [cmd|ctrl]]","geometry [asset]","links [asset]","versions","history","status","cues","panel","problems","writing","wait preview [ms]","wait export [ms]","wait writing [ms]","wait bibliography [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]","wait overleaf [ms]",
+        "terminal","await TEXT [ms]","clipboard","paste TEXT","frame","snapshot","preview-window OP","save","save-as PATH","quit"]
     "{\"commands\":${std.json.encode(commands)}}"
 }
 fn ShellRoot.control(mut r:ShellRoot,payload:str) needs { Platform,ui.WindowHost } {
@@ -86,11 +86,12 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
         "state"=>return s.state(s.details(!s.blurred),false),
         "controls"=>return "{\"controls\":${std.json.encode(s.stage.frame.report())}}",
         "tex-hints"=>return s.tex_report(),
+        "effects"=>return s.effects.report(),
         "tooltip"=>return s.tip_report(),
         "versions"=>return s.version_report(),
         "status"=>return s.status_report(),
         "history"=>return s.history_report(),
-        "cues"=>return "{\"source\":${std.json.encode(s.source_cue.report)},\"preview\":${std.json.encode(s.paper.cue.report)},\"scheduled\":${s.motion_timer.is_some()}}",
+        "cues"=>return "{\"source\":${std.json.encode(s.source_cue.report)},\"preview\":${std.json.encode(s.paper.cue.report)},\"scheduled\":${s.motion_timer is .Scheduled(_)}}",
         "links"=>return if value=="asset" { s.asset.links.report() } else { s.paper.links.report() },
         "geometry"=>return if value=="asset" { s.asset.geometry() } else { s.paper.geometry() },
         "panel"=>{
@@ -147,11 +148,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
             return "{\"collaborators\":${std.json.encode(s.stage.frame.collaborators)},\"language\":${quote(s.lang)},\"pair\":${std.json.encode(pairs)},\"headers\":${std.json.encode(style.folds)},\"folds\":${std.json.encode(code.folds)},\"rainbow\":${!style.palettes.is_empty()},\"sticky\":${!code.styles.context.is_empty()},\"guides\":${!style.guide.is_empty()}}"
         },
         "display"=>return "{\"display\":${quote(s.code.value)}}",
-        "snapshot"=>{
-            let path=s.stage.capture()
-            if path.is_empty() { return rejected("Viewport capture failed") }
-            return "{\"path\":${quote(path)}}"
-        },
+        "frame"|"snapshot"=>return s.stage.inspect(cmd),
         "select" if args.len()==3=>{
             if s.versions.is_some() { return rejected("Local versions are read-only") }
             let start=integer(value,s.code.value.len()+1)
@@ -224,4 +221,50 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
         _=>return rejected("Unknown command or missing argument"),
     }
     "{}"
+}
+// Measured against the titled, full-size-content surface. The CLI reports
+// collisions before the system buttons would cover them. A raw snapshot
+// always retains the exact alpha and pixels from the app's Metal viewport.
+fn under_title_buttons(r:ui.Rect) -> bool {
+    r.x<78.0 && r.y<31.0 && r.right()>0.0 && r.bottom()>0.0
+}
+fn Frame.title_conflicts(f:Frame) -> u64 {
+    let count=0u64
+    for h in f.hits { if under_title_buttons(h.box) { count+=1 } }
+    for s in f.sheets {
+        if !under_title_buttons(s.bounds) { continue }
+        for word in s.words {
+            let r=word.style.at
+            if under_title_buttons(rect(s.bounds.x+r.x,s.bounds.y+r.y,r.w,r.h)) { count+=1 }
+        }
+        for icon in s.symbols {
+            let r=icon.bounds
+            if under_title_buttons(rect(s.bounds.x+r.x,s.bounds.y+r.y,r.w,r.h)) { count+=1 }
+        }
+    }
+    count
+}
+fn Stage.inspect(mut stage:Stage,cmd:str) -> str needs { Platform,ui.WindowHost } {
+    let path=""
+    if cmd=="snapshot" {
+        path=stage.capture()
+        if path.is_empty() { return rejected("Viewport capture failed") }
+    }
+    let size="[${stage.width},${stage.height}]"
+    let b=stage.backdrop
+    "{\"path\":${quote(path)},\"frame\":{\"size\":$size,\"scale\":2,\"unifiedToolbar\":false,\"conflicts\":${stage.frame.title_conflicts()},\"palette\":${quote(stage.palette)},\"backdrop\":${std.json.encode(b)},\"transparent\":${b.translucent()}}}"
+}
+
+test "the title exclusion catches a popup title or button crossing the native controls" {
+    let f=Frame {}
+    let s=Sheet { bounds:rect(0.0,0.0,640.0,460.0) }
+    s.text(rect(19.0,13.0,602.0,25.0),"Dark theme",ui.Color.clear(),16.0)
+    f.sheets.push(move s)
+    f.hit(rect(8.0,5.0,54.0,26.0),"dock")
+    assert f.title_conflicts()==2
+    f.sheets.clear()
+    f.hits.clear()
+    f.hit(rect(83.0,5.0,50.0,26.0),"dock")
+    f.hit(rect(5.0,35.0,500.0,33.0),"field")
+    assert f.title_conflicts()==0
 }

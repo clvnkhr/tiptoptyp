@@ -57,7 +57,7 @@ fn settings_fields() -> Vec<Setting> {
         setting("Editor", "rainbow_brackets", "Rainbow brackets", .Json("{}")),
         setting("Editor", "vim_mode", "Vim Mode", .Toggle(false)),
         setting("Editor", "vim_key_bindings", "Vim mappings", .Json("{}")),
-        setting("Editor", "editor_effects", "Action effects", .Json("{}")),
+        setting("Editor", "editor_effects", "Editor effects", .Json("{}")),
         setting("Editor", "hover_delay_ms", "Hover delay (ms)", .Count { min: 0, max: 2000, initial: 300 }),
         setting("Editor", "snippet_presets", "Snippet presets", .Json("[]")),
         setting("Editor", "snippets", "User snippets", .Json("[]")),
@@ -199,6 +199,8 @@ fn Setting.error(f: Setting, v: std.json.Value) -> str {
     ""
 }
 fn Preferences.validate(p: Preferences) -> str {
+    let effects=p.effect_error()
+    if !effects.is_empty() { return effects }
     let build_error=p.tex_build_error()
     if !build_error.is_empty() { return build_error }
     let grammar=p.writing_error()
