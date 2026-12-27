@@ -20,6 +20,7 @@ fn Screen.ime(mut s:Screen) needs { ui.WindowHost } {
     }
 }
 fn Screen.compose(mut s:Screen,text:str,clause:u64) {
+    if preview_field(s.focus) { s.viewer_text(s.reading_asset(),s.focus.clone(),text,true);return }
     if s.terminal_active() { s.emit("terminal.ime",text,clause,0,s.terminal);return }
     if s.focus!="source" || s.blurred || s.context_menu.is_some() { return }
     s.code.preedit=text.clone()

@@ -56,6 +56,7 @@ struct Screen {
     terminal_wheel:f32=0.0
     terminal_image:ui.ImageId = ui.ImageId.none()
     terminal_visible:bool = false
+    scan_serial:u64=0
     asset:Paper = Paper { asset:true }
     popout:Option<PreviewWindow>=.None
     paper:Paper = Paper {}

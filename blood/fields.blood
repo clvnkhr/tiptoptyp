@@ -146,8 +146,9 @@ fn filtered(items:Vec<Choice>,text:str) -> Vec<u64> {
     index.sort_by_key { row=>row.0*10000000+row.1 }
     index.map { row=>row.1 }
 }
-fn Screen.field_active(s:Screen) -> bool { s.focus=="panel.search" || s.focus=="rail.search" || s.focus=="find.query" || s.focus=="find.replacement" }
+fn Screen.field_active(s:Screen) -> bool { preview_field(s.focus) || s.focus=="panel.search" || s.focus=="rail.search" || s.focus=="find.query" || s.focus=="find.replacement" }
 fn Screen.edit_field(mut s:Screen,text:str) {
+    if preview_field(s.focus) { s.viewer_text(s.reading_asset(),s.focus.clone(),text);return }
     if s.focus=="panel.search" { let i=s.panel_index();s.lists[i].query.replace(text);s.lists[i].refilter() }
     else if s.focus=="rail.search" { s.filter.replace(text);s.shelf_scroll.insert("Files",0) }
     else if s.focus=="find.query" { s.query.replace(text);s.emit("find.query",s.query.value) }
@@ -161,6 +162,7 @@ fn field_clipboard(key:Chord,host:ui.Window,hidden:bool,mut clipboard:str,after:
 }
 fn Screen.field_key(mut s:Screen,k:Chord,mut clipboard:str) -> bool needs { ui.WindowHost } {
     if k.mods&12u64!=0 { return false }
+    if preview_field(s.focus) { return s.viewer_key(s.reading_asset(),s.focus.clone(),k,mut clipboard) }
     if s.focus=="panel.search" { return s.panel_edit(k,mut clipboard) }
     let files=s.focus=="rail.search"
     s.stage.dirty=true

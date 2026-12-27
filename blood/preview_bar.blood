@@ -1,0 +1,144 @@
+namespace tiptoptyp
+
+// The press offset is in window coordinates. Reuse it for the whole
+// gesture even when the bar moves to stay inside a resized viewport.
+fn PreviewBar.drag(mut b:PreviewBar,kind:str,x:f32,y:f32,area:ui.Rect) {
+    if kind=="down" { b.anchor=.Some(BarPoint { x:x-b.bounds.x,y:y-b.bounds.y });return }
+    let .Some(a)=b.anchor else { return }
+    b.offset=.Some(BarPoint { x:x-a.x-area.x,y:y-a.y-area.y })
+    if kind=="up" { b.anchor=.None }
+}
+fn PreviewBar.layout(b:PreviewBar,area:ui.Rect,w:f32,h:f32) -> ui.Rect {
+    let x=ui.nonneg_f32(area.w-w)
+    let y=ui.nonneg_f32(area.h-h)
+    let offset=b.offset ?? BarPoint { x:x-12.0,y:12.0 }
+    rect(area.x+std.num.clamp(offset.x,0.0,x),area.y+std.num.clamp(offset.y,0.0,y),w,h)
+}
+fn PreviewBar.rows(b:PreviewBar,height:f32) -> u64 {
+    let count=match b.outline { .Closed=>0u64,.Shown(items)=>items.len(),_=>1u64 }
+    std.num.min(count,std.num.min(12u64,(ui.nonneg_f32(height-103.0)/25.0).to_u64()))
+}
+fn PreviewBar.scroll_outline(mut b:PreviewBar,x:f32,y:f32,dy:f32) -> bool {
+    if !b.open || !covers(b.bounds,x,y) { return false }
+    if b.outline is .Shown(items) && dy!=0.0 {
+        let delta=std.num.max(1u64,(dy.abs()/25.0).to_u64())
+        let shown=b.rows(b.bounds.h)
+        if dy>0.0 { b.first=std.num.min(b.first+delta,items.len()-shown) }
+        else { b.first-=std.num.min(delta,b.first) }
+    }
+    true
+}
+fn PreviewBar.summary(b:PreviewBar) -> str {
+    match b.lookup {
+        .Idle=>"",
+        .Failed=>"Unavailable",
+        .Ready(m)=>{
+            let n=m.result.hits.len()
+            if n==0 { "No hits" } else if m.result.limited { "${m.selected+1}/$n+" } else { "${m.selected+1}/$n" }
+        },
+        _=>"Searching…",
+    }
+}
+fn ui_box(origin:ui.Rect,b:ui.Rect) -> ui.Rect { rect(origin.x+b.x,origin.y+b.y,b.w,b.h) }
+fn Paper.controls(mut p:Paper,mut frame:Frame,area:ui.Rect,t:Theme,focus:str,popout:bool) {
+    if area.w<64.0 || area.h<42.0 || p.renderer=="Image" || p.sizes.is_empty() { return }
+    let c=t.swatches()
+    if !p.bar.open {
+        let pill=Sheet { bounds:rect(area.right()-39.0,area.y+9.0,28.0,23.0) }
+        pill.button(mut frame,rect(0.0,0.0,28.0,23.0),"preview.restore","⋯",c)
+        frame.sheets.push(move pill)
+        return
+    }
+    let w=std.num.min(358.0,area.w-8.0)
+    let rows=p.bar.rows(area.h-6.0)
+    let h=if rows==0 { 89.0 } else { 103.0+25.0*rows.to_f32() }
+    let origin=p.bar.layout(area,w,h)
+    p.bar.bounds=origin
+    frame.hit(origin,"preview.bar")
+    let sh=Sheet { bounds:origin }
+    sh.fill(rect(0.0,0.0,w,h),c.surface.with_alpha(0.97),8.0)
+    sh.fill(rect(0.0,0.0,w,h),c.muted.with_alpha(0.23),8.0)
+    sh.stroke(rect(0.0,0.0,w,h),c.muted.with_alpha(0.64),8.0)
+    let left=if p.asset { w-94.0 } else { w-154.0 }
+    let handle=rect(6.0,5.0,left-10.0,23.0)
+    frame.hit(ui_box(origin,handle),"preview.drag","","Move preview controls")
+    sh.text(handle,"Preview",c.ink,13.0,ui.FACE_MEDIUM,.Center)
+    if w>=195.0 {
+        sh.button(mut frame,rect(left,6.0,54.0,22.0),"preview.outline","Outline",c,!(p.bar.outline is .Closed))
+        if !p.asset { sh.button(mut frame,rect(w-94.0,6.0,58.0,22.0),"preview.popout",if popout { "Dock" } else { "Pop out" },c) }
+    }
+    sh.button(mut frame,rect(w-30.0,6.0,23.0,22.0),"preview.minimize","−",c)
+    let compact=w<314.0
+    let x=7.0
+    if !compact {
+        sh.button(mut frame,rect(x,33.0,24.0,22.0),"preview.back","←",c)
+        sh.button(mut frame,rect(x+29.0,33.0,24.0,22.0),"preview.forward","→",c)
+        sh.fill(rect(67.0,33.0,1.0,22.0),c.line)
+        x=75.0
+    }
+    if w>=155.0 {
+        sh.button(mut frame,rect(x,33.0,21.0,22.0),"preview.previous","‹",c)
+        let number=rect(x+26.0,33.0,42.0,22.0)
+        if focus=="preview.page" { p.bar.page.paint(mut sh,number,c,true,"") }
+        else {
+            sh.fill(number,c.bg.with_alpha(0.80),3.0)
+            sh.text(number,"${p.page}",c.ink,13.0,ui.FACE_REGULAR,.Center)
+        }
+        frame.hit(ui_box(origin,number),"preview.page","","Go to page")
+        sh.text(rect(x+72.0,33.0,39.0,22.0),"/ ${p.sizes.len()}",c.ink,12.0)
+        sh.button(mut frame,rect(x+112.0,33.0,21.0,22.0),"preview.next","›",c)
+        x+=141.0
+        if w-x>87.0 {
+            sh.fill(rect(x,33.0,1.0,22.0),c.line)
+            sh.button(mut frame,rect(x+8.0,33.0,22.0,22.0),"preview.zoom-out","−",c)
+            sh.button(mut frame,rect(x+35.0,33.0,22.0,22.0),"preview.zoom-in","+",c)
+            sh.button(mut frame,rect(x+62.0,33.0,24.0,22.0),"preview.fit","↔",c)
+            sh.text(rect(x+91.0,33.0,w-x-95.0,22.0),"${(p.zoom*100.0+0.5).to_u64()}%",c.ink,12.0)
+        }
+    }
+    let summary=p.bar.summary()
+    let space=if summary.is_empty() || w<246.0 { 0.0 } else { 76.0 }
+    let tools=if w<204.0 { 0.0 } else { 87.0 }
+    let query=rect(7.0,60.0,w-14.0-tools-space,22.0)
+    p.bar.field.paint(mut sh,query,c,focus=="preview.query","Find in preview")
+    frame.hit(ui_box(origin,query),"preview.query","","Find in preview")
+    x=query.right()+5.0
+    if tools>0.0 {
+        sh.button(mut frame,rect(x,60.0,27.0,22.0),"preview.case","Aa",c,p.bar.sensitive)
+        sh.button(mut frame,rect(x+32.0,60.0,22.0,22.0),"preview.previous_hit","‹",c)
+        sh.button(mut frame,rect(x+59.0,60.0,22.0,22.0),"preview.next_hit","›",c)
+        if space>0.0 { sh.text(rect(x+84.0,60.0,space,22.0),summary,c.muted,11.5,ui.FACE_REGULAR,.Center) }
+    }
+    if rows>0 {
+        sh.fill(rect(7.0,89.0,w-14.0,1.0),c.line)
+        if p.bar.outline is .Shown(items) {
+            let start=std.num.min(p.bar.first,items.len()-rows)
+            for i in 0..rows {
+                let item:view Choice=items[start+i]
+                let y=96.0+i.to_f32()*25.0
+                let r=rect(7.0,y,w-14.0,22.0)
+                sh.fill(r,c.bg.with_alpha(0.74),3.0)
+                sh.text(rect(13.0,y,w-78.0,22.0),item.label,c.ink,12.0)
+                sh.text(rect(w-56.0,y,44.0,22.0),item.detail,c.muted,11.0,ui.FACE_REGULAR,.Center)
+                frame.hit(ui_box(origin,r),"preview.destination",item.value,item.label)
+            }
+        } else {
+            sh.text(rect(12.0,95.0,w-24.0,22.0),if p.bar.outline is .Loading { "Loading outline…" } else { "No document outline" },c.muted,12.0)
+        }
+    }
+    frame.sheets.push(move sh)
+}
+test "a stationary drag follows one press across repeated frames and clamps to the viewport" {
+    let area=rect(412.0,33.0,600.0,400.0)
+    let b=PreviewBar { bounds:rect(620.0,49.0,358.0,89.0) }
+    b.drag("down",673.0,65.0,area)
+    for _ in 0..12 {
+        b.drag("move",524.0,301.0,area)
+        b.bounds=b.layout(area,358.0,89.0)
+        assert b.bounds.x==471.0 && b.bounds.y==285.0
+    }
+    b.drag("up",524.0,301.0,area)
+    assert b.anchor.is_none()
+    let small=b.layout(rect(0.0,0.0,360.0,180.0),358.0,89.0)
+    assert small.x==2.0 && small.y==91.0
+}

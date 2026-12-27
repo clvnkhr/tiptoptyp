@@ -1217,6 +1217,21 @@ Raster tickets are even for the document and odd for the asset. The
 decoder checks archive identity before queueing pixels. Replacing one
 archive drops only its own responses.
 
+A preview and a standalone PDF each own a movable controls panel and search
+field. A query moves from idle to a debounced wait, optional indexing and
+a scan, then to matches or failure. Replacing or clearing the query retires
+its timer, navigation intent and scan. Only a matching scanning ticket can
+admit a result once. A waiting Enter belongs to that ticket. Typing changes
+overlays without invalidating the archive or its textures. Each scan yields
+the shared PDFium queue every four pages.
+
+A Tinymist edition can request a single private text layer shared by its
+outline and search. Recheck the server, generation, source key, project
+inputs and process ticket before attaching it. A different page count or
+incompatible visible page sizes reject it. Cancellation releases the private
+directory and cannot change preview or export jobs. A new edition of the
+same document reruns a visible query. Another owner starts with empty state.
+
 Docked rendering uses the main Blood UI host. Detaching invalidates those
 textures and opens an independent surface at the current page. Only that
 surface can receive new document textures while detached. Docking releases

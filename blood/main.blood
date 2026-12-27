@@ -132,6 +132,7 @@ fn Desktop.event(mut app: Desktop, mut sessions: Sessions, move e: Event) -> boo
             if app.windows[i].completion.is_some() { app.windows[i].check_completion() }
             if app.windows[i].format_work.is_some() { app.windows[i].check_format() }
             if app.windows[i].git_changed() { app.windows[i].git_refresh() }
+            if app.windows[i].page_index is .Some(j) && !j.current(app.windows[i]) { app.windows[i].stop_index() }
             if app.windows[i].pending_read.is_some() { app.windows[i].check_read() }
             if app.windows[i].current() is .Some(k) && k.owner != owner ||
                 e.action.starts_with("file.") || e.action == "open" || e.action == "explore" { app.remember(i) }

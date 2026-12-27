@@ -1,7 +1,7 @@
 namespace tiptoptyp
 
 @derive(std.Json)
-struct PreviewControl { action: str, value: u64 = 0, text: str = "" }
+struct PreviewControl { action: str, value: u64 = 0 }
 
 fn Workspace.sync_preview(mut w: Workspace) needs { Native } {
     if !w.tabs.is_empty() {
@@ -38,7 +38,7 @@ fn Workspace.sync_preview(mut w: Workspace) needs { Native } {
         return
     }
     if w.builds.retained is .Some(pdf) && pdf.source == key && w.valid_inputs(key,pdf.inputs) {
-        tell("pdf", pdf.pdf)
+        let _=invoke("pdf","{\"owner\":${pdf.source.owner}}",pdf.pdf)
         return
     }
     if w.builds.live is .Some(job) && job.source == key && w.valid_inputs(key,job.inputs) { return }
@@ -54,23 +54,14 @@ fn Workspace.preview_command(mut w: Workspace, action: str) needs { Native } {
             if w.layout==.Code { w.layout=.Split;w.chrome();w.sync_preview() }
             tell("previewPop","")
         },
-        "preview.outline" => {
-            let rows = std.json.decode<Vec<Choice>>(send("previewOutline", "")) ?? []
-            if rows.is_empty() {
-                w.explorer = "Contents"
-                w.sidebar = true
-                w.render_explorer()
-                return
+        "preview.outline"|"preview.find" => {
+            if !w.tabs.is_empty() && w.tabs[w.active].lang==.Image { return }
+            if w.layout==.Code && w.preview_index().is_some() && !w.tabs[w.active].lang.asset() {
+                w.layout=.Split
+                w.chrome()
+                w.sync_preview()
             }
-            let page = integer(choose("Outline", move rows), 0)
-            if page > 0 { post("previewControl", PreviewControl { action: "page", value: page }) }
-        },
-        "preview.find" => {
-            let value = prompt("Find in preview", w.preview_query)
-            if !value.is_empty() {
-                w.preview_query = value.clone()
-                post("previewControl", PreviewControl { action: "find", text: move value })
-            }
+            tell("previewFind",if action=="preview.outline" { action.clone() } else { "edit.find" })
         },
         "preview.goto" => {
             let page = integer(prompt("Go to page", ""), 0)

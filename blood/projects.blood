@@ -32,7 +32,7 @@ fn Workspace.depart(mut w: Workspace) needs { Native } {
     w.pinned = .None
     w.last_source=.None
     w.directory = ""
-    w.preview_query = ""
+    w.stop_index()
     w.maximized = false
     w.panel = ""
     w.theme = .None

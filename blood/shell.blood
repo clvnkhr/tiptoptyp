@@ -184,6 +184,7 @@ fn ShellRoot.next(mut r:ShellRoot) -> str needs { Platform,ui.WindowHost } {
             } else { r.control(note.payload) }
             continue
         }
+        if note.event.action=="pdf.matches" { r.windows[index].receive_matches(note.event.token,note.payload);continue }
         if note.event.action=="raster" { r.windows[index].raster(note.event.token);continue }
         r.payload=move note.payload
         return std.json.encode(note.event)

@@ -76,6 +76,8 @@ END
 | `await TEXT [ms]` | Wait for visible terminal output. Send a JSON array when the expected text contains spaces |
 | `key ctrl+space` | Request inline suggestions. Inspect `controls` for `completion.item.0` and use `key tab` or `button completion.item.0` to accept it |
 | `preview-window state`, `preview-window controls` | Inspect the detached preview and its own control bounds |
+| `pointer down X Y`, `pointer move X Y`, `pointer up X Y` | Hold and release a local drag across rendered frames |
+| `preview-window key CHORD`, `preview-window text TEXT`, `preview-window pointer PHASE X Y` | Drive the detached preview’s own responder, including Find and the draggable header |
 | `preview-window button NAME`, `preview-window click X Y` | Use a control or follow a link in the detached window |
 | `preview-window resize W H`, `preview-window wheel DX DY`, `preview-window snapshot`, `preview-window close` | Exercise the detached viewport and dock it again |
 | `panel` | Inspect the visible Problems or Activity list with its filters, counts, original `rows` and filtered `lines`. A line with a `heading` represents a group. A result's `index` refers to its original row |
@@ -115,6 +117,14 @@ includes edits to open Typst files in the workspace. The [live tests](tests/live
 cover both directions of source navigation and the full and partial modes.
 Foreground activation, physical input methods, WindowServer composition and
 the system clipboard need separate verification.
+
+Use `focus preview` then `key cmd+f` to open the viewer’s query field.
+`state` reports the query, pending or failed lookup, match count, selected
+match and destination page in `preview.search`. The `requests` and
+`admissions` counters track new page images. The detached window accepts
+`preview-window key cmd+f`, `preview-window text TEXT` and
+`preview-window key enter` independently of the main window. Inspect
+`preview-window state` to see its responder.
 
 ## Terminal sessions
 

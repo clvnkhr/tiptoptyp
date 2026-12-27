@@ -1,0 +1,203 @@
+namespace tiptoptyp
+
+@derive(std.Json,Copy)
+struct HitBox { x:f32,y:f32,w:f32,h:f32 }
+@derive(std.Json)
+struct PageHit { page:u64,boxes:Vec<HitBox> }
+@derive(std.Json)
+struct PageResults { hits:Vec<PageHit>,limited:bool }
+struct Matches { result:PageResults,selected:u64=0 }
+@derive(Copy)
+struct PageRequest { ticket:u64,step:i32=0 }
+enum Lookup { Idle, Waiting(PageRequest), Indexing(PageRequest), Scanning(PageRequest), Ready(Matches), Failed }
+@derive(Copy)
+struct BarPoint { x:f32,y:f32 }
+enum Bookmarks { Closed, Loading, Shown(Vec<Choice>), Missing }
+struct PreviewBar {
+    open:bool=false
+    field:FieldEdit=FieldEdit {}
+    page:FieldEdit=FieldEdit {}
+    sensitive:bool=false
+    lookup:Lookup=.Idle
+    outline:Bookmarks=.Closed
+    first:u64=0
+    offset:Option<BarPoint>=.None
+    anchor:Option<BarPoint>=.None
+    bounds:ui.Rect=blank()
+}
+@derive(std.Json)
+struct LookupReport {
+    open:bool,query:str,sensitive:bool,pending:bool=false,failed:bool=false,
+    count:u64=0,limited:bool=false,selected:u64=0,page:u64=0,outline:u64=0
+}
+fn PreviewBar.report(b:PreviewBar) -> LookupReport {
+    let info=LookupReport { open:b.open,query:b.field.value.clone(),sensitive:b.sensitive }
+    if b.outline is .Shown(rows) { info.outline=rows.len() }
+    match b.lookup {
+        .Ready(m)=>{
+            info.count=m.result.hits.len()
+            info.limited=m.result.limited
+            if m.selected<info.count { info.selected=m.selected+1;info.page=m.result.hits[m.selected].page }
+        },
+        .Failed=>info.failed=true,
+        .Idle=>{},
+        _=>info.pending=true,
+    }
+    move info
+}
+fn PreviewBar.reset_lookup(mut b:PreviewBar,ticket:u64) -> bool {
+    if !b.open || b.field.value.is_empty() { b.lookup=.Idle;return false }
+    if b.field.value.len()>4096 || b.field.value.contains("\0") { b.lookup=.Failed;return false }
+    b.lookup=.Waiting(PageRequest { ticket })
+    true
+}
+fn Screen.queue_query(mut s:Screen,asset:bool) {
+    s.scan_serial+=1
+    let ticket=s.scan_serial*2+if asset { 1u64 } else { 0u64 }
+    let active=if asset { s.asset.bar.reset_lookup(ticket) } else { s.paper.bar.reset_lookup(ticket) }
+    let keep=!asset && s.paper.bar.outline is .Loading
+    s.emit("pdf.query","",if active { 1u64 } else { 0u64 },if keep { 1u64 } else { 0u64 },ticket)
+    s.preview_dirty()
+}
+fn Paper.submit(mut p:Paper,ticket:u64,indexed:bool) -> bool needs { Platform } {
+    let request=match p.bar.lookup {
+        .Indexing(i) if indexed && i.ticket==ticket=>i,
+        .Waiting(i) if !indexed && i.ticket==ticket=>i,
+        _=>return false,
+    }
+    let data="{\"request\":$ticket,\"asset\":${p.asset},\"sensitive\":${p.bar.sensitive}}"
+    let response=platform("searchPages",data,p.bar.field.value)
+    if response=="index" && !indexed && p.token!=0 {
+        p.bar.lookup=.Indexing(request)
+        return true
+    }
+    p.bar.lookup=if response=="ok" { .Scanning(request) } else { .Failed }
+    false
+}
+fn Screen.request_index(mut s:Screen,ticket:u64) {
+    s.emit("pdf.index","",s.paper.token,s.paper.generation,ticket)
+}
+fn Screen.scan_pages(mut s:Screen,ticket:u64) needs { Platform } {
+    if ticket%2==1 { let _=s.asset.submit(ticket,false) }
+    else if s.paper.submit(ticket,false) { s.request_index(ticket) }
+    s.preview_dirty()
+}
+fn Screen.indexed(mut s:Screen,json:str,ok:bool) needs { Platform } {
+    let .Ok(k)=try std.json.decode<IndexOwner>(json) else { return }
+    if k.server!=s.paper.token || k.generation!=s.paper.generation { return }
+    if s.paper.bar.lookup is .Indexing(ticket) {
+        if ok { let _=s.paper.submit(ticket.ticket,true) } else { s.paper.bar.lookup=.Failed }
+    }
+    if s.paper.bar.outline is .Loading {
+        if ok { s.paper.read_outline() } else { s.paper.bar.outline=.Missing }
+    }
+    s.preview_dirty()
+}
+fn PageResults.lower(r:PageResults,page:u64) -> u64 {
+    let lo=0u64
+    let hi=r.hits.len()
+    while lo<hi {
+        let mid=lo+(hi-lo)/2
+        if r.hits[mid].page<page { lo=mid+1 } else { hi=mid }
+    }
+    lo
+}
+fn Paper.accept_matches(mut p:Paper,ticket:u64,json:str) -> bool {
+    let .Scanning(i)=p.bar.lookup else { return false }
+    if i.ticket!=ticket { return false }
+    let step=i.step
+    p.bar.lookup=.Failed
+    let .Ok(result)=try std.json.decode<PageResults>(json) else { return true }
+    if result.hits.len()>5000 { return true }
+    let previous=0u64
+    let left=8192u64
+    for h in result.hits {
+        if h.page==0 || h.page<previous || h.page>p.sizes.len() || h.boxes.is_empty() || h.boxes.len()>left { return true }
+        for b in h.boxes { if b.w<=0.0 || b.h<=0.0 || !(b.x+b.y+b.w+b.h).is_finite() { return true } }
+        previous=h.page
+        left-=h.boxes.len()
+    }
+    let i=result.lower(p.page)
+    let selected=if i<result.hits.len() { i } else { 0u64 }
+    p.bar.lookup=.Ready(Matches { result:move result,selected })
+    if step!=0 { p.step_hit(step<0) }
+    true
+}
+fn Screen.receive_matches(mut s:Screen,ticket:u64,json:str) {
+    let changed=if ticket%2==1 { s.asset.accept_matches(ticket,json) } else { s.paper.accept_matches(ticket,json) }
+    if changed { s.preview_dirty() }
+}
+fn Paper.step_hit(mut p:Paper,backwards:bool) {
+    let step=if backwards { -1i32 } else { 1i32 }
+    let m=match std.mem.replace(mut p.bar.lookup,.Idle) {
+        .Waiting(t)=>{ p.bar.lookup=.Waiting(PageRequest { ticket:t.ticket,step });return },
+        .Indexing(t)=>{ p.bar.lookup=.Indexing(PageRequest { ticket:t.ticket,step });return },
+        .Scanning(t)=>{ p.bar.lookup=.Scanning(PageRequest { ticket:t.ticket,step });return },
+        .Ready(m)=>move m,
+        other=>{ p.bar.lookup=move other;return },
+    }
+    let n=m.result.hits.len()
+    if n>0 {
+        if m.result.hits[m.selected].page==p.page {
+            m.selected=(m.selected+if backwards { n-1 } else { 1u64 })%n
+        } else if backwards { m.selected=(m.result.lower(p.page+1)+n-1)%n }
+        else { m.selected=m.result.lower(p.page)%n }
+        p.jump_to(m.result.hits[m.selected].page,true)
+        p.reveal=.Some(m.result.hits[m.selected].boxes[0])
+    }
+    p.bar.lookup=.Ready(move m)
+}
+fn Paper.highlight_hits(p:Paper,mut sh:Sheet,t:Theme) {
+    let .Ready(m)=p.bar.lookup else { return }
+    for v in p.visible {
+        let i=m.result.lower(v.page)
+        while i<m.result.hits.len() && m.result.hits[i].page==v.page {
+            for b in m.result.hits[i].boxes {
+                let r=rect(v.box.x+b.x*v.scale-1.0,v.box.y+b.y*v.scale-1.0,b.w*v.scale+2.0,b.h*v.scale+2.0)
+                if r.bottom()<=0.0 || r.y>=sh.bounds.h || r.right()<=0.0 || r.x>=sh.bounds.w { continue }
+                let color=if i==m.selected { t.ink("accent") } else { ui.Color.srgb(246u8,178u8,21u8,1.0) }
+                sh.fill(r,color.with_alpha(0.37),2.0)
+                if i==m.selected { sh.stroke(r,color.with_alpha(0.85),2.0) }
+            }
+            i+=1
+        }
+    }
+}
+fn Paper.read_outline(mut p:Paper) needs { Platform } {
+    let result=platform("previewOutline","{\"asset\":${p.asset}}","")
+    if result=="index" { p.bar.outline=.Loading;return }
+    let rows=std.json.decode<Vec<Choice>>(result) ?? []
+    p.bar.outline=if rows.is_empty() { .Missing } else { .Shown(move rows) }
+    p.bar.first=0
+}
+test "page Find retains only its current lookup and consumes navigation exactly once" {
+    let p=Paper { sizes:[PageSize { w:100.0,h:150.0 },PageSize { w:100.0,h:150.0 }],page:1,painted:true }
+    let hits="{\"hits\":[{\"page\":2,\"boxes\":[{\"x\":5,\"y\":10,\"w\":29,\"h\":8}]}],\"limited\":false}"
+    p.bar.open=true
+    p.bar.field.reset("word")
+    assert p.bar.reset_lookup(2)
+    p.step_hit(false)
+    assert !p.accept_matches(2,hits)
+    assert p.bar.reset_lookup(4)
+    p.bar.lookup=.Scanning(PageRequest { ticket:4 })
+    assert !p.accept_matches(2,hits)
+    assert p.accept_matches(4,hits) && p.bar.report().count==1 && p.page==1 && p.painted
+    assert !p.accept_matches(4,"invalid")
+    p.bar.lookup=.Scanning(PageRequest { ticket:6 })
+    p.step_hit(false)
+    assert p.accept_matches(6,hits) && p.page==2 && p.history==[1u64] && p.reveal.is_some()
+    assert !p.accept_matches(6,hits)
+    p.bar.lookup=.Scanning(PageRequest { ticket:8 })
+    p.bar.field.reset("")
+    assert !p.bar.reset_lookup(10)
+    assert !p.accept_matches(8,hits) && p.bar.lookup is .Idle
+}
+test "page Find rejects another document's page range and recovers on a fresh lookup" {
+    let p=Paper { sizes:[PageSize { w:100.0,h:100.0 }],page:1,painted:true }
+    p.bar.lookup=.Scanning(PageRequest { ticket:11 })
+    assert p.accept_matches(11,"{\"hits\":[{\"page\":2,\"boxes\":[{\"x\":1,\"y\":5,\"w\":3,\"h\":4}]}],\"limited\":false}")
+    assert p.bar.lookup is .Failed && p.painted
+    p.bar.lookup=.Scanning(PageRequest { ticket:13 })
+    assert p.accept_matches(13,"{\"hits\":[],\"limited\":false}")
+    assert p.bar.lookup is .Ready(_) && !p.bar.report().pending && p.painted
+}

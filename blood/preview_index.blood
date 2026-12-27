@@ -1,0 +1,60 @@
+namespace tiptoptyp
+
+// Tinymist's image batches contain no text layer. Build one private
+// searchable PDF per published edition, only when a nonempty query asks
+// for it. This work cannot replace the visible page archive or an export.
+@derive(std.Json,Copy,Eq)
+struct IndexOwner { server:u64,generation:u64 }
+struct IndexJob { owner:IndexOwner,edition:Edition,build:Build }
+fn IndexOwner.current(k:IndexOwner,w:Workspace) -> Option<Edition> {
+    let i=w.servers.find_index({ s=>s.token==k.server })?
+    let edition=w.servers[i].pages.retained?
+    if edition.generation!=k.generation || !w.has_edition(i,edition) { return .None }
+    .Some(edition)
+}
+fn IndexJob.current(j:IndexJob,w:Workspace) -> bool {
+    j.owner.current(w)==.Some(j.edition) && w.valid_inputs(j.edition.key,j.build.inputs)
+}
+fn Workspace.stop_index(mut w:Workspace) needs { Native } {
+    if std.mem.replace(mut w.page_index,.None) is .Some(j) {
+        cancel(j.build.job.token)
+        tell("release",j.build.temp)
+        post("previewIndexFailed",j.owner)
+    }
+}
+fn Workspace.make_index(mut w:Workspace,k:IndexOwner) -> bool needs { Native } {
+    if w.page_index is .Some(j) && j.owner==k && j.current(w) { return true }
+    w.stop_index()
+    let .Some(edition)=k.current(w) else { return false }
+    let .Some(i)=w.index(edition.key.owner) else { return false }
+    if w.tabs[i].lang!=.Typst || !w.tabs[i].ready() { return false }
+    let dir=send("scratch","")
+    if dir.is_empty() { return false }
+    let token=w.fresh()
+    let doc=w.resolve_root(i)
+    let b=w.plan_project(i,doc,dir,token,"",false)
+    if !w.launch_build(mut b,i,doc).is_empty() { tell("release",dir);return false }
+    w.page_index=.Some(IndexJob { owner:k,edition,build:move b })
+    true
+}
+fn Workspace.index_reply(mut w:Workspace,e:Event) needs { Native } {
+    let .Some(job)=std.mem.replace(mut w.page_index,.None) else { return }
+    defer tell("release",job.build.temp)
+    if e.value=="0" && job.current(w) && invoke("searchIndex",std.json.encode(job.owner),job.build.pdf)=="ok" {
+        post("previewIndexed",job.owner)
+    } else { post("previewIndexFailed",job.owner) }
+}
+fn Workspace.page_event(mut w:Workspace,e:Event) needs { Native } {
+    if e.action=="pdf.index" {
+        let k=IndexOwner { server:e.start,generation:e.length }
+        if !w.make_index(k) { post("previewIndexFailed",k) }
+        return
+    }
+    if e.action=="pdf.query" {
+        let asset=e.token%2==1
+        let op=if asset { "pdf.scan.asset" } else { "pdf.scan" }
+        let _=invoke("searchStop","{\"asset\":$asset}","")
+        schedule(op,if e.start>0 { 80u64 } else { 0u64 },e.token)
+        if !asset && e.start==0 && e.length==0 { w.stop_index() }
+    } else if e.action=="pdf.scan" || e.action=="pdf.scan.asset" { post("previewScan",e.token) }
+}

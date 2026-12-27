@@ -305,6 +305,8 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     }
     if w.completion.is_some() && (a=="inactive" || a=="escape" || a=="selection" || a.starts_with("edit.") ||
         a.starts_with("view.") || a.starts_with("editor.") || a.starts_with("file.") || a.starts_with("tabs.")) { w.dismiss_completions() }
+    if a=="pdf.query" || a=="pdf.index" || a.starts_with("pdf.scan") { w.page_event(e);return }
+    if a=="done" && w.page_index is .Some(index) && index.build.job.token==e.token { w.index_reply(e);return }
     if w.writing_event(e) { return }
     if a=="ink.draw" { w.request_ink(e);return }
     if a=="ink.delay" { w.start_ink(e.token);return }

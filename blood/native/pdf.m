@@ -20,10 +20,14 @@ typedef struct {
     void * (*dest)(void *, void *);
     int (*target)(void *, void *);
     void * (*text)(void *);
-    int (*chars)(void *);
-    unsigned (*unicode)(void *, int);
-    int (*box)(void *, int, double *, double *, double *, double *);
     void (*endText)(void *);
+    void *(*search)(void *,const unsigned short *,unsigned long,int);
+    int (*advance)(void *);
+    int (*position)(void *);
+    int (*length)(void *);
+    int (*rectCount)(void *,int,int);
+    int (*rect)(void *,int,double *,double *,double *,double *);
+    void (*endSearch)(void *);
     void * (*link)(void *, double, double);
     void * (*linkDest)(void *, void *);
     void * (*action)(void *);
@@ -62,10 +66,14 @@ BOOL TTPDFReady(void) {
         if (!(pdf.dest = dlsym(lib,"FPDFBookmark_GetDest"))) return;
         if (!(pdf.target = dlsym(lib,"FPDFDest_GetDestPageIndex"))) return;
         if (!(pdf.text = dlsym(lib,"FPDFText_LoadPage"))) return;
-        if (!(pdf.chars = dlsym(lib,"FPDFText_CountChars"))) return;
-        if (!(pdf.unicode = dlsym(lib,"FPDFText_GetUnicode"))) return;
-        if (!(pdf.box = dlsym(lib,"FPDFText_GetCharBox"))) return;
         if (!(pdf.endText = dlsym(lib,"FPDFText_ClosePage"))) return;
+        if (!(pdf.search = dlsym(lib,"FPDFText_FindStart"))) return;
+        if (!(pdf.advance = dlsym(lib,"FPDFText_FindNext"))) return;
+        if (!(pdf.position = dlsym(lib,"FPDFText_GetSchResultIndex"))) return;
+        if (!(pdf.length = dlsym(lib,"FPDFText_GetSchCount"))) return;
+        if (!(pdf.rectCount = dlsym(lib,"FPDFText_CountRects"))) return;
+        if (!(pdf.rect = dlsym(lib,"FPDFText_GetRect"))) return;
+        if (!(pdf.endSearch = dlsym(lib,"FPDFText_FindClose"))) return;
         if (!(pdf.link = dlsym(lib,"FPDFLink_GetLinkAtPoint"))) return;
         if (!(pdf.linkDest = dlsym(lib,"FPDFLink_GetDest"))) return;
         if (!(pdf.action = dlsym(lib,"FPDFLink_GetAction"))) return;
@@ -87,6 +95,10 @@ BOOL TTPDFReady(void) {
 @property NSString *source;
 @property NSMutableDictionary<NSNumber *,NSData *> *images;
 @property (atomic) BOOL retired;
+@property (atomic) uint64_t searchID;
+@property uint64_t server, generation;
+@property NSUInteger total;
+@property TTArchive *index;
 @end
 
 @implementation TTArchive
@@ -178,6 +190,9 @@ static NSString *takePages(TTContext *w, TTDict spec, NSString *dir) {
         a.retired = YES;
         a = [TTArchive new];
         a.source = dir;
+        a.server = [spec[@"token"] unsignedLongLongValue];
+        a.generation = [spec[@"generation"] unsignedLongLongValue];
+        a.total = count;
         a.images = images;
         w.archive = a;
         discardFrames(w, NO);
@@ -268,46 +283,84 @@ static void readOutline(void *doc, void *parent, int depth, NSMutableArray *item
     }
 }
 
-static NSString *readPage(TTArchive *a, TTDict spec, BOOL link) {
+static NSString *readLink(TTArchive *a, TTDict spec) {
     int index = [spec[@"index"] intValue];
     if (index < 0 || (NSUInteger)index >= a.pages.count) return @"";
     void *page = pdf.page(a.doc,index);
     if (!page) return @"";
     NSString *value = @"";
-    if (link) {
-        void *at = pdf.link(page,[spec[@"x"] doubleValue],[a.pages[index][@"h"] doubleValue]-[spec[@"y"] doubleValue]);
-        if (at) {
-            void *dest = pdf.linkDest(a.doc,at);
-            void *action = pdf.action(at);
-            if (!dest && action) dest = pdf.actionDest(a.doc,action);
-            if (dest) value = @(pdf.target(a.doc,dest)+1).stringValue;
-            else if (action) {
-                char path[8192] = {};
-                unsigned long n = pdf.url(a.doc,action,path,sizeof(path));
-                if (n && n <= sizeof(path) && !path[n-1]) value = [NSString stringWithUTF8String:path] ?: @"";
-            }
+    void *at = pdf.link(page,[spec[@"x"] doubleValue],[a.pages[index][@"h"] doubleValue]-[spec[@"y"] doubleValue]);
+    if (at) {
+        void *dest = pdf.linkDest(a.doc,at);
+        void *action = pdf.action(at);
+        if (!dest && action) dest = pdf.actionDest(a.doc,action);
+        if (dest) value = @(pdf.target(a.doc,dest)+1).stringValue;
+        else if (action) {
+            char path[8192] = {};
+            unsigned long n = pdf.url(a.doc,action,path,sizeof(path));
+            if (n && n <= sizeof(path) && !path[n-1]) value = [NSString stringWithUTF8String:path] ?: @"";
         }
-    } else {
-        void *text = pdf.text(page);
-        int n = text ? pdf.chars(text) : 0;
-        NSMutableString *content = [NSMutableString string];
-        NSMutableArray *rects = [NSMutableArray array];
-        double height = [a.pages[index][@"h"] doubleValue];
-        for (int i=0; i<n && i<100000; i++) {
-            UTF32Char ch = pdf.unicode(text,i);
-            NSString *s = [[NSString alloc] initWithBytes:&ch length:4 encoding:NSUTF32LittleEndianStringEncoding];
-            if (!s.length) continue;
-            double l=0,r=0,b=0,t=0;
-            pdf.box(text,i,&l,&r,&b,&t);
-            if (!isfinite(l+r+b+t)) continue;
-            [content appendString:s];
-            for (NSUInteger k=0; k<s.length; k++) [rects addObject:@[@(l),@(height-t),@(r-l),@(t-b)]];
-        }
-        if (text) pdf.endText(text);
-        value = TTJSON(@{@"text":content,@"rects":rects});
     }
     pdf.releasePage(page);
     return value;
+}
+
+// Share the same serial PDFium queue as raster work. Small batches let
+// visible pages through between searches. Cancellation is scoped to this
+// archive, so a stale callback cannot replace a newer query's results.
+static void findPages(TTContext *context, TTArchive *owner, TTArchive *doc, uint64_t token,
+                      NSData *query, BOOL sensitive, NSUInteger start, NSMutableArray *found, NSUInteger left) {
+    __weak TTContext *weak = context;
+    dispatch_async(renderer, ^{ @autoreleasepool {
+        NSUInteger next = start;
+        NSUInteger remaining = left;
+        BOOL capped = NO;
+        while (next < doc.pages.count && next < start + 4 && !capped) {
+            if (owner.retired || owner.searchID != token) return;
+            NSUInteger index = next++;
+            void *page = pdf.page(doc.doc, (int)index);
+            if (!page) continue;
+            void *text = pdf.text(page);
+            void *search = text ? pdf.search(text,query.bytes,sensitive ? 1 : 0,0) : NULL;
+            double height = [doc.pages[index][@"h"] doubleValue];
+            int previous = -1;
+            while (search && !owner.retired && owner.searchID == token && pdf.advance(search)) {
+                int pos = pdf.position(search), n = pdf.length(search);
+                if (pos <= previous || n <= 0) break;
+                previous = pos;
+                int count = pdf.rectCount(text,pos,n);
+                if (count < 1) continue;
+                if (found.count >= 5000 || count > remaining) { capped = YES; break; }
+                NSMutableArray *boxes = [NSMutableArray arrayWithCapacity:count];
+                for (int i=0; i<count; i++) {
+                    double x=0,top=0,right=0,bottom=0;
+                    if (!pdf.rect(text,i,&x,&top,&right,&bottom) || !isfinite(x+top+right+bottom) ||
+                        right<=x || top<=bottom || fabs(x)+fabs(top)+fabs(right)+fabs(bottom)>1e7) continue;
+                    [boxes addObject:@{@"x":@(x),@"y":@(height-top),@"w":@(right-x),@"h":@(top-bottom)}];
+                }
+                if (boxes.count) {
+                    remaining -= boxes.count;
+                    [found addObject:@{@"page":@(index+1),@"boxes":boxes}];
+                }
+            }
+            if (search) pdf.endSearch(search);
+            if (text) pdf.endText(text);
+            pdf.releasePage(page);
+        }
+        if (owner.retired || owner.searchID != token) return;
+        NSString *result = capped || next >= doc.pages.count ? TTJSON(@{@"hits":found,@"limited":@(capped)}) : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            TTContext *w = weak;
+            if (!w || owner.retired || owner.searchID != token ||
+                owner != (token & 1 ? w.assetArchive : w.archive)) return;
+            if (!result) {
+                findPages(w,owner,doc,token,query,sensitive,next,found,remaining);
+                return;
+            }
+            owner.searchID = 0;
+            TTEnqueue(w,@"pdf.matches",nil,result,NSMakeRange(0,0),token);
+        });
+    }});
 }
 
 NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body) {
@@ -331,6 +384,39 @@ NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body) {
     }
     TTArchive *a = asset ? w.assetArchive : w.archive;
     if (!a) return @"";
+    if ([op isEqual:@"searchIndex"]) {
+        if (!a.images || a.server != [data[@"server"] unsignedLongLongValue] ||
+            a.generation != [data[@"generation"] unsignedLongLongValue] ||
+            ![w.scratch containsObject:body.stringByDeletingLastPathComponent]) return @"";
+        TTArchive *doc = openDocument(body,NO);
+        if (!doc || doc.pages.count != a.total) return @"";
+        for (NSNumber *page in a.images) {
+            CGImageSourceRef src = CGImageSourceCreateWithData((__bridge CFDataRef)a.images[page],NULL);
+            if (!src) return @"";
+            NSDictionary *meta = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(src,0,NULL));
+            CFRelease(src);
+            TTDict size = doc.pages[page.unsignedIntegerValue];
+            if (fabs([meta[(__bridge NSString *)kCGImagePropertyPixelWidth] doubleValue]*0.5 - [size[@"w"] doubleValue])>1 ||
+                fabs([meta[(__bridge NSString *)kCGImagePropertyPixelHeight] doubleValue]*0.5 - [size[@"h"] doubleValue])>1) return @"";
+        }
+        a.index = doc;
+        return @"ok";
+    }
+    if ([op isEqual:@"searchStop"]) {
+        a.searchID = 0;
+        return @"";
+    }
+    if ([op isEqual:@"searchPages"]) {
+        TTArchive *doc = a.doc ? a : a.index;
+        if (!doc.doc) return a.images ? @"index" : @"";
+        uint64_t token = [data[@"request"] unsignedLongLongValue];
+        if (!token || (token & 1) != asset || !body.length || body.length > 4096) return @"";
+        NSMutableData *utf16 = [NSMutableData dataWithLength:2*(body.length + 1)];
+        [body getCharacters:utf16.mutableBytes range:NSMakeRange(0,body.length)];
+        a.searchID = token;
+        findPages(w,a,doc,token,utf16,[data[@"sensitive"] boolValue],0,[NSMutableArray array],8192);
+        return @"ok";
+    }
     if ([op isEqual:@"raster"]) {
         __weak TTContext *owner = w;
         NSNumber *token = data[@"token"];
@@ -346,7 +432,8 @@ NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body) {
         }});
         return @"ok";
     }
-    if (!a.doc) return @"";
+    if (!a.doc && a.index && ([op isEqual:@"previewOutline"] || [op isEqual:@"pageLink"])) a = a.index;
+    if (!a.doc) return [op isEqual:@"previewOutline"] && a.images ? @"index" : @"";
     if ([op isEqual:@"assetSnapshot"]) {
         if (!asset || ![a.source isEqual:data[@"source"]] || ![w.scratch containsObject:body]) return @"";
         NSString *name = [body stringByAppendingPathComponent:@"print.pdf"];
@@ -357,9 +444,9 @@ NSString *TTPDF(TTContext *w, NSString *op, TTDict data, NSString *body) {
         dispatch_sync(renderer,^{ int limit=5000; readOutline(a.doc,NULL,0,items,&limit); });
         return TTJSON(items);
     }
-    if ([op isEqual:@"pageText"] || [op isEqual:@"pageLink"]) {
+    if ([op isEqual:@"pageLink"]) {
         __block NSString *result;
-        dispatch_sync(renderer,^{ result = readPage(a,data,[op isEqual:@"pageLink"]); });
+        dispatch_sync(renderer,^{ result = readLink(a,data); });
         return result;
     }
     return @"";

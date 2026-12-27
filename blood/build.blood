@@ -225,7 +225,7 @@ fn Workspace.finish_build(mut w: Workspace, move b: Build, status: str, output: 
         tell("release", b.temp)
         return true
     }
-    if send("pdf", b.pdf) != "ok" {
+    if invoke("pdf","{\"owner\":${b.source.owner}}",b.pdf) != "ok" {
         w.message("Could not open PDFium preview")
         tell("release", b.temp)
         return !live

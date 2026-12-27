@@ -66,7 +66,7 @@ fn Workspace.has_edition(w:Workspace,i:u64,edition:Edition) -> bool {
 @derive(std.Json)
 struct PageFile { page:u64,path:str }
 @derive(std.Json)
-struct PageFiles { total:u64,items:Vec<PageFile>,replace:bool,token:u64,generation:u64 }
+struct PageFiles { total:u64,items:Vec<PageFile>,replace:bool,token:u64,generation:u64,owner:u64 }
 
 fn PageBatch.files(b:PageBatch,result:std.json.Value,token:u64,replace:bool) -> Option<PageFiles> {
     let total=number(result,"total_pages")
@@ -80,7 +80,7 @@ fn PageBatch.files(b:PageBatch,result:std.json.Value,token:u64,replace:bool) -> 
         if page>=total || page+1!=b.first+i || page+1>b.last || path.is_empty() { return .None }
         items.push(PageFile { page,path:move path })
     }
-    .Some(PageFiles { total,items:move items,replace,token,generation:b.edition.generation })
+    .Some(PageFiles { total,items:move items,replace,token,generation:b.edition.generation,owner:b.edition.key.owner })
 }
 fn Workspace.pages_failed(mut w:Workspace,i:u64,edition:Edition) needs { Native } {
     w.servers[i].pages.failed=.Some(edition)

@@ -12,7 +12,7 @@ fn ShellRoot.poll(mut r:ShellRoot) needs { Platform,ui.WindowHost } {
         let i=if block { primary } else { pass }
         if !block && r.windows[i].popout is .Some(win) && win.stage.host.poll(0,mut r.hosts.view_of_mut())>0 {
             if r.hosts[0].kind==13u32 { r.focus(i) } else { r.target(i) }
-            r.windows[i].preview_event(r.hosts[0])
+            r.windows[i].preview_event(r.hosts[0],mut r.clipboard)
             return
         }
         if !block && r.windows[i].table is .Some(t) && t.stage.host.poll(0,mut r.hosts.view_of_mut())>0 {
@@ -83,6 +83,10 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32) {
     }
     if s.suggestions.is_some() && s.suggest_scroll(x,y,dy) { return }
     if covers(s.layout.bottom,x,y) && s.chrome.panel=="Terminal" { s.terminal_scroll(x,y,dy);return }
+    if covers(s.layout.paper,x,y) {
+        let held=if s.reading_asset() { s.asset.bar.scroll_outline(x,y,dy) } else { s.paper.bar.scroll_outline(x,y,dy) }
+        if held { s.stage.dirty=true;return }
+    }
     if covers(s.layout.paper,x,y) && s.reading_asset() { s.asset.scroll+=dy;s.asset.pan+=dx }
     else if covers(s.layout.paper,x,y) { s.paper.scroll+=dy;s.paper.pan+=dx }
     else if covers(s.layout.code,x,y) || covers(s.layout.before,x,y) {
@@ -172,6 +176,13 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
         return
     }
     if s.terminal_pointer(kind,x,y,mods,hit) { return }
+    if kind=="down" && hit is .Some(h) && h.name=="preview.drag" { s.stage.down=hit.clone() }
+    if s.stage.down is .Some(h) && h.name=="preview.drag" {
+        if s.reading_asset() { s.asset.bar.drag(kind,x,y,s.layout.paper) } else { s.paper.bar.drag(kind,x,y,s.layout.paper) }
+        if kind=="up" { s.stage.down=.None }
+        s.stage.dirty=true
+        return
+    }
     if kind=="down" {
         if hit is .Some(target) {
             if mods&8u64!=0 || ui.engine.button_from_mods(mods.to_u32())==.Right {
@@ -224,6 +235,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     s.stage.dirty=true
 }
 fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.WindowHost } {
+    if h.name.starts_with("preview.") && h.target==0 { s.viewer_button(s.reading_asset(),h.name,h.value);return }
     if h.name=="find.query" || h.name=="find.replacement" || h.name=="rail.search" {
         s.focus=h.name.clone()
         s.stage.dirty=true
