@@ -102,6 +102,9 @@ def workspace(path, content, opts, files=None, profile=None, extra=(), session=D
                 yield s
                 s.post("quit")
                 assert app.wait(timeout=8) == 0
+                browser = root / "prefs/overleaf-browser"
+                if browser.is_dir():
+                    assert not any(os.path.lexists(p / "SingletonLock") for p in browser.iterdir()), "Browser retained a private profile lock on exit"
             finally:
                 if app.poll() is None:
                     app.terminate()

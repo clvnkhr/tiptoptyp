@@ -166,7 +166,8 @@ static NSString *clearBiberCache(TTContext *w, NSString *scratch, NSString *repo
 @property NSString *input;
 @property NSFileHandle *writer;
 @property dispatch_queue_t writes;
-@property (atomic) BOOL cancelled;
+@property (atomic) BOOL cancelled, retiring;
+@property dispatch_semaphore_t stopped;
 @property BOOL lsp, usesTeX;
 @property dispatch_group_t group;
 @property NSString *failure;
@@ -174,10 +175,23 @@ static NSString *clearBiberCache(TTContext *w, NSString *scratch, NSString *repo
 @property NSTimer *timeout;
 - (void)start;
 - (void)cancel;
+- (void)retire;
 - (void)write:(NSData *)bytes close:(BOOL)close;
 @end
 
 @implementation TTTask
+- (void)retire {
+    if (!self.stopped) { [self cancel]; return; }
+    // The project worker reads EOF, closes its private browser and waits
+    // for the profile lock to be released before its own task can exit.
+    // Completion is signalled off the main queue by the launch task.
+    self.retiring = YES;
+    [self.timeout invalidate];
+    [self write:nil close:YES];
+    int64_t grace = MIN(4000, [self.spec[@"close_stream_ms"] unsignedIntegerValue]);
+    if (dispatch_semaphore_wait(self.stopped, dispatch_time(DISPATCH_TIME_NOW, grace*NSEC_PER_MSEC)))
+        [self cancel];
+}
 - (void)cancel {
     self.cancelled = YES;
     [self.timeout invalidate];
@@ -360,6 +374,7 @@ static NSString *clearBiberCache(TTContext *w, NSString *scratch, NSString *repo
     return path;
 }
 - (void)finish:(NSInteger)status {
+    if (self.stopped) dispatch_semaphore_signal(self.stopped);
     dispatch_async(dispatch_get_main_queue(), ^{
         [self.timeout invalidate];
         if (self.usesTeX) { self.usesTeX = NO; texTasks--; }
@@ -385,6 +400,8 @@ static NSString *clearBiberCache(TTContext *w, NSString *scratch, NSString *repo
     self.group = dispatch_group_create();
     self.writes = dispatch_queue_create("tiptoptyp.input", DISPATCH_QUEUE_SERIAL);
     self.lsp = [self.spec[@"lsp"] boolValue];
+    if (self.lsp && [self.spec[@"close_stream_ms"] unsignedIntegerValue])
+        self.stopped = dispatch_semaphore_create(0);
     NSTimeInterval timeout = [self.spec[@"seconds"] doubleValue];
     if (timeout > 0) {
         __weak TTTask *weak = self;
@@ -401,7 +418,7 @@ static NSString *clearBiberCache(TTContext *w, NSString *scratch, NSString *repo
             NSString *error = [self.spec[@"retry"] length] ? nil : [self mirror];
             NSString *privateTools = nil;
             if (!error && !self.cancelled) error = prepareTools(self.spec, &privateTools);
-            if (error || self.cancelled) { self.failure = error ?: @"Cancelled"; [self finish:1]; return; }
+            if (error || self.cancelled || self.retiring) { self.failure = error ?: @"Cancelled"; [self finish:1]; return; }
             NSInteger passes = MIN(4, MAX(1, [self.spec[@"passes"] integerValue]));
             NSInteger status = 1;
             NSMutableArray *args = [self.spec[@"args"] mutableCopy];
@@ -450,6 +467,7 @@ static NSString *clearBiberCache(TTContext *w, NSString *scratch, NSString *repo
                 if (![self.spec[@"mirror"] length]) [self write:[self.input dataUsingEncoding:NSUTF8StringEncoding] close:!self.lsp];
                 else [self write:nil close:YES];
                 self.input = @"";
+                if (self.retiring) [self write:nil close:YES];
                 [task waitUntilExit];
                 status = task.terminationStatus;
                 dispatch_group_wait(self.group, DISPATCH_TIME_FOREVER);
@@ -463,7 +481,7 @@ static NSString *clearBiberCache(TTContext *w, NSString *scratch, NSString *repo
 @end
 
 void TTStopTasks(TTContext *w) {
-    for (TTTask *job in w.jobs.allValues) [job cancel];
+    for (TTTask *job in w.jobs.allValues) [job retire];
     [w.jobs removeAllObjects];
     for (NSString *path in w.scratch) [NSFileManager.defaultManager removeItemAtPath:path error:nil];
     [w.scratch removeAllObjects];
@@ -508,7 +526,7 @@ NSString *TTProcess(TTContext *w, NSString *op, id data, NSString *body) {
     if ([op isEqual:@"cancel"]) {
         TTTask *job = w.jobs[data];
         [w.jobs removeObjectForKey:data];
-        [job cancel];
+        [job retire];
         return @"";
     }
     if ([op isEqual:@"rpc"]) {

@@ -56,7 +56,7 @@ fn Workspace.launch_leaf(mut w:Workspace,url:str,online:bool,resume:bool,keep:bo
     let isolated=send("isolated","")=="yes"
     let config=LeafStart { root:w.root.clone(),url:url.clone(),data:data.clone(),isolated,online,resume,persistent:keep }
     let token=w.fresh()
-    let job=Process { token,tool:send("executable",""),args:["--overleaf-worker"],seconds:0,lsp:true }
+    let job=Process { token,tool:send("executable",""),args:["--overleaf-worker"],seconds:0,lsp:true,close_stream_ms:3600 }
     let error=job.launch(frame(std.json.encode(config)))
     if !error.is_empty() { w.message(error);return }
     w.leaf=LeafPanel { token,requested:online,root:w.root.clone(),profile:move data,
@@ -302,6 +302,7 @@ fn Workspace.leaf_event(mut w:Workspace,e:Event) needs { Native } {
             if !w.leaf.state.message.is_empty() { w.message(w.leaf.state.message) }
             else if w.leaf.state.phase!=prior { w.message(w.leaf.label()) }
         },
+        "incoming"=>{ w.incoming(v);return },
         "file"=>{ w.leaf_created(v);return },
         "pages"=>{ w.leaf_pages(v);return },
         "review"=>{ w.review_leaf(v);return },

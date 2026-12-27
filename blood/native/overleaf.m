@@ -285,6 +285,10 @@ NSString *TTOverleaf(TTContext *w, NSString *op, TTDict spec, NSString *body) {
     if (dir<0) return !writing && !mkdir && errno==ENOENT ? @"-" : @"";
     const char *name = path.lastPathComponent.fileSystemRepresentation;
     @try {
+        if ([op isEqual:@"overleaf.prune"]) {
+            // Empty directories only. A folder with any local content stays.
+            return unlinkat(dir, name, AT_REMOVEDIR) == 0 ? @"ok" : @"";
+        }
         if (mkdir) {
             if (mkdirat(dir,name,0700) && errno != EEXIST) return @"";
             struct stat st;

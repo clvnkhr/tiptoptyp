@@ -1429,3 +1429,22 @@ owner at the same path cannot inherit an earlier request. Forgetting a
 request changes only the session. Before a server request is dispatched,
 the worker retires the queued record durably and transfers ownership to
 the ordinary file operation. An uncertain reply cannot replay on restart.
+### Incoming Overleaf moves
+
+The worker validates the incoming tree and prepares source, asset and
+journal checks before moving any file. Each destination must be vacant.
+A failed move rolls back earlier steps against the exact bytes they wrote.
+Only a successful listing produces path updates, in batches of at most
+256 files. Empty moved folders can be retired. Untracked contents stay put.
+
+The window keeps tab owners, draft text and preview pins, installs new
+watch subscriptions and then checks for changes that arrived during the
+transition. An unchanged source keeps its history. A clean remote revision
+maps the selection through the edits and discards stale undo entries. A
+dirty draft stays available for explicit comparison.
+Each Overleaf transport opts into an orderly stream shutdown. Closing
+the editor or leaving a project stops new deliveries, closes the worker
+input and allows it to close the browser profile before the temporary
+workspace is released. The browser and worker have separate bounded
+shutdown deadlines. A timeout falls back to normal task cancellation.
+Other commands retain immediate cancellation.

@@ -1,0 +1,174 @@
+namespace tiptoptyp
+
+// A new tree can arrive while the browser is disconnected or as an
+// incremental update. Rebind only the exact files we have checkpointed.
+// An enclosing directory may contain unrelated user files.
+struct LeafShift {
+    id:str,old:str,new:str,contents:str
+    journal:str,prior:LeafBytes,updated:LeafBytes
+}
+fn LeafShift.move_file(step:LeafShift,reverse:bool) -> bool needs { Native } {
+    let from=if reverse { step.new.clone() } else { step.old.clone() }
+    let to=if reverse { step.old.clone() } else { step.new.clone() }
+    let spec="{\"expected\":${quote(step.contents)},\"to\":${quote(to)}}"
+    invoke("overleaf.move",spec,from)=="ok"
+}
+fn LeafShift.apply(step:LeafShift) -> bool needs { Native } {
+    if !step.move_file(false) { return false }
+    if leaf_write(step.journal,step.prior.hash,step.updated.text) { return true }
+    let _=step.move_file(true)
+    false
+}
+fn LeafShift.restore(step:LeafShift) -> bool needs { Native } {
+    if !step.move_file(true) { return false }
+    if leaf_write(step.journal,step.updated.hash,step.prior.text) { return true }
+    let _=step.move_file(false)
+    false
+}
+fn LeafBook.shift(b:LeafBook,before:LeafEntry,after:LeafEntry) -> Option<LeafShift> needs { Native } {
+    let path=if before.kind=="doc" { leaf_journal(before.id) } else { leaf_asset(before.id) }
+    let prior=leaf_read(path,64000000)?
+    if prior.hash!=(b.checked.get(before.id) ?? "") || !prior.exists() { return .None }
+    let contents=leaf_digest(before.path)
+    if contents.len()!=64 { return .None }
+    let updated=""
+    if before.kind=="doc" {
+        let .Ok(r)=try std.json.decode<LeafRecord>(prior.text) else { return .None }
+        if !r.valid(before.id) || r.entry.path!=before.path || contents!=send("overleaf.hash",r.document.source()) { return .None }
+        r.entry.path=after.path.clone()
+        r.pending=.None
+        updated=std.json.encode(r)
+    } else {
+        let .Ok(r)=try std.json.decode<LeafAsset>(prior.text) else { return .None }
+        if r.entry.id!=before.id || r.entry.path!=before.path || r.digest!=contents { return .None }
+        r.entry.path=after.path.clone()
+        updated=std.json.encode(r)
+    }
+    let hash=send("overleaf.hash",updated)
+    .Some(LeafShift { id:before.id.clone(),old:before.path.clone(),new:after.path.clone(),contents:move contents,
+        journal:move path,prior:move prior,updated:LeafBytes { hash:move hash,text:move updated } })
+}
+fn LeafBook.incoming(mut b:LeafBook,move next:LeafTree) -> str needs { Native } {
+    let changed=false
+    for e in next.entries {
+        let .Ok(i)=try b.by_id.get(e.id) else { continue }
+        if b.tree.entries[i].path!=e.path { changed=true;break }
+    }
+    if !changed { return b.tree_update(move next) }
+    if !next.valid(b.session.project_url) { return "Check the new Overleaf project listing." }
+    let shifts:Vec<LeafShift>=[]
+    let folders:Vec<str>=[]
+    let bytes=0u64
+    for e in next.entries {
+        let .Ok(i)=try b.by_id.get(e.id) else { continue }
+        let old=b.tree.entries[i]
+        if old.kind!=e.kind { return "An Overleaf file changed type. Check ${e.path}." }
+        if old.path==e.path { continue }
+        if old.kind=="folder" { folders.push(old.path.clone());continue }
+        if !b.checked.contains(old.id) { continue }
+        if leaf_digest(e.path)!="missing" { return "Cannot move ${old.path} to ${e.path}. Check the destination. Both files were kept." }
+        let .Some(step)=b.shift(old,e) else { return "An incoming rename would affect unverified local changes in ${old.path}. Keep both versions before reconnecting." }
+        bytes+=step.prior.text.len()+step.updated.text.len()
+        if bytes>134217728 { return "Too many simultaneous Overleaf path changes. Inspect the working copy." }
+        shifts.push(move step)
+    }
+    for step in shifts {
+        let parent=leaf_parent(step.new)
+        if !parent.is_empty() && send("overleaf.mkdir",parent)!="ok" { return "Cannot create the new Overleaf folder $parent." }
+    }
+    let done=0u64
+    let error=""
+    for step in shifts {
+        if !step.apply() { error="A file changed while receiving ${step.new}. Check both versions.";break }
+        done+=1
+    }
+    if error.is_empty() { error=b.tree_update(move next) }
+    if !error.is_empty() {
+        while done>0 {
+            done-=1
+            if !shifts[done].restore() { error="A local file changed mid-move. Check ${shifts[done].old} and ${shifts[done].new}." }
+        }
+        return move error
+    }
+    let paths:Vec<LeafPathChange>=[]
+    for step in shifts {
+        b.checked.insert(step.id.clone(),step.updated.hash.clone())
+        for i in 0..b.conflicts.len() {
+            if b.conflicts[i]==step.old { b.conflicts[i]=step.new.clone() }
+        }
+        paths.push(LeafPathChange { old:step.old.clone(),new:step.new.clone() })
+        if paths.len()>=256 { emit_paths(paths);paths.clear() }
+    }
+    emit_paths(paths)
+    folders.sort_by_key { p=>p.len() }
+    folders.reverse()
+    for old in folders {
+        if !b.by_path.contains(old) { tell("overleaf.prune",old) }
+    }
+    ""
+}
+@derive(std.Json)
+struct LeafPathChange { old:str,new:str }
+fn emit_paths(changes:Vec<LeafPathChange>) needs { Native } {
+    if !changes.is_empty() { leaf_emit("{\"event\":\"incoming\",\"paths\":${std.json.encode(changes)}}") }
+}
+fn Workspace.incoming(mut w:Workspace,v:std.json.Value) needs { Native } {
+    let .Ok(paths)=try std.json.decode<Vec<LeafPathChange>>(field(v,"paths").encode()) else { return }
+    let by_path=Map.new<str,str>()
+    for step in paths {
+        if leaf_path(step.old) && leaf_path(step.new) {
+            by_path.insert(std.path.join(w.root,step.old),std.path.join(w.root,step.new))
+        }
+    }
+    for p in mut w.closed {
+        if (try by_path.get(p)) is .Ok(to) { p=to.clone() }
+    }
+    let affected:Vec<u64>=[]
+    for i in 0..w.tabs.len() {
+        let .Ok(to)=try by_path.get(w.tabs[i].path) else { continue }
+        if send("path",to)!=to || w.for_path(to).is_some() { continue }
+        if w.leaf.choice is .Some(choice) && choice.owner==w.tabs[i].owner { w.leaf.choice=.None }
+        w.tabs[i].path=to.clone()
+        w.tabs[i].lang=language(to)
+        w.tabs[i].revision+=1
+        if dirname(to)!=w.root { let _=w.expanded.insert(dirname(to)) }
+        affected.push(i)
+    }
+    if affected.is_empty() { return }
+    // Install the new path subscriptions before checking for a remote edit
+    // that may have reached disk between the move and this window update.
+    w.observe_files()
+    for i in affected {
+        if w.tabs[i].lang.asset() { continue }
+        if file_text(w.tabs[i].path) is .Some(text) { let _=w.tabs[i].admit_disk(text.clone(),true) }
+    }
+    if affected.contains(w.active) {
+        w.show(false)
+        if w.find.panel.visible { w.find.scan(w.tabs[w.active]);w.find.paint(false) }
+    }
+    w.sync_preview()
+    w.git_refresh()
+}
+fn moved_selection(base:str,next:str,selection:Span) -> Span {
+    let changes:Vec<Replacement>=[]
+    if !leaf_changes(base,next,mut changes) {
+        let patch=difference(base,next,Span {},Span {},0)
+        changes=[Replacement { span:Span { start:patch.at,end:patch.at+patch.removed.len() },text:move patch.added }]
+    }
+    let mapped=Span { start:edited_offset(changes,selection.start),end:edited_offset(changes,selection.end) }
+    if mapped.valid(next) { mapped } else { Span {} }
+}
+test "Clean collaborator updates preserve selected text and retire stale undo" {
+    let d=Document { owner:4,path:"/project/main.tex",lang:.TeX }
+    let first="A 🍊 and a line\nlast"
+    assert d.update(first.clone(),Span { start:2,end:6 })
+    d.saved=first.clone()
+    assert d.admit_disk(first.clone(),true) is .Unchanged
+    assert d.history.nodes.len()==1
+    assert d.admit_disk("Preface\nA 🍊 and a line\nlast!",true) is .Reloaded
+    assert d.selection.text(d.source)=="🍊"
+    assert !d.dirty() && !d.undo()
+    assert d.update("in progress",Span {})
+    assert d.admit_disk("other",true) is .Dirty
+    assert d.source=="in progress" && d.undo()
+}

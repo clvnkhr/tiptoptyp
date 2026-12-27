@@ -88,7 +88,7 @@ fn LeafSync.begin(mut s:LeafSync) needs { Native } {
     if data.is_empty() { s.report("Choose an accessible settings directory.");return }
     let args:Vec<str>=["${send("base","")}/blood/services/overleaf.mjs"]
     if s.config.isolated { args.push("--isolated") }
-    let job=Process { tool:"node",args:move args,token:epoch,seconds:0,lsp:true }
+    let job=Process { tool:"node",args:move args,token:epoch,seconds:0,lsp:true,close_stream_ms:2600 }
     let hello="{\"command\":\"connect\",\"epoch\":$epoch,\"url\":${quote(s.config.url)},\"data\":${quote(data)},\"profile\":${quote(profile)}}"
     if !job.launch(frame(hello)).is_empty() { s.report("Cannot start the browser adapter. Check Node.js.");return }
     s.pipe=LeafPipe { token:epoch,phase:.Opening }
@@ -191,7 +191,7 @@ fn LeafSync.listing(mut s:LeafSync,v:std.json.Value) -> str needs { Native } {
         else if (try s.book.by_id.get(e.id)) is .Ok(i) && s.book.tree.entries[i].path!=e.path { let _=wanted.insert(e.id.clone()) }
         else if s.pipe.phase is .Receiving(batch) && batch.wanted.contains(e.id) { let _=wanted.insert(e.id.clone()) }
     }
-    let error=s.book.tree_update(move tree)
+    let error=if s.files is .Replaying { s.book.tree_update(move tree) } else { s.book.incoming(move tree) }
     if !error.is_empty() { return error.clone() }
     s.pipe.phase=.Receiving(LeafDownloads { wanted:move wanted,acknowledged:!first })
     s.report("")

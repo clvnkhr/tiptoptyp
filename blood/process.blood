@@ -18,6 +18,7 @@ struct Process {
     seconds: u64 = 60
     passes: u64 = 1
     lsp: bool = false
+    close_stream_ms:u64=0
     source_output: bool = false
     snapshot_last: bool = false
     large_output: bool = false

@@ -133,10 +133,10 @@ fn LeafBook.tree_update(mut b:LeafBook,move tree:LeafTree) -> str needs { Native
     let raw=std.json.encode(tree)
     if raw.len()>16777216 { return "The Overleaf listing is too large." }
     let digest=send("overleaf.hash",raw)
-    if digest!=b.tree_hash && !leaf_write(path,b.tree_hash,raw) { return "The saved project listing changed. Reopen the local copy." }
     for e in tree.entries {
         if e.kind=="folder" && send("overleaf.mkdir",e.path)!="ok" { return "Cannot create folder ${e.path}." }
     }
+    if digest!=b.tree_hash && !leaf_write(path,b.tree_hash,raw) { return "The saved project listing changed. Reopen the local copy." }
     b.tree=move tree
     b.tree_hash=move digest
     b.index()

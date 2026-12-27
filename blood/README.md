@@ -110,6 +110,7 @@ python3 tests/overleaf_files.py
 python3 tests/presence.py
 python3 tests/overleaf_auth.py
 python3 tests/overleaf_queue.py
+python3 tests/overleaf_remote.py
 python3 tests/reload.py
 python3 tests/synctex.py
 python3 tests/desktop.py
@@ -195,6 +196,12 @@ If the affected contents change or you reopen the workspace, select
 untouched. Deleting an item needs confirmation. After Overleaf confirms removal the
 local copy moves into `.tiptoptyp/overleaf-sync/removed` inside the project.
 Files in a removed temporary workspace have the same lifetime as its folder.
+
+Incoming renames and moves follow verified remote identities. Local files
+outside that listing stay put, even inside a renamed folder. A destination
+collision stops synchronization and keeps both copies. A clean remote
+revision maps the selection into the new text and clears stale undo entries.
+Unsaved local edits stay in the editor for comparison.
 
 The browser adapter reuses the repository’s [Overleaf frontend bridge](../src/overleaf_bridge.js).
 It relies on the site’s internal interfaces. The automated tests use a

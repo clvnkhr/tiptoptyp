@@ -34,15 +34,17 @@ fn Workspace.bound_file(w:Workspace,token:u64) -> Option<u64> {
     .Some(i)
 }
 enum DiskUpdate { Unchanged,Dirty,Reloaded }
-fn Document.admit_disk(mut d:Document,move text:str) -> DiskUpdate {
+fn Document.admit_disk(mut d:Document,move text:str,remote:bool=false) -> DiskUpdate {
     if text==d.saved { return .Unchanged }
     if d.dirty() && (!d.ready() || d.canonical()!=text) { return .Dirty }
     let selection=d.mapped(d.selection)
+    if remote { selection=moved_selection(d.saved,text,selection) }
     d.saved=text.clone()
     d.autosave=.None
     d.history.group=0
     d.session=.None
     d.reload_canonical(move text,selection)
+    if remote { d.history=History {} }
     .Reloaded
 }
 fn Workspace.disk_event(mut w:Workspace,e:Event) needs { Native } {
@@ -60,7 +62,8 @@ fn Workspace.disk_event(mut w:Workspace,e:Event) needs { Native } {
     } else {
         let raw=send("payload","")
         if !raw.starts_with("+") { w.message("Could not read $name. Your copy remains open.");w.chrome();return }
-        match w.tabs[i].admit_disk(raw[1..raw.len()].clone()) {
+        let remote=w.leaf.active() && inside(path,w.root)
+        match w.tabs[i].admit_disk(raw[1..raw.len()].clone(),remote) {
             .Unchanged=>return,
             .Dirty=>{
                 w.tabs[i].autosave=.None
