@@ -1,0 +1,65 @@
+namespace tiptoptyp
+
+// \subfile starts a new resolution directory. Plain inputs inherit the
+// including file's context even when the input lives in another folder.
+struct IndexSource { path:str,base:str }
+fn simple_input(s:str) -> bool {
+    !s.is_empty() && s.len()<=4096 && !s.contains("\\") && !s.contains("{") && !s.contains("}") &&
+        !s.contains("%") && !s.contains("#") && !s.contains("\"") && !s.contains("://") &&
+        !s.contains("\n") && !s.contains("\r") && !s.contains("$$")
+}
+fn plain_input(s:str,start:u64,end:u64) -> Option<SourceLink> {
+    let at=tex_space(s,end)
+    if at>=s.len() { return .None }
+    let quote=s.byte(at)==34
+    if quote { at+=1 }
+    let i=at
+    while i<s.len() && i-at<=4096 && !matches_end_input(s.byte(i),quote) { i+=1 }
+    if quote && (i==s.len() || s.byte(i)!=34) { return .None }
+    let name=s[at..s.floor_char_boundary(i)].clone()
+    if !simple_input(name) { return .None }
+    if extension(name).is_empty() { name.push(".tex") }
+    if quote { i+=1 }
+    .Some(SourceLink { name:move name,lang:.TeX,command:Span { start,end:i } })
+}
+fn matches_end_input(b:u8,quote:bool) -> bool {
+    b==34 || b==10 || b==13 || b==37 || !quote && (grid_space(b) || b==92 || b==125)
+}
+fn graphic_link(s:str,start:u64,end:u64) -> Option<SourceLink> {
+    let at=tex_optional(s,end)?
+    let group=tex_argument(s,tex_optional(s,at)?)?
+    let name=group.text(s).trim()
+    if name.len()>2 && name.starts_with("\"") && name.ends_with("\"") { name=name[1..name.len()-1].clone() }
+    if !simple_input(name) { return .None }
+    .Some(SourceLink { name:move name,lang:.Image,command:Span { start,end:group.end+1 } })
+}
+fn graphic_path(full:str,root:str) -> Option<str> needs { Native } {
+    let choices="pdf png jpg jpeg eps mps jbig2 jb2"
+    let suffix=extension(full)
+    let resolved=""
+    if !suffix.is_empty() {
+        if !matches_name(suffix,choices) { return .None }
+        let path=send("path",full)
+        return if project_source(path,root) && send("kind",path)=="file" { .Some(move path) } else { .None }
+    }
+    for ext in choices.split(" ") {
+        let path=send("path","$full.$ext")
+        if !project_source(path,root) || send("kind",path)!="file" { continue }
+        if !resolved.is_empty() && resolved!=path { return .None }
+        resolved=move path
+    }
+    if resolved.is_empty() { .None } else { .Some(move resolved) }
+}
+test "path hints retain quoted input, nested graphics options and suppress macro bodies" {
+    let s="α \\input \"summary\" \\include{summary.tex} \\subfile{chapters/a}\n\\input{\\computed} % \\input{comment}\n\\verb|\\input{ignored}|\n\\newcommand{\\saved}{\\input{old}\\label{old}}\n\\includegraphics*[width=.5\\textwidth,alt={See \\ref{fig:source}}]{figures/plot}"
+    let scan=DirectoryBuilder {}
+    scan.document(s,0,true,tex_keys(s,.Hints))
+    assert scan.links.len()==4 && scan.links[0].name=="summary.tex" && scan.links[0].command.text(s)=="\\input \"summary\""
+    assert scan.links[3].name=="figures/plot" && scan.links[3].lang==.Image
+    assert scan.data.calls.len()==1 && scan.data.labels[0].name=="fig:source"
+    assert !scan.custom_graphics
+    let setup="\\graphicspath{{images/}}"
+    scan.document(setup,1,false,tex_keys(setup,.Hints))
+    assert scan.custom_graphics
+    assert !tex_keys("\\input \"summary\"").error.is_empty()
+}

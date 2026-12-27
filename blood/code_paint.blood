@@ -6,8 +6,8 @@ fn Sheet.highlight(mut s:Sheet,a:TextArea,row:ScreenRow,y:f32,start:u64,end:u64,
     let left=if start<=row.offset { 0u64 } else { byte_at(line,start-row.offset) ?? line.len() }
     let right=byte_at(line,end-row.offset) ?? line.len()
     if left>=right { return }
-    let x=a.gutter-a.pan+display_width(line[0..left],a.tab).to_f32()*a.width
-    let w=a.width*(display_width(line[0..right],a.tab)-display_width(line[0..left],a.tab)).to_f32()
+    let x=a.gutter-a.pan+a.distance(row.span.start,row.span.start+left).to_f32()*a.width
+    let w=a.width*(a.distance(row.span.start,row.span.start+right)-a.distance(row.span.start,row.span.start+left)).to_f32()
     s.fill(rect(x,if underline { y+a.height-2.0 } else { y },w,if underline { 1.5 } else { a.height }),ink)
 }
 fn display_run(mut sheet:Sheet,a:TextArea,line:str,from:u64,end:u64,col:u64,y:f32,ink:ui.Color,pt:f32,face:u8) -> u64 {
@@ -60,11 +60,11 @@ fn TextArea.paint_line(a:TextArea,mut sheet:Sheet,row:ScreenRow,y:f32,theme:Them
         let left=if mark.start<=u { pos } else { pos+(byte_at(t[pos..t.len()],mark.start-u) ?? 0) }
         let right=pos+(byte_at(t[pos..t.len()],mark.end-u) ?? (t.len()-pos))
         if right<=left { continue }
-        col=display_run(mut sheet,a,t,pos,left,col,y,normal,pt,ui.FACE_USER)
+        col=hinted_run(mut sheet,a,row,t,pos,left,col,y,normal,pt,ui.FACE_USER)
         let ink=mark.ink.fg ?? a.styles.syntax.ink(theme,role)
         let x=a.gutter+col.to_f32()*a.width-a.pan
         let start=col
-        col=display_run(mut sheet,a,t,left,right,col,y,ink,pt,mark.ink.face(role))
+        col=hinted_run(mut sheet,a,row,t,left,right,col,y,ink,pt,mark.ink.face(role))
         let w=(col-start).to_f32()*a.width
         if mark.ink.bg is .Some(color) { sheet.fill(rect(x,y,w,a.height),color) }
         if mark.ink.underline { sheet.fill(rect(x,y+a.height-2.0,w,1.0),ink) }
@@ -72,7 +72,7 @@ fn TextArea.paint_line(a:TextArea,mut sheet:Sheet,row:ScreenRow,y:f32,theme:Them
         pos=right
         u=mark.end
     }
-    if pos<t.len() { let _=display_run(mut sheet,a,t,pos,t.len(),col,y,normal,pt,ui.FACE_USER) }
+    if pos<t.len() { let _=hinted_run(mut sheet,a,row,t,pos,t.len(),col,y,normal,pt,ui.FACE_USER) }
 }
 
 fn TextArea.paint(a:TextArea,mut frame:Frame,b:ui.Rect,theme:Theme,pt:f32,focused:bool,old:bool,markers:Vec<Marker>,
@@ -132,12 +132,13 @@ fn TextArea.paint(a:TextArea,mut frame:Frame,b:ui.Rect,theme:Theme,pt:f32,focuse
         for hit in matches { sheet.highlight(a,row,y,hit.start,hit.end,theme.ink("warning").with_alpha(0.27)) }
         if !old { sheet.highlight(a,row,y,selection.start,selection.end,theme.ink("selection").with_alpha(0.38)) }
         if !old && focused && i==active {
-            let x=a.gutter+display_width(a.value[r.start..std.num.min(r.end,a.caret())],a.tab).to_f32()*a.width-a.pan
+            let x=a.gutter+a.distance(r.start,std.num.min(r.end,a.caret())).to_f32()*a.width-a.pan
             if selection.empty() {
                 sheet.fill(rect(x,y,if block { a.width } else { 1.5 },a.height),if block { ink.with_alpha(0.45) } else { ink })
             }
         }
         a.paint_line(mut sheet,row,y,theme,pt)
+        if !a.hints.is_empty() { a.paint_hints(mut sheet,mut frame,row,y,theme,pt) }
     }
     let extent=a.lines.len().to_f32()*a.height
     if extent>b.h {

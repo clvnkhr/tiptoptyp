@@ -1,0 +1,147 @@
+namespace tiptoptyp
+
+@derive(Eq)
+struct DirectoryEdition {
+    active:Key,entry:Key,path:str,main:str,inputs:BuildInputs,aux:str=""
+}
+struct DirectoryJob { token:u64,edition:DirectoryEdition }
+enum DirectoryPhase { Idle,Waiting(DirectoryJob),Reading(DirectoryJob) }
+struct DirectoryJobs {
+    phase:DirectoryPhase=.Idle
+    retained:Option<DirectoryEdition>=.None
+    data:TexDirectory=TexDirectory {}
+}
+
+fn Workspace.directory_identity(w:Workspace) -> Option<DirectoryEdition> {
+    let active=w.current()?
+    let d:view Document=w.tabs[w.active]
+    if d.lang!=.TeX || d.path.is_empty() || d.source.len()>8388608 { return .None }
+    let i=w.preview_index() ?? w.active
+    if w.tabs[i].lang!=.TeX || w.tabs[i].path.is_empty() || !project_source(d.path,w.build_root(w.tabs[i].path)) { i=w.active }
+    let entry=w.tabs[i].key()
+    let inputs=w.build_inputs(i)
+    let aux=""
+    if w.builds.retained is .Some(a) && a.source==entry && a.inputs==inputs && a.pdf.ends_with(".pdf") {
+        aux="${a.pdf[0..a.pdf.len()-4]}.aux"
+    }
+    .Some(DirectoryEdition { active,entry,path:d.path.clone(),main:w.tabs[i].path.clone(),inputs:move inputs,aux:move aux })
+}
+fn DirectoryPhase.reading(p:DirectoryPhase,token:u64) -> bool {
+    p is .Reading(job) && job.token==token
+}
+fn DirectoryJobs.cancel(mut j:DirectoryJobs) needs { Native } {
+    if j.phase is .Reading(job) { cancel(job.token) }
+    j.phase=.Idle
+}
+fn Workspace.queue_directory(mut w:Workspace,refresh:bool=false) needs { Native } {
+    let .Some(edition)=w.directory_identity() else {
+        if w.directory_jobs.phase is .Idle && w.directory_jobs.retained.is_none() { return }
+        w.directory_jobs.cancel()
+        w.directory_jobs=DirectoryJobs {}
+        tell("directory.clear","")
+        return
+    }
+    if !refresh {
+        match w.directory_jobs.phase {
+            .Waiting(j)=>if j.edition==edition { return },
+            .Reading(j)=>if j.edition==edition { return },
+            .Idle=>if w.directory_jobs.retained is .Some(old) && old==edition { return },
+        }
+    }
+    w.directory_jobs.cancel()
+    // Save and a new PDF for the same source can keep the current labels
+    // visible. Edited text never borrows ranges from another revision.
+    if w.directory_jobs.retained is .Some(old) && (old.active!=edition.active || old.path!=edition.path ||
+        old.entry!=edition.entry || old.main!=edition.main || old.inputs!=edition.inputs) {
+        w.directory_jobs=DirectoryJobs {}
+        tell("directory.clear","")
+    }
+    let token=w.fresh()
+    w.directory_jobs.phase=.Waiting(DirectoryJob { token,edition:move edition })
+    schedule("directory.read",135,token)
+}
+fn Workspace.read_directory(mut w:Workspace,token:u64) needs { Native } {
+    if !(w.directory_jobs.phase is .Waiting(j) && j.token==token) { return }
+    let .Waiting(job)=std.mem.replace(mut w.directory_jobs.phase,.Idle) else { return }
+    if w.directory_identity()!=.Some(job.edition.clone()) { w.queue_directory();return }
+    let q=DirectoryQuery { active:job.edition.path.clone(),entry:job.edition.main.clone(),
+        root:job.edition.inputs.base.clone(),aux:job.edition.aux.clone() }
+    let bytes=0u64
+    for d in w.tabs {
+        if !(d.lang is .TeX | .Bib) || !project_source(d.path,q.root) { continue }
+        bytes+=d.source.len()
+        if bytes>16777216 { tell("directory.failed","");return }
+        q.buffers.push(RenameBuffer { key:d.key(),path:d.path.clone(),source:d.source.clone() })
+    }
+    let task=Process { token,tool:send("executable",""),args:["--tex-index"],cwd:q.root.clone(),seconds:25 }
+    if !task.launch(std.json.encode(q)).is_empty() { tell("directory.failed","");return }
+    w.directory_jobs.phase=.Reading(move job)
+}
+fn Workspace.directory_response(mut w:Workspace,e:Event) -> bool needs { Native } {
+    if !w.directory_jobs.phase.reading(e.token) { return false }
+    let .Reading(job)=std.mem.replace(mut w.directory_jobs.phase,.Idle) else { return true }
+    if w.directory_identity()!=.Some(job.edition.clone()) { w.queue_directory();return true }
+    if e.value!="0" { tell("directory.failed","");return true }
+    let .Ok(data)=try std.json.decode<TexDirectory>(string(parse(send("payload","")),"out")) else { tell("directory.failed","");return true }
+    data.owner=job.edition.active.owner
+    data.ticket=job.token
+    if w.builds.retained is .Some(a) && a.source.owner==job.edition.entry.owner &&
+        a.inputs.settings==job.edition.inputs.settings && a.inputs.base==job.edition.inputs.base {
+        data.build=a.temp.clone()
+    }
+    post("directory.result",data)
+    w.directory_jobs.retained=.Some(move job.edition)
+    w.directory_jobs.data=move data
+    true
+}
+fn TexDirectory.destination(data:TexDirectory,e:Event) -> Option<(str,str,TexSite)> {
+    if e.token!=data.ticket || e.owner!=data.owner { return .None }
+    if e.value=="heading" {
+        if e.start>=data.headings.len() { return .None }
+        let h:view ProjectHeading=data.headings[e.start]
+        if h.site.file>=data.files.len() { return .None }
+        return .Some((data.files[h.site.file].clone(),h.title.clone(),h.site))
+    }
+    if e.start>=data.labels.len() { return .None }
+    let label:view TexLabel=data.labels[e.start]
+    let destination:Option<TexSite>=if e.length==0 { label.definition } else if e.length<=label.refs.len() { .Some(label.refs[e.length-1]) } else { .None }
+    let site=destination?
+    if site.file>=data.files.len() { return .None }
+    .Some((data.files[site.file].clone(),label.name.clone(),site))
+}
+fn Workspace.follow_directory(mut w:Workspace,e:Event) needs { Native } {
+    if w.directory_jobs.retained.is_none() || w.directory_jobs.retained!=w.directory_identity() { return }
+    let .Some(dest)=w.directory_jobs.data.destination(e) else { return }
+    let path=dest.0.clone()
+    let key=dest.1.clone()
+    let site=dest.2
+    w.open(path)
+    if w.for_path(path)!=.Some(w.active) { return }
+    if site.range.valid(w.tabs[w.active].source) && site.range.text(w.tabs[w.active].source).contains(key) {
+        w.select(Span.caret(site.range.start))
+        tell("focus","")
+    } else { w.queue_directory(true) }
+    w.sync_preview()
+    w.render_explorer()
+}
+test "TeX project work belongs to the exact document, dependency snapshot and worker" {
+    let w=Workspace { id:1,prefs:Preferences {},root:"/w" }
+    w.add("/w/main.tex",.TeX,"\\input{child}")
+    let main=w.tabs[0].key()
+    w.pinned=.Some(main.owner)
+    w.add("/w/child.tex",.TeX,"\\label{x}")
+    let .Some(edition)=w.directory_identity() else { assert false;return }
+    let j=DirectoryJob { token:123,edition:edition.clone() }
+    let phase:DirectoryPhase=.Waiting(j.clone())
+    assert !phase.reading(123)
+    phase=.Reading(move j)
+    assert !phase.reading(122) && phase.reading(123)
+    phase=.Idle
+    assert !phase.reading(123)
+    w.tabs[0].revision+=1
+    assert w.directory_identity()!=.Some(edition.clone())
+    w.active=0
+    assert w.directory_identity()!=.Some(edition.clone())
+    assert w.retire(w.tabs[0].key())
+    assert w.directory_identity()!=.Some(edition.clone())
+}

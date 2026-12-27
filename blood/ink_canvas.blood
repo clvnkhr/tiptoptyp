@@ -125,17 +125,6 @@ fn Screen.ink_action(mut s:Screen,h:Hot) {
     else if s.drawing.history(h.name) { s.ink_refresh(true) }
     s.stage.dirty=true
 }
-fn Screen.maximize_shelf(mut s:Screen,name:str) {
-    if s.expanded.len()==1 && s.expanded[0]==name && !s.previous_shelves.is_empty() {
-        s.expanded=std.mem.replace(mut s.previous_shelves,[])
-    } else {
-        if s.previous_shelves.is_empty() { s.previous_shelves=s.expanded.clone() }
-        s.expanded=[name.clone()]
-    }
-    if s.expanded.contains("Undo History") { s.emit("undo.refresh") }
-    if s.drawing.points>0 { s.ink_refresh(true) }
-    s.stage.dirty=true
-}
 fn Screen.ink_sidebar(mut s:Screen,mut sheet:Sheet,top:f32,bottom:f32,p:Swatches) {
     let box=sheet.bounds
     let k=s.scale

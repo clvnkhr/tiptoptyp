@@ -4,9 +4,8 @@ fn TextArea.ime(a:TextArea,b:ui.Rect) -> ui.ImeCursor {
     if a.lines.is_empty() || b.w<1.0 || b.h<1.0 { return ui.ImeCursor.inactive() }
     let row=a.row(a.caret())
     let span=a.lines[row].span
-    let before=a.value[span.start..std.num.min(span.end,a.caret())].clone()
     let marked=a.preedit.floor_char_boundary(std.num.min(a.preedit.len(),a.clause))
-    let columns=display_width(before,a.tab)+display_width(a.preedit[0..marked],a.tab)
+    let columns=a.distance(span.start,std.num.min(span.end,a.caret()))+display_width(a.preedit[0..marked],a.tab)
     let sel=a.selection.utf16(a.value)
     let left=std.num.clamp(a.gutter+columns.to_f32()*a.width-a.pan,0.0,b.w)
     let top=std.num.clamp(row.to_f32()*a.height-a.scroll,0.0,ui.nonneg_f32(b.h-a.height))

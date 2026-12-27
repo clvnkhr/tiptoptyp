@@ -1,0 +1,88 @@
+namespace tiptoptyp
+
+// Retain only inert display data. The worker owns navigation, counts and
+// excerpts for the new revision. No action can use a provisional offset.
+fn Patch.carry_hint(delta:Patch,s:str,range:Span,line_end_at:u64=0) -> Span {
+    if range.end<=delta.at { return range }
+    if range.start<delta.at+delta.removed.len() { return Span {} }
+    let mapped=Span { start:range.start-delta.removed.len()+delta.added.len(),end:range.end-delta.removed.len()+delta.added.len() }
+    if !mapped.valid(s) || mapped.empty() || s.byte(mapped.start)!=92 { return Span {} }
+    let changed=delta.at+delta.added.len()
+    if mapped.start>if line_end_at==0 { line_end(s,changed) } else { line_end_at } { return mapped }
+    let i=std.num.max(mapped.start-std.num.min(mapped.start,4096u64),delta.at)
+    i=s.floor_char_boundary(i)
+    while i<mapped.start {
+        let b=s.byte(i)
+        if b==37 && !escaped_at(s,i) && line_end(s,i)>mapped.start { return Span {} }
+        i+=1
+    }
+    if escaped_at(s,mapped.start) { return Span {} }
+    mapped
+}
+fn ReferenceView.shift(mut v:ReferenceView,old:str,new:str) {
+    if v.data.ticket==0 { return }
+    if new.len()>1048576 || old.len()>1048576 {
+        v.data=TexDirectory {}
+        v.refresh()
+        return
+    }
+    let delta=difference(old,new,Span {},Span {},0)
+    let last=line_end(new,delta.at+delta.added.len())
+    for call in mut v.data.calls { call.range=delta.carry_hint(new,call.range,last) }
+    v.data.calls.retain { call=> !call.range.empty() }
+    for h in mut v.data.details { h.range=delta.carry_hint(new,h.range,last) }
+    v.data.details.retain { h=> !h.range.empty() }
+    v.provisional=true
+}
+fn TexDirectory.keep_numbers(mut next:TexDirectory,previous:TexDirectory) {
+    if next.compiled || next.owner==0 || next.owner!=previous.owner { return }
+    let j=0u64
+    for call in next.calls {
+        if !call.definition { continue }
+        while j<previous.calls.len() && previous.calls[j].range.start<call.range.start { j+=1 }
+        if j>=previous.calls.len() { break }
+        let old=previous.calls[j]
+        if !old.definition || old.range!=call.range || old.label>=previous.labels.len() || call.label>=next.labels.len() { continue }
+        let label:view TexLabel=previous.labels[old.label]
+        if !label.number.is_empty() && next.labels[call.label].name==label.name &&
+            !next.labels[call.label].duplicate && next.labels[call.label].definition.is_some() {
+            next.labels[call.label].number=label.number.clone()
+        }
+    }
+}
+test "typing retains unaffected TeX badges and drops comments, edits and escaped commands" {
+    let old="one \\ref{x}\ntwo \\ref{y}"
+    let s="🌳 %one \\ref{x}\ntwo \\ref{y}"
+    let delta=difference(old,s,Span {},Span {},0)
+    assert delta.carry_hint(s,Span { start:4,end:11 }).empty()
+    let y=Span { start:16,end:23 }
+    assert delta.carry_hint(s,y).text(s)=="\\ref{y}"
+    let edit="one \\ref{x}\ntwo \\ref{z}"
+    assert difference(old,edit,Span {},Span {},0).carry_hint(edit,y).empty()
+    let escaped="one \\ref{x}\ntwo \\\\ref{y}"
+    assert difference(old,escaped,Span {},Span {},0).carry_hint(escaped,y).empty()
+}
+struct VerifiedLabel { path:str,excerpt:str,number:str }
+struct VerifiedNumbers {
+    build:str=""
+    results:Map<str,VerifiedLabel>=Map.new<str,VerifiedLabel>()
+}
+fn VerifiedNumbers.update(mut previous:VerifiedNumbers,mut latest:TexDirectory) {
+    if previous.build!=latest.build || latest.compiled {
+        previous.results.clear()
+        previous.build=latest.build.clone()
+    }
+    if latest.build.is_empty() { return }
+    for label in mut latest.labels {
+        if label.duplicate || label.excerpt.is_empty() { continue }
+        let .Some(site)=label.definition else { continue }
+        if site.file>=latest.files.len() { continue }
+        if latest.compiled {
+            if !label.number.is_empty() {
+                previous.results.insert(label.name.clone(),VerifiedLabel { path:latest.files[site.file].clone(),excerpt:label.excerpt.clone(),number:label.number.clone() })
+            }
+        } else if (try previous.results.get(label.name)) is .Ok(saved) && latest.files[site.file]==saved.path && label.excerpt==saved.excerpt {
+            label.number=saved.number.clone()
+        }
+    }
+}

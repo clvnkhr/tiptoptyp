@@ -1,0 +1,70 @@
+namespace tiptoptyp
+
+struct HeadingCall { range:Span,title:Span,level:u64 }
+@derive(std.Json)
+struct ProjectHeading { site:TexSite,title:str,level:u64 }
+fn KeyIndex.heading(mut index:KeyIndex,s:str,name:str,start:u64,end:u64) {
+    let .Some(at)=tex_optional(s,end) else { return }
+    let .Some(title)=tex_argument(s,at) else { return }
+    if title.empty() || title.end-title.start>4096 || index.headings.len()>=4096 { return }
+    index.headings.push(HeadingCall { range:Span { start,end:title.end+1 },title,level:(heading_depth(name)+2).to_u64() })
+}
+
+struct HeadingTree {
+    levels:Vec<u64>=[]
+    indices:Vec<u64>=[]
+    parents:Vec<u64>=[]
+    more:Vec<bool>=[]
+    last:u64=0
+}
+fn HeadingTree.add(mut tree:HeadingTree,level:u64,file:u64=0) {
+    if tree.last!=file { tree.levels.clear();tree.indices.clear();tree.last=file }
+    let n=tree.parents.len()
+    while !tree.levels.is_empty() && level<=tree.levels[tree.levels.len()-1] {
+        let .Ok(previous)=try tree.levels.pop() else { break }
+        let .Ok(i)=try tree.indices.pop() else { break }
+        if level==previous { tree.more[i]=true }
+    }
+    let parent=if tree.indices.is_empty() { n } else { tree.indices[tree.indices.len()-1] }
+    tree.parents.push(parent)
+    tree.more.push(false)
+    tree.levels.push(level)
+    tree.indices.push(n)
+}
+fn HeadingTree.guide(tree:HeadingTree,index:u64) -> str {
+    let path=""
+    let i=index
+    while i<tree.parents.len() && tree.parents[i]!=i && path.len()<12 {
+        let glyph=if index==i { if tree.more[i] { "+" } else { "-" } } else if tree.more[i] { "|" } else { " " }
+        path="$glyph$path"
+        i=tree.parents[i]
+    }
+    move path
+}
+fn project_headings(items:Vec<ProjectHeading>) -> Vec<Choice> {
+    let tree=HeadingTree {}
+    for h in items { tree.add(h.level,h.site.file) }
+    let rows:Vec<Choice>=[]
+    for i in 0..items.len() {
+        let h:view ProjectHeading=items[i]
+        rows.push(Choice { label:h.title.clone(),value:"$i",detail:"${h.site.line}",group:tree.guide(i) })
+    }
+    move rows
+}
+fn Sheet.heading_guides(mut sheet:Sheet,path:str,y:f32,pitch:f32,scale:f32,line:ui.Color) -> f32 {
+    let x=17.0f32
+    for i in 0..path.len() {
+        let b=path.byte(i)
+        if b!=32 { sheet.fill(rect(x,y,1.0,if b==45 { pitch/2.0 } else { pitch }),line) }
+        if b==43 || b==45 { sheet.fill(rect(x,y+pitch/2.0,10.0*scale,1.0),line) }
+        x+=15.0*scale
+    }
+    x
+}
+
+test "heading guides join siblings, skip missing levels, and stop at a new file" {
+    let tree=HeadingTree {}
+    for level in [1u64,3,4,3] { tree.add(level) }
+    tree.add(4,1)
+    assert tree.guide(0)=="" && tree.guide(1)=="+" && tree.guide(2)=="|-" && tree.guide(3)=="-" && tree.guide(4)==""
+}

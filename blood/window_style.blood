@@ -71,19 +71,21 @@ fn Screen.sidebar(mut s:Screen) {
     s.stage.frame.hit(rect(b.w-30.0,b.y,30.0,top),"workspace.refresh")
     let y=top
     let sections=shelf_names()
-    let room=ui.nonneg_f32(b.h-y-pitch*sections.len().to_f32())
+    let maximized=s.previous_shelves.is_some()
+    let room=ui.nonneg_f32(b.h-y-pitch*if maximized { 1.0 } else { sections.len().to_f32() })
     let git=s.expanded.contains("Git")
     let units=s.expanded.len()-if git { 1u64 } else { 0u64 }
     let git_height=if units==0 { room } else { std.num.min(room/3.0,47.0*k) }
     let extent=(room-if git { git_height } else { 0.0 })/std.num.max(units,1u64).to_f32()
     for i in 0..sections.len() {
         let name=sections[i].clone()
+        if maximized && !s.expanded.contains(name) { continue }
         if y+pitch>b.h+1.0 { break }
         let expanded=s.expanded.contains(name)
         sheet.fill(rect(8.0,y,b.w-16.0,1.0),p.muted.with_alpha(0.70))
         sheet.text(rect(13.0,y,14.0,pitch),if expanded { "▾" } else { "▸" },p.ink,12.0*k)
         sheet.text(rect(26.0,y,b.w-52.0,pitch),name,p.ink,12.0*k,ui.FACE_MEDIUM)
-        sheet.text(rect(b.w-24.0,y,20.0,pitch),"❐",p.muted,11.0*k)
+        sheet.text(rect(b.w-24.0,y,20.0,pitch),if maximized { "❐" } else { "□" },p.muted,11.0*k)
         s.stage.frame.hit(rect(b.x+5.0,b.y+y,b.w-32.0,pitch),"shelf.$i",name,name,i)
         s.stage.frame.hit(rect(b.x+b.w-27.0,b.y+y,22.0,pitch),"shelf.pop",name)
         if name=="Git" && expanded && b.w>=185.0*k && (s.shelves.get(name) ?? []).any({ r=>r.value=="git:push" }) {
@@ -110,9 +112,15 @@ fn Screen.sidebar(mut s:Screen) {
             y=bottom
             continue
         }
+        if s.tex.data.ticket!=0 && (name=="Labels" || name=="References") {
+            s.tex_rows(mut sheet,y,bottom,pitch,i,name,p)
+            y=bottom
+            continue
+        }
         let at=y
         let skip=s.shelf_scroll.get(name) ?? 0u64
-        let rows=s.shelves.get(name) ?? []
+        let headings=name=="Contents" && s.tex.data.ticket!=0
+        let rows=if headings { s.tex.headings.clone() } else { s.shelves.get(name) ?? [] }
         let order=if name=="Files" && filtering { filtered(rows,s.filter.value) } else { [] }
         let count=if name=="Files" && filtering { order.len() } else { rows.len() }
         for n in 0..count {
@@ -123,14 +131,15 @@ fn Screen.sidebar(mut s:Screen) {
             let detail=if name=="Contents" || name=="Undo History" { row.detail.clone() } else { "" }
             let w=if detail.is_empty() { b.w-19.0 } else { b.w-49.0 }
             let ink=if row.value.starts_with("dir:") { p.accent } else if row.value.starts_with("peer:") { site_color(integer(row.detail,0)) } else { p.ink }
-            sheet.text(rect(12.0,y,w,pitch),row.label,ink,12.0*k)
+            let inset=if name=="Contents" { sheet.heading_guides(row.group,y,pitch,k,p.line) } else { 12.0f32 }
+            sheet.text(rect(inset,y,ui.nonneg_f32(w-inset+12.0),pitch),row.label,ink,12.0*k)
             sheet.text(rect(b.w-39.0,y,29.0,pitch),detail,p.muted,11.0*k,ui.FACE_REGULAR,.Right)
-            s.stage.frame.hit(rect(b.x+7.0,b.y+y,b.w-14.0,pitch),"explore",row.value,row.label,i)
+            s.stage.frame.hit(rect(b.x+inset-5.0,b.y+y,ui.nonneg_f32(b.w-inset-2.0),pitch),if headings { "tex.heading.$j" } else { "explore" },row.value,row.label,i)
             y+=pitch
         }
         if name=="Git" && rows.is_empty() { sheet.text(rect(12.0,at,b.w-26.0,pitch),"Set up Git…",p.muted,12.0*k,ui.FACE_REGULAR,.Right) }
         y=bottom
-        if i+1<sections.len() { sheet.fill(rect(b.w/2.0-9.0,y-2.0,18.0,4.0),p.muted.with_alpha(0.6)) }
+        if !maximized && i+1<sections.len() { sheet.fill(rect(b.w/2.0-9.0,y-2.0,18.0,4.0),p.muted.with_alpha(0.6)) }
     }
     s.stage.frame.sheets.push(move sheet)
 }
@@ -242,6 +251,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
         s.emit("pdf.zoom","",0,0,s.zoom_serial)
     }
     s.float_status(p)
+    s.paint_tip(p)
     s.hint=""
     if s.hover_status && s.chrome.linked && s.stage.frame.hits.any({ h=>h.name=="overleaf.status" && covers(h.box,s.stage.x,s.stage.y) }) {
         let hint="Overleaf · ${s.chrome.connection}"
@@ -274,4 +284,25 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     } else if s.paper.sources.take() is .Some(request) {
         s.emit("tinymist.missing","${request.ppi}",request.page,s.paper.generation,s.paper.token)
     }
+}
+
+fn Screen.open_shelf(mut s:Screen,name:str) {
+    if s.expanded.contains(name) { return }
+    s.close_ref_filter(false)
+    if std.mem.replace(mut s.previous_shelves,.None) is .Some(saved) { s.expanded=move saved }
+    if !s.expanded.contains(name) { s.expanded.push(name.clone()) }
+}
+fn Screen.maximize_shelf(mut s:Screen,name:str) {
+    let filtered=s.tex.restore.is_some()
+    s.close_ref_filter(false)
+    if filtered && name=="References" { s.stage.dirty=true;return }
+    if s.expanded.len()==1 && s.expanded[0]==name && s.previous_shelves.is_some() {
+        if std.mem.replace(mut s.previous_shelves,.None) is .Some(saved) { s.expanded=move saved }
+    } else {
+        if s.previous_shelves.is_none() { s.previous_shelves=.Some(s.expanded.clone()) }
+        s.expanded=[name.clone()]
+    }
+    if s.expanded.contains("Undo History") { s.emit("undo.refresh") }
+    if s.drawing.points>0 { s.ink_refresh(true) }
+    s.stage.dirty=true
 }

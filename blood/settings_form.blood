@@ -44,6 +44,9 @@ fn pref_row(f: Setting, p: Preferences) -> PrefRow {
                 row.kind = "segment"
                 row.label = "Interface"
                 row.labels = ["Follow system","Light","Dark"]
+            } else if f.name=="tex_number_hint_placement" {
+                row.kind="segment"
+                row.labels=["Inline","Hover"]
             } else if f.name == "preview_preference" {
                 row.kind="segment"
                 row.labels=["Tinymist partial","Tinymist","PDFium"]

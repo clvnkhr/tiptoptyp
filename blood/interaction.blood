@@ -70,6 +70,7 @@ fn Screen.input(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) needs { Pl
 }
 fn wheel_flags(s:str) -> u64 { match s { "cmd"=>1,"ctrl"=>8,_=>0 } }
 fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
+    let _=s.cancel_tip()
     s.parking.invalidate()
     if s.context_menu.is_some() {
         if dy!=0.0 && std.mem.replace(mut s.context_menu,.None) is .Some(menu) {
@@ -120,7 +121,7 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
             if shelf>=names.len() { return }
             let name=names[shelf].clone()
             let current=s.shelf_scroll.get(name) ?? 0u64
-            let length=(s.shelves.get(name) ?? []).len()
+            let length=if s.tex.data.ticket!=0 && name=="Contents" { s.tex.headings.len() } else if s.tex.data.ticket!=0 && (name=="Labels" || name=="References") { s.tex.count(name) } else { (s.shelves.get(name) ?? []).len() }
             let delta=std.num.max(1u64,(dy.abs()/20.0).to_u64())
             let pos=if dy>0.0 { std.num.min(current+delta,length-std.num.min(length,1u64)) } else { current-std.num.min(current,delta) }
             s.shelf_scroll.insert(move name,pos)
@@ -129,6 +130,7 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
     s.stage.dirty=true
 }
 fn Screen.selected(mut s:Screen,action:str,value:str="") {
+    let _=s.cancel_tip()
     let r=s.code.selection.utf16(s.code.value)
     s.emit(action,value,r.start,r.end-r.start)
     if action=="selection" { s.ink_context() }
@@ -155,6 +157,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     s.stage.x=x;s.stage.y=y
     let slot=s.stage.frame.at(x,y)
     let hit:Option<Hot>=if slot is .Some(i) { .Some(s.stage.frame.hits[i].clone()) } else { .None }
+    if s.hover_card(kind,x,y,s.context_menu.is_none() && s.suggestions.is_none() && hit is .Some(c) && (c.name=="source" || c.name.starts_with("editor.tex_"))) { return }
     if s.context_menu.is_none() && s.stage.down.is_none() && s.suggestions.is_none() {
         if s.layout.asset.w>0.0 && s.link_input(true,kind,x,y,hit is .Some(h) && h.name=="asset") { return }
         if s.layout.paper.w>0.0 && s.link_input(false,kind,x,y,hit is .Some(h) && h.name=="preview") { return }
@@ -262,6 +265,10 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     s.stage.dirty=true
 }
 fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.WindowHost } {
+    if h.name.starts_with("editor.tex_") || h.name.starts_with("tex.label.") || h.name.starts_with("tex.reference.") || h.name.starts_with("tex.heading.") {
+        s.tex_activate(h)
+        return
+    }
     if h.name=="status.dismiss" { s.notices.dismiss();s.stage.dirty=true;return }
     s.notices.gesture("Click")
     if h.name.starts_with("versions.") { s.version_pick(h);return }
@@ -281,9 +288,9 @@ fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.Win
     if h.name.starts_with("undo.") { s.undo_click(h);return }
     if h.name=="shelf.pop" { s.maximize_shelf(h.value);return }
     if h.name.starts_with("shelf.") {
+        if s.previous_shelves.is_some() { s.maximize_shelf(h.value);return }
         if s.expanded.find_index({ n=>n==h.value }) is .Some(i) { let _=s.expanded.try_remove(i) }
         else { s.expanded.push(h.value.clone()) }
-        s.previous_shelves.clear()
         if h.value=="Undo History" && s.expanded.contains(h.value) { s.emit("undo.refresh") }
         else if s.focus=="undo" { s.focus="source" }
         if h.value=="Draw symbol" && s.drawing.points>0 { s.ink_refresh(true) }

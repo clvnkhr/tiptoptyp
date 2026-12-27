@@ -1,0 +1,266 @@
+namespace tiptoptyp
+
+// The worker reports byte ranges in the exact input snapshot. Only paths
+// resolved by the worker within the document root can be navigation targets.
+@derive(std.Json)
+struct DirectoryQuery {
+    active:str,entry:str,root:str,aux:str="",buffers:Vec<RenameBuffer>=[]
+}
+@derive(Copy,std.Json)
+struct TexSite { file:u64,range:Span,line:u64 }
+@derive(std.Json)
+struct TexLabel {
+    name:str
+    definition:Option<TexSite>=.None
+    duplicate:bool=false
+    refs:Vec<TexSite>=[]
+    excerpt:str=""
+    number:str=""
+}
+@derive(std.Json)
+struct TexCall { range:Span,label:u64,definition:bool=false,number:bool=true }
+@derive(std.Json)
+struct TexDetail { range:Span,kind:str,text:str }
+@derive(std.Json)
+struct TexDirectory {
+    owner:u64=0,ticket:u64=0,compiled:bool=false,build:str=""
+    files:Vec<str>=[]
+    headings:Vec<ProjectHeading>=[]
+    labels:Vec<TexLabel>=[]
+    calls:Vec<TexCall>=[]
+    details:Vec<TexDetail>=[]
+}
+struct DirectoryBuilder {
+    data:TexDirectory=TexDirectory {}
+    labels:Map<str,u64>=Map.new<str,u64>()
+    project:LabelProject=LabelProject {}
+    bib:Map<str,str>=Map.new<str,str>()
+    cites:Vec<TexDetail>=[]
+    excerpts:u64=0
+    links:Vec<SourceLink>=[]
+    graphics:Vec<TexDetail>=[]
+    custom_graphics:bool=false
+    count:u64=0
+}
+
+fn DirectoryBuilder.label(mut scan:DirectoryBuilder,name:str) -> u64 {
+    if (try scan.labels.get(name)) is .Ok(pos) { return pos }
+    let pos=scan.data.labels.len()
+    scan.labels.insert(name.clone(),pos)
+    scan.data.labels.push(TexLabel { name:name.clone() })
+    pos
+}
+fn NumberIndex.displayed(index:NumberIndex,name:str) -> str {
+    if index.repeated.contains(name) { return "" }
+    let .Ok(record)=try index.values.get(name) else { return "" }
+    let kind=index.declared.get(name) ?? ""
+    if (kind=="equation" || kind.is_empty() && record.kind=="equation") && index.only_refs &&
+        !index.printed.contains(name) && !(index.manual && record.tagged) { return "" }
+    record.number.clone()
+}
+fn heading_excerpt(s:str,lines:Vec<u64>,site:TexSite,env:Option<(str,u64)>) -> str {
+    let line=site.line-1
+    let at=site.range.start
+    let start=lines[line-std.num.min(3u64,line)]
+    if env is .Some(group) { start=std.num.max(start,group.1) }
+    start=s.floor_char_boundary(std.num.max(start,at-std.num.min(at,1024u64)))
+    let end=s.floor_char_boundary(std.num.min(lines.get(line+6) ?? s.len(),start+2048))
+    if env is .Some(group) {
+        let close="\\end{${group.0}}"
+        if (try s[at..end].find(close)) is .Ok(pos) { end=at+pos+close.len() }
+    }
+    s[start..end].trim()
+}
+struct TexContext { at:u64=0,stack:Vec<(str,u64)>=[] }
+fn TexContext.before(mut ctx:TexContext,s:str,at:u64) -> Option<(str,u64)> {
+    while ctx.at<at {
+        let i=ctx.at
+        let next=tex_skip(s,i)
+        ctx.at=std.num.max(next,i+1)
+        if next==i || s.byte(i)!=92 { continue }
+        let begin=next==i+6 && starts_at(s,i,"\\begin")
+        if !begin && !(next==i+4 && starts_at(s,i,"\\end")) { continue }
+        let .Some(group)=tex_argument(s,next) else { continue }
+        if group.end-i>160 { continue }
+        let name=group.text(s)
+        if name=="document" { continue }
+        ctx.at=group.end+1
+        if begin {
+            if ctx.stack.len()<256 { ctx.stack.push((name.clone(),i)) }
+        } else if !ctx.stack.is_empty() && ctx.stack[ctx.stack.len()-1].0==name {
+            if (try ctx.stack.pop()) is .Err(_) { break }
+        }
+    }
+    if ctx.stack.is_empty() { return .None }
+    .Some(ctx.stack[ctx.stack.len()-1].clone())
+}
+fn DirectoryBuilder.document(mut scan:DirectoryBuilder,s:str,file:u64,active:bool,index:KeyIndex) {
+    let regions=tex_regions(s,Preferences {})
+    scan.project.include(label_inventory(s,regions))
+    scan.links.clear()
+    for at in index.graphics_settings {
+        if !regions.definitions.silences(at) && !regions.opaque.silences(at) { scan.custom_graphics=true }
+    }
+    for link in index.links {
+        let at=link.command.start
+        if scan.links.len()<4096 && !regions.definitions.silences(at) && !regions.opaque.silences(at) {
+            scan.links.push(link.clone())
+        }
+    }
+    let lines=diff_lines(s)
+    let row=0u64
+    for mark in index.headings {
+        if scan.data.headings.len()>=4096 { break }
+        if regions.definitions.silences(mark.range.start) || regions.opaque.silences(mark.range.start) { continue }
+        while row+1<lines.len() && lines[row+1]<=mark.range.start { row+=1 }
+        let title=mark.title.text(s).trim()
+        if title.is_empty() { continue }
+        let site=TexSite { file,range:mark.range,line:row+1 }
+        scan.data.headings.push(ProjectHeading { site,title:move title,level:mark.level })
+    }
+    row=0
+    let ctx=TexContext {}
+    for mark in index.keys {
+        if scan.count>=16384 { break }
+        if regions.definitions.silences(mark.command.start) || regions.opaque.silences(mark.command.start) { continue }
+        scan.count+=1
+        let key=mark.span.text(s)
+        let cmd=tex_name(s,mark.command.start).text(s)
+        if mark.kind==.Citation {
+            if active && cmd!="nocite" { scan.cites.push(TexDetail { range:mark.command,kind:"citation",text:key.clone() }) }
+            continue
+        }
+        let pos=scan.label(key)
+        while row+1<lines.len() && lines[row+1]<=mark.command.start { row+=1 }
+        let site=TexSite { file,range:mark.command,line:row+1 }
+        if mark.declaration {
+            if scan.data.labels[pos].definition.is_some() { scan.data.labels[pos].duplicate=true }
+            else {
+                scan.data.labels[pos].definition=.Some(site)
+                let env=ctx.before(s,site.range.start)
+                if scan.excerpts<2097152 && pos<4096 {
+                    let text=heading_excerpt(s,lines,site,env)
+                    scan.excerpts+=text.len()
+                    scan.data.labels[pos].excerpt=move text
+                }
+                if env is .Some(pair) && label_environment(pair.0)=="equation" { scan.project.numbers.declared.insert(key.clone(),"equation") }
+            }
+        } else { scan.data.labels[pos].refs.push(site) }
+        if active {
+            let number=matches_name(cmd,"label ref Ref eqref refeq autoref Autoref vref Vref cref Cref crefrange Crefrange labelcref subref prettyref")
+            scan.data.calls.push(TexCall { range:mark.command,label:pos,definition:mark.declaration,number })
+        }
+    }
+}
+fn DirectoryBuilder.bibliography_file(mut scan:DirectoryBuilder,s:str) {
+    for entry in bibliography(s).entries {
+        if scan.bib.len()>=16384 { break }
+        let key=entry.key.text(s)
+        if scan.bib.contains(key) { scan.bib.insert(move key,"");continue }
+        let label=citation_summary(entry,s)
+        if !label.is_empty() && label.len()<=256 { scan.bib.insert(move key,move label) }
+    }
+}
+fn DirectoryBuilder.finish(move scan:DirectoryBuilder) -> TexDirectory {
+    for label in mut scan.data.labels {
+        if !label.duplicate && label.definition.is_some() { label.number=scan.project.numbers.displayed(label.name) }
+        else { label.excerpt="" }
+    }
+    scan.resolve_citations()
+    if !scan.custom_graphics {
+        for hint in scan.graphics { scan.data.details.push(hint.clone()) }
+    }
+    scan.data.details.sort_by_key { h=>h.range.end }
+    move scan.data
+}
+fn DirectoryQuery.contents(req:DirectoryQuery,path:str) -> Option<str> needs { Native } {
+    if req.buffers.find_index({ b=>b.path==path }) is .Some(i) { return .Some(req.buffers[i].source.clone()) }
+    if send("kind",path)!="file" { return .None }
+    let before=send("fileStamp",path)
+    let raw=send("texRoot",path)
+    if !raw.starts_with("+") || before.is_empty() || send("fileStamp",path)!=before { return .None }
+    .Some(raw[1..raw.len()].clone())
+}
+fn DirectoryQuery.scan(req:DirectoryQuery) -> TexDirectory needs { Native } {
+    let scan=DirectoryBuilder {}
+    let w=Workspace { id:1,prefs:Preferences {},root:req.root.clone() }
+    for b in req.buffers { w.add(b.path,language(b.path),b.source.clone()) }
+    let entry=req.entry.clone()
+    if w.for_path(entry) is .Some(i) {
+        let doc=w.resolve_root(i)
+        if doc.failure.is_empty() && !doc.path.is_empty() { entry=doc.path.clone() }
+    }
+    let base=dirname(entry)
+    let queue:Vec<IndexSource>=[IndexSource { path:entry.clone(),base:base.clone() }]
+    let seen=Set.new<str>()
+    let bytes=0u64
+    let cursor=0u64
+    while scan.count<16384 && seen.len()<256 {
+        if cursor==queue.len() {
+            if seen.contains(req.active) { break }
+            queue.push(IndexSource { path:req.active.clone(),base:base.clone() })
+        }
+        let path=queue[cursor].path.clone()
+        let dir=queue[cursor].base.clone()
+        cursor+=1
+        if !seen.insert(path.clone()) || !project_source(path,req.root) || !(language(path) is .TeX | .Bib) { continue }
+        let .Some(s)=req.contents(path) else { continue }
+        bytes+=s.len()
+        if bytes>16777216 { break }
+        if language(path)==.Bib { scan.bibliography_file(s);continue }
+        let active=path==req.active
+        let index=tex_keys(s,.Hints)
+        let file=scan.data.files.len()
+        scan.data.files.push(path.clone())
+        scan.document(s,file,active,index)
+        for link in scan.links {
+            if queue.len()>=4096 { break }
+            let full=if link.name.starts_with("/") { link.name.clone() } else { std.path.join(dir,link.name) }
+            if link.lang==.Image {
+                if active && !scan.custom_graphics && scan.graphics.len()<1024 &&
+                    graphic_path(full,req.root) is .Some(target) {
+                    scan.graphics.push(TexDetail { range:link.command,kind:"path",text:std.path.relative(base,target) })
+                }
+                continue
+            }
+            let file_path=send("path",full)
+            if language(file_path)!=link.lang || !project_source(file_path,req.root) { continue }
+            if active && link.lang==.TeX && (w.for_path(file_path).is_some() || send("kind",file_path)=="file") {
+                scan.data.details.push(TexDetail { range:link.command,kind:"path",text:std.path.relative(base,file_path) })
+            }
+            let parent=if starts_at(s,link.command.start,"\\subfile") { dirname(file_path) } else { dir.clone() }
+            queue.push(IndexSource { path:move file_path,base:move parent })
+        }
+    }
+    if !req.aux.is_empty() { scan.project.load_aux(req.aux);scan.data.compiled=true }
+    scan.finish()
+}
+fn directory_entry() -> u8 needs { Native,std.sys.Stdio } {
+    let .Ok(input)=try std.sys.Stdio.read_all_bytes(67108864) else { return 1 }
+    let .Ok(json)=try std.bytes.Bytes.into_str(move input) else { return 1 }
+    let .Ok(req)=try std.json.decode<DirectoryQuery>(json) else { return 1 }
+    let result=std.json.encode(req.scan())
+    if result.len()>8388500 { return 1 }
+    print_line(result)
+    0
+}
+
+test "the unnumbered mathtools equation shares the printed counter but has no hint" {
+    let s="\\mathtoolsset{showonlyrefs}\n\\begin{document}\n\\label{x}\n\\ref{x} \\pageref{x}\n\\begin{equation}\n\\label{y}\na=3\n\\end{equation}\n\\end{document}"
+    let scan=DirectoryBuilder {}
+    scan.document(s,0,true,tex_keys(s))
+    scan.project.compiled("\\newlabel{x}{{1.1}{1}{}{equation.1.1}{}}\n\\MT@newlabel{x}\n\\newlabel{y}{{1.1}{1}{}{equation.1.1}{}}\n")
+    let d=scan.finish()
+    assert d.labels.len()==2 && d.labels[0].number=="1.1" && d.labels[1].number==""
+    assert d.labels[1].excerpt=="\\begin{equation}\n\\label{y}\na=3\n\\end{equation}"
+    assert d.labels[0].refs.len()==2 && !d.calls[2].number
+}
+test "project hints with duplicate definitions or duplicate bibliography keys stay ambiguous" {
+    let scan=DirectoryBuilder {}
+    let s="\\label{a} \\cite{evans} \\label{a} \\ref{a} \\cite{x}"
+    scan.document(s,0,true,tex_keys(s))
+    scan.bibliography_file("@book{evans,author={Evans, Lawrence}, year=2010}\n@book{x,author={A Name}}\n@book{x,author={B Name}}")
+    let d=scan.finish()
+    assert d.labels.len()==1 && d.labels[0].duplicate && d.labels[0].excerpt.is_empty()
+    assert d.details.len()==1 && d.details[0].text=="Evans, 2010"
+}

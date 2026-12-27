@@ -288,6 +288,21 @@ the source span. All of these use the app's normal Problems panel.
 Run `python3 -B blood/tests/ltex.py --binary blood/out/ttt` and
 `python3 -B blood/tests/writing.py --binary blood/out/ttt` after
 installing the local dependency described in [the readme](README.md).
+
+## Source hints
+
+Use `tex-hints` to inspect the current project ticket, label definitions,
+references, sidebar sections, exact reference filter and visible hint boxes.
+The `end` is a UTF-8 byte offset in the displayed source. Inline badges have
+no source bytes. While `provisional` is true, the app keeps unchanged badges
+visible and defers navigation until the current worker replies.
+
+Use `hover X Y` to move the private pointer to a source word or
+`key cmd+shift+k` to request the caret tooltip. The `tooltip` response
+reports `pending`, the displayed `card`, its `origin` and `box` in window
+points. These commands return document excerpts to the caller. UI traces
+record language requests without those excerpts.
+
 ## Overleaf on localhost
 
 Isolated sessions accept only loopback projects, launch a separate headless

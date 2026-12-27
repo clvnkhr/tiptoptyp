@@ -6,7 +6,7 @@ namespace tiptoptyp
 struct Fold { header: u64, body: Span }
 @derive(Copy, std.Json)
 struct FoldMark { at: u64, lines: u64 }
-@derive(Copy)
+@derive(Copy,Eq,std.Json)
 struct FoldLink { full: Span, shown: Span }
 struct Projection { text: str = "", links: Vec<FoldLink> = [], marks: Vec<FoldMark> = [] }
 

@@ -1684,3 +1684,21 @@ The Markdown preamble field owns its selection, scroll and incomplete input
 until the Settings window closes. Complete edits and reset use the same
 validation and settings update path. A changed preamble invalidates the
 previous build inputs, including outstanding automatic and export requests.
+### Blood LaTeX project index and source tooltips
+
+Each window owns an idle, waiting or reading project index request. Its
+ticket binds the active tab and entry revisions, paths, dependency inputs
+and matching auxiliary file. A later request cancels the previous worker.
+A reply must match both the ticket and current inputs. Saving an unchanged
+file retains its visible results. A splice moves unaffected display cells
+while the index refreshes. Provisional cells cannot navigate. Definitions
+from the latest compiled project can supply numbers to unchanged sites.
+Failed reads retire provisional cells and release the request. Navigation
+checks the live ticket and target source before selecting a destination.
+
+A source card moves from idle to a delayed target, a pending lookup and a
+visible result. The local definition, diagnostic or language server must
+match the target token. Pointer departure, typing, scrolling, dismissal
+and owner changes retire the target. A cancelled language request leaves
+the pending set, so a late response cannot reopen a card. The exact
+reference filter keeps its own prior sidebar layout and scroll offset.

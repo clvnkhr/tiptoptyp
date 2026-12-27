@@ -12,6 +12,7 @@ struct ScreenRow {
     spacer:bool = false
 }
 struct TextArea {
+    hints:Vec<EditorHint>=[]
     value:str = ""
     selection:Span = Span {}
     anchor:u64 = 0
@@ -38,6 +39,7 @@ struct TextArea {
 }
 fn TextArea.set(mut a:TextArea,text:str) {
     a.value=text.clone()
+    a.hints.clear()
     a.lines.clear()
     a.carets.clear()
     a.seek=.None
@@ -84,7 +86,7 @@ fn display_width(t:str,tab:u64) -> u64 {
     }
     n
 }
-fn visual_rows(source:str,cols:u64,tab:u64) -> Vec<ScreenRow> {
+fn visual_rows(source:str,cols:u64,tab:u64,hints:Vec<EditorHint>=[]) -> Vec<ScreenRow> {
     let rows:Vec<ScreenRow>=[]
     let line=0u64
     let at=0u64
@@ -95,18 +97,24 @@ fn visual_rows(source:str,cols:u64,tab:u64) -> Vec<ScreenRow> {
         let first=true
         loop {
             let j=at
+            let index=hint_after(hints,at)
             let width=0u64
             let split=at
             let fit=0u64
             while j<end {
                 let n=cell_count(source,j,width,tab)
+                let next=cell_end(source,j)
+                while index<hints.len() && hints[index].at<=next {
+                    n+=hints[index].cells
+                    index+=1
+                }
                 if j>at && width+n>cols {
                     if split>at { j=split;width=fit }
                     break
                 }
                 let blank=source.byte(j)==32 || source.byte(j)==9
                 width+=n
-                j=cell_end(source,j)
+                j=next
                 if blank { split=j;fit=width }
             }
             rows.push(ScreenRow { span:Span { start:at,end:j },line,offset,first,cells:width })
@@ -156,7 +164,7 @@ fn TextArea.arrange(mut a:TextArea,r:ui.Rect,pt:f32,prefs:Preferences,gutter:boo
     if cols!=a.columns || tab!=a.tab || a.lines.is_empty() {
         a.columns=cols
         a.tab=tab
-        a.lines=visual_rows(a.value,cols,tab)
+        a.lines=visual_rows(a.value,cols,tab,a.hints)
     }
     if a.reveal || a.seek.is_some() {
         let pos=a.seek ?? a.caret()
@@ -169,7 +177,7 @@ fn TextArea.arrange(mut a:TextArea,r:ui.Rect,pt:f32,prefs:Preferences,gutter:boo
         if y<a.scroll { a.scroll=y }
         if y+a.height>a.scroll+r.h { a.scroll=y+a.height-r.h }
         let run=a.lines[row]
-        let x=display_width(a.value[run.span.start..std.num.min(run.span.end,pos)],tab).to_f32()*a.width
+        let x=a.distance(run.span.start,std.num.min(run.span.end,pos)).to_f32()*a.width
         if x<a.pan { a.pan=x }
         if x>a.pan+r.w-a.gutter-5.0 { a.pan=ui.nonneg_f32(x-r.w+a.gutter+5.0) }
         a.reveal=false
@@ -184,12 +192,14 @@ fn TextArea.point(a:TextArea,x:f32,y:f32) -> u64 {
     let row=a.lines[index]
     let col=(x-a.gutter+a.pan)/a.width
     let at=row.span.start
+    let hint=hint_after(a.hints,at)
     let n=0u64
     while at<row.span.end {
         let width=cell_count(a.value,at,n,a.tab)
         if n.to_f32()+width.to_f32()*0.5>col { break }
         n+=width
         at=cell_end(a.value,at)
+        while hint<a.hints.len() && a.hints[hint].at<=at { n+=a.hints[hint].cells;hint+=1 }
     }
     at
 }

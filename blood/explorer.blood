@@ -115,13 +115,15 @@ fn Workspace.render_index(w: Workspace) needs { Native } {
     if !w.tabs.is_empty() { points = outline(w.tabs[w.active].source, w.tabs[w.active].lang) }
     for kind in ["Contents", "Subfiles", "Symbols", "Packages", "Labels", "References"] {
         let matches: Vec<Choice> = []
+        let tree=HeadingTree {}
         for e in points {
             if e.kind != kind { continue }
-            let pad = if e.level > 1 { "   ".repeat(std.num.min(12u64, e.level - 1)) } else { "" }
+            if kind=="Contents" { tree.add(e.level) }
             let value = if kind == "Subfiles" { "include:${e.label}" } else { "at:${e.offset}" }
             let detail = "${e.line}"
-            matches.push(choice("$pad${e.label}", value, detail))
+            matches.push(choice(e.label, value, detail))
         }
+        if kind=="Contents" { for i in 0..matches.len() { matches[i].group=tree.guide(i) } }
         rows.insert(kind.clone(), move matches)
     }
     w.render_undo()

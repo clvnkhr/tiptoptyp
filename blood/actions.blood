@@ -292,6 +292,8 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     if (a=="rpc" || a=="done") && e.token!=0 && w.leaf.token==e.token { w.leaf_event(e);return }
     if (w.leaf.active() || !w.leaf.state.url.is_empty() || a=="leaf.warning") && w.guard_leaf(e) { return }
     if a.starts_with("undo.") { w.undo_event(e);return }
+    if a=="tip.due" { post("tip.due",e.token);return }
+    if a.starts_with("tip.") { w.tip_event(e);return }
     if a=="pdf.link.delay" { schedule("pdf.link.open",e.start,e.token);return }
     if a=="pdf.link.open" { post("linkOpen",e.token);return }
     if a=="pdf.link.citation" { w.link_citation(e);return }
@@ -336,6 +338,9 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     if a=="escape" && w.printing.preparing() { w.cancel_print();w.message("Print cancelled");w.chrome();return }
     if a=="done" && w.manual_result(e) { return }
     if a=="escape" && w.documentation.is_some() { w.stop_texdoc();return }
+    if a=="directory.read" { w.read_directory(e.token);return }
+    if a=="directory.goto" { w.follow_directory(e);return }
+    if a=="done" && w.directory_response(e) { return }
     if a=="bib.lint" { w.request_biblint(e.token);return }
     if a=="done" && w.biblint_result(e) { return }
     if a=="done" && w.rename_result(e) { return }
@@ -484,7 +489,8 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
         "writing.fix"|"writing.choose"|"writing.all"|"writing.add"=>w.correct_issue(a,e.value),
         "event" if e.value.starts_with("issue:") => w.open_issue(e.value),
         "editor.complete"=>w.suggest(true),
-        "editor.definition" | "editor.references" | "editor.pointer_tooltip" | "editor.caret_tooltip" => w.intelligence(a),
+        "editor.definition" | "editor.references" => w.intelligence(a),
+        "editor.pointer_tooltip" | "editor.caret_tooltip"=>post("tip.toggle",a=="editor.caret_tooltip"),
         "edit.autofix" | "edit.tex_quick_fix"=>w.autofix(i,if a=="edit.autofix" { .Document } else { .Quick }),
         "edit.format" | "edit.format_tex_code_block"=>w.format_source(if a=="edit.format_tex_code_block" { .Example } else { .Document }),
         "edit.new_table" | "edit.edit_table"=>w.start_table(a=="edit.new_table"),

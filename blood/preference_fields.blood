@@ -123,7 +123,10 @@ fn settings_fields() -> Vec<Setting> {
         setting("TeX", "tex.align_row_breaks", "Align row breaks", .Toggle(false)),
         setting("TeX", "tex", "Tools, commands and advanced options", .Json("{}")),
         setting("TeX", "tex_label_prefixes", "Label prefixes", .Json("{}")),
-        setting("TeX", "tex_inline_hints", "Inline hints", .Json("{}")),
+        setting("TeX","tex_number_hint_placement","TeX reference and label numbers",.Select(["inline","hover"])),
+        setting("TeX","tex_inline_hints.citation_summaries","TeX inline citation summaries",.Toggle(true)),
+        setting("TeX","tex_inline_hints.label_counts","TeX inline label counts",.Toggle(true)),
+        setting("TeX","tex_inline_hints.resolved_paths","TeX inline resolved paths",.Toggle(true)),
         setting("TeX", "format_after_math_conversion", "Format converted math", .Toggle(true)),
         setting("Writing", "autofix_ltex", "LTeX+ unambiguous corrections", .Toggle(true)),
         setting("Writing", "ltex_autofix_rules.excluded_rules", "Excluded LTeX+ Autofix rules", .Text),
@@ -211,7 +214,7 @@ fn Preferences.validate(p: Preferences) -> str {
     }
     let label_error=prefix_error(p.get("tex_label_prefixes"))
     if !label_error.is_empty() { return label_error }
-    for key in ["window_background","theme_colors","tex"] {
+    for key in ["window_background","theme_colors","tex","tex_inline_hints"] {
         if p.values.contains(key) && !p.get(key).is_object() { return "Expected an object for $key" }
     }
     if p.json().len() > 2000000 { return "Settings exceed 2 MB" }

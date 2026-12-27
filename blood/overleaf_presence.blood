@@ -342,7 +342,7 @@ fn TextArea.paint_peers(a:TextArea,mut f:Frame,b:ui.Rect,theme:Theme) {
         let row=a.lines[i]
         if row.spacer || user.at<row.span.start { continue }
         let y=i.to_f32()*a.height-a.scroll
-        let x=a.gutter+display_width(a.value[row.span.start..std.num.min(user.at,row.span.end)],a.tab).to_f32()*a.width-a.pan
+        let x=a.gutter+a.distance(row.span.start,std.num.min(user.at,row.span.end)).to_f32()*a.width-a.pan
         if y+a.height<=0.0 || y>=b.h || x<a.gutter || x+2.0>b.w { continue }
         let color=site_color(user.hue)
         layer.fill(rect(x,y,2.0,a.height),color)

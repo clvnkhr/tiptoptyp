@@ -5,11 +5,14 @@ fn empty_chrome() -> Chrome {
 }
 fn default_palette() -> Theme { Theme { id:"",name:"",family:"",dark:false,colors:Map.new<str,str>() } }
 struct Screen {
+    tex:ReferenceView=ReferenceView {}
+    tip:SourceTip=.Idle
+    tip_serial:u64=0
     id:u64
     suggestions:Option<Suggestions>=.None
     drawing:Drawing=Drawing {}
     spelling:Vec<str>=[]
-    previous_shelves:Vec<str>=[]
+    previous_shelves:Option<Vec<str>>=.None
     context_menu:Option<EditorMenu>=.None
     ime_cursor:ui.ImeCursor=ui.ImeCursor.inactive()
     blurred:bool=false
@@ -93,13 +96,15 @@ fn Screen.close(mut s:Screen) needs { ui.WindowHost } {
 fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform } {
     s.parking.invalidate()
     let switched=s.owner!=model.owner
-    if switched || s.code.value!=body { s.source_cue.stop() }
+    if switched || s.code.value!=body { s.source_cue.stop();let _=s.cancel_tip() }
     s.context_menu=.None
     s.code.preedit=""
     if switched {
         s.source_clicks=JumpGesture {}
         s.page_clicks=JumpGesture {}
         s.graph=UndoGraph {}
+        s.close_ref_filter(false)
+        s.tex=ReferenceView {}
         s.comparing=false
         s.git_compare=false
         s.markers.clear()
@@ -113,7 +118,15 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
     }
     if s.lang!=model.lang { s.code.seen=.None;s.before.seen=.None }
     s.lang=move model.lang
-    if s.code.value!=body { s.code.set(body) }
+    let new_view=s.code.value!=body || s.tex.projection.links!=model.projection
+    if s.code.value!=body {
+        if !switched && s.tex.data.ticket!=0 && s.tex.projection.links.is_empty() && model.projection.is_empty() {
+            s.tex.shift(s.code.value,body)
+        }
+        s.code.set(body)
+    }
+    s.tex.projection.links=move model.projection
+    if new_view && s.tex.data.owner==s.owner && s.owner!=0 { s.code.decorate(s.tex.projection,s.tex.data,s.prefs) }
     s.code.folds=move model.folds
     if s.code.islands!=model.islands { s.code.seen=.None }
     s.code.islands=move model.islands
@@ -169,13 +182,25 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "source"=>{ if (try std.json.decode<Surface>(json)) is .Ok(model) { s.take_source(move model,body) } },
         "empty"=>s.take_source(Surface { owner:0,selection:Span {},scroll:0,lang:"",path:"",reveal:false },""),
         "info"=>s.chrome.info=body.clone(),
+        "tip.toggle"=>s.toggle_tip(json=="true"),
+        "tip.due"=>s.tip_due(integer(json,0)),
+        "tip.content"=>{
+            if (try std.json.decode<TipContent>(json)) is .Ok(detail) { s.show_tip(move detail) }
+        },
+        "directory.failed"=>s.show_directory(TexDirectory {}),
+        "directory.clear"=>if !s.tex.provisional { s.show_directory(TexDirectory {}) },
+        "directory.result"=>{
+            if (try std.json.decode<TexDirectory>(json)) is .Ok(data) && data.owner==s.owner { s.show_directory(move data) }
+        },
         "menus"=>s.commands=std.json.decode<Vec<Command>>(json) ?? [],
         "prefs"=>{
+            let _=s.cancel_tip()
             s.code.seen=.None;s.before.seen=.None
             let pen=s.prefs.get("handwriting")
             let old_mode=s.prefs.text("document_theme","FollowInterface")
             s.prefs=preferences(json) ?? Preferences {}
             s.notices.configure(s.prefs.float_options())
+            if s.tex.data.ticket!=0 { s.code.decorate(s.tex.projection,s.tex.data,s.prefs) }
             if s.parking.delay!=s.prefs.park_delay() { s.park_after_focus() }
             s.source_clicks=JumpGesture {}
             s.page_clicks=JumpGesture {}
@@ -223,7 +248,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             s.code.annotations=std.json.decode<Vec<Token>>(json) ?? []
             s.code.mark_annotations()
         },
-        "select"=>{ if (try std.json.decode<Span>(json)) is .Ok(r) { s.code.select(r,true);s.ink_context() } },
+        "select"=>{ if (try std.json.decode<Span>(json)) is .Ok(r) { let _=s.cancel_tip();s.code.select(r,true);s.ink_context() } },
         "git.clear"=>s.markers.clear(),
         "git.marks"=>{
             if (try std.json.decode<GitMarks>(json)) is .Ok(g) && g.owner==s.owner {
@@ -299,13 +324,13 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             }
         },
         "searchExplorer"=>{
-            if !s.expanded.contains("Files") { s.expanded.push("Files") }
+            s.open_shelf("Files")
             s.focus="rail.search"
             s.filter.reset(s.filter.value.clone())
             s.shelf_scroll.insert("Files",0)
         },
         "resetSearch"=>{ s.filter=FieldEdit {};s.focus="source" },
-        "section"=>{ if !s.expanded.contains(body) { s.expanded.push(body.clone()) } },
+        "section"=>s.open_shelf(body),
         "findState"=>{
             s.find=std.json.decode<FindPanel>(json) ?? FindPanel {}
             if s.find.focus || s.query.value!=s.find.query { s.query.reset(s.find.query) }

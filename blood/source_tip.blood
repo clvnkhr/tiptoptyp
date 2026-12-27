@@ -1,0 +1,282 @@
+namespace tiptoptyp
+
+@derive(Copy)
+struct TipAnchor {
+    token:u64
+    range:Span
+    at:u64
+    origin:ui.Rect
+    keyboard:bool
+    label:Option<u64>=.None
+}
+@derive(std.Json)
+struct TipContent {
+    token:u64
+    kind:str="Markdown"
+    title:str=""
+    number:str=""
+    text:str=""
+}
+struct SourceCard { target:TipAnchor,detail:TipContent,box:ui.Rect,lines:Vec<TipRow>=[] }
+enum SourceTip { Idle,Waiting(TipAnchor),Fetching(TipAnchor),Shown(SourceCard) }
+
+fn SourceTip.target(t:SourceTip) -> Option<TipAnchor> {
+    match t {
+        .Idle=>.None,.Waiting(anchor)=>.Some(anchor),.Fetching(anchor)=>.Some(anchor),.Shown(card)=>.Some(card.target),
+    }
+}
+fn Screen.cancel_tip(mut s:Screen) -> bool {
+    let .Some(t)=s.tip.target() else { return false }
+    if s.tip is .Waiting(_) | .Fetching(_) { s.emit("tip.cancel","",0,0,t.token) }
+    s.tip=.Idle
+    s.stage.dirty=true
+    true
+}
+fn TexDirectory.call_at(d:TexDirectory,at:u64) -> Option<TexCall> {
+    let i=0u64
+    let j=d.calls.len()
+    while i<j {
+        let mid=(i+j)/2
+        if d.calls[mid].range.end<=at { i=mid+1 } else { j=mid }
+    }
+    if i>=d.calls.len() || d.calls[i].range.start>at { return .None }
+    if i+1<d.calls.len() && d.calls[i].range.start==d.calls[i+1].range.start { return .None }
+    .Some(d.calls[i].clone())
+}
+fn Screen.tip_anchor(s:Screen,at:u64,keyboard:bool) -> Option<TipAnchor> {
+    let a:view TextArea=s.code
+    if a.lines.is_empty() || at>=a.value.len() || !a.value.is_char_boundary(at) { return .None }
+    let b=s.layout.code
+    let index=a.row(at)
+    let row=a.lines[index].span
+    let tex=s.lang=="LaTeX"
+    if (tex || s.lang=="BibTeX") && s.prefs.read("tex.hover").as_bool()==.Some(false) { return .None }
+    let label:Option<u64>=.None
+    let source=s.tex.projection.original(Span.caret(at)).start
+    let range=word_range(a.value,at)
+    if tex && !s.tex.provisional && s.tex.data.call_at(source) is .Some(link) {
+        range=s.tex.projection.visible(link.range)
+        label=.Some(link.label)
+    } else {
+        if a.value.byte(at)==92 && tex { range=Span { start:at,end:tex_name(a.value,at).end } }
+        else if !is_ident(a.value.byte(at)) { return .None }
+        if tex && range.start>row.start && a.value.byte(range.start-1)==92 { range.start-=1 }
+        if !tex && range.start>row.start && a.value.byte(range.start-1)==35 { range.start-=1 }
+    }
+    range.start=std.num.max(row.start,range.start)
+    range.end=std.num.min(row.end,range.end)
+    if !range.valid(a.value) || range.empty() { return .None }
+    let x=b.x+a.gutter-a.pan+a.distance(row.start,range.start).to_f32()*a.width
+    let y=b.y+index.to_f32()*a.height-a.scroll
+    let right=b.x+a.gutter-a.pan+a.distance(row.start,range.end).to_f32()*a.width
+    if right<=b.x+a.gutter || x>b.right() || y<b.y-a.height || y>b.bottom() { return .None }
+    let left=std.num.max(x,b.x+a.gutter)
+    .Some(TipAnchor { token:s.tip_serial+1,range,at:source,origin:rect(left,y,std.num.min(b.right(),right)-left,a.height),keyboard,label })
+}
+fn Screen.hover_card(mut s:Screen,kind:str,x:f32,y:f32,source:bool) -> bool {
+    if s.tip is .Shown(card) && covers(card.box,x,y) {
+        if kind=="down" { s.stage.down=.Some(Hot { name:"tip",box:card.box }) }
+        if kind=="up" && s.stage.down is .Some(h) && h.name=="tip" {
+            s.stage.down=.None
+            let text=if card.detail.title.is_empty() { card.detail.text.clone() } else { "${card.detail.title}\n\n${card.detail.text}" }
+            s.emit("tip.expand",text)
+            let _=s.cancel_tip()
+        }
+        return true
+    }
+    if kind!="move" || !source || s.blurred || s.stage.down.is_some() || s.versions.is_some() {
+        let _=s.cancel_tip()
+        return false
+    }
+    if s.tip.target() is .Some(t) && covers(rect(t.origin.x,t.origin.y,t.origin.w,t.origin.h+5.0),x,y) { return false }
+    let b=s.layout.code
+    let at=s.code.point(x-b.x-s.code.width*0.48,y-b.y)
+    let _=s.cancel_tip()
+    let .Some(t)=s.tip_anchor(at,false) else { return false }
+    if !covers(t.origin,x,y) { return false }
+    s.tip_serial=t.token
+    s.tip=.Waiting(t)
+    let ms=std.num.clamp(s.prefs.count("hover_delay_ms",300),1u64,2000u64)
+    s.emit("tip.delay","",ms,0,t.token)
+    false
+}
+fn Screen.toggle_tip(mut s:Screen,caret:bool) {
+    if s.cancel_tip() { return }
+    let b=s.layout.code
+    let pos=if caret { s.code.caret() } else { s.code.point(s.stage.x-b.x,s.stage.y-b.y) }
+    let .Some(t)=s.tip_anchor(pos,true) else { return }
+    s.tip_serial=t.token
+    s.tip=.Waiting(t)
+    s.tip_due(t.token)
+}
+fn Screen.tip_due(mut s:Screen,ticket:u64) {
+    if !(s.tip is .Waiting(a) && a.token==ticket) { return }
+    let .Waiting(t)=std.mem.replace(mut s.tip,.Idle) else { return }
+    s.tip=.Fetching(t)
+    if t.label is .Some(i) && i<s.tex.data.labels.len() {
+        let label:view TexLabel=s.tex.data.labels[i]
+        if !label.duplicate && !label.excerpt.is_empty() && label.definition is .Some(site) && site.file<s.tex.data.files.len() {
+            let title="${basename(s.tex.data.files[site.file])}:${site.line}"
+            let number=if s.prefs.text("tex_number_hint_placement","inline")=="hover" { label.number.clone() } else { "" }
+            let detail=TipContent { token:ticket,title:move title,number:move number,text:label.excerpt.clone() }
+            s.show_tip(move detail)
+            return
+        }
+    }
+    s.emit("tip.lookup","",t.at,0,t.token)
+}
+fn Screen.show_tip(mut s:Screen,move detail:TipContent) {
+    if !(s.tip is .Fetching(anchor) && anchor.token==detail.token) { return }
+    let .Fetching(t)=std.mem.replace(mut s.tip,.Idle) else { return }
+    if detail.text.is_empty() { return }
+    let compact=detail.kind=="CompactSymbol"
+    let w=s.stage.width.to_f32()
+    let h=s.stage.height.to_f32()
+    let cols=std.num.max(6u64,std.num.min(68u64,(ui.nonneg_f32(w-40.0)/7.83).to_u64()))
+    let lines=detail.rows(cols)
+    let max_width=if detail.title.is_empty() { 10u64 } else { 20u64+detail.title.char_count() }
+    for line in lines { max_width=std.num.max(max_width,display_width(line.text,2)) }
+    let head=if detail.title.is_empty() { 0.0f32 } else { 24.0f32 }
+    let width=if compact { 34.0f32 } else { std.num.min(cols,max_width).to_f32()*7.83+22.0 }
+    let height=if compact { 26.0f32 } else { std.num.min(h*0.52,16.0+head+std.num.min(lines.len(),15u64).to_f32()*17.0) }
+    let x=std.num.clamp(t.origin.x,5.0,std.num.max(5.0,w-width-5.0))
+    let y=if t.origin.bottom()+height+6.0<h { t.origin.bottom()+2.0 } else { std.num.max(3.0,t.origin.y-height-2.0) }
+    s.tip=.Shown(SourceCard { target:t,box:rect(x,y,width,height),detail:move detail,lines:move lines })
+    s.stage.dirty=true
+}
+fn Screen.paint_tip(mut s:Screen,p:Swatches) {
+    let .Shown(card)=s.tip else { return }
+    let r=card.box
+    let ink=if card.detail.kind=="Diagnostic" { s.theme.ink("error") } else { p.ink }
+    let sheet=Sheet { bounds:r,overlay:true }
+    let bounds=rect(0.0,0.0,r.w,r.h)
+    sheet.fill(bounds,p.bg,6.0)
+    sheet.stroke(bounds,p.line,6.0)
+    if card.detail.kind=="CompactSymbol" {
+        sheet.text(bounds,card.detail.text,ink,17.0,ui.FACE_REGULAR,.Center)
+    } else {
+        let y=7.0f32
+        if !card.detail.title.is_empty() {
+            let left=10.0f32
+            if !card.detail.number.is_empty() {
+                let length=std.num.min(90.0,card.detail.number.char_count().to_f32()*8.5+7.0)
+                sheet.text(rect(left,y,length,18.0),card.detail.number,p.accent,13.0,ui.FACE_SEMIBOLD)
+                left+=length
+            }
+            sheet.text(rect(left,y,r.w-left-10.0,18.0),card.detail.title,p.muted,12.0,ui.FACE_USER)
+            y+=21.0
+            sheet.fill(rect(8.0,y,r.w-16.0,1.0),p.line)
+            y+=3.0
+        }
+        for line in card.lines {
+            if y+17.0>r.h { break }
+            let box=rect(10.0,y,r.w-19.0,17.0)
+            if line.kind=="rule" { sheet.fill(rect(10.0,y+8.0,box.w,1.0),p.line) }
+            else if line.kind=="heading" { sheet.text(box,line.text,p.accent,13.0,ui.FACE_SEMIBOLD) }
+            else {
+                if line.kind=="code" { sheet.fill(rect(6.0,y,r.w-12.0,17.0),p.muted.with_alpha(0.07)) }
+                sheet.text(box,line.text,ink,13.0,ui.FACE_USER)
+            }
+            y+=17.0
+        }
+    }
+    s.stage.frame.sheets.push(move sheet)
+}
+fn tip_box(b:ui.Rect) -> Vec<f32> { [b.x,b.y,b.w,b.h] }
+fn Screen.tip_report(s:Screen) -> str {
+    if s.tip is .Shown(card) {
+        return "{\"pending\":false,\"card\":${std.json.encode(card.detail)},\"box\":${std.json.encode(tip_box(card.box))},\"origin\":${std.json.encode(tip_box(card.target.origin))}}"
+    }
+    "{\"card\":null,\"pending\":${s.tip.target().is_some()}}"
+}
+fn Server.cancel_tip(mut server:Server,ticket:u64) needs { Native } {
+    if ticket==0 { return }
+    if server.pending.find_index({ r=>r.tooltip==ticket }) is .Some(i) {
+        server.cancel_request(server.pending[i].id)
+        let _=server.pending.try_remove(i)
+    }
+}
+fn Workspace.tip_event(mut w:Workspace,e:Event) needs { Native } {
+    if e.action=="tip.cancel" {
+        schedule("tip.due",0,0)
+        for server in mut w.servers { server.cancel_tip(e.token) }
+        return
+    }
+    if e.owner==0 || w.current().is_none() || e.owner!=w.tabs[w.active].owner { return }
+    if e.action=="tip.delay" { schedule("tip.due",e.start,e.token);return }
+    if e.action=="tip.expand" { alert("Documentation",e.value);return }
+    if e.action!="tip.lookup" { return }
+    let d:view Document=w.tabs[w.active]
+    if e.start<d.source.len() && d.source.is_char_boundary(e.start) {
+        for issue in w.issues {
+            if issue.key==d.key() && e.start>=issue.span.start && e.start<issue.span.end {
+                post("tip.content",TipContent { token:e.token,kind:"Diagnostic",title:issue.provider.clone(),text:issue.message.clone() })
+                return
+            }
+        }
+        let provider=if d.lang==.Typst { "tinymist" } else { "texlab" }
+        if w.servers.find_index({ server=>server.name==provider && server.stable() }) is .Some(i) &&
+            w.servers[i].for_document(e.owner) is .Some(n) && w.servers[i].documents[n].key==d.key() {
+            let uri=w.servers[i].documents[n].uri.clone()
+            let pos=position(d.canonical(),d.mapped(Span.caret(e.start)).end)
+            let params="{\"textDocument\":{\"uri\":${quote(uri)}},\"position\":${std.json.encode(pos)}}"
+            w.servers[i].request("textDocument/hover",params,d,e.token)
+            return
+        }
+    }
+    post("tip.content",TipContent { token:e.token })
+}
+fn service_tip(ticket:u64,name:str,result:std.json.Value) -> TipContent {
+    let docs=markup(field(result,"contents")).trim()
+    let kind=if name=="texlab" && docs.char_count()==1 { "CompactSymbol" } else { "Markdown" }
+    TipContent { token:ticket,kind:move kind,text:docs[0..docs.floor_char_boundary(std.num.min(8000u64,docs.len()))].clone() }
+}
+test "source tip requests use symbol geometry only for a single TexLab glyph" {
+    let card=service_tip(7,"texlab",parse("{\"contents\":{\"kind\":\"plaintext\",\"value\":\"Γ\"}}"))
+    assert card.kind=="CompactSymbol" && card.token==7 && card.text=="Γ"
+    assert service_tip(9,"texlab",parse("{\"contents\":\"Greek capital Gamma\"}")).kind=="Markdown"
+}
+struct TipRow { kind:str,text:str }
+fn TipContent.rows(d:TipContent,columns:u64) -> Vec<TipRow> {
+    let result:Vec<TipRow>=[]
+    let markdown=d.kind=="Markdown" && d.title.is_empty()
+    let fenced=false
+    let blank=false
+    for line in d.text.lines() {
+        let value=line.clone()
+        let kind="text"
+        if markdown {
+            if line.starts_with("```") || line.starts_with("~~~") { fenced= !fenced;continue }
+            if fenced { kind="code" }
+            else if line.starts_with("#") {
+                let start=0u64
+                while start<line.len() && line.byte(start)==35 { start+=1 }
+                if start<line.len() && line.byte(start)==32 { kind="heading";value=line[start..line.len()].trim() }
+            } else if line.trim()=="---" { kind="rule" }
+            else { value=value.replace("`","").replace("**","") }
+            if !fenced && value.is_empty() { blank=true;continue }
+            if blank && !result.is_empty() && kind=="text" && result[result.len()-1].kind=="text" {
+                result.push(TipRow { kind:"text",text:"" })
+            }
+            blank=false
+        }
+        if value.is_empty() { result.push(TipRow { kind:"text",text:"" }) }
+        else {
+            for row in visual_rows(value,columns,2) {
+                result.push(TipRow { kind:kind.clone(),text:row.span.text(value) })
+                if result.len()>=15 { break }
+            }
+        }
+        if result.len()>=15 { break }
+    }
+    move result
+}
+
+test "the hover card formats Tinymist markup and keeps literal TeX excerpts" {
+    let tip=TipContent { token:1,text:"```typc\nlet length = 42pt\n```\n\n---\n\n### Sampled Values\n```typc\n42pt\n```" }
+    let rows=tip.rows(68)
+    assert rows.len()==4 && rows[0].kind=="code" && rows[1].kind=="rule" && rows[2].text=="Sampled Values"
+    assert rows[3].text=="42pt"
+    tip.title="source.tex:1"
+    assert tip.rows(68)[0].text=="```typc"
+}

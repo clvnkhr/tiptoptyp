@@ -1,0 +1,161 @@
+namespace tiptoptyp
+
+// Format only literal data. Author strings may contain protected commas,
+// whitespace and the word "and" in a braced organization name.
+fn citation_date(e:BibEntry,s:str) -> str {
+    let year=e.key_field(s,"year")
+    if year.len()==4 && decimal_id(year) { return year }
+    let date=e.key_field(s,"date").split("-")
+    if date.is_empty() || date.len()>3 || date[0].len()!=4 || !decimal_id(date[0]) { return "" }
+    for i in 1..date.len() { if date[i].len()!=2 || !decimal_id(date[i]) { return "" } }
+    date[0].clone()
+}
+
+fn citation_accent(command:str,base:str) -> str {
+    // Precomposed ASCII base / diacritic pairs. Other bases keep the
+    // combining mark so a font can still shape the requested accent.
+    let data=match command {
+        "`"=>("aà eè iì nǹ oò uù wẁ yỳ AÀ EÈ IÌ NǸ OÒ UÙ WẀ YỲ","̀"),
+        "'"=>("aá cć eé gǵ ií kḱ lĺ mḿ nń oó pṕ rŕ sś uú wẃ yý zź AÁ CĆ EÉ GǴ IÍ KḰ LĹ MḾ NŃ OÓ PṔ RŔ SŚ UÚ WẂ YÝ ZŹ","́"),
+        "^"=>("aâ cĉ eê gĝ hĥ iî jĵ oô sŝ uû wŵ yŷ zẑ AÂ CĈ EÊ GĜ HĤ IÎ JĴ OÔ SŜ UÛ WŴ YŶ ZẐ","̂"),
+        "~"=>("aã eẽ iĩ nñ oõ uũ vṽ yỹ AÃ EẼ IĨ NÑ OÕ UŨ VṼ YỸ","̃"),
+        "="=>("aā eē gḡ iī oō uū yȳ AĀ EĒ GḠ IĪ OŌ UŪ YȲ","̄"),
+        "u"=>("aă eĕ gğ iĭ oŏ uŭ AĂ EĔ GĞ IĬ OŎ UŬ","̆"),
+        "."=>("aȧ bḃ cċ dḋ eė fḟ gġ hḣ mṁ nṅ oȯ pṗ rṙ sṡ tṫ wẇ xẋ yẏ zż AȦ BḂ CĊ DḊ EĖ FḞ GĠ HḢ Iİ MṀ NṄ OȮ PṖ RṘ SṠ TṪ WẆ XẊ YẎ ZŻ","̇"),
+        "\""=>("aä eë hḧ iï oö tẗ uü wẅ xẍ yÿ AÄ EË HḦ IÏ OÖ UÜ WẄ XẌ YŸ","̈"),
+        "r"=>("aå uů wẘ yẙ AÅ UŮ","̊"),
+        "H"=>("oő uű OŐ UŰ","̋"),
+        "v"=>("aǎ cč dď eě gǧ hȟ iǐ jǰ kǩ lľ nň oǒ rř sš tť uǔ zž AǍ CČ DĎ EĚ GǦ HȞ IǏ KǨ LĽ NŇ OǑ RŘ SŠ TŤ UǓ ZŽ","̌"),
+        "d"=>("aạ bḅ dḍ eẹ hḥ iị kḳ lḷ mṃ nṇ oọ rṛ sṣ tṭ uụ vṿ wẉ yỵ zẓ AẠ BḄ DḌ EẸ HḤ IỊ KḲ LḶ MṂ NṆ OỌ RṚ SṢ TṬ UỤ VṾ WẈ YỴ ZẒ","̣"),
+        "c"=>("cç dḑ eȩ gģ hḩ kķ lļ nņ rŗ sş tţ CÇ DḐ EȨ GĢ HḨ KĶ LĻ NŅ RŖ SŞ TŢ","̧"),
+        "k"=>("aą eę iį oǫ uų AĄ EĘ IĮ OǪ UŲ","̨"),
+        "b"=>("bḇ dḏ hẖ kḵ lḻ nṉ rṟ tṯ zẕ BḆ DḎ KḴ LḺ NṈ RṞ TṮ ZẔ","̱"),
+        _=>return "",
+    }
+    for pair in data.0.split(" ") {
+        if pair.starts_with(base) { return pair[base.len()..pair.len()].clone() }
+    }
+    "$base${data.1}"
+}
+fn plain_family(s:str) -> str {
+    let name=""
+    let at=0u64
+    let space=false
+    while at<s.len() {
+        let i=at
+        let b=s.byte(i)
+        at+=s.decode_char(i).len
+        if b==123 || b==125 { continue }
+        if grid_space(b) || b==126 { space=true;continue }
+        if space && !name.is_empty() { name.push(" ") }
+        space=false
+        if b<32 || b==127 { return "" }
+        if b!=92 { name.push(s[i..at]);continue }
+        if at>=s.len() { return "" }
+        let token=tex_name(s,i)
+        let cmd=token.text(s)
+        at=if is_alpha(s.byte(at)) { grid_skip(s,token.end) } else { token.end }
+        let text=match cmd {
+            "aa"=>"å","AA"=>"Å","ae"=>"æ","AE"=>"Æ","oe"=>"œ","OE"=>"Œ","o"=>"ø","O"=>"Ø",
+            "l"=>"ł","L"=>"Ł","ss"=>"ß","i"=>"ı","j"=>"ȷ","&"=>"&"," "=>" ",_=>"",
+        }
+        if !text.is_empty() { name.push(text);continue }
+        let brace=at<s.len() && s.byte(at)==123
+        if brace { at+=1 }
+        if at>=s.len() { return "" }
+        if starts_at(s,at,"\\i") || starts_at(s,at,"\\j") { at+=1 }
+        if s.byte(at)<128 && !is_alpha(s.byte(at)) { return "" }
+        let end=at+s.decode_char(at).len
+        let joined=citation_accent(cmd,s[at..end])
+        if joined.is_empty() { return "" }
+        name.push(joined)
+        at=end
+        if brace {
+            if at>=s.len() || s.byte(at)!=125 { return "" }
+            at+=1
+        }
+    }
+    move name
+}
+fn citation_family(raw:str) -> str {
+    if raw.is_empty() || raw.len()>16384 { return "" }
+    let at=0u64
+    let last=0u64
+    let end=raw.len()
+    let first=raw.len()
+    let comma=false
+    let more=false
+    while at<raw.len() {
+        let b=raw.byte(at)
+        if b==44 { if !comma { comma=true;end=at };at+=1;continue }
+        if grid_space(b) || b==126 { at+=1;continue }
+        let start=at
+        while at<raw.len() {
+            let c=raw.byte(at)
+            if c==44 || grid_space(c) || c==126 { break }
+            if c==123 && tex_group(raw,at) is .Some(r) { at=r.end+1 }
+            else if c==92 { at=tex_name(raw,at).end }
+            else { at+=1 }
+        }
+        if at-start==3 && raw[start..at].clone().ascii_lower_str()=="and" {
+            if !comma { end=start }
+            more=!raw[at..raw.len()].trim().is_empty()
+            break
+        }
+        if !comma {
+            last=start
+            if first==raw.len() && b>=97 && b<=122 { first=start }
+        }
+    }
+    let start=if comma { 0u64 } else { std.num.min(first,last) }
+    if start>=end { return "" }
+    let name=plain_family(raw[start..end].trim())
+    if name.is_empty() || name=="others" { return "" }
+    if more { name.push(" et al.") }
+    move name
+}
+fn citation_summary(entry:BibEntry,s:str) -> str {
+    let year=citation_date(entry,s)
+    if year.is_empty() { return "" }
+    let field=if entry.fields.find_index({ f=>f.name.text(s).ascii_lower_str()=="author" }).is_some() { "author" } else { "editor" }
+    let name=citation_family(entry.key_field(s,field))
+    if name.is_empty() { "" } else { "$name, $year" }
+}
+fn DirectoryBuilder.resolve_citations(mut scan:DirectoryBuilder) {
+    let i=0u64
+    while i<scan.cites.len() {
+        let range=scan.cites[i].range
+        let seen=Set.new<str>()
+        let n=0u64
+        let text=""
+        while i<scan.cites.len() && scan.cites[i].range.start==range.start {
+            range.end=scan.cites[i].range.end
+            let key=scan.cites[i].text.clone()
+            i+=1
+            if !seen.insert(key.clone()) { continue }
+            let name=scan.bib.get(key) ?? ""
+            if name.is_empty() { continue }
+            if n==0 { text=move name }
+            else if n==1 { text.push(" · $name") }
+            n+=1
+        }
+        if n>2 { text.push(" · +${n-2}") }
+        if n>0 { scan.data.details.push(TexDetail { range,kind:"citation",text:move text }) }
+    }
+}
+
+test "citation inlays preserve authors, braces, particles and accents and require a literal date" {
+    assert citation_family("Brinch Hansen, Per and Lee, Han")=="Brinch Hansen et al."
+    assert citation_family("Charles de la Vall{\\'e}e Poussin")=="de la Vallée Poussin"
+    assert citation_family("{École and Institute} AnD Louis Dupont AND 陈 明")=="École and Institute et al."
+    assert citation_family("{Research and Development Council}")=="Research and Development Council"
+    assert citation_family("Smith, Jr., John and others")=="Smith et al."
+    assert citation_family("\\unexpanded")==""
+    let s="\\cite{a,b,a,d,e,c} \\textcites{a}[pg. 2]{b} \\nocite{c}"
+    let scan=DirectoryBuilder {}
+    scan.document(s,0,true,tex_keys(s))
+    scan.bibliography_file("@article{a,author={Lawrence C. Evans}, year=2010}\n@article{b,editor={Smith, Jr., John and others}, date={2020-02-01}}\n@misc{d,author={Some Person}, date={2020-1}}\n@misc{e,year=2020}\n@misc{c,author={A Test},year=2024}")
+    let d=scan.finish()
+    assert d.details.len()==2 && d.details[0].text=="Evans, 2010 · Smith et al., 2020 · +1"
+    assert d.details[1].text=="Evans, 2010 · Smith et al., 2020" && d.details[1].range.text(s)=="\\textcites{a}[pg. 2]{b}"
+}

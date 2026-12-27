@@ -4,6 +4,7 @@ namespace tiptoptyp
 struct PreviewControl { action: str, value: u64 = 0 }
 
 fn Workspace.sync_preview(mut w: Workspace) needs { Native } {
+    w.queue_directory()
     if !w.tabs.is_empty() {
         let d:view Document=w.tabs[w.active]
         if d.lang.asset() {
@@ -93,6 +94,7 @@ fn Workspace.job_event(mut w: Workspace, e: Event) needs { Native } {
     let .Some(job) = w.builds.take(e.token) else { return }
     let reply = std.json.decode<Output>(send("payload", "")) ?? Output { err: "Invalid tool result", out: "" }
     let _ = w.finish_build(move job, e.value, reply)
+    w.queue_directory()
     w.run_map()
     w.chrome()
     w.render_panel()

@@ -98,13 +98,6 @@ fn Workspace.intelligence(mut w: Workspace, action: str) needs { Native } {
     if !w.tabs[w.active].ready() { w.message(w.tabs[w.active].mi_error());return }
     w.sync_servers()
     let lang = w.tabs[w.active].lang
-    if lang is .TeX | .Bib {
-        let preference=if action.ends_with("_tooltip") { "hover" } else { "" }
-        if !preference.is_empty() && w.prefs.read("tex.$preference").as_bool()==.Some(false) {
-            w.message("TeX $preference disabled")
-            return
-        }
-    }
     let provider = if lang == .Typst { "tinymist" }
         else { "texlab" }
     let .Some(i) = w.servers.find_index({ s => s.name == provider }) else { w.message("No language provider for this action"); return }
@@ -115,7 +108,7 @@ fn Workspace.intelligence(mut w: Workspace, action: str) needs { Native } {
     let method = match action {
         "editor.definition" => "textDocument/definition",
         "editor.references" => "textDocument/references",
-        _ => "textDocument/hover",
+        _ => return,
     }
     let params = at_params(uri, d)
     if action=="editor.references" {
@@ -188,11 +181,6 @@ fn Workspace.language_result(mut w: Workspace, request: Request, value: std.json
                 if value.at_view(selected) is .Some(location) { w.goto_location(location) }
             } else if value.is_object() { w.goto_location(value) }
             else { w.message("No locations found") }
-        },
-        "textDocument/hover" => {
-            let docs = markup(field(value, "contents"))
-            if docs.is_empty() { w.message("No information at this position") }
-            else { alert("Documentation", docs[0..docs.floor_char_boundary(std.num.min(3000u64, docs.len()))]) }
         },
         _ => return,
     }

@@ -10,6 +10,7 @@ enum Connection {
 }
 struct OpenSource { uri: str, path: str, key: Key }
 struct Request {
+    tooltip:u64=0
     id: u64
     method: str
     key: Key
@@ -36,7 +37,10 @@ fn Server.send(s: Server, method: str, params: str, id: u64) needs { Native } {
     let _ = invoke("rpc", "${s.token}", message(method, params, id))
 }
 fn Server.stop(s: Server) needs { Native } {
-    for r in s.pending { schedule(rpc_alarm(s.token, r.id), 0, 0) }
+    for r in s.pending {
+        schedule(rpc_alarm(s.token, r.id), 0, 0)
+        if r.tooltip!=0 { post("tip.content",TipContent { token:r.tooltip }) }
+    }
     schedule("server.timeout.${s.name}", 0, 0)
     if !s.pages.folder.is_empty() {
         if s.pages.work is .Delayed { id,.. } { schedule("tinymist.delay.$id",0,0) }
@@ -59,16 +63,19 @@ fn Server.cancel_request(s: Server, id: u64) needs { Native } {
     schedule(rpc_alarm(s.token, id), 0, 0)
     s.send("$$/cancelRequest", "{\"id\":$id}", 0)
 }
-fn Server.request(mut s: Server, method: str, params: str, d: Document) needs { Native } {
+fn Server.request(mut s: Server, method: str, params: str, d: Document,tooltip:u64=0) needs { Native } {
     if !s.stable() { return }
     let owner = d.owner
     if s.pending.find_index({ r => r.method == method && r.key.owner == owner }) is .Some(i) {
         s.cancel_request(s.pending[i].id)
         let _ = s.pending.try_remove(i)
     }
-    if s.pending.len() >= 24 { return }
+    if s.pending.len() >= 24 {
+        if tooltip!=0 { post("tip.content",TipContent { token:tooltip }) }
+        return
+    }
     s.sequence += 1
-    s.pending.push(Request { id: s.sequence, key: d.key(), method: method.clone(), selection: d.selection })
+    s.pending.push(Request { tooltip,id: s.sequence, key: d.key(), method: method.clone(), selection: d.selection })
     tell("trace", "language.request ${s.name} $method")
     s.send(method, params, s.sequence)
     schedule(rpc_alarm(s.token, s.sequence), 15000, s.token)
@@ -227,6 +234,7 @@ fn Workspace.server_error(mut w: Workspace, i: u64, detail: str) needs { Native 
     w.servers[i].cancel_pages()
     if w.servers[i].name=="tinymist" { let _=invoke("navigation.close","${w.servers[i].token}","") }
     w.servers[i].phase = .Failed
+    for r in w.servers[i].pending { if r.tooltip!=0 { post("tip.content",TipContent { token:r.tooltip }) } }
     w.servers[i].pending.clear()
     cancel(w.servers[i].token)
     w.activity_error("$name · $detail", "")
@@ -273,6 +281,7 @@ fn Workspace.on_rpc(mut w: Workspace, e: Event) needs { Native } {
         let .Some(n) = w.servers[i].pending.find_index({ r => rpc_alarm(e.token, r.id) == e.action }) else { return }
         if w.servers[i].pending.try_remove(n) is .Some(request) {
             w.servers[i].cancel_request(request.id)
+            if request.tooltip!=0 { post("tip.content",TipContent { token:request.tooltip });return }
             if w.current() == .Some(request.key) { w.message("$name · Request timed out"); w.chrome() }
         }
         return
@@ -321,6 +330,10 @@ fn Workspace.on_rpc(mut w: Workspace, e: Event) needs { Native } {
     if w.current() != .Some(request.key) { return }
     let outcome=if error.is_null() { "reply" } else { "failed" }
     tell("trace","language.$outcome $name ${request.method}")
+    if request.tooltip!=0 {
+        post("tip.content",service_tip(request.tooltip,name,result))
+        return
+    }
     if request.method=="textDocument/completion" {
         if w.completion is .Some(c) && c.admits(e.token,request) { w.display_completions(result) }
         return

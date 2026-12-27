@@ -5,8 +5,10 @@ enum RefKind { Label, Citation }
 @derive(std.Json)
 struct RefTarget { kind:RefKind,key:str }
 struct KeyLocation { kind:RefKind,span:Span,command:Span,declaration:bool=false }
-struct SourceLink { name:str,lang:Language }
-struct KeyIndex { keys:Vec<KeyLocation>=[],links:Vec<SourceLink>=[],error:str="" }
+struct SourceLink { name:str,lang:Language,command:Span }
+@derive(Eq,Copy)
+enum IndexMode { Rename, Hints }
+struct KeyIndex { headings:Vec<HeadingCall>=[],graphics_settings:Vec<u64>=[],keys:Vec<KeyLocation>=[],links:Vec<SourceLink>=[],error:str="" }
 
 fn RefKind.title(kind:RefKind) -> str {
     if kind==.Label { "Rename LaTeX label" } else { "Rename citation key" }
@@ -111,7 +113,7 @@ fn KeyIndex.reference(mut index:KeyIndex,s:str,start:u64,end:u64,name:str) -> u6
     }
     pos
 }
-fn KeyIndex.link(mut index:KeyIndex,s:str,start:u64,bib:bool) -> u64 {
+fn KeyIndex.link(mut index:KeyIndex,s:str,at:u64,start:u64,bib:bool) -> u64 {
     let pos=tex_optional(s,start) ?? start
     let .Some(group)=tex_argument(s,pos) else { index.error="Use literal braced file names to scan this project";return pos }
     for part in group.text(s).split(",") {
@@ -121,11 +123,11 @@ fn KeyIndex.link(mut index:KeyIndex,s:str,start:u64,bib:bool) -> u64 {
             continue
         }
         if extension(name).is_empty() { name.push(if bib { ".bib" } else { ".tex" }) }
-        index.links.push(SourceLink { name:move name,lang:if bib { .Bib } else { .TeX } })
+        index.links.push(SourceLink { name:move name,command:Span { start:at,end:group.end+1 },lang:if bib { .Bib } else { .TeX } })
     }
     group.end+1
 }
-fn tex_keys(s:str) -> KeyIndex {
+fn tex_keys(s:str,mode:IndexMode=.Rename) -> KeyIndex {
     let index=KeyIndex {}
     let pos=0u64
     while pos<s.len() {
@@ -148,9 +150,18 @@ fn tex_keys(s:str) -> KeyIndex {
         } else if is_citation(name) || plural_citation(name) {
             pos=index.citation(s,start,end,plural_citation(name))
         } else if matches_name(name,"bibliography addbibresource addglobalbib addsectionbib") {
-            pos=index.link(s,end,true)
+            pos=index.link(s,start,end,true)
+        } else if mode==.Hints && heading_depth(name)<10 {
+            index.heading(s,name,start,end)
+        } else if mode==.Hints && matches_name(name,"graphicspath DeclareGraphicsExtensions DeclareGraphicsRule") {
+            index.graphics_settings.push(start)
+        } else if mode==.Hints && name=="includegraphics" {
+            // Continue scanning the optional argument for nested references.
+            if graphic_link(s,start,end) is .Some(link) { index.links.push(move link) }
+        } else if mode==.Hints && name=="input" && tex_argument(s,end).is_none() {
+            if plain_input(s,start,end) is .Some(link) { pos=link.command.end;index.links.push(move link) }
         } else if matches_name(name,"input include subfile") {
-            pos=index.link(s,end,false)
+            pos=index.link(s,start,end,false)
         }
     }
     move index

@@ -226,6 +226,8 @@ python3 tests/completions.py
 python3 tests/autofix.py
 python3 tests/latexdiff.py
 python3 tests/labels.py
+python3 tests/tex_hints.py --capture
+python3 tests/tex_hints.py --interactive
 python3 tests/macros.py
 python3 tests/equations.py
 python3 tests/references.py --mactex
@@ -411,6 +413,28 @@ and right arrows to jump between blocks, Return to apply, or Escape to
 cancel. One undo reverses the entire operation. Label checks use literal
 TeX declarations and references, including current buffers from input
 files. Manually check uses hidden behind dynamically generated commands.
+
+## Source hints and documentation
+
+Hover over a symbol or use Command-Shift-K at the caret. Command-Shift-Space
+uses the pointer position. Click the card to expand the documentation and
+press Escape to dismiss it. Tinymist can show a function signature or a
+sampled value. TexLab can show a compact symbol.
+
+In LaTeX, hover over a literal reference to see its definition, even in an
+included file. Click a number to visit the definition. Click a label's
+reference count to see exactly those uses, then click it again to restore
+the previous sidebar. Expand a label in **Labels** for individual jumps.
+The square on a section header maximizes it or restores the sidebar.
+
+Search Settings for **label numbers** to move numbers between the text
+and the hover card. Counts, author and year summaries and resolved paths
+have separate switches. Numbers come from the most recent matching build.
+After an edit, unchanged commands can retain their last number until the
+next build. Ambiguous images, duplicate definitions, computed file names
+and citations without a literal author or editor and year stay unannotated.
+Projects with custom graphics lookup rules omit graphics path hints.
+The index follows up to 256 local files and 16 MiB of source.
 
 ## Bibliographies
 

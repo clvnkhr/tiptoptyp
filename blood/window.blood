@@ -13,6 +13,7 @@ struct Workspace {
     profile:str=""
     leaf:LeafPanel=LeafPanel {}
     watches:Vec<DiskBinding>=[]
+    directory_jobs:DirectoryJobs=DirectoryJobs {}
     biblint:BibLint=.Idle
     writing:Writing=Writing {}
     ink:InkWork=.Idle
@@ -177,7 +178,7 @@ fn Workspace.chrome(w: Workspace) needs { Native } {
 }
 
 @derive(std.Json)
-struct Surface { owner: u64, selection: Span, scroll: u64, lang: str, path: str, reveal: bool, folds: Vec<FoldMark> = [], islands:Vec<Span>=[] }
+struct Surface { projection:Vec<FoldLink>=[],owner: u64, selection: Span, scroll: u64, lang: str, path: str, reveal: bool, folds: Vec<FoldMark> = [], islands:Vec<Span>=[] }
 
 fn Workspace.show(w: Workspace, reveal: bool) needs { Native } {
     w.chrome()
@@ -194,6 +195,7 @@ fn Workspace.show(w: Workspace, reveal: bool) needs { Native } {
         let p = project(d.source, d.folds)
         data.selection = p.visible(d.selection).utf16(p.text)
         data.folds = p.marks.clone()
+        data.projection=p.links.clone()
         for range in mut data.islands { range=p.visible(range) }
         let _ = invoke("source", std.json.encode(data), p.text)
     }

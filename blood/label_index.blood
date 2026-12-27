@@ -107,8 +107,8 @@ fn label_inventory(s:str,ctx:TexRegions) -> LabelInventory {
         } else if !definition && conditional==0 && name=="mathtoolsset" && tex_argument(s,end) is .Some(opts) {
             for pair in opts.text(s).split(",") {
                 let value=pair.trim().replace(" ","")
-                if value.starts_with("showonlyrefs=") { data.only_refs=value=="showonlyrefs=true" }
-                if value.starts_with("showmanualtags=") { data.manual=value=="showmanualtags=true" }
+                if value=="showonlyrefs" || value.starts_with("showonlyrefs=") { data.only_refs=value!="showonlyrefs=false" }
+                if value=="showmanualtags" || value.starts_with("showmanualtags=") { data.manual=value!="showmanualtags=false" }
             }
         } else if name=="label" && tex_argument(s,end) is .Some(r) {
             let key=r.text(s).trim()
@@ -217,21 +217,25 @@ fn Workspace.label_project(w:Workspace,i:u64,data:LabelInventory,numbered:bool=f
     }
     if linked && w.builds.retained is .Some(a) && a.source==w.tabs[entry].key() && w.valid_inputs(a.source,a.inputs) {
         let file="${a.pdf[0..a.pdf.len()-4]}.aux"
-        project.auxiliaries.push(basename(file))
-        let directory=send("path",dirname(file))
-        let cursor=0u64
-        let total=0u64
-        while cursor<project.auxiliaries.len() && cursor<128 {
-            let path=send("path",std.path.join(directory,project.auxiliaries[cursor]))
-            cursor+=1
-            if !project_source(path,directory) || extension(path)!="aux" || !seen.insert(path.clone()) { continue }
-            let raw=send("texRoot",path)
-            if !raw.starts_with("+") { continue }
-            total+=raw.len()
-            if total>4194304 { project.failure="Compiled labels exceed the review limit";break }
-            project.compiled(raw[1..raw.len()])
-        }
-        if cursor<project.auxiliaries.len() { project.failure="Too many compiled inputs for a label review" }
+        project.load_aux(file)
     }
     move project
+}
+fn LabelProject.load_aux(mut project:LabelProject,file:str) needs { Native } {
+    let seen=Set.new<str>()
+    project.auxiliaries.push(basename(file))
+    let directory=send("path",dirname(file))
+    let cursor=0u64
+    let total=0u64
+    while cursor<project.auxiliaries.len() && cursor<128 {
+        let path=send("path",std.path.join(directory,project.auxiliaries[cursor]))
+        cursor+=1
+        if !project_source(path,directory) || extension(path)!="aux" || !seen.insert(path.clone()) { continue }
+        let raw=send("texRoot",path)
+        if !raw.starts_with("+") { continue }
+        total+=raw.len()
+        if total>4194304 { project.failure="Compiled labels exceed the review limit";break }
+        project.compiled(raw[1..raw.len()])
+    }
+    if cursor<project.auxiliaries.len() { project.failure="Too many compiled inputs for a label review" }
 }

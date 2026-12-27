@@ -1,0 +1,112 @@
+namespace tiptoptyp
+
+// A hint occupies display cells at a source boundary. It owns no bytes,
+// UTF-16 units or undo entries, even when a row wraps at that boundary.
+struct EditorHint { at:u64,cells:u64,role:str,text:str,label:u64=0 }
+fn hint_after(hints:Vec<EditorHint>,at:u64) -> u64 {
+    let i=0u64
+    let j=hints.len()
+    while i<j {
+        let mid=(i+j)/2
+        if hints[mid].at<=at { i=mid+1 } else { j=mid }
+    }
+    i
+}
+fn TextArea.distance(a:TextArea,start:u64,end:u64) -> u64 {
+    let i=hint_after(a.hints,start)
+    if i==a.hints.len() || a.hints[i].at>end { return display_width(a.value[start..end],a.tab) }
+    let n=0u64
+    let at=start
+    while at<end {
+        n+=cell_count(a.value,at,n,a.tab)
+        at=cell_end(a.value,at)
+        while i<a.hints.len() && a.hints[i].at<=at {
+            n+=a.hints[i].cells
+            i+=1
+        }
+    }
+    n
+}
+fn TextArea.paint_hints(a:TextArea,mut sheet:Sheet,mut frame:Frame,row:ScreenRow,y:f32,theme:Theme,pt:f32) {
+    let i=hint_after(a.hints,row.span.start)
+    if i==a.hints.len() || a.hints[i].at>row.span.end { return }
+    let col=0u64
+    let at=row.span.start
+    let box=sheet.bounds
+    while i<a.hints.len() && a.hints[i].at<=row.span.end {
+        let h:view EditorHint=a.hints[i]
+        while at<h.at { col+=cell_count(a.value,at,col,a.tab);at=cell_end(a.value,at) }
+        let x=a.gutter-a.pan+col.to_f32()*a.width
+        if x>=box.w { break }
+        let r=rect(x+2.0,y+1.0,h.cells.to_f32()*a.width-4.0,a.height-2.0)
+        if r.right()>a.gutter && y>=0.0 && y<box.h {
+            let accent=h.role=="number" || h.role=="label_refs"
+            let color=theme.ink(if accent { "accent" } else { "muted" })
+            sheet.fill(r,color.with_alpha(0.095),3.0)
+            sheet.text(r,h.text,color,pt*0.78,ui.FACE_USER,.Center)
+            frame.hit(rect(box.x+r.x,box.y+r.y,r.w,r.h),"editor.tex_${h.role}.${h.at}","$i",h.text,h.label)
+        }
+        col+=h.cells
+        i+=1
+    }
+}
+fn hinted_run(mut sheet:Sheet,a:TextArea,row:ScreenRow,line:str,from:u64,end:u64,col:u64,y:f32,ink:ui.Color,pt:f32,face:u8) -> u64 {
+    if from==end { return col }
+    let i=hint_after(a.hints,row.span.start+from)
+    let start=from
+    let cells=col
+    while i<a.hints.len() && a.hints[i].at<=row.span.start+end {
+        let at=a.hints[i].at-row.span.start
+        cells=display_run(mut sheet,a,line,start,at,cells,y,ink,pt,face)+a.hints[i].cells
+        start=at
+        i+=1
+    }
+    display_run(mut sheet,a,line,start,end,cells,y,ink,pt,face)
+}
+fn TextArea.hint(mut a:TextArea,projection:Projection,range:Span,role:str,text:str,label:u64=0) {
+    if text.is_empty() { return }
+    let r=projection.visible(range)
+    if !r.valid(a.value) || r.empty() || r.end-r.start!=range.end-range.start { return }
+    let value=text.clone()
+    if value.char_count()>40 { value="${value[0..value.floor_char_boundary(38)]}…" }
+    let cells=2u64+(display_width(value,2)*4+4)/5
+    a.hints.push(EditorHint { at:r.end,cells,role:role.clone(),text:move value,label })
+}
+fn TextArea.decorate(mut a:TextArea,projection:Projection,d:TexDirectory,p:Preferences) {
+    let changed=!a.hints.is_empty()
+    a.hints.clear()
+    let prefs=p.get("tex_inline_hints")
+    let counts=field(prefs,"label_counts").as_bool() ?? true
+    let inline=p.text("tex_number_hint_placement","inline")=="inline"
+    for call in d.calls {
+        if call.label>=d.labels.len() { continue }
+        let label:view TexLabel=d.labels[call.label]
+        if inline && call.number { a.hint(projection,call.range,"number",label.number,call.label) }
+        if counts && call.definition && !label.duplicate {
+            let n=label.refs.len()
+            a.hint(projection,call.range,"label_refs",if n==1 { "1 ref" } else { "$n refs" },call.label)
+        }
+    }
+    let citations=field(prefs,"citation_summaries").as_bool() ?? true
+    let paths=field(prefs,"resolved_paths").as_bool() ?? true
+    for detail in d.details {
+        if detail.kind=="citation" && citations || detail.kind=="path" && paths {
+            a.hint(projection,detail.range,detail.kind,detail.text)
+        }
+    }
+    if changed || !a.hints.is_empty() {
+        a.hints.sort_by_key { h=>h.at }
+        a.lines.clear()
+        a.seen=.None
+    }
+}
+test "virtual cells wrap and hit test without changing source coordinates" {
+    let a=TextArea { value:"α🍎\tXYZ",width:1.0,height:1.0,gutter:0.0 }
+    a.hints=[EditorHint { at:6,cells:4,role:"number",text:"3.1" },EditorHint { at:6,cells:5,role:"label_refs",text:"1 ref" }]
+    a.lines=visual_rows(a.value,15,2,a.hints)
+    assert a.lines.len()==2 && a.lines[0].span.end==7 && a.lines[1].offset==4
+    assert a.point(5.0,0.5)==6 && a.point(11.0,0.5)==6 && a.distance(0,7)==14
+    assert a.point(1.1,1.5)==8 && a.value=="α🍎\tXYZ"
+    a.set("x")
+    assert a.hints.is_empty()
+}
