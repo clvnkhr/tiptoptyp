@@ -19,7 +19,9 @@ fn Dialog.finish_work(mut d:Dialog,note:Note) -> bool {
 fn Workspace.run_modal(w:Workspace,task:Process,input:str,title:str,description:str) -> Option<WorkReply> needs { Native } {
     let error=task.launch(input)
     if !error.is_empty() { return .Some(WorkReply { error:move error }) }
+    w.modal_activity(title)
     let answer=ask("progress",WorkPrompt { window:w.id,token:task.token,title:title.clone(),description:description.clone() })
+    w.modal_activity("")
     if (try std.json.decode<WorkReply>(answer)) is .Ok(reply) { return .Some(move reply) }
     cancel(task.token)
     .None

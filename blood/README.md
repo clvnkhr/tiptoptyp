@@ -94,6 +94,21 @@ disable checks there. The markup scanner skips math, code, comments and
 technical arguments. Inline formatting keeps sentence context. It does
 not expand macros. A finding crossing markup has no automatic edit.
 
+## Problems and Activity
+
+Press Cmd+5 to reopen the last panel. Choose Problems, Terminal or
+Activity from its header. Scroll up above the first result or use Cmd+F
+to reveal filters. Selected filters stay visible when you scroll.
+Problems supports source, severity, rule and search terms. Select a
+result to jump to the source or use the arrows and Return. Activity
+shows a compact inventory of services. Hover a service for its status
+and role. Use the group and state filters to narrow the list. Active
+includes work in progress, waiting jobs and failures.
+
+Each panel keeps its own query, grouping and collapsed sections.
+Reset clears the filters. Escape leaves the search field and F6
+returns to the editor.
+
 ## Verify
 
 ```sh
@@ -120,6 +135,7 @@ python3 tests/help.py
 python3 tests/handwriting.py
 make writing
 python3 tests/writing.py
+python3 tests/panels.py
 make ltex
 python3 tests/ltex.py
 python3 tests/ltex_resources.py

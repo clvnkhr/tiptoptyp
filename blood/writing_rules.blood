@@ -134,7 +134,7 @@ fn prose_findings(d:Document,provider:str,p:Preferences,prose:Prose,items:Vec<Wr
                 if replacements.len()>=8 { break }
             }
         }
-        out.push(Diagnostic { key:d.key(),provider:provider.clone(),severity:hint.severity,message:hint.message.clone(),span:r,
+        out.push(Diagnostic { key:d.key(),provider:provider.clone(),severity:if provider=="Harper" { 4u64 } else { hint.severity },message:hint.message.clone(),span:r,
             code:if hint.code.is_empty() { hint.kind.clone() } else { hint.code.clone() },line:line_for(lines,r.start),
             spelling:hint.kind=="Spelling" && where.literal,suggestions:move replacements })
         if out.len()>=4096 { break }

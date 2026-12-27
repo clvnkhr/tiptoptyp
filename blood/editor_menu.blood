@@ -1,6 +1,6 @@
 namespace tiptoptyp
 
-struct EditorMenu { x:f32,y:f32,rows:Vec<Choice>,index:u64=0,path:str="" }
+struct EditorMenu { x:f32,y:f32,rows:Vec<Choice>,index:u64=0,path:str="",facet:str="",panel:str="" }
 fn url_char(c:u8) -> bool {
     c>32 && c!=34 && c!=39 && c!=60 && c!=62 && c!=92 && c!=96 && c!=123 && c!=125
 }
@@ -90,6 +90,10 @@ fn Screen.menu_choose(mut s:Screen,index:u64,mut clipboard:str) needs { Platform
     s.stage.dirty=true
     if index>=menu.rows.len() { return }
     let row:view Choice=menu.rows[index]
+    if !menu.facet.is_empty() {
+        if menu.panel==s.chrome.panel { s.panel_facet(menu.facet,row.value) }
+        return
+    }
     if !menu.path.is_empty() { s.emit(row.value,menu.path);return }
     match row.value {
         "open"=>{ let _=platform("externalURL","",row.detail) },
@@ -119,17 +123,19 @@ fn Screen.menu_key(mut s:Screen,code:i32,mut clipboard:str) needs { Platform,ui.
     s.context_menu=.Some(move menu)
 }
 fn Frame.draw_context(mut frame:Frame,menu:EditorMenu,p:Swatches,w:f32,h:f32,scale:f32) {
-    let k=std.num.min(scale,(h-20.0)/(menu.rows.len().to_f32()*24.0))
+    let k=std.num.max(0.9,std.num.min(scale,(h-20.0)/(menu.rows.len().to_f32()*24.0)))
     let width=std.num.min(w-16.0,342.0*k)
-    let height=menu.rows.len().to_f32()*24.0*k+10.0
+    let count=std.num.min(menu.rows.len(),((h-20.0)/(24.0*k)).to_u64())
+    let first=if menu.index>=count { menu.index+1-count } else { 0u64 }
+    let height=count.to_f32()*24.0*k+10.0
     let x=std.num.clamp(menu.x,5.0,w-width-5.0)
     let y=std.num.clamp(menu.y,5.0,h-height-5.0)
     let sheet=Sheet { bounds:rect(x,y,width,height),overlay:true }
     sheet.fill(rect(0.0,0.0,width,height),p.surface,8.0)
     sheet.stroke(rect(0.0,0.0,width,height),p.line,8.0)
-    for i in 0..menu.rows.len() {
+    for i in first..first+count {
         let row:view Choice=menu.rows[i]
-        let top=5.0+i.to_f32()*24.0*k
+        let top=5.0+(i-first).to_f32()*24.0*k
         let active=i==menu.index
         if active { sheet.fill(rect(4.0,top,width-8.0,24.0*k),p.accent.with_alpha(0.23),5.0) }
         sheet.text(rect(12.0,top,width-24.0,24.0*k),row.label,p.ink,13.0*k)

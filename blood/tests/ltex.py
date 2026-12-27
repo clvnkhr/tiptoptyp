@@ -83,6 +83,7 @@ def autofix(opts):
         assert state["harper"] and state["ltex"]
         for provider in ("Harper", "LTeX+"):
             assert any(provider in row["group"] for row in state["issues"]), state
+        s.post("focus", "source")
         s.trigger("edit.autofix")
         result = s.post("wait", "autofix")["autofix"]
         assert result["fixes"] == 1 and s.source() == corrected, (result, s.source())
@@ -115,6 +116,7 @@ def custom(opts):
               "command": {"environment": '{"JAVA_HOME":"' + java + '","JAVACMD":"' + java + '/bin/java"}'}}
     with workspace("external.tex", TEX, opts, profile={"ltex": custom}) as s:
         s.trigger("view.problems")
+        s.post("focus", "source")
         s.replace(TEX.replace("This are", "This is"))
         s.replace(TEX)
         assert rows(s)

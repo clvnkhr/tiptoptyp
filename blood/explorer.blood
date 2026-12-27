@@ -182,17 +182,12 @@ fn Workspace.explore(mut w: Workspace, value: str) needs { Native } {
 }
 
 fn Workspace.render_panel(w: Workspace) needs { Native } {
-    if w.panel.is_empty() { return }
-    let rows: Vec<Choice> = []
-    if w.panel == "Problems" {
-        rows = w.issue_rows()
-        for problem in w.problems {
-            if !problem.trim().is_empty() { rows.push(item(problem, problem)) }
-        }
+    if w.panel!="Problems" { return }
+    let rows=w.issue_items()
+    for problem in w.problems {
+        if problem.trim_view().is_empty() { continue }
+        let state=if problem.trim_view().starts_with("warning:") { "Warning" } else if problem.trim_view().starts_with("help:") { "Help" } else if problem.trim_view().starts_with("note:") { "Note" } else { "Error" }
+        rows.push(PanelItem { source:"Compiler",state:state.clone(),row:Choice { label:problem.clone(),value:problem.clone(),group:"$state · Compiler" } })
     }
-    if w.panel == "Activity" {
-        for msg in w.activity { rows.push(item(msg, msg)) }
-        rows.reverse()
-    }
-    post("events", rows)
+    post("events",rows)
 }

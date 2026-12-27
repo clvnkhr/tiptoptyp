@@ -160,6 +160,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
         sheet.fill(rect(b.x,b.y-2.0,b.w,1.0),line)
         sheet.fill(rect(b.x,b.y,b.w,b.h+place.bottom.h),p.surface.with_alpha(0.10))
         s.stage.frame.hit(rect(b.x,b.y-5.0,b.w,5.0),"split.panel")
+        s.stage.frame.hit(b,"panel.header")
     }
     s.stage.frame.sheets.push(move sheet)
     s.sidebar()
@@ -184,27 +185,8 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
             panel.image(rect(0.0,0.0,b.w,b.h),s.terminal_image)
             s.stage.frame.hit(b,"Terminal")
         } else {
-            let y:f32=0.0
-            let step=20.0*k
-            let count=std.num.min((b.h/step).to_u64(),s.rows.len())
-            let last=s.rows.len()-count
-            s.panel_start=std.num.min(s.panel_start,last)
-            for i in s.panel_start..s.panel_start+count {
-                let row:view Choice=s.rows[i]
-                let shade=if row.group.ends_with("updating") { p.muted } else { p.ink }
-                let prefix=if !row.group.is_empty() && b.w>540.0*k { 135.0*k } else { 0.0 }
-                if prefix>0.0 { panel.text(rect(15.0,y,prefix-5.0,step),row.group,p.muted,11.0*k) }
-                let right=panel.issue_buttons(mut s.stage.frame,row,i,y,step,k,p)
-                let detail=if right-prefix>320.0*k { 130.0*k } else { 0.0 }
-                panel.text(rect(15.0+prefix,y,right-prefix-detail-18.0,step),row.label,shade,12.0*k)
-                if detail>0.0 { panel.text(rect(right-detail,y,detail-6.0*k,step),row.detail,p.muted,11.0*k,ui.FACE_REGULAR,.Right) }
-                s.stage.frame.hit(rect(b.x,b.y+y,right,step),"event",row.value,row.label,i)
-                y+=step
-            }
-            if last>0 && count>0 {
-                let h=std.num.max(10.0,b.h*count.to_f32()/s.rows.len().to_f32())
-                panel.fill(rect(b.w-5.0,(b.h-h)*s.panel_start.to_f32()/last.to_f32(),3.0,h),p.muted,1.5)
-            }
+            let i=s.panel_index()
+            s.lists[i].draw(mut panel,mut s.stage.frame,s.theme,p,s.focus,k)
         }
         s.stage.frame.sheets.push(move panel)
     }
@@ -222,6 +204,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
         s.stage.frame.sheets.push(move tip)
         s.hint=move hint
     }
+    if !s.hover_control.is_empty() && s.context_menu.is_none() { s.service_hint(p,w,k) }
     if !s.chrome.rejection.is_empty() && place.code.w>120.0 {
         let width=std.num.min(place.code.w-16.0,480.0*k)
         let banner=Sheet { bounds:rect(place.code.x+(place.code.w-width)*0.5,place.code.bottom()-62.0*k,width,50.0*k),overlay:true }

@@ -1,0 +1,150 @@
+namespace tiptoptyp
+
+struct ActivityBand { first:u64,end:u64,indent:f32 }
+fn PanelList.cell_width(l:PanelList,j:u64) -> f32 {
+    let line:view PanelLine=l.lines[j]
+    if !line.heading.is_empty() { return 146.0 }
+    let name:view str=l.items[line.index].row.label
+    26.0+name.char_count().to_f32()*6.6
+}
+// Wrap service names only at cell boundaries. Heading clicks and keyboard
+// movement continue to refer to logical lines after a width change.
+fn PanelList.wrap_services(mut l:PanelList,width:f32) {
+    if l.layout_width==width { return }
+    let anchor=l.first_line()
+    l.bands.clear()
+    l.layout_width=width
+    let x=0.0
+    for j in 0..l.lines.len() {
+        let header=!l.lines[j].heading.is_empty()
+        let cell=l.cell_width(j)
+        if header || j==0 || x+cell>width {
+            x=if !header && l.grouped && width>=370.0 { 146.0 } else { 0.0 }
+            l.bands.push(ActivityBand { first:j,end:j+1,indent:x })
+        } else { l.bands[l.bands.len()-1].end=j+1 }
+        x+=cell
+    }
+    l.start=l.band(anchor)
+}
+fn PanelList.draw_activity(mut l:PanelList,mut sh:Sheet,mut frame:Frame,theme:Theme,p:Swatches,k:f32,top:f32) {
+    let b=sh.bounds
+    let step=23.0*k
+    let available=ui.nonneg_f32(b.h-top-2.0)
+    l.visible=(available/step).to_u64()
+    l.wrap_services(b.w/k-24.0)
+    l.limit()
+    let end=std.num.min(l.bands.len(),l.start+l.visible)
+    let y=top+2.0
+    for offset in l.start..end {
+        let band:view ActivityBand=l.bands[offset]
+        let x=(12.0+band.indent)*k
+        for j in band.first..band.end {
+            let line:view PanelLine=l.lines[j]
+            let width=std.num.min(b.w-x-7.0,l.cell_width(j)*k)
+            let box=rect(b.x+x,b.y+y,width,step)
+            if l.selected==.Some(j) { sh.fill(rect(x-3.0,y,width,step),p.accent.with_alpha(0.16),4.0) }
+            if !line.heading.is_empty() {
+                let marker=if line.closed { "▸" } else { "▾" }
+                sh.text(rect(x,y,width,step),"$marker  ${line.heading} (${line.count})",p.ink,11.6*k,ui.FACE_SEMIBOLD)
+                frame.hit(box,"filter.fold",line.heading,line.heading,j)
+            } else {
+                let entry:view PanelItem=l.items[line.index]
+                let color=match entry.state {
+                    "Failed"=>theme.ink("error"),
+                    "Idle"=>theme.ink("success"),
+                    "Working"|"Waiting"=>theme.ink("warning"),
+                    _=>p.muted,
+                }
+                sh.fill(rect(x,y+step*0.37,6.0*k,6.0*k),color,3.0*k)
+                sh.text(rect(x+10.0*k,y,width-11.0*k,step),entry.row.label,color,11.9*k,ui.FACE_MEDIUM)
+                frame.hit(box,"service",entry.row.value,entry.row.label,j)
+            }
+            x+=width
+        }
+        y+=step
+    }
+    let last=l.last()
+    if last>0 && l.visible>0 {
+        let h=std.num.max(10.0,available*l.visible.to_f32()/l.bands.len().to_f32())
+        sh.fill(rect(b.w-5.0,top+(available-h)*l.start.to_f32()/last.to_f32(),3.0,h),p.muted,1.5)
+    }
+}
+fn service_role(name:str) -> str {
+    match name {
+        "Typst"=>"Compiles the preview document with Typst.",
+        "LaTeX"=>"Runs the selected TeX build engine.",
+        "SyncTeX"=>"Jumps between the source and PDF.",
+        "Live preview"=>"Updates the preview as you edit.",
+        "Vector view"=>"Renders pages from Tinymist.",
+        "PDFium preview"=>"Renders compiled PDF pages.",
+        "Opened PDF"=>"Shows a PDF opened in its own tab.",
+        "Export PDF"=>"Builds a PDF at a chosen path.",
+        "Print"=>"Prepares and sends a print job.",
+        "Tinymist"=>"Provides Typst diagnostics and language tools.",
+        "TexLab"=>"Provides LaTeX diagnostics and language tools.",
+        "Badness"=>"Checks style and structure in TeX.",
+        "Completion"=>"Collects suggestions for the current caret.",
+        "Formatting"=>"Formats source code on request or on save.",
+        "Handwriting"=>"Recognizes math symbols locally.",
+        "Project rename"=>"Checks references before a project rename.",
+        "Compiler diagnostics"=>"Reports build errors in Problems.",
+        "LTeX+"=>"Checks grammar with LanguageTool.",
+        "Harper"=>"Checks English grammar and spelling locally.",
+        "BibTeX"=>"Checks bibliography entries and duplicate keys.",
+        "TeX autofix"=>"Reviews and applies selected corrections.",
+        "Save"=>"Writes changes when autosave is enabled.",
+        "File loading"=>"Loads files into the editor.",
+        "File watcher"=>"Checks for changes made outside the editor.",
+        "Workspace"=>"Lists files and folders in Explorer.",
+        "Overleaf"=>"Keeps the local workspace in sync with Overleaf.",
+        "Local versions"=>"Lists earlier saved copies of this document.",
+        "Git status"=>"Checks for changes in the current repository.",
+        "Git hunks"=>"Shows changes beside the affected lines.",
+        "Git mutation"=>"Applies a reviewed repository change.",
+        "GitHub"=>"Connects a repository to GitHub.",
+        "TeXdoc"=>"Finds documentation for a LaTeX package.",
+        "Table values"=>"Evaluates the samples in the table workbench.",
+        "LaTeXdiff"=>"Compares two LaTeX documents.",
+        "Citation import"=>"Looks up a reference or imports a citation.",
+        "Biber runtime cache"=>"Checks Biber’s private runtime cache.",
+        "Component downloads"=>"Installs or restores writing tools.",
+        "Terminal"=>"Runs a local shell in the bottom panel.",
+        _=>"",
+    }
+}
+fn Screen.service_hint(mut s:Screen,p:Swatches,w:f32,k:f32) {
+    if s.chrome.panel!="Activity" { return }
+    let .Some(h)=s.stage.under(s.stage.x,s.stage.y) else { return }
+    if h.name!="service" || h.value!=s.hover_control { return }
+    let l:view PanelList=s.lists[1]
+    if h.owner>=l.lines.len() { return }
+    let entry:view PanelItem=l.items[l.lines[h.owner].index]
+    if entry.row.value!=h.value { return }
+    let width=std.num.min(346.0*k,w)
+    let height=if entry.row.detail.is_empty() { 52.0*k } else { 92.0*k }
+    let x=std.num.clamp(h.box.x-5.0,0.0,w-width)
+    let y=if h.box.y>=height+5.0 { h.box.y-height-4.0 } else { h.box.bottom()+4.0 }
+    let sh=Sheet { bounds:rect(x,y,width,height),overlay:true }
+    sh.fill(rect(0.0,0.0,width,height),p.surface,6.0)
+    sh.stroke(rect(0.0,0.0,width,height),p.line,6.0)
+    let title="${entry.row.label} · ${entry.state}"
+    let role=service_role(entry.row.label)
+    sh.text(rect(11.0,4.0*k,width-20.0,21.0*k),title,p.ink,12.0*k,ui.FACE_SEMIBOLD)
+    sh.text(rect(11.0,24.0*k,width-20.0,23.0*k),role,p.ink,11.8*k)
+    if !entry.row.detail.is_empty() { sh.paragraph(entry.row.detail,rect(11.0,47.0*k,width-20.0,40.0*k),p.muted,11.8*k) }
+    s.hint="$title\n$role\n${entry.row.detail}"
+    s.stage.frame.sheets.push(move sh)
+}
+test "Activity rewraps long service groups without losing individual targets" {
+    let w=Workspace { id:1,prefs:Preferences {} }
+    let l=PanelList { activity:true,grouped:true }
+    l.replace(w.inventory())
+    l.wrap_services(1400.0)
+    assert l.bands.len()==6 && l.bands[0].end>3
+    l.wrap_services(410.0)
+    assert l.bands.len()>10
+    let next=0u64
+    for b in l.bands { assert b.first==next && b.end>b.first;next=b.end }
+    assert next==l.lines.len()
+    for r in l.items { assert !service_role(r.row.label).is_empty() }
+}

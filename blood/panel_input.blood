@@ -1,0 +1,104 @@
+namespace tiptoptyp
+
+fn Screen.panel_index(s:Screen) -> u64 { if s.chrome.panel=="Activity" { 1 } else { 0 } }
+fn Screen.panel_active(s:Screen) -> bool {
+    (s.chrome.panel=="Problems" || s.chrome.panel=="Activity") && (s.focus==s.chrome.panel || s.focus=="panel.search")
+}
+fn Screen.panel_focus(mut s:Screen) {
+    s.focus=if s.chrome.panel.is_empty() {
+        if s.layout.paper.w>0.0 && s.layout.code.w==0.0 { "preview" } else { "source" }
+    } else { s.chrome.panel.clone() }
+    s.code.preedit=""
+    s.prefix=""
+    s.stage.dirty=true
+}
+fn Screen.panel_search(mut s:Screen) {
+    let i=s.panel_index()
+    s.focus="panel.search"
+    s.lists[i].revealed=true
+    let text=s.lists[i].query.value.clone()
+    s.lists[i].query.reset(text)
+    s.stage.dirty=true
+}
+fn Screen.panel_edit(mut s:Screen,k:Chord,mut clipboard:str) -> bool needs { ui.WindowHost } {
+    let i=s.panel_index()
+    if k.code==27 || k.code==9 { s.panel_focus();return true }
+    let old=s.lists[i].query.value.clone()
+    field_clipboard(k,s.stage.host,s.stage.headless,mut clipboard,false)
+    let ok=s.lists[i].query.key(k,mut clipboard,false)
+    field_clipboard(k,s.stage.host,s.stage.headless,mut clipboard,true)
+    if s.lists[i].query.value!=old { s.lists[i].refilter() }
+    s.stage.dirty=true
+    ok
+}
+fn Screen.panel_input(mut s:Screen,code:i32) {
+    let i=s.panel_index()
+    let page=std.num.max(1u64,s.lists[i].visible)
+    match code {
+        27=>s.emit("view.focus_editor"),
+        9=>s.panel_search(),
+        63232|63233=>s.lists[i].step(code==63233,1),
+        63276|63277=>s.lists[i].step(code==63277,page),
+        63273=>{ s.lists[i].selected=.None;s.lists[i].start=0;s.lists[i].step(false,1) },
+        63275 if !s.lists[i].lines.is_empty()=>{
+            let n=s.lists[i].lines.len()
+            s.lists[i].selected=.Some(n-1)
+            s.lists[i].step(true,1)
+        },
+        13=>{
+            let index=s.lists[i].selected ?? s.lists[i].first_line()
+            if index>=s.lists[i].lines.len() { return }
+            let line=s.lists[i].lines[index].clone()
+            if !line.heading.is_empty() { s.lists[i].toggle(line.heading) }
+            else if i==0 {
+                let value=s.lists[i].items[line.index].row.value.clone()
+                if value.starts_with("issue:") { s.emit("event",value) }
+            }
+        },
+        _=>return,
+    }
+    s.stage.dirty=true
+}
+fn PanelList.menu(l:PanelList,h:Hot) -> EditorMenu {
+    let menu=EditorMenu { x:h.box.x,y:h.box.bottom(),rows:[],facet:h.name.clone(),panel:if l.activity { "Activity" } else { "Problems" } }
+    let selected=match h.name { "filter.source"=>l.source.clone(),"filter.type"=>l.state.clone(),_=>l.category.clone() }
+    let values=match h.name { "filter.source"=>l.sources.clone(),"filter.type"=>l.states.clone(),_=>l.categories.clone() }
+    menu.rows.push(item("All",""))
+    for v in values {
+        if selected==v.name { menu.index=menu.rows.len() }
+        menu.rows.push(choice(v.name,v.name,"${v.count}"))
+    }
+    move menu
+}
+fn Screen.panel_facet(mut s:Screen,field:str,value:str) {
+    let i=s.panel_index()
+    match field {
+        "filter.source"=>s.lists[i].source=value.clone(),
+        "filter.type"=>s.lists[i].state=value.clone(),
+        "filter.category"=>s.lists[i].category=value.clone(),
+        _=>return,
+    }
+    s.lists[i].refilter()
+    s.panel_focus()
+}
+fn Screen.panel_click(mut s:Screen,h:Hot) {
+    let i=s.panel_index()
+    s.panel_focus()
+    match h.name {
+        "panel.search"=>{
+            s.focus="panel.search"
+            let at=s.lists[i].query.point(h.box,s.stage.x,s.stage.y,false)
+            s.lists[i].query.select(at,false)
+        },
+        "filter.source"|"filter.type"|"filter.category"=>s.context_menu=.Some(s.lists[i].menu(h)),
+        "filter.group"=>{
+            s.lists[i].grouped=!s.lists[i].grouped
+            s.lists[i].refilter()
+        },
+        "filter.clear"=>{ s.lists[i].reset();s.lists[i].revealed=true },
+        "filter.fold"=>s.lists[i].toggle(h.value),
+        "filter.show"=>s.panel_search(),
+        "service"=>s.lists[i].selected=.Some(h.owner),
+        _=>{},
+    }
+}

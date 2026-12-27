@@ -136,6 +136,9 @@ fn Desktop.event(mut app: Desktop, mut sessions: Sessions, move e: Event) -> boo
             if app.windows[i].current() is .Some(k) && k.owner != owner ||
                 e.action.starts_with("file.") || e.action == "open" || e.action == "explore" { app.remember(i) }
             if app.windows[i].settings_dirty { app.share(i) }
+            if !e.action.starts_with("ui.draw.") && !e.action.starts_with("drive.") {
+                app.windows[i].render_activity()
+            }
         },
     }
     !app.windows.is_empty()

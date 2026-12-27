@@ -500,6 +500,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
         a == "application.settings" || a == "workspace.refresh" { w.sync_preview() }
     w.chrome()
     w.render_panel()
+    if matches_name(a,"view.problems view.activity view.terminal view.panel view.maximize_panel") { tell("panel.focus","") }
     if a.starts_with("file.") || a.starts_with("tabs.") || a.starts_with("view.") ||
         a.starts_with("workspace.") || a == "explore" || a == "open" || a == "section" || a.starts_with("tree.") {
         w.render_explorer()

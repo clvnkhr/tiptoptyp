@@ -71,6 +71,16 @@ fn Screen.input(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) needs { Pl
     }
 }
 fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32) {
+    if s.context_menu.is_some() {
+        if dy!=0.0 && std.mem.replace(mut s.context_menu,.None) is .Some(menu) {
+            let n=std.num.max(1u64,(dy.abs()/(24.0*s.scale)).to_u64())
+            if dy>0.0 { menu.index+=std.num.min(n,menu.rows.len()-1-menu.index) }
+            else { menu.index-=std.num.min(n,menu.index) }
+            s.context_menu=.Some(move menu)
+            s.stage.dirty=true
+        }
+        return
+    }
     if s.suggestions.is_some() && s.suggest_scroll(x,y,dy) { return }
     if covers(s.layout.paper,x,y) && s.reading_asset() { s.asset.scroll+=dy;s.asset.pan+=dx }
     else if covers(s.layout.paper,x,y) { s.paper.scroll+=dy;s.paper.pan+=dx }
@@ -81,8 +91,8 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32) {
         s.code.limit(s.layout.code.h)
     } else if covers(s.layout.bottom,x,y) && s.chrome.panel!="Terminal" && dy!=0.0 {
         let step=std.num.max(1u64,(dy.abs()/(20.0*s.scale)).to_u64())
-        if dy>0.0 { s.panel_start+=std.num.min(step,s.rows.len()) }
-        else { s.panel_start-=std.num.min(step,s.panel_start) }
+        let i=s.panel_index()
+        s.lists[i].scroll(dy>0.0,step,s.focus=="panel.search")
     } else if covers(s.layout.sidebar,x,y) {
         if s.stage.frame.at(x,y) is .Some(i) {
             if s.stage.frame.hits[i].name.starts_with("ink.") {
@@ -130,6 +140,8 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     let slot=s.stage.frame.at(x,y)
     let hit:Option<Hot>=if slot is .Some(i) { .Some(s.stage.frame.hits[i].clone()) } else { .None }
     let status=kind=="move" && s.stage.down.is_none() && hit is .Some(tip) && tip.name=="overleaf.status"
+    let hovered=if kind=="move" && s.stage.down.is_none() && hit is .Some(c) && c.name=="service" { c.value.clone() } else { "" }
+    if hovered!=s.hover_control { s.hover_control=move hovered;s.stage.dirty=true }
     if s.hover_status!=status { s.hover_status=status;s.stage.dirty=true }
     if kind=="down" && hit is .Some(ink) && ink.name=="ink.surface" {
         s.stage.down=hit.clone()
@@ -243,6 +255,10 @@ fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.Win
         return
     }
     if h.name=="terminal.select" { s.emit("terminal.id",h.value,0,0,s.terminal);return }
+    if h.name.starts_with("filter.") || h.name=="panel.search" || h.name=="panel.body" || h.name=="panel.header" || h.name=="service" {
+        s.panel_click(h)
+        return
+    }
     if h.name.starts_with("panel.") {
         if h.name=="panel.terminal" && s.chrome.panel=="Terminal" { s.focus="Terminal";return }
         s.emit("view.${h.name.strip_prefix("panel.") ?? ""}")

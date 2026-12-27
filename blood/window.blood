@@ -46,6 +46,7 @@ struct Workspace {
     explorer: str = "Files"
     status: str = ""
     activity: Vec<str> = []
+    services:Vec<PanelItem>=[]
     paused: bool = false
     can_autosave: bool = true
     pending_read: Option<PendingRead> = .None

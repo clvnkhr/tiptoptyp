@@ -36,7 +36,7 @@ struct Event {
     token: u64
 }
 
-@derive(std.Json)
+@derive(std.Json,Eq)
 struct Choice {
     label: str
     detail: str = ""

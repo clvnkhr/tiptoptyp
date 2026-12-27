@@ -78,7 +78,9 @@ END
 | `preview-window state`, `preview-window controls` | Inspect the detached preview and its own control bounds |
 | `preview-window button NAME`, `preview-window click X Y` | Use a control or follow a link in the detached window |
 | `preview-window resize W H`, `preview-window wheel DX DY`, `preview-window snapshot`, `preview-window close` | Exercise the detached viewport and dock it again |
+| `panel` | Inspect the visible Problems or Activity list with its filters, counts, original `rows` and filtered `lines`. A line with a `heading` represents a group. A result's `index` refers to its original row |
 | `problems` | List diagnostics and compiler output. Open `view.problems` and use `button problem.0` to jump to the first current finding |
+| `key cmd+f`, `button filter.source`, `button context.Harper` | Search or filter the current panel. Use `filter.type`, `filter.category`, `filter.group`, `filter.fold` and `filter.clear` for severity or state, rule, grouping, collapse and reset |
 | `wait preview [ms]` | Wait for a painted renderer. Interactive rendering can keep an earlier page visible during edits |
 | `wait autofix [ms]` | Read the current fix count, completion state, save result and any provider error |
 | `wait bibliography [ms]` | Wait for the current BibTeX check, then read `enabled` and the Problems pane `issues` |

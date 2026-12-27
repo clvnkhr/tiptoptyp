@@ -1,0 +1,197 @@
+namespace tiptoptyp
+
+// Filters own indexes into a single publication. Only the diagnostic's
+// stable value ever crosses back to the workspace for a jump or a fix.
+@derive(std.Json,Eq)
+struct PanelItem {
+    row:Choice
+    source:str
+    state:str
+    category:str=""
+}
+fn PanelItem.group(r:PanelItem,activity:bool) -> str {
+    if activity { r.source.clone() } else { "${r.source} · ${r.state}" }
+}
+fn PanelItem.index_text(r:PanelItem) -> str {
+    "${r.source} ${r.state} ${r.category} ${r.row.label} ${r.row.detail}".ascii_lower_str()
+}
+fn active_service(name:str) -> bool { name=="Working" || name=="Waiting" || name=="Failed" }
+
+@derive(std.Json)
+struct Facet { name:str,count:u64=0 }
+struct Counter {
+    values:Vec<Facet>=[]
+    slots:Map<str,u64>=Map.new<str,u64>()
+}
+fn Counter.add(mut f:Counter,value:str,include:bool) {
+    if value.is_empty() { return }
+    let i=f.slots.get(value) ?? f.values.len()
+    if i==f.values.len() {
+        f.slots.insert(value.clone(),i)
+        f.values.push(Facet { name:value.clone() })
+    }
+    if include { f.values[i].count+=1 }
+}
+struct PanelGroup { label:str,rows:Vec<u64>=[] }
+@derive(std.Json)
+struct PanelLine { index:u64=0,heading:str="",count:u64=0,closed:bool=false }
+struct PanelList {
+    activity:bool=false
+    items:Vec<PanelItem>=[]
+    indexed:Vec<str>=[]
+    query:FieldEdit=FieldEdit {}
+    source:str=""
+    state:str=""
+    category:str=""
+    grouped:bool=false
+    revealed:bool=false
+    collapsed:Vec<str>=[]
+    sources:Vec<Facet>=[]
+    states:Vec<Facet>=[]
+    categories:Vec<Facet>=[]
+    lines:Vec<PanelLine>=[]
+    found:u64=0
+    layout_width:f32=0.0
+    bands:Vec<ActivityBand>=[]
+    start:u64=0
+    visible:u64=0
+    selected:Option<u64>=.None
+}
+fn PanelList.filtered(l:PanelList) -> bool {
+    !l.source.is_empty() || !l.state.is_empty() || !l.category.is_empty() || !l.query.value.trim_view().is_empty()
+}
+fn PanelList.replace(mut l:PanelList,move items:Vec<PanelItem>) {
+    if items==l.items { return }
+    l.items=move items
+    l.indexed=l.items.map { entry=>entry.index_text() }
+    l.refilter(false)
+}
+fn PanelList.refilter(mut l:PanelList,reset:bool=true) {
+    l.selected=.None
+    if reset { l.start=0 }
+    l.layout_width=0.0
+    l.bands.clear()
+    l.lines.clear()
+    l.found=0
+    let providers=Counter {}
+    let types=Counter {}
+    let codes=Counter {}
+    if l.activity {
+        for state in ["Active","Working","Waiting","Failed","Idle","Inactive"] { types.add(state,false) }
+    }
+    let terms=l.query.value.trim().ascii_lower_str().split_whitespace()
+    let groups:Vec<PanelGroup>=[]
+    for i in 0..l.items.len() {
+        let item:view PanelItem=l.items[i]
+        let matches=!terms.any({ term=>!l.indexed[i].contains(term) })
+        let source=l.source.is_empty() || l.source==item.source
+        let state=l.state.is_empty() || l.state==item.state || l.activity && l.state=="Active" && active_service(item.state)
+        let category=l.category.is_empty() || l.category==item.category
+        providers.add(item.source,matches && category && state)
+        types.add(item.state,matches && source && category)
+        if l.activity && active_service(item.state) { types.add("Active",matches && source) }
+        codes.add(item.category,matches && source && state)
+        if !matches || !source || !state || !category { continue }
+        l.found+=1
+        if !l.grouped { l.lines.push(PanelLine { index:i });continue }
+        let name=item.group(l.activity)
+        let slot=groups.find_index({ g=>g.label==name }) ?? groups.len()
+        if slot==groups.len() { groups.push(PanelGroup { label:move name }) }
+        groups[slot].rows.push(i)
+    }
+    l.sources=move providers.values
+    l.states=move types.values
+    l.categories=move codes.values
+    for group in groups {
+        let closed=l.collapsed.contains(group.label)
+        l.lines.push(PanelLine { heading:group.label.clone(),count:group.rows.len(),closed })
+        if !closed { for i in group.rows { l.lines.push(PanelLine { index:i }) } }
+    }
+    if !l.activity { l.limit() }
+}
+fn PanelList.reset(mut l:PanelList) {
+    l.source=""
+    l.state=""
+    l.category=""
+    l.query=FieldEdit {}
+    l.collapsed.clear()
+    l.refilter()
+}
+fn PanelList.toggle(mut l:PanelList,heading:str) {
+    if l.collapsed.find_index({ label=>label==heading }) is .Some(i) { let _=l.collapsed.try_remove(i) }
+    else { l.collapsed.push(heading.clone()) }
+    l.refilter(false)
+}
+fn PanelList.last(l:PanelList) -> u64 {
+    let n=if l.activity { l.bands.len() } else { l.lines.len() }
+    n-std.num.min(n,std.num.max(l.visible,1u64))
+}
+fn PanelList.first_line(l:PanelList) -> u64 {
+    if l.activity && l.start<l.bands.len() { l.bands[l.start].first } else { l.start }
+}
+fn PanelList.band(l:PanelList,id:u64) -> u64 {
+    if !l.activity { return id }
+    l.bands.find_index({ band=>id>=band.first && id<band.end }) ?? 0
+}
+fn PanelList.limit(mut l:PanelList) { l.start=std.num.min(l.last(),l.start) }
+fn PanelList.scroll(mut l:PanelList,down:bool,amount:u64,search:bool) {
+    if down {
+        if l.revealed && !l.filtered() && !search { l.revealed=false }
+        l.start+=std.num.min(amount,l.last()-std.num.min(l.last(),l.start))
+    } else if l.start==0 { l.revealed=true }
+    else { if amount>l.start { l.revealed=true };l.start-=std.num.min(l.start,amount) }
+    l.selected=.None
+}
+fn PanelList.step(mut l:PanelList,down:bool,n:u64) {
+    if l.lines.is_empty() { return }
+    let last=l.lines.len()-1
+    let at=std.num.min(l.first_line(),last)
+    if l.selected is .Some(i) {
+        at=if down { i+std.num.min(last-i,n) } else { i-std.num.min(i,n) }
+    }
+    l.selected=.Some(at)
+    let band=l.band(at)
+    if band<l.start { l.start=band }
+    else if band>=l.start+l.visible { l.start=band+1-std.num.max(1u64,l.visible) }
+    l.limit()
+}
+fn PanelList.report(l:PanelList,focus:str) -> str {
+    let show=l.revealed || l.filtered() || focus=="panel.search"
+    let rows=std.json.encode(l.items)
+    "{\"panel\":${quote(if l.activity { "Activity" } else { "Problems" })},\"filters\":$show,\"query\":${quote(l.query.value)},\"source\":${quote(l.source)},\"state\":${quote(l.state)},\"category\":${quote(l.category)},\"sources\":${std.json.encode(l.sources)},\"states\":${std.json.encode(l.states)},\"categories\":${std.json.encode(l.categories)},\"grouped\":${l.grouped},\"total\":${l.items.len()},\"found\":${l.found},\"first\":${l.start},\"visible\":${l.visible},\"selected\":${std.json.encode(l.selected)},\"lines\":${std.json.encode(l.lines)},\"rows\":$rows}"
+}
+test "Problems filters preserve publication indexes, facet counts and grouping across updates" {
+    let p=PanelList { visible:2 }
+    let rows:Vec<PanelItem>=[
+        PanelItem { row:item("A warning","issue:9"),state:"Warning",source:"Checks" },
+        PanelItem { row:item("Another warning","issue:11"),state:"Warning",source:"Editor",category:"Style" },
+        PanelItem { row:item("Related warning","issue:72"),state:"Error",source:"Editor",category:"Style" },
+    ]
+    p.replace(rows.clone())
+    p.scroll(true,2,false)
+    assert p.start==1
+    p.scroll(false,1,false)
+    assert p.start==0 && !p.revealed
+    p.scroll(false,1,false)
+    p.scroll(true,1,false)
+    assert !p.revealed && p.start==1
+    p.query.reset("WaRning")
+    p.source="Editor"
+    p.state="Warning"
+    p.refilter()
+    assert p.found==1 && p.lines[0].index==1
+    assert p.states[1].count==1 && p.sources[0].count==1 && p.categories[0].count==1
+    p.grouped=true
+    p.refilter()
+    assert p.lines[1].index==1
+    p.toggle("Editor · Warning")
+    assert p.lines.len()==1 && p.found==1
+    p.toggle("Editor · Warning")
+    p.step(true,1)
+    p.step(true,1)
+    assert p.selected==.Some(1)
+    p.replace([rows[2].clone()])
+    assert p.found==0 && p.lines.is_empty() && p.selected.is_none() && p.state=="Warning"
+    p.reset()
+    assert p.found==1 && !p.filtered()
+}

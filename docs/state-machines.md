@@ -1448,3 +1448,22 @@ input and allows it to close the browser profile before the temporary
 workspace is released. The browser and worker have separate bounded
 shutdown deadlines. A timeout falls back to normal task cancellation.
 Other commands retain immediate cancellation.
+### Blood Problems and Activity
+
+The selected panel and the keyboard owner are independent. Explicit
+panel selection, a header click or a click in empty panel space takes
+focus. A diagnostic publication alone leaves focus unchanged. A panel
+query owns text input until Escape, a focus change or a panel transition.
+Closing the panel or using F6 restores the editor when it is visible.
+The two lists retain their own filters, grouping and scroll positions.
+
+Problems caches a searchable entry for each publication row. Filters
+project those rows into group headers and original indexes. Replacing
+the publication drops the keyboard selection. A jump or correction
+carries the diagnostic ID to the workspace, which checks that the
+document owner and revision are still current. Activity observes
+existing work after events while visible. Only changed inventories
+are published. Opening the tab never starts integrations or a polling
+timer. The modal job owner publishes its own start and completion,
+including cancellation. Wrapping and scroll changes leave the underlying
+services alone.

@@ -1,0 +1,100 @@
+namespace tiptoptyp
+
+fn filter_label(value:str,fallback:str) -> str {
+    if value.is_empty() { "$fallback  ▾" } else { "$value  ▾" }
+}
+fn PanelList.bar(l:PanelList,mut sh:Sheet,mut frame:Frame,p:Swatches,focused:bool,k:f32) -> f32 {
+    if !l.revealed && !l.filtered() && !focused { return 0.0 }
+    let b=sh.bounds
+    let compact=b.w<600.0*k
+    let codes=!l.categories.is_empty() || !l.category.is_empty()
+    let height=std.num.min(b.h,34.0*k)
+    let h=ui.nonneg_f32(height-7.0)
+    let gap=4.0
+    let count=if compact { 0.0 } else { 72.0*k }
+    let group=if compact { 40.0 } else { 74.0*k }
+    let clear=if compact { 28.0 } else { 55.0*k }
+    let n=if codes { 3.0 } else { 2.0 }
+    let space=b.w-18.0-group-clear-count-(n+2.0)*gap
+    let each=std.num.min(146.0*k,space*0.7/n)
+    let query=space-each*n
+    sh.fill(rect(0.0,0.0,b.w,height),p.surface.with_alpha(0.4))
+    sh.fill(rect(0.0,height-1.0,b.w,1.0),p.line)
+    let x=9.0
+    l.query.paint(mut sh,rect(x,3.0,query,h),p,focused,if l.activity { "Search activity" } else { "Search problems" })
+    frame.hit(rect(b.x+x,b.y+3.0,query,h),"panel.search")
+    x+=query+gap
+    sh.button(mut frame,rect(x,3.0,each,h),"filter.source",filter_label(l.source,if l.activity { "Group" } else { "Source" }),p,!l.source.is_empty())
+    x+=each+gap
+    sh.button(mut frame,rect(x,3.0,each,h),"filter.type",filter_label(l.state,if l.activity { "State" } else { "Type" }),p,!l.state.is_empty())
+    x+=each+gap
+    if codes {
+        sh.button(mut frame,rect(x,3.0,each,h),"filter.category",filter_label(l.category,"Rule"),p,!l.category.is_empty())
+        x+=each+gap
+    }
+    sh.button(mut frame,rect(x,3.0,group,h),"filter.group",if compact { "☷" } else { "Grouped" },p,l.grouped)
+    x+=group+gap
+    sh.button(mut frame,rect(x,3.0,clear,h),"filter.clear",if compact { "×" } else { "Reset" },p)
+    x+=clear
+    sh.text(rect(x,0.0,count,height),"${l.found} / ${l.items.len()}",p.muted,11.5*k,ui.FACE_MEDIUM,.Right)
+    height
+}
+fn PanelList.draw(mut l:PanelList,mut sh:Sheet,mut frame:Frame,theme:Theme,p:Swatches,focus:str,k:f32) {
+    let b=sh.bounds
+    frame.hit(b,"panel.body")
+    let top=l.bar(mut sh,mut frame,p,focus=="panel.search",k)
+    let step=20.0*k
+    let available=ui.nonneg_f32(b.h-top)
+    if l.activity && !l.lines.is_empty() {
+        l.draw_activity(mut sh,mut frame,theme,p,k,top)
+        return
+    }
+    l.visible=(available/step).to_u64()
+    l.limit()
+    let end=std.num.min(l.lines.len(),l.start+l.visible)
+    let y=top
+    if l.lines.is_empty() {
+        let message=if l.filtered() { "No matches" } else if l.activity { "No services" } else { "No problems" }
+        sh.text(rect(14.0,y,b.w-28.0,step+6.0),message,p.muted,12.0*k)
+    }
+    for j in l.start..end {
+        let line:view PanelLine=l.lines[j]
+        if l.selected==.Some(j) { sh.fill(rect(5.0,y,b.w-11.0,step),p.accent.with_alpha(0.18),4.0) }
+        if !line.heading.is_empty() {
+            let marker=if line.closed { "▸" } else { "▾" }
+            sh.fill(rect(0.0,y,b.w-7.0,step),p.surface.with_alpha(0.52))
+            sh.text(rect(12.0,y,b.w-26.0,step),"$marker  ${line.heading}   (${line.count})",p.ink,11.8*k,ui.FACE_SEMIBOLD)
+            frame.hit(rect(b.x,b.y+y,b.w-6.0,step),"filter.fold",line.heading,line.heading,j)
+            y+=step
+            continue
+        }
+        let i=line.index
+        let entry:view PanelItem=l.items[i]
+        let row:view Choice=entry.row
+        let muted=row.group.ends_with("updating") || l.activity && entry.state=="Inactive"
+        let shade=if muted { p.muted } else { p.ink }
+        let dot=match entry.state {
+            "Failed"|"Error"=>theme.ink("error"),
+            "Warning"|"Waiting"=>theme.ink("warning"),
+            "Working"=>theme.ink("success"),
+            "Idle"|"Inactive"=>p.muted,
+            _=>p.accent,
+        }
+        let left=if l.grouped { 24.0*k } else { 12.0*k }
+        sh.fill(rect(left,y+step*0.35,6.0*k,6.0*k),dot,3.0*k)
+        let x=left+13.0*k
+        let right=sh.issue_buttons(mut frame,row,i,y,step,k,p)
+        let prefix=if !l.grouped && right-x>430.0*k { 155.0*k } else { 0.0 }
+        sh.text(rect(x,y,prefix-5.0,step),row.group,p.muted,11.0*k)
+        let detail=if right-prefix-x>320.0*k && !row.detail.is_empty() { 148.0*k } else { 0.0 }
+        sh.text(rect(x+prefix,y,right-prefix-detail-x-4.0,step),row.label,shade,12.0*k)
+        sh.text(rect(right-detail,y,detail-6.0*k,step),row.detail,p.muted,11.0*k,ui.FACE_REGULAR,.Right)
+        frame.hit(rect(b.x,b.y+y,right,step),"event",row.value,row.label,i)
+        y+=step
+    }
+    let last=l.last()
+    if last>0 && l.visible>0 {
+        let h=std.num.max(10.0,available*l.visible.to_f32()/l.lines.len().to_f32())
+        sh.fill(rect(b.w-5.0,top+(available-h)*l.start.to_f32()/last.to_f32(),3.0,h),p.muted,1.5)
+    }
+}

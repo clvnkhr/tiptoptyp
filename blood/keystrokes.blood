@@ -86,6 +86,10 @@ fn Screen.command(mut s:Screen,name:str,value:str,mut clipboard:str) needs { ui.
         let code=match name { "edit.copy"=>99i32,"edit.cut"=>120i32,"edit.paste"=>118i32,"edit.select_all"=>97i32,_=>0i32 }
         if code>0 { let _=s.field_key(Chord { code,mods:1 },mut clipboard);return }
     }
+    if s.panel_active() {
+        if name=="edit.find" || name=="edit.find_replace" { s.panel_search();return }
+        if name.starts_with("edit.") || name.starts_with("editor.") || name.starts_with("preview.") { return }
+    }
     if s.focus=="Terminal" {
         let t=match name { "edit.copy"=>"terminal.copy","edit.select_all"=>"terminal.all","edit.find_next"=>"terminal.next","edit.find_previous"=>"terminal.previous","edit.paste"=>"terminal.paste","edit.find"=>"terminal.find",_=>"" }
         if !t.is_empty() {
@@ -142,6 +146,7 @@ fn Screen.key(mut s:Screen,raw:i32,flags:u64,mut clipboard:str) -> bool needs { 
             return true
         }
     }
+    if s.panel_active() { s.panel_input(code);return true }
     if s.focus=="Terminal" {
         s.emit("terminal.key",key_text(code,mods),code.to_u64(),mods,s.terminal)
         return true

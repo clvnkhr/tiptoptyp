@@ -227,6 +227,7 @@ fn ShellRoot.dialogue(mut r:ShellRoot,move dlg:Dialog) -> str needs { Platform,u
     let colors=r.windows[i].theme.swatches()
     stage.style(r.windows[i].theme,r.windows[i].stage.frame.color.a)
     let progress=dlg.kind is .Progress(_)
+    if r.windows[i].chrome.panel=="Activity" && r.windows[i].stage.dirty { r.windows[i].draw() }
     if !r.headless {
         if progress { let _=platform("wake",std.json.encode(stage.host.host_handle()),"") }
         stage.host.set_visible(true)
@@ -251,6 +252,7 @@ fn ShellRoot.dialogue(mut r:ShellRoot,move dlg:Dialog) -> str needs { Platform,u
                 let rows:Vec<WindowReport>=[dlg.details(stage),r.windows[i].details(false)]
                 reply("{\"windows\":${std.json.encode(rows)}}")
             } else if cmd=="state" { reply(r.windows[i].state(dlg.details(stage),true)) }
+            else if cmd=="panel" { reply(r.windows[i].driver(cmd,args,mut r.clipboard)) }
             else { reply(dlg.drive(mut stage,cmd,args,mut r.clipboard)) }
         } else {
             if progress {

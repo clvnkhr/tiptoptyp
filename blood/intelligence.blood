@@ -20,18 +20,21 @@ fn Workspace.diagnostics(mut w: Workspace, service: u64, params: std.json.Value)
     if w.panel == "Problems" { w.render_panel() }
     if doc==w.active { w.annotations() }
 }
-fn Workspace.issue_rows(w: Workspace) -> Vec<Choice> {
-    let rows: Vec<Choice> = []
-    for i in 0..w.issues.len() {
-        let issue: view Diagnostic = w.issues[i]
-        let .Some(d) = w.index(issue.key.owner) else { continue }
-        let line = issue.line + 1
-        let pending = if w.owns(issue.key) { "" } else { " · updating" }
-        let severity = match issue.severity { 1 => "Error", 2 => "Warning", 3 => "Info", _ => "Hint" }
-        rows.push(Choice { label: issue.message.clone(), value: "issue:${issue.id}", group: "$severity · ${issue.provider}$pending",
-            detail: "${w.tabs[d].name()}:$line", buttons:if pending.is_empty() && d==w.active && issue.writing() { issue.tools() } else { "" } })
+fn Workspace.issue_items(w:Workspace) -> Vec<PanelItem> {
+    let rows:Vec<PanelItem>=[]
+    for issue in w.issues {
+        let .Some(d)=w.index(issue.key.owner) else { continue }
+        let line=issue.line+1
+        let pending=if w.owns(issue.key) { "" } else { " · updating" }
+        let severity=match issue.severity { 1=>"Error",2=>"Warning",3=>"Note",4=>"Help",_=>"Unknown" }
+        let row=Choice { label:issue.message.clone(),value:"issue:${issue.id}",group:"$severity · ${issue.provider}$pending",
+            detail:"${w.tabs[d].name()}:$line",buttons:if pending.is_empty() && d==w.active && issue.writing() { issue.tools() } else { "" } }
+        rows.push(PanelItem { row:move row,source:issue.provider.clone(),state:move severity,category:issue.code.clone() })
     }
-    rows
+    move rows
+}
+fn Workspace.issue_rows(w:Workspace) -> Vec<Choice> {
+    w.issue_items().map { entry=>entry.row.clone() }
 }
 fn Workspace.open_issue(mut w: Workspace, value: str) needs { Native } {
     let id=integer(value.strip_prefix("issue:") ?? "",0)

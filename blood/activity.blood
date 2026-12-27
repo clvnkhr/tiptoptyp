@@ -1,0 +1,129 @@
+namespace tiptoptyp
+
+// Read service owners in memory. Observing the Activity tab must never
+// initialize an integration, inspect the disk or schedule another refresh.
+struct Inventory { rows:Vec<PanelItem>=[] }
+fn Inventory.add(mut a:Inventory,group:str,name:str,state:str,detail:str="") {
+    a.rows.push(PanelItem { source:group.clone(),state:state.clone(),row:choice(name,name,detail) })
+}
+fn work_state(enabled:bool,running:bool=false,waiting:bool=false,failed:bool=false) -> str {
+    if running { "Working" } else if failed { "Failed" } else if waiting { "Waiting" }
+    else if enabled { "Idle" } else { "Inactive" }
+}
+fn Workspace.server_status(w:Workspace,name:str) -> str {
+    let .Some(i)=w.servers.find_index({ service=>service.name==name }) else { return "Inactive" }
+    let service:view Server=w.servers[i]
+    match service.phase {
+        .Initializing|.StartingPreview=>"Working",
+        .Failed=>"Failed",
+        _=>work_state(true,!service.pending.is_empty()),
+    }
+}
+fn LeafPanel.service_status(p:LeafPanel) -> str {
+    if !p.active() { return "Inactive" }
+    if !p.state.conflicts.is_empty() { return "Failed" }
+    match p.state.phase {
+        "Connected"=>work_state(true,p.pending!=0,p.state.file_changes!=0 || p.state.queued!=0),
+        "Offline"|"Sign in"|"Reconnecting"|"Waiting for project"=>"Waiting",
+        _=>"Working",
+    }
+}
+fn Workspace.inventory(w:Workspace,modal:str="") -> Vec<PanelItem> {
+    let a=Inventory {}
+    let preview="Build & preview"
+    let index=w.preview_index()
+    let lang:Language=if index is .Some(i) { w.tabs[i].lang } else { .Text }
+    let source:Language=if !w.tabs.is_empty() { w.tabs[w.active].lang } else { .Text }
+    let building=w.builds.live.is_some() || w.builds.export.is_some()
+    let waiting=w.builds.delayed.is_some()
+    let failed=!w.problems.is_empty()
+    let hot=work_state(!w.paused,building,waiting,failed)
+    let tool=if w.builds.live is .Some(b) { b.engine.clone() }
+        else if w.builds.export is .Some(job) { job.engine.clone() }
+        else if w.paused { "Automatic builds paused" } else { "" }
+    let typ=lang==.Typst
+    let tex=lang==.TeX
+    let live=typ && w.prefs.viewer()!="Pdfium"
+    let tiny=w.server_status("tinymist")
+    let vector=if live { tiny.clone() } else { "Inactive" }
+    a.add(preview,"Typst",if typ && (!live || building || failed) { hot.clone() } else { "Inactive" },if typ { tool.clone() } else { "" })
+    a.add(preview,"LaTeX",if tex { hot.clone() } else { "Inactive" },if tex { tool.clone() } else { "" })
+    a.add(preview,"SyncTeX",work_state(tex,w.map_work is .Searching { .. },w.map_work is .Waiting(_)))
+    a.add(preview,"Live preview",vector,if live { "Tinymist" } else { "" })
+    a.add(preview,"Vector view",vector,if live && w.prefs.viewer()=="InteractivePartial" { "Partial rendering" } else { "" })
+    a.add(preview,"PDFium preview",work_state(tex || typ && !live,building && !live,waiting && !live))
+    a.add(preview,"Opened PDF",work_state(source==.Pdf))
+    a.add(preview,"Export PDF",work_state(index.is_some(),w.builds.export.is_some()))
+    a.add(preview,"Print",work_state(index.is_some(),!(w.printing is .Idle)))
+    a.add("Code","Tinymist",tiny)
+    a.add("Code","TexLab",w.server_status("texlab"))
+    a.add("Code","Badness",w.server_status("badness"))
+    a.add("Code","Completion",work_state(!w.tabs.is_empty(),w.completion.is_some()))
+    a.add("Code","Formatting",work_state(source.compiles() || source==.Bib,w.format_work.is_some()))
+    a.add("Code","Handwriting",work_state(w.ink is .Ready { .. },w.ink is .Running(_),w.ink is .Waiting { .. }))
+    a.add("Code","Project rename",work_state(tex,w.renaming.is_some()))
+    a.add("Checks","Compiler diagnostics",work_state(index.is_some(),building,waiting,failed),if failed { "See Problems" } else { "" })
+    let g:view Writing=w.writing
+    let grammar=match g.grammar.step {
+        .Failed(_)=>"Failed",.Booting|.Checking(_)|.Reviewing(_)=>"Working",
+        .Ready=>"Idle",.Stopped=>work_state(g.ltex && g.ltex_checked,false,g.ltex && !g.ltex_checked),
+    }
+    a.add("Checks","LTeX+",grammar,if g.grammar.step is .Failed(err) { err.clone() } else { "" })
+    a.add("Checks","Harper",work_state(g.harper,g.client.busy.is_some(),g.harper && g.step.waiting(),!g.failure.is_empty()),g.failure)
+    a.add("Checks","BibTeX",work_state(w.biblint is .Complete { .. },w.biblint is .Running { .. },w.biblint is .Waiting { .. }))
+    a.add("Checks","TeX autofix",work_state(source==.TeX,!w.fix_jobs.is_empty()))
+    a.add("Files","Save",work_state(!w.tabs.is_empty(),false,w.tabs.any({ d=>d.autosave.is_some() })))
+    a.add("Files","File loading",work_state(!w.tabs.is_empty(),w.pending_read.is_some()))
+    a.add("Files","File watcher",work_state(!w.watches.is_empty()),"${w.watches.len()} open")
+    a.add("Files","Workspace",work_state(!w.root.is_empty()))
+    a.add("Files","Overleaf",w.leaf.service_status(),if w.leaf.active() { w.leaf.label() } else { "" })
+    a.add("Files","Local versions",work_state(!w.tabs.is_empty() && !w.tabs[w.active].path.is_empty(),modal=="Local versions"))
+    let git:view Repository=w.git
+    let known=!git.snapshot.review.root.is_empty()
+    a.add("Git","Git status",work_state(known,git.phase is .Reading(_),false,!git.snapshot.error.is_empty()),git.snapshot.error)
+    a.add("Git","Git hunks",work_state(git.snapshot.file.editable),if known { "${git.diff.hunks.len()} changes" } else { "" })
+    a.add("Git","Git mutation",work_state(known,git.phase is .Writing { .. }))
+    a.add("Git","GitHub",work_state(git.hosting.is_some(),git.phase is .Hosting { .. }))
+    a.add("Tools","TeXdoc",work_state(false,w.documentation.is_some()))
+    a.add("Tools","Table values",work_state(w.table.is_some(),w.table is .Some(grid) && grid.samples.is_some()))
+    a.add("Tools","LaTeXdiff",work_state(false,modal=="Creating LaTeX Diff"))
+    a.add("Tools","Citation import",work_state(false,modal=="Import Citation" || modal=="Looking up citation"))
+    a.add("Tools","Biber runtime cache",work_state(false,modal=="Biber runtime cache"))
+    a.add("Tools","Component downloads",work_state(false,modal=="Redownload LTeX+" || modal=="Restore LTeX+"))
+    a.add("Tools","Terminal",work_state(false,w.console.panes.any({ pane=>!pane.exited })),if w.console.panes.is_empty() { "" } else { "${w.console.panes.len()} sessions" })
+    move a.rows
+}
+fn Workspace.render_activity(mut w:Workspace) needs { Native } {
+    if w.panel!="Activity" { return }
+    let rows=w.inventory()
+    if rows==w.services { return }
+    w.services=move rows
+    post("services",w.services)
+}
+fn Workspace.modal_activity(w:Workspace,title:str) needs { Native } {
+    if w.panel=="Activity" { post("services",w.inventory(title)) }
+}
+test "Activity samples live owners without starting tools or changing filters" {
+    let w=Workspace { id:1,prefs:Preferences {} }
+    let list=PanelList { activity:true,grouped:true }
+    list.replace(w.inventory())
+    assert list.sources.len()==6 && list.found==list.items.len()
+    list.state="Active"
+    list.refilter()
+    assert list.found==0 && list.lines.is_empty()
+    list.replace(w.inventory("Creating LaTeX Diff"))
+    assert list.found==1 && list.lines[0].heading=="Tools" && list.items[list.lines[1].index].row.label=="LaTeXdiff"
+    list.source="Files"
+    list.refilter()
+    assert list.found==0
+    w.leaf.token=5
+    w.leaf.state.phase="Connecting"
+    list.replace(w.inventory())
+    assert list.found==1 && list.lines[0].heading=="Files"
+    list.query.reset("oVerLEAF")
+    list.refilter()
+    assert list.found==1 && w.servers.is_empty() && w.console.panes.is_empty()
+    w.leaf.state.phase="Connected"
+    list.replace(w.inventory())
+    assert list.found==0 && list.query.value=="oVerLEAF"
+}

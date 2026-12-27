@@ -12,6 +12,7 @@ fn Frame.report(f:Frame) -> Vec<ControlReport> {
     for h in f.hits {
         let name=h.name.clone()
         if name=="terminal.select" { tab+=1;name="terminal.$tab" }
+        if name=="service" { name="service.${h.value}" }
         if name=="event" && h.value.starts_with("issue:") { name="problem.${h.owner}" }
         if name=="git.marker" { name="git.marker.${h.value}" }
         out.push(ControlReport { name:move name,hint:h.hint.clone(),x:h.box.x+h.box.w*0.5,
@@ -34,7 +35,7 @@ fn arg(args:Vec<str>,i:u64) -> str { if i<args.len() { args[i].clone() } else { 
 fn driver_help() -> str {
     let commands:Vec<str>=["state","controls","windows","commands","command ID","open PATH","text TEXT",
         "select START LENGTH","key cmd+s","button TITLE","focus ID","click X Y","resize WIDTH HEIGHT",
-        "source","display","mitex","overleaf","topics","drawing","stroke X Y ...","editor","hover X Y","context [X Y]","citation","latexdiff","definition","drag X Y X2 Y2","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY","problems","writing","wait preview [ms]","wait export [ms]","wait writing [ms]","wait bibliography [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]","wait overleaf [ms]",
+        "source","display","mitex","overleaf","topics","drawing","stroke X Y ...","editor","hover X Y","context [X Y]","citation","latexdiff","definition","drag X Y X2 Y2","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY","panel","problems","writing","wait preview [ms]","wait export [ms]","wait writing [ms]","wait bibliography [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]","wait overleaf [ms]",
         "terminal","await TEXT [ms]","clipboard","paste TEXT","snapshot","preview-window OP","save","save-as PATH","quit"]
     "{\"commands\":${std.json.encode(commands)}}"
 }
@@ -83,6 +84,10 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
         "preview-window"=>return s.preview_driver(args),
         "state"=>return s.state(s.details(true),false),
         "controls"=>return "{\"controls\":${std.json.encode(s.stage.frame.report())}}",
+        "panel"=>{
+            if s.chrome.panel!="Problems" && s.chrome.panel!="Activity" { return rejected("Open Problems or Activity first") }
+            return s.lists[s.panel_index()].report(s.focus)
+        },
         "commands"=>return "{\"commands\":${std.json.encode(s.commands)}}",
         "clipboard"=>return "{\"clipboard\":${quote(clipboard)}}",
         "drawing"=>return "{\"points\":${s.drawing.points},\"strokes\":${s.drawing.ink.strokes.len()},\"generation\":${s.drawing.generation},\"working\":${s.drawing.working},\"engine\":${quote(s.prefs.pen().engine)},\"failure\":${quote(s.drawing.error)},\"choices\":${std.json.encode(s.drawing.choices)}}",
@@ -114,7 +119,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
         "wheel" if args.len()==3 || args.len()==5=>{
             let dx=(parse(value).as_f64() ?? 0.0).to_f32()
             let dy=(parse(third).as_f64() ?? 0.0).to_f32()
-            let box=if s.focus=="preview" { s.layout.paper } else { s.layout.code }
+            let box=if s.panel_active() || s.focus=="Terminal" { s.layout.bottom } else if s.focus=="preview" { s.layout.paper } else { s.layout.code }
             let x=(parse(arg(args,3)).as_f64() ?? (box.x+box.w*0.5).to_f64()).to_f32()
             let y=(parse(arg(args,4)).as_f64() ?? (box.y+box.h*0.5).to_f64()).to_f32()
             s.wheel(x,y,dx,dy)
@@ -141,6 +146,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
             let start=integer(value,s.code.value.len()+1)
             let length=integer(third,s.code.value.len()+1)
             let .Some(range)=native_span(s.code.value,start,length) else { return rejected("Invalid UTF-16 range or split character") }
+            s.focus="source"
             s.code.anchor=range.start;s.code.selection=range;s.code.reveal=true
             s.selected("selection")
         },

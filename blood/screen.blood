@@ -29,6 +29,7 @@ struct Screen {
     owner:u64 = 0
     focus:str = "source"
     hover_status:bool=false
+    hover_control:str=""
     hint:str=""
     code:TextArea = TextArea {}
     before:TextArea = TextArea {}
@@ -46,8 +47,7 @@ struct Screen {
     shelves:Map<str,Vec<Choice>> = Map.new<str,Vec<Choice>>()
     expanded:Vec<str> = ["Files","Git","Contents"]
     shelf_scroll:Map<str,u64> = Map.new<str,u64>()
-    rows:Vec<Choice> = []
-    panel_start:u64 = 0
+    lists:Vec<PanelList> = [PanelList {},PanelList { activity:true,grouped:true }]
     terminal:u64 = 0
     terminal_image:ui.ImageId = ui.ImageId.none()
     terminal_visible:bool = false
@@ -94,7 +94,7 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
     s.code.select(model.selection,model.reveal)
     if (switched || s.drawing.tex!=s.ink_tex()) && (s.drawing.points>0 || s.drawing.working) { s.ink_refresh(true) }
     s.reflow()
-    if s.layout.code.w==0.0 && s.layout.paper.w>0.0 { s.focus="preview" }
+    if s.layout.code.w==0.0 && s.layout.paper.w>0.0 && s.focus=="source" { s.focus="preview" }
 }
 fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform,ui.WindowHost } {
     match op {
@@ -117,7 +117,10 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                 if !c.root.is_empty() { title.push("${basename(c.root)}   ·   ") }
                 if !s.stage.headless { let _=s.stage.host.set_title("${title}tiptoptyp") }
                 if !s.asset.path.is_empty() && !c.tabs.any({ t=>t.path==s.asset.path }) { s.clear_asset() }
-                if c.panel!=s.chrome.panel { s.panel_start=0 }
+                if c.panel!=s.chrome.panel {
+                    if s.panel_active() || s.focus=="Terminal" { s.focus="source" }
+                    if s.context_menu is .Some(m) && !m.facet.is_empty() { s.context_menu=.None }
+                }
                 if s.chrome.root!=c.root {
                     s.shelf_scroll.insert("Files",0)
                     s.context_menu=.None
@@ -196,7 +199,17 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             }
         },
         "terminalWord"=>s.emit("terminal.key","",119,8,s.terminal),
-        "events"=>{ s.rows=std.json.decode<Vec<Choice>>(json) ?? [];s.reflow() },
+        "events"|"services"=>{
+            let i=if op=="services" { 1u64 } else { 0u64 }
+            if (try std.json.decode<Vec<PanelItem>>(json)) is .Ok(rows) {
+                s.lists[i].replace(move rows)
+                if i==0 && s.chrome.panel=="Problems" {
+                    let b=s.layout.panel
+                    s.emit("ui.draw.3","",b.w.to_u64(),b.h.to_u64(),s.generation)
+                }
+            }
+        },
+        "panel.focus"=>s.panel_focus(),
         "shelves"=>{
             if (try std.json.decode<Map<str,Vec<Choice>>>(json)) is .Ok(lists) {
                 for key in shelf_names() {
