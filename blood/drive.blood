@@ -83,6 +83,10 @@ fn Workspace.drive_request(mut w: Workspace, e: Event) needs { Native } {
         tell("driveReply","{\"source\":${quote(w.tabs[w.active].canonical())},\"revision\":${w.tabs[w.active].revision}}")
         return
     }
+    if e.action == "drive.writing" {
+        tell("driveReply",w.writing_report())
+        return
+    }
     if e.action == "drive.problems" {
         tell("driveReply","{\"issues\":${std.json.encode(w.issue_rows())},\"compiler\":${std.json.encode(w.problems)}}")
         return
@@ -135,7 +139,7 @@ fn Workspace.check_read(mut w: Workspace) needs { Native } {
         w.pending_read=.None
         if w.current()!=.Some(key) { drive_error("The document changed");return }
         if !w.writing.failure.is_empty() { drive_error(w.writing.failure);return }
-        tell("driveReply","{\"harper\":${w.writing.harper},\"issues\":${std.json.encode(w.issue_rows())}}")
+        tell("driveReply","{\"harper\":${w.writing.harper},\"ltex\":${w.writing.ltex},\"issues\":${std.json.encode(w.issue_rows())}}")
         return
     }
     if p is .Bib { key,.. } {
@@ -241,4 +245,24 @@ fn Workspace.check_read(mut w: Workspace) needs { Native } {
     schedule("drive.timeout",0,0)
     w.pending_read = .None
     if error.is_empty() { tell("driveReply",result) } else { drive_error(error) }
+}
+fn Workspace.writing_report(w:Workspace) -> str {
+    let g:view Writing=w.writing
+    let step=match g.step {
+        .Idle=>"idle", .Waiting(_)=>"waiting", .Preparing(_)=>"preparing",
+        .Checking { .. }=>"checking", .Finished(_)=>"finished",
+    }
+    let service=match g.grammar.step {
+        .Stopped=>"stopped",.Booting=>"starting",.Ready=>"ready",
+        .Checking(_)=>"checking",.Reviewing(_)=>"reviewing",.Failed(_)=>"failed",
+    }
+    let items:Vec<Diagnostic>=[]
+    let ticket=g.step.ticket()
+    if ticket is .Some(t) && w.current()==.Some(t.key) {
+        for row in w.issues {
+            if row.writing() && row.key==t.key { items.push(row.clone()) }
+        }
+    }
+    let request=if ticket is .Some(t) { t.id } else { 0u64 }
+    "{\"writing\":{\"key\":${std.json.encode(w.current())},\"request\":$request,\"phase\":${quote(step)},\"harper\":${g.harper},\"ltex\":${g.ltex},\"server\":${quote(service)},\"error\":${quote(g.failure)},\"findings\":${std.json.encode(items)}}}"
 }

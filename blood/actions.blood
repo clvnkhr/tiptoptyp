@@ -21,6 +21,7 @@ fn command_picker(prefs: Preferences) -> str needs { Native } {
 
 fn Workspace.settings_changed(mut w: Workspace) needs { Native } {
     w.cancel_format()
+    w.writing.options=w.prefs.ltex()
     w.prune_fixes(0,true)
     w.dismiss_completions()
     if !w.prefs.enabled("line_numbers",true) {
@@ -68,7 +69,7 @@ fn Workspace.file_action(mut w: Workspace, action: str, value: str) needs { Nati
         "file.save" | "file.save_as" => {
             if w.save_to(i,action=="file.save_as",false,value) {
                 w.tabs[i].autosave=.None
-                if w.tabs[i].lang==.TeX && w.prefs.enabled("autofix_on_manual_save",false) {
+                if (w.tabs[i].lang==.TeX || w.ltex_autofix(i)) && w.prefs.enabled("autofix_on_manual_save",false) {
                     w.autofix(i,.Manual)
                 } else { w.format_source(.Save) }
             }
@@ -375,7 +376,7 @@ fn Workspace.route(mut w: Workspace, e: Event) needs { Native } {
     if a.starts_with("autosave.") {
         let owner = integer(a.strip_prefix("autosave.") ?? "", 0)
         if w.index(owner) is .Some(idx) && w.tabs[idx].consume_save(e.token) && w.prefs.enabled("auto_save", true) {
-            if w.tabs[idx].lang==.TeX && w.prefs.enabled("autofix_on_autosave",false) {
+            if (w.tabs[idx].lang==.TeX || w.ltex_autofix(idx)) && w.prefs.enabled("autofix_on_autosave",false) {
                 w.autofix(idx,.Automatic)
             } else { let _ = w.save(idx, false, true) }
             w.chrome()

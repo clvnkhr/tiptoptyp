@@ -1,0 +1,229 @@
+namespace tiptoptyp
+
+// LTeX+ publishes without versions. Bind every explicit check to a fresh
+// virtual URI and accept only notifications inside its check interval.
+struct LtexCheck {
+    request:WritingTicket
+    uri:str
+    format:str
+    diagnostics:std.json.Value=.Null
+}
+enum LtexStep {
+    Stopped,
+    Booting,
+    Ready,
+    Checking(LtexCheck),
+    Reviewing(LtexReview),
+    Failed(str),
+}
+struct LtexClient {
+    token:u64=0
+    alarm:u64=0
+    expanded:bool=false
+    step:LtexStep=.Stopped
+    root:str=""
+    uri:str=""
+    configuration:std.json.Value=.Null
+}
+fn LtexClient.stop(mut c:LtexClient) needs { Native } {
+    if c.token!=0 { cancel(c.token) }
+    if c.alarm!=0 { schedule("ltex.deadline",0,0) }
+    c=LtexClient {}
+}
+fn LtexClient.send(c:LtexClient,method:str,params:str,id:u64=0u64) needs { Native } {
+    let _=invoke("rpc","${c.token}",message(method,params,id))
+}
+fn LtexClient.reply(c:LtexClient,id:std.json.Value,method:str,params:std.json.Value) needs { Native } {
+    let result=match method {
+        "workspace/configuration"|"ltex/workspaceSpecificConfiguration"=>ltex_config_reply(c.configuration,params),
+        "workspace/workspaceFolders"=>"[{\"uri\":${quote(c.uri)},\"name\":\"Writing workspace\"}]",
+        _=>"null",
+    }
+    let _=invoke("rpc","${c.token}",result_message(id,result))
+}
+fn Workspace.ltex_timer(mut w:Workspace,ms:u64) needs { Native } {
+    let id=w.fresh()
+    w.writing.grammar.alarm=id
+    schedule("ltex.deadline",ms,id)
+}
+fn Workspace.ltex_failed(mut w:Workspace,why:str) needs { Native } {
+    w.writing.grammar.stop()
+    w.writing.grammar.step=.Failed(why.clone())
+    if w.writing.step is .Checking { request,.. } && w.writing.ltex && !w.writing.ltex_checked {
+        w.provider_failed(request,"LTeX+",why)
+    }
+}
+fn Workspace.ltex_ready(mut w:Workspace) needs { Native } {
+    w.writing.grammar.step=.Ready
+    if w.writing.options.mode=="Bundled" { w.ltex_timer(1000*w.writing.options.idle_timeout_seconds) }
+    else {
+        w.writing.grammar.alarm=0
+        schedule("ltex.deadline",0,0)
+    }
+    w.poll_writing()
+}
+fn Workspace.check_ltex(mut w:Workspace) needs { Native } {
+    let .Checking { request,prose }=w.writing.step else { return }
+    if w.current()!=.Some(request.key) || !w.writing.ltex || w.writing.ltex_checked { return }
+    let d:view Document=w.tabs[w.active]
+    let format=ltex_format(d.lang)
+    if format.is_empty() || prose.text.trim_view().is_empty() || d.lang==.TeX && matches_name(prose.language,"none off disabled") {
+        w.assign_findings(request,"LTeX+",[])
+        return
+    }
+    let root=if w.root.is_empty() { send("base","") } else { w.root.clone() }
+    if w.writing.grammar.token!=0 && w.writing.grammar.root!=root { w.writing.grammar.stop() }
+    let opts:view LtexOptions=w.writing.options
+    let valid=field(opts.configuration,"enabled")
+    if valid.as_bool()==.Some(false) || valid.is_array() && !(std.json.decode<Vec<str>>(valid.encode()) ?? []).contains(format) {
+        w.assign_findings(request,"LTeX+",[])
+        return
+    }
+    if !string(opts.configuration,"languageToolHttpServerUri").trim_view().is_empty() && send("isolated","")=="yes" {
+        w.provider_failed(request,"LTeX+","Remote grammar checking is unavailable in isolated sessions.")
+        return
+    }
+    if w.writing.grammar.step is .Failed(reason) {
+        let error=reason.clone()
+        w.provider_failed(request,"LTeX+",error)
+        return
+    }
+    if w.writing.grammar.step is .Stopped {
+        let token=w.fresh()
+        let uri=send("uri",root)
+        let job=w.writing.options.task(token,root,send("base",""),w.writing.grammar.expanded)
+        let packet=frame(message("initialize",ltex_initialize(uri),1))
+        if !job.launch(packet).is_empty() { w.ltex_failed("Cannot launch LTeX+. Check the executable and server settings.");return }
+        w.writing.grammar.token=token
+        w.writing.grammar.root=move root
+        w.writing.grammar.uri=move uri
+        w.writing.grammar.step=.Booting
+        w.ltex_timer(60000)
+        tell("trace","writing.start LTeX+")
+        return
+    }
+    if !(w.writing.grammar.step is .Ready) { return }
+    let language=opts.language(prose.language,d.lang,w.prefs)
+    let settings=opts.settings(d.lang,language,w.prefs,w.writing.dictionary ?? "")
+    let uri=send("uri",std.path.join(root,".tiptoptyp-writing-${w.id}-${request.id}.${d.lang.ext()}"))
+    let source=d.ltex_text(prose)
+    let body="{\"uri\":${quote(uri)},\"codeLanguageId\":${quote(format)},\"text\":${quote(source)}}"
+    let params="{\"command\":\"_ltex.checkDocument\",\"arguments\":[$body]}"
+    w.writing.grammar.configuration=move settings
+    w.writing.grammar.step=.Checking(LtexCheck { request,uri:move uri,format:move format })
+    w.writing.grammar.send("workspace/executeCommand",params,request.id)
+    w.ltex_timer(120000)
+}
+fn Workspace.finish_ltex(mut w:Workspace,move review:LtexReview) needs { Native } {
+    if !review.uri.is_empty() {
+        w.writing.grammar.send("textDocument/didClose","{\"textDocument\":{\"uri\":${quote(review.uri)}}}")
+    }
+    w.assign_findings(review.request,"LTeX+",review.hints)
+    w.ltex_ready()
+}
+fn Workspace.ltex_suggestions(mut w:Workspace,move check:LtexCheck) needs { Native } {
+    let .Checking { request,prose }=w.writing.step else { w.ltex_ready();return }
+    if request!=check.request || w.current()!=.Some(request.key) { w.ltex_ready();return }
+    let source=w.tabs[w.active].ltex_text(prose)
+    let lines=source_lines(source)
+    let review=LtexReview { request,uri:"" }
+    let file=quote(check.uri)
+    let rows:view std.json.Value=check.diagnostics
+    for i in 0..std.num.min(4096u64,rows.len()) {
+        let .Some(row)=rows.at_view(i) else { continue }
+        let .Some(hint)=ltex_issue(row,source,lines,w.writing.options.oxford_spelling) else { continue }
+        let index=review.hints.len()
+        review.hints.push(move hint)
+        if review.pending.len()>=32 { continue }
+        let raw=field(row,"range")
+        let .Ok(range)=try std.json.decode<LspRange>(raw.encode()) else { continue }
+        if review.uri.is_empty() {
+            review.uri=check.uri.clone()
+            let doc="{\"uri\":$file,\"languageId\":${quote(check.format)},\"version\":1,\"text\":${quote(source)}}"
+            w.writing.grammar.send("textDocument/didOpen","{\"textDocument\":$doc}")
+        }
+        let id=w.fresh()
+        let params="{\"textDocument\":{\"uri\":$file},\"range\":${raw.encode()},\"context\":{\"diagnostics\":[${row.encode()}],\"only\":[\"quickfix\"]}}"
+        w.writing.grammar.send("textDocument/codeAction",params,id)
+        review.pending.push(LtexAction { id,index,range })
+    }
+    if review.pending.is_empty() { w.finish_ltex(move review);return }
+    w.writing.grammar.step=.Reviewing(move review)
+    w.ltex_timer(15000)
+}
+fn Workspace.ltex_event(mut w:Workspace,e:Event) -> bool needs { Native } {
+    if e.action=="ltex.deadline" {
+        if w.writing.grammar.alarm!=e.token || e.token==0 { return true }
+        if w.writing.grammar.step is .Ready { w.writing.grammar.stop();tell("trace","writing.idle LTeX+");return true }
+        if w.writing.grammar.step is .Reviewing(_) {
+            let .Reviewing(review)=std.mem.replace(mut w.writing.grammar.step,.Ready) else { return true }
+            w.finish_ltex(move review)
+            return true
+        }
+        w.ltex_failed("LTeX+ timed out. Retry in Grammar & spelling.")
+        return true
+    }
+    if e.token==0 || e.token!=w.writing.grammar.token || (e.action!="done" && e.action!="rpc") { return false }
+    if e.action=="done" {
+        if e.value=="3" && !w.writing.grammar.expanded && w.writing.options.mode=="Bundled" {
+            w.writing.grammar.stop()
+            w.writing.grammar.expanded=true
+            w.poll_writing()
+        } else { w.ltex_failed("LTeX+ stopped. Check the installation and retry in Grammar & spelling.") }
+        return true
+    }
+    let packet=parse(send("payload",""))
+    let method=string(packet,"method")
+    let id=field(packet,"id")
+    if !method.is_empty() {
+        let params=field(packet,"params")
+        if !id.is_null() { w.writing.grammar.reply(id,method,params) }
+        if method=="textDocument/publishDiagnostics" && w.writing.grammar.step is .Checking(active) &&
+                string(params,"uri")==active.uri && field(params,"diagnostics").is_array() {
+            let .Checking(check)=std.mem.replace(mut w.writing.grammar.step,.Ready) else { return true }
+            check.diagnostics=field(params,"diagnostics")
+            w.writing.grammar.step=.Checking(move check)
+        }
+        return true
+    }
+    let .Some(n)=id.as_u64() else { return true }
+    let result=field(packet,"result")
+    if n==1 && w.writing.grammar.step is .Booting {
+        let encoding=string(field(result,"capabilities"),"positionEncoding")
+        if !result.is_object() || (!encoding.is_empty() && encoding!="utf-16") {
+            w.ltex_failed("LTeX+ initialization failed. Check the server settings.")
+            return true
+        }
+        w.writing.grammar.send("initialized","{}")
+        tell("trace","writing.open LTeX+")
+        w.ltex_ready()
+        return true
+    }
+    if w.writing.grammar.step is .Checking(active) && active.request.id==n {
+        let .Checking(check)=std.mem.replace(mut w.writing.grammar.step,.Ready) else { return true }
+        if !flag(result,"success") || !check.diagnostics.is_array() {
+            w.provider_failed(check.request,"LTeX+","LTeX+ did not complete its grammar check.")
+            w.ltex_ready()
+        } else { w.ltex_suggestions(move check) }
+        return true
+    }
+    if w.writing.grammar.step is .Reviewing(batch) && batch.pending.any({ action=>action.id==n }) {
+        let .Reviewing(review)=std.mem.replace(mut w.writing.grammar.step,.Ready) else { return true }
+        let _=review.receive(n,result)
+        if review.pending.is_empty() || w.writing.step.ticket()!=.Some(review.request) {
+            w.finish_ltex(move review)
+        } else { w.writing.grammar.step=.Reviewing(move review) }
+    }
+    true
+}
+test "writing providers finish independently and never release another ticket" {
+    let writing=Writing { ltex:true,harper:true }
+    let t=WritingTicket { id:4,key:Key { owner:1,revision:2 } }
+    writing.step=.Checking { request:t,prose:Prose {} }
+    writing.settled(t,"Harper")
+    assert writing.step.waiting()
+    writing.settled(t,"Harper")
+    assert writing.step.waiting()
+    writing.settled(t,"LTeX+")
+    assert !writing.step.waiting() && writing.step.ticket()==.Some(t)
+}

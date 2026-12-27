@@ -40,6 +40,7 @@ def prose(opts):
 
 
 def change(s, title, value=None):
+    document = s.post("state")["window"]["title"]
     s.key("cmd+shift+p")
     wait_for("Commands", lambda: s.focused("Commands"))
     s.post("text", title)
@@ -52,7 +53,7 @@ def change(s, title, value=None):
         else:
             s.key("backspace")
         s.key("cmd+enter")
-    wait_for("source after settings", lambda: s.focused(s.path.name))
+    wait_for("source after settings", lambda: s.focused(document))
 
 
 def actions(opts):

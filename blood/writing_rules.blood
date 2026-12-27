@@ -8,6 +8,11 @@ fn harper_quiet() -> Map<str,bool> {
     move rules
 }
 fn Preferences.writing_error(p:Preferences) -> str {
+    if p.values.contains("ltex") {
+        let .Ok(opts)=try std.json.decode<LtexOptions>(p.get("ltex").encode()) else { return "Invalid LTeX+ settings." }
+        let error=opts.error()
+        if !error.is_empty() { return "LTeX+ · $error" }
+    }
     let words=p.text("harper_dictionary","")
     if words.len()>65536 { return "Keep the personal dictionary under 64 KiB." }
     let i=0u64
@@ -108,7 +113,7 @@ fn writing_compound(s:str,r:Span,words:Set<str>) -> bool {
     words.contains(value) || words.contains(value.ascii_lower_str())
 }
 @derive(std.Json)
-struct WritingHint { span:Span,kind:str,message:str,suggestions:Vec<str>=[],code:str="" }
+struct WritingHint { span:Span,kind:str,message:str,suggestions:Vec<str>=[],code:str="",severity:u64=2 }
 fn prose_findings(d:Document,provider:str,p:Preferences,prose:Prose,items:Vec<WritingHint>,words:Set<str>) -> Vec<Diagnostic> {
     let out:Vec<Diagnostic>=[]
     if items.is_empty() { return [] }
@@ -122,13 +127,14 @@ fn prose_findings(d:Document,provider:str,p:Preferences,prose:Prose,items:Vec<Wr
         if hint.kind=="Spelling" && (writing_name(prose.text,hint.span,skip) || writing_compound(prose.text,hint.span,words)) { continue }
         if hint.kind=="Formatting" && r.text(d.source).trim().is_empty() && d.source[line_start(d.source,r.start)..r.start].trim_view().is_empty() { continue }
         let replacements:Vec<str>=[]
-        if where.literal && r.text(d.source)==hint.span.text(prose.text) {
+        if where.literal && r.text(d.source)==hint.span.text(prose.text) &&
+                (provider!="LTeX+" || ltex_safe_text(r.text(d.source),d.lang)) {
             for text in hint.suggestions {
                 if text.len()<4096 && !text.contains("\u{0}") && text!=d.source[r.start..r.end] && !replacements.contains(text) { replacements.push(text.clone()) }
                 if replacements.len()>=8 { break }
             }
         }
-        out.push(Diagnostic { key:d.key(),provider:provider.clone(),severity:2,message:hint.message.clone(),span:r,
+        out.push(Diagnostic { key:d.key(),provider:provider.clone(),severity:hint.severity,message:hint.message.clone(),span:r,
             code:if hint.code.is_empty() { hint.kind.clone() } else { hint.code.clone() },line:line_for(lines,r.start),
             spelling:hint.kind=="Spelling" && where.literal,suggestions:move replacements })
         if out.len()>=4096 { break }

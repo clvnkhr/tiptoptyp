@@ -57,6 +57,8 @@ fn Preferences.toggle_fix(mut p:Preferences,id:str,on:bool) {
     p.put("autofix.enabled",parse(std.json.encode(ids)))
 }
 fn validate_fixes(p:Preferences) -> str {
+    let problem=p.ltex_rule_error()
+    if !problem.is_empty() { return problem }
     let raw=p.read("autofix.enabled")
     if raw.is_null() { return "" }
     let .Ok(list)=try std.json.decode<Vec<str>>(raw.encode()) else { return "Expected a list of enabled TeX autofix rules" }

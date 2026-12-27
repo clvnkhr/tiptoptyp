@@ -19,9 +19,9 @@ fn settings_section(f: Setting) -> str {
     if key == "snippets" || key == "snippet_presets" { return "Snippets" }
     if key == "templates" { return "Templates" }
     if key == "comment_controls" { return "Comment controls" }
-    if key.starts_with("autofix") { return "Autofixing" }
+    if key.starts_with("autofix") || key.starts_with("ltex_autofix_rules.") { return "Autofixing" }
     if key.starts_with("harper") || key == "english_grammar" || key == "writing_language" ||
-        key == "tex_prose_rules" || key == "ltex" { return "Grammar & spelling" }
+        key == "tex_prose_rules" || key.starts_with("ltex.") { return "Grammar & spelling" }
     if key == "editor_effects" { return "Appearance" }
     match f.group {
         "Files" => "Editor",
@@ -103,6 +103,8 @@ fn Workspace.settings_form(w: Workspace, group: str) needs { Native } {
         if row.group == "Appearance" { appearance.push(move row) }
         else { rows.push(move row) }
     }
+    rows.append_move(w.prefs.grammar_controls())
+    w.prefs.ltex_fix_rules(mut rows)
     w.prefs.fix_rows(mut rows)
     library_rows(w,mut rows)
     let all = palettes()
@@ -123,10 +125,23 @@ fn Workspace.settings_form(w: Workspace, group: str) needs { Native } {
 }
 fn Workspace.settings_patch(mut w: Workspace, key: str, value: str) needs { Native } {
     let new = w.prefs.clone()
+    if key=="settings.ltex.journals" {
+        new.journals(value=="On")
+        if !w.install_preferences(move new) { w.settings_form("") }
+        return
+    }
     if key=="dictionary.add" {
         let current=std.json.decode<Vec<str>>(send("spelling.words","")) ?? []
         let words=std.json.decode<Vec<str>>(value) ?? []
         if words.len()>0 && words.all({ v=>current.contains(v) }) { w.add_words(words) }
+        return
+    }
+    if (try key.strip_prefix("autofix.ltex.")) is .Ok(name) {
+        let categories=w.prefs.ltex_categories()
+        categories.retain { v=>v!=name }
+        if value=="On" { categories.push(name.clone()) }
+        new.put("ltex_autofix_rules.categories",parse(std.json.encode(categories)))
+        if !w.install_preferences(move new) { w.settings_form("") }
         return
     }
     if key.starts_with("autofix.rule.") {

@@ -1,0 +1,125 @@
+namespace tiptoptyp
+
+fn ltex_initialize(uri:str) -> str {
+    let root=quote(uri)
+    """
+    {
+      "processId":null,"rootUri":$root,"workspaceFolders":[{"uri":$root,"name":"Writing workspace"}],
+      "clientInfo":{"name":"tiptoptyp"},"locale":"en",
+      "initializationOptions":{"customCapabilities":{"workspaceSpecificConfiguration":true}},
+      "capabilities":{"general":{"positionEncodings":["utf-16"]},"workspace":{"configuration":true},
+        "textDocument":{"publishDiagnostics":{"versionSupport":true},
+        "codeAction":{"codeActionLiteralSupport":{"codeActionKind":{"valueSet":["quickfix"]}}}}}
+    }
+    """
+}
+fn ltex_format(lang:Language) -> str {
+    match lang { .Typst=>"typst",.TeX=>"latex",.Bib=>"bibtex",_=>"" }
+}
+// A workspace edit is atomic. Never detach one part of a multi-file,
+// multi-edit, disabled or executable action to use as a text suggestion.
+fn single_ltex_edit(action:std.json.Value,uri:str,version:u64,range:LspRange) -> Option<str> {
+    if action.get_view("disabled").is_some() || action.get_view("command").is_some() { return .None }
+    let kind=string(action,"kind")
+    if !kind.is_empty() && kind!="quickfix" && !kind.starts_with("quickfix.") { return .None }
+    let edit=action.get_view("edit")?
+    if edit.get_view("changeAnnotations").is_some() { return .None }
+    let edits:std.json.Value=.Null
+    if edit.get_view("documentChanges") is .Some(changes) {
+        if edit.get_view("changes").is_some() || !changes.is_array() || changes.len()!=1 { return .None }
+        let change=changes.at_view(0)?
+        if change.get_view("kind").is_some() { return .None }
+        let doc=change.get_view("textDocument")?
+        if string(doc,"uri")!=uri { return .None }
+        if doc.get_view("version") is .Some(v) && !v.is_null() && v.as_u64()!=.Some(version) { return .None }
+        edits=field(change,"edits")
+    } else {
+        let changes=edit.get_view("changes")?
+        if !changes.is_object() || changes.len()!=1 { return .None }
+        edits=field(changes,uri)
+    }
+    if !edits.is_array() || edits.len()!=1 { return .None }
+    let e=edits.at_view(0)?
+    if e.get_view("annotationId").is_some() { return .None }
+    let .Ok(target)=try std.json.decode<LspRange>(field(e,"range").encode()) else { return .None }
+    if target!=range { return .None }
+    let text=field(e,"newText").as_str()?
+    if text.len()>4096 || text.contains("\u{0}") { return .None }
+    .Some(move text)
+}
+struct LtexAction { id:u64,index:u64,range:LspRange }
+struct LtexReview {
+    request:WritingTicket
+    uri:str
+    hints:Vec<WritingHint>=[]
+    pending:Vec<LtexAction>=[]
+}
+fn LtexReview.receive(mut review:LtexReview,id:u64,results:std.json.Value) -> bool {
+    let .Some(i)=review.pending.find_index({ a=>a.id==id }) else { return false }
+    let .Some(ticket)=review.pending.try_remove(i) else { return false }
+    if results.is_array() && ticket.index<review.hints.len() {
+        for n in 0..std.num.min(512u64,results.len()) {
+            let .Some(action)=results.at_view(n) else { continue }
+            let .Some(text)=single_ltex_edit(action,review.uri,1,ticket.range) else { continue }
+            if !review.hints[ticket.index].suggestions.contains(text) { review.hints[ticket.index].suggestions.push(move text) }
+            if review.hints[ticket.index].suggestions.len()==8 { break }
+        }
+    }
+    true
+}
+fn ltex_tag(code:str) -> str {
+    if code.starts_with("MORFOLOGIK_RULE_") || code.starts_with("HUNSPELL_") || code.contains("SPELLER") { return "Spelling" }
+    if code.contains("WHITESPACE") || code.contains("SPACE_") { return "Formatting" }
+    "Grammar"
+}
+fn ltex_safe_text(value:str,lang:Language) -> bool {
+    for i in 0..value.len() {
+        let b=value.byte(i)
+        if b==36 || b==92 || b==123 || b==125 { return false }
+        if lang==.Typst && (b==35 || b==91 || b==93 || b==42 || b==95) { return false }
+    }
+    true
+}
+fn ltex_plain(source:str,hint:str) -> Prose {
+    let result=Prose { language:hint.clone() }
+    result.literal(source,0,source.len())
+    move result
+}
+fn Document.ltex_text(d:Document,p:Prose) -> str {
+    if d.lang==.Typst { p.text.clone() } else { d.source.clone() }
+}
+fn math_eponym(word:str) -> bool {
+    let names=0u64
+    for piece in word.replace("–","-").replace("—","-").split("-") {
+        if piece.is_empty() { continue }
+        if piece.len()<2 || piece.byte(0)<65 || piece.byte(0)>90 { return false }
+        for i in 1..piece.len() { if !is_alpha(piece.byte(i)) && piece.byte(i)<128 { return false } }
+        names+=1
+    }
+    names>=2
+}
+fn ltex_issue(row:std.json.Value,source:str,lines:Vec<Span>,oxford:bool) -> Option<WritingHint> {
+    let r=located(field(row,"range"),source,lines)?
+    let message=string(row,"message")
+    let code=string(row,"code")
+    if r.empty() || message.is_empty() || !oxford && code.starts_with("OXFORD_SPELLING") { return .None }
+    if code.starts_with("MORFOLOGIK_RULE_") && math_eponym(r.text(source)) { return .None }
+    .Some(WritingHint { span:r,kind:ltex_tag(code),severity:std.num.clamp(field(row,"severity").as_u64() ?? 2u64,1u64,4u64),message:move message,code:move code })
+}
+test "LTeX correction checks the exact URI, version, range and action ownership" {
+    let range=LspRange { start:Position { line:1,character:1 },end:Position { line:1,character:2 } }
+    let edit="{\"range\":${std.json.encode(range)},\"newText\":\"an\"}"
+    let valid="{\"kind\":\"quickfix.ltex.acceptSuggestions\",\"edit\":{\"documentChanges\":[{\"textDocument\":{\"uri\":\"doc\",\"version\":1},\"edits\":[$edit]}]}}"
+    let action=parse(valid)
+    assert single_ltex_edit(action,"doc",1,range)==.Some("an")
+    assert single_ltex_edit(action,"doc",2,range).is_none() && single_ltex_edit(action,"other",1,range).is_none()
+    assert single_ltex_edit(parse(valid.replace("[$edit]","[$edit,$edit]")),"doc",1,range).is_none()
+    assert single_ltex_edit(parse(valid.replace("\"kind\":","\"command\":")),"doc",1,range).is_none()
+    let req=WritingTicket { id:3,key:Key { owner:1,revision:7 } }
+    let review=LtexReview { request:req,uri:"doc",pending:[LtexAction { id:6,index:0,range }],
+        hints:[WritingHint { kind:"Grammar",span:Span { end:1 },message:"Article" }] }
+    let actions=parse("[$valid,$valid]")
+    assert !review.receive(5,actions) && review.pending.len()==1
+    assert review.receive(6,actions) && !review.receive(6,actions)
+    assert review.hints[0].suggestions.len()==1
+}

@@ -213,7 +213,19 @@ history. Document undo remains independent. See [the UI test](tests/handwriting.
 
 ## Writing checks
 
-Enable Harper in the private profile or use Commands → Harper grammar checks.
+LTeX+ runs by default on Typst, LaTeX and BibTeX. Enable Harper in
+the private profile or use Commands → Harper grammar checks. A first
+launch can take several seconds. Use `wait writing 60000` for a cold start.
+
+`writing` returns immediately. The nested `writing` object includes
+the active key, request ID, phase, provider flags, LTeX+ process state,
+error and findings for this revision. Each finding has an ID, provider,
+rule code, severity, message, zero-based line number, UTF-8 byte span
+in the displayed source and a list of possible replacements.
+The `alternative` flag identifies mutually exclusive fixes. A parked
+server reports `stopped` and keeps the completed suggestions.
+
+
 Use `wait writing [ms]` to wait for the active revision and `problems` to
 read the current list including stale rows. The `buttons` field can contain
 `add`, `fix`, `choose` and `all`. For example, `button writing.fix.0`
@@ -222,5 +234,6 @@ Use the index reported by `controls`. The editor resolves a click against
 the original issue ID and document revision. `button problem.0` selects
 the source span. All of these use the app's normal Problems panel.
 
-Run `python3 -B blood/tests/writing.py --binary blood/out/ttt` after
+Run `python3 -B blood/tests/ltex.py --binary blood/out/ttt` and
+`python3 -B blood/tests/writing.py --binary blood/out/ttt` after
 installing the local dependency described in [the readme](README.md).

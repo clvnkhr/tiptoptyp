@@ -1,0 +1,181 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+struct LtexOptions {
+    enabled:bool=true
+    follow_document_language:bool=true
+    oxford_spelling:bool=false
+    mode:str="Bundled"
+    idle_timeout_seconds:u64=60
+    executable:str=""
+    command:ToolOptions=ToolOptions {}
+    configuration:std.json.Value=.Null
+}
+fn Preferences.ltex(p:Preferences) -> LtexOptions {
+    std.json.decode<LtexOptions>(p.get("ltex").encode()) ?? LtexOptions {}
+}
+fn ltex_languages() -> str {
+    "auto ar ast-ES be-BY br-FR ca-ES ca-ES-balear ca-ES-valencia crh-UA da-DK de-AT de-CH de-DE de-DE-x-simple-language el-GR en-AU en-CA en-GB en-NZ en-US en-ZA eo es-AR es-ES fa-IR fr-BE fr-CA fr-CH fr-FR ga-IE gl-ES it-IT ja-JP km-KH nb nl-BE nl-NL pl-PL pt-AO pt-BR pt-MZ pt-PT ro-RO ru-RU sk-SK sl-SI sv-SE ta-IN tl-PH uk-UA zh-CN"
+}
+fn ltex_code(hint:str) -> str {
+    let raw=hint.ascii_lower_str()
+    if raw.is_empty() || raw=="auto" { return "" }
+    for item in ltex_languages().split(" ") { if raw==item.ascii_lower_str() { return item.clone() } }
+    if raw.len()==2 || raw=="ast" || raw=="crh" {
+        if raw=="de" { return "de-DE" }
+        if raw=="en" { return "en-GB" }
+        if raw=="es" { return "es-ES" }
+        if raw=="fr" { return "fr-FR" }
+        if raw=="pt" { return "pt-PT" }
+        if raw=="nl" { return "nl-NL" }
+        for item in ltex_languages().split(" ") { if item.starts_with("$raw-") { return item.clone() } }
+    }
+    ""
+}
+fn LtexOptions.language(o:LtexOptions,hint:str,lang:Language,p:Preferences) -> str {
+    let fallback=field(o.configuration,"language").as_str() ?? "en-GB"
+    if !o.follow_document_language { return fallback }
+    let found=ltex_code(hint)
+    if !hint.is_empty() {
+        if found.is_empty() { return fallback }
+        if lang==.TeX || !found.starts_with("en-") { return found }
+    }
+    match p.text("writing_language","auto").ascii_lower_str() {
+        "american"=>"en-US",
+        "british"=>"en-GB",
+        _=>if found.is_empty() { move fallback } else { move found },
+    }
+}
+fn LtexOptions.error(o:LtexOptions) -> str {
+    if !matches_name(o.mode,"Bundled Custom") || o.mode=="Custom" && o.executable.trim_view().is_empty() || o.executable.contains("\u{0}") {
+        return "Choose Bundled or supply a custom executable."
+    }
+    if o.idle_timeout_seconds==0 || o.idle_timeout_seconds>65535 { return "Set idle timeout between 1 and 65535 seconds." }
+    let error=o.command.error()
+    if !error.is_empty() { return error }
+    if o.configuration.is_null() { return "" }
+    let .Some(c)=preferences(o.configuration.encode()) else { return "Use a JSON object for LTeX+ configuration." }
+    for (name,_) in c.values.entries() {
+        if name=="ltex" || name.starts_with("ltex.") { return "Omit the ltex prefix from configuration keys." }
+    }
+    if c.values.contains("language") && !matches_name(c.text("language",""),ltex_languages()) { return "Choose a supported language code such as en-GB." }
+    if c.values.contains("checkFrequency") && c.text("checkFrequency","")!="manual" { return "Use manual frequency. The editor schedules changes." }
+    for name in ["dictionary","enabledRules","disabledRules","hiddenFalsePositives"] {
+        if c.values.contains(name) && !((try std.json.decode<Map<str,Vec<str>>>(c.get(name).encode())) is .Ok(_)) {
+            return "$name must map language codes to lists of strings."
+        }
+    }
+    for name in ["completionEnabled","clearDiagnosticsWhenClosingFile","paragraphCacheEnabled"] {
+        if c.values.contains(name) && c.get(name).as_bool().is_none() { return "Use true or false for $name." }
+    }
+    if c.values.contains("enabled") && c.get("enabled").as_bool().is_none() {
+        let .Ok(langs)=try std.json.decode<Vec<str>>(c.get("enabled").encode()) else { return "Set enabled to a boolean or a list of formats." }
+        if langs.any({ v=>!matches_name(v,"latex typst bibtex") }) { return "Choose latex, typst or bibtex." }
+    }
+    ltex_detail_error(c)
+}
+fn ltex_profile(verbose:bool) -> std.json.Value {
+    let quiet:Vec<str>=if verbose { [] } else {
+        ["WHITESPACE_RULE","WHITESPACE_PARAGRAPH_BEGIN","WHITESPACE_PARAGRAPH","EMPTY_LINE","TOO_LONG_SENTENCE",
+            "TOO_LONG_PARAGRAPH","PARAGRAPH_REPEAT_BEGINNING_RULE","ENGLISH_WORD_REPEAT_BEGINNING_RULE",
+            "EN_PLAIN_ENGLISH_REPLACE","EN_REDUNDANCY_REPLACE","EN_DASH_RULE"]
+    }
+    let disabled=std.json.encode(quiet)
+    parse("""
+    {
+        "language":"en-GB","checkFrequency":"manual","completionEnabled":false,
+        "additionalRules":{"enablePickyRules":$verbose},
+        "dictionary":{},"disabledRules":{"en-GB":$disabled,"en-US":$disabled},
+        "enabledRules":{},"hiddenFalsePositives":{},
+        "latex":{"commands":{"\\\\mathtoolsset{}":"ignore"}},
+        "bibtex":{"fields":{"journal":false,"journaltitle":false}},
+        "ltex-ls":{"logLevel":"warning"}
+    }
+    """)
+}
+fn LtexOptions.settings(o:LtexOptions,lang:Language,locale:str,p:Preferences,math:str) -> std.json.Value {
+    let c=preferences(if o.configuration.is_null() { ltex_profile(false).encode() } else { o.configuration.encode() }) ?? Preferences {}
+    c.set("language",.Str(locale.clone()))
+    c.set("checkFrequency",.Str("manual"))
+    let languages:Vec<str>=if locale=="auto" { ltex_languages().split(" ") } else { [locale.clone()] }
+    let dict=preferences(c.get("dictionary").encode()) ?? Preferences {}
+    let global=writing_words(p,"")
+    let english=if o.configuration.is_null() { writing_words(p,math) } else { writing_words(p,"") }
+    for code in languages {
+        if code=="auto" { continue }
+        let words=std.json.decode<Vec<str>>(dict.get(code).encode()) ?? []
+        let seen=Set.new<str>()
+        for word in words { let _=seen.insert(word.clone()) }
+        if matches_name(code,"en-GB en-US") {
+            for word in english { if seen.insert(word.clone()) { words.push(word.clone()) } }
+        } else {
+            for word in global { if seen.insert(word.clone()) { words.push(word.clone()) } }
+        }
+        if !words.is_empty() { dict.set(code,parse(std.json.encode(words))) }
+    }
+    c.set("dictionary",parse(dict.json()))
+    if lang==.TeX {
+        let latex=preferences(c.get("latex").encode()) ?? Preferences {}
+        if latex.read("commands.\\mathtoolsset{}").is_null() { latex.put("commands.\\mathtoolsset{}",.Str("ignore")) }
+        c.set("latex",parse(latex.json()))
+    }
+    if lang==.Bib {
+        let bib=preferences(c.get("bibtex").encode()) ?? Preferences {}
+        for name in ["journal","journaltitle"] {
+            if bib.read("fields.$name").is_null() { bib.put("fields.$name",.Bool(false)) }
+        }
+        c.set("bibtex",parse(bib.json()))
+    }
+    parse(c.json())
+}
+fn LtexOptions.task(o:LtexOptions,token:u64,root:str,base:str,expanded:bool) -> Process {
+    let custom=o.mode=="Custom"
+    let env=std.json.decode<Map<str,str>>(o.command.environment) ?? Map.new<str,str>()
+    let args:Vec<str>=[]
+    if !custom {
+        args=["$base/blood/services/ltex.sh","serve"]
+        let heap=if expanded { "1024m" } else { "640m" }
+        env.insert("TIPTOPTYP_LTEX_HEAP",env.get("JAVA_OPTS") ?? "-Xms64m -Xmx$heap -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=20 -XX:+ExitOnOutOfMemoryError")
+    }
+    for arg in (argv(o.command.argv) ?? []) { args.push(arg.clone()) }
+    Process { token,tool:if custom { o.executable.trim() } else { "/bin/sh" },args:move args,
+        cwd:if o.command.directory.is_empty() { root.clone() } else { o.command.directory.clone() },
+        env:move env,lsp:true,seconds:0 }
+}
+fn ltex_config_reply(config:std.json.Value,params:std.json.Value) -> str {
+    let items=field(params,"items")
+    let parts:Vec<str>=[]
+    if !items.is_array() || items.len()>4096 { return "[]" }
+    for i in 0..items.len() {
+        let name=string(items.at(i) ?? .Null,"section")
+        if name.is_empty() { parts.push("{\"ltex\":${config.encode()}}") }
+        else if name=="ltex" { parts.push(config.encode()) }
+        else if (try name.strip_prefix("ltex.")) is .Ok(path) {
+            let value=config.clone()
+            for key in path.split(".") { value=field(value,key) }
+            parts.push(value.encode())
+        } else { parts.push("null") }
+    }
+    "[${std.text.join(parts,",")}]"
+}
+test "LTeX settings preserve explicit language choices, command arguments and nested configuration" {
+    let p=Preferences {}
+    p.set("writing_language",.Str("american"))
+    p.set("harper_dictionary",.Str("Custom\n"))
+    let o=LtexOptions {}
+    assert o.language("fr",.Typst,p)=="fr-FR"
+    assert o.language("en-GB",.Typst,p)=="en-US"
+    assert o.language("en-GB",.TeX,p)=="en-GB"
+    assert o.language("invalid",.Typst,p)=="en-GB"
+    let config=o.settings(.Typst,"en-US",p,"semigroup\n")
+    let words=field(field(config,"dictionary"),"en-US")
+    assert words.len()==2 && string(config,"checkFrequency")=="manual"
+    assert field(field(config,"disabledRules"),"en-US").len()==11
+    assert ltex_config_reply(config,parse("{\"items\":[{\"section\":\"ltex.language\"},{\"section\":\"other\"}]}"))=="[\"en-US\",null]"
+    o.mode="Custom"
+    assert !o.error().is_empty()
+    o.executable="/custom path"
+    o.command.argv="--title 'with space'"
+    let job=o.task(8,"/work","/bundle",false)
+    assert job.tool==o.executable && job.args.len()==2 && job.args[1]=="with space"
+}

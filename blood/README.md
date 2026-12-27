@@ -52,6 +52,27 @@ uv run --no-project --python 3.13 --with numpy --with onnxruntime python3 -B tes
 
 ## Local grammar and spelling
 
+LTeX+ is enabled by default for Typst, LaTeX and BibTeX. The first check
+prepares the pinned 19.0.0 server and matching Java runtime from the
+repository's archives on Apple Silicon. Run `make ltex` to prepare them
+ahead of time. The default service works offline. Java exits after 60
+idle seconds while corrections stay available. See [memory and response
+times](PERFORMANCE.md) for the effect of enabling grammar.
+
+Under **Grammar & spelling**, choose the document language policy,
+Oxford spelling, BibTeX journal checks, idle timeout or a custom launcher.
+For a custom server, set the executable first. Command options take
+`argv`, `environment` (a JSON object written as text) and `directory`.
+LTeX+ configuration takes the server settings directly. Editing this JSON
+can change the dictionaries, rules, TeX environments and diagnostics.
+An explicit LanguageTool server URL can send prose to that server.
+Isolated CLI sessions reject remote grammar checking.
+
+Restart retries the current selection. Restore verifies the local archives.
+Redownload fetches both official releases over HTTPS after confirmation.
+Both repairs verify SHA-256 and stage the files before activation. A repair
+preserves the current profile and does not change the selected server mode.
+
 Use `make writing` from this directory with Node.js and npm to install
 the pinned [Harper](https://writewithharper.com/docs/harperjs/introduction)
 3.2.0 WebAssembly package. Enable Harper in **Grammar & spelling**.
@@ -88,6 +109,9 @@ python3 tests/help.py
 python3 tests/handwriting.py
 make writing
 python3 tests/writing.py
+make ltex
+python3 tests/ltex.py
+python3 tests/ltex_resources.py
 python3 tests/tex.py
 python3 tests/previews.py
 python3 tests/printing.py

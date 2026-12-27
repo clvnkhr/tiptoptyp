@@ -82,7 +82,8 @@ fn prose_typ_language(s:str,start:u64,end:u64) -> str {
             if arg.name=="region" { country=value.ascii_upper_str() }
         }
     }
-    if lang.len()!=2 { return "" }
+    if lang.is_empty() && country.len()==2 { lang="en" }
+    if lang.len()!=2 && lang.len()!=3 { return "" }
     if country.len()==2 { "$lang-$country" } else { move lang }
 }
 fn Prose.typ_call(mut p:Prose,s:str,i:u64,end:u64,level:u64) -> u64 {

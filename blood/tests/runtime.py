@@ -38,11 +38,17 @@ def usage(pid):
     return [info.physical] + [size for child in children[:n] if child > 0 for size in usage(child)]
 
 
-def measure(binary, renderer):
+def measure(binary, renderer, grammar):
     with tempfile.TemporaryDirectory(prefix="ttt runtime ") as folder:
         path = Path(folder).resolve() / "fixture.typ"
         path.write_bytes((ROOT / "docs/ui-snapshots/theme-fixture.typ").read_bytes())
-        log = EVIDENCE / f"runtime-{renderer}.log"
+        if not grammar:
+            prefs = path.parent / "prefs"
+            prefs.mkdir()
+            prefs.joinpath("app.ron").write_text(json.dumps({
+                "tiptoptyp.settings.v1": json.dumps({"ltex": {"enabled": False}})
+            }))
+        log = EVIDENCE / f"runtime-{renderer}-{'default' if grammar else 'no-grammar'}.log"
         with log.open("w") as stream:
             cmd = [binary, "drive", "--" + renderer, "--data-dir", path.parent / "prefs", path]
             env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
@@ -58,6 +64,9 @@ def measure(binary, renderer):
                 preview = s.post("wait", "preview", 15000)["preview"]
                 rendered = time.perf_counter_ns()
                 assert preview["painted"] and ("PDFium" in preview["renderer"]) == (renderer == "pdfium")
+                writing = s.post("wait", "writing", 60000)
+                settled = time.perf_counter_ns()
+                assert writing["ltex"] == grammar and not writing["harper"]
                 # Five readings of the settled owner and all its descendants.
                 samples = []
                 for _ in range(5):
@@ -80,6 +89,8 @@ def measure(binary, renderer):
                 return {
                     "renderer": preview["renderer"], "ready_ms": (ready - t0) / 1e6,
                     "first_preview_ms": (rendered - t0) / 1e6,
+                    "ltex": grammar,
+                    "writing_ms": (settled - t0) / 1e6 if grammar else None,
                     "main_mib": statistics.median(row[0] for row in samples) / 2**20,
                     "tree_mib": statistics.median(map(sum, samples)) / 2**20,
                     "processes": list(map(len, samples)),
@@ -96,9 +107,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=ROOT / "blood/out/ttt")
     parser.add_argument("--runs", type=int, default=3)
+    parser.add_argument("--no-grammar", action="store_true", help="Disable the default LTeX+ service")
     args = parser.parse_args()
     EVIDENCE.mkdir(exist_ok=True, parents=True)
     print("Build", hashlib.sha256(args.binary.read_bytes()).hexdigest(), flush=True)
     for run in range(args.runs):
         for mode in ("pdfium", "partial"):
-            print(json.dumps(measure(args.binary.resolve(), mode)), flush=True)
+            print(json.dumps(measure(args.binary.resolve(), mode, not args.no_grammar)), flush=True)

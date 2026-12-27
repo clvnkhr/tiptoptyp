@@ -1283,3 +1283,28 @@ duplicates and skips ambiguous and overlapping edits. Each Settings
 window owns its own marks over the union of current spelling findings.
 Disappearing words lose their marks. Applying a batch rechecks membership
 before publishing preferences to every window.
+### Blood LTeX+ and shared writing checks
+
+Each prepared revision has a ticket. The two providers settle independently.
+The CLI wait finishes when all enabled providers have replied or failed.
+It rejects a changed document. Spelling actions recheck the finding ID,
+current owner and revision. Manual edits, explicit saves and autosaves
+use the same filtered LTeX+ results. An immediate correction and a Badness
+subprocess each install a report token before doing work.
+
+The LTeX+ client moves through stopped, starting, ready, checking and
+reviewing. The process owns its own token and deadline. An explicit check
+gets a unique virtual URI since the server can omit document versions.
+Only a matching URI during that check can contribute diagnostics.
+Each quick fix also needs its own pending ID, exact range and document.
+Repeated and stale actions cannot settle a newer check. At most 32 actions
+are requested per check. Results can outlive the bundled JVM. Its idle
+timeout releases the connection, and the next revision starts it again.
+Changes to writing settings retire both clients. A failure remains visible
+until restart or reconfiguration.
+
+Restore and Redownload run under the initiating window's cancellable
+progress dialog. A successful response returns the name of a verified
+installation. The active pointer can change only after the window accepts
+its completion and checks the previous pointer. A cancellation, stale reply
+or integrity failure leaves the previous installation active.

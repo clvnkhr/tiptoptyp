@@ -23,8 +23,8 @@ fn Workspace.prune_fixes(mut w:Workspace,owner:u64=0,all:bool=false) needs { Nat
     }
 }
 fn Workspace.autofix(mut w:Workspace,i:u64,intent:FixIntent) needs { Native } {
-    if i>=w.tabs.len() || w.tabs[i].lang!=.TeX && !(intent==.Quick && w.tabs[i].lang==.Bib) || i==w.active && w.table.is_some() {
-        w.message("Open TeX source to use autofixing")
+    if i>=w.tabs.len() || !(w.tabs[i].lang is .TeX | .Bib) && !(intent!=.Quick && w.tabs[i].lang==.Typst) || i==w.active && w.table.is_some() {
+        w.message("Open a source document to use Autofix")
         return
     }
     if intent!=.Automatic { w.cancel_rename() }
@@ -33,9 +33,9 @@ fn Workspace.autofix(mut w:Workspace,i:u64,intent:FixIntent) needs { Native } {
     if i==w.active { w.cancel_format() }
     let token=w.fresh()
     let job=FixJob { key,token,intent,selection:w.tabs[i].selection }
-    if w.tabs[i].lang==.Bib { w.finish_fixes(job,.Null,"");return }
-    let rules=enabled_fixes(w.prefs)
     w.fixed=FixReport { state:"running",token }
+    if w.tabs[i].lang!=.TeX { w.finish_fixes(job,.Null,"");return }
+    let rules=enabled_fixes(w.prefs)
     let tool=w.prefs.process("badness",token,w.build_root(w.tabs[i].path),"")
     tool.args=["lint","--no-config","--output","json","--stdin-filepath","document.tex"]
     for rule in rules {
@@ -79,7 +79,7 @@ fn quick_options(fixes:Vec<Correction>) -> Vec<Choice> {
 fn Workspace.finish_fixes(mut w:Workspace,job:FixJob,provider:std.json.Value,warning:str) needs { Native } {
     if !job.current(w) { return }
     let .Some(i)=w.index(job.key.owner) else { return }
-    let fixes:Vec<Correction>=if w.tabs[i].lang==.Bib { [] } else { tex_corrections(w.tabs[i].source,w.prefs,provider) }
+    let fixes:Vec<Correction>=if w.tabs[i].lang!=.TeX { [] } else { tex_corrections(w.tabs[i].source,w.prefs,provider) }
     let rule=""
     let report=FixReport { state:"done",token:job.token,error:warning.clone() }
     if !warning.is_empty() { w.message("Badness unavailable · $warning");report.state="partial" }
@@ -122,6 +122,7 @@ fn Workspace.finish_fixes(mut w:Workspace,job:FixJob,provider:std.json.Value,war
             return
         }
     }
+    if job.intent!=.Quick { fixes.append_move(w.ltex_corrections(i)) }
     let plan=fix_plan(fixes,rule)
     if plan.count>0 {
         if w.tabs[i].apply_changes(plan.changes) {
@@ -129,9 +130,9 @@ fn Workspace.finish_fixes(mut w:Workspace,job:FixJob,provider:std.json.Value,war
             if w.active==i { w.show(true);w.after_edit() }
             let suffix=""
             for r in fix_rules() { if r.id==rule { suffix=" · ${r.label}";break } }
-            w.message("Applied ${plan.count} TeX autofixes$suffix")
+            w.message("Applied ${plan.count} autofixes$suffix")
         } else { report.state="failed";report.error="The proposed edits overlap or have invalid ranges";w.message(report.error) }
-    } else if warning.is_empty() && job.intent==.Document { w.message("No enabled TeX autofixes found.") }
+    } else if warning.is_empty() && job.intent==.Document { w.message("No enabled autofixes found.") }
     if job.intent==.Manual || job.intent==.Automatic {
         w.tabs[i].autosave=.None
         report.saved=!w.tabs[i].dirty() || w.save(i,false,true)

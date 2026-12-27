@@ -1,0 +1,81 @@
+namespace tiptoptyp
+
+// A LanguageTool server may be on loopback, with an explicit port.
+fn ltex_server_uri(uri:str) -> bool {
+    if uri.is_empty() { return true }
+    let .Ok(p)=try uri.split_once("://") else { return false }
+    if !matches_name(p.before,"http https") || p.after.is_empty() { return false }
+    for c in uri.chars() { if c<=32 || c==127 || c==92 || c==35 { return false } }
+    let host=p.after.split("/")[0].clone()
+    if host.is_empty() || host.contains("@") || host.contains("?") { return false }
+    let tail=host.clone()
+    if host.starts_with("[") {
+        let .Ok(v)=try host.split_once("]") else { return false }
+        if v.before.len()<3 || !v.before.contains(":") { return false }
+        tail=v.after.clone()
+    } else {
+        if host.starts_with(":") { return false }
+        let .Ok(colon)=try host.find(":") else { return true }
+        tail=host[colon..host.len()].clone()
+    }
+    if tail.is_empty() { return true }
+    if !tail.starts_with(":") { return false }
+    let port=tail[1..tail.len()].clone()
+    decimal_id(port) && (std.num.parse_u64(port) ?? 65536u64)<=65535
+}
+fn ltex_named_values(raw:std.json.Value,allowed:str) -> bool {
+    let .Ok(values)=try std.json.decode<Map<str,str>>(raw.encode()) else { return false }
+    for (_,v) in values.entries() { if !matches_name(v,allowed) { return false } }
+    true
+}
+fn ltex_detail_error(c:Preferences) -> str {
+    let severity="error warning information hint"
+    if c.values.contains("diagnosticSeverity") && !matches_name(c.text("diagnosticSeverity",""),severity) &&
+            !ltex_named_values(c.get("diagnosticSeverity"),severity) {
+        return "Use error, warning, information, hint or a per-rule diagnosticSeverity map."
+    }
+    if c.values.contains("languageToolHttpServerUri") && !ltex_server_uri(c.text("languageToolHttpServerUri","!")) {
+        return "Enter an HTTP or HTTPS LanguageTool server URL or leave it blank."
+    }
+    for name in ["sentenceCacheSize","paragraphCacheTtlMinutes","maxRequestSize"] {
+        if !c.values.contains(name) { continue }
+        let n=c.get(name).as_u64() ?? 2147483648u64
+        if n>2147483647 || n==0 && name=="maxRequestSize" { return "Invalid LTeX+ limit · $name" }
+    }
+    for name in ["latex","bibtex","ltex-ls","additionalRules"] {
+        if !c.values.contains(name) { continue }
+        let .Some(child)=preferences(c.get(name).encode()) else { return "Use a JSON object for $name." }
+        if name=="latex" {
+            for key in ["commands","environments"] {
+                let values=if key=="commands" { "default ignore dummy pluralDummy vowelDummy" } else { "default ignore" }
+                if child.values.contains(key) && !ltex_named_values(child.get(key),values) { return "Invalid LaTeX $key. Choose from $values." }
+            }
+        } else if name=="bibtex" {
+            if child.values.contains("fields") && !((try std.json.decode<Map<str,bool>>(child.get("fields").encode())) is .Ok(_)) {
+                return "Use true or false for each BibTeX field."
+            }
+        } else if name=="ltex-ls" {
+            if child.values.contains("logLevel") && !matches_name(child.text("logLevel",""),"severe warning info config fine finer finest") { return "Invalid LTeX+ log level." }
+        } else {
+            if child.values.contains("enablePickyRules") && child.get("enablePickyRules").as_bool().is_none() { return "Use true or false for enablePickyRules." }
+            let hint=child.text("motherTongue","!")
+            if child.values.contains("motherTongue") && !hint.is_empty() && !matches_name(hint,ltex_languages()) { return "Choose a supported mother tongue." }
+            if child.values.contains("languageModel") && child.get("languageModel").as_str().is_none() { return "Use a folder path for languageModel." }
+        }
+    }
+    ""
+}
+test "validate server, format, logging and rule preferences before restarting the grammar process" {
+    let o=LtexOptions { configuration:ltex_profile(false) }
+    assert o.error().is_empty()
+    assert ltex_server_uri("http://localhost:8081/v2") && ltex_server_uri("https://[::1]:3000")
+    for uri in ["file:///tmp/server","https:///doc","http://:8081","https://host:abc","http://host:100000","http://x:"] {
+        assert !ltex_server_uri(uri)
+    }
+    for raw in ["{\"diagnosticSeverity\":\"bad\"}","{\"maxRequestSize\":0}","{\"languageToolHttpServerUri\":3}",
+                "{\"latex\":{\"environments\":{\"eqn\":\"dummy\"}}}","{\"bibtex\":{\"fields\":{\"note\":\"yes\"}}}",
+                "{\"additionalRules\":{\"motherTongue\":\"ZZ\"}}","{\"ltex-ls\":{\"logLevel\":\"loud\"}}"] {
+        o.configuration=parse(raw)
+        assert !o.error().is_empty()
+    }
+}

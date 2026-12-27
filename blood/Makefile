@@ -10,7 +10,7 @@ export DEVELOPER_DIR
 endif
 endif
 
-.PHONY: all dev run check test fixtures writing
+.PHONY: all dev run check test fixtures writing ltex
 all: out/tiptoptyp out/ttt
 
 out/ttt: out/tiptoptyp
@@ -22,6 +22,9 @@ out:
 
 out/tiptoptyp: $(wildcard *.blood native/*) package.lock Makefile | out
 	$(BLOOD) build --release -o $@
+
+ltex: | out
+	sh services/ltex.sh prepare
 
 writing:
 	npm ci --prefix services --ignore-scripts --no-fund --no-audit

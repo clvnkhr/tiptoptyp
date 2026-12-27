@@ -334,13 +334,14 @@ fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { ui.WindowHost } {
         if y>=b.h { break }
         if y+21.0>0.0 { pref_control(mut sheet,mut p.stage.frame,f,index,y,c) }
         y+=21.5
+        if f.name=="harper_dictionary" { y+=extra }
         if page && f.name=="dark_images" {
             y+=59.0
             sheet.fill(rect(9.0,y,b.w-18.0,1.0),c.muted.with_alpha(0.7))
             y+=5.0
         }
     }
-    if p.dictionary() { p.draw_words(mut sheet,y,c) }
+    if p.dictionary() { let top=p.word_block()-p.offset;p.draw_words(mut sheet,top,c) }
     if p.filtered.is_empty() { sheet.text(rect(10.0,30.0,b.w-20.0,22.0),"No matching settings",c.muted,13.0) }
     if p.max_offset>0.0 {
         let thumb=b.h*b.h/total

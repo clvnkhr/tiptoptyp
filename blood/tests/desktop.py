@@ -37,7 +37,10 @@ class Session:
             raise RuntimeError(f"App exited with {self.app.returncode}")
         self.app.stdin.write(json.dumps([action, *args]) + "\n")
         self.app.stdin.flush()
-        if not select.select([self.app.stdout], [], [], 15)[0]:
+        deadline = 15
+        if action == "wait" and len(args) == 2 and str(args[1]).isdigit():
+            deadline = max(deadline, min(int(args[1]) / 1000, 300) + 2)
+        if not select.select([self.app.stdout], [], [], deadline)[0]:
             raise RuntimeError(f"Timed out waiting for {action} reply")
         line = self.app.stdout.readline()
         if not line:

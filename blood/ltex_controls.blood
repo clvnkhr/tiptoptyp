@@ -1,0 +1,96 @@
+namespace tiptoptyp
+
+fn default_ltex_json(verbose:bool=false) -> std.json.Value needs { Native } {
+    let c=preferences(ltex_profile(verbose).encode()) ?? Preferences {}
+    let math=file_text("${send("base","")}/assets/dictionaries/mathematics.txt") ?? ""
+    let words=writing_words(Preferences {},math)
+    for code in ["en-GB","en-US"] { c.put("dictionary.$code",parse(std.json.encode(words))) }
+    parse(c.json())
+}
+fn LtexOptions.journals(o:LtexOptions) -> bool {
+    let fields=field(field(o.configuration,"bibtex"),"fields")
+    flag(fields,"journal") || flag(fields,"journaltitle")
+}
+fn Preferences.journals(mut p:Preferences,on:bool) needs { Native } {
+    let o=p.ltex()
+    let conf=if o.configuration.is_null() { default_ltex_json() } else { o.configuration.clone() }
+    let c=preferences(conf.encode()) ?? Preferences {}
+    let bib=preferences(c.get("bibtex").encode()) ?? Preferences {}
+    for key in ["journal","journaltitle"] { bib.put("fields.$key",.Bool(on)) }
+    c.set("bibtex",parse(bib.json()))
+    p.put("ltex.configuration",parse(c.json()))
+}
+fn Preferences.grammar_controls(p:Preferences) -> Vec<PrefRow> {
+    let group="Grammar & spelling"
+    [
+        PrefRow { group:group.clone(),name:"settings.ltex.journals",label:"Check journal fields in BibTeX",
+            kind:"check",value:if p.ltex().journals() { "On" } else { "Off" } },
+        PrefRow { group:group.clone(),name:"settings.ltex.retry",label:"Restart LTeX+",value:"Restart" },
+        PrefRow { group:group.clone(),name:"settings.ltex.profile",label:"LTeX+ rule presets",value:"Choose…" },
+        PrefRow { group:group.clone(),name:"settings.ltex.restore",label:"Restore LTeX+ from local archives",value:"Verify…" },
+        PrefRow { group:group.clone(),name:"settings.ltex.redownload",label:"Redownload LTeX+ and Java",value:"Download…" },
+        PrefRow { group:group.clone(),name:"settings.ltex.reset",label:"Reset LTeX+ settings",value:"Reset…" },
+    ]
+}
+fn ltex_candidate(name:str) -> bool {
+    if name.len()!=13 || !name.starts_with("ltex.") { return false }
+    for i in 5..name.len() { if !is_alpha(name.byte(i)) && !is_digit(name.byte(i)) { return false } }
+    true
+}
+fn Workspace.repair_ltex(mut w:Workspace,online:bool) -> bool needs { Native } {
+    if online {
+        if send("isolated","")=="yes" { w.message("Downloads are disabled in isolated sessions.");return false }
+        if confirm("Redownload LTeX+ and Java?","Download about 323 MB from the official GitHub releases. The current installation stays available until verification finishes.",["Cancel","Download"])!="Download" { return false }
+    }
+    let base=send("base","")
+    let path="$base/blood/out/ltex-19-arm64.ready"
+    let expected=file_text(path)
+    let mode=if online { "redownload" } else { "restore" }
+    let task=Process { token:w.fresh(),tool:"/bin/sh",args:["$base/blood/services/ltex.sh",mode.clone()],seconds:660,cwd:base.clone() }
+    let title=if online { "Redownload LTeX+" } else { "Restore LTeX+" }
+    let details=if online { "Downloading and verifying LTeX+ and Java…" } else { "Verifying local LTeX+ and Java archives…" }
+    let .Some(job)=w.run_modal(task,"",title,details) else { w.message("LTeX+ repair cancelled");return false }
+    let name=job.out.trim()
+    if !job.ok || !ltex_candidate(name) {
+        let reason=job.error.lines().get(0) ?? "Check the connection or bundled files."
+        alert("LTeX+ repair failed",reason)
+        return false
+    }
+    let next="$name\n"
+    if expected==.Some(next.clone()) { return true }
+    if send("isolated","")=="yes" { w.message("Verified LTeX+ installation. Isolated sessions cannot switch the shared installation.");return false }
+    if commit(Write { path:move path,expected:move expected },next)!="ok" {
+        alert("Could not activate LTeX+","Check the installation or retry if another window changed it.")
+        return false
+    }
+    true
+}
+fn Workspace.grammar_command(mut w:Workspace,action:str) -> bool needs { Native } {
+    let new=w.prefs.clone()
+    match action {
+        "settings.ltex.retry"|"settings.ltex.restore"|"settings.ltex.redownload"=>{
+            if action!="settings.ltex.retry" && !w.repair_ltex(action=="settings.ltex.redownload") { return true }
+            w.writing_changed()
+            w.sync_writing()
+            w.message(if w.writing.ltex { "Restarting LTeX+" } else { "LTeX+ is inactive for this document." })
+            return true
+        },
+        "settings.ltex.reset"=>{
+            if confirm("Reset LTeX+ settings?","Restore the bundled server, rules and timeout. Your personal dictionary stays in place.",["Cancel","Reset"])!="Reset" { return true }
+            let _=new.values.remove("ltex")
+        },
+        "settings.ltex.profile"=>{
+            let preset=options("Replace LTeX+ configuration",["Normal","Verbose","Cancel"])
+            if !matches_name(preset,"Normal Verbose") { return true }
+            new.put("ltex.configuration",default_ltex_json(preset=="Verbose"))
+        },
+        "settings.ltex.journals"=>new.journals(!w.writing.options.journals()),
+        _=>return false,
+    }
+    let _=w.install_preferences(move new)
+    true
+}
+test "repair handoff accepts only local server installation names" {
+    assert ltex_candidate("ltex.T1a2B3c4")
+    assert !ltex_candidate("ltex.../thing") && !ltex_candidate("ltex.__mismatch") && !ltex_candidate("ltex.1234")
+}

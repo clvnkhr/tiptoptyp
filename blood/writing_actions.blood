@@ -2,7 +2,7 @@ namespace tiptoptyp
 
 fn Diagnostic.writing(f:Diagnostic) -> bool { f.provider=="Harper" || f.provider=="LTeX+" }
 fn Diagnostic.tools(f:Diagnostic) -> str {
-    let buttons=if f.suggestions.len()==1 { "fix all" } else if f.suggestions.len()>1 { "choose" } else { "" }
+    let buttons=if f.suggestions.len()==1 { if f.alternative { "fix" } else { "fix all" } } else if f.suggestions.len()>1 { "choose" } else { "" }
     if f.spelling { buttons.push(" add") }
     buttons.trim()
 }
@@ -34,7 +34,7 @@ fn Sheet.issue_buttons(mut panel:Sheet,mut frame:Frame,row:Choice,i:u64,y:f32,st
 fn writing_fixes(key:Key,issues:Vec<Diagnostic>) -> Vec<Replacement> {
     let items:Vec<Replacement>=[]
     for issue in issues {
-        if !issue.writing() || issue.key!=key || issue.suggestions.len()!=1 || issue.span.empty() { continue }
+        if !issue.writing() || issue.alternative || issue.key!=key || issue.suggestions.len()!=1 || issue.span.empty() { continue }
         items.push(Replacement { span:issue.span,text:issue.suggestions[0].clone() })
     }
     items.sort_by_key { r=>r.span.start }

@@ -25,13 +25,34 @@ This compares two application paths with different visual features, UI libraries
 
 ```sh
 python3 -B blood/tests/runtime.py
+python3 -B blood/tests/runtime.py --no-grammar
 ```
 
-The same optimized Blood executable opens a private copy of the 812-byte theme fixture at the default 1512 × 887 point size. The first state response verifies that an editor exists. The first preview response verifies the renderer and painted page. The five physical footprint readings per run start 200 ms after that preview and use macOS process usage counters for the app and its own children. The edit measurement includes CLI dispatch and a second round trip for the observed caret, on each of 48 single-character insertions.
+The optimized Blood executable at the first LTeX+ checkpoint (SHA-256 `8acb33edd7c26476cd37b8063a5e8b1621099a0f4ea2cb8a614455665ea5a474`) opens a private copy of the 812-byte theme fixture at the default 1512 × 887 point size. The first state response verifies that an editor exists. The first preview response verifies the renderer and painted page. The five physical footprint readings per run start 200 ms after both preview and any grammar check finish and use macOS process usage counters for the app and its own children. The edit measurement includes CLI dispatch and a second round trip for the observed caret, on each of 48 single-character insertions.
 
-| Renderer | First state | First preview | Editor | Including helpers | Edit round trip |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| PDFium | 155 ms | 528 ms | 89.6 MiB | 122.3 MiB | 5.14 ms |
-| Tinymist partial | 134 ms | 212 ms | 89.6 MiB | 148.6 MiB | 4.42 ms |
+| Renderer | LTeX+ | First state | First preview | First grammar | Editor | Including helpers | Edit round trip |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| PDFium | On | 147 ms | 595 ms | 7.73 s | 89.7 MiB | 833.9 MiB | 2.63 ms |
+| Tinymist partial | On | 134 ms | 213 ms | 7.54 s | 89.7 MiB | 844.7 MiB | 2.55 ms |
+| PDFium | Off | 146 ms | 526 ms | – | 89.8 MiB | 122.0 MiB | 2.88 ms |
+| Tinymist partial | Off | 142 ms | 222 ms | – | 89.7 MiB | 147.8 MiB | 2.37 ms |
 
-Each figure is the median of three launches or of their per-run medians. Filesystem caches were uncontrolled. The windows were hidden and grammar services were absent. These measurements omit external system services and do not establish comparative startup time or memory use for the Rust app.
+Each figure is the median of three launches or of their per-run medians. Filesystem caches were uncontrolled. Windows were hidden. External system services are excluded. LTeX+ used the prepared server and launched a fresh JVM per session. No Rust startup or typing figures were collected.
+
+## Repeating the Rust memory workload
+
+```sh
+python3 -B blood/tests/footprint.py --binary blood/out/ttt
+```
+
+The [6 December Rust measurements](../docs/performance-results/app-memory-2026-12-06.json) provide exact source hashes for a short note, the same 64 paragraphs in two formats and a change to each document. The Blood test verifies these hashes and uses the same 1400 × 883 point window, Catppuccin Latte theme, 20-second Java timeout and renderers. Both apps default to 60 seconds today. Warm samples start 5 seconds after grammar and preview are current. Idle samples start at 25 seconds. Each cell is the median of five physical footprints one second apart, including the editor and its children.
+
+| Document | Rust warm | Blood warm | Rust idle | Blood idle |
+| --- | ---: | ---: | ---: | ---: |
+| Plain text | 186.0 MiB | 51.3 MiB | – | – |
+| LaTeX with PDFium | 907.0 MiB | 798.7 MiB | 224.4 MiB | 91.9 MiB |
+| Typst with Tinymist partial | 885.8 MiB | 843.5 MiB | 216.8 MiB | 130.6 MiB |
+
+This is a historical comparison on the same hardware model. Rust used an optimized development build on macOS 14.6.1 with a native window. Blood used a release build on macOS 27.3.1 with a hidden Blood UI window (SHA-256 `155804d98ffc44c5f3dbc302f01491a70946549830be72685f169431e2a4e18a`). Window presentation, application features, tool versions and OS memory accounting can all affect the gap. Each app ran one session per document.
+
+The Blood test verified that the grammar server exited while retaining the same findings. It wrote the saved edit, invoked Refresh Workspace, then checked the new source, preview and grammar request identity. Recovery took 7.57 seconds for LaTeX and 7.89 seconds for Typst. Rust recorded 7.31 and 9.70 seconds with automatic reload. The two reload paths have different triggers.

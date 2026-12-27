@@ -1,0 +1,91 @@
+namespace tiptoptyp
+
+fn ltex_categories() -> Vec<str> { ["spelling","capitalization","spacing","punctuation","grammar"] }
+fn ltex_strip(s:str,spaces:bool) -> str {
+    let out=""
+    for c in s.chars() {
+        if spaces && std.text.is_whitespace(c) { continue }
+        let ch=std.text.from_scalar(c)
+        if !spaces && ".,:;!?-‐‑–—'’‘\"“”«»…()".contains(ch) { continue }
+        out.push(ch)
+    }
+    move out
+}
+fn ltex_category(rule:str,before:str,after:str) -> str {
+    if ltex_tag(rule)=="Spelling" || rule.starts_with("OXFORD_SPELLING") { return "spelling" }
+    if before.ascii_lower_str()==after.ascii_lower_str() || rule=="UPPERCASE_SENTENCE_START" { return "capitalization" }
+    if ltex_strip(before,true)==ltex_strip(after,true) { return "spacing" }
+    if ltex_strip(before,false)==ltex_strip(after,false) { return "punctuation" }
+    "grammar"
+}
+fn Preferences.ltex_categories(p:Preferences) -> Vec<str> {
+    std.json.decode<Vec<str>>(p.read("ltex_autofix_rules.categories").encode()) ?? ltex_categories()
+}
+fn Preferences.ltex_fix_rules(p:Preferences,mut rows:Vec<PrefRow>) {
+    let enabled=p.ltex_categories()
+    for id in ltex_categories() {
+        let value=if enabled.contains(id) { "On" } else { "Off" }
+        rows.push(PrefRow { name:"autofix.ltex.$id",group:"Autofixing",kind:"check",label:"LTeX+ · $id",value:move value })
+    }
+}
+fn Preferences.ltex_rule_error(p:Preferences) -> str {
+    let excluded=p.read("ltex_autofix_rules.excluded_rules").as_str() ?? ""
+    if excluded.contains("\u{0}") || excluded.char_count()>4096 { return "Use up to 4096 characters for LTeX+ Autofix exclusions." }
+    let raw=p.read("ltex_autofix_rules.categories")
+    if !raw.is_null() {
+        let .Ok(chosen)=try std.json.decode<Vec<str>>(raw.encode()) else { return "Choose valid LTeX+ Autofix categories." }
+        let all=ltex_categories()
+        for name in chosen { if !all.contains(name) { return "Invalid LTeX+ Autofix category." } }
+    }
+    ""
+}
+fn Workspace.ltex_autofix(w:Workspace,i:u64) -> bool {
+    i==w.active && i<w.tabs.len() && w.writing.ltex && w.writing.ltex_checked && w.prefs.enabled("autofix_ltex",true) &&
+        w.writing.step.ticket() is .Some(id) && id.key==w.tabs[i].key() && w.table.is_none()
+}
+fn Workspace.ltex_corrections(w:Workspace,i:u64) -> Vec<Correction> {
+    if !w.ltex_autofix(i) { return [] }
+    let categories=w.prefs.ltex_categories()
+    let disabled=Set.new<str>()
+    let raw=w.prefs.read("ltex_autofix_rules.excluded_rules").as_str() ?? ""
+    for part in raw.replace(","," ").replace("\n"," ").replace("\r"," ").replace("\t"," ").split(" ") {
+        if !part.is_empty() { let _=disabled.insert(part.ascii_lower_str()) }
+    }
+    let d:view Document=w.tabs[i]
+    let allowed:Vec<Diagnostic>=[]
+    for f in w.issues {
+        if f.key!=d.key() || f.provider!="LTeX+" || f.suggestions.len()!=1 || disabled.contains(f.code.ascii_lower_str()) { continue }
+        if !categories.contains(ltex_category(f.code,f.span.text(d.source),f.suggestions[0])) { continue }
+        allowed.push(f.clone())
+    }
+    let edits=writing_fixes(d.key(),allowed)
+    edits.map { e=>correction("ltex",e.span,e.text) }
+}
+fn grammar_alternatives(mut rows:Vec<Diagnostic>) {
+    // The two LanguageTool fixes for "This are" propose opposite numbers.
+    // Both can be useful individually, but "These is" is never a repair.
+    let ends=Set.new<u64>()
+    let starts=Set.new<u64>()
+    for row in rows {
+        if row.code=="THIS_NNS" { let _=ends.insert(row.span.end+1) }
+        if row.code=="PLURAL_VERB_AFTER_THIS" { let _=starts.insert(row.span.start) }
+    }
+    for row in mut rows {
+        if row.code=="THIS_NNS" && starts.contains(row.span.end+1) || row.code=="PLURAL_VERB_AFTER_THIS" && ends.contains(row.span.start) { row.alternative=true }
+    }
+}
+test "LTeX autofix classifies suggestions separately and refuses conflicting agreement advice" {
+    assert ltex_category("MORFOLOGIK_RULE_EN_GB","thee","the")=="spelling"
+    assert ltex_category("","sentence","Sentence")=="capitalization"
+    assert ltex_category("","a  word","a word")=="spacing"
+    assert ltex_category("","can't","can’t")=="punctuation"
+    assert ltex_category("","are","is")=="grammar"
+    let key=Key { owner:1,revision:2 }
+    let rows:Vec<Diagnostic>=[
+        Diagnostic { key,provider:"LTeX+",span:Span { end:4 },message:"",severity:2,code:"THIS_NNS",suggestions:["These"] },
+        Diagnostic { key,provider:"LTeX+",span:Span { start:5,end:8 },message:"",severity:2,code:"PLURAL_VERB_AFTER_THIS",suggestions:["is"] },
+    ]
+    grammar_alternatives(mut rows)
+    assert writing_fixes(key,rows).is_empty()
+    assert rows[1].tools()=="fix"
+}
