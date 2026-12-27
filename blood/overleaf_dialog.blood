@@ -50,7 +50,7 @@ fn Dialog.leaf_draw(mut d:Dialog,mut frame:Frame,mut sh:Sheet,p:Swatches,w:f32,h
     if bound {
         let title=if state.name.is_empty() { state.phase.clone() } else { "${state.name}   ·   ${state.phase}" }
         sh.text(rect(19.0,218.0,w-38.0,24.0),title,p.ink,14.0,ui.FACE_SEMIBOLD)
-        let details="${state.files} entries     ${state.remaining} downloading     ${state.queued} pending     ${state.conflicts.len()} conflicts"
+        let details="${state.files} entries     ${state.remaining} downloading     ${state.queued+state.file_changes} pending     ${state.conflicts.len()} conflicts"
         sh.text(rect(19.0,247.0,w-38.0,21.0),details,p.muted,12.5)
         sh.paragraph(state.message,rect(19.0,272.0,w-38.0,43.0),p.muted,12.5)
     } else {

@@ -1414,3 +1414,18 @@ notice belongs to the active owner and a single timer ticket. A new
 reason or successful reconnect clears the old notice. Closing a temporary
 workspace checks the latest outstanding local checkpoint ticket as well
 as acknowledged worker state, unsaved tabs and pending remote saves.
+### Deferred Overleaf file changes
+
+When disconnected, the worker queues a move, rename or deletion by exact
+identity and path in the existing workspace session. The live worker keeps
+an independent record of the affected contents and destination identity.
+On reconnect, complete hydration, write permission and a drained text queue
+are prerequisites for offering a change to the window.
+
+The offer has one ticket scoped to the browser epoch, page generation and
+project listing. Dirty tabs under the affected path block delivery. Changed
+contents and requests restored from disk require confirmation. A different
+owner at the same path cannot inherit an earlier request. Forgetting a
+request changes only the session. Before a server request is dispatched,
+the worker retires the queued record durably and transfers ownership to
+the ordinary file operation. An uncertain reply cannot replay on restart.

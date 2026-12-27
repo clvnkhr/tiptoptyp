@@ -121,19 +121,21 @@ fn LeafBook.relocate(mut b:LeafBook,job:LeafFile,evidence:str,next:LeafTree) -> 
 }
 
 fn LeafSync.request_file(mut s:LeafSync,v:std.json.Value) -> str needs { Native } {
-    if !(s.pipe.phase is .Ready) || s.files.active() || !s.book.queued.is_empty() { return "Wait for the current sync to finish." }
-    if !s.pipe.writable { return "Overleaf has not granted file access for this project." }
     if number(v,"epoch")!=s.pipe.token || number(v,"generation")!=s.pipe.generation || string(v,"tree")!=s.book.tree_hash {
         return "The project changed. Reopen the menu before continuing."
     }
     let .Ok(job)=try std.json.decode<LeafFile>(field(v,"job").encode()) else { return "Invalid file operation." }
     if !job.valid() { return "Check the file name and destination." }
+    if s.pipe.phase is .Closed { return s.defer_file(job) }
+    if !(s.pipe.phase is .Ready) || s.files.active() || !s.book.queued.is_empty() { return "Wait for the current sync to finish." }
+    if !s.pipe.writable { return "Overleaf has not granted file access for this project." }
     if !job.parent.is_empty() {
         let .Ok(i)=try s.book.by_path.get(job.parent) else { return "Choose a synchronized folder." }
         if s.book.tree.entries[i].kind!="folder" { return "The destination must be a folder." }
     }
     if !job.creates() {
         let .Ok(i)=try s.book.by_path.get(job.path) else { return "The original file no longer belongs to this project." }
+        if !job.id.is_empty() && job.id!=s.book.tree.entries[i].id { return "The affected file changed. Reopen the menu." }
         job.id=s.book.tree.entries[i].id.clone()
         if job.action=="duplicate" && s.book.tree.entries[i].kind!="doc" { return "Only editable Overleaf documents can be duplicated." }
     }

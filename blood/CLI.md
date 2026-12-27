@@ -84,7 +84,7 @@ END
 | `wait bibliography [ms]` | Wait for the current BibTeX check, then read `enabled` and the Problems pane `issues` |
 | `wait format [ms]` | Wait for formatting and inspect provider, completion state, whether source changed, whether it was saved and any error |
 | `overleaf` | Read the active connection state, pending saves, conflicts, collaborators and whether the window is following one. Inside the connection dialog, inspect the proposed form instead. The window state includes `chrome.locked` and the current `chrome.rejection` warning |
-| `wait overleaf [ms]` | Wait for earlier requests to reach the worker and for a connected project to finish downloading and saving. Offline and sign-in states also return. Check `phase`, `message`, `conflicts` and `queued` |
+| `wait overleaf [ms]` | Wait for earlier requests to reach the worker and for a connected project to finish downloading and saving. Offline and sign-in states also return. Check `phase`, `message`, `conflicts`, `queued` and `file_changes`. A `proposal` identifies the queued request that needs attention |
 | `wait git [ms]` | Wait for the current Git selection and read its branch, changed paths, zero-based hunk ranges and any Git error |
 | `wait export [ms]` | Wait for a successful explicit export of the current revision |
 | `focus ID`, `button TITLE` | Focus a named control or click a button by identifier or title |

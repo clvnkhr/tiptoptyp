@@ -9,6 +9,7 @@ struct LeafSync {
     book:LeafBook=LeafBook {}
     pipe:LeafPipe=LeafPipe {}
     files:LeafMutation=.Idle
+    queue:LeafQueue=LeafQueue {}
     serial:u64=0
     retry:u64=0
     backoff:u64=5000
@@ -25,6 +26,8 @@ struct LeafStatus {
     files:u64=0
     remaining:u64=0
     queued:u64=0
+    file_changes:u64=0
+    proposal:Option<LeafOffer>=.None
     conflicts:Vec<str>=[]
     persistent:bool=true
     writable:bool=false
@@ -42,7 +45,8 @@ fn LeafSync.report(mut s:LeafSync,note:str) needs { Native } {
         .Ready=>"Connected",.Saving(_)=>"Saving",
     }
     if s.files.active() { phase="Updating files" }
-    let state=LeafStatus { tree:s.book.tree_hash.clone(),url:s.config.url.clone(),name:s.book.tree.name.clone(),phase:move phase,
+    let offer=s.offer()
+    let state=LeafStatus { file_changes:s.book.session.file_changes.len(),proposal:move offer,tree:s.book.tree_hash.clone(),url:s.config.url.clone(),name:s.book.tree.name.clone(),phase:move phase,
         message:note.clone(),files:s.book.tree.entries.len(),remaining,queued:s.book.queued.len(),
         conflicts:s.book.conflicts.clone(),persistent:s.config.persistent,writable:s.pipe.writable,
         generation:s.pipe.generation,epoch:s.pipe.token }
@@ -218,6 +222,7 @@ fn LeafSync.document(mut s:LeafSync,e:LeafEntry,v:std.json.Value) -> str needs {
         }
         s.pipe.phase=.Ready
     } else if input.disk.exists() { next=leaf_reconcile(previous,input.disk.text,source) }
+    if !s.book.session.file_changes.is_empty() { s.queue.pending=.None }
     if !s.book.checkpoint(e,input,next) { return "Cannot safely update ${e.path}. A local edit may have arrived." }
     ""
 }
@@ -330,6 +335,10 @@ fn LeafSync.client(mut s:LeafSync,v:std.json.Value) -> str needs { Native } {
             else { s.files=.Idle;s.pipe.phase=.Opening;s.pipe.writable=false;s.pipe.command("reconnect","");s.report("") }
         },
         "barrier"=>leaf_emit("{\"event\":\"barrier\",\"ticket\":${number(v,"ticket")}}"),
+        "deferred"=>{
+            let error=s.resolve_queue(v)
+            if !error.is_empty() { s.report(error) }
+        },
         "mutate"=>{
             let error=s.request_file(v)
             if !error.is_empty() { s.report(error) }

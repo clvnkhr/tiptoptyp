@@ -1,0 +1,170 @@
+namespace tiptoptyp
+
+// This is the on-disk workspace-session format. Persisted requests describe
+// what the user wanted. Only a live window can authorize a server operation.
+@derive(std.Json)
+struct LeafIntent {
+    action:str,entry:LeafEntry,parent:str="",name:str="",digest:Option<Vec<u64>>=.None
+}
+fn LeafIntent.job(row:LeafIntent) -> LeafFile {
+    LeafFile { action:row.action.clone(),path:row.entry.path.clone(),id:row.entry.id.clone(),
+        name:row.name.clone(),parent:row.parent.clone() }
+}
+fn LeafIntent.valid(row:LeafIntent) -> bool {
+    let job=row.job()
+    if !row.entry.valid() || !job.relocates() || !job.valid() { return false }
+    if row.digest is .Some(d) { return d.len()==32 && !d.any({ n=>n>255 }) }
+    true
+}
+fn LeafSession.valid_changes(session:LeafSession) -> bool {
+    if session.file_changes.len()>128 || std.json.encode(session.file_changes).len()>49152 { return false }
+    let ids=Set.new<str>()
+    for row in session.file_changes {
+        if !row.valid() || !ids.insert(row.entry.id.clone()) { return false }
+    }
+    true
+}
+@derive(std.Json)
+struct LeafOffer { ticket:u64,job:LeafFile,review:str="",blocked:str="" }
+struct LeafDeferred { offer:LeafOffer,evidence:str,tree:str,epoch:u64,generation:u64 }
+struct LeafQueue {
+    confirmed:Map<str,str>=Map.new<str,str>()
+    pending:Option<LeafDeferred>=.None
+}
+fn LeafBook.verify_intent(b:LeafBook,row:LeafIntent) -> str needs { Native } {
+    let job=row.job()
+    let .Ok(i)=try b.by_id.get(row.entry.id) else { return "The original no longer belongs to this project." }
+    let e=b.tree.entries[i]
+    if e.path!=job.path || e.kind!=row.entry.kind { return "The original moved or changed type. Check its current location." }
+    if !job.parent.is_empty() {
+        let .Ok(k)=try b.by_path.get(job.parent) else { return "The destination folder is missing." }
+        if b.tree.entries[k].kind!="folder" { return "The destination is no longer a folder." }
+    }
+    let target=job.destination()
+    if !target.is_empty() && (b.by_path.contains(target) || leaf_digest(target)!="missing") { return "Another item already occupies the destination." }
+    ""
+}
+fn LeafBook.proof(b:LeafBook,job:LeafFile) -> str needs { Native } {
+    let contents=b.file_evidence(job)
+    if contents.is_empty() { return "" }
+    let parent=if (try b.by_path.get(job.parent)) is .Ok(i) { b.tree.entries[i].id.clone() } else { "" }
+    send("overleaf.hash","${std.json.encode(job)} ${quote(parent)} $contents")
+}
+fn LeafSync.defer_file(mut s:LeafSync,job:LeafFile) -> str needs { Native } {
+    if !s.config.persistent || !job.relocates() { return "Reconnect to create, upload or duplicate a file." }
+    let .Ok(i)=try s.book.by_path.get(job.path) else { return "Choose an existing Overleaf entry." }
+    let row=LeafIntent { action:job.action.clone(),entry:s.book.tree.entries[i].clone(),parent:job.parent.clone(),name:job.name.clone() }
+    if !row.valid() { return "Check the destination and file name." }
+    for other in s.book.session.file_changes {
+        let path=other.entry.path
+        if leaf_child(path,job.path) || leaf_child(job.path,path) { return "This item already has a change waiting for Overleaf." }
+        if !job.destination().is_empty() && job.destination()==other.job().destination() { return "That destination is already reserved." }
+    }
+    let reason=s.book.verify_intent(row)
+    if !reason.is_empty() { return reason.clone() }
+    let proof=s.book.proof(row.job())
+    let id=row.entry.id.clone()
+    s.book.session.file_changes.push(move row)
+    if !s.book.save_session() {
+        let _=s.book.session.file_changes.try_remove(s.book.session.file_changes.len()-1)
+        return "Cannot queue that change. Check the session and pending operations."
+    }
+    if !proof.is_empty() { s.queue.confirmed.insert(move id,move proof) }
+    s.report("Queued for reconnect. ${job.path} stays in place until Overleaf confirms.")
+    ""
+}
+fn LeafSync.offer(mut s:LeafSync) -> Option<LeafOffer> needs { Native } {
+    if s.book.session.file_changes.is_empty() || !s.config.persistent || s.files.active() || !s.book.queued.is_empty() ||
+        !(s.pipe.phase is .Ready) || !s.pipe.writable {
+        s.queue.pending=.None
+        return .None
+    }
+    if s.queue.pending is .Some(prev) {
+        if prev.epoch==s.pipe.token && prev.generation==s.pipe.generation && prev.tree==s.book.tree_hash { return .Some(prev.offer.clone()) }
+    }
+    let ticket=s.fresh()
+    let row=s.book.session.file_changes[0]
+    let job=row.job()
+    let blocked=s.book.verify_intent(row)
+    let evidence=if blocked.is_empty() { s.book.proof(job) } else { "" }
+    if evidence.is_empty() && blocked.is_empty() { blocked="Save or review the affected files first." }
+    let prior=s.queue.confirmed.get(job.id) ?? ""
+    let reason=if prior.is_empty() { "Confirm this queued change from a previous session or an unverified copy." }
+        else if evidence!=prior { "The contents or destination changed. Check the current version before continuing." }
+        else { "" }
+    let value=LeafOffer { ticket,job:move job,blocked:move blocked,review:move reason }
+    s.queue.pending=.Some(LeafDeferred { offer:value.clone(),evidence:move evidence,tree:s.book.tree_hash.clone(),
+        epoch:s.pipe.token,generation:s.pipe.generation })
+    .Some(move value)
+}
+fn LeafSync.resolve_queue(mut s:LeafSync,v:std.json.Value) -> str needs { Native } {
+    let .Some(active)=s.queue.pending else { return "" }
+    if number(v,"ticket")!=active.offer.ticket { return "" }
+    let .Some(request)=std.mem.replace(mut s.queue.pending,.None) else { return "" }
+    let kind=string(v,"decision")
+    let job=request.offer.job
+    if !(s.pipe.phase is .Ready) || s.files.active() || !s.pipe.writable || !s.book.queued.is_empty() ||
+        s.pipe.token!=request.epoch || s.pipe.generation!=request.generation || s.book.tree_hash!=request.tree ||
+        s.book.session.file_changes.is_empty() || s.book.session.file_changes[0].entry.id!=job.id { return "The queued request changed. Check the project again." }
+    if kind!="forget" {
+        if !request.offer.blocked.is_empty() || !(kind=="confirm" || kind=="ready" && request.offer.review.is_empty()) { return "Review this change first." }
+        let issue=s.book.verify_intent(s.book.session.file_changes[0])
+        if !issue.is_empty() { return issue.clone() }
+        if request.evidence.is_empty() || s.book.proof(job)!=request.evidence {
+            let _=s.queue.confirmed.remove(job.id)
+            return "A local change arrived. Review the request again."
+        }
+    }
+    // Retire the intent durably before dispatch. Lost replies can never cause
+    // an unattended second attempt when the worker starts again.
+    let prior=s.book.session.file_changes.clone()
+    s.book.session.file_changes.drop_front(1)
+    if !s.book.save_session() {
+        s.book.session.file_changes=move prior
+        let _=s.queue.confirmed.remove(job.id)
+        return "The session changed. Reopen it before retrying."
+    }
+    let _=s.queue.confirmed.remove(job.id)
+    if kind=="forget" { s.report("Removed the queued change. Both copies are untouched.");return "" }
+    let packet=parse("{\"epoch\":${s.pipe.token},\"generation\":${s.pipe.generation},\"tree\":${quote(s.book.tree_hash)},\"job\":${std.json.encode(job)}}")
+    s.request_file(packet)
+}
+fn Workspace.deliver_queue(mut w:Workspace,manual:bool) needs { Native } {
+    let .Some(q)=w.leaf.state.proposal else { return }
+    if q.ticket==w.leaf.releasing || w.leaf.awaiting!=0 { return }
+    let full=std.path.join(w.root,q.job.path)
+    let dirty=w.tabs.any { d=>inside(d.path,full) && d.dirty() }
+    if !manual && (dirty || !q.blocked.is_empty() || !q.review.is_empty()) { return }
+    let decision="ready"
+    if manual {
+        let message=if q.job.action=="delete" { "Delete ${q.job.path} from Overleaf?" }
+            else { "Move ${q.job.path} to ${q.job.destination()} on Overleaf?" }
+        let reason=if dirty { "Save or undo the unsaved changes first." } else { q.blocked.clone() }
+        let choices:Vec<str>=["Cancel","Forget request"]
+        let primary=if q.job.action=="delete" { "Delete from Overleaf" } else { "Apply change" }
+        if reason.is_empty() { choices.push(primary.clone());reason=q.review.clone() }
+        let answer=confirm("Queued file change","$message\n$reason",choices)
+        if answer=="Forget request" { decision="forget" }
+        else if answer==primary { decision="confirm" }
+        else { return }
+    }
+    w.leaf.releasing=q.ticket
+    w.leaf.post("deferred",",\"ticket\":${q.ticket},\"decision\":${quote(decision)}")
+}
+test "Saved file requests accept only safe server-owned moves, renames and deletions" {
+    let row=LeafIntent { action:"rename",entry:LeafEntry { id:"id",path:"a.tex",kind:"doc" },name:"b.tex" }
+    let s=LeafSession { file_changes:[row.clone()] }
+    assert s.valid_changes()
+    s.file_changes.push(row.clone())
+    assert !s.valid_changes()
+    row.action="createfile"
+    assert !row.valid()
+    row.action="move"
+    row.parent="../bad"
+    assert !row.valid()
+    row.parent="notes"
+    assert row.valid()
+    row.action="delete"
+    row.digest=.Some([1u64])
+    assert !row.valid()
+}

@@ -15,6 +15,7 @@ struct LeafPanel {
     profile:str=""
     pending:u64=0
     awaiting:u64=0
+    releasing:u64=0
     initialized:bool=false
     barrier:u64=0
     response:u64=0
@@ -31,7 +32,10 @@ fn LeafPanel.post(p:LeafPanel,name:str,args:str="") needs { Native } {
 }
 fn LeafPanel.label(p:LeafPanel) -> str {
     let state:view LeafStatus=p.state
-    let extra=if !state.conflicts.is_empty() { " · ${state.conflicts.len()} conflicts" }
+    let extra=if state.conflicts.len()==1 { " · 1 conflict" }
+        else if !state.conflicts.is_empty() { " · ${state.conflicts.len()} conflicts" }
+        else if state.file_changes==1 { " · 1 change" }
+        else if state.file_changes!=0 { " · ${state.file_changes} changes" }
         else if state.queued!=0 { " · ${state.queued} pending" }
         else if state.remaining!=0 { " · ${state.remaining} left" } else { "" }
     "Overleaf · ${state.phase}$extra"
@@ -202,6 +206,7 @@ fn Workspace.leaf_track(mut w:Workspace) needs { Native } {
     if w.leaf.root!=w.root { w.discover_leaf() }
     if !w.leaf.active() || !w.leaf.restored { return }
     if !w.tabs.is_empty() { w.leaf.pointer(w.tabs[w.active]) }
+    if w.leaf.state.proposal.is_some() { w.deliver_queue(false) }
     if w.leaf_retained() { return }
     w.leaf.open_paths=w.tabs.map { d=>d.path.clone() }
     w.leaf.active_tab=w.active
@@ -308,7 +313,8 @@ fn Workspace.leaf_event(mut w:Workspace,e:Event) needs { Native } {
 }
 fn Workspace.leaf_file(mut w:Workspace,job:LeafFile,source:str="") needs { Native } {
     if !job.valid() { alert("Invalid Overleaf path","Use a single file name and a folder in this project.");return }
-    if w.leaf.state.phase!="Connected" || !w.leaf.state.writable {
+    let offline=w.leaf.state.epoch==0 && w.leaf.state.persistent && job.relocates()
+    if !offline && (w.leaf.state.phase!="Connected" || !w.leaf.state.writable) {
         w.message("Reconnect with write access before changing the Overleaf project.")
         return
     }
@@ -320,7 +326,7 @@ fn Workspace.leaf_file(mut w:Workspace,job:LeafFile,source:str="") needs { Nativ
     }
     let status:view LeafStatus=w.leaf.state
     w.leaf.post("mutate",",\"source\":${quote(source)},\"job\":${std.json.encode(job)},\"epoch\":${status.epoch},\"generation\":${status.generation},\"tree\":${quote(status.tree)}")
-    w.message("Waiting for Overleaf to confirm the file change…")
+    w.message(if offline { "Queuing ${job.path} for reconnect…" } else { "Waiting for Overleaf to confirm the file change…" })
 }
 fn Workspace.leaf_created(mut w:Workspace,v:std.json.Value) needs { Native } {
     let action=string(v,"action")

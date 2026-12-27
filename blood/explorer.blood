@@ -157,6 +157,7 @@ fn Workspace.explore(mut w: Workspace, value: str) needs { Native } {
         "git" => w.git_action(pair.after),
         "leaf"=>w.leaf_review(),
         "peer"=>w.click_peer(pair.after),
+        "queue"=>w.deliver_queue(true),
         "root" => w.directory = w.root.clone(),
         "dir" => {
             if !inside(pair.after, w.root) { return }

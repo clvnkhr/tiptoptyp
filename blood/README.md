@@ -109,6 +109,7 @@ python3 tests/overleaf.py
 python3 tests/overleaf_files.py
 python3 tests/presence.py
 python3 tests/overleaf_auth.py
+python3 tests/overleaf_queue.py
 python3 tests/reload.py
 python3 tests/synctex.py
 python3 tests/desktop.py
@@ -187,7 +188,11 @@ queued changes. The editor merges separate changes when possible.
 Control-click a project entry in Files to create documents and folders,
 duplicate a saved document, rename or move an entry, or upload an attachment
 up to 50 MiB. These operations use the connected project’s write permission.
-Deleting an item needs confirmation. After Overleaf confirms removal the
+In a persistent workspace you can queue renames, moves and deletions while
+offline. The original stays available until Overleaf confirms the change.
+If the affected contents change or you reopen the workspace, select
+**Review queued change** in Files. **Forget request** leaves both copies
+untouched. Deleting an item needs confirmation. After Overleaf confirms removal the
 local copy moves into `.tiptoptyp/overleaf-sync/removed` inside the project.
 Files in a removed temporary workspace have the same lifetime as its folder.
 

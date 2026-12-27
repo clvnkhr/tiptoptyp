@@ -25,7 +25,7 @@ struct LeafSession {
     open_documents:Vec<str>=[]
     active_document:Option<str>=.None
     preview_document:Option<str>=.None
-    file_changes:Vec<std.json.Value>=[]
+    file_changes:Vec<LeafIntent>=[]
 }
 @derive(std.Json)
 struct LeafConflict { base:str,base_known:bool,remote:str,local:str,message:str }
@@ -98,7 +98,7 @@ fn LeafSession.profile(s:LeafSession) -> str {
 }
 fn LeafSession.valid(s:LeafSession,url:str) -> bool {
     if s.version!=1 || s.project_url!=url || s.profile().is_empty() || s.open_documents.len()>256 ||
-       s.open_documents.any({ id=>!leaf_identifier(id) }) || s.file_changes.len()>128 { return false }
+       s.open_documents.any({ id=>!leaf_identifier(id) }) || !s.valid_changes() { return false }
     if s.active_document is .Some(id) && !leaf_identifier(id) { return false }
     if s.preview_document is .Some(id) && !leaf_identifier(id) { return false }
     true

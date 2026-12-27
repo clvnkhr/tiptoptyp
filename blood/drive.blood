@@ -159,6 +159,7 @@ fn Workspace.check_read(mut w: Workspace) needs { Native } {
             return
         }
         if w.leaf.response!=ticket { return }
+        if w.leaf.state.proposal is .Some(q) && q.ticket==w.leaf.releasing { return }
         let phase=w.leaf.state.phase.clone()
         if phase!="Connected" && phase!="Offline" && phase!="Sign in" || phase=="Connected" && w.leaf.state.queued!=0 { return }
         schedule("drive.timeout",0,0)
