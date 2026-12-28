@@ -1,0 +1,182 @@
+namespace tiptoptyp
+
+@derive(Copy,Eq)
+enum PackageLoad { Reading, Ready, Failed }
+struct PackageFeed {
+    state:PackageLoad=.Reading
+    index:PackageIndex=PackageIndex {}
+}
+fn PackageFeed.accept(mut feed:PackageFeed,raw:str) -> bool {
+    if feed.state!=.Reading { return false }
+    if (try std.json.decode<PackageIndex>(raw)) is .Ok(index) {
+        feed.state=.Ready
+        feed.index=move index
+    } else { feed.state=.Failed }
+    true
+}
+struct PackagePage {
+    epoch:u64
+    local:PackageFeed=PackageFeed {}
+    registry:PackageFeed=PackageFeed {}
+    rows:Vec<PackageEntry>=[]
+    updates:u64=0
+    query:FieldEdit=FieldEdit {}
+    filter:str="All"
+    visible:Vec<u64>=[]
+    cursor:u64=0
+    search:bool=true
+    expanded:Set<str>=Set.new<str>()
+    tops:Vec<f32>=[]
+    height:f32=0.0
+    scroll:f32=0.0
+    notice:str=""
+    confirm:Option<PackageRemoval>=.None
+}
+fn PackagePage.loading(page:PackagePage) -> bool {
+    page.local.state==.Reading || page.registry.state==.Reading
+}
+fn PackagePage.selected(page:PackagePage) -> str {
+    if page.cursor>=page.visible.len() { "" } else { page.rows[page.visible[page.cursor]].id.clone() }
+}
+fn PackagePage.layout(mut page:PackagePage) {
+    page.tops.clear()
+    page.height=0.0
+    for i in page.visible {
+        page.tops.push(page.height)
+        page.height+=90.0
+        if page.expanded.contains(page.rows[i].id) { page.height+=46.0*page.rows[i].copies.len().to_f32() }
+    }
+}
+fn PackagePage.first(page:PackagePage) -> u64 {
+    if page.tops.is_empty() { return 0 }
+    let low=0u64
+    let high=page.tops.len()
+    while low+1<high {
+        let mid=low+(high-low)/2
+        if page.tops[mid]<=page.scroll { low=mid } else { high=mid }
+    }
+    low
+}
+fn PackagePage.refilter(mut page:PackagePage,keep:str="") {
+    let terms=page.query.value.trim().ascii_lower_str().split_whitespace()
+    page.visible.clear()
+    page.cursor=0
+    if keep.is_empty() { page.scroll=0.0;page.notice="" }
+    let prefix:Vec<u64>=[]
+    let other:Vec<u64>=[]
+    let first=terms.get(0) ?? ""
+    for i in 0..page.rows.len() {
+        if !page.rows[i].matches(page.filter,terms) { continue }
+        if first.is_empty() { page.visible.push(i);continue }
+        let id=page.rows[i].id.ascii_lower_str()
+        let name=id.split("/").get(1) ?? ""
+        if id==first || name==first { page.visible.push(i) }
+        else if id.starts_with(first) || name.starts_with(first) { prefix.push(i) }
+        else { other.push(i) }
+    }
+    page.visible.append_move(move prefix)
+    page.visible.append_move(move other)
+    if !keep.is_empty() && !page.search { page.cursor=page.visible.find_index({ i=>page.rows[i].id==keep }) ?? 0 }
+    page.layout()
+}
+fn PackagePage.update(mut page:PackagePage,source:PackageSource,epoch:u64,raw:str) -> bool {
+    if epoch!=page.epoch { return false }
+    let changed=if source==.Local { page.local.accept(raw) } else { page.registry.accept(raw) }
+    if !changed { return false }
+    let keep=page.selected()
+    let b=PackageBuilder {}
+    for row in page.local.index.rows { b.add(row.clone()) }
+    for row in page.registry.index.rows { b.add(row.clone()) }
+    let result=PackageBuilder.finish(move b)
+    page.rows=move result.rows
+    page.updates=0
+    for row in page.rows { if row.updated() { page.updates+=1 } }
+    let message=move page.notice
+    page.notice=""
+    page.refilter(keep)
+    page.notice=move message
+    true
+}
+fn PackagePage.begin(mut page:PackagePage,epoch:u64,message:str) {
+    page.epoch=epoch
+    page.confirm=.None
+    page.notice=message.clone()
+    page.local.state=.Reading
+    page.registry.state=.Reading
+}
+fn PackagePage.responder(page:PackagePage) -> str {
+    if page.confirm.is_some() { "packages.confirm" } else if page.search { "packages.search" } else { "packages.list" }
+}
+fn PackagePage.summary(page:PackagePage) -> str {
+    if !page.notice.is_empty() { return page.notice.clone() }
+    if page.local.state==.Reading { return "Checking installed versions…" }
+    if page.registry.state==.Reading { return "Checking the Typst registry…" }
+    if page.local.state==.Failed { return "Couldn’t refresh installed packages" }
+    if page.registry.state==.Failed {
+        return if page.registry.index.rows.is_empty() { "Offline · installed packages only" } else { "Offline · showing previous releases" }
+    }
+    if page.local.index.skipped>0 { return "Skipped ${page.local.index.skipped} invalid installations" }
+    let updates=page.updates
+    "${page.local.index.rows.len()} installed  ·  $updates ${if updates==1 { "update" } else { "updates" }}"
+}
+fn PackagePage.report(page:PackagePage) -> str {
+    let names=page.visible.map { n=>page.rows[n].id.clone() }
+    let selected=page.selected()
+    let confirmed=if page.confirm is .Some(r) { "${r.id}:${r.copy.version}" } else { "" }
+    "{\"packages\":${std.json.encode(names)},\"loading\":${page.loading()},\"filter\":${quote(page.filter)},\"query\":${quote(page.query.value)},\"selected\":${quote(selected)},\"status\":${quote(page.summary())},\"confirm\":${quote(confirmed)},\"epoch\":${page.epoch},\"skipped\":${page.local.index.skipped}}"
+}
+fn Screen.abandon_packages(mut s:Screen,mut pane:SettingsPane) {
+    if std.mem.replace(mut pane.packages,.None) is .Some(page) {
+        pane.stage.down=.None
+        s.emit("packages.close","",0,0,page.epoch)
+    }
+}
+fn Screen.package_message(mut s:Screen,op:str,epoch:u64,body:str) -> str needs { Platform,ui.WindowHost } {
+    let .Some(p)=std.mem.replace(mut s.settings,.None) else { return "" }
+    let changed=false
+    if op=="packagesOpen" {
+        p.stage.dismiss_menu()
+        p.fx.demo.stop()
+        p.search.highlight=.Idle
+        p.markdown.editing=false
+        p.json.page=.Form
+        p.syntax=.None
+        p.focus=true
+        p.packages=.Some(PackagePage { epoch })
+        if s.stage.headless { s.window_focus(false) } else { p.stage.host.set_visible(true) }
+        changed=true
+    } else if std.mem.replace(mut p.packages,.None) is .Some(page) {
+        if op=="packagesRefresh" {
+            page.begin(epoch,body)
+            changed=true
+        } else {
+            changed=page.update(if op=="packagesLocal" { .Local } else { .Registry },epoch,body)
+        }
+        p.packages=.Some(move page)
+    }
+    if changed {
+        // A worker can change the row under a held button.
+        p.stage.down=.None
+        p.draw(s.theme.swatches())
+    }
+    s.settings=.Some(move p)
+    if changed { "ok" } else { "" }
+}
+
+test "registry refresh keeps the last successful result without stealing a pending search" {
+    let page=PackagePage { epoch:7 }
+    let .Some(index)=official_packages("[{\"name\":\"bud\",\"version\":\"0.4.0\"},{\"name\":\"leaf\",\"version\":\"0.3.0\"}]") else { assert false;return }
+    let body=std.json.encode(index)
+    assert page.update(.Registry,7,body)
+    assert !page.update(.Registry,7,"") && page.loading()
+    page.query.reset("leaf")
+    page.refilter()
+    assert page.selected()=="@preview/leaf"
+    assert page.update(.Local,7,std.json.encode(PackageIndex {}))
+    assert !page.loading() && page.visible.len()==1
+    page.begin(10,"")
+    assert !page.update(.Local,7,body) && !page.update(.Registry,7,body)
+    assert page.update(.Local,10,std.json.encode(PackageIndex {}))
+    assert page.update(.Registry,10,"broken")
+    assert !page.loading() && page.registry.state==.Failed && page.selected()=="@preview/leaf"
+}

@@ -191,11 +191,12 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
         },
         "workspace.search" => { w.sidebar = true; w.chrome(); tell("searchExplorer", "") },
         "workspace.refresh" => { w.check_disk(); w.git_refresh();w.scan_project_fonts(true) },
-        "view.contents" | "view.symbols" | "view.git" | "view.packages" | "section" => {
+        "view.packages" | "settings.packages"=>w.open_packages(),
+        "view.contents" | "view.symbols" | "view.git" | "section" => {
             w.sidebar = true
             w.explorer = match action {
                 "view.contents" => "Contents", "view.symbols" => "Symbols", "view.git" => "Git",
-                "view.packages" => "Packages", _ => value.clone(),
+                _ => value.clone(),
             }
             tell("section", w.explorer)
             if w.explorer == "Git" && !w.git.phase.busy() { w.git_refresh() }
@@ -276,6 +277,8 @@ fn Workspace.after_edit(mut w: Workspace) needs { Native } {
 fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
     let i = w.active
     let a = e.action.clone()
+    if a.starts_with("packages.") { w.package_event(e);return }
+    if a=="done" && w.packages.is_some() && w.package_result(e) { return }
     if a=="menu.cancel" || a=="menu.apply" { w.answer_menu(e);return }
     if a=="system.appearance" { w.refresh_system_theme();return }
     if a=="active" { w.refresh_system_theme() }

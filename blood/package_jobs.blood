@@ -1,0 +1,93 @@
+namespace tiptoptyp
+
+@derive(Copy,Eq)
+enum PackageSource { Local, Registry }
+fn PackageSource.op(source:PackageSource) -> str {
+    if source==.Local { "packagesLocal" } else { "packagesRegistry" }
+}
+@derive(std.Json)
+struct PackageRemoval { id:str,copy:PackageCopy }
+struct PackageSession {
+    epoch:u64
+    roots:PackageRoots
+    local:Option<u64>=.None
+    registry:Option<u64>=.None
+}
+fn PackageSession.admit(mut jobs:PackageSession,token:u64) -> Option<PackageSource> {
+    if jobs.local==.Some(token) { jobs.local=.None;return .Some(.Local) }
+    if jobs.registry==.Some(token) { jobs.registry=.None;return .Some(.Registry) }
+    .None
+}
+fn Workspace.close_packages(mut w:Workspace) needs { Native } {
+    if std.mem.replace(mut w.packages,.None) is .Some(jobs) {
+        if jobs.local is .Some(id) { cancel(id) }
+        if jobs.registry is .Some(id) { cancel(id) }
+    }
+}
+fn Workspace.package_result(mut w:Workspace,e:Event) -> bool needs { Native } {
+    let .Some(jobs)=std.mem.replace(mut w.packages,.None) else { return false }
+    let source=jobs.admit(e.token)
+    let id=jobs.epoch
+    w.packages=.Some(move jobs)
+    let .Some(kind)=source else { return false }
+    let data=if e.value=="0" { string(parse(send("payload","")),"out") } else { "" }
+    let _=invoke(kind.op(),"$id",data)
+    true
+}
+fn Workspace.open_packages(mut w:Workspace,refresh:bool=false,notice:str="",sample:bool=false) needs { Native } {
+    w.close_packages()
+    if send("settingsVisible","")!="yes" { w.settings_form("Resources") }
+    let epoch=w.fresh()
+    if invoke(if refresh { "packagesRefresh" } else { "packagesOpen" },"$epoch",notice)!="ok" { return }
+    if sample {
+        if send("isolated","")=="yes" { package_example(epoch) }
+        return
+    }
+    let isolated=send("isolated","")=="yes"
+    let roots=package_roots(w.profile,isolated)
+    let local=w.fresh()
+    let registry=w.fresh()
+    let local_job=Process { token:local,tool:send("executable",""),args:["--package-scan"],seconds:15,large_output:true }
+    let args:Vec<str>=["--package-registry"]
+    if isolated && send("web.offline","")!="fixture" {
+        args.push(if w.profile.starts_with("/") && w.profile!="/" { "${w.profile}/packages-index.json" } else { "" })
+    }
+    let web_job=Process { token:registry,tool:send("executable",""),args:move args,seconds:15,large_output:true }
+    let reading=local_job.launch(std.json.encode(roots)).is_empty()
+    let fetching=web_job.launch("").is_empty()
+    w.packages=.Some(PackageSession { epoch,roots:move roots,local:if reading { .Some(local) } else { .None },
+        registry:if fetching { .Some(registry) } else { .None } })
+    if !reading { let _=invoke("packagesLocal","$epoch","") }
+    if !fetching { let _=invoke("packagesRegistry","$epoch","") }
+}
+fn Workspace.package_event(mut w:Workspace,e:Event) needs { Native } {
+    let .Some(jobs)=w.packages else { return }
+    if jobs.epoch!=e.token { return }
+    if e.action=="packages.close" { w.close_packages();return }
+    if send("packagesActive","")!="${e.token}" { return }
+    match e.action {
+        "packages.refresh"=>w.open_packages(true),
+        "packages.copy"=>tell("copy",e.value),
+        "packages.website"=>if !web_host(e.value).is_empty() { tell("externalURL",e.value) },
+        "packages.remove"=>{
+            if jobs.local.is_some() || jobs.registry.is_some() { return }
+            let .Ok(target)=try std.json.decode<PackageRemoval>(e.value) else { return }
+            let status=jobs.roots.remove(w.profile,target.id,target.copy)
+            let message=match status {
+                "ok"=>"Moved ${target.id}:${target.copy.version} to Trash",
+                "changed"=>"This installation changed. Nothing was removed.",
+                _=>"Couldn’t move this installation to Trash.",
+            }
+            w.open_packages(true,message)
+        },
+        _=>{},
+    }
+}
+test "package jobs admit independent sources once and never take a previous scan" {
+    let jobs=PackageSession { epoch:41,roots:PackageRoots {data:"",cache:""},local:.Some(42),registry:.Some(43) }
+    assert jobs.admit(39).is_none() && jobs.admit(43)==.Some(.Registry)
+    assert jobs.admit(43).is_none() && jobs.local==.Some(42)
+    assert jobs.admit(42)==.Some(.Local) && jobs.admit(42).is_none()
+    jobs.epoch=47;jobs.local=.Some(48);jobs.registry=.Some(49)
+    assert jobs.admit(43).is_none() && jobs.admit(42).is_none() && jobs.registry==.Some(49)
+}

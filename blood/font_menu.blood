@@ -23,6 +23,7 @@ fn Screen.font_menu(mut s:Screen,key:str,project:Vec<FontOption>) needs { Platfo
     if p.focus && font_field(key) {
         if p.data.rows.find_index({ row=>row.name==key }) is .Some(i) {
             if p.syntax.is_some() || p.json.visible() || !p.stage.frame.hits.any({ h=>h.name=="settings.item" && h.owner==i }) {
+                s.abandon_packages(mut p)
                 p.syntax=.None
                 p.json.page=.Form
                 p.select_result(i)

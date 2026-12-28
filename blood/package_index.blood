@@ -1,0 +1,182 @@
+namespace tiptoptyp
+
+// The worker folds all releases into one search entry per @namespace/name.
+// Keep every installation, including duplicate releases in separate roots.
+@derive(std.Json,Eq)
+struct PackageCopy {
+    version:str
+    kind:str
+    path:str
+    stamp:str
+}
+@derive(std.Json)
+struct PackageEntry {
+    id:str
+    version:str
+    description:str=""
+    website:str=""
+    words:str=""
+    published:bool=false
+    copies:Vec<PackageCopy>=[]
+}
+@derive(std.Json)
+struct PackageIndex {
+    rows:Vec<PackageEntry>=[]
+    skipped:u64=0
+}
+struct PackageBuilder {
+    index:PackageIndex=PackageIndex {}
+    slots:Map<str,u64>=Map.new<str,u64>()
+}
+fn package_name(s:str) -> bool {
+    if s.is_empty() || s.len()>255 { return false }
+    for i in 0..s.len() {
+        let b=s.byte(i)
+        if !(is_alpha(b) || is_digit(b) || b==45 || b==95) { return false }
+    }
+    true
+}
+fn package_version(s:str) -> bool {
+    if s.len()>32 { return false }
+    let parts=s.split(".")
+    if parts.len()!=3 { return false }
+    for part in parts {
+        if !decimal_id(part) || part.len()>1 && part.starts_with("0") || integer(part,4294967296)>4294967295 { return false }
+    }
+    true
+}
+fn newer_release(candidate:str,current:str) -> bool {
+    let a=candidate.split(".")
+    let b=current.split(".")
+    for i in 0..3 {
+        let x=integer(a[i],0)
+        let y=integer(b[i],0)
+        if x!=y { return x>y }
+    }
+    false
+}
+fn PackageEntry.updated(row:PackageEntry) -> bool {
+    row.published && !row.copies.is_empty() && newer_release(row.version,row.copies[0].version)
+}
+fn PackageEntry.matches(row:PackageEntry,filter:str,terms:Vec<str>) -> bool {
+    if filter=="Installed" && row.copies.is_empty() || filter=="Available" && !row.published || filter=="Updates" && !row.updated() { return false }
+    for term in terms { if !row.words.contains(term) { return false } }
+    true
+}
+fn PackageEntry.statement(row:PackageEntry) -> str {
+    "#import \"${row.id}:${row.version}\": *"
+}
+fn PackageBuilder.add(mut b:PackageBuilder,move release:PackageEntry) {
+    let pos=b.slots.get(release.id) ?? b.index.rows.len()
+    if pos==b.index.rows.len() {
+        b.slots.insert(release.id.clone(),pos)
+        b.index.rows.push(move release)
+        return
+    }
+    b.index.rows[pos].merge(move release)
+}
+fn PackageEntry.merge(mut row:PackageEntry,move release:PackageEntry) {
+    if release.published && !row.published || release.published==row.published && newer_release(release.version,row.version) {
+        row.published=release.published
+        row.version=move release.version
+        row.description=move release.description
+        row.website=move release.website
+    }
+    row.words.push(" ")
+    row.words.push(release.words)
+    row.copies.append_move(move release.copies)
+}
+fn PackageBuilder.finish(move b:PackageBuilder) -> PackageIndex {
+    for row in mut b.index.rows {
+        if row.copies.len()<2 { continue }
+        // Versions are three u32s. The complemented decimal components
+        // are all ten digits, so ascending order gives newest first.
+        row.copies.sort_by_key { copy=>
+            let parts=copy.version.split(".")
+            let order=""
+            for n in parts { order.push("${8589934591u64-integer(n,0)}") }
+            order.push(if copy.kind=="data" { "0" } else { "1" })
+            move order
+        }
+    }
+    b.index.rows.sort_by_key { row=>row.id.clone() }
+    move b.index
+}
+fn package_entry(space:str,meta:std.json.Value,published:bool) -> Option<PackageEntry> {
+    let name=string(meta,"name")
+    let version=string(meta,"version")
+    if !package_name(space) || !package_name(name) || !package_version(version) { return .None }
+    let id="@$space/$name"
+    let description=string(meta,"description").trim().replace("\n"," ").replace("\r"," ").replace("\t"," ")
+    let words="$id:$version $description ${string(meta,"entrypoint")}"
+    for key in ["authors","keywords","categories","disciplines"] {
+        if meta.get_view(key) is .Some(values) && values.is_array() {
+            for i in 0..values.len() {
+                if values.at_view(i) is .Some(v) && v.as_str() is .Some(term) { words.push(" ");words.push(term) }
+            }
+        }
+    }
+    let website=""
+    for key in ["homepage","repository"] {
+        let url=string(meta,key)
+        if !web_host(url).is_empty() { website=move url;break }
+    }
+    .Some(PackageEntry { id:move id,version:move version,description:move description,
+        words:words.ascii_lower_str(),website:move website,published })
+}
+fn official_packages(raw:str) -> Option<PackageIndex> {
+    if raw.len()>33554432 { return .None }
+    let data=parse(raw)
+    if !data.is_array() || data.len()>100000 { return .None }
+    let b=PackageBuilder {}
+    let seen=Set.new<str>()
+    for i in 0..data.len() {
+        let .Some(meta)=data.at_view(i) else { return .None }
+        let .Some(row)=package_entry("preview",meta,true) else { return .None }
+        if !seen.insert("${row.id}:${row.version}") { return .None }
+        b.add(move row)
+    }
+    .Some(PackageBuilder.finish(move b))
+}
+fn package_manifest(raw:str,space:str,name:str,version:str) -> Option<PackageEntry> {
+    if raw.len()>1048576 { return .None }
+    let .Ok(doc)=try toml.parse(raw) else { return .None }
+    let .Some(package)=doc.get("package") else { return .None }
+    if (package.get_str("name") ?? "")!=name || (package.get_str("version") ?? "")!=version ||
+        (package.get_str("entrypoint") ?? "").trim().is_empty() { return .None }
+    package_entry(space,parse(toml.encode_json(package,false)),false)
+}
+
+test "the registry orders numeric releases and searches metadata across versions" {
+    let json="[{\"name\":\"thorn\",\"version\":\"0.10.0\",\"homepage\":\"file:///no\",\"repository\":\"https://example.org/repo\"},{\"name\":\"thorn\",\"version\":\"0.9.1\",\"authors\":[\"Sam\"],\"keywords\":[\"flora\"]}]"
+    let .Some(index)=official_packages(json) else { assert false;return }
+    assert index.rows.len()==1
+    let row=index.rows[0].clone()
+    assert row.statement()=="#import \"@preview/thorn:0.10.0\": *"
+    assert row.website=="https://example.org/repo" && row.matches("Available",["sam","flora","0.10"])
+    assert !row.matches("Installed",[]) && !row.matches("Updates",[]) && !row.matches("All",["sam","water"])
+    assert official_packages(json.replace("0.9.1","0.10.0")).is_none()
+    assert official_packages(json.replace("thorn","../evil")).is_none()
+    assert official_packages(json.replace("0.10.0","0.01.1")).is_none()
+    assert !package_version("0.0.4294967296") && !package_version("+1.0.3") && !package_version("0.4")
+    assert !package_name("foo\"") && !package_name("..") && !package_name("")
+}
+test "local package manifests identify one release and preserve duplicate roots" {
+    let raw="[package]\nname='thorn'\nversion='0.9.1'\nentrypoint='main.typ'\nauthors=['Ada']\n"
+    assert package_manifest(raw,"preview","other","0.9.1").is_none()
+    assert package_manifest(raw,"preview","thorn","0.9.2").is_none()
+    assert package_manifest("${raw}broken?","preview","thorn","0.9.1").is_none()
+    let b=PackageBuilder {}
+    for spec in [("0.2.0","data"),("0.9.1","cache"),("0.9.1","data")] {
+        let .Some(row)=package_manifest(raw.replace("0.9.1",spec.0),"preview","thorn",spec.0) else { assert false;return }
+        row.copies.push(PackageCopy {version:spec.0.clone(),kind:spec.1.clone(),path:"/test",stamp:"a"})
+        b.add(move row)
+    }
+    let .Some(publication)=official_packages("[{\"name\":\"thorn\",\"version\":\"0.10.0\"}]") else { assert false;return }
+    b.add(publication.rows[0].clone())
+    let index=PackageBuilder.finish(move b)
+    assert index.rows.len()==1
+    let row=index.rows[0].clone()
+    assert row.updated() && row.matches("Updates",["ada"]) && row.copies.len()==3
+    assert row.copies[0].kind=="data" && row.copies[1].kind=="cache" && row.copies[2].version=="0.2.0"
+}

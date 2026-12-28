@@ -45,6 +45,12 @@ fn SettingsPane.menu_result(mut p:SettingsPane,move result:MenuInput) -> bool {
     true
 }
 fn SettingsPane.resign(mut p:SettingsPane) {
+    if std.mem.replace(mut p.packages,.None) is .Some(page) {
+        page.confirm=.None
+        page.query.marked=""
+        p.packages=.Some(move page)
+        p.stage.dirty=true
+    }
     p.stage.dismiss_menu()
     p.stage.down=.None
     p.focus=false

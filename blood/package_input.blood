@@ -1,0 +1,156 @@
+namespace tiptoptyp
+
+fn PackagePage.intent(page:PackagePage,name:str,value:str="") -> Option<PreferenceAction> {
+    .Some(.Package { name:"packages.$name",value:value.clone(),epoch:page.epoch })
+}
+fn PackagePage.reveal(mut page:PackagePage,h:f32,expand:bool=false) {
+    if page.cursor>=page.tops.len() { return }
+    let top=page.tops[page.cursor]
+    let extent=if expand { 136.0f32 } else { 90.0f32 }
+    page.scroll=std.num.clamp(page.scroll,top+std.num.min(extent,h)-h,top)
+}
+fn PackagePage.activate(mut page:PackagePage,name:str,id:str,index:u64,h:f32) -> Option<PreferenceAction> {
+    if page.confirm is .Some(r) {
+        if name=="packages.confirm" {
+            let request=page.intent("remove",std.json.encode(r))
+            page.confirm=.None
+            return move request
+        }
+        if name=="packages.cancel" || name=="packages.back" || name=="packages.refresh" { page.confirm=.None }
+        if name!="packages.refresh" { return .None }
+    }
+    if name=="packages.back" { return page.intent("close") }
+    if name=="packages.refresh" { return page.intent("refresh") }
+    if name.starts_with("packages.filter.") {
+        page.filter=id.clone()
+        page.search=true
+        page.refilter()
+        return .None
+    }
+    let i=page.visible.find_index({ n=>page.rows[n].id==id })?
+    page.cursor=i
+    page.search=false
+    let row:view PackageEntry=page.rows[page.visible[i]]
+    if name=="packages.copy" {
+        page.notice="Copied ${row.id}:${row.version}"
+        return page.intent("copy",row.statement())
+    }
+    if name=="packages.website" && !row.website.is_empty() { return page.intent("website",row.website) }
+    if name=="packages.remove" && !page.loading() && page.local.state==.Ready && page.expanded.contains(id) && index<row.copies.len() {
+        page.confirm=.Some(PackageRemoval { id:id.clone(),copy:row.copies[index].clone() })
+    } else if name=="packages.versions" && !row.copies.is_empty() {
+        let collapsed=page.expanded.remove(id)
+        if !collapsed { let _=page.expanded.insert(id.clone()) }
+        page.layout()
+        page.reveal(h,!collapsed)
+    }
+    .None
+}
+fn PackagePage.key(mut page:PackagePage,k:Chord,h:f32,mut clipboard:str) -> Option<PreferenceAction> {
+    if k.code==27 { return page.activate("packages.back","",0,h) }
+    if k.mods==1 && k.code==114 { return page.activate("packages.refresh","",0,h) }
+    if page.confirm.is_some() { return .None }
+    if k.mods==1 && k.code==102 {
+        page.search=true
+        page.query.anchor=0
+        page.query.select(page.query.value.len(),true)
+        return .None
+    }
+    if k.code==9 { page.search=!page.search;page.reveal(h);return .None }
+    if k.code==63232 || k.code==63233 || k.code==63276 || k.code==63277 {
+        if page.visible.is_empty() { return .None }
+        let step=if k.code>=63276 { std.num.max(1u64,(h/90.0).to_u64()) } else { 1u64 }
+        if k.code==63232 || k.code==63276 { page.cursor=std.num.max(page.cursor,step)-step }
+        else if !page.search || k.code==63277 { page.cursor=std.num.min(page.cursor+step,page.visible.len()-1) }
+        page.search=false
+        page.reveal(h)
+        return .None
+    }
+    if k.code==13 || !page.search && k.mods==1 && k.code==99 {
+        return page.activate("packages.copy",page.selected(),0,h)
+    }
+    if !page.search && (k.code==63234 || k.code==63235 || k.code==32) {
+        let id=page.selected()
+        if k.code==32 || (k.code==63234)==page.expanded.contains(id) { return page.activate("packages.versions",id,0,h) }
+        return .None
+    }
+    let before=page.query.value.clone()
+    if page.query.key(k,mut clipboard,false) { page.search=true }
+    if before!=page.query.value { page.refilter() }
+    .None
+}
+fn SettingsPane.package_h(p:SettingsPane) -> f32 {
+    package_list(p.stage.width.to_f32(),p.stage.height.to_f32()).h
+}
+fn SettingsPane.store_page(mut p:SettingsPane,move page:PackagePage,move action:Option<PreferenceAction>) {
+    let close=action is .Some(.Package { name,.. }) && name=="packages.close"
+    p.action=move action
+    p.stage.down=.None
+    p.stage.dirty=true
+    if !close { p.packages=.Some(move page) }
+}
+fn SettingsPane.package_key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.WindowHost } {
+    let .Some(page)=std.mem.replace(mut p.packages,.None) else { return }
+    let editing=page.confirm.is_none() && (k.code==118 || page.search && !page.query.range.empty())
+    if editing { field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,false) }
+    let action=page.key(k,p.package_h(),mut clipboard)
+    if editing { field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,true) }
+    p.store_page(move page,move action)
+}
+fn SettingsPane.package_text(mut p:SettingsPane,value:str,marked:bool=false) {
+    let .Some(page)=std.mem.replace(mut p.packages,.None) else { return }
+    if page.confirm.is_none() {
+        page.search=true
+        if marked { page.query.marked=value.clone() }
+        else { page.query.replace(value);page.refilter() }
+    }
+    p.store_page(move page,.None)
+}
+fn SettingsPane.package_pick(mut p:SettingsPane,hit:Hot,x:f32,y:f32,drag:bool=false) {
+    let .Some(page)=std.mem.replace(mut p.packages,.None) else { return }
+    if hit.name=="packages.search" && page.confirm.is_none() {
+        let at=page.query.point(search_content(hit.box),x,y,false)
+        page.query.select(at,drag)
+        page.search=true
+        p.stage.dirty=true
+        p.packages=.Some(move page)
+        return
+    }
+    let action=page.activate(hit.name,hit.value,hit.owner,p.package_h())
+    p.store_page(move page,move action)
+}
+fn SettingsPane.package_pointer(mut p:SettingsPane,kind:str,x:f32,y:f32) -> bool {
+    if kind=="down" {
+        let _=p.stage.press(x,y,true)
+        if p.stage.down is .Some(hit) && hit.name=="packages.search" { p.package_pick(hit.clone(),x,y) }
+    } else if kind=="up" {
+        if p.stage.press(x,y,false) is .Some(hit) && hit.name!="packages.search" { p.package_pick(hit,x,y) }
+    } else if kind=="move" && p.stage.down is .Some(hit) && hit.name=="packages.search" {
+        p.package_pick(hit.clone(),x,y,true)
+    } else { return false }
+    true
+}
+test "package search, expansion and confirmation stay tied to the selected installation" {
+    let page=PackagePage { epoch:5 }
+    let rows:Vec<PackageEntry>=[]
+    for i in 0..60 {
+        rows.push(PackageEntry { id:"@local/demo$i",version:"1.0.0",words:"@local/demo$i",
+            copies:[PackageCopy { version:"1.0.0",kind:"data",path:"/folder/$i",stamp:"$i" }] })
+    }
+    assert page.update(.Registry,5,"") && page.update(.Local,5,std.json.encode(PackageIndex {rows:move rows}))
+    assert page.visible.len()==60
+    page.scroll=991.0
+    assert page.first()==11
+    let id=page.rows[11].id.clone()
+    let _=page.activate("packages.versions",id,0,150.0)
+    assert page.tops[12]==1126.0 && page.selected()==id
+    let _=page.activate("packages.remove",id,0,150.0)
+    assert page.confirm.is_some()
+    let clip=""
+    assert page.key(Chord {code:13,mods:0},150.0,mut clip).is_none() && page.confirm.is_some()
+    let _=page.key(Chord {code:27,mods:0},150.0,mut clip)
+    assert page.confirm.is_none() && page.activate("packages.confirm",id,0,150.0).is_none()
+    page.query.reset("demo27")
+    page.refilter()
+    assert page.selected()=="@local/demo27" && page.scroll==0.0
+}

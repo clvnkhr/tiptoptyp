@@ -31,13 +31,14 @@ static curl_socket_t openPublic(void *unused, curlsocktype purpose, struct curl_
     if (purpose!=CURLSOCKTYPE_IPCXN || !publicSocket(&address->addr)) return CURL_SOCKET_BAD;
     return socket(address->family,address->socktype,address->protocol);
 }
+typedef struct { __unsafe_unretained NSMutableData *data; size_t limit; } HTTPBody;
 static size_t collectBody(char *data, size_t size, size_t count, void *ctx) {
-    NSMutableData *buf=(__bridge NSMutableData *)ctx;
-    if (!size || count>(2*1024*1024-buf.length)/size) return 0;
-    [buf appendBytes:data length:size*count];
+    HTTPBody *buf=ctx;
+    if (!size || count>(buf->limit-buf->data.length)/size) return 0;
+    [buf->data appendBytes:data length:size*count];
     return size*count;
 }
-static NSString *httpsGet(NSString *url, NSString *accept) {
+static NSString *httpsGet(NSString *url, NSString *accept, BOOL registry) {
     NSURLComponents *parts = [NSURLComponents componentsWithString:url];
     if (![parts.scheme isEqual:@"https"] || !parts.host.length || parts.user || parts.password ||
         parts.port || parts.fragment || url.length>8192 || !accept.length || accept.length>256 ||
@@ -50,6 +51,7 @@ static NSString *httpsGet(NSString *url, NSString *accept) {
     NSDictionary *hit = routes[[NSString stringWithFormat:@"%@ %@",accept,url]] ?: routes[url];
     if (![hit isKindOfClass:NSDictionary.class]) return @"";
     if ([hit[@"delay"] boolValue]) usleep(2500000);
+    if (registry) return [hit[@"status"] integerValue]==200 ? hit[@"body"] : @"";
     return TTJSON(hit);
 #else
     static dispatch_once_t once;
@@ -60,19 +62,23 @@ static NSString *httpsGet(NSString *url, NSString *accept) {
     if (!h) return @"";
     struct curl_slist *headers = curl_slist_append(NULL,[[@"Accept: " stringByAppendingString:accept] UTF8String]);
     NSMutableData *buf=[NSMutableData data];
+    HTTPBody response={buf,(registry ? 32 : 2)*1024*1024};
     NSString *result=@"";
     if (headers && !curl_easy_setopt(h,CURLOPT_URL,url.UTF8String) &&
-        !curl_easy_setopt(h,CURLOPT_OPENSOCKETFUNCTION,openPublic) &&
-        !curl_easy_setopt(h,CURLOPT_PROXY,"") &&
+        // The fixed, HTTPS-only Typst index can use the system route.
+        // Citation URLs can be user-provided and must be public at connect.
+        (registry || (!curl_easy_setopt(h,CURLOPT_OPENSOCKETFUNCTION,openPublic) &&
+                      !curl_easy_setopt(h,CURLOPT_PROXY,""))) &&
         !curl_easy_setopt(h,CURLOPT_FOLLOWLOCATION,0L) &&
         !curl_easy_setopt(h,CURLOPT_CONNECTTIMEOUT,6L) &&
-        !curl_easy_setopt(h,CURLOPT_TIMEOUT,14L) &&
+        !curl_easy_setopt(h,CURLOPT_TIMEOUT,registry ? 6L : 14L) &&
         !curl_easy_setopt(h,CURLOPT_NOSIGNAL,1L) &&
         !curl_easy_setopt(h,CURLOPT_HTTPHEADER,headers) &&
-        !curl_easy_setopt(h,CURLOPT_USERAGENT,"tiptoptyp/0.1 citation import (https://github.com/clvnkhr/tiptoptyp)") &&
+        !curl_easy_setopt(h,CURLOPT_USERAGENT,registry ? "tiptoptyp/0.1 Typst packages" :
+                         "tiptoptyp/0.1 citation import (https://github.com/clvnkhr/tiptoptyp)") &&
         !curl_easy_setopt(h,CURLOPT_ACCEPT_ENCODING,"") &&
         !curl_easy_setopt(h,CURLOPT_WRITEFUNCTION,collectBody) &&
-        !curl_easy_setopt(h,CURLOPT_WRITEDATA,(__bridge void *)buf) &&
+        !curl_easy_setopt(h,CURLOPT_WRITEDATA,&response) &&
         curl_easy_perform(h)==CURLE_OK) {
         long status=0;
         char *redirect=NULL,*mime=NULL;
@@ -80,7 +86,8 @@ static NSString *httpsGet(NSString *url, NSString *accept) {
         curl_easy_getinfo(h,CURLINFO_REDIRECT_URL,&redirect);
         curl_easy_getinfo(h,CURLINFO_CONTENT_TYPE,&mime);
         NSString *body = [[NSString alloc] initWithData:buf encoding:NSUTF8StringEncoding];
-        result=TTJSON(@{@"status":@(status),@"body":body ?: @"",
+        if (registry) result=status==200 ? body ?: @"" : @"";
+        else result=TTJSON(@{@"status":@(status),@"body":body ?: @"",
             @"redirect":redirect ? [NSString stringWithUTF8String:redirect] ?: @"" : @"",
             @"mime":mime ? [NSString stringWithUTF8String:mime] ?: @"" : @""});
     }
@@ -91,7 +98,8 @@ static NSString *httpsGet(NSString *url, NSString *accept) {
 }
 
 NSString *TTWeb(NSString *op, TTDict spec, NSString *body) {
-    if ([op isEqual:@"web.get"]) return httpsGet(body,spec[@"accept"]);
+    if ([op isEqual:@"web.packages"]) return httpsGet(@"https://packages.typst.org/preview/index.json",@"application/json",YES);
+    if ([op isEqual:@"web.get"]) return httpsGet(body,spec[@"accept"],NO);
     if ([op isEqual:@"web.offline"]) {
 #ifdef TTT_CITATION_FIXTURE
         return @"fixture";

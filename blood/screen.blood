@@ -281,6 +281,8 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         "showMenu"=>if (try std.json.decode<MenuRequest>(json)) is .Ok(req) { s.open_menu(move req) },
         "settingsFont"=>s.font_menu(body,std.json.decode<Vec<FontOption>>(json) ?? []),
         "settingsSyntax"=>s.edit_syntax(json),
+        "packagesOpen"|"packagesRefresh"|"packagesLocal"|"packagesRegistry"=>return s.package_message(op,integer(json,0),body),
+        "packagesActive"=>return if s.settings is .Some(p) && p.packages is .Some(page) { "${page.epoch}" } else { "" },
         "settingsJson"|"settingsReload"|"settingsSaved"|"settingsUnsaved"|"settingsStale"=>s.settings_json(op,json),
         "settingsDraft"=>{
             if s.settings is .Some(p) { return p.json.change(integer(json,0)) }

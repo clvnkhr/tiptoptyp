@@ -1,0 +1,81 @@
+namespace tiptoptyp
+
+// The UI chooses a profile before crossing the process boundary. An
+// isolated session never falls back to the interactive user's home.
+@derive(std.Json)
+struct PackageRoots { data:str,cache:str }
+fn package_roots(profile:str,isolated:bool) -> PackageRoots needs { Native } {
+    if isolated {
+        if !profile.starts_with("/") || profile=="/" { return PackageRoots { data:"",cache:"" } }
+        return PackageRoots { data:"$profile/typst/packages",cache:"$profile/cache/typst/packages" }
+    }
+    let home=send("packageHome","")
+    if !home.starts_with("/") { return PackageRoots { data:"",cache:"" } }
+    PackageRoots { data:"$home/Library/Application Support/typst/packages",cache:"$home/Library/Caches/typst/packages" }
+}
+fn PackageRoots.root(roots:PackageRoots,kind:str) -> str {
+    match kind { "data"=>roots.data.clone(),"cache"=>roots.cache.clone(),_=>"" }
+}
+fn installed_release(root:str,kind:str,space:str,name:str,version:str) -> Option<PackageEntry> needs { Native } {
+    if !root.starts_with("/") || !package_name(space) || !package_name(name) || !package_version(version) { return .None }
+    let path="$root/$space/$name/$version"
+    let stamp=send("packageStamp",path)
+    if stamp.is_empty() { return .None }
+    let .Some(row)=package_manifest(send("packageManifest",path),space,name,version) else { return .None }
+    if send("packageStamp",path)!=stamp { return .None }
+    row.copies.push(PackageCopy { version:version.clone(),kind:kind.clone(),path:move path,stamp:move stamp })
+    .Some(move row)
+}
+fn PackageRoots.scan(roots:PackageRoots) -> PackageIndex needs { Native } {
+    let b=PackageBuilder {}
+    let budget=50000u64
+    for kind in ["data","cache"] {
+        let root=roots.root(kind)
+        if root.is_empty() || send("kind",root)!="directory" { continue }
+        if send("path",root)!=root { b.index.skipped+=1;continue }
+        for space in list(root) {
+            if !space.directory || !package_name(space.name) { continue }
+            let folder="$root/${space.name}"
+            for name in list(folder) {
+                if !name.directory || !package_name(name.name) { continue }
+                if budget==0 { b.index.skipped+=1;return PackageBuilder.finish(move b) }
+                budget-=1
+                for version in list("$folder/${name.name}") {
+                    if !version.directory { continue }
+                    if budget==0 { b.index.skipped+=1;return PackageBuilder.finish(move b) }
+                    budget-=1
+                    let .Some(row)=installed_release(root,kind,space.name,name.name,version.name) else { b.index.skipped+=1;continue }
+                    b.add(move row)
+                }
+            }
+        }
+    }
+    PackageBuilder.finish(move b)
+}
+fn publish_packages(index:PackageIndex) -> u8 needs { std.sys.Stdio } {
+    let result=std.json.encode(index)
+    if result.len()>16777000 { return 1 }
+    print_line(result)
+    0
+}
+fn package_scan_entry() -> u8 needs { Native,std.sys.Stdio } {
+    let .Ok(input)=try std.sys.Stdio.read_all_bytes(65536) else { return 1 }
+    let .Ok(json)=try std.bytes.Bytes.into_str(move input) else { return 1 }
+    let .Ok(roots)=try std.json.decode<PackageRoots>(json) else { return 1 }
+    publish_packages(roots.scan())
+}
+fn registry_entry(args:Vec<str>) -> u8 needs { Native,std.sys.Stdio } {
+    let raw=if args.len()==2 { send("packageIndex",args[1]) } else { send("web.packages","") }
+    let .Some(index)=official_packages(raw) else { return 1 }
+    publish_packages(index)
+}
+@derive(std.Json)
+struct RemoveCopy { stamp:str,profile:str }
+fn PackageRoots.remove(roots:PackageRoots,profile:str,id:str,copy:PackageCopy) -> str needs { Native } {
+    let parts=id.split("/")
+    if parts.len()!=2 || !parts[0].starts_with("@") || copy.stamp.is_empty() { return "changed" }
+    let space=parts[0].strip_prefix("@") ?? ""
+    let .Some(row)=installed_release(roots.root(copy.kind),copy.kind,space,parts[1],copy.version) else { return "changed" }
+    if row.id!=id || row.copies[0]!=copy { return "changed" }
+    invoke("packageTrash",std.json.encode(RemoveCopy {stamp:copy.stamp.clone(),profile:profile.clone()}),copy.path)
+}

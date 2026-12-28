@@ -100,6 +100,22 @@ preview. Availability depends on version support on the source volume.
 
 Open Help → Help & Tips or use the question mark in Settings. Search for a topic using several words in any order. Select a command in a guide to edit its shortcut. Changes appear in the guide and the command palette.
 
+## Typst packages
+
+Press Command-Option-Shift-P or choose **Settings → Resources → Manage
+Typst packages**. Use **Installed**, **Available** or **Updates** to narrow
+the catalog. A search matches all terms across names, versions, authors,
+keywords and descriptions. Use the arrow keys and Return to copy an
+import for the latest published release, or the newest installed version
+of a local package. The Packages sidebar still shows document imports.
+
+Installed versions come from the Typst folders under Application Support
+and Caches. The official catalog loads separately when you open this page
+or press Command-R here. You can keep editing or browse local versions
+offline. Open the installed versions row to inspect individual copies.
+Uninstall asks for confirmation and moves the chosen folder to Trash.
+If the folder or manifest changed, the browser refreshes without removing it.
+
 ## TeX inside Typst
 
 Click **miTeX** or press Command-Option-M for TeX dollar notation in a compatible Typst file. The active pin defaults to 0.2.7. Enable it for new documents under the Typst settings. Inline `$x$` and display `$ x $` generate ordinary Typst renderer calls. The editor supplies missing imports and retains the original spelling of untouched simple calls. Backticks, comments and code strings are protected. Native Typst equations and ambiguous renderer bindings prevent enabling the mode. The conservative scanner covers common Typst constructs and can decline complex syntax.
@@ -210,6 +226,8 @@ python3 tests/window_alignment.py --capture
 python3 tests/window_themes.py --capture
 python3 tests/theme_gallery.py --capture
 python3 tests/settings_search.py --capture
+python3 tests/packages.py --capture
+python3 tests/packages.py --interactive --capture
 python3 tests/menus.py --capture
 python3 tests/action_menus.py --capture
 python3 tests/appearance.py
@@ -273,6 +291,7 @@ python3 tests/bibliography.py
 python3 tests/citation.py
 make fixtures
 python3 tests/providers.py --binary out/ttt-fixtures
+python3 tests/package_refresh.py --binary out/ttt-fixtures
 python3 -B tests/live.py
 sh tests/boundary.sh
 ```

@@ -72,6 +72,7 @@ END
 | `window deactivate`, `window activate [ID]` | Dispatch focus loss and return through the hidden Blood UI input path. Activation can switch between open document windows |
 | `state`, `windows` | Inspect active tabs, selection, mode, status, renderer, panel or dialogs. `chrome.pdf` reports the preview owner's last saved revision, pending flag and output state |
 | `button build.preview` | Refresh Tinymist or save a PDF from a compiler-fed preview. Use `button build.pdf` to save from Tinymist, then `wait export` |
+| `command view.packages`, `packages` | Open the package page and inspect its query, filter, visible package names, selection, loading status, request number and pending removal |
 | `settings` | Inspect the focused Settings category, query, selected result, responder and JSON validation and save state. The report omits the draft text |
 | `button settings.json`, `button settings.json.reload`, `button settings.json.save` | Switch between form and JSON, reload the applied settings or save a valid draft. Command-F searches the current mode |
 | `button settings.comments.both.off` | Select a marker field. Use `both`, `formatting` or `diagnostics` and `off` or `on`. `button settings.comments.reset` restores defaults |
@@ -188,6 +189,33 @@ and compares the resulting pixels, including alpha, with the named CLI
 output. It checks menu bounds, hover, source scrolling, the match count
 and the detached page and title bar. Run once with `--interactive` and
 once without for the two preview engines.
+
+## Typst package browser
+
+The `packages` scene uses four built-in examples. In `drive --data-dir DIR`,
+place manifests in `DIR/typst/packages/NAMESPACE/NAME/VERSION/typst.toml`
+and `DIR/cache/typst/packages/NAMESPACE/NAME/VERSION/typst.toml`. Optionally
+supply the public registry format at `DIR/packages-index.json`. Isolated
+runs skip network access, external links and the system clipboard.
+Confirming removal moves the copy into a unique `Removed-*` folder inside
+the disposable profile. To inspect an offline browser, omit the index.
+
+```text
+command view.packages
+packages
+button packages.filter.Updates
+text cetz
+packages
+key enter
+clipboard
+key escape
+key cmd+w
+```
+
+Wait for `loading` to clear before checking final results. Use the full
+control hint such as `Copy import @preview/cetz:0.3.4` to choose a specific
+visible row. `tests/packages.py` compares this interface with the named
+scene, including title placement and alpha.
 
 ## Capture Settings
 

@@ -17,6 +17,7 @@ fn Screen.edit_syntax(mut s:Screen,json:str) needs { Platform,ui.WindowHost } {
     let .Ok(themes)=try std.json.decode<SyntaxThemes>(json) else { return }
     let .Some(p)=std.mem.replace(mut s.settings,.None) else { return }
     if s.theme.dark { themes.dark=s.theme.clone() } else { themes.light=s.theme.clone() }
+    s.abandon_packages(mut p)
     p.stage.dismiss_menu()
     p.stage.down=.None
     p.fx.demo.stop()

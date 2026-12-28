@@ -13,6 +13,37 @@ static NSString *fileStamp(NSString *path) {
         st.st_size,st.st_mtimespec.tv_sec,st.st_mtimespec.tv_nsec,st.st_ctimespec.tv_sec,st.st_ctimespec.tv_nsec];
 }
 
+// An installation is identified by both its directory and the manifest
+// the user saw. Never follow a replacement link or touch a different copy.
+static NSString *packageStamp(NSString *folder) {
+    struct stat st;
+    if (!folder.isAbsolutePath || ![folder.stringByResolvingSymlinksInPath isEqual:folder] ||
+        lstat(folder.fileSystemRepresentation,&st) || !S_ISDIR(st.st_mode)) return @"";
+    NSString *file=fileStamp([folder stringByAppendingPathComponent:@"typst.toml"]);
+    if (!file.length || [file isEqual:@"missing"]) return @"";
+    return [NSString stringWithFormat:@"%d-%llu-%ld-%ld-%@",st.st_dev,(unsigned long long)st.st_ino,
+        st.st_ctimespec.tv_sec,st.st_ctimespec.tv_nsec,file];
+}
+
+static NSString *packageText(NSString *path, size_t limit) {
+    if (!path.isAbsolutePath || ![path.stringByResolvingSymlinksInPath isEqual:path]) return @"";
+    int fd=open(path.fileSystemRepresentation,O_RDONLY|O_CLOEXEC|O_NONBLOCK|O_NOFOLLOW);
+    if (fd<0) return @"";
+    struct stat st;
+    if (fstat(fd,&st) || !S_ISREG(st.st_mode) || st.st_size<=0 || st.st_size>limit) { close(fd); return @""; }
+    NSMutableData *bytes=[NSMutableData dataWithLength:st.st_size];
+    size_t used=0;
+    while (used<bytes.length) {
+        ssize_t n=read(fd,(char *)bytes.mutableBytes+used,bytes.length-used);
+        if (n<0 && errno==EINTR) continue;
+        if (n<=0) break;
+        used+=(size_t)n;
+    }
+    close(fd);
+    if (used!=bytes.length || memchr(bytes.bytes,0,used)) return @"";
+    return [[NSString alloc] initWithData:bytes encoding:NSUTF8StringEncoding] ?: @"";
+}
+
 static NSString *readText(NSString *path, NSStringEncoding encoding) {
     NSError *error;
     NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:path error:&error];
@@ -233,6 +264,21 @@ NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
     if ([op isEqual:@"importTheme"]) return importTheme(body);
     if ([op isEqual:@"findScan"]) return scan(body,spec);
     NSFileManager *fm = NSFileManager.defaultManager;
+    if ([op isEqual:@"packageHome"]) return TTIsolated() ? @"" : NSHomeDirectory().stringByResolvingSymlinksInPath;
+    if ([op isEqual:@"packageManifest"]) return packageText([body stringByAppendingPathComponent:@"typst.toml"],1024*1024);
+    if ([op isEqual:@"packageIndex"]) return packageText(body,32*1024*1024);
+    if ([op isEqual:@"packageStamp"]) return packageStamp(body);
+    if ([op isEqual:@"packageTrash"]) {
+        NSString *stamp=spec[@"stamp"];
+        if (!stamp.length || ![stamp isEqual:packageStamp(body)]) return @"changed";
+        if (TTIsolated()) {
+            NSString *base=spec[@"profile"];
+            if (!base.isAbsolutePath || ![body hasPrefix:[base stringByAppendingString:@"/"]]) return @"failed";
+            NSString *save=[base stringByAppendingPathComponent:[@"Removed-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+            return [fm moveItemAtPath:body toPath:save error:nil] ? @"ok" : @"failed";
+        }
+        return [fm trashItemAtURL:[NSURL fileURLWithPath:body] resultingItemURL:nil error:nil] ? @"ok" : @"failed";
+    }
     if ([op isEqual:@"profilePath"]) {
         // Locally signed preview bundles get a per-build sandbox project.
         // The installed app and ordinary CLI retain their original paths.

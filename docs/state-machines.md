@@ -1860,6 +1860,24 @@ index together. Each host rebinds only changed face groups. A source face
 change discards wrapped lines and measured positions. Scroll retains the
 shaped text positions shared by visible and pinned lines.
 
+### Blood Typst package browser
+
+Each browser belongs to its document window and can outlive a tab change.
+Opening or refreshing starts a new generation with independent local and
+registry subprocesses. Only the first completion for each live ticket can
+consume its payload. Each feed retains its last good index separately from
+its reading, ready or failed state. A matching result rebuilds the list
+without clearing the search or filter and invalidates any held pointer.
+Returning to Settings, replacing the page or closing either host retires
+the generation and cancels outstanding workers.
+
+The removal page owns the selected package ID, version, root, path and
+directory and manifest stamps. Only a new confirmation in the same live
+generation can act on that copy. The app rechecks the manifest and identity
+before moving the folder. Escape, focus loss and refresh abandon confirmation.
+A successful or refused move starts a new scan. The isolated driver confines
+moves to its private profile.
+
 ### Blood named viewport captures
 
 A named capture is an isolated session with autosave off. The CLI checks

@@ -9,7 +9,7 @@ fn snapshot_scenes() -> Vec<str> {
      "empty-workspace","terminal-panel","terminal-maximized","activity-panel","problems-panel",
      "preview-window","preview-native-window","pdfium-preview",
      "settings-window","settings-font-picker","settings-theme-picker","settings-dark-theme-picker",
-     "typst-overrides-window","settings-editor","settings-tools","shortcuts","snippets","templates",
+     "typst-overrides-window","settings-editor","settings-tools","packages","shortcuts","snippets","templates",
      "table-editor","table-editor-narrow","table-editor-tex","table-editor-tex-narrow","table-editor-tex-merged"]
 }
 fn snapshot_menu(scene:str) -> str {
@@ -104,6 +104,7 @@ fn snapshot_table(scene:str) -> str {
 }
 fn Workspace.setup_snapshot(mut w:Workspace,scene:str,sample:bool) needs { Native } {
     let section=settings_scene(scene)
+    if scene=="packages" { w.open_packages(false,"",true);return }
     if scene=="typst-overrides-window" { w.syntax_page();return }
     if !section.is_empty() {
         w.settings_form(section)
@@ -197,4 +198,24 @@ test "named snapshots distinguish toolbar menus, ordinary context and both TeX f
         assert q.display==display
     }
     assert snapshot_equation("no math",true).is_none()
+}
+fn package_example(epoch:u64) needs { Native } {
+    let registry="""
+    [
+      {"name":"cetz","version":"0.3.4","description":"Draw illustrations, plots and diagrams directly in Typst.","homepage":"https://typst.app/universe/package/cetz"},
+      {"name":"fletcher","version":"0.5.7","description":"Node and edge diagrams with flexible layouts.","homepage":"https://typst.app/universe/package/fletcher"},
+      {"name":"mitex","version":"0.2.4","description":"Render familiar LaTeX math commands in a Typst document.","homepage":"https://typst.app/universe/package/mitex"}
+    ]
+    """
+    let .Some(online)=official_packages(registry) else { return }
+    let b=PackageBuilder {}
+    for source in [("preview","cetz","0.3.3"),("preview","fletcher","0.5.7"),("local","research-notes","0.1.0")] {
+        let raw="[package]\nname='${source.1}'\nversion='${source.2}'\nentrypoint='lib.typ'\ndescription='Shared theorem environments and notation for a research project.'"
+        let .Some(row)=package_manifest(raw,source.0,source.1,source.2) else { return }
+        let path="/Library/Typst/packages/${source.0}/${source.1}/${source.2}"
+        row.copies.push(PackageCopy { version:source.2.clone(),kind:"data",path:move path,stamp:"" })
+        b.add(move row)
+    }
+    let _=invoke("packagesLocal","$epoch",std.json.encode(PackageBuilder.finish(move b)))
+    let _=invoke("packagesRegistry","$epoch",std.json.encode(online))
 }

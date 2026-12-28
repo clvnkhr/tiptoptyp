@@ -1,0 +1,138 @@
+namespace tiptoptyp
+
+// Preserve the theme accent for icons. Use foreground ink for small
+// labels when the accent would disappear on its tinted surface.
+fn package_ink(c:Swatches,tint:f32) -> ui.Color {
+    let bg=style_over(c.accent.with_alpha(tint),color.Rgb.new(c.bg.r,c.bg.g,c.bg.b))
+    if color.contrast_ratio(style_over(c.accent,bg),bg)>=4.5 { c.accent } else { c.ink }
+}
+fn package_list(w:f32,h:f32) -> ui.Rect {
+    let top=if w<610.0 { 121.0f32 } else { 83.0f32 }
+    rect(0.0,top,w,h-top-32.0)
+}
+fn PackagePage.header(page:PackagePage,mut frame:Frame,w:f32,h:f32,c:Swatches,focus:bool) {
+    let sh=Sheet { bounds:rect(0.0,0.0,w,h) }
+    sh.heading("Typst packages",c)
+    sh.tool(mut frame,title_slot(79.0,32.0,28.0),"packages.back","Back to Settings","chevron.left",c)
+    sh.tool(mut frame,title_slot(w-49.0,34.0,28.0),"packages.refresh","Refresh packages","arrow.clockwise",c)
+    if page.confirm.is_none() {
+        let b=package_list(w,h)
+        let compact=w<610.0
+        let bar=rect(if compact { 14.0 } else { w-363.0 },if compact { 81.0 } else { 42.0 },if compact { w-28.0 } else { 348.0 },30.0)
+        let box=rect(14.0,42.0,if compact { w-28.0 } else { bar.x-26.0 },30.0)
+        page.query.paint(mut sh,box,c,page.search && focus,"Search packages or authors",false,true)
+        frame.hit(box,"packages.search","","Search packages")
+        sh.fill(bar,c.muted.with_alpha(0.12),9.0)
+        let x=bar.x+2.0
+        for label in ["All","Installed","Available","Updates"] {
+            let width=(bar.w-4.0)*if label=="All" { 0.16 } else { 0.28 }
+            let area=rect(x,bar.y+2.0,width,bar.h-4.0)
+            let selected=page.filter==label
+            if selected { sh.fill(area,c.bg,7.0) }
+            sh.text(line_box(area,12.5),label,if selected { package_ink(c,0.0) } else { c.ink },12.5,ui.FACE_MEDIUM,.Center)
+            frame.hit(area,"packages.filter.$label",label,label)
+            x+=width
+        }
+        sh.fill(rect(0.0,b.y-0.5,w,0.5),c.muted.with_alpha(0.28))
+        sh.fill(rect(0.0,b.bottom(),w,0.5),c.muted.with_alpha(0.28))
+        let n=page.visible.len()
+        let message=page.summary()
+        let width=if compact { 88.0f32 } else { 126.0f32 }
+        sh.text(line_box(rect(16.0,h-31.0,width,28.0),11.5),if n==1 { "1 package" } else { "$n packages" },c.muted,11.5,ui.FACE_MEDIUM)
+        sh.text(line_box(rect(width,h-31.0,w-width-16.0,28.0),11.5),message,if page.notice.is_empty() { c.muted } else { c.ink },11.5,ui.FACE_REGULAR,.Right)
+    }
+    frame.sheets.push(move sh)
+}
+fn PackageEntry.line(row:PackageEntry,mut sh:Sheet,mut frame:Frame,y:f32,selected:bool,expanded:bool,c:Swatches) {
+    let b=sh.bounds
+    let compact=b.w<510.0
+    let left=if compact { 16.0f32 } else { 61.0f32 }
+    let title="${row.id}:${row.version}"
+    if selected { sh.fill(rect(7.0,y+3.0,b.w-14.0,84.0),c.accent.with_alpha(0.11),11.0) }
+    if !compact {
+        sh.fill(rect(16.0,y+12.0,34.0,34.0),c.accent.with_alpha(0.10),10.0)
+        sh.symbol(rect(16.0,y+12.0,34.0,34.0),if row.published { "shippingbox" } else { "folder" },c.accent,18.0)
+    }
+    let action=rect(b.w-if compact { 48.0 } else { 130.0 },y+10.0,if compact { 32.0 } else { 114.0 },28.0)
+    sh.fill(action,c.accent.with_alpha(0.13),8.0)
+    sh.symbol(rect(action.x+if compact { 0.0 } else { 4.0 },action.y,32.0,action.h),"doc.on.doc",c.accent,14.0)
+    if !compact { sh.text(line_box(rect(action.x+32.0,action.y,80.0,action.h),12.0),"Copy import",package_ink(c,if selected { 0.23 } else { 0.13 }),12.0,ui.FACE_MEDIUM) }
+    frame.setting_hit(b,action,"packages.copy",row.id,"Copy import $title",0)
+    let right=action.x-8.0
+    if !row.website.is_empty() {
+        let link=rect(action.x-37.0,y+10.0,31.0,28.0)
+        sh.symbol(link,"arrow.up.right.square",c.muted,16.0)
+        frame.setting_hit(b,link,"packages.website",row.id,"Website ${row.id}",0)
+        right=link.x-6.0
+    }
+    sh.text(line_box(rect(left,y+10.0,right-left,28.0),13.0),title,c.ink,13.0,ui.FACE_MONO)
+    sh.text(line_box(rect(left,y+36.0,b.w-left-15.0,22.0),12.5),row.description,c.ink.with_alpha(0.87),12.5)
+    let info=rect(left-3.0,y+56.0,b.w-left-18.0,26.0)
+    if !row.copies.is_empty() {
+        let version=row.copies[0].version
+        let label=if row.updated() { "$version installed  ·  ${row.version} available" }
+            else if row.published { "Installed  ·  $version" } else { "Local  ·  $version" }
+        let ink=if row.updated() || expanded { package_ink(c,if selected { 0.11 } else { 0.0 }) } else { c.muted }
+        sh.symbol(rect(info.x,info.y,18.0,info.h),if expanded { "chevron.down" } else { "chevron.right" },ink,10.0)
+        sh.text(line_box(rect(left+20.0,info.y,info.w-24.0,info.h),11.5),label,ink,11.5,ui.FACE_MEDIUM)
+        frame.setting_hit(b,info,"packages.versions",row.id,"Installed versions ${row.id}",0)
+    } else {
+        sh.symbol(rect(info.x,info.y,18.0,info.h),"icloud",c.muted,13.0)
+        sh.text(line_box(rect(left+20.0,info.y,info.w-24.0,info.h),11.5),"Available",c.muted,11.5,ui.FACE_MEDIUM)
+    }
+    if !expanded { sh.fill(rect(16.0,y+89.5,b.w-32.0,0.5),c.muted.with_alpha(0.21)) }
+}
+fn PackageEntry.installation(row:PackageEntry,mut sh:Sheet,mut frame:Frame,y:f32,index:u64,enabled:bool,c:Swatches) {
+    let copy:view PackageCopy=row.copies[index]
+    let b=sh.bounds
+    let label="${copy.version}  ·  ${if copy.kind=="cache" { "Cache" } else { "Data" }}"
+    sh.fill(rect(12.0,y,b.w-24.0,44.0),c.surface.with_alpha(0.62),7.0)
+    sh.text(rect(23.0,y+4.0,b.w-142.0,18.0),label,c.ink,12.0,ui.FACE_MEDIUM)
+    let width=(ui.nonneg_f32(b.w-160.0)/6.7).to_u64()
+    let path=if copy.path.len()>width { "…${copy.path[copy.path.floor_char_boundary(copy.path.len()-width)..copy.path.len()]}" } else { copy.path.clone() }
+    sh.text(rect(23.0,y+23.0,b.w-142.0,17.0),path,c.muted,10.5,ui.FACE_MONO)
+    let remove=rect(b.w-107.0,y+8.0,86.0,28.0)
+    sh.fill(remove,c.bg.with_alpha(0.8),7.0)
+    sh.text(line_box(remove,12.0),"Uninstall…",if enabled { c.ink } else { c.muted },12.0,ui.FACE_MEDIUM,.Center)
+    if enabled { frame.setting_hit(b,remove,"packages.remove",row.id,"Uninstall ${row.id}:${copy.version} ${copy.kind}",index) }
+}
+fn PackageRemoval.draw(r:PackageRemoval,mut frame:Frame,w:f32,h:f32,c:Swatches) {
+    let sh=Sheet { bounds:rect(0.0,0.0,w,h) }
+    let width=std.num.min(w-40.0,490.0)
+    let x=(w-width)*0.5
+    let y=std.num.max(45.0,(h-180.0)*0.41)
+    sh.text(rect(x,y,width,29.0),"Move this installation to Trash?",c.ink,17.0,ui.FACE_SEMIBOLD)
+    sh.text(rect(x,y+35.0,width,22.0),"${r.id}:${r.copy.version}",package_ink(c,0.0),13.0,ui.FACE_MONO)
+    sh.text(rect(x,y+65.0,width,21.0),"Only this ${r.copy.kind} folder will be moved.",c.ink,12.5)
+    sh.paragraph(r.copy.path,rect(x,y+90.0,width,55.0),c.muted,11.5)
+    sh.button(mut frame,rect(x+width-228.0,y+154.0,86.0,30.0),"packages.cancel","Cancel",c)
+    sh.button(mut frame,rect(x+width-132.0,y+154.0,132.0,30.0),"packages.confirm","Move to Trash",c,true)
+    frame.sheets.push(move sh)
+}
+fn PackagePage.draw(mut page:PackagePage,mut frame:Frame,w:f32,h:f32,c:Swatches,focus:bool) {
+    page.header(mut frame,w,h,c,focus)
+    if page.confirm is .Some(r) { r.draw(mut frame,w,h,c);return }
+    let b=package_list(w,h)
+    let sh=Sheet { bounds:b }
+    page.scroll=std.num.clamp(page.scroll,0.0,ui.nonneg_f32(page.height-b.h))
+    if page.visible.is_empty() {
+        let note=if page.loading() { "Loading packages…" } else if page.filter=="Updates" && page.registry.state==.Ready && page.query.value.is_empty() { "No updates available" } else { "No packages found" }
+        sh.text(line_box(rect(10.0,0.0,b.w-20.0,b.h),14.0),note,c.muted,14.0,ui.FACE_MEDIUM,.Center)
+    }
+    for pos in page.first()..page.visible.len() {
+        let y=page.tops[pos]-page.scroll
+        if y>=b.h { break }
+        let row:view PackageEntry=page.rows[page.visible[pos]]
+        let expanded=page.expanded.contains(row.id)
+        if y+90.0>0.0 { row.line(mut sh,mut frame,y,!page.search && page.cursor==pos,expanded,c) }
+        if !expanded { continue }
+        let start=ui.nonneg_f32((-y-90.0)/46.0).to_u64()
+        for i in start..row.copies.len() {
+            let top=y+90.0+i.to_f32()*46.0
+            if top>=b.h { break }
+            row.installation(mut sh,mut frame,top,i,!page.loading() && page.local.state==.Ready,c)
+        }
+    }
+    sh.syntax_scrollbar(page.height,page.scroll,c)
+    frame.sheets.push(move sh)
+}
