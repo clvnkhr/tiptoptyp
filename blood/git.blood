@@ -12,12 +12,14 @@ enum GitPhase {
     Hosting { job: GitTicket, step: GithubStep, refresh: bool },
     Writing { job: GitTicket, action: str, scratch: str, refresh: bool },
 }
-struct Comparison { root: str, head: str, before: str }
+struct ProjectedBase { text:MiText, lines:Vec<Span> }
+struct Comparison { root: str, head: str, before: str, projection:Option<ProjectedBase>=.None }
 struct Repository {
     phase: GitPhase = .Idle
     target: GitTarget = GitTarget {}
     snapshot: GitSnapshot = GitSnapshot {}
     comparison: Option<Comparison> = .None
+    chunk:Option<HunkOwner>=.None
     key: Option<Key> = .None
     diff: Changes = Changes {}
     hosting: Option<GithubStatus> = .None
@@ -96,6 +98,8 @@ fn Workspace.git_refresh(mut w: Workspace) needs { Native } {
     if w.git_changed() {
         let different = w.root != w.git.target.root
         w.git.target = w.git_target()
+        w.git.chunk=.None
+        if w.git.comparison.is_some() { tell("compare.close","") }
         w.git.comparison = .None
         w.git.open_comparison = false
         w.git.key = .None

@@ -149,6 +149,12 @@ fn Screen.sidebar(mut s:Screen) {
                 y+=pitch
                 continue
             }
+            if name=="Git" {
+                sheet.git_row(row,y,pitch,k,s.theme)
+                s.stage.frame.hit(rect(b.x+7.0,b.y+y,b.w-14.0,pitch),"explore",row.value,row.label,i)
+                y+=pitch
+                continue
+            }
             let detail=if name=="Contents" || name=="Undo History" { row.detail.clone() } else { "" }
             let w=if detail.is_empty() { b.w-19.0 } else { b.w-49.0 }
             let ink=if row.value.starts_with("dir:") { p.accent } else if row.value.starts_with("peer:") { site_color(integer(row.detail,0)) } else { p.ink }
@@ -220,20 +226,28 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
     else if place.code.w>0.0 {
         let pt=15.0*k
         let lang:Language=match s.lang { "Typst"=>.Typst,"LaTeX"=>.TeX,"Markdown"=>.Markdown,"BibTeX"=>.Bib,_=>.Text }
-        s.code.arrange(place.code,pt,s.prefs,true,s.stage.fonts)
+        s.code.wrap(place.code,pt,s.prefs,true,s.stage.fonts)
+        if s.diff.open() {
+            s.before.wrap(place.before,pt,s.prefs,true,s.stage.fonts)
+            s.diff.align(mut s.before,mut s.code,s.markers)
+        }
+        s.code.arrange(place.code)
         s.code.refresh_styles(lang,place.code.h,s.prefs,s.theme.dark)
         s.code.shape_visible(s.stage.host.host_handle(),pt,place.code)
-        if s.comparing {
-            s.before.arrange(place.before,pt,s.prefs,false,s.stage.fonts)
+        if s.diff.open() {
             s.before.scroll=s.code.scroll
+            s.before.arrange(place.before)
+            if s.focus=="comparison" { s.code.scroll=s.before.scroll }
             s.before.refresh_styles(lang,place.before.h,s.prefs,s.theme.dark)
             s.before.shape_visible(s.stage.host.host_handle(),pt,place.before)
-            s.before.paint(mut s.stage.frame,place.before,s.theme,pt,false,true,s.markers,[],true,false)
+            s.before.paint(mut s.stage.frame,place.before,s.theme,pt,s.focus=="comparison",true,[],[],true,false)
             s.stage.frame.hit(rect(place.before.right(),place.before.y,5.0,place.before.h),"split.compare")
         }
         let layer=s.stage.frame.sheets.len()
-        s.code.paint(mut s.stage.frame,place.code,s.theme,pt,s.focus=="source",false,s.markers,s.matches,s.comparing,s.chrome.vim=="NORMAL")
+        if s.diff.mode is .Disk { s.code.paint(mut s.stage.frame,place.code,s.theme,pt,s.focus=="source",false,[],s.matches,true,s.chrome.vim=="NORMAL") }
+        else { s.code.paint(mut s.stage.frame,place.code,s.theme,pt,s.focus=="source",false,s.markers,s.matches,s.diff.open(),s.chrome.vim=="NORMAL") }
         s.paint_effects(layer,p)
+        if s.diff.open() { s.paint_diff_overview(p) }
         if !s.code.carets.is_empty() { s.code.paint_peers(mut s.stage.frame,place.code,s.theme) }
     }
     if place.bottom.h>0.0 {
@@ -302,6 +316,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
         banner.paragraph(s.chrome.rejection,rect(12.0*k,8.0*k,width-24.0*k,36.0*k),p.ink,12.5*k)
         s.stage.frame.sheets.push(move banner)
     }
+    if s.chunk.is_some() { s.paint_chunk(p) }
     if s.suggestions.is_some() { s.draw_suggestions(p) }
     if s.context_menu is .Some(menu) { s.stage.frame.draw_context(menu,p,w,s.stage.height.to_f32(),k) }
     s.stage.preview_font()

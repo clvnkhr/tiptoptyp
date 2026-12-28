@@ -1,0 +1,135 @@
+namespace tiptoptyp
+
+// Padding belongs only to the layout. A pad points to the start of the
+// following real row (or EOF). It occupies no bytes and no UTF-16 units.
+enum CompareMode { Closed, Disk, Git }
+@derive(Copy)
+struct DiffStripe { rows:Span,word:Span,hunk:u64,first:bool }
+@derive(Copy)
+struct DiffBand { rows:Span,target:u64,kind:u8 }
+struct DiffSurface {
+    mode:CompareMode=.Closed
+    local:Option<Vec<Change>>=.None
+    bands:Vec<DiffBand>=[]
+    layouts:u64=0
+}
+fn DiffSurface.open(v:DiffSurface) -> bool { !(v.mode is .Closed) }
+fn DiffSurface.git(v:DiffSurface) -> bool { v.mode is .Git }
+fn TextArea.unpair(mut a:TextArea) {
+    if a.paired {
+        a.lines.retain { r=>!r.spacer }
+        a.stripes.clear()
+        a.paired=false
+        a.shapes.clear()
+        a.seen=.None
+    }
+}
+fn TextArea.stripe(a:TextArea,i:u64) -> Option<DiffStripe> {
+    let lo=0u64
+    let hi=a.stripes.len()
+    while lo<hi {
+        let mid=(lo+hi)/2
+        if a.stripes[mid].rows.end<=i { lo=mid+1 } else { hi=mid }
+    }
+    if lo<a.stripes.len() && a.stripes[lo].rows.start<=i { return .Some(a.stripes[lo]) }
+    .None
+}
+struct DiffColumn {
+    raw:Vec<ScreenRow>
+    pos:u64=0
+    rows:Vec<ScreenRow>=[]
+    stripes:Vec<DiffStripe>=[]
+    end:ScreenRow
+}
+fn TextArea.take_column(mut a:TextArea) -> DiffColumn {
+    a.unpair()
+    let last=a.lines[a.lines.len()-1]
+    let offset=last.offset+units(a.value[last.span.start..last.span.end])
+    let end=ScreenRow {span:Span.caret(a.value.len()),offset,line:last.line+1,first:false,cells:0,spacer:true}
+    DiffColumn { raw:std.mem.replace(mut a.lines,[]),end }
+}
+fn TextArea.install_column(mut a:TextArea,move c:DiffColumn) {
+    a.lines=move c.rows
+    a.stripes=move c.stripes
+    a.paired=true
+    a.seen=.None
+    a.sticky.rows.clear()
+    a.shapes.clear()
+}
+fn DiffColumn.has(c:DiffColumn,until:u64) -> bool {
+    c.pos<c.raw.len() && c.raw[c.pos].line<until
+}
+fn DiffColumn.next(c:DiffColumn) -> ScreenRow {
+    if c.pos<c.raw.len() { c.raw[c.pos] } else { c.end }
+}
+fn DiffColumn.line(mut c:DiffColumn,include:bool) -> Span {
+    let row=c.next()
+    let end=row.span.start
+    if include && c.pos<c.raw.len() {
+        while c.pos<c.raw.len() && c.raw[c.pos].line==row.line {
+            end=c.raw[c.pos].span.end
+            c.rows.push(c.raw[c.pos])
+            c.pos+=1
+        }
+    }
+    Span {start:row.span.start,end}
+}
+fn DiffColumn.pad(mut c:DiffColumn,count:u64) {
+    if c.rows.len()>=count { return }
+    let next=c.next()
+    let pad=ScreenRow {span:Span.caret(next.span.start),offset:next.offset,line:next.line,first:false,cells:0,spacer:true}
+    while c.rows.len()<count { c.rows.push(pad) }
+}
+fn pair_to(mut a:DiffColumn,mut b:DiffColumn,limit:Point,left:str,right:str,hunk:Option<u64>) {
+    let top=a.rows.len()
+    while a.has(limit.a) || b.has(limit.b) {
+        let first=a.rows.len()
+        let old=a.next().offset
+        let new=b.next().offset
+        let x=a.line(a.has(limit.a))
+        let y=b.line(b.has(limit.b))
+        let end=std.num.max(a.rows.len(),b.rows.len())
+        if hunk is .Some(index) {
+            let both=a.rows.len()>first && b.rows.len()>first
+            let words=if both {
+                let s:view str=left[x.start..x.end]
+                let t:view str=right[y.start..y.end]
+                word_changes(s,t,Span {start:old,end:old+units(s)},Span {start:new,end:new+units(t)})
+            } else { Change {old:Span {},new:Span {}} }
+            if a.rows.len()>first {
+                a.stripes.push(DiffStripe {rows:Span {start:first,end:a.rows.len()},word:words.old,hunk:index,first:first==top})
+            }
+            if b.rows.len()>first {
+                b.stripes.push(DiffStripe {rows:Span {start:first,end:b.rows.len()},word:words.new,hunk:index,first:first==top})
+            }
+        }
+        a.pad(end)
+        b.pad(end)
+    }
+}
+fn DiffSurface.align(mut v:DiffSurface,mut left:TextArea,mut right:TextArea,markers:Vec<Marker>) {
+    if !v.open() || left.lines.is_empty() || right.lines.is_empty() || left.paired && right.paired { return }
+    v.layouts+=1
+    v.bands.clear()
+    if !v.git() && v.local.is_none() { v.local=.Some(compare_lines(left.value,right.value).hunks) }
+    let a=left.take_column()
+    let b=right.take_column()
+    let n=if v.local is .Some(changes) { changes.len() } else { markers.len() }
+    for i in 0..n {
+        let h=if v.local is .Some(changes) { changes[i] } else {
+            let m:view Marker=markers[i]
+            Change {old:Span {start:m.oldStart,end:m.oldEnd},new:Span {start:m.start,end:m.end}}
+        }
+        pair_to(mut a,mut b,Point {a:h.old.start,b:h.new.start},left.value,right.value,.None)
+        let start=a.rows.len()
+        let target=b.next().span.start
+        pair_to(mut a,mut b,Point {a:h.old.end,b:h.new.end},left.value,right.value,.Some(i))
+        if start<a.rows.len() {
+            let kind=if h.old.empty() { 1u8 } else if h.new.empty() { 2u8 } else { 3u8 }
+            v.bands.push(DiffBand {rows:Span {start,end:a.rows.len()},target,kind})
+        }
+    }
+    pair_to(mut a,mut b,Point {a:a.end.line,b:b.end.line},left.value,right.value,.None)
+    left.install_column(move a)
+    right.install_column(move b)
+}

@@ -6,7 +6,7 @@ Reference build [Rust c33d36b](https://github.com/clvnkhr/tiptoptyp/commit/c33d3
 
 Each row groups related behavior. A port means an implementation exists and has a test path. It does not certify that every detail matches. Partial rows name gaps or unresolved differences. Native rows need checks beyond hidden windows, fixtures or local devices. The counts have different scopes and should not be read as a completion percentage.
 
-**Port** 66 · **Partial** 4 · **Gap** 0 · **Native** 7 · **Deferred** 1
+**Port** 67 · **Partial** 3 · **Gap** 0 · **Native** 7 · **Deferred** 1
 
 [Full inventory](blood-parity-inventory.md) covers shortcuts, palette destinations, settings, nested records, desktop journeys, tool references, named scenes and launch flags. The tables below include workflows outside those registries.
 
@@ -17,7 +17,6 @@ The first priorities are controls that appear functional but do nothing, editing
 **Partial**
 
 - External edits, moves, disk conflicts and save performance
-- Git diff editor, hunks and undo comparisons
 - Runtime distribution and macOS integration
 - Command line and screenshots
 
@@ -131,7 +130,7 @@ The first priorities are controls that appear functional but do nothing, editing
 | Feature and Rust source | State | Blood | Checks | Assessment |
 |---|---|---|---|---|
 | [Git setup, status, history and remotes](../src/app/git_setup.rs) | Port | [git](../blood/git.blood), [git_panel](../blood/git_panel.blood), [git_worker](../blood/git_worker.blood) | [git](../blood/tests/git.py), [git_ui](../blood/tests/git_ui.py) | Repository setup, author, origin, file operations, history and remote commands in disposable repositories. |
-| [Git diff editor, hunks and undo comparisons](../src/app/git_diff.rs) | Partial | [git_diff](../blood/git_diff.blood), [diff](../blood/diff.blood), [review](../blood/review.blood) | [git_ui](../blood/tests/git_ui.py), [undo](../blood/tests/undo.py) | Side-by-side source, markers, hunk actions and undo review exist. Compare overview navigation, selection and long-document scrolling in the full diff editor. |
+| [Git diff editor, hunks and undo comparisons](../src/app/git_diff.rs) · [full_view](../src/git/editor/full_view.rs) · [history_diff](../src/app/history_diff.rs) | Port | [git_diff](../blood/git_diff.blood), [diff](../blood/diff.blood), [diff_layout](../blood/diff_layout.blood), [diff_view](../blood/diff_view.blood), [git_chunk](../blood/git_chunk.blood), [git_chunk_view](../blood/git_chunk_view.blood), [review](../blood/review.blood), [version_pane](../blood/version_pane.blood) | [git_ui](../blood/tests/git_ui.py), [git_diff_ui](../blood/tests/git_diff_ui.py), [undo](../blood/tests/undo.py), [versions](../blood/tests/versions.py) | Inline hunk review, aligned wrapped rows, independent selection and copy, change overview, live undo, MiTeX projection and repository guards. Tests navigate beyond 2,000 lines. |
 | [GitHub setup and sign-in](../src/github_cli.rs) | Native | [github](../blood/github.blood), [github_ui](../blood/github_ui.blood) | [github](../blood/tests/github.py), [github_fixture](../blood/tests/github_fixture.py) | Local fixtures cover device flow and repository creation. A live login, remote creation and push to a user account are outside the checks. |
 | [Overleaf authentication and session](../src/overleaf_browser_auth.rs) | Native | [overleaf](../blood/overleaf.blood), [overleaf_dialog](../blood/overleaf_dialog.blood), [overleaf_worker](../blood/overleaf_worker.blood) | [overleaf](../blood/tests/overleaf.py), [overleaf_auth](../blood/tests/overleaf_auth.py), [overleaf_bridge](../blood/tests/overleaf_bridge.py) | Private service and browser bridge tests. Real credential prompts and live external sessions need separate user-controlled validation. |
 | [Overleaf two-way linking and removal](../src/overleaf/link.rs) | Port | [overleaf_link](../blood/overleaf_link.blood), [overleaf_review](../blood/overleaf_review.blood), [overleaf_publish](../blood/overleaf_publish.blood), [overleaf_additions](../blood/overleaf_additions.blood), [overleaf_detach](../blood/overleaf_detach.blood) | [overleaf_link_ui](../blood/tests/overleaf_link_ui.py), [overleaf_link](../blood/tests/overleaf_link.py), [overleaf_detach](../blood/tests/overleaf_detach.py) | Private comparison, cancel, file decisions, backup, stale review, duplicate acceptance, folder lease, Forget, sign-in on relink, zero duplicate writes, new Finder additions and offline reconnect on a local server. Live accounts remain unverified. |

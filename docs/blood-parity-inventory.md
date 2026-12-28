@@ -40,7 +40,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `focus` | Marked text, keyboard focus and input ownership | Native | [editor](../blood/tests/editor.py), [window_input](../blood/tests/window_input.py) |
 | `folding` | Folding, sticky context, wrap and gutter | Port | [sticky](../blood/tests/sticky.py), [editor](../blood/tests/editor.py), [desktop](../blood/tests/desktop.py) |
 | `git_github` | GitHub setup and sign-in | Native | [github](../blood/tests/github.py), [github_fixture](../blood/tests/github_fixture.py) |
-| `git_hunks` | Git diff editor, hunks and undo comparisons | Partial | [git_ui](../blood/tests/git_ui.py), [undo](../blood/tests/undo.py) |
+| `git_hunks` | Git diff editor, hunks and undo comparisons | Port | [git_ui](../blood/tests/git_ui.py), [git_diff_ui](../blood/tests/git_diff_ui.py), [undo](../blood/tests/undo.py), [versions](../blood/tests/versions.py) |
 | `git_setup` | Git setup, status, history and remotes | Port | [git](../blood/tests/git.py), [git_ui](../blood/tests/git_ui.py) |
 | `harper_math_prose` | Harper and personal dictionary | Port | [writing](../blood/tests/writing.py) |
 | `harper_settings` | Harper and personal dictionary | Port | [writing](../blood/tests/writing.py) |
@@ -630,7 +630,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 
 ## Test scenes and launch options
 
-44 of 74 [Rust scene names](../src/screenshot.rs) are registered in [Blood](../blood/snapshot_setup.blood). Scene coverage is separate from feature availability. The [scene journey](../blood/tests/scene_inventory.py) runs real windows with private input.
+49 of 74 [Rust scene names](../src/screenshot.rs) are registered in [Blood](../blood/snapshot_setup.blood). Scene coverage is separate from feature availability. The [scene journey](../blood/tests/scene_inventory.py) runs real windows with private input.
 
 | Viewport scene | Blood capture |
 |---|---|
@@ -642,7 +642,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `commands` | Additional |
 | `delimiter-match` | Missing |
 | `diagnostic-tooltip` | Missing |
-| `diff-reveal` | Missing |
+| `diff-reveal` | Registered |
 | `document-font-selector` | Registered |
 | `draw-symbol` | Missing |
 | `edit-menu` | Registered |
@@ -658,9 +658,9 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `folding` | Registered |
 | `font-completion` | Registered |
 | `function-tooltip` | Missing |
-| `git-chunk` | Missing |
-| `git-editor` | Missing |
-| `git-panel` | Missing |
+| `git-chunk` | Registered |
+| `git-editor` | Registered |
+| `git-panel` | Registered |
 | `help-menu` | Additional |
 | `icons` | Missing |
 | `latexdiff` | Missing |
@@ -691,7 +691,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `settings-window` | Registered |
 | `shortcuts` | Registered |
 | `snippets` | Registered |
-| `source-reveal` | Missing |
+| `source-reveal` | Registered |
 | `status-log` | Missing |
 | `sticky-context` | Registered |
 | `table-editor` | Registered |

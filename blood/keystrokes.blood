@@ -74,6 +74,9 @@ fn TextArea.move_key(mut a:TextArea,code:i32,mods:u64) -> bool {
             let x=a.offset_x(run.span.start,std.num.min(at,run.span.end))
             if code==63232 && i==0 { 0u64 } else {
                 let j=if code==63232 { i-1 } else { i+1 }
+                while j<a.lines.len() && a.lines[j].spacer {
+                    if code==63232 { if j==0 { break };j-=1 } else { j+=1 }
+                }
                 a.point(a.gutter+x-a.pan,(j.to_f32()+0.5)*a.height-a.scroll)
             }
         },
@@ -85,6 +88,8 @@ fn TextArea.move_key(mut a:TextArea,code:i32,mods:u64) -> bool {
 fn Screen.command(mut s:Screen,name:str,value:str,mut clipboard:str) needs { ui.WindowHost } {
     s.stage.dismiss_menu()
     s.dismiss_context()
+    if s.chunk.is_some() { s.chunk_action("close") }
+    if s.focus=="comparison" && s.diff_command(name,mut clipboard) { return }
     if s.focus.starts_with("rail.") && name=="edit.find" && searchable(s.rail_active) { s.find_shelf(s.rail_active);return }
     if s.versions.is_some() && (name.starts_with("edit.") || name.starts_with("editor.")) && !s.in_preview() { return }
     if s.field_active() {
@@ -141,6 +146,8 @@ fn Screen.key(mut s:Screen,raw:i32,flags:u64,mut clipboard:str) -> bool needs { 
         if mods&13u64!=0 { s.dismiss_context() }
         else { s.menu_key(code,mods,mut clipboard);return true }
     }
+    if s.chunk.is_some() && s.chunk_key(code,mods) { return true }
+    if s.focus=="comparison" && s.diff_key(code,mods,mut clipboard) { return true }
     if s.versions.is_some() && s.version_key(code,mods) { return true }
     if s.focus=="undo" && s.graph_key(code,mods) { return true }
     if s.suggestions.is_some() && s.suggest_key(code,mods) { return true }

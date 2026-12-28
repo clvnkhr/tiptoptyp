@@ -1,7 +1,7 @@
 namespace tiptoptyp
 
 fn Repository.rows(g: Repository) -> Vec<Choice> {
-    if g.target.root.is_empty() { return [item("Open a workspace…","folder")] }
+    if g.target.root.is_empty() && g.snapshot.review.root.is_empty() { return [item("Open a workspace…","folder")] }
     let rows: Vec<Choice> = []
     let r: view Review = g.snapshot.review
     if g.phase is .Reading(_) { rows.push(item("Refreshing Git…","")) }

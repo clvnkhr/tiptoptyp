@@ -263,7 +263,8 @@ fn Workspace.after_edit(mut w: Workspace) needs { Native } {
     w.sync_preview()
     w.queue_follow()
     if w.sidebar { schedule("reindex", 210, 0) }
-    if w.git.snapshot.file.editable || w.git.comparison.is_some() { schedule("diff",50,key.revision) }
+    if w.git.comparison.is_some() { w.git_diff() }
+    else if w.git.snapshot.file.editable { schedule("diff",50,key.revision) }
     w.chrome()
 }
 
@@ -527,9 +528,10 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
         },
         "git.marker" => {
             if w.git.target.owner == e.owner && w.git.marker_token == e.token && w.git.key == current {
-                w.git_hunk("open",.Some(integer(e.value,w.git.diff.hunks.len())))
+                w.preview_hunk(integer(e.value,w.git.diff.hunks.len()))
             }
         },
+        "git.chunk"=>w.answer_chunk(e),
         _ if a.starts_with("git.") => w.git_action(a[4..a.len()]),
         _ if a.starts_with("file.") || a.starts_with("tabs.") || a == "open" || a == "drop" || a == "preview.unpin" => w.file_action(a, e.value),
         _ => w.view_action(a, e.value),

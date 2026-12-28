@@ -18,14 +18,14 @@ fn Screen.version_report(s:Screen) -> str {
     let error=if v.phase is .Failed(reason) { reason.clone() } else { "" }
     let side:Option<u64>=if v.phase is .PDF(n) { .Some(n) } else { .None }
     let p:view VersionPair=v.info
-    "{\"visible\":true,\"ticket\":${p.ticket},\"count\":${p.labels.len()},\"older\":${std.json.encode(p.older)},\"newer\":${std.json.encode(p.newer)},\"hunks\":${v.view.diff.hunks.len()},\"rows\":${v.view.rows.len()},\"first\":${v.first},\"rendering\":${v.phase is .Building(_)},\"side\":${std.json.encode(side)},\"failure\":${quote(error)}}"
+    "{\"visible\":true,\"ticket\":${p.ticket},\"count\":${p.labels.len()},\"older\":${std.json.encode(p.older)},\"newer\":${std.json.encode(p.newer)},\"hunks\":${v.view.diff.hunks.len()},\"rows\":${v.view.rows.len()},\"split\":${v.view.split},\"first\":${v.first},\"rendering\":${v.phase is .Building(_)},\"side\":${std.json.encode(side)},\"failure\":${quote(error)}}"
 }
 fn Screen.version_dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platform,ui.WindowHost } {
     if op=="versionPair" {
         let .Ok(info)=try std.json.decode<VersionPair>(json) else { return "invalid" }
         let at=info.split
         if at>body.len() || !body.is_char_boundary(at) { return "invalid" }
-        let text=ReviewText { title:"Local versions",caption:"",original:body[0..at].clone(),proposal:body[at..body.len()].clone(),split:true }
+        let text=ReviewText { title:"Local versions",caption:"",original:body[0..at].clone(),proposal:body[at..body.len()].clone(),split:info.undo.is_none() || s.prefs.text("git_diff_style","Unified")=="SideBySide" }
         let diff=compare_lines(text.original,text.proposal)
         s.versions=.Some(VersionPane { info:move info,view:ReviewView { text:move text,diff:move diff } })
         s.focus="versions"

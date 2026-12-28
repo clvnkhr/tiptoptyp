@@ -98,6 +98,7 @@ fn Workspace.toggle_mitex(mut w:Workspace) needs { Native } {
     w.issues.retain { f=>f.key.owner!=w.tabs[i].owner }
     w.message(if w.tabs[i].mitex.is_some() { "miTeX · TeX dollar notation" } else { "Typst notation" })
     w.show(true)
+    if w.git.comparison.is_some() { w.display_comparison();w.git_diff() }
 }
 // Only service ranges covering a verbatim run can be replaced directly.
 // A formatter or hunk replacement goes through a full checked projection.

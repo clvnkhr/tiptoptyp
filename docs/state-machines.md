@@ -1020,12 +1020,19 @@ the current document through normal history. Reverting saved files
 requires reviewing the full list and preserves staged changes. Unsaved
 buffers survive any external reload.
 
-A comparison owns a copy of the original HEAD text. A newer HEAD requires
-reopening before staging. A document edit schedules a bounded in-memory
-line comparison. A gutter event must match the document owner, current
-revision and marker generation. A CLI wait also tracks the workspace and
-tab. Closing comparison restores normal paragraph spacing and keeps the
-outer editor divider intact.
+An inline review owns a document revision, marker generation, hunk index
+and one ticket. Stepping replaces the ticket. Deactivation, a new revision
+or an outside press retires the surface. A stale release cannot answer the
+new review. Hunk writes can supersede a status read. A write in progress
+rejects a second write. The worker still verifies the reviewed index.
+
+Full comparison retains the original HEAD text and, in MiTeX mode, a
+checked display projection. A newer HEAD requires reopening before staging.
+Edits compare immediately in full view and debounce in normal view. Wraps
+and change ranges own the paired rows. Scrolling reuses them. Original
+selection and copy have their own focus. Leaving comparison restores the
+regular rows and outer editor divider. A disk comparison retires Git
+ownership. A CLI wait tracks both the workspace and the tab.
 ### GitHub setup in Blood
 
 A Git worker can also own one hosting operation. Checking, sign-in, waiting

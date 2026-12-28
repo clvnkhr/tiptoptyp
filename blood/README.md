@@ -1032,9 +1032,15 @@ input and output, see [Terminal sessions](CLI.md#terminal-sessions).
 ## Local Git
 
 Expand Git in Explorer or press Command-Option-G. Setup changes only the
-selected repository’s author, origin and private exclusion file. Double-click
-a changed text file or click a colored gutter marker to compare HEAD with the
-editable document. The comparison toolbar and change navigation use Blood UI.
+selected repository’s author, origin and private exclusion file. Click a colored gutter marker to
+review one change. Use the left and right arrows to step between changes.
+Switch between unified and side-by-side review if there is enough room.
+Press Escape to dismiss the review or Return to open the full comparison.
+Double-clicking a changed text file also opens the full comparison.
+
+Select and copy from the original on the left, or edit on the right.
+Wrapped lines stay aligned as you scroll. Click or drag along the colored
+strip on the right to jump between changes.
 Command-Option-S stages the current change, Command-Option-U unstages it and
 Command-Option-R reverts it as an undoable edit. Use the up and down arrows
 with Command-Option to move between changes.

@@ -129,7 +129,7 @@ fn Workspace.save_to(mut w: Workspace, i: u64, save_as: bool, automatic: bool, d
             ["Compare", "Cancel", "Overwrite", "Save a copy"])
         if decision == "Save a copy" { return w.save(i, true, false) }
         if decision == "Compare" {
-            if inspected is .Some(text) { w.visit(i); tell("compare", text) }
+            if inspected is .Some(text) { w.visit(i); w.compare_disk(text) }
             return false
         }
         if decision != "Overwrite" { return false }

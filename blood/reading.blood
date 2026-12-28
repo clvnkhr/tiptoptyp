@@ -106,7 +106,7 @@ fn TextArea.release_hidden(mut a:TextArea) {
     a.sticky=StickyState {}
 }
 fn Screen.reading_pane(s:Screen) -> bool {
-    s.chrome.layout=="Preview" && !s.comparing && s.popout.is_none() && s.layout.code.w==0.0 &&
+    s.chrome.layout=="Preview" && !s.diff.open() && s.popout.is_none() && s.layout.code.w==0.0 &&
         (s.layout.paper.w>0.0 || s.layout.asset.w>0.0)
 }
 fn Workspace.reading_report(w:Workspace) -> str needs { Native } {

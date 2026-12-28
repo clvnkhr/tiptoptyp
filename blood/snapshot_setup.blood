@@ -5,6 +5,7 @@ namespace tiptoptyp
 fn snapshot_scenes() -> Vec<str> {
     ["main","file-menu","edit-menu","view-menu","help-menu","build-menu","layout-menu",
      "commands","window-color","editor-context-menu","tex-inline-math-menu","tex-display-math-menu",
+     "git-panel","git-editor","git-chunk","diff-reveal","source-reveal",
      "document-font-selector","font-completion","unicode-completion","sticky-context","find-sticky-context","find-replace","folding","tabs",
      "empty-workspace","workspace-chooser","terminal-panel","terminal-maximized","activity-panel","problems-panel",
      "preview-window","preview-native-window","pdfium-preview",
@@ -103,6 +104,7 @@ fn snapshot_table(scene:str) -> str {
     "#table(\n  columns: 3,\n  table.cell(colspan: 2)[Energy], [Rate],\n  [0], [1.00], [0.5],\n  [1], [0.61], [0.5],\n  [2], [0.37], [0.5],\n)\n"
 }
 fn Workspace.setup_snapshot(mut w:Workspace,scene:str,sample:bool) needs { Native } {
+    if change_scene(scene) { w.prepare_change_scene(scene,sample);return }
     if scene=="workspace-chooser" { return }
     if scene=="settings-colors" || scene=="settings-tooltip" {
         w.reveal_setting("theme_colors")
@@ -198,6 +200,7 @@ fn snapshot_equation(source:str,display:bool) -> Option<u64> {
     .None
 }
 fn Workspace.capture_scene(mut w:Workspace,scene:str,label:str,root:bool) -> str needs { Native } {
+    if change_scene(scene) && !w.ready_change(scene) { return "" }
     let action=snapshot_menu(scene)
     if !action.is_empty() {
         // The anchor belongs to the currently drawn toolbar, even if this

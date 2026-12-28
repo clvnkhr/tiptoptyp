@@ -1,0 +1,76 @@
+namespace tiptoptyp
+
+@derive(Copy,std.Json)
+struct HunkOwner { key:Key,generation:u64,index:u64,ticket:u64 }
+@derive(std.Json)
+struct HunkPreview {
+    owner:HunkOwner
+    count:u64
+    kind:str
+    name:str
+    origin:Change
+    old:str
+    new:str
+}
+fn Repository.admits_chunk(g:Repository,r:HunkOwner,owner:u64,ticket:u64) -> bool {
+    r.ticket==ticket && owner==r.key.owner && g.target.owner==owner && g.key==.Some(r.key) &&
+        g.marker_token==r.generation && r.index<g.diff.hunks.len()
+}
+// Two lines of surrounding context, never the neighbouring change.
+fn Changes.context(c:Changes,i:u64) -> Change {
+    let h=c.hunks[i]
+    let from=if i==0 { 0u64 } else { c.hunks[i-1].new.end }
+    let to=if i+1==c.hunks.len() { c.b.len()-1 } else { c.hunks[i+1].new.start }
+    let up=std.num.min(2u64,std.num.min(h.old.start,h.new.start-from))
+    let down=std.num.min(2u64,std.num.min(c.a.len()-1-h.old.end,to-h.new.end))
+    Change {old:Span {start:h.old.start-up,end:h.old.end+down},new:Span {start:h.new.start-up,end:h.new.end+down}}
+}
+fn Workspace.preview_hunk(mut w:Workspace,index:u64) needs { Native } {
+    let .Some(key)=w.current() else { return }
+    if w.git.key!=.Some(key) || w.git_changed() || index>=w.git.diff.hunks.len() { return }
+    if w.git.comparison.is_some() { w.git_hunk("next_hunk",.Some(index));return }
+    let ticket=w.fresh()
+    let owner=HunkOwner { key,generation:w.git.marker_token,index,ticket }
+    let change=w.git.diff.hunks[index]
+    let at=change.bytes(w.git.diff).new.start
+    let origin=w.git.diff.context(index)
+    let block=origin.bytes(w.git.diff)
+    let old=block.old.text(w.git.snapshot.file.before)
+    let new=block.new.text(w.tabs[w.active].canonical())
+    let kind=if change.old.empty() { "Added" } else if change.new.empty() { "Removed" } else { "Modified" }
+    w.dismiss_completions()
+    w.select(w.tabs[w.active].unmapped(Span.caret(at)))
+    w.git.chunk=.Some(owner)
+    post("git.chunk",HunkPreview { owner,count:w.git.diff.hunks.len(),kind:move kind,
+        name:w.tabs[w.active].name(),origin,old:move old,new:move new })
+}
+fn Workspace.answer_chunk(mut w:Workspace,e:Event) needs { Native } {
+    let .Some(r)=w.git.chunk else { return }
+    if !w.git.admits_chunk(r,e.owner,e.token) { return }
+    w.git.chunk=.None
+    if w.current()!=.Some(r.key) || w.git_changed() || w.git.comparison.is_some() { return }
+    let n=w.git.diff.hunks.len()
+    match e.value {
+        "previous"=>w.preview_hunk((r.index+n-1)%n),
+        "next"=>w.preview_hunk((r.index+1)%n),
+        "open"=>w.git_hunk("open",.Some(r.index)),
+        "revert" | "stage" | "unstage"=>{
+            if e.value=="revert" && !w.leaf_lock(w.active).is_empty() { return }
+            let action="${e.value}_hunk"
+            w.git_hunk(action,.Some(r.index))
+        },
+        _=>{},
+    }
+}
+test "Git hunk review owns one exact change and stops before its neighbours" {
+    let g=Repository { target:GitTarget {owner:1},marker_token:4,key:.Some(Key {owner:1,revision:2}),
+        diff:compare_lines("first\n\nsecond\n\nthird\n","1\n\n2\n\n3\n") }
+    let r=HunkOwner {key:Key {owner:1,revision:2},generation:4,index:1,ticket:7}
+    assert g.admits_chunk(r,1,7) && !g.admits_chunk(r,1,6) && !g.admits_chunk(r,2,7)
+    assert g.diff.context(1)==Change {old:Span {start:1,end:4},new:Span {start:1,end:4}}
+    g.marker_token=5
+    assert !g.admits_chunk(r,1,7)
+    g.marker_token=4
+    g.key=.Some(Key {owner:1,revision:3})
+    assert !g.admits_chunk(r,1,7)
+}

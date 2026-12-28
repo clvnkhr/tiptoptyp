@@ -49,6 +49,7 @@ def branches(opts):
         s.button("context.undo.compare")
         assert check(3, LATER)["comparison"] == {"earlier": 2, "later": 3}
         side = s.post("versions")
+        assert not side["split"], "Unified history review follows the Git diff setting"
         assert side["older"]["digest"] == digest(EARLIER) and side["newer"]["digest"] == digest(LATER)
         for n, label in ((2, "− Earlier"), (3, "+ Later")):
             hit = s.controls()[f"undo.{n}"]

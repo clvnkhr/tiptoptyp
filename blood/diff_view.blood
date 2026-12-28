@@ -1,0 +1,125 @@
+namespace tiptoptyp
+
+fn Screen.diff_command(mut s:Screen,name:str,mut clipboard:str) -> bool needs { ui.WindowHost } {
+    if name=="edit.select_all" {
+        s.before.anchor=0
+        s.before.selection=Span {start:0,end:s.before.value.len()}
+        s.stage.dirty=true
+        return true
+    }
+    if name=="edit.copy" {
+        if !s.before.selection.empty() {
+            let value=s.before.selection.text(s.before.value)
+            if s.stage.headless { clipboard=move value } else { let _=s.stage.host.clipboard_write(value) }
+        }
+        return true
+    }
+    if name.starts_with("git.") || name.starts_with("edit.find") { s.focus="source";return false }
+    name.starts_with("edit.") || name.starts_with("editor.")
+}
+fn Screen.diff_key(mut s:Screen,code:i32,mods:u64,mut clipboard:str) -> bool needs { ui.WindowHost } {
+    if !s.diff.open() { s.focus="source";return false }
+    if code==27 { s.emit("escape");return true }
+    if code==9 { s.focus="source";s.stage.dirty=true;return true }
+    if mods==1 && code==97 { return s.diff_command("edit.select_all",mut clipboard) }
+    if mods==1 && code==99 { return s.diff_command("edit.copy",mut clipboard) }
+    if s.before.move_key(code,mods) { s.stage.dirty=true;return true }
+    if code==63276 || code==63277 {
+        s.code.scroll+=s.layout.code.h*(if code==63276 { -0.9f32 } else { 0.9f32 })
+        s.code.limit(s.layout.code.h)
+        s.stage.dirty=true
+        return true
+    }
+    mods&9u64==0
+}
+
+fn DiffBand.track(b:DiffBand,count:u64,height:f32) -> ui.Rect {
+    let step=height/std.num.max(1u64,count).to_f32()
+    let h=std.num.min(height,std.num.max(3.0,step*(b.rows.end-b.rows.start).to_f32()))
+    let y=std.num.min(height-h,step*b.rows.start.to_f32())
+    rect(0.0,y,0.0,h)
+}
+fn Screen.paint_diff_overview(mut s:Screen,p:Swatches) {
+    let b=s.layout.overview
+    if b.w<6.0 || b.h<8.0 || s.code.lines.is_empty() { return }
+    let n=s.code.lines.len()
+    let content=(n+1).to_f32()*s.code.height
+    let sheet=Sheet {bounds:b}
+    sheet.fill(rect(0.0,0.0,b.w,b.h),p.muted.with_alpha(0.07))
+    let h=std.num.clamp(b.h*b.h/content,std.num.min(14.0,b.h),b.h)
+    let y=if content>b.h { (b.h-h)*s.code.scroll/(content-b.h) } else { 0.0f32 }
+    sheet.fill(rect(0.0,y,b.w,h),p.muted.with_alpha(0.24),3.0)
+    for band in s.diff.bands {
+        let mark=band.track(n,b.h)
+        let ink=match band.kind { 1=>s.theme.ink("success"),2=>s.theme.ink("error"),_=>p.accent }
+        sheet.fill(rect(2.0,mark.y,b.w-4.0,mark.h),ink,1.5)
+    }
+    s.stage.frame.sheets.push(move sheet)
+    s.stage.frame.hit(b,"diff.overview","","Jump to a change or drag to scroll",s.diff.layouts)
+}
+fn Screen.diff_pointer(mut s:Screen,kind:str,x:f32,y:f32,hit:Option<Hot>) -> bool {
+    if kind=="down" && hit is .Some(h) && h.name=="diff.overview" {
+        s.stage.down=hit.clone()
+    }
+    let .Some(d)=s.stage.down else { return false }
+    if d.name!="diff.overview" { return false }
+    let b=d.box
+    if d.owner!=s.diff.layouts || b.h<=0.0 { s.stage.down=.None;return true }
+    let count=s.code.lines.len()
+    let pos=std.num.clamp(y-b.y,0.0,b.h)
+    if kind=="down" {
+        let target:Option<u64>=.None
+        let distance=1000000.0f32
+        for band in s.diff.bands {
+            let mark=band.track(count,b.h)
+            let delta=(mark.y+0.5*mark.h-pos).abs()
+            if delta<=mark.h*0.5+2.0 && delta<distance {
+                distance=delta
+                target=.Some(band.target)
+            }
+        }
+        if target is .Some(at) {
+            s.focus="source"
+            s.code.highlight(at,false)
+            s.code.seek=.Some(at)
+            s.selected("selection")
+            return true
+        }
+    }
+    if kind=="up" { s.stage.down=.None;return true }
+    if x<b.x-100.0 || x>b.right()+100.0 { return true }
+    s.code.scroll=pos/b.h*(count+1).to_f32()*s.code.height-b.h*0.5
+    s.code.limit(b.h)
+    s.stage.dirty=true
+    true
+}
+
+// The CLI exposes visible row numbers and offsets only. It never includes
+// unpublished baseline text or the contents of selected lines.
+@derive(std.Json)
+struct CompareRow { line:u64,wrapped:bool,pad:bool,offset:u64,changed:bool }
+fn TextArea.compare_rows(a:TextArea,height:f32) -> Vec<CompareRow> {
+    let rows:Vec<CompareRow>=[]
+    for i in a.first()..a.last(height) {
+        let r=a.lines[i]
+        rows.push(CompareRow {line:r.line+1,wrapped:!r.first && !r.spacer,pad:r.spacer,offset:r.offset,changed:a.stripe(i).is_some()})
+    }
+    move rows
+}
+@derive(std.Json)
+struct BandReport { first:u64,end:u64,kind:str,y:f32 }
+fn Screen.diff_report(s:Screen) -> str {
+    if !s.diff.open() { return "{\"comparison\":null}" }
+    let b=s.layout.overview
+    let n=s.code.lines.len()
+    let bands:Vec<BandReport>=[]
+    for band in s.diff.bands {
+        let mark=band.track(n,b.h)
+        let kind=match band.kind { 1=>"added",2=>"deleted",_=>"modified" }
+        bands.push(BandReport {first:band.rows.start,end:band.rows.end,kind:move kind,y:b.y+mark.y+mark.h*0.5})
+    }
+    let sel=s.before.selection.utf16(s.before.value)
+    let rows=s.before.compare_rows(b.h)
+    let right=s.code.compare_rows(b.h)
+    "{\"comparison\":{\"git\":${s.diff.git()},\"left\":${std.json.encode(rows)},\"right\":${std.json.encode(right)},\"bands\":${std.json.encode(bands)},\"count\":$n,\"first\":${s.code.first()},\"totalLeft\":${s.before.lines.len()},\"selection\":[${sel.start},${sel.end-sel.start}],\"scroll\":${s.code.scroll},\"scrollLeft\":${s.before.scroll},\"layouts\":${s.diff.layouts},\"lineHeight\":${s.code.height},\"leftGutter\":${s.before.gutter},\"rightGutter\":${s.code.gutter}}}"
+}

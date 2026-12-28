@@ -185,9 +185,17 @@ fn interactive(path: str, move run: CaptureRun, can_autosave: bool, move prefs: 
             if e.action=="snapshot" && e.token==e.window {
                 let job:view CaptureJob=run.jobs[run.next]
                 // A painted preview can precede the first language server reply.
-                if job.scene=="unicode-completion" && run.waits<60 && app.windows[0].completion is .Some(c) && !(c.phase is .Showing { .. }) {
+                let completion=job.scene=="unicode-completion" && app.windows[0].completion is .Some(c) && !(c.phase is .Showing { .. })
+                let changes=git_scene(job.scene) && app.windows[0].git.phase.busy()
+                if (completion || changes) && run.waits<60 {
                     run.waits+=1
                     schedule("snapshot",100,e.window)
+                    continue
+                }
+                // Opening a comparison invalidates the frame and asks Blood
+                // for new toolbars. Give this window its normal draw turn.
+                if job.scene=="diff-reveal" && app.windows[0].git.comparison.is_none() && app.windows[0].ready_change(job.scene) {
+                    schedule("snapshot",50,e.window)
                     continue
                 }
                 std.sys.Stdio.eprintln(send("previewInfo",""))

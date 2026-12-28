@@ -62,6 +62,7 @@ fn Changes.markers(diff: Changes, before: str, source: str) -> Vec<Marker> {
     move markers
 }
 fn Workspace.git_diff(mut w: Workspace) needs { Native } {
+    w.git.chunk=.None
     w.git.key = w.current()
     if w.git.target.owner == 0 || w.git_changed() || w.tabs.is_empty() ||
         w.git.comparison.is_none() && !w.git.snapshot.file.editable || !w.tabs[w.active].ready() || w.tabs[w.active].canonical().len() > 2000000 {
@@ -78,6 +79,14 @@ fn Workspace.git_diff(mut w: Workspace) needs { Native } {
         comparing:w.git.comparison.is_some(), markers:diff.markers(before,source),
     }
     if w.tabs[w.active].mitex.is_some() { data.project_markers(w.tabs[w.active],diff) }
+    if w.git.comparison is .Some(c) && c.projection is .Some(p) {
+        for m in mut data.markers {
+            let old=p.text.convert(diff.hunks[m.index].bytes(diff).old,true)
+            m.oldStart=line_for(p.lines,old.start)
+            m.oldEnd=line_for(p.lines,old.end)
+            if old.end>old.start && m.oldEnd<p.lines.len() && old.end>p.lines[m.oldEnd].start { m.oldEnd+=1 }
+        }
+    }
     w.git.diff = move diff
     post("git.marks",data)
 }
@@ -96,8 +105,28 @@ fn Workspace.git_compare(mut w: Workspace) needs { Native } {
     }
     if !w.tabs[w.active].folds.is_empty() { w.tabs[w.active].folds.clear(); w.show(false) }
     if w.layout == .Preview { w.layout = .Split; w.chrome() }
-    if w.git.comparison is .Some(c) { tell("git.compare",c.before) }
+    w.display_comparison()
     tell("focus","")
+}
+fn Workspace.display_comparison(mut w:Workspace) needs { Native } {
+    let .Some(c)=std.mem.replace(mut w.git.comparison,.None) else { return }
+    c.projection=.None
+    if w.tabs[w.active].mitex is .Some(m) {
+        let p=mi_open(c.before,m.version)
+        if p.mode.snapshot.error.is_empty() {
+            let islands:Vec<Span>=[]
+            for i in p.mode.snapshot.islands { islands.push(i.span) }
+            let _=invoke("git.compare",std.json.encode(islands),p.view)
+            c.projection=.Some(ProjectedBase {text:move p.mode.snapshot.text,lines:source_lines(p.view)})
+        }
+    }
+    if c.projection.is_none() { tell("git.compare",c.before) }
+    w.git.comparison=.Some(move c)
+}
+fn Workspace.compare_disk(mut w:Workspace,text:str) needs { Native } {
+    w.git.open_comparison=false
+    if w.git.comparison.is_some() { w.git.comparison=.None;w.git_diff() }
+    tell("compare",text)
 }
 fn Workspace.git_hunk(mut w: Workspace, action: str, picked: Option<u64>) needs { Native } {
     if w.git_changed() || w.tabs.is_empty() || !w.git.snapshot.file.editable && w.git.comparison.is_none() {
@@ -141,7 +170,9 @@ fn Workspace.git_hunk(mut w: Workspace, action: str, picked: Option<u64>) needs 
         w.tabs[w.active].history.group = 0
         return
     }
-    if w.git.phase.busy() { w.message("Wait for Git to refresh the hunk"); return }
+    // A status refresh is disposable. git_start cancels its read, and the
+    // writer checks both the reviewed tree and index under the repo lease.
+    if w.git.phase.writing() { w.message("Wait for the current Git operation");return }
     if w.git.comparison is .Some(comp) && (comp.root != w.git.snapshot.review.root ||
         comp.head != w.git.snapshot.review.head || comp.before != w.git.snapshot.file.before) {
         w.message("Git baseline changed. Reopen the comparison first.")

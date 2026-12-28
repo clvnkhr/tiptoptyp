@@ -1,0 +1,88 @@
+namespace tiptoptyp
+
+fn git_scene(name:str) -> bool {
+    matches_name(name,"git-panel git-editor git-chunk diff-reveal")
+}
+fn change_scene(name:str) -> bool { git_scene(name) || name=="source-reveal" }
+fn snapshot_notes() -> str {
+    "= Research notes\n\nThe revised model reaches 96% accuracy.\n\n== Method\nWe evaluate the model on three datasets.\n\nThe additional experiment confirms the result.\n\n== Results\nThe complete comparison follows below.\n\nThe remaining measurements agree.\n\n== Discussion\nThese observations support the revised approach.\n"
+}
+fn reveal_source() -> str {
+    "= Observations\n\nThe measurements for the first week are consistent.\n\n== Method\n\nWe estimate the rate from the initial slope.\n\n== Revision\n\nThe updated destination is in the next section.\n\n== Conclusion\n\nThe bound is uniform in time.\n"
+}
+// An unnamed document has no workspace or repository. Supply a baseline
+// and the real Git model in memory. A user-supplied file always uses the
+// actual workspace and read-only status scan.
+fn Workspace.prepare_change_scene(mut w:Workspace,scene:str,sample:bool) needs { Native } {
+    w.layout=.Code
+    w.sidebar=true
+    if !sample { w.chrome();return }
+    let reveal=scene.ends_with("-reveal")
+    let text=if reveal { reveal_source() } else { snapshot_notes() }
+    let before=if reveal { text.replace("updated","previous") } else {
+        text.replace("revised model reaches 96%","first model reached 92%")
+            .replace("The additional experiment confirms the result.\n\n","")
+            .replace("The remaining measurements agree.","A further experiment is needed.\n\nThe remaining measurements agree.")
+    }
+    w.add("",.Typst,move text)
+    w.show(false)
+    w.render_index()
+    w.sync_preview()
+    if !git_scene(scene) { return }
+    w.git.target=w.git_target()
+    w.git.snapshot=GitSnapshot {
+        review:Review { root:"Research notes",branch:"main",upstream:"origin/main",ahead:2,
+            changes:[Tracked {path:"notes.typ",working:"M"},Tracked {path:"references.bib",staged:"M"},Tracked {path:"figures/model.svg",working:"?"}] },
+        recent:["f29dceb  Update the experiment","b76ec93  Add references","d71b4d1  Start research notes"],
+        file:Baseline {path:"notes.typ",before:move before,editable:true,present:true,in_index:true},
+    }
+    w.git_panel()
+    w.git_diff()
+}
+fn Workspace.ready_change(mut w:Workspace,scene:str) -> bool needs { Native } {
+    if w.tabs.is_empty() { return false }
+    if scene=="git-panel" { return !w.git.snapshot.review.root.is_empty() }
+    if git_scene(scene) {
+        if w.git.key!=w.current() || w.git.diff.hunks.is_empty() { return false }
+        if scene=="git-editor" {
+            let target=w.git.diff.hunks[0].bytes(w.git.diff).new.start
+            w.select(w.tabs[w.active].unmapped(Span.caret(target)))
+            return true
+        }
+        if scene=="git-chunk" { w.preview_hunk(0);return w.git.chunk.is_some() }
+        if w.git.comparison.is_none() {
+            w.git_compare()
+            if w.git.comparison.is_none() { return false }
+            w.git_diff()
+        }
+    }
+    let at=w.tabs[w.active].source.find("destination") ?? w.tabs[w.active].source.len()
+    if at==w.tabs[w.active].source.len() {
+        if scene!="diff-reveal" { return false }
+        at=w.tabs[w.active].unmapped(Span.caret(w.git.diff.hunks[0].bytes(w.git.diff).new.start)).start
+    }
+    w.select(Span.caret(at))
+    true
+}
+fn Screen.capture_change(mut s:Screen,scene:str) -> bool needs { Platform,ui.WindowHost } {
+    if scene=="git-panel" {
+        if s.rail.len()<2 || !s.rail[1].items.any({ r=>r.value=="git:push" }) { return false }
+        if s.expanded.len()!=1 || s.expanded[0]!="Git" { s.maximize_shelf("Git") }
+        s.draw()
+        return s.stage.frame.hits.any({ h=>h.name=="git.push" })
+    }
+    if scene=="git-editor" { return !s.markers.is_empty() && s.stage.frame.hits.any({ h=>h.name=="git.marker" }) }
+    if scene=="git-chunk" { return s.chunk.is_some() && s.stage.frame.hits.any({ h=>h.name=="chunk.open" }) }
+    if scene=="diff-reveal" && (!s.diff.git() || s.diff.bands.is_empty() ||
+        !s.stage.frame.hits.any({ h=>h.name=="compare.close" }) || !s.stage.frame.hits.any({ h=>h.name=="tabs.select" })) { return false }
+    s.source_destination()
+    s.source_cue.snapshot()
+    s.draw()
+    s.source_cue.report.live
+}
+fn RevealCue.snapshot(mut c:RevealCue) needs { Platform } {
+    if c.phase==.Waiting {
+        let now=Platform.nanos()
+        c.phase=.Showing(now-std.num.min(now,c.report.options.duration_ms*250000))
+    }
+}

@@ -111,20 +111,23 @@ fn TextArea.paint_row(a:TextArea,mut frame:Frame,mut sheet:Sheet,i:u64,y:f32,pin
     let folds:view Vec<u64>=if pinned { a.sticky.folds } else { a.styles.syntax.folds }
     let r=row.span
     if active==i && !old { sheet.fill(rect(a.gutter,y,b.w-a.gutter,a.height),p.muted.with_alpha(0.12)) }
-    for m in markers {
-        let lo=if old { m.oldStart } else { m.start }
-        let hi=if old { m.oldEnd } else { m.end }
-        if row.line<lo || row.line>=std.num.max(hi,lo+1) { continue }
-        let tint=if old || m.kind=="delete" { theme.ink("error") }
-            else if m.kind=="add" || comparing { theme.ink("success") } else { p.accent }
-        if comparing {
-            let word=if old { m.left_word } else { m.right_word }
-            if hi>lo { sheet.fill(rect(a.gutter,y,b.w-a.gutter,a.height),tint.with_alpha(0.12)) }
-            sheet.highlight(a,row,y,word.start,word.end,tint.with_alpha(0.32))
+    if comparing {
+        if a.stripe(i) is .Some(stripe) {
+            let tint=if old { theme.ink("error") } else { theme.ink("success") }
+            sheet.fill(rect(a.gutter,y,b.w-a.gutter,a.height),tint.with_alpha(0.13))
+            sheet.fill(rect(0.0,y,2.5,a.height),tint)
+            sheet.highlight(a,row,y,stripe.word.start,stripe.word.end,tint.with_alpha(0.35))
+            if !old && stripe.first && stripe.rows.start==i && stripe.hunk<markers.len() {
+                let m:view Marker=markers[stripe.hunk]
+                frame.hit(rect(b.x,b.y+y,6.0,a.height),"git.marker","${m.index}",m.hint)
+            }
         }
-        if !old {
+    } else {
+        for m in markers {
+            if row.line<m.start || row.line>=std.num.max(m.end,m.start+1) { continue }
+            let tint=if m.kind=="delete" { theme.ink("error") } else if m.kind=="add" { theme.ink("success") } else { p.accent }
             sheet.fill(rect(0.0,y,3.0,a.height),tint)
-            if !pinned && row.line==lo && row.first { frame.hit(rect(b.x,b.y+y,6.0,a.height),"git.marker","${m.index}",m.hint) }
+            if !pinned && row.line==m.start && row.first { frame.hit(rect(b.x,b.y+y,6.0,a.height),"git.marker","${m.index}",m.hint) }
         }
     }
     a.guides(mut sheet,row,y,p,pt)
@@ -137,13 +140,13 @@ fn TextArea.paint_row(a:TextArea,mut frame:Frame,mut sheet:Sheet,i:u64,y:f32,pin
     if a.gutter>10.0 && row.first {
         sheet.text(rect(1.0,y,a.gutter-12.0,a.height),"${row.line+1}",p.muted,pt*0.94,ui.FACE_USER,.Right)
         let collapsed=a.folds.any { m=> m.at>=row.offset && m.at<row.offset+units(a.value[r.start..r.end]) }
-        if !old && (collapsed || folds.contains(row.offset)) {
+        if !comparing && !old && (collapsed || folds.contains(row.offset)) {
             sheet.symbol(rect(2.0,y,13.0,a.height),if collapsed { "chevron.right" } else { "chevron.down" },p.muted,10.0,2u8)
             if !pinned { frame.hit(rect(b.x+4.0,b.y+y,12.0,a.height),"gutter.fold","${r.start}") }
         }
     }
     for hit in matches { sheet.highlight(a,row,y,hit.start,hit.end,theme.ink("warning").with_alpha(0.27)) }
-    if !old { sheet.highlight(a,row,y,selection.start,selection.end,theme.ink("selection").with_alpha(0.38)) }
+    if !old || focused { sheet.highlight(a,row,y,selection.start,selection.end,theme.ink("selection").with_alpha(0.38)) }
     if !pinned && !old && focused && i==active {
         let x=a.gutter+a.offset_x(r.start,std.num.min(r.end,a.caret()))-a.pan
         if selection.empty() {
@@ -190,7 +193,7 @@ fn TextArea.paint(a:TextArea,mut frame:Frame,b:ui.Rect,theme:Theme,pt:f32,focuse
         frame.sheets.push(move bar)
     }
     let extent=a.lines.len().to_f32()*a.height
-    if extent>b.h {
+    if !comparing && extent>b.h {
         let h=std.num.max(23.0,b.h*b.h/extent)
         let scrollbar=Sheet { bounds:b }
         scrollbar.fill(rect(b.w-5.0,(b.h-h)*a.scroll/(extent-b.h+a.height),4.0,h),p.muted.with_alpha(0.50),2.0)

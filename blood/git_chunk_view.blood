@@ -1,0 +1,185 @@
+namespace tiptoptyp
+
+// This is part of the editor frame. It never starts another window loop.
+struct HunkPanel {
+    owner:HunkOwner
+    count:u64
+    kind:str
+    origin:Change
+    review:ReviewView
+    bounds:ui.Rect=blank()
+    first:u64=0
+    visible:u64=1
+}
+fn Screen.open_chunk(mut s:Screen,move data:HunkPreview) {
+    if s.owner!=data.owner.key.owner || s.git_generation!=data.owner.generation || s.diff.open() ||
+        data.owner.index>=s.markers.len() || s.blurred { return }
+    s.stage.dismiss_menu()
+    s.dismiss_context()
+    s.hide_suggestions()
+    let _=s.cancel_tip()
+    let body=ReviewText { title:move data.name,caption:"",original:move data.old,proposal:move data.new,
+        split:s.prefs.text("git_diff_style","Unified")=="SideBySide" }
+    let diff=compare_lines(body.original,body.proposal)
+    s.chunk=.Some(HunkPanel {owner:data.owner,count:data.count,kind:move data.kind,origin:data.origin,
+        review:ReviewView { text:move body,diff:move diff }})
+    s.focus="source"
+    s.stage.dirty=true
+}
+fn Screen.chunk_action(mut s:Screen,name:str) {
+    let .Some(c)=std.mem.replace(mut s.chunk,.None) else { return }
+    s.stage.down=.None
+    s.stage.dirty=true
+    if name=="layout" {
+        c.review.text.split=!c.review.text.split
+        s.chunk=.Some(move c)
+        return
+    }
+    s.emit("git.chunk",name,0,0,c.owner.ticket)
+}
+fn Screen.chunk_key(mut s:Screen,code:i32,mods:u64) -> bool {
+    if mods==0 {
+        let name=match code { 27=>"close",13=>"open",63234=>"previous",63235=>"next",_=>"" }
+        if !name.is_empty() { s.chunk_action(name);return true }
+        if s.chunk is .Some(c) && (code==63232 || code==63233 || code==63276 || code==63277) {
+            let amount=if code<=63233 { 19.0f32 } else { c.visible.to_f32()*19.0 }
+            return s.chunk_scroll(c.bounds.x+1.0,c.bounds.y+1.0,if code==63232 || code==63276 { -amount } else { amount })
+        }
+    }
+    s.chunk_action("close")
+    false
+}
+fn Screen.chunk_scroll(mut s:Screen,x:f32,y:f32,dy:f32) -> bool {
+    if s.chunk is .Some(m) && !covers(m.bounds,x,y) { s.chunk_action("close");return false }
+    let .Some(c)=std.mem.replace(mut s.chunk,.None) else { return false }
+    let step=std.num.max(1u64,(dy.abs()/19.0).to_u64())
+    if dy>0.0 { c.first=std.num.min(c.review.rows.len()-std.num.min(c.review.rows.len(),c.visible),c.first+step) }
+    else if dy<0.0 { c.first-=std.num.min(c.first,step) }
+    s.chunk=.Some(move c)
+    s.stage.dirty=true
+    true
+}
+fn Screen.chunk_pointer(mut s:Screen,kind:str,hit:Option<Hot>) -> bool {
+    let .Some(c)=s.chunk else { return false }
+    if !(hit is .Some(h) && h.name.starts_with("chunk.") && h.owner==c.owner.ticket) {
+        if kind=="down" { s.chunk_action("close");return false }
+        if kind=="up" { s.stage.down=.None }
+        if kind=="move" { s.stage.dirty=true }
+        return true
+    }
+    let .Some(h)=hit else { return true }
+    if kind=="down" { s.stage.down=hit.clone() }
+    if kind=="up" {
+        let pressed=std.mem.replace(mut s.stage.down,.None)
+        if !h.value.is_empty() && pressed is .Some(d) && d.owner==h.owner && d.name==h.name { s.chunk_action(h.value) }
+    }
+    s.stage.dirty=true
+    true
+}
+fn Stage.chunk_button(mut st:Stage,mut sheet:Sheet,b:ui.Rect,key:str,icon:str,label:str,hint:str,ticket:u64,p:Swatches) {
+    let screen=rect(sheet.bounds.x+b.x,sheet.bounds.y+b.y,b.w,b.h)
+    let hot=covers(screen,st.x,st.y)
+    let chosen=key=="open"
+    let color=if hot && !chosen { p.accent } else { p.ink }
+    if chosen || hot { sheet.fill(b,p.accent.with_alpha(if hot { 0.24 } else { 0.12 }),6.0) }
+    st.frame.hit(screen,"chunk.$key",key,hint,ticket)
+    if label.is_empty() { sheet.symbol(b,icon,color,13.3,2u8);return }
+    sheet.symbol(rect(b.x+4.0,b.y,21.0,b.h),icon,color,13.0,2u8)
+    sheet.text(line_box(rect(b.x+27.0,b.y,b.w-29.0,b.h),12.7),label,color,12.7)
+}
+fn HunkPanel.layout(mut c:HunkPanel,w:f32) {
+    if !c.review.layout(w-16.0,640.0) { return }
+    for row in mut c.review.rows {
+        if std.mem.replace(mut row.old,.None) is .Some(x) { let old=x;old.number+=c.origin.old.start;row.old=.Some(old) }
+        if std.mem.replace(mut row.new,.None) is .Some(x) { let new=x;new.number+=c.origin.new.start;row.new=.Some(new) }
+    }
+}
+fn Screen.paint_chunk(mut s:Screen,p:Swatches) {
+    let .Some(c)=std.mem.replace(mut s.chunk,.None) else { return }
+    let box=s.layout.code
+    let width=s.stage.width.to_f32()
+    let height=s.stage.height.to_f32()
+    if s.owner!=c.owner.key.owner || c.owner.generation!=s.git_generation || box.w<10.0 || width<250.0 || height<175.0 { return }
+    let w=std.num.min(if c.review.text.split { 770.0f32 } else { 617.0f32 },width-24.0)
+    c.layout(w)
+    let n=c.review.rows.len()
+    c.visible=std.num.min(n,std.num.min(16u64,((height-122.0)/19.0).to_u64()))
+    c.first=std.num.min(c.first,n-c.visible)
+    let h=86.0+19.0*c.visible.to_f32()
+    let cursor=s.code.ime(box)
+    let x=std.num.clamp(box.x+11.0,12.0,width-w-12.0)
+    let prefer=cursor.y+cursor.h+6.0
+    let y=std.num.clamp(if prefer+h<height-12.0 { prefer } else { cursor.y-h-6.0 },10.0,height-h-10.0)
+    c.bounds=rect(x,y,w,h)
+    let sh=s.stage.frame.menu_sheet(c.bounds,p,false)
+    let token=c.owner.ticket
+    s.stage.frame.hit(c.bounds,"chunk.surface","","",token)
+    let ink=if c.kind=="Removed" { s.theme.ink("error") } else if c.kind=="Added" { s.theme.ink("success") } else { p.accent }
+    sh.fill(rect(14.0,15.0,8.0,8.0),ink,4.0)
+    let title="${c.kind} · ${c.owner.index+1} of ${c.count}"
+    sh.text(line_box(rect(30.0,4.0,w-132.0,29.0),13.0),title,p.ink,13.0,ui.FACE_MEDIUM)
+    if w>420.0 { sh.text(line_box(rect(193.0,4.0,w-302.0,29.0),13.0),c.review.text.title,p.muted,13.0) }
+    let toolbar=[("previous","chevron.up","Previous change"),("next","chevron.down","Next change"),("close","xmark","Close review")]
+    for i in 0..toolbar.len() {
+        let b=rect(w-96.0+i.to_f32()*30.0,5.0,27.0,27.0)
+        s.stage.chunk_button(mut sh,b,toolbar[i].0,toolbar[i].1,"",toolbar[i].2,token,p)
+    }
+    sh.fill(rect(10.0,36.0,w-20.0,0.5),p.line)
+    c.review.draw_rows(mut sh,p,rect(8.0,39.0,w-16.0,c.visible.to_f32()*19.0),c.first,c.visible)
+    sh.fill(rect(10.0,h-44.0,w-20.0,0.5),p.line)
+    let narrow=w<440.0
+    let actions=[("stage","plus","Stage",72.0f32),("unstage","minus","Unstage",86.0f32),
+        ("revert","arrow.counterclockwise","Revert",76.0f32)]
+    let left=10.0f32
+    for action in actions {
+        let span=if narrow { 30.0f32 } else { action.3 }
+        s.stage.chunk_button(mut sh,rect(left,h-36.0,span,28.0),action.0,action.1,if narrow { "" } else { action.2 },action.2,token,p)
+        left+=span+4.0
+    }
+    if width>=680.0 {
+        s.stage.chunk_button(mut sh,rect(w-150.0,h-36.0,30.0,28.0),"layout",if c.review.split { "rectangle" } else { "rectangle.split.2x1" },
+            "",if c.review.split { "Unified layout" } else { "Side by side" },token,p)
+    }
+    s.stage.chunk_button(mut sh,rect(w-110.0,h-36.0,99.0,28.0),"open","arrow.up.left.and.arrow.down.right","Full diff","Open diff editor",token,p)
+    s.stage.frame.sheets.push(move sh)
+    s.chunk=.Some(move c)
+}
+fn Screen.chunk_report(s:Screen) -> str {
+    let .Some(c)=s.chunk else { return "{\"chunk\":null}" }
+    "{\"chunk\":{\"ticket\":${c.owner.ticket},\"index\":${c.owner.index},\"count\":${c.count},\"kind\":${quote(c.kind)},\"split\":${c.review.split},\"bounds\":${std.json.encode(tip_box(c.bounds))},\"first\":${c.first},\"visible\":${c.visible},\"rows\":${c.review.rows.len()}}}"
+}
+fn Sheet.git_row(mut sh:Sheet,row:Choice,y:f32,pitch:f32,k:f32,theme:Theme) {
+    let p=theme.swatches()
+    let w=sh.bounds.w
+    let file=row.value.starts_with("git:file.")
+    let group=row.value=="git:stage_all" || row.value=="git:unstage_all"
+    let branch=row.label.starts_with("⑂")
+    let symbol=if file { "doc" } else if branch { "arrow.triangle.branch" } else {
+        match row.value {
+            "git:push"=>"arrow.up","git:pull"=>"arrow.down","git:fetch"=>"arrow.triangle.2.circlepath",
+            "git:setup"=>"gearshape","git:commit"=>"checkmark.circle","git:revert"=>"arrow.uturn.backward",
+            "git:refresh" if row.label=="Refresh"=>"arrow.clockwise",
+            "git:log"=>"clock",_=>"",
+        }
+    }
+    let tint=if file && matches_name(row.detail,"D DD UD") { theme.ink("error") }
+        else if file && matches_name(row.detail,"A ? ??") { theme.ink("success") } else { p.accent }
+    let left=if !symbol.is_empty() { 32.0*k } else { 12.0*k }
+    let reserve=if row.detail.is_empty() { 0.0f32 } else if file { 32.0*k } else {
+        std.num.min(w*0.4,(row.detail.char_count().to_f32()*6.8+8.0)*k)
+    }
+    if group { sh.fill(rect(6.0,y,w-12.0,pitch),p.muted.with_alpha(0.08),5.0) }
+    if !symbol.is_empty() { sh.symbol(rect(10.0*k,y,18.0*k,pitch),symbol,if file || branch { tint } else { p.muted },12.0*k) }
+    let label=if branch { row.label.strip_prefix("⑂  ") ?? row.label.clone() } else { row.label.clone() }
+    let pt=12.0*k
+    let line=line_box(rect(left,y,w-left-reserve-10.0,pitch),pt)
+    sh.text(line,label,p.ink,pt,if branch || group { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR })
+    if reserve==0.0 { return }
+    if file {
+        let width=reserve-6.0*k
+        sh.fill(rect(w-reserve-3.0*k,y+2.0,width,pitch-4.0),tint.with_alpha(0.16),4.0)
+        sh.text(rect(w-reserve-3.0*k,line.y,width,line.h),row.detail,p.ink,pt,ui.FACE_MEDIUM,.Center)
+    } else {
+        sh.text(rect(w-reserve-10.0,line.y,reserve,line.h),row.detail,if group { p.accent } else { p.muted },pt,ui.FACE_REGULAR,.Right)
+    }
+}

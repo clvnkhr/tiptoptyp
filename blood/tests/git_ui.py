@@ -108,6 +108,8 @@ def run():
                 s.post("click",matches[0]["x"],matches[0]["y"])
             s.post("select",0,0)
             click("git.marker.0")
+            assert s.post("chunk")["chunk"]["index"] == 0
+            click("chunk.open")
             assert s.post("state")["compare"] and status()["comparing"]
             s.post("select",0,0)
             command("next_hunk")

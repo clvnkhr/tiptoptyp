@@ -16,6 +16,7 @@ struct Placement {
     landing:ui.Rect = blank()
     compare:ui.Rect = blank()
     before:ui.Rect = blank()
+    overview:ui.Rect = blank()
     code:ui.Rect = blank()
     asset:ui.Rect = blank()
     paper:ui.Rect = blank()
@@ -85,7 +86,9 @@ fn placement(width:f32,height:f32,c:Chrome,scale:f32,d:Dividers,asset:bool,compa
     content-=pad
     let old=if comparing { std.num.clamp(std.f32.round(source*d.comparison),35.0,source-68.0) } else { 0.0 }
     if comparing { p.before=rect(x,y,old-5.0,content) }
-    p.code=rect(x+old,y,source-old,content)
+    let track=if comparing { std.f32.round(12.0*scale) } else { 0.0f32 }
+    if comparing { p.overview=rect(x+source-track,y,track,content) }
+    p.code=rect(x+old,y,source-old-track,content)
     p
 }
 fn Placement.region(p:Placement,target:u64) -> ui.Rect {
@@ -105,7 +108,7 @@ fn Screen.reflow(mut s:Screen) needs { Platform } {
     let independent=s.prefs.enabled("independent_main_dividers",false)
     if !independent { s.dividers.edge=.None }
     let p=placement(s.stage.width.to_f32(),s.stage.height.to_f32(),s.chrome,s.scale,s.dividers,
-        s.lang=="Image" || s.lang=="PDF",s.comparing,s.git_compare,s.popout.is_some(),s.find)
+        s.lang=="Image" || s.lang=="PDF",s.diff.open(),s.diff.git(),s.popout.is_some(),s.find)
     if s.history_pdf() { p.asset=p.paper;p.paper=blank() }
     // Keep the preview edge anchored to the window even when Explorer
     // was toggled while the split was hidden. Clamp to the actual panes

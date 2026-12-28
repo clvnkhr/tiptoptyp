@@ -55,3 +55,69 @@ test "index splice keeps other staged work and rejects crossing edits" {
     assert index_text("","",Span.caret(0),"new",true) == .Some("new")
     assert index_text("","new",Span.caret(0),"new",false) == .Some("")
 }
+test "comparison padding has no source width and preserves CRLF, wrap and EOF navigation" {
+    for pair in [("",""),("no newline","x\nno newline\n"),("X\nY\n",""),("😀\r\nnote\r\n","😀\r\n"),
+        ("A\nB\nC\nD\n","A\nD\n"),("A\nD\n","A\nB\nC\nD\n"),("A\nB\nC","A"),
+        ("A\n\nC\nD\n","A\nlong string 🕊\nB\nC\nD\n"),("A\nlong text\nB\n","A\nX\nB\n")] {
+        let left=TextArea {value:pair.0.clone(),lines:visual_rows(pair.0,5,2)}
+        let right=TextArea {value:pair.1.clone(),lines:visual_rows(pair.1,7,2)}
+        let v=DiffSurface {mode:.Disk}
+        v.align(mut left,mut right,[])
+        assert left.lines.len()==right.lines.len() && !left.lines.is_empty()
+        assert left.paired && right.paired
+        v.align(mut left,mut right,[])
+        assert v.layouts==1
+        let i=0u64
+        while i<=left.value.len() {
+            let row=left.lines[left.row(i)]
+            assert !row.spacer && row.span.start<=i
+            if i==left.value.len() { break }
+            i+=left.value.decode_char(i).len
+        }
+        for item in right.lines {
+            assert item.span.valid(right.value)
+            if item.spacer { assert item.span.empty() && !item.first && item.cells==0 }
+            else { assert !right.lines[right.row(item.span.start)].spacer }
+        }
+        right.unpair()
+        assert !right.lines.any({ r=>r.spacer }) && right.lines.len()==visual_rows(pair.1,7,2).len()
+        v.align(mut left,mut right,[])
+        assert v.layouts==2 && right.lines.len()==left.lines.len()
+    }
+}
+test "comparison aligns every changed logical pair, decorates each word and skips padding on arrow keys" {
+    let left=TextArea {value:"Header\none blue bird\ntwo blue birds\nold\nold\nFooter"}
+    let right=TextArea {value:"Header\none red bird\ntwo red birds\nFooter"}
+    left.lines=visual_rows(left.value,6,2)
+    right.lines=visual_rows(right.value,32,2)
+    let v=DiffSurface {mode:.Disk}
+    v.align(mut left,mut right,[])
+    assert v.bands.len()==1 && v.bands[0].kind==3
+    assert left.row(left.value.len())==right.row(right.value.len())
+    assert left.stripes.len()==4 && right.stripes.len()==2
+    for i in 0..2 {
+        assert left.stripes[i].rows.start==right.stripes[i].rows.start
+        assert left.stripes[i].word.text(left.value)=="blue"
+        assert right.stripes[i].word.text(right.value)=="red"
+    }
+    right.highlight(right.value.find("two") ?? 0,false)
+    assert right.move_key(63233,0) && right.caret()==(right.value.find("Footer") ?? 0)
+    assert right.move_key(63232,0) && right.caret()==(right.value.find("two") ?? 0)
+}
+test "long diff indexes changed rows once, including deletions near the bottom" {
+    let same="unchanged\n".repeat(3000)
+    let left=TextArea {value:"edit\n${same}keep\nremove\nend"}
+    let right=TextArea {value:"edited\n${same}keep\nend"}
+    left.lines=visual_rows(left.value,25,2)
+    right.lines=visual_rows(right.value,25,2)
+    let v=DiffSurface {mode:.Disk}
+    v.align(mut left,mut right,[])
+    assert v.bands.len()==2 && v.bands[1].kind==2 && v.bands[1].rows.start==3002
+    for n in 0..20 {
+        right.scroll=n.to_f32()*2500.0
+        right.limit(650.0)
+        v.align(mut left,mut right,[])
+        assert right.last(650.0)-right.first()<=40
+    }
+    assert v.layouts==1 && v.bands[1].target==(right.value.find("end") ?? 0)
+}

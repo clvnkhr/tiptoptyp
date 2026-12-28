@@ -45,7 +45,7 @@ fn highlight_source(source:str,lang:Language,visible:Span,offset:u64,options:Pre
 }
 
 fn TextArea.refresh_styles(mut a:TextArea,lang:Language,h:f32,options:Preferences,dark:bool=false) {
-    a.refresh_sticky(lang,h,options,dark)
+    if !a.paired { a.refresh_sticky(lang,h,options,dark) }
     if a.lines.is_empty() || a.first()>=a.lines.len() || h<1.0 { return }
     let first=a.lines[a.first()]
     let last=a.lines[a.last(h)-1]

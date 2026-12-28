@@ -29,7 +29,7 @@ fn Screen.details(s:Screen,focused:bool) -> WindowReport {
 fn Screen.state(s:Screen,window:WindowReport,modal:bool) -> str needs { Platform } {
     let sel=s.code.selection.utf16(s.code.value)
     let jobs=integer(platform("jobs","",""),0)
-    "{\"window\":${std.json.encode(window)},\"id\":${s.id},\"owner\":${s.owner},\"chrome\":${std.json.encode(s.chrome)},\"selection\":[${sel.start},${sel.end-sel.start}],\"preview\":${s.shown_report()},\"documentPreview\":${s.paper.report()},\"assetPreview\":${s.asset.report()},\"detached\":${s.popout.is_some()},\"compare\":${s.comparing},\"pane\":${quote(s.focus)},\"pageDark\":${page_dark(s.theme,s.prefs)!=s.paper.inverted},\"modal\":$modal,\"jobs\":$jobs}"
+    "{\"window\":${std.json.encode(window)},\"id\":${s.id},\"owner\":${s.owner},\"chrome\":${std.json.encode(s.chrome)},\"selection\":[${sel.start},${sel.end-sel.start}],\"preview\":${s.shown_report()},\"documentPreview\":${s.paper.report()},\"assetPreview\":${s.asset.report()},\"detached\":${s.popout.is_some()},\"compare\":${s.diff.open()},\"pane\":${quote(s.focus)},\"pageDark\":${page_dark(s.theme,s.prefs)!=s.paper.inverted},\"modal\":$modal,\"jobs\":$jobs}"
 }
 fn reply(value:str) needs { Platform } { let _=platform("driveReply","",value) }
 fn rejected(message:str) -> str { "{\"error\":${quote(message)}}" }
@@ -37,7 +37,7 @@ fn arg(args:Vec<str>,i:u64) -> str { if i<args.len() { args[i].clone() } else { 
 fn driver_help() -> str {
     let commands:Vec<str>=["state","controls","windows","appearance light|dark|system","window activate|deactivate|inspect [ID]","window activate settings","window click TARGET X Y [right|middle|ctrl]","window key TARGET CHORD","commands","command ID","open PATH","text TEXT",
         "select START LENGTH","key cmd+s","button TITLE","focus ID","click X Y [cmd|middle]","resize WIDTH HEIGHT",
-        "source","display","find","reading [expire TICKET]","mitex","overleaf","topics","settings","setting TARGET","shortcuts","tool","services","downloads","reference","syntax","packages","menu","drawing","image","stroke X Y ...","tex-hints","completion","tooltip","effects","editor","hover X Y","context [X Y]","citation","latexdiff","definition","drag X Y X2 Y2","pointer down|move|up X Y","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY [X Y [cmd|ctrl]]","geometry [asset]","links [asset]","versions","history","status","cues","panel","problems","writing","wait preview [ms]","wait export [ms]","wait writing [ms]","wait bibliography [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]","wait overleaf [ms]",
+        "source","display","find","reading [expire TICKET]","mitex","overleaf","topics","settings","setting TARGET","shortcuts","tool","services","downloads","reference","syntax","packages","menu","drawing","image","stroke X Y ...","tex-hints","completion","tooltip","effects","editor","hover X Y","context [X Y]","citation","latexdiff","definition","drag X Y X2 Y2","pointer down|move|up X Y","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY [X Y [cmd|ctrl]]","geometry [asset]","links [asset]","comparison","chunk","versions","history","status","cues","panel","problems","writing","wait preview [ms]","wait export [ms]","wait writing [ms]","wait bibliography [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]","wait overleaf [ms]",
         "terminal","await TEXT [ms]","clipboard","paste TEXT","frame","snapshot","preview-window OP","save","save-as PATH","quit"]
     "{\"commands\":${std.json.encode(commands)}}"
 }
@@ -161,6 +161,8 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
             return "{\"composing\":${!s.code.preedit.is_empty()},\"enabled\":${c.active!=0u32},\"x\":${c.x},\"y\":${c.y},\"height\":${c.h},\"selection\":[${c.sel_start},${c.sel_end}]}"
         },
         "find"=>return "{\"find\":${std.json.encode(s.find)}}",
+        "chunk"=>return s.chunk_report(),
+        "comparison"=>return s.diff_report(),
         "editor"=>{
             let code:view TextArea=s.code
             let pairs=code.matching()
@@ -170,6 +172,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
         "display"=>return "{\"display\":${quote(s.code.value)}}",
         "frame"|"snapshot"=>return s.stage.inspect(cmd),
         "select" if args.len()==3=>{
+            if s.chunk.is_some() { s.chunk_action("close") }
             s.stage.dismiss_menu()
             s.dismiss_context()
             if s.versions.is_some() { return rejected("Local versions are read-only") }

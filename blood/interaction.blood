@@ -72,6 +72,7 @@ fn Screen.input(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) needs { Pl
 fn wheel_flags(s:str) -> u64 { match s { "cmd"=>1,"ctrl"=>8,_=>0 } }
 fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
     s.cancel_rail()
+    if s.chunk.is_some() && s.chunk_scroll(x,y,dy) { return }
     if s.stage.menu_wheel(dy,x,y) { return }
     let _=s.cancel_tip()
     s.parking.invalidate()
@@ -103,11 +104,12 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
     } else if covers(s.layout.paper,x,y) {
         if !s.paper.bar.scroll_outline(x,y,dy) { s.emit("preview.manual");let b=s.layout.paper;s.paper.scroll_input(x-b.x,y-b.y,dx,dy,mods) }
     }
-    else if covers(s.layout.code,x,y) || covers(s.layout.before,x,y) {
+    else if covers(s.layout.code,x,y) || covers(s.layout.before,x,y) || covers(s.layout.overview,x,y) {
         if !s.code.carets.is_empty() { s.emit("peer.scroll") }
         if s.stage.down is .Some(hit) && hit.name.starts_with("editor.sticky") { s.stage.down=.None }
         s.code.scroll+=dy
-        s.code.pan=ui.nonneg_f32(s.code.pan+dx)
+        if covers(s.layout.before,x,y) { s.before.pan=ui.nonneg_f32(s.before.pan+dx) }
+        else { s.code.pan=ui.nonneg_f32(s.code.pan+dx) }
         s.code.limit(s.layout.code.h)
     } else if covers(s.layout.bottom,x,y) && s.chrome.panel!="Terminal" && dy!=0.0 {
         let step=std.num.max(1u64,(dy.abs()/(20.0*s.scale)).to_u64())
@@ -146,6 +148,7 @@ fn Screen.selected(mut s:Screen,action:str,value:str="") {
 }
 fn Screen.insert_text(mut s:Screen,text:str) needs { Platform } {
     if s.context_menu.is_some() { return }
+    if s.chunk.is_some() { s.chunk_action("close") }
     if s.stage.menu is .Some(menu) && menu.model.keys && !menu.prompt() {
         let result=menu.hotkey(text)
         if result is .Commit(m) {
@@ -188,6 +191,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     }
     let slot=s.stage.frame.at(x,y)
     let hit:Option<Hot>=if slot is .Some(i) { .Some(s.stage.frame.hits[i].clone()) } else { .None }
+    if s.chunk.is_some() && s.chunk_pointer(kind,hit) { return }
     if s.context_menu.is_some() && s.context_pointer(kind,hit,context,stage_x,mut clipboard) { return }
     if s.hover_card(kind,x,y,s.context_menu.is_none() && s.suggestions.is_none() && hit is .Some(c) && (c.name=="source" || c.name.starts_with("editor.tex_"))) { return }
     if s.context_menu.is_none() && s.stage.down.is_none() && s.suggestions.is_none() {
@@ -212,6 +216,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
         return
     }
     if s.suggestions.is_some() && s.suggest_pointer(kind,hit) { return }
+    if s.diff.open() && s.diff_pointer(kind,x,y,hit) { return }
     if s.terminal_pointer(kind,x,y,mods,hit) { return }
     if kind=="down" && hit is .Some(h) && (h.name=="preview.drag" || h.name=="asset.drag") { s.stage.down=hit.clone() }
     if s.stage.down is .Some(h) && (h.name=="preview.drag" || h.name=="asset.drag") {
@@ -242,10 +247,19 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
         s.stage.input(.Down { x,y })
         if hit is .Some(h) {
             s.begin_rail(h,x,y)
+            if h.name=="git.marker" {
+                let press=h.clone()
+                press.owner=s.git_generation
+                s.stage.down=.Some(move press)
+            }
             if h.name=="source" {
                 s.focus="source"
                 s.code.highlight(s.code.point(x-h.box.x,y-h.box.y),mods&2u64!=0)
                 s.selected("selection")
+            } else if h.name=="comparison" {
+                s.focus="comparison"
+                s.before.highlight(s.before.point(x-h.box.x,y-h.box.y),mods&2u64!=0)
+                s.stage.dirty=true
             } else if h.name=="preview" || h.name=="asset" { s.set_preview_focus(h.name=="asset","preview") }
         }
     } else if kind=="move" {
@@ -255,6 +269,9 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
             if d.name=="source" {
                 s.code.highlight(s.code.point(x-d.box.x,y-d.box.y),true)
                 s.selected("selection")
+            } else if d.name=="comparison" && s.diff.open() {
+                s.before.highlight(s.before.point(x-d.box.x,y-d.box.y),true)
+                s.stage.dirty=true
             } else if d.name.starts_with("split.") {
                 match d.name {
                     "split.sidebar"=>s.dividers.sidebar+=dx,
@@ -276,6 +293,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
         s.stage.down=.None
         s.stage.input(.Up { x,y })
         if down is .Some(a) && hit is .Some(b) {
+            if a.name=="git.marker" && a.owner!=s.git_generation { return }
             if (a.name=="preview" || a.name=="asset") && a.name==b.name { s.paper_click(a.name=="asset",x-b.box.x,y-b.box.y,mods) }
             else if a.name=="source" && b.name=="source" && s.code.selection.empty() {
                 let trigger=s.source_clicks.record(s.owner,x,y,mods,Platform.nanos())
@@ -321,6 +339,7 @@ fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.Win
         s.stage.dirty=true
         return
     }
+    if h.name=="comparison" { return }
     if h.name=="source" || h.name=="Terminal" || h.name=="preview" { s.focus=h.name.clone();return }
     if h.name.starts_with("split.") { return }
     if h.name=="git.marker" { s.emit(h.name,h.value,0,0,s.git_generation);return }

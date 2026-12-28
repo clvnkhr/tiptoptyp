@@ -44,8 +44,8 @@ struct Screen {
     hint:str=""
     code:TextArea = TextArea {}
     before:TextArea = TextArea {}
-    comparing:bool = false
-    git_compare:bool = false
+    diff:DiffSurface=DiffSurface {}
+    chunk:Option<HunkPanel>=.None
     git_generation:u64 = 0
     markers:Vec<Marker> = []
     prefix:str = ""
@@ -109,6 +109,7 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
     let switched=s.owner!=model.owner
     if switched && s.tree_choice!=model.path { s.tree_choice="" }
     if switched || s.code.value!=body {
+        s.chunk=.None
         if s.stage.down is .Some(hit) && hit.name.starts_with("editor.sticky") { s.stage.down=.None }
         s.source_cue.stop()
         let _=s.cancel_tip()
@@ -124,8 +125,7 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
         s.effects.stats=EffectCounts {}
         s.close_ref_filter(false)
         s.tex=ReferenceView {}
-        s.comparing=false
-        s.git_compare=false
+        s.diff=DiffSurface {}
         s.markers.clear()
         s.matches.clear()
         s.before=TextArea {}
@@ -143,6 +143,7 @@ fn Screen.take_source(mut s:Screen,move model:Surface,body:str) needs { Platform
             s.tex.shift(s.code.value,body)
         }
         s.code.set(body)
+        s.diff.local=.None
     }
     s.tex.projection.links=move model.projection
     if new_view && s.tex.data.owner==s.owner && s.owner!=0 { s.code.decorate(s.tex.projection,s.tex.data,s.prefs) }
@@ -380,21 +381,40 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             s.code.sticky_annotations()
         },
         "select"=>{ if (try std.json.decode<Span>(json)) is .Ok(r) { let _=s.cancel_tip();s.code.select(r,true);s.ink_context() } },
-        "git.clear"=>s.markers.clear(),
+        "git.chunk"=>if (try std.json.decode<HunkPreview>(json)) is .Ok(data) { s.open_chunk(move data) },
+        "git.clear"=>{
+            s.chunk=.None
+            s.markers.clear()
+            s.git_generation=0
+            if s.diff.git() { s.code.unpair();s.stage.dirty=true }
+        },
         "git.marks"=>{
             if (try std.json.decode<GitMarks>(json)) is .Ok(g) && g.owner==s.owner {
+                s.chunk=.None
+                if s.diff.git() { s.code.unpair() }
                 s.markers=move g.markers
                 s.git_generation=g.generation
                 s.reflow()
             }
         },
         "compare"|"git.compare"=>{
-            s.comparing=true
-            s.git_compare=op=="git.compare"
+            s.chunk=.None
+            s.diff=DiffSurface {mode:if op=="git.compare" { .Git } else { .Disk }}
+            s.code.unpair()
             s.before.set(body)
+            if !json.is_empty() { s.before.islands=std.json.decode<Vec<Span>>(json) ?? [] }
             s.reflow()
         },
-        "compare.close"=>{ s.comparing=false;s.git_compare=false;s.before=TextArea {};s.reflow() },
+        "compare.close"=>{
+            if s.diff.open() {
+                s.diff=DiffSurface {}
+                s.code.unpair()
+                s.before=TextArea {}
+                if s.focus=="comparison" { s.focus="source" }
+                s.code.reveal=true
+                s.reflow()
+            }
+        },
         "terminalHeader"=>{
             if (try std.json.decode<TerminalHeader>(json)) is .Ok(t) {
                 if t.id!=s.terminal {

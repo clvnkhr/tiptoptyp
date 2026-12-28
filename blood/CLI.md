@@ -464,8 +464,16 @@ quit
 END
 ```
 
-`controls` includes visible `git.marker.N` regions. Click one to open
-comparison at that change. Use `command git.stage_hunk`, `command
+`controls` includes visible `git.marker.N` regions. Click one to review a
+hunk. `chunk` reports its index, owner ticket, bounds, layout and scroll
+position. Use `button chunk.next`, `button chunk.layout` or `button chunk.open`
+to navigate, switch styles or enter full comparison. `comparison` reports
+the visible rows and change bands on the two sides. `pad` marks alignment
+space. `diff.overview` is the jump strip. The original pane is read-only.
+The `git-editor`, `git-panel`, `git-chunk` and `diff-reveal` screenshot scenes
+use the actual project when given a file. Omit the path for in-memory examples.
+
+Use `command git.stage_hunk`, `command
 git.unstage_hunk` or `command git.revert_hunk` at a changed line.
 Whole-file operations use the saved worktree. The CLI operates on real
 repositories and prompts for setup, committing, reverting files and

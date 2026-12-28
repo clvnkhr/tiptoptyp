@@ -25,6 +25,8 @@ struct TextArea {
     styled_at:u64=0
     annotations:Vec<Token>=[]
     lines:Vec<ScreenRow> = []
+    paired:bool=false
+    stripes:Vec<DiffStripe>=[]
     columns:u64 = 0
     tab:u64 = 2
     scroll:f32 = 0.0
@@ -51,6 +53,8 @@ fn TextArea.set(mut a:TextArea,text:str) {
     a.value=text.clone()
     a.hints.clear()
     a.lines.clear()
+    a.paired=false
+    a.stripes.clear()
     a.shapes.clear()
     a.carets.clear()
     a.seek=.None
@@ -160,6 +164,7 @@ fn TextArea.row(a:TextArea,at:u64) -> u64 {
         let mid=(first+end)/2
         if a.lines[mid].span.start>at { end=mid } else { first=mid+1 }
     }
+    while first>0 && a.lines[first-1].spacer { first-=1 }
     if first==0 { 0 } else { first-1 }
 }
 fn TextArea.first(a:TextArea) -> u64 { std.num.min(a.lines.len(),(a.scroll/a.height).to_u64()) }
@@ -174,7 +179,7 @@ fn TextArea.visible(a:TextArea,h:f32) -> Span {
 fn TextArea.limit(mut a:TextArea,h:f32) {
     a.scroll=std.num.clamp(a.scroll,0.0,std.num.max(0.0,a.height*(a.lines.len()+1).to_f32()-h))
 }
-fn TextArea.arrange(mut a:TextArea,r:ui.Rect,pt:f32,prefs:Preferences,gutter:bool,fonts:FontBindings) {
+fn TextArea.wrap(mut a:TextArea,r:ui.Rect,pt:f32,prefs:Preferences,gutter:bool,fonts:FontBindings) {
     if r.w<=0.0 || r.h<=0.0 { return }
     if a.seen.is_none() || a.width!=pt*fonts.advance || a.proportional!=fonts.proportional { a.shapes.clear() }
     a.proportional=fonts.proportional
@@ -191,8 +196,13 @@ fn TextArea.arrange(mut a:TextArea,r:ui.Rect,pt:f32,prefs:Preferences,gutter:boo
         a.columns=cols
         a.tab=tab
         a.shapes.clear()
+        a.paired=false
+        a.stripes.clear()
         a.lines=visual_rows(a.value,cols,tab,a.hints,fonts.widths)
     }
+}
+fn TextArea.arrange(mut a:TextArea,r:ui.Rect) {
+    if a.lines.is_empty() { return }
     a.reveal_row=.None
     if a.reveal || a.seek.is_some() {
         let pos=a.seek ?? a.caret()
@@ -211,7 +221,7 @@ fn TextArea.arrange(mut a:TextArea,r:ui.Rect,pt:f32,prefs:Preferences,gutter:boo
         if x>a.pan+r.w-a.gutter-5.0 { a.pan=ui.nonneg_f32(x-r.w+a.gutter+5.0) }
         a.reveal=false
     }
-    if cols<999999999 { a.pan=0.0 }
+    if a.columns<999999999 { a.pan=0.0 }
     a.limit(r.h)
 }
 fn TextArea.point(a:TextArea,x:f32,y:f32) -> u64 {

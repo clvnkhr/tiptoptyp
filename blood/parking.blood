@@ -58,6 +58,7 @@ fn Screen.window_focus(mut s:Screen,focused:bool) {
         let _=s.cancel_tip()
         let _=s.asset.links.dismiss()
         if s.popout.is_none() { let _=s.paper.links.dismiss() }
+        if s.chunk.is_some() { s.chunk_action("close") }
         s.context_menu=.None
         s.code.preedit=""
         s.stage.input(.Cancel)

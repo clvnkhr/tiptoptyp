@@ -69,6 +69,8 @@ fn Screen.capture_view(mut s:Screen,scene:str,label:str) -> str needs { Platform
         let image=win.stage.capture(label)
         s.popout=.Some(move win)
         return move image
+    } else if change_scene(scene) {
+        if !s.capture_change(scene) { return "" }
     } else if sticky_scene(scene) {
         let b=s.layout.code
         if b.h<=0.0 { return "" }
