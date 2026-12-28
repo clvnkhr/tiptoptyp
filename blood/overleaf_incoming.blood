@@ -135,6 +135,7 @@ fn Workspace.incoming(mut w:Workspace,v:std.json.Value) needs { Native } {
         affected.push(i)
     }
     if affected.is_empty() { return }
+    w.repair_preview()
     // Install the new path subscriptions before checking for a remote edit
     // that may have reached disk between the move and this window update.
     w.observe_files()

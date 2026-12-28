@@ -105,14 +105,17 @@ fn Workspace.file_action(mut w: Workspace, action: str, value: str) needs { Nati
         "tabs.pin" => {
             if w.index(integer(value, 0)) is .Some(n) && w.tabs[n].lang.compiles() {
                 let owner = w.tabs[n].owner
-                w.pinned = if w.pinned == .Some(owner) { .None } else { .Some(owner) }
-                w.sync_preview()
+                if w.preview_choice!=.Pinned(owner) {
+                    w.preview_choice=.Pinned(owner)
+                    w.message("Pinned preview to ${w.tabs[n].name()}")
+                    w.sync_preview()
+                }
             }
         },
         "tabs.use_for_preview" => {
-            if i < w.tabs.len() && w.tabs[i].lang.compiles() { w.pinned = .Some(w.tabs[i].owner); w.message("Preview pinned") }
+            if i < w.tabs.len() && w.tabs[i].lang.compiles() { w.preview_choice=.Pinned(w.tabs[i].owner); w.message("Preview pinned") }
         },
-        "preview.unpin" => { w.pinned = .None; w.message("Following active source") },
+        "preview.unpin" => { w.follow_active(); w.message("Following active source") },
         "drop" => {
             let base = if path.is_empty() { w.root.clone() } else { dirname(path) }
             let insert = if inside(value, base) { std.path.relative(base, value) } else { value.clone() }

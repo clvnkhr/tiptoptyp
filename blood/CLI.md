@@ -95,7 +95,7 @@ END
 | `syntax` | Read the selected Typst role, appearance, saved values and validity of the active property draft in Settings |
 | `editor` | Read the language, current matching pair, visible fold headers, collapsed markers, `scroll`, `lineHeight`, `cellWidth`, `gutter`, `proportional`, `stickyRows`, guides, rainbow settings and visible collaborator carets with their frame coordinates. Text positions are UTF-16 offsets |
 | `button editor.sticky`, `button editor.sticky.N` | Jump to the innermost pinned line or an ancestor with one-based line number N. In `editor`, each sticky row includes its one-based `line`, zero-based visual `first` and `last`, UTF-16 `target`, unclipped `y`, visible top `clip` and visible `height`. Geometry is in points relative to the source pane |
-| `window click TARGET X Y [right\|ctrl]` | Post a button press and release to the private Blood UI host for `editor`, `settings`, `table` or `preview` |
+| `window click TARGET X Y [right\|middle\|ctrl]` | Post a button press and release to the private Blood UI host for `editor`, `settings`, `table` or `preview` |
 | `window key TARGET CHORD` | Post a key to the named host, even while a modal form has focus |
 | `context [X Y]` | Open the editor menu at the caret or Control-click the specified point in the editor, preview or Explorer. Use `controls`, `button`, arrow keys and Escape |
 | `links`, `links asset`, `preview-window links` | Inspect a PDF link viewer's target, load state and viewport as fractions of the destination page. Use `hover X Y` or `preview-window hover X Y` on `preview.link.citation` or `preview.link.page` |
@@ -129,6 +129,7 @@ END
 | `focus ID`, `button TITLE` | Focus a named control or click a button by identifier or title |
 | `hover X Y` | Move the private pointer in the viewport and read the connection status hint. The system pointer stays where it is |
 | `click X Y` | Hit-test a button in content points from the top left |
+| `click X Y middle` | Close a tab by middle-clicking its title. Double-clicking a title renames the file or opens Save As. Use `wheel` over a title to move through hidden tabs and `pointer down`, `pointer move`, `pointer up` to hold a drag near either end |
 | `resize WIDTH HEIGHT` | Resize the current window in points |
 | `appearance light\|dark\|system` | Simulate a system appearance change in this isolated driver process. Choose `system` to resume using the host appearance |
 | `menu` | Inspect the dropdown on the focused surface, including its anchor, bounds, selection, scroll position, match count and request ticket. A closed menu returns `null` |

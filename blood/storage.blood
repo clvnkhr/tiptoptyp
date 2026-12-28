@@ -100,7 +100,7 @@ fn Workspace.snapshot(w: Workspace) -> WindowLayout {
         if d.path.is_empty() { continue }
         layout.documents.push(d.path.clone())
         if i == w.active { layout.active_file = .Some(d.path.clone()) }
-        if w.pinned == .Some(d.owner) { layout.preview_file = .Some(d.path.clone()) }
+        if w.designated()==.Some(d.owner) { layout.preview_file = .Some(d.path.clone()) }
     }
     layout
 }
@@ -115,8 +115,9 @@ fn Workspace.restore_layout(mut w: Workspace, layout: WindowLayout) needs { Nati
         else { w.message("Could not reopen ${basename(p)}") }
     }
     if layout.active_file is .Some(p) { w.active = w.for_path(p) ?? w.active }
+    if w.tabs.len()>1 && layout.preview_file.is_none() { w.follow_active() }
     if layout.preview_file is .Some(p) && w.for_path(p) is .Some(i) && w.tabs[i].lang.compiles() {
-        w.pinned = .Some(w.tabs[i].owner)
+        w.preview_choice=.Pinned(w.tabs[i].owner)
     }
 }
 

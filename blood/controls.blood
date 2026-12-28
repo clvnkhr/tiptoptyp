@@ -150,15 +150,16 @@ fn tab_display(name: str, width: f32, dirty: bool) -> str {
     if dirty { label.push(" •") }
     move label
 }
-fn Workspace.tab_controls(w: Workspace, mut b: Controls, room: f32) {
+fn Workspace.tab_controls(w: Workspace, mut b: Controls, room: f32,anchor:u64) {
     if w.tabs.is_empty() || room < 40.0 { b.space(0.0); return }
     let uniform = w.prefs.enabled("fixed_tab_width",false)
-    let start = w.active
+    let manual=w.index(anchor)
+    let start=manual ?? w.active
     let end = start+1
     let used = tab_width(w.tabs[start],uniform)
     let all = w.tabs.len()
     let remaining = room - if all > 1 { 31.0 } else { 0.0 }
-    while start > 0 {
+    while manual.is_none() && start > 0 {
         let extra = tab_width(w.tabs[start-1],uniform)+5.0
         if used+extra > remaining { break }
         start -= 1
@@ -170,18 +171,29 @@ fn Workspace.tab_controls(w: Workspace, mut b: Controls, room: f32) {
         used += extra
         end += 1
     }
+    // At the far end a manual position may leave space for a predecessor.
+    while manual.is_some() && start>0 && end==all {
+        let extra=tab_width(w.tabs[start-1],uniform)+5.0
+        if used+extra>remaining { break }
+        start-=1
+        used+=extra
+    }
+    let preview=w.preview_index()
     if remaining > 95.0 {
         for i in start..end {
             let d: view Document = w.tabs[i]
             let width = std.num.min(remaining,tab_width(d,uniform))
-            let pinned = w.pinned == .Some(d.owner)
-            let shown = pinned || w.pinned.is_none() && i == w.active
+            let pinned = w.preview_choice==.Pinned(d.owner)
+            let shown=preview==.Some(i)
+            let buttons=if d.lang.compiles() { 48.0f32 } else { 23.0f32 }
             let look: Treatment = if i == w.active { .Selected } else { .Flat }
-            let name = tab_display(d.name(),width-75.0,d.dirty())
+            let name = tab_display(d.name(),width-buttons-27.0,d.dirty())
             let hint = if d.path.is_empty() { d.name() } else { d.path.clone() }
             let symbol = match d.lang { .Typst => "textformat", .TeX => "function", .Markdown => "text.alignleft", _ => "doc" }
-            b.add(control("tabs.select",name,symbol,width-48.0,hint).styled(look).owner_id(d.owner))
-            b.add(control("tabs.pin","",if shown { "eye" } else { "eye.slash" },25.0,"Use for preview").styled(if pinned { .Accent } else { look }).owner_id(d.owner))
+            b.add(control("tabs.select",name,symbol,width-buttons,hint).styled(look).owner_id(d.owner))
+            if d.lang.compiles() {
+                b.add(control("tabs.pin","",if shown { "eye" } else { "eye.slash" },25.0,"Use for preview").styled(if pinned { .Accent } else { look }).owner_id(d.owner))
+            }
             b.add(control("tabs.close","","xmark",23.0,"Close tab").styled(look).owner_id(d.owner))
             if i+1 < end { b.space(5.0) }
         }
@@ -246,7 +258,7 @@ fn Workspace.title_actions(w:Workspace,style:str,expanded:bool,tiny:bool) -> Vec
     else { tail.push(title_button(style,"view.layout","Layout","rectangle.split.2x1","Layout")) }
     move tail
 }
-fn Workspace.title_controls(w: Workspace, rev: u64, width: u64, fullscreen: bool) -> Controls {
+fn Workspace.title_controls(w: Workspace, rev: u64, width: u64, fullscreen: bool,anchor:u64=0) -> Controls {
     let b=w.controls(rev)
     b.titlebar=true
     b.scale=std.num.clamp(b.scale,0.875,1.25)
@@ -282,7 +294,7 @@ fn Workspace.title_controls(w: Workspace, rev: u64, width: u64, fullscreen: bool
         if expanded { expanded=false } else { style="Icons" }
     }
     b.space(6.0)
-    w.tab_controls(mut b,room)
+    w.tab_controls(mut b,room,anchor)
     for item in move tail {
         if item.action=="application.settings" { b.space(4.0);b.rule() }
         b.space(4.0)

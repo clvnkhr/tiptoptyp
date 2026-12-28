@@ -114,7 +114,7 @@ fn Workspace.generate_diff(mut w:Workspace,d:DiffForm) -> str needs { Native } {
     if status=="conflict" { return "The output appeared during generation. Choose a new file." }
     if status!="ok" && status!="uncertain" { return move status }
     w.add(output,.TeX,move reply.out)
-    w.pinned=.None
+    w.follow_active()
     w.show(true)
     let pdf=pdf_path(output)
     if status=="uncertain" { w.message("Created ${basename(output)}. Check the file because directory sync failed.") }

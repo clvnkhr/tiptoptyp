@@ -347,6 +347,7 @@ python3 tests/markdown.py
 python3 tests/pdf_output.py
 python3 tests/pdf_output.py --interactive
 python3 tests/projects.py
+python3 tests/tab_strip.py --capture
 python3 tests/explorer.py --capture
 python3 tests/shelves.py --capture
 python3 tests/rail_search.py --capture
@@ -944,6 +945,17 @@ scope. Click any visible header to jump to that line.
 Right-click or Control-click in the source, or press Shift-F10 to open the editor menu. Add Shift to collapse all and use Command-Option-Shift-E to expand all. Type a snippet prefix such as `mk`, then Tab to expand it. Tab and Shift-Tab move between numbered fields. Escape ends linked editing. Presets and custom entries have separate lists. An enabled matching custom prefix takes precedence in the same context.
 
 For the standard split fixture, `tests/alpha.m` compares alpha in the title, sidebar, source, status and preview against the maintained app-only gallery. The blur effect belongs to the compositor and is not part of the captured framebuffer.
+
+The first source with a preview stays visible as you open more tabs.
+Click the eye beside another source to pin it or choose **Follow active
+document** in Commands to change the preview as you change tabs. Closing the
+preview source chooses the first remaining file that can be built.
+
+Use two-finger scrolling over the tab strip or open **All tabs** to reach
+hidden documents. Drag a title and pause near either edge to scroll. The
+insertion bar shows the drop position. Release outside the strip or press
+Escape to cancel. Middle-click a title to close it. Double-click a title
+to rename its file or choose where to save an untitled document.
 
 The File, Edit, View, Help, Build, Layout, tabs and theme menus open
 inside the editor. The command palette and Settings selectors use the

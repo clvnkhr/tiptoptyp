@@ -1,6 +1,6 @@
 namespace tiptoptyp
 
-struct RenameTicket { token:u64,key:Key,range:Span,root:str,pin:Option<u64>,symbol:RefTarget,replacement:str }
+struct RenameTicket { token:u64,key:Key,range:Span,root:str,preview:PreviewChoice,symbol:RefTarget,replacement:str }
 struct RenameChange {
     path:str
     original:str
@@ -9,7 +9,7 @@ struct RenameChange {
     edits:u64
 }
 fn RenameTicket.current(ticket:RenameTicket,w:Workspace) -> bool {
-    w.current()==.Some(ticket.key) && w.tabs[w.active].selection==ticket.range && w.pinned==ticket.pin &&
+    w.current()==.Some(ticket.key) && w.tabs[w.active].selection==ticket.range && w.preview_choice==ticket.preview &&
         w.root==ticket.root && w.table.is_none()
 }
 fn InspectedFile.current(file:InspectedFile,w:Workspace) -> bool needs { Native } {
@@ -64,7 +64,7 @@ fn Workspace.start_rename(mut w:Workspace,id:str) needs { Native } {
     let .Some(symbol)=w.tabs[i].rename_target() else { w.reject_rename("Choose a literal label or citation key.");return }
     if (id=="refactor.rename.label")!=(symbol.kind==.Label) { return }
     let token=w.fresh()
-    let ticket=RenameTicket { key,token,range:w.tabs[i].selection,root:w.root.clone(),pin:w.pinned,symbol:symbol.clone(),replacement:"" }
+    let ticket=RenameTicket { key,token,range:w.tabs[i].selection,root:w.root.clone(),preview:w.preview_choice,symbol:symbol.clone(),replacement:"" }
     let prompt_data=Prompt { title:symbol.kind.title(),text:symbol.key.clone(),apply:"Preview",hint:"Review every change before editing the project." }
     if w.tabs[i].lang==.Bib {
         let s:view str=w.tabs[i].source
@@ -178,16 +178,16 @@ fn Workspace.rename_result(mut w:Workspace,e:Event) -> bool needs { Native } {
 test "rename scan ownership excludes changed buffers, departed documents and repinned previews" {
     let w=Workspace { id:1,prefs:Preferences {} }
     w.add("/paper/main.tex",.TeX,"\\ref{α}")
-    let job=RenameTicket { token:9,key:w.tabs[0].key(),range:w.tabs[0].selection,root:w.root.clone(),pin:w.pinned,
+    let job=RenameTicket { token:9,key:w.tabs[0].key(),range:w.tabs[0].selection,root:w.root.clone(),preview:w.preview_choice,
         symbol:RefTarget { kind:.Label,key:"α" },replacement:"sec:a" }
     assert job.current(w)
     let file=InspectedFile { path:"/paper/main.tex",owner:.Some(job.key),matches:[Span { start:5,end:7 }] }
     let .Some(change)=file.change(w.tabs[0].source,job) else { assert false;return }
     assert change.proposal=="\\ref{sec:a}" && change.selection.text(change.proposal)=="sec:a"
     assert file.change("\\ref{β}",job).is_none()
-    w.pinned=.Some(job.key.owner)
+    w.preview_choice=.Pinned(job.key.owner)
     assert !job.current(w)
-    w.pinned=.None
+    w.preview_choice=job.preview
     w.tabs[0].selection=Span.caret(2)
     assert !job.current(w)
     w.tabs[0].selection=job.range

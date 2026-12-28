@@ -35,8 +35,8 @@ fn reply(value:str) needs { Platform } { let _=platform("driveReply","",value) }
 fn rejected(message:str) -> str { "{\"error\":${quote(message)}}" }
 fn arg(args:Vec<str>,i:u64) -> str { if i<args.len() { args[i].clone() } else { "" } }
 fn driver_help() -> str {
-    let commands:Vec<str>=["state","controls","windows","appearance light|dark|system","window activate|deactivate|inspect [ID]","window activate settings","window click TARGET X Y [right|ctrl]","window key TARGET CHORD","commands","command ID","open PATH","text TEXT",
-        "select START LENGTH","key cmd+s","button TITLE","focus ID","click X Y [cmd]","resize WIDTH HEIGHT",
+    let commands:Vec<str>=["state","controls","windows","appearance light|dark|system","window activate|deactivate|inspect [ID]","window activate settings","window click TARGET X Y [right|middle|ctrl]","window key TARGET CHORD","commands","command ID","open PATH","text TEXT",
+        "select START LENGTH","key cmd+s","button TITLE","focus ID","click X Y [cmd|middle]","resize WIDTH HEIGHT",
         "source","display","find","reading [expire TICKET]","mitex","overleaf","topics","settings","setting TARGET","shortcuts","tool","services","downloads","reference","syntax","packages","menu","drawing","image","stroke X Y ...","tex-hints","tooltip","effects","editor","hover X Y","context [X Y]","citation","latexdiff","definition","drag X Y X2 Y2","pointer down|move|up X Y","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY [X Y [cmd|ctrl]]","geometry [asset]","links [asset]","versions","history","status","cues","panel","problems","writing","wait preview [ms]","wait export [ms]","wait writing [ms]","wait bibliography [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]","wait overleaf [ms]",
         "terminal","await TEXT [ms]","clipboard","paste TEXT","frame","snapshot","preview-window OP","save","save-as PATH","quit"]
     "{\"commands\":${std.json.encode(commands)}}"
@@ -183,6 +183,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
             let w=integer(value,0)
             let h=integer(third,0)
             if w<640 || w>4096 || h<400 || h>4096 { return rejected("Window dimensions out of range") }
+            s.cancel_tab_drag()
             s.cancel_rail()
             s.dismiss_context()
             s.stage.resize(w,h)
@@ -217,7 +218,8 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
                 y=(parse(third).as_f64() ?? -1.0).to_f32()
             }
             if s.stage.frame.at(x,y).is_none() { return rejected("No control at that point") }
-            let mods=if cmd=="click" && arg(args,3)=="cmd" { 1u64 } else { 0u64 }
+            let mods=if cmd=="click" && arg(args,3)=="middle" { (2u32<<ui.engine.BUTTON_SHIFT).to_u64() }
+                else if cmd=="click" && arg(args,3)=="cmd" { 1u64 } else { 0u64 }
             s.pointer("down",x,y,mods,mut clipboard)
             s.pointer("up",x,y,mods,mut clipboard)
         },

@@ -5,15 +5,20 @@ fn Workspace.release_ui(mut w: Workspace) needs { ui.WindowHost } {
 }
 
 fn Workspace.user_interface(mut w: Workspace, e: Event) needs { Native } {
+    if e.action=="ui.tab.arm" { schedule("ui.tab.edge",e.start,e.token);return }
+    if e.action=="ui.tab.edge" { post("tab.edge",e.token);return }
     if e.action == "ui.reorder" {
-        if w.reorder(e.start,e.length) { w.chrome() }
+        if w.reorder(e.start,e.length,e.value=="after") { w.observe_files();w.chrome() }
         return
     }
     let width = e.start
     if width < 10 || e.length < 10 || width > 16384 || e.length > 16384 { return }
     let target = integer(e.action.strip_prefix("ui.draw.") ?? "",0)
     let model = match target {
-        2 => w.title_controls(e.token,width,e.value=="full"),
+        2 => {
+            let hint=std.json.decode<TabViewport>(e.value) ?? TabViewport {}
+            w.title_controls(e.token,width,hint.full,hint.anchor)
+        },
         3 => w.panel_controls(e.token,width),
         4 => w.landing_controls(e.token),
         5 => w.comparison_controls(e.token,width),
@@ -22,9 +27,11 @@ fn Workspace.user_interface(mut w: Workspace, e: Event) needs { Native } {
     Native.strip(target,move model)
 }
 
-fn Workspace.reorder(mut w: Workspace, owner: u64, before: u64) -> bool {
+fn Workspace.reorder(mut w: Workspace, owner: u64, target: u64,after:bool=false) -> bool {
     let .Some(a) = w.index(owner) else { return false }
-    let .Some(b) = w.index(before) else { return false }
+    let .Some(at) = w.index(target) else { return false }
+    let insert=at+if after { 1u64 } else { 0u64 }
+    let b=if insert>a { insert-1 } else { insert }
     if a == b { return false }
     let active = w.tabs[w.active].owner
     let i = a

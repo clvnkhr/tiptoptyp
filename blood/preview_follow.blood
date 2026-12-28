@@ -50,7 +50,7 @@ fn Workspace.apply_follow(mut w:Workspace,ticket:u64) needs { Native } {
 test "following an edit requires its own language preference and exact parent and caret" {
     let w=Workspace { id:1,prefs:Preferences {} }
     w.add("/p/root.tex",.TeX,"a")
-    w.pinned=.Some(w.tabs[0].owner)
+    w.preview_choice=.Pinned(w.tabs[0].owner)
     w.add("/p/child.tex",.TeX,"b")
     let f=FollowEdit { ticket:9,tab:w.tabs[1].key(),displayed:w.tabs[0].key(),selection:w.tabs[1].selection }
     assert !f.current(w)
@@ -65,7 +65,7 @@ test "following an edit requires its own language preference and exact parent an
     w.paused=false
     w.tabs[0].revision+=1
     assert !f.current(w)
-    w.pinned=.None
+    w.follow_active()
     w.add("/p/doc.typ",.Typst,"Hello")
     w.prefs.set("preview_preference",.Str("Interactive"))
     assert !w.follows()

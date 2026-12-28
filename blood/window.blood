@@ -44,7 +44,7 @@ struct Workspace {
     active: u64 = 0
     serial: u64 = 0
     closed: Vec<str> = []
-    pinned: Option<u64> = .None
+    preview_choice:PreviewChoice=.Awaiting
     reading_visible:bool=false
     reading:Reading=.Editing
     layout: Layout = .Split
@@ -96,9 +96,26 @@ fn Workspace.owns(w: Workspace, key: Key) -> bool {
     if w.index(key.owner) is .Some(i) { return w.tabs[i].key() == key }
     false
 }
+@derive(Copy,Eq)
+enum PreviewChoice { Awaiting, Initial(u64), Pinned(u64), Follow }
+fn PreviewChoice.owner(p:PreviewChoice) -> Option<u64> {
+    match p { .Initial(owner) | .Pinned(owner)=>.Some(owner),_=>.None }
+}
+fn Workspace.designated(w:Workspace) -> Option<u64> {
+    if w.tabs.len()==1 && w.preview_choice is .Initial(_) { return .None }
+    w.preview_choice.owner()
+}
+fn Workspace.follow_active(mut w:Workspace) { w.preview_choice=.Follow }
+fn Workspace.repair_preview(mut w:Workspace) {
+    if w.tabs.is_empty() { w.preview_choice=.Awaiting;return }
+    if w.preview_choice is .Follow { return }
+    if w.preview_choice.owner() is .Some(owner) && w.index(owner) is .Some(i) && w.tabs[i].lang.compiles() { return }
+    w.preview_choice=.Awaiting
+    if w.tabs.find_index({ tab=>tab.lang.compiles() }) is .Some(next) { w.preview_choice=.Initial(w.tabs[next].owner) }
+}
 fn Workspace.preview_index(w: Workspace) -> Option<u64> {
     if w.tabs.is_empty() { return .None }
-    if w.pinned is .Some(owner) { return w.index(owner) }
+    if w.preview_choice.owner() is .Some(owner) && w.index(owner) is .Some(i) && w.tabs[i].lang.compiles() { return .Some(i) }
     if w.tabs[w.active].lang.asset() && w.last_source is .Some(id) { return w.index(id) }
     if w.tabs[w.active].lang.compiles() { return .Some(w.active) }
     .None
@@ -112,6 +129,7 @@ fn Workspace.add(mut w: Workspace, path: str, lang: Language, move text: str) {
     let owner = w.fresh()
     let saved = if path.is_empty() { "" } else { text.clone() }
     if !path.is_empty() && w.root.is_empty() { w.root = dirname(path) }
+    if w.preview_choice is .Awaiting && lang.compiles() { w.preview_choice=.Initial(owner) }
     w.active = w.tabs.len()
     w.tabs.push(Document { owner, path: path.clone(), lang, source: move text, saved: move saved })
     w.tabs[w.active].configure_mitex(w.prefs,w.prefs.enabled("mitex_auto_enable",false))
@@ -119,7 +137,6 @@ fn Workspace.add(mut w: Workspace, path: str, lang: Language, move text: str) {
 fn Workspace.retire(mut w: Workspace, key: Key) -> bool {
     let .Some(i) = w.index(key.owner) else { return false }
     if w.tabs[i].key() != key { return false }
-    if w.pinned == .Some(key.owner) { w.pinned = .None }
     if w.last_source==.Some(key.owner) { w.last_source=.None }
     if !w.tabs[i].path.is_empty() {
         if w.closed.len() >= 20 { w.closed.drop_front(1) }
@@ -129,6 +146,7 @@ fn Workspace.retire(mut w: Workspace, key: Key) -> bool {
     w.issues.retain { f=>f.key.owner!=key.owner }
     let _ = w.tabs.try_remove(i)
     if w.active > 0 && (i < w.active || w.active == w.tabs.len()) { w.active -= 1 }
+    w.repair_preview()
     true
 }
 fn Workspace.cycle(mut w: Workspace, next: bool) {
@@ -174,7 +192,7 @@ fn Workspace.visible_layout(w:Workspace) -> Layout {
 }
 fn Workspace.chrome(w: Workspace) needs { Native } {
     let tabs = w.tabs.map { d => TabInfo {
-        owner: d.owner, name: d.name(), path: d.path.clone(), dirty: d.dirty(), pinned: w.pinned == .Some(d.owner),
+        owner: d.owner, name: d.name(), path: d.path.clone(), dirty: d.dirty(), pinned: w.preview_choice == .Pinned(d.owner),
     } }
     let info = if w.tabs.is_empty() { "" } else { w.tabs[w.active].info() }
     post("chrome", Chrome {

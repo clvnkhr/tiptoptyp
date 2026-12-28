@@ -1,0 +1,198 @@
+namespace tiptoptyp
+
+// The anchor is a document identity, never a tab index. Background status
+// updates can rebuild the title bar without losing a manual scroll position.
+@derive(std.Json)
+struct TabViewport { full:bool=false,anchor:u64=0 }
+@derive(Copy,Eq)
+struct TabSlot { owner:u64,x:f32,end:f32 }
+@derive(Copy)
+struct TabInsertion { owner:u64,after:bool,x:f32 }
+@derive(Copy)
+struct TabHold { owner:u64,x:f32,y:f32,grab:f32,width:f32,middle:bool,anchor:u64 }
+@derive(Copy)
+struct TabSlide { ticket:u64,right:bool }
+@derive(Copy)
+enum TabPress { Held(TabHold),Dragging { start:TabHold,slide:Option<TabSlide> } }
+struct TabStrip {
+    anchor:u64=0
+    slots:Vec<TabSlot>=[]
+    clicks:JumpGesture=JumpGesture {}
+    press:Option<TabPress>=.None
+    serial:u64=0
+    distance:f32=0.0
+}
+fn TabStrip.insertion(t:TabStrip,x:f32,y:f32,b:ui.Rect) -> Option<TabInsertion> {
+    if t.slots.is_empty() || y<b.y || y>=b.bottom() || x<t.slots[0].x-8.0 || x>t.slots[t.slots.len()-1].end+12.0 { return .None }
+    for slot in t.slots {
+        if x<(slot.x+slot.end)*0.5 { return .Some(TabInsertion {owner:slot.owner,after:false,x:slot.x-2.0}) }
+    }
+    let last=t.slots[t.slots.len()-1]
+    .Some(TabInsertion {owner:last.owner,after:true,x:last.end+1.0})
+}
+fn Screen.tab_viewport(s:Screen) -> str {
+    std.json.encode(TabViewport {full:s.stage.fullscreen,anchor:s.strip.anchor})
+}
+fn Screen.refresh_tabs(mut s:Screen) {
+    s.pending.retain { m=>m.event.action!="ui.draw.2" }
+    let b=s.layout.title
+    s.emit("ui.draw.2",s.tab_viewport(),b.w.to_u64(),b.h.to_u64(),s.generation)
+}
+fn Screen.cancel_tab_drag(mut s:Screen) {
+    if std.mem.replace(mut s.strip.press,.None) is .Some(p) {
+        if p is .Dragging { start,slide } {
+            if slide.is_some() { s.emit("ui.tab.arm") }
+            if start.anchor!=s.strip.anchor { s.strip.anchor=start.anchor;s.refresh_tabs() }
+        }
+        s.stage.dirty=true
+    }
+    s.strip.clicks=JumpGesture {}
+}
+fn Screen.validate_strip(mut s:Screen,c:Chrome) {
+    let same=s.chrome.root==c.root && s.chrome.tabs.len()==c.tabs.len()
+    if same {
+        for i in 0..c.tabs.len() {
+            if s.chrome.tabs[i].owner!=c.tabs[i].owner { same=false;break }
+        }
+    }
+    if !same || c.active!=s.chrome.active {
+        if !same || s.strip.press.is_some() { s.cancel_tab_drag() }
+        // Selecting an already-visible tab should not move it under the cursor.
+        let visible=same && c.active<c.tabs.len() && s.strip.slots.any({ slot=>slot.owner==c.tabs[c.active].owner })
+        if !same && c.root==s.chrome.root && c.tabs.len()==s.chrome.tabs.len() && c.active<c.tabs.len() && s.chrome.active<s.chrome.tabs.len() &&
+            c.tabs[c.active].owner==s.chrome.tabs[s.chrome.active].owner && s.strip.start(s.chrome) is .Some(first) {
+            s.strip.anchor=c.tabs[first].owner
+        }
+        else if visible && !s.strip.slots.is_empty() { s.strip.anchor=s.strip.slots[0].owner }
+        else { s.strip.anchor=0 }
+        s.strip.distance=0.0
+    }
+}
+fn Screen.collect_tabs(mut s:Screen) {
+    let slots:Vec<TabSlot>=[]
+    for hit in s.stage.frame.hits {
+        if hit.target!=2 { continue }
+        if hit.name=="tabs.select" { slots.push(TabSlot {owner:hit.owner,x:hit.box.x,end:hit.box.right()}) }
+        else if hit.name=="tabs.close" && !slots.is_empty() && slots[slots.len()-1].owner==hit.owner {
+            slots[slots.len()-1].end=hit.box.right()
+        }
+    }
+    if s.strip.slots!=slots {
+        s.strip.slots=move slots
+        if s.strip.press is .Some(.Dragging { .. }) { s.stage.dirty=true }
+    }
+}
+fn TabStrip.start(t:TabStrip,c:Chrome) -> Option<u64> {
+    if t.slots.is_empty() { return .None }
+    c.tabs.find_index { item=>item.owner==t.slots[0].owner }
+}
+fn Screen.tab_scroll(mut s:Screen,right:bool,count:u64) -> bool {
+    let .Some(at)=s.strip.start(s.chrome) else { return false }
+    let n=s.chrome.tabs.len()
+    if right && at+s.strip.slots.len()>=n || !right && at==0 { return false }
+    let next=if right { std.num.min(n-1,at+count) } else { at-std.num.min(at,count) }
+    if at==next { return false }
+    s.strip.anchor=s.chrome.tabs[next].owner
+    s.refresh_tabs()
+    true
+}
+fn Screen.wheel_tabs(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32) -> bool {
+    if !covers(s.layout.title,x,y) || s.strip.slots.is_empty() { return false }
+    if x<s.strip.slots[0].x-5.0 || x>s.strip.slots[s.strip.slots.len()-1].end+6.0 { return false }
+    if s.strip.press.is_some() { return true }
+    let delta=if dx.abs()>dy.abs() { dx } else { dy }
+    if delta*s.strip.distance<0.0 { s.strip.distance=0.0 }
+    s.strip.distance+=delta
+    let step=if dx.abs()>dy.abs() { 65.0f32 } else { 24.0f32 }
+    if s.strip.distance.abs()>=step {
+        let count=std.num.min(128u64,(s.strip.distance.abs()/step).to_u64())
+        let right=s.strip.distance>0.0
+        if s.tab_scroll(right,count) { s.strip.distance-=count.to_f32()*step*if right { 1.0 } else { -1.0 } }
+        else { s.strip.distance=0.0 }
+    }
+    true
+}
+fn Screen.tab_direction(s:Screen,x:f32,y:f32) -> Option<bool> {
+    let .Some(at)=s.strip.start(s.chrome) else { return .None }
+    let count=s.strip.slots.len()
+    if s.strip.insertion(x,y,s.layout.title).is_none() { return .None }
+    if x<s.strip.slots[0].x+22.0 && at>0 { return .Some(false) }
+    if x>s.strip.slots[count-1].end-22.0 && at+count<s.chrome.tabs.len() { return .Some(true) }
+    .None
+}
+fn Screen.tab_slide(mut s:Screen,right:bool,delay:u64) -> TabSlide {
+    s.strip.serial+=1
+    s.emit("ui.tab.arm","",delay,0,s.strip.serial)
+    TabSlide {ticket:s.strip.serial,right}
+}
+fn Screen.tab_edge(mut s:Screen,ticket:u64) {
+    let .Some(.Dragging {start,slide:.Some(step)})=s.strip.press else { return }
+    if ticket==0 || step.ticket!=ticket { return }
+    let slide:Option<TabSlide>=.None
+    if s.tab_direction(s.stage.x,s.stage.y)==.Some(step.right) && s.tab_scroll(step.right,1) {
+        slide=.Some(s.tab_slide(step.right,140))
+    }
+    s.strip.press=.Some(.Dragging {start,slide})
+}
+fn Screen.start_tab(mut s:Screen,h:Hot,x:f32,y:f32,mods:u64) {
+    let middle=ui.engine.button_from_mods(mods.to_u32())==.Middle
+    let .Some(at)=s.strip.slots.find_index({ slot=>slot.owner==h.owner }) else { return }
+    let slot=s.strip.slots[at]
+    s.stage.down=.None
+    s.strip.press=.Some(.Held(TabHold {owner:h.owner,x,y,grab:x-slot.x,width:slot.end-slot.x,middle,anchor:s.strip.anchor}))
+    s.stage.dirty=true
+}
+fn Screen.tab_pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) -> bool needs { Platform,ui.WindowHost } {
+    if kind=="down" { s.cancel_tab_drag();return false }
+    let .Some(p)=s.strip.press else { return false }
+    let start=match p { .Held(a)=>a,.Dragging { start:a,.. }=>a }
+    if p is .Held(_) && (x-start.x).abs()<5.0 && (y-start.y).abs()<5.0 {
+        if kind=="up" {
+            s.strip.press=.None
+            if s.stage.under(x,y) is .Some(h) && h.name=="tabs.select" && h.owner==start.owner {
+                let action=if start.middle { "tabs.close" }
+                    else if s.strip.clicks.record(h.owner,x,y,mods,Platform.nanos())=="DoubleClick" { "tabs.rename" }
+                    else { "tabs.select" }
+                s.command(action,"${h.owner}",mut clipboard)
+            }
+        }
+        return true
+    }
+    if start.middle { s.cancel_tab_drag();return true }
+    s.strip.clicks=JumpGesture {}
+    let slide:Option<TabSlide>=match p { .Held(_)=>.None,.Dragging {slide,..}=>slide }
+    if kind=="up" {
+        if s.strip.insertion(x,y,s.layout.title) is .Some(dest) {
+            s.strip.press=.None
+            if slide.is_some() { s.emit("ui.tab.arm") }
+            s.emit("ui.reorder",if dest.after { "after" } else { "before" },start.owner,dest.owner)
+        } else { s.cancel_tab_drag() }
+    } else {
+        let edge=s.tab_direction(x,y)
+        if !(slide is .Some(step) && edge==.Some(step.right)) {
+            if edge is .Some(right) { slide=.Some(s.tab_slide(right,330)) }
+            else if slide.is_some() { slide=.None;s.emit("ui.tab.arm") }
+        }
+        s.strip.press=.Some(.Dragging {start,slide})
+    }
+    s.stage.dirty=true
+    true
+}
+fn Screen.draw_tab_drag(mut s:Screen,p:Swatches) {
+    let .Some(.Dragging {start,..})=s.strip.press else { return }
+    let .Some(i)=s.chrome.tabs.find_index({ tab=>tab.owner==start.owner }) else { return }
+    let .Some(dest)=s.strip.insertion(s.stage.x,s.stage.y,s.layout.title) else { return }
+    let k=std.num.clamp(s.scale,0.875f32,1.25f32)
+    let width=std.num.min(start.width,204.0*k)
+    let text=tab_display(s.chrome.tabs[i].name,width/k-45.0,s.chrome.tabs[i].dirty)
+    let x=std.num.clamp(s.stage.x-start.grab,8.0,s.stage.width.to_f32()-width-8.0)
+    let y=s.layout.title.bottom()
+    let overlay=Sheet {bounds:rect(0.0,0.0,s.stage.width.to_f32(),y+42.0*k),overlay:true}
+    overlay.fill(rect(dest.x-1.5,3.0,3.0,y-6.0),p.accent,1.5)
+    overlay.fill(rect(x+1.0,y+4.0,width,30.0*k),p.ink.with_alpha(0.13),9.0)
+    overlay.fill(rect(x,y+1.0,width,30.0*k),p.surface,9.0)
+    overlay.stroke(rect(x,y+1.0,width,30.0*k),p.accent.with_alpha(0.9),9.0)
+    overlay.symbol(rect(x+7.0*k,y+1.0,20.0*k,30.0*k),"doc",p.accent,14.0*k)
+    overlay.text(line_box(rect(x+32.0*k,y+1.0,width-39.0*k,30.0*k),12.5*k),text,p.ink,12.5*k,ui.FACE_MEDIUM)
+    s.stage.frame.sheets.push(move overlay)
+}

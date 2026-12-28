@@ -140,7 +140,7 @@ fn Workspace.setup_snapshot(mut w:Workspace,scene:str,sample:bool) needs { Nativ
     } else if scene=="activity-panel" { tell("command","view.activity") }
     else if scene=="problems-panel" { tell("command","view.problems") }
     else if scene=="tabs" && !w.tabs.is_empty() {
-        w.pinned=.Some(w.tabs[w.active].owner)
+        w.preview_choice=.Pinned(w.tabs[w.active].owner)
         w.add("",.Markdown,"# Notes\n\nCheck the bound on the decay rate.\n")
         w.add("",.Typst,"= Appendix\n\nWe now apply the estimate to the initial data.\n")
         w.show(false)

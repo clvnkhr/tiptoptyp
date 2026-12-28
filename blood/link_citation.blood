@@ -64,7 +64,7 @@ fn Workspace.link_citation(mut w:Workspace,e:Event) needs { Native } {
     if w.for_path(path).is_none() && (send("path",path)!=path || send("kind",path)!="file") { return }
     w.stop_follow()
     if w.layout==.Preview { w.layout=.Split }
-    w.pinned=.Some(owner)
+    w.preview_choice=.Pinned(owner)
     w.open(path)
     if w.tabs[w.active].path==path && bibliography_offset(w.tabs[w.active].source,e.value) is .Some(at) {
         w.select(Span.caret(at))

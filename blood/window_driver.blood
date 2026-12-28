@@ -62,7 +62,7 @@ fn Stage.post_input(stage:Stage,args:Vec<str>) -> bool needs { ui.WindowHost } {
     if !x.is_finite() || !y.is_finite() || x<0.0 || y<0.0 || x>=stage.width.to_f32() || y>=stage.height.to_f32() { return false }
     let a=std.f32.round(x*16.0).to_i32()
     let b=std.f32.round(y*16.0).to_i32()
-    let mods=match arg(args,5) { "right"=>1u32<<ui.engine.BUTTON_SHIFT,"ctrl"=>8u32,""=>0u32,_=>return false }
+    let mods=match arg(args,5) { "right"=>1u32<<ui.engine.BUTTON_SHIFT,"middle"=>2u32<<ui.engine.BUTTON_SHIFT,"ctrl"=>8u32,""=>0u32,_=>return false }
     stage.host.post_event(ui.engine.EV_DOWN,mods,a,b) && stage.host.post_event(ui.engine.EV_UP,mods,a,b)
 }
 fn ShellRoot.post_input(mut r:ShellRoot,args:Vec<str>) -> str needs { ui.WindowHost } {

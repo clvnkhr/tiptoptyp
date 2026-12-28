@@ -70,8 +70,10 @@ test "PDF receipts survive a failed retry and stay local to their source" {
     w.published(k,first)
     assert w.output_status().state=="Saved"
     w.add("/w/second.typ",.Typst,"other")
-    assert w.output_status().state=="Unverified"
-    w.pinned=.Some(k.owner)
+    assert w.output_status().state=="Saved" && w.output_status().owner==k.owner
+    w.follow_active()
+    assert w.output_status().state=="Unverified" && w.output_status().owner==w.tabs[1].owner
+    w.preview_choice=.Pinned(k.owner)
     assert w.output_status().state=="Saved"
     w.tabs[1].revision+=1
     assert w.output_status().state=="Stale"

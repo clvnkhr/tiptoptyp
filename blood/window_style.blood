@@ -278,6 +278,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
         s.paper.geom.zoom=.Settling(s.zoom_serial)
         s.emit("pdf.zoom","",0,0,s.zoom_serial)
     }
+    s.draw_tab_drag(p)
     s.float_status(p)
     s.paint_tip(p)
     s.hint=""
@@ -306,6 +307,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
     s.stage.preview_font()
     if !s.stage.draw_import(s.theme,p,s.prefs) { s.stage.draw_menu(p) }
     s.stage.present(false)
+    s.collect_tabs()
     s.ime()
     if !presented && s.paper.painted { s.emit(if s.paper.token==0 { "pdf.painted" } else { "tinymist.painted" }) }
     if s.chrome.paused || s.chrome.layout=="Code" {

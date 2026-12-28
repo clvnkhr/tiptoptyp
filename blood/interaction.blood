@@ -46,7 +46,7 @@ fn ShellRoot.poll(mut r:ShellRoot) needs { Platform,ui.WindowHost } {
     }
 }
 fn Screen.input(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) needs { Platform,ui.WindowHost } {
-    if s.stage.window_event(e) { s.cancel_rail();s.reflow();return }
+    if s.stage.window_event(e) { s.cancel_tab_drag();s.cancel_rail();s.reflow();return }
     if s.blurred && (e.kind==7u32 || e.kind==8u32) { s.window_focus(true) }
     match e.kind {
         10u32=>s.emit("window.close"),
@@ -57,7 +57,7 @@ fn Screen.input(mut s:Screen,e:ui.engine.HostEvent,mut clipboard:str) needs { Pl
         _=>{
             let .Some(event)=s.stage.host.event_input(e,s.stage.x,s.stage.y) else { return }
             match event {
-                .Resize { width,height }=>{ s.cancel_rail();s.dismiss_context();s.stage.resize(width.to_u64(),height.to_u64());s.reflow() },
+                .Resize { width,height }=>{ s.cancel_tab_drag();s.cancel_rail();s.dismiss_context();s.stage.resize(width.to_u64(),height.to_u64());s.reflow() },
                 .Commit { text,.. }=>s.commit_text(text),
                 .Preedit { text,cursor_start,.. }=>s.compose(text,cursor_start.to_u64()),
                 .Down { x,y }=>s.pointer("down",x,y,e.mods.to_u64(),mut clipboard),
@@ -87,6 +87,7 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
         }
         return
     }
+    if s.wheel_tabs(x,y,dx,dy) { return }
     if covers(s.graph.bounds,x,y) && s.layout.sidebar.w>0.0 && s.expanded.contains("Undo History") {
         s.graph.scroll(dx,dy,s.scale)
         s.stage.dirty=true
@@ -174,6 +175,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     let stage_x=s.stage.x
     let stage_y=s.stage.y
     s.stage.x=x;s.stage.y=y
+    if s.strip.press.is_some() && s.tab_pointer(kind,x,y,mods,mut clipboard) { return }
     if s.rail_press.is_some() && s.rail_pointer(kind,x,y) { return }
     let context=kind=="down" && (mods&8u64!=0 || ui.engine.button_from_mods(mods.to_u32())==.Right)
     if context && s.stage.menu.is_some() {
@@ -234,6 +236,8 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
                 return
             }
         }
+        if hit is .Some(tab) && tab.name=="tabs.select" { s.start_tab(tab,x,y,mods);return }
+        s.strip.clicks=JumpGesture {}
         s.stage.down=hit.clone()
         s.stage.input(.Down { x,y })
         if hit is .Some(h) {
@@ -277,7 +281,6 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
                 let trigger=s.source_clicks.record(s.owner,x,y,mods,Platform.nanos())
                 if trigger==s.prefs.text("source_preview_trigger","DoubleClick") && !trigger.is_empty() { s.selected("source.click",trigger) }
             }
-            else if a.name=="tabs.select" && b.name=="tabs.select" && a.owner!=b.owner { s.emit("ui.reorder","",a.owner,b.owner) }
             else if a.name==b.name && a.value==b.value && (a.target==0 || s.stage.frame.activated.is_some()) {
                 s.activate(b,mut clipboard)
             }

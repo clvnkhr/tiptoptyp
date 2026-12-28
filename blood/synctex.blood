@@ -161,7 +161,7 @@ fn Workspace.map_result(mut w:Workspace,e:Event) -> bool needs { Native } {
         if w.layout==.Preview { w.layout=.Split }
         if w.for_path(path).is_none() { w.open(path) }
         let .Some(i)=w.for_path(path) else { return true }
-        if w.tabs[i].owner!=owner { w.pinned=.Some(owner) }
+        if w.tabs[i].owner!=owner { w.preview_choice=.Pinned(owner) }
         if i!=w.active { w.visit(i) }
         let offset=target.offset(w.tabs[i].source)
         w.select(Span.caret(offset))
@@ -195,16 +195,16 @@ test "source map requests are tied to the displayed file, active selection and a
     let w=Workspace { id:1,prefs:Preferences {} }
     w.add("/work/main.tex",.TeX,"First\n")
     let owner=w.tabs[0].key()
-    w.pinned=.Some(owner.owner)
+    w.preview_choice=.Pinned(owner.owner)
     w.add("/work/part.tex",.TeX,"Hello\n")
     let job=MapRequest { displayed:owner,inputs:w.build_inputs(0),tab:w.tabs[1].key(),selection:Span {},direction:.Forward { automatic:false } }
     assert job.current(w)
     w.tabs[1].selection=Span.caret(2)
     assert !job.current(w)
     w.tabs[1].selection=Span {}
-    w.pinned=.None
+    w.follow_active()
     assert !job.current(w)
-    w.pinned=.Some(owner.owner)
+    w.preview_choice=.Pinned(owner.owner)
     w.paused=true
     assert !job.current(w)
     w.paused=false

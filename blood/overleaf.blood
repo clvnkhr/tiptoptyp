@@ -225,7 +225,7 @@ fn Workspace.leaf_pages(mut w:Workspace,v:std.json.Value) needs { Native } {
             let full=std.path.join(w.root,path)
             if !leaf_path(path) || send("path",full)!=full || send("kind",full)!="file" { continue }
             w.open(full)
-            if path==pages.preview && w.current() is .Some(k) { w.pinned=.Some(k.owner) }
+            if path==pages.preview && w.current() is .Some(k) { w.preview_choice=.Pinned(k.owner) }
         }
         if !pages.active.is_empty() && w.for_path(std.path.join(w.root,pages.active)) is .Some(i) { w.visit(i) }
         w.sync_preview()
@@ -233,7 +233,7 @@ fn Workspace.leaf_pages(mut w:Workspace,v:std.json.Value) needs { Native } {
     w.render_explorer()
 }
 fn Workspace.leaf_retained(w:Workspace) -> bool {
-    if w.leaf.previous.is_empty() || w.active!=w.leaf.active_tab || w.pinned!=w.leaf.pin || w.tabs.len()!=w.leaf.open_paths.len() { return false }
+    if w.leaf.previous.is_empty() || w.active!=w.leaf.active_tab || w.designated()!=w.leaf.pin || w.tabs.len()!=w.leaf.open_paths.len() { return false }
     for i in 0..w.tabs.len() { if w.tabs[i].path!=w.leaf.open_paths[i] { return false } }
     true
 }
@@ -245,13 +245,13 @@ fn Workspace.leaf_track(mut w:Workspace) needs { Native } {
     if w.leaf_retained() { return }
     w.leaf.open_paths=w.tabs.map { d=>d.path.clone() }
     w.leaf.active_tab=w.active
-    w.leaf.pin=w.pinned
+    w.leaf.pin=w.designated()
     let pages=LeafPages {}
     for i in 0..w.tabs.len() {
         let path=git_relative(w.tabs[i].path,w.root)
         if path.is_empty() { continue }
         if i==w.active { pages.active=path.clone() }
-        if w.pinned==.Some(w.tabs[i].owner) { pages.preview=path.clone() }
+        if w.designated()==.Some(w.tabs[i].owner) { pages.preview=path.clone() }
         pages.paths.push(move path)
     }
     let raw=std.json.encode(pages)

@@ -129,7 +129,7 @@ test "TeX project work belongs to the exact document, dependency snapshot and wo
     let w=Workspace { id:1,prefs:Preferences {},root:"/w" }
     w.add("/w/main.tex",.TeX,"\\input{child}")
     let main=w.tabs[0].key()
-    w.pinned=.Some(main.owner)
+    w.preview_choice=.Pinned(main.owner)
     w.add("/w/child.tex",.TeX,"\\label{x}")
     let .Some(edition)=w.directory_identity() else { assert false;return }
     let j=DirectoryJob { token:123,edition:edition.clone() }

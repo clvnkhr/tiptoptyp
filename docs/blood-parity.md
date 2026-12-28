@@ -6,7 +6,7 @@ Reference build [Rust c33d36b](https://github.com/clvnkhr/tiptoptyp/commit/c33d3
 
 Each row groups related behavior. A port means an implementation exists and has a test path. It does not certify that every detail matches. Partial rows name gaps or unresolved differences. Native rows need checks beyond hidden windows, fixtures or local devices. The counts have different scopes and should not be read as a completion percentage.
 
-**Port** 64 · **Partial** 6 · **Gap** 0 · **Native** 7 · **Deferred** 1
+**Port** 65 · **Partial** 5 · **Gap** 0 · **Native** 7 · **Deferred** 1
 
 [Full inventory](blood-parity-inventory.md) covers shortcuts, palette destinations, settings, nested records, desktop journeys, tool references, named scenes and launch flags. The tables below include workflows outside those registries.
 
@@ -16,7 +16,6 @@ The first priorities are controls that appear functional but do nothing, editing
 
 **Partial**
 
-- Tabs, drag, reopen and preview pin
 - External edits, moves, disk conflicts and save performance
 - Completions and snippet insertion
 - Git diff editor, hunks and undo comparisons
@@ -40,7 +39,7 @@ The first priorities are controls that appear functional but do nothing, editing
 | [Launch, recent workspaces, empty workspace and switching roots](../src/app/workspace_switch.rs) | Port | [main](../blood/main.blood), [projects](../blood/projects.blood), [storage](../blood/storage.blood) | [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py), [reload](../blood/tests/reload.py) | Open a path, restore a profile and reset document-owned work on project change. |
 | [New windows, close, restore and window manager shortcuts](../src/app/lifecycle.rs) | Native | [main](../blood/main.blood), [window](../blood/window.blood), [window_driver](../blood/window_driver.blood) | [window_themes](../blood/tests/window_themes.py), [window_input](../blood/tests/window_input.py), [resize](../blood/tests/resize.py) | Hidden windows exercise multiple owners. Finder launches, Rectangle hotkeys, OS focus and quit with unsaved windows need a foreground check. |
 | [New documents, templates, snippets and demo files](../src/app/templates.rs) | Port | [templates](../blood/templates.blood), [library](../blood/library.blood), [snippets](../blood/snippets.blood), [snippet_fields](../blood/snippet_fields.blood) | [desktop](../blood/tests/desktop.py), [completions](../blood/tests/completions.py) | Typst and TeX templates, scoped expansions, custom delimiters, linked placeholders, preset and personal libraries. |
-| [Tabs, drag, reopen and preview pin](../src/app/tabs.rs) | Partial | [surfaces](../blood/surfaces.blood), [controls](../blood/controls.blood), [interaction](../blood/interaction.blood) | [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py) | Reordering and pinning exist. Check overflow dragging, autoscroll and dropping on another window separately. |
+| [Tabs, drag, reopen and preview pin](../src/app/tabs.rs) | Port | [tab_strip](../blood/tab_strip.blood), [surfaces](../blood/surfaces.blood), [controls](../blood/controls.blood), [window](../blood/window.blood) | [tab_strip](../blood/tests/tab_strip.py), [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py) | Wheel scrolling, drag to either edge, inactive tabs, middle close, double-click rename, reopen, initial preview, pin and follow. Both implementations reorder within one window. |
 | [File and folder operations](../src/app/workspace_actions.rs) | Port | [projects](../blood/projects.blood), [files](../blood/files.blood), [editor_menu](../blood/editor_menu.blood), [rail_drag](../blood/rail_drag.blood) | [explorer](../blood/tests/explorer.py), [shelves](../blood/tests/shelves.py) | Open here or in a new local window, preview pin, create, rename, duplicate, move, copy name and both paths, reveal and Trash confirmation. Finder and actual Trash operations require a native check. |
 | [Explorer panes, search, drag and file tree](../src/explorer.rs) | Port | [explorer](../blood/explorer.blood), [projects](../blood/projects.blood), [rail_search](../blood/rail_search.blood), [file_catalog](../blood/file_catalog.blood), [rail_layout](../blood/rail_layout.blood) | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [rail_search](../blood/tests/rail_search.py), [toolbar](../blood/tests/toolbar.py) | Independent section queries, collapsed-folder discovery, stable ancestors, scroll, keyboard navigation, drag moves and neighboring section resizing. Selected-row palette commands are tracked separately. |
 | [Explorer section ordering](../src/explorer.rs) | Port | [shelf_order](../blood/shelf_order.blood), [rail_drag](../blood/rail_drag.blood), [window_style](../blood/window_style.blood) | [shelves](../blood/tests/shelves.py) | Drag sections, change position by keyboard, cancel or reset. Read nine- and ten-section profiles. Retain expansion by identity. |

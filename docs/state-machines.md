@@ -2243,3 +2243,8 @@ upload queue. Directory, marker, session, tree and file content are checked
 at dispatch. Disconnect retires the stream, timer and staged samples.
 Reconnecting starts a fresh scan. Remote deletions retained for recovery,
 ignored paths, symlinks, generated output and private metadata stay local.
+### Blood tab strip and preview ownership
+
+The title bar keeps a document ID as its scroll anchor. A click starts a held tab. Motion beyond the drag threshold starts a reorder, with slots measured through each close button. The visible insertion mark and the final drop use the same midpoint rule. The edge timer belongs to the drag and carries a new ticket after every direction change or advance. Moving out, resizing, Escape, losing focus, opening another surface or changing the tab set invalidates the pending advance. A cancelled drag restores the previous anchor. The workspace accepts a reorder only while both owners exist in this window and keeps the active source by identity.
+
+The preview waits for the first buildable document, then retains that owner across tab visits. Pinning selects a specific source. Follow active document switches to explicit following and can show a tab without a preview. Closing or changing the type of a retained source selects the next buildable document, or waits if none remain. A pin and a tab position are independent. The tab list can reveal the current document again after manual scrolling.

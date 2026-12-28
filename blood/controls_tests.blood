@@ -85,3 +85,40 @@ test "each title style fits narrow and wide layouts and only expanded modes own 
         }
     }
 }
+test "tab insertion uses full cell midpoints and never lands outside the strip" {
+    let t=TabStrip { slots:[TabSlot {owner:4,x:120.0,end:275.0},TabSlot {owner:9,x:280.0,end:490.0}] }
+    let b=rect(0.0,0.0,800.0,32.0)
+    assert t.insertion(150.0,32.0,b).is_none() && t.insertion(96.0,10.0,b).is_none()
+    assert t.insertion(120.0,15.0,b) is .Some(a) && a.owner==4 && !a.after
+    assert t.insertion(275.0,15.0,b) is .Some(m) && m.owner==9 && !m.after
+    assert t.insertion(490.0,15.0,b) is .Some(z) && z.owner==9 && z.after
+}
+test "manual tab scrolling can reveal either end without changing the editor or preview" {
+    let w=Workspace {id:1,prefs:Preferences {}}
+    for i in 0..16 { w.add("/p/Draft $i.typ",.Typst,"Body") }
+    let first=w.tabs[0].owner
+    let active=w.tabs[w.active].owner
+    let left=w.title_controls(1,960,false,first)
+    let right=w.title_controls(2,960,false,active)
+    assert left.items.any({ c=>c.action=="tabs.select" && c.owner==first })
+    assert !left.items.any({ c=>c.action=="tabs.select" && c.owner==active })
+    assert right.items.any({ c=>c.action=="tabs.select" && c.owner==active })
+    assert w.preview_index()==.Some(0) && w.active==15
+    assert w.reorder(first,active,true) && w.preview_index()==.Some(15) && w.tabs[w.active].owner==active
+    assert !w.reorder(first,active,true) && !w.reorder(first,first)
+    assert w.reorder(first,active,false) && w.preview_index()==.Some(14)
+}
+test "closing the preview chooses the first buildable survivor and leaves text tabs without a pin" {
+    let w=Workspace {id:1,prefs:Preferences {}}
+    w.add("/project/Source.typ",.Typst,"a")
+    w.add("/project/notes.txt",.Text,"notes")
+    w.add("/project/a.tex",.TeX,"a")
+    w.add("/project/b.typ",.Typst,"b")
+    let main=w.tabs[0].key()
+    let plain=w.tabs[1].owner
+    assert w.preview_index()==.Some(0)
+    assert w.retire(main) && w.preview_index()==.Some(1) && w.active==2
+    let tabs=w.title_controls(1,1750,false)
+    assert !tabs.items.any({ c=>c.action=="tabs.pin" && c.owner==plain })
+    assert tabs.items.any({ c=>c.action=="tabs.select" && c.owner==plain })
+}

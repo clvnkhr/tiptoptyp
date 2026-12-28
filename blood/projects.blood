@@ -37,7 +37,7 @@ fn Workspace.depart(mut w: Workspace) needs { Native } {
     w.problems.clear()
     w.issues.clear()
     w.active = 0
-    w.pinned = .None
+    w.preview_choice=.Awaiting
     w.last_source=.None
     w.directory = ""
     w.stop_index()
@@ -165,7 +165,7 @@ fn Workspace.tree_action(mut w: Workspace, action: str, path: str) needs { Nativ
         "tree.pin" => {
             if !language(path).compiles() { w.message("Choose a source document"); return }
             w.open(path)
-            if w.for_path(path) is .Some(i) { w.pinned = .Some(w.tabs[i].owner); w.sync_preview() }
+            if w.for_path(path) is .Some(i) { w.preview_choice=.Pinned(w.tabs[i].owner); w.sync_preview() }
         },
         "tree.reveal" => tell("reveal", path),
         "tree.copy_name" => tell("copy", basename(path)),

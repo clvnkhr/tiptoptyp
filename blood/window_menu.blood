@@ -41,7 +41,15 @@ fn Screen.menu_result(mut s:Screen,move result:MenuInput,mut clipboard:str) -> b
         if m.owner!=s.owner || s.blurred { return true }
         match m.action {
             "ink.engine"=>s.emit("ink.engine",m.value),
-            "tabs.list"=>s.emit("tabs.select",m.value),
+            "tabs.list"=>{
+                let selected=integer(m.value,0)
+                if selected==s.owner && !s.strip.slots.any({ slot=>slot.owner==selected }) {
+                    s.strip.anchor=0
+                    s.strip.distance=0.0
+                    s.refresh_tabs()
+                }
+                s.emit("tabs.select",m.value)
+            },
             "window.theme"|"settings.theme"=>s.emit("menu.pick.${m.action}",m.value),
             "bibliography.options" if m.value=="settings"=>s.emit("settings.citations"),
             "application.command_palette" if m.value=="application.command_palette"=>{},

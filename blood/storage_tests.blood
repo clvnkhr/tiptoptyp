@@ -39,7 +39,7 @@ test "settings validate wire types, optional fonts, ranges and duplicate modifie
 test "layouts preserve workspace order, active file and independent pinned owner" {
     let w = Workspace { id: 1, root: "/p", prefs: Preferences {} }
     w.add("/p/main.typ", .Typst, "")
-    w.pinned = .Some(w.tabs[0].owner)
+    w.preview_choice=.Pinned(w.tabs[0].owner)
     w.add("", .Typst, "not a disk file")
     w.add("/p/refs.bib", .Bib, "")
     let layout = w.snapshot()

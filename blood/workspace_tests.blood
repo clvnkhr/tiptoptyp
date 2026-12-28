@@ -4,7 +4,7 @@ test "pinned owner follows tab reorder and is retired only on exact close" {
     assert w.current().is_none()
     w.add("/p/master.tex", .TeX, "a")
     let k = w.tabs[0].key()
-    w.pinned = .Some(k.owner)
+    w.preview_choice=.Pinned(k.owner)
     w.add("/p/other.typ", .Typst, "b")
     assert w.preview_index() == .Some(0)
     w.add("/p/n.pdf", .Pdf, "")
@@ -14,10 +14,10 @@ test "pinned owner follows tab reorder and is retired only on exact close" {
     assert w.preview_index() == .Some(0)
     assert w.tabs[0].update("changed", Span {})
     assert !w.retire(k)
-    assert w.pinned == .Some(k.owner)
+    assert w.preview_choice==.Pinned(k.owner)
     assert w.retire(w.tabs[0].key())
     assert !w.retire(k)
-    assert w.pinned.is_none()
+    assert w.preview_choice==.Initial(w.tabs[0].owner)
     assert w.active == 0
     w.add("/other/dir/out.typ", .Typst, "x")
     assert w.root == "/p"
@@ -64,10 +64,12 @@ test "standalone bibliographies use the editor width while pinned previews retai
     w.add("/paper/main.tex",.TeX,"paper")
     let owner=w.tabs[0].owner
     w.add("/paper/papers.bib",.Bib,"")
+    assert w.visible_layout()==.Split && w.preview_index()==.Some(0)
+    w.follow_active()
     assert w.visible_layout()==.Code && w.layout==.Split
-    w.pinned=.Some(owner)
+    w.preview_choice=.Pinned(owner)
     assert w.visible_layout()==.Split
-    w.pinned=.None
+    w.follow_active()
     w.active=0
     assert w.visible_layout()==.Split
 }

@@ -33,6 +33,7 @@ fn Stage.suspend_press(mut stage:Stage) {
 fn ShellRoot.suspend_presses(mut r:ShellRoot) {
     for s in mut r.windows {
         s.dismiss_context()
+        s.cancel_tab_drag()
         s.stage.suspend_press()
         if std.mem.replace(mut s.settings,.None) is .Some(p) {
             p.stage.suspend_press()

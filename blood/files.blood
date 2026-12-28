@@ -77,6 +77,7 @@ fn Workspace.saved(mut w: Workspace, key: Key, path: str, durable: bool) -> bool
             if w.tabs[i].mitex.is_none() { w.tabs[i].configure_mitex(w.prefs,false) }
         }
         if w.root.is_empty() { w.root = dirname(path) }
+        w.repair_preview()
     }
     if durable { w.message("Saved ${basename(path)}") }
     else { w.message("File replaced, but directory sync failed") }
@@ -233,6 +234,7 @@ fn Workspace.repath(mut w:Workspace,old:str,new:str) {
             d.revision += 1
         }
     }
+    w.repair_preview()
     if inside(w.directory,old) { w.directory="$new${w.directory[old.len()..w.directory.len()]}" }
     if w.expanded.remove(old) { let _=w.expanded.insert(new.clone()) }
 }
