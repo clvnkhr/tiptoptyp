@@ -2464,3 +2464,17 @@ clears the pending list and preserves the files. The project cannot detach
 mid-copy or lose an outstanding upload silently. The local browser journey
 covers folder filtering, changed bytes after inspection, binary transfers,
 worker restart, withdrawal, retry and a repeated reconnect.
+### Blood delimiter colors and palette selection
+
+The visible structure index supplies both the caret match and the complete
+endpoints used for coloring. Each family counts its own depth. Unmatched
+expression brackets never carry color into the next pair. JSON uses its
+unquoted tokens for unfinished groups while the caret still requires a pair.
+The painting pass preserves typography and leaves literal rules in charge
+of explicit overrides. Switching colors off restores syntax foregrounds.
+
+Palette menus belong to their current Settings row. Replacing the row or
+turning the feature off invalidates its menu. A selection writes the four
+choices together and retains the other fields. Disabling colors keeps the
+saved names for the next enable. Changing appearance rebuilds the samples
+from the same swatches the editor uses.

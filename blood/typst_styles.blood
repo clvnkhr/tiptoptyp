@@ -168,6 +168,8 @@ test "every selectable Typst role reaches a painted mark, including Unicode term
     let all=Preferences {}
     all.put("light.styles",parse(rows.json()))
     p.set("typst_overrides",parse(all.json()))
+    // Exercise the underlying punctuation colors without the rainbow overlay.
+    assert p.change_brackets("rainbow_brackets","Off")
     let d=highlight_source(s,.Typst,Span { start:0,end:s.len() },0,p,Span {})
     n=0
     for role in typst_roles() {

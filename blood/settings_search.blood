@@ -56,6 +56,7 @@ fn PrefRow.relevance(f:PrefRow,query:str) -> u64 {
     if name==query { return 0 }
     let label=f.label.ascii_lower_str()
     if label==query { return 1 }
+    if name.starts_with("rainbow_brackets.") && ("rainbow brackets".contains(query) || f.choices.any({ v=>v.ascii_lower_str()==query })) { return 2 }
     if name=="comment_controls" {
         let marker=compact_marker(query)
         let text=marker.strip_prefix("//") ?? (marker.strip_prefix("%") ?? marker.clone())

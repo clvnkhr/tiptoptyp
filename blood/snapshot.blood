@@ -82,6 +82,8 @@ fn Screen.capture_view(mut s:Screen,scene:str,label:str) -> str needs { Platform
         if s.code.sticky.rows.is_empty() || scene=="find-sticky-context" && !s.find.replace { return "" }
     } else {
         let ready=match scene {
+            "rainbow-brackets"=>!s.chrome.sidebar && s.code.styles.marks.any({ m=>m.role.starts_with("bracket") }),
+            "delimiter-match"=>s.code.matching().is_some(),
             "pdfium-preview"=>s.paper.painted && s.paper.renderer=="PDFium",
             "terminal-panel"|"terminal-maximized"=>s.chrome.panel=="Terminal" && s.chrome.maximized==(scene=="terminal-maximized"),
             "problems-panel"=>s.chrome.panel=="Problems","activity-panel"=>s.chrome.panel=="Activity",

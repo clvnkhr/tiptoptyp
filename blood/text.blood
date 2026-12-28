@@ -89,13 +89,14 @@ fn inside(path: str, root: str) -> bool {
 }
 
 @derive(Copy, Eq)
-enum Language { Typst, TeX, Markdown, Bib, Text, Pdf, Image }
+enum Language { Typst, TeX, Markdown, Bib, Json, Text, Pdf, Image }
 fn language(path: str) -> Language {
     match extension(path) {
         "typ" | "typst" => .Typst,
         "tex" | "latex" | "ltx" | "sty" | "cls" | "dtx" => .TeX,
         "md" | "markdown" | "mdown" => .Markdown,
         "bib" | "bibtex" => .Bib,
+        "json" => .Json,
         "pdf" => .Pdf,
         "png" | "jpeg" | "jpg" | "gif" | "webp" | "tiff" | "tif" | "bmp" | "heic" | "svg" | "ico" | "avif" => .Image,
         _ => .Text,
@@ -104,13 +105,13 @@ fn language(path: str) -> Language {
 fn Language.name(lang: Language) -> str {
     match lang {
         .Typst => "Typst", .TeX => "LaTeX", .Markdown => "Markdown", .Bib => "BibTeX",
-        .Text => "Text", .Pdf => "PDF", .Image => "Image",
+        .Json => "JSON", .Text => "Text", .Pdf => "PDF", .Image => "Image",
     }
 }
 fn Language.ext(lang: Language) -> str {
     match lang {
         .Typst => "typ", .TeX => "tex", .Markdown => "md", .Bib => "bib",
-        .Text => "txt", .Pdf => "pdf", .Image => "png",
+        .Json => "json", .Text => "txt", .Pdf => "pdf", .Image => "png",
     }
 }
 fn Language.asset(lang: Language) -> bool { lang is .Pdf | .Image }

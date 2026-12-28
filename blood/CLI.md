@@ -277,6 +277,12 @@ table. `preview-window` uses the selected renderer, `preview-native-window`
 chooses Tinymist and `pdfium-preview` chooses PDFium. Terminal scenes use
 the built-in sample without spawning a shell.
 
+The `rainbow-brackets` scene shows the editor alone and
+`delimiter-match` places the caret in a nested pair. The
+`bracket-settings` scene shows the switch and the four palette previews.
+Run `python3 -B blood/tests/scene_parity.py --only brackets --capture`
+to check the palette menu, changed ink, saved choices and live switch.
+
 The `asset-preview`, `explorer-context-menu`, `explorer-drop` and
 `explorer-maximized` scenes use a disposable project when no path is given.
 For your own project, keep an image or PDF visible in Files for

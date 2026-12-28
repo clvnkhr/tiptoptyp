@@ -8,7 +8,7 @@ fn snapshot_scenes() -> Vec<str> {
      "commands","window-color","editor-context-menu","tex-inline-math-menu","tex-display-math-menu",
      "explorer-context-menu","explorer-drop","explorer-maximized","tabs-image","tabs-pdf","asset-preview",
      "git-panel","git-editor","git-chunk","diff-reveal","source-reveal",
-     "document-font-selector","font-completion","unicode-completion","sticky-context","find-sticky-context","find-replace","folding","tabs",
+     "rainbow-brackets","delimiter-match","document-font-selector","font-completion","unicode-completion","sticky-context","find-sticky-context","find-replace","folding","tabs",
      "empty-workspace","workspace-chooser","terminal-panel","terminal-maximized","activity-panel","problems-panel",
      "preview-window","preview-native-window","pdfium-preview",
      "settings-window","settings-colors","settings-tooltip","bracket-settings","settings-font-picker","settings-theme-picker","settings-dark-theme-picker",
@@ -126,7 +126,8 @@ fn Workspace.setup_snapshot(mut w:Workspace,scene:str,sample:bool) needs { Nativ
         return
     }
     if sample && scene!="empty-workspace" {
-        if scene=="unicode-completion" {
+        if bracket_scene(scene) { w.add("",.Typst,bracket_sample(scene)) }
+        else if scene=="unicode-completion" {
             w.add("",.Typst,"= Unicode symbols\n\n#sym.alpha is the first letter of the Greek alphabet.\n\n$ alpha + beta = gamma $\n")
         } else if scene=="font-completion" {
             w.add("",.Typst,"#set text(font: \"Georgia\", size: 12pt)\n\n= Choosing a typeface\n\nThe quick brown fox jumps over the lazy dog.\n")
@@ -141,6 +142,22 @@ fn Workspace.setup_snapshot(mut w:Workspace,scene:str,sample:bool) needs { Nativ
         w.show(false)
         w.render_index()
         w.sync_preview()
+    }
+    if bracket_scene(scene) && !w.tabs.is_empty() {
+        let s:view str=w.tabs[w.active].source
+        let caret=0u64
+        if scene=="delimiter-match" {
+            if (try s.find("2, 3")) is .Ok(at) { caret=at+3 }
+            else {
+                let pairs=structure(s,w.tabs[w.active].lang,lex(s,w.tabs[w.active].lang).tokens).pairs
+                if pairs.is_empty() { return }
+                caret=pairs[0].left.end
+            }
+        } else { w.sidebar=false }
+        w.layout=.Code
+        w.chrome()
+        w.select(Span.caret(caret))
+        return
     }
     if (scene=="font-completion" || scene=="unicode-completion") && !w.tabs.is_empty() {
         let d:view Document=w.tabs[w.active]
@@ -256,4 +273,13 @@ fn package_example(epoch:u64) needs { Native } {
     }
     let _=invoke("packagesLocal","$epoch",std.json.encode(PackageBuilder.finish(move b)))
     let _=invoke("packagesRegistry","$epoch",std.json.encode(online))
+}
+
+fn bracket_scene(scene:str) -> bool { scene=="rainbow-brackets" || scene=="delimiter-match" }
+fn bracket_sample(scene:str) -> str {
+    if scene=="rainbow-brackets" {
+        "= Rainbow brackets\n\n#let round = (1, (2, (3, (4, (5)))))\n\n#let square = [one #text[two #text[three #text[four #text[five]]]]]\n\n#let curly = { let x = { let y = { 3 }; y }; x }\n\n#let mixed = (1, { [content] }, (2, 3))\n\nMath intervals: $$ (0, (1, (2, 3]]] $$\n\n// Comments keep their syntax colors: ([{}])\n#let literal = \"[plain string]\"\nRaw text: `([{}])`\n"
+    } else {
+        "= Matching delimiters\n\n#let calculate(value) = {\n  let nested = (value, (2, 3))\n  nested\n}\n\nStrings are separate: #repr(\"[literal]\")\nMath: $$ (alpha + beta] $$\n"
+    }
 }

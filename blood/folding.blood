@@ -28,7 +28,7 @@ fn add_fold(mut out: Vec<Fold>, lines: Vec<Span>, row: u64, last: u64) {
 @derive(Copy,Eq,std.Json)
 struct DelimiterPair { left:Span,right:Span }
 struct Structure { folds:Vec<Fold>, pairs:Vec<DelimiterPair> }
-struct Opening { row:u64, span:Span, kind:str, fold:bool }
+struct Opening { row:u64, span:Span, kind:str, fold:bool, math:bool, separator:bool=false }
 fn tex_title(s:str) -> u64 {
     match s {
         "\\part"=>1, "\\chapter"=>2, "\\section"=>3, "\\subsection"=>4,
@@ -37,12 +37,17 @@ fn tex_title(s:str) -> u64 {
 }
 fn nearest_pair(pairs:Vec<DelimiterPair>,at:u64) -> Option<DelimiterPair> {
     let result:Option<DelimiterPair>=.None
+    let previous:Option<DelimiterPair>=.None
     for pair in pairs {
         if pair.left.start>at || pair.right.end<at { continue }
+        // Between two endpoints prefer the character at the caret. At the
+        // end of a token the preceding character still outranks a container.
+        if at<pair.left.end || at>=pair.right.start && at<pair.right.end { return .Some(pair) }
+        if at==pair.left.end || at==pair.right.end { previous=.Some(pair) }
         if result is .Some(prev) && prev.left.start>pair.left.start { continue }
         result=.Some(pair)
     }
-    result
+    if previous.is_some() { previous } else { result }
 }
 fn fold_ranges(source:str,lang:Language=.Typst) -> Vec<Fold> {
     let parsed=lex(source,lang)
@@ -70,10 +75,19 @@ fn structure(source:str,lang:Language,tokens:Vec<Token>) -> Structure {
             continue
         }
         if token.role == "string" || token.role == "comment" {
+            if tex && starts_at(source,at,"\\begin{") && tex_argument(source,at+6) is .Some(group) {
+                let stop="\\end{${group.text(source)}}"
+                if token.span.end>=group.end+1+stop.len() && starts_at(source,token.span.end-stop.len(),stop) {
+                    pairs.push(DelimiterPair { left:Span { start:at,end:group.end+1 },right:Span { start:token.span.end-stop.len(),end:token.span.end } })
+                }
+            }
             add_fold(mut result,lines,row,line_for(lines,token.span.end-1))
             continue
         }
         let c=source.byte(at)
+        let n=brackets.len()
+        let math=n>0 && brackets[n-1].math
+        if math && (c==44 || c==59) { brackets[n-1].separator=true;continue }
         let span=token.span
         let open=false
         let kind=""
@@ -82,21 +96,36 @@ fn structure(source:str,lang:Language,tokens:Vec<Token>) -> Structure {
             open=opener(c)
             kind="bracket${bracket(c)}"
             fold=!tex || c==123
+            if math && !open && brackets[n-1].kind.starts_with("bracket") {
+                let top=brackets[n-1]
+                if !tex || top.separator && c!=125 && top.kind!="bracket3" { kind=top.kind.clone() }
+            }
         } else if c==36 && (tex || lang==.Typst) {
             kind=span.text(source)
             // A half-open interval such as [a,b) can legitimately leave
             // an unmatched printed bracket at the closing math shift.
             let level=brackets.len()
-            while tex && level>0 && brackets.len()-level<63 && !brackets[level-1].fold &&
-                brackets[level-1].kind.starts_with("bracket") { level-=1 }
+            while level>0 && brackets.len()-level<63 && brackets[level-1].math &&
+                (!brackets[level-1].fold || !tex) && brackets[level-1].kind.starts_with("bracket") { level-=1 }
             open=level==0 || brackets[level-1].kind!=kind
             fold=span.end-span.start==2 || !tex
+            math=true
+        } else if tex && math && (c==92 || c==124) && math_glyph(source,at) is .Some(glyph) {
+            if glyph.side=="m" { skip=glyph.token.end;continue }
+            kind=if glyph.size=="auto" { "bracket:auto" } else if glyph.sign=="round" { "bracket1" }
+                else if glyph.sign=="square" { "bracket2" } else { "bracket:${glyph.sign}" }
+            open=glyph.side=="l" || glyph.side.is_empty() && brackets[n-1].kind!=kind
+            fold=false
+            span=glyph.token
+            skip=span.end
         } else if tex && c==92 {
             let name=span.text(source)
             if name=="\\begin" || name=="\\end" {
                 let .Some(group)=tex_argument(source,span.end) else { continue }
                 if group.empty() || group.end-group.start>128 { continue }
                 open=name=="\\begin"
+                let env=group.text(source).strip_suffix("*") ?? group.text(source)
+                math=math || is_tex_display(env) || tex_math_kind(env) || matches_name(env,"math alignedat split matrix pmatrix bmatrix cases")
                 kind="env:${group.text(source)}"
                 span.end=group.end+1
                 skip=span.end
@@ -104,13 +133,13 @@ fn structure(source:str,lang:Language,tokens:Vec<Token>) -> Structure {
                 open=name=="\\[" || name=="\\("
                 fold=name=="\\[" || name=="\\]"
                 kind=if fold { "display" } else { "inline" }
+                math=true
             } else { continue }
         } else { continue }
         if open {
-            brackets.push(Opening { row,span,kind:move kind,fold })
+            brackets.push(Opening { row,span,kind:move kind,fold,math })
             continue
         }
-        let n=brackets.len()
         // Recover a surrounding environment when a partially typed inner
         // group has no closer. Bound work on malformed inputs.
         let budget=64u64

@@ -29,7 +29,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `dictionary_batch` | Harper and personal dictionary | Port | [writing](../blood/tests/writing.py) |
 | `drawing` | Drawing and symbol recognition | Port | [handwriting](../blood/tests/handwriting.py), [recognition](../blood/tests/recognition.py) |
 | `editing` | Keyboard input, selections, indentation and pairing | Port | [editor](../blood/tests/editor.py), [desktop](../blood/tests/desktop.py) |
-| `editor_preferences` | Syntax, guides, local uses, literal highlights and brackets | Port | [syntax](../blood/tests/syntax.py), [editor](../blood/tests/editor.py) |
+| `editor_preferences` | Syntax, guides, local uses and literal highlights | Port | [syntax](../blood/tests/syntax.py), [editor](../blood/tests/editor.py) |
 | `effects_pacing` | Action feedback and trails | Port | [effects](../blood/tests/effects.py), [effects_pacing](../blood/tests/effects_pacing.py) |
 | `empty` | Launch, recent workspaces, empty workspace and switching roots | Port | [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py), [reload](../blood/tests/reload.py) |
 | `explorer_files` | File and folder operations | Port | [explorer](../blood/tests/explorer.py), [shelves](../blood/tests/shelves.py) |
@@ -315,7 +315,7 @@ Other Blood command IDs include actions that Rust exposes outside its shortcut r
 | `snippets` | Snippets | `library.snippets.new` | [library](../blood/library.blood) |
 | `templates` | Document templates | `library.templates.new` | [library](../blood/library.blood) |
 | `git_diff_style` | Git diff style | `git_diff_style` | [settings_form](../blood/settings_form.blood) |
-| `rainbow_brackets` | Rainbow brackets | `rainbow_brackets` | [preference_fields](../blood/preference_fields.blood) |
+| `rainbow_brackets` | Rainbow brackets | `rainbow_brackets` | [bracket_settings](../blood/bracket_settings.blood) |
 | `auto_save` | Auto-save | `auto_save` | [settings_form](../blood/settings_form.blood) |
 | `auto_save_delay` | Auto-save delay | `auto_save_delay_ms` | [settings_form](../blood/settings_form.blood) |
 | `park_inactive_windows` | Reduce memory in inactive windows | `park_inactive_windows` | [settings_form](../blood/settings_form.blood) |
@@ -523,7 +523,7 @@ Each reference is a place to inspect behavior. A form entry can be inert. Some c
 | `autofix_on_autosave` | Direct | [actions](../blood/actions.blood) |
 | `mitex_auto_enable` | Direct | [mitex_document](../blood/mitex_document.blood) |
 | `mitex_version` | Direct | [mitex_document](../blood/mitex_document.blood) |
-| `rainbow_brackets` | Direct | [structure_view](../blood/structure_view.blood) |
+| `rainbow_brackets` | Direct | [bracket_settings](../blood/bracket_settings.blood) |
 | `explorer_order` | — | [shelf_order](../blood/shelf_order.blood) |
 | `source_preview_trigger` | Direct | [interaction](../blood/interaction.blood) |
 | `preview_source_trigger` | Direct | [paper](../blood/paper.blood) |
@@ -621,7 +621,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `bibliography` | [EditorSettings](../src/citation_import/bibtex.rs) | `lint`, `format_on_manual_save`, `sort_entries`, `sort_fields` | [bib_format](../blood/bib_format.blood) |
 | `comment_controls` | [Settings](../src/comment_controls.rs) | `both`, `formatting`, `diagnostics` | [directives](../blood/directives.blood) |
 | `autofix` | [Settings](../src/tex/autofix.rs) | `enabled` | [fix_rules](../blood/fix_rules.blood) |
-| `rainbow_brackets` | [RainbowBrackets](../src/rainbow.rs) | `enabled`, `palettes` | [structure_view](../blood/structure_view.blood) |
+| `rainbow_brackets` | [RainbowBrackets](../src/rainbow.rs) | `enabled`, `palettes` | [bracket_settings](../blood/bracket_settings.blood) |
 | `highlight_rules[]` | [HighlightRule](../src/editor_decoration.rs) | `text`, `enabled`, `style` | [emphasis](../blood/emphasis.blood) |
 | `snippets[]`, `snippet_presets[]` | [Snippet](../src/snippets.rs) | `prefix`, `description`, `language`, `body`, `enabled`, `placeholder_open`, `placeholder_close`, `scope`, `line_start` | [snippets](../blood/snippets.blood) |
 | `templates[]` | [Template](../src/document_templates.rs) | `name`, `language`, `source` | [templates](../blood/templates.blood) |
@@ -630,7 +630,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 
 ## Test scenes and launch options
 
-61 of 74 [Rust scene names](../src/screenshot.rs) are registered in [Blood](../blood/snapshot_setup.blood). Scene coverage is separate from feature availability. The [scene journey](../blood/tests/scene_inventory.py) runs real windows with private input.
+63 of 74 [Rust scene names](../src/screenshot.rs) are registered in [Blood](../blood/snapshot_setup.blood). Scene coverage is separate from feature availability. The [scene journey](../blood/tests/scene_inventory.py) runs real windows with private input.
 
 | Viewport scene | Blood capture |
 |---|---|
@@ -640,7 +640,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `bracket-settings` | Registered |
 | `build-menu` | Additional |
 | `commands` | Additional |
-| `delimiter-match` | Missing |
+| `delimiter-match` | Registered |
 | `diagnostic-tooltip` | Missing |
 | `diff-reveal` | Registered |
 | `document-font-selector` | Registered |
@@ -676,7 +676,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `preview-native-window` | Registered |
 | `preview-window` | Registered |
 | `problems-panel` | Registered |
-| `rainbow-brackets` | Missing |
+| `rainbow-brackets` | Registered |
 | `rename-dialog` | Registered |
 | `save-dialog` | Registered |
 | `settings-colors` | Registered |

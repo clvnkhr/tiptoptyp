@@ -97,12 +97,12 @@ fn typst_keyword(name:str) -> bool {
 fn lex(s: str, lang: Language) -> Lexed {
     let result = Lexed {}
     if lang.asset() || lang == .Text { return result }
+    if lang==.Json { return json_tokens(s) }
     let typst = lang == .Typst
     let tex = lang is .TeX | .Bib
     let i = 0u64
     let first = true
     let term_end=0u64
-    let family: Vec<u64> = [0,0,0,0]
     while i < s.len() {
         let begin = i
         let c = s.byte(i)
@@ -172,14 +172,9 @@ fn lex(s: str, lang: Language) -> Lexed {
             while i < s.len() && (is_ident(s.byte(i)) || s.byte(i) == 58 || s.byte(i) == 46) { i += 1 }
             if i < s.len() && s.byte(i) == 62 { i += 1; role = "label" }
         } else if opener(c) || closing(c) {
-            let b = bracket(c).to_u64()
-            if closing(c) {
-                if family[b] > 0 { family[b] -= 1 }
-                if result.depth > 0 { result.depth -= 1 }
-            }
-            role = "bracket$b.${family[b] % 4}"
-            if typst && result.math && (c==40 || c==41) { role.push(".math") }
-            if opener(c) { family[b] += 1; result.depth += 1 }
+            if closing(c) && result.depth>0 { result.depth-=1 }
+            role=if typst && result.math && (c==40 || c==41) { "bracket.math" } else { "bracket" }
+            if opener(c) { result.depth+=1 }
             i += 1
         } else if is_digit(c) {
             i += 1

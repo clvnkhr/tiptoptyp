@@ -234,7 +234,7 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
     if s.versions.is_some() { s.effects.stop();s.draw_versions(place.code) }
     else if place.code.w>0.0 {
         let pt=15.0*k
-        let lang:Language=match s.lang { "Typst"=>.Typst,"LaTeX"=>.TeX,"Markdown"=>.Markdown,"BibTeX"=>.Bib,_=>.Text }
+        let lang:Language=match s.lang { "Typst"=>.Typst,"LaTeX"=>.TeX,"Markdown"=>.Markdown,"BibTeX"=>.Bib,"JSON"=>.Json,_=>.Text }
         s.code.wrap(place.code,pt,s.prefs,true,s.stage.fonts)
         if s.diff.open() {
             s.before.wrap(place.before,pt,s.prefs,true,s.stage.fonts)

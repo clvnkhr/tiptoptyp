@@ -1,0 +1,62 @@
+namespace tiptoptyp
+
+// JSON files can be midway through an edit. Retain strings as units even
+// before their closing quote appears so string contents cannot add a fold.
+fn json_tokens(s:str) -> Lexed {
+    let out=Lexed {}
+    let i=0u64
+    while i<s.len() {
+        let start=i
+        let c=s.byte(i)
+        let role=""
+        i+=1
+        if c==34 {
+            i=quoted_end(s,i,34)
+            let next=i
+            while next<s.len() && grid_space(s.byte(next)) { next+=1 }
+            role=if next<s.len() && s.byte(next)==58 { "label" } else { "string" }
+        } else if c==91 || c==93 || c==123 || c==125 {
+            role="bracket"
+            if opener(c) { out.depth+=1 } else if out.depth>0 { out.depth-=1 }
+        } else if c==58 || c==44 { role="punctuation" }
+        else if c==45 || is_digit(c) {
+            while i<s.len() && (is_digit(s.byte(i)) || s.byte(i)==46 || s.byte(i)==101 || s.byte(i)==69 ||
+                s.byte(i)==45 || s.byte(i)==43) { i+=1 }
+            role="number"
+        } else if is_alpha(c) {
+            while i<s.len() && is_alpha(s.byte(i)) { i+=1 }
+            role=if s[start..i] is "true" | "false" | "null" { "keyword" } else { "syntax_error" }
+        } else if c>32 {
+            i=start+s.decode_char(start).len
+            role="syntax_error"
+        }
+        if !role.is_empty() { out.tokens.push(Token { span:Span { start,end:i },role:move role }) }
+    }
+    move out
+}
+// JSON intentionally colors unfinished arrays and objects as they are
+// typed. The ordinary match and fold index still needs two endpoints.
+fn Lexed.json_edges(data:Lexed,source:str) -> Vec<BracketEdge> {
+    let edges:Vec<BracketEdge>=[]
+    for token in data.tokens {
+        if token.role!="bracket" { continue }
+        let c=source.byte(token.span.start)
+        edges.push(BracketEdge { span:token.span,family:bracket(c).to_u64(),open:opener(c) })
+    }
+    move edges
+}
+test "JSON strings, escaped quotes, Unicode and unfinished arrays keep separate colors and valid folds" {
+    let s="{\n  \"🌏[\": [1.2e-3, {\"key\": \"\\\"}]\"}, null], \"more\": ["
+    assert language("Lab.JSON")==.Json
+    let d=highlight_source(s,.Json,Span { start:0,end:s.len() },0,Preferences {},Span {})
+    assert d.syntax.pairs.len()==2 && d.syntax.folds.is_empty()
+    let colors:Vec<str>=[]
+    for m in d.marks {
+        if m.role.starts_with("bracket") { colors.push(m.role.clone()) }
+    }
+    let expected:Vec<str>=["bracket3.0","bracket2.0","bracket3.1","bracket3.1","bracket2.0","bracket2.0"]
+    assert colors==expected
+    assert d.marks.any({ m=>m.role=="string" && m.end-m.start==6 })
+    assert d.marks.any({ m=>m.role=="number" && m.end-m.start==6 })
+    assert d.marks.any({ m=>m.role=="keyword" && m.end-m.start==4 })
+}

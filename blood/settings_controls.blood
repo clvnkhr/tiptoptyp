@@ -69,7 +69,7 @@ fn Sheet.setting_control(mut sh:Sheet,mut frame:Frame,f:PrefRow,index:u64,y:f32,
     let value=if f.name.starts_with("shortcut.") && selected!="Unassigned" { menu_shortcut(selected) }
         else if syntax { "Customize" } else if f.name.starts_with("explorer_order.") { selected.split("  ·  ").get(0) ?? selected.clone() } else { selected.clone() }
     let fixed=if syntax { 116.0f32 } else { std.num.max(86.0,value.char_count().to_f32()*7.1+36.0) }
-    let width=if scheme || number { right } else { std.num.min(right,fixed) }
+    let width=if scheme || number || f.sample.len()==4 { right } else { std.num.min(right,fixed) }
     let box=rect(row.right()-width,y+4.0,width,25.0)
     sh.text(rect(row.x,y+5.0,box.x-row.x-6.0,23.0),name,c.ink,12.8)
     if number {
@@ -94,7 +94,9 @@ fn Sheet.setting_control(mut sh:Sheet,mut frame:Frame,f:PrefRow,index:u64,y:f32,
         sh.fill(box,c.surface.with_alpha(0.9),7.0)
         if f.sample.len()==6 { sh.miniature(f.sample,box.x+4.0,box.y+2.0) }
     } else { sh.fill(box,c.muted.with_alpha(0.11),7.0) }
-    let start=box.x+if scheme && f.sample.len()==6 { 43.0 } else { 9.0 }
+    let swatches=f.sample.len()==4 && box.w>=143.0
+    if swatches { sh.color_sequence(f.sample,box.x+9.0,box.y+8.0) }
+    let start=box.x+if swatches { 66.0 } else if scheme && f.sample.len()==6 { 43.0 } else { 9.0 }
     sh.text(rect(start,box.y,box.right()-start-24.0,box.h),value,c.ink,12.4)
     sh.symbol(rect(box.right()-24.0,box.y,21.0,box.h),if select { "chevron.up.chevron.down" } else if syntax { "paintbrush" } else { "chevron.right" },c.muted,if syntax { 13.0 } else { 11.0 })
 }

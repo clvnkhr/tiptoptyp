@@ -1,0 +1,112 @@
+namespace tiptoptyp
+
+// Only matched delimiters participate in depth. Both endpoints of a
+// half-open interval share one family, as do the two complete TeX markers.
+@derive(Copy)
+struct BracketEdge { span:Span, family:u64, open:bool }
+fn bracket_shape(text:str) -> u64 {
+    if text.len()==1 {
+        let family=bracket(text.byte(0)).to_u64()
+        if family>0 { return family }
+        if text=="|" || text=="." { return 4 }
+    } else if text.starts_with("\\") {
+        if text.starts_with("\\begin") || text.starts_with("\\end") { return 3 }
+        let glyph=named_glyph(text[1..text.len()])
+        if glyph.0=="brace" { return 3 }
+        if !glyph.0.is_empty() { return 4 }
+    }
+    0
+}
+fn Structure.bracket_edges(index:Structure,source:str) -> Vec<BracketEdge> {
+    let edges:Vec<BracketEdge>=[]
+    for pair in index.pairs {
+        let left=bracket_shape(pair.left.text(source))
+        if left==0 { continue }
+        let right=bracket_shape(pair.right.text(source))
+        let family=if left==right { left } else { 4u64 }
+        edges.push(BracketEdge { span:pair.left,family,open:true })
+        edges.push(BracketEdge { span:pair.right,family,open:false })
+    }
+    edges.sort_by_key { edge=>edge.span.start }
+    move edges
+}
+// Merge the sorted endpoints with the original tokens. A named marker can
+// cover several tokens and a verbatim block contains both endpoints.
+fn Lexed.color_pairs(mut data:Lexed,index:Structure,source:str,lang:Language) {
+    let edges:Vec<BracketEdge>=if lang==.Json { data.json_edges(source) } else { index.bracket_edges(source) }
+    if edges.is_empty() { return }
+    let depth:Vec<u64>=[0,0,0,0,0]
+    let tokens=std.mem.replace(mut data.tokens,[])
+    let i=0u64
+    let skip=0u64
+    for edge in edges {
+        while i<tokens.len() && tokens[i].span.start<edge.span.start {
+            let token:view Token=tokens[i]
+            let start=std.num.max(skip,token.span.start)
+            let end=std.num.min(edge.span.start,token.span.end)
+            if start<end { data.tokens.push(Token { span:Span { start,end },role:token.role.clone() }) }
+            if token.span.end>edge.span.start { break }
+            i+=1
+        }
+        let family=edge.family
+        if !edge.open && depth[family]>0 { depth[family]-=1 }
+        let role="bracket$family.${depth[family]%4}"
+        if i<tokens.len() && tokens[i].span.start==edge.span.start && tokens[i].role=="bracket.math" { role.push(".math") }
+        if edge.open { depth[family]+=1 }
+        data.tokens.push(Token { span:edge.span,role:move role })
+        skip=edge.span.end
+    }
+    while i<tokens.len() {
+        let token:view Token=tokens[i]
+        let start=std.num.max(skip,token.span.start)
+        if start<token.span.end { data.tokens.push(Token { span:Span { start,end:token.span.end },role:token.role.clone() }) }
+        i+=1
+    }
+}
+test "unmatched delimiters never skew colors and mixed math nests independently" {
+    let src="🌍 #f( #g(0) $$ (0, (1, [2, 3)]] $$ // )\n"
+    let data=highlight_source(src,.Typst,Span { start:0,end:src.len() },0,Preferences {},Span {})
+    let colors:Vec<str>=[]
+    for m in data.marks {
+        if m.role.starts_with("bracket") { colors.push(m.role.clone()) }
+    }
+    let expected:Vec<str>=["bracket1.0","bracket1.0","bracket4.0.math","bracket4.1.math","bracket4.2","bracket4.2.math","bracket4.1","bracket4.0"]
+    assert colors==expected
+    let .Some(inner)=nearest_pair(data.syntax.pairs,units(src[0..src.find("3)")?])) else { assert false;return }
+    assert inner.left.start==units(src[0..src.find("[2")?])
+    let prefs=Preferences {}
+    assert prefs.change_brackets("rainbow_brackets","Off")
+    let muted=highlight_source(src,.Typst,Span { start:0,end:src.len() },0,prefs,Span {})
+    assert muted.syntax.pairs==data.syntax.pairs && !muted.marks.any({ m=>m.role.starts_with("bracket") })
+    assert muted.marks.any({ m=>m.role=="math_grouping_parens" })
+}
+test "nested TeX environments, literals, intervals and sized delimiters retain whole endpoints" {
+    let src="\\begin{align}\n{α} + (0,1] + \\langle x\\rangle + \\left. a \\right|\\end{align}\n\\begin{verbatim}\n{(} % \n\\end{verbatim}"
+    let data=highlight_source(src,.TeX,Span { start:0,end:src.len() },0,Preferences {},Span {})
+    let colors:Vec<str>=[]
+    let at=0u64
+    for m in data.marks {
+        assert at<=m.start && m.end<=units(src)
+        if m.role.starts_with("bracket") {
+            let .Some(span)=native_span(src,m.start,m.end-m.start) else { assert false;return }
+            colors.push("${span.text(src)}=${m.role}")
+        }
+        at=m.end
+    }
+    let expected:Vec<str>=["\\begin{align}=bracket3.0","{=bracket3.1","}=bracket3.1","(=bracket4.0","]=bracket4.0",
+        "\\langle=bracket4.0","\\rangle=bracket4.0",".=bracket4.0","|=bracket4.0","\\end{align}=bracket3.0",
+        "\\begin{verbatim}=bracket3.0","\\end{verbatim}=bracket3.0"]
+    assert colors==expected
+    let pairs=structure("()[]",.Typst,lex("()[]",.Typst).tokens).pairs
+    assert nearest_pair(pairs,2)==.Some(pairs[1])
+}
+test "rainbow colors keep syntax weight and switch back to the selected foreground" {
+    let src="$$ (1) $$"
+    let p=Preferences {}
+    p.set("typst_overrides",parse("{\"light\":{\"styles\":{\"math_grouping_parens\":{\"weight\":700,\"foreground\":{\"r\":9,\"g\":21,\"b\":170}}}}}"))
+    let active=highlight_source(src,.Typst,Span { start:0,end:src.len() },0,p,Span {})
+    assert active.marks.any({ m=>m.role=="bracket1.0.math" && m.ink.fg.is_none() && m.ink.bold==.Some(true) })
+    assert p.change_brackets("rainbow_brackets","Off")
+    let off=highlight_source(src,.Typst,Span { start:0,end:src.len() },0,p,Span {})
+    assert off.marks.any({ m=>m.role=="math_grouping_parens" && m.ink.fg.is_some() && m.ink.bold==.Some(true) })
+}

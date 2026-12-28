@@ -101,7 +101,10 @@ fn Decorations.customize(mut d:Decorations,s:str,lang:Language,settings:Preferen
         }
         if overrides.len()>0 {
             let key=typst_style_key(role)
-            if overrides.get_view(key) is .Some(raw) { ink=typst_brush(raw,key) }
+            if overrides.get_view(key) is .Some(raw) {
+                ink=typst_brush(raw,key)
+                if role.starts_with("bracket") { ink.fg=.None }
+            }
         }
         if !ids.is_empty() {
             let id=ids[at-d.range.start]

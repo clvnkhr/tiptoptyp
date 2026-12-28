@@ -204,6 +204,77 @@ def file_views(opts):
         print("PASS", opts.renderer, "Explorer menu, drop, maximize, hover and asset tab match actual input", flush=True)
 
 
+def brackets(opts):
+    from settings_hint import control
+    from settings_search import prefs
+    src = "= Rainbow brackets\n\n#let a = (1, (2, 4))\n\nMath intervals: $ (0, (1, (2, 3]]] $\n\n#let b = (4, 5)\n"
+    with workspace("Intervals.typ", src, opts, extra=("--ui-theme", opts.theme)) as s:
+        s.renderer(opts.renderer)
+        s.key("cmd+2")
+        s.key("cmd+1")
+        s.select(0)
+        compare(s, opts, "rainbow-brackets", [(5, 58, 782, 195)])
+        s.key("cmd+1")
+        at = src.index("3]")
+        s.select(at)
+        pair = dict(left=dict(start=at-4, end=at-3), right=dict(start=at+1, end=at+2))
+        wait_for("mixed interval", lambda: s.post("editor")["pair"] == pair)
+        compare(s, opts, "delimiter-match", [(225, 58, 710, 195)])
+
+        def ink():
+            frame = pixels(opts.binary, s.post("snapshot"))
+            body = region(frame, (238, 70, 680, 205))
+            colors = ("7950b6", "b04b10", "956000") if opts.interactive else ("c6a5f5", "ffac73", "f6c65b")
+            return tuple(body.count(bytes.fromhex(color)) for color in colors)
+
+        orchid, sunset, round_color = ink()
+        assert orchid > 0 and not sunset and round_color > 0, (orchid, sunset, round_color)
+        s.post("setting", "rainbow_brackets")
+        wait_for("bracket settings", lambda: s.focused("Settings"))
+        h = control(s, "Mixed  ( ]")
+        s.post("click", h["x"]+100, h["y"])
+        drop = menu(s, h["hint"])
+        assert drop["selected"] == "Orchid" and drop["count"] == 4
+        samples = region(pixels(opts.binary, s.post("snapshot")), drop["bounds"])
+        swatches = ("956000", "197348", "b04b10", "7950b6") if opts.interactive else ("f6c65b", "86d99f", "ffac73", "c6a5f5")
+        assert all(samples.count(bytes.fromhex(color)) > 35 for color in swatches)
+        if opts.capture:
+            s.snapshot("bracket-palettes")
+        s.key("up")
+        s.key("return")
+        closed(s)
+        expected = ["Spectrum", "Forest", "Sunset", "Sunset"]
+        wait_for("mixed palette", lambda: prefs(s).get("rainbow_brackets", {}).get("palettes") == expected)
+        s.key("cmd+w")
+        assert ink() == (0, orchid, round_color), ink()
+        for enabled in (False, True):
+            s.post("setting", "rainbow_brackets")
+            wait_for("palette toggle", lambda: s.focused("Settings"))
+            s.button("Rainbow brackets")
+            wait_for("saved toggle", lambda: prefs(s)["rainbow_brackets"]["enabled"] == enabled)
+            assert prefs(s)["rainbow_brackets"]["palettes"] == expected
+            s.key("cmd+w")
+            wait_for("rainbow redraw", lambda: s.post("editor")["rainbow"] == enabled)
+            assert s.post("editor")["pair"] == pair
+            assert ink() == ((0, orchid, round_color) if enabled else (0, 0, 0)), ink()
+        assert s.path.read_text() == s.source() == src
+        print("PASS", opts.renderer, "matched intervals, family ink, inline palette samples, persistence and live toggle", flush=True)
+    src = '{\n  "sample": [[1, 2], [3, "test [ { } ]"]],\n  "inner": {"β": true}\n}\n'
+    with workspace("data.json", src, opts, extra=("--ui-theme", opts.theme)) as s:
+        s.select(src.index("1"))
+        data = s.post("editor")
+        assert data["language"] == "JSON" and data["pair"]["left"]["start"] == src.index("[1")
+        s.select(src.index("{ }")+1)
+        assert s.post("editor")["pair"]["left"]["start"] == src.index("[3")
+        body = region(pixels(opts.binary, s.post("snapshot")), (218, 35, 570, 180))
+        colors = ("007881", "b04b10", "197348") if opts.interactive else ("6dd3dd", "ffac73", "86d99f")
+        assert all(body.count(bytes.fromhex(color)) > 10 for color in colors)
+        if opts.capture:
+            s.snapshot("json-brackets")
+        assert s.path.read_text() == s.source() == src
+        print("PASS JSON syntax, nesting and literal delimiters", flush=True)
+
+
 def invalid(opts):
     names = json.loads(subprocess.check_output([opts.binary, "scenes"], timeout=5))
     assert len(set(names)) == len(names) and all(t[0] in names for t in TOOLBAR)
@@ -219,7 +290,7 @@ def invalid(opts):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    checks = {"toolbar": toolbar, "convert": convert, "editor": editor, "dialogs": dialogs, "files": file_views, "invalid": invalid}
+    checks = {"toolbar": toolbar, "convert": convert, "editor": editor, "dialogs": dialogs, "files": file_views, "brackets": brackets, "invalid": invalid}
     parser.add_argument("--only", action="append", choices=checks)
     options = configure(parser)
     options.theme = "forest-dark" if not options.interactive else "ocean-light"

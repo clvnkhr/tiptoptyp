@@ -1,0 +1,48 @@
+namespace tiptoptyp
+
+fn bracket_keys() -> Vec<str> {
+    ["rainbow_brackets.round","rainbow_brackets.square","rainbow_brackets.curly","rainbow_brackets.mixed"]
+}
+fn Preferences.bracket_rows(p:Preferences,mut rows:Vec<PrefRow>,dark:bool) {
+    let values=rainbow_settings(p)
+    rows.push(PrefRow { group:"Editor",name:"rainbow_brackets",label:"Rainbow brackets",kind:"check",value:if values.is_empty() { "Off" } else { "On" } })
+    if values.is_empty() { return }
+    let keys=bracket_keys()
+    let labels:Vec<str>=["Round  ( )","Square  [ ]","Curly  { }","Mixed  ( ]"]
+    let choices=rainbow_choices()
+    for i in 0..keys.len() {
+        let row=PrefRow { group:"Editor",name:keys[i].clone(),label:labels[i].clone(),kind:"choice",value:values[i].clone(),
+            choices:choices.clone(),labels:choices.clone(),sample:rainbow_sample(dark,values[i]) }
+        for name in choices { row.samples.push(rainbow_sample(dark,name)) }
+        rows.push(move row)
+    }
+}
+fn Preferences.change_brackets(mut p:Preferences,key:str,value:str) -> bool {
+    let enabled=field(p.get("rainbow_brackets"),"enabled").as_bool() ?? true
+    let values=rainbow_palettes(p)
+    if key=="rainbow_brackets" {
+        if value!="On" && value!="Off" { return false }
+        enabled=value=="On"
+    } else {
+        if !enabled || !rainbow_choices().contains(value) { return false }
+        let .Some(i)=bracket_keys().find_index({ k=>k==key }) else { return false }
+        values[i]=value.clone()
+    }
+    p.put("rainbow_brackets.enabled",.Bool(enabled))
+    p.put("rainbow_brackets.palettes",parse(std.json.encode(values)))
+    true
+}
+test "bracket settings preserve hidden palettes and unrelated members and reject stale edits" {
+    let p=Preferences {}
+    p.set("rainbow_brackets",parse("{\"enabled\":true,\"other\":6,\"palettes\":[null,\"Forest\",\"Sun\",1]}"))
+    assert rainbow_settings(p)==rainbow_choices()
+    let rows:Vec<PrefRow>=[]
+    p.bracket_rows(mut rows,true)
+    assert rows.len()==5 && rows[4].sample[0]==0xc6a5f5 && rows[1].menu_items()[2].sample[3]==0xe9a0cf
+    assert p.change_brackets(rows[4].name,"Forest")
+    assert !p.change_brackets(rows[2].name,"Other") && !p.change_brackets("rainbow_brackets.old","Spectrum")
+    assert p.change_brackets("rainbow_brackets","Off") && rainbow_settings(p).is_empty()
+    assert !p.change_brackets(rows[4].name,"Orchid")
+    assert p.change_brackets("rainbow_brackets","On")
+    assert rainbow_settings(p)[3]=="Forest" && number(p.get("rainbow_brackets"),"other")==6
+}
