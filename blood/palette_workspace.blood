@@ -1,0 +1,177 @@
+namespace tiptoptyp
+
+@derive(std.Json,Eq)
+struct PaletteScene {
+    focus:str=""
+    selected:str=""
+    detached:bool=false
+    field:bool=false
+    filtered:bool=false
+}
+struct PaletteOrigin {
+    scene:PaletteScene
+    leaf:u64
+    epoch:u64
+    generation:u64
+    folder:bool=false
+    identity:str=""
+}
+fn Screen.choose_tree(mut s:Screen,value:str) {
+    let hit=Hot {name:"explore",value:value.clone(),box:blank()}
+    s.tree_choice=hit.tree_target(s.chrome.root)
+}
+fn Screen.palette_scene(s:Screen) -> PaletteScene {
+    PaletteScene {focus:s.focus.clone(),selected:s.tree_choice.clone(),detached:s.popout.is_some(),
+        field:s.field_active(),filtered:s.tex.restore.is_some()}
+}
+fn palette_focus() -> PaletteScene needs { Native } {
+    std.json.decode<PaletteScene>(send("paletteFocus","")) ?? PaletteScene {}
+}
+fn Screen.palette_shelf(mut s:Screen,name:str) {
+    if s.expanded.len()!=1 || s.expanded[0]!=name || s.previous_shelves.is_none() || s.tex.restore.is_some() {
+        s.maximize_shelf(name)
+    }
+    s.stage.dirty=true
+}
+fn Screen.palette_reference(mut s:Screen,key:str) {
+    if s.tex.provisional { return }
+    if !key.is_empty() && s.tex.data.labels.find_index({ row=>row.name==key }) is .Some(i) {
+        s.tex_activate(Hot {name:"editor.tex_label_refs.palette",box:blank(),owner:i})
+    } else if s.tex.restore.is_some() { s.close_ref_filter(true) }
+    else {
+        s.palette_shelf("References")
+        if !s.chrome.sidebar { s.emit("view.explorer") }
+    }
+    s.stage.dirty=true
+}
+fn Workspace.palette_origin(w:Workspace) -> PaletteOrigin needs { Native } {
+    let o=PaletteOrigin {scene:palette_focus(),leaf:w.leaf.token,epoch:w.leaf.state.epoch,generation:w.leaf.state.generation}
+    let path=o.scene.selected.clone()
+    if !path.is_empty() && w.tree_member(path) {
+        o.folder=send("kind",path)=="directory"
+        o.identity=send(if o.folder { "gitIdentity" } else { "fileStamp" },path)
+        if o.identity=="missing" { o.identity="" }
+    }
+    move o
+}
+fn palette_section(id:str) -> str {
+    match id {
+        "workspace.show_files"=>"Files","workspace.show_outline"=>"Contents","workspace.show_subfiles"=>"Subfiles",
+        "workspace.show_symbols"=>"Symbols","workspace.show_packages"=>"Packages","workspace.show_labels"=>"Labels",
+        "workspace.show_references"=>"References","workspace.draw_symbol"=>"Draw symbol",_=>"",
+    }
+}
+fn palette_tree(id:str) -> str {
+    match id {
+        "workspace.open_selection"=>"tree.open","workspace.open_selection_new_window"=>"tree.window",
+        "workspace.use_selection_for_preview"=>"tree.pin","workspace.new_file_at_selection"=>"tree.new",
+        "workspace.new_folder_at_selection"=>"tree.folder","workspace.duplicate_selection"=>"tree.duplicate",
+        "workspace.rename_selection"=>"tree.rename","workspace.move_selection"=>"tree.move",
+        "workspace.delete_selection"=>"tree.trash","workspace.copy_selection_name"=>"tree.copy_name",
+        "workspace.copy_selection_path"=>"tree.copy_path","workspace.copy_selection_relative_path"=>"tree.copy_relative",
+        "workspace.reveal_selection"=>"tree.reveal",_=>"",
+    }
+}
+fn Workspace.palette_workspace_block(w:Workspace,o:PaletteOrigin,id:str) -> str {
+    let linked=w.leaf.active()
+    if w.leaf.detaching.is_some() { return "Wait for Overleaf sync records to be archived." }
+    let status:view LeafStatus=w.leaf.state
+    let online=linked && status.phase=="Connected"
+    if id=="workspace.new" { return "" }
+    if id=="workspace.toggle_reference_panel" {
+        if w.tabs.is_empty() || w.tabs[w.active].lang!=.TeX { return "Open a TeX document." }
+        return ""
+    }
+    if id=="workspace.review_disk_changes" {
+        if w.tabs.is_empty() || w.tabs[w.active].lang.asset() || w.tabs[w.active].path.is_empty() || linked { return "Open a saved local source file." }
+        return ""
+    }
+    if !palette_section(id).is_empty() {
+        if id=="workspace.draw_symbol" && (w.tabs.is_empty() || w.tabs[w.active].lang.asset() || !w.leaf_lock(w.active).is_empty()) {
+            return "Open an editable document to insert a symbol."
+        }
+        return ""
+    }
+    if w.root.is_empty() { return "Open a workspace folder." }
+    if id=="workspace.setup_git" {
+        if w.git.phase.busy() { return "Wait for the current Git operation." }
+        return ""
+    }
+    if id=="workspace.overleaf_link" {
+        if linked { return "This workspace already has an Overleaf connection." }
+        return ""
+    }
+    if id.starts_with("workspace.overleaf_") {
+        if !linked { return "Open an Overleaf project." }
+        if id=="workspace.overleaf_forget" {
+            if !status.persistent || !w.leaf.temporary.is_empty() { return "Save a local copy first." }
+            if w.leaf.awaiting!=0 || status.queued!=0 || status.file_changes!=0 || !status.conflicts.is_empty() ||
+                status.proposal.is_some() || w.tabs.any({ d=>d.dirty() }) || !matches_name(status.phase,"Connected Offline") {
+                return "Finish or review pending changes before removing sync."
+            }
+        } else if id=="workspace.overleaf_reconnect" {
+            if online { return "Already connected to Overleaf." }
+        } else if !online { return "Connect to Overleaf first." }
+        return ""
+    }
+    let tree=if id=="workspace.new_file" { "tree.new" } else { palette_tree(id) }
+    if id!="workspace.new_file" {
+        if o.identity.is_empty() { return "Select a file or folder in Explorer." }
+        if matches_name(tree,"tree.open tree.window tree.pin") && o.folder { return "Select a file in Explorer." }
+        if tree=="tree.window" && linked { return "Open the file in its Overleaf workspace." }
+        if tree=="tree.pin" && !language(o.scene.selected).compiles() { return "Select a TeX or Typst document." }
+        if o.scene.selected==w.root && matches_name(tree,"tree.rename tree.move tree.duplicate tree.trash") { return "Select an entry inside the workspace." }
+    }
+    if linked && matches_name(tree,"tree.new tree.folder tree.duplicate tree.rename tree.move tree.trash") {
+        if status.persistent && status.epoch==0 && matches_name(tree,"tree.rename tree.move tree.trash") { return "" }
+        if !online || !status.writable { return "Connect to a writable Overleaf project." }
+    }
+    ""
+}
+fn Workspace.choose_workspace(mut w:Workspace,o:PaletteOrigin,id:str) needs { Native } {
+    let action=palette_tree(id)
+    if !action.is_empty() {
+        let current=w.palette_origin()
+        if o.scene.selected!=current.scene.selected || o.identity!=current.identity || o.folder!=current.folder ||
+            o.generation!=current.generation {
+            w.message("Explorer selection changed. Reopen Commands to try again.")
+            return
+        }
+    }
+    let reason=w.palette_workspace_block(o,id)
+    if !reason.is_empty() { w.message(reason);return }
+    if !action.is_empty() {
+        if action=="tree.window" { tell("paletteOpen",o.scene.selected) }
+        else {
+            w.tree_action(action,o.scene.selected)
+            if matches_name(action,"tree.new tree.folder tree.duplicate tree.rename tree.move tree.trash") { tell("rail.refresh","") }
+        }
+        return
+    }
+    let section=palette_section(id)
+    if !section.is_empty() {
+        w.sidebar=true
+        w.explorer=section.clone()
+        tell("paletteShelf",section)
+        if id=="workspace.draw_symbol" { tell("ink.open","") }
+        return
+    }
+    match id {
+        "workspace.new"=>tell("command","file.new_workspace"),
+        "workspace.setup_git"=>tell("command","git.setup"),
+        "workspace.new_file"=>{ w.tree_action("tree.new",w.root.clone());tell("rail.refresh","") },
+        "workspace.toggle_reference_panel"=>{
+            let key=if w.tabs[w.active].rename_target() is .Some(t) && t.kind==.Label { t.key.clone() } else { "" }
+            tell("paletteReference",key)
+        },
+        "workspace.review_disk_changes"=>{
+            if file_text(w.tabs[w.active].path) is .Some(text) { tell("compare",text) }
+            else { w.message("Original file unavailable. Use Save As to keep a copy.") }
+        },
+        "workspace.overleaf_link"=>w.overleaf(true),
+        "workspace.overleaf_disconnect"=>{ w.leaf.requested=false;w.leaf.post("disconnect") },
+        "workspace.overleaf_reconnect"|"workspace.overleaf_refresh"=>{ w.leaf.requested=true;w.leaf.post("reconnect") },
+        "workspace.overleaf_forget"=>w.forget_leaf(),
+        _=>{},
+    }
+}

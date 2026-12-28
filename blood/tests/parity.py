@@ -269,14 +269,80 @@ embedded_tex|embedded_tex_tools
 service_status|refresh_binary_status toolchain_status project_root ui_screenshots
 """
 
-WORKSPACE = """
-App command|NewWorkspace SetUpGit NewFile
-Via file menu|Open OpenInNewWindow UseForPreview Duplicate Rename Reveal
-Via context menu|NewFileAtSelection NewFolderAtSelection Move Delete CopyPath
-Via project UI|Overleaf.Refresh Overleaf.Disconnect Overleaf.Reconnect SyncWorkspace ForgetSync
-Via sidebar|ShowExplorer.Files ShowExplorer.Contents ShowExplorer.Subfiles ShowExplorer.Symbols ShowExplorer.Packages ShowExplorer.Tags ShowExplorer.References ShowExplorer.DrawSymbol ToggleReferencePanel
-Missing or incomplete|ReviewDiskChanges CopyName CopyRelativePath
-"""
+def inventory_palette(out):
+    workspace = rust("app/palette_workspace")
+    actions = rust("app/palette_actions")
+    commands = rust("app/command_palette")
+    catalog = blood("palette_catalog")
+    rows = re.findall(r'palette_spec\("([^"]+)","([^"]+)","([^"]*)"(?:,"([^"]+)")?\)', catalog)
+    specs = {key: (title, aliases.replace("\\\\", "\\"), route) for key, title, aliases, route in rows}
+    assert len(specs) == len(rows)
+    groups = {}
+    # Check display strings and aliases against the Rust command metadata.
+    for area, text, count in [("Workspace", workspace, 31), ("Panels and preview", commands, 7)]:
+        part = text.split("fn metadata(self)", 1)[1].split("\n    }\n", 1)[0]
+        checked = []
+        for body in re.findall(r'=> \(\s*((?:r?"[^"]+",?\s*)+)\)', part):
+            values = re.findall(r'"([^"]+)"', body)
+            prefix = "workspace" if area == "Workspace" else values.pop(0)
+            key = prefix + "." + values[0]
+            assert specs[key][:2] == tuple(values[1:]), (key, specs[key], values)
+            checked.append(key)
+        assert len(set(checked)) == count, (area, len(set(checked)))
+        groups[area] = checked
+
+    refactors = dict(re.findall(r'Self::(\w+) => "(tex_refactor\.[^"]+)"', rust("app/tex_refactor")))
+    aliases = dict(re.findall(r'Op::(\w+) =>\s*(?:\{\s*)?"([^"]+)"', actions.split("fn refactor_aliases", 1)[1].split("fn shortcut_aliases", 1)[0]))
+    assert len(refactors) == len(aliases) == 12
+    assert all(specs[item][1] == aliases[key] for key, item in refactors.items())
+    groups["TeX refactor"] = list(refactors.values())
+    math = commands.split("pub fn labels(self)", 1)[1].split("\n    }", 1)[0]
+    groups["Math"] = []
+    for label, target in re.findall(r'=> \(\s*"([^"]+)",\s*r?"[^"]+",\s*"([^"]+)"', math):
+        key = "editor.convert_math." + target
+        assert specs[key][0] == label
+        groups["Math"].append(key)
+    assert len(groups["Math"]) == 8
+    assert set(specs) == {entry for ids in groups.values() for entry in ids}
+
+    fixes = rust("tex/autofix")
+    rule_ids = dict(re.findall(r'Self::(\w+) => "([^"]+)"', fixes.split("fn id(self)", 1)[1].split("fn label(self)", 1)[0]))
+    explanations = dict(re.findall(r'Self::(\w+) =>\s*\{\s*"([^"]+)"', fixes.split("fn description(self)", 1)[1].split("\n    }", 1)[0]))
+    descriptions = dict(re.findall(r'"([^"]+)"=>"([^"]+)"', catalog.split("fn fix_terms", 1)[1]))
+    assert all(descriptions[key].endswith(explanations[name]) for name, key in rule_ids.items())
+    rules = dict(re.findall(r'fix_rule\("([^"]+)","([^"]+)"', blood("fix_rules")))
+    assert set(rule_ids.values()) == set(rules) == set(descriptions)
+    groups["TeX autofix"] = ["tex_autofix." + key for key in rules]
+    for key, label in rules.items():
+        specs["tex_autofix." + key] = (label.replace("\\\\", "\\"), "", key)
+    groups["Editor and application"] = ["editor.open_link", "application.quit"]
+    for key in groups["Editor and application"]:
+        assert key in blood("palette")
+    specs["editor.open_link"] = ("Open link in browser", "", "")
+    specs["application.quit"] = ("Quit tiptoptyp", "", "")
+
+    identifiers = rust("shortcuts").split("const fn id(self)", 1)[1].split("fn from_id", 1)[0]
+    keys = dict(re.findall(r'Self::(\w+) => "([^"]+)"', identifiers))
+    words = actions.split("fn shortcut_aliases", 1)[1].split("fn editor_commands", 1)[0]
+    expected = {keys[name]: value for names, value in re.findall(r'((?:A::\w+\s*\|?\s*)+)=>\s*(?:\{\s*)?"([^"]+)"', words)
+                for name in re.findall(r'A::(\w+)', names)}
+    aliases = {name: value for names, value in re.findall(r'((?:"[^"]+"\|?)+)=>"([^"]+)"', catalog.split("fn shortcut_terms", 1)[1].split("fn fix_terms", 1)[0])
+               for name in re.findall(r'"([^"]+)"', names)}
+    assert aliases == expected, aliases.items() ^ expected.items()
+
+    out += ["", "## Additional command palette operations", "",
+            f"{len(specs)} additional stable IDs in [Commands](../blood/palette.blood), plus the Settings destinations above. "
+            f"The audit checks {len(aliases)} shortcut aliases, the workspace and view metadata, "
+            "refactor aliases, math labels and rule descriptions against Rust. "
+            "The [palette tests](../blood/tests/palette.py) cover selected paths, file replacement, "
+            "terminal focus, preview windows, Settings, direct conversions and one-rule fixes. "
+            "The [Overleaf tests](../blood/tests/overleaf_detach.py) use disposable records and a local server. "
+            "The folder and move captions also adapt to local projects."]
+    table(out, ["Category", "Command ID", "Blood label"])
+    for area, items in groups.items():
+        for key in items:
+            row(out, area, f"\x60{key}\x60", specs[key][0])
+    row(out, "Liquid", "\x60editor.check_selection\x60, \x60editor.suggest_fix\x60", "Deferred")
 
 
 def shortcut_defaults():
@@ -354,26 +420,7 @@ def inventory_commands(out):
         anchor, title = by_key.get(key, ("—", "—"))
         row(out, f"`{key}`", title, f"`{anchor}`", name if name[0].isupper() else modules(name))
 
-    workspace = rust("app/palette_workspace").split("const ALL:", 1)[1].split("];", 1)[0]
-    ids = [re.sub(r"\(\w+::(\w+)\)", r".\1", s) for s in re.findall(r"Self::(\w+(?:\(.+\))?),", workspace)]
-    work_map = mapping(WORKSPACE)
-    assert set(work_map) == set(ids), set(work_map) ^ set(ids)
-    out += ["", "## Additional command palette operations", "",
-            "The [Rust workspace palette](../src/app/palette_workspace.rs) can target a selected Explorer row. "
-            "An equivalent operation through another surface may still lack selection-aware palette dispatch."]
-    table(out, ["Workspace action", "Closest Blood route"])
-    for action in ids:
-        row(out, f"`{action}`", work_map[action])
-    out.append("")
-    table(out, ["Other groups", "Rust operations", "Closest Blood route"])
-    for file, enum, caption in (("app/command_palette", "ViewCommand", "Panel, preview bar and Settings"),
-                                ("app/command_palette", "MathConversion", "Convert submenu"),
-                                ("app/tex_refactor", "Operation", "TeX Quick Fix, with file actions in Commands")):
-        variants = rust(file).split(f"enum {enum} {{", 1)[1].split("}", 1)[0]
-        row(out, ref(f"src/{file}.rs", enum), ", ".join(re.findall(r"^\s+(\w+)(?:\([^\n]*\))?,", variants, re.M)), caption)
-    row(out, "Editor and application", "Open link, Quit", "Editor menu, window actions")
-    row(out, "TeX autofix", "One per quick_fix.rule ID above", "Quick Fix and Autofix Document")
-    row(out, "Liquid", "Check selection, Suggest fix", "Deferred")
+    inventory_palette(out)
 
 
 def inventory_cli(out):

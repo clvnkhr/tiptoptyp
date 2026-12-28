@@ -3,6 +3,8 @@ namespace tiptoptyp
 // The workspace owns proposed edits. The surface only receives labels and
 // stable values. A replacement submenu receives a fresh ticket as well.
 enum MenuTask {
+    Palette(PaletteOrigin),
+    Brackets,
     Quick(QuickContext),
     Convert,
     DocumentFont { span:Span,fonts:u64 },
@@ -31,9 +33,10 @@ fn Workspace.menu_selection(w:Workspace) -> Span {
 fn MenuJob.current(job:MenuJob,w:Workspace) -> bool {
     if job.key!=w.current() || job.root!=w.root || job.selection!=w.menu_selection() || w.table.is_some() { return false }
     match job.task {
+        .Palette(origin)=>origin.leaf==w.leaf.token && origin.epoch==w.leaf.state.epoch,
         .Quick(q)=>q.job.token==w.fixed.token && q.job.current(w) && w.leaf_lock(w.active).is_empty(),
         .DocumentFont { fonts,.. }=>job.key.is_some() && fonts==w.fonts.generation(w.root) && w.leaf_lock(w.active).is_empty(),
-        .Convert | .Snippet(_)=>job.key.is_some() && w.leaf_lock(w.active).is_empty(),
+        .Brackets | .Convert | .Snippet(_)=>job.key.is_some() && w.leaf_lock(w.active).is_empty(),
         .Correction(issue)=>job.key==.Some(issue.key) && w.leaf_lock(w.active).is_empty() && w.issues.contains(issue),
         .LeafReview { token,epoch,paths }=>token==w.leaf.token && epoch==w.leaf.state.epoch && paths==w.leaf.state.conflicts,
         .Git { generation,.. }=>generation==w.git.generation && !w.git.phase.busy() && !w.git_changed(),
@@ -49,17 +52,20 @@ fn Workspace.retire_menu(mut w:Workspace) needs { Native } {
     post("withdrawMenu",job.ticket)
 }
 fn option_rows(values:Vec<str>) -> Vec<Choice> { values.map { value=>item(value,value) } }
-fn Workspace.offer(mut w:Workspace,move task:MenuTask,title:str,move items:Vec<Choice>,where:str="list",keys:bool=false,back:bool=false,checked:str="",project:Vec<FontOption>=[]) needs { Native } {
+fn Workspace.offer(mut w:Workspace,move task:MenuTask,title:str,move items:Vec<Choice>,where:str="list",keys:bool=false,back:bool=false,checked:str="",project:Vec<FontOption>=[],move catalog:Vec<PaletteHint>=[]) needs { Native } {
     if w.menu_job.is_some() || items.is_empty() && !keys {
         w.abandon_menu(task)
         return
     }
     if keys { w.prefs.quick_keys(mut items,back || task is .Convert) }
     let ticket=w.fresh()
-    let choices=items.map { c=>c.value.clone() }
+    let choices:Vec<str>=[]
+    for i in 0..items.len() {
+        if catalog.is_empty() || catalog[i].disabled.is_empty() { choices.push(items[i].value.clone()) }
+    }
     let job=MenuJob { ticket,key:w.current(),root:w.root.clone(),selection:w.menu_selection(),choices:move choices,task:move task }
     let path=if job.task is .Encoding(file) { file.clone() } else { "" }
-    let model=MenuRequest { source_path:move path,action:"workflow.$where",title:title.clone(),items:move items,ticket,keys,back,checked:checked.clone(),project:project.clone() }
+    let model=MenuRequest { source_path:move path,catalog:move catalog,action:if where=="palette" { "application.command_palette" } else { "workflow.$where" },title:title.clone(),items:move items,ticket,keys,back,checked:checked.clone(),project:project.clone() }
     if job.current(w) && ask("offerMenu",model)=="yes" { w.menu_job=.Some(move job) }
     else { w.abandon_menu(job.task) }
 }
@@ -76,6 +82,8 @@ fn Workspace.answer_menu(mut w:Workspace,e:Event) needs { Native } {
     let .Some(task)=w.take_menu(e.token,e.value,e.action=="menu.apply") else { return }
     let before=w.current()
     match move task {
+        .Palette(origin)=>{ if w.choose_palette(origin,e.value) { return } },
+        .Brackets=>{ let _=w.resize_brackets(e.value) },
         .Quick(q)=>w.answer_quick(move q,e.value),
         .Convert=>{ let _=w.convert_equation(e.value) },
         .DocumentFont { span,.. }=>w.set_document_font(span,e.value),

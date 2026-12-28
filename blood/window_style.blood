@@ -142,7 +142,8 @@ fn Screen.sidebar(mut s:Screen) {
             let row=s.rail[i].visible()[j].clone()
             s.rail_selection(mut sheet,i,j,y,pitch,p)
             if name=="Files" && (row.value.starts_with("dir:") || row.value.starts_with("open:")) {
-                let active=s.chrome.active<s.chrome.tabs.len() && row.value=="open:${s.chrome.tabs[s.chrome.active].path}"
+                let active=if !s.tree_choice.is_empty() { row.value=="open:${s.tree_choice}" || row.value=="dir:${s.tree_choice}" }
+                    else { s.chrome.active<s.chrome.tabs.len() && row.value=="open:${s.chrome.tabs[s.chrome.active].path}" }
                 sheet.tree_entry(row,y,pitch,k,p,active)
                 s.stage.frame.hit(rect(b.x+7.0,b.y+y,b.w-14.0,pitch),"explore",row.value,row.label,i)
                 y+=pitch

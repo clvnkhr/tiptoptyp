@@ -178,7 +178,7 @@ fn Workspace.capture_scene(mut w:Workspace,scene:str) -> str needs { Native } {
         // is the very first frame after a resize or font change.
         tell("probe.frame","")
         if scene=="document-font-selector" { w.capture_font_menu() }
-        else if scene=="commands" { command_picker(w.prefs) }
+        else if scene=="commands" { w.command_picker() }
         else if scene=="window-color" { w.theme_picker(false) }
         else { w.view_action(action,"") }
     } else if math_scene(scene) {

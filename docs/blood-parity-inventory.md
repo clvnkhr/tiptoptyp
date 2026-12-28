@@ -16,7 +16,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `background_fades` | Alpha, glass, soft blur and gradients | Native | [appearance](../blood/tests/appearance.py), [window_alignment](../blood/tests/window_alignment.py) |
 | `citation_import` | Citation import, search and destination | Port | [citation](../blood/tests/citation.py), [providers](../blood/tests/providers.py) |
 | `closing` | New windows, close, restore and window manager shortcuts | Native | [window_themes](../blood/tests/window_themes.py), [window_input](../blood/tests/window_input.py), [resize](../blood/tests/resize.py) |
-| `command_palette` | Palette, selection context and aliases | Partial | [menus](../blood/tests/menus.py), [settings_search](../blood/tests/settings_search.py) |
+| `command_palette` | Palette, selection context and aliases | Port | [palette](../blood/tests/palette.py), [menus](../blood/tests/menus.py), [action_menus](../blood/tests/action_menus.py), [settings_search](../blood/tests/settings_search.py), [overleaf_detach](../blood/tests/overleaf_detach.py) |
 | `comment_controls` | Diagnostic and formatting controls | Port | [formatting](../blood/tests/formatting.py), [settings_search](../blood/tests/settings_search.py), [writing](../blood/tests/writing.py) |
 | `comment_controls_settings` | Diagnostic and formatting controls | Port | [formatting](../blood/tests/formatting.py), [settings_search](../blood/tests/settings_search.py), [writing](../blood/tests/writing.py) |
 | `completion` | Completions and snippet insertion | Partial | [completions](../blood/tests/completions.py), [desktop](../blood/tests/desktop.py) |
@@ -56,7 +56,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `markdown_preview` | Markdown preview and preamble | Port | [markdown](../blood/tests/markdown.py) |
 | `math_grids` | Tables, grids, samples and TeX math workbench | Port | [tables](../blood/tests/tables.py) |
 | `overleaf` | Overleaf authentication and session | Native | [overleaf](../blood/tests/overleaf.py), [overleaf_auth](../blood/tests/overleaf_auth.py), [overleaf_bridge](../blood/tests/overleaf_bridge.py) |
-| `overleaf_link` | Overleaf authentication and session | Native | [overleaf](../blood/tests/overleaf.py), [overleaf_auth](../blood/tests/overleaf_auth.py), [overleaf_bridge](../blood/tests/overleaf_bridge.py) |
+| `overleaf_link` | Overleaf two-way linking and removal | Partial | [overleaf_detach](../blood/tests/overleaf_detach.py), [overleaf](../blood/tests/overleaf.py) |
 | `overleaf_local_files` | Overleaf file sync, conflicts, offline work and peers | Port | [overleaf_files](../blood/tests/overleaf_files.py), [overleaf_remote](../blood/tests/overleaf_remote.py), [overleaf_sync](../blood/tests/overleaf_sync.py), [overleaf_queue](../blood/tests/overleaf_queue.py), [presence](../blood/tests/presence.py) |
 | `overleaf_session` | Overleaf authentication and session | Native | [overleaf](../blood/tests/overleaf.py), [overleaf_auth](../blood/tests/overleaf_auth.py), [overleaf_bridge](../blood/tests/overleaf_bridge.py) |
 | `panels` | Terminal | Port | [terminal](../blood/tests/terminal.py), [desktop](../blood/tests/desktop.py) |
@@ -367,51 +367,92 @@ Other Blood command IDs include actions that Rust exposes outside its shortcut r
 
 ## Additional command palette operations
 
-The [Rust workspace palette](../src/app/palette_workspace.rs) can target a selected Explorer row. An equivalent operation through another surface may still lack selection-aware palette dispatch.
+81 additional stable IDs in [Commands](../blood/palette.blood), plus the Settings destinations above. The audit checks 67 shortcut aliases, the workspace and view metadata, refactor aliases, math labels and rule descriptions against Rust. The [palette tests](../blood/tests/palette.py) cover selected paths, file replacement, terminal focus, preview windows, Settings, direct conversions and one-rule fixes. The [Overleaf tests](../blood/tests/overleaf_detach.py) use disposable records and a local server. The folder and move captions also adapt to local projects.
 
-| Workspace action | Closest Blood route |
-|---|---|
-| `NewWorkspace` | App command |
-| `SyncWorkspace` | Via project UI |
-| `ForgetSync` | Via project UI |
-| `SetUpGit` | App command |
-| `ShowExplorer.Files` | Via sidebar |
-| `ShowExplorer.Contents` | Via sidebar |
-| `ShowExplorer.Subfiles` | Via sidebar |
-| `ShowExplorer.Symbols` | Via sidebar |
-| `ShowExplorer.Packages` | Via sidebar |
-| `ShowExplorer.Tags` | Via sidebar |
-| `ShowExplorer.References` | Via sidebar |
-| `ToggleReferencePanel` | Via sidebar |
-| `ReviewDiskChanges` | Missing or incomplete |
-| `ShowExplorer.DrawSymbol` | Via sidebar |
-| `Overleaf.Refresh` | Via project UI |
-| `Overleaf.Disconnect` | Via project UI |
-| `Overleaf.Reconnect` | Via project UI |
-| `NewFile` | App command |
-| `Open` | Via file menu |
-| `OpenInNewWindow` | Via file menu |
-| `UseForPreview` | Via file menu |
-| `NewFileAtSelection` | Via context menu |
-| `NewFolderAtSelection` | Via context menu |
-| `Duplicate` | Via file menu |
-| `Rename` | Via file menu |
-| `Move` | Via context menu |
-| `Delete` | Via context menu |
-| `CopyName` | Missing or incomplete |
-| `CopyPath` | Via context menu |
-| `CopyRelativePath` | Missing or incomplete |
-| `Reveal` | Via file menu |
-
-
-| Other groups | Rust operations | Closest Blood route |
+| Category | Command ID | Blood label |
 |---|---|---|
-| [ViewCommand](../src/app/command_palette.rs) | Setting, Problems, Activity, PreviewControls, PreviewFind, PreviewOutline, DetachPreview, RestorePreview | Panel, preview bar and Settings |
-| [MathConversion](../src/app/command_palette.rs) | Inline, Display, Align, AlignStar, Gather, GatherStar, Equation, EquationStar | Convert submenu |
-| [Operation](../src/app/tex_refactor.rs) | Inline, InlineAll, Extract, ToggleArrow, UnusedLabels, UnnumberUnused, AddLabel, AddLabels, ConvertReference, RenameLabel, RenameCitation, SizeBrackets | TeX Quick Fix, with file actions in Commands |
-| Editor and application | Open link, Quit | Editor menu, window actions |
-| TeX autofix | One per quick_fix.rule ID above | Quick Fix and Autofix Document |
-| Liquid | Check selection, Suggest fix | Deferred |
+| Workspace | `workspace.overleaf_link` | Sync workspace with Overleaf… |
+| Workspace | `workspace.overleaf_forget` | Forget Overleaf sync… |
+| Workspace | `workspace.new` | New workspace… |
+| Workspace | `workspace.setup_git` | Set up Git… |
+| Workspace | `workspace.show_files` | Show workspace files |
+| Workspace | `workspace.show_outline` | Show document outline |
+| Workspace | `workspace.show_subfiles` | Show included files |
+| Workspace | `workspace.show_symbols` | Show document symbols |
+| Workspace | `workspace.show_packages` | Show packages used in this project |
+| Workspace | `workspace.show_labels` | Show document labels |
+| Workspace | `workspace.show_references` | Show document references |
+| Workspace | `workspace.draw_symbol` | Draw a symbol |
+| Workspace | `workspace.toggle_reference_panel` | Show or hide references at caret |
+| Workspace | `workspace.review_disk_changes` | Review changes on disk… |
+| Workspace | `workspace.overleaf_refresh` | Refresh Overleaf project |
+| Workspace | `workspace.overleaf_disconnect` | Disconnect from Overleaf |
+| Workspace | `workspace.overleaf_reconnect` | Reconnect to Overleaf project |
+| Workspace | `workspace.new_file` | New workspace file… |
+| Workspace | `workspace.open_selection` | Open selected workspace file |
+| Workspace | `workspace.open_selection_new_window` | Open selected file in new window |
+| Workspace | `workspace.use_selection_for_preview` | Use selected file for preview |
+| Workspace | `workspace.new_file_at_selection` | New file at Explorer selection… |
+| Workspace | `workspace.new_folder_at_selection` | New Overleaf folder at Explorer selection… |
+| Workspace | `workspace.duplicate_selection` | Duplicate selected workspace entry… |
+| Workspace | `workspace.rename_selection` | Rename selected workspace entry… |
+| Workspace | `workspace.move_selection` | Move selected Overleaf entry… |
+| Workspace | `workspace.delete_selection` | Delete selected workspace entry… |
+| Workspace | `workspace.copy_selection_name` | Copy selected file name |
+| Workspace | `workspace.copy_selection_path` | Copy selected absolute path |
+| Workspace | `workspace.copy_selection_relative_path` | Copy selected relative path |
+| Workspace | `workspace.reveal_selection` | Reveal selected entry in file manager |
+| Panels and preview | `panel.problems` | Show Problems |
+| Panels and preview | `panel.activity` | Show Activity |
+| Panels and preview | `preview.controls` | Show preview controls |
+| Panels and preview | `preview.find` | Find in preview |
+| Panels and preview | `preview.outline` | Show preview outline |
+| Panels and preview | `preview.detach` | Detach preview |
+| Panels and preview | `preview.restore` | Return preview to document |
+| TeX refactor | `tex_refactor.inline` | Inline command… |
+| TeX refactor | `tex_refactor.inline_all` | Inline all uses in this file… |
+| TeX refactor | `tex_refactor.extract` | Define command from selection… |
+| TeX refactor | `tex_refactor.arrow` | Toggle arrow notation… |
+| TeX refactor | `tex_refactor.brackets` | Convert brackets… |
+| TeX refactor | `tex_refactor.labels` | Comment out unused labels… |
+| TeX refactor | `tex_refactor.unnumber` | Unnumber unused equations… |
+| TeX refactor | `tex_refactor.add_label` | Add label at cursor… |
+| TeX refactor | `tex_refactor.add_labels` | Add missing labels in this file… |
+| TeX refactor | `tex_refactor.convert_reference` | Convert numbered reference… |
+| TeX refactor | `tex_refactor.rename_label` | Rename LaTeX label… |
+| TeX refactor | `tex_refactor.rename_citation` | Rename citation key… |
+| Math | `editor.convert_math.inline` | Convert to inline math |
+| Math | `editor.convert_math.display` | Convert to display math |
+| Math | `editor.convert_math.align` | Convert to align |
+| Math | `editor.convert_math.align_star` | Convert to align* |
+| Math | `editor.convert_math.gather` | Convert to gather |
+| Math | `editor.convert_math.gather_star` | Convert to gather* |
+| Math | `editor.convert_math.equation` | Convert to equation |
+| Math | `editor.convert_math.equation_star` | Convert to equation* |
+| TeX autofix | `tex_autofix.reference-ties` | Non-breaking spaces before references |
+| TeX autofix | `tex_autofix.citation-ties` | Non-breaking spaces before bracketed citations |
+| TeX autofix | `tex_autofix.display-math-paragraphs` | Blank lines inside display math |
+| TeX autofix | `tex_autofix.blank-lines-in-key-values` | Blank lines in key-value arguments |
+| TeX autofix | `tex_autofix.deprecated-commands` | Deprecated font commands |
+| TeX autofix | `tex_autofix.primitive-scripts` | Primitive subscript and superscript commands |
+| TeX autofix | `tex_autofix.dollar-display-math` | Convert double dollars to \[…\] |
+| TeX autofix | `tex_autofix.text-ellipses` | Ellipses in text |
+| TeX autofix | `tex_autofix.math-ellipses` | Ellipses in math |
+| TeX autofix | `tex_autofix.redundant-script-braces` | Redundant script braces |
+| TeX autofix | `tex_autofix.swallowed-spaces` | Spaces swallowed by TeX logo commands |
+| TeX autofix | `tex_autofix.space-before-commands` | Unwanted spaces before footnotes and labels |
+| TeX autofix | `tex_autofix.abbreviation-spacing` | Spacing after abbreviations and acronyms |
+| TeX autofix | `tex_autofix.straight-quotes` | Straight quotation marks |
+| TeX autofix | `tex_autofix.number-range-dashes` | Dashes in number ranges |
+| TeX autofix | `tex_autofix.multiplication-signs` | Multiplication signs between numbers |
+| TeX autofix | `tex_autofix.math-operator-names` | Backslashes before math operator names |
+| TeX autofix | `tex_autofix.extra-math-linebreaks` | Empty final equation rows |
+| TeX autofix | `tex_autofix.label-positions` | Labels before captions |
+| TeX autofix | `tex_autofix.obsolete-environments` | Obsolete environments |
+| TeX autofix | `tex_autofix.deprecated-suppressions` | Obsolete Badness suppression comments |
+| Editor and application | `editor.open_link` | Open link in browser |
+| Editor and application | `application.quit` | Quit tiptoptyp |
+| Liquid | `editor.check_selection`, `editor.suggest_fix` | Deferred |
 
 ## Profile fields
 

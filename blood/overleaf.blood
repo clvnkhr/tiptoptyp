@@ -15,6 +15,7 @@ struct LeafPanel {
     profile:str=""
     pending:u64=0
     awaiting:u64=0
+    detaching:Option<LeafDetach>=.None
     releasing:u64=0
     initialized:bool=false
     barrier:u64=0
@@ -72,6 +73,11 @@ fn Preferences.leaf_history(p:Preferences) -> Vec<str> {
 fn Workspace.record_leaf(mut w:Workspace) {
     let url=w.leaf.state.url.clone()
     if url.is_empty() || !w.leaf.state.persistent { return }
+    let excluded=std.json.decode<Vec<str>>(w.prefs.get("detached_overleaf_copies").encode()) ?? []
+    if excluded.contains(w.root) {
+        excluded.retain { p=>p!=w.root }
+        w.prefs.set("detached_overleaf_copies",parse(std.json.encode(excluded)))
+    }
     let old=w.prefs.get("overleaf_storage")
     let storage=std.json.decode<Map<str,std.json.Value>>(old.encode()) ?? Map.new<str,std.json.Value>()
     let previous=w.prefs.leaf_history()
@@ -136,11 +142,13 @@ fn Workspace.leaf_connect(mut w:Workspace,q:LeafForm) -> str needs { Native } {
     else if !q.keep { tell("release",root) }
     ""
 }
-fn Workspace.overleaf(mut w:Workspace) needs { Native } {
+fn Workspace.overleaf(mut w:Workspace,link:bool=false) needs { Native } {
+    if w.leaf.detaching.is_some() { return }
     let history=w.prefs.leaf_history()
     let projects=history.map { url=>choice(url,url,string(field(w.prefs.get("overleaf_storage"),url),"directory")) }
     let q=LeafForm { state:w.leaf.state.clone(),recent:!history.is_empty(),url:w.leaf.state.url.clone(),keep:w.leaf.state.persistent,
         directory:if w.leaf.active() && w.leaf.state.persistent { w.root.clone() } else { "" } }
+    if link { q.keep=true;q.directory=w.root.clone() }
     loop {
         let .Ok(answer)=try std.json.decode<LeafAnswer>(ask("overleaf",LeafRequest { form:q.clone(),projects:projects.clone() })) else { return }
         q=answer.form.clone()
@@ -197,7 +205,7 @@ fn Workspace.leaf_retained(w:Workspace) -> bool {
 }
 fn Workspace.leaf_track(mut w:Workspace) needs { Native } {
     if w.leaf.root!=w.root { w.discover_leaf() }
-    if !w.leaf.active() || !w.leaf.restored { return }
+    if !w.leaf.active() || !w.leaf.restored || w.leaf.detaching.is_some() { return }
     if !w.tabs.is_empty() { w.leaf.pointer(w.tabs[w.active]) }
     if w.leaf.state.proposal.is_some() { w.deliver_queue(false) }
     if w.leaf_retained() { return }
@@ -267,6 +275,7 @@ fn Workspace.review_leaf(mut w:Workspace,v:std.json.Value) needs { Native } {
 fn Workspace.leaf_event(mut w:Workspace,e:Event) needs { Native } {
     if w.leaf.token!=e.token || e.token==0 || w.root!=w.leaf.root { return }
     if e.action=="done" {
+        w.leaf.detaching=.None
         w.leaf.token=0
         w.leaf.peers=[]
         w.leaf.group.depart()
@@ -282,6 +291,7 @@ fn Workspace.leaf_event(mut w:Workspace,e:Event) needs { Native } {
     let raw=send("payload","")
     let v=parse(raw)
     match string(v,"event") {
+        "detached"=>{ w.detached_leaf(number(v,"ticket"),string(v,"error"));return },
         "barrier"=>{ w.leaf.response=number(v,"ticket");return },
         "checkpoint"=>{ if w.leaf.awaiting==number(v,"ticket") { w.leaf.awaiting=0 };return },
         "failure"=>{ w.leaf.state.message=string(v,"message");w.message(w.leaf.state.message) },
@@ -310,6 +320,7 @@ fn Workspace.leaf_event(mut w:Workspace,e:Event) needs { Native } {
     w.render_explorer()
 }
 fn Workspace.leaf_file(mut w:Workspace,job:LeafFile,source:str="") needs { Native } {
+    if w.leaf.detaching.is_some() { return }
     if !job.valid() { alert("Invalid Overleaf path","Use a single file name and a folder in this project.");return }
     let offline=w.leaf.state.epoch==0 && w.leaf.state.persistent && job.relocates()
     if !offline && (w.leaf.state.phase!="Connected" || !w.leaf.state.writable) {

@@ -126,6 +126,22 @@ Use **Cancel capture** to leave these unchanged.
 menu. Math and bracket submenus have separate keys from the parent menu.
 Reset either set without changing the other.
 
+## Commands
+
+Press Command-Shift-P to search names, aliases and IDs. An unavailable
+command explains what it needs. Select a file or folder in Files to target
+it with a workspace command. If the entry changes before you press Return,
+open Commands again to check the new target.
+
+Search for a Settings destination to reveal it without editing it. An
+**Edit setting** result opens the direct control. In source, look for
+**TeX refactor**, **TeX autofix** or **Math**. An individual autofix runs
+only that rule on the document. From the terminal, Find searches its output.
+
+In a private driver session, `menu` reports the matching IDs in order,
+the enabled subset, the selected command and any reason it is unavailable.
+The report is available only while the chooser is open.
+
 ## Tool commands
 
 Open **Settings → Typst tools → Compiler path and arguments** to see
@@ -338,6 +354,7 @@ make services
 python3 tests/overleaf_bridge.py
 python3 tests/overleaf_sync.py
 python3 tests/overleaf.py
+python3 tests/overleaf_detach.py
 python3 tests/overleaf_files.py
 python3 tests/presence.py
 python3 tests/overleaf_auth.py
@@ -375,6 +392,7 @@ python3 tests/template_inputs.py --interactive --capture
 python3 tests/packages.py --capture
 python3 tests/packages.py --interactive --capture
 python3 tests/menus.py --capture
+python3 tests/palette.py --capture
 python3 tests/action_menus.py --capture
 python3 tests/appearance.py
 python3 tests/effects.py --capture
@@ -477,6 +495,11 @@ The dot beside the project name shows its current status on hover. Temporary
 copies are read-only during sign-in, disconnection and incomplete downloads.
 A verified file in a persistent copy remains editable offline. Conflicts
 require a review before editing or saving the affected file.
+
+In Commands, search for **Forget Overleaf sync** to unlink a saved
+working copy. Finish pending edits first. After confirmation the worker
+archives sync records under `.tiptoptyp/detached-…`. Local documents and
+the remote project remain in place.
 
 Selecting the connection opens its controls. After the first
 download, open local project files and pin a preview as usual. Save writes

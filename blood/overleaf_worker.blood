@@ -379,7 +379,13 @@ fn leaf_worker() -> u8 needs { Native,Platform } {
         if e.action=="client" {
             let v=parse(platform("payload","",""))
             if string(v,"command")=="close" { return 0 }
-            failure=s.client(v)
+            if string(v,"command")=="detach" {
+                if (try std.json.decode<LeafDetach>(field(v,"request").encode())) is .Ok(request) {
+                    let problem=s.detach(request)
+                    leaf_emit("{\"event\":\"detached\",\"ticket\":${request.ticket},\"error\":${quote(problem)}}")
+                    if problem.is_empty() { return 0 }
+                }
+            } else { failure=s.client(v) }
             tell("overleaf.next","")
         } else if e.action=="leaf.retry" && s.retry==e.token && s.retry!=0 { s.begin() }
         else if e.token!=0 && e.token==s.pipe.token {

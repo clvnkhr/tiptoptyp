@@ -405,6 +405,7 @@ fn explorer_menu(path:str,root:str,directory:bool,linked:bool=false) -> Vec<Choi
 fn Screen.tree_menu(mut s:Screen,h:Hot,x:f32,y:f32) -> bool {
     let path=h.tree_target(s.chrome.root)
     if path.is_empty() { return false }
+    s.tree_choice=path.clone()
     let rows=explorer_menu(path,s.chrome.root,path==s.chrome.root || h.value.starts_with("dir:"),s.chrome.linked)
     s.context_menu=.Some(EditorMenu { x,y,rows:move rows,path:move path })
     s.stage.down=.None

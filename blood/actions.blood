@@ -6,18 +6,6 @@ struct Delay { action: str, ms: u64, token: u64 }
 fn schedule(action: str, ms: u64, token: u64) needs { Native } {
     post("delay", Delay { action: action.clone(), ms, token })
 }
-fn command_picker(prefs: Preferences) needs { Native } {
-    let items = prefs.commands().map { c => Choice {
-        label: c.label.clone(), detail: c.key.clone(), value: c.id.clone(), group: c.group.clone(),
-    } }
-    let extra = prefs.settings_list()
-    for row in extra {
-        if row.value.starts_with("settings.") {
-            items.push(Choice { group: "Settings · ${row.group}", value: row.value.clone(), label: row.label.clone(), detail: row.detail.clone() })
-        }
-    }
-    post("showMenu",MenuRequest { action:"application.command_palette",title:"Commands",items:move items })
-}
 
 fn Workspace.settings_changed(mut w: Workspace) needs { Native } {
     w.retire_menu()

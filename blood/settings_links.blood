@@ -74,7 +74,7 @@ fn settings_links() -> Vec<SettingsLink> {
         destination("tinymist_language_server","tinymist","Tinymist (Typst language server)","tools typst binary lsp custom bundled path completion hover diagnostics"),
         destination("tinymist_configuration","tinymist_configuration","Tinymist configuration (JSON)","tools typst lsp configuration JSON formatter print width formatterProseWrap indent wrapping inputs typstExtraArgs lint export server overrides"),
         destination("tex_services","tex.texlab_enabled","TeX tools","latex toolchain binaries executables paths dependencies"),
-        destination("tex_number_hints","tex_number_hint_placement","TeX reference and label numbers","latex ref eqref refs eqrefs labels \\ref \\eqref \\label numbering numbers hints inlay inline on hover equation reference"),
+        destination("tex_number_hints","tex_number_hint_placement","TeX reference and label numbers","label number hints latex ref eqref refs eqrefs labels \\ref \\eqref \\label numbering numbers hints inlay inline on hover equation reference"),
         destination("tex_citation_summaries","tex_inline_hints.citation_summaries","TeX citation summaries","latex bibliography bibtex biblatex cite author year inline inlay hints"),
         destination("tex_label_counts","tex_inline_hints.label_counts","TeX label usage counts","latex labels references usage count unused inline inlay hints"),
         destination("tex_resolved_paths","tex_inline_hints.resolved_paths","TeX resolved file paths","latex input include subfile includegraphics imported files inline inlay hints"),
@@ -117,7 +117,10 @@ fn SettingsLink.score(t:SettingsLink,query:str,base:u64) -> u64 {
     if title.starts_with(query) { return 3 }
     if title.contains(query) { return std.num.min(6u64,base) }
     if t.terms.contains(query) { return std.num.min(7u64,base) }
-    for term in query.split(" ") { if !t.terms.contains(term) { return base } }
+    // Match separate terms at word boundaries. "Order" is not "border".
+    for term in query.split(" ") {
+        if !term.is_empty() && !t.terms.starts_with(term) && !t.terms.contains(" $term") { return base }
+    }
     std.num.min(8u64,base)
 }
 fn Workspace.reveal_setting(mut w:Workspace,id:str) needs { Native } {
@@ -136,4 +139,6 @@ test "settings destinations have one stable ID and one concrete control" {
         assert t.score(t.id,99)==0 && t.score(t.title.ascii_lower_str(),99)<=1
     }
     assert setting_destination("reset").is_none()
+    assert index.get("independent_main_dividers")?.score("explorer order",99)==99
+    assert index.get("explorer_order.files")?.score("explorer order",99)<99
 }

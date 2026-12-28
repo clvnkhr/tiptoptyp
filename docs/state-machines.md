@@ -2182,3 +2182,34 @@ move starts the workspace owns it through completion even if Settings
 closes. Only the move token can publish a receipt. A visible page rescans,
 otherwise the workspace reports the outcome. Isolated sessions move files
 only inside their disposable profile.
+### Commands in Blood
+
+Each chooser owns a menu job with a unique ticket, document revision,
+selection, workspace, active Overleaf worker and connection epoch. The
+surface returns a single accepted value or cancels. A disabled result
+stays open with its explanation. Only enabled values are admitted by
+the workspace. A stale ticket cannot consume another job. A change of
+focus, tab, revision or selection invalidates the old context. A new
+bracket-size chooser takes a new ticket after its parent has retired.
+
+An explicit Files click or keyboard selection records the path. File
+actions recheck the selected path, canonical workspace membership, item
+type, file stamp or directory identity, and remote generation. A mismatch
+requires the user to reopen Commands. Document actions recheck source
+access. Individual TeX corrections carry the chosen rule on the existing
+fix request through completion, including when Badness is asynchronous.
+Only corrections for that rule join the edit. Cancelling or changing the
+owning revision drops the result.
+
+### Removing a persistent Overleaf link in Blood
+
+After explicit confirmation, the active worker receives a unique ticket,
+project URL, epoch, generation and tree identity. Temporary copies, dirty
+tabs, pending updates and unresolved conflicts block removal. While the
+job runs, the window suspends project edits and session writes. With its
+existing lease the worker rechecks the project descriptor, session and
+tree, archives the journals before the marker and reverses completed
+moves if a rename fails. An error keeps the project linked. Success ends
+the worker and records the detached folder only for the matching window,
+worker and ticket. A later confirmed connection clears that exclusion.
+Local source, remote files and the unrelated browser profile stay intact.

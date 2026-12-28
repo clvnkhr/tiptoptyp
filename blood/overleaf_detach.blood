@@ -1,0 +1,102 @@
+namespace tiptoptyp
+
+// The worker holds the workspace lease. It retires the descriptor last,
+// after the rest of the sync records are safely inside a private archive.
+@derive(std.Json)
+struct LeafDetach { ticket:u64,url:str,tree:str,epoch:u64,generation:u64 }
+struct LeafArchiveEntry { name:str,expected:str }
+fn LeafArchiveEntry.shift(e:LeafArchiveEntry,archive:str,reverse:bool) -> bool needs { Native } {
+    let file=".tiptoptyp/${e.name}"
+    let saved="$archive/${e.name}"
+    let from=if reverse { saved.clone() } else { file.clone() }
+    let to=if reverse { file.clone() } else { saved.clone() }
+    invoke("overleaf.move","{\"expected\":${quote(e.expected)},\"to\":${quote(to)}}",from)=="ok"
+}
+fn LeafSync.can_detach(s:LeafSync,request:LeafDetach) -> bool {
+    request.ticket!=0 && request.url==s.config.url && s.config.persistent &&
+        request.tree==s.book.tree_hash && request.epoch==s.pipe.token && request.generation==s.pipe.generation &&
+        (s.pipe.phase is .Ready | .Closed) && s.retry==0 && !s.files.active() && s.book.queued.is_empty() &&
+        s.book.conflicts.is_empty() && s.book.session.file_changes.is_empty() && s.queue.pending.is_none()
+}
+fn LeafSync.detach(s:LeafSync,request:LeafDetach) -> str needs { Native } {
+    if !s.can_detach(request) { return "The project changed. Review pending edits and try again." }
+    let .Some(descriptor)=leaf_read(".tiptoptyp/overleaf-project.json",16384) else { return "Cannot read the project descriptor." }
+    let .Ok(marker)=try std.json.decode<LeafMarker>(descriptor.text) else { return "Invalid project descriptor." }
+    if marker.version!=1 || !marker.persistent || marker.project_url!=request.url ||
+        s.book.session_hash!=leaf_digest(".tiptoptyp/overleaf-session.json") ||
+        s.book.tree_hash!=leaf_digest(".tiptoptyp/overleaf-sync/tree.json") { return "The workspace association changed." }
+    let entries:Vec<LeafArchiveEntry>=[]
+    if send("kind",std.path.join(s.config.root,".tiptoptyp/overleaf-sync"))!="missing" {
+        entries.push(LeafArchiveEntry {name:"overleaf-sync",expected:"folder"})
+    }
+    for name in ["overleaf-files.json","overleaf-workspace.json"] {
+        let hash=leaf_digest(".tiptoptyp/$name")
+        if hash.is_empty() { return "Cannot safely archive $name." }
+        if hash!="missing" { entries.push(LeafArchiveEntry {name:name.clone(),expected:move hash}) }
+    }
+    entries.push(LeafArchiveEntry {name:"overleaf-session.json",expected:s.book.session_hash.clone()})
+    entries.push(LeafArchiveEntry {name:"overleaf-project.json",expected:descriptor.hash.clone()})
+    let nonce=send("overleaf.random","")
+    if nonce.is_empty() { return "Cannot allocate a private archive." }
+    let archive=".tiptoptyp/detached-${send("overleaf.hash",nonce)}"
+    if send("overleaf.mkdir",archive)!="ok" { return "Cannot create the private archive." }
+    for i in 0..entries.len() {
+        if entries[i].shift(archive,false) { continue }
+        let n=i
+        let complete=true
+        while n>0 {
+            n-=1
+            if !entries[n].shift(archive,true) { complete=false }
+        }
+        if !complete { return "The project changed during removal. Check the saved sync records in $archive." }
+        let _=send("overleaf.prune",archive)
+        return "The workspace changed. Sync records were restored."
+    }
+    ""
+}
+fn Workspace.forget_leaf(mut w:Workspace) needs { Native } {
+    if !w.leaf.active() || !w.leaf.temporary.is_empty() || !w.leaf.state.persistent || w.leaf.detaching.is_some() { return }
+    if confirm("Forget Overleaf sync?","Keep all local files and archive this folder’s sync records. Linking again will start a fresh review.",["Cancel","Forget sync"])!="Forget sync" { return }
+    let job=LeafDetach {ticket:w.fresh(),url:w.leaf.state.url.clone(),tree:w.leaf.state.tree.clone(),
+        epoch:w.leaf.state.epoch,generation:w.leaf.state.generation}
+    w.leaf.post("detach",",\"request\":${std.json.encode(job)}")
+    w.leaf.detaching=.Some(move job)
+    w.refresh_access()
+    w.message("Archiving Overleaf sync records…")
+}
+fn Workspace.detached_leaf(mut w:Workspace,ticket:u64,reason:str) needs { Native } {
+    if !(w.leaf.detaching is .Some(job) && job.ticket==ticket) { return }
+    w.leaf.detaching=.None
+    if !reason.is_empty() {
+        w.refresh_access()
+        w.message(reason)
+        w.chrome()
+        return
+    }
+    let excluded=std.json.decode<Vec<str>>(w.prefs.get("detached_overleaf_copies").encode()) ?? []
+    if !excluded.contains(w.root) { excluded.push(w.root.clone()) }
+    w.prefs.set("detached_overleaf_copies",parse(std.json.encode(excluded)))
+    w.settings_dirty=true
+    w.stop_leaf()
+    w.refresh_access()
+    w.message("Overleaf sync removed · local files kept")
+    w.chrome()
+    w.render_explorer()
+}
+test "forgetting sync never accepts another project generation, a temporary copy or pending changes" {
+    let request=LeafDetach {ticket:2,url:"local",tree:"hash",epoch:5,generation:8}
+    let s=LeafSync {config:LeafStart {root:"/project",url:"local"},pipe:LeafPipe {token:5,generation:8,phase:.Ready}}
+    s.book.tree_hash="hash"
+    assert s.can_detach(request)
+    s.pipe.generation+=1
+    assert !s.can_detach(request)
+    s.pipe.generation-=1
+    s.config.persistent=false
+    assert !s.can_detach(request)
+    s.config.persistent=true
+    s.book.queued.push("change")
+    assert !s.can_detach(request)
+    s.book.queued.clear()
+    s.book.conflicts.push("main.tex")
+    assert !s.can_detach(request)
+}

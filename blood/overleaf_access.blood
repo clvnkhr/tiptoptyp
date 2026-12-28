@@ -3,6 +3,7 @@ namespace tiptoptyp
 struct LeafRejection { owner:u64,ticket:u64,reason:str }
 fn LeafPanel.access(p:LeafPanel,d:Document) -> str {
     if d.path.is_empty() || p.root.is_empty() || !inside(d.path,p.root) || p.state.url.is_empty() && p.token==0 && p.temporary.is_empty() { return "" }
+    if p.detaching.is_some() { return "Wait for Overleaf sync records to be archived." }
     if !p.state.persistent {
         if p.state.phase=="Sign in" { return "Sign in to Overleaf to continue editing." }
         if p.state.phase=="Downloading" { return "Wait for all Overleaf files to finish downloading." }

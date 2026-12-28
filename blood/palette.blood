@@ -1,0 +1,200 @@
+namespace tiptoptyp
+
+fn Workspace.palette_editable(w:Workspace,scene:PaletteScene) -> bool {
+    if w.tabs.is_empty() || w.tabs[w.active].lang.asset() || scene.field || !w.leaf_lock(w.active).is_empty() { return false }
+    scene.focus=="source" && w.layout!=.Preview
+}
+fn Workspace.palette_preview_block(w:Workspace,scene:PaletteScene,id:str) -> str {
+    if id.starts_with("panel.") { return "" }
+    if id=="preview.restore" { return if scene.detached { "" } else { "Detach the preview first." } }
+    if id=="preview.detach" {
+        if scene.detached { return "Preview is already in a separate window." }
+        if w.preview_index().is_none() { return "Open a document with a preview." }
+        return ""
+    }
+    if !(w.display_index() is .Some(i) && w.tabs[i].lang!=.Image) { return "Open a document or PDF preview." }
+    ""
+}
+fn Workspace.palette_command_block(w:Workspace,o:PaletteOrigin,id:str) -> str {
+    let empty=w.tabs.is_empty()
+    let source= !empty && !w.tabs[w.active].lang.asset()
+    let edit=w.palette_editable(o.scene)
+    let terminal=matches_name(o.scene.focus,"Terminal terminal.find.query")
+    let other=o.scene.field || terminal
+    let structural=source && (w.tabs[w.active].lang is .Typst | .TeX)
+    let tex=source && w.tabs[w.active].lang==.TeX
+    let focus=source && o.scene.focus=="source" && w.layout!=.Preview
+    if matches_name(id,"edit.undo edit.redo edit.redo_alternate") && !other {
+        if !edit { return "Focus editable source." }
+        let h:view History=w.tabs[w.active].history
+        if id=="edit.undo" && h.cursor==0 { return "Make an edit first." }
+        if id!="edit.undo" && h.redo_target(id=="edit.redo_alternate").is_none() { return "Undo an edit first." }
+    }
+    if matches_name(id,"tabs.next tabs.previous") && w.tabs.len()<2 { return "Open at least two tabs." }
+    if matches_name(id,"file.rename file.revert_to") && (!source || w.tabs[w.active].path.is_empty()) { return "Open a saved document." }
+    if matches_name(id,"editor.line_wrap editor.line_numbers view.focus_editor") && !source { return "Open a source document." }
+    if id=="editor.sticky_context" && !structural { return "Open a Typst or TeX document." }
+    if matches_name(id,"editor.toggle_fold editor.collapse_all editor.expand_all") && (!focus || !structural || !w.prefs.enabled("line_numbers",true)) { return "Focus Typst or TeX source with line numbers enabled." }
+    if id=="editor.toggle_tex_mode" && (!edit || w.tabs[w.active].lang!=.Typst || !w.tabs[w.active].mi_possible) { return "Focus Typst source that supports auto-miTeX." }
+    if matches_name(id,"editor.pointer_tooltip editor.caret_tooltip editor.definition editor.references editor.goto_line") && !focus { return "Focus source in the editor." }
+    if matches_name(id,"edit.find_next edit.find_previous edit.find_replace") && !terminal && !focus && !o.scene.field { return "Focus the source editor or terminal." }
+    if matches_name(id,"edit.replace_one edit.replace_all") && !edit && !o.scene.field { return "Focus editable source." }
+    if id=="edit.new_table" && !structural { return "Open a Typst or TeX document." }
+    if id=="edit.edit_table" && (!structural || !edit || grid_at(w.tabs[w.active].source,w.tabs[w.active].selection.start,w.tabs[w.active].lang).is_none()) { return "Place the caret in an editable table." }
+    if id=="edit.format" && (!source || !structural && w.tabs[w.active].lang!=.Bib ||
+        tex && (w.prefs.read("tex.formatter").as_str() ?? "badness")=="disabled") { return "Enable a formatter for this document." }
+    if matches_name(id,"preview.zoom_in preview.zoom_out preview.zoom_reset preview.previous_page preview.next_page preview.fit_width") &&
+        (w.display_index().is_none() || w.layout==.Code && !w.tabs[w.active].lang.asset() && !o.scene.detached) { return "Show a document preview." }
+    if matches_name(id,"git.next_hunk git.previous_hunk git.stage_hunk git.unstage_hunk git.revert_hunk") {
+        if !focus || w.git.diff.hunks.is_empty() || w.git.key!=w.current() { return "Open a file with Git changes." }
+        if !matches_name(id,"git.next_hunk git.previous_hunk") {
+            if w.git.phase.busy() { return "Wait for the current Git operation." }
+            let d:view Document=w.tabs[w.active]
+            if w.git.diff.nearest(line_index(d.canonical(),d.mapped(d.selection).start),"").is_none() { return "Place the caret in a Git change." }
+        }
+    }
+    if id=="application.command_palette" { return "Commands is already open." }
+    if id=="file.new_workspace" || id=="git.setup" { return w.palette_workspace_block(o,if id=="git.setup" { "workspace.setup_git" } else { "workspace.new" }) }
+    if matches_name(id,"file.close_tab tabs.next tabs.previous") && empty { return "Open a document." }
+    if id=="tabs.reopen" && w.closed.is_empty() { return "Close a saved tab first." }
+    if matches_name(id,"file.save file.save_as file.rename file.duplicate file.revert_to file.encoding") && !source { return "Open a source document." }
+    if matches_name(id,"edit.tex_quick_fix file.comment_unused_tex_labels file.unnumber_unused_tex_equations file.add_missing_tex_labels") &&
+        (!edit || !(w.tabs[w.active].lang is .TeX | .Bib)) { return "Focus a TeX document." }
+    if matches_name(id,"edit.undo edit.redo edit.redo_alternate edit.cut edit.paste") && !edit && !other { return "Focus editable text." }
+    if matches_name(id,"edit.toggle_comment edit.format edit.format_tex_code_block edit.autofix edit.new_table edit.edit_table editor.insert_snippet editor.handwriting editor.complete editor.convert_math") && !edit {
+        return "Focus editable source."
+    }
+    if matches_name(id,"preview.find preview.outline") { return w.palette_preview_block(o.scene,id) }
+    if id=="preview.unpin" && w.pinned.is_none() { return "Preview already follows the active document." }
+    if id=="tabs.use_for_preview" && (!source || !w.tabs[w.active].lang.compiles()) { return "Select a document that can be compiled." }
+    if id=="file.print_pdf" && !empty && w.tabs[w.active].lang==.Pdf { return "" }
+    if matches_name(id,"file.export_pdf file.print_pdf build.compile") && w.preview_index().is_none() { return "Open a document with a preview." }
+    ""
+}
+fn Workspace.palette_editor(w:Workspace,o:PaletteOrigin,mut b:PaletteBuilder) needs { Native } {
+    let edit=w.palette_editable(o.scene)
+    let tex=edit && w.tabs[w.active].lang==.TeX
+    let candidates=if tex || edit && w.tabs[w.active].lang==.Bib { w.refactor_choices(w.active) } else { [] }
+    for entry in refactor_catalog() {
+        let reason=if !edit { "Focus an editable TeX document." }
+            else if candidates.any({ c=>c.value=="refactor.${entry.route}" }) { "" }
+            else { "Choose a matching TeX symbol or selection in source." }
+        b.add_spec(entry,"TeX refactor",reason)
+    }
+    let formula:Option<Equation>=if edit { equation_at(w.tabs[w.active].source,w.tabs[w.active].lang,w.tabs[w.active].selection.start) } else { .None }
+    for entry in formula_catalog() {
+        let reason=if formula is .Some(q) {
+            if entry.route=="inline" { if q.display { "" } else { "This formula is already inline." } }
+            else if entry.route=="display" { if q.display { "This is already display math." } else { "" } }
+            else if tex { "" } else { "TeX environments require a TeX document." }
+        } else { "Place the caret inside a formula." }
+        b.add_spec(entry,"Math",reason)
+    }
+    let has_link=edit && !url_at(w.tabs[w.active].source,w.tabs[w.active].selection.start).is_empty()
+    b.add(Choice {label:"Open link in browser",value:"editor.open_link",group:"Editor"},"url hyperlink",
+        if has_link { "" } else { "Place the caret on a link in source." })
+    let enabled=enabled_fixes(w.prefs)
+    let provider=tex && enabled.any({ r=> !r.code.is_empty() }) && !send("tool",w.prefs.process("badness",0,"","").tool).is_empty()
+    for r in fix_rules() {
+        let reason=if !tex { "Focus the source of an editable TeX document." }
+            else if w.fixed.state=="running" { "Wait for the current autofix to finish." }
+            else if !enabled.any({ e=>e.id==r.id }) { "Enable this rule in Settings › Autofixing." }
+            else if !r.code.is_empty() && !provider { "Configure Badness to use this rule." }
+            else { "" }
+        b.add(Choice {label:r.label.clone(),value:"tex_autofix.${r.id}",group:"TeX autofix"},"${fix_terms(r.id)} ${r.code}",reason)
+    }
+}
+fn Workspace.command_picker(mut w:Workspace) needs { Native } {
+    if w.menu_job.is_some() || w.table.is_some() { return }
+    let o=w.palette_origin()
+    let b=PaletteBuilder {}
+    for c in w.prefs.commands() {
+        if matches_name(c.id,"preview.find preview.outline") { continue }
+        b.add(Choice {label:c.label.clone(),detail:menu_shortcut(c.key),value:c.id.clone(),group:c.group.clone()},
+            shortcut_terms(c.id),w.palette_command_block(o,c.id))
+    }
+    b.add(Choice {label:"Quit tiptoptyp",value:"application.quit",group:"tiptoptyp",detail:"⌘Q"},"exit close app")
+    let workspace=workspace_catalog()
+    for entry in mut workspace {
+        let reason=w.palette_workspace_block(o,entry.id)
+        if !w.leaf.active() {
+            if entry.id=="workspace.new_folder_at_selection" { entry.label="New folder at Explorer selection…" }
+            if entry.id=="workspace.move_selection" { entry.label="Move selected workspace entry…" }
+        }
+        b.add_spec(entry,"Workspace",reason)
+    }
+    for entry in panel_catalog() {
+        b.add_spec(entry,if entry.id.starts_with("panel.") { "Panel" } else { "Preview" },w.palette_preview_block(o.scene,entry.id))
+    }
+    w.palette_editor(o,mut b)
+    for t in settings_links() {
+        b.add(Choice {value:"settings.${t.id}",label:t.title.clone(),group:"Settings"},t.terms)
+    }
+    for row in w.prefs.settings_list() {
+        if row.value.starts_with("settings.") {
+            // Revealing a preference and editing it directly are distinct actions.
+            let raw=b.seen.contains(row.value)
+            let id=if raw { "settings.edit.${row.value[9..row.value.len()]}" } else { row.value.clone() }
+            b.add(Choice {group:if raw { "Edit setting" } else { "Settings" },value:move id,label:row.label.clone()},row.group)
+        }
+    }
+    w.offer(.Palette(move o),"Commands",move b.items,"palette",false,false,"",[],move b.hints)
+}
+// Return true when the command already owns its completion hook. In particular,
+// a synchronous single-rule correction must only notify the editor once.
+fn Workspace.choose_palette(mut w:Workspace,o:PaletteOrigin,id:str) -> bool needs { Native } {
+    if o.scene!=palette_focus() { w.message("Focus changed. Reopen Commands to try again.");return false }
+    if workspace_catalog().any({ entry=>entry.id==id }) { w.choose_workspace(o,id);return false }
+    if (try id.strip_prefix("settings.edit.")) is .Ok(key) {
+        tell("command","settings.$key")
+        return true
+    }
+    if (try id.strip_prefix("settings.")) is .Ok(key) && setting_destination(key).is_some() {
+        w.reveal_setting(key)
+        return false
+    }
+    if panel_catalog().any({ entry=>entry.id==id }) {
+        if !w.palette_preview_block(o.scene,id).is_empty() { return false }
+        match id {
+            "panel.problems"=>tell("command","view.problems"),
+            "panel.activity"=>tell("command","view.activity"),
+            "preview.controls"=>{
+                if w.layout==.Code && !w.tabs[w.active].lang.asset() { w.layout=.Split;w.chrome();w.sync_preview() }
+                tell("paletteControls","")
+            },
+            "preview.detach"=>w.preview_command("preview.popout"),
+            "preview.restore"=>tell("previewDock",""),
+            _=>w.preview_command(id),
+        }
+        return false
+    }
+    if id.starts_with("tex_refactor.") || id.starts_with("tex_autofix.") || id.starts_with("editor.convert_math.") || id=="editor.open_link" {
+        if !w.palette_editable(o.scene) { return false }
+        if id=="editor.open_link" {
+            let url=url_at(w.tabs[w.active].source,w.tabs[w.active].selection.start)
+            if !url.is_empty() { tell("externalURL",url) }
+        } else if (try id.strip_prefix("tex_autofix.")) is .Ok(rule) {
+            if w.fixed.state!="running" && enabled_fixes(w.prefs).any({ r=>r.id==rule }) && fix_rules().find_index({ r=>r.id==rule }) is .Some(n) {
+                w.autofix(w.active,.Document,.Some(n))
+                return true
+            }
+        } else if id.starts_with("tex_refactor.") {
+            for spec in refactor_catalog() {
+                if spec.id!=id { continue }
+                if spec.route=="brackets" {
+                    if w.tabs[w.active].brackets() is .Some(pair) { w.offer(.Brackets,"Convert brackets",pair.choices(),"caret",true) }
+                } else if spec.route.starts_with("rename.") { w.start_rename("refactor.${spec.route}") }
+                else { let _=w.refactor_choice(spec.route) }
+                break
+            }
+        } else {
+            for entry in formula_catalog() {
+                if entry.id==id { let _=w.convert_equation(if matches_name(entry.route,"inline display") { "switch" } else { entry.route.clone() });break }
+            }
+        }
+        return false
+    }
+    if id=="application.quit" { tell("command","quit") }
+    else if w.palette_command_block(o,id).is_empty() { tell("command",id) }
+    true
+}

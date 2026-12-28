@@ -100,7 +100,7 @@ fn Desktop.event(mut app: Desktop, mut sessions: Sessions, move e: Event) -> boo
         return true
     }
     if e.action == "application.command_palette" {
-        command_picker(app.windows[i].prefs)
+        app.windows[i].command_picker()
         return true
     }
     match e.action {

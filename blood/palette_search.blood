@@ -1,0 +1,136 @@
+namespace tiptoptyp
+
+// Only the command palette carries this index. Keep aliases and disabled
+// reasons off ordinary menu rows and off the editor's large file catalogs.
+@derive(std.Json)
+struct PaletteHint { id:str,title:str,terms:str,disabled:str="" }
+struct PaletteBuilder {
+    items:Vec<Choice>=[]
+    hints:Vec<PaletteHint>=[]
+    seen:Set<str>=Set.new<str>()
+}
+fn palette_words(value:str) -> str {
+    value.ascii_lower_str().replace("…","").replace("...","").replace("_"," ").replace("-"," ").replace("."," ").trim()
+}
+fn PaletteBuilder.add(mut b:PaletteBuilder,move row:Choice,aliases:str="",blocked:str="") {
+    if b.seen.contains(row.value) { return }
+    let _=b.seen.insert(row.value.clone())
+    let title=palette_words(row.label)
+    let terms=palette_words("${row.label} ${row.group} ${row.value} $aliases")
+    b.hints.push(PaletteHint {id:row.value.ascii_lower_str(),title:move title,terms:move terms,disabled:blocked.clone()})
+    b.items.push(move row)
+}
+fn PaletteBuilder.add_spec(mut b:PaletteBuilder,entry:PaletteSpec,group:str,reason:str="") {
+    b.add(Choice {label:entry.label.clone(),value:entry.id.clone(),group:group.clone()},entry.terms,reason)
+}
+fn PaletteHint.rank(p:PaletteHint,query:str,words:str,parts:Vec<str>) -> u64 {
+    if query==p.id { return 0 }
+    if query.contains(".") && p.id.starts_with(query) { return 1 }
+    if words.is_empty() { return 99 }
+    if p.title==words { return 1 }
+    if p.title.starts_with(words) { return 2 }
+    if p.title.contains(words) { return 3 }
+    if p.id.ends_with(".$query") { return 4 }
+    if p.terms.contains(words) { return 5 }
+    let name=true
+    for word in parts {
+        if !p.terms.contains(word) { return 99 }
+        if !p.title.contains(word) { name=false }
+    }
+    if name { 6 } else { 7 }
+}
+fn Dropdown.commands(d:Dropdown) -> bool { !d.model.catalog.is_empty() && d.model.catalog.len()==d.model.items.len() }
+fn Dropdown.enabled(d:Dropdown,pos:u64) -> bool {
+    pos<d.results.len() && (!d.commands() || d.model.catalog[d.results[pos]].disabled.is_empty())
+}
+fn Dropdown.foot(d:Dropdown) -> f32 { if d.commands() { 32.0 } else { 0.0 } }
+fn Dropdown.match_commands(mut d:Dropdown) {
+    let query=d.filter.value.trim().ascii_lower_str()
+    let words=palette_words(query)
+    let parts=words.split(" ")
+    let rows:Vec<(u64,u64)>=[]
+    for i in 0..d.model.catalog.len() {
+        let meta:view PaletteHint=d.model.catalog[i]
+        let link=meta.id.starts_with("settings.")
+        if query.is_empty() && link { continue }
+        let score=if query.is_empty() { 8u64 } else { meta.rank(query,words,parts) }
+        if score==99 { continue }
+        let order=score*4+if meta.disabled.is_empty() { 0u64 } else { 2u64 }
+        if link { order+=1 }
+        rows.push((order,i))
+    }
+    rows.sort_by_key { r=>r.0*10000000+r.1 }
+    d.results=rows.map { r=>r.1 }
+    if !rows.is_empty() && rows[0].0>=8 {
+        d.selected=d.results.find_index({ i=>d.model.catalog[i].disabled.is_empty() }) ?? 0
+    }
+}
+fn Dropdown.command_message(d:Dropdown) -> str {
+    if !d.commands() || d.selected>=d.results.len() { return "" }
+    d.model.catalog[d.results[d.selected]].disabled.clone()
+}
+fn Dropdown.command_report(d:Dropdown) -> str {
+    if !d.commands() { return "" }
+    let results=d.results.map { i=>d.model.items[i].value.clone() }
+    let enabled:Vec<str>=[]
+    for i in 0..d.results.len() { if d.enabled(i) { enabled.push(results[i].clone()) } }
+    "\"results\":${std.json.encode(results)},\"enabled\":${std.json.encode(enabled)},\"reason\":${quote(d.command_message())},"
+}
+fn Sheet.command_row(mut sh:Sheet,row:Choice,b:ui.Rect,selected:bool,enabled:bool,c:Swatches) {
+    if selected { sh.fill(b,c.accent.with_alpha(if enabled { 0.17 } else { 0.08 }),8.0) }
+    let ink=if enabled { c.ink } else { c.muted }
+    let tint=if enabled && selected { c.accent } else { c.muted }
+    let x=b.x+12.0
+    let end=b.right()-12.0
+    if b.w>485.0 {
+        let tag=row.group.strip_prefix("Settings · ") ?? row.group.clone()
+        sh.text(line_box(rect(x,b.y,116.0,b.h),12.0),tag,tint,12.0,ui.FACE_MEDIUM)
+        x+=125.0
+    }
+    if !enabled {
+        sh.symbol(rect(end-20.0,b.y,20.0,b.h),"info.circle",c.muted,12.5)
+        end-=26.0
+    } else if !row.detail.is_empty() && b.w>359.0 {
+        let width=std.num.min(123.0,10.0*row.detail.char_count().to_f32()+5.0)
+        sh.text(line_box(rect(end-width,b.y,width,b.h),13.0),row.detail,c.muted,13.0,ui.FACE_REGULAR,.Right)
+        end-=width+7.0
+    }
+    sh.text(line_box(rect(x,b.y,end-x,b.h),13.0),row.label,ink,13.0,ui.FACE_REGULAR)
+}
+fn Dropdown.command_footer(d:Dropdown,mut sh:Sheet,c:Swatches) {
+    let b=sh.bounds
+    let y=b.h-33.0
+    sh.fill(rect(13.0,y,b.w-26.0,0.5),c.muted.with_alpha(0.22))
+    let message=d.command_message()
+    if !message.is_empty() {
+        sh.text(rect(17.0,y+2.0,b.w-34.0,28.0),message,c.ink,11.7,ui.FACE_MEDIUM)
+        return
+    }
+    let label=if d.selected<d.results.len() { d.model.items[d.results[d.selected]].group.clone() } else { "Commands" }
+    sh.text(rect(17.0,y+2.0,b.w-130.0,28.0),label,c.muted,11.6,ui.FACE_MEDIUM)
+    let count=d.results.len()
+    sh.text(rect(b.w-119.0,y+2.0,100.0,28.0),if count==1 { "1 result" } else { "$count results" },c.muted,11.6,ui.FACE_REGULAR,.Right)
+}
+
+test "palette search keeps an exact unavailable action inert and skips disabled alternatives" {
+    let b=PaletteBuilder {}
+    b.add(item("Open selected file","workspace.open"),"explorer","Select a file.")
+    b.add(item("Open","file.open"),"choose document")
+    b.add(item("Open remotely","workspace.remote"),"","Offline")
+    b.add(item("Open document in window","file.new_window"))
+    let d=open_dropdown(MenuRequest { action:"application.command_palette",title:"Commands",
+        items:move b.items,catalog:move b.hints },1,blank(),700.0,500.0)
+    d.filter.reset("OPEN selected file")
+    d.refilter()
+    assert d.pick() is .Keep && d.command_message()=="Select a file."
+    d.filter.reset("open")
+    d.refilter()
+    assert d.pick() is .Commit(c) && c.value=="file.open"
+    d.step(true,1,true)
+    assert d.pick() is .Commit(c) && c.value=="file.new_window"
+    d.step(true,1,true)
+    assert d.pick() is .Commit(c) && c.value=="file.open"
+    d.filter.reset("unknown nonexistent")
+    d.refilter()
+    assert d.results.is_empty() && d.pick() is .Keep
+}

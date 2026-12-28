@@ -4,6 +4,7 @@ namespace tiptoptyp
 // Only a release over the same choice, or an explicit key, can submit it.
 @derive(std.Json)
 struct MenuRequest {
+    catalog:Vec<PaletteHint>=[]
     source_path:str=""
     project:Vec<FontOption>=[]
     action:str
@@ -42,7 +43,7 @@ fn Dropdown.capacity(d:Dropdown) -> u64 {
     let below=d.height-d.anchor.bottom()-12.0
     let above=d.anchor.y-40.0
     let space=if d.palette() { d.height-48.0 } else { std.num.max(above,below) }
-    let span=space-d.header()-12.0
+    let span=space-d.header()-d.foot()-12.0
     let available=std.num.max(1u64,(ui.nonneg_f32(span)/d.pitch()).to_u64())
     std.num.min(if d.palette() { 11u64 } else { 13u64 },available)
 }
@@ -55,7 +56,7 @@ fn Dropdown.bounds(d:Dropdown) -> ui.Rect {
     if d.legacy.is_some() { return legacy_bounds(d.width,d.height) }
     if d.reader.is_some() { return d.reader_bounds() }
     let palette=d.palette()
-    let width=if palette { 562.0f32 } else { 186.0f32 }
+    let width=if d.commands() { 628.0f32 } else if palette { 562.0f32 } else { 186.0f32 }
     if !palette {
         let pref=d.model.action.starts_with("settings.") || d.model.action.starts_with("effects.") || d.model.action.starts_with("window_background.")
         width=if pref { std.num.clamp(d.anchor.w,186.0,255.0) } else { 257.0 }
@@ -67,7 +68,7 @@ fn Dropdown.bounds(d:Dropdown) -> ui.Rect {
     }
     width=std.num.min(width,d.width-18.0)
     let count=std.num.max(1u64,std.num.min(d.results.len(),d.capacity()))
-    let h=12.0+d.header()+count.to_f32()*d.pitch()
+    let h=12.0+d.header()+d.foot()+count.to_f32()*d.pitch()
     let x=if palette { (d.width-width)*0.5 }
         else if d.anchor.x+d.anchor.w*0.5>d.width*0.5 { d.anchor.right()-width }
         else { d.anchor.x }
@@ -86,9 +87,9 @@ fn Dropdown.track(mut d:Dropdown) {
     d.first=std.num.min(d.first,n-std.num.min(n,visible))
 }
 fn Dropdown.refilter(mut d:Dropdown) {
-    d.results=filtered(d.model.items,d.filter.value)
     d.first=0
     d.selected=0
+    if d.commands() { d.match_commands() } else { d.results=filtered(d.model.items,d.filter.value) }
     d.press=.None
     d.dragging=false
     if d.filter.value.is_empty() && !d.model.checked.is_empty() {
@@ -104,7 +105,7 @@ fn open_dropdown(move model:MenuRequest,owner:u64,anchor:ui.Rect,w:f32,h:f32) ->
     move d
 }
 fn Dropdown.pick(d:Dropdown) -> MenuInput {
-    if d.selected>=d.results.len() { return .Keep }
+    if !d.enabled(d.selected) { return .Keep }
     let item:view Choice=d.model.items[d.results[d.selected]]
     d.commit(item.value)
 }
@@ -130,9 +131,20 @@ fn Dropdown.step(mut d:Dropdown,next:bool,amount:u64,wrap:bool) {
     d.press=.None
     let n=d.results.len()
     if n==0 { return }
+    let start=d.selected
     if next {
         d.selected=if wrap && d.selected+1==n { 0u64 } else { std.num.min(n-1,d.selected+amount) }
     } else { d.selected=if wrap && d.selected==0 { n-1 } else { d.selected-std.num.min(d.selected,amount) } }
+    if d.commands() && !d.enabled(d.selected) {
+        let first=d.selected
+        for _ in 0..n {
+            if !wrap && (next && d.selected==n-1 || !next && d.selected==0) { break }
+            d.selected=if next { (d.selected+1)%n } else { (d.selected+n-1)%n }
+            if d.enabled(d.selected) { break }
+        }
+        if !d.enabled(d.selected) && d.enabled(start) { d.selected=start }
+        else if !d.enabled(d.selected) { d.selected=first }
+    }
     d.track()
 }
 fn Dropdown.key(mut d:Dropdown,k:Chord,host:ui.Window,hidden:bool,mut clipboard:str) -> MenuInput needs { ui.WindowHost } {
@@ -293,9 +305,11 @@ fn Dropdown.paint(mut d:Dropdown,mut frame:Frame,c:Swatches) {
             row.detail=menu_shortcut(row.detail)
         }
         if !row.group.is_empty() && !d.palette() && !row.sample.is_empty() { row.group="" }
-        sh.choice_row(row,r,pos==d.selected,c,d.model.keys)
+        if d.commands() { sh.command_row(row,r,pos==d.selected,d.enabled(pos),c) }
+        else { sh.choice_row(row,r,pos==d.selected,c,d.model.keys) }
         frame.hit(rect(b.x+r.x,b.y+r.y,r.w,r.h),"menu.item.${item.value}",item.value,item.label,pos)
     }
+    if d.commands() { d.command_footer(mut sh,c) }
     if count<n {
         let rail=count.to_f32()*pitch
         let length=std.num.max(22.0,rail*count.to_f32()/n.to_f32())
@@ -380,7 +394,7 @@ fn Stage.menu_report(st:Stage) -> str {
     if d.reader is .Some(log) { count=log.rows.len();first=log.first;name="status.item.${log.selected}" }
     let legacy=if d.legacy is .Some(v) { v.report() } else { "null" }
     let a=d.anchor
-    "{\"encoding\":$legacy,\"menu\":{\"title\":${quote(d.model.title)},\"action\":${quote(d.model.action)},\"owner\":${d.owner},\"ticket\":${d.model.ticket},\"count\":$count,\"selected\":${quote(name)},\"first\":$first,\"query\":${quote(d.filter.value)},\"bounds\":[${b.x},${b.y},${b.w},${b.h}],\"anchor\":[${a.x},${a.y},${a.w},${a.h}]}}"
+    "{\"encoding\":$legacy,\"menu\":{${d.command_report()}\"title\":${quote(d.model.title)},\"action\":${quote(d.model.action)},\"owner\":${d.owner},\"ticket\":${d.model.ticket},\"count\":$count,\"selected\":${quote(name)},\"first\":$first,\"query\":${quote(d.filter.value)},\"bounds\":[${b.x},${b.y},${b.w},${b.h}],\"anchor\":[${a.x},${a.y},${a.w},${a.h}]}}"
 }
 test "dropdown stays below native buttons and ignores a release over another row" {
     let model=MenuRequest { action:"view.layout",title:"Layout",items:[item("Code","code"),item("Split","split")] }

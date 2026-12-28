@@ -1,0 +1,168 @@
+namespace tiptoptyp
+
+// Display labels and aliases are independent of action identity. Keep stable
+// IDs usable from the private driver even when a menu caption changes.
+struct PaletteSpec { id:str,label:str,terms:str,route:str="" }
+fn palette_spec(id:str,label:str,terms:str,route:str="") -> PaletteSpec {
+    PaletteSpec { id:id.clone(),label:label.clone(),terms:terms.clone(),route:route.clone() }
+}
+fn workspace_catalog() -> Vec<PaletteSpec> {
+    [
+        palette_spec("workspace.overleaf_link","Sync workspace with Overleaf…","convert local folder link compare diff upload"),
+        palette_spec("workspace.overleaf_forget","Forget Overleaf sync…","unlink detach stop syncing keep local folder"),
+        palette_spec("workspace.new","New workspace…","workspace folder create"),
+        palette_spec("workspace.setup_git","Set up Git…","git repository github configure initialize local backup publish remote overleaf"),
+        palette_spec("workspace.show_files","Show workspace files","explorer file tree folders project navigate"),
+        palette_spec("workspace.show_outline","Show document outline","explorer contents table of contents toc headings sections chapters navigate"),
+        palette_spec("workspace.show_subfiles","Show included files","explorer subfiles inputs imports dependencies latex typst"),
+        palette_spec("workspace.show_symbols","Show document symbols","explorer definitions functions macros commands navigate"),
+        palette_spec("workspace.show_packages","Show packages used in this project","explorer imported libraries dependencies used packages"),
+        palette_spec("workspace.show_labels","Show document labels","explorer tags equation theorem counters label numbering latex typst cross references"),
+        palette_spec("workspace.show_references","Show document references","explorer uses usages xref cross references ref eqref \\ref \\eqref"),
+        palette_spec("workspace.draw_symbol","Draw a symbol","explorer handwriting handwritten math notation recognize detypify detexify insert"),
+        palette_spec("workspace.toggle_reference_panel","Show or hide references at caret","explorer ref eqref label toggle usages cross reference"),
+        palette_spec("workspace.review_disk_changes","Review changes on disk…","external modified conflict merge diff file save reload overwrite"),
+        palette_spec("workspace.overleaf_refresh","Refresh Overleaf project","reload sync update remote online synchronize cloud files"),
+        palette_spec("workspace.overleaf_disconnect","Disconnect from Overleaf","local copy disconnected store edit without internet"),
+        palette_spec("workspace.overleaf_reconnect","Reconnect to Overleaf project","resume sync login sign in online restore connection local copy"),
+        palette_spec("workspace.new_file","New workspace file…","create file folder"),
+        palette_spec("workspace.open_selection","Open selected workspace file","explorer open"),
+        palette_spec("workspace.open_selection_new_window","Open selected file in new window","explorer open"),
+        palette_spec("workspace.use_selection_for_preview","Use selected file for preview","explorer build pin"),
+        palette_spec("workspace.new_file_at_selection","New file at Explorer selection…","create file next to folder"),
+        palette_spec("workspace.new_folder_at_selection","New Overleaf folder at Explorer selection…","create folder directory"),
+        palette_spec("workspace.duplicate_selection","Duplicate selected workspace entry…","duplicate copy explorer"),
+        palette_spec("workspace.rename_selection","Rename selected workspace entry…","rename explorer"),
+        palette_spec("workspace.move_selection","Move selected Overleaf entry…","move explorer"),
+        palette_spec("workspace.delete_selection","Delete selected workspace entry…","remove delete explorer"),
+        palette_spec("workspace.copy_selection_name","Copy selected file name","copy filename explorer"),
+        palette_spec("workspace.copy_selection_path","Copy selected absolute path","copy full path explorer"),
+        palette_spec("workspace.copy_selection_relative_path","Copy selected relative path","copy path explorer"),
+        palette_spec("workspace.reveal_selection","Reveal selected entry in file manager","finder explorer reveal"),
+    ]
+}
+fn panel_catalog() -> Vec<PaletteSpec> {
+    [
+        palette_spec("panel.problems","Show Problems","diagnostics compiler errors warnings lint language server bottom panel"),
+        palette_spec("panel.activity","Show Activity","background tasks build progress language server processes bottom panel"),
+        palette_spec("preview.controls","Show preview controls","pdf toolbar navigation pages zoom popover floating"),
+        palette_spec("preview.find","Find in preview","pdf search find text rendered document"),
+        palette_spec("preview.outline","Show preview outline","pdf table of contents toc bookmarks headings navigation"),
+        palette_spec("preview.detach","Detach preview","pdf pop out show preview in separate new window"),
+        palette_spec("preview.restore","Return preview to document","pdf reattach dock restore close detached pop out window"),
+    ]
+}
+fn refactor_catalog() -> Vec<PaletteSpec> {
+    [
+        palette_spec("tex_refactor.inline","Inline command…","macro expand definition refactor","inline"),
+        palette_spec("tex_refactor.inline_all","Inline all uses in this file…","macro expand occurrences usages refactor","inline_all"),
+        palette_spec("tex_refactor.extract","Define command from selection…","selection newcommand macro define refactor","extract"),
+        palette_spec("tex_refactor.arrow","Toggle arrow notation…","vector arrow notation xrightarrow xleftarrow overrightarrow vec refactor","arrow"),
+        palette_spec("tex_refactor.brackets","Convert brackets…","resize delimiters parentheses left right big bigg plain angle bra ket","brackets"),
+        palette_spec("tex_refactor.labels","Comment out unused labels…","label unused unreferenced comment remove cleanup","file.comment_unused_tex_labels"),
+        palette_spec("tex_refactor.unnumber","Unnumber unused equations…","label unused unreferenced equation number cleanup","file.unnumber_unused_tex_equations"),
+        palette_spec("tex_refactor.add_label","Add label at cursor…","label insert equation heading figure table cross reference","label.here"),
+        palette_spec("tex_refactor.add_labels","Add missing labels in this file…","label insert all missing equation heading figure table cross reference","file.add_missing_tex_labels"),
+        palette_spec("tex_refactor.convert_reference","Convert numbered reference…","label numbered reference convert hardcoded ref eqref cross reference","label.reference"),
+        palette_spec("tex_refactor.rename_label","Rename LaTeX label…","rename edit label eqref ref cross reference project","rename.label"),
+        palette_spec("tex_refactor.rename_citation","Rename citation key…","rename edit bib bibliography cite citation key project","rename.citation"),
+    ]
+}
+fn formula_catalog() -> Vec<PaletteSpec> {
+    [
+        palette_spec("editor.convert_math.inline","Convert to inline math","formula inline math","inline"),
+        palette_spec("editor.convert_math.display","Convert to display math","formula display math","display"),
+        palette_spec("editor.convert_math.align","Convert to align","begin align environment amsmath numbered","align"),
+        palette_spec("editor.convert_math.align_star","Convert to align*","begin align* environment amsmath unnumbered","align*"),
+        palette_spec("editor.convert_math.gather","Convert to gather","begin gather environment amsmath numbered","gather"),
+        palette_spec("editor.convert_math.gather_star","Convert to gather*","begin gather* environment amsmath unnumbered","gather*"),
+        palette_spec("editor.convert_math.equation","Convert to equation","begin equation environment numbered","equation"),
+        palette_spec("editor.convert_math.equation_star","Convert to equation*","begin equation* environment unnumbered","equation*"),
+    ]
+}
+fn shortcut_terms(id:str) -> str {
+    match id {
+        "application.settings"=>"preferences configure options customize",
+        "application.help"=>"guide manual features getting started documentation learn tips",
+        "file.new"=>"create blank empty untitled document file",
+        "file.new_from_template"=>"template starter document boilerplate",
+        "file.make_demo_file"=>"sample example demo document",
+        "file.open"=>"browse open document file typst tex latex markdown",
+        "file.change_workspace_root"=>"switch workspace open project folder root",
+        "file.overleaf"=>"connect sync remote project workspace latex offline",
+        "file.revert_to"=>"file versions version history backup restore previous saved revisions",
+        "file.export_pdf"=>"save output pdf typeset render download",
+        "file.print_pdf"=>"printer print pages paper current preview output",
+        "file.latexdiff"=>"compare revisions versions files documents changes redline latex diff",
+        "file.texdoc"=>"texdoc latex manual package reference help",
+        "file.import_citation"=>"bibliography bibtex biblatex doi arxiv zbmath hexagon journal publisher ris references search papers authors titles canonical citation key pattern",
+        "view.undo_history"|"edit.redo_alternate"=>"history edit undo redo tree branch",
+        "view.compare_undo_versions"=>"diff compare revision history edit undo tree branch",
+        "edit.toggle_comment"=>"comment uncomment selection percent slash",
+        "edit.find"=>"search document text source terminal",
+        "edit.find_replace"=>"search substitution replace regex",
+        "edit.format"=>"format reformat clean indent tex fmt latex typstyle pretty print",
+        "edit.format_tex_code_block"=>"format listing minted verbatim embedded code",
+        "edit.autofix"|"edit.tex_quick_fix"=>"lint quick fixes diagnostic corrections resolve problems",
+        "edit.sync_preview"=>"synctex reveal in preview forward search jump to pdf from source",
+        "edit.new_table"|"edit.edit_table"=>"spreadsheet grid tabular cells rows columns",
+        "view.panel"|"view.maximize_panel"=>"bottom panel terminal problems activity maximize restore",
+        "view.terminal"=>"shell command line console bash zsh",
+        "view.explorer"|"workspace.search"=>"sidebar files folders project tree navigation",
+        "view.focus_editor"=>"return to source text editor keyboard focus",
+        "editor.toggle_vim_mode"=>"modal editing normal insert visual key bindings",
+        "view.code"=>"source editor hide preview",
+        "view.split"=>"side by side source editor preview",
+        "view.preview"=>"pdf preview only hide editor",
+        "view.packages"=>"typst packages registry universe dependencies",
+        "view.git"=>"version control repository commit branch staged diff github source control",
+        "build.compile"=>"build render typeset pdf latex typst markdown tectonic pdflatex tinymist",
+        "build.toggle_automatic_compilation"=>"pause resume live compile build preview",
+        "editor.complete"=>"completion autocomplete suggestions language server intellisense",
+        "editor.pointer_tooltip"|"editor.caret_tooltip"=>"hover tooltip documentation symbol inspect",
+        "window.interface_scale_in"|"window.interface_scale_out"|"window.interface_scale_reset"=>"interface zoom scale magnification",
+        "preview.zoom_in"|"preview.zoom_out"|"preview.zoom_reset"|"preview.fit_width"=>"pdf magnification zoom fit width actual size",
+        "application.shortcuts"=>"keys keymap keybindings commands remap bindings keyboard",
+        "editor.toggle_tex_mode"=>"auto-mitex mix embed latex math in typst",
+        "tabs.use_for_preview"=>"pin build entry main root document",
+        "editor.toggle_fold"|"editor.expand_all"|"editor.collapse_all"=>"fold unfold collapse expand regions code",
+        "edit.find_case"=>"case sensitive match case search",
+        "edit.find_regex"=>"regular expression regexp search",
+        "workspace.refresh"=>"reload update rescan project files",
+        "view.status_history"=>"status bar activity recent actions log",
+        "editor.line_wrap"=>"line wrapping word wrap soft wrapping",
+        "editor.line_numbers"=>"line numbering gutter editor",
+        "editor.sticky_context"=>"sticky scroll context headings",
+        "window.color"=>"theme accent appearance window color",
+        "window.theme"=>"workspace appearance light dark color scheme palette",
+        "view.comfy_preview"=>"pdf dark paper background cozy invert reading mode",
+        _=>"",
+    }
+}
+// Also index the syntax and examples people use to describe each fix.
+fn fix_terms(id:str) -> str {
+    match id {
+        "reference-ties"=>"Non-breaking spaces before references Replace whitespace before \\ref, \\eqref and \\pageref with ~, including source line breaks.",
+        "citation-ties"=>"Non-breaking spaces before bracketed citations Keep bracketed citation commands with the preceding word using ~. Self-describing references and textual citations are excluded.",
+        "display-math-paragraphs"=>"Blank lines inside display math Add % to empty lines inside paired \\[...\\] or display environments, preserving line numbers and indentation.",
+        "blank-lines-in-key-values"=>"Blank lines in key-value arguments Remove a paragraph break only where Badness proves a key-value processor rejects it.",
+        "deprecated-commands"=>"Deprecated font commands Replace obsolete font switches with the parser's modern declaration. Locally redefined commands are excluded.",
+        "primitive-scripts"=>"Primitive subscript and superscript commands Replace \\sb and \\sp with _ and ^ only where the parser supplies an equivalent fix.",
+        "dollar-display-math"=>"Use \\[...\\] instead of $$...$$ Change both matched display delimiters. Preserve the formula exactly.",
+        "text-ellipses"=>"Ellipses in text Replace literal text ellipses with \\dots, keeping adjacent letters separate.",
+        "math-ellipses"=>"Ellipses in math Let Badness choose \\ldots or \\cdots from nearby operators. Changes typeset math spacing.",
+        "redundant-script-braces"=>"Redundant script braces Remove braces around a single script token only when the parser verifies token boundaries stay intact.",
+        "swallowed-spaces"=>"Spaces swallowed by TeX logo commands Insert {} after argument-free logo commands such as \\LaTeX so the following space is printed.",
+        "space-before-commands"=>"Unwanted spaces before footnotes and labels Apply parser-provided spacing fixes before footnotes, footnote marks, index entries and labels. Changes typeset spacing.",
+        "abbreviation-spacing"=>"Spacing after abbreviations and acronyms Apply parser-provided sentence/interword spacing corrections. Changes typeset spacing.",
+        "straight-quotes"=>"Straight quotation marks Choose opening and closing TeX quotes from context. May change the intended quotation direction.",
+        "number-range-dashes"=>"Dashes in number ranges Use an en dash between numbers when Badness identifies a range. A literal hyphen can be intentional.",
+        "multiplication-signs"=>"Multiplication signs between numbers Replace x between numeric operands with a multiplication sign. A variable x can be intentional.",
+        "math-operator-names"=>"Backslashes before math operator names Interpret bare sin, log and similar names as operators. A product of variables can be intentional.",
+        "extra-math-linebreaks"=>"Extra final math line breaks Remove parser-identified empty final equation rows. Can change spacing and equation numbering.",
+        "label-positions"=>"Labels before captions or list items Move a label after its proven caption or item. Changes the number returned by references.",
+        "obsolete-environments"=>"Replace obsolete math environments Apply paired environment renames supplied by Badness. Review amsmath requirements and alignment layout.",
+        "deprecated-suppressions"=>"Obsolete Badness suppression comments Update an obsolete Badness suppression spelling while retaining the rule selector and explanation.",
+        _=>"",
+    }
+}

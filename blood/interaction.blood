@@ -309,7 +309,10 @@ fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.Win
         s.focus_rail(h.owner)
         return
     }
-    if h.name=="explore" { s.focus_rail(h.owner) }
+    if h.name=="explore" && !h.value.starts_with("peer:") {
+        s.focus_rail(h.owner)
+        if h.owner==0 { s.tree_choice=h.tree_target(s.chrome.root) }
+    }
     if h.name=="find.query" || h.name=="find.replacement" {
         s.focus=h.name.clone()
         s.stage.dirty=true
