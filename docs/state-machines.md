@@ -1689,6 +1689,24 @@ A context action carries both the key and the target index. Retired targets
 cannot apply to a new source. A comparison materializes only the chosen pair.
 It owns the read-only diff while the document and disk remain untouched.
 Selectors replace its ticket. Escape and owner changes remove both markers.
+### Blood project changes
+
+One workspace ticket owns the native filesystem stream, root descriptor
+and a cancellable refresh timer. An open tab separately owns its vnode
+binding. Atomic replacement reopens the same path. An absent path follows a
+surviving file only if the descriptor, device, inode, destination stamp,
+project and file type agree. Root moves rebind all matching tabs and retire
+the old subscription. A newer subscription rejects both old batches and
+old timers. The observer skips private storage, Git internals and build
+output. There is no recurring scan.
+
+Each eligible batch advances the build input generation before deferred
+work starts. This rejects exports launched even between successive
+batches. Explorer, project fonts and compiler refreshes share one timer.
+Tinymist reopens its current in-memory source to refresh its dependency
+graph. The document revision and edit history do not advance. The driver
+exposes only the subscription and work state through `watch`.
+
 ### Blood disk conflicts
 
 An explicit conflicting save captures the document key, path and saved

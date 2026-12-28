@@ -80,6 +80,11 @@ fn Workspace.drive_request(mut w: Workspace, e: Event) needs { Native } {
         }
         return
     }
+    if e.action=="drive.watch" {
+        let t:view TreeWatch=w.monitoring
+        tell("driveReply","{\"watch\":{\"live\":${t.live},\"ticket\":${t.token},\"epoch\":${t.epoch},\"pending\":${t.pending.is_some()},\"open\":${w.watches.len()}}}")
+        return
+    }
     if e.action == "drive.terminal" {
         tell("driveReply","{\"terminal\":${std.json.encode(w.console.report())}}")
         return

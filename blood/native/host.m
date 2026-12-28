@@ -256,6 +256,7 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
         for (NSTimer *timer in current.timers.allValues) [timer invalidate];
         [current watchAppearance:nil];
         TTDisconnect(current);
+        TTObserveTree(current, nil);
         TTSetObservers(current, @[]);
         TTStopTasks(current);
         [windows removeObjectForKey:@(current.identifier)];
@@ -269,6 +270,8 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
         payload = nil;
         return result;
     }
+    if ([op isEqual:@"disk.tree"]) return TTObserveTree(current, data) ? @"ok" : @"";
+    if ([op isEqual:@"disk.root"]) return TTMovedRoot(current, [data unsignedLongLongValue]);
     if ([op isEqual:@"disk.observe"]) { TTSetObservers(current, data); return @""; }
     if ([op isEqual:@"delay"]) {
         NSString *action = data[@"action"];

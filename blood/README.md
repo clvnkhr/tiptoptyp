@@ -592,7 +592,12 @@ File search includes collapsed folders and shows the path to each match.
 The existing folder expansion returns when you clear the search. It scans
 names only, skips links and private project data, and caps the list at
 20,000 entries, 32 nested folders and a 7 MB name and metadata budget.
-Use **Refresh workspace** after external moves or additions.
+Explorer follows local additions, removals and renames. A renamed source
+of the same type inside the project keeps its tab and draft. Saving a file
+through a temporary backup keeps the original path when a replacement
+appears there. Moving a project folder on the same volume updates the open
+tabs together. Files moved outside the project and managed Overleaf files
+require separate review. Use **Refresh workspace** for a manual check.
 
 Open files are watched for changes. A clean tab reloads in place after
 another program writes or replaces its file. Closing a tab releases its

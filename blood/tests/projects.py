@@ -102,6 +102,27 @@ def race(opts):
             release.touch()
             s.replace("Initial\n")
             assert "Second revision" in pdf_text(target)
+
+        marker.unlink(missing_ok=True)
+        release.unlink()
+        with workspace("external.typ", '#include "outside.typ"\n', opts, files={"outside.typ": "Before.\n"}, env=env) as s:
+            s.trigger("build.toggle_automatic_compilation")
+            s.key("cmd+r")
+            wait_for("blocked export", marker.exists)
+            epoch = s.post("watch")["watch"]["epoch"]
+            original = s.post("source")["revision"]
+            s.path.with_name("outside.typ").write_text("Current chapter.\n")
+            wait_for("disk revision", lambda: s.post("watch")["watch"]["epoch"] != epoch)
+            release.touch()
+            try:
+                s.post("wait", "export", 10000)
+                raise AssertionError("export admitted after a disk change")
+            except RuntimeError as err:
+                assert "No successful export" in str(err), err
+            target = s.path.with_suffix(".pdf")
+            assert not target.exists() and s.post("source")["revision"] == original
+            s.key("cmd+r")
+            assert s.post("wait", "export", 10000)["exported"] and "Current chapter" in pdf_text(target)
     print("PASS late chapter, recovery, repeated cancellation and retained PDF", flush=True)
 
 

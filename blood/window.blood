@@ -14,6 +14,7 @@ struct Workspace {
     profile:str=""
     leaf:LeafPanel=LeafPanel {}
     watches:Vec<DiskBinding>=[]
+    monitoring:TreeWatch=TreeWatch {}
     catalog_job:Option<CatalogJob>=.None
     directory_jobs:DirectoryJobs=DirectoryJobs {}
     biblint:DiagnosticScan=.Idle

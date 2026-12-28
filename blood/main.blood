@@ -126,12 +126,15 @@ fn Desktop.event(mut app: Desktop, mut sessions: Sessions, move e: Event) -> boo
                 tell("driveReply",app.windows[i].reading_report())
             }
             else if e.action.starts_with("drive.") { app.windows[i].drive_request(e) }
+            else if e.action=="disk.project" { if app.windows[i].project_event(e) { app.remember(i) } }
+            else if e.action=="disk.moved" { if app.windows[i].file_moved(e) { app.remember(i) } }
+            else if e.action=="disk.refresh" { app.windows[i].refresh_tree(e.token) }
             else if e.action=="disk.changed" { app.windows[i].disk_event(e) }
             else if e.action.starts_with("ui.") { app.windows[i].user_interface(e) }
             else if e.action.starts_with("terminal.") { app.windows[i].terminal_event(mut sessions,e) }
             else { app.windows[i].route(e) }
             if !e.action.starts_with("ui.draw.") && !e.action.starts_with("drive.") { app.windows[i].leaf_track() }
-            if app.windows[i].watches.len()!=app.windows[i].tabs.len() ||
+            if app.windows[i].monitoring.root!=app.windows[i].root || app.windows[i].watches.len()!=app.windows[i].tabs.len() ||
                 app.windows[i].current() is .Some(now) && now.owner!=owner {
                 app.windows[i].observe_files()
             }

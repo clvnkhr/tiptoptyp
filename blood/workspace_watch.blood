@@ -1,0 +1,169 @@
+namespace tiptoptyp
+
+// Path changes belong to one subscription. Keep open-file ownership in
+// DiskBinding so neither events nor stale debounce timers can cross roots.
+@derive(std.Json)
+struct TreeRequest { root:str,profile:str,token:u64 }
+@derive(std.Json)
+struct TreeBatch { broad:bool,folders:bool,structure:bool,paths:Vec<str> }
+struct RefreshWork { token:u64,tree:bool=false,inputs:bool=false,fonts:bool=false }
+struct TreeWatch {
+    root:str=""
+    token:u64=0
+    live:bool=false
+    epoch:u64=0
+    pending:Option<RefreshWork>=.None
+}
+fn Workspace.observe_tree(mut w:Workspace) needs { Native } {
+    if w.monitoring.root==w.root { return }
+    if w.monitoring.pending.is_some() { schedule("disk.refresh",0,0) }
+    let token=w.fresh()
+    let live=ask("disk.tree",TreeRequest {root:w.root.clone(),profile:w.profile.clone(),token})=="ok"
+    w.monitoring=TreeWatch {root:w.root.clone(),token,live,epoch:w.monitoring.epoch}
+}
+fn TreeWatch.admits(t:TreeWatch,token:u64,root:str) -> bool {
+    t.live && t.token==token && t.root==root && !root.is_empty()
+}
+fn Workspace.may_follow(w:Workspace) -> bool {
+    !w.leaf.active() && w.leaf.state.url.is_empty()
+}
+fn Workspace.follow_paths(mut w:Workspace,old:str,next:str) needs { Native } {
+    if old==w.root {
+        w.root=next.clone()
+        w.expanded.clear()
+        for item in mut w.closed {
+            if inside(item,old) { item="$next${item[old.len()..item.len()]}" }
+        }
+    }
+    w.repath(old,next)
+    if inside(next,w.root) && next!=w.root && dirname(next)!=w.root { let _=w.expanded.insert(dirname(next)) }
+    w.observe_files()
+    w.directory_jobs.cancel()
+    w.directory_jobs=DirectoryJobs {}
+    w.monitoring.epoch+=1
+    for s in mut w.servers { s.pages.generation+=1 }
+    w.sync_preview()
+    w.git_refresh()
+    tell("rail.refresh","")
+    w.show(false)
+    w.render_explorer()
+    w.message("Moved ${basename(old)} to ${basename(next)}")
+    w.chrome()
+}
+fn Workspace.file_moved(mut w:Workspace,e:Event) -> bool needs { Native } {
+    let stamp=send("payload","")
+    let .Some(i)=w.bound_file(e.token) else { return false }
+    let old=w.tabs[i].path.clone()
+    if send("kind",old)!="missing" { return false }
+    if !w.may_follow() || !inside(e.value,w.root) || inside(e.value,w.profile) ||
+        w.for_path(e.value).is_some() || language(e.value)!=w.tabs[i].lang ||
+        stamp.is_empty() || stamp=="missing" || send("fileStamp",e.value)!=stamp {
+        w.tabs[i].autosave=.None
+        w.message("${basename(old)} moved outside the project. Your copy remains open.")
+        w.chrome()
+        return false
+    }
+    w.follow_paths(old,e.value)
+    if !w.tabs[i].lang.asset() && file_text(e.value) is .Some(text) {
+        match w.tabs[i].admit_disk(move text) {
+            .Reloaded=>{
+                if i==w.active { w.show(false) }
+                w.sync_preview()
+            },
+            .Dirty=>{ w.tabs[i].autosave=.None;w.message("File moved and changed. Save manually to review.") },
+            .Unchanged=>if w.tabs[i].dirty() { w.queue_autosave(i) },
+        }
+    }
+    true
+}
+fn dependency_path(path:str) -> bool {
+    if language(path)!=.Text { return true }
+    matches_name(extension(path),"csv tsv txt json xml yaml yml toml dat bst def cfg ltx tikz eps ps xmpdata csl typc")
+}
+@derive(std.Json)
+struct ChangedFile { uri:str,type:u64 }
+fn Workspace.project_event(mut w:Workspace,e:Event) -> bool needs { Native } {
+    let payload=send("payload","")
+    if !w.monitoring.admits(e.token,w.root) { return false }
+    let .Ok(batch)=try std.json.decode<TreeBatch>(payload) else { return false }
+    if batch.broad && w.may_follow() {
+        let next=ask("disk.root",e.token)
+        if !next.is_empty() && !inside(next,w.profile) && send("kind",next)=="directory" {
+            let old=w.root.clone()
+            w.follow_paths(old,next)
+            return true
+        }
+    }
+    let update=std.mem.replace(mut w.monitoring.pending,.None) ?? RefreshWork { token:0 }
+    update.tree=update.tree || batch.broad || batch.structure
+    let inputs=batch.broad || batch.folders
+    update.fonts=update.fonts || batch.broad || batch.folders
+    let files:Vec<ChangedFile>=[]
+    for path in batch.paths {
+        if w.for_path(path).is_some() || !inside(path,w.root) { continue }
+        if matches_name(extension(path),"otf ttf otc ttc") { update.fonts=true;continue }
+        if !dependency_path(path) { continue }
+        if extension(path)=="pdf" && w.tabs.any({d=>d.lang.compiles() && !d.path.is_empty() && pdf_path(d.path)==path}) { continue }
+        inputs=true
+        files.push(ChangedFile {uri:send("uri",path),type:if send("kind",path)=="missing" {3u64} else {2u64}})
+    }
+    if inputs {
+        // A fresh export could have started since the previous notification,
+        // even while the visible refresh is waiting for the batch to settle.
+        update.inputs=true
+        w.monitoring.epoch+=1
+        for s in mut w.servers {
+            if !files.is_empty() && s.stable() && s.root==w.root {
+                s.send("workspace/didChangeWatchedFiles","{\"changes\":${std.json.encode(files)}}",0)
+            }
+            s.pages.generation+=1
+        }
+    }
+    if update.inputs || update.tree || update.fonts {
+        update.token=w.fresh()
+        schedule("disk.refresh",110,update.token)
+        w.monitoring.pending=.Some(move update)
+    }
+    false
+}
+fn TreeWatch.take(mut t:TreeWatch,token:u64,root:str) -> Option<RefreshWork> {
+    if t.root==root && t.pending is .Some(p) && p.token==token { return std.mem.replace(mut t.pending,.None) }
+    .None
+}
+fn Workspace.refresh_tree(mut w:Workspace,token:u64) needs { Native } {
+    let .Some(task)=w.monitoring.take(token,w.root) else { return }
+    if task.tree {
+        tell("rail.refresh","")
+        w.render_explorer()
+    }
+    if task.fonts { w.scan_project_fonts(true) }
+    if task.inputs {
+        for s in mut w.servers {
+            // Exporting pages can reuse the previous source graph after a
+            // watched-files notification. Reopen the existing LSP buffer to
+            // rebuild that graph without fabricating an edit or a revision.
+            if s.name=="tinymist" && s.stable() && s.root==w.root &&
+                s.for_document(s.owner) is .Some(i) {
+                s.send("textDocument/didClose","{\"textDocument\":{\"uri\":${quote(s.documents[i].uri)}}}",0)
+                let _=s.documents.try_remove(i)
+            }
+        }
+        w.queue_directory(true)
+        w.sync_preview()
+    }
+}
+test "tree registration, stale file batches and repeated timers cannot cross workspaces" {
+    let t=TreeWatch { root:"/a",token:11,live:true,pending:.Some(RefreshWork {token:13,inputs:true}) }
+    assert t.admits(11,"/a") && !t.admits(12,"/a") && !t.admits(11,"/b")
+    assert t.take(12,"/a").is_none() && t.take(13,"/b").is_none()
+    assert t.take(13,"/a").is_some() && t.take(13,"/a").is_none()
+    assert dependency_path("relative.typ") && dependency_path("data.yml") && !dependency_path("temporary.log")
+}
+test "a workspace input change expires a build without modifying the editor" {
+    let w=Workspace {id:1,prefs:Preferences {},root:"/project",tabs:[Document {owner:1,path:"/project/main.typ",lang:.Typst}]}
+    let inputs=w.build_inputs(0)
+    let key=w.tabs[0].key()
+    assert w.valid_inputs(key,inputs)
+    w.monitoring.epoch+=1
+    assert !w.valid_inputs(key,inputs) && w.tabs[0].key()==key
+}

@@ -443,6 +443,14 @@ and `scroll_offset` in zero-based rows. `selected` is the match index.
 For a pointer test, add the grid's `pad_x` and `pad_y` to its upper-left
 corner and use `cell_w` and `cell_h` to locate the desired cell.
 
+## Workspace changes
+
+`watch` reports the active folder subscription, its ticket, the input
+generation (`epoch`), pending refresh and number of tab bindings. A change
+to an unopened include can advance the generation without advancing the
+document revision. Use [workspace_watch.py](tests/workspace_watch.py)
+to exercise repeated moves, replacements and changing page counts.
+
 ## Disk conflicts
 
 On a disposable file, edit the source, replace the file externally and

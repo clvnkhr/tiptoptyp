@@ -80,7 +80,8 @@ fn Workspace.inventory(w:Workspace,modal:str="") -> Vec<PanelItem> {
     a.add("Checks","TeX autofix",work_state(source==.TeX,!w.fix_jobs.is_empty()))
     a.add("Files","Save",work_state(!w.tabs.is_empty(),false,w.tabs.any({ d=>d.autosave.is_some() })))
     a.add("Files","File loading",work_state(!w.tabs.is_empty(),w.pending_read.is_some()))
-    a.add("Files","File watcher",work_state(!w.watches.is_empty()),"${w.watches.len()} open")
+    a.add("Files","File watcher",work_state(w.monitoring.live || !w.watches.is_empty()),
+        if w.monitoring.live { "Workspace and ${w.watches.len()} open" } else { "${w.watches.len()} open" })
     a.add("Files","Workspace",work_state(!w.root.is_empty()))
     a.add("Files","Overleaf",w.leaf.service_status(),if w.leaf.active() { w.leaf.label() } else { "" })
     a.add("Files","Local versions",work_state(!w.tabs.is_empty() && !w.tabs[w.active].path.is_empty(),w.review.is_some()))

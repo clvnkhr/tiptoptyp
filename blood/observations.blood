@@ -26,6 +26,7 @@ fn Workspace.bind_files(mut w:Workspace) -> bool {
 }
 fn Workspace.observe_files(mut w:Workspace) needs { Native } {
     if w.bind_files() { post("disk.observe",w.watches) }
+    w.observe_tree()
 }
 fn Workspace.bound_file(w:Workspace,token:u64) -> Option<u64> {
     if token==0 { return .None }

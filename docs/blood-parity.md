@@ -6,7 +6,7 @@ Reference build [Rust c33d36b](https://github.com/clvnkhr/tiptoptyp/commit/c33d3
 
 Each row groups related behavior. A port means an implementation exists and has a test path. It does not certify that every detail matches. Partial rows name gaps or unresolved differences. Native rows need checks beyond hidden windows, fixtures or local devices. The counts have different scopes and should not be read as a completion percentage.
 
-**Port** 68 · **Partial** 3 · **Gap** 0 · **Native** 7 · **Deferred** 1
+**Port** 69 · **Partial** 3 · **Gap** 0 · **Native** 7 · **Deferred** 1
 
 [Full inventory](blood-parity-inventory.md) covers shortcuts, palette destinations, settings, nested records, desktop journeys, tool references, named scenes and launch flags. The tables below include workflows outside those registries.
 
@@ -16,7 +16,7 @@ The first priorities are controls that appear functional but do nothing, editing
 
 **Partial**
 
-- Project observation, moves and save responsiveness
+- Local save responsiveness
 - Runtime distribution and macOS integration
 - Command line and screenshots
 
@@ -43,7 +43,8 @@ The first priorities are controls that appear functional but do nothing, editing
 | [Explorer section ordering](../src/explorer.rs) | Port | [shelf_order](../blood/shelf_order.blood), [rail_drag](../blood/rail_drag.blood), [window_style](../blood/window_style.blood) | [shelves](../blood/tests/shelves.py) | Drag sections, change position by keyboard, cancel or reset. Read nine- and ten-section profiles. Retain expansion by identity. |
 | [Project contents and cross references](../src/project_index.rs) | Port | [explorer](../blood/explorer.blood), [tex_directory](../blood/tex_directory.blood), [reference_view](../blood/reference_view.blood) | [references](../blood/tests/references.py), [tex_hints](../blood/tests/tex_hints.py), [labels](../blood/tests/labels.py) | Headings, symbols, imports, packages, labels, references, LaTeX number and location lookup. |
 | [Disk conflicts, three-way merge and local reload](../src/app/save_conflict.rs) · [text_merge](../src/text_merge.rs) | Port | [files](../blood/files.blood), [observations](../blood/observations.blood), [disk_review](../blood/disk_review.blood), [disk_dialog](../blood/disk_dialog.blood), [text_merge](../blood/text_merge.blood) | [reload](../blood/tests/reload.py), [save_conflict](../blood/tests/save_conflict.py), [undo](../blood/tests/undo.py) | Independent merge drafts, overlap detection, disk and editor choice, latest disk checks, deletion recovery and save a copy. |
-| [Project observation, moves and save responsiveness](../src/app/saves.rs) · [workspace_service](../src/workspace_service.rs) | Partial | [files](../blood/files.blood), [observations](../blood/observations.blood) | [reload](../blood/tests/reload.py), [save_conflict](../blood/tests/save_conflict.py) | Open tabs track content. Writes still run synchronously. External renames and unopened inputs can leave stale paths and previews. |
+| [Project observation and external moves](../src/workspace_service.rs) · [app](../src/app.rs) | Port | [observations](../blood/observations.blood), [workspace_watch](../blood/workspace_watch.blood), [build_inputs](../blood/build_inputs.blood), [files](../blood/files.blood) | [workspace_watch](../blood/tests/workspace_watch.py), [reload](../blood/tests/reload.py), [projects](../blood/tests/projects.py) | Folder events invalidate unopened inputs, Explorer, external fonts and TeX metadata. Track same-volume folder moves, in-project file renames and replaced open sources. Verify stale export rejection and repeated page-count transitions. |
+| [Local save responsiveness](../src/app/saves.rs) · [save_io](../src/save_io.rs) | Partial | [files](../blood/files.blood), [observations](../blood/observations.blood) | [reload](../blood/tests/reload.py), [save_conflict](../blood/tests/save_conflict.py) | Guarded file replacement still runs on the caller. Move ordinary document writes off the UI thread. |
 | [Undo, redo branches and history recovery](../src/editor_history.rs) | Port | [undo](../blood/undo.blood), [undo_graph](../blood/undo_graph.blood), [history_archive](../blood/history_archive.blood), [history_worker](../blood/history_worker.blood) | [undo](../blood/tests/undo.py), [history_archive](../blood/tests/history_archive.py) | Grouped edits, alternate branches, history persistence, recovery and refusal of mismatched or malformed archives. |
 | [macOS version history and restoration](../src/app/version_history.rs) | Native | [versions](../blood/versions.blood), [version_pane](../blood/version_pane.blood) | [versions](../blood/tests/versions.py) | Version preview, save before restore, changed file guards and cancellation. OS retention policy belongs to the underlying volume. |
 | [Legacy text import](../src/app/encoding_import.rs) | Port | [files](../blood/files.blood), [encoding](../blood/encoding.blood), [encoding_view](../blood/encoding_view.blood) | [encoding](../blood/tests/encoding.py), [action_menus](../blood/tests/action_menus.py) | All eight Rust encodings plus Latin-1 and three UTF-16 choices. Strict preview and unsaved copy. Four matching legacy golden files. |

@@ -2,6 +2,27 @@
 #import <sys/stat.h>
 #import <fcntl.h>
 #import <unistd.h>
+#import <CoreServices/CoreServices.h>
+
+// Match the original open file, including after a containing folder moves.
+// A replacement at the old path always wins over an editor's backup rename.
+static NSString *movedPath(int fd, NSString *old) {
+    struct stat st, candidate;
+    char resolved[PATH_MAX];
+    if (fd < 0 || !lstat(old.fileSystemRepresentation, &candidate) || errno != ENOENT ||
+        fstat(fd, &st) || !st.st_nlink || fcntl(fd, F_GETPATH, resolved) < 0 ||
+        lstat(resolved, &candidate) || candidate.st_dev != st.st_dev || candidate.st_ino != st.st_ino)
+        return nil;
+    NSString *next = [NSFileManager.defaultManager stringWithFileSystemRepresentation:resolved length:strlen(resolved)];
+    next=next.stringByStandardizingPath.stringByResolvingSymlinksInPath;
+    if (!next.isAbsolutePath || [next isEqual:old] || lstat(next.fileSystemRepresentation, &candidate) ||
+        candidate.st_dev!=st.st_dev || candidate.st_ino!=st.st_ino)
+        return nil;
+    for (NSString *part in next.pathComponents)
+        if ([part isEqual:@".Trash"] || [part isEqual:@".Trashes"] || [part isEqual:@".git"] ||
+            [part hasPrefix:@".tiptoptyp-"]) return nil;
+    return next;
+}
 
 // File descriptors are owned by their dispatch sources. Reopen the path
 // after atomic replacement. Observe a missing file's parent until it returns.
@@ -10,7 +31,8 @@
 @property NSString *path, *stamp;
 @property uint64_t token, serial;
 @property dispatch_source_t source;
-@property BOOL directory, scheduled, reading, ended, asset;
+@property BOOL directory, scheduled, reading, ended, asset, rearm;
+- (void)changed;
 - (void)start;
 - (void)stop;
 @end
@@ -27,10 +49,10 @@
     self.directory = NO;
     NSString *path = self.path;
     int fd = open(path.fileSystemRepresentation, O_EVTONLY | O_CLOEXEC | O_NOFOLLOW);
-    if (fd < 0) {
+    while (fd < 0 && path.length > 1) {
         self.directory = YES;
         path = path.stringByDeletingLastPathComponent;
-        fd = open(path.fileSystemRepresentation, O_EVTONLY | O_CLOEXEC | O_DIRECTORY);
+        fd = open(path.fileSystemRepresentation, O_EVTONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW);
     }
     if (fd < 0) return;
     unsigned long mask = DISPATCH_VNODE_WRITE | DISPATCH_VNODE_EXTEND | DISPATCH_VNODE_DELETE |
@@ -46,7 +68,7 @@
         if (!active || observer.source != active || observer.ended) return;
         unsigned long bits = dispatch_source_get_data(active);
         if (bits & (DISPATCH_VNODE_RENAME | DISPATCH_VNODE_DELETE | DISPATCH_VNODE_REVOKE))
-            [observer arm];
+            observer.rearm = YES;
         [observer changed];
     });
     dispatch_source_set_cancel_handler(source, ^{ close(fd); });
@@ -67,7 +89,18 @@
 - (void)sample {
     NSString *path = self.path;
     NSString *stamp = TTFile(@"fileStamp", nil, path);
-    if (self.directory && stamp.length && ![stamp isEqual:@"missing"]) [self arm];
+    NSString *moved = nil;
+    if ([stamp isEqual:@"missing"] && self.source && !self.directory)
+        moved = movedPath((int)dispatch_source_get_handle(self.source), path);
+    if (self.rearm || self.directory || moved) {
+        self.rearm = NO;
+        [self arm];
+    }
+    if (moved) {
+        self.stamp = stamp;
+        TTEnqueue(self.context, @"disk.moved", moved, TTFile(@"fileStamp", nil, moved), NSMakeRange(0,0), self.token);
+        return;
+    }
     if ([stamp isEqual:self.stamp]) return;
     if (!stamp.length || [stamp isEqual:@"missing"] || self.asset) {
         self.stamp = stamp;
@@ -119,4 +152,113 @@ void TTSetObservers(TTContext *context, NSArray<TTDict> *specs) {
     for (NSNumber *key in context.observers)
         if (next[key] != context.observers[key]) [context.observers[key] stop];
     context.observers = next;
+}
+// One event stream per subscribed workspace, independent of the individual
+// open file descriptors. Only batches with eligible paths cross the bridge.
+@interface TTTreeObserver : NSObject
+@property (weak) TTContext *host;
+@property NSString *root, *physical, *profile;
+@property FSEventStreamRef stream;
+@property uint64_t token;
+@property int descriptor;
+- (void)stop;
+@end
+
+@implementation TTTreeObserver
+- (void)stop {
+    if (_stream) {
+        FSEventStreamStop(_stream);
+        FSEventStreamInvalidate(_stream);
+        FSEventStreamRelease(_stream);
+        _stream = NULL;
+    }
+    if (_descriptor >= 0) { close(_descriptor); _descriptor = -1; }
+}
+@end
+
+static BOOL observedChild(TTTreeObserver *tree, NSString *path) {
+    if (![path hasPrefix:[tree.root stringByAppendingString:@"/"]]) return NO;
+    if (tree.profile.length && ([path isEqual:tree.profile] ||
+        [path hasPrefix:[tree.profile stringByAppendingString:@"/"]])) return NO;
+    for (NSString *part in [path substringFromIndex:tree.root.length+1].pathComponents) {
+        if ([part isEqual:@".git"] || [part isEqual:@"target"] || [part isEqual:@".tiptoptyp"] ||
+            [part hasPrefix:@".tiptoptyp-"] || [part isEqual:@".DS_Store"] || [part hasPrefix:@"._"]) return NO;
+    }
+    return YES;
+}
+static void treeChanged(ConstFSEventStreamRef stream, void *info, size_t count, void *paths,
+                        const FSEventStreamEventFlags flags[], const FSEventStreamEventId ids[]) {
+    (void)ids;
+    TTTreeObserver *tree = (__bridge TTTreeObserver *)info;
+    TTContext *host = tree.host;
+    if (!host || host.tree != tree || tree.stream != stream) return;
+    NSArray<NSString *> *list = (__bridge NSArray *)paths;
+    NSMutableOrderedSet<NSString *> *changed = [NSMutableOrderedSet orderedSet];
+    BOOL broad = NO, structure = NO, directory = NO;
+    for (size_t i=0; i<count; i++) {
+        FSEventStreamEventFlags flag = flags[i];
+        if (flag & (kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagRootChanged)) {
+            broad = YES;
+            break;
+        }
+        if (!(flag & (kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemRemoved |
+                      kFSEventStreamEventFlagItemRenamed | kFSEventStreamEventFlagItemModified))) continue;
+        NSString *path = list[i];
+        if (![tree.root isEqual:tree.physical] && [path hasPrefix:[tree.physical stringByAppendingString:@"/"]])
+            path=[tree.root stringByAppendingString:[path substringFromIndex:tree.physical.length]];
+        if (!observedChild(tree, path)) continue;
+        if (flag & (kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemRemoved |
+                    kFSEventStreamEventFlagItemRenamed)) structure = YES;
+        if (flag & kFSEventStreamEventFlagItemIsDir) {
+            if (flag & (kFSEventStreamEventFlagItemRemoved | kFSEventStreamEventFlagItemRenamed)) directory = YES;
+        } else [changed addObject:path];
+        if (changed.count > 256) { broad = YES; break; }
+    }
+    if (!broad && !structure && !changed.count) return;
+    if (directory || broad) {
+        // A rename of a parent directory need not change a child's vnode.
+        for (TTFileObserver *file in host.observers.allValues) [file changed];
+    }
+    TTEnqueue(host, @"disk.project", nil,
+        TTJSON(@{@"broad":@(broad), @"folders":@(directory), @"structure":@(structure),
+                 @"paths":broad ? @[] : changed.array}), NSMakeRange(0,0), tree.token);
+}
+static const void *keepTree(const void *info) { return CFRetain(info); }
+static void releaseTree(const void *info) { CFRelease(info); }
+
+BOOL TTObserveTree(TTContext *host, TTDict spec) {
+    [host.tree stop];
+    host.tree = nil;
+    NSString *root=spec[@"root"];
+    if (root.length <= 1 || !root.isAbsolutePath || ![root.stringByResolvingSymlinksInPath isEqual:root]) return NO;
+    int fd=open(root.fileSystemRepresentation, O_EVTONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW);
+    if (fd < 0) return NO;
+    TTTreeObserver *tree=[TTTreeObserver new];
+    tree.host=host;
+    tree.token=[spec[@"token"] unsignedLongLongValue];
+    tree.root=root;
+    char physical[PATH_MAX];
+    tree.physical=realpath(root.fileSystemRepresentation,physical) ? [NSString stringWithUTF8String:physical] : root;
+    tree.profile=[spec[@"profile"] stringByResolvingSymlinksInPath];
+    tree.descriptor=fd;
+    FSEventStreamContext context = {0, (__bridge void *)tree, keepTree, releaseTree, NULL};
+    FSEventStreamRef stream=FSEventStreamCreate(NULL, treeChanged, &context, (__bridge CFArrayRef)@[tree.physical],
+        kFSEventStreamEventIdSinceNow, 0.14, kFSEventStreamCreateFlagUseCFTypes |
+        kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagWatchRoot | kFSEventStreamCreateFlagIgnoreSelf);
+    if (!stream) { [tree stop]; return NO; }
+    FSEventStreamSetDispatchQueue(stream,dispatch_get_main_queue());
+    if (!FSEventStreamStart(stream)) {
+        FSEventStreamInvalidate(stream);
+        FSEventStreamRelease(stream);
+        [tree stop];
+        return NO;
+    }
+    tree.stream=stream;
+    host.tree=tree;
+    return YES;
+}
+NSString *TTMovedRoot(TTContext *host, uint64_t token) {
+    TTTreeObserver *tree=host.tree;
+    if (!tree || tree.token!=token) return @"";
+    return movedPath(tree.descriptor,tree.root) ?: @"";
 }
