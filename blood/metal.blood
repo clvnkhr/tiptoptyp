@@ -5,20 +5,22 @@ namespace tiptoptyp
 @derive(Copy, Eq)
 enum ViewEvent { Press(u64) }
 struct MetalView {
+    mono:u8=ui.FACE_MONO
     host: ui.Window
     scene: ui.Scene<ViewEvent>
     width: u64
     height: u64
     bytes: Vec<u8> = []
 }
-fn MetalView.open(width: u64, height: u64, dark: bool) -> Option<MetalView> needs { ui.WindowHost } {
+fn MetalView.open(width: u64, height: u64, dark: bool,faces:TerminalFaces) -> Option<MetalView> needs { ui.WindowHost } {
     let w = width.to_f32()
     let h = height.to_f32()
     let host = ui.Window.open(w,h,"tiptoptyp",if dark { .Dark } else { .Light },.Headless {})
     if !host.is_open() { host.close(); return .None }
     let scene = ui.Scene.open<ViewEvent>(1024,w,h)
     scene.set_pixel_scale(2.0)
-    .Some(MetalView { host:move host,scene:move scene,width,height })
+    let mono=faces.bind(mut host)
+    .Some(MetalView { host:move host,scene:move scene,width,height,mono })
 }
 fn MetalView.close(mut v: MetalView) needs { ui.WindowHost } {
     v.scene.close()
@@ -49,11 +51,15 @@ struct FindBounds { id:u64,x:f32,y:f32,w:f32,h:f32 }
 fn Console.draw(mut c: Console) -> bool needs { Native,ui.WindowHost } {
     if !c.visible || c.current() == 0 || c.width == 0 || c.height == 0 { return true }
     if c.surface is .Some(old) && (old.width != c.width || old.height != c.height) { c.release() }
-    if c.surface.is_none() { c.surface = MetalView.open(c.width,c.height,c.palette.dark) }
+    if c.surface.is_none() {
+        if c.faces.is_none() { c.faces=.Some(terminal_faces()) }
+        if c.faces is .Some(faces) { c.surface=MetalView.open(c.width,c.height,c.palette.dark,faces) }
+    }
     let previous = move c.surface
     c.surface = .None
     let .Some(v) = move previous else { return false }
     let i = c.active
+    c.panes[i].pane.mono_face=v.mono
     c.panes[i].pane.sync_gpu_media(mut v.host)
     let ok = v.draw(1,c.panes[i].pane,terminal_view)
     if ok {
@@ -64,4 +70,47 @@ fn Console.draw(mut c: Console) -> bool needs { Native,ui.WindowHost } {
     }
     c.surface = .Some(move v)
     ok
+}
+// Terminal faces belong only to this offscreen Metal host. Slot zero of
+// the user range opts in to the symbol slot at +4. When unavailable, +5
+// keeps the same regular font with ordinary system fallback.
+fn symbol_families(installed:Vec<str>) -> Vec<str> {
+    let choices:Vec<str>=[]
+    for name in installed {
+        let lower=name.ascii_lower_str()
+        if lower.contains("nerd font") && !lower.contains("propo") { choices.push(name.clone()) }
+    }
+    choices.sort_by_key { family=>
+        let lower=family.ascii_lower_str()
+        (if lower.contains("symbols") { 0u64 } else { 2u64 })+if lower.contains("mono") { 0u64 } else { 1u64 }
+    }
+    move choices
+}
+struct TerminalFaces { base:str, symbols:Vec<str>=[] }
+fn terminal_faces() -> TerminalFaces needs { Native } {
+    let found=TerminalFaces { base:send("base","") }
+    let names=std.json.decode<Vec<str>>(send("fonts.list","")) ?? []
+    for family in symbol_families(names) {
+        let faces=std.json.decode<Vec<FontMatch>>(ask("fonts.faces",FontRequest { family:family.clone() })) ?? []
+        if closest_face(faces,400,false) is .Some(i) { found.symbols.push(faces[i].spec.clone()) }
+    }
+    move found
+}
+fn TerminalFaces.bind(faces:TerminalFaces,mut host:ui.Window) -> u8 needs { ui.WindowHost } {
+    let mono=ui.FACE_USER+5u8
+    for spec in faces.symbols {
+        if host.font(ui.FACE_USER+4u8,spec,0u8) { mono=ui.FACE_USER;break }
+    }
+    let variants:Vec<str>=["Regular","Bold","Italic","BoldItalic"]
+    for i in 0..4 {
+        let slot=if i==0 { mono } else { ui.FACE_USER+i.to_u8() }
+        let _=host.font(slot,"${faces.base}/assets/fonts/hack/Hack-${variants[i]}.ttf",0u8)
+    }
+    mono
+}
+test "terminal symbols prefer the dedicated mono face without changing the editor family" {
+    let fonts:Vec<str>=["FiraCode Nerd Font","Symbols Nerd Font","FiraCode Nerd Font Mono","Symbols Nerd Font Mono","Hack","Nerd Font Propo"]
+    let sorted=symbol_families(fonts)
+    assert sorted.len()==4 && sorted[0]==fonts[3] && sorted[1]==fonts[1] && sorted[2]==fonts[2]
+    assert symbol_families(["Helvetica","Hack"]).is_empty()
 }

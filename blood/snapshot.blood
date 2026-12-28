@@ -58,6 +58,7 @@ fn Screen.capture_context(mut s:Screen,convert:bool) -> bool needs { Platform,ui
 fn Screen.capture_view(mut s:Screen,scene:str,label:str) -> str needs { Platform,ui.WindowHost } {
     if s.stage.dirty { s.draw() }
     if scene.is_empty() || scene=="main" { return s.stage.capture(label) }
+    if scene=="preview-compiling" { s.notices.dismiss();s.stage.dirty=true }
     if dialog_scene(scene) { return s.capture_dialog(scene,label) }
     if scene=="encoding-import" { return s.capture_encoding(label) }
     let action=snapshot_menu(scene)
@@ -84,8 +85,15 @@ fn Screen.capture_view(mut s:Screen,scene:str,label:str) -> str needs { Platform
         let ready=match scene {
             "rainbow-brackets"=>!s.chrome.sidebar && s.code.styles.marks.any({ m=>m.role.starts_with("bracket") }),
             "delimiter-match"=>s.code.matching().is_some(),
+            "preview-controls"|"pdfium-reveal"=>s.capture_preview(scene),
+            "status-log"=>s.capture_status(),
+            "preview-compiling"=>s.chrome.compiling && s.paper.painted,
             "pdfium-preview"=>s.paper.painted && s.paper.renderer=="PDFium",
-            "terminal-panel"|"terminal-maximized"=>s.chrome.panel=="Terminal" && s.chrome.maximized==(scene=="terminal-maximized"),
+            "terminal-panel"|"terminal-maximized"|"terminal-icons"=>s.chrome.panel=="Terminal" && s.chrome.maximized==(scene!="terminal-panel"),
+            "writing-checks"=>s.chrome.panel=="Problems" && s.lists[0].items.any({ item=>item.source=="Unicode" }),
+            "mitex-dollars"=>!s.chrome.sidebar && !s.code.islands.is_empty(),
+            "draw-symbol"=>s.drawing.ink.strokes.len()==2 && !s.drawing.working && !s.drawing.choices.is_empty() &&
+                s.stage.frame.hits.any({ h=>h.name=="ink.result.0" }),
             "problems-panel"=>s.chrome.panel=="Problems","activity-panel"=>s.chrome.panel=="Activity",
             "tabs"=>s.chrome.tabs.len()>=3 && s.chrome.preview_owner!=s.owner,
             "tabs-image"|"tabs-pdf"=>s.chrome.preview_owner!=s.owner && s.paper.painted && s.asset.painted &&
@@ -104,4 +112,38 @@ fn Screen.capture_view(mut s:Screen,scene:str,label:str) -> str needs { Platform
     }
     if s.stage.dirty { s.draw() }
     s.stage.capture(label)
+}
+fn Screen.capture_preview(mut s:Screen,scene:str) -> bool needs { Platform,ui.WindowHost } {
+    if s.paper.renderer!="PDFium" || !s.paper.painted { return false }
+    if scene=="preview-controls" {
+        s.viewer_button(false,"preview.outline","")
+        s.draw()
+        return s.paper.bar.open && (s.paper.bar.outline is .Shown(_) || s.paper.bar.outline is .Missing) &&
+            s.stage.frame.hits.any({ h=>h.name=="preview.outline" })
+    }
+    let point=PaperPoint { page_no:1,x:100.0,y:100.0 }
+    let _=s.preview("previewJump",std.json.encode(point),"")
+    s.paper.cue.snapshot()
+    s.draw()
+    s.paper.cue.report.live && s.paper.visible.any({ v=>v.page==1 })
+}
+fn Screen.capture_status(mut s:Screen) -> bool {
+    s.notices.dismiss()
+    s.notices.items=[
+        Notice { text:"Waiting for changes",time:"09:41:09" },
+        Notice { text:"Preview ready",time:"09:41:10" },
+        Notice { text:"Compiling document",time:"09:41:11" },
+        Notice { text:"Preview ready",time:"09:41:12" },
+    ]
+    s.recent_status()
+    s.stage.menu is .Some(menu) && menu.reader is .Some(log) && log.rows.len()==4
+}
+test "a compilation notice ends when new status arrives, including repeated or ambiguous filenames" {
+    let w=Workspace { id:1,prefs:Preferences {} }
+    w.compiling("Typst","Error recovery.typ")
+    assert w.compiling_notice
+    w.compiling("Typst","Error recovery.typ")
+    assert w.activity.len()==1 && w.compiling_notice
+    w.message("Preview ready")
+    assert !w.compiling_notice && w.activity.len()==2
 }

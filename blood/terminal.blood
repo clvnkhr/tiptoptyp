@@ -77,10 +77,11 @@ struct Console {
     width: u64 = 0
     height: u64 = 0
     surface: Option<MetalView> = .None
+    faces:Option<TerminalFaces>=.None
     visible: bool = false
     parked:bool=false
     paint: Option<u64> = .None
-    fixture: bool = false
+    fixture:Option<str>=.None
     palette: Theme = Theme { id:"",name:"",family:"",dark:false,colors:Map.new<str,str>() }
 }
 
@@ -125,6 +126,10 @@ fn new_shell(id: u64, cwd: str, width: u64, height: u64, palette: Theme) -> Shel
     let grid = metrics.grid_for(width.to_f32(),height.to_f32())
     let pane = ui.terminal.PaneState.with_scrollback(grid.rows,grid.cols,terminal_theme(palette),4096,.MacOs)
     pane.set_metrics(metrics,13.0)
+    pane.mono_face=ui.FACE_USER
+    pane.bold_face=ui.FACE_USER+1u8
+    pane.italic_face=ui.FACE_USER+2u8
+    pane.bold_italic_face=ui.FACE_USER+3u8
     pane.cursor_blink_enabled = false
     pane.bg_alpha = 0.0
     pane.color_emoji_icons = true

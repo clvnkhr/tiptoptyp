@@ -2478,3 +2478,18 @@ turning the feature off invalidates its menu. A selection writes the four
 choices together and retains the other fields. Disabling colors keeps the
 saved names for the next enable. Changing appearance rebuilds the samples
 from the same swatches the editor uses.
+### Blood terminal faces and captured panels
+
+The console discovers installed symbol faces on first use. Each Metal
+surface owns its four text faces and optional icon face. A resize binds
+the saved choices on the replacement surface. A shell restart or terminal
+switch retains the grid and binds the current surface before painting.
+Custom terminal glyphs and line art stay ahead of font fallback.
+
+A terminal capture provides bytes to the same pane through an isolated
+fixture. It never starts a child shell. The drawing scene submits its two
+strokes once, then waits for the current recognition generation. The
+writing scene waits for the document's Unicode check. Each belongs to
+one capture window and retires when that window closes. A preview scene
+requires painted paper. The compile status retains that paper and the
+next message clears the in-progress indicator.

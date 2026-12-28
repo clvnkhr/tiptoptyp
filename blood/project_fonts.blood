@@ -180,7 +180,7 @@ fn Workspace.resume_font_export(mut w:Workspace,token:u64) needs { Native } {
     b.phase=.Running
     let err=w.launch_build(mut b,i,doc)
     if !err.is_empty() { tell("release",b.temp);w.build_problem(err,.Some(b.source));return }
-    w.message("Typst · Compiling ${w.tabs[i].name()}…")
+    w.compiling("Typst",w.tabs[i].name())
     w.builds.export=.Some(move b)
 }
 @derive(std.Json)

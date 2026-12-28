@@ -29,6 +29,7 @@ struct GitReport {
 }
 @derive(std.Json)
 struct TerminalReport {
+    symbols:bool=false
     id: u64, index: u64, count: u64, exited: bool, rows: u64, columns: u64,
     text: str, query: str, matches: u64, overlay: str,
     off:bool=false,focused:bool=false,selected:Option<u64>=.None,selected_line:Option<u64>=.None,
@@ -40,6 +41,7 @@ fn Console.report(c: Console) -> TerminalReport {
         id,index:c.active+1,count:c.panes.len(),exited:false,rows:0,columns:0,
         text:"",query:"",matches:0,overlay:"",
     }
+    report.symbols=c.surface is .Some(viewport) && viewport.mono==ui.FACE_USER
     report.off=id==0 && c.startup==.Manual
     if id == 0 { report.index = 0; return move report }
     let t: view Shell = c.panes[c.active]

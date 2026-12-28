@@ -9,8 +9,9 @@ fn snapshot_scenes() -> Vec<str> {
      "explorer-context-menu","explorer-drop","explorer-maximized","tabs-image","tabs-pdf","asset-preview",
      "git-panel","git-editor","git-chunk","diff-reveal","source-reveal",
      "rainbow-brackets","delimiter-match","document-font-selector","font-completion","unicode-completion","sticky-context","find-sticky-context","find-replace","folding","tabs",
-     "empty-workspace","workspace-chooser","terminal-panel","terminal-maximized","activity-panel","problems-panel",
-     "preview-window","preview-native-window","pdfium-preview",
+     "empty-workspace","workspace-chooser","terminal-panel","terminal-maximized","terminal-icons","activity-panel","problems-panel",
+     "writing-checks","mitex-dollars","draw-symbol",
+     "preview-window","preview-native-window","pdfium-preview","preview-controls","pdfium-reveal","preview-compiling","status-log",
      "settings-window","settings-colors","settings-tooltip","bracket-settings","settings-font-picker","settings-theme-picker","settings-dark-theme-picker",
      "typst-overrides-window","settings-editor","settings-status","settings-tools","settings-compiler","packages","shortcuts","snippets","templates",
      "table-editor","table-editor-narrow","table-editor-tex","table-editor-tex-narrow","table-editor-tex-merged"]
@@ -126,7 +127,10 @@ fn Workspace.setup_snapshot(mut w:Workspace,scene:str,sample:bool) needs { Nativ
         return
     }
     if sample && scene!="empty-workspace" {
-        if bracket_scene(scene) { w.add("",.Typst,bracket_sample(scene)) }
+        if scene=="writing-checks" {
+            w.add("",.Typst,"= Unicode review\n\nOrdinary Chinese: 普通中文\nInvisible: word\u{200b}word\nLookalike: аpple\nFull-width punctuation: ！\n")
+        } else if scene=="mitex-dollars" { w.add("",.Typst,mi_example()) }
+        else if bracket_scene(scene) { w.add("",.Typst,bracket_sample(scene)) }
         else if scene=="unicode-completion" {
             w.add("",.Typst,"= Unicode symbols\n\n#sym.alpha is the first letter of the Greek alphabet.\n\n$ alpha + beta = gamma $\n")
         } else if scene=="font-completion" {
@@ -142,6 +146,21 @@ fn Workspace.setup_snapshot(mut w:Workspace,scene:str,sample:bool) needs { Nativ
         w.show(false)
         w.render_index()
         w.sync_preview()
+    }
+    if scene=="mitex-dollars" && !w.tabs.is_empty() {
+        w.layout=.Code
+        w.sidebar=false
+        if w.tabs[w.active].mitex.is_none() { w.toggle_mitex() }
+        w.chrome()
+        return
+    }
+    if scene=="writing-checks" {
+        w.layout=.Code
+        w.panel="Problems"
+        w.sync_unicode()
+        w.chrome()
+        w.render_panel()
+        return
     }
     if bracket_scene(scene) && !w.tabs.is_empty() {
         let s:view str=w.tabs[w.active].source
@@ -181,10 +200,10 @@ fn Workspace.setup_snapshot(mut w:Workspace,scene:str,sample:bool) needs { Nativ
         let at=if d.lang==.TeX { d.source.find("\\begin{tabular") ?? 0 } else { d.source.find("#table(") ?? 0 }
         w.select(Span.caret(at))
         w.start_table(false)
-    } else if scene=="terminal-panel" || scene=="terminal-maximized" {
-        w.console.fixture=true
+    } else if terminal_scene(scene) {
+        w.console.fixture=.Some(terminal_example(scene))
         tell("command","view.terminal")
-        if scene=="terminal-maximized" { tell("command","view.maximize_panel") }
+        if scene!="terminal-panel" { tell("command","view.maximize_panel") }
     } else if scene=="activity-panel" { tell("command","view.activity") }
     else if scene=="problems-panel" { tell("command","view.problems") }
     else if scene=="tabs" && !w.tabs.is_empty() {
@@ -221,6 +240,16 @@ fn snapshot_equation(source:str,display:bool) -> Option<u64> {
 }
 fn Workspace.capture_scene(mut w:Workspace,scene:str,label:str,root:bool) -> str needs { Native } {
     if change_scene(scene) && !w.ready_change(scene) { return "" }
+    if terminal_scene(scene) && w.console.panes.is_empty() { return "" }
+    if scene=="preview-compiling" {
+        let .Some(i)=w.preview_index() else { return "" }
+        if !w.tabs[i].lang.compiles() { return "" }
+        w.compiling(w.tabs[i].lang.name(),w.tabs[i].name())
+        w.chrome()
+    } else if scene=="status-log" {
+        w.message("Preview ready")
+        w.chrome()
+    }
     let action=snapshot_menu(scene)
     if !action.is_empty() {
         // The anchor belongs to the currently drawn toolbar, even if this

@@ -1,0 +1,50 @@
+--- a/render.blood
++++ b/render.blood
+@@ -1293,4 +1293,5 @@
+     state: PaneState,
+     run: vt.CellRun,
++    next_blank: bool,
+     row_idx: u64,
+     vis_cols: u64,
+@@ -1345,5 +1346,19 @@
+             } else {
+                 let ink: Srgb = rn_effective_cell_ink(cur_col, step, fg, block_cursor_col, cursor_text, sel_span, state.selection_fg_override)
+-                rn_emit_text_at(mut v, x, step.to_f32() * step_cw + step_cw * 4.0, text_h, slide_y, glyph, font, ink)
++                // Terminal hosts opting into the app's five-slot quartet + symbol
++                // layout keep icon metrics independent of the regular text face.
++                // Preserve DEC cell art, registered VT glyphs and powerline joins.
++                if state.mono_face == ui.FACE_USER && single_cp && vt.glyph_is_pua(cp) && !(cp >= 0xE0B0u32 && cp <= 0xE0D4u32) {
++                    let space = if next < n { run.text.byte(next) == 32u8 } else { next_blank }
++                    let roomy = step == 1u64 && space && cur_col + 1u64 < vis_cols && bidi.is_none() &&
++                        block_cursor_col != .Some(cur_col + 1u64) && sel_span.is_none()
++                    let width = step_cw * if roomy { 2.0 } else { step.to_f32() }
++                    let symbol = ui.Font { scale: 1.0, face: ui.FACE_USER + 4u8, size_pt: std.num.min(width - 0.65, text_h * 0.80),
++                        align: ui.TextAlign.Center, explicit_face: true }
++                    let shift = slide_y + (text_h * 0.80 - symbol.size_pt) * 0.65
++                    rn_emit_text_at(mut v, x, width, text_h, shift, glyph, symbol, ink)
++                } else {
++                    rn_emit_text_at(mut v, x, step.to_f32() * step_cw + step_cw * 4.0, text_h, slide_y, glyph, font, ink)
++                }
+             }
+             cur_col += step
+@@ -1722,5 +1737,6 @@
+             //    emoji and cached custom-glyph child nodes wait until after the loop.
+             let deferred: Vec<RnDeferredChild> = Vec.new<RnDeferredChild>()
+-            for run in row.runs {
++            for i in 0..row.runs.len() {
++                let run: view vt.CellRun = row.runs[i]
+                 if run.end_col <= run.start_col || run.start_col >= vis_cols || run.style.has_attr(vt.ATTR_HIDDEN) {
+                     continue
+@@ -1729,4 +1745,6 @@
+                 let font: ui.Font = rn_font_for_style(state, run.style, row_font_pt)
+                 if run.pinned {
++                    let next_blank = i+1u64 < row.runs.len() && row.runs[i+1u64].start_col == run.end_col &&
++                        row.runs[i+1u64].style.bg == run.style.bg && row.runs[i+1u64].text.starts_with(" ")
+                     rn_emit_pinned_run(
+                         mut v,
+@@ -1735,4 +1753,5 @@
+                         state,
+                         run,
++                        next_blank,
+                         row_idx,
+                         vis_cols,

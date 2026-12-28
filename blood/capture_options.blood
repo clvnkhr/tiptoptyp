@@ -283,14 +283,15 @@ fn CaptureRun.begin(mut run:CaptureRun,mut app:Desktop,path:str) -> bool needs {
     run.waits=0
     app.prefs=run.base.clone()
     if !job.colors.apply(mut app.prefs,run.themes) { return false }
-    if job.scene=="pdfium-preview" || job.scene=="tabs-pdf" { app.prefs.set("preview_preference",.Str("Pdfium")) }
+    if matches_name(job.scene,"pdfium-preview preview-controls pdfium-reveal tabs-pdf") { app.prefs.set("preview_preference",.Str("Pdfium")) }
+    if job.scene=="writing-checks" { app.prefs.set("unicode_warnings",.Bool(true)) }
     if job.scene=="preview-native-window" { app.prefs.set("preview_preference",.Str("InteractivePartial")) }
     if run.policy.latest { run.policy.variant=job.colors.variant() }
     post("capture.options",run.policy)
     app.open(path,.None)
     if app.windows.is_empty() { return false }
     app.windows[0].setup_snapshot(job.scene,path.is_empty())
-    let preview=job.scene!="terminal-maximized" && !change_scene(job.scene) && app.windows[0].layout!=.Code && app.windows[0].preview_index().is_some()
+    let preview=job.scene!="terminal-maximized" && job.scene!="terminal-icons" && !change_scene(job.scene) && app.windows[0].layout!=.Code && app.windows[0].preview_index().is_some()
     schedule("snapshot",if preview { 6500u64 } else { 650u64 },app.windows[0].id)
     true
 }

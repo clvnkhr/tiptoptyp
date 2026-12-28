@@ -198,7 +198,8 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
     sheet.fill(rect(0.0,place.title.bottom()-0.5,w,0.5),line)
     sheet.fill(rect(0.0,foot.y,w,1.0),line)
     let message:view str=if !s.chrome.rejection.is_empty() { s.chrome.rejection } else { s.chrome.status }
-    let ready=!message.starts_with("Overleaf") && (message.contains("Connected") || message.contains("up to date"))
+    let compiling=s.chrome.compiling && s.chrome.rejection.is_empty()
+    let ready=!compiling && !message.starts_with("Overleaf") && (message.contains("Connected") || message.contains("up to date"))
     let failed=!s.chrome.rejection.is_empty() || s.notices.error()
     let label=if s.table.is_some() { "Read-only · Table workbench open" } else if ready { "Preview ready" } else { message.to_owned() }
     let lead=if s.chrome.vim.is_empty() { 0.0 } else { 90.0*k }
@@ -206,8 +207,9 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
     let status=label.clone()
     s.notices.lane=rect(lead+22.0*k,foot.y,std.num.max(40.0,w-372.0*k-lead),foot.h)
     s.stage.frame.hit(s.notices.lane,"view.status_history","","Recent status")
-    let color=s.theme.ink(if failed { "error" } else { "success" })
-    sheet.symbol(rect(lead+6.0*k,foot.y,18.0*k,foot.h),if failed { "exclamationmark.triangle" } else { "checkmark.circle" },color,12.0*k)
+    let color=s.theme.ink(if failed { "error" } else if compiling { "accent" } else { "success" })
+    let symbol=if failed { "exclamationmark.triangle" } else if compiling { "hammer" } else { "checkmark.circle" }
+    sheet.symbol(rect(lead+6.0*k,foot.y,18.0*k,foot.h),symbol,color,12.0*k)
     sheet.text(rect(s.notices.lane.x+6.0*k,foot.y,s.notices.lane.w-6.0*k,foot.h),status,color,11.5*k)
     sheet.text(rect(w-346.0,foot.y,338.0,foot.h),s.chrome.info,p.muted,11.5*k,ui.FACE_REGULAR,.Right)
     if place.sidebar.w>0.0 {

@@ -157,8 +157,14 @@ def ownership(opts):
         s.renderer(renderer)
         s.trigger("preview.find")
         s.post("text", "needle")
+        owner = s.post("state")["chrome"]["preview_owner"]
         s.post("open", str(s.path.parent / "other.typ"))
         s.renderer(renderer)
+        assert s.post("state")["chrome"]["preview_owner"] == owner
+        matches(s, "needle", 3)
+        s.trigger("preview.unpin")
+        s.renderer(renderer)
+        assert s.post("state")["chrome"]["preview_owner"] != owner
         assert report(s)["count"] == 1 and not report(s)["search"]["open"]
         s.key("cmd+w")
         s.renderer(renderer)
@@ -195,7 +201,7 @@ def ownership(opts):
         s.post("preview-window", "close")
         page(s, 2)
         assert s.source() == PAPER
-    print("PASS query departure, unsaved revision, restore, independent PDF tab and detached search", flush=True)
+    print("PASS retained query, follow-active departure, unsaved revision, restore, independent PDF tab and detached search", flush=True)
 
 
 if __name__ == "__main__":

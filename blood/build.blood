@@ -180,7 +180,7 @@ fn Workspace.start_project(mut w:Workspace,i:u64,doc:TexRoot,destination:str,for
     let err = w.launch_build(mut build,i,doc)
     if !err.is_empty() { tell("release", dir); w.build_problem(err,attempt); return }
     let name = if doc.path.is_empty() { w.tabs[i].name() } else { basename(doc.path) }
-    w.message("${build.engine} · Compiling $name…")
+    w.compiling(build.engine,name)
     if destination.is_empty() { w.builds.live = .Some(move build) }
     else { w.builds.export = .Some(move build) }
     w.chrome()

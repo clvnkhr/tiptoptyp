@@ -38,9 +38,9 @@ fn Workspace.shell(mut w: Workspace, mut sessions: Sessions, replace: bool) need
     }
     let id = w.fresh()
     let t = new_shell(id,plan.cwd,w.console.width,w.console.height,w.console.palette)
-    if w.console.fixture {
+    if w.console.fixture is .Some(sample) {
         let actions: Vec<ui.terminal.PaneAction> = []
-        t.pane.feed("tiptoptyp  ·  terminal\r\n\u{1b}[1;34m$$ \u{1b}[0mtypst --version\r\ntypst 0.14.2\r\n\u{1b}[32m✓\u{1b}[0m  ANSI  \u{1b}[1mbold\u{1b}[0m  \u{1b}[4munderline\u{1b}[0m  \u{1b}[38;2;227;97;155mtruecolor\u{1b}[0m  漢字  🍎  🏳️‍🌈  👩‍💻\r\n$$ ",Native.nanos(),mut actions)
+        t.pane.feed(sample,Native.nanos(),mut actions)
         t.exited = true
     } else if !sessions.start(w.id,id,plan,t.pane.term.size()) {
         w.message("Could not start the terminal in this workspace")

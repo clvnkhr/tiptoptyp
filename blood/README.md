@@ -77,7 +77,11 @@ The build verifies the locked Blood packages, stages a local workspace under
 `out/mac-ui`, and applies [the clear-window fix](patches/ui-clear.patch) to
 Blood UI 0.0.25 there. The patch keeps the backing transparent, routes
 secondary presses on the Metal surface, and clips glass or frost to the
-selected fade. The shared Blood color package handles theme hex parsing,
+selected fade. A [terminal adjustment](patches/terminal-glyphs.patch) in
+the same generated workspace fits private-use symbols into the grid.
+The terminal uses the four bundled Hack styles and prefers an installed
+Symbols Nerd Font Mono for private-use glyphs. If no Nerd Font is available
+it keeps ordinary system fallback. The shared Blood color package handles theme hex parsing,
 including short RGBA colors. `make` leaves both the toolchain and the shared
 package cache untouched. Use `make dev` or `make` for runnable builds.
 

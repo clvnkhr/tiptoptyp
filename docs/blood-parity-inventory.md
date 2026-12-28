@@ -59,7 +59,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `overleaf_link` | Overleaf two-way linking and removal | Port | [overleaf_link_ui](../blood/tests/overleaf_link_ui.py), [overleaf_link](../blood/tests/overleaf_link.py), [overleaf_detach](../blood/tests/overleaf_detach.py) |
 | `overleaf_local_files` | Overleaf file sync, conflicts, offline work and peers | Port | [overleaf_files](../blood/tests/overleaf_files.py), [overleaf_remote](../blood/tests/overleaf_remote.py), [overleaf_sync](../blood/tests/overleaf_sync.py), [overleaf_queue](../blood/tests/overleaf_queue.py), [presence](../blood/tests/presence.py) |
 | `overleaf_session` | Overleaf authentication and session | Native | [overleaf](../blood/tests/overleaf.py), [overleaf_auth](../blood/tests/overleaf_auth.py), [overleaf_bridge](../blood/tests/overleaf_bridge.py) |
-| `panels` | Terminal | Port | [terminal](../blood/tests/terminal.py), [desktop](../blood/tests/desktop.py) |
+| `panels` | Terminal | Port | [terminal](../blood/tests/terminal.py), [terminal_icons](../blood/tests/terminal_icons.py), [desktop](../blood/tests/desktop.py) |
 | `parked_panes` | Parking inactive panes | Port | [parking](../blood/tests/parking.py) |
 | `partial_cache_edges` | PDFium, full and partial Tinymist | Port | [previews](../blood/tests/previews.py), [preview_pixels](../blood/tests/preview_pixels.py), [resize](../blood/tests/resize.py) |
 | `partial_dividers` | Split layout, independent dividers and panel maximization | Port | [resize](../blood/tests/resize.py), [assets](../blood/tests/assets.py), [desktop](../blood/tests/desktop.py), [toolbar](../blood/tests/toolbar.py), [panels](../blood/tests/panels.py), [rail_search](../blood/tests/rail_search.py) |
@@ -87,9 +87,9 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `tab_drag` | Tabs, drag, reopen and preview pin | Port | [tab_strip](../blood/tests/tab_strip.py), [tab_mouse](../blood/tests/tab_mouse.py), [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py) |
 | `tables` | Tables, grids, samples and TeX math workbench | Port | [tables](../blood/tests/tables.py) |
 | `tabs` | Tabs, drag, reopen and preview pin | Port | [tab_strip](../blood/tests/tab_strip.py), [tab_mouse](../blood/tests/tab_mouse.py), [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py) |
-| `terminal_find` | Terminal | Port | [terminal](../blood/tests/terminal.py), [desktop](../blood/tests/desktop.py) |
-| `terminal_load` | Terminal | Port | [terminal](../blood/tests/terminal.py), [desktop](../blood/tests/desktop.py) |
-| `terminal_theme` | Terminal | Port | [terminal](../blood/tests/terminal.py), [desktop](../blood/tests/desktop.py) |
+| `terminal_find` | Terminal | Port | [terminal](../blood/tests/terminal.py), [terminal_icons](../blood/tests/terminal_icons.py), [desktop](../blood/tests/desktop.py) |
+| `terminal_load` | Terminal | Port | [terminal](../blood/tests/terminal.py), [terminal_icons](../blood/tests/terminal_icons.py), [desktop](../blood/tests/desktop.py) |
+| `terminal_theme` | Terminal | Port | [terminal](../blood/tests/terminal.py), [terminal_icons](../blood/tests/terminal_icons.py), [desktop](../blood/tests/desktop.py) |
 | `tex_autofix` | TeX autofix, rules, save triggers and quick fixes | Port | [autofix](../blood/tests/autofix.py), [action_menus](../blood/tests/action_menus.py) |
 | `tex_backslash_closers` | Keyboard input, selections, indentation and pairing | Port | [editor](../blood/tests/editor.py), [desktop](../blood/tests/desktop.py) |
 | `tex_documentation` | Hover, definition, references and documentation | Port | [tex_hints](../blood/tests/tex_hints.py), [references](../blood/tests/references.py) |
@@ -630,7 +630,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 
 ## Test scenes and launch options
 
-63 of 74 [Rust scene names](../src/screenshot.rs) are registered in [Blood](../blood/snapshot_setup.blood). Scene coverage is separate from feature availability. The [scene journey](../blood/tests/scene_inventory.py) runs real windows with private input.
+71 of 74 [Rust scene names](../src/screenshot.rs) are registered in [Blood](../blood/snapshot_setup.blood). Scene coverage is separate from feature availability. The [scene journey](../blood/tests/scene_inventory.py) runs real windows with private input.
 
 | Viewport scene | Blood capture |
 |---|---|
@@ -644,7 +644,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `diagnostic-tooltip` | Missing |
 | `diff-reveal` | Registered |
 | `document-font-selector` | Registered |
-| `draw-symbol` | Missing |
+| `draw-symbol` | Registered |
 | `edit-menu` | Registered |
 | `editor-context-menu` | Registered |
 | `empty-workspace` | Registered |
@@ -666,13 +666,13 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `latexdiff` | Registered |
 | `layout-menu` | Additional |
 | `main` | Registered |
-| `mitex-dollars` | Missing |
+| `mitex-dollars` | Registered |
 | `overwrite-dialog` | Registered |
 | `packages` | Registered |
 | `pdfium-preview` | Registered |
-| `pdfium-reveal` | Missing |
-| `preview-compiling` | Missing |
-| `preview-controls` | Missing |
+| `pdfium-reveal` | Registered |
+| `preview-compiling` | Registered |
+| `preview-controls` | Registered |
 | `preview-native-window` | Registered |
 | `preview-window` | Registered |
 | `problems-panel` | Registered |
@@ -692,7 +692,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `shortcuts` | Registered |
 | `snippets` | Registered |
 | `source-reveal` | Registered |
-| `status-log` | Missing |
+| `status-log` | Registered |
 | `sticky-context` | Registered |
 | `table-editor` | Registered |
 | `table-editor-narrow` | Registered |
@@ -703,7 +703,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `tabs-image` | Registered |
 | `tabs-pdf` | Registered |
 | `templates` | Registered |
-| `terminal-icons` | Missing |
+| `terminal-icons` | Registered |
 | `terminal-maximized` | Registered |
 | `terminal-panel` | Registered |
 | `tex-display-math-menu` | Registered |
@@ -713,7 +713,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `view-menu` | Additional |
 | `window-color` | Registered |
 | `workspace-chooser` | Registered |
-| `writing-checks` | Missing |
+| `writing-checks` | Registered |
 
 | Rust launch option | Blood parser |
 |---|---|

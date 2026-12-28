@@ -59,6 +59,7 @@ struct Workspace {
     maximized: bool = false
     explorer: str = "Files"
     status: str = ""
+    compiling_notice:bool=false
     activity: Vec<str> = []
     services:Vec<PanelItem>=[]
     paused: bool = false
@@ -158,8 +159,14 @@ fn Workspace.cycle(mut w: Workspace, next: bool) {
     let n = w.tabs.len()
     if n > 1 { w.active = (w.active + if next { 1u64 } else { n - 1 }) % n }
 }
+fn Workspace.compiling(mut w:Workspace,engine:str,name:str) {
+    w.message("$engine · Compiling $name…")
+    w.compiling_notice=true
+}
 fn Workspace.message(mut w: Workspace, s: str) {
-    if s.is_empty() || w.status == s { return }
+    if s.is_empty() { return }
+    w.compiling_notice=false
+    if w.status == s { return }
     if w.activity.len() >= 256 { w.activity.drop_front(1) }
     w.activity.push(s.clone())
     w.status = s.clone()
@@ -169,6 +176,7 @@ fn Workspace.message(mut w: Workspace, s: str) {
 struct TabInfo { owner: u64, name: str, path: str, dirty: bool, pinned: bool }
 @derive(std.Json)
 struct Chrome {
+    compiling:bool=false
     pdf:PdfReport=PdfReport {}
     failed:bool=false
     linked:bool=false
@@ -201,7 +209,7 @@ fn Workspace.chrome(w: Workspace) needs { Native } {
     } }
     let info = if w.tabs.is_empty() { "" } else { w.tabs[w.active].info() }
     post("chrome", Chrome {
-        pdf:w.output_status(),
+        pdf:w.output_status(),compiling:w.compiling_notice,
         linked:w.leaf.active(),project:w.leaf.state.name.clone(),connection:w.leaf.state.phase.clone(),
         failed:!w.git.snapshot.error.is_empty() && w.status.starts_with("Git · "),
         rejection:w.leaf_warning(),locked:!w.leaf_lock(w.active).is_empty(),

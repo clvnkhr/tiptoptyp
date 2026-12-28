@@ -275,7 +275,20 @@ app uses a compact viewport. The TeX menu scenes hover over Convert to
 at the first applicable equation. The table scenes require a compatible
 table. `preview-window` uses the selected renderer, `preview-native-window`
 chooses Tinymist and `pdfium-preview` chooses PDFium. Terminal scenes use
-the built-in sample without spawning a shell.
+the built-in sample without spawning a shell. `terminal-icons` compares
+private-use symbols in tight and spaced cells, ANSI weights and emoji.
+Run `python3 -B blood/tests/terminal_icons.py --capture` to compare those
+rows with text printed by a private shell.
+
+`preview-controls` loads a PDFium document outline. `pdfium-reveal` captures
+a jump on the first page mid-animation. `preview-compiling` shows the last
+painted page with the in-progress status. `status-log` opens a fixed
+four-entry history. `draw-symbol` sends two strokes to the handwriting
+recognizer. `writing-checks` waits for a real Unicode warning and
+`mitex-dollars` needs a file containing miTeX equations. These two scenes
+include examples when run without a file. Use
+`python3 -B blood/tests/scene_parity.py --only panels --capture` for
+interactive comparisons.
 
 The `rainbow-brackets` scene shows the editor alone and
 `delimiter-match` places the caret in a nested pair. The

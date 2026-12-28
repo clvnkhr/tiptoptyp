@@ -1,0 +1,28 @@
+namespace tiptoptyp
+
+fn mi_example() -> str {
+    "#import \"@preview/mitex:0.2.7\": mi, mitex\n\n= TeX dollar notation\n\nInline: #mi(\u{60}\\alpha + \\beta = \\gamma\u{60})\n\nDisplay math:\n#mitex(\u{60}\\sum_{n=1}^{\\infty} \\frac{1}{n^2} = \\frac{\\pi^2}{6}\u{60})\n\nThe saved file contains ordinary MiTeX calls.\n"
+}
+fn terminal_scene(scene:str) -> bool { matches_name(scene,"terminal-panel terminal-maximized terminal-icons") }
+fn terminal_example(scene:str) -> str {
+    if scene!="terminal-icons" { return "tiptoptyp  ·  terminal\r\n\u{1b}[1;34m$$ \u{1b}[0mtypst --version\r\ntypst 0.14.2\r\n\u{1b}[32m✓\u{1b}[0m  ANSI  \u{1b}[1mbold\u{1b}[0m  \u{1b}[4munderline\u{1b}[0m  \u{1b}[38;2;227;97;155mtruecolor\u{1b}[0m  漢字  🍎  🏳️‍🌈  👩‍💻\r\n$$ " }
+    "\u{1b}[1;36mtiptoptyp\u{1b}[0m on \u{1b}[1;35m\u{f418} master\u{1b}[0m via \u{1b}[1;33m\u{f03d7} Blood\u{1b}[0m\r\n\u{1b}[32m❯\u{1b}[0m make dev\r\n\r\nIcons with space   \u{f418} branch   \u{f03d7} package   \u{e7a8} rust\r\nTight              a\u{f418}b a\u{f03d7}b a\u{e7a8}b\r\nASCII              MMMMM 0123456789  \u{1b}[1mbold 0123456789\u{1b}[0m  \u{1b}[3mitalic\u{1b}[0m\r\nUnicode            α β 界 😀 🦀 📦 👩‍💻\r\n"
+}
+// Feed two strokes through the normal gesture path once. Recognition
+// arrives asynchronously for this window, generation and stroke count.
+fn Screen.wait_for_ink(mut s:Screen) -> bool needs { Platform,ui.WindowHost } {
+    if s.drawing.points!=0 { return s.drawing.working }
+    if s.owner==0 || !s.chrome.sidebar { return false }
+    if s.expanded.len()!=1 || s.expanded[0]!="Draw symbol" { s.maximize_shelf("Draw symbol") }
+    s.draw()
+    let .Some(i)=s.stage.frame.hits.find_index({ h=>h.name=="ink.surface" }) else { return false }
+    let r=s.stage.frame.hits[i].box
+    let scale=std.num.min(r.w,r.h)/224.0
+    let x=r.x+r.w*0.5
+    let y=r.y+r.h*0.5
+    s.ink_stroke("down",r,x-52.0*scale,y-32.0*scale)
+    s.ink_stroke("up",r,x+48.0*scale,y-32.0*scale)
+    s.ink_stroke("down",r,x-2.0*scale,y-72.0*scale)
+    s.ink_stroke("up",r,x-2.0*scale,y+68.0*scale)
+    s.drawing.working
+}

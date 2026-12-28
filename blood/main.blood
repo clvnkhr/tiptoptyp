@@ -241,7 +241,9 @@ fn interactive(path: str, move run: CaptureRun, can_autosave: bool, move prefs: 
                 let changes=git_scene(job.scene) && app.windows[0].git.phase.busy()
                 let asset=asset_tab_scene(job.scene) && app.windows[0].prepare_asset_tab(job.scene,path.is_empty()) ||
                     (asset_tab_scene(job.scene) || job.scene=="asset-preview") && send("snapshot.wait_asset",job.scene)=="wait"
-                if (completion || changes || asset) && run.waits<60 {
+                let writing=job.scene=="writing-checks" && !(app.windows[0].unicode is .Complete { .. }) && !app.windows[0].tabs.is_empty()
+                let ink=job.scene=="draw-symbol" && send("snapshot.ink","")=="wait"
+                if (completion || changes || asset || writing || ink) && run.waits<60 {
                     run.waits+=1
                     schedule("snapshot",100,e.window)
                     continue

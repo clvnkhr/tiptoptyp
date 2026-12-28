@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "out" / "mac-ui"
 CACHE = Path(os.environ.get("BLOOD_PKG_CACHE", Path(os.environ.get(
     "XDG_CACHE_HOME", Path.home() / ".cache")) / "blood/v1/pkgs"))
-PATCH = ROOT / "patches/ui-clear.patch"
+PATCHES = (("pkg/ui/mac/shell_mac.m", ROOT / "patches/ui-clear.patch"),
+           ("pkg/ui/terminal/render.blood", ROOT / "patches/terminal-glyphs.patch"))
 
 
 def write(path, data):
@@ -28,7 +29,7 @@ def dependencies(lock):
     packages = re.findall(r'hash: "blake3:([0-9a-f]{64})"\s+path: "(pkg/[\w/]+)"', lock)
     if len(packages) != lock.count("LockedDep {") or not any(folder == "pkg/ui" for _, folder in packages):
         raise ValueError("Unexpected Blood lock format")
-    version = lock.encode() + PATCH.read_bytes() + Path(__file__).read_bytes()
+    version = lock.encode() + b"".join(p.read_bytes() for _, p in PATCHES) + Path(__file__).read_bytes()
     stamp = OUT / ".sources"
     if stamp.exists() and stamp.read_bytes() == version:
         return
@@ -49,10 +50,11 @@ def dependencies(lock):
                      'include: ["pkg/ui/mac_smoke_tests.blood"] }\n') if folder == "pkg/ui" else ""
             text = re.sub(r'^        Batch { name: "tests",.*\n', batch, text, flags=re.MULTILINE)
             manifest.write_text(text)
-        shell = base / "pkg/ui/mac/shell_mac.m"
-        shell.parent.chmod(0o755)
-        with PATCH.open() as patch:
-            subprocess.run(["/usr/bin/patch", "-s", "-F", "0", shell], stdin=patch, check=True)
+        for relative, diff in PATCHES:
+            target = base / relative
+            target.parent.chmod(0o755)
+            with diff.open() as patch:
+                subprocess.run(["/usr/bin/patch", "-s", "-F", "0", target], stdin=patch, check=True)
         # Replace only this generated workspace, never a compiler cache entry.
         if (OUT / "pkg").exists():
             (OUT / "pkg").rename(base / "previous")

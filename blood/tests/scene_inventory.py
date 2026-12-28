@@ -36,10 +36,10 @@ def inventory(opts):
         elif scene == "main":
             assert entry["bounds"], entry
         # main with --pdfium intentionally shows the same split as pdfium-preview.
-        if scene == "pdfium-preview":
+        if scene in ("pdfium-preview", "preview-controls", "pdfium-reveal", "tabs-pdf"):
             reports = [json.loads(line) for line in run.stderr.splitlines() if line.startswith('{"page"')]
             assert reports and reports[-1]["painted"] and reports[-1]["renderer"] == "PDFium", run.stderr[-600:]
-        elif scene != "main":
+        if scene not in ("main", "pdfium-preview"):
             assert entry["sha256"] != entries["main"]["sha256"], (scene, "plain editor capture")
         entries[scene] = entry
         if opts.capture:
