@@ -1,7 +1,7 @@
 namespace tiptoptyp
 
-fn default_ltex_json(verbose:bool=false) -> std.json.Value needs { Native } {
-    let c=preferences(ltex_profile(verbose).encode()) ?? Preferences {}
+fn default_ltex_json() -> std.json.Value needs { Native } {
+    let c=preferences(ltex_profile(false).encode()) ?? Preferences {}
     let math=file_text("${send("base","")}/assets/dictionaries/mathematics.txt") ?? ""
     let words=writing_words(Preferences {},math)
     for code in ["en-GB","en-US"] { c.put("dictionary.$code",parse(std.json.encode(words))) }
@@ -26,7 +26,8 @@ fn Preferences.grammar_controls(p:Preferences) -> Vec<PrefRow> {
         PrefRow { group:group.clone(),name:"settings.ltex.journals",label:"Check journal fields in BibTeX",
             kind:"check",value:if p.ltex().journals() { "On" } else { "Off" } },
         PrefRow { group:group.clone(),name:"settings.ltex.retry",label:"Restart LTeX+",value:"Restart" },
-        PrefRow { group:group.clone(),name:"settings.ltex.profile",label:"LTeX+ rule presets",kind:"choice",choices:["Normal","Verbose"],value:"Choose…" },
+        p.preset_row(group,"ltex","LTeX+ rule presets"),
+        p.preset_row(group,"harper","Harper rule presets"),
         PrefRow { group:group.clone(),name:"settings.ltex.restore",label:"Restore LTeX+ from local archives",value:"Verify…" },
         PrefRow { group:group.clone(),name:"settings.ltex.redownload",label:"Redownload LTeX+ and Java",value:"Download…" },
         PrefRow { group:group.clone(),name:"settings.ltex.reset",label:"Reset LTeX+ settings",value:"Reset…" },
@@ -65,7 +66,7 @@ fn Workspace.repair_ltex(mut w:Workspace,online:bool) -> bool needs { Native } {
     }
     true
 }
-fn Workspace.grammar_command(mut w:Workspace,action:str,preset:str="") -> bool needs { Native } {
+fn Workspace.grammar_command(mut w:Workspace,action:str) -> bool needs { Native } {
     let new=w.prefs.clone()
     match action {
         "settings.ltex.retry"|"settings.ltex.restore"|"settings.ltex.redownload"=>{
@@ -78,14 +79,6 @@ fn Workspace.grammar_command(mut w:Workspace,action:str,preset:str="") -> bool n
         "settings.ltex.reset"=>{
             if confirm("Reset LTeX+ settings?","Restore the bundled server, rules and timeout. Your personal dictionary stays in place.",["Cancel","Reset"])!="Reset" { return true }
             let _=new.values.remove("ltex")
-        },
-        "settings.ltex.profile"=>{
-            if preset.is_empty() {
-                w.offer(.Preference(action.clone()),"LTeX+ rule presets",option_rows(["Normal","Verbose"]))
-                return true
-            }
-            if !matches_name(preset,"Normal Verbose") { return true }
-            new.put("ltex.configuration",default_ltex_json(preset=="Verbose"))
         },
         "settings.ltex.journals"=>new.journals(!w.writing.options.journals()),
         _=>return false,

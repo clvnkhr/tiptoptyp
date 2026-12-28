@@ -360,8 +360,9 @@ fn SettingsPane.settings_pointer(mut p:SettingsPane,kind:str,x:f32,y:f32) -> boo
         p.down(x,y)
         if p.stage.down is .Some(hit) && hit.name=="settings.search" {
             let area=search_content(hit.box)
-            p.focus_filter()
+            if !(p.search.focus is .Search) { p.filter.select(0,false) }
             let at=p.filter.point(area,x,y,false)
+            p.focus_filter()
             p.filter.select(at,false)
         }
     } else if kind=="up" {

@@ -1860,6 +1860,17 @@ index together. Each host rebinds only changed face groups. A source face
 change discards wrapped lines and measured positions. Scroll retains the
 shaped text positions shared by visible and pinned lines.
 
+### Blood diagnostic presets
+
+Settings derives each label from the checker’s active rules. A custom
+configuration has no selected preset. An unchanged selection is inert.
+A change starts from the latest preferences and updates only the
+diagnostic fields for that provider. LTeX+ replaces enabled and disabled
+rule maps and the picky rule switch. Its dictionaries, language, other
+additional rules and executable survive both directions. Harper owns its
+separate overrides. The settings write and restart follow the ordinary
+checker change path. The provider’s activation stays independent.
+
 ### Blood tool commands
 
 A command draft belongs to one Settings window and one preference key.

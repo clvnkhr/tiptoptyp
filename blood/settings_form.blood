@@ -156,7 +156,7 @@ fn Preferences.window_effect(mut p:Preferences,value:str) -> bool {
 }
 fn Workspace.settings_patch(mut w: Workspace, key: str, value: str) needs { Native } {
     if (try key.strip_prefix("shortcut.")) is .Ok(id) { w.shortcuts(id,value);return }
-    if key=="settings.ltex.profile" { let _=w.grammar_command(key,value);return }
+    if key.starts_with("settings.profile.") { w.choose_profile(key,value);return }
     let new = w.prefs.clone()
     if (try key.strip_prefix("effects.")) is .Ok(id) {
         let options=new.effects()

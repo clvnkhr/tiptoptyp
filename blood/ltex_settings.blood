@@ -81,11 +81,12 @@ fn ltex_profile(verbose:bool) -> std.json.Value {
             "EN_PLAIN_ENGLISH_REPLACE","EN_REDUNDANCY_REPLACE","EN_DASH_RULE"]
     }
     let disabled=std.json.encode(quiet)
+    let disabled_rules=if verbose { "{}" } else { "{\"en-GB\":$disabled,\"en-US\":$disabled}" }
     parse("""
     {
         "language":"en-GB","checkFrequency":"manual","completionEnabled":false,
         "additionalRules":{"enablePickyRules":$verbose},
-        "dictionary":{},"disabledRules":{"en-GB":$disabled,"en-US":$disabled},
+        "dictionary":{},"disabledRules":$disabled_rules,
         "enabledRules":{},"hiddenFalsePositives":{},
         "latex":{"commands":{"\\\\mathtoolsset{}":"ignore"}},
         "bibtex":{"fields":{"journal":false,"journaltitle":false}},

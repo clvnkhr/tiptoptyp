@@ -189,6 +189,12 @@ can change the dictionaries, rules, TeX environments and diagnostics.
 An explicit LanguageTool server URL can send prose to that server.
 Isolated CLI sessions reject remote grammar checking.
 
+**LTeX+ rule presets** and **Harper rule presets** change each checker
+independently. Normal applies the quieter writing rules. Verbose restores
+more checks and turns on LTeX+ picky rules for that checker. Custom
+means the current rule settings differ from both presets. Selecting a
+preset keeps the dictionary, language, launcher and enabled state.
+
 Restart retries the current selection. Restore verifies the local archives.
 Redownload fetches both official releases over HTTPS after confirmation.
 Both repairs verify SHA-256 and stage the files before activation. A repair
@@ -259,6 +265,8 @@ python3 tests/window_alignment.py --capture
 python3 tests/window_themes.py --capture
 python3 tests/theme_gallery.py --capture
 python3 tests/settings_search.py --capture
+python3 tests/tool_profiles.py --capture
+python3 tests/tool_profiles.py --interactive --capture
 python3 tests/tools.py --capture
 python3 tests/tools.py --interactive --capture
 python3 tests/template_inputs.py --capture

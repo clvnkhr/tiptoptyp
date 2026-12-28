@@ -41,7 +41,11 @@ fn SettingsPane.search_info(p:SettingsPane) -> str {
     let label=if index is .Some(i) { p.data.rows[i].label.clone() } else { "" }
     let count=if p.searching() { p.filtered.len() } else { 0u64 }
     let glow=!(p.search.highlight is .Idle)
-    "{\"group\":${quote(p.group)},\"query\":${quote(p.filter.value)},\"selected\":${quote(label)},\"results\":$count,\"highlight\":$glow,\"focus\":${quote(p.responder())},\"json\":${p.json.report()}}"
+    let profiles=Map.new<str,str>()
+    for row in p.data.rows {
+        if (try row.name.strip_prefix("settings.profile.")) is .Ok(id) { profiles.insert(id.clone(),row.value.clone()) }
+    }
+    "{\"group\":${quote(p.group)},\"query\":${quote(p.filter.value)},\"selected\":${quote(label)},\"results\":$count,\"highlight\":$glow,\"focus\":${quote(p.responder())},\"profiles\":${std.json.encode(profiles)},\"json\":${p.json.report()}}"
 }
 fn PrefRow.relevance(f:PrefRow,query:str) -> u64 {
     let name=f.name

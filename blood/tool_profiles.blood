@@ -1,0 +1,87 @@
+namespace tiptoptyp
+
+// A preset is a view of the actual provider options. It is never a
+// second persisted setting that could drift after editing the JSON.
+fn ltex_rules(config:std.json.Value,verbose:bool) -> Option<std.json.Value> {
+    let c=preferences(config.encode())?
+    if config.get_view("additionalRules") is .Some(raw) && !raw.is_object() { return .None }
+    c.set("disabledRules",field(ltex_profile(verbose),"disabledRules"))
+    c.set("enabledRules",parse("{}"))
+    c.put("additionalRules.enablePickyRules",.Bool(verbose))
+    .Some(parse(c.json()))
+}
+fn Preferences.diagnostic_profile(p:Preferences,id:str) -> str {
+    if id=="harper" {
+        let raw=p.get("harper_rule_overrides")
+        if raw.is_null() || raw==parse(std.json.encode(harper_quiet())) { return "Normal" }
+        if raw.is_object() && raw.len()==0 { return "Verbose" }
+    }
+    if id=="ltex" {
+        let c=p.read("ltex.configuration")
+        if c.is_null() { return "Normal" }
+        let enabled=field(c,"enabledRules")
+        let disabled=field(c,"disabledRules")
+        let picky=field(field(c,"additionalRules"),"enablePickyRules").as_bool()
+        if enabled.is_object() && enabled.len()==0 {
+            if picky==.Some(false) && disabled==field(ltex_profile(false),"disabledRules") { return "Normal" }
+            if picky==.Some(true) && disabled.is_object() && disabled.len()==0 { return "Verbose" }
+        }
+    }
+    "Custom"
+}
+fn Preferences.preset_row(p:Preferences,group:str,id:str,label:str) -> PrefRow {
+    PrefRow { group:group.clone(),name:"settings.profile.$id",label:label.clone(),kind:"choice",
+        choices:["Normal","Verbose"],value:p.diagnostic_profile(id) }
+}
+fn Preferences.apply_diagnostics(mut p:Preferences,id:str,verbose:bool) -> bool needs { Native } {
+    if id=="harper" {
+        p.set("harper_rule_overrides",if verbose { parse("{}") } else { parse(std.json.encode(harper_quiet())) })
+        return true
+    }
+    if id=="ltex" {
+        let raw=p.read("ltex.configuration")
+        let config=if raw.is_null() { default_ltex_json() } else { move raw }
+        let .Some(result)=ltex_rules(config,verbose) else { return false }
+        p.put("ltex.configuration",move result)
+        return true
+    }
+    false
+}
+fn Workspace.choose_profile(mut w:Workspace,action:str,level:str) needs { Native } {
+    let id=action.strip_prefix("settings.profile.") ?? ""
+    if level.is_empty() {
+        for row in w.prefs.grammar_controls() {
+            if row.name==action { w.offer(.Preference(action.clone()),row.label,row.menu_items(),"list",false,false,row.value);return }
+        }
+        return
+    }
+    if !matches_name(level,"Normal Verbose") || w.prefs.diagnostic_profile(id)==level { return }
+    let next=w.prefs.clone()
+    if !next.apply_diagnostics(id,level=="Verbose") {
+        w.message("Check the diagnostic settings for $id.")
+        return
+    }
+    let _=w.install_preferences(move next)
+}
+test "reversible LTeX checks leave the dictionary, language and unrelated server options intact" {
+    let prefs=Preferences {}
+    assert prefs.diagnostic_profile("ltex")=="Normal" && prefs.diagnostic_profile("harper")=="Normal"
+    let config=parse("""
+        {"dictionary":{"en-US":["workshop"]},"additionalRules":{"motherTongue":"fr-FR"},
+         "hiddenFalsePositives":{"en-US":["rule"]},"language":"en-US","other":7}
+        """)
+    prefs.put("ltex.configuration",config.clone())
+    assert prefs.diagnostic_profile("ltex")=="Custom"
+    for label in ["Verbose","Normal","Verbose"] {
+        let .Some(result)=ltex_rules(prefs.read("ltex.configuration"),label=="Verbose") else { assert false;return }
+        assert field(field(result,"additionalRules"),"motherTongue")==.Str("fr-FR")
+        for key in ["dictionary","language","hiddenFalsePositives","other"] { assert field(config,key)==field(result,key) }
+        prefs.put("ltex.configuration",move result)
+        assert prefs.diagnostic_profile("ltex")==label
+    }
+    assert ltex_rules(parse("{\"additionalRules\":false}"),true).is_none()
+    prefs.set("harper_rule_overrides",parse("{}"))
+    assert prefs.diagnostic_profile("harper")=="Verbose"
+    prefs.set("harper_rule_overrides",parse("{\"OxfordComma\":false}"))
+    assert prefs.diagnostic_profile("harper")=="Custom"
+}
