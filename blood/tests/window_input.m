@@ -41,6 +41,7 @@ static int forwarded;
 static bool file_drag(uint64_t host, BOOL tabbed) {
     BORROW_SHELL(s, host);
     UiMetalView *view=(UiMetalView *)s->metal_view;
+    if (tabbed && view.mouseDownCanMoveWindow) return false;
     if ([view.registeredDraggedTypes containsObject:NSPasteboardTypeFileURL]!=tabbed) return false;
     if (!tabbed) return true;
     DropProbe *probe=[DropProbe new];

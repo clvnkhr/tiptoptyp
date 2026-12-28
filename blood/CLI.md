@@ -183,6 +183,24 @@ rectangles to a hidden standard window and checks both sides of a drag.
 Presses starting on tabs stay in Blood until release. Presses in empty
 space reach the system window handler.
 
+### Foreground tab drag
+
+Hidden windows cannot reproduce macOS moving a visible window under
+the pointer. For that check, the following separate, opt-in journey takes
+the mouse briefly. Run it while the desktop is free. It requires permission
+to post input and opens fresh copies of the editor with temporary profiles.
+
+```sh
+make -C blood mouse-tools
+python3 -B blood/tests/tab_mouse.py --binary blood/out/ttt --use-mouse
+```
+
+Add `--interactive` for Tinymist or `--reverse` to drag left. The journey
+checks the actual window
+position throughout the gesture and the saved order, active file and
+preview after quit. It covers the filename, eye, close button and empty
+title bar. It records window bounds without capturing the desktop.
+
 ## Capture a named viewport
 
 Run `ttt scenes` for the complete JSON list. From the repository root try

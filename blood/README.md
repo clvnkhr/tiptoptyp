@@ -550,6 +550,8 @@ sh tests/boundary.sh
 
 The compiler checks use disposable projects and inspect extracted text when `pdftotext` is installed. The desktop checks use the [ttt command line](CLI.md) to drive the compiled editor on headless Blood UI surfaces with an in-memory clipboard. They run on a Mac with a graphical session and require no Accessibility or system input permission. They check actual control responders, file changes and renderer events. They cannot verify foreground focus, compositor output or hardware input. No desktop images are taken.
 
+One separate [foreground tab journey](CLI.md#foreground-tab-drag) uses the real mouse to check macOS window movement. It requires an explicit `--use-mouse` flag and runs only on disposable windows.
+
 To inspect only the editor viewport, run from the repository root.
 
 ```sh

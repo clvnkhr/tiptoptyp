@@ -13,7 +13,7 @@ export DEVELOPER_DIR
 endif
 endif
 
-.PHONY: all dev run check test fixtures writing services ltex prepare-ui window-frame window-input preview-app standalone universal-app intel
+.PHONY: all dev run check test fixtures writing services ltex prepare-ui window-frame window-input mouse-tools preview-app standalone universal-app intel
 MAC_BLOOD = $(if $(findstring /,$(BLOOD)),$(abspath $(BLOOD)),$(BLOOD))
 MAC_BUILD = cd out/mac-ui && "$(MAC_BLOOD)" build tiptoptyp.main
 all: out/tiptoptyp out/ttt
@@ -31,6 +31,13 @@ prepare-ui: | out
 
 out/tiptoptyp: $(wildcard *.blood native/* patches/*) package.lock Makefile | prepare-ui
 	$(MAC_BUILD) --release -o ../tiptoptyp
+
+# Only build the input adapters. Foreground journeys require explicit opt-in.
+mouse-tools: out/tab-mouse out/desktop-ui-driver
+out/tab-mouse: tests/tab_mouse.swift
+out/desktop-ui-driver: ../scripts/desktop-ui-driver.swift
+out/tab-mouse out/desktop-ui-driver: | out
+	xcrun swiftc -module-cache-path "$(abspath out/swift-modules)" $< -o $@
 
 window-frame: out/window-frame
 window-input: out/window-input

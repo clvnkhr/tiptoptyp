@@ -2378,7 +2378,10 @@ ignored paths, symlinks, generated output and private metadata stay local.
 
 The title bar keeps a document ID as its scroll anchor. A click starts a held tab. Motion beyond the drag threshold starts a reorder, with slots measured through each close button. The press keeps the original slot geometry while the title bar projects complete groups of filename, pin and close controls in the proposed order. A drop on the next or previous filename crosses that neighbor. Both preview and release use the same directional threshold, including a small vertical tolerance below the bar. Projected positions never feed back into the decision. A drop well outside the bar cancels and releases the projection. The edge timer belongs to the drag and carries a new ticket after every direction change or advance. Moving out, resizing, Escape, losing focus, opening another surface or changing the tab set invalidates the pending advance. A cancelled drag restores the previous anchor. The workspace accepts a reorder only while both owners exist in this window and keeps the active source by identity.
 
-The native host sees the interactive tab rectangles from Blood's
+The tabbed Metal view opts out of automatic WindowServer movement
+before any event arrives. Otherwise a direct press can reach Blood
+while the whole window moves under the pointer. The native host sees
+the interactive tab rectangles from Blood's
 presentation pass, including close and pin. With no overlay view, the
 Metal surface still owns those presses. Ownership is latched on the
 initial press and survives a redraw that removes the hit region.
@@ -2387,7 +2390,9 @@ same part of the same tab. After motion promotes the press to a drag,
 returning to its origin can no longer select, pin, rename or close.
 Release and focus loss clear it. Gaps and system buttons remain available
 for window management. The hidden host test checks the actual title
-rectangles before and after an unequal-width swap.
+rectangles before and after an unequal-width swap. The foreground mouse
+journey also samples the live window frame during the drag, then reads
+the persisted order, active file and preview owner from a disposable profile.
 
 The preview waits for the first buildable document, then retains that owner across tab visits. Pinning selects a specific source. Follow active document switches to explicit following and can show a tab without a preview. Closing or changing the type of a retained source selects the next buildable document, or waits if none remain. A pin and a tab position are independent. The tab list can reveal the current document again after manual scrolling.
 ### Blood external document requests

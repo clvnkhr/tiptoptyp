@@ -84,9 +84,9 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `snippets` | New documents, templates, snippets and demo files | Port | [desktop](../blood/tests/desktop.py), [completions](../blood/tests/completions.py) |
 | `startup_preview` | Launch, recent workspaces, empty workspace and switching roots | Port | [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py), [reload](../blood/tests/reload.py) |
 | `status_notifications` | Floating feedback and history | Port | [status](../blood/tests/status.py) |
-| `tab_drag` | Tabs, drag, reopen and preview pin | Port | [tab_strip](../blood/tests/tab_strip.py), [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py) |
+| `tab_drag` | Tabs, drag, reopen and preview pin | Port | [tab_strip](../blood/tests/tab_strip.py), [tab_mouse](../blood/tests/tab_mouse.py), [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py) |
 | `tables` | Tables, grids, samples and TeX math workbench | Port | [tables](../blood/tests/tables.py) |
-| `tabs` | Tabs, drag, reopen and preview pin | Port | [tab_strip](../blood/tests/tab_strip.py), [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py) |
+| `tabs` | Tabs, drag, reopen and preview pin | Port | [tab_strip](../blood/tests/tab_strip.py), [tab_mouse](../blood/tests/tab_mouse.py), [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py) |
 | `terminal_find` | Terminal | Port | [terminal](../blood/tests/terminal.py), [desktop](../blood/tests/desktop.py) |
 | `terminal_load` | Terminal | Port | [terminal](../blood/tests/terminal.py), [desktop](../blood/tests/desktop.py) |
 | `terminal_theme` | Terminal | Port | [terminal](../blood/tests/terminal.py), [desktop](../blood/tests/desktop.py) |
