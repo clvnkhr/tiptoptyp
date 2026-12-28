@@ -32,15 +32,16 @@ fn diagnostic_code(s:str) -> str {
     while a<b && (raw.byte(b-1)==34 || raw.byte(b-1)==39) { b-=1 }
     raw[a..b].clone().ascii_lower_str()
 }
+fn normal_badness() -> Vec<str> {
+    ["abbreviation-spacing","dollar-display-math","ellipsis","hard-coded-reference",
+        "missing-nonbreaking-space","obsolete-environment","primitive-command","redundant-script-braces",
+        "sectioning-level-jump","space-before-command","straight-quotes","unreferenced-label"]
+}
 fn ignored_codes(p:Preferences,provider:str) -> Set<str> {
     let codes=Set.new<str>()
     if provider!="badness" && provider!="texlab" { return move codes }
     let pref=p.read("tex.${provider}_ignored_codes")
-    let defaults:Vec<str>=if provider=="badness" {
-        ["abbreviation-spacing","dollar-display-math","ellipsis","hard-coded-reference",
-        "missing-nonbreaking-space","obsolete-environment","primitive-command","redundant-script-braces",
-        "sectioning-level-jump","space-before-command","straight-quotes","unreferenced-label"]
-    } else { [] }
+    let defaults:Vec<str>=if provider=="badness" { normal_badness() } else { [] }
     let items=std.json.decode<Vec<str>>(pref.encode()) ?? move defaults
     for item in items {
         let code=diagnostic_code(item)

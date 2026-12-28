@@ -32,7 +32,7 @@ fn Preferences.settings_list(p: Preferences) -> Vec<Choice> {
         rows.push(Choice { group: f.group.clone(), label: f.label.clone(), value: "settings.${f.name}",
             detail: "${f.display(p.read(f.name))}    ${f.name}" })
     }
-    for item in p.grammar_controls() {
+    for item in p.provider_controls() {
         rows.push(Choice { group:item.group.clone(),label:item.label.clone(),value:item.name.clone(),detail:item.value.clone() })
     }
     rows.push(choice("Reset shared settings…" , "settings.reset", "Keep recent workspaces and project locations"))
@@ -73,14 +73,17 @@ fn Workspace.install_preferences(mut w: Workspace, move new: Preferences) -> boo
     let problem = new.validate()
     if !problem.is_empty() { alert("Invalid settings", problem); return false }
     let boxes=new.underfull_boxes()!=w.prefs.underfull_boxes()
-    let restart = new.get("tinymist_configuration") != w.prefs.get("tinymist_configuration") ||
-        tex_runtime_changed(new,w.prefs) || new.get("tinymist") != w.prefs.get("tinymist")
-    if restart || new.get("typst")!=w.prefs.get("typst") || new.get("markdown_preamble")!=w.prefs.get("markdown_preamble") { w.builds.settings+=1 }
-    if restart {
-        w.stop_server("tinymist")
-        w.stop_server("texlab")
-        w.stop_server("badness")
+    let tinymist=new.get("tinymist")!=w.prefs.get("tinymist")
+    let changed=new.get("tinymist_configuration")!=w.prefs.get("tinymist_configuration")
+    let tex=tex_runtime_changed(new,w.prefs)
+    if tex || tinymist || changed && compilation_options(new)!=compilation_options(w.prefs) ||
+        new.get("typst")!=w.prefs.get("typst") || new.get("markdown_preamble")!=w.prefs.get("markdown_preamble") {
+        w.builds.settings+=1
     }
+    if changed || tinymist { w.stop_server("tinymist") }
+    if tex || new.read("tex.texlab_ignored_codes")!=w.prefs.read("tex.texlab_ignored_codes") ||
+        new.read("tex.texlab_configuration")!=w.prefs.read("tex.texlab_configuration") { w.stop_server("texlab") }
+    if tex || new.read("tex.badness_ignored_codes")!=w.prefs.read("tex.badness_ignored_codes") { w.stop_server("badness") }
     let enable=new.enabled("mitex_auto_enable",false) && !w.prefs.enabled("mitex_auto_enable",false)
     let recheck=new.get("mitex_version")!=w.prefs.get("mitex_version")
     let before=w.current()

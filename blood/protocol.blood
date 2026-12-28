@@ -131,7 +131,7 @@ fn server_settings(p: Preferences, provider: str, path: str, paused: bool, outpu
         if settings.get("formatterPrintWidth").is_null() { settings.set("formatterPrintWidth", .from_u64(120)) }
         if settings.get("formatterIndentSize").is_null() { settings.set("formatterIndentSize",.from_u64(2)) }
         if settings.get("formatterProseWrap").is_null() { settings.set("formatterProseWrap",.Str("none")) }
-        if settings.get("lint").is_null() { settings.set("lint",parse("{\"enabled\":false,\"when\":\"onType\"}")) }
+        if settings.get("lint").is_null() { settings.set("lint",tinymist_lint(false)) }
         settings.set("exportPdf", .Str("never"))
         if !output.is_empty() { settings.set("outputPath",.Str(std.path.join(output,"render-{p}"))) }
         settings.set("customizedShowDocument", .Bool(false))
@@ -151,7 +151,7 @@ fn server_settings(p: Preferences, provider: str, path: str, paused: bool, outpu
         let options = preferences(field(user, "texlab").encode()) ?? Preferences {}
         for item in [("latexFormatter","\"none\""),("bibtexFormatter","\"none\""),
             ("hover","{\"symbols\":\"glyph\"}"),("completion","{\"matcher\":\"fuzzy-ignore-case\"}"),
-            ("diagnosticsDelay","300"),("diagnostics","{\"allowedPatterns\":[],\"ignoredPatterns\":[\"^Unused label$$\",\"^Unused entry$$\"]}")] {
+            ("diagnosticsDelay","300"),("diagnostics",texlab_diagnostics(false).encode())] {
             if options.get(item.0).is_null() { options.set(item.0,parse(item.1)) }
         }
         options.set("build", parse("{\"onSave\":false,\"forwardSearchAfter\":false}"))

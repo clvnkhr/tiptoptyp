@@ -10,7 +10,51 @@ fn ltex_rules(config:std.json.Value,verbose:bool) -> Option<std.json.Value> {
     c.put("additionalRules.enablePickyRules",.Bool(verbose))
     .Some(parse(c.json()))
 }
+fn diagnostic_providers() -> Vec<str> { ["tinymist","tex_engine","texlab","badness","ltex","harper"] }
+fn tinymist_lint(verbose:bool) -> std.json.Value {
+    parse("{\"enabled\":$verbose,\"when\":\"onType\"}")
+}
+fn texlab_diagnostics(verbose:bool) -> std.json.Value {
+    let ignored=if verbose { "[]" } else { "[\"^Unused label$$\",\"^Unused entry$$\"]" }
+    parse("{\"allowedPatterns\":[],\"ignoredPatterns\":$ignored}")
+}
+fn preset_label(verbose:bool) -> str { if verbose { "Verbose" } else { "Normal" } }
 fn Preferences.diagnostic_profile(p:Preferences,id:str) -> str {
+    if id=="all" {
+        let label=p.diagnostic_profile("tinymist")
+        for name in diagnostic_providers() {
+            if name!="tinymist" && p.diagnostic_profile(name)!=label { return "Custom" }
+        }
+        return label
+    }
+    if id=="tinymist" {
+        let config=p.get("tinymist_configuration")
+        if !config.is_null() && !config.is_object() { return "Custom" }
+        let .Some(lint)=config.get_view("lint") else { return "Normal" }
+        if string(lint,"when")=="onType" && field(lint,"enabled").as_bool() is .Some(on) {
+            return preset_label(on)
+        }
+    }
+    if id=="tex_engine" || id=="tectonic" { return preset_label(p.underfull_boxes()) }
+    if id=="texlab" {
+        let codes=p.read("tex.texlab_ignored_codes")
+        if !codes.is_null() && codes!=parse("[]") { return "Custom" }
+        let config=p.read("tex.texlab_configuration")
+        if !config.is_null() && !config.is_object() { return "Custom" }
+        let .Some(options)=config.get_view("texlab") else { return "Normal" }
+        if !options.is_object() { return "Custom" }
+        let .Some(diag)=options.get_view("diagnostics") else { return "Normal" }
+        if field(diag,"allowedPatterns")==parse("[]") {
+            let ignored=field(diag,"ignoredPatterns")
+            if ignored==parse("[]") { return "Verbose" }
+            if ignored==field(texlab_diagnostics(false),"ignoredPatterns") { return "Normal" }
+        }
+    }
+    if id=="badness" {
+        let codes=p.read("tex.badness_ignored_codes")
+        if codes.is_null() || codes==parse(std.json.encode(normal_badness())) { return "Normal" }
+        if codes==parse("[]") { return "Verbose" }
+    }
     if id=="harper" {
         let raw=p.get("harper_rule_overrides")
         if raw.is_null() || raw==parse(std.json.encode(harper_quiet())) { return "Normal" }
@@ -33,32 +77,74 @@ fn Preferences.preset_row(p:Preferences,group:str,id:str,label:str) -> PrefRow {
     PrefRow { group:group.clone(),name:"settings.profile.$id",label:label.clone(),kind:"choice",
         choices:["Normal","Verbose"],value:p.diagnostic_profile(id) }
 }
+// Missing sections inherit defaults. Preserve unknown fields, and refuse
+// to replace an existing scalar with an object when applying a preset.
+fn Preferences.section_object(p:Preferences,name:str) -> Option<Preferences> {
+    if p.values.contains(name) { return preferences(p.get(name).encode()) }
+    .Some(Preferences {})
+}
 fn Preferences.apply_diagnostics(mut p:Preferences,id:str,verbose:bool) -> bool needs { Native } {
+    if id=="tinymist" {
+        let .Some(config)=p.section_object("tinymist_configuration") else { return false }
+        let .Some(lint)=config.section_object("lint") else { return false }
+        let options=tinymist_lint(verbose)
+        for key in ["enabled","when"] { lint.set(key,field(options,key)) }
+        config.set("lint",parse(lint.json()))
+        p.set("tinymist_configuration",parse(config.json()))
+        return true
+    }
+    if id=="texlab" || id=="badness" || id=="tex_engine" || id=="tectonic" {
+        let .Some(tex)=p.section_object("tex") else { return false }
+        if id=="texlab" {
+            let .Some(config)=tex.section_object("texlab_configuration") else { return false }
+            let .Some(options)=config.section_object("texlab") else { return false }
+            let .Some(diag)=options.section_object("diagnostics") else { return false }
+            let filters=texlab_diagnostics(verbose)
+            for key in ["allowedPatterns","ignoredPatterns"] { diag.set(key,field(filters,key)) }
+            options.set("diagnostics",parse(diag.json()))
+            config.set("texlab",parse(options.json()))
+            tex.set("texlab_configuration",parse(config.json()))
+            tex.set("texlab_ignored_codes",parse("[]"))
+        } else if id=="badness" {
+            tex.set("badness_ignored_codes",if verbose { parse("[]") } else { parse(std.json.encode(normal_badness())) })
+        } else { tex.set("show_underfull_box_warnings",.Bool(verbose)) }
+        p.set("tex",parse(tex.json()))
+        return true
+    }
     if id=="harper" {
         p.set("harper_rule_overrides",if verbose { parse("{}") } else { parse(std.json.encode(harper_quiet())) })
         return true
     }
     if id=="ltex" {
-        let raw=p.read("ltex.configuration")
-        let config=if raw.is_null() { default_ltex_json() } else { move raw }
+        let .Some(ltex)=p.section_object("ltex") else { return false }
+        let config=if ltex.values.contains("configuration") { ltex.get("configuration") } else { default_ltex_json() }
         let .Some(result)=ltex_rules(config,verbose) else { return false }
         p.put("ltex.configuration",move result)
         return true
     }
     false
 }
+fn Preferences.with_diagnostics(p:Preferences,id:str,verbose:bool) -> Option<Preferences> needs { Native } {
+    let next=p.clone()
+    let names:Vec<str>=if id=="all" { diagnostic_providers() } else { [id.clone()] }
+    for name in names {
+        if next.diagnostic_profile(name)==preset_label(verbose) { continue }
+        if !next.apply_diagnostics(name,verbose) { return .None }
+    }
+    .Some(move next)
+}
 fn Workspace.choose_profile(mut w:Workspace,action:str,level:str) needs { Native } {
     let id=action.strip_prefix("settings.profile.") ?? ""
     if level.is_empty() {
-        for row in w.prefs.grammar_controls() {
+        for row in w.prefs.provider_controls() {
             if row.name==action { w.offer(.Preference(action.clone()),row.label,row.menu_items(),"list",false,false,row.value);return }
         }
         return
     }
     if !matches_name(level,"Normal Verbose") || w.prefs.diagnostic_profile(id)==level { return }
-    let next=w.prefs.clone()
-    if !next.apply_diagnostics(id,level=="Verbose") {
-        w.message("Check the diagnostic settings for $id.")
+    let .Some(next)=w.prefs.with_diagnostics(id,level=="Verbose") else {
+        w.settings_form("")
+        alert("Could not apply preset","Check the diagnostic settings for $id. Configuration sections must be JSON objects. No settings were changed.")
         return
     }
     let _=w.install_preferences(move next)
@@ -84,4 +170,37 @@ test "reversible LTeX checks leave the dictionary, language and unrelated server
     assert prefs.diagnostic_profile("harper")=="Verbose"
     prefs.set("harper_rule_overrides",parse("{\"OxfordComma\":false}"))
     assert prefs.diagnostic_profile("harper")=="Custom"
+}
+fn compilation_options(p:Preferences) -> std.json.Value {
+    let config=p.section_object("tinymist_configuration") ?? Preferences {}
+    let _=config.values.remove("lint")
+    parse(config.json())
+}
+test "Diagnostic levels follow the provider settings and protocol defaults" {
+    let p=Preferences {}
+    assert p.diagnostic_profile("all")=="Normal"
+    let tinymist=parse(server_settings(p,"tinymist","main.typ",false))
+    let texlab=field(parse(server_settings(p,"texlab","doc.tex",false)),"texlab")
+    assert field(tinymist,"lint")==tinymist_lint(false)
+    assert field(texlab,"diagnostics")==texlab_diagnostics(false)
+    assert field(texlab_diagnostics(false),"ignoredPatterns")==parse("[\"^Unused label$$\",\"^Unused entry$$\"]")
+    let original=p.clone()
+    p.set("tinymist_configuration",parse("{\"lint\":{\"enabled\":true,\"when\":\"onType\",\"other\":10}}"))
+    assert compilation_options(p)==compilation_options(original)
+    assert p.diagnostic_profile("tinymist")=="Verbose" && p.diagnostic_profile("all")=="Custom"
+    p.put("tex.texlab_configuration",parse("{\"texlab\":{\"diagnostics\":false}}"))
+    assert p.diagnostic_profile("texlab")=="Custom"
+    p.put("tex.texlab_configuration",parse("{\"texlab\":{\"diagnostics\":{\"allowedPatterns\":[],\"ignoredPatterns\":[]}}}"))
+    assert p.diagnostic_profile("texlab")=="Verbose"
+    p.put("tex.texlab_ignored_codes",parse("[\"unused\"]"))
+    assert p.diagnostic_profile("texlab")=="Custom"
+    p.put("tex.badness_ignored_codes",parse("[]"))
+    p.put("tex.show_underfull_box_warnings",.Bool(true))
+    assert p.diagnostic_profile("badness")=="Verbose"
+    assert p.diagnostic_profile("tex_engine")=="Verbose" && p.diagnostic_profile("tectonic")=="Verbose"
+    assert !tex_runtime_changed(original,p)
+    p.put("tex.build_engine",.Str("lua-latex"))
+    assert tex_runtime_changed(original,p)
+    p.put("tinymist_configuration.typstExtraArgs",parse("[\"--input=a=b\"]"))
+    assert compilation_options(p)!=compilation_options(original)
 }

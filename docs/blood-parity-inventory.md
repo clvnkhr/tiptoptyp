@@ -101,7 +101,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `tex_refactor` | Macros, labels, references and project renames | Port | [macros](../blood/tests/macros.py), [labels](../blood/tests/labels.py), [rename](../blood/tests/rename.py) |
 | `tex_reference_hover` | Hover, definition, references and documentation | Port | [tex_hints](../blood/tests/tex_hints.py), [references](../blood/tests/references.py) |
 | `tex_save` | TeX magic comments, root and overlay builds | Port | [projects](../blood/tests/projects.py), [tex_builds](../blood/tests/tex_builds.py) |
-| `tool_defaults` | Provider presets and one-change diagnostics level | Partial | [tool_profiles](../blood/tests/tool_profiles.py) |
+| `tool_defaults` | Provider presets and one-change diagnostics level | Port | [tool_profiles](../blood/tests/tool_profiles.py) |
 | `typing_particles` | Action feedback and trails | Port | [effects](../blood/tests/effects.py), [effects_pacing](../blood/tests/effects_pacing.py) |
 | `undo_history` | Undo, redo branches and history recovery | Port | [undo](../blood/tests/undo.py), [history_archive](../blood/tests/history_archive.py) |
 | `vim_mode` | Vim motions, operators and remapping | Port | [desktop](../blood/tests/desktop.py) |
@@ -705,15 +705,15 @@ The command form, diagnostic preset and offline reference are separate features.
 | Rust tool | Blood reference | Diagnostic presets |
 |---|---|---|
 | typst | Missing | — |
-| tinymist | Missing | Missing |
-| tectonic | Missing | Missing |
-| texlab | Missing | Missing |
-| badness | Missing | Missing |
+| tinymist | Missing | Available |
+| tectonic | Missing | Available |
+| texlab | Missing | Available |
+| badness | Missing | Available |
 | tex-fmt | Missing | — |
 | ltex | Missing | Available |
 | harper | Missing | Available |
 | liquid | Deferred | Deferred |
-| tex-engine | Missing | Missing |
+| tex-engine | Missing | Available |
 | latexmk | Missing | — |
 | bibtex | Missing | — |
 | biber | Missing | — |

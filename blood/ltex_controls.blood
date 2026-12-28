@@ -20,9 +20,15 @@ fn Preferences.journals(mut p:Preferences,on:bool) needs { Native } {
     c.set("bibtex",parse(bib.json()))
     p.put("ltex.configuration",parse(c.json()))
 }
-fn Preferences.grammar_controls(p:Preferences) -> Vec<PrefRow> {
+fn Preferences.provider_controls(p:Preferences) -> Vec<PrefRow> {
     let group="Grammar & spelling"
     [
+        p.preset_row("Resources","all","All diagnostic presets"),
+        p.preset_row("Typst tools","tinymist","Tinymist rule presets"),
+        p.preset_row("TeX tools","tex_engine","TeX engine rule presets"),
+        p.preset_row("TeX tools","tectonic","Tectonic rule presets"),
+        p.preset_row("TeX tools","texlab","TexLab rule presets"),
+        p.preset_row("TeX tools","badness","Badness rule presets"),
         PrefRow { group:group.clone(),name:"settings.ltex.journals",label:"Check journal fields in BibTeX",
             kind:"check",value:if p.ltex().journals() { "On" } else { "Off" } },
         PrefRow { group:group.clone(),name:"settings.ltex.retry",label:"Restart LTeX+",value:"Restart" },

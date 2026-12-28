@@ -210,6 +210,12 @@ more checks and turns on LTeX+ picky rules for that checker. Custom
 means the current rule settings differ from both presets. Selecting a
 preset keeps the dictionary, language, launcher and enabled state.
 
+**Resources → All diagnostic presets** changes these two checkers,
+Tinymist, TexLab, Badness and the TeX engines in one step. Typst tools
+and TeX tools have individual controls. Tectonic and system TeX share
+the underfull box warning switch. Invalid configuration sections block
+the whole change. Switching presets does not enable disabled services.
+
 Restart retries the current selection. Restore verifies the local archives.
 Redownload fetches both official releases over HTTPS after confirmation.
 Both repairs verify SHA-256 and stage the files before activation. A repair

@@ -257,7 +257,9 @@ fn tex_runtime_changed(a:Preferences,b:Preferences) -> bool {
     if left==right { return false }
     let x=preferences(left.encode()) ?? Preferences {}
     let y=preferences(right.encode()) ?? Preferences {}
-    let _=x.values.remove("show_underfull_box_warnings")
-    let _=y.values.remove("show_underfull_box_warnings")
+    for name in ["show_underfull_box_warnings","texlab_ignored_codes","badness_ignored_codes","texlab_configuration"] {
+        let _=x.values.remove(name)
+        let _=y.values.remove(name)
+    }
     parse(x.json())!=parse(y.json())
 }

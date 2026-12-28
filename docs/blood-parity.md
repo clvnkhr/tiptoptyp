@@ -6,7 +6,7 @@ Reference build [Rust c33d36b](https://github.com/clvnkhr/tiptoptyp/commit/c33d3
 
 Each row groups related behavior. A port means an implementation exists and has a test path. It does not certify that every detail matches. Partial rows name gaps or unresolved differences. Native rows need checks beyond hidden windows, fixtures or local devices. The counts have different scopes and should not be read as a completion percentage.
 
-**Port** 54 · **Partial** 12 · **Gap** 3 · **Native** 7 · **Deferred** 1
+**Port** 55 · **Partial** 11 · **Gap** 3 · **Native** 7 · **Deferred** 1
 
 [Full inventory](blood-parity-inventory.md) covers shortcuts, palette destinations, settings, nested records, desktop journeys, tool references, named scenes and launch flags. The tables below include workflows outside those registries.
 
@@ -29,7 +29,6 @@ The first priorities are controls that appear functional but do nothing, editing
 - Palette, selection context and aliases
 - Application keyboard shortcuts
 - Settings cross-links and project information
-- Provider presets and one-change diagnostics level
 - Resources, tool health and repair
 - Git diff editor, hunks and undo comparisons
 - Runtime distribution and macOS integration
@@ -133,7 +132,7 @@ The first priorities are controls that appear functional but do nothing, editing
 | [Settings cross-links and project information](../src/app/settings_navigation.rs) | Partial | [settings_controls](../blood/settings_controls.blood), [settings_form](../blood/settings_form.blood) | [settings_search](../blood/tests/settings_search.py), [help](../blood/tests/help.py) | Check each search target, root and capture information, related settings and tool links against the target list. |
 | [Tool commands](../src/app/tool_drafts.rs) | Port | [tool_editor](../blood/tool_editor.blood), [tool_input](../blood/tool_input.blood), [tool_settings](../blood/tool_settings.blood) | [tools](../blood/tests/tools.py) | Executable, arguments, environment, working directory and command validation with concurrent windows. |
 | [Offline tool reference](../src/app/tool_reference.rs) | Gap | — | — | Local versioned examples, notes, sources, copy and links to the owning command are missing. |
-| [Provider presets and one-change diagnostics level](../src/tool_profiles.rs) | Partial | [tool_profiles](../blood/tool_profiles.blood), [ltex_controls](../blood/ltex_controls.blood) | [tool_profiles](../blood/tests/tool_profiles.py) | LTeX+ and Harper have reversible presets. Tinymist, TeX, TexLab, Badness and the combined control are missing. |
+| [Provider presets and one-change diagnostics level](../src/tool_profiles.rs) | Port | [tool_profiles](../blood/tool_profiles.blood), [ltex_controls](../blood/ltex_controls.blood), [protocol](../blood/protocol.blood) | [tool_profiles](../blood/tests/tool_profiles.py) | Normal, Verbose and inferred Custom for Tinymist, TeX engines including Tectonic, TexLab, Badness, LTeX+ and Harper. One atomic combined control. |
 | [Resources, tool health and repair](../src/app/settings_resources.rs) | Partial | [main](../blood/main.blood), [ltex](../blood/ltex.blood) | [runtime](../blood/tests/runtime.py), [ltex_resources](../blood/tests/ltex_resources.py) | Runtime preflight and LTeX+ resource handling exist. Audit the per-tool status, local versions, refresh and repair controls. |
 | [Typst packages](../src/app/package_browser.rs) | Port | [package_page](../blood/package_page.blood), [package_jobs](../blood/package_jobs.blood), [package_index](../blood/package_index.blood) | [packages](../blood/tests/packages.py), [package_refresh](../blood/tests/package_refresh.py) | Installed versions, local development copies, registry refresh, search, insertion and protected removal. |
 | [Harper and personal dictionary](../src/writing.rs) | Port | [writing](../blood/writing.blood), [writing_rules](../blood/writing_rules.blood), [dictionary](../blood/dictionary.blood) | [writing](../blood/tests/writing.py) | Prose regions, TeX exclusions, language, spelling, individual and batch dictionary changes. |

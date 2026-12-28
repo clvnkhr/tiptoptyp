@@ -116,7 +116,7 @@ fn settings_fields() -> Vec<Setting> {
         setting("TeX", "tex.texlab", "TexLab command", .Json("{}")),
         setting("TeX", "tex.diagnostics", "TexLab diagnostics", .Toggle(true)),
         setting("TeX", "tex.texlab_ignored_codes", "TexLab ignored codes", .Json("[]")),
-        setting("TeX", "tex.badness_ignored_codes", "Badness ignored codes", .Json("[]")),
+        setting("TeX", "tex.badness_ignored_codes", "Badness ignored codes", .Json(std.json.encode(normal_badness()))),
         setting("TeX", "tex.texlab_configuration", "TexLab configuration", .Json("{}")),
         setting("TeX", "tex.lint", "Badness linter", .Toggle(true)),
         setting("TeX", "tex.badness", "Badness command", .Json("{}")),

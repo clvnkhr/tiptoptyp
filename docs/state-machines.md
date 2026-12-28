@@ -1871,6 +1871,15 @@ additional rules and executable survive both directions. Harper owns its
 separate overrides. The settings write and restart follow the ordinary
 checker change path. The provider’s activation stays independent.
 
+The combined level compares the actual filters for six providers. A
+mixed result shows Custom. Tinymist owns its lint switch and timing.
+TexLab owns diagnostic patterns and ignored codes. Badness owns its own
+ignored codes. System TeX and Tectonic share the underfull box filter.
+All changes use one settings copy and one commit. A malformed parent
+rejects the whole draft. Filter-only changes keep valid build results.
+Each affected language service drops its old request identities before
+resynchronization.
+
 ### Blood tool commands
 
 A command draft belongs to one Settings window and one preference key.

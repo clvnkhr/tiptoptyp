@@ -396,8 +396,7 @@ def inventory_cli(out):
         if key == "liquid":
             row(out, key, "Deferred", "Deferred")
         else:
-            preset = "Available" if key in ("ltex", "harper") else "Missing" if key in (
-                "tex-engine", "tectonic", "texlab", "badness", "tinymist") else "—"
+            preset = "Available" if f',"{key.replace("-", "_")}","' in blood("ltex_controls") and "rule presets" in blood("ltex_controls") else "—"
             row(out, key, "Missing", preset)
 
 
