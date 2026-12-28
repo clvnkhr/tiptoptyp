@@ -1860,6 +1860,17 @@ index together. Each host rebinds only changed face groups. A source face
 change discards wrapped lines and measured positions. Scroll retains the
 shaped text positions shared by visible and pinned lines.
 
+### Blood Typst compiler warnings
+
+On successful compilation, only the already admitted build can update
+source warnings. The short diagnostic format identifies the entry by
+standard input or its path relative to the compiler's working directory.
+Line and character positions map to source ranges, including through the
+MiTeX projection. A warning in another file never selects this document.
+The same location and message from Tinymist supersede the compiler row
+regardless of arrival order. A clean build clears the previous warnings
+for its entry. Warnings leave PDF receipts and build success intact.
+
 ### Blood source search
 
 Match ranges and the current index belong to the document revision,

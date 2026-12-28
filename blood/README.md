@@ -259,6 +259,7 @@ python3 tests/equations.py
 python3 tests/context.py --capture
 python3 tests/sticky.py --capture
 python3 tests/syntax.py --capture
+python3 tests/compiler_warnings.py --capture
 python3 tests/find.py --capture
 python3 tests/fonts.py --capture
 python3 tests/document_fonts.py --capture

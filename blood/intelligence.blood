@@ -15,6 +15,10 @@ fn Workspace.diagnostics(mut w: Workspace, service: u64, params: std.json.Value)
     if !items.is_array() { return }
     w.issues.retain { issue => issue.provider != provider || issue.key.owner != key.owner }
     let findings=provider_findings(w.tabs[doc],provider,items,w.prefs)
+    if provider=="tinymist" && w.issues.any({ f=>f.provider=="Typst" && f.key.owner==key.owner }) {
+        let published=warning_keys(findings,key,provider)
+        w.issues.retain { f=>f.key.owner!=key.owner || f.provider!="Typst" || f.key==key && !published.contains(f.warning_key()) }
+    }
     for f in mut findings { f.id=w.fresh() }
     w.issues.append_move(move findings)
     if w.panel == "Problems" { w.render_panel() }

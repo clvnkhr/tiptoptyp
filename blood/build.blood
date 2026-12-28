@@ -234,6 +234,7 @@ fn Workspace.finish_build(mut w: Workspace, move b: Build, status: str, output: 
             return false
         }
         if !live { w.pdf_failure(b.source) }
+        w.build_warnings(b,"")
         w.message("${b.engine} build failed · see Problems")
         w.builds.failure=compiler_log(b.job.token,errors)
         w.problems = b.compiler_problems(errors)
@@ -244,6 +245,7 @@ fn Workspace.finish_build(mut w: Workspace, move b: Build, status: str, output: 
     }
     w.builds.failure=.None
     w.problems.clear()
+    w.build_warnings(b,output.err)
     if !live {
         let spec = Publish { path: b.destination.clone(), force: b.force }
         let result = invoke("publish", std.json.encode(spec), b.pdf)
