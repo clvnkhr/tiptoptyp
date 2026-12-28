@@ -55,6 +55,7 @@ END
 | --- | --- |
 | `help`, `commands` | List driver operations or effective menu commands |
 | `open PATH`, `save`, `save-as PATH` | Open a document or workspace, save or choose a destination |
+| `find` | Read the source search bar, including its query, replacement, regex and case flags and visible match count |
 | `command ID` | Invoke an installed menu item, for example `command editor.toggle_vim_mode` |
 | `key cmd+shift+p` | Dispatch one local keyboard shortcut. Use `ctrl`, `alt`, `shift`, `cmd`, a letter, `enter`, `tab`, `esc` or an arrow name |
 | `text TEXT` | Insert committed text through the focused responder |

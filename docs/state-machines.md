@@ -1860,6 +1860,16 @@ index together. Each host rebinds only changed face groups. A source face
 change discards wrapped lines and measured positions. Scroll retains the
 shaped text positions shared by visible and pinned lines.
 
+### Blood source search
+
+Match ranges and the current index belong to the document revision,
+query and options. Editing the replacement field retains that selection.
+The cached expansion records the template that produced it. Replace
+expands captures again if that template has changed and only applies
+results for the current revision and template. Returning to an empty
+draft updates the replacement just like typing a new one. Switching tabs
+discards the prior match ranges and keeps the user's search controls.
+
 ### Blood workspace fonts
 
 A Typst or Markdown workspace owns one font discovery job. An empty

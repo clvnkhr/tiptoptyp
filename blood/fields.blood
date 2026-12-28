@@ -174,12 +174,18 @@ fn filtered(items:Vec<Choice>,text:str) -> Vec<u64> {
     index.map { row=>row.1 }
 }
 fn Screen.field_active(s:Screen) -> bool { preview_field(s.focus) || s.focus=="panel.search" || s.focus=="rail.search" || s.focus=="find.query" || s.focus=="find.replacement" }
+fn Screen.replacement_changed(mut s:Screen) {
+    if s.replacement.value!=s.find.replacement {
+        s.find.replacement=s.replacement.value.clone()
+        s.emit("find.replacement",s.replacement.value)
+    }
+}
 fn Screen.edit_field(mut s:Screen,text:str) {
     if preview_field(s.focus) { s.viewer_text(s.reading_asset(),s.focus.clone(),text);return }
     if s.focus=="panel.search" { let i=s.panel_index();s.lists[i].query.replace(text);s.lists[i].refilter() }
     else if s.focus=="rail.search" { s.filter.replace(text);s.shelf_scroll.insert("Files",0) }
     else if s.focus=="find.query" { s.query.replace(text);s.emit("find.query",s.query.value) }
-    else { s.replacement.replace(text);s.emit("find.replacement",s.replacement.value) }
+    else { s.replacement.replace(text);s.replacement_changed() }
     s.stage.dirty=true
 }
 fn field_clipboard(key:Chord,host:ui.Window,hidden:bool,mut clipboard:str,after:bool) needs { ui.WindowHost } {
@@ -218,7 +224,7 @@ fn Screen.field_key(mut s:Screen,k:Chord,mut clipboard:str) -> bool needs { ui.W
         if s.query.value!=s.find.query { s.emit("find.query",s.query.value) }
     } else {
         ok=s.replacement.key(k,mut clipboard,false)
-        if s.replacement.value!=s.find.replacement { s.emit("find.replacement",s.replacement.value) }
+        s.replacement_changed()
     }
     field_clipboard(k,s.stage.host,s.stage.headless,mut clipboard,true)
     ok

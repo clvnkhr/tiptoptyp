@@ -42,3 +42,14 @@ test "single replace requires the visible current selection and a valid query" {
     assert d.source == "aXYZc"
     assert d.selection == Span.caret(4)
 }
+test "a replacement draft preserves navigation but cannot apply old expansions" {
+    let d=Document { owner:7,lang:.Typst,source:"x x",selection:Span {start:0,end:1} }
+    let f=Search { key:.Some(d.key()),selected:.Some(0),expanded:"old",matches:[
+        Replacement { span:d.selection,text:"old" },Replacement { span:Span {start:2,end:3},text:"old" },
+    ] }
+    f.panel.replacement="new"
+    assert f.pick(d.selection,false,true)==.Some(1)
+    assert f.replace(mut d,false)==0 && f.replace(mut d,true)==0 && d.source=="x x"
+    f.panel.replacement="old"
+    assert f.replace(mut d,false)==1 && d.source=="old x"
+}

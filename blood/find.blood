@@ -18,12 +18,14 @@ struct Search {
     panel: FindPanel = FindPanel {}
     key: Option<Key> = .None
     matches: Vec<Replacement> = []
+    expanded:str=""
     error: str = ""
     selected: Option<u64> = .None
 }
 fn Search.invalidate(mut f: Search) {
     f.key = .None
     f.matches.clear()
+    f.expanded=""
     f.error = ""
     f.selected = .None
 }
@@ -44,10 +46,13 @@ fn decode_results(source: str, found: Vec<Found>) -> Option<Vec<Replacement>> {
     }
     .Some(move result)
 }
-fn Search.scan(mut f: Search, d: Document) needs { Native } {
-    if f.key == .Some(d.key()) { return }
+// Editing the replacement changes ICU capture expansion, never the ranges
+// or the current match. Defer the extra scan until an edit is requested.
+fn Search.scan(mut f: Search, d: Document, expand:bool=false) needs { Native } {
+    if f.key == .Some(d.key()) && (!expand || f.expanded==f.panel.replacement) { return }
     f.invalidate()
     f.key = .Some(d.key())
+    f.expanded=f.panel.replacement.clone()
     let marks: Vec<Span> = []
     if !f.panel.query.is_empty() {
         let result = invoke("findScan", std.json.encode(f.panel), d.source)
@@ -108,7 +113,7 @@ fn Workspace.close_search(mut w: Workspace) needs { Native } {
     tell("focus", "")
 }
 fn Search.replace(f: Search, mut d: Document, all: bool) -> u64 {
-    if f.key != .Some(d.key()) || !f.error.is_empty() || f.matches.is_empty() { return 0 }
+    if f.key != .Some(d.key()) || f.expanded!=f.panel.replacement || !f.error.is_empty() || f.matches.is_empty() { return 0 }
     if !all {
         let .Some(i) = f.pick(d.selection, false, false) else { return 0 }
         let m: view Replacement = f.matches[i]
@@ -152,9 +157,9 @@ fn Workspace.find_command(mut w: Workspace, action: str, value: str) needs { Nat
         "edit.find_case" => w.find.panel.sensitive = !w.find.panel.sensitive,
         "edit.find_regex" => w.find.panel.regex = !w.find.panel.regex,
         "find.query" => w.find.panel.query = value.clone(),
-        "find.replacement" => { w.find.panel.replacement = value.clone(); w.find.invalidate(); return },
+        "find.replacement" => { w.find.panel.replacement = value.clone(); return },
         "edit.replace_one" | "edit.replace_all" => {
-            w.find.scan(w.tabs[i])
+            w.find.scan(w.tabs[i],true)
             let count = w.find.replace(mut w.tabs[i], action == "edit.replace_all")
             if count != 0 {
                 w.show(true)
