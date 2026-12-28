@@ -52,3 +52,36 @@ test "Blood UI routes keyboard activation to exact tab IDs and never fires a can
     assert model.activated is .Some(index) && model.bars[0].model.items[index].owner == w.tabs[0].owner
     window.close()
 }
+test "each title style fits narrow and wide layouts and only expanded modes own five buttons" {
+    let w=Workspace { id:1,prefs:Preferences {} }
+    w.add("/work/An extremely long name to elide in every toolbar layout.typ",.Typst,"")
+    w.add("/work/main.typ",.Typst,"")
+    for style in ["Text","TextAndIcons","Icons"] {
+        w.prefs.set("toolbar_style",.Str(style.clone()))
+        for percent in [75u64,100u64,125u64,150u64] {
+            w.prefs.set("ui_scale_percent",std.json.Value.from_u64(percent))
+            for compact in [true,false] {
+                w.prefs.set("compact_layout_controls",.Bool(compact))
+                for width in [640u64,742u64,950u64,1225u64,1970u64] {
+                    let b=w.title_controls(8,width,false)
+                    let total=0.0f32
+                    let split=false
+                    let grouped=false
+                    let tab=false
+                    for c in b.items {
+                        total+=std.f32.round(b.scale*c.width)
+                        if c.action=="view.split" { split=true }
+                        if c.action=="view.layout" { grouped=true }
+                        if c.action=="tabs.list" || c.action=="tabs.select" { tab=true }
+                        if c.action=="edit.find" && width==1970 {
+                            assert c.symbol.is_empty()==(style=="Text")
+                            assert c.label.is_empty()==(style=="Icons")
+                        }
+                    }
+                    assert total<=width.to_f32() && tab && split!=grouped
+                    if width==1970 { assert compact==grouped }
+                }
+            }
+        }
+    }
+}

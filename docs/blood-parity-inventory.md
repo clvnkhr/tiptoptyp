@@ -49,7 +49,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `inactive_preview` | PDFium, full and partial Tinymist | Port | [previews](../blood/tests/previews.py), [preview_pixels](../blood/tests/preview_pixels.py), [resize](../blood/tests/resize.py) |
 | `indentation` | Keyboard input, selections, indentation and pairing | Port | [editor](../blood/tests/editor.py), [desktop](../blood/tests/desktop.py) |
 | `latexdiff` | LaTeXdiff | Port | [latexdiff](../blood/tests/latexdiff.py) |
-| `layout` | Split layout, independent dividers and panel maximization | Partial | [resize](../blood/tests/resize.py), [assets](../blood/tests/assets.py), [desktop](../blood/tests/desktop.py) |
+| `layout` | Split layout, independent dividers and panel maximization | Port | [resize](../blood/tests/resize.py), [assets](../blood/tests/assets.py), [desktop](../blood/tests/desktop.py), [toolbar](../blood/tests/toolbar.py) |
 | `liquid_selection` | Liquid selection checks and suggested repairs | Deferred | — |
 | `liquid_streaming` | Liquid selection checks and suggested repairs | Deferred | — |
 | `ltex` | LTeX+ and corrections | Port | [ltex](../blood/tests/ltex.py), [writing](../blood/tests/writing.py) |
@@ -62,7 +62,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `panels` | Terminal | Port | [terminal](../blood/tests/terminal.py), [desktop](../blood/tests/desktop.py) |
 | `parked_panes` | Parking inactive panes | Port | [parking](../blood/tests/parking.py) |
 | `partial_cache_edges` | PDFium, full and partial Tinymist | Port | [previews](../blood/tests/previews.py), [preview_pixels](../blood/tests/preview_pixels.py), [resize](../blood/tests/resize.py) |
-| `partial_dividers` | Split layout, independent dividers and panel maximization | Partial | [resize](../blood/tests/resize.py), [assets](../blood/tests/assets.py), [desktop](../blood/tests/desktop.py) |
+| `partial_dividers` | Split layout, independent dividers and panel maximization | Port | [resize](../blood/tests/resize.py), [assets](../blood/tests/assets.py), [desktop](../blood/tests/desktop.py), [toolbar](../blood/tests/toolbar.py) |
 | `partial_preview` | PDFium, full and partial Tinymist | Port | [previews](../blood/tests/previews.py), [preview_pixels](../blood/tests/preview_pixels.py), [resize](../blood/tests/resize.py) |
 | `partial_zoom_stress` | PDFium, full and partial Tinymist | Port | [previews](../blood/tests/previews.py), [preview_pixels](../blood/tests/preview_pixels.py), [resize](../blood/tests/resize.py) |
 | `pdf_layout` | Opened images and PDF assets | Port | [assets](../blood/tests/assets.py), [preview_links](../blood/tests/preview_links.py) |
@@ -287,7 +287,7 @@ Other Blood command IDs include actions that Rust exposes outside its shortcut r
 | `wrap_lines` | [settings_form](../blood/settings_form.blood) |
 | `vim_mode` | [preference_fields](../blood/preference_fields.blood) |
 | `vim_key_bindings` | [preference_fields](../blood/preference_fields.blood) |
-| `independent_dividers` | Missing |
+| `independent_dividers` | [layout](../blood/layout.blood) |
 | `indentation_guides` | [settings_form](../blood/settings_form.blood) |
 | `local_use_highlights` | [settings_form](../blood/settings_form.blood) |
 | `text_highlights` | [preference_fields](../blood/preference_fields.blood) |
@@ -323,9 +323,9 @@ Other Blood command IDs include actions that Rust exposes outside its shortcut r
 | `keyboard_shortcuts` | [preferences_ui](../blood/preferences_ui.blood) |
 | `explorer_order` | Missing |
 | `interface_scale` | [settings_form](../blood/settings_form.blood) |
-| `title_bar_menus` | Profile only |
-| `toolbar_style` | Form only |
-| `compact_layout_controls` | Missing |
+| `title_bar_menus` | [controls](../blood/controls.blood) |
+| `toolbar_style` | [controls](../blood/controls.blood) |
+| `compact_layout_controls` | [controls](../blood/controls.blood) |
 | `floating_status_history` | [settings_form](../blood/settings_form.blood) |
 | `status_input` | [settings_form](../blood/settings_form.blood) |
 | `fixed_tab_width` | [settings_form](../blood/settings_form.blood) |
@@ -440,7 +440,7 @@ Each reference is a place to inspect behavior. A form entry can be inert. Some c
 | `line_wrap` | Direct | [text_area](../blood/text_area.blood) |
 | `vim_mode` | Direct | [vim_input](../blood/vim_input.blood) |
 | `vim_key_bindings` | Direct | [vim_input](../blood/vim_input.blood) |
-| `independent_main_dividers` | — | — |
+| `independent_main_dividers` | Direct | [layout](../blood/layout.blood) |
 | `park_inactive_windows` | Direct | [parking](../blood/parking.blood) |
 | `park_inactive_after_ms` | Direct | [parking](../blood/parking.blood) |
 | `indentation_guides` | Direct | [structure_view](../blood/structure_view.blood) |
@@ -502,9 +502,9 @@ Each reference is a place to inspect behavior. A form entry can be inert. Some c
 | `code_font_family` | Direct | [typography](../blood/typography.blood) |
 | `code_font_face_index` | — | [typography](../blood/typography.blood) |
 | `code_font_weight` | Direct | [typography](../blood/typography.blood) |
-| `titlebar_menus` | — | [controls](../blood/controls.blood) |
-| `toolbar_style` | Direct | Form only |
-| `compact_layout_controls` | — | — |
+| `titlebar_menus` | Direct | [controls](../blood/controls.blood) |
+| `toolbar_style` | Direct | [controls](../blood/controls.blood) |
+| `compact_layout_controls` | Direct | [controls](../blood/controls.blood) |
 | `floating_status_history` | Direct | [status](../blood/status.blood) |
 | `floating_status` | Group | [status](../blood/status.blood) |
 | `status_input` | Direct | [status](../blood/status.blood) |

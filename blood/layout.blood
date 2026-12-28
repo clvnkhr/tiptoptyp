@@ -26,6 +26,7 @@ struct Dividers {
     sidebar:f32 = 227.0
     panel:f32 = 215.0
     fraction:f32 = 0.52
+    edge:Option<f32> = .None
     comparison:f32 = 0.50
 }
 fn placement(width:f32,height:f32,c:Chrome,scale:f32,d:Dividers,asset:bool,comparing:bool,git:bool,detached:bool,search:FindPanel) -> Placement {
@@ -62,7 +63,10 @@ fn placement(width:f32,height:f32,c:Chrome,scale:f32,d:Dividers,asset:bool,compa
     }
     let preview=!detached && c.layout!="Code" && (!comparing || git) && (!asset || c.preview_owner!=0)
     let code=!preview || c.layout!="Preview" || comparing
-    let source=if code && preview { std.num.clamp(std.f32.round((w-5.0)*d.fraction)-3.0,140.0,w-110.0) }
+    let source=if code && preview {
+        let preferred=if d.edge is .Some(edge) { edge-x-5.0 } else { std.f32.round((w-5.0)*d.fraction)-3.0 }
+        std.num.clamp(preferred,140.0,w-110.0)
+    }
         else if code { w } else { 0.0 }
     if preview {
         let split=if code { source+5.0 } else { 0.0 }
@@ -98,9 +102,19 @@ fn Screen.install_strip(mut s:Screen,target:u64,move model:Controls) {
 fn Screen.reflow(mut s:Screen) needs { Platform } {
     s.parking.invalidate()
     let old=s.layout
+    let independent=s.prefs.enabled("independent_main_dividers",false)
+    if !independent { s.dividers.edge=.None }
     let p=placement(s.stage.width.to_f32(),s.stage.height.to_f32(),s.chrome,s.scale,s.dividers,
         s.lang=="Image" || s.lang=="PDF",s.comparing,s.git_compare,s.popout.is_some(),s.find)
     if s.history_pdf() { p.asset=p.paper;p.paper=blank() }
+    // Keep the preview edge anchored to the window even when Explorer
+    // was toggled while the split was hidden. Clamp to the actual panes
+    // after a resize and retain a fraction for returning to linked mode.
+    if independent && p.paper.w>0.0 && (p.code.w>0.0 || p.asset.w>0.0) {
+        if s.dividers.edge.is_none() { s.dividers.edge=.Some(p.paper.x) }
+        let left=if p.sidebar.w>0.0 { p.sidebar.right()+5.0 } else { 0.0 }
+        s.dividers.fraction=(p.paper.x-left-2.0)/(s.stage.width.to_f32()-left-5.0)
+    }
     s.layout=p
     s.update_viewers(old,p)
     s.stage.dirty=true
@@ -152,4 +166,21 @@ test "asset split, single viewer, hidden pin and detached document use distinct 
     c.layout="Preview"
     let only=placement(1140.0,880.0,c,1.0,Dividers {},true,false,false,false,FindPanel {})
     assert only.asset.w>0.0 && only.paper.w==0.0
+}
+test "Explorer cannot displace an anchored preview or erase a source or asset pane" {
+    let c=empty_chrome()
+    c.tabs.push(TabInfo { owner:1,name:"Main",path:"",dirty:false,pinned:true })
+    c.preview_owner=1
+    c.layout="Split"
+    let d=Dividers { edge:.Some(724.0f32) }
+    for sidebar in [true,false,true] {
+        c.sidebar=sidebar
+        for width in [640.0f32,1320.0f32] {
+            for asset in [false,true] {
+                let p=placement(width,840.0,c,1.0,d,asset,false,false,false,FindPanel {})
+                assert (if asset { p.asset.w } else { p.code.w })>=140.0
+                assert p.paper.w>=105.0 && p.paper.x==std.num.min(724.0f32,width-105.0)
+            }
+        }
+    }
 }

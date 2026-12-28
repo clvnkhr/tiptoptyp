@@ -2028,3 +2028,13 @@ other tick is inert. The next request accounts for the elapsed render time,
 skips missed frames and leaves at least four milliseconds before the next
 tick. The final frame retires the timer. Only isolated sessions collect
 render intervals, capped at 256 samples per continuous burst.
+
+### Blood layout preferences
+
+The window holds its split fraction and an optional absolute preview edge.
+On entering independent mode the first visible split supplies that edge.
+Only a preview divider drag changes it. Hiding a pane suspends placement.
+A narrow frame clamps the visible edge, preserving the requested position
+for wider frames. Linked mode drops the edge and resumes from the last
+visible fraction. Toolbar grouping and label fallback use the width of
+each requested strip and never write preferences.

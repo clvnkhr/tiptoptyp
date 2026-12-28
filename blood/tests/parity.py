@@ -146,7 +146,8 @@ preview_follow|preview_follow_edits tex_preview_follow_edits
 source_tip|hover_delay_ms
 screen|ui_scale_percent
 typography|ui_font_monospace ui_font_path ui_font_family ui_font_face_index ui_font_weight code_font_path code_font_family code_font_face_index code_font_weight
-controls|titlebar_menus fixed_tab_width
+controls|titlebar_menus fixed_tab_width toolbar_style compact_layout_controls
+layout|independent_main_dividers
 status|floating_status_history floating_status status_input
 settings|shortcut_overrides
 typst_styles|typst_overrides
@@ -157,9 +158,9 @@ markdown|markdown_preamble
 language|tinymist
 protocol|tinymist_configuration
 latexdiff|latexdiff
-—|independent_main_dividers explorer_order compact_layout_controls
+—|explorer_order
 unicode|unicode_warnings
-Form only|preview_reading_mode toolbar_style
+Form only|preview_reading_mode
 Deferred|liquid_cache_directory liquid_threads liquid_input
 """
 
@@ -259,10 +260,10 @@ markdown|markdown_preamble
 package_page|browse_typst_packages
 Deferred|liquid_grammar liquid_fix
 unicode|unicode_warnings
-Form only|toolbar_style
-Profile only|title_bar_menus
+controls|toolbar_style title_bar_menus compact_layout_controls
+layout|independent_dividers
 Partial|downloads
-Missing|independent_dividers quick_fix_keys explorer_order compact_layout_controls embedded_tex_tools refresh_binary_status toolchain_status project_root ui_screenshots
+Missing|quick_fix_keys explorer_order embedded_tex_tools refresh_binary_status toolchain_status project_root ui_screenshots
 """
 
 WORKSPACE = """

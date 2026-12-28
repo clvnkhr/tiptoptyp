@@ -191,57 +191,100 @@ fn Workspace.tab_controls(w: Workspace, mut b: Controls, room: f32) {
     }
     b.space(0.0)
 }
-fn Workspace.title_controls(w: Workspace, rev: u64, width: u64, fullscreen: bool) -> Controls {
-    let b = w.controls(rev)
-    b.titlebar = true
-    b.scale = std.num.clamp(b.scale,0.875,1.25)
-    let reserved = if fullscreen { 9.0 } else { 86.0 }
-    let available = (width.to_f32()-reserved)/b.scale
-    let compact = available < 865.0
-    let tiny = available < 460.0
-    b.space(reserved/b.scale)
-    let logo = control("window.color","ttt","",35.0,"Window color").styled(.Logo)
-    logo.size = 15.0
-    b.add(move logo)
-    if !compact && w.prefs.enabled("titlebar_menus",true) {
-        for name in ["File","Edit","View","Help"] {
-            b.add(control("menu.${name.ascii_lower_str()}",name,"",if name == "View" { 40.0 } else { 35.0 },name).styled(.Flat))
-        }
+// One representation is chosen for the entire title bar. Compact fallback
+// never changes the saved style or the identifiers used for input.
+fn title_button(style:str,id:str,label:str,symbol:str,hint:str) -> Control {
+    let text=style!="Icons" || symbol.is_empty()
+    let icon=style!="Text" && !symbol.is_empty()
+    let width=if text { 15.0f32+label.char_count().to_f32()*7.2+if icon { 22.0f32 } else { 0.0f32 } } else { 28.0f32 }
+    control(id,if text { label.clone() } else { "" },if icon { symbol.clone() } else { "" },width,hint)
+}
+fn layout_controls(mut tail:Vec<Control>,w:Workspace,style:str) {
+    let mode=w.visible_layout()
+    for entry in [("explorer","Explorer","sidebar.left",w.sidebar),
+                  ("code","Code","chevron.left.forwardslash.chevron.right",mode==.Code),
+                  ("split","Split","rectangle.split.2x1",mode==.Split),
+                  ("preview","Preview","doc.richtext",mode==.Preview),
+                  ("panel","Panel","rectangle.bottomthird.inset.filled",!w.panel.is_empty())] {
+        let item=title_button(style,"view.${entry.0}",entry.1,entry.2,entry.1)
+        if entry.3 { item.look=.Selected;item.tint=.Some(w.console.palette.ink("accent")) }
+        else { item.look=.Flat }
+        tail.push(move item)
     }
-    b.space(4.0); b.rule(); b.space(4.0)
-    b.add(control("application.command_palette",if compact { "" } else { "Commands" },"magnifyingglass",if compact { 26.0 } else { 98.0 },"Commands"))
-    b.space(6.0)
-    let tail: Vec<Control> = []
+}
+fn Workspace.title_actions(w:Workspace,style:str,expanded:bool,tiny:bool) -> Vec<Control> {
+    let tail:Vec<Control>=[]
     if !w.tabs.is_empty() {
-        let lang = w.tabs[w.active].lang
+        let lang=w.tabs[w.active].lang
         let preview=w.preview_index()
-        if !tiny { tail.push(control("editor.line_wrap","","text.alignleft",26.0,"Line wrapping")) }
+        if !tiny { tail.push(title_button(style,"editor.line_wrap","Wrap","arrow.turn.down.left","Line wrapping")) }
         if !tiny && lang==.Typst && w.tabs[w.active].mi_possible {
             let look:Treatment=if w.tabs[w.active].mitex.is_some() { .Selected } else { .Raised }
-            tail.push(control("editor.toggle_tex_mode",if compact { "TeX" } else { "miTeX" },"",if compact { 38.0 } else { 51.0 },"Toggle miTeX notation").styled(look))
+            tail.push(title_button(style,"editor.toggle_tex_mode","miTeX","","Toggle miTeX notation").styled(look))
         }
-        tail.push(control("edit.find","","magnifyingglass",26.0,"Find"))
-        if !tiny && preview.is_some() { tail.push(control("build.toggle_automatic_compilation","",if w.paused { "play.fill" } else { "pause.fill" },26.0,"Pause or resume preview")) }
+        tail.push(title_button(style,"edit.find","Find","magnifyingglass","Find"))
+        if !tiny && preview.is_some() {
+            tail.push(title_button(style,"build.toggle_automatic_compilation",if w.paused { "Resume" } else { "Pause" },
+                if w.paused { "play.fill" } else { "pause.fill" },"Pause or resume preview"))
+        }
         if lang==.Bib {
-            tail.push(control("bibliography.options",if compact { "" } else { "BibTeX" },"gearshape",if compact { 26.0 } else { 85.0 },"Bibliography"))
+            tail.push(title_button(style,"bibliography.options","BibTeX","gearshape","Bibliography"))
         } else if preview is .Some(index) {
-            let kind=w.tabs[index].lang
-            let title = if compact { "" } else { match kind { .TeX => "TeX",.Markdown => "Markdown",_ => "Typst" } }
+            let title=match w.tabs[index].lang { .TeX=>"TeX",.Markdown=>"Markdown",_=>"Typst" }
             let interactive=w.interactive_source(index)
-            tail.push(control("build.preview",title,"gearshape",if compact { 26.0 } else if kind == .Markdown { 97.0 } else { 65.0 },
+            tail.push(title_button(style,"build.preview",title,if interactive { "arrow.clockwise" } else { "hammer" },
                 if interactive { "Refresh live preview" } else { "Compile and save PDF" }))
-            if interactive { tail.push(w.pdf_control(index,compact)) }
-            if !tiny { tail.push(control("build.options","","chevron.down",22.0,"Compiler and preview")) }
+            if interactive {
+                tail.push(w.pdf_control(index,style))
+            }
+            if !tiny { tail.push(title_button(if style=="Text" { style.clone() } else { "Icons" },
+                "build.options","More","chevron.down","Compiler and preview")) }
         }
     }
-    tail.push(control("application.settings","","slider.horizontal.3",30.0,"Settings"))
-    tail.push(control("view.layout",if compact { "" } else { "Layout" },"rectangle.split.2x1",if compact { 26.0 } else { 72.0 },"Layout"))
-    let room = width.to_f32()/b.scale-16.0
-    for item in b.items { room -= item.width }
-    for item in tail { room -= item.width+4.0 }
+    tail.push(title_button(style,"application.settings","Settings","slider.horizontal.3","Settings"))
+    if expanded { layout_controls(mut tail,w,style) }
+    else { tail.push(title_button(style,"view.layout","Layout","rectangle.split.2x1","Layout")) }
+    move tail
+}
+fn Workspace.title_controls(w: Workspace, rev: u64, width: u64, fullscreen: bool) -> Controls {
+    let b=w.controls(rev)
+    b.titlebar=true
+    b.scale=std.num.clamp(b.scale,0.875,1.25)
+    let reserved=if fullscreen { 9.0f32 } else { 86.0f32 }
+    let available=(width.to_f32()-reserved)/b.scale
+    let tiny=available<490.0
+    let style=if tiny { "Icons" } else { w.prefs.text("toolbar_style","Icons") }
+    let expanded=!tiny && !w.prefs.enabled("compact_layout_controls",true)
+    let menus=available>=865.0 && w.prefs.enabled("titlebar_menus",true)
+    b.space(reserved/b.scale)
+    let logo=control("window.color","ttt","",35.0,"Window color").styled(.Logo)
+    logo.size=15.0
+    b.add(move logo)
+    if menus {
+        for name in ["File","Edit","View","Help"] {
+            b.add(control("menu.${name.ascii_lower_str()}",name,"",if name=="View" { 40.0 } else { 35.0 },name).styled(.Flat))
+        }
+    }
+    b.space(4.0);b.rule();b.space(4.0)
+    let budget=width.to_f32()/b.scale-26.0
+    for c in b.items { budget-=c.width }
+    let room=0.0f32
+    let tail:Vec<Control>=[]
+    loop {
+        let picker=title_button(style,"application.command_palette","Commands","command","Commands")
+        tail=w.title_actions(style,expanded,tiny)
+        room=budget-picker.width
+        for c in tail { room-=c.width+4.0 }
+        if room>=(if w.tabs.is_empty() { 12.0f32 } else { 138.0f32 }) || style=="Icons" && !expanded {
+            b.add(move picker)
+            break
+        }
+        if expanded { expanded=false } else { style="Icons" }
+    }
+    b.space(6.0)
     w.tab_controls(mut b,room)
     for item in move tail {
-        if item.action == "application.settings" { b.space(4.0); b.rule() }
+        if item.action=="application.settings" { b.space(4.0);b.rule() }
         b.space(4.0)
         b.add(move item)
     }

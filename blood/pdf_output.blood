@@ -46,12 +46,12 @@ fn Workspace.refresh_build(mut w:Workspace) needs { Native } {
         w.sync_preview()
     } else { w.request_pdf(false) }
 }
-fn Workspace.pdf_control(w:Workspace,i:u64,compact:bool) -> Control {
+fn Workspace.pdf_control(w:Workspace,i:u64,style:str) -> Control {
     let state=w.pdf_status(i).state
     let icon=match state {
         "Saved"=>"checkmark","Failed"=>"exclamationmark.triangle","Building"=>"gearshape",_=>"square.and.arrow.down",
     }
-    let b=control("build.pdf",if compact { "" } else { "PDF" },icon,if compact { 26.0 } else { 55.0 },"Save PDF · $state")
+    let b=title_button(style,"build.pdf","PDF",icon,"Save PDF · $state")
     b.tint=match state {
         "Saved"=>.Some(w.console.palette.ink("success")),
         "Stale"|"Building"=>.Some(w.console.palette.ink("warning")),

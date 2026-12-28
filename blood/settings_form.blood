@@ -54,6 +54,9 @@ fn pref_row(f: Setting, p: Preferences) -> PrefRow {
                 row.choices=["Off","SoftBlur","Glass"]
                 row.labels=["Off","Soft blur","Glass"]
                 if !(p.read("window_background.blur").as_bool() ?? true) { row.value="Off" }
+            } else if f.name=="toolbar_style" {
+                row.kind="segment"
+                row.labels=["Icons","Text and icons","Text"]
             } else if f.name=="tex_number_hint_placement" {
                 row.kind="segment"
                 row.labels=["Inline","Hover"]

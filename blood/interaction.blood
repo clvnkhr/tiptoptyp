@@ -249,7 +249,10 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
             } else if d.name.starts_with("split.") {
                 match d.name {
                     "split.sidebar"=>s.dividers.sidebar+=dx,
-                    "split.preview"=>s.dividers.fraction+=dx/(s.layout.asset.w+s.layout.code.w+s.layout.before.w+s.layout.paper.w),
+                    "split.preview"=>{
+                        if s.dividers.edge.is_some() { s.dividers.edge=.Some(s.layout.paper.x+dx) }
+                        else { s.dividers.fraction+=dx/(s.layout.asset.w+s.layout.code.w+s.layout.before.w+s.layout.paper.w) }
+                    },
                     "split.panel"=>s.dividers.panel-=dy,
                     "split.compare"=>s.dividers.comparison+=dx/(s.layout.code.w+s.layout.before.w),
                     _=>{},

@@ -272,6 +272,7 @@ python3 tests/desktop.py
 make window-frame window-input
 python3 tests/window_input.py --capture
 python3 tests/window_alignment.py --capture
+python3 tests/toolbar.py --capture
 python3 tests/window_themes.py --capture
 python3 tests/theme_gallery.py --capture
 python3 tests/settings_search.py --capture
@@ -721,6 +722,12 @@ Selecting a light or dark palette also activates that appearance. An explicit
 selection here returns this window and project to the shared colors. It
 keeps other projects' overrides. Change page appearance independently in
 the same pane.
+
+In Appearance choose **Icons**, **Text and icons** or **Text** and switch
+title bar menus on or off. Turn off **Compact layout controls** for five
+separate buttons. Narrow windows temporarily group the buttons and shorten
+labels. **Editor → Independent dividers** keeps the preview edge in place
+when you drag or hide Explorer, even across a visit to a single-pane view.
 
 Open **Typst syntax → Customize** in Appearance to style any of 23 roles.
 Select Light or Dark to edit that palette without switching the whole app.
