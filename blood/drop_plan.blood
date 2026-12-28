@@ -1,0 +1,98 @@
+namespace tiptoptyp
+
+// Plans contain relative names and fingerprints only. They are prepared by
+// a separate read-only inspector, so a long walk does not block the UI.
+@derive(std.Json)
+struct DropGroup { items:Vec<LeafDiskItem>=[] }
+fn inspect_group(path:str,siblings:Set<str>) -> Option<DropGroup> needs { Native,std.sys.Process } {
+    let name=basename(path)
+    if !leaf_path(name) || leaf_excluded(name,siblings) || path=="/" { return .None }
+    let folder=send("kind",path)=="directory"
+    let base=if folder { path.clone() } else { dirname(path) }
+    if send("overleaf.drop.open",base)!="ok" { return .None }
+    let item=LeafDiskItem { path:name.clone(),folder }
+    if !item.inspect() || !link_job(item).valid() { return .None }
+    let plan=DropGroup { items:[move item] }
+    if !folder { return .Some(move plan) }
+    let listing=LeafListing {}
+    if !listing.scan(path).is_empty() { return .None }
+    let aliases=Set.new<str>()
+    for row in mut listing.files {
+        if !row.inspect() { return .None }
+        row.path=leaf_join(name,row.path)
+        if !leaf_path(row.path) || !link_job(row).valid() || !aliases.insert(send("overleaf.key",row.path)) { return .None }
+        plan.items.push(row.clone())
+    }
+    .Some(move plan)
+}
+fn inspect_drop_entry() -> u8 needs { Native,std.sys.Process,std.sys.Stdio } {
+    tell("isolate","drop")
+    let .Ok(input)=try std.sys.Stdio.read_all_bytes(1048576) else { return 1 }
+    let .Ok(json)=try std.bytes.Bytes.into_str(move input) else { return 1 }
+    let .Ok(paths)=try std.json.decode<Vec<str>>(json) else { return 1 }
+    if paths.is_empty() || paths.len()>256 || paths.any({ path=>!path.starts_with("/") }) { return 1 }
+    let siblings=Set.new<str>()
+    for path in paths { let _=siblings.insert(basename(path).ascii_lower_str()) }
+    let count=0u64
+    let plan:Vec<DropGroup>=[]
+    for path in paths {
+        let group=inspect_group(path,siblings) ?? DropGroup {}
+        count+=group.items.len()
+        if count>10000 { return 1 }
+        plan.push(move group)
+    }
+    let result=std.json.encode(plan)
+    if result.len()>8000000 { return 1 }
+    print_line(result)
+    0
+}
+
+fn Workspace.inspect_drop(mut w:Workspace,move batch:FileBatch) needs { Native } {
+    let token=batch.ticket
+    let work=Process { token,tool:send("executable",""),args:["--inspect-drop"],seconds:120 }
+    if !work.launch(std.json.encode(batch.paths)).is_empty() { w.message("Could not inspect the dropped files.");return }
+    w.importing=.Some(Importing { ticket:token,root:w.root.clone(),folder:batch.folder.clone(),
+        count:batch.paths.len(),link:w.leaf.token,phase:.Inspecting(move batch) })
+    w.message("Checking names and ignore rules…  Esc to stop")
+}
+fn Workspace.inspected_drop(mut w:Workspace,e:Event) -> bool needs { Native } {
+    if !(w.importing is .Some(importing) && importing.ticket==e.token && importing.phase is .Inspecting(_)) { return false }
+    let .Some(job)=std.mem.replace(mut w.importing,.None) else { return true }
+    let .Inspecting(batch)=move job.phase else { return true }
+    if job.root!=w.root || job.link!=w.leaf.token || w.leaf.detaching.is_some() ||
+            batch.scope!=w.leaf.state.scope || batch.directory!=send("drop.directory",batch.folder) {
+        w.message("The Overleaf project changed. Drop the items again.")
+    } else if e.value=="0" && (try std.json.decode<Vec<DropGroup>>(string(parse(send("payload","")),"out"))) is .Ok(groups) &&
+            groups.len()==job.count && groups.any({ g=>!g.items.is_empty() }) {
+        batch.plan=move groups
+        batch.ticket=w.fresh()
+        w.start_copy(move batch)
+    } else { w.message("No items copied. Check ignored names, links and the 50 MiB file limit.") }
+    w.chrome()
+    true
+}
+fn Importing.successes(j:Importing,indices:Vec<u64>) -> Vec<LeafDiskItem> {
+    let .Copying(groups)=j.phase else { return [] }
+    let prefix=if j.root==j.folder { "" } else { std.path.relative(j.root,j.folder) }
+    let selected:Vec<LeafDiskItem>=[]
+    let next=0u64
+    for i in indices {
+        if i<next || i>=groups.len() || groups[i].items.is_empty() { return [] }
+        next=i+1
+        for item in groups[i].items {
+            let entry=item.clone()
+            entry.path=leaf_join(prefix,entry.path)
+            if !leaf_path(entry.path) { return [] }
+            selected.push(move entry)
+        }
+    }
+    move selected
+}
+
+test "Only successful top-level imports can request their own nested Overleaf paths" {
+    let items:Vec<DropGroup>=[DropGroup {},DropGroup { items:[LeafDiskItem { path:"a",folder:true },LeafDiskItem { path:"a/new.txt" }] }]
+    let j=Importing { ticket:2,root:"/work",folder:"/work/notes",count:2,link:7,phase:.Copying(move items) }
+    let selected=j.successes([1])
+    assert selected.len()==2 && selected[1].path=="notes/a/new.txt"
+    assert j.successes([1,1]).is_empty() && j.successes([0]).is_empty() && j.successes([2]).is_empty()
+}

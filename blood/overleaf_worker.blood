@@ -8,6 +8,8 @@ struct LeafSync {
     config:LeafStart
     comparison:LeafComparison=.Idle
     additions:Additions=.Off
+    drop_scope:str=""
+    drops:DropOutbox=DropOutbox {}
     imports:Vec<LeafDiskItem>=[]
     importing:Option<LeafDiskItem>=.None
     book:LeafBook=LeafBook {}
@@ -22,6 +24,9 @@ struct LeafSync {
 @derive(std.Json)
 struct LeafStatus {
     event:str="status"
+    scope:str=""
+    pending_drops:u64=0
+    drop_ticket:u64=0
     additions:str=""
     url:str=""
     name:str=""
@@ -49,9 +54,11 @@ fn LeafSync.report(mut s:LeafSync,note:str) needs { Native } {
         .Receiving(batch)=>{remaining=batch.wanted.len();"Downloading"},
         .Ready=>"Connected",.Saving(_)=>"Saving",
     }
-    if s.files.active() || !s.imports.is_empty() && s.pipe.phase is .Ready { phase="Updating files" }
+    let copying=s.drops.pending() && s.pipe.writable && s.book.conflicts.is_empty() && s.book.session.file_changes.is_empty()
+    if s.files.active() || (!s.imports.is_empty() || copying) && s.pipe.phase is .Ready { phase="Updating files" }
     let offer=s.offer()
-    let state=LeafStatus { additions:s.config.additions.clone(),file_changes:s.book.session.file_changes.len(),proposal:move offer,tree:s.book.tree_hash.clone(),url:s.config.url.clone(),name:s.book.tree.name.clone(),phase:move phase,
+    let state=LeafStatus { scope:s.drop_scope.clone(),pending_drops:s.drops.items.len()-s.drops.cursor,
+        drop_ticket:if s.drops.pending() { s.drops.ticket } else { 0u64 },additions:s.config.additions.clone(),file_changes:s.book.session.file_changes.len(),proposal:move offer,tree:s.book.tree_hash.clone(),url:s.config.url.clone(),name:s.book.tree.name.clone(),phase:move phase,
         message:note.clone(),files:s.book.tree.entries.len(),remaining,queued:s.book.queued.len(),
         conflicts:s.book.conflicts.clone(),persistent:s.config.persistent,writable:s.pipe.writable,
         generation:s.pipe.generation,epoch:s.pipe.token }
@@ -160,6 +167,11 @@ fn LeafSync.advance(mut s:LeafSync) -> str needs { Native } {
 fn LeafSync.restore(mut s:LeafSync) -> str needs { Native } {
     let error=s.book.open(mut s.config)
     if !error.is_empty() { return error.clone() }
+    s.drop_scope=s.folder_key()
+    if s.config.additions.is_empty() {
+        s.drops.restore(s.config.data,s.config.root,s.drop_scope)
+        if s.drops.pending() { s.drops.ticket=s.fresh() }
+    }
     if !s.config.destination.is_empty() {
         if send("overleaf.link.open",s.config.destination)!="ok" { return "Cannot read the selected local project." }
         s.comparison=.Fetching
@@ -316,7 +328,11 @@ fn LeafSync.browser(mut s:LeafSync,v:std.json.Value) -> str needs { Native } {
             }
         },
         "error"=>return string(v,"message"),
-        "fileaccess"=>{ s.pipe.writable=flag(v,"writable");s.report("") },
+        "fileaccess"=>{
+            s.pipe.writable=flag(v,"writable")
+            if s.pipe.writable && s.drops.pending() && s.pipe.phase is .Ready { return s.advance() }
+            s.report("")
+        },
         "presence"=>s.presence(v),
         _=>return "Overleaf sent an unknown event.",
     }
@@ -358,6 +374,11 @@ fn LeafSync.client(mut s:LeafSync,v:std.json.Value) -> str needs { Native } {
         "barrier"=>leaf_emit("{\"event\":\"barrier\",\"ticket\":${number(v,"ticket")}}"),
         "deferred"=>{
             let error=s.resolve_queue(v)
+            if !error.is_empty() { s.report(error) }
+        },
+        "withdrawImports"=>s.withdraw_drops(number(v,"ticket")),
+        "dropped"=>{
+            let error=s.accept_dropped(v)
             if !error.is_empty() { s.report(error) }
         },
         "mutate"=>{

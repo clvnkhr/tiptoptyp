@@ -2410,3 +2410,27 @@ an exclusive temporary file and installs only at a vacant name. Only a
 matching receipt consumes the job and refreshes the tree. The hidden
 window tests hold a real write lock while editing, cancelling, replacing a
 destination folder and changing workspace.
+### Explicit Overleaf imports in Blood
+
+A drop into a persistent Overleaf working copy moves through inspection
+and copying under separate tickets. The read-only inspector walks the
+selected sources with the existing link exclusions and ignore rules,
+returning relative names, sizes and fingerprints. It sends no document
+contents to the UI. Cancellation terminates the inspector or cancels the
+coordinated copy, according to the active phase. Binding a new project or
+leaving the directory invalidates the job. Copying rechecks the selected
+directory identity and file bytes, then publishes each completed tree
+at a vacant name. The result names successful input indices only.
+
+A fully linked folder keeps its existing new-file permission. In a regular
+persistent mirror the worker can publish only the successful entries in
+that drop. The local profile retains those entries outside the project,
+keyed by folder identity, lease, account profile and project URL. Disconnect
+drops the transport and retains the list. When resuming, a name already
+claimed on the server is skipped and changed bytes remain local. An
+acknowledgement advances only its matching entry. A new offline list or
+completed item invalidates the ticket for **Keep imports local**, which
+clears the pending list and preserves the files. The project cannot detach
+mid-copy or lose an outstanding upload silently. The local browser journey
+covers folder filtering, changed bytes after inspection, binary transfers,
+worker restart, withdrawal, retry and a repeated reconnect.

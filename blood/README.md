@@ -570,6 +570,16 @@ If prompted, sign in on the site in the separate browser window. Keep that
 window open during synchronization. The application does not import other
 browser profiles, fill sign-in fields or read cookies.
 
+In a persistent local copy, drop files or a folder on **Files** or a
+destination row to import them. The inspector skips links, hidden files,
+build outputs and Git exclusions in the dropped tree. Each file can be up
+to 50 MiB. Files and folders that already exist stay untouched. In a
+normal working copy, only the dropped items can upload. While offline,
+open **Connect to Overleaf** and choose **Keep imports local** to withdraw
+pending uploads. Files already copied remain on disk. A project linked
+through the full folder comparison continues to use its existing setting
+for new files.
+
 The Files section reports the connection, outstanding updates and
 collaborators. Click a name to place the caret there. Double-click to
 follow a collaborator across files while keeping your local selections.

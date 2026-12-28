@@ -15,7 +15,7 @@ fn LeafArchiveEntry.shift(e:LeafArchiveEntry,archive:str,reverse:bool) -> bool n
 fn LeafSync.can_detach(s:LeafSync,request:LeafDetach) -> bool {
     request.ticket!=0 && request.url==s.config.url && s.config.persistent &&
         request.tree==s.book.tree_hash && request.epoch==s.pipe.token && request.generation==s.pipe.generation &&
-        (s.pipe.phase is .Ready | .Closed) && s.retry==0 && s.imports.is_empty() && s.importing.is_none() && !s.files.active() && s.book.queued.is_empty() &&
+        (s.pipe.phase is .Ready | .Closed) && s.retry==0 && s.imports.is_empty() && !s.drops.pending() && s.importing.is_none() && !s.files.active() && s.book.queued.is_empty() &&
         s.book.conflicts.is_empty() && s.book.session.file_changes.is_empty() && s.queue.pending.is_none()
 }
 fn LeafSync.detach(s:LeafSync,request:LeafDetach) -> str needs { Native } {
@@ -56,6 +56,8 @@ fn LeafSync.detach(s:LeafSync,request:LeafDetach) -> str needs { Native } {
 }
 fn Workspace.forget_leaf(mut w:Workspace) needs { Native } {
     if !w.leaf.active() || !w.leaf.temporary.is_empty() || !w.leaf.state.persistent || w.leaf.detaching.is_some() { return }
+    if w.importing.is_some() { w.message("Finish the import or press Escape before disconnecting this folder.");w.chrome();return }
+    if w.leaf.state.pending_drops>0 { w.message("Finish uploading or choose Keep imports local while offline.");w.chrome();return }
     if confirm("Forget Overleaf sync?","Keep all local files and archive this folder’s sync records. Linking again will start a fresh review.",["Cancel","Forget sync"])!="Forget sync" { return }
     let job=LeafDetach {ticket:w.fresh(),url:w.leaf.state.url.clone(),tree:w.leaf.state.tree.clone(),
         epoch:w.leaf.state.epoch,generation:w.leaf.state.generation}

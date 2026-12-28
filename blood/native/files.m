@@ -629,6 +629,11 @@ NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
         return ok ? path : @"";
     }
     if ([op isEqual:@"machine"]) return @TT_CPU;
+    if ([op isEqual:@"drop.directory"]) {
+        struct stat st;
+        if (lstat(body.fileSystemRepresentation,&st) || !S_ISDIR(st.st_mode)) return @"";
+        return [NSString stringWithFormat:@"%d-%llu",st.st_dev,(unsigned long long)st.st_ino];
+    }
     if ([op isEqual:@"regular"]) {
         struct stat st;
         return !lstat(body.fileSystemRepresentation,&st) && S_ISREG(st.st_mode) ? @"yes" : @"no";

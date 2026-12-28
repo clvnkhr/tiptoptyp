@@ -238,7 +238,15 @@ fn LeafSync.receipt(mut s:LeafSync,v:std.json.Value) -> str needs { Native } {
 }
 fn LeafSync.finish_file(mut s:LeafSync) needs { Native } {
     let .Verifying(job)=std.mem.replace(mut s.files,.Idle) else { return }
-    if std.mem.replace(mut s.importing,.None).is_some() { s.pages();return }
+    if std.mem.replace(mut s.importing,.None) is .Some(item) {
+        if s.drops.pending() && s.drops.items[s.drops.cursor]==item {
+            s.drops.cursor+=1
+            s.drops.ticket=s.fresh()
+            s.drops.finish()
+        }
+        s.pages()
+        return
+    }
     let target=job.destination()
     leaf_emit("{\"event\":\"file\",\"action\":${quote(job.action)},\"path\":${quote(job.path)},\"target\":${quote(target)}}")
 }

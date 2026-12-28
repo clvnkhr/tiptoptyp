@@ -7,6 +7,7 @@
 // Each Blood sync worker has its own process, one root descriptor and a
 // bounded input stream. A browser never gets a filesystem handle.
 static int root = -1, lease = -1;
+static BOOL inspectingDrop;
 static NSString *rootPath;
 static const NSUInteger maxBytes = 64 * 1024 * 1024;
 static NSString *digest(NSData *data) {
@@ -258,6 +259,22 @@ NSString *TTOverleaf(TTContext *w, NSString *op, TTDict spec, NSString *body) {
         struct stat st;
         if (lstat(body.fileSystemRepresentation,&st) || !S_ISDIR(st.st_mode) || st.st_uid!=getuid()) return @"";
         return body.stringByResolvingSymlinksInPath;
+    }
+    // The separate import inspector can list and fingerprint one source
+    // directory at a time. It never has a writable project or a lease.
+    if (TTIsolated() && (root<0 || inspectingDrop) && [op isEqual:@"overleaf.drop.open"]) {
+        inspectingDrop=YES;
+        if (root>=0) close(root);
+        root=-1;
+        if (!body.isAbsolutePath || [body isEqual:@"/"]) return @"";
+        root=open(body.fileSystemRepresentation,O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
+        rootPath=body.copy;
+        return validRoot() ? @"ok" : @"";
+    }
+    if (inspectingDrop) {
+        if (validRoot() && ([op isEqual:@"overleaf.link.list"] || [op isEqual:@"overleaf.link.probe"]))
+            return linkOperation(op,spec,body);
+        return @"";
     }
     if ([op isEqual:@"overleaf.bind"]) {
         if (root >= 0 || !body.isAbsolutePath || [body isEqual:@"/"]) return @"";

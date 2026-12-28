@@ -1,8 +1,15 @@
 namespace tiptoptyp
 
 @derive(std.Json)
-struct FileBatch { root:str, folder:str, paths:Vec<str>, ticket:u64=0 }
-struct Importing { ticket:u64,root:str,folder:str,count:u64,link:u64 }
+struct FileBatch {
+    root:str,folder:str,paths:Vec<str>,ticket:u64=0
+    directory:str="",scope:str="",plan:Vec<DropGroup>=[]
+}
+enum FileDropPhase { Inspecting(FileBatch),Copying(Vec<DropGroup>) }
+struct Importing {
+    ticket:u64,root:str,folder:str,count:u64,link:u64,scope:str=""
+    phase:FileDropPhase=.Copying([])
+}
 fn FileBatch.valid(d:FileBatch,root:str) -> bool {
     if d.root!=root || d.paths.is_empty() || d.paths.len()>256 ||
         d.paths.any({ p=>!p.starts_with("/") || p.contains("\0") }) { return false }
@@ -37,26 +44,47 @@ fn Workspace.external_drop(mut w:Workspace,e:Event) needs { Native } {
         return
     }
     batch.ticket=w.fresh()
+    batch.directory=send("drop.directory",batch.folder)
+    if batch.directory.is_empty() { w.message("The destination folder is no longer available.");return }
+    if w.leaf.active() {
+        if w.leaf.state.scope.is_empty() { w.message("Wait for the local Overleaf session to finish opening.");return }
+        batch.scope=w.leaf.state.scope.clone()
+        w.inspect_drop(move batch)
+    } else if w.managed_leaf(w.root) { w.message("Reopen this Overleaf project to import here.") }
+    else { w.start_copy(move batch) }
+}
+fn Workspace.start_copy(mut w:Workspace,move batch:FileBatch) needs { Native } {
     if ask("import.start",batch)!="ok" { w.message("Unable to start the import.");return }
     w.importing=.Some(Importing { ticket:batch.ticket,root:batch.root.clone(),folder:batch.folder.clone(),
-        count:batch.paths.len(),link:w.leaf.token })
+        count:batch.paths.len(),link:w.leaf.token,scope:batch.scope.clone(),phase:.Copying(move batch.plan) })
     w.message("Copying to ${basename(batch.folder)}…  Esc to stop")
 }
 fn Workspace.cancel_import(mut w:Workspace) needs { Native } {
-    if std.mem.replace(mut w.importing,.None) is .Some(j) { post("import.cancel",j.ticket) }
+    if std.mem.replace(mut w.importing,.None) is .Some(j) {
+        if j.phase is .Inspecting(_) { cancel(j.ticket) }
+        else { post("import.cancel",j.ticket) }
+    }
 }
 fn Workspace.import_receipt(mut w:Workspace,e:Event) -> Option<Importing> {
     let .Some(job)=w.importing else { return .None }
-    if e.token!=job.ticket || job.root!=w.root || job.link!=w.leaf.token ||
+    if !(job.phase is .Copying(_)) || e.token!=job.ticket || job.root!=w.root || job.link!=w.leaf.token ||
         e.start>job.count || e.length!=job.count-e.start { return .None }
     std.mem.replace(mut w.importing,.None)
 }
 fn Workspace.import_done(mut w:Workspace,e:Event) needs { Native } {
     let .Some(job)=w.import_receipt(e) else { return }
-    let noun=if e.start==1 { "file" } else { "files" }
+    let noun=if job.link!=0 { if e.start==1 { "item" } else { "items" } }
+        else if e.start==1 { "file" } else { "files" }
     let warning=if e.length>0 { " · ${e.length} skipped (existing name, link or unreadable file)" } else { "" }
     w.message("Copied ${e.start} $noun to ${basename(job.folder)}$warning")
     if e.start!=0 {
+        if job.link!=0 && job.scope==w.leaf.state.scope && w.leaf.state.additions.is_empty() {
+            let ids=std.json.decode<Vec<u64>>(e.value) ?? []
+            let selected=job.successes(ids)
+            if ids.len()==e.start && !selected.is_empty() {
+                w.leaf.post("dropped",",\"scope\":${quote(job.scope)},\"items\":${std.json.encode(selected)}")
+            }
+        }
         if job.root!=job.folder { let _=w.expanded.insert(job.folder.clone()) }
         tell("rail.refresh","")
         w.render_explorer()

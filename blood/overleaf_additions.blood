@@ -10,7 +10,10 @@ fn LeafSync.folder_key(s:LeafSync) -> str needs { Native } {
     send("overleaf.hash","$directory/$profile/${s.config.url}")
 }
 fn LeafSync.additions_current(s:LeafSync) -> bool needs { Native } {
-    if s.config.additions.is_empty() || s.folder_key()!=s.config.additions { return false }
+    s.binding_intact(s.config.additions)
+}
+fn LeafSync.binding_intact(s:LeafSync,scope:str) -> bool needs { Native } {
+    if scope.is_empty() || s.folder_key()!=scope { return false }
     let .Some(bytes)=leaf_read(".tiptoptyp/overleaf-project.json",16384) else { return false }
     let .Ok(marker)=try std.json.decode<LeafMarker>(bytes.text) else { return false }
     marker.version==1 && marker.persistent && marker.project_url==s.config.url &&
@@ -42,14 +45,7 @@ fn LeafSync.find_additions(s:LeafSync,mut listing:LeafListing) -> str needs { Na
     if !s.additions_current() { return "The linked folder changed. Reopen the project before syncing new files." }
     let reason=listing.scan(s.config.root)
     if !reason.is_empty() { return reason.clone() }
-    // Retained drafts of remote deletions must never be re-created as new files.
-    let reserved=Set.new<str>()
-    for item in s.book.tree.entries { let _=reserved.insert(send("overleaf.key",item.path)) }
-    for item in s.book.tree.retained {
-        let key=send("overleaf.key",item.path)
-        let _=reserved.insert(key.clone())
-        while key.contains("/") { key=leaf_parent(key);let _=reserved.insert(key.clone()) }
-    }
+    let reserved=s.book.reserved_paths()
     listing.files.retain { item=> !s.book.by_path.contains(item.path) }
     let retained=Set.new<str>()
     let pending:Vec<LeafDiskItem>=[]
@@ -64,6 +60,17 @@ fn LeafSync.find_additions(s:LeafSync,mut listing:LeafListing) -> str needs { Na
     }
     listing.files=move pending
     ""
+}
+fn LeafBook.reserved_paths(b:LeafBook) -> Set<str> needs { Native } {
+    // Retained drafts of remote deletions must never be re-created as new files.
+    let reserved=Set.new<str>()
+    for item in b.tree.entries { let _=reserved.insert(send("overleaf.key",item.path)) }
+    for item in b.tree.retained {
+        let key=send("overleaf.key",item.path)
+        let _=reserved.insert(key.clone())
+        while key.contains("/") { key=leaf_parent(key);let _=reserved.insert(key.clone()) }
+    }
+    move reserved
 }
 fn LeafSync.sample_additions(mut s:LeafSync,mut watch:LeafWatcher) -> str needs { Native,std.sys.Process } {
     let previous=std.mem.replace(mut watch.phase,.Idle)

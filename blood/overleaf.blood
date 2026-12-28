@@ -37,6 +37,8 @@ fn LeafPanel.label(p:LeafPanel) -> str {
         else if !state.conflicts.is_empty() { " · ${state.conflicts.len()} conflicts" }
         else if state.file_changes==1 { " · 1 change" }
         else if state.file_changes!=0 { " · ${state.file_changes} changes" }
+        else if state.pending_drops==1 { " · 1 import" }
+        else if state.pending_drops!=0 { " · ${state.pending_drops} imports" }
         else if state.queued!=0 { " · ${state.queued} pending" }
         else if state.remaining!=0 { " · ${state.remaining} left" } else { "" }
     "Overleaf · ${state.phase}$extra"
@@ -74,6 +76,7 @@ fn Workspace.link_folder(mut w:Workspace,url:str,root:str) -> str needs { Native
     // Transfer this live connection only after the complete review is installed.
     if w.root!=root { w.switch_workspace(root,true) }
     if w.root!=root { cancel(token);return "The linked folder moved. Reopen the project to connect." }
+    w.cancel_import()
     w.leaf=LeafPanel {token,requested:true,root:root.clone(),profile:move data,
         state:LeafStatus {phase:"Connecting",url:url.clone(),persistent:true} }
     w.refresh_access()
@@ -96,6 +99,7 @@ fn Workspace.launch_leaf(mut w:Workspace,url:str,online:bool,resume:bool,keep:bo
     let config=LeafStart { root:w.root.clone(),url:url.clone(),data:data.clone(),isolated,online,resume,persistent:keep,additions:move additions }
     let (token,error)=w.start_leaf(config)
     if !error.is_empty() { w.message(error);return }
+    w.cancel_import()
     w.leaf=LeafPanel { token,requested:online,root:w.root.clone(),profile:move data,
         temporary:if keep { "" } else { w.root.clone() },
         state:LeafStatus { phase:"Connecting",url:url.clone(),persistent:keep } }
@@ -192,6 +196,12 @@ fn Workspace.overleaf(mut w:Workspace,link:bool=false) needs { Native } {
             "overleaf.choose"=>{
                 let folder=send("folder",q.directory)
                 if !folder.is_empty() { q.directory=move folder }
+            },
+            "overleaf.local"=>{
+                if q.state.scope==w.leaf.state.scope && q.state.drop_ticket!=0 && q.state.drop_ticket==w.leaf.state.drop_ticket {
+                    w.leaf.post("withdrawImports",",\"ticket\":${q.state.drop_ticket}")
+                }
+                return
             },
             "overleaf.offline"=>{ w.leaf.post("disconnect");return },
             "overleaf.review"=>{ w.leaf_review();return },

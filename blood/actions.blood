@@ -262,6 +262,7 @@ fn Workspace.after_edit(mut w: Workspace) needs { Native } {
 fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
     let i = w.active
     let a = e.action.clone()
+    if a=="done" && w.inspected_drop(e) { return }
     if a=="files.imported" { w.import_done(e);return }
     if a.starts_with("downloads.") { w.download_event(e);return }
     if a=="done" && w.download_result(e) { return }

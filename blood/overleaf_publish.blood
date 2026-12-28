@@ -74,6 +74,7 @@ fn LeafSync.link_install(mut s:LeafSync,plan:LinkPlan,answers:Vec<str>) -> str n
     s.config.root=std.mem.replace(mut s.config.destination,"")
     s.comparison=.Idle
     s.config.additions=s.folder_key()
+    s.drop_scope=s.config.additions.clone()
     incoming.sort_by_key { item=>item.path.clone() }
     s.imports=move incoming
     leaf_emit("{\"event\":\"link.accepted\",\"ticket\":${plan.ticket}}")
@@ -103,10 +104,14 @@ fn LeafSync.link_command(mut s:LeafSync,v:std.json.Value) -> str needs { Native,
 }
 fn LeafSync.import_next(mut s:LeafSync) -> str needs { Native } {
     if !s.config.destination.is_empty() || !(s.pipe.phase is .Ready) || s.files.active() ||
-        !s.book.queued.is_empty() || s.imports.is_empty() { return "" }
+        !s.book.queued.is_empty() { return "" }
+    if s.imports.is_empty() { return s.next_dropped() }
     if !s.pipe.writable { return "Reconnect with write access to finish uploading the reviewed files." }
     if !s.additions_current() { return "The local folder association changed. Reopen the project before uploading." }
     let .Some(item)=s.imports.try_remove(0) else { return "" }
+    s.publish_item(move item)
+}
+fn LeafSync.publish_item(mut s:LeafSync,move item:LeafDiskItem) -> str needs { Native } {
     let job=link_job(item)
     if s.book.by_path.contains(item.path) { return "A new file appeared on Overleaf · ${item.path}" }
     let packet="{\"epoch\":${s.pipe.token},\"generation\":${s.pipe.generation},\"tree\":${quote(s.book.tree_hash)},\"job\":${std.json.encode(job)},\"source\":${quote(std.path.join(s.config.root,item.path))}}"

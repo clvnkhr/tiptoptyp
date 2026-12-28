@@ -118,7 +118,7 @@ END
 | `finder PATH ...` | Pass an Open With batch of absolute local URLs to the isolated app. A single pristine editor can take the first path. Remaining paths each get a new window. |
 | `drag-files X Y`, `drag-files cancel` | Preview an external drop target or clear it. The reply includes `accepted` for a position. |
 | `drop-files X Y PATH ...` | Drop absolute paths on the editor to open tabs or on Files to copy into that folder. Pass JSON arguments for names with spaces. |
-| `imports` | Read the current window’s import ticket. Zero means idle. Escape stops pending copies and leaves files already copied. |
+| `imports` | Read the current window’s import ticket and phase (`checking`, `copying` or `idle`). A zero ticket means idle. Escape stops pending copies and leaves files already copied. |
 | `pointer down X Y`, `pointer move X Y`, `pointer up X Y` | Hold and release a local drag across rendered frames |
 | `preview-window key CHORD`, `preview-window text TEXT`, `preview-window pointer PHASE X Y` | Drive the detached preview’s own responder, including Find and the draggable header |
 | `preview-window button NAME`, `preview-window click X Y` | Use a control or follow a link in the detached window |

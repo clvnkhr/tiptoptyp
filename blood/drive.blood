@@ -83,7 +83,8 @@ fn Workspace.drive_request(mut w: Workspace, e: Event) needs { Native } {
     }
     if e.action=="drive.imports" {
         let ticket=if w.importing is .Some(j) { j.ticket } else { 0u64 }
-        tell("driveReply","{\"importing\":$ticket}")
+        let phase=if w.importing is .Some(j) { if j.phase is .Inspecting(_) { "checking" } else { "copying" } } else { "idle" }
+        tell("driveReply","{\"importing\":$ticket,\"phase\":${quote(phase)}}")
         return
     }
     if e.action=="drive.saving" {

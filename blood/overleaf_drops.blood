@@ -1,0 +1,123 @@
+namespace tiptoptyp
+
+// Unlike a linked directory, a direct drop authorizes a finite set of
+// inspected files only. Keep the outbox in the local profile. Copying or
+// restoring a project directory must never authorize another upload.
+struct DropOutbox {
+    file:str=""
+    saved:Option<str>=.None
+    items:Vec<LeafDiskItem>=[]
+    cursor:u64=0
+    ticket:u64=0
+}
+fn DropOutbox.pending(b:DropOutbox) -> bool { b.cursor<b.items.len() }
+fn DropOutbox.save(mut b:DropOutbox) -> bool needs { Native } {
+    if b.file.is_empty() || send("path",b.file)!=b.file { return false }
+    let raw=std.json.encode(b.items)
+    if raw.len()>12000000 { return false }
+    let answer=commit(Write {path:b.file.clone(),expected:b.saved.clone()},raw)
+    if answer!="ok" && answer!="uncertain" { return false }
+    b.saved=.Some(move raw)
+    true
+}
+fn DropOutbox.restore(mut b:DropOutbox,profile:str,root:str,scope:str) needs { Native } {
+    if profile.is_empty() || scope.len()!=64 { return }
+    let folder=send("path",profile)
+    if !folder.starts_with("/") || folder=="/" || inside(folder,root) { return }
+    let path=std.path.join(folder,".overleaf-import-$scope.json")
+    if send("path",path)!=path { return }
+    if send("kind",path)!="missing" {
+        let .Some(raw)=file_text(path) else { return }
+        let .Ok(items)=try std.json.decode<Vec<LeafDiskItem>>(raw) else { return }
+        if items.len()>10000 || !items.all({ item=>item.approved_drop() }) { return }
+        b.saved=.Some(move raw)
+        b.items=move items
+    }
+    b.file=move path
+}
+fn LeafDiskItem.approved_drop(item:LeafDiskItem) -> bool {
+    if !leaf_path(item.path) || !link_job(item).valid() ||
+        !item.folder && (item.hash.len()!=64 || item.length>52428800) { return false }
+    let empty=Set.new<str>()
+    for name in item.path.split("/") { if leaf_excluded(name,empty) { return false } }
+    true
+}
+fn DropOutbox.finish(mut b:DropOutbox) needs { Native } {
+    if b.cursor>0 && !b.pending() {
+        b.items.clear()
+        b.cursor=0
+        let _=b.save()
+    }
+}
+fn LeafSync.accept_dropped(mut s:LeafSync,v:std.json.Value) -> str needs { Native } {
+    if !s.config.additions.is_empty() || string(v,"scope")!=s.drop_scope || !s.binding_intact(s.drop_scope) {
+        return "The project association changed. The dropped items remain local."
+    }
+    let .Ok(items)=try std.json.decode<Vec<LeafDiskItem>>(field(v,"items").encode()) else { return "Invalid import list." }
+    if items.is_empty() || !items.all({ row=>row.approved_drop() }) { return "Check the dropped item names and contents." }
+    let reserved=s.book.reserved_paths()
+    if s.drops.cursor>0 {
+        s.drops.items.drop_front(s.drops.cursor)
+        s.drops.cursor=0
+    }
+    for row in s.drops.items { let _=reserved.insert(send("overleaf.key",row.path)) }
+    let previous=s.drops.items.len()
+    for item in items {
+        if reserved.insert(send("overleaf.key",item.path)) { s.drops.items.push(item.clone()) }
+    }
+    if previous==s.drops.items.len() { return "These names already exist in the Overleaf project." }
+    if s.drops.items.len()>10000 || !s.drops.save() {
+        while s.drops.items.len()>previous { let _=s.drops.items.try_remove(s.drops.items.len()-1) }
+        return "Could not record the import in this profile. The files remain in your local copy."
+    }
+    s.drops.ticket=s.fresh()
+    s.advance()
+}
+fn LeafSync.withdraw_drops(mut s:LeafSync,ticket:u64) needs { Native } {
+    if ticket==0 || s.drops.ticket!=ticket || !s.drops.pending() || !(s.pipe.phase is .Closed) || s.retry!=0 {
+        s.report("The pending imports changed. Check the current project status.")
+        return
+    }
+    let next=DropOutbox { file:s.drops.file.clone(),saved:s.drops.saved.clone() }
+    if !next.save() { s.report("Could not update the pending imports. Reopen the local copy before reconnecting.");return }
+    s.drops=move next
+    s.report("Kept the imported files in your local copy.")
+}
+fn LeafSync.next_dropped(mut s:LeafSync) -> str needs { Native } {
+    if !s.drops.pending() || !s.pipe.writable || !s.book.session.file_changes.is_empty() ||
+        !s.book.conflicts.is_empty() || s.queue.pending.is_some() { return "" }
+    if !s.binding_intact(s.drop_scope) { return "The working copy changed. Reopen the project to verify the import." }
+    // A lost acknowledgement can leave the last published item on disk.
+    // A server name always wins. Never repeat a create or replace its bytes.
+    while s.drops.pending() {
+        let item=s.drops.items[s.drops.cursor].clone()
+        if s.book.by_path.contains(item.path) { s.drops.cursor+=1;continue }
+        let path=std.path.join(s.config.root,item.path)
+        if item.folder && (send("path",path)!=path || send("kind",path)!="directory") ||
+                !item.folder && leaf_digest(item.path)!=item.hash {
+            s.drops.cursor+=1
+            s.drops.ticket=s.fresh()
+            s.drops.finish()
+            s.report("Skipped a changed file · ${item.path}")
+            continue
+        }
+        return s.publish_item(move item)
+    }
+    s.drops.finish()
+    ""
+}
+test "Explicit Overleaf drops never grant new-file discovery, transient names or unchecked content" {
+    let item=LeafDiskItem {path:"paper/fig.bin",length:2,hash:"a".repeat(64)}
+    assert item.approved_drop()
+    for path in ["paper/.env","../redirect","notes/.git/config","a/key.pem",".tiptoptyp/import","doc.aux"] {
+        item.path=path.clone()
+        assert !item.approved_drop()
+    }
+    item.path="paper/fig.bin"
+    item.hash=""
+    assert !item.approved_drop()
+    let box=DropOutbox {items:[item.clone()]}
+    assert box.pending()
+    box.cursor=1
+    assert !box.pending()
+}

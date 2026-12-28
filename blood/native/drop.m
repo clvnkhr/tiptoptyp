@@ -2,6 +2,7 @@
 #import <sys/stat.h>
 #import <fcntl.h>
 #import <unistd.h>
+#import <removefile.h>
 
 // The published regions are in Blood's logical points. Later entries cover
 // earlier ones, just like the painted rows above the Files pane.
@@ -79,7 +80,9 @@ static BOOL sameDirectory(int dir, NSString *folder) {
     return !fstat(dir,&held) && !lstat(folder.fileSystemRepresentation,&live) && S_ISDIR(live.st_mode) &&
         sameNode(&held,&live) && [folder.stringByResolvingSymlinksInPath isEqual:folder];
 }
-static BOOL transfer(int in, int out, off_t total, TTImport *job) {
+static BOOL transfer(int in, int out, off_t total, TTImport *job, TTDict proof) {
+    if (proof && (total>52428800 || total!=[proof[@"length"] longLongValue])) return NO;
+    NSMutableData *bytes=proof ? [NSMutableData dataWithCapacity:total] : nil;
     char buffer[64*1024];
     while (total>0 && !job.cancelled) {
         ssize_t count=read(in,buffer,MIN(total,(off_t)sizeof(buffer)));
@@ -91,11 +94,16 @@ static BOOL transfer(int in, int out, off_t total, TTImport *job) {
             if (n<=0) return NO;
             pos+=n;
         }
+        if (bytes) [bytes appendBytes:buffer length:count];
         total-=count;
+    }
+    if (bytes) {
+        NSString *hash=bytes.length ? TTDataDigest(bytes) : @"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+        if (![hash isEqual:proof[@"hash"]]) return NO;
     }
     return !job.cancelled && !fsync(out);
 }
-static BOOL copyOne(TTImport *job, int dir, NSString *folder, NSString *path) {
+static BOOL copyOne(TTImport *job, int dir, NSString *folder, NSString *path, TTDict proof) {
     NSString *name=path.lastPathComponent;
     if (!path.isAbsolutePath || !childName(name) || !sameDirectory(dir,folder)) return NO;
     struct stat original, current, staged;
@@ -103,13 +111,13 @@ static BOOL copyOne(TTImport *job, int dir, NSString *folder, NSString *path) {
     if (fstatat(dir,dest,&current,AT_SYMLINK_NOFOLLOW)==0 || errno!=ENOENT) return NO;
     int in=open(path.fileSystemRepresentation,O_RDONLY|O_NONBLOCK|O_CLOEXEC|O_NOFOLLOW);
     if (in<0) return NO;
-    if (fstat(in,&original) || !S_ISREG(original.st_mode)) { close(in);return NO; }
+    if (fstat(in,&original) || !S_ISREG(original.st_mode) || (proof && original.st_nlink!=1)) { close(in);return NO; }
     NSString *temp=[@".tiptoptyp-" stringByAppendingString:NSUUID.UUID.UUIDString];
     const char *tmp=temp.fileSystemRepresentation;
     int out=openat(dir,tmp,O_WRONLY|O_CREAT|O_CLOEXEC|O_EXCL|O_NOFOLLOW,0600);
     if (out<0) { close(in);return NO; }
     BOOL held=!fstat(out,&staged);
-    BOOL good=held && transfer(in,out,original.st_size,job) && !fstat(in,&current) &&
+    BOOL good=held && transfer(in,out,original.st_size,job,proof) && !fstat(in,&current) &&
         current.st_size==original.st_size && current.st_mtimespec.tv_sec==original.st_mtimespec.tv_sec &&
         current.st_mtimespec.tv_nsec==original.st_mtimespec.tv_nsec;
     close(in);
@@ -120,17 +128,82 @@ static BOOL copyOne(TTImport *job, int dir, NSString *folder, NSString *path) {
     return NO;
 }
 
-static BOOL coordinatedCopy(TTImport *job, int dir, NSString *folder, NSString *path) {
+// Copy exactly the files that the Blood inspector accepted. Walk each
+// relative parent without following links. Neither a late file nor a
+// replacement of the inspected bytes may join the project.
+static int openParent(int base, NSArray<NSString *> *parts) {
+    int dir=dup(base);
+    for (NSUInteger i=1;dir>=0 && i+1<parts.count;++i) {
+        NSString *name=parts[i];
+        int next=childName(name) ? openat(dir,name.fileSystemRepresentation,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC) : -1;
+        close(dir);
+        dir=next;
+    }
+    return dir;
+}
+static BOOL stageChild(TTImport *job, int source, int output, NSString *prefix, TTDict item) {
+    NSArray *parts=[item[@"path"] componentsSeparatedByString:@"/"];
+    NSString *name=parts.lastObject;
+    if (parts.count<2 || ![parts[0] isEqual:prefix] || !childName(name)) return NO;
+    int parent=openParent(output,parts);
+    if (parent<0) return NO;
+    const char *leaf=name.fileSystemRepresentation;
+    if ([item[@"folder"] boolValue]) {
+        BOOL ok=!mkdirat(parent,leaf,0700);
+        close(parent);
+        return ok;
+    }
+    int from=openParent(source,parts);
+    int in=from<0 ? -1 : openat(from,leaf,O_RDONLY|O_NONBLOCK|O_NOFOLLOW|O_CLOEXEC);
+    if (from>=0) close(from);
     struct stat st;
-    if (lstat(path.fileSystemRepresentation,&st) || !S_ISREG(st.st_mode) || !childName(path.lastPathComponent)) return NO;
-    NSURL *source=[NSURL fileURLWithPath:path isDirectory:NO];
-    NSURL *target=[NSURL fileURLWithPath:[folder stringByAppendingPathComponent:path.lastPathComponent] isDirectory:NO];
+    BOOL ok=in>=0 && !fstat(in,&st) && S_ISREG(st.st_mode) && st.st_nlink==1;
+    int out=ok ? openat(parent,leaf,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600) : -1;
+    close(parent);
+    if (out<0 || !transfer(in,out,st.st_size,job,item)) ok=NO;
+    if (out>=0 && close(out)) ok=NO;
+    if (in>=0) close(in);
+    return ok;
+}
+static BOOL copyTree(TTImport *job, int dir, NSString *folder, NSString *path, NSArray *items) {
+    NSString *name=path.lastPathComponent;
+    if (!sameDirectory(dir,folder) || ![items[0][@"path"] isEqual:name]) return NO;
+    const char *dest=name.fileSystemRepresentation;
+    struct stat staged, check;
+    if (!fstatat(dir,dest,&check,AT_SYMLINK_NOFOLLOW) || errno!=ENOENT) return NO;
+    int flags=O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC;
+    int in=open(path.fileSystemRepresentation,flags);
+    if (in<0) return NO;
+    NSString *temporary=[@".tiptoptyp-" stringByAppendingString:NSUUID.UUID.UUIDString];
+    const char *temp=temporary.fileSystemRepresentation;
+    if (mkdirat(dir,temp,0700)) { close(in);return NO; }
+    int out=openat(dir,temp,flags);
+    BOOL held=out>=0 && !fstat(out,&staged);
+    BOOL ok=held;
+    for (NSUInteger i=1;i<items.count && ok;++i) @autoreleasepool {
+        ok=!job.cancelled && stageChild(job,in,out,name,items[i]);
+    }
+    if (out>=0) { if (ok) fsync(out);close(out); }
+    close(in);
+    if (!held || fstatat(dir,temp,&check,AT_SYMLINK_NOFOLLOW) || !sameNode(&check,&staged)) return NO;
+    if (ok && !job.cancelled && sameDirectory(dir,folder) && !renameatx_np(dir,temp,dir,dest,RENAME_EXCL)) return YES;
+    removefileat(dir,temp,NULL,REMOVEFILE_RECURSIVE);
+    return NO;
+}
+static BOOL coordinatedCopy(TTImport *job, int dir, NSString *folder, NSString *path, NSArray *items) {
+    struct stat st;
+    BOOL tree=[items.firstObject[@"folder"] boolValue];
+    if (items && (!items.count || ![items.firstObject[@"path"] isEqual:path.lastPathComponent])) return NO;
+    if (lstat(path.fileSystemRepresentation,&st) || !(tree ? S_ISDIR(st.st_mode) : S_ISREG(st.st_mode)) ||
+        !childName(path.lastPathComponent)) return NO;
+    NSURL *source=[NSURL fileURLWithPath:path isDirectory:tree];
+    NSURL *target=[NSURL fileURLWithPath:[folder stringByAppendingPathComponent:path.lastPathComponent] isDirectory:tree];
     if ([source isEqual:target]) return NO;
     __block BOOL copied=NO;
     [job.coordinator coordinateReadingItemAtURL:source options:NSFileCoordinatorReadingWithoutChanges
         writingItemAtURL:target options:0 error:NULL byAccessor:^(NSURL *from, NSURL *to) {
             if (job.cancelled || ![from.path isEqual:source.path] || ![to.path isEqual:target.path]) return;
-            copied=copyOne(job,dir,folder,path);
+            copied=tree ? copyTree(job,dir,folder,path,items) : copyOne(job,dir,folder,path,items.firstObject);
         }];
     return copied;
 }
@@ -143,6 +216,10 @@ BOOL TTStartImport(TTContext *host, TTDict request) {
         !paths.count || paths.count>256 || !root.isAbsolutePath || !folder.isAbsolutePath) return NO;
     struct stat selected;
     if (lstat(folder.fileSystemRepresentation,&selected) || !S_ISDIR(selected.st_mode)) return NO;
+    NSString *identity=[NSString stringWithFormat:@"%d-%llu",selected.st_dev,(unsigned long long)selected.st_ino];
+    NSArray *plan=request[@"plan"];
+    if (![identity isEqual:request[@"directory"]] ||
+        ([request[@"scope"] length] ? plan.count!=paths.count : plan.count!=0)) return NO;
     TTImport *job=[TTImport new];
     job.coordinator=[[NSFileCoordinator alloc] initWithFilePresenter:nil];
     job.ticket=ticket;
@@ -151,15 +228,16 @@ BOOL TTStartImport(TTContext *host, TTDict request) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
         @autoreleasepool {
             int dir=targetDirectory(root,folder);
-            NSUInteger copied=0;
+            NSMutableArray *selectedIndices=[NSMutableArray array];
             if (dir>=0) {
                 struct stat actual;
                 if (!fstat(dir,&actual) && sameNode(&selected,&actual)) {
-                    for (NSString *path in paths) @autoreleasepool {
+                    for (NSUInteger i=0;i<paths.count;++i) @autoreleasepool {
                         if (job.cancelled) break;
-                        if (coordinatedCopy(job,dir,folder,path)) ++copied;
+                        NSArray *items=plan.count ? plan[i][@"items"] : nil;
+                        if (coordinatedCopy(job,dir,folder,paths[i],items)) [selectedIndices addObject:@(i)];
                     }
-                    if (copied) fsync(dir);
+                    if (selectedIndices.count) fsync(dir);
                 }
                 close(dir);
             }
@@ -167,7 +245,8 @@ BOOL TTStartImport(TTContext *host, TTDict request) {
                 TTContext *target=context;
                 if (target.fileImport!=job) return;
                 target.fileImport=nil;
-                TTEnqueue(target,@"files.imported",nil,nil,NSMakeRange(copied,paths.count-copied),ticket);
+                NSUInteger copied=selectedIndices.count;
+                TTEnqueue(target,@"files.imported",TTJSON(selectedIndices),nil,NSMakeRange(copied,paths.count-copied),ticket);
             });
         }
     });
