@@ -264,7 +264,8 @@ controls|toolbar_style title_bar_menus compact_layout_controls
 layout|independent_dividers
 Partial|downloads
 shelf_order|explorer_order
-Missing|quick_fix_keys embedded_tex_tools refresh_binary_status toolchain_status project_root ui_screenshots
+shortcut_editor|quick_fix_keys
+Missing|embedded_tex_tools refresh_binary_status toolchain_status project_root ui_screenshots
 """
 
 WORKSPACE = """
@@ -310,25 +311,26 @@ def shortcut_defaults():
 
 def inventory_commands(out):
     app = {a: (group, title, k) for group, a, title, k in re.findall(
-        r'command\("([^"]+)",\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]*)"\)', blood("commands"))}
+        r'command\("([^"]+)",\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]*)"\)', blood("commands") + blood("shortcuts"))}
+    for rule, label, key in re.findall(r'fix_rule\("([^"]+)","((?:[^"\\]|\\.)*)","([A-Z])",', blood("fix_rules")):
+        app["quick_fix.rule." + rule.replace("-", "_")] = ("TeX Quick Fix", label.replace("\\\\", "\\"), key)
+    assert 'command("Math and brackets","quick_fix.math.option_$i","Math conversion option $i","$i")' in blood("shortcuts")
+    for i in range(1, 8):
+        app[f"quick_fix.math.option_{i}"] = ("Math and brackets", f"Math conversion option {i}", str(i))
     active = shortcuts()
     defaults = shortcut_defaults()
     assert not active.keys() - defaults.keys(), active.keys() - defaults.keys()
-    differences = [name for name, scope in active.items() if scope == 'App' and (name not in app or app[name][2] != defaults[name])]
+    differences = [name for name, scope in active.items() if name not in app or app[name][2] != defaults[name]]
     assert not differences, differences
     out += ["", "## Shortcuts", "",
             f"{len(active)} active [Rust IDs](../src/shortcuts.rs). "
             "The Rust enum reserves twelve math slots and publishes seven. "
-            "A match indicates a registered ID, not proof of the default, action, collision or focus behavior. "
-            "A missing binding can still have a working menu action. "
-            "Source lists live in [commands](../blood/commands.blood) and [quick actions](../blood/quick_actions.blood)."]
-    table(out, ["Scope", "ID", "Blood command or binding gap", "Rust (Mac)", "Blood default"])
+            "This table checks all registered IDs and defaults. [Shortcut tests](../blood/tests/shortcuts.py) "
+            "read them from Settings and exercise assignment, collisions, dialog routing and Quick Fix. "
+            "Source lists live in [commands](../blood/commands.blood) and [shortcuts](../blood/shortcuts.blood)."]
+    table(out, ["Scope", "ID", "Blood action", "Rust (Mac)", "Blood default"])
     for action, scope in active.items():
-        if action in app:
-            _, title, key = app[action]
-        else:
-            key = ""
-            title = "Limited dialog overrides" if action in ("dialog.cancel", "dialog.accept") else "Missing binding"
+        _, title, key = app[action]
         row(out, scope, f"`{action}`", title, f"`{defaults[action]}`" if defaults[action] else "—", f"`{key}`" if key else "—")
     out += ["", "Other Blood command IDs include actions that Rust exposes outside its shortcut registry.", "",
             ", ".join(f"`{s}`" for s in sorted(app.keys() - active.keys())) + "."]

@@ -157,19 +157,33 @@ fn Workspace.configure(mut w: Workspace, action: str) needs { Native } {
     }
 }
 
-fn shortcut_actions() -> Vec<str> { ["Change shortcut…","Disable","Reset to default","Reset all shortcuts…"] }
+fn shortcut_actions(id:str) -> Vec<str> {
+    let rows:Vec<str>=["Change shortcut…"]
+    if id.starts_with("quick_fix.") { rows.push("Choose or swap key…") }
+    rows.push("Disable")
+    rows.push("Reset to default")
+    if id.starts_with("quick_fix.") { rows.push(if shortcut_scope(id)==1 { "Reset Quick Fix keys" } else { "Reset math and bracket keys" }) }
+    rows.push("Reset all shortcuts…")
+    move rows
+}
 fn Workspace.shortcuts(mut w: Workspace, key: str,action:str) needs { Native } {
-    let commands = w.prefs.commands()
+    let commands = w.prefs.shortcuts()
     let .Some(i) = commands.find_index({ c => c.id == key }) else { return }
-    let label = commands[i].label.clone()
     let new = w.prefs.clone()
+    if action.starts_with("bind.") || action.starts_with("swap.") {
+        let value=action[5..action.len()].clone()
+        if new.assign_shortcut(key,value,action.starts_with("swap.")) && w.install_preferences(move new) {
+            let display=menu_shortcut(shortcut_key(value,true) ?? "")
+            w.message("${commands[i].label}  ·  $display")
+        }
+        return
+    }
     let values = preferences(new.get("shortcut_overrides").encode()) ?? Preferences {}
     match action {
-        "Change shortcut…" => {
-            let text = ask("prompt", Prompt { title: label, text: commands[i].key.clone(), hint: "Example   Primary+Alt+Shift+K" })
-            if text.is_empty() { return }
-            if shortcut_key(text).is_none() { alert("Invalid shortcut", "Use a modifier and a key or a function key."); return }
-            values.set(key, .Str(move text))
+        "Reset Quick Fix keys" | "Reset math and bracket keys" if key.starts_with("quick_fix.")=>{
+            new.reset_quick(shortcut_scope(key))
+            let _=w.install_preferences(move new)
+            return
         },
         "Disable" => values.set(key, .Null),
         "Reset to default" => { let _ = values.values.remove(key) },

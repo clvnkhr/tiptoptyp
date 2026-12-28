@@ -30,6 +30,7 @@ fn SettingsPane.choose_setting(mut p:SettingsPane,f:PrefRow,index:u64,source:Opt
 fn SettingsPane.menu_result(mut p:SettingsPane,move result:MenuInput) -> bool {
     if result is .Pass { return false }
     if move result is .Commit(m) {
+        if (m.action.starts_with("shortcut.") || m.action.starts_with("swap.shortcut.")) && p.shortcut_action(m) { return true }
         if m.action=="syntax.roles" {
             if std.mem.replace(mut p.syntax,.None) is .Some(editor) {
                 if m.owner==editor.selected { editor.choose(m.value,p.stage.height.to_f32()) }
@@ -46,6 +47,7 @@ fn SettingsPane.menu_result(mut p:SettingsPane,move result:MenuInput) -> bool {
     true
 }
 fn SettingsPane.resign(mut p:SettingsPane) {
+    p.recording=.None
     if std.mem.replace(mut p.tool,.None) is .Some(d) {
         d.fields[d.active].marked=""
         p.tool=.Some(move d)

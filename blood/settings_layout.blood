@@ -157,6 +157,11 @@ test "Settings keeps search and sidebar clear of the title area with room for a 
 fn SettingsPane.draw(mut p:SettingsPane,c:Swatches) needs { Platform,ui.WindowHost } {
     p.stage.frame.hits.clear()
     p.stage.frame.sheets.clear()
+    if p.recording is .Some(r) {
+        r.draw(mut p.stage.frame,p.stage.width.to_f32(),p.stage.height.to_f32(),c)
+        p.stage.present(false)
+        return
+    }
     if std.mem.replace(mut p.reference,.None) is .Some(page) {
         let t=page.tool()
         let key="settings.reference.${t.id}"

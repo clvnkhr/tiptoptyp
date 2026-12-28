@@ -254,6 +254,7 @@ fn menu_shortcut(key:str) -> str {
         text.push(match part {
             "Primary"|"Cmd"=>"⌘","Shift"=>"⇧","Alt"=>"⌥","Ctrl"=>"⌃",
             "Slash"=>"/","Period"=>".","Comma"=>",","Backtick"=>"\u{60}",
+            "Control"=>"⌃","Backslash"=>"\\","OpenBracket"=>"[","CloseBracket"=>"]","Quote"=>"'","Semicolon"=>";","Equals"=>"=",
             "Plus"=>"+","Minus"=>"−","Enter"=>"↩","Tab"=>"⇥","Escape"=>"⎋",
             "ArrowDown"=>"↓","ArrowUp"=>"↑","ArrowLeft"=>"←","ArrowRight"=>"→",
             "PageUp"=>"⇞","PageDown"=>"⇟","Backspace"=>"⌫","Delete"=>"⌦",

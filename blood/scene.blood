@@ -197,6 +197,7 @@ fn Frame.collect(mut f:Frame,scene:ui.Scene<ViewEvent>) {
 }
 
 struct Stage {
+    dialog_keys:DialogKeys=DialogKeys {}
     fonts:FontBindings=FontBindings {}
     menu:Option<Dropdown>=.None
     dismissed:u64=0

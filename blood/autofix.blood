@@ -72,7 +72,7 @@ fn Workspace.fix_result(mut w:Workspace,e:Event) -> bool needs { Native } {
 fn quick_options(fixes:Vec<Correction>) -> Vec<Choice> {
     let items:Vec<Choice>=[]
     for r in fix_rules() {
-        if fixes.any({ c=>c.rule==r.id }) { items.push(choice(r.label,r.id,r.key)) }
+        if fixes.any({ c=>c.rule==r.id }) { items.push(item(r.label,r.id)) }
     }
     move items
 }
@@ -104,7 +104,7 @@ fn Workspace.offer_quick(mut w:Workspace,move q:QuickContext,parent:str) needs {
         items.append_move(quick_options(q.fixes))
     }
     let back=!parent.is_empty()
-    if back { items.push(choice("Back","back","Esc")) }
+    if back { items.push(choice("Back","back","")) }
     w.offer(.Quick(move q),title,move items,"caret",true,back)
 }
 fn Workspace.answer_quick(mut w:Workspace,move q:QuickContext,answer:str) needs { Native } {

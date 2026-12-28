@@ -1,0 +1,254 @@
+namespace tiptoptyp
+
+// Only the two Quick Fix levels are disjoint. Dialogs and app commands
+// compete with both, including any bindings hidden by earlier overrides.
+fn shortcut_scope(id:str) -> u64 {
+    if id.starts_with("quick_fix.math.") { 2 }
+    else if id.starts_with("quick_fix.") { 1 }
+    else { 3 }
+}
+fn contextual_key(id:str) -> bool { id.starts_with("quick_fix.") || id.starts_with("dialog.") }
+fn rule_action(id:str) -> str { "quick_fix.rule.${id.replace("-","_")}" }
+fn shortcut_defaults() -> Vec<Command> {
+    let entries=catalog()
+    let extra:Vec<Command>=[
+        command("Dialogs","dialog.cancel","Cancel dialog or review","Escape"),
+        command("Dialogs","dialog.accept","Accept dialog or review","Enter"),
+        command("Dialogs","dialog.back","Back in dialog","Backspace"),
+    ]
+    entries.append_move(move extra)
+    for r in fix_rules() { entries.push(command("TeX Quick Fix",rule_action(r.id),r.label,r.key)) }
+    let quick:Vec<Command>=[
+        command("TeX Quick Fix","quick_fix.open_math","Open math conversion submenu","0"),
+        command("TeX Quick Fix","quick_fix.inline","Inline command","1"),
+        command("TeX Quick Fix","quick_fix.inline_all","Inline all occurrences","2"),
+        command("TeX Quick Fix","quick_fix.extract","Define command from selection","3"),
+        command("TeX Quick Fix","quick_fix.toggle_arrow","Convert arrow","4"),
+        command("TeX Quick Fix","quick_fix.add_label","Add label","5"),
+        command("TeX Quick Fix","quick_fix.convert_reference","Convert reference command","6"),
+        command("TeX Quick Fix","quick_fix.unused_labels","Comment out unused labels","7"),
+        command("TeX Quick Fix","quick_fix.unnumber_unused","Unnumber unused equations","8"),
+        command("TeX Quick Fix","quick_fix.add_labels","Add missing labels","9"),
+        command("TeX Quick Fix","quick_fix.rename_label","Rename LaTeX label","H"),
+        command("TeX Quick Fix","quick_fix.rename_citation","Rename citation key","Y"),
+        command("TeX Quick Fix","quick_fix.size_brackets","Convert brackets","G"),
+    ]
+    entries.append_move(move quick)
+    for i in 1..8 {
+        entries.push(command("Math and brackets","quick_fix.math.option_$i","Math conversion option $i","$i"))
+    }
+    move entries
+}
+fn quick_action(id:str) -> str {
+    match id {
+        "refactor.math"=>"quick_fix.open_math",
+        "refactor.inline"=>"quick_fix.inline",
+        "refactor.inline_all"=>"quick_fix.inline_all",
+        "refactor.extract"=>"quick_fix.extract",
+        "refactor.arrow"=>"quick_fix.toggle_arrow",
+        "refactor.label.here"=>"quick_fix.add_label",
+        "refactor.label.reference"=>"quick_fix.convert_reference",
+        "refactor.file.comment_unused_tex_labels"=>"quick_fix.unused_labels",
+        "refactor.file.unnumber_unused_tex_equations"=>"quick_fix.unnumber_unused",
+        "refactor.file.add_missing_tex_labels"=>"quick_fix.add_labels",
+        "refactor.rename.label"=>"quick_fix.rename_label",
+        "refactor.rename.citation"=>"quick_fix.rename_citation",
+        "refactor.brackets"=>"quick_fix.size_brackets",
+        _=>rule_action(id),
+    }
+}
+fn Chord.normal(k:Chord) -> Chord {
+    if k.code>=65 && k.code<=90 { Chord { code:k.code+32,mods:k.mods } } else { k }
+}
+fn Chord.name(k:Chord) -> str {
+    let code=k.normal().code
+    let key=match code {
+        9=>"Tab",13=>"Enter",27=>"Escape",32=>"Space",127=>"Backspace",
+        63232=>"ArrowUp",63233=>"ArrowDown",63234=>"ArrowLeft",63235=>"ArrowRight",
+        63271=>"Insert",63272=>"Delete",63273=>"Home",63275=>"End",63276=>"PageUp",63277=>"PageDown",
+        44=>"Comma",46=>"Period",47=>"Slash",92=>"Backslash",96=>"Backtick",61=>"Plus",45=>"Minus",
+        91=>"OpenBracket",93=>"CloseBracket",59=>"Semicolon",39=>"Quote",
+        _ if code>=63236 && code<=63270=>"F${code-63235}",
+        _ if code>=97 && code<=122 || code>=48 && code<=57=>key_text(code,0).ascii_upper_str(),
+        _=>return "",
+    }
+    let result=""
+    if k.mods&1u64!=0 { result.push("Primary+") }
+    if k.mods&8u64!=0 { result.push("Ctrl+") }
+    if k.mods&4u64!=0 { result.push("Alt+") }
+    if k.mods&2u64!=0 { result.push("Shift+") }
+    result.push(key)
+    move result
+}
+fn shortcut_key(value:str,context:bool=false) -> Option<str> {
+    let mask=0u64
+    let code=0i32
+    for part in value.split("+") {
+        let word=part.trim().ascii_lower_str()
+        let bit=match word {
+            "primary"|"cmd"|"command"=>1u64,"shift"=>2u64,"alt"|"option"=>4u64,"ctrl"|"control"=>8u64,_=>0u64,
+        }
+        if bit==0 {
+            if code!=0 || word.is_empty() { return .None }
+            code=special_code(word)
+            if code==0 { return .None }
+        } else {
+            if mask&bit!=0 { return .None }
+            mask=mask|bit
+        }
+    }
+    if !context && mask&13u64==0 && !(code>=63236 && code<=63270) { return .None }
+    let label=Chord { code,mods:mask }.name()
+    if label.is_empty() { .None } else { .Some(move label) }
+}
+fn Preferences.validate_shortcuts(p:Preferences) -> str {
+    let raw=p.get("shortcut_overrides")
+    if raw.is_null() { return "" }
+    if !raw.is_object() { return "Expected shortcut overrides by action ID" }
+    for c in shortcut_defaults() {
+        let .Some(v)=raw.get_view(c.id) else { continue }
+        if !v.is_null() && shortcut_key(v.as_str() ?? "",contextual_key(c.id)).is_none() {
+            return "Invalid shortcut for ${c.label}"
+        }
+    }
+    ""
+}
+fn Preferences.shortcuts(p:Preferences) -> Vec<Command> {
+    let entries=shortcut_defaults()
+    let raw=p.get("shortcut_overrides")
+    if raw.is_null() || raw.len()==0 { return move entries }
+    let used=Map.new<str,u64>()
+    // Explicit keys claim their physical slots before defaults. Resolve
+    // ties in catalog order without modifying the user's saved JSON.
+    for explicit in [true,false] {
+        for c in mut entries {
+            let binding=raw.get_view(c.id)
+            if binding.is_some()!=explicit { continue }
+            if binding is .Some(v) { c.key=shortcut_key(v.as_str() ?? "",contextual_key(c.id)) ?? "" }
+            if c.key.is_empty() { continue }
+            let scope=shortcut_scope(c.id)
+            let mask=used.get(c.key) ?? 0u64
+            if mask&scope!=0 { c.key="" }
+            else { used.insert(c.key.clone(),scope|mask) }
+        }
+    }
+    move entries
+}
+fn assigned_key(entries:Vec<Command>,id:str) -> str {
+    if entries.find_index({ c=>c.id==id }) is .Some(i) { entries[i].key.clone() } else { "" }
+}
+fn Preferences.assign_shortcut(mut p:Preferences,id:str,value:str,swap:bool=false) -> bool {
+    let .Some(key)=shortcut_key(value,contextual_key(id)) else { return false }
+    let current=p.shortcuts()
+    let .Some(i)=current.find_index({ c=>c.id==id }) else { return false }
+    let old=current[i].key.clone()
+    let options=p.section_object("shortcut_overrides") ?? Preferences {}
+    let scope=shortcut_scope(id)
+    let other=""
+    for item in current {
+        if item.id!=id && item.key==key && shortcut_scope(item.id)&scope!=0 { other=item.id.clone();break }
+    }
+    let raw=p.get("shortcut_overrides")
+    for item in shortcut_defaults() {
+        if item.id==id || shortcut_scope(item.id)&scope==0 { continue }
+        let saved=if raw.get_view(item.id) is .Some(v) { shortcut_key(v.as_str() ?? "",contextual_key(item.id)) ?? "" } else { item.key.clone() }
+        if saved==key { options.set(item.id,.Null) }
+    }
+    if swap && !other.is_empty() && !old.is_empty() && scope==shortcut_scope(other) && scope!=3 {
+        options.set(other,.Str(move old))
+    }
+    options.set(id,.Str(move key))
+    p.set("shortcut_overrides",parse(options.json()))
+    true
+}
+struct DialogKeys { accept:str="Enter",cancel:str="Escape",back:str="Backspace" }
+fn Preferences.dialog_keys(p:Preferences) -> DialogKeys {
+    if !p.values.contains("shortcut_overrides") { return DialogKeys {} }
+    let entries=p.shortcuts()
+    DialogKeys { accept:assigned_key(entries,"dialog.accept"),cancel:assigned_key(entries,"dialog.cancel"),back:assigned_key(entries,"dialog.back") }
+}
+fn Preferences.dialog_binding(p:Preferences,name:str,default_key:str,k:Chord) -> bool {
+    let key=if p.values.contains("shortcut_overrides") { assigned_key(p.shortcuts(),name) } else { default_key.clone() }
+    !key.is_empty() && chord(key)==.Some(k.normal())
+}
+fn DialogKeys.accepts(keys:DialogKeys,k:Chord) -> bool { !keys.accept.is_empty() && chord(keys.accept)==.Some(k.normal()) }
+fn DialogKeys.cancels(keys:DialogKeys,k:Chord) -> bool { !keys.cancel.is_empty() && chord(keys.cancel)==.Some(k.normal()) }
+fn DialogKeys.returns(keys:DialogKeys,k:Chord) -> bool { !keys.back.is_empty() && chord(keys.back)==.Some(k.normal()) }
+fn Preferences.quick_keys(p:Preferences,mut items:Vec<Choice>,sub:bool) {
+    let entries=p.shortcuts()
+    for item in mut items {
+        // Submenu positions refer to the original choice, including sizes
+        // omitted because the brackets already use them.
+        let id=if item.value=="back" { "dialog.back" }
+            else if sub { "quick_fix.math.option_${item.detail}" }
+            else { quick_action(item.value) }
+        item.detail=assigned_key(entries,id)
+    }
+}
+fn Preferences.reset_quick(mut p:Preferences,scope:u64) {
+    if scope!=1 && scope!=2 { return }
+    let options=p.section_object("shortcut_overrides") ?? Preferences {}
+    for c in shortcut_defaults() {
+        if shortcut_scope(c.id)==scope { let _=options.values.remove(c.id) }
+    }
+    p.set("shortcut_overrides",parse(options.json()))
+}
+test "All contextual shortcuts round trip and stay out of application dispatch" {
+    let entries=shortcut_defaults()
+    let ids=Set.new<str>()
+    for item in entries {
+        assert ids.insert(item.id.clone())
+        if item.key.is_empty() { continue }
+        assert shortcut_key(item.key,contextual_key(item.id))==.Some(item.key.clone())
+        assert chord(item.key).is_some()
+    }
+    assert entries.len()==catalog().len()+44
+    assert shortcut_key("Shift+Q").is_none() && shortcut_key("Control+Ctrl+X").is_none()
+    assert shortcut_key("Cmd + Shift + [")==.Some("Primary+Shift+OpenBracket")
+    assert shortcut_key("alt+return")==.Some("Alt+Enter")
+    assert shortcut_key("F35")==.Some("F35") && shortcut_key("F36").is_none()
+    assert shortcut_key("Ctrl+X+Y").is_none() && shortcut_key("Ctrl++A").is_none()
+    let p=Preferences {}
+    assert p.assign_shortcut("dialog.cancel","Alt+F2")
+    assert p.commands().len()==catalog().len()
+    assert !p.commands().any({ c=>contextual_key(c.id) })
+    assert p.dialog_keys().cancels(Chord { code:63237,mods:4 })
+}
+test "Quick Fix keys swap within their own scope and preserve unrelated overrides" {
+    let p=Preferences {}
+    assert p.assign_shortcut("quick_fix.open_math","1",true)
+    let first=p.shortcuts()
+    assert assigned_key(first,"quick_fix.open_math")=="1"
+    assert assigned_key(first,"quick_fix.inline")=="0"
+    assert assigned_key(first,"quick_fix.math.option_1")=="1"
+    assert p.assign_shortcut("quick_fix.math.option_1","2",true)
+    let rows:Vec<Choice>=[choice("Size","auto","2"),choice("Back","back","")]
+    p.quick_keys(mut rows,true)
+    assert rows[0].detail=="1" && rows[1].detail=="Backspace"
+    assert p.assign_shortcut("quick_fix.rule.reference_ties","X",true)
+    assert assigned_key(p.shortcuts(),"quick_fix.rule.multiplication_signs")=="R"
+    p.reset_quick(1)
+    assert assigned_key(p.shortcuts(),"quick_fix.inline")=="1"
+    assert assigned_key(p.shortcuts(),"quick_fix.math.option_1")=="2"
+    p.reset_quick(2)
+    assert assigned_key(p.shortcuts(),"quick_fix.math.option_1")=="1"
+}
+test "Explicit bindings beat defaults and assignment clears hidden collisions" {
+    let p=preferences("""
+        {"shortcut_overrides":{"file.save":"Shift+Primary+P","dialog.accept":"Cmd+Shift+P","future":"opaque"}}
+        """) ?? Preferences {}
+    assert p.validate_shortcuts().is_empty()
+    let keys=p.shortcuts()
+    assert assigned_key(keys,"application.command_palette").is_empty()
+    assert assigned_key(keys,"file.save")=="Primary+Shift+P" && assigned_key(keys,"dialog.accept").is_empty()
+    assert p.assign_shortcut("quick_fix.inline","cmd+shift+p")
+    assert p.assign_shortcut("quick_fix.math.option_7","cmd+shift+p")
+    assert assigned_key(p.shortcuts(),"quick_fix.inline")=="Primary+Shift+P"
+    assert p.assign_shortcut("dialog.back","Shift+Cmd+P")
+    let map=p.get("shortcut_overrides")
+    assert string(map,"future")=="opaque" && string(map,"dialog.back")=="Primary+Shift+P"
+    for id in ["application.command_palette","file.save","dialog.accept","quick_fix.inline","quick_fix.math.option_7"] {
+        assert map.get_view(id) is .Some(v) && v.is_null()
+    }
+    assert !p.assign_shortcut("file.save","V")
+}

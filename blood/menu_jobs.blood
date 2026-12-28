@@ -54,6 +54,7 @@ fn Workspace.offer(mut w:Workspace,move task:MenuTask,title:str,move items:Vec<C
         w.abandon_menu(task)
         return
     }
+    if keys { w.prefs.quick_keys(mut items,back || task is .Convert) }
     let ticket=w.fresh()
     let choices=items.map { c=>c.value.clone() }
     let job=MenuJob { ticket,key:w.current(),root:w.root.clone(),selection:w.menu_selection(),choices:move choices,task:move task }

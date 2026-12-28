@@ -17,7 +17,7 @@ test "preferences envelope handles escaped JSON and unrelated values losslessly"
         assert envelope(invalid).is_none()
     }
 }
-test "settings validate wire types, optional fonts, ranges and conflicts" {
+test "settings validate wire types, optional fonts, ranges and duplicate modifiers" {
     let p = Preferences {}
     assert p.validate() == ""
     p.put("tex.build_engine", .Str("xe-latex"))
@@ -27,7 +27,7 @@ test "settings validate wire types, optional fonts, ranges and conflicts" {
     assert p.read("tex.build_engine") == .Str("xe-latex")
     for bad in [
         "{\"indent_spaces\":17}", "{\"auto_save_delay_ms\":20}", "{\"line_wrap\":1}",
-        "{\"shortcut_overrides\":{\"file.save\":\"Shift+Primary+P\"}}",
+        "{\"shortcut_overrides\":{\"file.save\":\"Primary+Cmd+P\"}}",
         "{\"tinymist_configuration\":{\"formatterProseWrap\":false}}",
         "{\"tinymist_configuration\":{\"formatterPrintWidth\":-2}}",
         "{\"tex\":{\"build_engine\":\"sh\"}}",

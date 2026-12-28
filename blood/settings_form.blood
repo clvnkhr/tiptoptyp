@@ -117,6 +117,7 @@ fn Workspace.settings_form(w: Workspace, group: str) needs { Native } {
     let sections: Vec<str> = ["Appearance","Editor","Effects","Comment controls","Grammar & spelling","Autofixing",
         "Writing","Preview","Typst tools","TeX tools","Resources","Shortcuts","Snippets","Templates","Help & Tips"]
     let rows=w.prefs.provider_controls()
+    rows.push(PrefRow { group:"TeX tools",name:"quick_fix_keys",label:"Quick Fix keys",value:"Customize…" })
     let appearance: Vec<PrefRow> = []
     for f in settings_fields() {
         if f.name=="window_background.blur" { continue }
@@ -136,11 +137,11 @@ fn Workspace.settings_form(w: Workspace, group: str) needs { Native } {
     appearance.push(theme_row(w.prefs,true,all))
     appearance.sort_by_key { row => appearance_rank(row.name) }
     rows.append_move(move appearance)
-    let commands=w.prefs.commands()
+    let commands=w.prefs.shortcuts()
     let help=help_rows(commands)
     rows.append_move(move help)
     for c in commands {
-        rows.push(PrefRow { name: "shortcut.${c.id}", label: "${c.group}  ·  ${c.label}", group: "Shortcuts",choices:shortcut_actions(),
+        rows.push(PrefRow { name: "shortcut.${c.id}", label: "${c.group}  ·  ${c.label}", group: "Shortcuts",choices:shortcut_actions(c.id),
             value: if c.key.is_empty() { "Unassigned" } else { c.key.clone() } })
     }
     rows.push(PrefRow { name:"settings.biber.clear",label:"Clear Biber runtime cache…",group:"TeX tools",value:"Clear…" })

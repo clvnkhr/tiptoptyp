@@ -44,7 +44,7 @@ fn Sheet.choice_row(mut sh:Sheet,item:Choice,box:ui.Rect,selected:bool,p:Swatche
         }
     } else if checked { end-=32.0 }
     else if keys && !item.detail.is_empty() {
-        let width=if item.detail.len()==1 { 21.0f32 } else { 32.0f32 }
+        let width=std.num.clamp(item.detail.char_count().to_f32()*11.0+11.0,22.0,box.w*0.35)
         let key=rect(end-width,box.y+(box.h-20.0)*0.5,width,20.0)
         sh.fill(key,p.ink.with_alpha(if selected { 0.12 } else { 0.055 }),5.0)
         sh.stroke(key,p.muted.with_alpha(0.26),5.0)

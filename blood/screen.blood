@@ -245,6 +245,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             let pen=s.prefs.get("handwriting")
             let old_mode=s.prefs.text("document_theme","FollowInterface")
             s.prefs=preferences(json) ?? Preferences {}
+            s.stage.dialog_keys=s.prefs.dialog_keys()
             s.cancel_rail()
             s.shelf_order=s.prefs.shelf_order()
             s.prefs.bindings=std.json.decode<ProjectBindings>(body) ?? ProjectBindings {}

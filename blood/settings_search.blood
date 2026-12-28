@@ -22,6 +22,7 @@ fn SettingsPane.focused_row(p:SettingsPane) -> str {
 }
 fn SettingsPane.responder(p:SettingsPane) -> str {
     if p.stage.menu.is_some() { return "menu" }
+    if p.recording is .Some(r) { return "record.${r.name}" }
     if p.reference is .Some(page) { return "reference.${page.tool().id}" }
     if p.tool is .Some(d) { return tool_field(d.active) }
     if p.packages is .Some(page) { return page.responder() }

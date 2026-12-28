@@ -264,36 +264,3 @@ fn Preferences.validate(p: Preferences) -> str {
     if !highlight.is_empty() { return highlight }
     p.validate_shortcuts()
 }
-
-fn shortcut_key(value: str) -> Option<str> {
-    let parts = value.split("+")
-    if parts.is_empty() { return .None }
-    let mask = 0u64
-    for i in 0..parts.len() - 1 {
-        let bit = match parts[i].ascii_lower_str() {
-            "primary" | "command" | "cmd" => 1u64, "ctrl" | "control" => 2u64,
-            "alt" | "option" => 4u64, "shift" => 8u64, _ => return .None,
-        }
-        if mask & bit != 0 { return .None }
-        mask += bit
-    }
-    let key = parts[parts.len() - 1].ascii_lower_str()
-    if key.is_empty() { return .None }
-    let allowed: Vec<str> = ["comma","plus","minus","slash","period","backtick","enter","tab","space","pageup","pagedown",
-        "arrowup","arrowdown","arrowleft","arrowright","escape","backspace"]
-    let f = integer(key.strip_prefix("f") ?? "", 0)
-    if key.len() != 1 && (f == 0 || f > 24) && !allowed.contains(key) { return .None }
-    if mask < 1 && f == 0 { return .None }
-    .Some("$mask-$key")
-}
-fn Preferences.validate_shortcuts(p: Preferences) -> str {
-    if !p.get("shortcut_overrides").is_null() && !p.get("shortcut_overrides").is_object() { return "Expected shortcut overrides by action ID" }
-    let seen = Map.new<str, str>()
-    for c in p.commands() {
-        if c.key.is_empty() { continue }
-        let .Some(key) = shortcut_key(c.key) else { return "Invalid shortcut for ${c.label}" }
-        if seen.lookup(key) is .Some(prev) { return "${c.key} is already used for $prev" }
-        seen.insert(move key, c.label.clone())
-    }
-    ""
-}

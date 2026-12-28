@@ -1880,6 +1880,22 @@ rejects the whole draft. Filter-only changes keep valid build results.
 Each affected language service drops its old request identities before
 resynchronization.
 
+### Blood shortcuts and key recording
+
+The settings form or a help link can start one recording owned by the
+action ID. Invalid combinations keep the recorder active. Cancellation,
+loss of focus, closing or a form replacement drops the recording. A
+valid key submits one change and returns to the same form. While a
+recording is active, source editing and form shortcuts stay inactive.
+
+Explicit assignments precede defaults. A shortcut can be reused between
+Quick Fix and the math and bracket submenus. Other scopes overlap both.
+Assignment clears all conflicting saved owners, including hidden ones.
+The quick key chooser swaps with the visible owner within that scope.
+Menu labels and key dispatch share the resolved bindings. A submenu
+change gets a fresh ticket. Dialog accept, back and cancel never enter
+the application command list.
+
 ### Blood offline tool reference
 
 The Settings window owns a guide page and keeps its underlying command

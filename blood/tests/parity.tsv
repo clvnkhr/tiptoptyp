@@ -26,8 +26,8 @@ Partial	Completions and snippet insertion	app/completion_popup	completion_ui com
 Port	Hover, definition, references and documentation	app/tooltips	source_tip intelligence texdoc	tex_hints references	tex_reference_hover tex_documentation	Tinymist, TeX labels, citations, file hints, resolved paths, reference counts, Texdoc and navigation.
 Port	Inline menus, right-click, flyouts and dismissal	app/popup_layout	editor_menu dropdown input_guard	menus action_menus window_input scene_parity	context_menu dialogs	Secondary click, Control-click, hover conversion, fixed label positions, shortcut alignment and stale input handling.
 Partial	Palette, selection context and aliases	app/palette_actions	actions menu_jobs preferences_ui	menus settings_search	command_palette	Workspace selection, direct TeX operations, individual fixes, aliases and disabled reasons need parity. Commands and settings are searchable.
-Partial	Application keyboard shortcuts	shortcuts	commands keystrokes preferences_ui	desktop menus	-	All 103 application IDs and macOS defaults match. Check collision handling across contextual scopes.
-Gap	Configurable dialog and TeX quick-fix keys	shortcuts	autofix quick_actions version_pane	action_menus equations	-	Some dialogs already read overrides. Quick Fix and math menu options use literal keys and are outside Shortcuts.
+Port	Application keyboard shortcuts	shortcuts	commands shortcuts shortcut_editor keystrokes	shortcuts desktop menus	-	All 103 application IDs and macOS defaults match. Recording, disabling, restoring, explicit priority and displacement across scopes.
+Port	Configurable dialog and TeX quick-fix keys	shortcuts	shortcuts shortcut_editor dialog autofix dropdown	shortcuts action_menus equations	-	All 44 contextual defaults in Settings. Quick Fix scopes can share a key. Swap and reset independently. Accept, cancel and back use the effective bindings in reviews and Quick Fix.
 Port	Drawing and symbol recognition	handwriting	handwriting ink_canvas detypify detexify	handwriting recognition	drawing	Strokes, undo, both recognizers, TeX and Typst names, math mode and insertion.
 
 # Builds, checks and languages

@@ -1,6 +1,7 @@
 namespace tiptoptyp
 
 fn Stage.style(mut stage:Stage,theme:Theme,b:Backdrop,prefs:Preferences) needs { ui.WindowHost,Platform } {
+    stage.dialog_keys=prefs.dialog_keys()
     stage.backing(theme,b)
     stage.typography(prefs)
 }
@@ -133,7 +134,7 @@ fn Dialog.drive(mut d:Dialog,mut stage:Stage,cmd:str,args:Vec<str>,mut clipboard
             d.fields[d.active].range=span
             d.fields[d.active].anchor=span.start
         },
-        "text"|"type"|"paste" if args.len()==2 && d.active<d.fields.len()=>{
+        "text"|"type"|"paste" if args.len()==2 && (d.active<d.fields.len() || d.kind is .Review(_))=>{
             if cmd=="paste" { clipboard=value.clone() }
             if !stage.menu_text(value) { d.text(value) }
         },
@@ -229,6 +230,7 @@ fn ShellRoot.dialogue(mut r:ShellRoot,move dlg:Dialog) -> str needs { Platform,u
     r.suspend_presses()
     let colors=r.windows[i].theme.swatches()
     stage.style(r.windows[i].theme,r.windows[i].stage.backdrop,r.windows[i].prefs)
+    dlg.keys=stage.dialog_keys.clone()
     let progress=dlg.kind is .Progress(_)
     if r.windows[i].chrome.panel=="Activity" && r.windows[i].stage.dirty { r.windows[i].draw() }
     if !r.headless {

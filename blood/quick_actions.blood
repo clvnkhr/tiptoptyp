@@ -9,39 +9,39 @@ fn Workspace.label_options(w:Workspace,i:u64,mut items:Vec<Choice>) needs { Nati
     let project=w.label_project(i,data.data,data.reference.is_some())
     if !project.failure.is_empty() { return }
     if data.here(d.selection.start) is .Some(n) && !data.anchors[n].existing {
-        items.push(choice("Add label at cursor…","refactor.label.here","5"))
+        items.push(item("Add label at cursor…","refactor.label.here"))
     }
     if data.reference is .Some(r) && reference_edit(d.source,r,project,w.prefs).error.is_empty() {
-        items.push(choice("Convert numbered reference…","refactor.label.reference","6"))
+        items.push(item("Convert numbered reference…","refactor.label.reference"))
     }
     if unused_edits(d.source,data,project,false).count>0 {
-        items.push(choice("Comment out unused labels…","refactor.file.comment_unused_tex_labels","7"))
+        items.push(item("Comment out unused labels…","refactor.file.comment_unused_tex_labels"))
     }
     if unused_edits(d.source,data,project,true).count>0 {
-        items.push(choice("Unnumber unused equations…","refactor.file.unnumber_unused_tex_equations","8"))
+        items.push(item("Unnumber unused equations…","refactor.file.unnumber_unused_tex_equations"))
     }
-    if missing { items.push(choice("Add missing labels in this file…","refactor.file.add_missing_tex_labels","9")) }
+    if missing { items.push(item("Add missing labels in this file…","refactor.file.add_missing_tex_labels")) }
 }
 fn Workspace.refactor_choices(w:Workspace,i:u64) -> Vec<Choice> needs { Native } {
     let items:Vec<Choice>=[]
     let d:view Document=w.tabs[i]
     if d.lang==.Bib {
-        if d.rename_target().is_some() { items.push(choice("Rename citation key…","refactor.rename.citation","Y")) }
+        if d.rename_target().is_some() { items.push(item("Rename citation key…","refactor.rename.citation")) }
         return move items
     }
     let formula=equation_at(d.source,d.lang,d.selection.start)
-    if formula.is_some() { items.push(choice("Convert math…","refactor.math","0")) }
+    if formula.is_some() { items.push(item("Convert math…","refactor.math")) }
     w.macro_options(i,mut items)
     if formula is .Some(q) && arrow_edit(d.source,q.inner,d.selection.start).is_some() {
-        items.push(choice("Toggle arrow notation…","refactor.arrow","4"))
+        items.push(item("Toggle arrow notation…","refactor.arrow"))
     }
     w.label_options(i,mut items)
     if d.rename_target() is .Some(symbol) {
-        if symbol.kind==.Label { items.push(choice("Rename LaTeX label…","refactor.rename.label","H")) }
-        else { items.push(choice("Rename citation key…","refactor.rename.citation","Y")) }
+        if symbol.kind==.Label { items.push(item("Rename LaTeX label…","refactor.rename.label")) }
+        else { items.push(item("Rename citation key…","refactor.rename.citation")) }
     }
     if formula is .Some(q) && bracket_pair(d.source,q.inner,d.selection.start).is_some() {
-        items.push(choice("Convert brackets…","refactor.brackets","G"))
+        items.push(item("Convert brackets…","refactor.brackets"))
     }
     move items
 }

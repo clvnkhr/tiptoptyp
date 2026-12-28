@@ -109,6 +109,18 @@ preview. Availability depends on version support on the source volume.
 
 Open Help → Help & Tips or use the question mark in Settings. Search for a topic using several words in any order. Select a command in a guide to edit its shortcut. Changes appear in the guide and the command palette.
 
+In **Shortcuts**, choose an action and **Change shortcut…**, then press
+the new key combination. Recording replaces conflicting bindings.
+Application commands need Command, Control, Option or a function key.
+For application commands Escape cancels and Backspace disables the key.
+Dialog and Quick Fix commands can use single keys, including Escape.
+Use **Cancel capture** to leave these unchanged.
+
+**TeX tools → Quick Fix keys** takes you to the contextual bindings.
+**Choose or swap key…** exchanges the two assignments within the same
+menu. Math and bracket submenus have separate keys from the parent menu.
+Reset either set without changing the other.
+
 ## Tool commands
 
 Open **Settings → Typst tools → Compiler path and arguments** to see
@@ -304,6 +316,8 @@ python3 tests/settings_search.py --capture
 python3 tests/reading.py --capture
 python3 tests/reading.py --interactive --capture
 python3 tests/reading.py --one-hour
+python3 tests/shortcuts.py --capture
+python3 tests/shortcuts.py --interactive --capture
 python3 tests/guide.py --capture
 python3 tests/guide.py --interactive --capture
 python3 tests/tool_profiles.py --capture

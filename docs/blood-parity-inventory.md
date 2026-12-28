@@ -110,9 +110,9 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 
 ## Shortcuts
 
-147 active [Rust IDs](../src/shortcuts.rs). The Rust enum reserves twelve math slots and publishes seven. A match indicates a registered ID, not proof of the default, action, collision or focus behavior. A missing binding can still have a working menu action. Source lists live in [commands](../blood/commands.blood) and [quick actions](../blood/quick_actions.blood).
+147 active [Rust IDs](../src/shortcuts.rs). The Rust enum reserves twelve math slots and publishes seven. This table checks all registered IDs and defaults. [Shortcut tests](../blood/tests/shortcuts.py) read them from Settings and exercise assignment, collisions, dialog routing and Quick Fix. Source lists live in [commands](../blood/commands.blood) and [shortcuts](../blood/shortcuts.blood).
 
-| Scope | ID | Blood command or binding gap | Rust (Mac) | Blood default |
+| Scope | ID | Blood action | Rust (Mac) | Blood default |
 |---|---|---|---|---|
 | App | `application.settings` | Settings | `Primary+Comma` | `Primary+Comma` |
 | App | `application.help` | Help & Tips | — | — |
@@ -217,54 +217,54 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | App | `menu.file` | File menu | `Primary+Alt+F1` | `Primary+Alt+F1` |
 | App | `menu.edit` | Edit menu | `Primary+Alt+F2` | `Primary+Alt+F2` |
 | App | `menu.view` | View menu | `Primary+Alt+F3` | `Primary+Alt+F3` |
-| Dialog | `dialog.accept` | Limited dialog overrides | `Enter` | — |
-| Dialog | `dialog.cancel` | Limited dialog overrides | `Escape` | — |
-| Dialog | `dialog.back` | Missing binding | `Backspace` | — |
-| Quick Fix | `quick_fix.open_math` | Missing binding | `0` | — |
-| Quick Fix | `quick_fix.rule.reference_ties` | Missing binding | `R` | — |
-| Quick Fix | `quick_fix.rule.citation_ties` | Missing binding | `C` | — |
-| Quick Fix | `quick_fix.rule.display_math_paragraphs` | Missing binding | `P` | — |
-| Quick Fix | `quick_fix.rule.blank_lines_in_key_values` | Missing binding | `K` | — |
-| Quick Fix | `quick_fix.rule.deprecated_commands` | Missing binding | `F` | — |
-| Quick Fix | `quick_fix.rule.primitive_scripts` | Missing binding | `S` | — |
-| Quick Fix | `quick_fix.rule.dollar_display_math` | Missing binding | `D` | — |
-| Quick Fix | `quick_fix.rule.text_ellipses` | Missing binding | `T` | — |
-| Quick Fix | `quick_fix.rule.math_ellipses` | Missing binding | `M` | — |
-| Quick Fix | `quick_fix.rule.redundant_script_braces` | Missing binding | `B` | — |
-| Quick Fix | `quick_fix.rule.swallowed_spaces` | Missing binding | `L` | — |
-| Quick Fix | `quick_fix.rule.space_before_commands` | Missing binding | `W` | — |
-| Quick Fix | `quick_fix.rule.abbreviation_spacing` | Missing binding | `A` | — |
-| Quick Fix | `quick_fix.rule.straight_quotes` | Missing binding | `Q` | — |
-| Quick Fix | `quick_fix.rule.number_range_dashes` | Missing binding | `N` | — |
-| Quick Fix | `quick_fix.rule.multiplication_signs` | Missing binding | `X` | — |
-| Quick Fix | `quick_fix.rule.math_operator_names` | Missing binding | `O` | — |
-| Quick Fix | `quick_fix.rule.extra_math_linebreaks` | Missing binding | `E` | — |
-| Quick Fix | `quick_fix.rule.label_positions` | Missing binding | `I` | — |
-| Quick Fix | `quick_fix.rule.obsolete_environments` | Missing binding | `V` | — |
-| Quick Fix | `quick_fix.rule.deprecated_suppressions` | Missing binding | `U` | — |
-| Quick Fix | `quick_fix.inline` | Missing binding | `1` | — |
-| Quick Fix | `quick_fix.inline_all` | Missing binding | `2` | — |
-| Quick Fix | `quick_fix.extract` | Missing binding | `3` | — |
-| Quick Fix | `quick_fix.toggle_arrow` | Missing binding | `4` | — |
-| Quick Fix | `quick_fix.add_label` | Missing binding | `5` | — |
-| Quick Fix | `quick_fix.convert_reference` | Missing binding | `6` | — |
-| Quick Fix | `quick_fix.unused_labels` | Missing binding | `7` | — |
-| Quick Fix | `quick_fix.unnumber_unused` | Missing binding | `8` | — |
-| Quick Fix | `quick_fix.add_labels` | Missing binding | `9` | — |
-| Quick Fix | `quick_fix.rename_label` | Missing binding | `H` | — |
-| Quick Fix | `quick_fix.rename_citation` | Missing binding | `Y` | — |
-| Quick Fix | `quick_fix.size_brackets` | Missing binding | `G` | — |
-| Math | `quick_fix.math.option_1` | Missing binding | `1` | — |
-| Math | `quick_fix.math.option_2` | Missing binding | `2` | — |
-| Math | `quick_fix.math.option_3` | Missing binding | `3` | — |
-| Math | `quick_fix.math.option_4` | Missing binding | `4` | — |
-| Math | `quick_fix.math.option_5` | Missing binding | `5` | — |
-| Math | `quick_fix.math.option_6` | Missing binding | `6` | — |
-| Math | `quick_fix.math.option_7` | Missing binding | `7` | — |
+| Dialog | `dialog.accept` | Accept dialog or review | `Enter` | `Enter` |
+| Dialog | `dialog.cancel` | Cancel dialog or review | `Escape` | `Escape` |
+| Dialog | `dialog.back` | Back in dialog | `Backspace` | `Backspace` |
+| Quick Fix | `quick_fix.open_math` | Open math conversion submenu | `0` | `0` |
+| Quick Fix | `quick_fix.rule.reference_ties` | Non-breaking spaces before references | `R` | `R` |
+| Quick Fix | `quick_fix.rule.citation_ties` | Non-breaking spaces before bracketed citations | `C` | `C` |
+| Quick Fix | `quick_fix.rule.display_math_paragraphs` | Blank lines inside display math | `P` | `P` |
+| Quick Fix | `quick_fix.rule.blank_lines_in_key_values` | Blank lines in key-value arguments | `K` | `K` |
+| Quick Fix | `quick_fix.rule.deprecated_commands` | Deprecated font commands | `F` | `F` |
+| Quick Fix | `quick_fix.rule.primitive_scripts` | Primitive subscript and superscript commands | `S` | `S` |
+| Quick Fix | `quick_fix.rule.dollar_display_math` | Convert double dollars to \[…\] | `D` | `D` |
+| Quick Fix | `quick_fix.rule.text_ellipses` | Ellipses in text | `T` | `T` |
+| Quick Fix | `quick_fix.rule.math_ellipses` | Ellipses in math | `M` | `M` |
+| Quick Fix | `quick_fix.rule.redundant_script_braces` | Redundant script braces | `B` | `B` |
+| Quick Fix | `quick_fix.rule.swallowed_spaces` | Spaces swallowed by TeX logo commands | `L` | `L` |
+| Quick Fix | `quick_fix.rule.space_before_commands` | Unwanted spaces before footnotes and labels | `W` | `W` |
+| Quick Fix | `quick_fix.rule.abbreviation_spacing` | Spacing after abbreviations and acronyms | `A` | `A` |
+| Quick Fix | `quick_fix.rule.straight_quotes` | Straight quotation marks | `Q` | `Q` |
+| Quick Fix | `quick_fix.rule.number_range_dashes` | Dashes in number ranges | `N` | `N` |
+| Quick Fix | `quick_fix.rule.multiplication_signs` | Multiplication signs between numbers | `X` | `X` |
+| Quick Fix | `quick_fix.rule.math_operator_names` | Backslashes before math operator names | `O` | `O` |
+| Quick Fix | `quick_fix.rule.extra_math_linebreaks` | Empty final equation rows | `E` | `E` |
+| Quick Fix | `quick_fix.rule.label_positions` | Labels before captions | `I` | `I` |
+| Quick Fix | `quick_fix.rule.obsolete_environments` | Obsolete environments | `V` | `V` |
+| Quick Fix | `quick_fix.rule.deprecated_suppressions` | Obsolete Badness suppression comments | `U` | `U` |
+| Quick Fix | `quick_fix.inline` | Inline command | `1` | `1` |
+| Quick Fix | `quick_fix.inline_all` | Inline all occurrences | `2` | `2` |
+| Quick Fix | `quick_fix.extract` | Define command from selection | `3` | `3` |
+| Quick Fix | `quick_fix.toggle_arrow` | Convert arrow | `4` | `4` |
+| Quick Fix | `quick_fix.add_label` | Add label | `5` | `5` |
+| Quick Fix | `quick_fix.convert_reference` | Convert reference command | `6` | `6` |
+| Quick Fix | `quick_fix.unused_labels` | Comment out unused labels | `7` | `7` |
+| Quick Fix | `quick_fix.unnumber_unused` | Unnumber unused equations | `8` | `8` |
+| Quick Fix | `quick_fix.add_labels` | Add missing labels | `9` | `9` |
+| Quick Fix | `quick_fix.rename_label` | Rename LaTeX label | `H` | `H` |
+| Quick Fix | `quick_fix.rename_citation` | Rename citation key | `Y` | `Y` |
+| Quick Fix | `quick_fix.size_brackets` | Convert brackets | `G` | `G` |
+| Math | `quick_fix.math.option_1` | Math conversion option 1 | `1` | `1` |
+| Math | `quick_fix.math.option_2` | Math conversion option 2 | `2` | `2` |
+| Math | `quick_fix.math.option_3` | Math conversion option 3 | `3` | `3` |
+| Math | `quick_fix.math.option_4` | Math conversion option 4 | `4` | `4` |
+| Math | `quick_fix.math.option_5` | Math conversion option 5 | `5` | `5` |
+| Math | `quick_fix.math.option_6` | Math conversion option 6 | `6` | `6` |
+| Math | `quick_fix.math.option_7` | Math conversion option 7 | `7` | `7` |
 
 Other Blood command IDs include actions that Rust exposes outside its shortcut registry.
 
-`application.about`, `build.cancel`, `editor.convert_math`, `editor.definition`, `editor.goto_line`, `editor.handwriting`, `editor.insert_snippet`, `editor.references`, `file.duplicate`, `file.encoding`, `file.new_folder`, `file.new_md`, `file.new_tex`, `file.new_workspace`, `file.recent`, `file.reveal`, `file.save_all`, `git.commit`, `git.compare`, `git.fetch`, `git.github.cancel`, `git.github.copy`, `git.github.create`, `git.github.forget`, `git.github.inspect`, `git.github.login`, `git.github.open`, `git.github.retry`, `git.pull`, `git.push`, `git.refresh`, `git.revert`, `git.revert_line`, `git.select`, `git.setup`, `git.stage`, `git.stage_all`, `git.unstage`, `git.unstage_all`, `preview.back`, `preview.find`, `preview.forward`, `preview.goto`, `preview.outline`, `preview.popout`, `preview.unpin`, `tabs.reopen`, `view.activity`, `view.contents`, `view.problems`, `view.symbols`.
+`application.about`, `build.cancel`, `editor.convert_math`, `editor.definition`, `editor.goto_line`, `editor.handwriting`, `editor.insert_snippet`, `editor.references`, `file.duplicate`, `file.encoding`, `file.new_folder`, `file.new_md`, `file.new_tex`, `file.new_workspace`, `file.recent`, `file.reveal`, `file.save_all`, `git.commit`, `git.compare`, `git.fetch`, `git.github.cancel`, `git.github.copy`, `git.github.create`, `git.github.forget`, `git.github.inspect`, `git.github.login`, `git.github.open`, `git.github.retry`, `git.pull`, `git.push`, `git.refresh`, `git.revert`, `git.revert_line`, `git.select`, `git.setup`, `git.stage`, `git.stage_all`, `git.unstage`, `git.unstage_all`, `preview.back`, `preview.find`, `preview.forward`, `preview.goto`, `preview.outline`, `preview.popout`, `preview.unpin`, `quick_fix.math.option_$i`, `tabs.reopen`, `view.activity`, `view.contents`, `view.problems`, `view.symbols`.
 
 ## Settings search destinations
 
@@ -306,7 +306,7 @@ Other Blood command IDs include actions that Rust exposes outside its shortcut r
 | `liquid_grammar` | Deferred |
 | `liquid_fix` | Deferred |
 | `autofix` | [autofix](../blood/autofix.blood) |
-| `quick_fix_keys` | Missing |
+| `quick_fix_keys` | [shortcut_editor](../blood/shortcut_editor.blood) |
 | `downloads` | Partial |
 | `handwriting` | [preference_fields](../blood/preference_fields.blood) |
 | `unicode_warnings` | [unicode](../blood/unicode.blood) |

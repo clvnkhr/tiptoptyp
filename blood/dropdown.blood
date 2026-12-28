@@ -16,6 +16,7 @@ struct MenuRequest {
 struct MenuSelection { owner:u64, action:str, value:str, ticket:u64=0 }
 enum MenuInput { Pass, Keep, Close, Commit(MenuSelection), Copy(str) }
 struct Dropdown {
+    dialog_keys:DialogKeys=DialogKeys {}
     font:Option<FontSample>=.None
     model:MenuRequest
     reader:Option<NoticeReader>=.None
@@ -109,9 +110,16 @@ fn Dropdown.commit(d:Dropdown,value:str) -> MenuInput {
 }
 fn Dropdown.hotkey(d:Dropdown,value:str) -> MenuInput {
     if value.is_empty() { return .Keep }
-    let key=value.ascii_upper_str()
+    if value.char_count()!=1 { return .Keep }
+    let code=special_code(value.ascii_lower_str())
+    let k=Chord { code,mods:0 }
+    if d.dialog_keys.cancels(k) { return if d.model.back { d.commit("back") } else { .Close } }
+    if d.dialog_keys.accepts(k) { return d.pick() }
+    d.key_choice(k)
+}
+fn Dropdown.key_choice(d:Dropdown,k:Chord) -> MenuInput {
     for row in d.model.items {
-        if row.detail==key { return d.commit(row.value) }
+        if !row.detail.is_empty() && chord(row.detail)==.Some(k.normal()) { return d.commit(row.value) }
     }
     .Keep
 }
@@ -130,12 +138,18 @@ fn Dropdown.key(mut d:Dropdown,k:Chord,host:ui.Window,hidden:bool,mut clipboard:
         d.reader=.Some(move log)
         return move answer
     }
-    if k.code==27 {
+    if d.dialog_keys.cancels(k) {
         if d.model.back { return d.commit("back") }
         return .Close
     }
-    if d.model.keys && !d.prompt() && k.mods&13u64==0 && k.code>32 && k.code<127 {
-        return d.hotkey(key_text(k.code,k.mods))
+    if d.model.back && d.dialog_keys.returns(k) && (!d.prompt() || d.filter.value.is_empty() || k.mods!=0) {
+        return d.commit("back")
+    }
+    if d.dialog_keys.accepts(k) { return d.pick() }
+    if d.model.keys && !d.prompt() {
+        let result=d.key_choice(k)
+        if result is .Commit(_) { return move result }
+        if k.mods&13u64==0 && k.code>32 && k.code<127 { return .Keep }
     }
     if k.mods==1 && k.code==102 {
         d.search=true
@@ -145,7 +159,6 @@ fn Dropdown.key(mut d:Dropdown,k:Chord,host:ui.Window,hidden:bool,mut clipboard:
     }
     if k.mods==0 || k.mods==2 {
         match k.code {
-            13=>return d.pick(),
             32 if !d.prompt()=>return d.pick(),
             63232|63233|9=>{ d.step(k.code==63233 || k.code==9 && k.mods==0,1,true);return .Keep },
             63276|63277=>{ d.step(k.code==63277,d.capacity(),false);return .Keep },
@@ -271,7 +284,7 @@ fn Dropdown.paint(mut d:Dropdown,mut frame:Frame,c:Swatches) {
         let r=rect(6.0,top+(pos-d.first).to_f32()*pitch,b.w-12.0,pitch)
         let row=d.model.items[i].clone()
         if item.value==d.model.checked { row.detail="✓" }
-        else if row.detail.contains("+") && !row.detail.contains("/") {
+        else if d.model.keys || row.detail.contains("+") && !row.detail.contains("/") {
             row.detail=menu_shortcut(row.detail)
         }
         if !row.group.is_empty() && !d.palette() && !row.sample.is_empty() { row.group="" }
@@ -290,7 +303,9 @@ fn Stage.show_menu(mut st:Stage,move model:MenuRequest,owner:u64,anchor:ui.Rect)
     if model.items.is_empty() && !model.keys { return }
     st.dismiss_menu()
     st.down=.None
-    st.menu=.Some(open_dropdown(move model,owner,anchor,st.width.to_f32(),st.height.to_f32()))
+    let d=open_dropdown(move model,owner,anchor,st.width.to_f32(),st.height.to_f32())
+    if d.model.keys { d.dialog_keys=st.dialog_keys.clone() }
+    st.menu=.Some(move d)
     st.dirty=true
 }
 fn Stage.dismiss_menu(mut st:Stage) {

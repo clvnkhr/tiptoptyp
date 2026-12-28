@@ -194,11 +194,6 @@ fn Screen.version_pick(mut s:Screen,h:Hot) {
     s.versions=.Some(move v)
     s.stage.dirty=true
 }
-fn Preferences.dialog_binding(p:Preferences,name:str,default_key:str,k:Chord) -> bool {
-    let keys=p.get("shortcut_overrides")
-    if keys.get_view(name) is .Some(value) { return chord(value.as_str() ?? "")==.Some(k) }
-    chord(default_key)==.Some(k)
-}
 fn Screen.version_key(mut s:Screen,code:i32,mods:u64) -> bool {
     let .Some(v)=s.versions else { return false }
     let k=Chord { code,mods }

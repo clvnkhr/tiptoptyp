@@ -35,13 +35,13 @@ fn Workspace.macro_options(w:Workspace,i:u64,mut items:Vec<Choice>) {
     if d.source.len()>4194304 || d.selection.empty() && command_at(d.source,d.selection.start).is_none() { return }
     let scan=macro_scan(d.source,w.prefs)
     if inline_plan(d.source,scan,d.selection.start,false).is_some() {
-        items.push(choice("Inline command…","refactor.inline","1"))
+        items.push(item("Inline command…","refactor.inline"))
         if inline_plan(d.source,scan,d.selection.start,true).is_some() {
-            items.push(choice("Inline all uses in this file…","refactor.inline_all","2"))
+            items.push(item("Inline all uses in this file…","refactor.inline_all"))
         }
     }
     if extract_span(d.source,scan,d.selection).is_some() {
-        items.push(choice("Define command from selection…","refactor.extract","3"))
+        items.push(item("Define command from selection…","refactor.extract"))
     }
 }
 fn Workspace.macro_action(mut w:Workspace,id:str) -> bool needs { Native } {

@@ -146,12 +146,13 @@ fn Screen.selected(mut s:Screen,action:str,value:str="") {
 fn Screen.insert_text(mut s:Screen,text:str) needs { Platform } {
     if s.context_menu.is_some() { return }
     if s.stage.menu is .Some(menu) && menu.model.keys && !menu.prompt() {
-        if menu.hotkey(text) is .Commit(m) {
+        let result=menu.hotkey(text)
+        if result is .Commit(m) {
             s.stage.menu=.None
             s.stage.down=.None
             s.stage.dirty=true
             s.emit("menu.apply",m.value,0,0,m.ticket)
-        }
+        } else if result is .Close { s.stage.dismiss_menu() }
         return
     }
     if s.stage.menu_text(text) { return }

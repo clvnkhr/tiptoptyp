@@ -1,0 +1,105 @@
+namespace tiptoptyp
+
+// A recording is scoped to the current Settings form. Any replacement,
+// loss of focus or explicit cancellation ends it without a pending edit.
+struct KeyRecording { name:str,label:str,context:bool,current:str,invalid:bool=false }
+fn SettingsPane.shortcut_action(mut p:SettingsPane,m:MenuSelection) -> bool {
+    if m.owner>=p.data.rows.len() { return false }
+    let f:view PrefRow=p.data.rows[m.owner]
+    let .Ok(id)=try f.name.strip_prefix("shortcut.") else { return false }
+    if m.action=="swap.${f.name}" && id.starts_with("quick_fix.") && m.value.len()==1 && (is_digit(m.value.byte(0)) || is_alpha(m.value.byte(0))) {
+        p.action=.Some(.Change { name:f.name.clone(),value:"swap.${m.value}" })
+        return true
+    }
+    if f.name!=m.action || !f.choices.contains(m.value) { return false }
+    let label=f.label.split("  ·  ").get(1) ?? f.label.clone()
+    if m.value=="Change shortcut…" {
+        p.recording=.Some(KeyRecording { name:f.name.clone(),label:move label,context:contextual_key(id),current:f.value.clone() })
+        p.stage.down=.None
+        p.stage.dirty=true
+        return true
+    }
+    if m.value!="Choose or swap key…" { return false }
+    let keys="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    let rows:Vec<Choice>=[]
+    for i in 0..keys.len() {
+        let key=keys[i..i+1].clone()
+        let text=key.clone()
+        for row in p.data.rows {
+            if row.value!=key || row.name==f.name { continue }
+            let .Ok(other)=try row.name.strip_prefix("shortcut.") else { continue }
+            if shortcut_scope(id)&shortcut_scope(other)==0 { continue }
+            let action=row.label.split("  ·  ").get(1) ?? row.label.clone()
+            let verb=if shortcut_scope(id)==shortcut_scope(other) && f.value!="Unassigned" { "Swap with" } else { "Replace" }
+            text="$key   ·   $verb $action"
+            break
+        }
+        rows.push(item(text,key))
+    }
+    let b=p.settings_box()
+    let anchor=rect(b.right()-170.0,b.y+46.0,148.0,25.0)
+    for h in p.stage.frame.hits {
+        if h.owner==m.owner && h.name=="settings.item" {
+            anchor=rect(h.box.right()-148.0,h.box.y,148.0,h.box.h)
+            break
+        }
+    }
+    p.stage.show_menu(MenuRequest { action:"swap.${f.name}",title:move label,items:move rows,checked:f.value.clone() },m.owner,anchor)
+    true
+}
+fn SettingsPane.record_key(mut p:SettingsPane,k:Chord) {
+    let .Some(r)=std.mem.replace(mut p.recording,.None) else { return }
+    p.stage.dirty=true
+    p.stage.down=.None
+    if !r.context && k.mods==0 {
+        if k.code==27 { return }
+        if k.code==127 { p.action=.Some(.Change { name:r.name.clone(),value:"Disable" });return }
+    }
+    let name=k.name()
+    if shortcut_key(name,r.context).is_some() {
+        p.action=.Some(.Change { name:r.name.clone(),value:"bind.$name" })
+    } else {
+        r.invalid=true
+        p.recording=.Some(move r)
+    }
+}
+fn SettingsPane.record_text(mut p:SettingsPane,text:str) {
+    if text.char_count()!=1 { return }
+    let lower=text.ascii_lower_str()
+    let mods=if lower!=text { 2u64 } else { 0u64 }
+    p.record_key(Chord { code:special_code(lower),mods })
+}
+fn KeyRecording.draw(r:KeyRecording,mut frame:Frame,w:f32,h:f32,c:Swatches) {
+    let sh=Sheet { bounds:rect(0.0,0.0,w,h) }
+    sh.heading("Record shortcut",c)
+    sh.tool(mut frame,title_slot(79.0,32.0,28.0),"shortcut.cancel","Cancel capture","chevron.left",c)
+    let x=std.num.max(12.0,(w-518.0)*0.5)
+    let width=w-2.0*x
+    let y=std.num.max(42.0,(h-218.0)*0.5)
+    sh.fill(rect(x,y,width,213.0),c.surface.with_alpha(0.66),15.0)
+    let key=if r.current=="Unassigned" { r.current.clone() } else { menu_shortcut(r.current) }
+    sh.text(rect(x+8.0,y+9.0,width-16.0,25.0),r.label,c.ink,15.0,ui.FACE_SEMIBOLD,.Center)
+    sh.text(rect(x+8.0,y+34.0,width-16.0,20.0),"Current shortcut  ·  $key",c.muted,12.5,ui.FACE_REGULAR,.Center)
+    let bar=rect(x+17.0,y+66.0,width-34.0,42.0)
+    let ink=accent_ink(c,0.0)
+    sh.fill(bar,c.accent.with_alpha(0.1),9.0)
+    sh.stroke(bar,c.accent.with_alpha(0.65),9.0)
+    let hint=if r.invalid {
+        if r.context { "Choose a key or combination" } else { "Include ⌘, ⌃ or ⌥, or use a function key" }
+    } else if r.context { "Press a key or combination" } else { "Press the new shortcut" }
+    sh.text(line_box(bar,14.0),hint,ink,14.0,ui.FACE_MEDIUM,.Center)
+    let help=if r.context { "Single keys work here, including Esc." } else { "Backspace disables the shortcut. Esc cancels." }
+    sh.text(rect(x+4.0,y+115.0,width-8.0,21.0),help,c.ink,12.3,ui.FACE_REGULAR,.Center)
+    sh.text(rect(x+4.0,y+136.0,width-8.0,20.0),"Recording a key replaces its previous binding.",c.muted,12.0,ui.FACE_REGULAR,.Center)
+    sh.button(mut frame,rect((w-128.0)*0.5,y+170.0,128.0,29.0),"shortcut.cancel","Cancel capture",c)
+    frame.sheets.push(move sh)
+}
+fn SettingsPane.shortcut_report(p:SettingsPane) -> str {
+    let values=Map.new<str,str>()
+    for f in p.data.rows {
+        if (try f.name.strip_prefix("shortcut.")) is .Ok(id) { values.insert(id.clone(),if f.value=="Unassigned" { "" } else { f.value.clone() }) }
+    }
+    let name=if p.recording is .Some(d) { d.name.clone() } else { "" }
+    let invalid=p.recording is .Some(d) && d.invalid
+    "{\"shortcuts\":${std.json.encode(values)},\"recording\":${quote(name)},\"invalid\":$invalid}"
+}

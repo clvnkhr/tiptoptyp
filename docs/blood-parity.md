@@ -6,7 +6,7 @@ Reference build [Rust c33d36b](https://github.com/clvnkhr/tiptoptyp/commit/c33d3
 
 Each row groups related behavior. A port means an implementation exists and has a test path. It does not certify that every detail matches. Partial rows name gaps or unresolved differences. Native rows need checks beyond hidden windows, fixtures or local devices. The counts have different scopes and should not be read as a completion percentage.
 
-**Port** 56 · **Partial** 11 · **Gap** 2 · **Native** 7 · **Deferred** 1
+**Port** 58 · **Partial** 10 · **Gap** 1 · **Native** 7 · **Deferred** 1
 
 [Full inventory](blood-parity-inventory.md) covers shortcuts, palette destinations, settings, nested records, desktop journeys, tool references, named scenes and launch flags. The tables below include workflows outside those registries.
 
@@ -16,7 +16,6 @@ The first priorities are controls that appear functional but do nothing, editing
 
 **Gap**
 
-- Configurable dialog and TeX quick-fix keys
 - Embedded TeX language services
 
 **Partial**
@@ -26,7 +25,6 @@ The first priorities are controls that appear functional but do nothing, editing
 - Non UTF-8 import
 - Completions and snippet insertion
 - Palette, selection context and aliases
-- Application keyboard shortcuts
 - Settings cross-links and project information
 - Resources, tool health and repair
 - Git diff editor, hunks and undo comparisons
@@ -76,8 +74,8 @@ The first priorities are controls that appear functional but do nothing, editing
 | [Hover, definition, references and documentation](../src/app/tooltips.rs) | Port | [source_tip](../blood/source_tip.blood), [intelligence](../blood/intelligence.blood), [texdoc](../blood/texdoc.blood) | [tex_hints](../blood/tests/tex_hints.py), [references](../blood/tests/references.py) | Tinymist, TeX labels, citations, file hints, resolved paths, reference counts, Texdoc and navigation. |
 | [Inline menus, right-click, flyouts and dismissal](../src/app/popup_layout.rs) | Port | [editor_menu](../blood/editor_menu.blood), [dropdown](../blood/dropdown.blood), [input_guard](../blood/input_guard.blood) | [menus](../blood/tests/menus.py), [action_menus](../blood/tests/action_menus.py), [window_input](../blood/tests/window_input.py), [scene_parity](../blood/tests/scene_parity.py) | Secondary click, Control-click, hover conversion, fixed label positions, shortcut alignment and stale input handling. |
 | [Palette, selection context and aliases](../src/app/palette_actions.rs) | Partial | [actions](../blood/actions.blood), [menu_jobs](../blood/menu_jobs.blood), [preferences_ui](../blood/preferences_ui.blood) | [menus](../blood/tests/menus.py), [settings_search](../blood/tests/settings_search.py) | Workspace selection, direct TeX operations, individual fixes, aliases and disabled reasons need parity. Commands and settings are searchable. |
-| [Application keyboard shortcuts](../src/shortcuts.rs) | Partial | [commands](../blood/commands.blood), [keystrokes](../blood/keystrokes.blood), [preferences_ui](../blood/preferences_ui.blood) | [desktop](../blood/tests/desktop.py), [menus](../blood/tests/menus.py) | All 103 application IDs and macOS defaults match. Check collision handling across contextual scopes. |
-| [Configurable dialog and TeX quick-fix keys](../src/shortcuts.rs) | Gap | [autofix](../blood/autofix.blood), [quick_actions](../blood/quick_actions.blood), [version_pane](../blood/version_pane.blood) | [action_menus](../blood/tests/action_menus.py), [equations](../blood/tests/equations.py) | Some dialogs already read overrides. Quick Fix and math menu options use literal keys and are outside Shortcuts. |
+| [Application keyboard shortcuts](../src/shortcuts.rs) | Port | [commands](../blood/commands.blood), [shortcuts](../blood/shortcuts.blood), [shortcut_editor](../blood/shortcut_editor.blood), [keystrokes](../blood/keystrokes.blood) | [shortcuts](../blood/tests/shortcuts.py), [desktop](../blood/tests/desktop.py), [menus](../blood/tests/menus.py) | All 103 application IDs and macOS defaults match. Recording, disabling, restoring, explicit priority and displacement across scopes. |
+| [Configurable dialog and TeX quick-fix keys](../src/shortcuts.rs) | Port | [shortcuts](../blood/shortcuts.blood), [shortcut_editor](../blood/shortcut_editor.blood), [dialog](../blood/dialog.blood), [autofix](../blood/autofix.blood), [dropdown](../blood/dropdown.blood) | [shortcuts](../blood/tests/shortcuts.py), [action_menus](../blood/tests/action_menus.py), [equations](../blood/tests/equations.py) | All 44 contextual defaults in Settings. Quick Fix scopes can share a key. Swap and reset independently. Accept, cancel and back use the effective bindings in reviews and Quick Fix. |
 | [Drawing and symbol recognition](../src/handwriting.rs) | Port | [handwriting](../blood/handwriting.blood), [ink_canvas](../blood/ink_canvas.blood), [detypify](../blood/detypify.blood), [detexify](../blood/detexify.blood) | [handwriting](../blood/tests/handwriting.py), [recognition](../blood/tests/recognition.py) | Strokes, undo, both recognizers, TeX and Typst names, math mode and insertion. |
 
 ## Builds, checks and languages

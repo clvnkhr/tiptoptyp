@@ -15,6 +15,7 @@ enum DialogType {
     Files { mode:str, directory:str, entries:Vec<FileEntry> },
 }
 struct Dialog {
+    keys:DialogKeys=DialogKeys {}
     title:str
     kind:DialogType
     dropdown:Option<u64>=.None
@@ -177,7 +178,16 @@ fn Dialog.shift(mut d:Dialog,down:bool) {
 }
 fn Dialog.text(mut d:Dialog,text:str) needs { Platform } {
     let i=d.active
-    if i>=d.inputs.len() || d.inputs[i].kind=="check" || d.inputs[i].kind=="choice" { return }
+    if i>=d.inputs.len() || d.inputs[i].kind=="check" || d.inputs[i].kind=="choice" {
+        if text.char_count()==1 {
+            let lower=text.ascii_lower_str()
+            let k=Chord { code:special_code(lower),mods:if lower==text { 0 } else { 2 } }
+            if d.keys.cancels(k) { d.answer=.Some("") }
+            else if d.keys.accepts(k) { d.pick(d.buttons.get(0) ?? "accept","") }
+            else if d.keys.returns(k) && d.kind is .CiteReview { .. } { d.citation_pick("citation.back") }
+        }
+        return
+    }
     if d.kind is .Define && text.starts_with("\\") && d.fields[i].range.text(d.fields[i].value)=="newmacro" {
         d.fields[i].range.start-=1
     }
@@ -187,7 +197,9 @@ fn Dialog.text(mut d:Dialog,text:str) needs { Platform } {
     if d.kind is .CiteSearch { .. } | .CiteReview { .. } { d.citation_change(i) }
 }
 fn Dialog.key(mut d:Dialog,k:Chord,mut clipboard:str) needs { Platform } {
-    if k.code==27 || (k.code==119 && k.mods==1) { d.answer=.Some("");return }
+    if d.keys.cancels(k) || (k.code==119 && k.mods==1) { d.answer=.Some("");return }
+    let accept=d.keys.accepts(k)
+    let back=d.keys.returns(k)
     if d.kind is .Review(v) {
         if v.text.files>1 && k.code==9 {
             d.review_pick(if k.mods&2u64==0 { "review.next_file" } else { "review.previous_file" })
@@ -201,10 +213,10 @@ fn Dialog.key(mut d:Dialog,k:Chord,mut clipboard:str) needs { Platform } {
         }
     }
     if d.kind is .Define && k.mods==0 && k.code==92 { d.text("\\");return }
-    if d.kind is .CiteReview { .. } && k.code==127 && d.active>=d.fields.len() { d.citation_pick("citation.back");return }
+    if d.kind is .CiteReview { .. } && back && (d.active>=d.fields.len() || k.mods!=0 || k.code!=127) { d.citation_pick("citation.back");return }
     if d.kind is .CiteSearch { results,.. } && !results.is_empty() && d.active==0 {
         let n=results.len()
-        if k.code==13 { d.citation_pick("citation.paper.${d.selected}");return }
+        if accept { d.citation_pick("citation.paper.${d.selected}");return }
         if k.code==63232 || k.code==63233 {
             d.selected=(d.selected+if k.code==63233 { 1u64 } else { n-1 })%n
             if d.selected<d.first { d.first=d.selected }
@@ -224,9 +236,10 @@ fn Dialog.key(mut d:Dialog,k:Chord,mut clipboard:str) needs { Platform } {
     if k.code==9 && d.active>=d.inputs.len() && !d.inputs.is_empty() { d.active=if k.mods&2u64==0 { 0u64 } else { d.inputs.len()-1 };return }
     if k.code==9 { d.shift(k.mods&2u64==0);return }
     let i=d.active
-    if i<d.inputs.len() && d.inputs[i].kind=="choice" && k.code==13 && k.mods==0 { d.pick("field","$i");return }
+    if i<d.inputs.len() && d.inputs[i].kind=="choice" && accept { d.pick("field","$i");return }
     let area=i<d.inputs.len() && d.inputs[i].kind=="area"
-    if k.code==13 && (!area || d.kind is .Define || d.kind is .CiteReview { .. } && k.mods&2u64==0 || k.mods&1u64!=0) {
+    if accept && (!area || d.kind is .Define | .CiteReview { .. } || k.mods!=0 || k.code!=13) ||
+        area && d.keys.accept=="Enter" && k.code==13 && k.mods==1 {
         let tag=d.buttons.get(0) ?? "accept"
         d.pick(tag,"")
         return

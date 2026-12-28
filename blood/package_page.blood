@@ -126,6 +126,7 @@ fn PackagePage.report(page:PackagePage) -> str {
     "{\"packages\":${std.json.encode(names)},\"loading\":${page.loading()},\"filter\":${quote(page.filter)},\"query\":${quote(page.query.value)},\"selected\":${quote(selected)},\"status\":${quote(page.summary())},\"confirm\":${quote(confirmed)},\"epoch\":${page.epoch},\"skipped\":${page.local.index.skipped}}"
 }
 fn Screen.abandon_detail(mut s:Screen,mut pane:SettingsPane) {
+    pane.recording=.None
     pane.reference=.None
     pane.tool=.None
     pane.stage.down=.None
@@ -137,6 +138,7 @@ fn Screen.package_message(mut s:Screen,op:str,epoch:u64,body:str) -> str needs {
     let .Some(p)=std.mem.replace(mut s.settings,.None) else { return "" }
     let changed=false
     if op=="packagesOpen" {
+        p.recording=.None
         p.reference=.None
         p.tool=.None
         p.stage.dismiss_menu()

@@ -7,10 +7,11 @@ fn special_code(key:str) -> i32 {
         "enter"|"return"=>13,"escape"|"esc"=>27,"space"=>32,"tab"=>9,"backspace"=>127,"delete"=>63272,
         "home"=>63273,"end"=>63275,"pageup"=>63276,"pagedown"=>63277,"arrowup"|"up"=>63232,"arrowdown"|"down"=>63233,
         "arrowleft"|"left"=>63234,"arrowright"|"right"=>63235,"comma"=>44,"period"=>46,"backtick"=>96,"slash"=>47,
-        "plus"=>61,"minus"=>45,
+        "plus"|"equals"=>61,"minus"=>45,"insert"=>63271,
+        "openbracket"=>91,"closebracket"=>93,"backslash"=>92,"semicolon"=>59,"quote"=>39,
         _ if key.starts_with("f") && key.len()>1=>{
             let n=integer(key[1..key.len()],0)
-            if n>0 && n<=24 { 63235i32+n.to_i32() } else { 0i32 }
+            if n>0 && n<=35 { 63235i32+n.to_i32() } else { 0i32 }
         },
         _ if key.char_count()==1=>key.decode_char(0).c.to_i32(),
         _=>0,
@@ -145,8 +146,7 @@ fn Screen.key(mut s:Screen,raw:i32,flags:u64,mut clipboard:str) -> bool needs { 
     let page=s.popout.is_none() && s.paper.links.dismiss()
     if closed || page { s.stage.dirty=true;if code==27 { return true } }
     if mods==2 && code==63245 && s.focus=="source" { s.menu_at_caret();return true }
-    if mods==1 && code==113 { s.emit("quit");return true }
-    if mods==3 && code==119 { s.emit("window.close");return true }
+    if mods==1 && code==113 && !s.commands.any({ c=>c.key=="Primary+Q" }) { s.emit("quit");return true }
     if s.focus.starts_with("rail.") && s.rail_key(code,mods) { return true }
     if s.field_active() && s.field_key(Chord { code,mods },mut clipboard) { return true }
     let vim=s.prefs.enabled("vim_mode",false)

@@ -25,14 +25,10 @@ fn Preferences.set(mut p: Preferences, name: str, move value: std.json.Value) {
     p.values.insert(name.clone(), move value)
 }
 fn Preferences.commands(p: Preferences) -> Vec<Command> {
-    let entries = catalog()
-    let bindings = p.get("shortcut_overrides")
-    for row in mut entries {
-        if bindings.get_view(row.id) is .Some(binding) {
-            row.key = binding.as_str() ?? ""
-        }
-    }
-    entries
+    if !p.values.contains("shortcut_overrides") { return catalog() }
+    let entries=p.shortcuts()
+    entries.retain { c=>!contextual_key(c.id) }
+    move entries
 }
 fn Preferences.toggle(mut p: Preferences, name: str, default_on: bool) {
     let value = !p.enabled(name, default_on)
