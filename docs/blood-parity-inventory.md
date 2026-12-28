@@ -309,7 +309,7 @@ Other Blood command IDs include actions that Rust exposes outside its shortcut r
 | `quick_fix_keys` | Missing |
 | `downloads` | Partial |
 | `handwriting` | [preference_fields](../blood/preference_fields.blood) |
-| `unicode_warnings` | Form only |
+| `unicode_warnings` | [unicode](../blood/unicode.blood) |
 | `mitex_dollars` | [preference_fields](../blood/preference_fields.blood) |
 | `auto_format_math` | [preference_fields](../blood/preference_fields.blood) |
 | `snippets` | [library](../blood/library.blood) |
@@ -465,7 +465,7 @@ Each reference is a place to inspect behavior. A form entry can be inert. Some c
 | `liquid_threads` | — | Deferred |
 | `liquid_input` | — | Deferred |
 | `handwriting` | Group | [handwriting](../blood/handwriting.blood) |
-| `unicode_warnings` | Direct | Form only |
+| `unicode_warnings` | Direct | [unicode](../blood/unicode.blood) |
 | `sticky_context_rows` | Direct | [sticky](../blood/sticky.blood) |
 | `auto_pair_delimiters` | Direct | [editing](../blood/editing.blood) |
 | `indent_spaces` | Direct | [text_area](../blood/text_area.blood) |

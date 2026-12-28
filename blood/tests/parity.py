@@ -158,7 +158,8 @@ language|tinymist
 protocol|tinymist_configuration
 latexdiff|latexdiff
 —|independent_main_dividers explorer_order compact_layout_controls
-Form only|unicode_warnings preview_reading_mode toolbar_style
+unicode|unicode_warnings
+Form only|preview_reading_mode toolbar_style
 Deferred|liquid_cache_directory liquid_threads liquid_input
 """
 
@@ -257,7 +258,8 @@ biber_cache|biber_cache
 markdown|markdown_preamble
 package_page|browse_typst_packages
 Deferred|liquid_grammar liquid_fix
-Form only|unicode_warnings toolbar_style
+unicode|unicode_warnings
+Form only|toolbar_style
 Profile only|title_bar_menus
 Partial|downloads
 Missing|independent_dividers quick_fix_keys explorer_order compact_layout_controls embedded_tex_tools refresh_binary_status toolchain_status project_root ui_screenshots

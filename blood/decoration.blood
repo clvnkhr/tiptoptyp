@@ -63,7 +63,7 @@ fn TextArea.mark_annotations(mut a:TextArea) {
     add_annotations(mut a.styles.marks,a.value,a.annotations,a.seen ?? Span {},a.seen_offset)
 }
 fn clear_annotations(mut marks:Vec<Mark>) {
-    marks.retain { m=>m.role!="snippet" && m.role!="error" && m.role!="warning" && m.role!="info" }
+    marks.retain { m=>m.role!="unicode" && m.role!="snippet" && m.role!="error" && m.role!="warning" && m.role!="info" }
 }
 fn add_annotations(mut marks:Vec<Mark>,source:str,items:Vec<Token>,zone:Span,offset:u64) {
     for item in items {
@@ -80,7 +80,7 @@ fn Workspace.annotations(w:Workspace) needs { Native } {
     let out:Vec<Token>=[]
     for issue in w.issues {
         if issue.key!=d.key() || !w.issue_link(issue) { continue }
-        let role=if issue.severity==1 { "error" } else if issue.severity==2 { "warning" } else { "info" }
+        let role=if issue.provider=="Unicode" { "unicode" } else if issue.severity==1 { "error" } else if issue.severity==2 { "warning" } else { "info" }
         out.push(Token { span:issue.span,role:move role })
     }
     if d.session is .Some(session) && session.key==d.key() {

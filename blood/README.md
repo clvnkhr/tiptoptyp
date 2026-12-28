@@ -175,6 +175,12 @@ uv run --no-project --python 3.13 --with numpy --with onnxruntime python3 -B tes
 
 ## Local grammar and spelling
 
+**Warn about invisible Unicode** in Editor checks the active source independently
+of Harper and LTeX+. A narrow marker shows an invisible code point without
+moving the following text. Click a Unicode row in Problems to select the
+character. The check covers mixed-script lookalikes, spaces and directional
+controls. It honors diagnostic comment controls and leaves the source intact.
+
 LTeX+ is enabled by default for Typst, LaTeX and BibTeX. The first check
 prepares the pinned 19.0.0 server and matching Java runtime from the
 repository's archives on Apple Silicon. Run `make ltex` to prepare them
@@ -288,6 +294,7 @@ python3 tests/mitex.py
 python3 tests/help.py
 python3 tests/handwriting.py
 make writing
+python3 tests/unicode_checks.py --capture
 python3 tests/writing.py
 python3 tests/panels.py
 python3 tests/terminal.py

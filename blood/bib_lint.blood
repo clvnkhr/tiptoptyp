@@ -1,30 +1,37 @@
 namespace tiptoptyp
 
 @derive(Copy,Eq)
-enum BibLint {
+enum DiagnosticScan {
     Idle,
     Waiting { key:Key,token:u64 },
     Running { key:Key,token:u64 },
     Complete { key:Key },
 }
-fn BibLint.expected(phase:BibLint) -> Option<Key> {
+fn DiagnosticScan.expected(phase:DiagnosticScan) -> Option<Key> {
     match phase {
         .Idle=>.None,
         .Waiting { key,.. } | .Running { key,.. } | .Complete { key }=>.Some(key),
     }
 }
-fn BibLint.admits(phase:BibLint,key:Option<Key>,token:u64) -> bool {
+fn DiagnosticScan.admits(phase:DiagnosticScan,key:Option<Key>,token:u64) -> bool {
     phase is .Running { key:owner,token:id } && key==.Some(owner) && token==id
+}
+fn DiagnosticScan.stop(mut phase:DiagnosticScan,alarm:str) needs { Native } {
+    match phase {
+        .Running { token,.. }=>cancel(token),
+        .Waiting { .. }=>schedule(alarm,0,0),
+        _=>{},
+    }
+    phase=.Idle
+}
+fn Workspace.stop_scans(mut w:Workspace) needs { Native } {
+    w.unicode.stop("unicode.scan")
+    w.biblint.stop("bib.lint")
 }
 fn Workspace.sync_biblint(mut w:Workspace) needs { Native } {
     let wanted:Option<Key>=if !w.tabs.is_empty() && w.tabs[w.active].lang==.Bib && w.prefs.bib().lint { w.current() } else { .None }
     if wanted==w.biblint.expected() { return }
-    match w.biblint {
-        .Running { token,.. }=>cancel(token),
-        .Waiting { .. }=>schedule("bib.lint",0,0),
-        _=>{},
-    }
-    w.biblint=.Idle
+    w.biblint.stop("bib.lint")
     let size=w.issues.len()
     w.issues.retain { issue=>issue.origin.is_some() || issue.provider!="BibTeX" }
     if w.issues.len()!=size {
@@ -75,13 +82,13 @@ fn Workspace.biblint_result(mut w:Workspace,e:Event) -> bool needs { Native } {
 
 test "bibliography diagnostics require a running request on the current tab and revision" {
     let key=Key { owner:1,revision:3 }
-    let active=BibLint.Running { key,token:7 }
+    let active=DiagnosticScan.Running { key,token:7 }
     assert active.admits(.Some(key),7)
     assert !active.admits(.None,7) && !active.admits(.Some(key),8)
     assert !active.admits(.Some(Key { owner:2,revision:3 }),7)
     assert !active.admits(.Some(Key { owner:1,revision:4 }),7)
-    let waiting=BibLint.Waiting { key,token:7 }
-    let done=BibLint.Complete { key }
+    let waiting=DiagnosticScan.Waiting { key,token:7 }
+    let done=DiagnosticScan.Complete { key }
     assert !waiting.admits(.Some(key),7) && !done.admits(.Some(key),7)
     assert waiting.expected()==done.expected() && active.expected()==waiting.expected()
 }

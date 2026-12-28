@@ -15,7 +15,8 @@ struct Workspace {
     leaf:LeafPanel=LeafPanel {}
     watches:Vec<DiskBinding>=[]
     directory_jobs:DirectoryJobs=DirectoryJobs {}
-    biblint:BibLint=.Idle
+    biblint:DiagnosticScan=.Idle
+    unicode:DiagnosticScan=.Idle
     writing:Writing=Writing {}
     ink:InkWork=.Idle
     ink_generation:u64=0

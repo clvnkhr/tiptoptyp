@@ -70,6 +70,7 @@ fn Workspace.inventory(w:Workspace,modal:str="") -> Vec<PanelItem> {
     }
     a.add("Checks","LTeX+",grammar,if g.grammar.step is .Failed(err) { err.clone() } else { "" })
     a.add("Checks","Harper",work_state(g.harper,g.client.busy.is_some(),g.harper && g.step.waiting(),!g.failure.is_empty()),g.failure)
+    if w.prefs.enabled("unicode_warnings",false) { a.add("Checks","Unicode",work_state(w.unicode is .Complete { .. },w.unicode is .Running { .. },w.unicode is .Waiting { .. })) }
     a.add("Checks","BibTeX",work_state(w.biblint is .Complete { .. },w.biblint is .Running { .. },w.biblint is .Waiting { .. }))
     a.add("Checks","TeX autofix",work_state(source==.TeX,!w.fix_jobs.is_empty()))
     a.add("Files","Save",work_state(!w.tabs.is_empty(),false,w.tabs.any({ d=>d.autosave.is_some() })))

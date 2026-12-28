@@ -89,6 +89,7 @@ fn Workspace.install_preferences(mut w: Workspace, move new: Preferences) -> boo
             if recheck || i==w.active { w.tabs[i].configure_mitex(new,enable && i==w.active) }
         }
     }
+    if new.get("comment_controls")!=w.prefs.get("comment_controls") && new.enabled("unicode_warnings",false) { w.unicode.stop("unicode.scan") }
     if writing_pref_change(new,w.prefs) { w.writing_changed() }
     w.prefs = move new
     if boxes { w.filter_boxes(w.prefs.underfull_boxes());w.annotations();w.render_panel() }

@@ -51,6 +51,20 @@ fn TextArea.paint_line(a:TextArea,mut sheet:Sheet,row:ScreenRow,y:f32,theme:Them
     for mark in marks {
         if mark.start>=end || mark.end<=row.offset { continue }
         let role:view str=mark.role
+        if role=="unicode" {
+            // A zero-advance scalar still needs a visible marker. Paint
+            // over the glyphs without inserting a cell into the source.
+            let at=byte_at(t,mark.start-row.offset) ?? t.len()
+            let right=byte_at(t,mark.end-row.offset) ?? t.len()
+            let x=a.offset_x(row.span.start,row.span.start+at)
+            let width=a.offset_x(row.span.start,row.span.start+right)-x
+            let box=if width<2.0 { rect(a.gutter-a.pan+x-1.5,y+1.5,3.0,a.height-3.0) }
+                else { rect(a.gutter-a.pan+x-0.5,y+1.5,width+1.0,a.height-3.0) }
+            let color=theme.ink("warning")
+            sheet.fill(box,color.with_alpha(0.16),2.0)
+            sheet.stroke(box,color.with_alpha(0.86),2.0)
+            continue
+        }
         if mark.overlay() {
             let under=role!="usage" && role!="snippet"
             let ink=if under { theme.ink(role) } else { theme.ink("accent").with_alpha(0.2) }

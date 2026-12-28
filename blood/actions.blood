@@ -354,6 +354,8 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
     if a=="directory.goto" { w.follow_directory(e);return }
     if a=="done" && w.font_result(e) { return }
     if a=="done" && w.directory_response(e) { return }
+    if a=="unicode.scan" { w.request_unicode(e.token);return }
+    if a=="done" && w.unicode_result(e) { return }
     if a=="bib.lint" { w.request_biblint(e.token);return }
     if a=="done" && w.biblint_result(e) { return }
     if a=="done" && w.rename_result(e) { return }

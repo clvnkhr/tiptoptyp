@@ -6,7 +6,7 @@ Reference build [Rust c33d36b](https://github.com/clvnkhr/tiptoptyp/commit/c33d3
 
 Each row groups related behavior. A port means an implementation exists and has a test path. It does not certify that every detail matches. Partial rows name gaps or unresolved differences. Native rows need checks beyond hidden windows, fixtures or local devices. The counts have different scopes and should not be read as a completion percentage.
 
-**Port** 47 · **Partial** 16 · **Gap** 6 · **Native** 7 · **Deferred** 1
+**Port** 48 · **Partial** 16 · **Gap** 5 · **Native** 7 · **Deferred** 1
 
 [Full inventory](blood-parity-inventory.md) covers shortcuts, palette destinations, settings, nested records, desktop journeys, tool references, named scenes and launch flags. The tables below include workflows outside those registries.
 
@@ -17,7 +17,6 @@ The first priorities are controls that appear functional but do nothing, editing
 **Gap**
 
 - Explorer section ordering
-- Invisible Unicode warnings
 - Configurable dialog and TeX quick-fix keys
 - Embedded TeX language services
 - Preview-only reading mode
@@ -80,7 +79,7 @@ The first priorities are controls that appear functional but do nothing, editing
 | [Vim motions, operators and remapping](../src/app/vim.rs) | Port | [vim](../blood/vim.blood), [vim_input](../blood/vim_input.blood), [vim_motions](../blood/vim_motions.blood), [vim_keys](../blood/vim_keys.blood) | [desktop](../blood/tests/desktop.py) | Normal, insert and visual routing, motions, counts and user bindings. A matched action does not imply upstream Vim compatibility. |
 | [Folding, sticky context, wrap and gutter](../src/folding.rs) | Port | [folding](../blood/folding.blood), [sticky](../blood/sticky.blood), [structure_view](../blood/structure_view.blood), [code_paint](../blood/code_paint.blood) | [sticky](../blood/tests/sticky.py), [editor](../blood/tests/editor.py), [desktop](../blood/tests/desktop.py) | Nested sticky rows, push-off motion, syntax and local styling, fold projections, gutter and line numbers. |
 | [Syntax, guides, local uses, literal highlights and brackets](../src/editor_decoration.rs) | Port | [decoration](../blood/decoration.blood), [emphasis](../blood/emphasis.blood), [structure_view](../blood/structure_view.blood), [syntax](../blood/syntax.blood) | [syntax](../blood/tests/syntax.py), [editor](../blood/tests/editor.py) | Syntax roles, delimiter matches, depth palettes, local identifiers and text rules. Some controls still use JSON. |
-| [Invisible Unicode warnings](../src/writing.rs) | Gap | [preference_fields](../blood/preference_fields.blood) | — | The preference has no rendering or diagnostic consumer. |
+| [Invisible Unicode warnings](../src/writing.rs) | Port | [unicode](../blood/unicode.blood), [code_paint](../blood/code_paint.blood) | [unicode_checks](../blood/tests/unicode_checks.py) | Independent zero-width, spacing, bidirectional and mixed-script diagnostics. Exact scalar jumps, markers, controls and cancellation. |
 | [Completions and snippet insertion](../src/app/completion_popup.rs) | Partial | [completion_ui](../blood/completion_ui.blood), [completions](../blood/completions.blood), [intelligence](../blood/intelligence.blood) | [completions](../blood/tests/completions.py), [desktop](../blood/tests/desktop.py) | Language servers, snippets and imports work. Font-face specimens, Unicode previews and completion detail need a separate comparison. |
 | [Hover, definition, references and documentation](../src/app/tooltips.rs) | Port | [source_tip](../blood/source_tip.blood), [intelligence](../blood/intelligence.blood), [texdoc](../blood/texdoc.blood) | [tex_hints](../blood/tests/tex_hints.py), [references](../blood/tests/references.py) | Tinymist, TeX labels, citations, file hints, resolved paths, reference counts, Texdoc and navigation. |
 | [Inline menus, right-click, flyouts and dismissal](../src/app/popup_layout.rs) | Port | [editor_menu](../blood/editor_menu.blood), [dropdown](../blood/dropdown.blood), [input_guard](../blood/input_guard.blood) | [menus](../blood/tests/menus.py), [action_menus](../blood/tests/action_menus.py), [window_input](../blood/tests/window_input.py), [scene_parity](../blood/tests/scene_parity.py) | Secondary click, Control-click, hover conversion, fixed label positions, shortcut alignment and stale input handling. |

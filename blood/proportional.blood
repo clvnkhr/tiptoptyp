@@ -21,6 +21,7 @@ fn RowAdvances.shape(mut row:RowAdvances,text:str,face:u8,host:u64,pt:f32,advanc
     let left=row.last_x()
     for i in 1..bytes.len() {
         let cells=cell_count(text,bytes[i-1],0,1)
+        if cells==0 { continue }
         if count!=bytes.len() { row.pad(cells,advance);continue }
         let right=left+offsets[i]
         if cells==2 { row.x.push((row.last_x()+right)*0.5) }
@@ -50,7 +51,7 @@ fn RowAdvances.run(mut row:RowAdvances,a:TextArea,first:u64,end:u64,face:u8,host
     row.shape(a.value[start..end].clone(),face,host,pt,a.width)
 }
 fn Mark.overlay(m:Mark) -> bool {
-    m.role=="error" || m.role=="warning" || m.role=="info" || m.role=="usage" || m.role=="snippet"
+    m.role=="unicode" || m.role=="error" || m.role=="warning" || m.role=="info" || m.role=="usage" || m.role=="snippet"
 }
 fn Mark.fragment(m:Mark,t:str,pos:u64,u:u64) -> Option<Span> {
     if m.end<=u { return .None }

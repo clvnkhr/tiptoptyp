@@ -189,7 +189,7 @@ fn Workspace.check_read(mut w: Workspace) needs { Native } {
         return
     }
     if p is .Writing { key,.. } {
-        if w.current()==.Some(key) && w.writing.step.waiting() { return }
+        if w.current()==.Some(key) && (w.writing.step.waiting() || w.unicode is .Waiting { .. } | .Running { .. }) { return }
         schedule("drive.timeout",0,0)
         w.pending_read=.None
         if w.current()!=.Some(key) { drive_error("The document changed");return }

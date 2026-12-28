@@ -88,6 +88,7 @@ fn cell_count(text:str,i:u64,current:u64,tab:u64) -> u64 {
     if c==9 { return tab-current%tab }
     if c<128 { return 1 }
     let n=text.decode_char(i).c
+    if zero_advance(n.to_u64()) { return 0 }
     if n>=0x1f300 || n>=0x2e80 && n<=0xa4cf || n>=0xac00 && n<=0xd7af || n>=0xff01 && n<=0xff60 { 2 } else { 1 }
 }
 fn display_width(t:str,tab:u64) -> u64 {
@@ -123,7 +124,7 @@ fn visual_rows(source:str,cols:u64,tab:u64,hints:Vec<EditorHint>=[],advances:Vec
                     index+=1
                 }
                 let exceeds=width+n>cols
-                if !advances.is_empty() && cols<999999999 {
+                if n>0 && !advances.is_empty() && cols<999999999 {
                     let first=source.byte(j).to_u64()
                     measured+=n.to_f32()
                     if first<advances.len() { measured+=advances[first]-1.0 }

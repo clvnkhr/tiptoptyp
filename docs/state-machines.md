@@ -1933,6 +1933,18 @@ sticky rows, detached paper, table or Settings pane requested before
 writing a PNG. A missing target fails the request. Interactive driver
 snapshots simply capture their current host without setting up a scene.
 
+### Blood character checks
+
+Unicode and bibliography scans have independent timers, process tickets
+and document revisions. A timer must match the waiting ticket to launch.
+Only the running ticket on the same active revision can publish. Edits,
+closing a tab, toggling the setting and leaving the workspace cancel the
+old work. A late or duplicate reply cannot clear another scan. Unicode
+checks skip ASCII source and cap worker input at 16 MiB and findings at
+1,000. Each item addresses a single UTF-8 scalar. The painter marks the
+same span even if its advance is zero. The spelling dictionary and the
+grammar providers do not own these rows.
+
 ### Blood TeX build diagnostics
 
 A successful PDF build or export must pass the same ticket, document and

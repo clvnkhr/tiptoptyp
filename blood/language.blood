@@ -203,6 +203,7 @@ fn Workspace.ensure(mut w: Workspace, name: str, i: u64, viewer: str) needs { Na
 }
 fn Workspace.sync_servers(mut w: Workspace) needs { Native } {
     w.sync_biblint()
+    w.sync_unicode()
     w.sync_writing()
     let count = w.tabs.len()
     let i = w.preview_index() ?? count

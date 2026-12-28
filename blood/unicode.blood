@@ -1,0 +1,130 @@
+namespace tiptoptyp
+
+// Inspect original scalars, including code, without rewriting or normalizing
+// them. The worker returns byte spans and short labels, never document text.
+@derive(std.Json)
+struct UnicodeFinding { span:Span,line:u64,message:str }
+
+fn zero_advance(n:u64) -> bool {
+    n==0xad || n>=0x200b && n<=0x200f || n>=0x202a && n<=0x202e || n==0x2060 ||
+        n>=0x2066 && n<=0x2069 || n==0xfeff
+}
+fn unicode_label(n:u64) -> str {
+    match n {
+        0x200b=>"zero-width space",0x200c=>"zero-width non-joiner",0x200d=>"zero-width joiner",
+        0x2060=>"word joiner",0xfeff=>"embedded byte-order mark",0xad=>"soft hyphen",
+        0xa0=>"non-breaking space",0x202f=>"narrow non-breaking space",
+        0x200e | 0x200f=>"bidirectional control",
+        _ if n>=0x202a && n<=0x202e || n>=0x2066 && n<=0x2069=>"bidirectional control",
+        0x3000=>"ideographic space",
+        _ if n>=0xff01 && n<=0xff5e=>"full-width ASCII lookalike",
+        _=>"",
+    }
+}
+fn unicode_scan(s:str) -> Vec<UnicodeFinding> {
+    let issues:Vec<UnicodeFinding>=[]
+    if s.is_ascii() { return move issues }
+    let line=0u64
+    let i=0u64
+    let word=0u64
+    let latin=false
+    while i<s.len() && issues.len()<1000 {
+        let c=s.decode_char(i)
+        let end=i+c.len
+        let code=c.c.to_u64()
+        if code==10 { line+=1 }
+        if code>=128 {
+            let label=unicode_label(code)
+            if label.is_empty() && "аесорхуАВСЕНКМОРТХіјѕΙΟΡΧορχ".contains(s[i..end]) {
+                // Only look ahead once per candidate word, even if a
+                // paragraph has thousands of adjacent lookalikes.
+                if i>=word {
+                    let start=i
+                    while start>0 {
+                        let prev=s.floor_char_boundary(start-1)
+                        if !ref_word(s,prev) { break }
+                        start=prev
+                    }
+                    latin=false
+                    word=start
+                    while ref_word(s,word) {
+                        if is_alpha(s.byte(word)) { latin=true }
+                        word+=s.decode_char(word).len
+                    }
+                }
+                if latin { label="a Latin lookalike in a mixed-script word" }
+            }
+            if !label.is_empty() {
+                issues.push(UnicodeFinding { span:Span { start:i,end },line,
+                    message:"U+${std.text.fmt_hex_u64_upper(code,4)}: $label" })
+            }
+        }
+        i=end
+    }
+    move issues
+}
+fn unicode_entry() -> u8 needs { std.sys.Stdio } {
+    let .Ok(bytes)=try std.sys.Stdio.read_all_bytes(16777216) else { return 1 }
+    let .Ok(text)=try std.bytes.Bytes.into_str(move bytes) else { return 1 }
+    print_line(std.json.encode(unicode_scan(text)))
+    0
+}
+
+fn Workspace.sync_unicode(mut w:Workspace) needs { Native } {
+    let wanted:Option<Key>=if w.prefs.enabled("unicode_warnings",false) && !w.tabs.is_empty() && !w.tabs[w.active].lang.asset() {
+        w.current()
+    } else { .None }
+    if wanted==w.unicode.expected() { return }
+    w.unicode.stop("unicode.scan")
+    let n=w.issues.len()
+    w.issues.retain { f=>f.provider!="Unicode" }
+    if n!=w.issues.len() { w.annotations();w.render_panel() }
+    if wanted is .Some(key) {
+        let token=w.fresh()
+        w.unicode=.Waiting { key,token }
+        schedule("unicode.scan",200,token)
+    }
+}
+fn Workspace.request_unicode(mut w:Workspace,token:u64) needs { Native } {
+    let .Waiting { key,token:id }=w.unicode else { return }
+    if id!=token || w.current()!=.Some(key) { return }
+    let source:view str=w.tabs[w.active].source
+    if source.is_ascii() { w.unicode=.Complete { key };return }
+    let process=Process { token,tool:send("executable",""),args:["--unicode-worker"],seconds:15,large_output:true }
+    let err=if source.len()>16777216 { "Unicode checks support files up to 16 MiB." } else { process.launch(w.tabs[w.active].source) }
+    if !err.is_empty() { w.unicode=.Complete { key };w.message(err);w.chrome();return }
+    w.unicode=.Running { key,token }
+}
+fn Workspace.unicode_result(mut w:Workspace,e:Event) -> bool needs { Native } {
+    if !w.unicode.admits(w.current(),e.token) { return false }
+    let .Running { key,.. }=w.unicode else { return false }
+    w.unicode=.Complete { key }
+    let reply=parse(send("payload",""))
+    if e.value!="0" { w.message("Unicode check failed");w.chrome();return true }
+    let .Ok(data)=try std.json.decode<Vec<UnicodeFinding>>(string(reply,"out")) else { w.message("Invalid Unicode result");w.chrome();return true }
+    if data.is_empty() { return true }
+    let guards=source_guards(w.tabs[w.active].source,w.tabs[w.active].lang,w.prefs,false)
+    for item in data {
+        if !item.span.valid(w.tabs[w.active].source) || guards.silences(item.span.start) { continue }
+        let id=w.fresh()
+        w.issues.push(Diagnostic { provider:"Unicode",id,key,severity:4,span:item.span,line:item.line,message:item.message.clone() })
+    }
+    w.annotations()
+    w.render_panel()
+    w.chrome()
+    true
+}
+
+test "Unicode notices retain exact source scalars and require ASCII letters in mixed words" {
+    let text="α🍏\nA\u{200b}B\u{00ad} сat a_а \u{202e} 测试 Ａ\nаеСο 123а 👩\u{200d}🚀"
+    let rows=unicode_scan(text)
+    assert rows.len()==7 && rows[0].message=="U+200B: zero-width space" && rows[0].line==1
+    assert rows[1].message=="U+00AD: soft hyphen" && rows[2].span.text(text)=="с"
+    assert rows[3].span.text(text)=="а" && rows[4].message.contains("bidirectional")
+    assert rows[5].span.text(text)=="Ａ" && rows[6].line==2
+    assert display_width("A\u{200b}B\u{2060}\u{200e}C",2)==3
+    assert display_width("A\u{a0}B\u{202f}",2)==4
+    assert unicode_scan("abc 123\n").is_empty()
+    assert unicode_scan("ο".repeat(32000)).is_empty()
+    assert unicode_scan("\u{00a0}".repeat(1200)).len()==1000
+}
