@@ -348,7 +348,7 @@ Other Blood command IDs include actions that Rust exposes outside its shortcut r
 | `tex_build_engine` | [preference_fields](../blood/preference_fields.blood) |
 | `tex_formatter` | [preference_fields](../blood/preference_fields.blood) |
 | `tex_diagnostics` | [preference_fields](../blood/preference_fields.blood) |
-| `embedded_tex_tools` | Missing |
+| `embedded_tex_tools` | [embedded_tex](../blood/embedded_tex.blood) |
 | `bibtex_editor` | [preference_fields](../blood/preference_fields.blood) |
 | `biber_options` | [tool_editor](../blood/tool_editor.blood) |
 | `biber_cache` | [biber_cache](../blood/biber_cache.blood) |
@@ -546,8 +546,8 @@ Each reference is a place to inspect behavior. A form entry can be inert. Some c
 | `tex.align_first_column_limit` | Direct | [tex_align](../blood/tex_align.blood) |
 | `tex.align_row_breaks` | Direct | [tex_align](../blood/tex_align.blood) |
 | `tex.lint` | Direct | [diagnostics](../blood/diagnostics.blood) |
-| `tex.embedded_diagnostics` | — | — |
-| `tex.embedded_formatting` | — | — |
+| `tex.embedded_diagnostics` | Direct | [embedded_tex](../blood/embedded_tex.blood) |
+| `tex.embedded_formatting` | Direct | [embedded_tex](../blood/embedded_tex.blood) |
 | `tex.tectonic` | Direct | [build](../blood/build.blood) |
 | `tex.texlab` | Direct | [language](../blood/language.blood) |
 | `tex.badness` | Direct | [language](../blood/language.blood) |

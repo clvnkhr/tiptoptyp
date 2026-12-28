@@ -164,13 +164,13 @@ fn server_settings(p: Preferences, provider: str, path: str, paused: bool, outpu
 
 @derive(std.Json)
 struct OpenedText { uri: str, languageId: str, version: u64, text: str }
-fn open_params(uri: str, d: Document) -> str {
-    let name = match d.lang { .Typst => "typst", .TeX => "latex", .Bib => "bibtex", .Markdown => "markdown", _ => "plaintext" }
-    let doc = OpenedText { uri: uri.clone(), languageId: move name, version: d.revision, text: d.canonical().to_owned() }
+fn open_params(uri: str, d: Document, embedded:bool=false) -> str {
+    let name = if embedded { "latex" } else { match d.lang { .Typst => "typst", .TeX => "latex", .Bib => "bibtex", .Markdown => "markdown", _ => "plaintext" } }
+    let doc = OpenedText { uri: uri.clone(), languageId: move name, version: d.revision, text: d.service_source(embedded).to_owned() }
     "{\"textDocument\":${std.json.encode(doc)}}"
 }
-fn change_params(uri: str, d: Document) -> str {
-    "{\"textDocument\":{\"uri\":${quote(uri)},\"version\":${d.revision}},\"contentChanges\":[{\"text\":${quote(d.canonical())}}]}"
+fn change_params(uri: str, d: Document, embedded:bool=false) -> str {
+    "{\"textDocument\":{\"uri\":${quote(uri)},\"version\":${d.revision}},\"contentChanges\":[{\"text\":${quote(d.service_source(embedded))}}]}"
 }
 fn at_params(uri: str, d: Document) -> str {
     let pos = position(d.canonical(), d.mapped(d.selection).end)

@@ -184,6 +184,13 @@ If the folder or manifest changed, the browser refreshes without removing it.
 
 Click **miTeX** or press Command-Option-M for TeX dollar notation in a compatible Typst file. The active pin defaults to 0.2.7. Enable it for new documents under the Typst settings. Inline `$x$` and display `$ x $` generate ordinary Typst renderer calls. The editor supplies missing imports and retains the original spelling of untouched simple calls. Backticks, comments and code strings are protected. Native Typst equations and ambiguous renderer bindings prevent enabling the mode. The conservative scanner covers common Typst constructs and can decline complex syntax.
 
+In miTeX mode, **TeX tools** has separate switches for checking math and
+formatting it. By default TexLab and Badness check the equations. Format
+uses the selected TeX formatter on the equations, preserving the surrounding
+Typst and the spaces that distinguish display math. Diagnostics point to
+the visible math. Turn off **Format embedded miTeX math** to use the
+ordinary Tinymist formatter on the Typst document.
+
 Use Control-Space inside an equation for local TeX snippets. Unclosed equations are editable and undoable. Save, export and preview updates resume when the TeX pair closes. Switching notation clears the previous undo history. See [the CLI](CLI.md) for the two text representations and [the offscreen performance measurements](PERFORMANCE.md) for reproducible benchmarks.
 
 ## Draw a symbol
@@ -336,6 +343,7 @@ make
 python3 tests/effects_pacing.py --binary out/ttt --interactive
 python3 tests/formatting.py
 python3 tests/mitex.py
+python3 tests/embedded.py
 python3 tests/help.py
 python3 tests/handwriting.py
 make writing

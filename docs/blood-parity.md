@@ -6,17 +6,13 @@ Reference build [Rust c33d36b](https://github.com/clvnkhr/tiptoptyp/commit/c33d3
 
 Each row groups related behavior. A port means an implementation exists and has a test path. It does not certify that every detail matches. Partial rows name gaps or unresolved differences. Native rows need checks beyond hidden windows, fixtures or local devices. The counts have different scopes and should not be read as a completion percentage.
 
-**Port** 58 · **Partial** 10 · **Gap** 1 · **Native** 7 · **Deferred** 1
+**Port** 59 · **Partial** 10 · **Gap** 0 · **Native** 7 · **Deferred** 1
 
 [Full inventory](blood-parity-inventory.md) covers shortcuts, palette destinations, settings, nested records, desktop journeys, tool references, named scenes and launch flags. The tables below include workflows outside those registries.
 
 The first priorities are controls that appear functional but do nothing, editing and navigation gaps, then language tools, distribution and the remaining visual contracts. Each change should include a reproduction, focused tests and a fresh capture when pixels matter.
 
 ## Open items
-
-**Gap**
-
-- Embedded TeX language services
 
 **Partial**
 
@@ -92,7 +88,7 @@ The first priorities are controls that appear functional but do nothing, editing
 | [TexLab, Badness and formatting](../src/app/tex.rs) | Port | [language](../blood/language.blood), [protocol](../blood/protocol.blood), [formatting](../blood/formatting.blood), [tex_align](../blood/tex_align.blood) | [tex](../blood/tests/tex.py), [formatting](../blood/tests/formatting.py) | Completion and hover, diagnostic filters, formatter choice, alignment, line breaks and command configuration. |
 | [Diagnostic and formatting controls](../src/comment_controls.rs) | Port | [directives](../blood/directives.blood), [settings_comments](../blood/settings_comments.blood) | [formatting](../blood/tests/formatting.py), [settings_search](../blood/tests/settings_search.py), [writing](../blood/tests/writing.py) | Standalone comment controls, custom marker validation, protected spans and recovery. |
 | [miTeX projection and dollar syntax](../src/mitex_projection.rs) | Port | [mitex](../blood/mitex.blood), [mitex_document](../blood/mitex_document.blood), [mitex_scan](../blood/mitex_scan.blood) | [mitex](../blood/tests/mitex.py) | Canonical bytes, visible math, undo, external edits, guards and compiler positions. |
-| [Embedded TeX language services](../src/embedded_tex.rs) | Gap | [mitex_document](../blood/mitex_document.blood), [language](../blood/language.blood), [formatting](../blood/formatting.blood) | [mitex](../blood/tests/mitex.py) | The two embedded preferences are missing. A projected Typst file needs separate TeX analysis and formatting of eligible islands with offset mapping. |
+| [Embedded TeX language services](../src/embedded_tex.rs) | Port | [embedded_tex](../blood/embedded_tex.blood), [language](../blood/language.blood), [formatting](../blood/formatting.blood), [diagnostics](../blood/diagnostics.blood) | [embedded](../blood/tests/embedded.py), [mitex](../blood/tests/mitex.py) | Private math source, Unicode diagnostic locations, TeX formatting, independent preferences, suppression, guarded save and cancellation. |
 | [TeX autofix, rules, save triggers and quick fixes](../src/tex/autofix.rs) | Port | [fix_rules](../blood/fix_rules.blood), [tex_fixes](../blood/tex_fixes.blood), [autofix](../blood/autofix.blood) | [autofix](../blood/tests/autofix.py), [action_menus](../blood/tests/action_menus.py) | Rule selection, pre-save hooks, preview, cancellation and undo. Binding customization is separate. |
 | [Math conversions, arrows, brackets and format-after-conversion](../src/math_conversion.rs) | Port | [equations](../blood/equations.blood), [math_arrows](../blood/math_arrows.blood), [math_brackets](../blood/math_brackets.blood) | [equations](../blood/tests/equations.py) | Context-aware transformations, math menu and format after conversion. |
 | [Macros, labels, references and project renames](../src/app/tex_refactor.rs) | Port | [macro_inline](../blood/macro_inline.blood), [macro_template](../blood/macro_template.blood), [labels](../blood/labels.blood), [rename_review](../blood/rename_review.blood) | [macros](../blood/tests/macros.py), [labels](../blood/tests/labels.py), [rename](../blood/tests/rename.py) | Inline, extract, add missing labels, unused labels and equations, convert references, rename label and citation across files. |

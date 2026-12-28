@@ -1287,12 +1287,28 @@ publishing and disabling require a successful snapshot. The previous
 preview can remain on screen. Undo, redo or further editing re-evaluate
 the revision. Reloading incompatible disk text returns to ordinary Typst.
 
-The saved baseline, Git comparisons, project compiler overlays, language
-service files and formatter requests use canonical bytes. The editor and
+The saved baseline, Git comparisons, project compiler overlays and
+Tinymist requests use canonical bytes. The editor and
 history own the visible text. Diagnostic admission checks the exact
 owner and version in projected mode, including after switching notation.
 Edits from a service must either map to unchanged literal spans or survive
 a full conversion before becoming one editor transaction.
+
+Each valid snapshot with equations also owns a private TeX string and
+a sorted table of visible and virtual payload spans. TexLab and Badness
+open a virtual URI with no file on disk. A diagnostic must belong to
+the exact service, URI and revision and fit inside one equation. Markers
+and diagnostic guards stay invisible. Clearing the last equation, leaving
+the tab or disabling the relevant provider retires its private document.
+
+The active format request records which representation it sent. TeX
+formatting and checks have separate switches. Badness may stay open for
+formatting while its findings are suppressed. A reply must preserve every
+ordered pair of unique markers and dollar delimiters. Only the interiors
+of unprotected equations can change. Outer whitespace, Typst prose and the
+inline or display choice survive. Any invalid pair fails the entire edit.
+A changed owner, revision, tool configuration or new request cancels the
+old request before applying or saving any changes.
 
 ### Blood handwriting recognition
 

@@ -107,7 +107,7 @@ fn MiText.render(mut t:MiText,s:str,m:MiIsland) {
     t.identity(s,last,end)
     t.push(end,m.span.end,"\")")
 }
-struct MiSnapshot { text:MiText=MiText {},islands:Vec<MiIsland>=[],error:str="" }
+struct MiSnapshot { text:MiText=MiText {},embedded:MiText=MiText {},islands:Vec<MiIsland>=[],error:str="" }
 struct MiDocument { version:str,originals:Vec<MiOriginal>=[],snapshot:MiSnapshot=MiSnapshot {} }
 fn MiDocument.encode(m:MiDocument,view:str) -> MiSnapshot {
     let parsed=mi_parse(view,m.version,true)
@@ -135,7 +135,7 @@ fn MiDocument.encode(m:MiDocument,view:str) -> MiSnapshot {
         last=equation.span.end
     }
     t.identity(view,last,view.len())
-    MiSnapshot { text:move t,islands:move parsed.islands }
+    MiSnapshot { text:move t,embedded:embedded_tex(view,parsed.islands),islands:move parsed.islands }
 }
 struct MiOpening { view:str="",mode:MiDocument }
 fn mi_open(s:str,version:str) -> MiOpening {

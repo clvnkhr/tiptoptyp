@@ -122,6 +122,8 @@ fn settings_fields() -> Vec<Setting> {
         setting("TeX", "tex.badness", "Badness command", .Json("{}")),
         setting("TeX", "tex.hover", "Hover information", .Toggle(true)),
         setting("TeX", "tex.completion", "Completions", .Toggle(true)),
+        setting("TeX", "tex.embedded_diagnostics", "Check embedded miTeX math", .Toggle(true)),
+        setting("TeX", "tex.embedded_formatting", "Format embedded miTeX math", .Toggle(true)),
         setting("TeX", "tex.formatter", "Formatter", .Select(["badness","tex-fmt","disabled"])),
         setting("TeX", "tex.tex_fmt", "tex-fmt command", .Json("{}")),
         setting("TeX", "tex.badness_configuration", "Badness configuration", .Json("{}")),

@@ -176,7 +176,7 @@ formatting|formatter tex_fmt
 format_text|preserve_line_breaks align_ampersands
 tex_align|align_first_column_limit align_row_breaks
 protocol|texlab_configuration badness_configuration
-—|embedded_diagnostics embedded_formatting
+embedded_tex|embedded_diagnostics embedded_formatting
 """
 
 NESTED = """
@@ -265,7 +265,8 @@ layout|independent_dividers
 Partial|downloads
 shelf_order|explorer_order
 shortcut_editor|quick_fix_keys
-Missing|embedded_tex_tools refresh_binary_status toolchain_status project_root ui_screenshots
+embedded_tex|embedded_tex_tools
+Missing|refresh_binary_status toolchain_status project_root ui_screenshots
 """
 
 WORKSPACE = """

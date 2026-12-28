@@ -82,13 +82,14 @@ fn Server.request(mut s: Server, method: str, params: str, d: Document,tooltip:u
 }
 fn Server.sync(mut s: Server, d: Document) needs { Native } {
     if !s.stable() || !d.ready() { return }
+    let embedded = s.name!="tinymist" && d.has_embedded()
     let path = if d.owner == s.owner { s.path.clone() } else { d.path.clone() }
     if path.is_empty() { return }
     if s.for_document(d.owner) is .Some(i) {
         if s.documents[i].key == d.key() && s.documents[i].path == path { return }
         if s.documents[i].path == path {
             s.pages.generation+=1
-            s.send("textDocument/didChange", change_params(s.documents[i].uri, d), 0)
+            s.send("textDocument/didChange", change_params(s.documents[i].uri, d, embedded), 0)
             s.documents[i].key = d.key()
             return
         }
@@ -97,7 +98,7 @@ fn Server.sync(mut s: Server, d: Document) needs { Native } {
     }
     s.pages.generation+=1
     let uri = send("uri", path)
-    s.send("textDocument/didOpen", open_params(uri, d), 0)
+    s.send("textDocument/didOpen", open_params(uri, d, embedded), 0)
     s.documents.push(OpenSource { uri: move uri, path: move path, key: d.key() })
 }
 fn Server.sync_workspace(mut s: Server, docs: Vec<Document>) needs { Native } {
@@ -146,14 +147,16 @@ fn Workspace.stop_server(mut w: Workspace, name: str) needs { Native } {
 }
 fn Workspace.ensure(mut w: Workspace, name: str, i: u64, viewer: str) needs { Native } {
     if name=="tinymist" && w.fonts.phase is .Reading(_) { return }
+    if i >= w.tabs.len() { w.stop_server(name); return }
     if !w.tabs[i].ready() {
         if w.servers.find_index({ s=>s.name==name }) is .Some(k) { w.servers[k].sync_workspace(w.tabs) }
         return
     }
-    if i >= w.tabs.len() { w.stop_server(name); return }
+    let embedded=name!="tinymist" && w.tabs[i].has_embedded()
     let owner = w.tabs[i].owner
     let path = w.tabs[i].path.clone()
     let root = w.build_root(path)
+    if embedded && !root.is_empty() { path=std.path.join(root,".tiptoptyp/embedded-$owner.tex") }
     if w.servers.find_index({ server => server.name == name }) is .Some(k) {
         if w.servers[k].owner == owner && w.servers[k].viewer == viewer &&
                 (path.is_empty() && !w.servers[k].scratch.is_empty() || path == w.servers[k].path && root == w.servers[k].root) {
@@ -167,8 +170,8 @@ fn Workspace.ensure(mut w: Workspace, name: str, i: u64, viewer: str) needs { Na
     if path.is_empty() {
         scratch = send("scratch", "")
         if scratch.is_empty() { w.message("Cannot create a private language server document"); return }
-        path = std.path.join(scratch, w.tabs[i].name())
-        if commit(Write { path: path.clone() }, w.tabs[i].canonical().to_owned()) != "ok" {
+        path = std.path.join(scratch, if embedded { "embedded-$owner.tex" } else { w.tabs[i].name() })
+        if !embedded && commit(Write { path: path.clone() }, w.tabs[i].canonical().to_owned()) != "ok" {
             tell("release", scratch)
             w.message("Cannot prepare the unsaved source")
             return
@@ -218,12 +221,17 @@ fn Workspace.sync_servers(mut w: Workspace) needs { Native } {
         w.ensure("tinymist", active, "Pdfium")
     } else { w.stop_server("tinymist") }
     let tex = w.prefs.get("tex")
-    if active < count && w.tabs[active].lang is .TeX | .Bib {
-        if field(tex, "texlab_enabled").as_bool() ?? true { w.ensure("texlab", active, "") }
+    let embedded=active<count && w.tabs[active].has_embedded()
+    if active<count && (w.tabs[active].lang is .TeX | .Bib || embedded) {
+        let diagnose=!embedded || (field(tex,"embedded_diagnostics").as_bool() ?? true)
+        let format=!embedded || (field(tex,"embedded_formatting").as_bool() ?? true)
+        if (field(tex,"texlab_enabled").as_bool() ?? true) && diagnose && (!embedded || (field(tex,"diagnostics").as_bool() ?? true)) {
+            w.ensure("texlab", active, "")
+        }
         else { w.stop_server("texlab") }
         let lint=field(tex,"lint").as_bool() ?? true
         let formatter=field(tex,"formatter").as_str() ?? "badness"
-        if w.tabs[active].lang==.TeX && (lint || formatter=="badness") {
+        if (w.tabs[active].lang==.TeX || embedded) && (lint && diagnose || format && formatter=="badness") {
             w.ensure("badness", active, "")
         } else { w.stop_server("badness") }
     } else {

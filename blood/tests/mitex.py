@@ -91,7 +91,8 @@ def editing(opts):
 
 def services(opts):
     original = "#let value=  3\n#value\n"
-    profile = {"mitex_auto_enable": True, "auto_save": True, "auto_save_delay_ms": 250}
+    profile = {"mitex_auto_enable": True, "auto_save": True, "auto_save_delay_ms": 250,
+               "tex": {"embedded_formatting": False}}
     with workspace("services.typ", original, opts, profile=profile, extra=("--autosave",)) as s:
         s.select(len(original))
         s.post("paste", "$\\alpha$\n")

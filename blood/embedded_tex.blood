@@ -1,0 +1,115 @@
+namespace tiptoptyp
+
+// The parser already excluded Typst strings, code fences and comments. Map
+// only the interiors of actual dollar pairs, never the synthetic wrappers.
+fn embedded_tex(display:str,islands:Vec<MiIsland>) -> MiText {
+    let t=MiText {}
+    if islands.is_empty() { return move t }
+    t.source="\\documentclass{article}\n\\usepackage{amsmath,amssymb}\n\\begin{document}\n"
+    for i in 0..islands.len() {
+        let r=islands[i].span
+        t.source.push("% tiptoptyp-math-$i-start\n$$")
+        t.push(r.start+1,r.end-1,display[r.start+1..r.end-1])
+        t.source.push("$$\n% tiptoptyp-math-$i-end\n")
+    }
+    t.source.push("\\end{document}\n")
+    move t
+}
+fn Document.has_embedded(d:Document) -> bool {
+    d.mitex is .Some(m) && !m.snapshot.embedded.pieces.is_empty()
+}
+fn Document.service_source(d:Document,embedded:bool) -> view str from { d } {
+    if embedded && d.mitex is .Some(m) { return m.snapshot.embedded.source }
+    d.canonical()
+}
+fn Document.embedded_range(d:Document,r:Span) -> Option<Span> {
+    let .Some(m)=d.mitex else { return .None }
+    let t:view MiText=m.snapshot.embedded
+    let a=0u64
+    let b=t.pieces.len()
+    while a<b {
+        let k=a+(b-a)/2
+        if t.pieces[k].output.end<r.start { a=k+1 } else { b=k }
+    }
+    if a>=t.pieces.len() { return .None }
+    let p=t.pieces[a]
+    if r.start<p.output.start || r.end>p.output.end || r.end<r.start { return .None }
+    .Some(Span { start:p.input.start+(r.start-p.output.start),end:p.input.start+(r.end-p.output.start) })
+}
+
+// Walk the markers just once, in order. A formatter may reindent them,
+// but it must preserve every pair, delimiter and inline/display boundary.
+fn Document.embedded_output(d:Document,formatted:str,p:Preferences) -> Option<str> {
+    let .Some(m)=d.mitex else { return .None }
+    let t:view MiText=m.snapshot.embedded
+    if t.pieces.is_empty() || formatted.contains("\u{0}") { return .None }
+    let changes:Vec<Replacement>=[]
+    let guards=source_guards(d.source,.Typst,p,true)
+    let index=0u64
+    let pos=0u64
+    let begin=0u64
+    while pos<formatted.len() {
+        let end=line_end(formatted,pos)
+        let line=formatted[pos..end].trim_view()
+        let at=pos
+        pos=end+1
+        if !line.starts_with("% tiptoptyp-math-") { continue }
+        if index>=t.pieces.len() { return .None }
+        if begin==0 {
+            if line!="% tiptoptyp-math-$index-start" { return .None }
+            begin=pos
+            continue
+        }
+        if line!="% tiptoptyp-math-$index-end" { return .None }
+        let pair=formatted[begin..at].trim_view()
+        if pair.len()<2 || pair.byte(0)!=36 || mi_math_end(pair,1)!=pair.len()-1 { return .None }
+        let payload=pair[1..pair.len()-1]
+        let r=t.pieces[index].input
+        // TeX formatters can trim the padding that distinguishes a miTeX
+        // display equation from an inline one. Only edit the interior.
+        let old=grid_trim(d.source,r)
+        let new=grid_trim(payload,Span { end:payload.len() })
+        if old.empty()!=new.empty() { return .None }
+        if d.source[old.start..old.end]!=payload[new.start..new.end] && !guards.silences(r.start) {
+            let content=new.text(payload)
+            let tail="${content}${d.source[old.end..r.end+1]}"
+            if mi_math_end(tail,0)!=tail.len()-1 { return .None }
+            changes.push(Replacement { span:old,text:move content })
+        }
+        index+=1
+        begin=0
+    }
+    if begin!=0 || index!=t.pieces.len() { return .None }
+    apply_replacements(d.source,changes)
+}
+test "private TeX only maps complete math ranges after Unicode, including UTF-16 surrogate pairs" {
+    let d=Document { owner:4,lang:.Typst,source:"😀 prose \u{60}$$raw$$\u{60} $$🔬β$$\n// diag: off\n$$x$$\n// diag: on\n$$y$$",
+        mitex:.Some(MiDocument { version:"0.2.7" }) }
+    d.refresh_mitex()
+    let t:view str=d.service_source(true)
+    assert d.has_embedded() && !t.contains("prose") && !t.contains("raw")
+    let x=t.find("β") ?? 0
+    assert (d.embedded_range(Span { start:x,end:x+2 }) ?? Span {}).text(d.source)=="β"
+    assert d.embedded_range(Span { start:x,end:x+3 }).is_none()
+    assert d.embedded_range(Span { start:x,end:t.find("$$y$$") ?? 0 }).is_none()
+    let report=parse("[{\"message\":\"visible\",\"range\":{\"start\":{\"line\":4,\"character\":3},\"end\":{\"line\":4,\"character\":4}}},{\"message\":\"wrapper\",\"range\":{\"start\":{\"line\":4,\"character\":0},\"end\":{\"line\":4,\"character\":4}}},{\"message\":\"split\",\"range\":{\"start\":{\"line\":4,\"character\":2},\"end\":{\"line\":4,\"character\":4}}},{\"message\":\"hidden\",\"range\":{\"start\":{\"line\":7,\"character\":1},\"end\":{\"line\":7,\"character\":2}}}]")
+    let p=Preferences {}
+    for name in ["badness","texlab"] {
+        let issues=provider_findings(d,name,report,p)
+        assert issues.len()==1 && issues[0].span.text(d.source)=="β" && issues[0].line==0
+    }
+    p.put("tex.embedded_diagnostics",.Bool(false))
+    assert provider_findings(d,"badness",report,p).is_empty()
+}
+test "embedded formatting keeps display padding and protected math, refuses ambiguity atomically" {
+    let d=Document { owner:2,lang:.Typst,source:"// fmt: off\n$$x+ a$$\n// fmt: on\n😀 $$  x+ a  $$ and $$x+ a$$.\n",
+        mitex:.Some(MiDocument { version:"0.2.7" }) }
+    d.refresh_mitex()
+    let p=Preferences {}
+    let t=d.service_source(true).to_owned().replace("  x+ a  ","x+ a").replace("x+ a","x + a")
+    assert d.embedded_output(t,p)==.Some("// fmt: off\n$$x+ a$$\n// fmt: on\n😀 $$  x + a  $$ and $$x + a$$.\n")
+    for bad in [t.replace("math-2-start","math-0-start"),t.replace("math-1-end","gone"),t.replace("math-1-start","math-2-start"),
+        t.replace("$$x + a$$","x + a"),t.replace("x + a","x$$$$a"),t.replace("x + a",""),t.replace("x + a","x%"),"$t% tiptoptyp-math-0-end"] {
+        assert d.embedded_output(bad,p).is_none()
+    }
+}

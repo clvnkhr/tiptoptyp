@@ -7,7 +7,7 @@ enum FormatWork {
 }
 @derive(Copy,Eq)
 enum FormatIntent { Document, Example, Save, Math }
-struct FormatJob { key:Key,intent:FormatIntent,work:FormatWork }
+struct FormatJob { key:Key,intent:FormatIntent,work:FormatWork,embedded:bool=false }
 @derive(std.Json)
 struct FormatReport { state:str="idle",provider:str="",saved:bool=false,changed:bool=false,error:str="" }
 
@@ -38,7 +38,14 @@ fn Workspace.apply_format(mut w:Workspace,move value:str) needs { Native } {
     let .Some(job)=std.mem.replace(mut w.format_work,.None) else { return }
     if w.current()!=.Some(job.key) || w.table.is_some() { w.formatted.state="cancelled";return }
     let i=w.active
-    if w.tabs[i].mitex.is_some() {
+    if job.embedded {
+        let text=align_tex(tex_spacing(w.tabs[i].service_source(true),value,w.prefs),w.prefs)
+        let .Some(display)=w.tabs[i].embedded_output(text,w.prefs) else {
+            w.format_failed("Formatter changed an embedded math boundary")
+            return
+        }
+        value=move display
+    } else if job.intent!=.Example && w.tabs[i].mitex.is_some() {
         let .Some(converted)=w.tabs[i].service_text(move value) else { w.format_failed("Formatter result conflicts with miTeX");return }
         value=move converted
     }
@@ -94,11 +101,11 @@ fn Workspace.format_reply(mut w:Workspace,service:u64,r:Request,result:std.json.
     if !job.language(r.key,service,r.id) || w.current()!=.Some(r.key) { return }
     if !error.is_null() { w.format_failed(string(error,"message"));return }
     if result.is_null() || result.is_array() && result.len()==0 {
-        w.apply_format(w.tabs[w.active].canonical().to_owned())
+        w.apply_format(w.tabs[w.active].service_source(job.embedded).to_owned())
         return
     }
     let d:view Document=w.tabs[w.active]
-    let text:view str=d.canonical()
+    let text:view str=d.service_source(job.embedded)
     if replacements(text,result) is .Some(edits) && apply_replacements(text,edits) is .Some(text) {
         w.apply_format(move text)
     } else { w.format_failed("Invalid or conflicting edits") }
@@ -125,7 +132,7 @@ fn Workspace.check_format(mut w:Workspace) needs { Native } {
     w.servers[i].request("textDocument/formatting",params,w.tabs[w.active])
     let request=w.servers[i].sequence
     if request==old { w.format_failed("Provider busy");return }
-    w.format_work=.Some(FormatJob { key:job.key,intent:job.intent,work:.Language { service,request } })
+    w.format_work=.Some(FormatJob { key:job.key,intent:job.intent,embedded:job.embedded,work:.Language { service,request } })
 }
 
 fn format_arguments(args:Vec<str>) -> bool {
@@ -158,15 +165,22 @@ fn Workspace.format_source(mut w:Workspace,intent:FormatIntent) needs { Native }
     let i=w.active
     if !w.tabs[i].ready() { w.format_failed(w.tabs[i].mi_error());return }
     let lang=w.tabs[i].lang
+    let embedded=!example && w.tabs[i].mitex.is_some() && (w.prefs.read("tex.embedded_formatting").as_bool() ?? true)
     let provider=if example { "tex-fmt" }
+        else if lang==.TeX || embedded { w.prefs.read("tex.formatter").as_str() ?? "badness" }
         else if lang==.Typst && string(w.prefs.get("tinymist_configuration"),"formatterMode")!="disable" { "tinymist" }
         else if lang==.Bib && (!save || w.prefs.bib().format_on_manual_save) { "BibTeX" }
-        else if lang==.TeX { w.prefs.read("tex.formatter").as_str() ?? "badness" }
         else { "disabled" }
     w.formatted=FormatReport { state:"running",provider:provider.clone() }
     if provider=="disabled" {
         w.formatted.state="disabled"
         if !save && intent!=.Math { w.message("Formatting disabled for this document") }
+        return
+    }
+    if embedded && !w.tabs[i].has_embedded() {
+        w.formatted.state="done"
+        w.formatted.saved=save
+        if !save && intent!=.Math { w.message("No embedded math to format") }
         return
     }
     if provider=="BibTeX" {
@@ -181,7 +195,7 @@ fn Workspace.format_source(mut w:Workspace,intent:FormatIntent) needs { Native }
     if provider=="tex-fmt" {
         let block:Option<TexBlock>=if example { tex_example(w.tabs[i].source,w.tabs[i].selection.start,lang) } else { .None }
         if example && block.is_none() { w.format_failed("Place the caret inside a TeX or LaTeX code block");return }
-        let text=if block is .Some(b) { b.payload(w.tabs[i].source) } else { w.tabs[i].source.clone() }
+        let text=if block is .Some(b) { b.payload(w.tabs[i].source) } else { w.tabs[i].service_source(embedded).to_owned() }
         if text.trim().is_empty() { w.formatted.state="done";w.formatted.saved=save;return }
         let token=w.fresh()
         let tool=w.prefs.process("tex-fmt",token,w.build_root(w.tabs[i].path),tool_defaults("tex-fmt"))
@@ -191,12 +205,12 @@ fn Workspace.format_source(mut w:Workspace,intent:FormatIntent) needs { Native }
         tell("trace","format.tex-fmt")
         let error=tool.launch(text)
         if !error.is_empty() { w.format_failed(error);return }
-        w.format_work=.Some(FormatJob { key,intent,work:.Tool { token,example:move block } })
+        w.format_work=.Some(FormatJob { key,intent,embedded,work:.Tool { token,example:move block } })
         return
     }
     w.sync_servers()
     let .Some(index)=w.servers.find_index({ s=>s.name==provider }) else { w.format_failed("Provider unavailable");return }
-    w.format_work=.Some(FormatJob { key,intent,work:.Starting { service:w.servers[index].token } })
+    w.format_work=.Some(FormatJob { key,intent,embedded,work:.Starting { service:w.servers[index].token } })
     w.check_format()
 }
 

@@ -63,6 +63,8 @@ fn PrefRow.relevance(f:PrefRow,query:str) -> u64 {
     let keywords=match name {
         "interface_theme"=>"appearance color scheme system light mode dark mode",
         "preview_preference"=>"backend typst preview backend renderer",
+        "tex.embedded_diagnostics"=>"embedded TeX tools diagnostics lint dollar equations mitex",
+        "tex.embedded_formatting"=>"embedded TeX tools formatting dollar equations mitex",
         "tex.formatter"=>"tex-fmt badness tex formatter",
         "tex_label_prefixes"=>"tex label prefixes",
         "typst"=>"compiler typst compiler",

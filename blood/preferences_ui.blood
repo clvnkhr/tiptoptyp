@@ -83,6 +83,7 @@ fn Workspace.install_preferences(mut w: Workspace, move new: Preferences) -> boo
         new.get("typst")!=w.prefs.get("typst") || new.get("markdown_preamble")!=w.prefs.get("markdown_preamble") {
         w.builds.settings+=1
     }
+    if tex || changed || tinymist { w.cancel_format() }
     if changed || tinymist { w.stop_server("tinymist") }
     if tex || new.read("tex.texlab_ignored_codes")!=w.prefs.read("tex.texlab_ignored_codes") ||
         new.read("tex.texlab_configuration")!=w.prefs.read("tex.texlab_configuration") { w.stop_server("texlab") }
