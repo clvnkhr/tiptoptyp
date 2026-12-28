@@ -6,7 +6,7 @@ Reference build [Rust c33d36b](https://github.com/clvnkhr/tiptoptyp/commit/c33d3
 
 Each row groups related behavior. A port means an implementation exists and has a test path. It does not certify that every detail matches. Partial rows name gaps or unresolved differences. Native rows need checks beyond hidden windows, fixtures or local devices. The counts have different scopes and should not be read as a completion percentage.
 
-**Port** 71 · **Partial** 1 · **Gap** 2 · **Native** 8 · **Deferred** 1
+**Port** 71 · **Partial** 1 · **Gap** 1 · **Native** 9 · **Deferred** 1
 
 [Full inventory](blood-parity-inventory.md) covers shortcuts, palette destinations, settings, nested records, desktop journeys, tool references, named scenes and launch flags. The tables below include workflows outside those registries.
 
@@ -16,7 +16,6 @@ The first priorities are controls that appear functional but do nothing, editing
 
 **Gap**
 
-- Finder Open With and app icon drops
 - External file drops into editor and Explorer
 
 **Partial**
@@ -26,6 +25,7 @@ The first priorities are controls that appear functional but do nothing, editing
 **Native**
 
 - New windows, close, restore and window manager shortcuts
+- Finder Open With and app icon drops
 - macOS version history and restoration
 - Marked text, keyboard focus and input ownership
 - Print source or PDF
@@ -42,7 +42,7 @@ The first priorities are controls that appear functional but do nothing, editing
 | [New windows, close, restore and window manager shortcuts](../src/app/lifecycle.rs) | Native | [main](../blood/main.blood), [window](../blood/window.blood), [window_driver](../blood/window_driver.blood) | [window_themes](../blood/tests/window_themes.py), [window_input](../blood/tests/window_input.py), [resize](../blood/tests/resize.py) | Hidden windows exercise multiple owners. Finder launches, Rectangle hotkeys, OS focus and quit with unsaved windows need a foreground check. |
 | [New documents, templates, snippets and demo files](../src/app/templates.rs) | Port | [templates](../blood/templates.blood), [library](../blood/library.blood), [snippets](../blood/snippets.blood), [snippet_fields](../blood/snippet_fields.blood) | [desktop](../blood/tests/desktop.py), [completions](../blood/tests/completions.py) | Typst and TeX templates, scoped expansions, custom delimiters, linked placeholders, preset and personal libraries. |
 | [Tabs, drag, reopen and preview pin](../src/app/tabs.rs) | Port | [tab_strip](../blood/tab_strip.blood), [surfaces](../blood/surfaces.blood), [controls](../blood/controls.blood), [window](../blood/window.blood) | [tab_strip](../blood/tests/tab_strip.py), [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py) | Wheel scrolling, drag to either edge, inactive tabs, middle close, double-click rename, reopen, initial preview, pin and follow. Both implementations reorder within one window. |
-| [Finder Open With and app icon drops](../src/open_requests.rs) · [windowing](../src/windowing.rs) | Gap | [main](../blood/main.blood) | — | The signed app declares document types but the window host does not route application open requests yet. |
+| [Finder Open With and app icon drops](../src/open_requests.rs) · [windowing](../src/windowing.rs) | Native | [main](../blood/main.blood), [driver](../blood/driver.blood) | [window_input](../blood/tests/window_input.py), [external_files](../blood/tests/external_files.py), [packaged](../blood/tests/packaged.py) | Blood UI sends local file URLs to the app at launch and while running. Tests cover registration, callbacks, multiple paths, a closing owner and preserving drafts. A physical Finder launch on another Mac remains unverified. |
 | [External file drops into editor and Explorer](../src/app.rs) · [mutations](../src/workspace/mutations.rs) | Gap | [projects](../blood/projects.blood), [rail_drag](../blood/rail_drag.blood) | [shelves](../blood/tests/shelves.py) | Internal moves work. External files still need a destination, editor opening, guarded folder import and feedback. |
 | [File and folder operations](../src/app/workspace_actions.rs) | Port | [projects](../blood/projects.blood), [files](../blood/files.blood), [editor_menu](../blood/editor_menu.blood), [rail_drag](../blood/rail_drag.blood) | [explorer](../blood/tests/explorer.py), [shelves](../blood/tests/shelves.py) | Open here or in a new local window, preview pin, create, rename, duplicate, move, copy name and both paths, reveal and Trash confirmation. Finder and actual Trash operations require a native check. |
 | [Explorer panes, search, drag and file tree](../src/explorer.rs) | Port | [explorer](../blood/explorer.blood), [projects](../blood/projects.blood), [rail_search](../blood/rail_search.blood), [file_catalog](../blood/file_catalog.blood), [rail_layout](../blood/rail_layout.blood) | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [rail_search](../blood/tests/rail_search.py), [toolbar](../blood/tests/toolbar.py) | Independent section queries, collapsed-folder discovery, stable ancestors, scroll, keyboard navigation, drag moves and neighboring section resizing. Selected-row palette commands are tracked separately. |

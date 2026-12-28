@@ -95,6 +95,9 @@ def run(opts, cpu):
                     assert marker.stat().st_mtime_ns == stamp
                 if opts.capture:
                     s.snapshot("portable")
+                s.post("finder", str(project / "Doc.typ"))
+                assert s.focused("Doc.typ") and len(s.post("windows")["windows"]) == 2
+                assert s.source() == (project / "Doc.typ").read_text()
         print("PASS both Metal previews and bundled LTeX+ with private Java on first use and relaunch", flush=True)
         settings = {"ltex": {"enabled": False}, "english_grammar": True}
         (data / "app.ron").write_text(json.dumps({"tiptoptyp.settings.v1": json.dumps(settings)}))

@@ -38,13 +38,20 @@ fn driver_help() -> str {
     let commands:Vec<str>=["state","controls","windows","appearance light|dark|system","window activate|deactivate|inspect [ID]","window activate settings","window click TARGET X Y [right|middle|ctrl]","window key TARGET CHORD","commands","command ID","open PATH","text TEXT",
         "select START LENGTH","key cmd+s","button TITLE","focus ID","click X Y [cmd|middle]","resize WIDTH HEIGHT",
         "source","display","find","reading [expire TICKET]","mitex","overleaf","topics","settings","setting TARGET","shortcuts","tool","services","downloads","reference","syntax","packages","menu","drawing","image","stroke X Y ...","tex-hints","completion","tooltip","effects","editor","hover X Y","context [X Y]","citation","latexdiff","definition","drag X Y X2 Y2","pointer down|move|up X Y","preedit TEXT [BYTE]","commit TEXT","ime","table","cell ROW COL [shift]","wheel DX DY [X Y [cmd|ctrl]]","geometry [asset]","links [asset]","comparison","chunk","merge","watch","saving","wait save [ms]","versions","history","status","cues","panel","problems","writing","wait preview [ms]","wait export [ms]","wait writing [ms]","wait bibliography [ms]","wait format [ms]","wait autofix [ms]","wait git [ms]","wait github [ms]","wait overleaf [ms]",
-        "terminal","await TEXT [ms]","clipboard","paste TEXT","frame","snapshot","preview-window OP","save","save-as PATH","quit"]
+        "terminal","await TEXT [ms]","clipboard","paste TEXT","frame","snapshot","preview-window OP","finder PATH ...","save","save-as PATH","quit"]
     "{\"commands\":${std.json.encode(commands)}}"
 }
 fn ShellRoot.control(mut r:ShellRoot,payload:str) needs { Platform,ui.WindowHost } {
     let args=std.json.decode<Vec<str>>(payload) ?? []
     let cmd=arg(args,0)
     let i=r.active
+    if cmd=="finder" && r.headless {
+        let files:Vec<str>=[]
+        for n in 1..args.len() { files.push(args[n].clone()) }
+        if platform("drive.finder",std.json.encode(files),"")!="ok" { reply(rejected("Use finder with absolute file or folder paths"));return }
+        reply("{}")
+        return
+    }
     if cmd=="appearance" && r.headless {
         let mode=match arg(args,1) {
             "light"=>"Light","dark"=>"Dark","system"=>"",

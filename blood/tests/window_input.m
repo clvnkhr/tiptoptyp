@@ -46,6 +46,14 @@ int main(void) { @autoreleasepool {
     [NSApplication.sharedApplication setActivationPolicy:NSApplicationActivationPolicyProhibited];
     NSWindow.allowsAutomaticWindowTabbing=NO;
     g_app_inited=true;
+    NSNotificationCenter *center=NSNotificationCenter.defaultCenter;
+    __block NSArray *received=nil;
+    id observer=[center addObserverForName:@"BloodUIOpenFileURLs" object:nil queue:nil
+        usingBlock:^(NSNotification *note) { received=note.object; }];
+    NSArray *urls=@[[NSURL fileURLWithPath:@"/tmp/test.typ"],[NSURL fileURLWithPath:@"/tmp/test 二.tex"]];
+    [[UiAppDelegate new] application:NSApp openURLs:urls];
+    [center removeObserver:observer];
+    if (![received isEqual:urls]) return 4;
     for (int i=0;i<2;i++) {
         uint64_t flags=UI_WINDOW_STANDARD|UI_WINDOW_START_HIDDEN|(i ? UI_WINDOW_TABBED : 0);
         uint64_t host=blood_ui_open(800,590,NULL,0,flags);

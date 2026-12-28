@@ -108,12 +108,45 @@ void TTEnqueue(TTContext *w, NSString *action, NSString *value, NSString *body, 
     else if (wakeTarget) blood_ui_post_event(wakeTarget, 206, 0, 0, 0);
 }
 
+// Open With and Dock drops belong to the application. They can arrive
+// inside the creation of its first window, before a context exists.
+static NSMutableArray<NSString *> *opening;
+static id openObserver;
+static BOOL receiveOpenURLs(NSArray<NSURL *> *urls) {
+    if (![urls isKindOfClass:NSArray.class] || !urls.count || urls.count>256) return NO;
+    NSMutableOrderedSet<NSString *> *paths=[NSMutableOrderedSet orderedSet];
+    for (NSURL *url in urls) {
+        if (![url isKindOfClass:NSURL.class] || !url.isFileURL ||
+            (url.host.length && ![url.host.lowercaseString isEqual:@"localhost"])) continue;
+        NSString *path=url.path;
+        if (path.isAbsolutePath && path.length<PATH_MAX && ![path containsString:@"\0"])
+            [paths addObject:path];
+    }
+    if (!paths.count) return NO;
+    for (NSString *path in paths) {
+        if (current) TTEnqueue(current,@"system.open",path,nil,NSMakeRange(0,0),0);
+        else if (opening.count<256) [opening addObject:path];
+    }
+    return YES;
+}
+static void observeOpen(void) {
+    NSNotificationCenter *center=NSNotificationCenter.defaultCenter;
+    if (openObserver) [center removeObserver:openObserver];
+    opening=[NSMutableArray array];
+    if (!isolated) openObserver=[center addObserverForName:@"BloodUIOpenFileURLs" object:nil
+            queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { receiveOpenURLs(n.object); }];
+}
+
 static NSString *nextEvent(BOOL block) {
     for (;;) @autoreleasepool {
         while (queue.count) {
             TTDict message = queue.firstObject;
             [queue removeObjectAtIndex:0];
-            if (!windows[message[@"header"][@"window"]]) continue;
+            if (!windows[message[@"header"][@"window"]]) {
+                if ([message[@"header"][@"action"] isEqual:@"system.open"] && windows.count)
+                    TTEnqueue(windows.allValues.firstObject,@"system.open",message[@"header"][@"value"],nil,NSMakeRange(0,0),0);
+                continue;
+            }
             payload = message[@"body"];
             return TTJSON(message[@"header"]);
         }
@@ -235,14 +268,25 @@ static NSString *dispatchMessage(NSString *op, id data, NSString *body) {
     if ([op isEqual:@"start"]) {
         windows = [NSMutableDictionary dictionary];
         queue = [NSMutableArray array];
+        observeOpen();
         startInput();
         return @"";
+    }
+    if ([op isEqual:@"drive.finder"] && drive && [data isKindOfClass:NSArray.class]) {
+        NSMutableArray *urls=[NSMutableArray array];
+        for (NSString *item in data) {
+            if (![item isKindOfClass:NSString.class] || !item.isAbsolutePath || [item containsString:@"\0"]) return @"invalid";
+            [urls addObject:[NSURL fileURLWithPath:item]];
+        }
+        return receiveOpenURLs(urls) ? @"ok" : @"invalid";
     }
     if ([op isEqual:@"window"]) {
         current = [TTContext new];
         current.identifier = [data unsignedIntegerValue];
         if (!isolated) [current watchAppearance:NSUserDefaults.standardUserDefaults];
         windows[data] = current;
+        for (NSString *path in opening) TTEnqueue(current,@"system.open",path,nil,NSMakeRange(0,0),0);
+        [opening removeAllObjects];
         return @"";
     }
     if ([op isEqual:@"target"]) { current = windows[data]; return @""; }

@@ -88,6 +88,13 @@ The Blood UI dialog offers page ranges, copies, duplex settings and an option
 to save the entire PDF. Physical printing uses macOS CUPS. Isolated sessions
 allow saving a copy and skip printer discovery and submission.
 
+## External documents
+
+Use `finder PATH ...` in `ttt drive` with absolute paths to exercise the same
+batch handling as Open With. A single pristine window can take the first
+document. Further files and folders open in separate windows. Drive never
+registers with Finder or asks the system to open the paths.
+
 ## Inactive windows
 
 After one minute without focus, the window retains the source, Explorer

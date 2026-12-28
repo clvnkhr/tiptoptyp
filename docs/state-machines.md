@@ -2376,3 +2376,16 @@ ignored paths, symlinks, generated output and private metadata stay local.
 The title bar keeps a document ID as its scroll anchor. A click starts a held tab. Motion beyond the drag threshold starts a reorder, with slots measured through each close button. The visible insertion mark and the final drop use the same midpoint rule. The edge timer belongs to the drag and carries a new ticket after every direction change or advance. Moving out, resizing, Escape, losing focus, opening another surface or changing the tab set invalidates the pending advance. A cancelled drag restores the previous anchor. The workspace accepts a reorder only while both owners exist in this window and keeps the active source by identity.
 
 The preview waits for the first buildable document, then retains that owner across tab visits. Pinning selects a specific source. Follow active document switches to explicit following and can show a tab without a preview. Closing or changing the type of a retained source selects the next buildable document, or waits if none remain. A pin and a tab position are independent. The tab list can reveal the current document again after manual scrolling.
+### Blood external document requests
+
+The application owns Finder requests. Blood UI forwards a batch of local
+file URLs. The first launch can deliver a batch before any editor exists,
+so the host holds at most 256 pending paths until the first window binds.
+The receiver drops duplicates within a batch and ignores remote URLs.
+A window only transports the request. If that window has just closed, a
+surviving window can take it. The desktop resolves each path again and
+ignores a missing item. Only a lone, clean window with no workspace, pending
+edit, save, menu or undo history can be reused. Each remaining item gets a
+new window. An isolated driver uses its own batches and cannot take a live
+Finder event. The window host probe, Foundation probe and external files
+journey exercise the three boundaries.

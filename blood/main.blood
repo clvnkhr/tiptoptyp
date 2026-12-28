@@ -31,6 +31,48 @@ fn Desktop.open(mut app: Desktop, path: str, move saved: Option<WindowLayout>) n
     app.remember(app.windows.len() - 1)
 }
 
+// Finder opens one editor per item. Reuse only a pristine, unowned window.
+// An empty draft with undo history still belongs to the person editing it.
+fn Workspace.reusable(w:Workspace) -> bool {
+    w.root.is_empty() && !w.leaf.active() && w.table.is_none() && w.saving.jobs.is_empty() &&
+        w.menu_job.is_none() && (w.tabs.is_empty() || w.tabs.len()==1 &&
+        w.tabs[0].path.is_empty() && !w.tabs[0].dirty() && w.tabs[0].history.nodes.is_empty())
+}
+fn Workspace.open_first(mut w:Workspace,path:str) needs { Native } {
+    if w.current() is .Some(key) { let _=w.retire(key) }
+    w.open(path)
+    w.observe_files()
+    w.render_explorer()
+    w.discover_leaf()
+    w.load_history()
+    w.sync_preview()
+    w.git_refresh()
+}
+fn Desktop.open_external(mut app:Desktop,path:str) needs { Native } {
+    if !path.starts_with("/") { return }
+    let canonical=send("path",path)
+    if canonical.is_empty() || send("kind",canonical)=="missing" { return }
+    app.exiting=.None
+    if app.windows.len()==1 && app.windows[0].reusable() {
+        app.windows[0].open_first(canonical)
+        app.remember(0)
+    } else { app.open(canonical,.None) }
+}
+test "External documents reuse only a pristine workspace" {
+    let w=Workspace { id:1,prefs:Preferences {} }
+    assert w.reusable()
+    w.add("",.Text,"")
+    assert w.reusable()
+    w.tabs[0].source="draft"
+    assert !w.reusable()
+    w.tabs[0].history.record("draft","",Span {},Span {})
+    w.tabs[0].source=""
+    assert !w.reusable()
+    w.tabs.clear()
+    w.root="/project"
+    assert !w.reusable()
+}
+
 fn Desktop.remember(mut app: Desktop, index: u64) {
     if app.storage.path.is_empty() || index >= app.windows.len() { return }
     let root = app.windows[index].root.clone()
@@ -110,6 +152,7 @@ fn Desktop.event(mut app: Desktop, mut sessions: Sessions, move e: Event) -> boo
     }
     match e.action {
         "quit" => return !app.request_quit(),
+        "system.open" => app.open_external(e.value),
         "file.new_window" => app.open("", .None),
         "tree.window" => if !app.windows[i].leaf.active() && app.windows[i].tree_member(e.value) { app.open(e.value,.None) },
         "file.open_in_new_window" => {

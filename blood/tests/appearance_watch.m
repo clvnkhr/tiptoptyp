@@ -29,7 +29,22 @@ static void drain(void) {
 
 int main(void) { @autoreleasepool {
     run("start","");
+    NSArray *urls=@[[NSURL URLWithString:@"https://example.invalid/skip"],
+                    [NSURL URLWithString:@"file://elsewhere/path"],
+                    [NSURL fileURLWithPath:@"/tmp/one item.typ"],
+                    [NSURL fileURLWithPath:@"/tmp/one item.typ"]];
+    NSNotificationCenter *center=NSNotificationCenter.defaultCenter;
+    [center postNotificationName:@"BloodUIOpenFileURLs" object:urls];
     run("window","1");
+    NSDictionary *opened=TTParse(run("poll",""));
+    assert([opened[@"action"] isEqual:@"system.open"] && [opened[@"value"] isEqual:@"/tmp/one item.typ"]);
+    assert(run("poll","").length==0);
+    run("window","3");
+    [center postNotificationName:@"BloodUIOpenFileURLs" object:urls];
+    run("close","");
+    opened=TTParse(run("poll",""));
+    assert([opened[@"action"] isEqual:@"system.open"] && [opened[@"window"] integerValue]==1);
+    assert(run("poll","").length==0);
     run("window","2");
     signalAppearance();
     run("close","");
