@@ -1860,6 +1860,17 @@ index together. Each host rebinds only changed face groups. A source face
 change discards wrapped lines and measured positions. Scroll retains the
 shaped text positions shared by visible and pinned lines.
 
+### Blood Tinymist template inputs
+
+Profile loading and Settings validate literal template inputs before
+starting a language server. Initialization and changes to automatic
+compilation rebuild the normalized argument list, followed by the current
+entry. Editing the configuration restarts the server and advances the
+build settings generation. The private text index uses these same template
+inputs for the retained Tinymist edition. Its server, generation and
+document revisions must still match when the index arrives. The PDFium
+preview and explicit export keep their own compiler arguments.
+
 ### Blood Typst package browser
 
 Each browser belongs to its document window and can outlive a tab change.

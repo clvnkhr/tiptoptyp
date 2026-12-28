@@ -59,7 +59,7 @@ fn PrefRow.relevance(f:PrefRow,query:str) -> u64 {
         "tex.formatter"=>"tex-fmt badness tex formatter",
         "tex_label_prefixes"=>"tex label prefixes",
         "typst"=>"compiler typst compiler",
-        "tinymist_configuration"=>"json formatterprosewrap formatterprintwidth formatterindentstyle formatterindentsize formattermode tinymist configuration",
+        "tinymist_configuration"=>"json formatterprosewrap formatterprintwidth formatterindentstyle formatterindentsize formattermode tinymist configuration inputs typstextraargs systemfonts lint exportpdf",
         "english_grammar"=>"harper spelling and grammar",
         "ltex.enabled"=>"ltex spelling and grammar",
         "dark_images"=>"dark images invert",

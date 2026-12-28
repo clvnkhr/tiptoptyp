@@ -100,6 +100,19 @@ preview. Availability depends on version support on the source volume.
 
 Open Help → Help & Tips or use the question mark in Settings. Search for a topic using several words in any order. Select a command in a guide to edit its shortcut. Changes appear in the guide and the command palette.
 
+## Typst template inputs
+
+The Tinymist preview and Typst PDF exporter have independent settings.
+In **Typst tools → Tinymist configuration**, use flat JSON keys. For
+example, `{"typstExtraArgs":["--input=mode=draft"]}` sets
+`sys.inputs.at("mode")` to `draft`. A separate `"--input", "mode=draft"`
+pair works too. The app supplies the entry file and controls preview
+connections. Find and the document outline follow the preview’s inputs.
+
+To use the same value for PDFium preview and explicit PDF output, include
+`--input=mode=draft` in the Typst compiler arguments as well. Leave it out
+for a document that intentionally uses different inputs at export time.
+
 ## Typst packages
 
 Press Command-Option-Shift-P or choose **Settings → Resources → Manage
@@ -226,6 +239,8 @@ python3 tests/window_alignment.py --capture
 python3 tests/window_themes.py --capture
 python3 tests/theme_gallery.py --capture
 python3 tests/settings_search.py --capture
+python3 tests/template_inputs.py --capture
+python3 tests/template_inputs.py --interactive --capture
 python3 tests/packages.py --capture
 python3 tests/packages.py --interactive --capture
 python3 tests/menus.py --capture

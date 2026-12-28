@@ -22,6 +22,25 @@ fn Workspace.stop_index(mut w:Workspace) needs { Native } {
         post("previewIndexFailed",j.owner)
     }
 }
+// The index describes the live Tinymist page. Export-only inputs may
+// produce different text even on a PDF with exactly the same dimensions.
+// Preserve the compiler, other flags and the planned root, entry and PDF.
+fn Process.preview_inputs(mut job:Process,config:std.json.Value) {
+    let end=job.args.len()
+    if end<4 || job.args[end-4]!="--root" { return }
+    let flags=end-4
+    let args:Vec<str>=[]
+    let i=0u64
+    while i<flags {
+        let arg:view str=job.args[i]
+        if arg=="--input" { i+=2;continue }
+        if !arg.starts_with("--input=") { args.push(arg.to_owned()) }
+        i+=1
+    }
+    if tinymist_inputs(field(config,"typstExtraArgs")) is .Some(inputs) { args.append_move(move inputs) }
+    for n in flags..end { args.push(job.args[n].clone()) }
+    job.args=move args
+}
 fn Workspace.make_index(mut w:Workspace,k:IndexOwner) -> bool needs { Native } {
     if w.page_index is .Some(j) && j.owner==k && j.current(w) { return true }
     w.stop_index()
@@ -33,6 +52,7 @@ fn Workspace.make_index(mut w:Workspace,k:IndexOwner) -> bool needs { Native } {
     let token=w.fresh()
     let doc=w.resolve_root(i)
     let b=w.plan_project(i,doc,dir,token,"",false)
+    b.job.preview_inputs(w.prefs.get("tinymist_configuration"))
     if !w.launch_build(mut b,i,doc).is_empty() { tell("release",dir);return false }
     w.page_index=.Some(IndexJob { owner:k,edition,build:move b })
     true
@@ -59,4 +79,11 @@ fn Workspace.page_event(mut w:Workspace,e:Event) needs { Native } {
         schedule(op,if e.start>0 { 80u64 } else { 0u64 },e.token)
         if !asset && e.start==0 && e.length==0 { w.stop_index() }
     } else if e.action=="pdf.scan" || e.action=="pdf.scan.asset" { post("previewScan",e.token) }
+}
+test "the search PDF follows Tinymist inputs independently of the export command" {
+    let job=Process { token:1,tool:"typst",args:["compile","--input","mode=export","--input=unused=yes","--font-path","new fonts","--root","/root","/root/chapter.typ","index.pdf"] }
+    job.preview_inputs(parse("{\"typstExtraArgs\":[\"--input\",\"mode=private draft\"]}"))
+    assert job.args==["compile","--font-path","new fonts","--input=mode=private draft","--root","/root","/root/chapter.typ","index.pdf"]
+    job.preview_inputs(.Null)
+    assert job.args==["compile","--font-path","new fonts","--root","/root","/root/chapter.typ","index.pdf"]
 }

@@ -129,6 +129,9 @@ fn server_settings(p: Preferences, provider: str, path: str, paused: bool, outpu
         if !paths.is_empty() { settings.set("fontPaths",parse(std.json.encode(paths))) }
         if settings.get("formatterMode").is_null() { settings.set("formatterMode", .Str("typstyle")) }
         if settings.get("formatterPrintWidth").is_null() { settings.set("formatterPrintWidth", .from_u64(120)) }
+        if settings.get("formatterIndentSize").is_null() { settings.set("formatterIndentSize",.from_u64(2)) }
+        if settings.get("formatterProseWrap").is_null() { settings.set("formatterProseWrap",.Str("none")) }
+        if settings.get("lint").is_null() { settings.set("lint",parse("{\"enabled\":false,\"when\":\"onType\"}")) }
         settings.set("exportPdf", .Str("never"))
         if !output.is_empty() { settings.set("outputPath",.Str(std.path.join(output,"render-{p}"))) }
         settings.set("customizedShowDocument", .Bool(false))
@@ -140,7 +143,7 @@ fn server_settings(p: Preferences, provider: str, path: str, paused: bool, outpu
         ]
         let refresh = if paused { "onSave" } else { "onType" }
         settings.set("preview", parse("{\"refresh\":\"$refresh\",\"browsing\":{\"args\":${std.json.encode(args)}}}"))
-        settings.set("typstExtraArgs", parse("[${quote(path)}]"))
+        settings.tinymist_entry(path)
         return settings.json()
     }
     if provider == "texlab" {

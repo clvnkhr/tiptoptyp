@@ -193,6 +193,7 @@ fn Setting.error(f: Setting, v: std.json.Value) -> str {
             if f.name=="markdown_preamble" { return markdown_error(text) }
         },
         .Json(example) => {
+            if f.name=="tinymist_configuration" { return tinymist_problem(v) }
             if example == "[]" && !v.is_array() { return "Expected an array" }
             if example == "{}" && !v.is_object() { return "Expected an object" }
         },
@@ -256,19 +257,6 @@ fn Preferences.validate(p: Preferences) -> str {
     if !syntax.is_empty() { return syntax }
     let highlight=highlight_error(p.get("highlight_rules"))
     if !highlight.is_empty() { return highlight }
-    let .Some(t) = preferences(p.get("tinymist_configuration").encode()) else { return p.validate_shortcuts() }
-    for f in [
-        setting("", "formatterMode", "", .Select(["disable","typstyle","typstfmt"])),
-        setting("", "formatterProseWrap", "", .Select(["none","fill","sentence"])),
-        setting("", "exportPdf", "", .Select(["never","onSave","onType","onDocumentHasTitle"])),
-        setting("", "formatterPrintWidth", "", .Count { min: 0, max: 65535, initial: 120 }),
-        setting("", "formatterIndentSize", "", .Count { min: 0, max: 256, initial: 2 }),
-        setting("", "systemFonts", "", .Toggle(true)),
-    ] {
-        if !t.values.contains(f.name) { continue }
-        let problem = f.error(t.get(f.name))
-        if !problem.is_empty() { return "tinymist_configuration.${f.name} · $problem" }
-    }
     p.validate_shortcuts()
 }
 

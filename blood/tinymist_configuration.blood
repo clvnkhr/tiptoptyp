@@ -1,0 +1,93 @@
+namespace tiptoptyp
+
+// Only named template inputs belong before the entry. Passing a second
+// document, root, output or transport flag would change the preview owner.
+fn tinymist_inputs(value:std.json.Value) -> Option<Vec<str>> {
+    if !value.is_array() { return .None }
+    let args:Vec<str>=[]
+    let i=0u64
+    while i<value.len() {
+        let item=value.at_view(i)?.as_str()?
+        i+=1
+        let input=if item=="--input" {
+            let pair=value.at_view(i)?.as_str()?
+            i+=1
+            move pair
+        } else { item.strip_prefix("--input=") ?? "" }
+        let .Ok(pair)=try input.split_once("=") else { return .None }
+        if pair.before.is_empty() || input.contains("\u{0}") { return .None }
+        args.push("--input=$input")
+    }
+    .Some(move args)
+}
+fn tinymist_problem(config:std.json.Value) -> str {
+    if !config.is_object() { return "Use a JSON object" }
+    if config.get_view("tinymist").is_some() { return "Use flat configuration keys without a tinymist wrapper" }
+    for key in ["preview","compileStatus","customizedShowDocument"] {
+        if config.get_view(key).is_some() { return "$key is managed by the app" }
+    }
+    for f in [
+        setting("", "formatterMode", "", .Select(["disable","typstyle","typstfmt"])),
+        setting("", "formatterProseWrap", "", .Select(["none","fill","sentence"])),
+        setting("", "exportPdf", "", .Select(["never","onSave","onType"])),
+        setting("", "formatterPrintWidth", "", .Count { min: 0, max: 4294967295, initial: 120 }),
+        setting("", "formatterIndentSize", "", .Count { min: 0, max: 4294967295, initial: 2 }),
+        setting("", "systemFonts", "", .Toggle(true)),
+    ] {
+        let .Some(value)=config.get_view(f.name) else { continue }
+        let problem=f.error(value)
+        if !problem.is_empty() { return "${f.name} · $problem" }
+    }
+    if config.get_view("typstExtraArgs") is .Some(args) && tinymist_inputs(args).is_none() {
+        return "typstExtraArgs accepts only --input=KEY=VALUE options. The app supplies the entry document."
+    }
+    if config.get_view("lint") is .Some(lint) {
+        if !lint.is_object() { return "lint · Use a JSON object" }
+        if lint.get_view("enabled") is .Some(enabled) && enabled.as_bool().is_none() { return "lint.enabled · Expected true or false" }
+        if lint.get_view("when") is .Some(when) && !matches_name(when.as_str() ?? "","never onSave onType") {
+            return "lint.when · Choose never, onSave or onType"
+        }
+    }
+    ""
+}
+fn Preferences.tinymist_entry(mut config:Preferences,path:str) {
+    let configured=config.values.contains("typstExtraArgs")
+    if path.is_empty() && !configured { return }
+    let args=tinymist_inputs(config.get("typstExtraArgs")) ?? []
+    if !path.is_empty() { args.push(path.clone()) }
+    config.set("typstExtraArgs",parse(std.json.encode(args)))
+}
+
+test "template inputs are normalized before exactly one Tinymist entry including during pause" {
+    let p=Preferences {}
+    let json="""
+    {"typstExtraArgs":["--input","mode=draft","--input=empty=","--input=-key=a=b","--input","title=Tête à tête"],
+     "lint":{"enabled":true,"when":"onSave"},"custom":["v"]}
+    """
+    let input=parse(json)
+    p.set("tinymist_configuration",input.clone())
+    assert p.validate().is_empty()
+    for paused in [false,true] {
+        let settings=parse(server_settings(p,"tinymist","/project/chapter 2.typ",paused))
+        let .Ok(args)=try std.json.decode<Vec<str>>(field(settings,"typstExtraArgs").encode()) else { assert false;return }
+        assert args==["--input=mode=draft","--input=empty=","--input=-key=a=b","--input=title=Tête à tête","/project/chapter 2.typ"]
+        assert field(settings,"custom")==field(input,"custom") && field(settings,"lint")==field(input,"lint")
+        assert string(field(settings,"preview"),"refresh")==if paused { "onSave" } else { "onType" }
+    }
+    assert p.get("tinymist_configuration")==input
+    assert field(parse(server_settings(p,"tinymist","",false)),"typstExtraArgs").len()==4
+}
+test "Tinymist rejects ambiguous inputs and managed options when editing or loading preferences" {
+    for value in ["null","1","[1]","[\"--input\"]","[\"--input\",null]","[\"other.typ\"]","[\"--input=bad\"]",
+        "[\"--input==value\"]","[\"--input=a=\\u0000b\"]","[\"--root=/tmp\"]","[\"--input=key=yes\",\"--output=/tmp\"]"] {
+        let p=Preferences {}
+        p.set("tinymist_configuration",parse("{\"typstExtraArgs\":$value}"))
+        assert p.validate().contains("KEY=VALUE")
+    }
+    for bad in ["{\"tinymist\":{}}","{\"preview\":{}}","{\"compileStatus\":false}","{\"customizedShowDocument\":true}",
+        "{\"lint\":null}","{\"lint\":{\"enabled\":\"false\"}}","{\"lint\":{\"when\":\"always\"}}",
+        "{\"exportPdf\":\"onDocumentHasTitle\"}","{\"formatterIndentSize\":4294967296}"] {
+        assert !tinymist_problem(parse(bad)).is_empty()
+    }
+    assert tinymist_problem(parse("{\"formatterPrintWidth\":65536,\"formatterIndentSize\":512,\"typstExtraArgs\":[]}")).is_empty()
+}
