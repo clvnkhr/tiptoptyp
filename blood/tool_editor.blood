@@ -94,9 +94,7 @@ fn Workspace.open_tool(w:Workspace,t:ToolSpec) needs { Native } {
         w.settings_form(group)
     }
     let program=if t.key=="tex.system_command" {
-        match w.prefs.read("tex.build_engine").as_str() ?? "tectonic" {
-            "xe-latex"=>"xelatex","lua-latex"=>"lualatex","pdf-latex"=>"pdflatex",_=>"",
-        }
+        system_program(w.prefs)
     } else if t.key=="ltex.command" { w.prefs.ltex().executable } else { t.name.clone() }
     let automatic=if t.key=="ltex.command" && w.prefs.ltex().mode!="Custom" { "Bundled LTeX+ server" }
         else if t.key=="tex.system_command" && program.is_empty() { "Select a system engine in TeX tools" }

@@ -40,7 +40,7 @@ fn Workspace.settings_changed(mut w: Workspace) needs { Native } {
     let _=invoke("prefs",w.prefs.json(),std.json.encode(w.bindings()))
     w.apply_theme()
     post("menus", w.prefs.commands())
-    if send("settingsVisible","") == "yes" { w.settings_form("") }
+    if send("settingsVisible","") == "yes" { w.settings_form("");w.update_services() }
 }
 
 fn Workspace.file_action(mut w: Workspace, action: str, value: str) needs { Native } {
@@ -542,6 +542,8 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
 }
 fn Workspace.finish_action(mut w:Workspace,current:Option<Key>,a:str) needs { Native } {
     if !w.panel.is_empty() { w.last_panel = w.panel.clone() }
+    let switched=if current is .Some(previous) { w.tabs.is_empty() || previous.owner!=w.tabs[w.active].owner } else { !w.tabs.is_empty() }
+    if switched || matches_name(a,"tabs.use_for_preview preview.unpin open file.change_workspace_root") { w.update_services() }
     if current is .Some(k) && w.current() is .Some(after) && k.owner == after.owner && k != after { w.after_edit() }
     if a == "view.split" || a == "view.preview" || a=="view.code" || w.preview_index().is_none() { tell("previewDock", "") }
     if current != w.current() && current is .Some(old) && (w.current().is_none() || w.tabs[w.active].owner != old.owner) {

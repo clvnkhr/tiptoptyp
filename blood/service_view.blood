@@ -1,0 +1,102 @@
+namespace tiptoptyp
+
+fn Sheet.service_button(mut sh:Sheet,mut frame:Frame,b:ui.Rect,name:str,label:str,value:str,c:Swatches) {
+    if b.y<0.0 || b.bottom()>sh.bounds.h { return }
+    sh.button(mut frame,b,name,label,c,false,value)
+}
+fn Sheet.service_path(mut sh:Sheet,mut frame:Frame,r:ui.Rect,name:str,path:str,value:str,c:Swatches) {
+    if path.is_empty() { return }
+    let label=if path.char_count().to_f32()*6.9>r.w-24.0 { "…/${basename(path)}" } else { path.clone() }
+    sh.text(line_box(rect(r.x,r.y,r.w-20.0,r.h),11.6),label,c.muted,11.6,ui.FACE_MONO)
+    sh.symbol(rect(r.right()-18.0,r.y,18.0,r.h),"doc.on.doc",c.muted,11.5)
+    frame.setting_hit(sh.bounds,r,name,value,"Copy $path",0)
+}
+fn Sheet.service_badge(mut sh:Sheet,check:Capability,r:ui.Rect,c:Swatches) {
+    let color=match check.state {
+        "Ready"=>ui.Color.srgb(41u8,165u8,111u8,1.0),
+        "Failed"|"Missing"=>ui.Color.srgb(225u8,92u8,66u8,1.0),
+        _=>c.muted,
+    }
+    sh.fill(r,c.surface.with_alpha(0.75),7.0)
+    sh.text(rect(r.x+2.0,r.y+3.0,r.w-4.0,18.0),check.name,c.ink,11.6,ui.FACE_MEDIUM,.Center)
+    let word=check.state.char_count().to_f32()*6.0
+    sh.fill(rect(r.x+(r.w-word)*0.5-6.0,r.y+26.0,6.0,6.0),color,3.0)
+    sh.text(rect(r.x+9.0,r.y+20.5,r.w-9.0,17.0),check.state,c.muted,11.0,ui.FACE_REGULAR,.Center)
+}
+fn ServicePage.draw(mut page:ServicePage,mut frame:Frame,w:f32,h:f32,c:Swatches) {
+    let head=Sheet { bounds:rect(0.0,0.0,w,39.0) }
+    head.heading("Service status",c)
+    head.tool(mut frame,title_slot(w-82.0,34.0,28.0),"services.refresh","Refresh binary status","arrow.clockwise",c)
+    head.tool(mut frame,title_slot(w-44.0,31.0,28.0),"services.back","Back to Settings","xmark",c)
+    head.fill(rect(0.0,38.5,w,0.5),c.muted.with_alpha(0.22))
+    frame.sheets.push(move head)
+    let b=rect(0.0,39.0,w,h-39.0)
+    let sh=Sheet { bounds:b }
+    let x=std.num.max(if w<520.0 { 13.0 } else { 22.0 },(w-810.0)*0.5)
+    let width=w-2.0*x
+    let compact=width<520.0
+    let cols=if compact { 3u64 } else { 6u64 }
+    let step=(width+6.0)/cols.to_f32()
+    let bands=if compact { 96.0f32 } else { 48.0f32 }
+    let row=if compact { 60.0f32 } else { 53.0f32 }
+    let data:view ServiceInfo=page.data
+    page.limit=ui.nonneg_f32(249.0+bands+row*data.tools.len().to_f32()-b.h)
+    page.offset=std.num.clamp(page.offset,0.0,page.limit)
+    let y=9.0-page.offset
+    sh.text(rect(x,y,width,25.0),"tiptoptyp  ·  Blood 0.1.0",c.ink,16.0,ui.FACE_SEMIBOLD)
+    let target="${data.editor} editor   ·   ${data.preview} preview"
+    if !compact { sh.text(rect(x+188.0,y+2.0,width-188.0,22.0),target,c.muted,12.0,ui.FACE_REGULAR,.Right) }
+    y+=32.0
+    for i in 0..data.states.len() {
+        let r=rect(x+(i%cols).to_f32()*step,y+(i/cols).to_f32()*48.0,step-6.0,42.0)
+        sh.service_badge(data.states[i],r,c)
+    }
+    y+=bands+8.0
+    sh.text(rect(x,y,width,21.0),"Project root",c.ink,12.8,ui.FACE_SEMIBOLD)
+    if data.folder.is_empty() { sh.text(rect(x,y+20.0,width,22.0),"No project open",c.muted,12.0) }
+    else { sh.service_path(mut frame,rect(x,y+19.0,width,23.0),"services.project",data.folder,"",c) }
+    y+=52.0
+    sh.text(rect(x,y,width,21.0),"UI screenshots",c.ink,12.8,ui.FACE_SEMIBOLD)
+    let key=if data.shortcut.is_empty() { "Unassigned" } else { menu_shortcut(data.shortcut) }
+    sh.text(rect(x+110.0,y,width-110.0,21.0),key,c.muted,12.0,ui.FACE_REGULAR,.Right)
+    sh.service_path(mut frame,rect(x,y+19.0,width,23.0),"services.folder",data.capture,"",c)
+    y+=48.0
+    let left=x
+    for item in [("main","Main"),("settings","Settings"),("both","Both")] {
+        let span=if item.0=="settings" { 83.0f32 } else { 62.0f32 }
+        sh.service_button(mut frame,rect(left,y,span,26.0),"services.capture.${item.0}",item.1,item.0,c)
+        left+=span+6.0
+    }
+    if !page.files.is_empty() { sh.service_button(mut frame,rect(left,y,95.0,26.0),"services.copies","Copy paths","",c) }
+    if !page.message.is_empty() {
+        if compact { sh.text(rect(x,y+30.0,width,19.0),page.message,c.accent,11.6) }
+        else { sh.text(rect(x+332.0,y+3.0,width-332.0,21.0),page.message,c.accent,11.6,ui.FACE_MEDIUM,.Right) }
+    }
+    y+=54.0
+    sh.fill(rect(x,y-5.0,width,0.5),c.muted.with_alpha(0.25))
+    sh.text(rect(x,y+4.0,width,24.0),"Tools",c.ink,14.0,ui.FACE_SEMIBOLD)
+    sh.text(rect(x+62.0,y+7.0,width-62.0,21.0),"Version numbers are build targets",c.muted,11.5,ui.FACE_REGULAR,.Right)
+    y+=30.0
+    for i in 0..data.tools.len() {
+        let t:view ToolCheck=data.tools[i]
+        let top=y+i.to_f32()*row
+        if top>=b.h { break }
+        if top+row<=0.0 { continue }
+        let dot=if t.ready { ui.Color.srgb(41u8,165u8,111u8,1.0) } else if t.path.is_empty() { c.muted } else { ui.Color.srgb(225u8,92u8,66u8,1.0) }
+        sh.fill(rect(x,top+12.0,6.0,6.0),dot,3.0)
+        sh.text(rect(x+13.0,top+4.0,92.0,22.0),t.name,c.ink,12.6,ui.FACE_MEDIUM)
+        let label=if !t.ready && !t.path.is_empty() { "Missing · ${t.source}" } else { t.source.clone() }
+        let detail=if t.target.is_empty() || compact { label.clone() } else { "$label   ·   ${t.target}" }
+        sh.text(rect(x+109.0,top+6.0,width-227.0,20.0),detail,c.muted,11.6)
+        let end=x+width
+        if !t.setting.is_empty() { sh.service_button(mut frame,rect(end-114.0,top+2.0,48.0,24.0),"services.tool.${t.id}","Edit",t.id,c) }
+        sh.service_button(mut frame,rect(end-60.0,top+2.0,60.0,24.0),"services.guide.${t.id}","Guide",t.id,c)
+        sh.service_path(mut frame,rect(x+13.0,top+25.0,width-13.0,22.0),"services.path.${t.id}",t.path,t.id,c)
+        sh.fill(rect(x,top+row-1.0,width,0.5),c.muted.with_alpha(0.16))
+    }
+    if page.limit>0.0 {
+        let thumb=std.num.max(20.0,b.h*b.h/(b.h+page.limit))
+        sh.fill(rect(w-6.0,(b.h-thumb)*page.offset/page.limit,3.5,thumb),c.muted.with_alpha(0.5),1.75)
+    }
+    frame.sheets.push(move sh)
+}

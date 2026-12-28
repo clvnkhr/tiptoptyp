@@ -266,7 +266,7 @@ Partial|downloads
 shelf_order|explorer_order
 shortcut_editor|quick_fix_keys
 embedded_tex|embedded_tex_tools
-Missing|refresh_binary_status toolchain_status project_root ui_screenshots
+service_status|refresh_binary_status toolchain_status project_root ui_screenshots
 """
 
 WORKSPACE = """

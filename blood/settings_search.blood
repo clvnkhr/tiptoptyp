@@ -24,6 +24,7 @@ fn SettingsPane.responder(p:SettingsPane) -> str {
     if p.stage.menu.is_some() { return "menu" }
     if p.recording is .Some(r) { return "record.${r.name}" }
     if p.reference is .Some(page) { return "reference.${page.tool().id}" }
+    if p.services.is_some() { return "services" }
     if p.tool is .Some(d) { return tool_field(d.active) }
     if p.packages is .Some(page) { return page.responder() }
     if p.syntax is .Some(e) { return if e.phase is .Edit(_) { "syntax.input" } else { "syntax.roles" } }
@@ -61,6 +62,10 @@ fn PrefRow.relevance(f:PrefRow,query:str) -> u64 {
         if !part.is_empty() && f.labels.any({ v=>compact_marker(v.ascii_lower_str()).contains(part) }) { return 1 }
     }
     let keywords=match name {
+        "settings.toolchain_status"=>"toolchain status service health installed tools",
+        "settings.project_root"=>"workspace folder directory project root",
+        "settings.refresh_binary_status"=>"refresh binary status refresh tools check executables",
+        "settings.ui_screenshots"=>"capture ui screenshots viewport settings and main window",
         "interface_theme"=>"appearance color scheme system light mode dark mode",
         "preview_preference"=>"backend typst preview backend renderer",
         "tex.embedded_diagnostics"=>"embedded TeX tools diagnostics lint dollar equations mitex",
@@ -121,7 +126,7 @@ fn SettingsPane.reveal_row(mut p:SettingsPane,key:str) {
 fn SettingsPane.select_result(mut p:SettingsPane,index:u64) {
     if index>=p.data.rows.len() { return }
     let row=p.data.rows[index].clone()
-    if row.kind=="reference" { p.activate(index,"");return }
+    if row.kind=="reference" || service_action(row.name) { p.activate(index,"");return }
     p.search.selected=row.name.clone()
     p.category(row.group)
     if row.kind=="markers" { p.marker_focus(0);return }

@@ -1,0 +1,179 @@
+namespace tiptoptyp
+
+// Resolve the same programs the launcher uses. Opening Settings must never
+// execute an arbitrary configured program to discover a version number.
+@derive(std.Json)
+struct ToolCheck {
+    id:str
+    name:str
+    source:str
+    path:str
+    ready:bool
+    target:str=""
+    setting:str=""
+}
+@derive(std.Json)
+struct Capability { name:str,state:str }
+@derive(std.Json)
+struct ServiceInfo {
+    serial:u64
+    folder:str
+    capture:str
+    shortcut:str
+    editor:str
+    preview:str
+    states:Vec<Capability>=[]
+    tools:Vec<ToolCheck>=[]
+}
+struct ServicePage {
+    data:ServiceInfo
+    offset:f32=0.0
+    limit:f32=0.0
+    message:str=""
+    files:Vec<str>=[]
+}
+fn service_rows() -> Vec<PrefRow> {
+    [
+        PrefRow { name:"settings.toolchain_status",group:"Resources",label:"Service status",value:"Inspect…" },
+        PrefRow { name:"settings.refresh_binary_status",group:"Resources",label:"Refresh binary status",kind:"reference",value:"Refresh…" },
+        PrefRow { name:"settings.project_root",group:"Resources",label:"Project root",kind:"reference",value:"Show…" },
+        PrefRow { name:"settings.ui_screenshots",group:"Resources",label:"UI screenshots",kind:"reference",value:"Capture…" },
+        PrefRow { name:"settings.tools.typst",group:"Typst tools",label:"Service status and screenshots",value:"Inspect…" },
+        PrefRow { name:"settings.tools.tex",group:"TeX tools",label:"Service status and screenshots",value:"Inspect…" },
+    ]
+}
+fn service_action(name:str) -> bool {
+    matches_name(name,"settings.toolchain_status settings.refresh_binary_status settings.project_root settings.ui_screenshots settings.tools.typst settings.tools.tex")
+}
+fn system_program(p:Preferences) -> str {
+    match p.read("tex.build_engine").as_str() ?? "tectonic" {
+        "xe-latex"|"xelatex"=>"xelatex","lua-latex"|"lualatex"=>"lualatex","pdf-latex"=>"pdflatex",_=>"",
+    }
+}
+fn inspect_tool(t:GuideTool,p:Preferences,base:str) -> ToolCheck needs { Native } {
+    let custom=false
+    let source=""
+    let program=t.id.clone()
+    let target=tool_pin(t.id)
+    let deps=true
+    match t.id {
+        "tex-engine"=>{
+            program=system_program(p)
+            if program.is_empty() { source="Not selected" }
+        },
+        "ltex"=>{
+            let o=p.ltex()
+            custom=o.mode=="Custom"
+            if custom { program=o.executable.trim() }
+            else {
+                program="$base/blood/services/ltex.sh"
+                source="Bundled"
+                deps=send("kind","$base/toolchain/ltex/shared.tar.zst")=="file" &&
+                    send("kind","$base/toolchain/ltex/aarch64-apple-darwin.tar.zst")=="file"
+            }
+        },
+        "harper"=>{
+            program="node"
+            deps=send("kind","$base/blood/services/harper.mjs")=="file" &&
+                send("kind","$base/blood/services/node_modules/harper.js/package.json")=="file"
+            source="Node.js"
+        },
+        "bibtex"|"biber"|"latexmk"=>{
+            let tool=p.tex_tool(t.id)
+            custom=!tool.executable.trim_view().is_empty()
+            program=tool.name(t.id)
+        },
+        "latexdiff"=>{
+            let value=string(p.get("latexdiff"),"executable").trim()
+            if !value.is_empty() { program=move value;custom=true }
+        },
+        "texdoc"=>{},
+        _=>{
+            program=p.process(t.id,0,"","").tool
+            custom=program!=t.id
+        },
+    }
+    let path=if program.is_empty() { "" }
+        else if t.id=="ltex" && !custom { program.clone() }
+        else { send("tool",program) }
+    let ready=!path.is_empty() && send("kind",path)=="file" && deps
+    if source.is_empty() {
+        source=if custom { "Custom" }
+            else if path.is_empty() { "Unavailable" }
+            else if path.starts_with("$base/toolchain/bin/${t.id}-") { "Bundled" }
+            else { "External" }
+    }
+    if source!="Bundled" && t.id!="harper" { target="" }
+    ToolCheck { id:t.id.clone(),name:t.name.clone(),source:move source,ready,
+        path:if path.is_empty() { move program } else { move path },target:move target,setting:t.setting.clone() }
+}
+fn ServiceInfo.available(d:ServiceInfo,id:str) -> bool { d.tools.any({ t=>t.id==id && t.ready }) }
+fn ServiceInfo.status(d:ServiceInfo,id:str) -> str {
+    if id.is_empty() { "N/A" } else if d.available(id) { "Ready" } else { "Missing" }
+}
+fn ServiceInfo.build_status(d:ServiceInfo,lang:Language,p:Preferences) -> str {
+    if !lang.compiles() { return "N/A" }
+    if lang!=.TeX { return d.status("typst") }
+    if p.read("tex.build_enabled").as_bool()==.Some(false) { return "Disabled" }
+    if system_program(p).is_empty() { return d.status("tectonic") }
+    if p.read("tex.build_driver").as_str()!=.Some("direct") && !d.available("latexmk") { return "Missing" }
+    d.status("tex-engine")
+}
+fn Workspace.service_info(mut w:Workspace) -> ServiceInfo needs { Native } {
+    let base=send("base","")
+    let preview=w.preview_index()
+    let lang=if w.tabs.is_empty() { Language.Text } else { w.tabs[w.active].lang }
+    let view=if preview is .Some(i) { w.tabs[i].lang } else { lang }
+    let editor=if w.tabs.is_empty() { "No document" } else { lang.name() }
+    let pref=w.prefs.clone()
+    let build_error=false
+    if preview is .Some(i) && view==.TeX {
+        let doc=w.resolve_root(i)
+        build_error=!doc.failure.is_empty()
+        pref=doc.header.settings(w.prefs)
+    }
+    let binding=""
+    for cmd in w.prefs.commands() { if cmd.id=="developer.capture_ui" { binding=cmd.key.clone();break } }
+    let d=ServiceInfo { serial:w.fresh(),folder:w.root.clone(),capture:send("path",".tiptoptyp/screenshots/blood"),
+        shortcut:move binding,editor:move editor,preview:if preview.is_some() { view.name() } else { "None" } }
+    for item in guide_index() { d.tools.push(inspect_tool(item,pref,base)) }
+    let server=match lang { .Typst=>"tinymist",.TeX|.Bib=>"texlab",_=>"" }
+    let lsp=if server=="texlab" && pref.read("tex.texlab_enabled").as_bool()==.Some(false) { "Disabled" }
+        else if w.reading_now() && !server.is_empty() { "Paused" }
+        else if w.servers.any({ s=>s.name==server && s.phase==.Failed }) { "Failed" }
+        else { d.status(server) }
+    let render=if send("runtime","")=="ok" { "Ready" } else { "Missing" }
+    d.states=[
+        Capability { name:"Editing",state:if lang.asset() { "N/A" } else { "Ready" } },
+        Capability { name:"LSP",state:move lsp },
+        Capability { name:"Interactive",state:if view==.Typst { d.status("tinymist") } else { "N/A" } },
+        Capability { name:"PDF",state:if build_error { "Failed" } else { d.build_status(view,pref) } },
+        Capability { name:"Rendering",state:render.clone() },
+        Capability { name:"Links",state:move render },
+    ]
+    move d
+}
+fn Workspace.inspect_services(mut w:Workspace) needs { Native } {
+    if send("settingsVisible","")!="yes" { w.settings_form("Resources") }
+    let data=w.service_info()
+    post("settingsServices",data)
+}
+fn Workspace.update_services(mut w:Workspace) needs { Native } {
+    if send("servicesVisible","")=="yes" {
+        let data=w.service_info()
+        post("servicesUpdated",data)
+    }
+}
+test "service availability distinguishes unsupported, disabled, missing and direct TeX builds" {
+    let p=Preferences {}
+    let d=ServiceInfo { serial:1,folder:"",capture:"",shortcut:"",editor:"",preview:"" }
+    assert d.build_status(.Text,p)=="N/A" && d.build_status(.Typst,p)=="Missing"
+    p.put("tex.build_enabled",.Bool(false))
+    assert d.build_status(.TeX,p)=="Disabled"
+    p.put("tex.build_enabled",.Bool(true))
+    p.put("tex.build_engine",.Str("xe-latex"))
+    d.tools.push(ToolCheck { id:"tex-engine",name:"",path:"",source:"",ready:true })
+    assert system_program(p)=="xelatex" && d.build_status(.TeX,p)=="Missing"
+    p.put("tex.build_driver",.Str("direct"))
+    assert d.build_status(.TeX,p)=="Ready"
+}

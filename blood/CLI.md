@@ -75,6 +75,8 @@ END
 | `command view.packages`, `packages` | Open the package page and inspect its query, filter, visible package names, selection, loading status, request number and pending removal |
 | `window activate settings` | Return to the current window’s existing Settings draft through the hidden host focus event |
 | `shortcuts` | Inspect effective application and contextual shortcuts, the active recording and validation in Settings |
+| `services`, `button services.refresh` | Read the active Service status page, tool origins, selected program paths, bundled versions, availability and capture receipts. Refresh resolves the same commands again without launching them. |
+| `button services.capture.main`, `button services.capture.settings`, `button services.capture.both` | Write only the requested viewports. `button services.copies` copies the latest successful paths. |
 | `reference`, `button tool.reference`, `button reference.back` | Inspect the active offline guide, open it from a tool command or return to the same draft |
 | `button reference.next`, `key tab`, `key cmd+c` | Switch guides in a compact window, select the next example and copy its exact text to the isolated clipboard |
 | `tool` | Inspect the command page, focused field, mode, validation and save state without printing the arguments or environment |
@@ -240,7 +242,7 @@ blood/out/ttt --ui-theme forest-dark --ui-snapshot-scene typst-overrides-window 
 ```
 
 Other Settings scenes include `settings-window`, `settings-editor`,
-`settings-tools`, `settings-theme-picker`, `settings-dark-theme-picker`,
+`settings-status`, `settings-tools`, `settings-compiler`, `settings-theme-picker`, `settings-dark-theme-picker`,
 `settings-font-picker`, `shortcuts`, `snippets` and `templates`. The two theme menus open on top
 of the Appearance pane. `tests/scenes.py` compares unmodified RGBA frames
 from the standalone command and from user actions in separate processes.

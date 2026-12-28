@@ -94,7 +94,7 @@ fn SettingsPane.reference_pick(mut p:SettingsPane,name:str,value:str) {
         "reference.command"=>{
             if p.tool.is_none() && !t.setting.is_empty() {
                 if tool_spec(t.setting).is_some() { p.action=.Some(.Edit("settings.${t.setting}")) }
-                else if p.data.rows.find_index({ f=>f.name==t.setting }) is .Some(n) { p.select_result(n) }
+                else if p.data.rows.find_index({ f=>f.name==t.setting }) is .Some(n) { p.services=.None;p.select_result(n) }
             }
             return
         },

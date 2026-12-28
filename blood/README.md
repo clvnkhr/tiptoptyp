@@ -141,6 +141,19 @@ environment and working directory while keeping the executable. If the
 same tool changed in another window, copy anything you want to keep
 before choosing **Reload**.
 
+### Service status
+
+Open **Settings → Resources → Service status** to see the active editor,
+preview, project folder, tool requirements and program paths. The TeX
+checks honor the preview document's directives. Click a program to edit
+its configuration or open its offline guide. Version labels identify
+pinned dependencies. External executables are never run by a status check.
+Press Cmd-R to refresh after installing or replacing a program.
+
+Use **Main**, **Settings** or **Both** to save private PNGs of the app
+windows and copy the resulting paths. No desktop pixels are sampled.
+The configured screenshot shortcut captures Settings on this page.
+
 ### Offline tool references
 
 Use the book button above any command or open **Settings → Resources →
@@ -325,6 +338,8 @@ python3 tests/reading.py --interactive --capture
 python3 tests/reading.py --one-hour
 python3 tests/shortcuts.py --capture
 python3 tests/shortcuts.py --interactive --capture
+python3 tests/services.py --capture
+python3 tests/services.py --interactive --capture
 python3 tests/guide.py --capture
 python3 tests/guide.py --interactive --capture
 python3 tests/tool_profiles.py --capture

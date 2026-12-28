@@ -9,7 +9,7 @@ fn snapshot_scenes() -> Vec<str> {
      "empty-workspace","terminal-panel","terminal-maximized","activity-panel","problems-panel",
      "preview-window","preview-native-window","pdfium-preview",
      "settings-window","settings-font-picker","settings-theme-picker","settings-dark-theme-picker",
-     "typst-overrides-window","settings-editor","settings-tools","settings-compiler","packages","shortcuts","snippets","templates",
+     "typst-overrides-window","settings-editor","settings-status","settings-tools","settings-compiler","packages","shortcuts","snippets","templates",
      "table-editor","table-editor-narrow","table-editor-tex","table-editor-tex-narrow","table-editor-tex-merged"]
 }
 fn snapshot_menu(scene:str) -> str {
@@ -108,6 +108,7 @@ fn Workspace.setup_snapshot(mut w:Workspace,scene:str,sample:bool) needs { Nativ
     if scene=="typst-overrides-window" { w.syntax_page();return }
     if !section.is_empty() {
         w.settings_form(section)
+        if scene=="settings-status" { w.inspect_services() }
         if scene=="settings-compiler" { w.configure("settings.typst") }
         if scene=="settings-font-picker" { tell("settingsFont","code_font_family") }
         return

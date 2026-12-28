@@ -145,6 +145,7 @@ fn Workspace.settings_form(w: Workspace, group: str) needs { Native } {
             value: if c.key.is_empty() { "Unassigned" } else { c.key.clone() } })
     }
     rows.push(PrefRow { name:"settings.biber.clear",label:"Clear Biber runtime cache…",group:"TeX tools",value:"Clear…" })
+    rows.append_move(service_rows())
     rows.push(PrefRow { name:"settings.reference.open",label:"Offline tool references",group:"Resources",value:"Browse…" })
     rows.append_move(reference_rows(w.prefs))
     rows.push(PrefRow { name:"settings.packages",label:"Manage Typst packages",group:"Resources",value:"Open…" })

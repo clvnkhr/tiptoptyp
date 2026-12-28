@@ -2146,3 +2146,13 @@ owner, revealing the source or disabling the setting returns to Editing,
 checks the disk and restarts services from the current document. Any new
 qualifying preview starts its own full hour. Window focus parking runs
 independently.
+## Blood service status
+
+Opening Service status resolves the current editor and preview owners
+separately. Each snapshot has a serial number. Reading command paths and
+the built-in version pins does not start a helper. Explicit refresh,
+changing owners and preference edits rebuild the snapshot only while the
+page is present. An automatic update leaves the active guide, focus,
+scroll position and capture receipts in place. Leaving the page drops the
+snapshot. Only requested app surfaces are captured, and only paths from
+the latest attempt can be copied. A partial save reports its actual count.

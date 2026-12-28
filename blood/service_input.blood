@@ -1,0 +1,105 @@
+namespace tiptoptyp
+
+fn ServicePage.report(page:ServicePage) -> str {
+    "{\"services\":${std.json.encode(page.data)},\"offset\":${page.offset},\"limit\":${page.limit},\"message\":${quote(page.message)},\"captures\":${std.json.encode(page.files)}}"
+}
+fn Screen.show_services(mut s:Screen,json:str,refresh:bool) needs { Platform,ui.WindowHost } {
+    let .Ok(data)=try std.json.decode<ServiceInfo>(json) else { return }
+    if refresh && !(s.settings is .Some(pane) && pane.services.is_some()) { return }
+    let .Some(p)=std.mem.replace(mut s.settings,.None) else { return }
+    let page=ServicePage { data:move data }
+    if std.mem.replace(mut p.services,.None) is .Some(old) {
+        page.offset=old.offset
+        page.files=move old.files
+        page.message="Status refreshed"
+    }
+    if !refresh {
+        s.abandon_detail(mut p)
+        p.stage.dismiss_menu()
+        p.fx.demo.stop()
+        p.search.highlight=.Idle
+        p.markdown.editing=false
+        p.json.page=.Form
+        p.syntax=.None
+        p.focus=true
+        if s.stage.headless { s.window_focus(false) } else { p.stage.host.set_visible(true) }
+    }
+    p.services=.Some(move page)
+    p.draw(s.theme.swatches())
+    s.settings=.Some(move p)
+}
+fn Screen.service_capture(mut s:Screen,mut p:SettingsPane,target:str) needs { Platform,ui.WindowHost } {
+    if p.services.is_none() || !matches_name(target,"main settings both") { return }
+    let files:Vec<str>=[]
+    if target!="settings" {
+        if s.stage.dirty { s.draw() }
+        let file=s.stage.capture()
+        if !file.is_empty() { files.push(move file) }
+    }
+    if target!="main" {
+        p.draw(s.theme.swatches())
+        let file=p.stage.capture()
+        if !file.is_empty() { files.push(move file) }
+    }
+    let .Some(page)=std.mem.replace(mut p.services,.None) else { return }
+    let expected=if target=="both" { 2u64 } else { 1u64 }
+    page.message=if files.len()!=expected { "Saved ${files.len()} of $expected captures" }
+        else if expected==2 { "Saved both windows" }
+        else if target=="settings" { "Saved Settings" } else { "Saved main window" }
+    page.files=move files
+    p.services=.Some(move page)
+    p.stage.dirty=true
+}
+fn SettingsPane.service_pick(mut p:SettingsPane,name:str,value:str) {
+    let .Some(page)=std.mem.replace(mut p.services,.None) else { return }
+    p.stage.down=.None
+    p.stage.dirty=true
+    let copy=""
+    if name=="services.back" { return }
+    if name=="services.refresh" { p.action=.Some(.Edit("settings.refresh_binary_status")) }
+    if name=="services.project" { copy=page.data.folder.clone() }
+    if name=="services.folder" { copy=page.data.capture.clone() }
+    if name=="services.copies" { copy=std.text.join(page.files,"\n") }
+    if name.starts_with("services.capture.") { p.action=.Some(.Capture(value.clone())) }
+    if name.starts_with("services.tool.") || name.starts_with("services.path.") || name.starts_with("services.guide.") {
+        if page.data.tools.find_index({ t=>t.id==value }) is .Some(i) {
+            let t:view ToolCheck=page.data.tools[i]
+            if name.starts_with("services.guide.") {
+                p.read_reference(t.id)
+            } else if name.starts_with("services.path.") { copy=t.path.clone() }
+            else if !t.setting.is_empty() {
+                if tool_spec(t.setting).is_some() { p.action=.Some(.Edit("settings.${t.setting}"));return }
+                if p.data.rows.find_index({ f=>f.name==t.setting }) is .Some(n) { p.select_result(n);return }
+            }
+        }
+    }
+    if !copy.is_empty() {
+        page.message=if name=="services.copies" { "Copied capture paths" } else { "Path copied" }
+        p.action=.Some(.Change { name:"reference.copy",value:move copy })
+    }
+    p.services=.Some(move page)
+}
+fn SettingsPane.service_wheel(mut p:SettingsPane,delta:f32) {
+    if std.mem.replace(mut p.services,.None) is .Some(page) {
+        page.offset=std.num.clamp(page.offset+delta,0.0,page.limit)
+        p.stage.down=.None
+        p.stage.dirty=true
+        p.services=.Some(move page)
+    }
+}
+fn SettingsPane.service_key(mut p:SettingsPane,k:Chord) {
+    if p.stage.dialog_keys.cancels(k) || k.code==119 && k.mods==1 { p.service_pick("services.back","");return }
+    if k.mods==1 && k.code==114 { p.service_pick("services.refresh","");return }
+    if p.services is .Some(page) && !page.data.shortcut.is_empty() && chord(page.data.shortcut)==.Some(k.normal()) {
+        p.action=.Some(.Capture("settings"))
+        return
+    }
+    if k.mods!=0 { return }
+    let step=p.stage.height.to_f32()-88.0
+    match k.code {
+        63232=>p.service_wheel(-42.0),63233=>p.service_wheel(42.0),
+        63276=>p.service_wheel(-step),63277|32=>p.service_wheel(step),
+        63273=>p.service_wheel(-100000.0),63275=>p.service_wheel(100000.0),
+        _=>{},
+    }
+}

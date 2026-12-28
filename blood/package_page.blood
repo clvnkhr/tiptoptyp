@@ -128,6 +128,7 @@ fn PackagePage.report(page:PackagePage) -> str {
 fn Screen.abandon_detail(mut s:Screen,mut pane:SettingsPane) {
     pane.recording=.None
     pane.reference=.None
+    pane.services=.None
     pane.tool=.None
     pane.stage.down=.None
     if std.mem.replace(mut pane.packages,.None) is .Some(page) {
@@ -140,6 +141,7 @@ fn Screen.package_message(mut s:Screen,op:str,epoch:u64,body:str) -> str needs {
     if op=="packagesOpen" {
         p.recording=.None
         p.reference=.None
+        p.services=.None
         p.tool=.None
         p.stage.dismiss_menu()
         p.fx.demo.stop()

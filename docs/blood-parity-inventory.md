@@ -79,7 +79,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `save_conflict` | External edits, moves, disk conflicts and save performance | Partial | [reload](../blood/tests/reload.py), [undo](../blood/tests/undo.py) |
 | `search` | Explorer panes, search, drag and file tree | Port | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [rail_search](../blood/tests/rail_search.py), [toolbar](../blood/tests/toolbar.py) |
 | `selection_wrap` | Keyboard input, selections, indentation and pairing | Port | [editor](../blood/tests/editor.py), [desktop](../blood/tests/desktop.py) |
-| `settings_links` | Settings cross-links and project information | Partial | [settings_search](../blood/tests/settings_search.py), [help](../blood/tests/help.py) |
+| `settings_links` | Settings cross-links and project information | Partial | [settings_search](../blood/tests/settings_search.py), [help](../blood/tests/help.py), [services](../blood/tests/services.py) |
 | `settings_search` | Settings groups, search, JSON, keyboard and help | Port | [settings_search](../blood/tests/settings_search.py), [settings](../blood/tests/settings.py), [help](../blood/tests/help.py) |
 | `snippets` | New documents, templates, snippets and demo files | Port | [desktop](../blood/tests/desktop.py), [completions](../blood/tests/completions.py) |
 | `startup_preview` | Launch, recent workspaces, empty workspace and switching roots | Port | [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py), [reload](../blood/tests/reload.py) |
@@ -355,15 +355,15 @@ Other Blood command IDs include actions that Rust exposes outside its shortcut r
 | `latexdiff_settings` | [tool_editor](../blood/tool_editor.blood) |
 | `texlab_configuration` | [preference_fields](../blood/preference_fields.blood) |
 | `badness_configuration` | [preference_fields](../blood/preference_fields.blood) |
-| `refresh_binary_status` | Missing |
+| `refresh_binary_status` | [service_status](../blood/service_status.blood) |
 | `browse_typst_packages` | [package_page](../blood/package_page.blood) |
 | `preview_backend` | [settings_form](../blood/settings_form.blood) |
 | `preview_zoom_snapshot` | [settings_form](../blood/settings_form.blood) |
 | `preview_follow_edits` | [settings_form](../blood/settings_form.blood) |
 | `tex_preview_follow_edits` | [settings_form](../blood/settings_form.blood) |
-| `toolchain_status` | Missing |
-| `project_root` | Missing |
-| `ui_screenshots` | Missing |
+| `toolchain_status` | [service_status](../blood/service_status.blood) |
+| `project_root` | [service_status](../blood/service_status.blood) |
+| `ui_screenshots` | [service_status](../blood/service_status.blood) |
 
 ## Additional command palette operations
 
@@ -589,7 +589,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 
 ## Test scenes and launch options
 
-37 of 74 [Rust scene names](../src/screenshot.rs) are registered in [Blood](../blood/snapshot_setup.blood). Scene coverage is separate from feature availability. The [scene journey](../blood/tests/scene_inventory.py) runs real windows with private input.
+38 of 74 [Rust scene names](../src/screenshot.rs) are registered in [Blood](../blood/snapshot_setup.blood). Scene coverage is separate from feature availability. The [scene journey](../blood/tests/scene_inventory.py) runs real windows with private input.
 
 | Viewport scene | Blood capture |
 |---|---|
@@ -643,7 +643,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `settings-dark-theme-picker` | Registered |
 | `settings-editor` | Registered |
 | `settings-font-picker` | Registered |
-| `settings-status` | Missing |
+| `settings-status` | Registered |
 | `settings-theme-picker` | Registered |
 | `settings-tools` | Registered |
 | `settings-tooltip` | Missing |
