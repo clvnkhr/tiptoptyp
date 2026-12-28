@@ -197,6 +197,9 @@ fn Frame.collect(mut f:Frame,scene:ui.Scene<ViewEvent>) {
 }
 
 struct Stage {
+    captures:CapturePolicy=CapturePolicy {}
+    capture_name:str="main"
+    capture_key:Option<Chord>=.None
     dialog_keys:DialogKeys=DialogKeys {}
     fonts:FontBindings=FontBindings {}
     menu:Option<Dropdown>=.None
@@ -236,7 +239,10 @@ fn Stage.open(width:u64,height:u64,title:str,headless:bool,dark:bool,main:bool) 
     scene.reserve_paint(2048)
     scene.reserve_paint_text(4096)
     scene.set_pixel_scale(if headless { 2.0 } else { host.ui_scale() })
-    .Some(Stage { host:move host,scene:move scene,width,height,headless,tabbed:main,unified })
+    let target=if main { "main" } else { match title {
+        "Settings"=>"settings","Table workbench"=>"table-editor","Document Preview"=>"preview-window",_=>"modal",
+    } }
+    .Some(Stage { host:move host,scene:move scene,width,height,headless,tabbed:main,unified,capture_name:move target })
 }
 fn Stage.close(mut stage:Stage) needs { ui.WindowHost } {
     stage.scene.close()
@@ -264,11 +270,20 @@ fn Stage.present(mut stage:Stage,capture:bool) needs { ui.WindowHost } {
     stage.frame.collect(stage.scene)
     stage.dirty=false
 }
-fn Stage.capture(mut stage:Stage) -> str needs { ui.WindowHost,Platform } {
+fn Stage.capture(mut stage:Stage,label:str="") -> str needs { ui.WindowHost,Platform } {
+    if !stage.captures.enabled { return "" }
+    let name=if label.is_empty() { stage.capture_name.clone() } else { label.clone() }
+    let path=platform("capturePath",std.json.encode(stage.captures),name)
+    if path.is_empty() { return "" }
+    // Settle the requested viewport, including its glyph and icon atlases.
+    for _ in 0..stage.captures.settle { stage.present(true) }
     stage.present(true)
-    let path=platform("capturePath","","")
-    if path.is_empty() || !stage.host.screenshot(path) { return "" }
-    platform("finishCapture","",path)
+    let success=stage.host.screenshot(path)
+    platform(if success { "finishCapture" } else { "cancelCapture" },"",path)
+}
+fn Stage.inherit_captures(mut st:Stage,parent:Stage) {
+    st.captures=parent.captures.clone()
+    st.capture_key=parent.capture_key
 }
 test "partially visible image projections preserve the bitmap coordinate origin" {
     for r in [rect(2.0,41.0,619.0,1800.0),rect(2.0,-550.0,619.0,1800.0),rect(-510.0,-1792.0,619.0,1800.0),

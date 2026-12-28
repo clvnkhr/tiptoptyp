@@ -114,16 +114,7 @@ fn Desktop.event(mut app: Desktop, mut sessions: Sessions, move e: Event) -> boo
         "window.close" => {
             if app.windows[i].approve_all() {
                 if app.windows.len() == 1 && !app.persist() { return true }
-                sessions.stop(app.windows[i].id,0)
-                app.windows[i].stop_scans()
-                app.windows[i].fonts.close()
-                app.windows[i].close_downloads()
-                app.windows[i].close_packages()
-                app.windows[i].directory_jobs.cancel()
-                app.windows[i].close_versions()
-                app.windows[i].release_ui()
-                tell("close", "")
-                let _ = app.windows.try_remove(i)
+                app.discard_window(mut sessions,i)
             }
         },
         _ => {
@@ -167,9 +158,10 @@ fn Desktop.event(mut app: Desktop, mut sessions: Sessions, move e: Event) -> boo
     !app.windows.is_empty()
 }
 
-fn interactive(path: str, capture: bool, can_autosave: bool, scene: str, move prefs: Preferences, move storage: Storage) -> u8 needs { Native, std.sys.Stdio, ui.WindowHost, pty.PtySys, std.os.Libc } {
+fn interactive(path: str, move run: CaptureRun, can_autosave: bool, move prefs: Preferences, move storage: Storage) -> u8 needs { Native, std.sys.Stdio, ui.WindowHost, pty.PtySys, std.os.Libc } {
     let sessions = Sessions {}
     defer Sessions.close(move sessions)
+    let capture=!run.jobs.is_empty()
     let app = Desktop { capture, can_autosave, prefs: move prefs, storage: move storage }
     tell("start", "")
     if path.is_empty() && !capture {
@@ -179,34 +171,39 @@ fn interactive(path: str, capture: bool, can_autosave: bool, scene: str, move pr
             app.open("", .Some(layout.clone()))
         }
     }
-    if app.windows.is_empty() { app.open(path, .None) }
+    if capture { let _=run.begin(mut app,path) }
+    else if app.windows.is_empty() { app.open(path, .None) }
     if app.windows.is_empty() { std.sys.Stdio.eprintln("Blood UI could not open a window");return 1 }
-    if capture {
-        app.windows[0].setup_snapshot(scene,path.is_empty())
-        let preview=scene!="terminal-maximized" && app.windows[0].preview_index().is_some()
-        schedule("snapshot",if preview { 6500u64 } else { 650u64 },1)
-    }
     loop {
         let wire = send("next", "")
         let .Ok(e) = try std.json.decode<Event>(wire) else {
             std.sys.Stdio.eprintln("tiptoptyp: invalid native event")
             return 1
         }
-        if app.capture && (e.action == "pdf.painted" || e.action=="tinymist.painted") { schedule("snapshot", 300, 1) }
-        if e.action == "snapshot" && app.capture {
-            std.sys.Stdio.eprintln(send("previewInfo", ""))
-            let _ = app.windows[0].console.draw()
-            let name=app.windows[0].capture_scene(scene)
-            app.windows[0].stop_scans()
-            app.windows[0].fonts.close()
-            app.windows[0].close_downloads()
-            app.windows[0].close_packages()
-            app.windows[0].directory_jobs.cancel()
-            app.windows[0].release_ui()
-            tell("close", "")
-            if name.is_empty() { std.sys.Stdio.eprintln("Viewport capture failed for $scene. Check the document and selected preview engine."); return 1 }
-            if (try std.sys.Stdio.write_out("$name\n")) is .Err(_) { return 1 }
-            return 0
+        if app.capture && e.window==app.windows[0].id {
+            if e.action=="pdf.painted" || e.action=="tinymist.painted" { schedule("snapshot",300,e.window) }
+            if e.action=="snapshot" && e.token==e.window {
+                let job:view CaptureJob=run.jobs[run.next]
+                std.sys.Stdio.eprintln(send("previewInfo",""))
+                let _=app.windows[0].console.draw()
+                let name=app.windows[0].capture_scene(job.scene,job.label,job.root)
+                if name.is_empty() {
+                    std.sys.Stdio.eprintln("Viewport capture failed for ${job.scene}. Check the document, output directory and selected preview engine.")
+                    app.discard_window(mut sessions,0)
+                    return 1
+                }
+                if (try std.sys.Stdio.write_out("$name\n")) is .Err(_) { app.discard_window(mut sessions,0);return 1 }
+                run.next+=1
+                if run.next==run.jobs.len() && !run.close {
+                    app.capture=false
+                    tell("capture.interactive","")
+                    continue
+                }
+                app.discard_window(mut sessions,0)
+                if run.next==run.jobs.len() { return 0 }
+                if !run.begin(mut app,path) { std.sys.Stdio.eprintln("Could not start the next capture");return 1 }
+                continue
+            }
         }
         if e.action=="drive.unsaved" {
             for w in mut app.windows { w.release_ui();post("target",w.id);w.stop_scans();w.fonts.close();w.close_downloads();w.close_packages();w.directory_jobs.cancel();w.close_versions();tell("close","") }
@@ -240,14 +237,11 @@ fn run(args: Vec<str>) -> u8 needs { Native, Platform, std.sys.Fs, std.sys.Stdio
     if args.len() == 1 && args[0] == "--git-worker" { return git_entry() }
     let drive = !args.is_empty() && args[0] == "drive"
     let path = ""
-    let capture = false
+    let options=CaptureOptions {}
     let literal_path = false
-    let scene = "main"
-    let named=false
     if args.len()==1 && args[0]=="scenes" { print_line(std.json.encode(snapshot_scenes()));return 0 }
     let viewer = ""
     let dark = false
-    let theme = ""
     let prefs = Preferences {}
     let storage = Storage { path: send("profilePath", "") }
     if !args.is_empty() && args[0] == "commands" {
@@ -281,6 +275,8 @@ fn run(args: Vec<str>) -> u8 needs { Native, Platform, std.sys.Fs, std.sys.Stdio
     }
     let i = if drive { 1u64 } else { 0u64 }
     let autosave = !drive
+    let env_error=options.environment(parse(send("captureDefaults","")))
+    if !env_error.is_empty() { std.sys.Stdio.eprintln(env_error);return 2 }
     while i < args.len() {
         let arg = args[i]
         i += 1
@@ -297,11 +293,17 @@ fn run(args: Vec<str>) -> u8 needs { Native, Platform, std.sys.Fs, std.sys.Stdio
                     print_line("ttt commands [filter] | ttt compile [--data-dir DIR] INPUT NEW-PDF")
                     print_line("Usage: tiptoptyp [--data-dir DIR] [--pdfium | --interactive | --partial] [--dark] [--ui-screenshot-exit] [--] [file or workspace]")
                     print_line("ttt scenes | ttt --ui-snapshot-scene NAME --ui-screenshot-exit [file]")
+                    print_line("ttt --ui-screenshot VIEW[:NAME] [--ui-screenshot-subdir DIR] [--ui-screenshot-settle N]")
+                    print_line("ttt --ui-screenshot-step THEME,SCENE,INVERT,HUE [--ui-screenshot-latest] [--ui-screenshot-exit]")
+                    print_line("    --ui-theme ID [--ui-theme-invert] [--ui-theme-hue-shift DEG] [--ui-screenshot-shortcut KEY]")
                     print_line("       tiptoptyp --compile INPUT NEW-PDF")
                     print_line("       tiptoptyp --check-settings [app.ron] | --check-toolchain | --check-runtime")
                     return 0
                 },
-                "--ui-screenshot-exit" => capture = true,
+                _ if arg.starts_with("--ui-") || arg.starts_with("--no-ui-")=>{
+                    let error=options.argument(arg,args,mut i)
+                    if !error.is_empty() { std.sys.Stdio.eprintln(error);return 2 }
+                },
                 "--autosave" if drive => autosave = true,
                 "--check-runtime" => {
                     let result = send("runtime", "")
@@ -314,22 +316,6 @@ fn run(args: Vec<str>) -> u8 needs { Native, Platform, std.sys.Fs, std.sys.Stdio
                     storage.path = std.path.join(send("path", args[i]), "app.ron")
                     i += 1
                 },
-                _ if arg.starts_with("--ui-snapshot-scene=")=>{
-                    named=true
-                    scene=arg.strip_prefix("--ui-snapshot-scene=") ?? ""
-                },
-                "--ui-snapshot-scene" => {
-                    if i >= args.len() { std.sys.Stdio.eprintln("Choose a scene from ttt scenes");return 2 }
-                    named=true
-                    scene = args[i].clone()
-                    i += 1
-                },
-                "--ui-theme" => {
-                    if i >= args.len() { return 2 }
-                    theme = args[i].clone()
-                    i += 1
-                },
-                _ if arg.starts_with("--ui-theme=") => theme = arg.strip_prefix("--ui-theme=") ?? "",
                 "--pdfium" => viewer = "Pdfium",
                 "--interactive" => viewer = "Interactive",
                 "--partial" => viewer = "InteractivePartial",
@@ -339,22 +325,25 @@ fn run(args: Vec<str>) -> u8 needs { Native, Platform, std.sys.Fs, std.sys.Stdio
         } else if path.is_empty() { path = arg.clone() }
         else { std.sys.Stdio.eprintln("Only one startup file or folder is supported"); return 2 }
     }
-    if capture && drive { std.sys.Stdio.eprintln("Use the snapshot command inside drive"); return 2 }
-    if named && !snapshot_scenes().contains(scene) {
-        std.sys.Stdio.eprintln("Unknown snapshot scene '$scene'. Run ttt scenes to list supported names.")
-        return 2
+    let run=CaptureRun { policy:options.policy.clone(),close:options.close }
+    let error=options.plan(mut run.jobs,drive)
+    if !error.is_empty() { std.sys.Stdio.eprintln(error);return 2 }
+    if !options.colors.theme.is_empty() || !options.steps.is_empty() { run.themes=palettes() }
+    for job in run.jobs {
+        let theme=job.colors.theme
+        if !theme.is_empty() && theme!="system" && !run.themes.any({ t=>t.id==theme }) {
+            std.sys.Stdio.eprintln("Unknown theme $theme")
+            return 2
+        }
     }
-    if named && !capture { std.sys.Stdio.eprintln("Use --ui-screenshot-exit to capture a named scene");return 2 }
-    if capture {
+    if !run.jobs.is_empty() {
         if !path.is_empty() && send("kind",send("path",path))=="missing" {
-            std.sys.Stdio.eprintln("Viewport capture failed for $scene. The file or folder does not exist.")
+            std.sys.Stdio.eprintln("Viewport capture failed for ${run.jobs[0].scene}. The file or folder does not exist.")
             return 1
         }
         storage.path=""
         autosave=false
-        tell("isolate","capture")
-        if scene=="pdfium-preview" { viewer="Pdfium" }
-        if scene=="preview-native-window" { viewer="InteractivePartial" }
+        tell("isolate",if run.close { "capture" } else { "review" })
     }
     if drive { tell("isolate", "drive") }
     let problem = storage.read(mut prefs)
@@ -363,15 +352,18 @@ fn run(args: Vec<str>) -> u8 needs { Native, Platform, std.sys.Fs, std.sys.Stdio
         return 1
     }
     if !viewer.is_empty() { prefs.set("preview_preference", .Str(move viewer)) }
-    if dark { prefs.set("interface_theme", .Str("Dark")) }
-    if !theme.is_empty() {
-        let all = palettes()
-        let .Some(pos) = all.find_index({ t => t.id == theme }) else { std.sys.Stdio.eprintln("Unknown theme $theme"); return 2 }
-        let mode = if all[pos].dark { "Dark" } else { "Light" }
-        prefs.set("interface_theme", .Str(move mode))
-        prefs.set(if all[pos].dark { "dark_theme" } else { "light_theme" }, color_choice("builtin", theme))
+    let colors=options.colors
+    if dark || !colors.theme.is_empty() || colors.invert.is_some() || colors.hue.is_some() {
+        let saved=prefs.clone()
+        if dark { prefs.set("interface_theme",.Str("Dark")) }
+        if run.jobs.is_empty() && !colors.apply(mut prefs,run.themes) { std.sys.Stdio.eprintln("Unknown theme ${colors.theme}");return 2 }
+        if !storage.path.is_empty() { storage.remember_launch(saved,prefs) }
     }
-    interactive(path, capture, autosave, scene, move prefs, move storage)
+    if run.jobs.is_empty() {
+        if run.policy.latest { run.policy.variant=options.colors.variant() }
+        post("capture.options",run.policy)
+    } else { run.base=prefs.clone() }
+    interactive(path,move run,autosave,move prefs,move storage)
 }
 pub fn main() -> u8 {
     provide { std.sys.Host, Platform, ui.WindowHost, pty.PtySys, std.os.Libc } { provide { Native.Blood } { run(std.os.args()) } }

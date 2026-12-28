@@ -1,0 +1,352 @@
+namespace tiptoptyp
+
+// Launch settings are process-local. No QA option belongs in app.ron.
+@derive(std.Json)
+struct CapturePolicy {
+    enabled:bool=true
+    directory:str="screenshots/blood"
+    settle:u64=2
+    shortcut:Option<str>=.None
+    latest:bool=false
+    variant:str=""
+}
+struct CaptureColors {
+    theme:str=""
+    invert:Option<bool>=.None
+    hue:Option<i64>=.None
+}
+struct CaptureTarget { target:str,name:str }
+struct CaptureStep { colors:CaptureColors,scene:str }
+struct CaptureOptions {
+    policy:CapturePolicy=CapturePolicy {}
+    close:bool=false
+    scene:str=""
+    colors:CaptureColors=CaptureColors {}
+    steps:Vec<CaptureStep>=[]
+    targets:Vec<CaptureTarget>=[]
+}
+struct CaptureJob { scene:str,colors:CaptureColors,label:str,root:bool=false }
+
+fn capture_bool(raw:str) -> Option<bool> {
+    match raw.trim().ascii_lower_str() {
+        "1"|"true"|"yes"|"on"=>.Some(true),
+        "0"|"false"|"no"|"off"=>.Some(false),
+        _=>.None,
+    }
+}
+fn capture_degrees(raw:str) -> Option<i64> {
+    let value=raw.trim()
+    let n=std.num.parse_i64(value.strip_prefix("+") ?? value) ?? 181i64
+    if n>=-180 && n<=180 && !value.starts_with("+-") { .Some(n) } else { .None }
+}
+fn capture_slug(raw:str) -> str {
+    let value=raw.ascii_lower_str()
+    let name=""
+    let dash=false
+    for i in 0..value.len() {
+        if name.len()>=64 { break }
+        let c=value.byte(i)
+        if is_alpha(c) || is_digit(c) {
+            if dash && !name.is_empty() { name.push("-") }
+            name.push(value[i..i+1])
+            dash=false
+        } else { dash=true }
+    }
+    if name.is_empty() { "view" } else { move name }
+}
+fn CaptureTarget.label(t:CaptureTarget,scene:str) -> str {
+    let text=if t.name==t.target { t.target.clone() } else { "${t.target}-${t.name}" }
+    if !scene.is_empty() && text!=scene && !text.ends_with("-$scene") { text.push("-$scene") }
+    move text
+}
+fn CaptureColors.variant(c:CaptureColors) -> str {
+    let name=capture_slug(c.theme)
+    if c.invert ?? false { name.push("-inverted") }
+    let n=c.hue ?? 0i64
+    if n<0 { name.push("-hue-m${-n}") }
+    if n>0 { name.push("-hue-p$n") }
+    move name
+}
+fn capture_shortcut(raw:str) -> Option<str> {
+    let value=raw.trim().ascii_lower_str()
+    if value=="off" || value=="none" { return .Some("") }
+    let .Some(key)=shortcut_key(value.replace("cmdorctrl","cmd").replace("commandorcontrol","cmd"),true) else { return .None }
+    let .Some(k)=chord(key) else { return .None }
+    if k.code>=97 && k.code<=122 || k.code>=63236 && k.code<=63259 { return .Some(move key) }
+    .None
+}
+fn CaptureOptions.option(mut c:CaptureOptions,name:str,value:str) -> str {
+    let text=value.trim()
+    match name {
+        "--ui-screenshots"=>c.policy.enabled=true,
+        "--no-ui-screenshots"=>c.policy.enabled=false,
+        "--ui-screenshot-exit"=>c.close=true,
+        "--no-ui-screenshot-exit"=>c.close=false,
+        "--ui-screenshot-latest"=>{
+            c.policy.latest=true
+            c.policy.enabled=true
+            c.policy.directory="screenshots/blood/latest"
+        },
+        "--ui-screenshot-subdir"=>{
+            let parts=value.split("/")
+            if text.is_empty() || value.starts_with("/") || parts.contains("..") || parts.all({ item=>item.is_empty() || item=="." }) {
+                return "Choose a screenshot directory inside .tiptoptyp"
+            }
+            c.policy.directory=value.clone()
+            c.policy.latest=false
+        },
+        "--ui-screenshot-settle"=>{
+            let n=integer(text,256)
+            if n>255 { return "Screenshot settle frames must be an integer from 0 through 255" }
+            c.policy.settle=n
+        },
+        "--ui-screenshot-shortcut"=>{
+            let .Some(key)=capture_shortcut(value) else { return "Invalid screenshot shortcut '$value'" }
+            c.policy.shortcut=.Some(move key)
+        },
+        "--ui-screenshot"=>{
+            let target=text.clone()
+            let label=text.clone()
+            if (try text.split_once(":")) is .Ok(parts) { target=parts.before.trim();label=parts.after.trim() }
+            if label.is_empty() || target.is_empty() { return "Specify a viewport or viewport:name" }
+            c.targets.push(CaptureTarget { target:capture_slug(target),name:capture_slug(label) })
+            c.policy.enabled=true
+        },
+        "--ui-screenshot-step"=>{
+            let f=text.split(",")
+            let error="Use theme,scene,invert,hue-shift for each screenshot step"
+            if f.len()!=4 || f[0].trim().is_empty() || f[1].trim().is_empty() { return error }
+            let .Some(invert)=capture_bool(f[2]) else { return error }
+            let .Some(degrees)=capture_degrees(f[3]) else { return "Hue shift must be a whole number from -180 to 180" }
+            c.steps.push(CaptureStep { scene:f[1].trim(),colors:CaptureColors { theme:f[0].trim(),invert:.Some(invert),hue:.Some(degrees) } })
+            c.policy.enabled=true
+        },
+        "--ui-snapshot-scene"=>{
+            if text.is_empty() { return "Choose a scene from ttt scenes" }
+            c.scene=move text
+        },
+        "--ui-theme"=>{
+            if text.is_empty() { return "Choose a theme" }
+            c.colors.theme=move text
+        },
+        "--ui-theme-invert"=>c.colors.invert=.Some(true),
+        "--no-ui-theme-invert"=>c.colors.invert=.Some(false),
+        "--ui-theme-hue-shift"=>{
+            let .Some(degrees)=capture_degrees(value) else { return "Hue shift must be a whole number from -180 to 180" }
+            c.colors.hue=.Some(degrees)
+        },
+        _=>return "Unknown option $name",
+    }
+    ""
+}
+fn CaptureOptions.argument(mut c:CaptureOptions,arg:str,args:Vec<str>,mut i:u64) -> str {
+    let name=arg.clone()
+    let value:Option<str>=.None
+    if (try arg.split_once("=")) is .Ok(parts) { name=parts.before.clone();value=.Some(parts.after.clone()) }
+    match name {
+        "--ui-screenshot"|"--ui-screenshot-step"|"--ui-snapshot-scene"|"--ui-theme"|"--ui-screenshot-subdir"|
+        "--ui-screenshot-settle"|"--ui-screenshot-shortcut"|"--ui-theme-hue-shift"=>{
+            if value is .Some(v) { return c.option(name,v) }
+            if i>=args.len() { return "Expected a value after $name" }
+            i+=1
+            c.option(name,args[i-1])
+        },
+        _ if value.is_some()=>"Unexpected value for $name",
+        _=>c.option(name,""),
+    }
+}
+fn CaptureOptions.environment(mut c:CaptureOptions,env:std.json.Value) -> str {
+    for pair in [("SCREENSHOTS_ENABLED","screenshots"),("SCREENSHOT_SUBDIR","screenshot-subdir"),
+        ("SCREENSHOT_SETTLE_FRAMES","screenshot-settle"),("SCREENSHOT_SHORTCUT","screenshot-shortcut"),
+        ("SCREENSHOTS","screenshot"),("SCREENSHOT_LATEST","screenshot-latest"),("SCREENSHOT_EXIT","screenshot-exit"),
+        ("SNAPSHOT_SCENE","snapshot-scene"),("THEME","theme"),("THEME_INVERT","theme-invert"),("THEME_HUE_SHIFT","theme-hue-shift")] {
+        let .Some(v)=env.get_view(pair.0) else { continue }
+        let raw=v.as_str() ?? ""
+        let option="--ui-${pair.1}"
+        if pair.1=="screenshot" {
+            for item in raw.split(",") {
+                if item.trim().is_empty() { continue }
+                let error=c.option(option,item)
+                if !error.is_empty() { return error }
+            }
+            continue
+        }
+        if pair.1=="screenshots" || pair.1=="screenshot-latest" || pair.1=="screenshot-exit" || pair.1=="theme-invert" {
+            let .Some(enabled)=capture_bool(raw) else { return "Invalid boolean for TIPTOPTYP_UI_${pair.0}" }
+            if !enabled {
+                if pair.1=="screenshot-latest" { continue }
+                option="--no-ui-${pair.1}"
+            }
+        }
+        let error=c.option(option,raw)
+        if !error.is_empty() { return error }
+    }
+    ""
+}
+fn capture_target(scene:str) -> str {
+    match scene {
+        "snippets"|"shortcuts"|"templates"|"packages"|"latexdiff"|"encoding-import"=>scene.clone(),
+        "preview-controls"=>"preview-controls",
+        "preview-window"|"preview-native-window"=>"preview-window",
+        "window-color"=>"logo-color",
+        "editor-context-menu"|"tex-inline-math-menu"|"tex-display-math-menu"|"explorer-context-menu"|"status-log"=>"popup",
+        "find-replace"|"find-sticky-context"=>"find-replace",
+        "asset-preview"=>"asset-hover",
+        "typst-overrides-window"=>"typst-overrides",
+        "diagnostic-tooltip"|"function-tooltip"=>"diagnostic",
+        "save-dialog"|"alert-dialog"|"overwrite-dialog"=>"modal",
+        "rename-dialog"=>"rename",
+        "workspace-chooser"=>"workspace",
+        _ if scene.starts_with("table-editor")=>"table-editor",
+        _ if !settings_scene(scene).is_empty()=>"settings",
+        _ if !snapshot_menu(scene).is_empty()=>"popup",
+        _=>"main",
+    }
+}
+fn scene_for_target(target:str) -> str {
+    match target {
+        "settings"=>"settings-window","workspace"=>"workspace-chooser","popup"=>"file-menu",
+        "logo-color"=>"window-color","typst-overrides"=>"typst-overrides-window",
+        "asset-hover"=>"asset-preview","modal"=>"alert-dialog","rename"=>"rename-dialog","diagnostic"=>"diagnostic-tooltip",
+        _=>target.clone(),
+    }
+}
+fn CaptureOptions.plan(c:CaptureOptions,mut jobs:Vec<CaptureJob>,drive:bool) -> str {
+    let series=!c.steps.is_empty()
+    let profile=!c.colors.theme.is_empty() || c.colors.invert.is_some() || c.colors.hue.is_some()
+    if series && (profile || !c.scene.is_empty() || !c.targets.is_empty()) { return "A screenshot step already specifies the theme, scene and target" }
+    if c.policy.latest && !series && c.colors.theme.is_empty() { return "--ui-screenshot-latest needs an explicit theme or screenshot step" }
+    if !series && c.scene.is_empty() && c.targets.is_empty() && !c.close { return "" }
+    if drive { return "Use the snapshot command inside drive" }
+    if !c.policy.enabled { return "Screenshots are disabled for this launch" }
+    if c.targets.is_empty() {
+        let steps=c.steps.clone()
+        if !series { steps.push(CaptureStep { colors:c.colors.clone(),scene:if c.scene.is_empty() { "main" } else { c.scene.clone() } }) }
+        for step in steps {
+            let target=CaptureTarget { target:capture_target(step.scene),name:step.scene.clone() }
+            jobs.push(CaptureJob { scene:step.scene.clone(),colors:step.colors.clone(),label:target.label(step.scene) })
+        }
+    } else {
+        for spec in c.targets {
+            let scene=if c.scene.is_empty() { scene_for_target(spec.target) } else { c.scene.clone() }
+            let canonical=capture_target(scene)
+            if spec.target!="main" && spec.target!=canonical && !(spec.target=="settings" && !settings_scene(scene).is_empty()) {
+                return "The ${spec.target} viewport is unavailable in $scene"
+            }
+            jobs.push(CaptureJob { scene:move scene,colors:c.colors.clone(),label:spec.label(c.scene),root:spec.target=="main" })
+        }
+    }
+    let names=snapshot_scenes()
+    for job in jobs {
+        if !names.contains(job.scene) { return "Unknown snapshot scene '${job.scene}'. Run ttt scenes to list supported names." }
+    }
+    ""
+}
+fn CaptureColors.apply(c:CaptureColors,mut p:Preferences,themes:Vec<Theme>) -> bool {
+    if !c.theme.is_empty() && c.theme!="system" {
+        let .Some(pos)=themes.find_index({ t=>t.id==c.theme }) else { return false }
+        let dark=themes[pos].dark
+        p.set("interface_theme",.Str(if dark { "Dark" } else { "Light" }))
+        p.set(if dark { "dark_theme" } else { "light_theme" },color_choice("builtin",c.theme))
+    } else if c.theme=="system" { p.set("interface_theme",.Str("System")) }
+    if c.invert is .Some(v) { p.set("theme_invert",.Bool(v)) }
+    if c.hue is .Some(n) { p.set("theme_hue_shift_degrees",parse("$n")) }
+    true
+}
+fn Screen.bind_capture(mut s:Screen) {
+    let policy=s.stage.captures
+    let key=if policy.enabled { policy.shortcut ?? assigned_key(s.commands,"developer.capture_ui") } else { "" }
+    for c in mut s.commands {
+        if c.id=="developer.capture_ui" { c.key=key.clone() }
+        else if !key.is_empty() && c.key==key { c.key="" }
+    }
+    let binding=chord(key)
+    s.stage.capture_key=binding
+    if std.mem.replace(mut s.settings,.None) is .Some(p) { p.stage.capture_key=binding;s.settings=.Some(move p) }
+    if std.mem.replace(mut s.table,.None) is .Some(t) { t.stage.capture_key=binding;s.table=.Some(move t) }
+    if std.mem.replace(mut s.popout,.None) is .Some(w) { w.stage.capture_key=binding;s.popout=.Some(move w) }
+}
+
+// Each step owns a fresh workspace and timer. A late frame from an old
+// renderer cannot satisfy a new scene or inherit a previous theme.
+struct CaptureRun {
+    jobs:Vec<CaptureJob>=[]
+    policy:CapturePolicy=CapturePolicy {}
+    next:u64=0
+    close:bool=false
+    base:Preferences=Preferences {}
+    themes:Vec<Theme>=[]
+}
+fn CaptureRun.begin(mut run:CaptureRun,mut app:Desktop,path:str) -> bool needs { Native } {
+    let job:view CaptureJob=run.jobs[run.next]
+    app.prefs=run.base.clone()
+    if !job.colors.apply(mut app.prefs,run.themes) { return false }
+    if job.scene=="pdfium-preview" { app.prefs.set("preview_preference",.Str("Pdfium")) }
+    if job.scene=="preview-native-window" { app.prefs.set("preview_preference",.Str("InteractivePartial")) }
+    if run.policy.latest { run.policy.variant=job.colors.variant() }
+    post("capture.options",run.policy)
+    app.open(path,.None)
+    if app.windows.is_empty() { return false }
+    app.windows[0].setup_snapshot(job.scene,path.is_empty())
+    let preview=job.scene!="terminal-maximized" && app.windows[0].preview_index().is_some()
+    schedule("snapshot",if preview { 6500u64 } else { 650u64 },app.windows[0].id)
+    true
+}
+fn Desktop.discard_window(mut app:Desktop,mut sessions:Sessions,i:u64) needs { Native,ui.WindowHost,pty.PtySys,std.os.Libc } {
+    let id=app.windows[i].id
+    post("target",id)
+    sessions.stop(id,0)
+    app.windows[i].stop_scans()
+    app.windows[i].fonts.close()
+    app.windows[i].close_downloads()
+    app.windows[i].close_packages()
+    app.windows[i].directory_jobs.cancel()
+    app.windows[i].close_versions()
+    app.windows[i].release_ui()
+    tell("close","")
+    let _=app.windows.try_remove(i)
+}
+test "capture options combine ordered overrides and preserve names" {
+    let c=CaptureOptions {}
+    let env=parse("{\"SCREENSHOTS_ENABLED\":\"off\",\"THEME\":\"forest-dark\",\"SCREENSHOT_EXIT\":\"1\",\"THEME_HUE_SHIFT\":\"+50\",\"THEME_INVERT\":\"yes\",\"SCREENSHOTS\":\"main: Setup view!,settings\"}")
+    assert c.environment(env).is_empty()
+    assert c.policy.enabled && c.close && c.targets.len()==2
+    assert c.colors.variant()=="forest-dark-inverted-hue-p50"
+    assert c.option("--ui-screenshot-latest","").is_empty()
+    assert c.option("--ui-screenshot-subdir","screenshots/my sample").is_empty() && !c.policy.latest
+    assert c.option("--no-ui-theme-invert","").is_empty()
+    assert c.option("--ui-theme-hue-shift","-180").is_empty()
+    assert c.colors.variant()=="forest-dark-hue-m180"
+    let queue:Vec<CaptureJob>=[]
+    assert c.plan(mut queue,false).is_empty() && queue.len()==2
+    assert queue[0].label=="main-setup-view" && queue[1].label=="settings" && queue[1].scene=="settings-window"
+    assert capture_slug("héllo 世../command..")=="h-llo-command"
+    assert capture_slug("🐟")=="view"
+    let t=CaptureTarget { target:"popup",name:"edit-menu" }
+    assert t.label("edit-menu")=="popup-edit-menu" && t.label("file-menu")=="popup-edit-menu-file-menu"
+}
+test "invalid capture combinations cannot start a partial session" {
+    let c=CaptureOptions {}
+    let queue:Vec<CaptureJob>=[]
+    for dir in ["", ".", "/tmp", "../pictures","foo/../bar"] { assert !c.option("--ui-screenshot-subdir",dir).is_empty() }
+    for n in ["181","-181","1.1","-","+","+-3","4px"] { assert !c.option("--ui-theme-hue-shift",n).is_empty() }
+    for n in ["256","-1","n"] { assert !c.option("--ui-screenshot-settle",n).is_empty() }
+    for step in ["a,b,true","a,b,f,9","a,b,on,181","a,,off,0"] { assert !c.option("--ui-screenshot-step",step).is_empty() }
+    assert c.option("--ui-screenshot-latest","").is_empty()
+    assert !c.plan(mut queue,false).is_empty()
+    assert c.option("--ui-screenshot-step","forest-dark, file-menu, yes, -3").is_empty()
+    assert c.option("--ui-screenshot-step","ocean-light,settings-window,0,0").is_empty()
+    assert c.plan(mut queue,false).is_empty() && queue.len()==2
+    assert queue[0].colors.variant()=="forest-dark-inverted-hue-m3" && queue[0].label=="popup-file-menu"
+    assert queue[1].label=="settings-settings-window"
+    assert !c.plan(mut queue,true).is_empty()
+    assert c.option("--no-ui-screenshots","").is_empty() && !c.plan(mut queue,false).is_empty()
+    assert c.option("--ui-screenshot","main:hi").is_empty() && !c.plan(mut queue,false).is_empty()
+}
+test "capture chords include the Rust spellings and key ranges" {
+    assert capture_shortcut("commandorcontrol + SHIFT + F12")==.Some("Primary+Shift+F12")
+    assert capture_shortcut("f24")==.Some("F24")
+    assert capture_shortcut("off")==.Some("")
+    assert capture_shortcut("control+option+z")==.Some("Ctrl+Alt+Z")
+    for key in ["","cmd","f25","a+b","2","return","ctrl+shift+0"] { assert capture_shortcut(key).is_none() }
+}

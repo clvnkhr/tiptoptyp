@@ -46,7 +46,8 @@ fn TablePane.driver(mut p:TablePane,cmd:str,args:Vec<str>,mut clipboard:str) -> 
         "wheel"=>p.wheel((parse(value).as_f64() ?? 0.0).to_f32(),(parse(third).as_f64() ?? 0.0).to_f32()),
         "key"=>{
             let .Some(k)=chord(value,third) else { return rejected("Unknown table key") }
-            p.key(k,mut clipboard)
+            if p.stage.capture_key==.Some(k.normal()) { let _=p.stage.capture() }
+            else { p.key(k,mut clipboard) }
         },
         "paste"|"text"|"type" if args.len()==2=>{
             if cmd=="paste" { clipboard=value.clone() }
@@ -63,14 +64,19 @@ fn TablePane.driver(mut p:TablePane,cmd:str,args:Vec<str>,mut clipboard:str) -> 
     p.stage.dirty=true
     "{}"
 }
-fn TablePane.live(mut p:TablePane,e:ui.engine.HostEvent,mut clipboard:str) needs { ui.WindowHost } {
+fn TablePane.live(mut p:TablePane,e:ui.engine.HostEvent,mut clipboard:str) needs { ui.WindowHost,Platform } {
     if p.stage.window_event(e) { return }
     if secondary_event(e) { p.stage.down=.None;return }
     p.stage.dirty=true
     if e.kind==10u32 { p.action="table.cancel";return }
     if e.kind==13u32 { p.focus=true;return }
     if e.kind==12u32 { p.stage.down=.None;return }
-    if e.kind==7u32 { p.key(Chord { code:e.a,mods:e.mods.to_u64()&15u64 },mut clipboard);return }
+    if e.kind==7u32 {
+        let k=Chord { code:e.a,mods:e.mods.to_u64()&15u64 }
+        if p.stage.capture_key==.Some(k.normal()) { let _=p.stage.capture() }
+        else { p.key(k,mut clipboard) }
+        return
+    }
     if e.kind==8u32 && e.b>0 { p.text(std.text.from_scalar(e.b.to_u32()));return }
     let .Some(evt)=p.stage.host.event_input(e,p.stage.x,p.stage.y) else { p.stage.dirty=false;return }
     match evt {
@@ -114,7 +120,7 @@ fn Screen.table_response(mut s:Screen,op:str,json:str,body:str) -> str needs { P
         if body.ends_with("narrow") { p.stage.resize(620,600);p.draw(s.theme) }
         if body!="table-editor-tex-merged" || p.grid.cells.any({ cell=>cell.width>1 || cell.height>1 }) {
             if p.stage.dirty { p.draw(s.theme) }
-            result=p.stage.capture()
+            result=p.stage.capture(std.json.decode<str>(json) ?? "")
         }
     }
     s.return_table(move p)

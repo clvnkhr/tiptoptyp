@@ -6,9 +6,9 @@ fn snapshot_scenes() -> Vec<str> {
     ["main","file-menu","edit-menu","view-menu","help-menu","build-menu","layout-menu",
      "commands","window-color","editor-context-menu","tex-inline-math-menu","tex-display-math-menu",
      "document-font-selector","sticky-context","find-sticky-context","find-replace","folding","tabs",
-     "empty-workspace","terminal-panel","terminal-maximized","activity-panel","problems-panel",
+     "empty-workspace","workspace-chooser","terminal-panel","terminal-maximized","activity-panel","problems-panel",
      "preview-window","preview-native-window","pdfium-preview",
-     "settings-window","settings-font-picker","settings-theme-picker","settings-dark-theme-picker",
+     "settings-window","settings-colors","settings-tooltip","bracket-settings","settings-font-picker","settings-theme-picker","settings-dark-theme-picker",
      "typst-overrides-window","settings-editor","settings-status","settings-tools","settings-compiler","packages","shortcuts","snippets","templates",
      "table-editor","table-editor-narrow","table-editor-tex","table-editor-tex-narrow","table-editor-tex-merged"]
 }
@@ -103,6 +103,13 @@ fn snapshot_table(scene:str) -> str {
     "#table(\n  columns: 3,\n  table.cell(colspan: 2)[Energy], [Rate],\n  [0], [1.00], [0.5],\n  [1], [0.61], [0.5],\n  [2], [0.37], [0.5],\n)\n"
 }
 fn Workspace.setup_snapshot(mut w:Workspace,scene:str,sample:bool) needs { Native } {
+    if scene=="workspace-chooser" { return }
+    if scene=="settings-colors" || scene=="settings-tooltip" {
+        w.reveal_setting("theme_colors")
+        if scene=="settings-tooltip" { tell("settingsHover","theme_colors.luminosity") }
+        return
+    }
+    if scene=="bracket-settings" { w.reveal_setting("auto_pair_delimiters");return }
     let section=settings_scene(scene)
     if scene=="packages" { w.open_packages(.Sample);return }
     if scene=="typst-overrides-window" { w.syntax_page();return }
@@ -171,7 +178,7 @@ fn snapshot_equation(source:str,display:bool) -> Option<u64> {
     }
     .None
 }
-fn Workspace.capture_scene(mut w:Workspace,scene:str) -> str needs { Native } {
+fn Workspace.capture_scene(mut w:Workspace,scene:str,label:str,root:bool) -> str needs { Native } {
     let action=snapshot_menu(scene)
     if !action.is_empty() {
         // The anchor belongs to the currently drawn toolbar, even if this
@@ -181,12 +188,16 @@ fn Workspace.capture_scene(mut w:Workspace,scene:str) -> str needs { Native } {
         else if scene=="commands" { w.command_picker() }
         else if scene=="window-color" { w.theme_picker(false) }
         else { w.view_action(action,"") }
+    } else if scene=="workspace-chooser" {
+        tell("probe.frame","")
+        w.recent(true)
     } else if math_scene(scene) {
         if w.tabs.is_empty() || w.tabs[w.active].lang!=.TeX { return "" }
         let .Some(at)=snapshot_equation(w.tabs[w.active].source,scene=="tex-display-math-menu") else { return "" }
         w.select(Span.caret(at))
     } else if scene=="empty-workspace" && !w.tabs.is_empty() { return "" }
-    send("capture",scene)
+    let child=!settings_scene(scene).is_empty() || scene.starts_with("table-editor") || capture_target(scene)=="preview-window"
+    invoke("capture",quote(label),if root && child { "main" } else { scene.clone() })
 }
 
 test "named snapshots distinguish toolbar menus, ordinary context and both TeX formula kinds" {

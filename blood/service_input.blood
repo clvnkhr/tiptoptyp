@@ -29,7 +29,7 @@ fn Screen.show_services(mut s:Screen,json:str,refresh:bool) needs { Platform,ui.
     s.settings=.Some(move p)
 }
 fn Screen.service_capture(mut s:Screen,mut p:SettingsPane,target:str) needs { Platform,ui.WindowHost } {
-    if p.services.is_none() || !matches_name(target,"main settings both") { return }
+    if !matches_name(target,"main settings both") { return }
     let files:Vec<str>=[]
     if target!="settings" {
         if s.stage.dirty { s.draw() }
@@ -90,10 +90,6 @@ fn SettingsPane.service_wheel(mut p:SettingsPane,delta:f32) {
 fn SettingsPane.service_key(mut p:SettingsPane,k:Chord) {
     if p.stage.dialog_keys.cancels(k) || k.code==119 && k.mods==1 { p.service_pick("services.back","");return }
     if k.mods==1 && k.code==114 { p.service_pick("services.refresh","");return }
-    if p.services is .Some(page) && !page.data.shortcut.is_empty() && chord(page.data.shortcut)==.Some(k.normal()) {
-        p.action=.Some(.Capture("settings"))
-        return
-    }
     if k.mods!=0 { return }
     let step=p.stage.height.to_f32()-88.0
     match k.code {

@@ -278,23 +278,76 @@ static NSString *importTheme(NSString *path) {
 }
 
 // Blood UI writes its private render target. Reserve an owner-only path first.
-static NSString *reservedPNG;
-static NSString *capturePath(void) {
-    NSString *dir = NSFileManager.defaultManager.currentDirectoryPath;
-    for (NSString *part in @[@".tiptoptyp", @"screenshots", @"blood"]) {
-        dir = [dir stringByAppendingPathComponent:part];
-        struct stat st;
-        if (mkdir(dir.fileSystemRepresentation, 0700) && errno != EEXIST) return @"";
-        if (lstat(dir.fileSystemRepresentation, &st) || !S_ISDIR(st.st_mode) || st.st_uid != getuid()) return @"";
-    }
-    NSString *file = [dir stringByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingString:@".png"]];
-    int fd = open(file.fileSystemRepresentation, O_CREAT|O_EXCL|O_WRONLY|O_CLOEXEC,0600);
-    if (fd<0) return @"";
-    close(fd);
-    reservedPNG = file;
-    return file;
+// The renderer writes only to a newly reserved file. Publish a complete PNG
+// in the same directory, never following a user-supplied directory symlink.
+static NSString *reservedPNG, *captureName;
+static int captureFolder = -1;
+static BOOL captureLatest;
+static unsigned long long captureSerial;
+static BOOL pngComponent(NSString *name) {
+    NSCharacterSet *allowed = [NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyz0123456789-"];
+    return name.length && [name rangeOfCharacterFromSet:allowed.invertedSet].location == NSNotFound;
 }
-
+static NSString *capturePath(TTDict spec, NSString *label) {
+    NSString *folder = spec[@"directory"], *variant = spec[@"variant"];
+    BOOL latest = [spec[@"latest"] boolValue];
+    if (reservedPNG || ![spec[@"enabled"] boolValue] || !folder.length || folder.isAbsolutePath ||
+        !pngComponent(label) || (latest && !pngComponent(variant))) return @"";
+    NSString *dir = NSFileManager.defaultManager.currentDirectoryPath;
+    int parent = open(".", O_RDONLY|O_DIRECTORY|O_CLOEXEC);
+    if (parent < 0) return @"";
+    for (NSString *part in [@[@".tiptoptyp"] arrayByAddingObjectsFromArray:[folder componentsSeparatedByString:@"/"]]) {
+        if (!part.length || [part isEqual:@"."]) continue;
+        const char *name = part.fileSystemRepresentation;
+        if (!name || [part isEqual:@".."] || (mkdirat(parent,name,0700) && errno != EEXIST)) { close(parent); return @""; }
+        int child = openat(parent,name,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+        close(parent);
+        if (child < 0) return @"";
+        struct stat st;
+        if (fstat(child,&st) || st.st_uid != getuid()) { close(child); return @""; }
+        parent = child;
+        dir = [dir stringByAppendingPathComponent:part];
+    }
+    NSString *tmp = [NSString stringWithFormat:@".%@.partial", NSUUID.UUID.UUIDString];
+    int fd = openat(parent,tmp.fileSystemRepresentation,O_CREAT|O_EXCL|O_WRONLY|O_CLOEXEC,0600);
+    if (fd < 0) { close(parent); return @""; }
+    close(fd);
+    captureFolder = parent;
+    reservedPNG = [dir stringByAppendingPathComponent:tmp];
+    captureLatest = latest;
+    captureName = latest ? [NSString stringWithFormat:@"%@--%@.png",label,variant] :
+        [NSString stringWithFormat:@"%013llu-%04llu-%@.png",
+            (unsigned long long)(NSDate.date.timeIntervalSince1970 * 1000),++captureSerial,label];
+    return reservedPNG;
+}
+static BOOL ownedPNG(int parent, const char *name, BOOL writing) {
+    int fd = openat(parent,name,O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC);
+    if (fd < 0) return NO;
+    struct stat st;
+    unsigned char header[8];
+    BOOL ok = !fstat(fd,&st) && st.st_uid==getuid() && st.st_nlink==1 && S_ISREG(st.st_mode) &&
+        read(fd,header,8)==8 && !memcmp(header,"\x89PNG\r\n\x1a\n",8) && (!writing || !fchmod(fd,0600));
+    close(fd);
+    return ok;
+}
+static NSString *finishCapture(NSString *path, BOOL success) {
+    if (!reservedPNG || ![path isEqual:reservedPNG]) return @"";
+    const char *tmp = path.lastPathComponent.fileSystemRepresentation;
+    const char *name = captureName.fileSystemRepresentation;
+    NSString *result = @"";
+    if (success && ownedPNG(captureFolder,tmp,YES)) {
+        int status = renameatx_np(captureFolder,tmp,captureFolder,name,RENAME_EXCL);
+        if (status && errno == EEXIST && captureLatest && ownedPNG(captureFolder,name,NO)) {
+            status = renameat(captureFolder,tmp,captureFolder,name);
+        }
+        if (!status) result = [path.stringByDeletingLastPathComponent stringByAppendingPathComponent:captureName];
+    }
+    if (!result.length) unlinkat(captureFolder,tmp,0);
+    close(captureFolder);
+    captureFolder = -1;
+    reservedPNG = captureName = nil;
+    return result;
+}
 
 // Record directory entries without following symbolic links in the JRE.
 // This runs only in the scanner or on the file work queue. Include names,
@@ -417,16 +470,19 @@ void TTMoveResource(TTContext *host,TTDict spec) {
 }
 
 NSString *TTFile(NSString *op, TTDict spec, NSString *body) {
-    if ([op isEqual:@"finishCapture"] && [body isEqual:reservedPNG]) {
-        reservedPNG = nil;
-        int fd = open(body.fileSystemRepresentation,O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
-        if (fd<0) return @"";
-        struct stat st;
-        BOOL ok = fstat(fd,&st)==0 && st.st_uid==getuid() && st.st_nlink==1 && S_ISREG(st.st_mode) && st.st_size>0 && !fchmod(fd,0600);
-        close(fd);
-        return ok ? body : @"";
+    if ([op isEqual:@"captureDefaults"]) {
+        NSMutableDictionary *options = [NSMutableDictionary dictionary];
+        NSDictionary *env = NSProcessInfo.processInfo.environment;
+        for (NSString *key in @[@"SCREENSHOTS_ENABLED",@"SCREENSHOT_SUBDIR",@"SCREENSHOT_SETTLE_FRAMES",
+              @"SCREENSHOT_SHORTCUT",@"SCREENSHOTS",@"SCREENSHOT_LATEST",@"SCREENSHOT_EXIT",
+              @"SNAPSHOT_SCENE",@"THEME",@"THEME_INVERT",@"THEME_HUE_SHIFT"]) {
+            options[key] = env[[@"TIPTOPTYP_UI_" stringByAppendingString:key]];
+        }
+        return TTJSON(options);
     }
-    if ([op isEqual:@"capturePath"]) return capturePath();
+    if ([op isEqual:@"finishCapture"]) return finishCapture(body,YES);
+    if ([op isEqual:@"cancelCapture"]) return finishCapture(body,NO);
+    if ([op isEqual:@"capturePath"]) return capturePath(spec,body);
     if ([op isEqual:@"importTheme"]) return importTheme(body);
     if ([op isEqual:@"findScan"]) return scan(body,spec);
     NSFileManager *fm = NSFileManager.defaultManager;

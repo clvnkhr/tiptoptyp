@@ -180,14 +180,53 @@ blood/out/ttt --partial --ui-theme ocean-light --ui-snapshot-scene find-sticky-c
 blood/out/ttt --ui-theme forest-dark --ui-snapshot-scene tex-inline-math-menu --ui-screenshot-exit
 ```
 
-The command prints the PNG path on success. An unknown name or missing
-`--ui-screenshot-exit` exits with code 2. A missing file, wrong language,
-unsuitable source or unavailable target exits with code 1. Neither case
-prints an image path. The app uses fresh settings, disables autosave and
-renders the selected Blood UI viewport offscreen. Alpha is preserved.
+Use `--ui-screenshot-exit` for an invisible run that prints one absolute PNG
+path for every completed request and then quits. Without it, a launch
+request leaves the last example open for inspection. `--no-ui-screenshot-exit`
+undoes an earlier exit flag. Unknown scenes, invalid options and incompatible
+requests fail before opening a window with exit code 2. A missing file,
+unsuitable source, unavailable renderer or write failure exits with code 1.
+The app uses fresh settings and disables autosave during a capture run.
+It renders the selected Blood UI viewport offscreen and preserves alpha.
 The macOS compositor, native traffic lights and desktop are outside the
 viewport. To inspect the exact current state of a drive session use
 `snapshot`, or `preview-window snapshot` for its detached preview.
+
+Use repeated `--ui-screenshot VIEW[:LABEL]` for named views, or repeated
+`--ui-screenshot-step THEME,SCENE,INVERT,HUE` for a sequence of independent
+scenes in one process. A step specifies its own theme, transforms and
+target. Use ordinary theme and scene flags only outside a step sequence.
+
+```sh
+blood/out/ttt --ui-screenshot-exit --ui-screenshot main:source \
+  --ui-screenshot settings:appearance --ui-screenshot workspace:chooser \
+  --ui-screenshot-subdir screenshots/review --ui-screenshot-settle 3
+blood/out/ttt --ui-screenshot-exit --ui-screenshot-latest \
+  --ui-screenshot-step ocean-light,settings-tooltip,false,0 \
+  --ui-screenshot-step forest-dark,editor-context-menu,false,0
+```
+
+Captures default to `.tiptoptyp/screenshots/blood` in the working directory.
+The subdirectory flag selects a relative directory inside `.tiptoptyp`.
+A normal filename includes milliseconds, a request number and the view label.
+Latest mode requires a named theme or step and replaces the corresponding
+PNG under `.tiptoptyp/screenshots/blood/latest`, separate from the Rust gallery.
+A later subdirectory flag switches back to timestamped files. Each request
+settles for two frames by default. Choose 0 through 255 with
+`--ui-screenshot-settle`. Set `--ui-theme-invert` or `--no-ui-theme-invert`
+and an integer `--ui-theme-hue-shift` from −180 through 180. The theme
+transform applies inversion first. Launch overrides stay out of the saved profile.
+
+Use `--ui-screenshot-shortcut cmd+shift+f11` to replace the capture shortcut
+for one run, or `off` to disable the shortcut. `--no-ui-screenshots` disables
+manual and automatic capture, including driver snapshots. Re-enable it with
+`--ui-screenshots` or a subsequent explicit request.
+
+Environment defaults use the `TIPTOPTYP_UI_` prefix with
+`SCREENSHOTS_ENABLED`, `SCREENSHOT_SUBDIR`, `SCREENSHOT_SETTLE_FRAMES`,
+`SCREENSHOT_SHORTCUT`, `SCREENSHOTS` (comma-separated views),
+`SCREENSHOT_LATEST`, `SCREENSHOT_EXIT`, `SNAPSHOT_SCENE`, `THEME`,
+`THEME_INVERT` and `THEME_HUE_SHIFT`. Command-line options follow these defaults.
 
 Without a path, document scenes use an in-memory example. Pass a file or
 folder to inspect your own content. `empty-workspace` expects no tabs.

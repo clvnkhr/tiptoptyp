@@ -121,7 +121,11 @@ fn Workspace.restore_layout(mut w: Workspace, layout: WindowLayout) needs { Nati
     }
 }
 
+// Keep launch-only theme values out of a later save of unrelated settings.
+// A change made by the user releases the override for that field.
+struct LaunchSetting { name:str,previous:Option<std.json.Value>,applied:str }
 struct Storage {
+    transient:Vec<LaunchSetting>=[]
     path: str = ""
     baseline: Option<str> = .None
     values: Map<str, str> = Map.new<str, str>()
@@ -146,11 +150,31 @@ fn Storage.layouts(storage: Storage) -> Vec<WindowLayout> {
     let raw = storage.values.get("tiptoptyp.document_windows") ?? "[]"
     std.json.decode<Vec<WindowLayout>>(raw) ?? []
 }
+fn Storage.remember_launch(mut s:Storage,previous:Preferences,live:Preferences) {
+    for name in ["interface_theme","light_theme","dark_theme","theme_invert","theme_hue_shift_degrees"] {
+        let applied=live.get(name).encode()
+        if previous.get(name).encode()!=applied {
+            let old:Option<std.json.Value>=try previous.values.get(name)
+            s.transient.push(LaunchSetting { name:name.clone(),previous:move old,applied:move applied })
+        }
+    }
+}
+fn Storage.settings_json(mut s:Storage,p:Preferences) -> str {
+    s.transient.retain { item=>p.get(item.name).encode()==item.applied }
+    if s.transient.is_empty() { return p.json() }
+    let stored=p.clone()
+    for item in s.transient {
+        if item.previous is .Some(v) { stored.set(item.name,v.clone()) }
+        else { let _=stored.values.remove(item.name) }
+    }
+    stored.json()
+}
 fn Storage.flush(mut storage: Storage, prefs: Preferences, move quitting: Option<Vec<WindowLayout>>) -> str needs { Native } {
     if storage.path.is_empty() { return "" }
     let error = prefs.validate()
     if !error.is_empty() { return error }
-    storage.values.insert("tiptoptyp.settings.v1", prefs.json())
+    let json=storage.settings_json(prefs)
+    storage.values.insert("tiptoptyp.settings.v1",move json)
     if quitting is .Some(layouts) { storage.values.insert("tiptoptyp.document_windows", std.json.encode(layouts)) }
     let raw = std.json.encode(storage.values)
     if storage.baseline is .Some(previous) && previous == raw { return "" }

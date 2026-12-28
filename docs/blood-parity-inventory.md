@@ -80,7 +80,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `search` | Explorer panes, search, drag and file tree | Port | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [rail_search](../blood/tests/rail_search.py), [toolbar](../blood/tests/toolbar.py) |
 | `selection_wrap` | Keyboard input, selections, indentation and pairing | Port | [editor](../blood/tests/editor.py), [desktop](../blood/tests/desktop.py) |
 | `settings_links` | Settings links and foreground browser activation | Native | [settings_links](../blood/tests/settings_links.py), [settings_search](../blood/tests/settings_search.py), [services](../blood/tests/services.py), [guide](../blood/tests/guide.py) |
-| `settings_search` | Settings groups, search, JSON, keyboard and help | Port | [settings_search](../blood/tests/settings_search.py), [settings](../blood/tests/settings.py), [help](../blood/tests/help.py) |
+| `settings_search` | Settings groups, search, JSON, keyboard and help | Port | [settings_search](../blood/tests/settings_search.py), [settings_hint](../blood/tests/settings_hint.py), [settings](../blood/tests/settings.py), [help](../blood/tests/help.py) |
 | `snippets` | New documents, templates, snippets and demo files | Port | [desktop](../blood/tests/desktop.py), [completions](../blood/tests/completions.py) |
 | `startup_preview` | Launch, recent workspaces, empty workspace and switching roots | Port | [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py), [reload](../blood/tests/reload.py) |
 | `status_notifications` | Floating feedback and history | Port | [status](../blood/tests/status.py) |
@@ -630,14 +630,14 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 
 ## Test scenes and launch options
 
-38 of 74 [Rust scene names](../src/screenshot.rs) are registered in [Blood](../blood/snapshot_setup.blood). Scene coverage is separate from feature availability. The [scene journey](../blood/tests/scene_inventory.py) runs real windows with private input.
+42 of 74 [Rust scene names](../src/screenshot.rs) are registered in [Blood](../blood/snapshot_setup.blood). Scene coverage is separate from feature availability. The [scene journey](../blood/tests/scene_inventory.py) runs real windows with private input.
 
 | Viewport scene | Blood capture |
 |---|---|
 | `activity-panel` | Registered |
 | `alert-dialog` | Missing |
 | `asset-preview` | Missing |
-| `bracket-settings` | Missing |
+| `bracket-settings` | Registered |
 | `build-menu` | Additional |
 | `commands` | Additional |
 | `delimiter-match` | Missing |
@@ -679,7 +679,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `rainbow-brackets` | Missing |
 | `rename-dialog` | Missing |
 | `save-dialog` | Missing |
-| `settings-colors` | Missing |
+| `settings-colors` | Registered |
 | `settings-compiler` | Additional |
 | `settings-dark-theme-picker` | Registered |
 | `settings-editor` | Registered |
@@ -687,7 +687,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `settings-status` | Registered |
 | `settings-theme-picker` | Registered |
 | `settings-tools` | Registered |
-| `settings-tooltip` | Missing |
+| `settings-tooltip` | Registered |
 | `settings-window` | Registered |
 | `shortcuts` | Registered |
 | `snippets` | Registered |
@@ -712,7 +712,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `unicode-completion` | Missing |
 | `view-menu` | Additional |
 | `window-color` | Registered |
-| `workspace-chooser` | Missing |
+| `workspace-chooser` | Registered |
 | `writing-checks` | Missing |
 
 | Rust launch option | Blood parser |
@@ -720,21 +720,21 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `--check-runtime` | Recognized |
 | `--check-settings` | Recognized |
 | `--check-toolchain` | Recognized |
-| `--no-ui-screenshot-exit` | Missing |
-| `--no-ui-screenshots` | Missing |
-| `--no-ui-theme-invert` | Missing |
-| `--ui-screenshot` | Missing |
+| `--no-ui-screenshot-exit` | Recognized |
+| `--no-ui-screenshots` | Recognized |
+| `--no-ui-theme-invert` | Recognized |
+| `--ui-screenshot` | Recognized |
 | `--ui-screenshot-exit` | Recognized |
-| `--ui-screenshot-latest` | Missing |
-| `--ui-screenshot-settle` | Missing |
-| `--ui-screenshot-shortcut` | Missing |
-| `--ui-screenshot-step` | Missing |
-| `--ui-screenshot-subdir` | Missing |
-| `--ui-screenshots` | Missing |
+| `--ui-screenshot-latest` | Recognized |
+| `--ui-screenshot-settle` | Recognized |
+| `--ui-screenshot-shortcut` | Recognized |
+| `--ui-screenshot-step` | Recognized |
+| `--ui-screenshot-subdir` | Recognized |
+| `--ui-screenshots` | Recognized |
 | `--ui-snapshot-scene` | Recognized |
 | `--ui-theme` | Recognized |
-| `--ui-theme-hue-shift` | Missing |
-| `--ui-theme-invert` | Missing |
+| `--ui-theme-hue-shift` | Recognized |
+| `--ui-theme-invert` | Recognized |
 | `--version` | Recognized |
 
 The [Blood CLI](../blood/CLI.md) also supports compile, drive, scenes and renderer selection.

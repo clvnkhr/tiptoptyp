@@ -134,7 +134,10 @@ fn Workspace.service_info(mut w:Workspace) -> ServiceInfo needs { Native } {
     }
     let binding=""
     for cmd in w.prefs.commands() { if cmd.id=="developer.capture_ui" { binding=cmd.key.clone();break } }
-    let d=ServiceInfo { serial:w.fresh(),folder:w.root.clone(),capture:send("path",".tiptoptyp/screenshots/blood"),
+    let policy=std.json.decode<CapturePolicy>(send("capture.policy","")) ?? CapturePolicy {}
+    if policy.shortcut is .Some(k) { binding=k.clone() }
+    if !policy.enabled { binding="" }
+    let d=ServiceInfo { serial:w.fresh(),folder:w.root.clone(),capture:send("path",".tiptoptyp/${policy.directory}"),
         shortcut:move binding,editor:move editor,preview:if preview.is_some() { view.name() } else { "None" } }
     for item in guide_index() { d.tools.push(inspect_tool(item,pref,base)) }
     let server=match lang { .Typst=>"tinymist",.TeX|.Bib=>"texlab",_=>"" }

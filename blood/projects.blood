@@ -79,14 +79,23 @@ fn Workspace.new_workspace(mut w: Workspace) needs { Native } {
     w.depart()
     w.switch_workspace(root)
 }
-fn Workspace.recent(mut w: Workspace) needs { Native } {
-    let recent = std.json.decode<Vec<str>>(w.prefs.get("recent_workspaces").encode()) ?? []
-    let rows: Vec<Choice> = [item("Open local folder…", "folder"), item("New workspace…", "new")]
-    for path in recent { rows.push(choice(basename(path), path, path)) }
+fn Workspace.recent(mut w:Workspace,sample:bool=false) needs { Native } {
+    let recent:Vec<str>=if sample { ["Recent/Annual report","Recent/Research notes"] }
+        else { std.json.decode<Vec<str>>(w.prefs.get("recent_workspaces").encode()) ?? [] }
+    let rows:Vec<Choice>=[item("Open local folder…","folder"),item("New workspace…","new"),item("Open Overleaf…","overleaf")]
+    for path in recent {
+        if !sample && (!path.starts_with("/") || send("kind",path)!="directory" || w.managed_leaf(path)) { continue }
+        rows.push(choice(basename(path),path,path))
+    }
     w.offer(.Workspaces,"Local workspaces",move rows)
 }
 fn Workspace.recent_choice(mut w:Workspace,answer:str) needs { Native } {
+    if answer=="overleaf" { w.overleaf();return }
     if answer == "new" { w.new_workspace(); return }
+    if answer!="folder" && (!answer.starts_with("/") || send("kind",answer)!="directory" || w.managed_leaf(answer)) {
+        w.message("That workspace is unavailable")
+        return
+    }
     let path = if answer == "folder" { send("folder", w.root) } else { answer.clone() }
     if !path.is_empty() { w.open(path) }
 }

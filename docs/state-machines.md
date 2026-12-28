@@ -1996,6 +1996,28 @@ sticky rows, detached paper, table or Settings pane requested before
 writing a PNG. A missing target fails the request. Interactive driver
 snapshots simply capture their current host without setting up a scene.
 
+The launch parser validates the full request queue, themes and targets
+before opening a window. Each step starts from the saved base colors in
+its own workspace. The deadline and painted events must come from this
+window. Closing a step releases its jobs, timers and host before the next
+workspace opens. The final workspace stays interactive unless the caller
+asked for exit. The driver cannot run a second startup queue. Launch
+color overrides stay out of the saved profile until the user changes the
+corresponding preference.
+
+A capture reserves a private staging file in the selected directory. The
+renderer writes only the requested viewport. Publication checks the PNG
+signature, ownership and link count. Timestamped requests use exclusive
+rename. Latest mode can replace a previous PNG only within the separate
+Blood gallery. A failed render releases the reservation and staging file.
+
+Settings explanations start with a row and its current rectangle. A new
+hover receives a serial from the window. Only the matching delayed reply
+with the same row under the pointer may display a card. Scrolling, changing
+section, typing, pressing, resizing and losing focus invalidate hover.
+The card adds no hit targets, so controls keep their original positions
+and input behavior.
+
 ### Blood character checks
 
 Unicode and bibliography scans have independent timers, process tickets

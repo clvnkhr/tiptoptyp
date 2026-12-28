@@ -145,6 +145,7 @@ fn Dialog.drive(mut d:Dialog,mut stage:Stage,cmd:str,args:Vec<str>,mut clipboard
         },
         "key"=>{
             let .Some(k)=chord(value,third) else { return rejected("Unknown key") }
+            if stage.capture_key==.Some(k.normal()) { let _=stage.capture();return "{}" }
             if d.menu_key(mut stage,k,mut clipboard) { return "{}" }
             d.key(k,mut clipboard)
         },
@@ -189,6 +190,7 @@ fn Dialog.live(mut d:Dialog,mut stage:Stage,event:ui.engine.HostEvent,mut clipbo
     if event.kind==10u32 { d.pick("cancel","");return }
     if event.kind==7u32 {
         let k=Chord { code:event.a,mods:event.mods.to_u64()&15u64 }
+        if stage.capture_key==.Some(k.normal()) { let _=stage.capture();return }
         if d.menu_key(mut stage,k,mut clipboard) { return }
         field_clipboard(k,stage.host,stage.headless,mut clipboard,false)
         d.key(k,mut clipboard)
@@ -235,6 +237,7 @@ fn ShellRoot.dialogue(mut r:ShellRoot,move dlg:Dialog) -> str needs { Platform,u
     let .Some(stage)=Stage.open(dlg.width,dlg.height,dlg.title,r.headless,r.windows[i].theme.dark,false) else { return "" }
     r.suspend_presses()
     let colors=r.windows[i].theme.swatches()
+    stage.inherit_captures(r.windows[i].stage)
     stage.style(r.windows[i].theme,r.windows[i].stage.backdrop,r.windows[i].prefs)
     dlg.keys=stage.dialog_keys.clone()
     let progress=dlg.kind is .Progress(_) | .Link(_)

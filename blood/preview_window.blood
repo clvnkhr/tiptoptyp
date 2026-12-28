@@ -69,6 +69,7 @@ fn Screen.detach_preview(mut s:Screen) needs { Platform,ui.WindowHost } {
         return
     }
     s.paper.invalidate(mut s.stage.host)
+    stage.inherit_captures(s.stage)
     stage.style(s.theme,s.stage.backdrop,s.prefs)
     if !stage.headless { stage.host.set_visible(true) }
     let win=PreviewWindow { stage:move stage,responder:if !s.reading_asset() && preview_field(s.focus) { s.focus.clone() } else { "preview" } }
@@ -146,6 +147,12 @@ fn Screen.preview_action(mut s:Screen,name:str,x:f32=0.0,y:f32=0.0,value:str="",
     s.preview_dirty()
 }
 fn Screen.detached_key(mut s:Screen,k:Chord,mut clipboard:str) needs { Platform,ui.WindowHost } {
+    if s.stage.capture_key==.Some(k.normal()) {
+        let .Some(win)=std.mem.replace(mut s.popout,.None) else { return }
+        let _=win.stage.capture()
+        s.popout=.Some(move win)
+        return
+    }
     let .Some(win)=s.popout else { return }
     if win.menu.is_some() {
         if k.code==27 { s.preview_action("dismiss") }

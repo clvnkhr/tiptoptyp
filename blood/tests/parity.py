@@ -439,7 +439,7 @@ def inventory_cli(out):
         row(out, f"`{name}`", "Registered" if name in supported else "Additional" if name in mapped else "Missing")
     flags = set(re.findall(r'"(--[a-z-]+)', rust("launch").split("if !ui_capture_steps", 1)[0]))
     flags.update(("--check-settings", "--check-runtime", "--check-toolchain", "--version"))
-    live = set(re.findall(r'"(--[a-z-]+)"', blood("main")))
+    live = set(re.findall(r'"(--[a-z-]+)"', blood("main") + blood("capture_options")))
     table(out, ["Rust launch option", "Blood parser"])
     for flag in sorted(flags):
         row(out, f"`{flag}`", "Recognized" if flag in live else "Missing")

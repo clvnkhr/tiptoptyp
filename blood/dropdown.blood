@@ -251,7 +251,7 @@ fn Dropdown.scroll(mut d:Dropdown,dy:f32) {
     else { d.first=std.num.min(n-count,d.first+amount) }
     d.selected=std.num.clamp(d.selected,d.first,d.first+count-1)
 }
-fn Frame.menu_sheet(mut frame:Frame,b:ui.Rect,c:Swatches) -> Sheet {
+fn Frame.menu_sheet(mut frame:Frame,b:ui.Rect,c:Swatches,interactive:bool=true) -> Sheet {
     let backdrop=Sheet { bounds:rect(b.x-7.0,b.y-4.0,b.w+14.0,b.h+13.0),overlay:true }
     for j in 0..5 {
         let v=j.to_f32()
@@ -263,7 +263,7 @@ fn Frame.menu_sheet(mut frame:Frame,b:ui.Rect,c:Swatches) -> Sheet {
     sh.fill(outline,c.bg,12.0)
     sh.fill(outline,c.surface.with_alpha(0.58),12.0)
     sh.stroke(outline,c.muted.with_alpha(0.37),12.0)
-    frame.hit(b,"menu.surface")
+    if interactive { frame.hit(b,"menu.surface") }
     move sh
 }
 fn Dropdown.paint(mut d:Dropdown,mut frame:Frame,c:Swatches) {

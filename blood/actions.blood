@@ -239,7 +239,7 @@ fn Workspace.view_action(mut w: Workspace, action: str, value: str) needs { Nati
         _ if action.starts_with("settings.") => w.configure(action),
         "application.about" => alert("tiptoptyp", "Typst and LaTeX editor · Blood edition"),
         "developer.capture_ui" => {
-            let file = send("capture", "")
+            let file = send("capture", "main")
             w.message(if file.is_empty() { "Capture failed" } else { "Saved $file" })
         },
         _ => w.message("Unavailable command · $action"),
@@ -303,6 +303,8 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
     if a=="status.tick" { post("statusTick",e.token);return }
     if a=="settings.tool.save" { w.save_tool(e.token);return }
     if a=="settings.json.save" { w.save_settings_json(e.token);return }
+    if a=="settings.hint" { schedule("settings.hint.show",e.start,e.token);return }
+    if a=="settings.hint.show" { post("settingsHint",e.token);return }
     if a=="settings.highlight" { schedule("settings.expire",1800,e.token);return }
     if a=="settings.expire" { post("settingsExpire",e.token);return }
     if a=="motion.request" { schedule("motion.tick",motion_delay(e.start,Native.nanos()),e.token);return }

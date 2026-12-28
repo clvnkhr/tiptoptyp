@@ -139,6 +139,22 @@ fn SettingsPane.select_result(mut p:SettingsPane,index:u64) {
     p.search.highlight=.Requested
     p.refresh()
     p.reveal_row(row.name)
+    // A direct jump needs context below the target, especially for a group
+    // of related controls such as the four color adjustments.
+    if p.filtered.find_index({ n=>p.data.rows[n].name==row.name }) is .Some(pos) {
+        let area=p.settings_box()
+        if p.row_height(row,area.w)<area.h*0.55 {
+            let start=p.row_top(pos)
+            let top=std.num.max(0.0,start-area.h*0.32)
+            if p.appearance() {
+                let first=pos
+                while first>0 && p.data.rows[p.filtered[first]].group_title().is_empty() { first-=1 }
+                let group=p.row_top(first)
+                if first>0 && start-group<area.h*0.5 { top=group }
+            }
+            p.offset=top
+        }
+    }
 }
 fn SettingsPane.step_result(mut p:SettingsPane,next:bool) {
     let size=p.filtered.len()

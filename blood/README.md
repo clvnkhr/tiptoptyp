@@ -452,6 +452,8 @@ python3 tests/find.py --capture
 python3 tests/fonts.py --capture
 python3 tests/document_fonts.py --capture
 python3 tests/project_fonts.py --capture
+python3 tests/capture_options.py
+python3 tests/settings_hint.py --capture
 python3 tests/scenes.py --capture
 python3 tests/scene_parity.py --capture
 python3 tests/scene_inventory.py --capture

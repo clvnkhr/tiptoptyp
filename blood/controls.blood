@@ -366,6 +366,7 @@ fn Workspace.landing_controls(w: Workspace, rev: u64) -> Controls {
     b.add(control("file.new_tex","New LaTeX document","function",224.0,"New LaTeX document"))
     b.add(control("file.open","Open file or folder…","folder",224.0,"Open file or folder…"))
     b.add(control("file.new_from_template","Start from template…","doc.on.doc",224.0,"Start from template…"))
+    b.add(control("file.recent","Recent workspaces…","clock",224.0,"Recent workspaces…"))
     move b
 }
 fn Workspace.comparison_controls(w: Workspace, rev: u64, width: u64) -> Controls {

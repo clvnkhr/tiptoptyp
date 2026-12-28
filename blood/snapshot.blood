@@ -5,7 +5,8 @@ namespace tiptoptyp
 fn settings_scene(scene:str) -> str {
     match scene {
         "settings-window"|"settings-font-picker"|"settings-theme-picker"|"settings-dark-theme-picker"|"typst-overrides-window"=>"Appearance",
-        "settings-editor"=>"Editor",
+        "settings-editor"|"bracket-settings"=>"Editor",
+        "settings-colors"|"settings-tooltip"=>"Appearance",
         "packages"|"settings-status"=>"Resources",
         "settings-tools"|"settings-compiler"=>"Typst tools",
         "shortcuts"=>"Shortcuts",
@@ -14,8 +15,13 @@ fn settings_scene(scene:str) -> str {
         _=>"",
     }
 }
-fn SettingsPane.capture_page(mut p:SettingsPane,scene:str,c:Swatches) -> str needs { Platform,ui.WindowHost } {
+fn SettingsPane.capture_page(mut p:SettingsPane,scene:str,c:Swatches,label:str) -> str needs { Platform,ui.WindowHost } {
     if !scene.is_empty() {
+        if scene=="settings-tooltip" && !(p.help is .Shown(info) && info.name=="theme_colors.luminosity") { return "" }
+        if scene=="settings-colors" || scene=="bracket-settings" {
+            let id=if scene=="settings-colors" { "theme_colors.luminosity" } else { "auto_pair_delimiters" }
+            if p.data.anchor!=id || !p.stage.frame.hits.any({ h=>h.owner<p.data.rows.len() && p.data.rows[h.owner].name==id }) { return "" }
+        }
         if scene=="settings-compiler" && !(p.tool is .Some(d) && d.spec.key=="typst") { return "" }
         if scene=="settings-status" && p.services.is_none() { return "" }
         if scene=="packages" && !(p.packages is .Some(page) && !page.loading() && !page.rows.is_empty()) { return "" }
@@ -29,7 +35,7 @@ fn SettingsPane.capture_page(mut p:SettingsPane,scene:str,c:Swatches) -> str nee
             p.draw(c)
         }
     }
-    p.stage.capture()
+    p.stage.capture(label)
 }
 fn Workspace.capture_font_menu(mut w:Workspace) needs { Native } {
     if w.tabs.is_empty() || w.tabs[w.active].lang!=.Typst { return }
@@ -49,10 +55,9 @@ fn Screen.capture_context(mut s:Screen,convert:bool) -> bool needs { Platform,ui
     s.pointer("move",b.x+0.5*b.w,b.y+0.5*b.h,0,mut clipboard)
     s.context_menu is .Some(m) && m.child.is_some()
 }
-fn Screen.capture_view(mut s:Screen,scene:str) -> str needs { Platform,ui.WindowHost } {
+fn Screen.capture_view(mut s:Screen,scene:str,label:str) -> str needs { Platform,ui.WindowHost } {
     if s.stage.dirty { s.draw() }
-    if scene.is_empty() || scene=="main" { return s.stage.capture() }
-    if !s.stage.headless { return "" }
+    if scene.is_empty() || scene=="main" { return s.stage.capture(label) }
     let action=snapshot_menu(scene)
     if !action.is_empty() {
         if !(s.stage.menu is .Some(m) && m.model.action==action) { return "" }
@@ -61,7 +66,7 @@ fn Screen.capture_view(mut s:Screen,scene:str) -> str needs { Platform,ui.Window
     } else if scene=="preview-window" || scene=="preview-native-window" {
         if !s.paper.painted || scene=="preview-native-window" && s.paper.renderer!="Tinymist" { return "" }
         let .Some(win)=std.mem.replace(mut s.popout,.None) else { return "" }
-        let image=win.stage.capture()
+        let image=win.stage.capture(label)
         s.popout=.Some(move win)
         return move image
     } else if sticky_scene(scene) {
@@ -78,6 +83,7 @@ fn Screen.capture_view(mut s:Screen,scene:str) -> str needs { Platform,ui.Window
             "problems-panel"=>s.chrome.panel=="Problems","activity-panel"=>s.chrome.panel=="Activity",
             "tabs"=>s.chrome.tabs.len()>=3 && s.chrome.preview_owner!=s.owner,
             "empty-workspace"=>s.chrome.tabs.is_empty(),
+            "workspace-chooser"=>s.stage.menu is .Some(m) && m.model.title=="Local workspaces" && m.model.ticket!=0,
             "find-replace"=>s.find.visible && s.find.replace,
             "folding"=>!s.code.folds.is_empty(),
             _=>false,
@@ -85,5 +91,5 @@ fn Screen.capture_view(mut s:Screen,scene:str) -> str needs { Platform,ui.Window
         if !ready { return "" }
     }
     if s.stage.dirty { s.draw() }
-    s.stage.capture()
+    s.stage.capture(label)
 }

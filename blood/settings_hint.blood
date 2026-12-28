@@ -1,0 +1,109 @@
+namespace tiptoptyp
+
+// Only explain behavior that isn't already clear from the control's label.
+fn setting_help(key:str) -> str {
+    match key {
+        "theme_colors.luminosity"=>"Lighten or darken the midtones while keeping pure black and white.",
+        "theme_colors.brightness"=>"Shift all colors toward black or white, including the lightest and darkest shades.",
+        "theme_colors.contrast"=>"Increase or reduce the separation between light and dark colors. The original contrast is 100%.",
+        "theme_colors.saturation"=>"At 0% all colors are gray. At 100% the theme keeps its original color intensity.",
+        "theme_hue_shift_degrees"=>"Rotate colors around the color wheel. This applies to both light and dark themes.",
+        "theme_invert"=>"Invert theme colors before applying the hue shift.",
+        "window_background.material"=>"Soft blur diffuses the background. Glass adds the system material and its highlights.",
+        "window_background.opacity_percent"=>"Adjust the window background without dimming text, icons or the document page.",
+        "window_background.opacity_end_percent"=>"Set the opacity at the far end of the transparency fade.",
+        "window_background.blur_end_radius"=>"Set the effect strength at the far end of the blur fade.",
+        "auto_pair_delimiters"=>"Close matching delimiters as you type or surround a selection. Pasted text stays unchanged.",
+        "independent_main_dividers"=>"Keep the divider between code and preview in place when you resize the Explorer.",
+        "indentation_guides"|"indentation_guide_character"=>"Draw a guide at each indent level. Guides leave the whitespace in your file unchanged.",
+        "highlight_local_uses"=>"Emphasize uses of local names such as Typst bindings and TeX macros. Declarations keep their syntax colors.",
+        "rainbow_brackets"=>"Color paired brackets by nesting level to make it easier to see where each group ends.",
+        "preview_zoom_snapshot"=>"Show a cached image during zoom while Tinymist prepares the new resolution.",
+        "hover_delay_ms"=>"Choose how long the pointer must rest before a tooltip opens.",
+        "autofix_on_manual_save"=>"Apply enabled fixes before saving with the Save command.",
+        "autofix_on_autosave"=>"Apply enabled fixes each time the editor saves automatically.",
+        "ltex_autofix_rules.excluded_rules"=>"Excluded rules still report problems. They no longer change the document automatically.",
+        _=>"",
+    }
+}
+struct SettingHelp { name:str,title:str,text:str,origin:ui.Rect,box:ui.Rect }
+enum SettingHint {
+    Idle,
+    Arm(SettingHelp),
+    Waiting { ticket:u64,help:SettingHelp },
+    Shown(SettingHelp),
+}
+fn SettingHint.key(h:SettingHint) -> str {
+    match h { .Idle=>"",.Arm(v)|.Shown(v)=>v.name.clone(),.Waiting {help,..}=>help.name.clone() }
+}
+fn SettingHint.ready(mut h:SettingHint,ticket:u64) -> bool {
+    if !(h is .Waiting {ticket:id,..} && id==ticket) { return false }
+    let .Waiting { help,.. }=std.mem.replace(mut h,.Idle) else { return false }
+    h=.Shown(move help)
+    true
+}
+fn SettingHint.report(h:SettingHint) -> str {
+    if h is .Shown(v) {
+        return "{\"pending\":false,\"card\":{\"name\":${quote(v.name)},\"title\":${quote(v.title)},\"text\":${quote(v.text)}},\"box\":${std.json.encode(tip_box(v.box))},\"origin\":${std.json.encode(tip_box(v.origin))}}"
+    }
+    "{\"pending\":${!(h is .Idle)},\"card\":null}"
+}
+fn SettingsPane.hide_help(mut p:SettingsPane) {
+    if p.help is .Shown(_) { p.stage.dirty=true }
+    p.help=.Idle
+}
+fn SettingsPane.help_at(p:SettingsPane,x:f32,y:f32) -> Option<SettingHelp> {
+    if !p.focus || p.stage.down.is_some() || p.stage.menu.is_some() || p.recording.is_some() || p.json.visible() { return .None }
+    let h=p.stage.under(x,y)?
+    if h.owner>=p.data.rows.len() || h.name!="settings.item" && h.name!="settings.slider" { return .None }
+    let row:view PrefRow=p.data.rows[h.owner]
+    let text=setting_help(row.name)
+    if text.is_empty() { return .None }
+    let b=p.settings_box()
+    let width=std.num.min(b.w-16.0,319.0)
+    let n=visual_rows(text,((width-26.0)/(12.0*0.55)).to_u64(),2).len()
+    let height=39.0+n.to_f32()*17.0
+    let left=std.num.clamp(x-width*0.42,b.x+8.0,b.right()-8.0-width)
+    let top=if h.box.bottom()+height+10.0<b.bottom() { h.box.bottom()+5.0 } else { h.box.y-5.0-height }
+    let box=rect(left,std.num.clamp(top,34.0,p.stage.height.to_f32()-height-8.0),width,height)
+    .Some(SettingHelp { name:row.name.clone(),title:row.label.clone(),text:move text,origin:h.box,box })
+}
+fn SettingsPane.help_hover(mut p:SettingsPane,x:f32,y:f32) {
+    let .Some(info)=p.help_at(x,y) else { p.hide_help();return }
+    if p.help.key()==info.name { return }
+    p.hide_help()
+    p.help=.Arm(move info)
+}
+fn Screen.schedule_help(mut s:Screen,mut p:SettingsPane) {
+    if !(p.help is .Arm(_)) { return }
+    let .Arm(info)=std.mem.replace(mut p.help,.Idle) else { return }
+    s.setting_serial+=1
+    p.help=.Waiting {ticket:s.setting_serial,help:move info}
+    let ms=std.num.clamp(s.prefs.count("hover_delay_ms",300),1u64,2000u64)
+    s.emit("settings.hint","",ms,0,s.setting_serial)
+}
+fn Screen.show_help(mut s:Screen,ticket:u64) needs { Platform,ui.WindowHost } {
+    let .Some(p)=std.mem.replace(mut s.settings,.None) else { return }
+    if p.help.ready(ticket) {
+        if !(p.help_at(p.stage.x,p.stage.y) is .Some(hit) && hit.name==p.help.key()) { p.hide_help() }
+        else { p.draw(s.theme.swatches()) }
+    }
+    s.settings=.Some(move p)
+}
+fn SettingsPane.paint_help(mut p:SettingsPane,c:Swatches) {
+    let .Shown(v)=p.help else { return }
+    let b=v.box
+    let sh=p.stage.frame.menu_sheet(b,c,false)
+    sh.symbol(rect(12.0,8.0,16.0,18.0),"info.circle",c.accent,14.0)
+    sh.text(rect(34.0,7.0,b.w-46.0,20.0),v.title,c.ink,12.6,ui.FACE_SEMIBOLD)
+    sh.paragraph(v.text,rect(13.0,29.0,b.w-26.0,b.h-34.0),c.ink,12.0)
+    p.stage.frame.sheets.push(move sh)
+}
+test "a replaced or cancelled settings hover cannot reopen" {
+    let info=SettingHelp { name:"theme_colors.contrast",title:"Contrast",text:"Adjust contrast",box:blank(),origin:blank() }
+    let h=SettingHint.Waiting {ticket:17,help:info.clone()}
+    assert !h.ready(16) && h.ready(17) && !h.ready(17)
+    h=.Waiting { ticket:18,help:move info }
+    h=.Idle
+    assert !h.ready(18) && h.key().is_empty()
+}

@@ -47,6 +47,7 @@ fn SettingsPane.menu_result(mut p:SettingsPane,move result:MenuInput) -> bool {
     true
 }
 fn SettingsPane.resign(mut p:SettingsPane) {
+    p.hide_help()
     p.recording=.None
     if std.mem.replace(mut p.downloads,.None) is .Some(page) {
         page.confirm=""

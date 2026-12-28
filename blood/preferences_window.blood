@@ -8,6 +8,7 @@ enum PreferenceAction {
     PageEvent { name:str,value:str,epoch:u64 },
 }
 struct SettingsPane {
+    help:SettingHint=.Idle
     links:Map<str,SettingsLink>=setting_index()
     downloads:Option<DownloadPage>=.None
     services:Option<ServicePage>=.None
@@ -34,6 +35,7 @@ struct SettingsPane {
     action:Option<PreferenceAction> = .None
 }
 fn SettingsPane.refresh(mut p:SettingsPane) {
+    p.hide_help()
     let query=if p.searching() || p.group=="Help & Tips" { p.filter.value.trim().ascii_lower_str() } else { "" }
     let rows:Vec<(u64,u64)>=[]
     for i in 0..p.data.rows.len() {
@@ -120,6 +122,7 @@ fn Screen.settings_window(mut s:Screen,json:str) needs { Platform,ui.WindowHost 
     }
     p.paper=page_sample(s.theme,s.prefs)
     p.data=move model
+    p.stage.inherit_captures(s.stage)
     p.stage.style(s.theme,s.stage.backdrop,s.prefs)
     p.refresh()
     if !p.data.anchor.is_empty() && p.data.rows.find_index({ f=>f.name==p.data.anchor }) is .Some(i) {
@@ -225,7 +228,9 @@ fn SettingsPane.pick(mut p:SettingsPane,hit:Hot,x:f32,y:f32) {
     if hit.name=="settings.item" { p.activate(hit.owner,hit.value) }
 }
 fn SettingsPane.key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.WindowHost } {
+    p.hide_help()
     if p.recording.is_some() { p.record_key(k);return }
+    if p.stage.capture_key==.Some(k.normal()) { p.action=.Some(.Capture("settings"));return }
     if p.reference.is_some() { p.reference_key(k);return }
     if p.downloads.is_some() { p.download_key(k);return }
     if p.services.is_some() { p.service_key(k);return }
@@ -277,6 +282,7 @@ fn SettingsPane.key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs { ui.Win
     field_clipboard(k,p.stage.host,p.stage.headless,mut clipboard,true)
 }
 fn SettingsPane.text(mut p:SettingsPane,value:str) {
+    p.hide_help()
     if p.recording.is_some() { p.record_text(value);return }
     if p.reference.is_some() || p.services.is_some() || p.downloads.is_some() { return }
     if p.tool.is_some() { p.tool_text(value);return }
@@ -339,6 +345,7 @@ fn Screen.return_settings(mut s:Screen,move p:SettingsPane) needs { Platform,ui.
         p.json.status=.Saving(s.setting_serial)
         s.emit("settings.json.save","",0,0,s.setting_serial)
     }
+    s.schedule_help(mut p)
     if p.search.highlight is .Requested {
         s.setting_serial+=1
         p.search.highlight=.Showing(s.setting_serial)
@@ -350,6 +357,7 @@ fn Screen.return_settings(mut s:Screen,move p:SettingsPane) needs { Platform,ui.
     s.request_motion()
 }
 fn SettingsPane.wheel(mut p:SettingsPane,x:f32,y:f32,dy:f32) {
+    p.hide_help()
     if p.recording.is_some() { p.stage.down=.None;return }
     if p.reference.is_some() { p.reference_scroll(dy);return }
     if p.downloads.is_some() { p.download_wheel(dy);return }
@@ -379,6 +387,7 @@ fn SettingsPane.down(mut p:SettingsPane,x:f32,y:f32) {
 }
 fn SettingsPane.settings_pointer(mut p:SettingsPane,kind:str,x:f32,y:f32) -> bool {
     p.stage.x=x;p.stage.y=y
+    if kind=="move" { p.help_hover(x,y) } else { p.hide_help() }
     if p.stage.menu.is_some() {
         let answer=p.stage.menu_pointer(kind,x,y)
         if p.menu_result(move answer) { return true }
@@ -430,6 +439,7 @@ fn SettingsPane.settings_pointer(mut p:SettingsPane,kind:str,x:f32,y:f32) -> boo
     true
 }
 fn SettingsPane.resize(mut p:SettingsPane,w:u64,h:u64) needs { ui.WindowHost } {
+    p.hide_help()
     if w==p.stage.width && h==p.stage.height { return }
     p.stage.down=.None
     if std.mem.replace(mut p.tool,.None) is .Some(d) { d.reveal=true;p.tool=.Some(move d) }
@@ -473,6 +483,14 @@ fn SettingsPane.driver(mut p:SettingsPane,cmd:str,args:Vec<str>,mut clipboard:st
         "packages"=>return if p.packages is .Some(page) { page.report() } else { "{\"packages\":null}" },
         "syntax"=>return if p.syntax is .Some(editor) { editor.report() } else { "{\"syntax\":null}" },
         "settings"=>return p.search_info(),
+        "tooltip"=>return p.help.report(),
+        "hover" if args.len()==3=>{
+            let x=(parse(value).as_f64() ?? -1.0).to_f32()
+            let y=(parse(arg(args,2)).as_f64() ?? -1.0).to_f32()
+            if !x.is_finite() || !y.is_finite() || x<0.0 || y<0.0 || x>p.stage.width.to_f32() || y>p.stage.height.to_f32() { return rejected("Point outside window") }
+            let _=p.settings_pointer("move",x,y)
+            return p.help.report()
+        },
         "effects"=>return p.fx.demo.report(),
         "topics" if p.group=="Help & Tips"=>{
             let matches=p.filtered.map { i=>p.data.rows[i].label.clone() }

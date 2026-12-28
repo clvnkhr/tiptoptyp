@@ -49,3 +49,19 @@ test "layouts preserve workspace order, active file and independent pinned owner
     let wire = "{\"workspace\":\"/tmp\",\"documents\":[],\"active_file\":null,\"preview_file\":null}"
     assert (try std.json.decode<WindowLayout>(wire)) is .Ok(_)
 }
+test "transient launch colors leave unrelated keys and later explicit choices intact" {
+    let original=preferences("{\"interface_theme\":\"Dark\",\"extra\":43}") ?? Preferences {}
+    let live=original.clone()
+    live.set("interface_theme",.Str("Light"))
+    live.set("theme_invert",.Bool(true))
+    let storage=Storage {}
+    storage.remember_launch(original,live)
+    live.set("line_wrap",.Bool(false))
+    let stored=preferences(storage.settings_json(live)) ?? Preferences {}
+    assert stored.text("interface_theme","")=="Dark" && stored.get("theme_invert").is_null()
+    assert stored.count("extra",0)==43 && !stored.enabled("line_wrap",true) && live.enabled("theme_invert",false)
+    live.set("interface_theme",.Str("System"))
+    assert (preferences(storage.settings_json(live)) ?? Preferences {}).text("interface_theme","")=="System"
+    live.set("interface_theme",.Str("Light"))
+    assert (preferences(storage.settings_json(live)) ?? Preferences {}).text("interface_theme","")=="Light"
+}
