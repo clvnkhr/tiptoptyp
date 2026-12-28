@@ -3,7 +3,7 @@ namespace tiptoptyp
 // Names accepted by the isolated CLI. A scene must also verify its target
 // in the live window before saving a PNG.
 fn snapshot_scenes() -> Vec<str> {
-    ["main","file-menu","edit-menu","view-menu","help-menu","build-menu","layout-menu",
+    ["main","icons","file-menu","edit-menu","view-menu","help-menu","build-menu","layout-menu",
      "save-dialog","alert-dialog","overwrite-dialog","rename-dialog","latexdiff","encoding-import",
      "commands","window-color","editor-context-menu","tex-inline-math-menu","tex-display-math-menu",
      "explorer-context-menu","explorer-drop","explorer-maximized","tabs-image","tabs-pdf","asset-preview",
@@ -109,7 +109,7 @@ fn snapshot_table(scene:str) -> str {
 fn Workspace.setup_snapshot(mut w:Workspace,scene:str,sample:bool) needs { Native } {
     if explorer_scene(scene) || asset_tab_scene(scene) { w.prepare_explorer_scene(scene,sample);return }
     if change_scene(scene) { w.prepare_change_scene(scene,sample);return }
-    if scene=="workspace-chooser" || dialog_scene(scene) { return }
+    if scene=="icons" || scene=="workspace-chooser" || dialog_scene(scene) { return }
     if scene=="settings-colors" || scene=="settings-tooltip" {
         w.reveal_setting("theme_colors")
         if scene=="settings-tooltip" { tell("settingsHover","theme_colors.luminosity") }

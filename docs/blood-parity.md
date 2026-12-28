@@ -6,7 +6,7 @@ Reference build [Rust c33d36b](https://github.com/clvnkhr/tiptoptyp/commit/c33d3
 
 Each row groups related behavior. A port means an implementation exists and has a test path. It does not certify that every detail matches. Partial rows name gaps or unresolved differences. Native rows need checks beyond hidden windows, fixtures or local devices. The counts have different scopes and should not be read as a completion percentage.
 
-**Port** 74 · **Partial** 3 · **Gap** 0 · **Native** 10 · **Deferred** 1
+**Port** 75 · **Partial** 2 · **Gap** 0 · **Native** 10 · **Deferred** 1
 
 [Full inventory](blood-parity-inventory.md) covers shortcuts, palette destinations, settings, nested records, desktop journeys, tool references, named scenes and launch flags. The tables below include workflows outside those registries.
 
@@ -18,7 +18,6 @@ The first priorities are controls that appear functional but do nothing, editing
 
 - Other source languages
 - Highlight rule editing
-- Command line and screenshots
 
 **Native**
 
@@ -149,7 +148,7 @@ The first priorities are controls that appear functional but do nothing, editing
 | [Overleaf file sync, conflicts, offline work and peers](../src/overleaf.rs) | Port | [overleaf_queue](../blood/overleaf_queue.blood), [overleaf_incoming](../blood/overleaf_incoming.blood), [overleaf_presence](../blood/overleaf_presence.blood) | [overleaf_files](../blood/tests/overleaf_files.py), [overleaf_remote](../blood/tests/overleaf_remote.py), [overleaf_sync](../blood/tests/overleaf_sync.py), [overleaf_queue](../blood/tests/overleaf_queue.py), [presence](../blood/tests/presence.py) | Linked and temporary projects, remote and local operations, queue recovery, conflict handling and collaborator locations using fixtures. |
 | [Standalone macOS application](../src/bundled_payload.rs) · [bundled_assets](../src/bundled_assets.rs) | Port | [main](../blood/main.blood), [storage](../blood/storage.blood), [batch](../blood/batch.blood), [ltex_controls](../blood/ltex_controls.blood) | [packaged](../blood/tests/packaged.py), [runtime](../blood/tests/runtime.py), [ltex_resources](../blood/tests/ltex_resources.py) | Signed local bundle, alternate document associations, six sealed tools, private Node, PDFium, grammar resources and integrity preflight. Verify relocation, a new home, missing tools, changed assets and repeat launches. |
 | [Universal app and deployment on other Macs](../src/bundled_payload.rs) | Native | [main](../blood/main.blood), [service_status](../blood/service_status.blood), [download_scan](../blood/download_scan.blood) | [packaged](../blood/tests/packaged.py), [downloads](../blood/tests/downloads.py) | Universal app with matching Intel and Apple Silicon tools, PDFium, Java and Node. Both slices exercised on Apple Silicon with Rosetta. Physical Intel hardware and older Macs remain unverified. Blood currently targets macOS 15 and Rust declares macOS 12. |
-| [Command line and screenshots](../src/screenshot.rs) | Partial | [main](../blood/main.blood), [capture_options](../blood/capture_options.blood), [snapshot_setup](../blood/snapshot_setup.blood), [snapshot](../blood/snapshot.blood), [snapshot_dialog](../blood/snapshot_dialog.blood), [snapshot_files](../blood/snapshot_files.blood), [snapshot_panels](../blood/snapshot_panels.blood), [driver](../blood/driver.blood) | [drive](../blood/tests/drive.py), [capture_options](../blood/tests/capture_options.py), [scenes](../blood/tests/scenes.py), [scene_inventory](../blood/tests/scene_inventory.py), [scene_parity](../blood/tests/scene_parity.py), [theme_gallery](../blood/tests/theme_gallery.py) | All 19 audited launch flags are recognized. Tests cover serial steps, shortcuts, output names, isolated profiles and rendered pixels. The inventory lists outstanding scenes. Blood writes latest images to its own private gallery. |
+| [Command line and screenshots](../src/screenshot.rs) | Port | [main](../blood/main.blood), [capture_options](../blood/capture_options.blood), [snapshot_setup](../blood/snapshot_setup.blood), [snapshot](../blood/snapshot.blood), [snapshot_dialog](../blood/snapshot_dialog.blood), [snapshot_files](../blood/snapshot_files.blood), [snapshot_panels](../blood/snapshot_panels.blood), [snapshot_icons](../blood/snapshot_icons.blood), [driver](../blood/driver.blood) | [drive](../blood/tests/drive.py), [capture_options](../blood/tests/capture_options.py), [scenes](../blood/tests/scenes.py), [scene_inventory](../blood/tests/scene_inventory.py), [scene_parity](../blood/tests/scene_parity.py), [theme_gallery](../blood/tests/theme_gallery.py) | All 19 launch flags and 74 reference scenes are registered. Tests cover serial steps, shortcuts, output names, isolated profiles and rendered pixels. The icon audit covers 48 symbols at both sizes. Blood writes latest images to its own private gallery. |
 
 ## Maintaining this audit
 

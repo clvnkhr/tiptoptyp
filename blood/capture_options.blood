@@ -293,7 +293,7 @@ fn CaptureRun.begin(mut run:CaptureRun,mut app:Desktop,path:str) -> bool needs {
     app.open(path,.None)
     if app.windows.is_empty() { return false }
     app.windows[0].setup_snapshot(job.scene,path.is_empty())
-    let preview=job.scene!="diagnostic-tooltip" && job.scene!="terminal-maximized" && job.scene!="terminal-icons" && !change_scene(job.scene) && app.windows[0].layout!=.Code && app.windows[0].preview_index().is_some()
+    let preview=job.scene!="icons" && job.scene!="diagnostic-tooltip" && job.scene!="terminal-maximized" && job.scene!="terminal-icons" && !change_scene(job.scene) && app.windows[0].layout!=.Code && app.windows[0].preview_index().is_some()
     schedule("snapshot",if preview { 6500u64 } else { 650u64 },app.windows[0].id)
     true
 }

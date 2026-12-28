@@ -444,6 +444,15 @@ def inventory_cli(out):
     table(out, ["Viewport scene", "Blood capture"])
     for name in sorted(set(scenes) | mapped):
         row(out, f"`{name}`", "Registered" if name in supported else "Additional" if name in mapped else "Missing")
+    icons = re.findall(r'\b([A-Z][a-zA-Z]+),', rust("app/icons").split("ui_icons! {", 1)[1].split("}", 1)[0])
+    samples = re.findall(r'\("([^"]+)","([^"]+)"\)', blood("snapshot_icons").split("fn Sheet.paint_symbols", 1)[0])
+    assert len(set(icons)) == len(icons) == 48 and [name.replace(" ", "").lower() for name, _ in samples] == [i.lower() for i in icons]
+    out.extend(["", "### Interface icons", "", "The [icon sheet](../blood/snapshot_icons.blood) renders the "
+                "[reference inventory](../src/app/icons.rs) with Blood UI at 14 and 56 points. The final row "
+                "shows both application icons at two sizes."])
+    table(out, ["Rust icon", "Blood symbol"])
+    for key, (_, glyph) in zip(icons, samples, strict=True):
+        row(out, f"`{key}`", f"`{glyph}`")
     flags = set(re.findall(r'"(--[a-z-]+)', rust("launch").split("if !ui_capture_steps", 1)[0]))
     flags.update(("--check-settings", "--check-runtime", "--check-toolchain", "--version"))
     live = set(re.findall(r'"(--[a-z-]+)"', blood("main") + blood("capture_options")))

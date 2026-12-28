@@ -2125,6 +2125,11 @@ asked for exit. The driver cannot run a second startup queue. Launch
 color overrides stay out of the saved profile until the user changes the
 corresponding preference.
 
+The icon sheet owns a separate offscreen Blood surface for a single
+capture. It inherits the active palette and capture policy. All four
+bundled icon sizes must decode before capture. Closing the surface releases
+the textures on success or failure, leaving the editor's geometry intact.
+
 A capture reserves a private staging file in the selected directory. The
 renderer writes only the requested viewport. Publication checks the PNG
 signature, ownership and link count. Timestamped requests use exclusive

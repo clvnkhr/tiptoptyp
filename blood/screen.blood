@@ -181,8 +181,6 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             if s.stage.headless { let full= !s.stage.fullscreen;s.stage.fullscreen_changed(full);s.reflow() }
             else { let _=ui.WindowHost.toggle_fullscreen(s.stage.host.host_handle()) }
         },
-        "snapshot.tip" if s.stage.headless=>return s.capture_tip(body=="request"),
-        "snapshot.ink" if s.stage.headless=>return if s.wait_for_ink() { "wait" } else { "ready" },
         "snapshot.wait_asset"=>return if s.wait_for_asset(body) { "wait" } else { "ready" },
         "snapshot.compact" if s.stage.headless=>{ s.stage.resize(1160,425);s.reflow() },
         "probe.size" if s.stage.headless=>s.stage.resize(850,500),

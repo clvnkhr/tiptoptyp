@@ -207,6 +207,7 @@ Run `ttt scenes` for the complete JSON list. From the repository root try
 
 ```sh
 blood/out/ttt --ui-theme forest-dark --ui-snapshot-scene edit-menu --ui-screenshot-exit
+blood/out/ttt --ui-theme ocean-light --ui-snapshot-scene icons --ui-screenshot-exit
 blood/out/ttt --ui-theme forest-dark --ui-snapshot-scene unicode-completion --ui-screenshot-exit
 blood/out/ttt --ui-theme ocean-light --ui-snapshot-scene font-completion --ui-screenshot-exit
 blood/out/ttt --ui-theme ocean-light --ui-snapshot-scene settings-compiler --ui-screenshot-exit
@@ -225,6 +226,12 @@ It renders the selected Blood UI viewport offscreen and preserves alpha.
 The macOS compositor, native traffic lights and desktop are outside the
 viewport. To inspect the exact current state of a drive session use
 `snapshot`, or `preview-window snapshot` for its detached preview.
+
+The `icons` scene uses a 1400 × 900 point canvas with 48 pairs of
+Blood UI symbols at 14 and 56 points. It loads the 32 and 128 pixel
+production and development icons from the same resources as the app.
+The scene inventory checks the position and ink of each symbol, including
+the larger glyphs, and rejects duplicates or missing images.
 
 With a supplied file, `font-completion` places the caret at the start of
 the first quoted family in a `#set text` rule. `unicode-completion` uses

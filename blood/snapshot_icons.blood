@@ -1,0 +1,83 @@
+namespace tiptoptyp
+
+// The reference sheet uses the same symbol painter as the editor. Keep
+// the audit order aligned with the application icon inventory.
+fn icon_samples() -> Vec<(str,str)> {
+    [
+        ("Check","checkmark"),("Save","square.and.arrow.down"),("Document","doc.text"),
+        ("Copy","doc.on.doc"),("Trash","trash"),("Link","link"),
+        ("Close","xmark"),("Down","chevron.down"),("Fit width","arrow.left.and.right"),
+        ("Search","magnifyingglass"),("Explorer","sidebar.left"),("Code","chevron.left.forwardslash.chevron.right"),
+        ("Split","rectangle.split.2x1"),("Preview","doc.richtext"),("Contrast","circle.lefthalf.filled"),
+        ("Stage","plus"),("Unstage","minus"),("Diff","plus.forwardslash.minus"),
+        ("Diff all","rectangle.split.2x1.fill"),("Commit","checkmark.circle"),("Push","arrow.up"),
+        ("Pull","arrow.down"),("Fetch","arrow.triangle.2.circlepath"),("Revert","arrow.uturn.backward"),
+        ("Initialize Git","arrow.triangle.branch"),("Pause","pause.fill"),("Play","play.fill"),
+        ("Plus","plus.circle"),("Compile","hammer"),("Compile filled","hammer.fill"),
+        ("Spanner","wrench.and.screwdriver"),("Maximize","arrow.up.left.and.arrow.down.right"),("Restore","arrow.down.right.and.arrow.up.left"),
+        ("Panel","rectangle.bottomthird.inset.filled"),("Menu","line.3.horizontal"),("Next","chevron.right"),
+        ("Previous","chevron.left"),("Refresh","arrow.clockwise"),("Power","power"),
+        ("Eye","eye"),("Eye closed","eye.slash"),("Up","chevron.up"),
+        ("Warning","exclamationmark.triangle"),("Waiting","clock"),("Zoom in","plus.magnifyingglass"),
+        ("Zoom out","minus.magnifyingglass"),("Folder","folder"),("File","doc"),
+    ]
+}
+fn Sheet.paint_symbols(mut sheet:Sheet,p:Swatches) {
+    let samples=icon_samples()
+    sheet.text(rect(32.0,19.0,480.0,34.0),"tiptoptyp",p.ink,24.0,ui.FACE_SEMIBOLD)
+    sheet.text(rect(159.0,19.0,480.0,34.0),"Interface icons",p.muted,22.0,ui.FACE_REGULAR)
+    sheet.text(rect(816.0,23.0,546.0,26.0),"${samples.len()} symbols    ·    14 pt and 56 pt",p.muted,15.0,ui.FACE_MEDIUM,.Right)
+    for i in 0..samples.len() {
+        let x=32.0+(i%6).to_f32()*224.0
+        let y=69.0+(i/6).to_f32()*80.0
+        if i%6==0 { sheet.fill(rect(32.0,y,1336.0,1.0),p.line.with_alpha(0.4)) }
+        sheet.symbol(rect(x+2.0,y+31.0,18.0,18.0),samples[i].1,p.ink,14.0)
+        sheet.symbol(rect(x+36.0,y+10.0,60.0,60.0),samples[i].1,p.ink,56.0)
+        sheet.text(rect(x+111.0,y+30.0,109.0,20.0),samples[i].0,p.muted,13.0,ui.FACE_MEDIUM)
+    }
+    sheet.fill(rect(32.0,709.0,1336.0,1.0),p.line.with_alpha(0.4))
+}
+fn Screen.capture_icons(s:Screen,label:str) -> str needs { Platform,ui.WindowHost,std.sys.Fs } {
+    let .Some(stage)=Stage.open(1400,900,"Interface icons",true,s.theme.dark,false) else { return "" }
+    defer { stage.close() }
+    stage.inherit_captures(s.stage)
+    let p=s.theme.swatches()
+    stage.frame.color=p.bg
+    let sheet=Sheet { bounds:rect(0.0,0.0,1400.0,900.0) }
+    sheet.paint_symbols(p)
+    let dir="${platform("base","","")}/assets/icons"
+    for i in 0..2 {
+        let x=32.0+i.to_f32()*672.0
+        let name=if i==0 { "tiptoptyp" } else { "tiptoptyp-dev" }
+        let title=if i==0 { "Production" } else { "Development" }
+        sheet.fill(rect(x,725.0,664.0,160.0),p.surface,14.0)
+        sheet.text(rect(x+28.0,775.0,284.0,30.0),title,p.ink,18.0,ui.FACE_SEMIBOLD)
+        sheet.text(rect(x+28.0,807.0,284.0,24.0),"Application icon    ·    32 px and 128 px",p.muted,14.0)
+        for side in [32u64,128u64] {
+            let .Ok(bytes)=try std.sys.Fs.read_regular_bounded_nofollow("$dir/$name-$side.png",131072) else { return "" }
+            let .Ok(icon)=try image.decode(bytes.view_of(),image.Caps { max_pixels:side*side }) else { return "" }
+            if icon.w.to_u64()!=side || icon.h.to_u64()!=side || icon.pixels.len()!=side*side*4 { return "" }
+            let texture=stage.host.upload_image(icon.pixels.view_of(),side,side)
+            if texture.is_none() { return "" }
+            let b=if side==32 { rect(x+360.0,789.0,32.0,32.0) } else { rect(x+470.0,741.0,128.0,128.0) }
+            sheet.image(b,texture)
+        }
+    }
+    stage.frame.sheets.push(move sheet)
+    stage.capture(label)
+}
+test "the icon reference renders pairs with matching centers inside the grid" {
+    let samples=icon_samples()
+    let sheet=Sheet { bounds:rect(0.0,0.0,1400.0,900.0) }
+    sheet.paint_symbols(default_palette().swatches())
+    assert samples.len()==48 && sheet.symbols.len()==samples.len()*2
+    let names=Set.new<str>()
+    for i in 0..samples.len() {
+        let small=sheet.symbols[i*2]
+        let large=sheet.symbols[i*2+1]
+        assert names.insert(samples[i].0.clone()) && !small.name.is_empty() && small.name==large.name
+        assert small.size==14.0 && large.size==4.0*small.size
+        assert small.bounds.y+small.bounds.h/2.0==large.bounds.y+large.bounds.h/2.0
+        assert small.bounds.right()<large.bounds.x && large.bounds.bottom()<=709.0
+    }
+}

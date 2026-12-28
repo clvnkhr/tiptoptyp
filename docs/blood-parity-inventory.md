@@ -630,7 +630,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 
 ## Test scenes and launch options
 
-73 of 74 [Rust scene names](../src/screenshot.rs) are registered in [Blood](../blood/snapshot_setup.blood). Scene coverage is separate from feature availability. The [scene journey](../blood/tests/scene_inventory.py) runs real windows with private input.
+74 of 74 [Rust scene names](../src/screenshot.rs) are registered in [Blood](../blood/snapshot_setup.blood). Scene coverage is separate from feature availability. The [scene journey](../blood/tests/scene_inventory.py) runs real windows with private input.
 
 | Viewport scene | Blood capture |
 |---|---|
@@ -662,7 +662,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `git-editor` | Registered |
 | `git-panel` | Registered |
 | `help-menu` | Additional |
-| `icons` | Missing |
+| `icons` | Registered |
 | `latexdiff` | Registered |
 | `layout-menu` | Additional |
 | `main` | Registered |
@@ -714,6 +714,61 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `window-color` | Registered |
 | `workspace-chooser` | Registered |
 | `writing-checks` | Registered |
+
+### Interface icons
+
+The [icon sheet](../blood/snapshot_icons.blood) renders the [reference inventory](../src/app/icons.rs) with Blood UI at 14 and 56 points. The final row shows both application icons at two sizes.
+
+| Rust icon | Blood symbol |
+|---|---|
+| `Check` | `checkmark` |
+| `Save` | `square.and.arrow.down` |
+| `Document` | `doc.text` |
+| `Copy` | `doc.on.doc` |
+| `Trash` | `trash` |
+| `Link` | `link` |
+| `Close` | `xmark` |
+| `Down` | `chevron.down` |
+| `FitWidth` | `arrow.left.and.right` |
+| `Search` | `magnifyingglass` |
+| `Explorer` | `sidebar.left` |
+| `Code` | `chevron.left.forwardslash.chevron.right` |
+| `Split` | `rectangle.split.2x1` |
+| `Preview` | `doc.richtext` |
+| `Contrast` | `circle.lefthalf.filled` |
+| `Stage` | `plus` |
+| `Unstage` | `minus` |
+| `Diff` | `plus.forwardslash.minus` |
+| `DiffAll` | `rectangle.split.2x1.fill` |
+| `Commit` | `checkmark.circle` |
+| `Push` | `arrow.up` |
+| `Pull` | `arrow.down` |
+| `Fetch` | `arrow.triangle.2.circlepath` |
+| `Revert` | `arrow.uturn.backward` |
+| `InitializeGit` | `arrow.triangle.branch` |
+| `Pause` | `pause.fill` |
+| `Play` | `play.fill` |
+| `Plus` | `plus.circle` |
+| `Compile` | `hammer` |
+| `CompileFilled` | `hammer.fill` |
+| `Spanner` | `wrench.and.screwdriver` |
+| `Maximize` | `arrow.up.left.and.arrow.down.right` |
+| `Restore` | `arrow.down.right.and.arrow.up.left` |
+| `Panel` | `rectangle.bottomthird.inset.filled` |
+| `Menu` | `line.3.horizontal` |
+| `Next` | `chevron.right` |
+| `Previous` | `chevron.left` |
+| `Refresh` | `arrow.clockwise` |
+| `Power` | `power` |
+| `Eye` | `eye` |
+| `EyeClosed` | `eye.slash` |
+| `Up` | `chevron.up` |
+| `Warning` | `exclamationmark.triangle` |
+| `Waiting` | `clock` |
+| `ZoomIn` | `plus.magnifyingglass` |
+| `ZoomOut` | `minus.magnifyingglass` |
+| `Folder` | `folder` |
+| `File` | `doc` |
 
 | Rust launch option | Blood parser |
 |---|---|
