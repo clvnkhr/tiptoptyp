@@ -1995,6 +1995,15 @@ Changing the role or appearance, leaving the page or closing Settings
 drops uncommitted input. The main editor continues receiving events.
 Only committed style changes invalidate its normal and pinned text.
 
+The Text highlights page edits one ordered list shared by both appearances.
+Switching the sample between Light and Dark retains a draft. Changing the
+selected rule or leaving the page discards it. Add, property edits, disable,
+remove and restore all use the ordered list the user saw. A changed list
+cancels any draft, confirmation, menu or pressed control and clamps the
+selection. An unrelated update leaves the draft intact. A repeated action
+against an old list cannot edit a new occupant of the same position.
+An empty list stays empty until Add or a confirmed restore.
+
 Settings creates its searchable font menu on demand. The selected family
 changes one preview slot in the Settings host. A commit must match the
 current menu row and choice. Escape, focus loss, refresh and resize abandon

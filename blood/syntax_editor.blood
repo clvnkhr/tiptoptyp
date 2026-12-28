@@ -3,17 +3,17 @@ namespace tiptoptyp
 @derive(std.Json)
 struct SyntaxThemes { light:Theme,dark:Theme }
 
-fn Workspace.syntax_page(w:Workspace) needs { Native } {
-    if send("settingsVisible","")!="yes" { w.settings_form("Appearance") }
+fn Workspace.syntax_page(w:Workspace,highlights:bool=false) needs { Native } {
+    if send("settingsVisible","")!="yes" { w.settings_form(if highlights { "Editor" } else { "Appearance" }) }
     let all=palettes()
     if all.len()<2 { return }
     let light=resolve_theme(w.prefs.get("light_theme"),all) ?? all[0].clone()
     let dark=resolve_theme(w.prefs.get("dark_theme"),all) ?? all[1].clone()
     light.adjust(w.prefs.tone())
     dark.adjust(w.prefs.tone())
-    post("settingsSyntax",SyntaxThemes {light:move light,dark:move dark})
+    post(if highlights { "settingsHighlights" } else { "settingsSyntax" },SyntaxThemes {light:move light,dark:move dark})
 }
-fn Screen.edit_syntax(mut s:Screen,json:str) needs { Platform,ui.WindowHost } {
+fn Screen.edit_syntax(mut s:Screen,json:str,highlights:bool) needs { Platform,ui.WindowHost } {
     let .Ok(themes)=try std.json.decode<SyntaxThemes>(json) else { return }
     let .Some(p)=std.mem.replace(mut s.settings,.None) else { return }
     if s.theme.dark { themes.dark=s.theme.clone() } else { themes.light=s.theme.clone() }
@@ -25,8 +25,9 @@ fn Screen.edit_syntax(mut s:Screen,json:str) needs { Platform,ui.WindowHost } {
     p.json.page=.Form
     p.markdown.editing=false
     p.focus=true
-    p.syntax=.Some(SyntaxEditor { themes:move themes,roles:typst_roles(),dark:s.theme.dark,
-        options:s.prefs.get("typst_overrides") })
+    let options:StyleSet=if highlights { .Highlights(s.prefs.highlights()) } else { .Syntax(s.prefs.get("typst_overrides")) }
+    let roles=if options is .Highlights(rules) { highlight_roles(rules) } else { typst_roles() }
+    p.syntax=.Some(SyntaxEditor { themes:move themes,roles:move roles,dark:s.theme.dark,options:move options })
     if !p.stage.headless { p.stage.host.set_visible(true) }
     p.draw(s.theme.swatches())
     s.settings=.Some(move p)
@@ -37,11 +38,11 @@ struct StyleDraft {
     previous:std.json.Value
     field:FieldEdit=FieldEdit {}
 }
-enum StylePhase { Inspect, Edit(StyleDraft), Reset(std.json.Value) }
+enum StylePhase { Inspect, Edit(StyleDraft), Reset(std.json.Value), Remove }
 struct SyntaxEditor {
     themes:SyntaxThemes
     roles:Vec<StyleRole>
-    options:std.json.Value
+    options:StyleSet
     dark:bool
     selected:u64=0
     top:f32=0.0
@@ -52,7 +53,8 @@ fn SyntaxEditor.theme(e:SyntaxEditor) -> view Theme from { e } {
     if e.dark { e.themes.dark } else { e.themes.light }
 }
 fn SyntaxEditor.style(e:SyntaxEditor) -> std.json.Value {
-    field(typst_styles(e.options,e.dark),e.roles[e.selected].key)
+    if e.options is .Syntax(override) { return field(typst_styles(override,e.dark),e.roles[e.selected].key) }
+    field(e.rule(),"style")
 }
 fn SyntaxEditor.step(mut e:SyntaxEditor,i:u64,height:f32) {
     if i>=e.roles.len() { return }
@@ -65,8 +67,7 @@ fn SyntaxEditor.step(mut e:SyntaxEditor,i:u64,height:f32) {
 fn SyntaxEditor.select_side(mut e:SyntaxEditor,dark:bool) {
     if e.dark==dark { return }
     e.dark=dark
-    e.phase=.Inspect
-    e.scroll=0.0
+    if !e.highlights() { e.phase=.Inspect;e.scroll=0.0 }
 }
 fn style_hex(value:std.json.Value) -> str {
     if rgba_ink(value).is_none() { return "" }
@@ -91,6 +92,10 @@ fn style_color(input:str) -> Option<std.json.Value> {
     .Some(parse(rgba.json()))
 }
 fn StyleDraft.parsed(d:StyleDraft) -> Option<std.json.Value> {
+    if d.literal() {
+        if !valid_literal(d.field.value) || d.field.value.is_empty() { return .None }
+        return .Some(.Str(d.field.value.clone()))
+    }
     if d.key!="weight" { return style_color(d.field.value) }
     let n=std.num.parse_u64(d.field.value.trim()) ?? 0
     if n==0 || n>1000 { return .None }
@@ -100,7 +105,7 @@ fn SyntaxEditor.edit(mut e:SyntaxEditor,key:str) {
     let row=e.style()
     let previous=field(row,key)
     let draft=StyleDraft {key:key.clone(),previous:previous.clone()}
-    let role=e.roles[e.selected].key.clone()
+    let role=e.role().clone()
     let value=if key=="weight" {
         "${previous.as_u64() ?? (if role=="heading" || role=="strong" { 700u64 } else { 400u64 })}"
     } else if !previous.is_null() { style_hex(previous) } else {
@@ -118,9 +123,16 @@ fn SyntaxEditor.report(e:SyntaxEditor) -> str {
     let key:view str=e.roles[e.selected].key
     let editing=if e.phase is .Edit(d) { d.key.clone() } else { "" }
     let valid=if e.phase is .Edit(d) { d.parsed().is_some() } else { true }
-    "{\"syntax\":{\"role\":${quote(key)},\"mode\":${quote(style_mode(e.dark))},\"editing\":${quote(editing)},\"valid\":$valid,\"style\":${e.style().encode()}}}"
+    "{\"syntax\":{\"role\":${quote(key)},\"mode\":${quote(style_mode(e.dark))},\"editing\":${quote(editing)},\"valid\":$valid,\"style\":${e.style().encode()}${e.rule_report()}}}"
 }
 fn SyntaxEditor.change(e:SyntaxEditor,key:str,move previous:std.json.Value,move value:std.json.Value,all:bool=false) -> Option<PreferenceAction> {
+    if e.highlights() {
+        if all { return e.highlight_action(.Defaults) }
+        if key.is_empty() { return e.highlight_action(.ResetStyle) }
+        if key=="text" { return e.highlight_action(.Match(value.as_str()?)) }
+        if key=="add" { return e.highlight_action(.Add(value.as_str()?)) }
+        return e.highlight_action(.Style { key:key.clone(),value:move value })
+    }
     let role=if all { "" } else { e.roles[e.selected].key.clone() }
     let change=StyleChange { dark:e.dark,role:move role,key:key.clone(),previous:move previous,value:move value }
     .Some(.Change { name:"typst_overrides",value:std.json.encode(change) })
@@ -130,6 +142,7 @@ fn SyntaxEditor.commit(mut e:SyntaxEditor,reset:bool) -> Option<PreferenceAction
     e.scroll=0.0
     match move phase {
         .Inspect=>.None,
+        .Remove=>e.highlight_action(.Remove),
         .Reset(styles)=>e.change("",move styles,.Null,true),
         .Edit(d)=>{
             let value:Option<std.json.Value>=if reset { .Some(.Null) } else { d.parsed() }
@@ -140,8 +153,12 @@ fn SyntaxEditor.commit(mut e:SyntaxEditor,reset:bool) -> Option<PreferenceAction
     }
 }
 fn SyntaxEditor.preview(e:SyntaxEditor) -> Brush {
-    let key:view str=e.roles[e.selected].key
+    let key:view str=e.role()
     let row=e.style()
+    if e.phase is .Edit(d) && d.literal() {
+        if d.key=="add" { return Brush { bold:.Some(true) } }
+        return brush(row)
+    }
     if e.phase is .Edit(d) && d.parsed() is .Some(value) {
         let edited=style_map(row)
         edited.set(d.key,move value)
@@ -161,13 +178,16 @@ fn SettingsPane.syntax_pick(mut p:SettingsPane,hit:Hot,x:f32,y:f32) {
         "syntax.light"|"syntax.dark"=>e.select_side(hit.name=="syntax.dark"),
         "syntax.roles"=>{
             let rows=e.roles.map { role=>item(role.label,role.key) }
-            p.stage.show_menu(MenuRequest { action:"syntax.roles",title:"Syntax styles",items:move rows,
+            p.stage.show_menu(MenuRequest { action:"syntax.roles",title:if e.highlights() { "Highlight rules" } else { "Syntax styles" },items:move rows,
                 checked:e.roles[e.selected].key.clone() },e.selected,hit.box)
         },
         "syntax.reset.all"=>{
-            e.phase=.Reset(typst_styles(e.options,e.dark))
+            e.phase=.Reset(if e.options is .Syntax(styles) { typst_styles(styles,e.dark) } else { std.json.Value.Null })
             e.scroll=0.0
         },
+        "highlight.add"|"highlight.text"=>e.edit_literal(hit.name=="highlight.add"),
+        "highlight.enabled"=>p.action=e.highlight_action(.Enable(!e.enabled())),
+        "highlight.remove"=>{ e.phase=.Remove;e.scroll=0.0 },
         "syntax.reset"=>p.action=e.change("",e.style(),.Null),
         "syntax.apply"|"syntax.confirm"=>p.action=e.commit(false),
         "syntax.default"=>p.action=e.commit(true),
@@ -234,7 +254,8 @@ fn SettingsPane.syntax_key(mut p:SettingsPane,k:Chord,mut clipboard:str) needs {
         e.phase=.Inspect
         e.scroll=0.0
     } else if k.code==13 {
-        if e.phase is .Inspect { e.edit("foreground") }
+        if e.phase is .Inspect && e.highlights() { e.edit_literal(e.empty()) }
+        else if e.phase is .Inspect { e.edit("foreground") }
         else { p.action=e.commit(false) }
     } else if e.phase is .Edit(_) {
         if std.mem.replace(mut e.phase,.Inspect) is .Edit(d) {

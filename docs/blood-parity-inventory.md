@@ -662,6 +662,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `git-editor` | Registered |
 | `git-panel` | Registered |
 | `help-menu` | Additional |
+| `highlight-settings` | Additional |
 | `icons` | Registered |
 | `latexdiff` | Registered |
 | `layout-menu` | Additional |

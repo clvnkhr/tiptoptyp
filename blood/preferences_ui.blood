@@ -130,7 +130,10 @@ fn Workspace.configure(mut w: Workspace, action: str) needs { Native } {
         let _=invoke("settingsFont",std.json.encode(w.fonts.options(request.weight)),key)
         return
     }
-    if action=="settings.typst_overrides" { w.syntax_page();return }
+    if action=="settings.typst_overrides" || action=="settings.highlight_rules" {
+        w.syntax_page(action=="settings.highlight_rules")
+        return
+    }
     if action=="settings.biber.clear" { w.clear_biber();return }
     if action.starts_with("settings.profile.") { w.choose_profile(action,"");return }
     if action.starts_with("settings.ltex.") && w.grammar_command(action) { return }

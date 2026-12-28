@@ -341,7 +341,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             if s.settings is .Some(p) && p.tool is .Some(editor) { return editor.change(integer(json,0)) }
             return ""
         },
-        "settingsSyntax"=>s.edit_syntax(json),
+        "settingsSyntax"|"settingsHighlights"=>s.edit_syntax(json,op=="settingsHighlights"),
         "packagesOpen"|"packagesInstalled"|"packagesRefresh"|"packagesLocal"|"packagesRegistry"=>return s.package_message(op,integer(json,0),body),
         "packagesActive"=>return if s.settings is .Some(p) && p.packages is .Some(page) { "${page.epoch}" } else { "" },
         "settingsJson"|"settingsReload"|"settingsSaved"|"settingsUnsaved"|"settingsStale"|"toolFailed"=>s.settings_json(op,json,body),

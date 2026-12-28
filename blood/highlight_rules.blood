@@ -1,0 +1,116 @@
+namespace tiptoptyp
+
+// A rule's position affects matching. Admit only an edit of the ordered
+// list the user saw, including disabled rows and unrecognized fields.
+@derive(std.Json)
+enum HighlightEdit {
+    Add(str), Remove, Defaults, Enable(bool), Match(str), ResetStyle,
+    Style { key:str,value:std.json.Value },
+}
+@derive(std.Json)
+struct HighlightChange { previous:std.json.Value,index:u64,edit:HighlightEdit }
+
+fn default_highlights() -> std.json.Value {
+    parse("[{\"text\":\"TODO:\",\"enabled\":true,\"style\":{\"weight\":700,\"underline\":true}},{\"text\":\"FIXME:\",\"enabled\":true,\"style\":{\"weight\":700,\"underline\":true}}]")
+}
+fn Preferences.highlights(p:Preferences) -> std.json.Value {
+    let rules=p.get("highlight_rules")
+    if rules.is_null() { default_highlights() } else { move rules }
+}
+fn valid_literal(text:str) -> bool {
+    !text.contains("\r") && !text.contains("\n") && text.char_count()<=256
+}
+fn Preferences.adjust_highlights(mut p:Preferences,change:HighlightChange) -> bool {
+    let original=p.highlights()
+    if original!=change.previous { return false }
+    if change.edit is .Defaults {
+        p.set("highlight_rules",default_highlights())
+        return true
+    }
+    if !original.is_array() || original.len()>100 { return false }
+    let rows:Vec<std.json.Value>=[]
+    for i in 0..original.len() { rows.push(original.at(i) ?? .Null) }
+    let pos=change.index
+    if change.edit is .Add(text) {
+        if rows.len()>=100 || pos!=rows.len() || text.is_empty() || !valid_literal(text) { return false }
+        rows.push(parse("{\"enabled\":true,\"text\":${quote(text)},\"style\":{\"weight\":700}}"))
+    } else {
+        if pos>=rows.len() { return false }
+        let row=style_map(rows[pos])
+        match change.edit {
+            .Remove=>{ let _=rows.try_remove(pos) },
+            .Enable(on)=>row.set("enabled",.Bool(on)),
+            .Match(text)=>{
+                if !valid_literal(text) { return false }
+                row.set("text",.Str(text.clone()))
+            },
+            .ResetStyle=>row.set("style",parse("{}")),
+            .Style { key,value }=>{
+                if !style_property(key,value) { return false }
+                let style=style_map(row.get("style"))
+                if value.is_null() { let _=style.values.remove(key) }
+                else { style.set(key,value.clone()) }
+                row.set("style",parse(style.json()))
+            },
+            _=>return false,
+        }
+        if !(change.edit is .Remove) { rows[pos]=parse(row.json()) }
+    }
+    let result=parse(std.json.encode(rows))
+    if !highlight_error(result).is_empty() { return false }
+    p.set("highlight_rules",move result)
+    true
+}
+
+test "highlight edits retain unknown fields, disabled rows, order and exact snapshot identity" {
+    let p=Preferences {}
+    let rules=literal_rules(p)
+    assert default_highlights().len()==rules.len() && rules.len()==2
+    for i in 0..rules.len() {
+        let row=default_highlights().at(i) ?? .Null
+        assert rules[i].text==string(row,"text") && rules[i].ink.bold==.Some(true) && rules[i].ink.underline
+        assert number(field(row,"style"),"weight")==700 && field(field(row,"style"),"underline").as_bool()==.Some(true)
+    }
+    let add=HighlightChange { previous:p.highlights(),index:2,edit:.Add("🐈 cat") }
+    assert p.adjust_highlights(add) && !p.adjust_highlights(add)
+    assert literal_rules(p)[2].text=="🐈 cat" && literal_rules(p)[2].ink.bold==.Some(true)
+    let remove=HighlightChange { previous:p.highlights(),index:0,edit:.Remove }
+    let style=HighlightChange { previous:p.highlights(),index:1,edit:.Style {key:"italic",value:.Bool(true)} }
+    assert p.adjust_highlights(remove) && !p.adjust_highlights(style) && !p.adjust_highlights(remove)
+    assert literal_rules(p)[0].text=="FIXME:" && literal_rules(p)[1].text=="🐈 cat"
+    p.set("highlight_rules",parse("[{\"text\":\"word\",\"future\":17,\"style\":{\"extra\":1}}]"))
+    assert p.adjust_highlights(HighlightChange { previous:p.highlights(),index:0,edit:.Enable(false) })
+    assert literal_rules(p).is_empty()
+    assert p.adjust_highlights(HighlightChange { previous:p.highlights(),index:0,edit:.Match("new") })
+    assert p.adjust_highlights(HighlightChange { previous:p.highlights(),index:0,edit:.Style {key:"weight",value:.from_u64(730)} })
+    let row=p.highlights().at(0) ?? .Null
+    assert number(row,"future")==17 && number(field(row,"style"),"extra")==1
+    assert p.adjust_highlights(HighlightChange { previous:p.highlights(),index:0,edit:.Remove })
+    assert p.highlights().len()==0 && literal_rules(p).is_empty()
+    assert p.adjust_highlights(HighlightChange { previous:p.highlights(),index:0,edit:.Defaults })
+    assert p.highlights()==default_highlights()
+}
+test "literal highlight drafts enforce size and property limits without partial changes" {
+    let p=Preferences {}
+    let before=p.highlights()
+    for edit in [HighlightEdit.Match("a\nb"),HighlightEdit.Add(""),HighlightEdit.Style { key:"italic",value:.Str("bad") },
+        HighlightEdit.Style {key:"foreground",value:.from_u64(42)},HighlightEdit.Style {key:"bogus",value:.Bool(false)}] {
+        assert !p.adjust_highlights(HighlightChange { previous:before.clone(),index:0,edit:edit.clone() })
+    }
+    assert p.highlights()==before
+    let values:Vec<std.json.Value>=[]
+    for _ in 0..100 { values.push(parse("{\"text\":\"key\",\"enabled\":true}")) }
+    p.set("highlight_rules",parse(std.json.encode(values)))
+    assert !p.adjust_highlights(HighlightChange { previous:p.highlights(),index:100,edit:.Add("extra") })
+    assert p.highlights().len()==100
+}
+test "literal foreground uses accent while omitted properties inherit the surrounding syntax" {
+    let p=Preferences {}
+    p.set("typst_overrides",parse("{\"light\":{\"styles\":{\"heading\":{\"weight\":500,\"italic\":true,\"underline\":true,\"strikethrough\":true}}}}"))
+    p.set("highlight_rules",parse("[{\"text\":\"title\",\"style\":{\"strikethrough\":false}}]"))
+    let d=highlight_source("= title",.Typst,Span {start:0,end:7},0,p,Span {})
+    assert d.marks.any({ m=>m.ink.accent && m.ink.bold==.Some(false) && m.ink.italic==.Some(true) && m.ink.underline && !m.ink.strike })
+    assert !highlight_error(parse("[{\"text\":\"word\",\"enabled\":1}]")).is_empty()
+    assert !highlight_error(parse("[{\"text\":\"word\",\"style\":{\"italic\":0}}]")).is_empty()
+    assert !highlight_error(parse("{}")).is_empty()
+}

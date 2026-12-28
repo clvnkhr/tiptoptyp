@@ -64,7 +64,7 @@ fn Sheet.setting_control(mut sh:Sheet,mut frame:Frame,f:PrefRow,index:u64,y:f32,
     let number=f.kind=="number"
     let scheme=f.name=="light_theme" || f.name=="dark_theme"
     let select=f.kind=="choice" || f.kind=="font"
-    let syntax=f.name=="typst_overrides"
+    let syntax=f.name=="typst_overrides" || f.name=="highlight_rules"
     let selected=if f.choices.find_index({ x=>x==f.value }) is .Some(i) { f.labels.get(i) ?? f.value.clone() } else { f.value.clone() }
     let value=if f.name.starts_with("shortcut.") && selected!="Unassigned" { menu_shortcut(selected) }
         else if syntax { "Customize" } else if f.name.starts_with("explorer_order.") { selected.split("  ·  ").get(0) ?? selected.clone() } else { selected.clone() }

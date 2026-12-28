@@ -10,9 +10,9 @@ fn syntax_layout(w:f32,h:f32) -> SyntaxLayout {
 }
 fn SyntaxEditor.extent(e:SyntaxEditor) -> f32 {
     match e.phase {
-        .Reset(_)=>256.0,
-        .Edit(d)=>if d.key=="weight" { 311.0 } else { 427.0 },
-        .Inspect=>414.0,
+        .Reset(_)|.Remove=>256.0,
+        .Edit(d)=>if d.literal() || d.key=="weight" { 311.0 } else { 427.0 },
+        .Inspect=>if e.highlights() { if e.empty() { 202.0 } else { 463.0 } } else { 414.0 },
     }
 }
 fn SettingsPane.syntax_scroll(mut p:SettingsPane,x:f32,y:f32,dy:f32) {
@@ -29,7 +29,7 @@ fn Sheet.syntax_scrollbar(mut sh:Sheet,total:f32,offset:f32,c:Swatches) {
     let bar=std.num.max(20.0,h*h/total)
     sh.fill(rect(sh.bounds.w-3.5,(h-bar)*offset/(total-h),3.0,bar),c.muted.with_alpha(0.36),1.5)
 }
-priv fn Sheet.syntax_button(mut sh:Sheet,mut frame:Frame,r:ui.Rect,name:str,title:str,c:Swatches,primary:bool=false,enabled:bool=true) {
+fn Sheet.syntax_button(mut sh:Sheet,mut frame:Frame,r:ui.Rect,name:str,title:str,c:Swatches,primary:bool=false,enabled:bool=true) {
     let selected=primary && enabled
     let ink=if !enabled { c.muted.with_alpha(0.65) } else if selected { c.bg } else { c.ink }
     sh.fill(r,if selected { c.accent } else { c.muted.with_alpha(0.12) },8.0)
@@ -51,27 +51,31 @@ fn Sheet.syntax_sides(mut sh:Sheet,mut frame:Frame,x:f32,dark:bool,c:Swatches) {
 }
 fn SyntaxEditor.navigation(e:SyntaxEditor,mut frame:Frame,w:f32,h:f32,b:SyntaxLayout,c:Swatches) {
     let sh=Sheet { bounds:rect(0.0,0.0,w,h) }
-    sh.heading("Typst syntax",c)
+    let rules=e.highlights()
+    sh.heading(if rules { "Text highlights" } else { "Typst syntax" },c)
+    if e.options is .Highlights(v) && v.len()>0 && v.len()<100 {
+        sh.tool(mut frame,title_slot(w-86.0,34.0,28.0),"highlight.add","Add highlight","plus",c)
+    }
     sh.tool(mut frame,title_slot(79.0,32.0,28.0),"syntax.back","Back to Settings","chevron.left",c)
-    sh.tool(mut frame,title_slot(w-48.0,34.0,28.0),"syntax.reset.all","Restore styles for this appearance","arrow.counterclockwise",c)
+    sh.tool(mut frame,title_slot(w-48.0,34.0,28.0),"syntax.reset.all",if rules { "Restore default highlights" } else { "Restore styles for this appearance" },"arrow.counterclockwise",c)
     if b.rail.w>0.0 {
         sh.fill(rect(0.0,0.0,b.rail.w,h),c.surface.with_alpha(0.35))
         sh.fill(rect(b.rail.w,0.0,0.5,h),c.muted.with_alpha(0.23))
-        sh.text(rect(18.0,44.0,148.0,24.0),"Syntax styles",c.ink,14.0,ui.FACE_SEMIBOLD)
-        sh.text(rect(b.body.x+2.0,44.0,164.0,24.0),"Appearance",c.muted,12.5,ui.FACE_MEDIUM)
+        sh.text(rect(18.0,44.0,148.0,24.0),if rules { "Match rules" } else { "Syntax styles" },c.ink,14.0,ui.FACE_SEMIBOLD)
+        sh.text(rect(b.body.x+2.0,44.0,164.0,24.0),if rules { "Preview appearance" } else { "Appearance" },c.muted,12.5,ui.FACE_MEDIUM)
     } else {
         let r=rect(11.0,41.0,w-193.0,30.0)
-        let title=e.roles[e.selected].label.clone()
+        let title=search_summary(e.roles[e.selected].label,r.w-23.0)
         sh.fill(r,c.surface.with_alpha(0.85),8.0)
         sh.text(rect(r.x+9.0,45.0,r.w-35.0,22.0),title,c.ink,12.0,ui.FACE_MEDIUM)
         sh.symbol(rect(r.right()-27.0,r.y,22.0,r.h),"chevron.up.chevron.down",c.muted,11.0)
-        frame.hit(r,"syntax.roles","",title)
+        if !e.empty() { frame.hit(r,"syntax.roles","",title) }
     }
     sh.syntax_sides(mut frame,b.body.right()-162.0,e.dark,c)
     frame.sheets.push(move sh)
-    if b.rail.w<=0.0 { return }
+    if b.rail.w<=0.0 || e.empty() { return }
     let list=Sheet { bounds:b.rail }
-    let styles=typst_styles(e.options,e.dark)
+    let styles=if e.options is .Syntax(o) { typst_styles(o,e.dark) } else { std.json.Value.Null }
     let theme:view Theme=e.theme()
     for i in 0..e.roles.len() {
         let y=i.to_f32()*32.0-e.top
@@ -80,12 +84,15 @@ fn SyntaxEditor.navigation(e:SyntaxEditor,mut frame:Frame,w:f32,h:f32,b:SyntaxLa
         let active=i==e.selected
         let r=rect(8.0,y,b.rail.w-16.0,30.0)
         if active { list.fill(r,c.accent.with_alpha(0.15),8.0) }
-        let value=field(styles,role.key)
-        let ink=typst_brush(value,role.key).fg ?? theme.ink(style_palette(role.key))
+        let rule=if e.options is .Highlights(rows) { rows.at(i) ?? std.json.Value.Null } else { std.json.Value.Null }
+        let on=field(rule,"enabled").as_bool() ?? true
+        let value=if rules { field(rule,"style") } else { field(styles,role.key) }
+        let palette:view str=if rules { "accent" } else { style_palette(role.key) }
+        let ink=typst_brush(value,role.key).fg ?? theme.ink(palette)
         let swatch=rect(18.0,y+9.5,11.0,11.0)
-        list.fill(swatch,ink,5.5)
+        if on { list.fill(swatch,ink,5.5) }
         list.stroke(swatch,c.ink.with_alpha(0.16),5.5)
-        list.text(rect(39.0,y+4.0,b.rail.w-57.0,22.0),role.label,c.ink,12.3,ui.FACE_MEDIUM)
+        list.text(rect(39.0,y+4.0,b.rail.w-61.0,22.0),if rules { search_summary(role.label,b.rail.w-46.0) } else { role.label.clone() },if on { c.ink } else { c.muted },12.3,ui.FACE_MEDIUM)
         if value.len()>0 { list.fill(rect(b.rail.w-21.0,y+13.0,4.0,4.0),c.accent,2.0) }
         frame.setting_hit(b.rail,r,"syntax.role.${role.key}",role.key,role.label,i)
     }
@@ -105,9 +112,9 @@ fn style_contrast(fg:ui.Color,bg:ui.Color,paper:ui.Color) -> str {
 fn SyntaxEditor.sample(e:SyntaxEditor,mut sh:Sheet,y:f32,c:Swatches) {
     let w=sh.bounds.w
     let theme:view Theme=e.theme()
-    let role:view StyleRole=e.roles[e.selected]
+    let sample=e.sample_text(w)
     let ink=e.preview()
-    let fg=ink.fg ?? theme.ink(style_palette(role.key))
+    let fg=ink.fg ?? theme.ink(style_palette(e.role()))
     let bg=ink.bg ?? ui.Color.clear()
     let paper=theme.ink("background").with_alpha(1.0)
     let helper=theme.ink("muted")
@@ -116,12 +123,13 @@ fn SyntaxEditor.sample(e:SyntaxEditor,mut sh:Sheet,y:f32,c:Swatches) {
     sh.stroke(r,c.muted.with_alpha(0.24),12.0)
     sh.text(rect(16.0,y+9.0,w-154.0,19.0),theme.name,helper,11.5,ui.FACE_MEDIUM)
     sh.text(rect(w-141.0,y+9.0,125.0,19.0),"Contrast  ${style_contrast(fg,bg,paper)}",helper,11.5,ui.FACE_MEDIUM,.Right)
-    let pt=std.num.min(20.0f32,(w-38.0)/(0.6021*role.sample.char_count().to_f32()))
-    let width=display_width(role.sample,2).to_f32()*pt*0.6021
+    let cells=std.num.max(1u64,display_width(sample,2)).to_f32()
+    let pt=std.num.min(20.0f32,(w-38.0)/(0.6021*cells))
+    let width=cells*pt*0.6021
     let x=std.f32.round((w-width)*0.5)
     let line=rect(x,y+39.0,width+1.0,26.0)
     if ink.bg.is_some() { sh.fill(line,bg) }
-    sh.text(line,role.sample,fg,pt,ink.face(role.key))
+    sh.text(line,sample,fg,pt,ink.face(e.role()))
     if ink.underline { sh.fill(rect(x,line.bottom()-1.5,width,1.0),fg) }
     if ink.strike { sh.fill(rect(x,line.y+13.5,width,1.0),fg) }
 }
@@ -155,12 +163,12 @@ fn SyntaxEditor.properties(e:SyntaxEditor,mut sh:Sheet,mut frame:Frame,top:f32,c
             if !weight {
                 let sample=rect(r.x+9.0,y+6.0,18.0,18.0)
                 let theme:view Theme=e.theme()
-                let palette:view str=if key=="background" { "background" } else { style_palette(e.roles[e.selected].key) }
+                let palette:view str=if key=="background" { "background" } else { style_palette(e.role()) }
                 let ink=rgba_ink(value) ?? theme.ink(palette)
                 sh.fill(sample,ink,5.0)
                 sh.stroke(sample,c.ink.with_alpha(0.18),5.0)
             } else {
-                sh.text(rect(r.x+6.0,y+4.0,24.0,22.0),"Aa",c.ink,13.0,e.preview().face(e.roles[e.selected].key),.Center)
+                sh.text(rect(r.x+6.0,y+4.0,24.0,22.0),"Aa",c.ink,13.0,e.preview().face(e.role()),.Center)
             }
             sh.text(rect(x+36.0,y+4.0,w-65.0,22.0),text,if auto { c.muted } else { c.ink },12.3,if auto { ui.FACE_MEDIUM } else { ui.FACE_USER })
             sh.symbol(rect(r.right()-26.0,y,21.0,30.0),"pencil",c.muted,13.5)
@@ -277,6 +285,12 @@ fn SyntaxEditor.draw(mut e:SyntaxEditor,mut frame:Frame,w:f32,h:f32,c:Swatches) 
     let sh=Sheet { bounds:b.body }
     let width=b.body.w
     let y= -e.scroll
+    if e.highlights() {
+        e.draw_highlight(mut sh,mut frame,y,c)
+        sh.syntax_scrollbar(e.extent(),e.scroll,c)
+        frame.sheets.push(move sh)
+        return
+    }
     let title=e.roles[e.selected].label.clone()
     sh.text(rect(2.0,y+4.0,width-91.0,27.0),title,c.ink,19.0,ui.FACE_SEMIBOLD)
     if e.phase is .Inspect && e.style().len()>0 {
@@ -286,6 +300,7 @@ fn SyntaxEditor.draw(mut e:SyntaxEditor,mut frame:Frame,w:f32,h:f32,c:Swatches) 
     match e.phase {
         .Inspect=>e.properties(mut sh,mut frame,y+151.0,c),
         .Edit(d)=>e.edit_controls(mut sh,mut frame,d,y+151.0,c),
+        .Remove=>return,
         .Reset(_)=>{
             let side=style_mode(e.dark)
             sh.text(rect(2.0,y+149.0,width-4.0,24.0),"Reset all $side syntax styles?",c.ink,14.0,ui.FACE_SEMIBOLD)

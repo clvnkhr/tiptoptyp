@@ -191,6 +191,11 @@ fn Workspace.settings_patch(mut w: Workspace, key: str, value: str) needs { Nati
         if !new.pick_font(key,value,w.fonts) || !w.install_preferences(move new) { w.settings_form("") }
         return
     }
+    if key=="highlight_rules" {
+        let .Ok(change)=try std.json.decode<HighlightChange>(value) else { w.settings_form("");return }
+        if !new.adjust_highlights(change) || !w.install_preferences(move new) { w.settings_form("") }
+        return
+    }
     if key=="typst_overrides" {
         let .Ok(change)=try std.json.decode<StyleChange>(value) else { w.settings_form("");return }
         if !new.adjust_style(change) || !w.install_preferences(move new) { w.settings_form("") }

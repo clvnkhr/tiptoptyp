@@ -5,7 +5,7 @@ namespace tiptoptyp
 fn settings_scene(scene:str) -> str {
     match scene {
         "settings-window"|"settings-font-picker"|"settings-theme-picker"|"settings-dark-theme-picker"|"typst-overrides-window"=>"Appearance",
-        "settings-editor"|"bracket-settings"=>"Editor",
+        "settings-editor"|"bracket-settings"|"highlight-settings"=>"Editor",
         "settings-colors"|"settings-tooltip"=>"Appearance",
         "packages"|"settings-status"=>"Resources",
         "settings-tools"|"settings-compiler"=>"Typst tools",
@@ -25,7 +25,8 @@ fn SettingsPane.capture_page(mut p:SettingsPane,scene:str,c:Swatches,label:str) 
         if scene=="settings-compiler" && !(p.tool is .Some(d) && d.spec.key=="typst") { return "" }
         if scene=="settings-status" && p.services.is_none() { return "" }
         if scene=="packages" && !(p.packages is .Some(page) && !page.loading() && !page.rows.is_empty()) { return "" }
-        if scene=="typst-overrides-window" && p.syntax.is_none() { return "" }
+        if scene=="typst-overrides-window" && !(p.syntax is .Some(e) && !e.highlights()) { return "" }
+        if scene=="highlight-settings" && !(p.syntax is .Some(e) && e.highlights()) { return "" }
         if scene=="settings-font-picker" && p.stage.menu.is_none() { return "" }
         if scene=="settings-theme-picker" || scene=="settings-dark-theme-picker" {
             let key=if scene=="settings-theme-picker" { "light_theme" } else { "dark_theme" }

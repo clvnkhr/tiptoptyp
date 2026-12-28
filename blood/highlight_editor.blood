@@ -1,0 +1,86 @@
+namespace tiptoptyp
+
+// A literal uses one style across both appearances. The side selector
+// changes the background behind the sample, never the stored rule.
+enum StyleSet { Syntax(std.json.Value), Highlights(std.json.Value) }
+
+fn highlight_roles(rules:std.json.Value) -> Vec<StyleRole> {
+    let rows:Vec<StyleRole>=[]
+    for i in 0..std.num.min(100u64,rules.len()) {
+        let .Some(row)=rules.at_view(i) else { break }
+        let text=string(row,"text")
+        rows.push(style_role("rule.$i",if text.is_empty() { "Empty match" } else { text.clone() },text))
+    }
+    if rows.is_empty() { rows.push(style_role("empty","No rules","")) }
+    move rows
+}
+fn SyntaxEditor.highlights(e:SyntaxEditor) -> bool { e.options is .Highlights(_) }
+fn SyntaxEditor.empty(e:SyntaxEditor) -> bool { e.options is .Highlights(v) && v.len()==0 }
+fn SyntaxEditor.refresh(mut e:SyntaxEditor,p:Preferences,height:f32) -> bool {
+    if !e.highlights() {
+        e.options=.Syntax(p.get("typst_overrides"))
+        return false
+    }
+    let rules=p.highlights()
+    if e.options is .Highlights(previous) && rules==previous { return false }
+    let adding=e.options is .Highlights(previous) && rules.len()==previous.len()+1
+    e.roles=highlight_roles(rules)
+    e.options=.Highlights(move rules)
+    let last=e.roles.len()-1
+    e.step(if adding { last } else { std.num.min(e.selected,last) },height)
+    true
+}
+fn SyntaxEditor.role(e:SyntaxEditor) -> view str from { e } {
+    if e.highlights() { "accent" } else { e.roles[e.selected].key }
+}
+fn SyntaxEditor.rule(e:SyntaxEditor) -> std.json.Value {
+    if e.options is .Highlights(rows) { return rows.at(e.selected) ?? .Null }
+    .Null
+}
+fn SyntaxEditor.enabled(e:SyntaxEditor) -> bool {
+    field(e.rule(),"enabled").as_bool() ?? true
+}
+fn SyntaxEditor.highlight_action(e:SyntaxEditor,move edit:HighlightEdit) -> Option<PreferenceAction> {
+    let .Highlights(rows)=e.options else { return .None }
+    let index=if edit is .Add(_) { rows.len() } else { e.selected }
+    let change=HighlightChange { previous:rows.clone(),index,edit:move edit }
+    .Some(.Change { name:"highlight_rules",value:std.json.encode(change) })
+}
+fn StyleDraft.literal(d:StyleDraft) -> bool { d.key=="text" || d.key=="add" }
+fn SyntaxEditor.edit_literal(mut e:SyntaxEditor,add:bool) {
+    let .Highlights(rows)=e.options else { return }
+    if add && rows.len()>=100 || !add && rows.len()==0 { return }
+    let draft=StyleDraft { key:if add { "add" } else { "text" },previous:field(e.rule(),"text") }
+    draft.field.reset(if add { "#mycomment" } else { string(e.rule(),"text") })
+    e.phase=.Edit(move draft)
+    e.scroll=0.0
+}
+fn SyntaxEditor.sample_text(e:SyntaxEditor,width:f32) -> str {
+    let sample=if e.phase is .Edit(d) && d.literal() { d.field.value.clone() } else { e.roles[e.selected].sample.clone() }
+    if sample.is_empty() { return "Sample" }
+    if !e.highlights() { return move sample }
+    search_summary(sample.replace("\n"," ").replace("\r"," "),width-22.0)
+}
+fn SyntaxEditor.rule_report(e:SyntaxEditor) -> str {
+    let .Highlights(rows)=e.options else { return "" }
+    let text=string(e.rule(),"text")
+    ",\"index\":${e.selected},\"count\":${rows.len()},\"enabled\":${e.enabled()},\"text\":${quote(text)}"
+}
+test "highlight drafts belong to an ordered list and survive previews and unrelated form updates" {
+    let prefs=Preferences {}
+    let options=prefs.highlights()
+    let e=SyntaxEditor { options:.Highlights(options.clone()),dark:false,roles:highlight_roles(options),
+        themes:SyntaxThemes { light:default_palette(),dark:default_palette() } }
+    e.edit_literal(false)
+    e.select_side(true)
+    prefs.set("rainbow_brackets",.Bool(false))
+    assert e.dark && !e.refresh(prefs,450.0)
+    assert e.phase is .Edit(d) && d.field.value=="TODO:"
+    assert prefs.adjust_highlights(HighlightChange { previous:options,index:0,edit:.Remove })
+    assert e.refresh(prefs,450.0) && e.roles.len()==1 && e.phase is .Inspect
+    assert string(e.rule(),"text")=="FIXME:" && e.commit(false).is_none()
+    e.phase=.Remove
+    prefs.set("highlight_rules",parse("[]"))
+    assert e.refresh(prefs,450.0) && e.empty() && e.commit(false).is_none()
+    assert !e.refresh(prefs,450.0) && e.commit(false).is_none()
+}

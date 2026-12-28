@@ -2,6 +2,7 @@ namespace tiptoptyp
 
 @derive(Copy)
 struct Brush {
+    accent:bool=false
     fg:Option<ui.Color>=.None
     bg:Option<ui.Color>=.None
     bold:Option<bool>=.None
@@ -30,12 +31,20 @@ fn Brush.face(b:Brush,role:str) -> u8 {
     ui.FACE_USER+if bold && italic { 3u8 } else if bold { 1u8 } else if italic { 2u8 } else { 0u8 }
 }
 fn highlight_error(rules:std.json.Value) -> str {
+    if rules.is_null() { return "" }
+    if !rules.is_array() { return "Expected a list of highlight rules" }
     if rules.len()>100 { return "Use at most 100 highlight rules" }
     for i in 0..rules.len() {
         let .Some(rule)=rules.at_view(i) else { return "Expected a list of highlight rules" }
         let .Some(text)=field(rule,"text").as_str() else { return "A highlight rule needs text" }
-        if text.char_count()>256 || text.contains("\r") || text.contains("\n") { return "Match a single line of up to 256 characters" }
+        if !valid_literal(text) { return "Match a single line of up to 256 characters" }
         let style=field(rule,"style")
+        let enabled=field(rule,"enabled")
+        if !enabled.is_null() && enabled.as_bool().is_none() { return "Use true or false for highlight visibility" }
+        if !style.is_null() && !style.is_object() { return "Expected a highlight style" }
+        for name in ["italic","underline","strikethrough"] {
+            if !style_property(name,field(style,name)) { return "Use true or false for highlight $name" }
+        }
         if !field(style,"weight").is_null() {
             let n=number(style,"weight")
             if n==0 || n>1000 { return "Use a font weight between 1 and 1000" }
@@ -46,7 +55,17 @@ fn highlight_error(rules:std.json.Value) -> str {
     }
     ""
 }
-struct Literal { text:str,ink:Brush }
+struct Literal { text:str,ink:Brush,inherit_underline:bool=false,inherit_strike:bool=true }
+fn Literal.over(rule:Literal,base:Brush) -> Brush {
+    let ink=rule.ink
+    ink.accent=ink.fg.is_none()
+    if ink.bg.is_none() { ink.bg=base.bg }
+    if ink.bold.is_none() { ink.bold=base.bold }
+    if ink.italic.is_none() { ink.italic=base.italic }
+    if rule.inherit_underline { ink.underline=base.underline }
+    if rule.inherit_strike { ink.strike=base.strike }
+    ink
+}
 fn literal_rules(options:Preferences) -> Vec<Literal> {
     let items=options.get("highlight_rules")
     if items.is_null() {
@@ -58,7 +77,11 @@ fn literal_rules(options:Preferences) -> Vec<Literal> {
         let .Some(row)=items.at_view(i) else { continue }
         if !(field(row,"enabled").as_bool() ?? true) { continue }
         let text=string(row,"text")
-        if !text.is_empty() && text.len()<=1024 { out.push(Literal { text:move text,ink:brush(field(row,"style")) }) }
+        if !text.is_empty() && text.len()<=1024 {
+            let spec=field(row,"style")
+            out.push(Literal { text:move text,ink:brush(spec),inherit_underline:field(spec,"underline").is_null(),
+                inherit_strike:field(spec,"strikethrough").is_null() })
+        }
     }
     move out
 }
@@ -108,7 +131,7 @@ fn Decorations.customize(mut d:Decorations,s:str,lang:Language,settings:Preferen
         }
         if !ids.is_empty() {
             let id=ids[at-d.range.start]
-            if id>0 { ink=rules[id.to_u64()-1].ink }
+            if id>0 { ink=rules[id.to_u64()-1].over(ink) }
             let stop=at+1
             while stop<next && ids[stop-d.range.start]==id { stop+=1 }
             next=stop

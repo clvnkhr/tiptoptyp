@@ -367,6 +367,12 @@ For a fresh profile and a single viewport run
 blood/out/ttt --ui-theme forest-dark --ui-snapshot-scene typst-overrides-window --ui-screenshot-exit
 ```
 
+For literal highlights, open **Custom highlighting rules** in Editor.
+Use `syntax` to inspect the selected rule's zero-based `index`, `count`,
+`text`, `enabled` and `style`. Use `button highlight.add` to start a
+draft and `button syntax.apply` to commit it. The `highlight-settings`
+scene opens the same controls with the first rule selected.
+
 Other Settings scenes include `settings-window`, `settings-editor`,
 `settings-status`, `settings-tools`, `settings-compiler`, `settings-theme-picker`, `settings-dark-theme-picker`,
 `settings-font-picker`, `shortcuts`, `snippets` and `templates`. The two theme menus open on top

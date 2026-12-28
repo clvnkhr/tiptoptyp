@@ -532,6 +532,7 @@ python3 tests/equations.py
 python3 tests/context.py --capture
 python3 tests/sticky.py --capture
 python3 tests/syntax.py --capture
+python3 tests/highlights.py --capture
 python3 tests/compiler_warnings.py --capture
 python3 tests/find.py --capture
 python3 tests/fonts.py --capture
@@ -995,6 +996,12 @@ title bar menus on or off. Turn off **Compact layout controls** for five
 separate buttons. Narrow windows temporarily group the buttons and shorten
 labels. **Editor → Independent dividers** keeps the preview edge in place
 when you drag or hide Explorer, even across a visit to a single-pane view.
+
+In **Editor → Custom highlighting rules**, add a word or phrase and
+choose its colors, weight and decorations. Preview both appearances
+without switching the app theme. The same rule applies in each. Disable
+a rule to keep its style for later. Restore defaults brings back the
+original TODO and FIXME rules after confirmation.
 
 Open **Typst syntax → Customize** in Appearance to style any of 23 roles.
 Select Light or Dark to edit that palette without switching the whole app.

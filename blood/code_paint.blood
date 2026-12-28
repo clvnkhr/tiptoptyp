@@ -75,7 +75,7 @@ fn TextArea.paint_line(a:TextArea,mut sheet:Sheet,row:ScreenRow,y:f32,theme:Them
         let left=run.start
         let right=run.end
         col=hinted_run(mut sheet,a,row,t,pos,left,col,y,normal,pt,ui.FACE_USER)
-        let ink=mark.ink.fg ?? a.styles.syntax.ink(theme,role)
+        let ink=mark.ink.fg ?? if mark.ink.accent { theme.ink("accent") } else { a.styles.syntax.ink(theme,role) }
         let x=a.gutter+a.advance(row.span.start,col)-a.pan
         let start=col
         col=hinted_run(mut sheet,a,row,t,left,right,col,y,ink,pt,mark.ink.face(role))

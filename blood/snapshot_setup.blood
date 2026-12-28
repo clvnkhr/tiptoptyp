@@ -13,7 +13,7 @@ fn snapshot_scenes() -> Vec<str> {
      "writing-checks","mitex-dollars","draw-symbol","function-tooltip","diagnostic-tooltip",
      "preview-window","preview-native-window","pdfium-preview","preview-controls","pdfium-reveal","preview-compiling","status-log",
      "settings-window","settings-colors","settings-tooltip","bracket-settings","settings-font-picker","settings-theme-picker","settings-dark-theme-picker",
-     "typst-overrides-window","settings-editor","settings-status","settings-tools","settings-compiler","packages","shortcuts","snippets","templates",
+     "typst-overrides-window","highlight-settings","settings-editor","settings-status","settings-tools","settings-compiler","packages","shortcuts","snippets","templates",
      "table-editor","table-editor-narrow","table-editor-tex","table-editor-tex-narrow","table-editor-tex-merged"]
 }
 fn snapshot_menu(scene:str) -> str {
@@ -118,7 +118,7 @@ fn Workspace.setup_snapshot(mut w:Workspace,scene:str,sample:bool) needs { Nativ
     if scene=="bracket-settings" { w.reveal_setting("auto_pair_delimiters");return }
     let section=settings_scene(scene)
     if scene=="packages" { w.open_packages(.Sample);return }
-    if scene=="typst-overrides-window" { w.syntax_page();return }
+    if scene=="typst-overrides-window" || scene=="highlight-settings" { w.syntax_page(scene=="highlight-settings");return }
     if !section.is_empty() {
         w.settings_form(section)
         if scene=="settings-status" { w.inspect_services() }

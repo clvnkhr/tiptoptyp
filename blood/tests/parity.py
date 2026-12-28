@@ -508,9 +508,12 @@ def render():
              " · ".join(f"**{key}** {counts[key]}" for key in ("Port", "Partial", "Gap", "Native", "Deferred")),
              "", "[Full inventory](blood-parity-inventory.md) covers shortcuts, palette destinations, settings, nested records, "
              "desktop journeys, tool references, named scenes and launch flags. The tables below include workflows outside those registries.",
-             "", "The first priorities are controls that appear functional but do nothing, editing and navigation gaps, "
-             "then language tools, distribution and the remaining visual contracts. "
-             "Each change should include a reproduction, focused tests and a fresh capture when pixels matter.",
+             "", "The remaining source highlighting work concerns the generic language grammars and first-line detection. "
+             "There is also a deployment difference. The [Blood application](../blood/standalone.py) requires macOS 15 "
+             "and the [Rust bundle](../Cargo.toml) declares macOS 12.", "",
+             "Native rows describe what still needs a real desktop, service, printer or second Mac. "
+             "Narrower checks remain for mixed-direction text, very large images, live citation providers, "
+             "browser activation and actual Finder and Trash operations.",
              "", "## Open items"]
     for state in ("Gap", "Partial", "Native"):
         labels = [title for key, title in features if state == key]

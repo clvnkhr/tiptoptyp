@@ -6,18 +6,19 @@ Reference build [Rust c33d36b](https://github.com/clvnkhr/tiptoptyp/commit/c33d3
 
 Each row groups related behavior. A port means an implementation exists and has a test path. It does not certify that every detail matches. Partial rows name gaps or unresolved differences. Native rows need checks beyond hidden windows, fixtures or local devices. The counts have different scopes and should not be read as a completion percentage.
 
-**Port** 75 · **Partial** 2 · **Gap** 0 · **Native** 10 · **Deferred** 1
+**Port** 76 · **Partial** 1 · **Gap** 0 · **Native** 10 · **Deferred** 1
 
 [Full inventory](blood-parity-inventory.md) covers shortcuts, palette destinations, settings, nested records, desktop journeys, tool references, named scenes and launch flags. The tables below include workflows outside those registries.
 
-The first priorities are controls that appear functional but do nothing, editing and navigation gaps, then language tools, distribution and the remaining visual contracts. Each change should include a reproduction, focused tests and a fresh capture when pixels matter.
+The remaining source highlighting work concerns the generic language grammars and first-line detection. There is also a deployment difference. The [Blood application](../blood/standalone.py) requires macOS 15 and the [Rust bundle](../Cargo.toml) declares macOS 12.
+
+Native rows describe what still needs a real desktop, service, printer or second Mac. Narrower checks remain for mixed-direction text, very large images, live citation providers, browser activation and actual Finder and Trash operations.
 
 ## Open items
 
 **Partial**
 
 - Other source languages
-- Highlight rule editing
 
 **Native**
 
@@ -67,7 +68,7 @@ The first priorities are controls that appear functional but do nothing, editing
 | [Syntax, guides, local uses and literal highlights](../src/editor_decoration.rs) | Port | [decoration](../blood/decoration.blood), [emphasis](../blood/emphasis.blood), [structure_view](../blood/structure_view.blood), [syntax](../blood/syntax.blood) | [syntax](../blood/tests/syntax.py), [editor](../blood/tests/editor.py) | Typst roles, overridden typography, guides, local identifiers and text rules. |
 | [Delimiter matching and rainbow brackets](../src/rainbow.rs) · [delimiters](../src/delimiters.rs) | Port | [folding](../blood/folding.blood), [rainbow](../blood/rainbow.blood), [bracket_settings](../blood/bracket_settings.blood), [structure_view](../blood/structure_view.blood), [json_syntax](../blood/json_syntax.blood) | [editor](../blood/tests/editor.py), [scene_parity](../blood/tests/scene_parity.py), [settings_hint](../blood/tests/settings_hint.py) | Inline light and dark palette samples, independent family depth, mixed intervals, TeX markers and incomplete JSON. Caret and fold ranges stay independent of color. |
 | [Other source languages](../src/generic_highlight.rs) | Partial | [json_syntax](../blood/json_syntax.blood), [syntax](../blood/syntax.blood) | [editor](../blood/tests/editor.py), [scene_parity](../blood/tests/scene_parity.py) | JSON, BibTeX and Markdown have dedicated styles. Additional generic source languages and first-line detection need a port. |
-| [Highlight rule editing](../src/app/settings_panel.rs) | Partial | [emphasis](../blood/emphasis.blood), [settings_form](../blood/settings_form.blood) | [syntax](../blood/tests/syntax.py) | Custom rules are applied. The current field opens JSON instead of the individual Rust controls. |
+| [Highlight rule editing](../src/app/settings_controls.rs) · [editor_decoration](../src/editor_decoration.rs) | Port | [highlight_rules](../blood/highlight_rules.blood), [highlight_editor](../blood/highlight_editor.blood), [highlight_layout](../blood/highlight_layout.blood), [syntax_editor](../blood/syntax_editor.blood), [emphasis](../blood/emphasis.blood), [settings_form](../blood/settings_form.blood) | [highlights](../blood/tests/highlights.py), [syntax](../blood/tests/syntax.py), [scene_parity](../blood/tests/scene_parity.py) | Add, edit, enable, remove and restore literal rules. Preview colors and typography in either appearance. Tests check ordered updates, retained syntax, restart and matching editor and sticky pixels. |
 | [Invisible Unicode warnings](../src/writing.rs) | Port | [unicode](../blood/unicode.blood), [code_paint](../blood/code_paint.blood) | [unicode_checks](../blood/tests/unicode_checks.py) | Independent zero-width, spacing, bidirectional and mixed-script diagnostics. Exact scalar jumps, markers, controls and cancellation. |
 | [Completions and snippet insertion](../src/app/completion_popup.rs) · [completion](../src/completion.rs) · [tex_completion](../src/tex_completion.rs) | Port | [completion_ui](../blood/completion_ui.blood), [completion_rank](../blood/completion_rank.blood), [completion_local](../blood/completion_local.blood), [completion_tex](../blood/completion_tex.blood), [completion_rebase](../blood/completion_rebase.blood), [completions](../blood/completions.blood), [intelligence](../blood/intelligence.blood) | [completions](../blood/tests/completions.py), [completion_details](../blood/tests/completion_details.py), [document_fonts](../blood/tests/document_fonts.py), [mitex](../blood/tests/mitex.py), [desktop](../blood/tests/desktop.py) | Font specimens, glyphs, code points, embedded TeX and document macros, imports and snippets. Typed words rebase matching edits and keep the popup visible. The two new scenes compare actual and named menu pixels. |
 | [Hover, definition, references and documentation](../src/app/tooltips.rs) | Port | [source_tip](../blood/source_tip.blood), [intelligence](../blood/intelligence.blood), [texdoc](../blood/texdoc.blood) | [tex_hints](../blood/tests/tex_hints.py), [references](../blood/tests/references.py) | Tinymist, TeX labels, citations, file hints, resolved paths, reference counts, Texdoc and navigation. |

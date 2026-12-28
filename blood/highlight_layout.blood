@@ -1,0 +1,67 @@
+namespace tiptoptyp
+
+fn SyntaxEditor.highlight_header(e:SyntaxEditor,mut sh:Sheet,mut frame:Frame,y:f32,c:Swatches) {
+    let w=sh.bounds.w
+    let label=e.roles[e.selected].label.clone()
+    if !(e.phase is .Inspect) {
+        let adding=e.phase is .Edit(d) && d.key=="add"
+        sh.text(rect(3.0,y+3.0,w-7.0,29.0),if adding { "New highlight" } else { search_summary(label,w) },c.ink,16.0,ui.FACE_SEMIBOLD)
+        return
+    }
+    let text=rect(2.0,y+2.0,w-122.0,31.0)
+    sh.fill(text,c.muted.with_alpha(0.10),8.0)
+    sh.text(rect(11.0,y+6.0,text.w-42.0,23.0),search_summary(label,text.w-36.0),c.ink,13.0,ui.FACE_USER)
+    sh.symbol(rect(text.right()-26.0,text.y,21.0,text.h),"pencil",c.muted,13.0)
+    frame.setting_hit(sh.bounds,text,"highlight.text","","Edit matched text",e.selected)
+    let check=rect(w-111.0,y+2.0,108.0,31.0)
+    let on=e.enabled()
+    sh.fill(check,if on { c.accent.with_alpha(0.11) } else { c.muted.with_alpha(0.09) },8.0)
+    let ink=if on { c.accent } else { c.muted }
+    sh.symbol(rect(check.x+7.0,check.y,22.0,check.h),if on { "checkmark.circle.fill" } else { "circle" },ink,15.0)
+    sh.text(rect(check.x+34.0,check.y+5.0,72.0,21.0),if on { "Enabled" } else { "Disabled" },ink,12.5,ui.FACE_MEDIUM)
+    frame.setting_hit(sh.bounds,check,"highlight.enabled","","Enable highlight",e.selected)
+}
+fn SyntaxEditor.match_controls(e:SyntaxEditor,mut sh:Sheet,mut frame:Frame,d:StyleDraft,y:f32,c:Swatches) {
+    let w=sh.bounds.w
+    let valid=d.parsed().is_some()
+    sh.text(rect(3.0,y,w-6.0,22.0),"Text to match",c.ink,13.0,ui.FACE_MEDIUM)
+    let input=rect(3.0,y+29.0,w-7.0,33.0)
+    d.field.paint(mut sh,input,c,true,"Enter a word or phrase")
+    frame.setting_hit(sh.bounds,input,"syntax.input",d.key,"Text to match",e.selected)
+    let hint=if valid { "Matches exact text, including case and spaces." } else { "Enter 1–256 characters on one line." }
+    sh.text(rect(3.0,y+67.0,w-7.0,23.0),hint,if valid { c.muted } else { c.ink },12.0)
+    sh.syntax_button(mut frame,rect(w-173.0,y+102.0,80.0,31.0),"syntax.cancel","Cancel",c)
+    sh.syntax_button(mut frame,rect(w-85.0,y+102.0,81.0,31.0),"syntax.apply",if d.key=="add" { "Add" } else { "Apply" },c,true,valid)
+}
+fn SyntaxEditor.draw_highlight(e:SyntaxEditor,mut sh:Sheet,mut frame:Frame,y:f32,c:Swatches) {
+    let width=sh.bounds.w
+    if e.empty() && e.phase is .Inspect {
+        sh.symbol(rect(0.0,y+16.0,width,52.0),"highlighter",c.muted,34.0)
+        sh.text(rect(0.0,y+81.0,width,27.0),"No highlights",c.ink,17.0,ui.FACE_SEMIBOLD,.Center)
+        sh.text(rect(0.0,y+113.0,width,23.0),"Choose text to mark in your documents.",c.muted,12.5,ui.FACE_REGULAR,.Center)
+        sh.syntax_button(mut frame,rect((width-138.0)*0.5,y+156.0,138.0,31.0),"highlight.add","Add highlight",c,true)
+        return
+    }
+    e.highlight_header(mut sh,mut frame,y,c)
+    e.sample(mut sh,y+41.0,c)
+    match e.phase {
+        .Inspect=>{
+            e.properties(mut sh,mut frame,y+151.0,c)
+            sh.syntax_button(mut frame,rect(3.0,y+421.0,107.0,30.0),"syntax.reset","Reset style",c,false,e.style().len()>0)
+            sh.syntax_button(mut frame,rect(width-139.0,y+421.0,135.0,30.0),"highlight.remove","Remove highlight",c)
+        },
+        .Edit(d)=>{
+            if d.literal() { e.match_controls(mut sh,mut frame,d,y+151.0,c) }
+            else { e.edit_controls(mut sh,mut frame,d,y+151.0,c) }
+        },
+        .Remove|.Reset(_)=>{
+            let remove=e.phase is .Remove
+            let title=if remove { "Remove this highlight?" } else { "Restore default highlights?" }
+            let note=if remove { "Text in your documents stays unchanged." } else { "Replaces all rules with TODO: and FIXME:." }
+            sh.text(rect(2.0,y+149.0,width-4.0,24.0),title,c.ink,14.0,ui.FACE_SEMIBOLD)
+            sh.text(rect(2.0,y+175.0,width-4.0,21.0),note,c.muted,12.0)
+            sh.syntax_button(mut frame,rect(width-186.0,y+211.0,78.0,31.0),"syntax.cancel","Cancel",c)
+            sh.syntax_button(mut frame,rect(width-100.0,y+211.0,96.0,31.0),"syntax.confirm",if remove { "Remove" } else { "Restore" },c,true)
+        },
+    }
+}

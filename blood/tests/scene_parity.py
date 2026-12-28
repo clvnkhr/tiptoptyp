@@ -210,6 +210,15 @@ def file_views(opts):
         print("PASS", opts.renderer, "Explorer menu, drop, maximize, hover and asset tab match actual input", flush=True)
 
 
+def highlights(opts):
+    from highlights import start
+    with workspace("Highlight.typ", SOURCE, opts, extra=("--ui-theme", opts.theme)) as s:
+        s.renderer(opts.renderer)
+        start(s)
+        compare(s, opts, "highlight-settings")
+        print("PASS full highlight settings window after search and direct capture", flush=True)
+
+
 def brackets(opts):
     from settings_hint import control
     from settings_search import prefs
@@ -393,7 +402,7 @@ def invalid(opts):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    checks = {"toolbar": toolbar, "convert": convert, "editor": editor, "dialogs": dialogs, "files": file_views, "brackets": brackets, "panels": panels, "tooltips": tooltips, "invalid": invalid}
+    checks = {"toolbar": toolbar, "convert": convert, "editor": editor, "dialogs": dialogs, "files": file_views, "brackets": brackets, "highlights": highlights, "panels": panels, "tooltips": tooltips, "invalid": invalid}
     parser.add_argument("--only", action="append", choices=checks)
     options = configure(parser)
     options.theme = "forest-dark" if not options.interactive else "ocean-light"
