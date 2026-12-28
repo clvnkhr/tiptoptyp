@@ -1,0 +1,721 @@
+# Rust to Blood inventory
+
+[Feature assessment and open items](blood-parity.md)
+
+This is a reproducible source audit. A source reference or test name is not a test result.
+
+## Desktop journeys
+
+All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding the two group names `all` and `tex`. The closest Blood checks cover the behavior described in the feature assessment. No claim of identical event sequences is implied.
+
+| Rust journey | Area | State | Closest Blood checks |
+|---|---|---|---|
+| `activity` | Problems and Activity | Port | [panels](../blood/tests/panels.py) |
+| `arxiv_tables` | Tables, grids, samples and TeX math workbench | Port | [tables](../blood/tests/tables.py) |
+| `background` | Theme choice, light and dark, imported and per-window themes | Port | [appearance](../blood/tests/appearance.py), [theme_gallery](../blood/tests/theme_gallery.py), [window_themes](../blood/tests/window_themes.py) |
+| `background_fades` | Alpha, glass, soft blur and gradients | Native | [appearance](../blood/tests/appearance.py), [window_alignment](../blood/tests/window_alignment.py) |
+| `citation_import` | Citation import, search and destination | Port | [citation](../blood/tests/citation.py), [providers](../blood/tests/providers.py) |
+| `closing` | New windows, close, restore and window manager shortcuts | Native | [window_themes](../blood/tests/window_themes.py), [window_input](../blood/tests/window_input.py), [resize](../blood/tests/resize.py) |
+| `command_palette` | Palette, selection context and aliases | Partial | [menus](../blood/tests/menus.py), [settings_search](../blood/tests/settings_search.py) |
+| `comment_controls` | Diagnostic and formatting controls | Port | [formatting](../blood/tests/formatting.py), [settings_search](../blood/tests/settings_search.py), [writing](../blood/tests/writing.py) |
+| `comment_controls_settings` | Diagnostic and formatting controls | Port | [formatting](../blood/tests/formatting.py), [settings_search](../blood/tests/settings_search.py), [writing](../blood/tests/writing.py) |
+| `completion` | Completions and snippet insertion | Partial | [completions](../blood/tests/completions.py), [desktop](../blood/tests/desktop.py) |
+| `context_menu` | Inline menus, right-click, flyouts and dismissal | Port | [menus](../blood/tests/menus.py), [action_menus](../blood/tests/action_menus.py), [window_input](../blood/tests/window_input.py), [scene_parity](../blood/tests/scene_parity.py) |
+| `controls` | Preview controls, pop-out, fit, pages and history | Port | [previews](../blood/tests/previews.py), [resize](../blood/tests/resize.py) |
+| `diagnostic_fix` | Liquid selection checks and suggested repairs | Deferred | — |
+| `diagnostic_fix_setup` | Liquid selection checks and suggested repairs | Deferred | — |
+| `diagnostics` | Successful compiler warnings, failures and output | Port | [compiler_warnings](../blood/tests/compiler_warnings.py), [tex_warnings](../blood/tests/tex_warnings.py), [tex_ui](../blood/tests/tex_ui.py) |
+| `dialogs` | Inline menus, right-click, flyouts and dismissal | Port | [menus](../blood/tests/menus.py), [action_menus](../blood/tests/action_menus.py), [window_input](../blood/tests/window_input.py), [scene_parity](../blood/tests/scene_parity.py) |
+| `dictionary_batch` | Harper and personal dictionary | Port | [writing](../blood/tests/writing.py) |
+| `drawing` | Drawing and symbol recognition | Port | [handwriting](../blood/tests/handwriting.py), [recognition](../blood/tests/recognition.py) |
+| `editing` | Keyboard input, selections, indentation and pairing | Port | [editor](../blood/tests/editor.py), [desktop](../blood/tests/desktop.py) |
+| `editor_preferences` | Syntax, guides, local uses, literal highlights and brackets | Port | [syntax](../blood/tests/syntax.py), [editor](../blood/tests/editor.py) |
+| `effects_pacing` | Action feedback and trails | Port | [effects](../blood/tests/effects.py), [effects_pacing](../blood/tests/effects_pacing.py) |
+| `empty` | Launch, recent workspaces, empty workspace and switching roots | Port | [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py), [reload](../blood/tests/reload.py) |
+| `explorer_files` | File and folder operations | Partial | [explorer](../blood/tests/explorer.py) |
+| `explorer_scroll` | Explorer panes, search, drag and file tree | Partial | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py) |
+| `explorer_toggle` | Explorer panes, search, drag and file tree | Partial | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py) |
+| `file_versions` | macOS version history and restoration | Native | [versions](../blood/tests/versions.py) |
+| `find` | Find and replace | Port | [find](../blood/tests/find.py), [desktop](../blood/tests/desktop.py) |
+| `focus` | Marked text, keyboard focus and input ownership | Native | [editor](../blood/tests/editor.py), [window_input](../blood/tests/window_input.py) |
+| `folding` | Folding, sticky context, wrap and gutter | Port | [sticky](../blood/tests/sticky.py), [editor](../blood/tests/editor.py), [desktop](../blood/tests/desktop.py) |
+| `git_github` | GitHub setup and sign-in | Native | [github](../blood/tests/github.py), [github_fixture](../blood/tests/github_fixture.py) |
+| `git_hunks` | Git diff editor, hunks and undo comparisons | Partial | [git_ui](../blood/tests/git_ui.py), [undo](../blood/tests/undo.py) |
+| `git_setup` | Git setup, status, history and remotes | Port | [git](../blood/tests/git.py), [git_ui](../blood/tests/git_ui.py) |
+| `harper_math_prose` | Harper and personal dictionary | Port | [writing](../blood/tests/writing.py) |
+| `harper_settings` | Harper and personal dictionary | Port | [writing](../blood/tests/writing.py) |
+| `images` | Opened images and PDF assets | Port | [assets](../blood/tests/assets.py), [preview_links](../blood/tests/preview_links.py) |
+| `ime` | Marked text, keyboard focus and input ownership | Native | [editor](../blood/tests/editor.py), [window_input](../blood/tests/window_input.py) |
+| `inactive_preview` | PDFium, full and partial Tinymist | Port | [previews](../blood/tests/previews.py), [preview_pixels](../blood/tests/preview_pixels.py), [resize](../blood/tests/resize.py) |
+| `indentation` | Keyboard input, selections, indentation and pairing | Port | [editor](../blood/tests/editor.py), [desktop](../blood/tests/desktop.py) |
+| `latexdiff` | LaTeXdiff | Port | [latexdiff](../blood/tests/latexdiff.py) |
+| `layout` | Split layout, independent dividers and panel maximization | Partial | [resize](../blood/tests/resize.py), [assets](../blood/tests/assets.py), [desktop](../blood/tests/desktop.py) |
+| `liquid_selection` | Liquid selection checks and suggested repairs | Deferred | — |
+| `liquid_streaming` | Liquid selection checks and suggested repairs | Deferred | — |
+| `ltex` | LTeX+ and corrections | Port | [ltex](../blood/tests/ltex.py), [writing](../blood/tests/writing.py) |
+| `markdown_preview` | Markdown preview and preamble | Port | [markdown](../blood/tests/markdown.py) |
+| `math_grids` | Tables, grids, samples and TeX math workbench | Port | [tables](../blood/tests/tables.py) |
+| `overleaf` | Overleaf authentication and session | Native | [overleaf](../blood/tests/overleaf.py), [overleaf_auth](../blood/tests/overleaf_auth.py), [overleaf_bridge](../blood/tests/overleaf_bridge.py) |
+| `overleaf_link` | Overleaf authentication and session | Native | [overleaf](../blood/tests/overleaf.py), [overleaf_auth](../blood/tests/overleaf_auth.py), [overleaf_bridge](../blood/tests/overleaf_bridge.py) |
+| `overleaf_local_files` | Overleaf file sync, conflicts, offline work and peers | Port | [overleaf_files](../blood/tests/overleaf_files.py), [overleaf_remote](../blood/tests/overleaf_remote.py), [overleaf_sync](../blood/tests/overleaf_sync.py), [overleaf_queue](../blood/tests/overleaf_queue.py), [presence](../blood/tests/presence.py) |
+| `overleaf_session` | Overleaf authentication and session | Native | [overleaf](../blood/tests/overleaf.py), [overleaf_auth](../blood/tests/overleaf_auth.py), [overleaf_bridge](../blood/tests/overleaf_bridge.py) |
+| `panels` | Terminal | Port | [terminal](../blood/tests/terminal.py), [desktop](../blood/tests/desktop.py) |
+| `parked_panes` | Parking inactive panes | Port | [parking](../blood/tests/parking.py) |
+| `partial_cache_edges` | PDFium, full and partial Tinymist | Port | [previews](../blood/tests/previews.py), [preview_pixels](../blood/tests/preview_pixels.py), [resize](../blood/tests/resize.py) |
+| `partial_dividers` | Split layout, independent dividers and panel maximization | Partial | [resize](../blood/tests/resize.py), [assets](../blood/tests/assets.py), [desktop](../blood/tests/desktop.py) |
+| `partial_preview` | PDFium, full and partial Tinymist | Port | [previews](../blood/tests/previews.py), [preview_pixels](../blood/tests/preview_pixels.py), [resize](../blood/tests/resize.py) |
+| `partial_zoom_stress` | PDFium, full and partial Tinymist | Port | [previews](../blood/tests/previews.py), [preview_pixels](../blood/tests/preview_pixels.py), [resize](../blood/tests/resize.py) |
+| `pdf_layout` | Opened images and PDF assets | Port | [assets](../blood/tests/assets.py), [preview_links](../blood/tests/preview_links.py) |
+| `pdf_link_preview` | Search preview and inspect PDF links | Port | [preview_find](../blood/tests/preview_find.py), [preview_links](../blood/tests/preview_links.py) |
+| `pdf_output` | PDF publication, preview versus export and receipts | Port | [pdf_output](../blood/tests/pdf_output.py), [projects](../blood/tests/projects.py) |
+| `pdfium_resize` | PDFium, full and partial Tinymist | Port | [previews](../blood/tests/previews.py), [preview_pixels](../blood/tests/preview_pixels.py), [resize](../blood/tests/resize.py) |
+| `preview` | PDFium, full and partial Tinymist | Port | [previews](../blood/tests/previews.py), [preview_pixels](../blood/tests/preview_pixels.py), [resize](../blood/tests/resize.py) |
+| `preview_find` | Search preview and inspect PDF links | Port | [preview_find](../blood/tests/preview_find.py), [preview_links](../blood/tests/preview_links.py) |
+| `preview_jump` | SyncTeX, source navigation, reveal and follow edits | Port | [preview_jump](../blood/tests/preview_jump.py), [preview_follow](../blood/tests/preview_follow.py), [synctex](../blood/tests/synctex.py) |
+| `preview_keyboard` | Preview controls, pop-out, fit, pages and history | Port | [previews](../blood/tests/previews.py), [resize](../blood/tests/resize.py) |
+| `print_pdf` | Print source or PDF | Native | [printing](../blood/tests/printing.py) |
+| `problems_focus` | Problems and Activity | Port | [panels](../blood/tests/panels.py) |
+| `rectangle` | New windows, close, restore and window manager shortcuts | Native | [window_themes](../blood/tests/window_themes.py), [window_input](../blood/tests/window_input.py), [resize](../blood/tests/resize.py) |
+| `save_conflict` | External edits, moves, disk conflicts and save performance | Partial | [reload](../blood/tests/reload.py), [undo](../blood/tests/undo.py) |
+| `search` | Explorer panes, search, drag and file tree | Partial | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py) |
+| `selection_wrap` | Keyboard input, selections, indentation and pairing | Port | [editor](../blood/tests/editor.py), [desktop](../blood/tests/desktop.py) |
+| `settings_links` | Settings cross-links and project information | Partial | [settings_search](../blood/tests/settings_search.py), [help](../blood/tests/help.py) |
+| `settings_search` | Settings groups, search, JSON, keyboard and help | Port | [settings_search](../blood/tests/settings_search.py), [settings](../blood/tests/settings.py), [help](../blood/tests/help.py) |
+| `snippets` | New documents, templates, snippets and demo files | Port | [desktop](../blood/tests/desktop.py), [completions](../blood/tests/completions.py) |
+| `startup_preview` | Launch, recent workspaces, empty workspace and switching roots | Port | [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py), [reload](../blood/tests/reload.py) |
+| `status_notifications` | Floating feedback and history | Port | [status](../blood/tests/status.py) |
+| `tab_drag` | Tabs, drag, reopen and preview pin | Partial | [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py) |
+| `tables` | Tables, grids, samples and TeX math workbench | Port | [tables](../blood/tests/tables.py) |
+| `tabs` | Tabs, drag, reopen and preview pin | Partial | [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py) |
+| `terminal_find` | Terminal | Port | [terminal](../blood/tests/terminal.py), [desktop](../blood/tests/desktop.py) |
+| `terminal_load` | Terminal | Port | [terminal](../blood/tests/terminal.py), [desktop](../blood/tests/desktop.py) |
+| `terminal_theme` | Terminal | Port | [terminal](../blood/tests/terminal.py), [desktop](../blood/tests/desktop.py) |
+| `tex_autofix` | TeX autofix, rules, save triggers and quick fixes | Port | [autofix](../blood/tests/autofix.py), [action_menus](../blood/tests/action_menus.py) |
+| `tex_backslash_closers` | Keyboard input, selections, indentation and pairing | Port | [editor](../blood/tests/editor.py), [desktop](../blood/tests/desktop.py) |
+| `tex_documentation` | Hover, definition, references and documentation | Port | [tex_hints](../blood/tests/tex_hints.py), [references](../blood/tests/references.py) |
+| `tex_editing` | Keyboard input, selections, indentation and pairing | Port | [editor](../blood/tests/editor.py), [desktop](../blood/tests/desktop.py) |
+| `tex_intelligence` | TexLab, Badness and formatting | Port | [tex](../blood/tests/tex.py), [formatting](../blood/tests/formatting.py) |
+| `tex_magic` | TeX magic comments, root and overlay builds | Port | [projects](../blood/tests/projects.py), [tex_builds](../blood/tests/tex_builds.py) |
+| `tex_math_conversion` | Math conversions, arrows, brackets and format-after-conversion | Port | [equations](../blood/tests/equations.py) |
+| `tex_preview_scroll` | Preview controls, pop-out, fit, pages and history | Port | [previews](../blood/tests/previews.py), [resize](../blood/tests/resize.py) |
+| `tex_refactor` | Macros, labels, references and project renames | Port | [macros](../blood/tests/macros.py), [labels](../blood/tests/labels.py), [rename](../blood/tests/rename.py) |
+| `tex_reference_hover` | Hover, definition, references and documentation | Port | [tex_hints](../blood/tests/tex_hints.py), [references](../blood/tests/references.py) |
+| `tex_save` | TeX magic comments, root and overlay builds | Port | [projects](../blood/tests/projects.py), [tex_builds](../blood/tests/tex_builds.py) |
+| `tool_defaults` | Provider presets and one-change diagnostics level | Partial | [tool_profiles](../blood/tests/tool_profiles.py) |
+| `typing_particles` | Action feedback and trails | Port | [effects](../blood/tests/effects.py), [effects_pacing](../blood/tests/effects_pacing.py) |
+| `undo_history` | Undo, redo branches and history recovery | Port | [undo](../blood/tests/undo.py), [history_archive](../blood/tests/history_archive.py) |
+| `vim_mode` | Vim motions, operators and remapping | Port | [desktop](../blood/tests/desktop.py) |
+| `window_restore` | New windows, close, restore and window manager shortcuts | Native | [window_themes](../blood/tests/window_themes.py), [window_input](../blood/tests/window_input.py), [resize](../blood/tests/resize.py) |
+| `workspace_switch` | Launch, recent workspaces, empty workspace and switching roots | Port | [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py), [reload](../blood/tests/reload.py) |
+
+## Shortcuts
+
+147 active [Rust IDs](../src/shortcuts.rs). The Rust enum reserves twelve math slots and publishes seven. A match indicates a registered ID, not proof of the default, action, collision or focus behavior. A missing binding can still have a working menu action. Source lists live in [commands](../blood/commands.blood) and [quick actions](../blood/quick_actions.blood).
+
+| Scope | ID | Blood command or binding gap | Rust (Mac) | Blood default |
+|---|---|---|---|---|
+| App | `application.settings` | Settings | `Primary+Comma` | `Primary+Comma` |
+| App | `application.help` | Help & Tips | — | — |
+| App | `application.command_palette` | Command palette | `Primary+Shift+P` | `Primary+Shift+P` |
+| App | `file.new` | New document | `Primary+N` | `Primary+N` |
+| App | `file.new_window` | New window | `Primary+Shift+N` | `Primary+Shift+N` |
+| App | `file.new_from_template` | New from template | — | — |
+| App | `file.make_demo_file` | Make demo file | — | — |
+| App | `view.comfy_preview` | Toggle comfy preview | — | — |
+| App | `file.open` | Open | `Primary+O` | `Primary+O` |
+| App | `file.open_in_new_window` | Open in new window | `Primary+Alt+O` | `Primary+Alt+O` |
+| App | `file.change_workspace_root` | Change workspace root | `Primary+Shift+O` | `Primary+Shift+O` |
+| App | `file.overleaf` | Connect to Overleaf… | — | — |
+| App | `file.save` | Save | `Primary+S` | `Primary+S` |
+| App | `file.save_as` | Save as | `Primary+Shift+S` | `Primary+Shift+S` |
+| App | `file.revert_to` | Revert to… | — | — |
+| App | `file.rename` | Rename file | `F2` | `F2` |
+| App | `view.packages` | Typst packages | `Primary+Alt+Shift+P` | `Primary+Alt+Shift+P` |
+| App | `view.git` | Git | `Primary+Alt+G` | `Primary+Alt+G` |
+| App | `git.stage_hunk` | Stage hunk | `Primary+Alt+S` | `Primary+Alt+S` |
+| App | `git.unstage_hunk` | Unstage hunk | `Primary+Alt+U` | `Primary+Alt+U` |
+| App | `git.revert_hunk` | Revert hunk | `Primary+Alt+R` | `Primary+Alt+R` |
+| App | `git.previous_hunk` | Previous hunk | `Primary+Alt+ArrowUp` | `Primary+Alt+ArrowUp` |
+| App | `git.next_hunk` | Next hunk | `Primary+Alt+ArrowDown` | `Primary+Alt+ArrowDown` |
+| App | `file.export_pdf` | Export PDF | `Primary+Shift+E` | `Primary+Shift+E` |
+| App | `file.print_pdf` | Print PDF | `Primary+P` | `Primary+P` |
+| App | `edit.undo` | Undo | `Primary+Z` | `Primary+Z` |
+| App | `edit.redo` | Redo | `Primary+Shift+Z` | `Primary+Shift+Z` |
+| App | `edit.redo_alternate` | Redo alternate branch | — | — |
+| App | `edit.cut` | Cut | `Primary+X` | `Primary+X` |
+| App | `edit.copy` | Copy | `Primary+C` | `Primary+C` |
+| App | `edit.paste` | Paste | `Primary+V` | `Primary+V` |
+| App | `edit.select_all` | Select all | `Primary+A` | `Primary+A` |
+| App | `edit.toggle_comment` | Toggle comment | `Primary+Slash` | `Primary+Slash` |
+| App | `edit.new_table` | New table | — | — |
+| App | `edit.edit_table` | Edit table at cursor | — | — |
+| App | `file.latexdiff` | Create LaTeX Diff… | — | — |
+| App | `file.texdoc` | TeX Documentation · Texdoc… | — | — |
+| App | `file.import_citation` | Import citation… | — | — |
+| App | `file.comment_unused_tex_labels` | Comment out unused labels… | — | — |
+| App | `file.unnumber_unused_tex_equations` | Unnumber unused equations… | — | — |
+| App | `file.add_missing_tex_labels` | Add missing labels in this file… | — | — |
+| App | `edit.find` | Find | `Primary+F` | `Primary+F` |
+| App | `edit.find_replace` | Find and replace | `Primary+Alt+F` | `Primary+Alt+F` |
+| App | `edit.format` | Format document | `Alt+Shift+F` | `Alt+Shift+F` |
+| App | `edit.format_tex_code_block` | Format TeX code block | — | — |
+| App | `edit.autofix` | Autofix Document | `Primary+Alt+Shift+F` | `Primary+Alt+Shift+F` |
+| App | `edit.tex_quick_fix` | TeX Quick Fix | `Primary+Period` | `Primary+Period` |
+| App | `edit.sync_preview` | Reveal in preview | `Primary+Shift+J` | `Primary+Shift+J` |
+| App | `view.panel` | Panel | `Primary+5` | `Primary+5` |
+| App | `view.maximize_panel` | Maximize/Restore Panel | `Primary+Alt+5` | `Primary+Alt+5` |
+| App | `view.terminal` | Terminal | `Ctrl+Backtick` | `Ctrl+Backtick` |
+| App | `view.explorer` | Explorer | `Primary+1` | `Primary+1` |
+| App | `view.undo_history` | Undo History | — | — |
+| App | `view.compare_undo_versions` | Compare Undo Versions | — | — |
+| App | `view.code` | Code view | `Primary+2` | `Primary+2` |
+| App | `view.split` | Split view | `Primary+3` | `Primary+3` |
+| App | `view.preview` | Preview view | `Primary+4` | `Primary+4` |
+| App | `build.compile` | Compile PDF | `Primary+R` | `Primary+R` |
+| App | `build.toggle_automatic_compilation` | Pause or resume automatic preview updates | `Primary+Shift+R` | `Primary+Shift+R` |
+| App | `editor.complete` | Show completions | `Ctrl+Space` | `Ctrl+Space` |
+| App | `editor.pointer_tooltip` | Toggle tooltip under mouse | `Primary+Shift+Space` | `Primary+Shift+Space` |
+| App | `editor.caret_tooltip` | Toggle tooltip at caret | `Primary+Shift+K` | `Primary+Shift+K` |
+| App | `window.interface_scale_in` | Increase interface scale | `Primary+Plus` | `Primary+Plus` |
+| App | `window.interface_scale_out` | Decrease interface scale | `Primary+Minus` | `Primary+Minus` |
+| App | `preview.zoom_in` | Zoom preview in | `Primary+Alt+Plus` | `Primary+Alt+Plus` |
+| App | `preview.zoom_out` | Zoom preview out | `Primary+Alt+Minus` | `Primary+Alt+Minus` |
+| App | `preview.zoom_reset` | Reset preview zoom | `Primary+Alt+0` | `Primary+Alt+0` |
+| App | `window.minimize` | Minimize window | `Primary+M` | `Primary+M` |
+| App | `window.toggle_fullscreen` | Toggle full screen | `Primary+Ctrl+F` | `Primary+Ctrl+F` |
+| App | `window.close` | Close window | `Primary+Shift+W` | `Primary+Shift+W` |
+| App | `file.close_tab` | Close tab | `Primary+W` | `Primary+W` |
+| App | `tabs.next` | Next tab | `Ctrl+Tab` | `Ctrl+Tab` |
+| App | `tabs.previous` | Previous tab | `Ctrl+Shift+Tab` | `Ctrl+Shift+Tab` |
+| App | `developer.capture_ui` | Capture application UI | `Primary+Shift+F12` | `Primary+Shift+F12` |
+| App | `application.shortcuts` | Keyboard shortcuts | `Primary+Alt+Comma` | `Primary+Alt+Comma` |
+| App | `editor.toggle_tex_mode` | Toggle miTeX notation | `Primary+Alt+M` | `Primary+Alt+M` |
+| App | `tabs.use_for_preview` | Use active tab for preview | `Primary+Alt+P` | `Primary+Alt+P` |
+| App | `editor.toggle_fold` | Toggle fold at caret | `Primary+Alt+L` | `Primary+Alt+L` |
+| App | `editor.collapse_all` | Collapse all folds | `Primary+Alt+Shift+L` | `Primary+Alt+Shift+L` |
+| App | `editor.expand_all` | Expand all folds | `Primary+Alt+Shift+E` | `Primary+Alt+Shift+E` |
+| App | `edit.find_next` | Next match | `Primary+G` | `Primary+G` |
+| App | `edit.find_previous` | Previous match | `Primary+Shift+G` | `Primary+Shift+G` |
+| App | `edit.replace_one` | Replace current match | `Primary+Alt+Enter` | `Primary+Alt+Enter` |
+| App | `edit.replace_all` | Replace all matches | `Primary+Alt+Shift+Enter` | `Primary+Alt+Shift+Enter` |
+| App | `edit.find_case` | Toggle case-sensitive search | `Primary+Alt+C` | `Primary+Alt+C` |
+| App | `edit.find_regex` | Toggle regular expressions | `Primary+Alt+X` | `Primary+Alt+X` |
+| App | `preview.previous_page` | Previous preview page | `Primary+PageUp` | `Primary+PageUp` |
+| App | `preview.next_page` | Next preview page | `Primary+PageDown` | `Primary+PageDown` |
+| App | `preview.fit_width` | Toggle fit preview width | `Primary+Alt+W` | `Primary+Alt+W` |
+| App | `workspace.search` | Search Explorer | `Primary+Alt+E` | `Primary+Alt+E` |
+| App | `view.focus_editor` | Focus Editor | `F6` | `F6` |
+| App | `editor.toggle_vim_mode` | Toggle Vim Mode | — | — |
+| App | `workspace.refresh` | Refresh workspace | `Primary+Alt+Shift+R` | `Primary+Alt+Shift+R` |
+| App | `view.status_history` | Status history | `Primary+Alt+Shift+H` | `Primary+Alt+Shift+H` |
+| App | `editor.line_wrap` | Toggle line wrapping | `Primary+Alt+Z` | `Primary+Alt+Z` |
+| App | `editor.line_numbers` | Toggle line numbers | `Primary+Alt+N` | `Primary+Alt+N` |
+| App | `editor.sticky_context` | Toggle sticky context | `Primary+Alt+T` | `Primary+Alt+T` |
+| App | `window.interface_scale_reset` | Reset interface scale | `Primary+0` | `Primary+0` |
+| App | `window.color` | Window color | `Primary+Alt+B` | `Primary+Alt+B` |
+| App | `window.theme` | Window Theme… | — | — |
+| App | `menu.file` | File menu | `Primary+Alt+F1` | `Primary+Alt+F1` |
+| App | `menu.edit` | Edit menu | `Primary+Alt+F2` | `Primary+Alt+F2` |
+| App | `menu.view` | View menu | `Primary+Alt+F3` | `Primary+Alt+F3` |
+| Dialog | `dialog.accept` | Limited dialog overrides | `Enter` | — |
+| Dialog | `dialog.cancel` | Limited dialog overrides | `Escape` | — |
+| Dialog | `dialog.back` | Missing binding | `Backspace` | — |
+| Quick Fix | `quick_fix.open_math` | Missing binding | `0` | — |
+| Quick Fix | `quick_fix.rule.reference_ties` | Missing binding | `R` | — |
+| Quick Fix | `quick_fix.rule.citation_ties` | Missing binding | `C` | — |
+| Quick Fix | `quick_fix.rule.display_math_paragraphs` | Missing binding | `P` | — |
+| Quick Fix | `quick_fix.rule.blank_lines_in_key_values` | Missing binding | `K` | — |
+| Quick Fix | `quick_fix.rule.deprecated_commands` | Missing binding | `F` | — |
+| Quick Fix | `quick_fix.rule.primitive_scripts` | Missing binding | `S` | — |
+| Quick Fix | `quick_fix.rule.dollar_display_math` | Missing binding | `D` | — |
+| Quick Fix | `quick_fix.rule.text_ellipses` | Missing binding | `T` | — |
+| Quick Fix | `quick_fix.rule.math_ellipses` | Missing binding | `M` | — |
+| Quick Fix | `quick_fix.rule.redundant_script_braces` | Missing binding | `B` | — |
+| Quick Fix | `quick_fix.rule.swallowed_spaces` | Missing binding | `L` | — |
+| Quick Fix | `quick_fix.rule.space_before_commands` | Missing binding | `W` | — |
+| Quick Fix | `quick_fix.rule.abbreviation_spacing` | Missing binding | `A` | — |
+| Quick Fix | `quick_fix.rule.straight_quotes` | Missing binding | `Q` | — |
+| Quick Fix | `quick_fix.rule.number_range_dashes` | Missing binding | `N` | — |
+| Quick Fix | `quick_fix.rule.multiplication_signs` | Missing binding | `X` | — |
+| Quick Fix | `quick_fix.rule.math_operator_names` | Missing binding | `O` | — |
+| Quick Fix | `quick_fix.rule.extra_math_linebreaks` | Missing binding | `E` | — |
+| Quick Fix | `quick_fix.rule.label_positions` | Missing binding | `I` | — |
+| Quick Fix | `quick_fix.rule.obsolete_environments` | Missing binding | `V` | — |
+| Quick Fix | `quick_fix.rule.deprecated_suppressions` | Missing binding | `U` | — |
+| Quick Fix | `quick_fix.inline` | Missing binding | `1` | — |
+| Quick Fix | `quick_fix.inline_all` | Missing binding | `2` | — |
+| Quick Fix | `quick_fix.extract` | Missing binding | `3` | — |
+| Quick Fix | `quick_fix.toggle_arrow` | Missing binding | `4` | — |
+| Quick Fix | `quick_fix.add_label` | Missing binding | `5` | — |
+| Quick Fix | `quick_fix.convert_reference` | Missing binding | `6` | — |
+| Quick Fix | `quick_fix.unused_labels` | Missing binding | `7` | — |
+| Quick Fix | `quick_fix.unnumber_unused` | Missing binding | `8` | — |
+| Quick Fix | `quick_fix.add_labels` | Missing binding | `9` | — |
+| Quick Fix | `quick_fix.rename_label` | Missing binding | `H` | — |
+| Quick Fix | `quick_fix.rename_citation` | Missing binding | `Y` | — |
+| Quick Fix | `quick_fix.size_brackets` | Missing binding | `G` | — |
+| Math | `quick_fix.math.option_1` | Missing binding | `1` | — |
+| Math | `quick_fix.math.option_2` | Missing binding | `2` | — |
+| Math | `quick_fix.math.option_3` | Missing binding | `3` | — |
+| Math | `quick_fix.math.option_4` | Missing binding | `4` | — |
+| Math | `quick_fix.math.option_5` | Missing binding | `5` | — |
+| Math | `quick_fix.math.option_6` | Missing binding | `6` | — |
+| Math | `quick_fix.math.option_7` | Missing binding | `7` | — |
+
+Other Blood command IDs include actions that Rust exposes outside its shortcut registry.
+
+`application.about`, `build.cancel`, `editor.convert_math`, `editor.definition`, `editor.goto_line`, `editor.handwriting`, `editor.insert_snippet`, `editor.references`, `file.duplicate`, `file.encoding`, `file.new_folder`, `file.new_md`, `file.new_tex`, `file.new_workspace`, `file.recent`, `file.reveal`, `file.save_all`, `git.commit`, `git.compare`, `git.fetch`, `git.github.cancel`, `git.github.copy`, `git.github.create`, `git.github.forget`, `git.github.inspect`, `git.github.login`, `git.github.open`, `git.github.retry`, `git.pull`, `git.push`, `git.refresh`, `git.revert`, `git.revert_line`, `git.select`, `git.setup`, `git.stage`, `git.stage_all`, `git.unstage`, `git.unstage_all`, `preview.back`, `preview.find`, `preview.forward`, `preview.goto`, `preview.outline`, `preview.popout`, `preview.unpin`, `tabs.reopen`, `view.activity`, `view.contents`, `view.problems`, `view.symbols`.
+
+## Settings search destinations
+
+92 [Rust targets](../src/app.rs). The link names the closest Blood implementation. The exact query, deep link, widget type and return focus still need interaction tests for each target.
+
+| Target | Blood entry point or status |
+|---|---|
+| `appearance` | [settings_form](../blood/settings_form.blood) |
+| `typst_syntax` | [syntax_editor](../blood/syntax_editor.blood) |
+| `light_theme` | [settings_form](../blood/settings_form.blood) |
+| `dark_theme` | [settings_form](../blood/settings_form.blood) |
+| `invert_colors` | [settings_form](../blood/settings_form.blood) |
+| `hue_shift` | [settings_form](../blood/settings_form.blood) |
+| `theme_colors` | [settings_form](../blood/settings_form.blood) |
+| `page_theme` | [settings_form](../blood/settings_form.blood) |
+| `dark_images` | [settings_form](../blood/settings_form.blood) |
+| `source_reveal_animation` | [preference_fields](../blood/preference_fields.blood) |
+| `preview_reveal_animation` | [preference_fields](../blood/preference_fields.blood) |
+| `editor_effects` | [effect_settings](../blood/effect_settings.blood) |
+| `wrap_lines` | [settings_form](../blood/settings_form.blood) |
+| `vim_mode` | [preference_fields](../blood/preference_fields.blood) |
+| `vim_key_bindings` | [preference_fields](../blood/preference_fields.blood) |
+| `independent_dividers` | Missing |
+| `indentation_guides` | [settings_form](../blood/settings_form.blood) |
+| `local_use_highlights` | [settings_form](../blood/settings_form.blood) |
+| `text_highlights` | [preference_fields](../blood/preference_fields.blood) |
+| `line_numbers` | [settings_form](../blood/settings_form.blood) |
+| `sticky_context_rows` | [settings_form](../blood/settings_form.blood) |
+| `auto_pair_delimiters` | [settings_form](../blood/settings_form.blood) |
+| `indentation` | [settings_form](../blood/settings_form.blood) |
+| `comment_controls` | [settings_comments](../blood/settings_comments.blood) |
+| `ascii_punctuation` | [settings_form](../blood/settings_form.blood) |
+| `english_grammar` | [dictionary](../blood/dictionary.blood) |
+| `harper_dictionary` | [dictionary](../blood/dictionary.blood) |
+| `harper_rules` | [tool_profiles](../blood/tool_profiles.blood) |
+| `harper_capitalized_names` | [dictionary](../blood/dictionary.blood) |
+| `tex_prose_rules` | [preference_fields](../blood/preference_fields.blood) |
+| `ltex` | [ltex_controls](../blood/ltex_controls.blood) |
+| `liquid_grammar` | Deferred |
+| `liquid_fix` | Deferred |
+| `autofix` | [autofix](../blood/autofix.blood) |
+| `quick_fix_keys` | Missing |
+| `downloads` | Partial |
+| `handwriting` | [preference_fields](../blood/preference_fields.blood) |
+| `unicode_warnings` | Form only |
+| `mitex_dollars` | [preference_fields](../blood/preference_fields.blood) |
+| `auto_format_math` | [preference_fields](../blood/preference_fields.blood) |
+| `snippets` | [library](../blood/library.blood) |
+| `templates` | [library](../blood/library.blood) |
+| `git_diff_style` | [settings_form](../blood/settings_form.blood) |
+| `rainbow_brackets` | [preference_fields](../blood/preference_fields.blood) |
+| `auto_save` | [settings_form](../blood/settings_form.blood) |
+| `auto_save_delay` | [settings_form](../blood/settings_form.blood) |
+| `park_inactive_windows` | [settings_form](../blood/settings_form.blood) |
+| `park_inactive_after_ms` | [settings_form](../blood/settings_form.blood) |
+| `keyboard_shortcuts` | [preferences_ui](../blood/preferences_ui.blood) |
+| `explorer_order` | Missing |
+| `interface_scale` | [settings_form](../blood/settings_form.blood) |
+| `title_bar_menus` | Profile only |
+| `toolbar_style` | Form only |
+| `compact_layout_controls` | Missing |
+| `floating_status_history` | [settings_form](../blood/settings_form.blood) |
+| `status_input` | [settings_form](../blood/settings_form.blood) |
+| `fixed_tab_width` | [settings_form](../blood/settings_form.blood) |
+| `ui_font` | [font_menu](../blood/font_menu.blood) |
+| `ui_font_weight` | [preference_fields](../blood/preference_fields.blood) |
+| `code_font` | [font_menu](../blood/font_menu.blood) |
+| `code_font_weight` | [preference_fields](../blood/preference_fields.blood) |
+| `preview_jump` | [settings_form](../blood/settings_form.blood) |
+| `hover_delay` | [settings_form](../blood/settings_form.blood) |
+| `typst_compiler` | [tool_editor](../blood/tool_editor.blood) |
+| `markdown_preamble` | [markdown](../blood/markdown.blood) |
+| `tinymist_language_server` | [tool_editor](../blood/tool_editor.blood) |
+| `tinymist_configuration` | [preference_fields](../blood/preference_fields.blood) |
+| `tex_services` | [preference_fields](../blood/preference_fields.blood) |
+| `tex_number_hints` | [preference_fields](../blood/preference_fields.blood) |
+| `tex_citation_summaries` | [preference_fields](../blood/preference_fields.blood) |
+| `tex_label_counts` | [preference_fields](../blood/preference_fields.blood) |
+| `tex_resolved_paths` | [preference_fields](../blood/preference_fields.blood) |
+| `tex_label_prefixes` | [preference_fields](../blood/preference_fields.blood) |
+| `tex_build_engine` | [preference_fields](../blood/preference_fields.blood) |
+| `tex_formatter` | [preference_fields](../blood/preference_fields.blood) |
+| `tex_diagnostics` | [preference_fields](../blood/preference_fields.blood) |
+| `embedded_tex_tools` | Missing |
+| `bibtex_editor` | [preference_fields](../blood/preference_fields.blood) |
+| `biber_options` | [tool_editor](../blood/tool_editor.blood) |
+| `biber_cache` | [biber_cache](../blood/biber_cache.blood) |
+| `latexdiff_settings` | [tool_editor](../blood/tool_editor.blood) |
+| `texlab_configuration` | [preference_fields](../blood/preference_fields.blood) |
+| `badness_configuration` | [preference_fields](../blood/preference_fields.blood) |
+| `refresh_binary_status` | Missing |
+| `browse_typst_packages` | [package_page](../blood/package_page.blood) |
+| `preview_backend` | [settings_form](../blood/settings_form.blood) |
+| `preview_zoom_snapshot` | [settings_form](../blood/settings_form.blood) |
+| `preview_follow_edits` | [settings_form](../blood/settings_form.blood) |
+| `tex_preview_follow_edits` | [settings_form](../blood/settings_form.blood) |
+| `toolchain_status` | Missing |
+| `project_root` | Missing |
+| `ui_screenshots` | Missing |
+
+## Additional command palette operations
+
+The [Rust workspace palette](../src/app/palette_workspace.rs) can target a selected Explorer row. An equivalent operation through another surface may still lack selection-aware palette dispatch.
+
+| Workspace action | Closest Blood route |
+|---|---|
+| `NewWorkspace` | App command |
+| `SyncWorkspace` | Via project UI |
+| `ForgetSync` | Via project UI |
+| `SetUpGit` | App command |
+| `ShowExplorer.Files` | Via sidebar |
+| `ShowExplorer.Contents` | Via sidebar |
+| `ShowExplorer.Subfiles` | Via sidebar |
+| `ShowExplorer.Symbols` | Via sidebar |
+| `ShowExplorer.Packages` | Via sidebar |
+| `ShowExplorer.Tags` | Via sidebar |
+| `ShowExplorer.References` | Via sidebar |
+| `ToggleReferencePanel` | Via sidebar |
+| `ReviewDiskChanges` | Missing or incomplete |
+| `ShowExplorer.DrawSymbol` | Via sidebar |
+| `Overleaf.Refresh` | Via project UI |
+| `Overleaf.Disconnect` | Via project UI |
+| `Overleaf.Reconnect` | Via project UI |
+| `NewFile` | App command |
+| `Open` | Via file menu |
+| `OpenInNewWindow` | Via file menu |
+| `UseForPreview` | Via file menu |
+| `NewFileAtSelection` | Via context menu |
+| `NewFolderAtSelection` | Via context menu |
+| `Duplicate` | Via file menu |
+| `Rename` | Via file menu |
+| `Move` | Via context menu |
+| `Delete` | Via context menu |
+| `CopyName` | Missing or incomplete |
+| `CopyPath` | Via context menu |
+| `CopyRelativePath` | Missing or incomplete |
+| `Reveal` | Via file menu |
+
+
+| Other groups | Rust operations | Closest Blood route |
+|---|---|---|
+| [ViewCommand](../src/app/command_palette.rs) | Setting, Problems, Activity, PreviewControls, PreviewFind, PreviewOutline, DetachPreview, RestorePreview | Panel, preview bar and Settings |
+| [MathConversion](../src/app/command_palette.rs) | Inline, Display, Align, AlignStar, Gather, GatherStar, Equation, EquationStar | Convert submenu |
+| [Operation](../src/app/tex_refactor.rs) | Inline, InlineAll, Extract, ToggleArrow, UnusedLabels, UnnumberUnused, AddLabel, AddLabels, ConvertReference, RenameLabel, RenameCitation, SizeBrackets | TeX Quick Fix, with file actions in Commands |
+| Editor and application | Open link, Quit | Editor menu, window actions |
+| TeX autofix | One per quick_fix.rule ID above | Quick Fix and Autofix Document |
+| Liquid | Check selection, Suggest fix | Deferred |
+
+## Profile fields
+
+Each reference is a place to inspect behavior. A form entry can be inert. Some controls use separate pickers, generated font keys or a JSON editor. The two builds keep separate profiles. This inventory does not promise byte-for-byte migration.
+
+| [AppSettings](../src/settings.rs) · 103 | Form field | Blood route or gap |
+|---|---|---|
+| `interface_theme` | Direct | [themes](../blood/themes.blood) |
+| `window_background` | Group | [backdrop](../blood/backdrop.blood) |
+| `source_reveal_animation` | Group | [reveal](../blood/reveal.blood) |
+| `preview_reveal_animation` | Group | [paper](../blood/paper.blood) |
+| `editor_effects` | Direct | [effect_options](../blood/effect_options.blood) |
+| `light_theme` | — | [themes](../blood/themes.blood) |
+| `dark_theme` | — | [themes](../blood/themes.blood) |
+| `theme_invert` | Direct | [theme_transform](../blood/theme_transform.blood) |
+| `theme_hue_shift_degrees` | Direct | [theme_transform](../blood/theme_transform.blood) |
+| `theme_colors` | Group | [theme_transform](../blood/theme_transform.blood) |
+| `workspace_themes` | — | [themes](../blood/themes.blood) |
+| `document_theme` | Direct | [paper](../blood/paper.blood) |
+| `dark_images` | Direct | [paper](../blood/paper.blood) |
+| `comfy_background` | Direct | [paper](../blood/paper.blood) |
+| `comfy_text` | Direct | [paper](../blood/paper.blood) |
+| `preview_preference` | Direct | [process](../blood/process.blood) |
+| `preview_zoom_snapshot` | Direct | [paper](../blood/paper.blood) |
+| `git_diff_style` | Direct | [review](../blood/review.blood) |
+| `line_wrap` | Direct | [text_area](../blood/text_area.blood) |
+| `vim_mode` | Direct | [vim_input](../blood/vim_input.blood) |
+| `vim_key_bindings` | Direct | [vim_input](../blood/vim_input.blood) |
+| `independent_main_dividers` | — | — |
+| `park_inactive_windows` | Direct | [parking](../blood/parking.blood) |
+| `park_inactive_after_ms` | Direct | [parking](../blood/parking.blood) |
+| `indentation_guides` | Direct | [structure_view](../blood/structure_view.blood) |
+| `indentation_guide_character` | Direct | [structure_view](../blood/structure_view.blood) |
+| `highlight_local_uses` | Direct | [decoration](../blood/decoration.blood) |
+| `highlight_rules` | Direct | [emphasis](../blood/emphasis.blood) |
+| `line_numbers` | Direct | [text_area](../blood/text_area.blood) |
+| `english_grammar` | Direct | [writing](../blood/writing.blood) |
+| `snippets` | Direct | [library](../blood/library.blood) |
+| `snippet_presets` | Direct | [library](../blood/library.blood) |
+| `templates` | Direct | [templates](../blood/templates.blood) |
+| `writing_language` | Direct | [writing_rules](../blood/writing_rules.blood) |
+| `harper_dictionary` | Direct | [writing_rules](../blood/writing_rules.blood) |
+| `harper_ignore_capitalized_names` | Direct | [writing_rules](../blood/writing_rules.blood) |
+| `harper_rule_overrides` | Direct | [writing_rules](../blood/writing_rules.blood) |
+| `tex_prose_rules` | Direct | [writing_rules](../blood/writing_rules.blood) |
+| `tex_label_prefixes` | Direct | [labels](../blood/labels.blood) |
+| `tex_number_hint_placement` | Direct | [inline_hints](../blood/inline_hints.blood) |
+| `tex_inline_hints` | Group | [inline_hints](../blood/inline_hints.blood) |
+| `ltex` | Group | [ltex](../blood/ltex.blood) |
+| `liquid_cache_directory` | — | Deferred |
+| `liquid_threads` | — | Deferred |
+| `liquid_input` | — | Deferred |
+| `handwriting` | Group | [handwriting](../blood/handwriting.blood) |
+| `unicode_warnings` | Direct | Form only |
+| `sticky_context_rows` | Direct | [sticky](../blood/sticky.blood) |
+| `auto_pair_delimiters` | Direct | [editing](../blood/editing.blood) |
+| `indent_spaces` | Direct | [text_area](../blood/text_area.blood) |
+| `ascii_punctuation` | Direct | [editing](../blood/editing.blood) |
+| `format_after_math_conversion` | Direct | [equations](../blood/equations.blood) |
+| `comment_controls` | Direct | [directives](../blood/directives.blood) |
+| `autofix` | Direct | [autofix](../blood/autofix.blood) |
+| `autofix_on_manual_save` | Direct | [actions](../blood/actions.blood) |
+| `autofix_ltex` | Direct | [ltex_autofix](../blood/ltex_autofix.blood) |
+| `ltex_autofix_rules` | Group | [ltex_autofix](../blood/ltex_autofix.blood) |
+| `bibliography` | Group | [bib_format](../blood/bib_format.blood) |
+| `citation_canonical_keys` | Direct | [citation](../blood/citation.blood) |
+| `citation_key_pattern` | Direct | [citation](../blood/citation.blood) |
+| `autofix_on_autosave` | Direct | [actions](../blood/actions.blood) |
+| `mitex_auto_enable` | Direct | [mitex_document](../blood/mitex_document.blood) |
+| `mitex_version` | Direct | [mitex_document](../blood/mitex_document.blood) |
+| `rainbow_brackets` | Direct | [structure_view](../blood/structure_view.blood) |
+| `explorer_order` | — | — |
+| `source_preview_trigger` | Direct | [interaction](../blood/interaction.blood) |
+| `preview_source_trigger` | Direct | [paper](../blood/paper.blood) |
+| `preview_reading_mode` | Direct | Form only |
+| `preview_follow_edits` | Direct | [preview_follow](../blood/preview_follow.blood) |
+| `tex_preview_follow_edits` | Direct | [preview_follow](../blood/preview_follow.blood) |
+| `auto_save` | Direct | [actions](../blood/actions.blood) |
+| `auto_save_delay_ms` | Direct | [actions](../blood/actions.blood) |
+| `hover_delay_ms` | Direct | [source_tip](../blood/source_tip.blood) |
+| `ui_scale_percent` | Direct | [screen](../blood/screen.blood) |
+| `ui_font_monospace` | Direct | [typography](../blood/typography.blood) |
+| `ui_font_path` | — | [typography](../blood/typography.blood) |
+| `ui_font_family` | Direct | [typography](../blood/typography.blood) |
+| `ui_font_face_index` | — | [typography](../blood/typography.blood) |
+| `ui_font_weight` | Direct | [typography](../blood/typography.blood) |
+| `code_font_path` | — | [typography](../blood/typography.blood) |
+| `code_font_family` | Direct | [typography](../blood/typography.blood) |
+| `code_font_face_index` | — | [typography](../blood/typography.blood) |
+| `code_font_weight` | Direct | [typography](../blood/typography.blood) |
+| `titlebar_menus` | — | [controls](../blood/controls.blood) |
+| `toolbar_style` | Direct | Form only |
+| `compact_layout_controls` | — | — |
+| `floating_status_history` | Direct | [status](../blood/status.blood) |
+| `floating_status` | Group | [status](../blood/status.blood) |
+| `status_input` | Direct | [status](../blood/status.blood) |
+| `fixed_tab_width` | Direct | [controls](../blood/controls.blood) |
+| `shortcut_overrides` | — | [settings](../blood/settings.blood) |
+| `typst_overrides` | Direct | [typst_styles](../blood/typst_styles.blood) |
+| `overleaf_projects` | — | [overleaf](../blood/overleaf.blood) |
+| `detached_overleaf_copies` | — | [overleaf](../blood/overleaf.blood) |
+| `overleaf_storage` | — | [overleaf](../blood/overleaf.blood) |
+| `recent_workspaces` | — | [projects](../blood/projects.blood) |
+| `last_opened_files` | — | [projects](../blood/projects.blood) |
+| `typst` | Direct | [build](../blood/build.blood) |
+| `markdown_preamble` | Direct | [markdown](../blood/markdown.blood) |
+| `tinymist` | Direct | [language](../blood/language.blood) |
+| `tinymist_configuration` | Direct | [protocol](../blood/protocol.blood) |
+| `tex` | Direct | [build](../blood/build.blood) |
+| `latexdiff` | Direct | [latexdiff](../blood/latexdiff.blood) |
+
+| [TexSettings](../src/tex/settings.rs) · 31 | Form field | Blood route or gap |
+|---|---|---|
+| `tex.build_enabled` | Direct | [build](../blood/build.blood) |
+| `tex.build_engine` | Direct | [build](../blood/build.blood) |
+| `tex.build_driver` | Direct | [tex_system](../blood/tex_system.blood) |
+| `tex.bibliography_enabled` | Direct | [tex_system](../blood/tex_system.blood) |
+| `tex.system_command` | Direct | [tex_system](../blood/tex_system.blood) |
+| `tex.latexmk` | Direct | [tex_system](../blood/tex_system.blood) |
+| `tex.bibtex` | Direct | [tex_system](../blood/tex_system.blood) |
+| `tex.biber` | Direct | [tex_system](../blood/tex_system.blood) |
+| `tex.only_cached` | Direct | [build](../blood/build.blood) |
+| `tex.synctex` | Direct | [build](../blood/build.blood) |
+| `tex.show_underfull_box_warnings` | Direct | [tex_warnings](../blood/tex_warnings.blood) |
+| `tex.texlab_enabled` | Direct | [language](../blood/language.blood) |
+| `tex.completion` | Direct | [completions](../blood/completions.blood) |
+| `tex.hover` | Direct | [source_tip](../blood/source_tip.blood) |
+| `tex.diagnostics` | Direct | [diagnostics](../blood/diagnostics.blood) |
+| `tex.formatter` | Direct | [formatting](../blood/formatting.blood) |
+| `tex.preserve_line_breaks` | Direct | [format_text](../blood/format_text.blood) |
+| `tex.align_ampersands` | Direct | [format_text](../blood/format_text.blood) |
+| `tex.align_first_column_limit` | Direct | [tex_align](../blood/tex_align.blood) |
+| `tex.align_row_breaks` | Direct | [tex_align](../blood/tex_align.blood) |
+| `tex.lint` | Direct | [diagnostics](../blood/diagnostics.blood) |
+| `tex.embedded_diagnostics` | — | — |
+| `tex.embedded_formatting` | — | — |
+| `tex.tectonic` | Direct | [build](../blood/build.blood) |
+| `tex.texlab` | Direct | [language](../blood/language.blood) |
+| `tex.badness` | Direct | [language](../blood/language.blood) |
+| `tex.tex_fmt` | Direct | [formatting](../blood/formatting.blood) |
+| `tex.texlab_ignored_codes` | Direct | [diagnostics](../blood/diagnostics.blood) |
+| `tex.badness_ignored_codes` | Direct | [diagnostics](../blood/diagnostics.blood) |
+| `tex.texlab_configuration` | Direct | [protocol](../blood/protocol.blood) |
+| `tex.badness_configuration` | Direct | [protocol](../blood/protocol.blood) |
+
+### Nested records
+
+Repeated fields share a row. An asterisk denotes each applicable parent.
+
+| Parent keys | Rust type | Fields | Blood entry point |
+|---|---|---|---|
+| `window_background` | [Settings](../src/window_background.rs) | `enabled`, `opacity_percent`, `opacity_end_percent`, `blur`, `blur_radius`, `blur_end_radius`, `blur_fade`, `transparency_fade` | [backdrop](../blood/backdrop.blood) |
+| `source_reveal_animation`, `preview_reveal_animation` | [RevealAnimation](../src/settings.rs) | `enabled`, `style`, `duration_ms`, `size_percent` | [reveal](../blood/reveal.blood) |
+| `theme_colors` | [ThemeColorAdjustments](../src/theme_transform.rs) | `luminosity`, `brightness`, `contrast`, `saturation` | [theme_transform](../blood/theme_transform.blood) |
+| `editor_effects` | [EditorEffectSettings](../src/settings.rs) | `enabled`, `same_for_all`, `cursor_afterburner`, `cursor_trail`, `scale_with_edit`, `density`, `actions` | [effect_options](../blood/effect_options.blood) |
+| `editor_effects.actions` | [EditorActionEffects](../src/settings.rs) | `typing`, `newline`, `indent`, `delete`, `comment`, `undo`, `redo`, `copy`, `cut`, `paste` | [effect_options](../blood/effect_options.blood) |
+| `editor_effects.actions.*` | [ActionEffectSettings](../src/settings.rs) | `particles`, `lingering`, `shake`, `flash`, `glow` | [effect_options](../blood/effect_options.blood) |
+| `handwriting` | [HandwritingSettings](../src/settings.rs) | `engine`, `prefer_typst_names`, `prefer_math_mode` | [handwriting](../blood/handwriting.blood) |
+| `tex_inline_hints` | [TexInlineHintSettings](../src/settings.rs) | `citation_summaries`, `label_counts`, `resolved_paths` | [inline_hints](../blood/inline_hints.blood) |
+| `floating_status` | [FloatingStatus](../src/settings.rs) | `max_lines`, `max_opacity_percent`, `hold_seconds`, `fade_seconds`, `rise_px` | [status](../blood/status.blood) |
+| `overleaf_storage` | [OverleafStoragePreference](../src/settings.rs) | `keep_local_copy`, `directory` | [overleaf](../blood/overleaf.blood) |
+| `ltex` | [LtexSettings](../src/ltex/settings.rs) | `enabled`, `follow_document_language`, `oxford_spelling`, `mode`, `idle_timeout_seconds`, `executable`, `command`, `configuration` | [ltex_settings](../blood/ltex_settings.blood) |
+| `typst`, `tinymist`, `tex.tectonic`, `tex.texlab`, `tex.badness`, `tex.tex_fmt` | [ToolPreference](../src/settings.rs) | `command`, `mode`, `custom_path` | [tool_settings](../blood/tool_settings.blood) |
+| `*.command`, `tex.system_command` | [CommandCustomization](../src/tool_command.rs) | `arguments`, `environment`, `directory` | [tool_settings](../blood/tool_settings.blood) |
+| `tex.latexmk`, `tex.bibtex`, `tex.biber` | [SystemTool](../src/tex/settings.rs) | `executable`, `arguments` | [tool_settings](../blood/tool_settings.blood) |
+| `bibliography` | [EditorSettings](../src/citation_import/bibtex.rs) | `lint`, `format_on_manual_save`, `sort_entries`, `sort_fields` | [bib_format](../blood/bib_format.blood) |
+| `comment_controls` | [Settings](../src/comment_controls.rs) | `both`, `formatting`, `diagnostics` | [directives](../blood/directives.blood) |
+| `autofix` | [Settings](../src/tex/autofix.rs) | `enabled` | [fix_rules](../blood/fix_rules.blood) |
+| `rainbow_brackets` | [RainbowBrackets](../src/rainbow.rs) | `enabled`, `palettes` | [structure_view](../blood/structure_view.blood) |
+| `highlight_rules[]` | [HighlightRule](../src/editor_decoration.rs) | `text`, `enabled`, `style` | [emphasis](../blood/emphasis.blood) |
+| `snippets[]`, `snippet_presets[]` | [Snippet](../src/snippets.rs) | `prefix`, `description`, `language`, `body`, `enabled`, `placeholder_open`, `placeholder_close`, `scope`, `line_start` | [snippets](../blood/snippets.blood) |
+| `templates[]` | [Template](../src/document_templates.rs) | `name`, `language`, `source` | [templates](../blood/templates.blood) |
+| `tex_prose_rules` | [TexProseRules](../src/writing/prose_rules.rs) | `commands`, `environments` | [writing_rules](../blood/writing_rules.blood) |
+| `typst_overrides` | [TypstOverrideThemes](../src/syntax_theme.rs) | `light`, `dark` | [typst_styles](../blood/typst_styles.blood) |
+
+## Test scenes and launch options
+
+37 of 74 [Rust scene names](../src/screenshot.rs) are registered in [Blood](../blood/snapshot_setup.blood). Scene coverage is separate from feature availability. The [scene journey](../blood/tests/scene_inventory.py) runs real windows with private input.
+
+| Viewport scene | Blood capture |
+|---|---|
+| `activity-panel` | Registered |
+| `alert-dialog` | Missing |
+| `asset-preview` | Missing |
+| `bracket-settings` | Missing |
+| `build-menu` | Additional |
+| `commands` | Additional |
+| `delimiter-match` | Missing |
+| `diagnostic-tooltip` | Missing |
+| `diff-reveal` | Missing |
+| `document-font-selector` | Registered |
+| `draw-symbol` | Missing |
+| `edit-menu` | Registered |
+| `editor-context-menu` | Registered |
+| `empty-workspace` | Registered |
+| `encoding-import` | Missing |
+| `explorer-context-menu` | Missing |
+| `explorer-drop` | Missing |
+| `explorer-maximized` | Missing |
+| `file-menu` | Registered |
+| `find-replace` | Registered |
+| `find-sticky-context` | Registered |
+| `folding` | Registered |
+| `font-completion` | Missing |
+| `function-tooltip` | Missing |
+| `git-chunk` | Missing |
+| `git-editor` | Missing |
+| `git-panel` | Missing |
+| `help-menu` | Additional |
+| `icons` | Missing |
+| `latexdiff` | Missing |
+| `layout-menu` | Additional |
+| `main` | Registered |
+| `mitex-dollars` | Missing |
+| `overwrite-dialog` | Missing |
+| `packages` | Registered |
+| `pdfium-preview` | Registered |
+| `pdfium-reveal` | Missing |
+| `preview-compiling` | Missing |
+| `preview-controls` | Missing |
+| `preview-native-window` | Registered |
+| `preview-window` | Registered |
+| `problems-panel` | Registered |
+| `rainbow-brackets` | Missing |
+| `rename-dialog` | Missing |
+| `save-dialog` | Missing |
+| `settings-colors` | Missing |
+| `settings-compiler` | Additional |
+| `settings-dark-theme-picker` | Registered |
+| `settings-editor` | Registered |
+| `settings-font-picker` | Registered |
+| `settings-status` | Missing |
+| `settings-theme-picker` | Registered |
+| `settings-tools` | Registered |
+| `settings-tooltip` | Missing |
+| `settings-window` | Registered |
+| `shortcuts` | Registered |
+| `snippets` | Registered |
+| `source-reveal` | Missing |
+| `status-log` | Missing |
+| `sticky-context` | Registered |
+| `table-editor` | Registered |
+| `table-editor-narrow` | Registered |
+| `table-editor-tex` | Registered |
+| `table-editor-tex-merged` | Registered |
+| `table-editor-tex-narrow` | Registered |
+| `tabs` | Registered |
+| `tabs-image` | Missing |
+| `tabs-pdf` | Missing |
+| `templates` | Registered |
+| `terminal-icons` | Missing |
+| `terminal-maximized` | Registered |
+| `terminal-panel` | Registered |
+| `tex-display-math-menu` | Registered |
+| `tex-inline-math-menu` | Registered |
+| `typst-overrides-window` | Registered |
+| `unicode-completion` | Missing |
+| `view-menu` | Additional |
+| `window-color` | Registered |
+| `workspace-chooser` | Missing |
+| `writing-checks` | Missing |
+
+| Rust launch option | Blood parser |
+|---|---|
+| `--check-runtime` | Recognized |
+| `--check-settings` | Recognized |
+| `--check-toolchain` | Recognized |
+| `--no-ui-screenshot-exit` | Missing |
+| `--no-ui-screenshots` | Missing |
+| `--no-ui-theme-invert` | Missing |
+| `--ui-screenshot` | Missing |
+| `--ui-screenshot-exit` | Recognized |
+| `--ui-screenshot-latest` | Missing |
+| `--ui-screenshot-settle` | Missing |
+| `--ui-screenshot-shortcut` | Missing |
+| `--ui-screenshot-step` | Missing |
+| `--ui-screenshot-subdir` | Missing |
+| `--ui-screenshots` | Missing |
+| `--ui-snapshot-scene` | Recognized |
+| `--ui-theme` | Recognized |
+| `--ui-theme-hue-shift` | Missing |
+| `--ui-theme-invert` | Missing |
+| `--version` | Recognized |
+
+The [Blood CLI](../blood/CLI.md) also supports compile, drive, scenes and renderer selection.
+
+## Local tool reference
+
+The command form, diagnostic preset and offline reference are separate features.
+
+| Rust tool | Blood reference | Diagnostic presets |
+|---|---|---|
+| typst | Missing | — |
+| tinymist | Missing | Missing |
+| tectonic | Missing | Missing |
+| texlab | Missing | Missing |
+| badness | Missing | Missing |
+| tex-fmt | Missing | — |
+| ltex | Missing | Available |
+| harper | Missing | Available |
+| liquid | Deferred | Deferred |
+| tex-engine | Missing | Missing |
+| latexmk | Missing | — |
+| bibtex | Missing | — |
+| biber | Missing | — |
+| latexdiff | Missing | — |
+| texdoc | Missing | — |

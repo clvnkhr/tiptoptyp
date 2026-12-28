@@ -2,6 +2,8 @@
 
 This package builds the macOS editor in Blood. [Blood UI](https://github.com/anomalyco/blood/tree/v0.0.25/pkg/ui) owns each window and renders the editor, tabs, sidebar, menus, dialogs, document pages, panels and Settings. It handles platform input, glass and Metal presentation. The terminal runs Anomaly’s BTerm through `ui.terminal`, `vt` and `pty`. The app has no direct AppKit, WebKit or PDFKit dependency. Blood UI handles the underlying macOS window system. The Objective-C files in `native/` provide Foundation services, Core Text font discovery, file coordination, subprocesses, image decoding, PDFium, Accelerate matrix products and local preview transport. The build runs independently of the Rust editor.
 
+[Feature parity audit](../docs/blood-parity.md) · [Rust and Blood inventories](../docs/blood-parity-inventory.md)
+
 ## Build and run
 
 Use Blood 0.0.25 on Apple Silicon with recent Command Line Tools for Xcode, Homebrew LLVM and Zstandard (`brew install llvm zstd`). The wrapper links Zstandard statically. Set `ZSTD_PREFIX` to use an alternate installation. A full Xcode installation in `/Applications` is selected for this build when available. Install Blood on PATH or set `BLOOD` to its absolute path. The makefile also finds an installation in `.toolchain/bin` in this directory. The compiler wrapper selects Apple Clang for C and Objective-C and Homebrew Clang for Blood’s generated code.
@@ -237,6 +239,8 @@ Reset clears the filters. Escape leaves the search field and F6
 returns to the editor.
 
 ## Verify
+
+Run `python3 tests/parity.py` to check the feature inventory against the Rust registries.
 
 ```sh
 make test

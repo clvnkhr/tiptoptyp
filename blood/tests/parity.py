@@ -1,0 +1,475 @@
+"""Generate the Rust/Blood user-facing inventory and fail on unreviewed drift.
+
+No compiler, desktop access, credentials, shelling out or imports from the Rust
+UI test runner. This checks the inventory and references, not runtime behavior.
+"""
+import argparse
+import ast
+from collections import Counter
+from pathlib import Path
+import re
+
+ROOT = Path(__file__).resolve().parents[2]
+BASELINE = "c33d36b4870e764fd4134fd8bc44c0e3035bf838"
+
+
+def read(path):
+    return (ROOT / path).read_text()
+
+
+def rust(module):
+    return read(f"src/{module}.rs")
+
+
+def blood(module):
+    return read(f"blood/{module}.blood").split('\ntest "')[0]
+
+
+def names(value):
+    return value.split() if value != "-" else []
+
+
+def table(out, header):
+    out.extend(["", "| " + " | ".join(header) + " |", "|" + "---|" * len(header)])
+
+
+def row(out, *cells):
+    out.append("| " + " | ".join(str(s).replace("|", r"\|").replace("\n", " ") for s in cells) + " |")
+
+
+def ref(path, label):
+    assert (ROOT / path).is_file(), path
+    return f"[{label}](../{path})"
+
+
+def modules(keys):
+    return ", ".join(ref(f"blood/{m}.blood", m) for m in names(keys)) or "—"
+
+
+def checks(keys):
+    return ", ".join(ref(f"blood/tests/{m}.py", m) for m in names(keys)) or "—"
+
+
+def journeys():
+    """Expand the Rust runner's explicit tuples without importing it."""
+    assignments = {}
+    for path in [*sorted((ROOT / "scripts").glob("desktop_ui*.py")), ROOT / "scripts/test-desktop-ui.py"]:
+        for stmt in ast.parse(path.read_text()).body:
+            if isinstance(stmt, ast.Assign) and isinstance(stmt.targets[0], ast.Name):
+                key = stmt.targets[0].id
+                if key.endswith("_JOURNEYS") or key == "JOURNEY_NAMES":
+                    assignments[key] = stmt.value
+
+    def unpack(node):
+        if isinstance(node, ast.Starred):
+            return unpack(node.value)
+        if isinstance(node, ast.Name):
+            return unpack(assignments[node.id])
+        if isinstance(node, (ast.Set, ast.List, ast.Tuple)):
+            return [s for item in node.elts for s in unpack(item)]
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return [node.value]
+        raise ValueError(ast.dump(node))
+
+    return set(unpack(assignments["JOURNEY_NAMES"])) - {"all", "tex"}
+
+
+def shortcuts():
+    text = rust("shortcuts")
+    application = text.split("const APPLICATION:", 1)[1].split("];", 1)[0]
+    application = re.findall(r"Self::(\w+)", application)
+    identifiers = text.split("const fn id(self)", 1)[1].split("fn from_id", 1)[0]
+    keys = dict(re.findall(r'Self::(\w+) => "([^"]+)"', identifiers))
+    result = {keys[name]: "App" for name in application}
+    for name in ("AcceptDialog", "CancelDialog", "BackDialog"):
+        result[keys[name]] = "Dialog"
+    result[keys["QuickFixMath"]] = "Quick Fix"
+    active = re.findall(r"Self::(\w+)", rust("tex/autofix").split("const ALL:", 1)[1].split("];", 1)[0])
+    rules = dict(re.findall(r'Rule::(\w+) => \("([^"]+)"', text))
+    for name in active:
+        result[rules[name]] = "Quick Fix"
+    # The declared slot table reserves 12 math slots. ALL exposes only MATH.
+    for group, scope in (("OPTIONS", "Quick Fix"), ("MATH_OPTIONS", "Math")):
+        slots = text.split(f"const {group}:", 1)[1].split("];", 1)[0]
+        count = int(re.search(r"const " + ("MATH" if scope == "Math" else "ALL") + r": \[Self; (\d+)\]", text)[1])
+        selected = re.findall(r'\("([^"]+)",', slots)[:count]
+        assert len(selected) == count
+        result.update({name: scope for name in selected})
+    assert len(result) == len(application) + 3 + 1 + len(active) + 12 + 7
+    return result
+
+
+def fields(module, name):
+    pattern = r"pub(?:\(crate\))? struct " + name + r" \{(.*?)\n\}"
+    struct = re.search(pattern, rust(module), re.S)[1]
+    keys = re.findall(r"^\s+pub(?:\(crate\))?\s+(\w+):", struct, re.M)
+    assert keys, (module, name)
+    return keys
+
+
+# Map behavior rather than literal occurrences in the settings form.
+SETTINGS = """
+themes|interface_theme light_theme dark_theme workspace_themes
+theme_transform|theme_invert theme_hue_shift_degrees theme_colors
+backdrop|window_background
+reveal|source_reveal_animation
+paper|preview_reveal_animation document_theme dark_images comfy_background comfy_text preview_zoom_snapshot preview_source_trigger
+effect_options|editor_effects
+process|preview_preference
+review|git_diff_style
+text_area|line_wrap line_numbers indent_spaces
+vim_input|vim_mode vim_key_bindings
+parking|park_inactive_windows park_inactive_after_ms
+structure_view|indentation_guides indentation_guide_character rainbow_brackets
+decoration|highlight_local_uses
+emphasis|highlight_rules
+writing|english_grammar
+library|snippets snippet_presets
+templates|templates
+writing_rules|writing_language harper_dictionary harper_ignore_capitalized_names harper_rule_overrides tex_prose_rules
+labels|tex_label_prefixes
+inline_hints|tex_number_hint_placement tex_inline_hints
+ltex|ltex
+handwriting|handwriting
+sticky|sticky_context_rows
+editing|auto_pair_delimiters ascii_punctuation
+equations|format_after_math_conversion
+directives|comment_controls
+autofix|autofix
+actions|autofix_on_manual_save autofix_on_autosave auto_save auto_save_delay_ms
+ltex_autofix|autofix_ltex ltex_autofix_rules
+bib_format|bibliography
+citation|citation_canonical_keys citation_key_pattern
+mitex_document|mitex_auto_enable mitex_version
+interaction|source_preview_trigger
+preview_follow|preview_follow_edits tex_preview_follow_edits
+source_tip|hover_delay_ms
+screen|ui_scale_percent
+typography|ui_font_monospace ui_font_path ui_font_family ui_font_face_index ui_font_weight code_font_path code_font_family code_font_face_index code_font_weight
+controls|titlebar_menus fixed_tab_width
+status|floating_status_history floating_status status_input
+settings|shortcut_overrides
+typst_styles|typst_overrides
+overleaf|overleaf_projects detached_overleaf_copies overleaf_storage
+projects|recent_workspaces last_opened_files
+build|typst tex
+markdown|markdown_preamble
+language|tinymist
+protocol|tinymist_configuration
+latexdiff|latexdiff
+—|independent_main_dividers explorer_order compact_layout_controls
+Form only|unicode_warnings preview_reading_mode toolbar_style
+Deferred|liquid_cache_directory liquid_threads liquid_input
+"""
+
+TEX = """
+build|build_enabled build_engine only_cached synctex tectonic
+tex_system|build_driver bibliography_enabled system_command latexmk bibtex biber
+tex_warnings|show_underfull_box_warnings
+language|texlab_enabled texlab badness
+completions|completion
+source_tip|hover
+diagnostics|diagnostics lint texlab_ignored_codes badness_ignored_codes
+formatting|formatter tex_fmt
+format_text|preserve_line_breaks align_ampersands
+tex_align|align_first_column_limit align_row_breaks
+protocol|texlab_configuration badness_configuration
+—|embedded_diagnostics embedded_formatting
+"""
+
+NESTED = """
+window_background window_background Settings backdrop
+source_reveal_animation,preview_reveal_animation settings RevealAnimation reveal
+theme_colors theme_transform ThemeColorAdjustments theme_transform
+editor_effects settings EditorEffectSettings effect_options
+editor_effects.actions settings EditorActionEffects effect_options
+editor_effects.actions.* settings ActionEffectSettings effect_options
+handwriting settings HandwritingSettings handwriting
+tex_inline_hints settings TexInlineHintSettings inline_hints
+floating_status settings FloatingStatus status
+overleaf_storage settings OverleafStoragePreference overleaf
+ltex ltex/settings LtexSettings ltex_settings
+typst,tinymist,tex.tectonic,tex.texlab,tex.badness,tex.tex_fmt settings ToolPreference tool_settings
+*.command,tex.system_command tool_command CommandCustomization tool_settings
+tex.latexmk,tex.bibtex,tex.biber tex/settings SystemTool tool_settings
+bibliography citation_import/bibtex EditorSettings bib_format
+comment_controls comment_controls Settings directives
+autofix tex/autofix Settings fix_rules
+rainbow_brackets rainbow RainbowBrackets structure_view
+highlight_rules[] editor_decoration HighlightRule emphasis
+snippets[],snippet_presets[] snippets Snippet snippets
+templates[] document_templates Template templates
+tex_prose_rules writing/prose_rules TexProseRules writing_rules
+typst_overrides syntax_theme TypstOverrideThemes typst_styles
+"""
+
+
+def mapping(text):
+    result = {}
+    for line in text.strip().splitlines():
+        path, keys = line.split("|")
+        for key in keys.split():
+            assert key not in result, key
+            result[key] = path
+    return result
+
+
+def inventory_settings(out):
+    form = set(re.findall(r'setting\("[^"]+",\s*"([^"]+)"', blood("preference_fields")))
+    out.extend(["", "## Profile fields", "",
+                "Each reference is a place to inspect behavior. A form entry can be inert. "
+                "Some controls use separate pickers, generated font keys or a JSON editor. "
+                "The two builds keep separate profiles. This inventory does not promise byte-for-byte migration."])
+    for source, struct, prefix, entries in (("settings", "AppSettings", "", SETTINGS),
+                                            ("tex/settings", "TexSettings", "tex.", TEX)):
+        keys = fields(source, struct)
+        routes = mapping(entries)
+        assert set(routes) == set(keys), set(routes) ^ set(keys)
+        table(out, [f"{ref('src/'+source+'.rs', struct)} · {len(keys)}", "Form field", "Blood route or gap"])
+        for key in keys:
+            path = routes[key]
+            name = prefix + key
+            anchor = "Direct" if name in form else "Group" if any(s.startswith(name + ".") for s in form) else "—"
+            row(out, f"`{name}`", anchor, modules(path) if path not in ("Form only", "Deferred", "—") else path)
+    out.extend(["", "### Nested records", "", "Repeated fields share a row. An asterisk denotes each applicable parent."])
+    table(out, ["Parent keys", "Rust type", "Fields", "Blood entry point"])
+    for line in NESTED.strip().splitlines():
+        keys, source, struct, module = line.split()
+        row(out, ", ".join(f"`{key}`" for key in keys.split(",")), ref(f"src/{source}.rs", struct),
+            ", ".join(f"`{key}`" for key in fields(source, struct)), modules(module))
+
+
+TARGETS = """
+settings_form|appearance light_theme dark_theme invert_colors hue_shift theme_colors page_theme dark_images wrap_lines indentation_guides local_use_highlights line_numbers sticky_context_rows auto_pair_delimiters indentation ascii_punctuation git_diff_style auto_save auto_save_delay park_inactive_windows park_inactive_after_ms interface_scale floating_status_history status_input fixed_tab_width preview_jump hover_delay preview_backend preview_zoom_snapshot preview_follow_edits tex_preview_follow_edits
+syntax_editor|typst_syntax
+preference_fields|source_reveal_animation preview_reveal_animation vim_mode vim_key_bindings text_highlights tex_prose_rules handwriting mitex_dollars auto_format_math rainbow_brackets ui_font_weight code_font_weight tex_services tex_number_hints tex_citation_summaries tex_label_counts tex_resolved_paths tex_label_prefixes tex_build_engine tex_formatter tex_diagnostics bibtex_editor texlab_configuration badness_configuration tinymist_configuration
+effect_settings|editor_effects
+settings_comments|comment_controls
+ltex_controls|ltex
+tool_profiles|harper_rules
+dictionary|english_grammar harper_dictionary harper_capitalized_names
+autofix|autofix
+library|snippets templates
+preferences_ui|keyboard_shortcuts
+font_menu|ui_font code_font
+tool_editor|typst_compiler tinymist_language_server biber_options latexdiff_settings
+biber_cache|biber_cache
+markdown|markdown_preamble
+package_page|browse_typst_packages
+Deferred|liquid_grammar liquid_fix
+Form only|unicode_warnings toolbar_style
+Profile only|title_bar_menus
+Partial|downloads
+Missing|independent_dividers quick_fix_keys explorer_order compact_layout_controls embedded_tex_tools refresh_binary_status toolchain_status project_root ui_screenshots
+"""
+
+WORKSPACE = """
+App command|NewWorkspace SetUpGit NewFile
+Via file menu|Open OpenInNewWindow UseForPreview Duplicate Rename Reveal
+Via context menu|NewFileAtSelection NewFolderAtSelection Move Delete CopyPath
+Via project UI|Overleaf.Refresh Overleaf.Disconnect Overleaf.Reconnect SyncWorkspace ForgetSync
+Via sidebar|ShowExplorer.Files ShowExplorer.Contents ShowExplorer.Subfiles ShowExplorer.Symbols ShowExplorer.Packages ShowExplorer.Tags ShowExplorer.References ShowExplorer.DrawSymbol ToggleReferencePanel
+Missing or incomplete|ReviewDiskChanges CopyName CopyRelativePath
+"""
+
+
+def shortcut_defaults():
+    text = rust("shortcuts")
+    identifiers = text.split("const fn id(self)", 1)[1].split("fn from_id", 1)[0]
+    ids = dict(re.findall(r'Self::(\w+) => "([^"]+)"', identifiers))
+    spec = text.split("fn default_binding(", 1)[1].split("#[cfg(test)]", 1)[0]
+    defaults = {}
+    # Match the macOS-specific alternatives first. Unbound actions share arms.
+    for name, operation, key, mods in re.findall(
+            r"Action::(\w+)(?: if platform == ShortcutPlatform::MacOs)? => (?:\{\s*)?"
+            r"ShortcutChord::(\w+)\(Key::(\w+)\)((?:\.\w+\(\))*)", spec):
+        if name == "ToggleFullscreen":
+            continue
+        base = {"key_only": "", "control": "Ctrl+", "primary": "Primary+"}[operation]
+        chord = base + ("Alt+" if ".alt" in mods else "") + ("Shift+" if ".shift" in mods else "")
+        defaults.setdefault(ids[name], chord + key.removeprefix("Num"))
+    for group in re.findall(r"((?:Action::\w+\s*(?:\|\s*)?)+)=> (?:\{\s*)?return None", spec):
+        defaults.update({ids[name]: "" for name in re.findall(r"Action::(\w+)", group)})
+    for name, modifiers in re.findall(
+            r"Action::(\w+)(?: if platform == ShortcutPlatform::MacOs)? => ShortcutChord \{([^}]+)\}", spec):
+        chord = "".join(label+"+" for field, label in (("primary", "Primary"), ("control", "Ctrl"),
+                                                         ("alt", "Alt"), ("shift", "Shift"))
+                        if field + ": true" in modifiers)
+        defaults[ids[name]] = chord + re.search(r"Key::(\w+)", modifiers)[1]
+    defaults.update(re.findall(r'\("(quick_fix.rule\.\w+)", egui::Key::(\w+)\)', text))
+    keys = re.findall(r"egui::Key::(\w+)", text.split("const KEYS:", 1)[1].split("];", 1)[0])
+    for group in ("OPTIONS", "MATH_OPTIONS"):
+        rows = re.findall(r'\("([^"]+)",', text.split(f"const {group}:", 1)[1].split("];", 1)[0])
+        defaults.update({k: v.removeprefix("Num") for k, v in zip(rows, keys, strict=True)})
+    return defaults
+
+
+def inventory_commands(out):
+    app = {a: (group, title, k) for group, a, title, k in re.findall(
+        r'command\("([^"]+)",\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]*)"\)', blood("commands"))}
+    active = shortcuts()
+    defaults = shortcut_defaults()
+    assert not active.keys() - defaults.keys(), active.keys() - defaults.keys()
+    differences = [name for name, scope in active.items() if scope == 'App' and (name not in app or app[name][2] != defaults[name])]
+    assert not differences, differences
+    out += ["", "## Shortcuts", "",
+            f"{len(active)} active [Rust IDs](../src/shortcuts.rs). "
+            "The Rust enum reserves twelve math slots and publishes seven. "
+            "A match indicates a registered ID, not proof of the default, action, collision or focus behavior. "
+            "A missing binding can still have a working menu action. "
+            "Source lists live in [commands](../blood/commands.blood) and [quick actions](../blood/quick_actions.blood)."]
+    table(out, ["Scope", "ID", "Blood command or binding gap", "Rust (Mac)", "Blood default"])
+    for action, scope in active.items():
+        if action in app:
+            _, title, key = app[action]
+        else:
+            key = ""
+            title = "Limited dialog overrides" if action in ("dialog.cancel", "dialog.accept") else "Missing binding"
+        row(out, scope, f"`{action}`", title, f"`{defaults[action]}`" if defaults[action] else "—", f"`{key}`" if key else "—")
+    out += ["", "Other Blood command IDs include actions that Rust exposes outside its shortcut registry.", "",
+            ", ".join(f"`{s}`" for s in sorted(app.keys() - active.keys())) + "."]
+
+    targets = re.findall(r'=> "([^"]+)"', rust("app").split("settings_targets! {", 1)[1].split("\n}", 1)[0])
+    target_map = mapping(TARGETS)
+    assert set(targets) == set(target_map), set(targets) ^ set(target_map)
+    out += ["", "## Settings search destinations", "",
+            f"{len(targets)} [Rust targets](../src/app.rs). The link names the closest Blood implementation. "
+            "The exact query, deep link, widget type and return focus still need interaction tests for each target."]
+    table(out, ["Target", "Blood entry point or status"])
+    for key in targets:
+        name = target_map[key]
+        row(out, f"`{key}`", name if name[0].isupper() else modules(name))
+
+    workspace = rust("app/palette_workspace").split("const ALL:", 1)[1].split("];", 1)[0]
+    ids = [re.sub(r"\(\w+::(\w+)\)", r".\1", s) for s in re.findall(r"Self::(\w+(?:\(.+\))?),", workspace)]
+    work_map = mapping(WORKSPACE)
+    assert set(work_map) == set(ids), set(work_map) ^ set(ids)
+    out += ["", "## Additional command palette operations", "",
+            "The [Rust workspace palette](../src/app/palette_workspace.rs) can target a selected Explorer row. "
+            "An equivalent operation through another surface may still lack selection-aware palette dispatch."]
+    table(out, ["Workspace action", "Closest Blood route"])
+    for action in ids:
+        row(out, f"`{action}`", work_map[action])
+    out.append("")
+    table(out, ["Other groups", "Rust operations", "Closest Blood route"])
+    for file, enum, caption in (("app/command_palette", "ViewCommand", "Panel, preview bar and Settings"),
+                                ("app/command_palette", "MathConversion", "Convert submenu"),
+                                ("app/tex_refactor", "Operation", "TeX Quick Fix, with file actions in Commands")):
+        variants = rust(file).split(f"enum {enum} {{", 1)[1].split("}", 1)[0]
+        row(out, ref(f"src/{file}.rs", enum), ", ".join(re.findall(r"^\s+(\w+)(?:\([^\n]*\))?,", variants, re.M)), caption)
+    row(out, "Editor and application", "Open link, Quit", "Editor menu, window actions")
+    row(out, "TeX autofix", "One per quick_fix.rule ID above", "Quick Fix and Autofix Document")
+    row(out, "Liquid", "Check selection, Suggest fix", "Deferred")
+
+
+def inventory_cli(out):
+    scenes = re.findall(r'Self::\w+ => "([^"]+)"', rust("screenshot").split(
+        "impl UiSnapshotScene {", 1)[1].split("pub const fn viewport_target", 1)[0])
+    n = int(re.search(r"const ALL: \[Self; (\d+)\]", rust("screenshot"))[1])
+    assert len(set(scenes)) == n
+    mapped = set(re.findall(r'"([^"]+)"', blood("snapshot_setup").split("fn snapshot_menu", 1)[0]))
+    supported = set(scenes) & mapped
+    out.extend(["", "## Test scenes and launch options", "",
+                f"{len(supported)} of {len(scenes)} [Rust scene names](../src/screenshot.rs) are registered in "
+                "[Blood](../blood/snapshot_setup.blood). Scene coverage is separate from feature availability. "
+                "The [scene journey](../blood/tests/scene_inventory.py) runs real windows with private input."])
+    table(out, ["Viewport scene", "Blood capture"])
+    for name in sorted(set(scenes) | mapped):
+        row(out, f"`{name}`", "Registered" if name in supported else "Additional" if name in mapped else "Missing")
+    flags = set(re.findall(r'"(--[a-z-]+)', rust("launch").split("if !ui_capture_steps", 1)[0]))
+    flags.update(("--check-settings", "--check-runtime", "--check-toolchain", "--version"))
+    live = set(re.findall(r'"(--[a-z-]+)"', blood("main")))
+    table(out, ["Rust launch option", "Blood parser"])
+    for flag in sorted(flags):
+        row(out, f"`{flag}`", "Recognized" if flag in live else "Missing")
+    out.extend(["", "The [Blood CLI](../blood/CLI.md) also supports compile, drive, scenes and renderer selection.",
+                "", "## Local tool reference", "",
+                "The command form, diagnostic preset and offline reference are separate features."])
+    table(out, ["Rust tool", "Blood reference", "Diagnostic presets"])
+    ids = re.findall(r'Self::\w+ => "([^"]+)"', rust("tool_reference").split("fn key(self)", 1)[1].split("\n}", 1)[0])
+    assert len(ids) == 15
+    for key in ids:
+        if key == "liquid":
+            row(out, key, "Deferred", "Deferred")
+        else:
+            preset = "Available" if key in ("ltex", "harper") else "Missing" if key in (
+                "tex-engine", "tectonic", "texlab", "badness", "tinymist") else "—"
+            row(out, key, "Missing", preset)
+
+
+def render():
+    lines = read("blood/tests/parity.tsv").splitlines()[1:]
+    features = []
+    by_journey = {}
+    for line in lines:
+        if not line or line.startswith("#"):
+            continue
+        state, title, rust_file, code, test, journey, note = line.split("\t")
+        assert state in ("Port", "Partial", "Gap", "Native", "Deferred") and title and note
+        features.append((state, title))
+        for key in names(journey):
+            assert key not in by_journey, key
+            by_journey[key] = (state, title, test)
+    reference = journeys()
+    assert set(by_journey) == reference, set(by_journey) ^ reference
+    counts = Counter(state for state, _ in features)
+    guide = ["# Blood rewrite parity audit", "",
+             f"Reference build [Rust {BASELINE[:7]}](https://github.com/clvnkhr/tiptoptyp/commit/{BASELINE}). "
+             "The Rust tree stays frozen. Liquid and model-assisted repairs are deferred at the user's request.",
+             "", "## What still needs work", "",
+             "Each row groups related behavior. A port means an implementation exists and has a test path. "
+             "It does not certify that every detail matches. Partial rows name gaps or unresolved differences. "
+             "Native rows need checks beyond hidden windows, fixtures or local devices. "
+             "The counts have different scopes and should not be read as a completion percentage.", "",
+             " · ".join(f"**{key}** {counts[key]}" for key in ("Port", "Partial", "Gap", "Native", "Deferred")),
+             "", "[Full inventory](blood-parity-inventory.md) covers shortcuts, palette destinations, settings, nested records, "
+             "desktop journeys, tool references, named scenes and launch flags. The tables below include workflows outside those registries.",
+             "", "The first priorities are controls that appear functional but do nothing, editing and navigation gaps, "
+             "then language tools, distribution and the remaining visual contracts. "
+             "Each change should include a reproduction, focused tests and a fresh capture when pixels matter.",
+             "", "## Open items"]
+    for state in ("Gap", "Partial", "Native"):
+        labels = [title for key, title in features if state == key]
+        if labels:
+            guide += ["", f"**{state}**", ""] + [f"- {title}" for title in labels]
+    for line in lines:
+        if not line:
+            continue
+        if line.startswith("#"):
+            guide += ["", "#" + line]
+            table(guide, ["Feature and Rust source", "State", "Blood", "Checks", "Assessment"])
+        else:
+            state, title, rust_file, code, test, _, note = line.split("\t")
+            row(guide, ref(f"src/{rust_file}.rs", title), state, modules(code), checks(test), note)
+    guide += ["", "## Maintaining this audit", "",
+              "Edit [the feature map](../blood/tests/parity.tsv) and [the registry mappings](../blood/tests/parity.py). "
+              "Run `python3 blood/tests/parity.py --write` to refresh both documents. "
+              "Run it without flags to check for changes. Use the [test guide](test-feedback-loop.md) and "
+              "[Blood test commands](../blood/README.md#verify) for actual runtime coverage. "
+              "Real external accounts, physical printing and the global desktop are not exercised by the inventory."]
+    inventory = ["# Rust to Blood inventory", "", "[Feature assessment and open items](blood-parity.md)", "",
+                 "This is a reproducible source audit. A source reference or test name is not a test result.",
+                 "", "## Desktop journeys", "",
+                 f"All {len(reference)} individual [Rust journey names](../scripts/test-desktop-ui.py), excluding "
+                 "the two group names `all` and `tex`. The closest Blood checks cover the behavior described "
+                 "in the feature assessment. No claim of identical event sequences is implied."]
+    table(inventory, ["Rust journey", "Area", "State", "Closest Blood checks"])
+    for key, (state, title, test) in sorted(by_journey.items()):
+        row(inventory, f"`{key}`", title, state, checks(test))
+    inventory_commands(inventory)
+    inventory_settings(inventory)
+    inventory_cli(inventory)
+    return {"docs/blood-parity.md": guide, "docs/blood-parity-inventory.md": inventory}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--write", action="store_true")
+    args = parser.parse_args()
+    for filename, lines in render().items():
+        text = "\n".join(lines) + "\n"
+        if args.write:
+            (ROOT / filename).write_text(text)
+        elif read(filename) != text:
+            raise SystemExit(f"Inventory changed. Review {filename} and run with --write.")
+        print("PASS", filename, sum(s.startswith("| ") for s in lines), "table lines including headings")
