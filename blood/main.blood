@@ -184,6 +184,12 @@ fn interactive(path: str, move run: CaptureRun, can_autosave: bool, move prefs: 
             if e.action=="pdf.painted" || e.action=="tinymist.painted" { schedule("snapshot",300,e.window) }
             if e.action=="snapshot" && e.token==e.window {
                 let job:view CaptureJob=run.jobs[run.next]
+                // A painted preview can precede the first language server reply.
+                if job.scene=="unicode-completion" && run.waits<60 && app.windows[0].completion is .Some(c) && !(c.phase is .Showing { .. }) {
+                    run.waits+=1
+                    schedule("snapshot",100,e.window)
+                    continue
+                }
                 std.sys.Stdio.eprintln(send("previewInfo",""))
                 let _=app.windows[0].console.draw()
                 let name=app.windows[0].capture_scene(job.scene,job.label,job.root)

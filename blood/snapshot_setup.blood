@@ -5,7 +5,7 @@ namespace tiptoptyp
 fn snapshot_scenes() -> Vec<str> {
     ["main","file-menu","edit-menu","view-menu","help-menu","build-menu","layout-menu",
      "commands","window-color","editor-context-menu","tex-inline-math-menu","tex-display-math-menu",
-     "document-font-selector","sticky-context","find-sticky-context","find-replace","folding","tabs",
+     "document-font-selector","font-completion","unicode-completion","sticky-context","find-sticky-context","find-replace","folding","tabs",
      "empty-workspace","workspace-chooser","terminal-panel","terminal-maximized","activity-panel","problems-panel",
      "preview-window","preview-native-window","pdfium-preview",
      "settings-window","settings-colors","settings-tooltip","bracket-settings","settings-font-picker","settings-theme-picker","settings-dark-theme-picker",
@@ -121,7 +121,11 @@ fn Workspace.setup_snapshot(mut w:Workspace,scene:str,sample:bool) needs { Nativ
         return
     }
     if sample && scene!="empty-workspace" {
-        if scene=="document-font-selector" {
+        if scene=="unicode-completion" {
+            w.add("",.Typst,"= Unicode symbols\n\n#sym.alpha is the first letter of the Greek alphabet.\n\n$ alpha + beta = gamma $\n")
+        } else if scene=="font-completion" {
+            w.add("",.Typst,"#set text(font: \"Georgia\", size: 12pt)\n\n= Choosing a typeface\n\nThe quick brown fox jumps over the lazy dog.\n")
+        } else if scene=="document-font-selector" {
             w.add("",.Typst,"#set text(font: \"Georgia\", size: 12pt)\n= Document fonts\nThe quick brown fox jumps over the lazy dog.\n")
         } else if scene.starts_with("table-editor") {
             w.add("",if scene.starts_with("table-editor-tex") { .TeX } else { .Typst },snapshot_table(scene))
@@ -132,6 +136,21 @@ fn Workspace.setup_snapshot(mut w:Workspace,scene:str,sample:bool) needs { Nativ
         w.show(false)
         w.render_index()
         w.sync_preview()
+    }
+    if (scene=="font-completion" || scene=="unicode-completion") && !w.tabs.is_empty() {
+        let d:view Document=w.tabs[w.active]
+        if d.lang!=.Typst { return }
+        let caret=0u64
+        if scene=="font-completion" {
+            let .Some(value)=document_font_at(d.source) else { return }
+            caret=value.start
+        } else {
+            let .Ok(at)=try d.source.find("#sym.") else { return }
+            caret=at+5
+        }
+        w.select(Span.caret(caret))
+        w.suggest(true)
+        return
     }
     if sticky_scene(scene) && !w.tabs.is_empty() && w.tabs[w.active].source.count("\n")<60 { tell("snapshot.compact","") }
     if scene.starts_with("table-editor") && !w.tabs.is_empty() {

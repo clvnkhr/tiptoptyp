@@ -108,6 +108,7 @@ END
 | `preedit TEXT [BYTE]`, `commit TEXT`, `ime` | Set marked text and its UTF-8 clause offset, commit it, or inspect composition state and candidate placement |
 | `terminal` | Read the active pane's visible grid, shell state, dimensions and search results |
 | `await TEXT [ms]` | Wait for visible terminal output. Send a JSON array when the expected text contains spaces |
+| `completion` | Read the selection, count, first visible index, bounds and visible rows. Each row reports its label, detail, kind, Unicode symbol and whether a font sample loaded. A closed list returns null |
 | `key ctrl+space` | Request inline suggestions. Inspect `controls` for `completion.item.0` and use `key tab` or `button completion.item.0` to accept it |
 | `image` | Inspect the image tab’s effective appearance, fit mode and first four straight RGBA pixels in drive mode |
 | `preview-window state`, `preview-window controls` | Inspect the detached preview and its own control bounds |
@@ -175,6 +176,8 @@ Run `ttt scenes` for the complete JSON list. From the repository root try
 
 ```sh
 blood/out/ttt --ui-theme forest-dark --ui-snapshot-scene edit-menu --ui-screenshot-exit
+blood/out/ttt --ui-theme forest-dark --ui-snapshot-scene unicode-completion --ui-screenshot-exit
+blood/out/ttt --ui-theme ocean-light --ui-snapshot-scene font-completion --ui-screenshot-exit
 blood/out/ttt --ui-theme ocean-light --ui-snapshot-scene settings-compiler --ui-screenshot-exit
 blood/out/ttt --partial --ui-theme ocean-light --ui-snapshot-scene find-sticky-context --ui-screenshot-exit
 blood/out/ttt --ui-theme forest-dark --ui-snapshot-scene tex-inline-math-menu --ui-screenshot-exit
@@ -191,6 +194,11 @@ It renders the selected Blood UI viewport offscreen and preserves alpha.
 The macOS compositor, native traffic lights and desktop are outside the
 viewport. To inspect the exact current state of a drive session use
 `snapshot`, or `preview-window snapshot` for its detached preview.
+
+With a supplied file, `font-completion` places the caret at the start of
+the first quoted family in a `#set text` rule. `unicode-completion` uses
+the first `#sym.` expression and waits for Tinymist to return glyphs. Both
+require matching rows in the live window before saving a capture.
 
 Use repeated `--ui-screenshot VIEW[:LABEL]` for named views, or repeated
 `--ui-screenshot-step THEME,SCENE,INVERT,HUE` for a sequence of independent

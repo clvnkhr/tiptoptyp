@@ -127,6 +127,7 @@ fn Workspace.font_result(mut w:Workspace,e:Event) -> bool needs { Native } {
     }
     w.resume_font_export(e.token)
     w.sync_preview()
+    w.resume_font_completion(e.token)
     w.chrome()
     true
 }

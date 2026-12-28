@@ -1130,6 +1130,21 @@ a newer result. Moving the caret, changing the source, losing focus or
 leaving the document cancels the pending work. A disabled or unavailable
 language provider still permits local snippets.
 
+While project fonts are being indexed, a cold Tinymist request can wait
+for that scan's ticket. Only its matching return can restart the request.
+An edit or tab change drops the wait and leaves other scan users alone.
+A local font list also owns the catalog generation. The renderer loads at
+most the ten visible family specimens. Embedded TeX edits own an exact
+span in the displayed source. Quoted literals use the miTeX escape map.
+Raw fragments and projected dollars use source offsets directly.
+
+A contiguous word edit can keep a stable server response. Each keystroke
+gets a new revision, caret and display ticket. The owner keeps the original
+UTF-16 cursor and the shortest shared prefix. Only main ranges covering
+the whole changed part can move with the cursor. Additional edits that
+overlap it invalidate the row. Leaving the word or provider starts over.
+Local providers recalculate their spans immediately on those keystrokes.
+
 Accepting a choice consumes the ticket before applying its changes.
 Snippet fields and additional edits are rebased together. Undo restores
 the original source including any generated TeX package imports.

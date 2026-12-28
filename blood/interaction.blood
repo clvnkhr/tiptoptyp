@@ -158,7 +158,7 @@ fn Screen.insert_text(mut s:Screen,text:str) needs { Platform } {
     }
     if s.stage.menu_text(text) { return }
     if s.versions.is_some() && !s.in_preview() && !s.field_active() && !s.terminal_active() { return }
-    if s.suggestions.is_some() { s.hide_suggestions() }
+    if s.suggestions.is_some() && (s.focus!="source" || s.prefs.enabled("vim_mode",false) || s.field_active()) { s.hide_suggestions() }
     if s.field_active() { s.edit_field(text);return }
     if !s.prefix.is_empty() && s.focus==s.prefix && Platform.nanos()-s.prefix_time<3000000000 {
         s.prefix="";s.emit("vim.panel",text);return

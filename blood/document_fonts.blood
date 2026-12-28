@@ -42,6 +42,13 @@ fn Workspace.document_fonts(mut w:Workspace,value:Span) needs { Native } {
     if d.lang!=.Typst || !value.valid(d.source) || !w.leaf_lock(w.active).is_empty() { return }
     let raw=value.text(d.source)
     let checked=std.json.decode<str>("\"$raw\"") ?? raw.clone()
+    let list=w.document_families(true)
+    let owner=MenuTask.DocumentFont { span:value,fonts:w.fonts.generation(w.root) }
+    w.offer(move owner,"Document font",move list.rows,"document_font",false,false,checked,list.project)
+}
+struct DocumentFamilies { rows:Vec<Choice>,project:Vec<FontOption> }
+fn Workspace.document_families(mut w:Workspace,refresh:bool) -> DocumentFamilies needs { Native } {
+    let d:view Document=w.tabs[w.active]
     let rows:Vec<Choice>=[]
     let seen=Set.new<str>()
     let project:Vec<FontOption>=if w.build_root(d.path)==w.root { w.fonts.options(400,true) } else { [] }
@@ -49,8 +56,10 @@ fn Workspace.document_fonts(mut w:Workspace,value:Span) needs { Native } {
         let _=seen.insert(face.family.ascii_lower_str())
         rows.push(choice(face.family,face.family,"Project"))
     }
-    let installed=std.json.decode<Vec<str>>(send("fonts.list","")) ?? []
-    for family in installed {
+    if refresh || w.installed_families.is_empty() {
+        w.installed_families=std.json.decode<Vec<str>>(send("fonts.list","")) ?? []
+    }
+    for family in w.installed_families {
         if family.is_empty() || family.starts_with(".") || family.starts_with(":") { continue }
         if seen.insert(family.ascii_lower_str()) { rows.push(item(family,family)) }
     }
@@ -59,8 +68,7 @@ fn Workspace.document_fonts(mut w:Workspace,value:Span) needs { Native } {
     for family in ["DejaVu Sans Mono","Libertinus Serif","New Computer Modern","New Computer Modern Math"] {
         if seen.insert(family.ascii_lower_str()) { rows.push(choice(family,family,"Typst")) }
     }
-    let owner=MenuTask.DocumentFont { span:value,fonts:w.fonts.generation(w.root) }
-    w.offer(move owner,"Document font",move rows,"document_font",false,false,checked,project)
+    DocumentFamilies { rows:move rows,project:move project }
 }
 fn Workspace.request_document_font(mut w:Workspace,e:Event) needs { Native } {
     if w.tabs.is_empty() { return }

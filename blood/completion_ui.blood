@@ -1,12 +1,14 @@
 namespace tiptoptyp
 
 @derive(std.Json)
-struct CompletionList { token:u64,rows:Vec<Choice> }
+struct CompletionList { token:u64,rows:Vec<CompletionRow> }
 struct Suggestions {
     list:CompletionList
     index:u64=0
     first:u64=0
     visible:u64=1
+    bounds:ui.Rect=blank()
+    samples:Vec<FontSample>=[]
 }
 fn Suggestions.highlight(mut m:Suggestions,i:u64) {
     if i>=m.list.rows.len() { return }
@@ -45,11 +47,18 @@ fn Screen.suggest_key(mut s:Screen,code:i32,mods:u64) -> bool {
         s.suggestions=.Some(move m)
         return true
     }
+    if mods&9u64==0 && (code==127 || code>=32 && code<0xf700) && s.focus=="source" && !s.prefs.enabled("vim_mode",false) {
+        // The matching typed/backspace event retires the old ticket and
+        // can hand the original language response to the next revision.
+        s.suggestions=.Some(move m)
+        return false
+    }
     s.emit("completion.hide","",0,0,m.list.token)
     code==27
 }
 fn Screen.suggest_pointer(mut s:Screen,kind:str,hit:Option<Hot>) -> bool {
     let .Some(h)=hit else { if kind=="down" { s.hide_suggestions() };return false }
+    if h.name=="completion.surface" { if kind!="move" { s.stage.down=.None };return true }
     if !h.name.starts_with("completion.item.") { if kind=="down" { s.hide_suggestions() };return false }
     let i=integer(h.value,0)
     if s.suggestions is .Some(m) && m.list.token!=h.owner { return true }
@@ -65,7 +74,8 @@ fn Screen.suggest_pointer(mut s:Screen,kind:str,hit:Option<Hot>) -> bool {
     true
 }
 fn Screen.suggest_scroll(mut s:Screen,x:f32,y:f32,dy:f32) -> bool {
-    if s.stage.frame.at(x,y) is .Some(i) && s.stage.frame.hits[i].name.starts_with("completion.item.") {
+    if s.suggestions is .Some(visible) && covers(visible.bounds,x,y) {
+        if dy==0.0 { return true }
         let .Some(m)=std.mem.replace(mut s.suggestions,.None) else { return false }
         let n=m.list.rows.len()
         let delta=std.num.max(1u64,(dy.abs()/22.0).to_u64())
@@ -79,7 +89,7 @@ fn Screen.suggest_scroll(mut s:Screen,x:f32,y:f32,dy:f32) -> bool {
     s.hide_suggestions()
     false
 }
-fn Screen.draw_suggestions(mut s:Screen,p:Swatches) {
+fn Screen.draw_suggestions(mut s:Screen,p:Swatches) needs { ui.WindowHost } {
     let .Some(m)=std.mem.replace(mut s.suggestions,.None) else { return }
     let k=s.scale
     let cursor=s.code.ime(s.layout.code)
@@ -87,7 +97,8 @@ fn Screen.draw_suggestions(mut s:Screen,p:Swatches) {
         s.emit("completion.hide","",0,0,m.list.token)
         return
     }
-    let step=24.0*k
+    let specimens=m.list.rows[0].mark is .Font(_)
+    let step=if specimens { 29.0*k } else { 26.0*k }
     let after=ui.nonneg_f32(s.layout.code.bottom()-cursor.y-cursor.h-12.0)
     let before=ui.nonneg_f32(cursor.y-s.layout.code.y-12.0)
     let n=m.list.rows.len()
@@ -95,20 +106,37 @@ fn Screen.draw_suggestions(mut s:Screen,p:Swatches) {
     m.first=std.num.min(m.first,n-m.visible)
     m.highlight(m.index)
     let h=m.visible.to_f32()*step+8.0
-    let w=std.num.min(s.stage.width.to_f32()-14.0,408.0*k)
+    let w=std.num.min(s.stage.width.to_f32()-14.0,if specimens { 315.0*k } else { 414.0*k })
     let x=std.num.clamp(cursor.x-8.0,6.0,s.stage.width.to_f32()-w-6.0)
     let y=if after>=h-8.0 { cursor.y+cursor.h+2.0 } else { std.num.max(4.0,cursor.y-h-2.0) }
-    let sheet=Sheet { bounds:rect(x,y,w,h),overlay:true }
-    sheet.fill(rect(0.0,0.0,w,h),p.surface.with_alpha(0.98),6.0)
-    sheet.stroke(rect(0.0,0.0,w,h),p.line,6.0)
+    m.bounds=rect(x,y,w,h)
+    let sheet=s.stage.frame.menu_sheet(m.bounds,p,false)
+    s.stage.frame.hit(m.bounds,"completion.surface","", "",m.list.token)
+    m.prepare_faces(mut s.stage.host)
     for i in m.first..m.first+m.visible {
-        let row:view Choice=m.list.rows[i]
+        let row:view CompletionRow=m.list.rows[i]
         let top=4.0+(i-m.first).to_f32()*step
         let active=i==m.index
-        if active { sheet.fill(rect(4.0,top,w-8.0,step),p.accent.with_alpha(0.22),4.0) }
-        let right=if row.detail.is_empty() { 0.0f32 } else { w*0.40 }
-        sheet.text(rect(12.0,top,w-right-22.0,step),row.label,p.ink,13.0*k)
-        if right>0.0 { sheet.text(rect(w-right-12.0,top,right,step),row.detail,p.muted,11.5*k,ui.FACE_REGULAR,.Right) }
+        if active { sheet.fill(rect(5.0,top,w-10.0,step),p.accent.with_alpha(0.20),7.0) }
+        let icon=rect(10.0*k,top,23.0*k,step)
+        let tint=if active { p.accent } else { p.muted }
+        match row.mark {
+            .Symbol(g)=>sheet.text(line_box(icon,16.5*k),g.clone(),p.ink,16.5*k,ui.FACE_REGULAR,.Center,false),
+            .Server=>sheet.symbol(icon,"link",tint,13.2*k),
+            .Snippet=>sheet.symbol(icon,"doc.text",tint,13.7*k),
+            .TeX=>sheet.symbol(icon,"chevron.left.forwardslash.chevron.right",tint,13.5*k),
+            .Font(_)=>{},
+        }
+        if row.mark is .Font(_) {
+            let face=m.samples[i%10].face
+            sheet.text(rect(15.0*k,top,w-28.0*k,step),row.label,p.ink,15.0*k,face,.Left,false)
+        } else {
+            let right=if row.detail.is_empty() { 0.0f32 } else if row.mark is .Symbol(_) { 88.0*k } else { w*0.42 }
+            let pt=13.0*k
+            let line=line_box(icon,pt)
+            sheet.text(rect(37.0*k,line.y,w-right-55.0*k,line.h),row.label,p.ink,pt)
+            if right>0.0 { sheet.text(rect(w-right-14.0*k,line.y,right,line.h),row.detail,p.muted,pt,ui.FACE_REGULAR,.Right) }
+        }
         s.stage.frame.hit(rect(x+4.0,y+top,w-8.0,step),"completion.item.$i","$i",row.label,m.list.token)
     }
     if n>m.visible {
@@ -118,4 +146,31 @@ fn Screen.draw_suggestions(mut s:Screen,p:Swatches) {
     }
     s.stage.frame.sheets.push(move sheet)
     s.suggestions=.Some(move m)
+}
+// Only the ten visible rows may hold native resources. Retain the loaded
+// slot when hovering, redrawing or scrolling by less than a page.
+fn Suggestions.prepare_faces(mut m:Suggestions,mut host:ui.Window) needs { ui.WindowHost } {
+    for i in m.first..m.first+m.visible {
+        let .Font(spec)=m.list.rows[i].mark else { continue }
+        let pos=i%10
+        while m.samples.len()<=pos { m.samples.push(FontSample {name:"",face:ui.FACE_REGULAR}) }
+        if m.samples[pos].name==spec { continue }
+        let slot=ui.FACE_USER+9u8+pos.to_u8()
+        let loaded=!spec.is_empty() && host.font(slot,spec,0u8)
+        m.samples[pos]=FontSample { name:spec.clone(),face:if loaded { slot } else { ui.FACE_REGULAR } }
+    }
+}
+@derive(std.Json)
+struct CompletionReport { label:str,detail:str,kind:str,symbol:str="",sample:bool=false }
+fn Screen.completion_report(s:Screen) -> str {
+    let .Some(m)=s.suggestions else { return "{\"completion\":null}" }
+    let rows:Vec<CompletionReport>=[]
+    for i in m.first..m.first+m.visible {
+        let v:view CompletionRow=m.list.rows[i]
+        let kind=match v.mark { .Font(_)=>"font",.Symbol(_)=>"unicode",.TeX=>"tex",.Snippet=>"snippet",.Server=>"server" }
+        let sample=v.mark is .Font(_) && i%10<m.samples.len() && m.samples[i%10].face!=ui.FACE_REGULAR
+        let symbol=if v.mark is .Symbol(value) { value.clone() } else { "" }
+        rows.push(CompletionReport { label:v.label.clone(),detail:v.detail.clone(),kind:move kind,symbol:move symbol,sample })
+    }
+    "{\"completion\":{\"count\":${m.list.rows.len()},\"selected\":${m.index},\"first\":${m.first},\"bounds\":${std.json.encode(tip_box(m.bounds))},\"rows\":${std.json.encode(rows)}}}"
 }

@@ -1,0 +1,146 @@
+namespace tiptoptyp
+
+@derive(std.Json)
+enum CompletionMark { Server, Snippet, Font(str), Symbol(str), TeX }
+@derive(std.Json)
+struct CompletionRow { label:str,value:str,detail:str="",mark:CompletionMark=.Server }
+struct RankedRow { sort:str,row:CompletionRow }
+struct CompletionRanks { query:str,rows:Vec<RankedRow>=[] }
+
+// Lowercase by Unicode scalar. Each gap costs eight positions, just as
+// in src/completion.rs. Keep the original provider ID through sorting.
+fn completion_score(text:str,query:str) -> Option<u64> {
+    if query.is_empty() { return .Some(0) }
+    let next=0u64
+    let last=0u64
+    let score=0u64
+    let pos=0u64
+    for ch in text.chars() {
+        let want=query.decode_char(next)
+        if std.text.fold_char(ch)==std.text.fold_char(want.c) {
+            score+=pos
+            if next==0 || last+1!=pos { score+=8 }
+            next+=want.len
+            if next==query.len() { return .Some(score) }
+            last=pos
+        }
+        pos+=1
+    }
+    .None
+}
+fn CompletionRanks.add(mut r:CompletionRanks,move row:CompletionRow,filter:str="",sort:str="") {
+    let key=if filter.is_empty() { row.label.clone() } else { filter.clone() }
+    let from=0u64
+    while from<key.len() && (key.byte(from)==64 || key.byte(from)==60 || key.byte(from)==34) { from+=1 }
+    let .Some(score)=completion_score(key[from..key.len()],r.query) else { return }
+    let order=if sort.is_empty() { row.label.clone() } else { sort.clone() }
+    if r.rows.len()>=600 {
+        r.rows.sort_by_key { item=>item.sort.clone() }
+        r.rows.truncate(200)
+    }
+    // A cached member list has both Alpha and alpha even when a new
+    // server request would already have removed the other case.
+    let exact=if key[from..key.len()].starts_with(r.query) { "0" } else { "1" }
+    r.rows.push(RankedRow { sort:"${std.text.fmt_hex_u64_upper(score,16)}$exact$order",row:move row })
+}
+fn CompletionRanks.finish(mut r:CompletionRanks) -> Vec<CompletionRow> {
+    r.rows.sort_by_key { item=>item.sort.clone() }
+    let result:Vec<CompletionRow>=[]
+    for i in 0..std.num.min(200u64,r.rows.len()) { result.push(r.rows[i].row.clone()) }
+    move result
+}
+fn completion_word(source:str,end:u64) -> Span {
+    let i=end
+    let start=end
+    let plain=true
+    while i>0 {
+        let prior=source.prev_grapheme(i)
+        let c=source.byte(prior)
+        if c==64 || c==60 { return Span { start:prior+1,end } }
+        if c==46 || c==58 { plain=false }
+        else if c!=45 && c!=95 && !std.text.is_alphanumeric(source.decode_char(prior).c) { break }
+        if plain { start=prior }
+        i=prior
+    }
+    Span { start,end }
+}
+fn reference_label(source:str,prefix:Span,entry:std.json.Value,shift:CompletionShift) -> str {
+    if prefix.start==0 || source.byte(prefix.start-1)!=64 && source.byte(prefix.start-1)!=60 { return "" }
+    let edit=field(entry,"textEdit")
+    let value=if edit.is_object() { string(edit,"newText") } else { field(entry,"insertText").as_str() ?? string(entry,"label") }
+    let start=prefix.start
+    if edit.is_object() {
+        if shift.read(completion_range(edit),true) is .Some(range) && range.start.offset(source) is .Some(first) { start=std.num.clamp(first,prefix.start-1,prefix.end) }
+    }
+    "${source[prefix.start-1..start]}$value"
+}
+// Tinymist sometimes reports an insertion at #sym.|alpha. Complete the
+// current component only, preserving the next accessor and adjacent text.
+fn symbol_replacement(s:str,selection:Span,edit:Span) -> Span {
+    if !selection.empty() || edit.end!=selection.start || edit.end>=s.len() { return edit }
+    let start=completion_word(s,edit.end).start
+    if start<4 || !starts_at(s,start-4,"sym.") || start>4 && is_ident(s.byte(start-5)) { return edit }
+    let end=edit.end
+    while end<s.len() {
+        let c=s.decode_char(end)
+        if !std.text.is_alphanumeric(c.c) && s.byte(end)!=45 && s.byte(end)!=95 { break }
+        end+=c.len
+    }
+    Span { start:edit.start,end }
+}
+test "symbol insertion replaces a partial component and preserves following accessors" {
+    assert symbol_replacement("#sym.alpha.alt",Span.caret(5),Span.caret(5)).end==10
+    assert symbol_replacement("😀 #sym.alp!",Span.caret(11),Span {start:10,end:11}).end==13
+    assert symbol_replacement("#sym.alpha🍏",Span.caret(5),Span.caret(5)).end==10
+    assert symbol_replacement("#asym.alpha",Span.caret(6),Span.caret(6)).end==6
+    assert symbol_replacement("#sym.alpha",Span.caret(6),Span.caret(5)).end==5
+}
+fn unicode_mark(detail:str) -> Option<str> {
+    let .Ok(parts)=try detail.split_once(", unicode:") else { return .None }
+    let glyph=parts.before.trim()
+    if glyph.is_empty() || glyph.char_count()>3 { return .None }
+    .Some(move glyph)
+}
+fn CompletionRanks.server(mut r:CompletionRanks,source:str,prefix:Span,result:std.json.Value,shift:CompletionShift=CompletionShift {}) {
+    for i in 0..result.len() {
+        let .Some(entry)=result.at_view(i) else { continue }
+        let name=string(entry,"label")
+        if name.is_empty() || !shift.valid(entry) { continue }
+        let detail=string(entry,"detail")
+        let code=reference_label(source,prefix,entry,shift)
+        let filter=string(entry,"filterText")
+        let label=name.clone()
+        let mark=CompletionMark.Server
+        if !code.is_empty() {
+            filter=code.clone()
+            if name!=code {
+                detail=if detail.is_empty() { name.clone() } else { "$name · $detail" }
+                label=move code
+            }
+        } else if unicode_mark(detail) is .Some(glyph) {
+            let n=glyph.decode_char(0).c.to_u64()
+            detail="U+${std.text.fmt_hex_u64_upper(n,4)}"
+            mark=.Symbol(move glyph)
+        }
+        r.add(CompletionRow { label:move label,value:"$i",detail:move detail,mark:move mark },filter,string(entry,"sortText"))
+    }
+}
+
+test "completion ranks are Unicode aware and keep provider indices" {
+    assert completion_score("Georgia","grg")==.Some(23)
+    assert completion_score("Straße","Sße").is_some()
+    assert completion_score("Énergie Δ","éδ").is_some()
+    assert completion_score("glyph","hi").is_none()
+    assert (completion_score("alp","alp") ?? 999)<(completion_score("aleph","alp") ?? 0)
+    assert completion_word("x @key:A.x",10).text("x @key:A.x")=="key:A.x"
+    assert completion_word("#sym.alp",8).text("#sym.alp")=="alp"
+    let r=CompletionRanks { query:"alp" }
+    r.server("#sym.alp",Span {start:5,end:8},parse("[{\"label\":\"aleph\"},{\"label\":\"gamma\"},{\"label\":\"alpha\",\"detail\":\"α, unicode: U+03B1\"}]"))
+    let rows=r.finish()
+    assert rows.len()==2 && rows[0].value=="2" && rows[1].value=="0"
+    assert rows[0].mark is .Symbol(g) && g=="α" && rows[0].detail=="U+03B1"
+    let lower=CompletionRanks {query:"alp"}
+    lower.add(CompletionRow {label:"Alpha",value:"1"})
+    lower.add(CompletionRow {label:"alpha",value:"2"})
+    assert lower.finish()[0].value=="2"
+}

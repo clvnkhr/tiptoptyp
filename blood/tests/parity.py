@@ -507,7 +507,10 @@ def render():
             table(guide, ["Feature and Rust source", "State", "Blood", "Checks", "Assessment"])
         else:
             state, title, rust_file, code, test, _, note = line.split("\t")
-            row(guide, ref(f"src/{rust_file}.rs", title), state, modules(code), checks(test), note)
+            sources = names(rust_file)
+            links = [ref(f"src/{source}.rs", title if i == 0 else source.rsplit("/", 1)[-1])
+                     for i, source in enumerate(sources)]
+            row(guide, " · ".join(links), state, modules(code), checks(test), note)
     guide += ["", "## Maintaining this audit", "",
               "Edit [the feature map](../blood/tests/parity.tsv) and [the registry mappings](../blood/tests/parity.py). "
               "Run `python3 blood/tests/parity.py --write` to refresh both documents. "

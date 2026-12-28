@@ -19,7 +19,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `command_palette` | Palette, selection context and aliases | Port | [palette](../blood/tests/palette.py), [menus](../blood/tests/menus.py), [action_menus](../blood/tests/action_menus.py), [settings_search](../blood/tests/settings_search.py), [overleaf_detach](../blood/tests/overleaf_detach.py) |
 | `comment_controls` | Diagnostic and formatting controls | Port | [formatting](../blood/tests/formatting.py), [settings_search](../blood/tests/settings_search.py), [writing](../blood/tests/writing.py) |
 | `comment_controls_settings` | Diagnostic and formatting controls | Port | [formatting](../blood/tests/formatting.py), [settings_search](../blood/tests/settings_search.py), [writing](../blood/tests/writing.py) |
-| `completion` | Completions and snippet insertion | Partial | [completions](../blood/tests/completions.py), [desktop](../blood/tests/desktop.py) |
+| `completion` | Completions and snippet insertion | Port | [completions](../blood/tests/completions.py), [completion_details](../blood/tests/completion_details.py), [document_fonts](../blood/tests/document_fonts.py), [mitex](../blood/tests/mitex.py), [desktop](../blood/tests/desktop.py) |
 | `context_menu` | Inline menus, right-click, flyouts and dismissal | Port | [menus](../blood/tests/menus.py), [action_menus](../blood/tests/action_menus.py), [window_input](../blood/tests/window_input.py), [scene_parity](../blood/tests/scene_parity.py) |
 | `controls` | Preview controls, pop-out, fit, pages and history | Port | [previews](../blood/tests/previews.py), [resize](../blood/tests/resize.py) |
 | `diagnostic_fix` | Liquid selection checks and suggested repairs | Deferred | — |
@@ -630,7 +630,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 
 ## Test scenes and launch options
 
-42 of 74 [Rust scene names](../src/screenshot.rs) are registered in [Blood](../blood/snapshot_setup.blood). Scene coverage is separate from feature availability. The [scene journey](../blood/tests/scene_inventory.py) runs real windows with private input.
+44 of 74 [Rust scene names](../src/screenshot.rs) are registered in [Blood](../blood/snapshot_setup.blood). Scene coverage is separate from feature availability. The [scene journey](../blood/tests/scene_inventory.py) runs real windows with private input.
 
 | Viewport scene | Blood capture |
 |---|---|
@@ -656,7 +656,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `find-replace` | Registered |
 | `find-sticky-context` | Registered |
 | `folding` | Registered |
-| `font-completion` | Missing |
+| `font-completion` | Registered |
 | `function-tooltip` | Missing |
 | `git-chunk` | Missing |
 | `git-editor` | Missing |
@@ -709,7 +709,7 @@ Repeated fields share a row. An asterisk denotes each applicable parent.
 | `tex-display-math-menu` | Registered |
 | `tex-inline-math-menu` | Registered |
 | `typst-overrides-window` | Registered |
-| `unicode-completion` | Missing |
+| `unicode-completion` | Registered |
 | `view-menu` | Additional |
 | `window-color` | Registered |
 | `workspace-chooser` | Registered |

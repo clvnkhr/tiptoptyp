@@ -1,0 +1,170 @@
+namespace tiptoptyp
+
+// A continuing word can only change one line. Keep the server response
+// immutable, in its original UTF-16 coordinates, through the whole run.
+@derive(Copy)
+struct CompletionShift {
+    line:u64=0
+    original:u64=0
+    common:u64=0
+    cursor:u64=0
+    active:bool=false
+}
+@derive(Copy)
+struct CompletionStep { shift:CompletionShift,caret:u64,suffix:u64 }
+
+fn CompletionJob.follow(job:CompletionJob,d:Document,op:str,text:str) -> Option<CompletionStep> {
+    if !job.at(d) || !d.selection.empty() || d.session.is_some() || d.closer.is_some() || d.mitex.is_some() ||
+            !(job.phase is .Showing { .. }) || op!="typed" && op!="backspace" { return .None }
+    let at=d.selection.start
+    if at==0 && op=="backspace" { return .None }
+    let start=if op=="typed" { at } else { d.source.prev_grapheme(at) }
+    let suffix=d.source.len()-at
+    let caret=if op=="typed" { at+text.len() } else { start }
+    let word=completion_word(d.source,start)
+    let reference=word.start>0 && (d.source.byte(word.start-1)==64 || d.source.byte(word.start-1)==60)
+    let part:view str=if op=="typed" { text } else { d.source[start..at] }
+    if part.is_empty() { return .None }
+    for ch in part.chars() {
+        if !std.text.is_alphanumeric(ch) && ch!=45 && ch!=95 && !(reference && (ch==58 || ch==46)) { return .None }
+    }
+    let shift=job.shift
+    if !shift.active {
+        let p=position(d.source,at)
+        shift=CompletionShift { line:p.line,original:p.character,common:p.character,cursor:p.character,active:true }
+    }
+    let size=units(part)
+    if op=="typed" { shift.cursor+=size }
+    else {
+        if size>shift.cursor { return .None }
+        shift.cursor-=size
+        shift.common=std.num.min(shift.common,shift.cursor)
+    }
+    .Some(CompletionStep { shift,caret,suffix })
+}
+fn CompletionShift.adjust(s:CompletionShift,range:LspRange,main:bool) -> Option<LspRange> {
+    if !s.active { return .Some(range) }
+    let a=range.start
+    let b=range.end
+    if a.line>b.line || a.line==b.line && a.character>b.character { return .None }
+    let after=a.line>s.line || a.line==s.line && a.character>s.common
+    let before=b.line<s.line || b.line==s.line && b.character<s.original
+    if main {
+        if after || before { return .None }
+        if b.line==s.line { b.character=s.cursor+(b.character-s.original) }
+    } else {
+        // An additional import cannot overlap the user's typing.
+        if (a.line<s.line || a.line==s.line && a.character<s.original) &&
+           (b.line>s.line || b.line==s.line && b.character>s.common) { return .None }
+        if a.line==s.line && a.character>s.common { a.character=s.cursor+(a.character-s.original) }
+        if b.line==s.line && b.character>s.common { b.character=s.cursor+(b.character-s.original) }
+    }
+    .Some(LspRange { start:a,end:b })
+}
+fn completion_range(edit:std.json.Value) -> std.json.Value {
+    if field(edit,"range").is_object() { field(edit,"range") } else { field(edit,"replace") }
+}
+fn CompletionShift.read(s:CompletionShift,raw:std.json.Value,main:bool) -> Option<LspRange> {
+    let .Ok(range)=try std.json.decode<LspRange>(raw.encode()) else { return .None }
+    if range.start.character>4294967295 || range.end.character>4294967295 { return .None }
+    s.adjust(range,main)
+}
+fn CompletionShift.valid(s:CompletionShift,item:std.json.Value) -> bool {
+    if !s.active { return true }
+    if item.get_view("textEdit") is .Some(edit) && edit.is_object() && s.read(completion_range(edit),true).is_none() { return false }
+    if item.get_view("additionalTextEdits") is .Some(extra) {
+        for i in 0..extra.len() {
+            let .Some(e)=extra.at_view(i) else { return false }
+            if s.read(field(e,"range"),false).is_none() { return false }
+        }
+    }
+    true
+}
+fn CompletionShift.extras(s:CompletionShift,source:str,edits:std.json.Value) -> Option<Vec<Replacement>> {
+    if !s.active { return replacements(source,edits) }
+    if !edits.is_array() || edits.len()>50000 { return .None }
+    let result:Vec<Replacement>=[]
+    let lines=source_lines(source)
+    for i in 0..edits.len() {
+        let item=edits.at_view(i)?
+        let range=s.read(field(item,"range"),false)?
+        let a=range.start.locate(source,lines)?
+        let b=range.end.locate(source,lines)?
+        let text=field(item,"newText").as_str()?
+        result.push(Replacement { span:Span {start:a,end:b},text:move text })
+    }
+    result.sort_by_key { p=>p.span.start }
+    .Some(move result)
+}
+fn Workspace.continue_completion(mut w:Workspace,step:Option<CompletionStep>) -> bool needs { Native } {
+    let .Some(next)=step else { return false }
+    let d:view Document=w.tabs[w.active]
+    let .Some(previous)=w.completion else { return false }
+    if d.owner!=previous.key.owner || d.revision!=previous.key.revision+1 || d.selection!=Span.caret(next.caret) ||
+        d.source.len()!=next.caret+next.suffix || d.session.is_some() { return false }
+    let key=d.key()
+    let selection=d.selection
+    if previous.phase is .Showing { source:.Server {service,..},.. } && w.servers.any({ s=>s.token==service && s.stable() }) {
+        let .Some(old)=std.mem.replace(mut w.completion,.None) else { return false }
+        let .Showing {source,..}=move old.phase else { return false }
+        let token=w.fresh()
+        w.completion=.Some(CompletionJob { token,key,selection,explicit:false,shift:next.shift })
+        w.show_completions(move source)
+        if w.completion.is_some() { return true }
+        tell("complete.hide","")
+        return false
+    }
+    // Local commands and font edits own spans in the current document.
+    // Refresh from that source and the existing catalog without a delay.
+    if previous.phase is .Showing { source:.Local(_),.. } {
+        w.dismiss_completions()
+        let token=w.fresh()
+        w.completion=.Some(CompletionJob { token,key,selection,explicit:false })
+        w.launch_completions(token)
+        return true
+    }
+    false
+}
+test "word continuations rebase a UTF-16 edit and reject conflicting imports" {
+    let d=Document { owner:4,lang:.Typst,source:"😀 #sym.",selection:Span.caret(10) }
+    let job=CompletionJob { token:11,key:d.key(),selection:d.selection,explicit:true,phase:.Showing {source:.Snippets,snippets:[],ids:[]} }
+    let .Some(a)=job.follow(d,"typed","𝔸") else { assert false;return }
+    assert a.shift.original==8 && a.shift.common==8 && a.shift.cursor==10
+    let original=LspRange {start:Position {line:0,character:8},end:Position {line:0,character:8}}
+    let .Some(insert)=a.shift.adjust(original,true) else { assert false;return }
+    assert insert.start.character==8 && insert.end.character==10
+    let extra=parse("[{\"range\":{\"start\":{\"line\":0,\"character\":9},\"end\":{\"line\":0,\"character\":12}},\"newText\":\"foo\"}]")
+    let .Some(changes)=a.shift.extras("😀 #sym.𝔸 bar",extra) else { assert false;return }
+    assert changes.len()==1 && changes[0].span.text("😀 #sym.𝔸 bar")=="bar"
+    assert job.follow(d,"typed",".").is_none() && job.follow(d,"typed","x\n").is_none()
+    d.selection=Span.caret(0)
+    assert job.follow(d,"typed","x").is_none()
+    d.source="😀 #sym.alp"
+    d.selection=Span.caret(d.source.len())
+    job.selection=d.selection
+    let .Some(del)=job.follow(d,"backspace","") else { assert false;return }
+    assert del.shift.original==11 && del.shift.common==10 && del.shift.cursor==10
+    let edit=LspRange {start:Position {line:0,character:8},end:Position {line:0,character:11}}
+    assert del.shift.adjust(edit,true)==.Some(insert)
+    assert del.shift.adjust(edit,false).is_none() && del.shift.adjust(original,true).is_none()
+    job.shift=del.shift
+    d.source="😀 #sym.al"
+    d.selection=Span.caret(d.source.len())
+    job.selection=d.selection
+    let .Some(next)=job.follow(d,"typed","pha") else { assert false;return }
+    assert next.shift.original==11 && next.shift.common==10 && next.shift.cursor==13
+    assert next.shift.adjust(edit,false).is_none()
+    d.revision+=1
+    assert job.follow(d,"typed","x").is_none()
+}
+test "continuing a reference allows key punctuation and ranks beyond the first page" {
+    let d=Document { owner:5,lang:.Typst,source:"@key",selection:Span.caret(4) }
+    let job=CompletionJob { token:3,key:d.key(),selection:d.selection,explicit:true,phase:.Showing {source:.Snippets,snippets:[],ids:[]} }
+    assert job.follow(d,"typed",":.").is_some()
+    let ranks=CompletionRanks {query:"key"}
+    for i in 0..3000 { ranks.add(CompletionRow {label:"other-key$i",value:"$i"}) }
+    assert ranks.rows.len()<=600
+    ranks.add(CompletionRow {label:"key",value:"3000"})
+    let rows=ranks.finish()
+    assert rows.len()==200 && rows[0].value=="3000"
+}

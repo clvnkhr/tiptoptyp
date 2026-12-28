@@ -273,12 +273,14 @@ struct CaptureRun {
     jobs:Vec<CaptureJob>=[]
     policy:CapturePolicy=CapturePolicy {}
     next:u64=0
+    waits:u64=0
     close:bool=false
     base:Preferences=Preferences {}
     themes:Vec<Theme>=[]
 }
 fn CaptureRun.begin(mut run:CaptureRun,mut app:Desktop,path:str) -> bool needs { Native } {
     let job:view CaptureJob=run.jobs[run.next]
+    run.waits=0
     app.prefs=run.base.clone()
     if !job.colors.apply(mut app.prefs,run.themes) { return false }
     if job.scene=="pdfium-preview" { app.prefs.set("preview_preference",.Str("Pdfium")) }

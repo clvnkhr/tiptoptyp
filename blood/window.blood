@@ -72,6 +72,7 @@ struct Workspace {
     downloads:DownloadJob=.Idle
     packages:Option<PackageSession>=.None
     fonts:ProjectFonts=ProjectFonts {}
+    installed_families:Vec<str>=[]
     builds: Builds = Builds {}
     exports: Set<str> = Set.new<str>()
     problems: Vec<str> = []

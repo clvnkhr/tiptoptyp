@@ -1,0 +1,266 @@
+namespace tiptoptyp
+
+// Projected dollars, tagged fences and miTeX arguments share a vocabulary
+// and visible macros. Keep raw ranges in the original source. Only quoted
+// literals need an escape map, with one piece per unchanged run or escape.
+struct TeXFragment { span:Span,math:bool,quoted:bool=false }
+struct TeXControl { span:Span,math:bool,query:str }
+struct TeXScan {
+    current:Option<TeXControl>=.None
+    names:Vec<str>=[]
+    seen:Set<str>=Set.new<str>()
+}
+
+fn raw_payload(s:str,first:u64,math:Option<bool>) -> Option<TeXFragment> {
+    let start=first+1
+    while start<s.len() && s.byte(start)==96 { start+=1 }
+    let end=s.find_from(s[first..start],start) ?? s.len()
+    if start-first>=3 {
+        let after=mi_name_end(s,start)
+        if math.is_none() && !matches_name(s[start..after],"tex latex") { return .None }
+        start=after
+    } else if math.is_none() { return .None }
+    .Some(TeXFragment { span:Span { start,end },math:math ?? false })
+}
+fn tex_literal(s:str,open:u64,math:bool) -> Option<TeXFragment> {
+    let i=mi_skip(s,open+1,true)
+    // Only the first positional literal or the named input argument.
+    while i<s.len() {
+        let name=mi_name_end(s,i)
+        if name==i { break }
+        let colon=mi_skip(s,name,true)
+        if colon>=s.len() || s.byte(colon)!=58 { return .None }
+        let input=s[i..name]=="input"
+        i=mi_skip(s,colon+1,true)
+        if input { break }
+        while i<s.len() && s.byte(i)!=44 {
+            let next=typ_skip(s,i)
+            if next>i { i=next }
+            else if opener(s.byte(i)) { i=typ_group(s,i)? }
+            else if closing(s.byte(i)) { return .None }
+            else { i+=1 }
+        }
+        i=mi_skip(s,i+1,true)
+    }
+    if i>=s.len() { return .None }
+    if s.byte(i)==96 { return raw_payload(s,i,.Some(math)) }
+    if s.byte(i)!=34 { return .None }
+    let end=mi_string_end(s,i)
+    if end==0 { return .None }
+    .Some(TeXFragment { span:Span {start:i+1,end:end-1},math,quoted:true })
+}
+fn Document.tex_fragments(d:Document) -> Vec<TeXFragment> {
+    let s:view str=d.source
+    let result:Vec<TeXFragment>=[]
+    let island=0u64
+    let code=false
+    let scopes:Vec<bool>=[]
+    let i=0u64
+    while i<s.len() {
+        if d.mitex is .Some(m) {
+            while island<m.snapshot.islands.len() && m.snapshot.islands[island].span.start<i { island+=1 }
+            if island<m.snapshot.islands.len() && m.snapshot.islands[island].span.start==i {
+                let x=m.snapshot.islands[island]
+                let end=if x.closed { x.span.end-1 } else { x.span.end }
+                result.push(TeXFragment { span:Span { start:i+1,end },math:true })
+                i=x.span.end
+                continue
+            }
+        }
+        let c=s.byte(i)
+        if c==96 && raw_payload(s,i,.None) is .Some(fence) { result.push(move fence) }
+        let next=typ_skip(s,i)
+        if next>i { i=next;continue }
+        let inside=!scopes.is_empty() && scopes[scopes.len()-1]
+        if c==35 { code=true }
+        if c==10 || c==59 { code=false }
+        if opener(c) {
+            scopes.push((inside || code) && c!=91)
+            code=false
+        } else if closing(c) && !scopes.is_empty() { let _=try scopes.pop() }
+        if (code || inside) && is_alpha(c) {
+            let end=mi_name_end(s,i)
+            let name:view str=s[i..end]
+            i=end
+            if !matches_name(name,"mi mitex mimath mitex-convert mitext") { continue }
+            let open=mi_skip(s,end,true)
+            if open<s.len() && s.byte(open)==41 { open=mi_skip(s,open+1,true) }
+            if open<s.len() && s.byte(open)==40 && tex_literal(s,open,name!="mitext") is .Some(value) {
+                let after=value.span.end
+                if !s[end..open].contains(")") { scopes.push(true) }
+                code=false
+                result.push(move value)
+                i=after
+                while i<s.len() && s.byte(i)==96 { i+=1 }
+                if i==after && i<s.len() && s.byte(i)==34 { i+=1 }
+            }
+            continue
+        }
+        i+=1
+    }
+    move result
+}
+
+fn TeXScan.declare(mut t:TeXScan,s:str,after:u64) {
+    let p=tex_space(s,after)
+    if p<s.len() && s.byte(p)==42 { p=tex_space(s,p+1) }
+    if p<s.len() && s.byte(p)==123 { p=tex_space(s,p+1) }
+    if p+1>=s.len() || s.byte(p)!=92 || !is_alpha(s.byte(p+1)) { return }
+    let name=tex_name(s,p).text(s)
+    if t.seen.insert(name.clone()) { t.names.push(move name) }
+}
+fn TeXScan.commands(mut t:TeXScan,s:str,initial:bool,at:Option<u64>) {
+    let math=initial
+    let braces:Vec<bool>=[]
+    let envs:Vec<bool>=[]
+    let pending:Option<bool>=.None
+    let i=0u64
+    while i<s.len() {
+        let c=s.byte(i)
+        if c==37 { i=line_end(s,i);continue }
+        if c==36 {
+            math=!math
+            i+=1
+            if i<s.len() && s.byte(i)==36 { i+=1 }
+            continue
+        }
+        if c==123 { braces.push(math);math=pending ?? math;pending=.None }
+        else if c==125 { math=braces.pop() ?? initial;pending=.None }
+        else if c==92 {
+            let token=tex_name(s,i)
+            let name=token.text(s)
+            i=token.end
+            if !name.is_empty() && !is_alpha(name.byte(0)) {
+                if name=="(" || name=="[" { math=true }
+                else if name==")" || name=="]" { math=false }
+                continue
+            }
+            if at is .Some(pos) && pos>=token.start && pos<=token.end {
+                t.current=.Some(TeXControl { span:token,math,query:s[token.start..pos].clone() })
+            }
+            if matches_name(name,"newcommand renewcommand providecommand DeclareRobustCommand NewDocumentCommand RenewDocumentCommand ProvideDocumentCommand DeclareDocumentCommand DeclareMathOperator def gdef edef xdef let") {
+                t.declare(s,i)
+            } else if matches_name(name,"verb Verb lstinline") {
+                if i<s.len() && s.byte(i)==42 { i+=1 }
+                if name=="lstinline" && i<s.len() && s.byte(i)==91 && tex_group(s,i) is .Some(options) { i=options.end+1 }
+                if i<s.len() && !grid_space(s.byte(i)) {
+                    let next=i+s.decode_char(i).len
+                    let end=line_end(s,i)
+                    let close=s.find_from(s[i..next],next) ?? end
+                    i=if close<end { close+(next-i) } else { end }
+                }
+            } else if name=="begin" || name=="end" {
+                let r=tex_space(s,i)
+                if r<s.len() && s.byte(r)==123 && (try s.find_from("}",r+1)) is .Ok(stop) {
+                    let env=s[r+1..stop].trim()
+                    i=stop+1
+                    if name=="end" { math=envs.pop() ?? initial }
+                    else if matches_name(env,"verbatim verbatim* Verbatim minted lstlisting comment") {
+                        let closing="\\end{$env}"
+                        i=if (try s.find_from(closing,i)) is .Ok(pos) { pos+closing.len() } else { s.len() }
+                    } else {
+                        envs.push(math)
+                        let kind=env.strip_suffix("*") ?? env.clone()
+                        if tex_math_kind(kind) || matches_name(kind,"math displaymath equation align alignat gather multline flalign eqnarray split") { math=true }
+                    }
+                }
+            } else if matches_name(name,"text textrm textsf texttt textnormal textbf textit mbox hbox") { pending=.Some(false) }
+            else if name=="ensuremath" { pending=.Some(true) }
+            continue
+        } else if !grid_space(c) { pending=.None }
+        i+=1
+    }
+}
+fn TeXScan.visit(mut t:TeXScan,s:str,f:TeXFragment,caret:u64) {
+    let r=f.span
+    let here=caret>=r.start && caret<=r.end
+    if !f.quoted {
+        t.commands(s[r.start..r.end],f.math,if here { .Some(caret-r.start) } else { .None })
+        if here && std.mem.replace(mut t.current,.None) is .Some(c) { c.span.start+=r.start;c.span.end+=r.start;t.current=.Some(move c) }
+        return
+    }
+    let decoded=MiText {}
+    let last=r.start
+    let i=last
+    while i<r.end {
+        if s.byte(i)!=92 { i+=1;continue }
+        decoded.identity(s,last,i)
+        let (end,value)=mi_escape(s,i,r.end)
+        decoded.push(i,end,value)
+        i=end
+        last=i
+    }
+    decoded.identity(s,last,r.end)
+    let point=decoded.byte(caret,false)
+    t.commands(decoded.source,f.math,if here && decoded.byte(point,true)==caret { .Some(point) } else { .None })
+    if here && std.mem.replace(mut t.current,.None) is .Some(c) { c.span=decoded.convert(c.span,true);t.current=.Some(move c) }
+}
+fn LocalCompletions.command(mut local:LocalCompletions,name:str,preferred:bool,detail:str) {
+    let order=if preferred { "0$name" } else { "1$name" }
+    local.items.push(LocalEdit { name:"\\$name",text:name.clone(),detail:"TeX · $detail",order:move order })
+}
+fn Document.embedded_completions(d:Document) -> Option<LocalCompletions> {
+    if d.lang!=.Typst || !d.selection.empty() || (d.mitex.is_none() && !d.source.contains("`") && !d.source.contains("mi")) { return .None }
+    let at=d.selection.start
+    let fragments=d.tex_fragments()
+    let .Some(i)=fragments.find_index({ f=>f.span.start<=at && at<=f.span.end }) else { return .None }
+    let result=LocalCompletions { span:d.selection,query:"",kind:.Embedded }
+    let scan=TeXScan {}
+    // Visiting this fragment first avoids scanning the rest on plain text.
+    scan.visit(d.source,fragments[i],at)
+    let .Some(c)=std.mem.replace(mut scan.current,.None) else { return .Some(move result) }
+    for j in 0..fragments.len() { if j!=i { scan.visit(d.source,fragments[j],at) } }
+    result.span=c.span
+    result.query=c.query.clone()
+    for name in scan.names { result.command(name,true,"document macro") }
+    let vocabulary=[("begin end label ref eqref cite emph textbf textit textnormal textrm textsf texttt textsc underline newcommand renewcommand providecommand DeclareRobustCommand NewDocumentCommand RenewDocumentCommand ProvideDocumentCommand DeclareDocumentCommand def gdef edef xdef let",true,"command"),
+        ("alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi pi varpi rho varrho sigma varsigma tau upsilon phi varphi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega frac dfrac tfrac sqrt sum prod int iint iiint oint lim sup inf max min sin cos tan log ln exp det gcd operatorname DeclareMathOperator mathbb mathcal mathfrak mathrm mathbf mathit mathsf mathtt boldsymbol text binom dbinom overline hat widehat bar vec dot ddot tilde widetilde left right middle big Big bigg Bigg leq geq neq approx equiv sim simeq in notin subset subseteq supset supseteq cup cap emptyset infty partial nabla forall exists neg land lor to mapsto rightarrow leftarrow Rightarrow Leftrightarrow cdot times div pm mp ldots cdots vdots ddots underbrace overbrace overset underset substack displaystyle textstyle",c.math,"math"),
+        ("section subsection subsubsection paragraph chapter part title author date maketitle tableofcontents item footnote url href includegraphics caption centering textcolor color pagebreak newpage noindent par vspace hspace documentclass usepackage",!c.math,"text")]
+    for group in vocabulary {
+        for name in group.0.split(" ") { if !scan.seen.contains(name) { result.command(name,group.1,group.2) } }
+    }
+    .Some(move result)
+}
+priv fn test_tex_completion(marked:str) -> Option<LocalCompletions> {
+    let at=marked.find("|") ?? 0
+    let d=Document { owner:7,lang:.Typst,source:marked.replace("|",""),selection:Span.caret(at) }
+    d.embedded_completions()
+}
+
+test "embedded TeX completion detects only miTeX, its first input or tagged fences" {
+    for marked in ["#mi(`\\al|`)","#mi(input: `\\al|`)","#m.mitex(theme: rgb(1,2,3),input: `\\al|`)","#(mi)(`\\al|`)","#mitex-convert(`\\al|`)","```latex\n\\al|\n```"] {
+        let .Some(result)=test_tex_completion(marked) else { assert false;return }
+        assert result.query=="al" && result.items.any({ item=>item.name=="\\alpha" })
+    }
+    for marked in ["Typst \\al|","```rust\n\\al|\n```","// #mi(`\\al|`)","mi(`\\al|`)","#mi(x, `\\al|`)","#notmi(`\\al|`)","#mi(aside: `\\al|`)"] {
+        assert test_tex_completion(marked).is_none()
+    }
+    for marked in ["#mi(`% \\al|`)","#mi(`\\verb!\\al|!`)","#mi(`\\lstinline[tex]!\\al|!`)",
+        "```tex\n\\begin{verbatim}\\al|\\end{verbatim}\n```","#mi(`\\\\al|`)","#mi(`text |`)"] {
+        let .Some(result)=test_tex_completion(marked) else { assert false;return }
+        assert result.items.is_empty()
+    }
+}
+test "embedded math and text groups change priority without hiding commands" {
+    for source in ["```tex\n\\s|\n```","#mi(`\\text{\\s|}`)","#mitext(`\\s|`)","```latex\n\\$$ \\s|\n```"] {
+        let .Some(result)=test_tex_completion(source) else { assert false;return }
+        assert result.items.any({item=>item.order=="0section"}) && result.items.any({item=>item.order=="1alpha"})
+    }
+    for source in ["#mi(`\\text{x} \\a|`)","```tex\n$$\\a|$$\n```","```tex\n\\begin{align*}\\a|\\end{align*}\n```","#mitext(`\\ensuremath{\\a|}`)"] {
+        let .Some(result)=test_tex_completion(source) else { assert false;return }
+        assert result.items.any({item=>item.order=="1section"}) && result.items.any({item=>item.order=="0alpha"})
+    }
+}
+test "raw and escaped TeX complete a full suffix and share document macros" {
+    let source="#mi(`\\NewDocumentCommand{\\myvector}{m}{#1} % \\def\\fake{x}\n\\def\\myvector{x}`)\n😀 #mi(\"é \\\\myv|ector\")"
+    let .Some(local)=test_tex_completion(source) else { assert false;return }
+    assert local.query=="myv" && local.span.text(source.replace("|",""))=="myvector"
+    assert local.items.filter({ item=>item.name=="\\myvector" }).len()==1
+    assert !local.items.any({ item=>item.name=="\\fake" })
+    let .Some(raw)=test_tex_completion("#mi(`\\myv|`)\n#mi(`\\newcommand{\\myvector}[1]{#1}`)") else { assert false;return }
+    assert raw.items.any({ item=>item.name=="\\myvector" && item.detail=="TeX · document macro" })
+    let d=Document { owner:9,lang:.Typst,source:"$$\\alpha$$",selection:Span.caret(4),mitex:.Some(MiDocument {version:"0.2.7"}) }
+    d.refresh_mitex()
+    let .Some(result)=d.embedded_completions() else { assert false;return }
+    assert result.query=="al" && result.span.text(d.source)=="alpha"
+}

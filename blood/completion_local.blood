@@ -1,0 +1,110 @@
+namespace tiptoptyp
+
+// A local provider owns one replacement range. The UI sends back an opaque
+// row ID, never a replacement string or a position from another revision.
+struct LocalEdit { name:str,text:str,detail:str="",spec:str="",order:str="" }
+enum LocalKind { Fonts(u64), Embedded }
+struct LocalCompletions { span:Span,query:str,kind:LocalKind,items:Vec<LocalEdit>=[] }
+fn LocalCompletions.rank(c:LocalCompletions,mut r:CompletionRanks) {
+    for i in 0..c.items.len() {
+        let v:view LocalEdit=c.items[i]
+        let mark=if c.kind is .Fonts(_) { CompletionMark.Font(v.spec.clone()) } else { CompletionMark.TeX }
+        let filter=if c.kind is .Embedded { v.name.strip_prefix("\\") ?? v.name.clone() } else { v.name.clone() }
+        r.add(CompletionRow { label:v.name.clone(),value:"local.$i",mark:move mark,detail:v.detail.clone() },filter,v.order)
+    }
+}
+struct FontContext { range:Span,query:str,quoted:bool,closed:bool }
+struct ArgumentFrame { start:u64,call:bool,code:bool }
+
+// Parse only as far as the colon. An unfinished quote must not swallow the
+// remainder of the document or make a call in a comment look like code.
+fn font_argument(s:str,colon:u64) -> bool {
+    let stack:Vec<ArgumentFrame>=[]
+    let i=0u64
+    let text_call=0u64
+    let code=false
+    while i<colon {
+        let next=typ_skip(s,i)
+        if next>i { i=next;continue }
+        let c=s.byte(i)
+        if c==35 {
+            let start=i+1
+            if starts_at(s,start,"set") && start+3<colon && !is_ident(s.byte(start+3)) { start=mi_skip(s,start+3,true) }
+            if starts_at(s,start,"text") { text_call=mi_skip(s,start+4,true) }
+            code=starts_at(s,start,"let") || starts_at(s,start,"show") || starts_at(s,start,"context")
+        }
+        if c==10 || c==59 { code=false }
+        let inside=!stack.is_empty() && stack[stack.len()-1].code
+        if (inside || code) && c==116 && starts_at(s,i,"text") &&
+            (i==0 || !is_ident(s.byte(i-1)) && s.byte(i-1)!=46) { text_call=mi_skip(s,i+4,true) }
+        if opener(c) {
+            let call=c==40 && i==text_call && i>0
+            let expression=call || code || inside || i>0 && s.byte(i-1)==35 ||
+                c==40 && i>0 && is_ident(s.byte(i-1)) && s[line_start(s,i)..i].contains("#")
+            stack.push(ArgumentFrame { start:i+1,call,code:expression && c!=91 })
+        } else if c==41 || c==93 || c==125 {
+            if !stack.is_empty() { let _=try stack.pop() }
+        } else if c==44 && !stack.is_empty() { stack[stack.len()-1].start=i+1 }
+        i+=1
+    }
+    if i!=colon || stack.is_empty() || !stack[stack.len()-1].call { return false }
+    let start=mi_skip(s,stack[stack.len()-1].start,true)
+    starts_at(s,start,"font") && mi_skip(s,start+4,true)==colon
+}
+fn font_context(s:str,at:u64) -> Option<FontContext> {
+    if at>s.len() || !s.is_char_boundary(at) { return .None }
+    let .Ok(colon)=try s[0..at].rfind(":") else { return .None }
+    let first=mi_skip(s,colon+1,true)
+    if first>at && !s[colon+1..at].trim().is_empty() { return .None }
+    let quoted=first<at && s.byte(first)==34
+    let start=if quoted { first+1 } else { at }
+    if !quoted && first<at { return .None }
+    let q:view str=s[start..at]
+    if q.contains("\"") || q.contains("\\") || q.contains("\n") || q.contains("\r") { return .None }
+    if !s[0..colon].contains("font") || !font_argument(s,colon) { return .None }
+    let end=at
+    if quoted {
+        let limit=line_end(s,at)
+        while end<limit && s.byte(end)!=34 {
+            if s.byte(end)==92 || s.byte(end)==13 { return .None }
+            end+=1
+        }
+        if end==limit { end=at }
+    }
+    .Some(FontContext { range:Span { start,end },query:q.to_owned(),quoted,closed:end<s.len() && s.byte(end)==34 })
+}
+fn FontContext.insert(f:FontContext,family:str) -> str {
+    let text=if f.quoted { "" } else { "\"" }
+    text.push(escape_family(family))
+    if !f.closed { text.push("\"") }
+    move text
+}
+fn Workspace.font_completions(mut w:Workspace,f:FontContext,refresh:bool) -> LocalCompletions needs { Native } {
+    let list=w.document_families(refresh)
+    let items:Vec<LocalEdit>=[]
+    for row in list.rows {
+        let spec=row.label.clone()
+        if row.detail=="Project" && list.project.find_index({ face=>face.family==row.label }) is .Some(i) {
+            spec=if list.project[i].index==0 { list.project[i].path.clone() } else { "" }
+        } else if row.detail=="Typst" || spec.contains("/") { spec="" }
+        items.push(LocalEdit { name:row.label.clone(),text:f.insert(row.label),spec:move spec })
+    }
+    LocalCompletions { span:f.range,query:f.query.clone(),kind:.Fonts(w.fonts.generation(w.root)),items:move items }
+}
+
+test "font completions span just the family in complete and unfinished Typst calls" {
+    for pair in [("#set text(font: \"Gr|g\", size: 11pt)","#set text(font: \"Georgia\", size: 11pt)"),
+        ("#text(font: |)[Hello]","#text(font: \"Georgia\")[Hello]"),
+        ("#set text(font: \"Ge|\n= Title","#set text(font: \"Georgia\"\n= Title"),
+        ("#let name = text(font: \"|\")","#let name = text(font: \"Georgia\")"),
+        ("🍏 #set /*a*/ text(fill: rgb(1,2,3), font /*b*/ : \"G|\")","🍏 #set /*a*/ text(fill: rgb(1,2,3), font /*b*/ : \"Georgia\")")] {
+        let source=pair.0.replace("|","")
+        let at=pair.0.find("|") ?? 0
+        let .Some(ctx)=font_context(source,at) else { assert false;return }
+        assert "${source[0..ctx.range.start]}${ctx.insert("Georgia")}${source[ctx.range.end..source.len()]}"==pair.1
+    }
+    for bad in ["#other(font: \"A","// #text(font: \"A","text(font: \"A","/* #text(font: \"A","`#text(font: \"A",
+                "#text(style: \"A","#set text(font: 123","#set text(foo(font: \"A","#set text(font: \"A\\g"] {
+        assert font_context(bad,bad.len()).is_none()
+    }
+}

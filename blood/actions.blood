@@ -402,11 +402,12 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
             }
             if a == "indent" && w.insert_snippet(false) { w.after_edit(); return }
         }
+        let continuing:Option<CompletionStep>=if w.completion is .Some(job) { job.follow(w.tabs[i],a,e.value) } else { .None }
         if w.tabs[i].stroke(a,e.value,w.prefs,Native.nanos()) {
             w.show(true); w.after_edit()
-            if a=="typed" || a=="backspace" { w.suggest(false) }
+            if (a=="typed" || a=="backspace") && !w.continue_completion(continuing) { w.suggest(false) }
         }
-        else { let at = w.tabs[i].selection; w.select(at) }
+        else { w.dismiss_completions();let at = w.tabs[i].selection; w.select(at) }
         return
     }
     if a == "rpc" || a.starts_with("rpc.timeout.") || a.starts_with("server.timeout.") || a == "done" && w.servers.find_index({ s => s.token == e.token }).is_some() {

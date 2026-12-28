@@ -86,6 +86,8 @@ fn Screen.capture_view(mut s:Screen,scene:str,label:str) -> str needs { Platform
             "workspace-chooser"=>s.stage.menu is .Some(m) && m.model.title=="Local workspaces" && m.model.ticket!=0,
             "find-replace"=>s.find.visible && s.find.replace,
             "folding"=>!s.code.folds.is_empty(),
+            "font-completion"=>s.suggestions is .Some(m) && m.list.rows.any({ r=>r.mark is .Font(_) }),
+            "unicode-completion"=>s.suggestions is .Some(m) && m.list.rows.any({ r=>r.mark is .Symbol(_) }),
             _=>false,
         }
         if !ready { return "" }

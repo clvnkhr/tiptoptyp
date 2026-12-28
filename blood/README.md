@@ -437,6 +437,7 @@ python3 tests/preview_pixels.py
 python3 tests/preview_pixels.py --interactive
 python3 tests/printing.py
 python3 tests/completions.py
+python3 tests/completion_details.py --capture
 python3 tests/autofix.py
 python3 tests/latexdiff.py
 python3 tests/labels.py
@@ -1006,6 +1007,13 @@ suggestions after a short pause. Use the arrow keys, Page Up and Page Down
 to navigate. Accept with Tab, Return or a click. Escape dismisses the list.
 In TeX, a completion or snippet can add a required package to the preamble
 in the same undo step as the inserted text.
+
+In Typst, type inside the `font` argument of `text` or `#set text` to see
+available families. Each visible name uses its own face when the UI can
+load it. Enter `#sym.` to see glyphs and Unicode code points from Tinymist.
+Tagged `tex` and `latex` blocks, miTeX input literals and projected dollars
+also suggest TeX commands and macros defined in the document. A completion
+in the middle of a name preserves the surrounding quotes or delimiters.
 
 Enable Vim in Settings or use Toggle Vim Mode. See the [modal commands](../docs/keyboard-shortcuts.md#vim-mode). Typing a mapped prefix waits 750 ms for the next key. Vim mappings and other multiline JSON fields apply with Command-Return. Control-W followed by a direction moves between the sidebar, editor, preview and bottom panel.
 ## Terminal
