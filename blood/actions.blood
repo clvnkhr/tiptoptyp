@@ -353,6 +353,12 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
     if a=="escape" && w.documentation.is_some() { w.stop_texdoc();return }
     if a=="directory.read" { w.read_directory(e.token);return }
     if a=="directory.goto" { w.follow_directory(e);return }
+    if a=="rail.lookup" { w.start_catalog(e);return }
+    if a=="rail.cancel" {
+        if w.catalog_job is .Some(job) && job.request==e.token && job.root==e.value { w.stop_catalog() }
+        return
+    }
+    if a=="done" && w.catalog_reply(e) { return }
     if a=="done" && w.font_result(e) { return }
     if a=="done" && w.directory_response(e) { return }
     if a=="unicode.scan" { w.request_unicode(e.token);return }
@@ -462,6 +468,7 @@ fn Workspace.handle_event(mut w: Workspace, e: Event) needs { Native } {
             if w.history_action(a) { w.show(true) }
         },
         "ink.pick"=>w.insert_symbol(e),
+        "ink.engine"=>w.settings_patch("handwriting.engine",e.value),
         "editor.toggle_tex_mode" => w.toggle_mitex(),
         "editor.document_font"=>w.request_document_font(e),
         "editor.convert_math" => { let _=w.convert_equation(e.value) },
@@ -553,6 +560,7 @@ fn Workspace.finish_action(mut w:Workspace,current:Option<Key>,a:str) needs { Na
     w.chrome()
     w.render_panel()
     if matches_name(a,"view.problems view.activity view.terminal view.panel view.maximize_panel") { tell("panel.focus","") }
+    if matches_name(a,"workspace.refresh file.save file.save_as tree.new tree.folder tree.duplicate tree.rename tree.move tree.drop tree.trash") { tell("rail.refresh","") }
     if a.starts_with("file.") || a.starts_with("tabs.") || a.starts_with("view.") ||
         a=="menu.apply" || a.starts_with("workspace.") || a == "explore" || a == "open" || a == "section" || a.starts_with("tree.") {
         w.render_explorer()

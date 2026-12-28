@@ -12,21 +12,31 @@ struct ReferenceView {
     headings:Vec<Choice>=[]
     labels:Vec<LabelRow>=[]
     references:Vec<LabelRow>=[]
+    label_query:str=""
+    ref_query:str=""
     query:str=""
     restore:Option<ShelfReturn>=.None
 }
 fn ReferenceView.refresh(mut v:ReferenceView) {
     v.labels.clear()
     v.references.clear()
+    let query:view str=if !v.query.is_empty() { v.query } else { v.ref_query }
+    let exact=query.starts_with("=") && query.len()>1
     for i in 0..v.data.labels.len() {
         let label:view TexLabel=v.data.labels[i]
-        if label.definition.is_some() { v.labels.push(LabelRow { target:i,ref:0 }) }
-        let open=v.expanded.contains(label.name) && label.definition.is_some()
-        let match_query=v.query.is_empty() || v.query=="=${label.name}"
+        let visible=label.definition is .Some(site) && (rail_match(label.name,v.label_query) ||
+            rail_match(label.number,v.label_query) || rail_match("${site.line}",v.label_query) ||
+            rail_match(v.data.files.get(site.file) ?? "",v.label_query))
+        if visible { v.labels.push(LabelRow { target:i,ref:0 }) }
+        let open=v.expanded.contains(label.name) && visible
+        let match_query=if exact { query=="=${label.name}" } else { rail_match(label.name,query) }
         for j in 0..label.refs.len() {
             let row=LabelRow { target:i,ref:j+1 }
             if open { v.labels.push(row) }
-            if match_query { v.references.push(row) }
+            let site=label.refs[j]
+            if match_query || !exact && (rail_match("${site.line}",query) || rail_match(v.data.files.get(site.file) ?? "",query)) {
+                v.references.push(row)
+            }
         }
     }
 }
@@ -40,7 +50,8 @@ fn Screen.show_directory(mut s:Screen,move d:TexDirectory) {
     s.tex.provisional=false
     s.tex.headings=project_headings(d.headings)
     s.tex.data=move d
-    s.tex.refresh()
+    s.load_rows(2,s.tex.headings.clone())
+    s.refresh_refs()
     s.code.decorate(s.tex.projection,s.tex.data,s.prefs)
     s.parking.invalidate()
     s.stage.dirty=true
@@ -53,7 +64,11 @@ fn Screen.tex_rows(mut s:Screen,mut sheet:Sheet,top:f32,bottom:f32,pitch:f32,she
     let n=s.tex.count(name)
     let extra=if !labels && !s.tex.query.is_empty() { pitch } else { 0.0f32 }
     let max_rows=(ui.nonneg_f32(bottom-top-extra)/pitch).to_u64()
+    s.rail[shelf].page=std.num.max(1u64,max_rows)
     let skip=std.num.min(s.shelf_scroll.get(name) ?? 0u64,n-std.num.min(n,max_rows))
+    if n==0 && s.rail[shelf].searching() && y+pitch<=bottom && s.tex.query.is_empty() {
+        sheet.text(rect(13.0,y,b.w-22.0,pitch),"No matches",p.muted,11.5*k)
+    }
     if !labels && !s.tex.query.is_empty() && y+pitch<=bottom {
         sheet.text(rect(14.0,y,b.w-24.0,pitch),s.tex.query,p.accent,12.0*k,ui.FACE_MONO)
         s.stage.frame.hit(rect(b.x+10.0,b.y+y,b.w-18.0,pitch),"tex.reference.clear","","Clear exact reference filter",shelf)
@@ -62,6 +77,7 @@ fn Screen.tex_rows(mut s:Screen,mut sheet:Sheet,top:f32,bottom:f32,pitch:f32,she
     }
     for i in skip..n {
         if y+pitch>bottom+1.0 { break }
+        s.rail_selection(mut sheet,shelf,i,y,pitch,p)
         let row=if labels { s.tex.labels[i] } else { s.tex.references[i] }
         let label:view TexLabel=s.tex.data.labels[row.target]
         if row.ref==0 {
@@ -121,7 +137,7 @@ fn Screen.tex_activate(mut s:Screen,h:Hot) {
         if !inline || h.name.starts_with("editor.tex_number.") { s.emit("directory.goto","",i,0,s.tex.data.ticket) }
         return
     }
-    s.tex.refresh()
+    s.refresh_refs()
     s.stage.dirty=true
 }
 @derive(std.Json)
@@ -145,5 +161,5 @@ fn Screen.close_ref_filter(mut s:Screen,visibility:bool) {
     s.tex.query=move prior.query
     s.shelf_scroll.insert("References",prior.offset)
     if visibility && prior.hidden && s.chrome.sidebar { s.emit("view.explorer") }
-    s.tex.refresh()
+    s.refresh_refs()
 }

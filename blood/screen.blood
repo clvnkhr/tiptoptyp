@@ -51,10 +51,14 @@ struct Screen {
     prefix_time:u64 = 0
     query:FieldEdit = FieldEdit {}
     replacement:FieldEdit = FieldEdit {}
-    filter:FieldEdit = FieldEdit {}
+    rail_layout:RailLayout=RailLayout {}
+    rail_weights:Vec<f32>=[]
+    rail_active:u64=0
+    inventory_serial:u64=0
+    inventory:SearchInventory=.Closed
+    rail:Vec<RailPane>=rail_panes()
     find:FindPanel = FindPanel {}
     matches:Vec<Span> = []
-    shelves:Map<str,Vec<Choice>> = Map.new<str,Vec<Choice>>()
     shelf_order:Vec<u64>=default_shelves()
     rail_press:Option<RailPress>=.None
     expanded:Vec<str> = ["Files","Git","Contents"]
@@ -179,10 +183,13 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                 }
                 if s.chrome.root!=c.root {
                     s.stage.dismiss_menu()
-                    s.shelf_scroll.insert("Files",0)
+                    s.inventory_clear()
+                    s.shelf_scroll.clear()
                     s.context_menu=.None
-                    s.filter=FieldEdit {}
+                    s.rail=rail_panes()
+                    if s.focus.starts_with("rail.") { s.focus="source" }
                 }
+                if !c.sidebar && s.focus.starts_with("rail.") { s.focus="source" }
                 if c.paused!=s.chrome.paused || c.layout!=s.chrome.layout { s.preview_dirty() }
                 let rail_changed=s.chrome.sidebar!=c.sidebar
                 if c.status!=s.chrome.status {
@@ -399,18 +406,17 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
         },
         "shelves"=>{
             if (try std.json.decode<Map<str,Vec<Choice>>>(json)) is .Ok(lists) {
-                for key in shelf_names() {
-                    if (try lists.get(key)) is .Ok(rows) { s.shelves.insert(key.clone(),move rows) }
+                let names=shelf_names()
+                for id in 0..names.len() {
+                    if id==2 && s.tex.data.ticket!=0 { continue }
+                    if (try lists.get(names[id])) is .Ok(rows) { s.load_rows(id,move rows) }
                 }
             }
         },
-        "searchExplorer"=>{
-            s.open_shelf("Files")
-            s.focus="rail.search"
-            s.filter.reset(s.filter.value.clone())
-            s.shelf_scroll.insert("Files",0)
-        },
-        "resetSearch"=>{ s.filter=FieldEdit {};s.focus="source" },
+        "rail.catalog"=>if (try std.json.decode<CatalogReply>(json)) is .Ok(reply) { s.inventory_reply(move reply) },
+        "rail.refresh"=>{ s.inventory_clear();if s.rail[0].searching() { s.update_filter(0) } },
+        "searchExplorer"=>s.find_shelf(0),
+        "resetSearch"=>{ s.inventory_clear();s.rail=rail_panes();s.focus="source" },
         "section"=>s.open_shelf(body),
         "findState"=>{
             s.find=std.json.decode<FindPanel>(json) ?? FindPanel {}

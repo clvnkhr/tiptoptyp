@@ -116,7 +116,11 @@ fn Screen.ink_action(mut s:Screen,h:Hot) {
         s.focus="source"
         return
     }
-    if h.name=="ink.engine" { s.emit("settings.handwriting.engine");return }
+    if h.name=="ink.engine" {
+        s.open_menu(MenuRequest { action:"ink.engine",title:"Handwriting recognition",
+            items:[item("Detexify","detexify"),item("Detypify","detypify")],checked:s.prefs.read("handwriting.engine").as_str() ?? "detexify" })
+        return
+    }
     if h.name=="ink.next" {
         if s.drawing.first+1<s.drawing.choices.len() { s.drawing.first+=1 }
     } else if h.name=="ink.previous" {

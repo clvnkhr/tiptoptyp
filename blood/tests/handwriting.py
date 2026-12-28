@@ -57,7 +57,12 @@ def drawing(opts):
         assert not s.post("drawing")["choices"] and not s.post("drawing")["working"]
         draw(s, TRIANGLE)
         s.button("ink.engine")
-        wait_for("engine selector", lambda: s.focused("Handwriting recognition"))
+        wait_for("inline engine selector", lambda: s.menu_open("Handwriting recognition"))
+        menu = s.post("menu")["menu"]
+        assert menu["action"] == "ink.engine" and menu["count"] == 2 and len(s.post("windows")["windows"]) == 1
+        assert abs(menu["anchor"][1] + menu["anchor"][3] / 2 - s.controls()["ink.engine"]["y"]) < 1
+        if opts.capture:
+            s.snapshot("Engine selector")
         s.post("text", "detypify")
         s.key("enter")
         wait_for("engine change", lambda: s.post("drawing")["engine"] == "detypify")

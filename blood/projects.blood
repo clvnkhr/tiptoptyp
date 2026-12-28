@@ -98,7 +98,7 @@ fn Workspace.tree(w: Workspace, path: str, depth: u64, mut rows: Vec<Choice>) ne
     for dir in [true, false] {
         for entry in files {
             if rows.len() >= 20000 { return }
-            if entry.directory != dir || entry.name == ".git" || entry.name == ".tiptoptyp" || entry.name == ".DS_Store" { continue }
+            if entry.directory != dir || !project_item(entry.name) { continue }
             let p = std.path.join(path, entry.name)
             if dir {
                 let opened = w.expanded.contains(p)

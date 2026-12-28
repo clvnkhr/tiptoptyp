@@ -2049,3 +2049,20 @@ A reorder may change only the exact order from which it began. Settings
 uses the same check. File drops validate both paths in the current local
 workspace and use the existing move path, including destination conflicts
 and open document rebinding. Linked projects keep their explicit move flow.
+
+### Blood Explorer filtering and layout
+
+Each section owns a query, matched rows, keyboard selection and a viewport
+size. Changing a query rebuilds its results and returns it to the top.
+A Files query first filters the current tree, then starts one name scan
+for the project. The scan request stays live across typing. Only the
+matching job token, root and UI request number can install a catalog.
+Enter acts on the current results. A late response cannot activate a row.
+Clearing Files, refreshing or leaving cancels the old scan. Failure keeps
+the visible tree usable and refresh starts a new request.
+
+Scrolling skips rows up to the last full page. The filter stays above the
+moving list. A divider press records the measured sections and their
+weights. Motion transfers space between its adjacent open identities.
+Cancellation restores the weights from the press. Maximizing and
+reordering leave the per-section weights alone.

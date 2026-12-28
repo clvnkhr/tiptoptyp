@@ -1,0 +1,130 @@
+namespace tiptoptyp
+
+// Keep project discovery off the input thread. Workers only inspect names
+// and file kinds. list() excludes links and other special files.
+@derive(std.Json)
+struct CatalogNode { relative:str,folder:bool,depth:u64 }
+@derive(std.Json)
+struct FileCatalog { nodes:Vec<CatalogNode>=[],truncated:bool=false }
+fn project_item(name:str) -> bool {
+    name!=".git" && name!=".tiptoptyp" && name!=".DS_Store"
+}
+fn FileCatalog.visit(mut tree:FileCatalog,root:str,parent:str,depth:u64,mut bytes:u64) needs { Native } {
+    if depth>32 { tree.truncated=true;return }
+    let files=list(if parent.is_empty() { root.clone() } else { std.path.join(root,parent) })
+    for dir in [true,false] {
+        for f in files {
+            if dir!=f.directory || !project_item(f.name) { continue }
+            let relative=if parent.is_empty() { f.name.clone() } else { std.path.join(parent,f.name) }
+            bytes+=relative.len()+72
+            if tree.nodes.len()>=20000 || bytes>7000000 { tree.truncated=true;return }
+            tree.nodes.push(CatalogNode { relative:relative.clone(),folder:dir,depth })
+            if dir { tree.visit(root,relative,depth+1,mut bytes) }
+            if tree.nodes.len()>=20000 || bytes>7000000 { return }
+        }
+    }
+}
+fn catalog_entry(root:str) -> u8 needs { Native,std.sys.Stdio } {
+    if !root.starts_with("/") || root=="/" || send("kind",root)!="directory" { return 1 }
+    let catalog=FileCatalog {}
+    let bytes=0u64
+    catalog.visit(root,"",0,mut bytes)
+    let result=std.json.encode(catalog)
+    if result.len()>8388500 { return 1 }
+    print_line(result)
+    0
+}
+
+struct CatalogJob { token:u64,root:str,request:u64 }
+@derive(std.Json)
+struct CatalogReply { root:str,request:u64,result:Option<FileCatalog>=.None }
+fn Workspace.stop_catalog(mut w:Workspace) needs { Native } {
+    if std.mem.replace(mut w.catalog_job,.None) is .Some(job) { cancel(job.token) }
+}
+fn Workspace.start_catalog(mut w:Workspace,e:Event) needs { Native } {
+    if w.root!=e.value || w.root.is_empty() || e.token==0 { return }
+    w.stop_catalog()
+    let token=w.fresh()
+    let task=Process { token,tool:send("executable",""),args:["--file-index",w.root.clone()],cwd:w.root.clone(),seconds:12 }
+    if !task.launch("").is_empty() {
+        post("rail.catalog",CatalogReply { root:w.root.clone(),request:e.token })
+        return
+    }
+    w.catalog_job=.Some(CatalogJob { token,root:w.root.clone(),request:e.token })
+}
+fn Workspace.catalog_reply(mut w:Workspace,e:Event) -> bool needs { Native } {
+    let .Some(current)=w.catalog_job else { return false }
+    if current.token!=e.token { return false }
+    let job=current.clone()
+    w.catalog_job=.None
+    if job.root!=w.root { return true }
+    let reply=CatalogReply { root:job.root.clone(),request:job.request }
+    if e.value=="0" {
+        let raw=string(parse(send("payload","")),"out")
+        if (try std.json.decode<FileCatalog>(raw)) is .Ok(index) { reply.result=.Some(move index) }
+    }
+    post("rail.catalog",reply)
+    true
+}
+fn rail_fold(text:str) -> str {
+    if text.is_ascii() { return text.ascii_lower_str() }
+    let folded=""
+    for c in text.chars() { folded.push(std.text.from_scalar(std.text.fold_char(c))) }
+    move folded
+}
+fn rail_match(text:str,query:str) -> bool {
+    if query.is_empty() || (try std.text.find_fold_from(text,query,0)) is .Ok(_) { return true }
+    (!text.is_ascii() || !query.is_ascii()) && rail_fold(text).contains(rail_fold(query))
+}
+fn available_files(root:str,rows:Vec<Choice>) -> FileCatalog {
+    let out=FileCatalog {}
+    for row in rows {
+        let .Ok(pair)=try row.value.split_once(":") else { continue }
+        if !matches_name(pair.before,"dir open") || !inside(pair.after,root) { continue }
+        out.nodes.push(CatalogNode { relative:std.path.relative(root,pair.after),folder:pair.before=="dir",depth:row.group.len() })
+    }
+    move out
+}
+struct VisibleFiles { rows:Vec<Choice>=[],first:Option<u64>=.None }
+fn FileCatalog.matches(tree:FileCatalog,root:str,query:str) -> VisibleFiles {
+    // A single preorder walk. Preserve each ancestor once, in tree order,
+    // and keep implicit ancestors out of the Enter target.
+    let shown=VisibleFiles {}
+    let parents:Vec<u64>=[]
+    let emitted=0u64
+    for i in 0..tree.nodes.len() {
+        let node:view CatalogNode=tree.nodes[i]
+        while parents.len()>node.depth { let _=try parents.pop() }
+        emitted=std.num.min(emitted,parents.len())
+        if rail_match(node.relative,query) {
+            for j in emitted..parents.len() { shown.rows.push(tree.nodes[parents[j]].entry(root)) }
+            if shown.first.is_none() { shown.first=.Some(shown.rows.len()) }
+            shown.rows.push(node.entry(root))
+            emitted=parents.len()+if node.folder { 1u64 } else { 0u64 }
+        }
+        if node.folder { parents.push(i) }
+    }
+    move shown
+}
+fn CatalogNode.entry(node:CatalogNode,root:str) -> Choice {
+    let path=std.path.join(root,node.relative)
+    Choice { label:basename(node.relative),group:" ".repeat(node.depth),
+        value:if node.folder { "dir:$path" } else { "open:$path" },detail:if node.folder { "open" } else { "" } }
+}
+test "File search preserves unique ancestors, order and the first direct match" {
+    let tree=FileCatalog { nodes:[
+        CatalogNode { relative:"part",folder:true,depth:0 },
+        CatalogNode { relative:"part/more",folder:true,depth:1 },
+        CatalogNode { relative:"part/more/Å.typ",folder:false,depth:2 },
+        CatalogNode { relative:"part/more/b.typ",folder:false,depth:2 },
+        CatalogNode { relative:"part/notes",folder:false,depth:1 },
+        CatalogNode { relative:"part/c.typ",folder:false,depth:1 },
+        CatalogNode { relative:"last.typ",folder:false,depth:0 }
+    ] }
+    let found=tree.matches("/work",".typ")
+    assert found.first==.Some(2)
+    assert found.rows.map({ r=>r.label.clone() })==["part","more","Å.typ","b.typ","c.typ","last.typ"]
+    assert tree.matches("/work","å").rows.len()==3
+    assert tree.matches("/work","PART/More").rows.len()==4
+    assert tree.matches("/work","no match").first.is_none()
+}

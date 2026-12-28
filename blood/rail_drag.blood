@@ -3,6 +3,7 @@ namespace tiptoptyp
 // Keep an unpromoted press clickable. Once the threshold is crossed an
 // invalid drop is a cancellation, including a trip back over the source.
 enum RailSource {
+    Resize { section:u64,layout:RailLayout,prior:Vec<f32> },
     Header { section:u64, order:Vec<u64> },
     Entry { path:str, directory:bool, root:str },
 }
@@ -26,7 +27,9 @@ fn Workspace.tree_drop(mut w:Workspace,value:str) needs { Native } {
     }
 }
 fn Screen.begin_rail(mut s:Screen,h:Hot,x:f32,y:f32) {
-    if s.previous_shelves.is_none() && h.name=="shelf.${h.owner}" && s.shelf_order.contains(h.owner) {
+    if h.name.starts_with("rail.resize.") {
+        s.rail_press=.Some(RailPress { x,y,source:.Resize { section:h.owner,layout:s.rail_layout.clone(),prior:s.rail_weights.clone() } })
+    } else if s.previous_shelves.is_none() && h.name=="shelf.${h.owner}" && s.shelf_order.contains(h.owner) {
         s.rail_press=.Some(RailPress { x,y,source:.Header { section:h.owner,order:s.shelf_order.clone() } })
     } else if h.name=="explore" && h.owner==0 && !s.chrome.linked {
         let path=h.tree_target(s.chrome.root)
@@ -36,8 +39,8 @@ fn Screen.begin_rail(mut s:Screen,h:Hot,x:f32,y:f32) {
     }
 }
 fn Screen.cancel_rail(mut s:Screen) {
-    if s.rail_press.is_none() { return }
-    s.rail_press=.None
+    let .Some(press)=std.mem.replace(mut s.rail_press,.None) else { return }
+    if move press.source is .Resize { prior,.. } { s.rail_weights=move prior }
     s.stage.down=.None
     s.stage.input(.Cancel)
     s.stage.dirty=true
@@ -64,6 +67,7 @@ fn Screen.rail_feedback(s:Screen,mut sheet:Sheet,p:Swatches) {
     let x=s.stage.x
     let y=s.stage.y
     match press.source {
+        .Resize { .. }=>{},
         .Header { section,order }=>{
             let .Some(target)=s.rail_header(x,y) else { return }
             if target.owner==section || order!=s.shelf_order { return }
@@ -91,6 +95,9 @@ fn Screen.rail_pointer(mut s:Screen,kind:str,x:f32,y:f32) -> bool {
     let .Some(press)=std.mem.replace(mut s.rail_press,.None) else { return false }
     if s.stage.down.is_none() || kind=="down" { return false }
     if (x-press.x).abs()>=5.0 || (y-press.y).abs()>=5.0 { press.dragging=true }
+    if press.dragging && press.source is .Resize { section,layout,prior } {
+        s.rail_weights=layout.stretch(section,y-press.y,prior)
+    }
     if kind=="move" {
         if press.dragging { s.stage.dirty=true }
         s.rail_press=.Some(move press)
@@ -101,6 +108,7 @@ fn Screen.rail_pointer(mut s:Screen,kind:str,x:f32,y:f32) -> bool {
     s.stage.down=.None
     s.stage.dirty=true
     match press.source {
+        .Resize { .. }=>{},
         .Header { section,order }=>{
             if order==s.shelf_order && s.rail_header(x,y) is .Some(h) && h.owner!=section &&
                 order.find_index({ id=>id==h.owner }) is .Some(position) {

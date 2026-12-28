@@ -258,6 +258,7 @@ python3 tests/pdf_output.py --interactive
 python3 tests/projects.py
 python3 tests/explorer.py --capture
 python3 tests/shelves.py --capture
+python3 tests/rail_search.py --capture
 make services
 python3 tests/overleaf_bridge.py
 python3 tests/overleaf_sync.py
@@ -430,6 +431,19 @@ Drag any section header to reorder Explorer. To do this by keyboard,
 search Settings for **Explorer order**, choose a section and use its
 position menu. Choose **Reset section order** to restore the default.
 Section order is shared across windows. Expansion stays with the section.
+Drag the short line between sections to redistribute their height.
+
+Press Command-Option-E for Files, or use Command-F in a focused section.
+Files, Contents, Subfiles, Symbols, Packages, Labels and References each
+have a separate search button. Use the arrows and Enter to jump. Escape
+clears the active search. In TeX you can search Labels by displayed number
+and use `=label` in References for an exact key.
+
+File search includes collapsed folders and shows the path to each match.
+The existing folder expansion returns when you clear the search. It scans
+names only, skips links and private project data, and caps the list at
+20,000 entries, 32 nested folders and a 7 MB name and metadata budget.
+Use **Refresh workspace** after external moves or additions.
 
 Open files are watched for changes. A clean tab reloads in place after
 another program writes or replaces its file. Closing a tab releases its

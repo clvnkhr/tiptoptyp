@@ -20,6 +20,7 @@ fn Screen.ime(mut s:Screen) needs { ui.WindowHost } {
 }
 fn Screen.compose(mut s:Screen,text:str,clause:u64) {
     if s.stage.menu_text(text,true) { return }
+    if s.focus=="rail.search" { s.rail[s.rail_active].filter.marked=text.clone();s.stage.dirty=true;return }
     if preview_field(s.focus) { s.viewer_text(s.reading_asset(),s.focus.clone(),text,true);return }
     if s.terminal_active() { s.emit("terminal.ime",text,clause,0,s.terminal);return }
     if s.versions.is_some() || s.focus!="source" || s.blurred || s.context_menu.is_some() { return }

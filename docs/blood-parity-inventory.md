@@ -33,8 +33,8 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `effects_pacing` | Action feedback and trails | Port | [effects](../blood/tests/effects.py), [effects_pacing](../blood/tests/effects_pacing.py) |
 | `empty` | Launch, recent workspaces, empty workspace and switching roots | Port | [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py), [reload](../blood/tests/reload.py) |
 | `explorer_files` | File and folder operations | Port | [explorer](../blood/tests/explorer.py), [shelves](../blood/tests/shelves.py) |
-| `explorer_scroll` | Explorer panes, search, drag and file tree | Partial | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py) |
-| `explorer_toggle` | Explorer panes, search, drag and file tree | Partial | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py) |
+| `explorer_scroll` | Explorer panes, search, drag and file tree | Port | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [rail_search](../blood/tests/rail_search.py), [toolbar](../blood/tests/toolbar.py) |
+| `explorer_toggle` | Explorer panes, search, drag and file tree | Port | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [rail_search](../blood/tests/rail_search.py), [toolbar](../blood/tests/toolbar.py) |
 | `file_versions` | macOS version history and restoration | Native | [versions](../blood/tests/versions.py) |
 | `find` | Find and replace | Port | [find](../blood/tests/find.py), [desktop](../blood/tests/desktop.py) |
 | `focus` | Marked text, keyboard focus and input ownership | Native | [editor](../blood/tests/editor.py), [window_input](../blood/tests/window_input.py) |
@@ -77,7 +77,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `problems_focus` | Problems and Activity | Port | [panels](../blood/tests/panels.py) |
 | `rectangle` | New windows, close, restore and window manager shortcuts | Native | [window_themes](../blood/tests/window_themes.py), [window_input](../blood/tests/window_input.py), [resize](../blood/tests/resize.py) |
 | `save_conflict` | External edits, moves, disk conflicts and save performance | Partial | [reload](../blood/tests/reload.py), [undo](../blood/tests/undo.py) |
-| `search` | Explorer panes, search, drag and file tree | Partial | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py) |
+| `search` | Explorer panes, search, drag and file tree | Port | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py), [shelves](../blood/tests/shelves.py), [rail_search](../blood/tests/rail_search.py), [toolbar](../blood/tests/toolbar.py) |
 | `selection_wrap` | Keyboard input, selections, indentation and pairing | Port | [editor](../blood/tests/editor.py), [desktop](../blood/tests/desktop.py) |
 | `settings_links` | Settings cross-links and project information | Partial | [settings_search](../blood/tests/settings_search.py), [help](../blood/tests/help.py) |
 | `settings_search` | Settings groups, search, JSON, keyboard and help | Port | [settings_search](../blood/tests/settings_search.py), [settings](../blood/tests/settings.py), [help](../blood/tests/help.py) |

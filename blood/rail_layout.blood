@@ -1,0 +1,70 @@
+namespace tiptoptyp
+
+// Divide the spare space by section identity. A drag only redistributes
+// height between neighbors in the current visible order.
+struct RailLayout {
+    heights:Vec<f32>=[]
+    open:Vec<u64>=[]
+    minimum:f32=0.0
+}
+fn rail_layout(order:Vec<u64>,expanded:Vec<str>,room:f32,k:f32,weights:Vec<f32>) -> RailLayout {
+    let names=shelf_names()
+    let layout=RailLayout {}
+    for _ in names { layout.heights.push(0.0) }
+    let total=0.0f32
+    for id in order {
+        if !expanded.contains(names[id]) { continue }
+        layout.open.push(id)
+        total+=weights.get(id) ?? 0.0
+    }
+    let count=layout.open.len().to_f32()
+    if count<1.0 { return layout }
+    layout.minimum=std.num.min(46.0*k,room/count)
+    let spare=ui.nonneg_f32(room-layout.minimum*count)
+    let git=layout.open.contains(1) && count>1.0
+    let git_height=if git { std.num.clamp(49.0*k,layout.minimum,layout.minimum+spare) } else { 0.0f32 }
+    let shared=(room-git_height)/std.num.max(1.0f32,count-if git { 1.0 } else { 0.0 })
+    for id in layout.open {
+        layout.heights[id]=if total>0.0 { layout.minimum+spare*(weights.get(id) ?? 1.0)/total }
+            else if id==1 && git { git_height } else { shared }
+    }
+    move layout
+}
+fn RailLayout.stretch(l:RailLayout,upper:u64,dy:f32,prior:Vec<f32>) -> Vec<f32> {
+    let .Some(pos)=l.open.find_index({ id=>id==upper }) else { return prior.clone() }
+    let .Ok(lower)=try l.open.get(pos+1) else { return prior.clone() }
+    let weights:Vec<f32>=[]
+    let sum=0.0f32
+    for id in l.open { sum+=ui.nonneg_f32(l.heights[id]-l.minimum) }
+    if sum<1.0 { return prior.clone() }
+    let unit=sum/l.open.len().to_f32()
+    for i in 0..l.heights.len() {
+        weights.push(if l.open.contains(i) { ui.nonneg_f32(l.heights[i]-l.minimum)/unit } else { prior.get(i) ?? 1.0 })
+    }
+    let shift=std.num.clamp(dy/unit,-weights[upper],weights[lower])
+    weights[upper]+=shift
+    weights[lower]-=shift
+    move weights
+}
+fn Screen.rail_handle(mut s:Screen,mut sheet:Sheet,id:u64,y:f32,c:Swatches) {
+    let .Some(pos)=s.rail_layout.open.find_index({ v=>v==id }) else { return }
+    if pos+1==s.rail_layout.open.len() { return }
+    let x=sheet.bounds.w*0.5
+    let active=s.stage.down is .Some(h) && h.name=="rail.resize.$id"
+    sheet.fill(rect(x-10.0,y-3.0,20.0,2.5),if active { c.accent } else { c.muted.with_alpha(0.42) },1.0)
+    s.stage.frame.hit(rect(sheet.bounds.x+x-27.0,sheet.bounds.y+y-6.0,54.0,6.0),"rail.resize.$id","","Resize section",id)
+}
+test "Explorer dividers transfer height to the next open identity, with a shared floor" {
+    let order:Vec<u64>=[7u64,0,1,2,3,4,5,6,8,9]
+    let open:Vec<str>=["Files","Contents","References"]
+    let initial=rail_layout(order,open,600.0,1.0,[])
+    let move1=initial.stretch(7,60.0,[])
+    let after=rail_layout(order,open,600.0,1.0,move1)
+    assert (after.heights[7]-260.0).abs()<0.01 && (after.heights[0]-140.0).abs()<0.01
+    assert (after.heights[2]-200.0).abs()<0.01
+    let end=rail_layout(order,open,600.0,1.0,after.stretch(7,900.0,move1))
+    assert end.heights[0]==end.minimum
+    assert end.stretch(2,-90.0,move1)==move1
+    let tiny=rail_layout(order,open,63.0,1.0,move1)
+    assert tiny.heights[0]==21.0 && tiny.heights[7]==21.0
+}

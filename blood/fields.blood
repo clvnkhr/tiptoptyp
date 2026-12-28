@@ -183,7 +183,7 @@ fn Screen.replacement_changed(mut s:Screen) {
 fn Screen.edit_field(mut s:Screen,text:str) {
     if preview_field(s.focus) { s.viewer_text(s.reading_asset(),s.focus.clone(),text);return }
     if s.focus=="panel.search" { let i=s.panel_index();s.lists[i].query.replace(text);s.lists[i].refilter() }
-    else if s.focus=="rail.search" { s.filter.replace(text);s.shelf_scroll.insert("Files",0) }
+    else if s.focus=="rail.search" { let id=s.rail_active;s.rail[id].filter.replace(text);s.update_filter(id) }
     else if s.focus=="find.query" { s.query.replace(text);s.emit("find.query",s.query.value) }
     else { s.replacement.replace(text);s.replacement_changed() }
     s.stage.dirty=true
@@ -197,28 +197,29 @@ fn Screen.field_key(mut s:Screen,k:Chord,mut clipboard:str) -> bool needs { ui.W
     if k.mods&12u64!=0 { return false }
     if preview_field(s.focus) { return s.viewer_key(s.reading_asset(),s.focus.clone(),k,mut clipboard) }
     if s.focus=="panel.search" { return s.panel_edit(k,mut clipboard) }
-    let files=s.focus=="rail.search"
+    let rail=s.focus=="rail.search"
     s.stage.dirty=true
     if k.code==27 {
-        if files { s.filter=FieldEdit {};s.focus="source" } else { s.emit("find.close") }
+        if rail { let id=s.rail_active;s.rail[id].filter=FieldEdit {};s.focus="source";s.update_filter(id) } else { s.emit("find.close") }
         return true
     }
     if k.code==13 && k.mods&1u64==0 {
-        if files {
-            let rows=s.shelves.get("Files") ?? []
-            let hits=filtered(rows,s.filter.value)
-            if !hits.is_empty() { s.emit("explore",rows[hits[0]].value);s.focus="source";s.filter=FieldEdit {} }
-        } else if s.focus=="find.replacement" { s.emit("edit.replace_one") }
+        if rail { s.rail_accept() } else if s.focus=="find.replacement" { s.emit("edit.replace_one") }
         else { s.emit(if k.mods&2u64!=0 { "edit.find_previous" } else { "edit.find_next" }) }
         return true
     }
-    if k.code==9 && s.find.replace && !files {
+    if k.code==9 && s.find.replace && !rail {
         s.focus=if s.focus=="find.query" { "find.replacement" } else { "find.query" }
         return true
     }
     field_clipboard(k,s.stage.host,s.stage.headless,mut clipboard,false)
     let ok=false
-    if files { ok=s.filter.key(k,mut clipboard,false);s.shelf_scroll.insert("Files",0) }
+    if rail {
+        let id=s.rail_active
+        let old=s.rail[id].filter.value.clone()
+        ok=s.rail[id].filter.key(k,mut clipboard,false)
+        if old!=s.rail[id].filter.value { s.update_filter(id) }
+    }
     else if s.focus=="find.query" {
         ok=s.query.key(k,mut clipboard,false)
         if s.query.value!=s.find.query { s.emit("find.query",s.query.value) }

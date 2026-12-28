@@ -112,7 +112,7 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
         let step=std.num.max(1u64,(dy.abs()/(20.0*s.scale)).to_u64())
         let i=s.panel_index()
         s.lists[i].scroll(dy>0.0,step,s.focus=="panel.search")
-    } else if covers(s.layout.sidebar,x,y) {
+    } else if covers(s.layout.sidebar,x,y) && dy!=0.0 {
         if s.stage.frame.at(x,y) is .Some(i) {
             if s.stage.frame.hits[i].name.starts_with("ink.") {
                 let step=(dy.abs()/(22.0*s.scale)).to_u64()
@@ -127,9 +127,10 @@ fn Screen.wheel(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32,mods:u64) {
             if shelf>=names.len() { return }
             let name=names[shelf].clone()
             let current=s.shelf_scroll.get(name) ?? 0u64
-            let length=if s.tex.data.ticket!=0 && name=="Contents" { s.tex.headings.len() } else if s.tex.data.ticket!=0 && (name=="Labels" || name=="References") { s.tex.count(name) } else { (s.shelves.get(name) ?? []).len() }
+            let length=if s.tex.data.ticket!=0 && (name=="Labels" || name=="References") { s.tex.count(name) } else { s.rail[shelf].visible().len() }
             let delta=std.num.max(1u64,(dy.abs()/20.0).to_u64())
-            let pos=if dy>0.0 { std.num.min(current+delta,length-std.num.min(length,1u64)) } else { current-std.num.min(current,delta) }
+            let last=length-std.num.min(length,s.rail[shelf].page)
+            let pos=if dy>0.0 { std.num.min(current+delta,last) } else { current-std.num.min(current,delta) }
             s.shelf_scroll.insert(move name,pos)
         }
     }
@@ -294,7 +295,21 @@ fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.Win
     if h.name.starts_with("image.") { s.picture_command(h.name);return }
     if h.name.starts_with("asset.") && h.target==0 { s.viewer_button(true,"preview.${h.name.strip_prefix("asset.") ?? ""}",h.value);return }
     if h.name.starts_with("preview.") && h.target==0 { s.viewer_button(false,h.name,h.value);return }
-    if h.name=="find.query" || h.name=="find.replacement" || h.name=="rail.search" {
+    if h.name.starts_with("rail.find.") || h.name.starts_with("rail.clear.") {
+        s.find_shelf(h.owner,h.name.starts_with("rail.clear."));return
+    }
+    if h.name=="rail.search" && h.owner<s.rail.len() {
+        s.rail_active=h.owner;s.focus="rail.search"
+        let at=s.rail[h.owner].filter.point(search_content(h.box),s.stage.x,s.stage.y,false)
+        s.rail[h.owner].filter.select(at,false)
+        s.stage.dirty=true;return
+    }
+    if h.name=="rail.body" || h.name.starts_with("rail.resize.") {
+        s.focus_rail(h.owner)
+        return
+    }
+    if h.name=="explore" { s.focus_rail(h.owner) }
+    if h.name=="find.query" || h.name=="find.replacement" {
         s.focus=h.name.clone()
         s.stage.dirty=true
         return
@@ -305,11 +320,14 @@ fn Screen.activate(mut s:Screen,h:Hot,mut clipboard:str) needs { Platform,ui.Win
     if h.name.starts_with("writing.") { s.emit(h.name.strip_suffix(".${h.owner}") ?? h.name.clone(),h.value);return }
     if h.name.starts_with("ink.") { s.ink_action(h);return }
     if h.name.starts_with("undo.") { s.undo_click(h);return }
+    if s.focus=="rail.search" && h.name.starts_with("shelf.") { s.focus="source" }
     if h.name=="shelf.pop" { s.maximize_shelf(h.value);return }
     if h.name.starts_with("shelf.") {
         if s.previous_shelves.is_some() { s.maximize_shelf(h.value);return }
         if s.expanded.find_index({ n=>n==h.value }) is .Some(i) { let _=s.expanded.try_remove(i) }
         else { s.expanded.push(h.value.clone()) }
+        if s.expanded.contains(h.value) { s.focus_rail(h.owner) }
+        else if s.focus=="rail.${h.owner}" { s.focus="source" }
         if h.value=="Undo History" && s.expanded.contains(h.value) { s.emit("undo.refresh") }
         else if s.focus=="undo" { s.focus="source" }
         if h.value=="Draw symbol" && s.drawing.points>0 { s.ink_refresh(true) }

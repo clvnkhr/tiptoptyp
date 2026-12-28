@@ -1,0 +1,223 @@
+namespace tiptoptyp
+
+enum SearchInventory { Closed, Reading(u64), Ready(FileCatalog), Failed }
+struct RailPane {
+    filter:FieldEdit=FieldEdit {}
+    items:Vec<Choice>=[]
+    hits:Vec<Choice>=[]
+    first:Option<u64>=.None
+    cursor:Option<u64>=.None
+    page:u64=1
+}
+fn rail_panes() -> Vec<RailPane> {
+    let panes:Vec<RailPane>=[]
+    for _ in 0..10 { panes.push(RailPane {}) }
+    move panes
+}
+fn searchable(id:u64) -> bool { id==0 || id>=2 && id<=7 }
+fn RailPane.searching(p:RailPane) -> bool { !p.filter.value.trim().is_empty() }
+fn RailPane.visible(p:RailPane) -> view Vec<Choice> from { p } {
+    if p.searching() { p.hits } else { p.items }
+}
+fn RailPane.refilter(mut p:RailPane,id:u64,path:str) {
+    p.hits.clear()
+    p.first=.None
+    let query=p.filter.value.trim()
+    if query.is_empty() { return }
+    let file_match=id!=5 && rail_match(basename(path),query)
+    for row in p.items {
+        let exact=id==7 && query.starts_with("=") && query.len()>1
+        let found=if exact { row.label==query[1..query.len()] || row.label.contains("@${query[1..query.len()]}") }
+            else { file_match || rail_match(row.label,query) || rail_match(row.detail,query) }
+        if found { p.hits.push(row.clone()) }
+    }
+    if !p.hits.is_empty() { p.first=.Some(0) }
+}
+fn Screen.load_rows(mut s:Screen,id:u64,move rows:Vec<Choice>) {
+    if s.rail[id].items==rows && !s.rail[id].searching() { return }
+    s.rail[id].cursor=.None
+    s.rail[id].items=move rows
+    if id!=0 && s.rail[id].searching() { s.update_filter(id) }
+}
+fn Screen.inventory_clear(mut s:Screen) {
+    if s.inventory is .Reading(ticket) { s.emit("rail.cancel",s.chrome.root,0,0,ticket) }
+    s.inventory=.Closed
+    s.rail[0].hits.clear()
+    s.rail[0].first=.None
+}
+fn SearchInventory.accept(mut state:SearchInventory,root:str,move reply:CatalogReply) -> bool {
+    if reply.root!=root || !(state is .Reading(n) && n==reply.request) { return false }
+    state=if move reply.result is .Some(index) { .Ready(move index) } else { .Failed }
+    true
+}
+fn Screen.inventory_reply(mut s:Screen,move reply:CatalogReply) {
+    if !s.inventory.accept(s.chrome.root,move reply) { return }
+    s.update_filter(0)
+}
+fn Screen.inventory_message(s:Screen) -> str {
+    match s.inventory {
+        .Reading(_)=>"Searching…",
+        .Failed=>"Search failed · Refresh to retry",
+        .Ready(index) if index.truncated=>"Showing a partial file list",
+        _=>"",
+    }
+}
+fn Screen.update_filter(mut s:Screen,id:u64) {
+    let names=shelf_names()
+    s.rail[id].cursor=.None
+    s.shelf_scroll.insert(names[id].clone(),0)
+    s.stage.dirty=true
+    if id==0 {
+        let query=s.rail[0].filter.value.trim()
+        if query.is_empty() || s.chrome.root.is_empty() { s.inventory_clear();return }
+        match s.inventory {
+            .Closed=>{
+                s.inventory_serial+=1
+                s.inventory=.Reading(s.inventory_serial)
+                s.emit("rail.lookup",s.chrome.root,0,0,s.inventory_serial)
+            },
+            _=>{},
+        }
+        // Visible files can be opened immediately, even before discovery
+        // finishes. No keyboard action is replayed on worker completion.
+        let result=if s.inventory is .Ready(index) { index.matches(s.chrome.root,query) }
+            else { available_files(s.chrome.root,s.rail[0].items).matches(s.chrome.root,query) }
+        s.rail[0].first=result.first
+        s.rail[0].hits=move result.rows
+        return
+    }
+    let path=if s.chrome.active<s.chrome.tabs.len() { s.chrome.tabs[s.chrome.active].path.clone() } else { "" }
+    s.rail[id].refilter(id,path)
+    if id==6 || id==7 { s.refresh_refs() }
+}
+fn Screen.refresh_refs(mut s:Screen) {
+    s.rail[6].cursor=.None
+    s.rail[7].cursor=.None
+    s.tex.label_query=s.rail[6].filter.value.trim()
+    s.tex.ref_query=s.rail[7].filter.value.trim()
+    s.tex.refresh()
+}
+fn Screen.find_shelf(mut s:Screen,id:u64,clear:bool=false) {
+    if !searchable(id) { return }
+    let names=shelf_names()
+    if id==7 && s.tex.restore.is_some() { s.close_ref_filter(false) }
+    s.open_shelf(names[id])
+    s.focus="rail.search"
+    s.rail_active=id
+    if clear {
+        s.rail[id].filter=FieldEdit {}
+        s.update_filter(id)
+    } else {
+        let text=s.rail[id].filter.value.clone()
+        s.rail[id].filter.reset(text)
+    }
+    s.stage.dirty=true
+}
+fn Screen.rail_accept(mut s:Screen) {
+    let id=s.rail_active
+    let chosen=s.rail[id].cursor
+    if s.tex.data.ticket!=0 && (id==6 || id==7) {
+        let at=chosen ?? 0
+        if s.tex.provisional { return }
+        if id==6 && at<s.tex.labels.len() { s.emit("directory.goto","",s.tex.labels[at].target,s.tex.labels[at].ref,s.tex.data.ticket) }
+        else if id==7 && at<s.tex.references.len() {
+            let row=s.tex.references[at]
+            s.emit("directory.goto","",row.target,row.ref,s.tex.data.ticket)
+        } else { return }
+    } else {
+        let target=chosen ?? (if s.rail[id].searching() { s.rail[id].first ?? s.rail[id].hits.len() } else { 0u64 })
+        if target>=s.rail[id].visible().len() { return }
+        let value=s.rail[id].visible()[target].value.clone()
+        if id==2 && s.tex.data.ticket!=0 { s.emit("directory.goto","heading",integer(value,s.tex.headings.len()),0,s.tex.data.ticket) }
+        else { s.emit("explore",value) }
+    }
+    s.rail[id].filter=FieldEdit {}
+    s.focus="source"
+    s.update_filter(id)
+}
+fn Screen.rail_field(mut s:Screen,mut sheet:Sheet,id:u64,name:str,y:f32,bottom:f32,c:Swatches) -> f32 {
+    let focused=s.rail_active==id && s.focus=="rail.search"
+    if !searchable(id) || id==7 && s.tex.restore.is_some() || !focused && s.rail[id].filter.value.is_empty() { return y }
+    let b=sheet.bounds
+    let h=std.num.min(30.0*s.scale,bottom-y)
+    if h<18.0 { return y }
+    let value=!s.rail[id].filter.value.is_empty()
+    let w=b.w-if value { 38.0 } else { 16.0 }
+    let field=rect(8.0,y+2.0,w,h-4.0)
+    s.rail[id].filter.paint(mut sheet,field,c,focused,"Find in $name",false,true)
+    s.stage.frame.hit(rect(b.x+field.x,b.y+field.y,field.w,field.h),"rail.search","$id","Find in $name",id)
+    if value {
+        let x=b.w-29.0
+        sheet.symbol(rect(x,y,23.0,h),"xmark.circle.fill",c.muted,14.0)
+        s.stage.frame.hit(rect(b.x+x,b.y+y,23.0,h),"rail.clear.$id","","Clear search",id)
+    }
+    y+h
+}
+test "Search result ownership, failure, cancellation and retry" {
+    let current=SearchInventory.Reading(6)
+    let reply=CatalogReply { root:"/work",request:6,result:.Some(FileCatalog {}) }
+    assert !current.accept("/other",reply.clone())
+    assert !current.accept("/work",CatalogReply { root:"/work",request:5 })
+    assert current.accept("/work",reply.clone())
+    assert !current.accept("/work",reply.clone())
+    current=.Closed
+    assert !current.accept("/work",reply.clone())
+    current=.Reading(7)
+    assert current.accept("/work",CatalogReply { root:"/work",request:7 })
+    assert current is .Failed
+    current=.Reading(8)
+    reply.request=8
+    assert current.accept("/work",move reply) && current is .Ready(_)
+}
+
+test "Rail filters preserve source ordering and independent state" {
+    let panes=rail_panes()
+    panes[2].items=[choice("First","at:0","1"),choice("Notes","at:48","9"),choice("List","at:66","14")]
+    panes[2].filter.reset("1")
+    panes[2].refilter(2,"main.typ")
+    assert panes[2].visible().len()==2 && panes[2].visible()[1].value=="at:66"
+    assert !panes[0].searching() && panes[2].first==.Some(0)
+    panes[2].filter.reset("")
+    panes[2].refilter(2,"main.typ")
+    assert panes[2].visible().len()==3 && panes[2].first.is_none()
+    assert !searchable(1) && !searchable(8) && !searchable(9)
+}
+
+fn Screen.focus_rail(mut s:Screen,id:u64) {
+    if !searchable(id) { return }
+    s.rail_active=id
+    s.focus="rail.$id"
+    s.stage.dirty=true
+}
+fn Screen.rail_selection(s:Screen,mut sheet:Sheet,id:u64,index:u64,y:f32,pitch:f32,p:Swatches) {
+    if s.rail_active==id && s.focus.starts_with("rail.") && s.rail[id].cursor==.Some(index) {
+        sheet.fill(rect(7.0,y,sheet.bounds.w-14.0,pitch),p.accent.with_alpha(0.16),5.0)
+    }
+}
+fn Screen.rail_key(mut s:Screen,code:i32,mods:u64) -> bool {
+    let id=s.rail_active
+    if !searchable(id) || !s.chrome.sidebar { return false }
+    let editing=s.focus=="rail.search"
+    if mods==0 && (code==63232 || code==63233) {
+        let name=shelf_names()[id].clone()
+        let count=if s.tex.data.ticket!=0 && (id==6 || id==7) { s.tex.count(name) } else { s.rail[id].visible().len() }
+        if count==0 { return true }
+        let scroll=s.shelf_scroll.get(name) ?? 0u64
+        let page=s.rail[id].page
+        let index=if code==63232 { std.num.min(count-1,scroll+page-1) } else { std.num.min(count-1,scroll) }
+        if s.rail[id].cursor is .Some(old) {
+            index=if code==63232 { old-std.num.min(1u64,old) } else { old+1 }
+            index=std.num.min(index,count-1)
+        } else if s.rail[id].first is .Some(first) && scroll==0 { index=std.num.min(first,count-1) }
+        s.rail[id].cursor=.Some(index)
+        if index<scroll { s.shelf_scroll.insert(name.clone(),index) }
+        else if index>=scroll+page { s.shelf_scroll.insert(name.clone(),index-page+1) }
+        s.stage.dirty=true
+        return true
+    }
+    if editing || mods!=0 { return false }
+    if code==27 { s.focus="source";s.stage.dirty=true }
+    else if code==13 { s.rail_accept() }
+    else if !key_text(code,0).is_empty() { s.find_shelf(id);s.edit_field(key_text(code,0)) }
+    true
+}

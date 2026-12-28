@@ -222,6 +222,7 @@ fn run(args: Vec<str>) -> u8 needs { Native, Platform, std.sys.Fs, std.sys.Stdio
     if args.len()==1 && args[0]=="--citation-plan" { return citation_plan_entry() }
     if args.len()==1 && args[0]=="--package-scan" { return package_scan_entry() }
     if (args.len()==1 || args.len()==2) && args[0]=="--package-registry" { return registry_entry(args) }
+    if args.len()==2 && args[0]=="--file-index" { return catalog_entry(args[1]) }
     if args.len()==2 && args[0]=="--font-index" { return font_index_entry(args[1]) }
     if args.len()==1 && args[0]=="--tex-index" { return directory_entry() }
     if args.len()==1 && args[0]=="--rename-worker" { return rename_entry() }
