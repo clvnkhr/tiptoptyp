@@ -1,0 +1,64 @@
+namespace tiptoptyp
+
+@derive(Copy,Eq)
+enum Grip { Rest,Over,Held }
+fn Screen.grip_state(s:Screen,name:str,b:ui.Rect) -> Grip {
+    if s.stage.down is .Some(h) { return if h.name==name { .Held } else { .Rest } }
+    if s.blurred || s.stage.menu.is_some() || s.context_menu.is_some() || s.strip.press.is_some() { return .Rest }
+    if covers(b,s.stage.x,s.stage.y) { .Over } else { .Rest }
+}
+fn resize_cursor(h:Hot) -> ui.PointerCursor {
+    if h.name=="split.panel" || h.name.starts_with("rail.resize.") { return .ResizeNS }
+    if h.name.starts_with("split.") { return .ResizeEW }
+    .Default
+}
+fn Screen.grip_hover(mut s:Screen,kind:str,hit:Option<Hot>) needs { ui.WindowHost } {
+    if kind!="up" && s.stage.down.is_some() { return }
+    let cursor=if hit is .Some(h) { resize_cursor(h) } else { ui.PointerCursor.Default }
+    let name:view str=if cursor!=.Default && hit is .Some(h) { h.name } else { "" }
+    if s.resize_hover==name { return }
+    s.resize_hover=name.to_owned()
+    s.stage.dirty=true
+    if !s.stage.headless { let _=s.stage.host.set_cursor(cursor) }
+}
+fn Screen.split_handle(mut s:Screen,mut sh:Sheet,r:ui.Rect,name:str,p:Swatches) {
+    sh.grip(r,p,s.grip_state(name,r))
+    s.stage.frame.hit(r,name)
+}
+// A break in the rule keeps the three dots distinct from the line on
+// both light and dark surfaces. The full length responds to a drag.
+fn Sheet.grip(mut sh:Sheet,r:ui.Rect,p:Swatches,state:Grip) {
+    let vertical=r.h>r.w
+    let length=if vertical { r.h } else { r.w }
+    let breadth=if vertical { r.w } else { r.h }
+    if length<4.0 || breadth<1.0 { return }
+    let held=state==.Held
+    let lit=state!=.Rest
+    let color=if lit { p.accent } else { p.muted }
+    let rule=color.with_alpha(if held { 0.86 } else if lit { 0.53 } else if breadth>5.0 { 0.17 } else { 0.29 })
+    let width=if held { 1.5f32 } else if lit { 1.0f32 } else { 0.75f32 }
+    let half=std.f32.round(length)*0.5
+    let center=breadth*0.5
+    let space=std.num.min(14.0,half)
+    let end=half-space
+    let dot=std.num.min(breadth,if lit { 3.5f32 } else { 2.75f32 })
+    let step=space*0.43
+    let accent=if lit { p.accent } else { p.muted.with_alpha(0.73) }
+    if lit {
+        let cap=if vertical { rect(r.x,r.y+end,r.w,space*2.0) } else { rect(r.x+end,r.y,space*2.0,r.h) }
+        sh.fill(cap,p.accent.with_alpha(if held { 0.24 } else { 0.14 }),center)
+    }
+    for i in 0..2 {
+        let start=if i==0 { 0.0f32 } else { half+space }
+        let size=if i==0 { end } else { length-start }
+        let box=if vertical { rect(r.x+center-width*0.5,r.y+start,width,size) }
+            else { rect(r.x+start,r.y+center-width*0.5,size,width) }
+        sh.fill(box,rule,width*0.5)
+    }
+    for i in 0..3 {
+        let pos=half+(i.to_f32()-1.0)*step
+        let x=r.x+if vertical { center } else { pos }
+        let y=r.y+if vertical { pos } else { center }
+        sh.fill(rect(x-dot*0.5,y-dot*0.5,dot,dot),accent,dot*0.5)
+    }
+}

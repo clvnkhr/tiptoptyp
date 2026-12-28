@@ -33,7 +33,7 @@ fn PanelList.draw_activity(mut l:PanelList,mut sh:Sheet,mut frame:Frame,theme:Th
     l.visible=(available/step).to_u64()
     l.wrap_services(b.w/k-24.0)
     l.limit()
-    let end=std.num.min(l.bands.len(),l.start+l.visible)
+    let end=std.num.min(l.bands.len(),l.start+std.f32.ceil(available/step).to_u64())
     let y=top+2.0
     for offset in l.start..end {
         let band:view ActivityBand=l.bands[offset]

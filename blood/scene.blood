@@ -88,6 +88,19 @@ fn Frame.hit(mut f:Frame,r:ui.Rect,name:str,value:str = "",hint:str = "",owner:u
     if r.w <= 0.0 || r.h <= 0.0 { return }
     f.hits.push(Hot { box:r,name:name.clone(),value:value.clone(),hint:hint.clone(),owner })
 }
+fn Frame.clip_hits(mut f:Frame,first:u64,b:ui.Rect) {
+    for i in first..f.hits.len() {
+        let r=f.hits[i].box
+        let x=std.num.max(b.x,r.x)
+        let y=std.num.max(b.y,r.y)
+        f.hits[i].box=rect(x,y,std.num.min(r.right(),b.right())-x,std.num.min(r.bottom(),b.bottom())-y)
+    }
+    let n=f.hits.len()
+    while n>first {
+        n-=1
+        if f.hits[n].box.h<=0.0 || f.hits[n].box.w<=0.0 { let _=f.hits.try_remove(n) }
+    }
+}
 fn Frame.at(f:Frame,x:f32,y:f32) -> Option<u64> {
     let i=f.hits.len()
     while i>0 {
@@ -284,6 +297,16 @@ fn Stage.capture(mut stage:Stage,label:str="") -> str needs { ui.WindowHost,Plat
 fn Stage.inherit_captures(mut st:Stage,parent:Stage) {
     st.captures=parent.captures.clone()
     st.capture_key=parent.capture_key
+}
+test "partial rows clip pointer targets to the same rectangle as ink" {
+    let f=Frame {}
+    f.hit(rect(0.0,0.0,180.0,28.0),"title")
+    f.hit(rect(0.0,50.0,180.0,22.0),"partial")
+    f.hit(rect(0.0,72.0,180.0,22.0),"outside")
+    f.clip_hits(1,rect(0.0,28.0,180.0,63.0-28.0))
+    assert f.hits.len()==2 && f.hits[1].box.h==13.0
+    assert f.at(14.0,20.0)==.Some(0) && f.at(14.0,62.9)==.Some(1)
+    assert f.at(14.0,63.0).is_none()
 }
 test "partially visible image projections preserve the bitmap coordinate origin" {
     for r in [rect(2.0,41.0,619.0,1800.0),rect(2.0,-550.0,619.0,1800.0),rect(-510.0,-1792.0,619.0,1800.0),

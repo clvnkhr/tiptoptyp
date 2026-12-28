@@ -98,6 +98,7 @@ END
 | `syntax` | Read the selected Typst role, appearance, saved values and validity of the active property draft in Settings |
 | `editor` | Read the language, current matching pair, visible fold headers, collapsed markers, `scroll`, `lineHeight`, `cellWidth`, `gutter`, `proportional`, `stickyRows`, guides, rainbow settings and visible collaborator carets with their frame coordinates. Text positions are UTF-16 offsets |
 | `button editor.sticky`, `button editor.sticky.N` | Jump to the innermost pinned line or an ancestor with one-based line number N. In `editor`, each sticky row includes its one-based `line`, zero-based visual `first` and `last`, UTF-16 `target`, unclipped `y`, visible top `clip` and visible `height`. Geometry is in points relative to the source pane |
+| `window down TARGET X Y`, `window move TARGET X Y`, `window up TARGET X Y` | Drag via separate Blood UI host events. Inspect the projected tab order before release with `controls` or `snapshot` |
 | `window click TARGET X Y [right\|middle\|ctrl]` | Post a button press and release to the private Blood UI host for `editor`, `settings`, `table` or `preview` |
 | `window key TARGET CHORD` | Post a key to the named host, even while a modal form has focus |
 | `context [X Y]` | Open the editor menu at the caret or Control-click the specified point in the editor, preview or Explorer. Use `controls`, `button`, arrow keys and Escape |
@@ -169,7 +170,7 @@ without changing the text. Run
 `python3 blood/tests/context.py --binary blood/out/ttt --capture` to compare
 shortcut alignment and letter positions in consecutive Metal frames.
 
-The `window click` and `window key` commands exercise the host event
+The `window click`, `window down`, `window move`, `window up` and `window key` commands exercise the host event
 queue. For example, `window click editor 440 223 right` sends a secondary
 button click. A modal dialog consumes its own input. Events sent behind
 it expire when it closes. Run `make -C blood window-input` and

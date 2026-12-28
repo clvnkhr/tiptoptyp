@@ -114,6 +114,50 @@ def many(opts):
         print("PASS both drag directions, inactive drop, release over close, outside cancellation, tab list, preview identity", flush=True)
 
 
+def labels(opts):
+    prefs = {**PREFS, "fixed_tab_width": False}
+    files = {"a.typ": "Short", "Longer Third document.txt": "Notes"}
+    with workspace("First.typ", "= First\n", opts, files, prefs, extra=("--ui-theme", "forest-dark")) as s:
+        s.renderer("Tinymist" if opts.interactive else "PDFium")
+        s.post("resize", 1550, 704)
+        for file in files:
+            s.post("open", str(s.path.parent / file))
+        original = order(s)
+        main = chrome(s)["preview_owner"]
+
+        def shown():
+            return [Path(c["hint"]).name for c in sorted(hits(s), key=lambda h: h["x"])]
+
+        def event(kind, pt):
+            s.post("window", kind, "editor", *pt)
+
+        a, b, c = original
+        src, dst = map(point, hits(s)[:2])
+        event("down", src)
+        event("move", dst)
+        assert shown() == [b, a, c] and order(s) == original, (shown(), order(s))
+        for step in (-1, 0, 1):
+            event("move", (dst[0]+step, dst[1]+10))
+            assert shown() == [b, a, c]
+        if opts.capture:
+            s.snapshot("tab-labels")
+        event("up", (dst[0], dst[1]+22))
+        assert shown() == order(s) == [b, a, c]
+        assert s.source() == "Notes" and chrome(s)["preview_owner"] == main
+        src, dst = map(point, reversed(hits(s)[:2]))
+        event("down", src)
+        event("move", dst)
+        assert shown() == original
+        event("up", (dst[0], 110))
+        assert shown() == order(s) == [b, a, c]
+        event("down", src)
+        event("move", dst)
+        event("up", dst)
+        assert shown() == order(s) == original
+        assert s.source() == "Notes" and chrome(s)["preview_owner"] == main
+        print("PASS host filename drags, stable unequal widths, vertical slack, cancellation and preview identity", flush=True)
+
+
 def actions(opts):
     with workspace("First.typ", "= First\n", opts, {"Second.typ": "= Second\n", "notes.txt": "Notes\n"}, PREFS) as s:
         s.renderer("Tinymist" if opts.interactive else "PDFium")
@@ -187,5 +231,6 @@ def actions(opts):
 
 if __name__ == "__main__":
     args = configure(argparse.ArgumentParser())
+    labels(args)
     many(args)
     actions(args)

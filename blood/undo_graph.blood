@@ -163,12 +163,13 @@ fn Screen.undo_graph(mut s:Screen,mut sh:Sheet,y:f32,bottom:f32,p:Swatches,shelf
     let side_color=s.theme.ink("error")
     let top=y+2.0*k
     let start=g.start
-    let stop=std.num.min(g.order.len(),start+g.visible)
+    let stop=std.num.min(g.order.len(),start+g.visible+1)
     let x0=18.0*k
     let step=24.0*k
     let lane=22.0*k
     let dim=p.muted.with_alpha(0.53)
     for row in start..stop {
+        if top+step*(row-start).to_f32()>=bottom { break }
         let n=g.order[row]
         let node=g.pos[n]
         let cy=top+step*((row-start).to_f32()+0.5)

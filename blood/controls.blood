@@ -54,6 +54,8 @@ struct Controls {
     scale: f32
     vertical: bool = false
     titlebar: bool = false
+    projection: Vec<u64> = []
+    drag_owner:u64=0
 }
 fn Controls.add(mut b: Controls, move item: Control) { b.items.push(move item) }
 fn Controls.space(mut b: Controls, width: f32) {
@@ -80,17 +82,18 @@ fn paint_cell(mut v: ui.View<ViewEvent>, b: Controls, i: u64,faces:InterfaceFace
         v.rect(c.key, ui.Box { w:.Fixed(1.0),h:.Fixed(h),style:divider })
         return
     }
-    let fill = match c.look {
+    let lifted=b.drag_owner!=0 && c.owner==b.drag_owner
+    let fill = if lifted { p.accent.with_alpha(0.30) } else { match c.look {
         .Raised => p.surface.with_alpha(0.68),
         .Selected => p.accent.with_alpha(0.15),
         .Accent if c.action=="tabs.pin" => p.accent.with_alpha(0.15),
         _ => ui.Color.clear(),
-    }
+    } }
     let font = ui.Font {
         face:if c.look == .Logo { ui.FACE_MONO } else if c.look == .Text { faces.semibold } else { faces.normal },
         explicit_face:true,size_pt:c.size*scale,
     }
-    let ink = c.tint ?? (match c.look { .Accent => p.accent, .Note => p.muted, _ => p.ink })
+    let ink = if lifted { p.ink } else { c.tint ?? (match c.look { .Accent => p.accent, .Note => p.muted, _ => p.ink }) }
     let radius=8.0*scale
     let radii:Option<ui.CornerRadii>=match c.action {
         "tabs.select"=>.Some(ui.CornerRadii { tl:radius,bl:radius }),
@@ -99,7 +102,7 @@ fn paint_cell(mut v: ui.View<ViewEvent>, b: Controls, i: u64,faces:InterfaceFace
         _=>.None,
     }
     let backdrop = v.style(ui.Style {
-        radius,radii,bg:.Some(fill),hover_bg:.Some(p.muted.with_alpha(0.19)),
+        radius,radii,bg:.Some(fill),hover_bg:.Some(if b.drag_owner!=0 { fill } else { p.muted.with_alpha(0.19) }),
         pressed_bg:.Some(p.accent.with_alpha(0.25)),clip_children:true,
     })
     let body = v.style(ui.Style { color:.Some(ink),font })
@@ -129,7 +132,8 @@ fn paint_controls(b: Controls,faces:InterfaceFaces,mut v:ui.View<ViewEvent>) {
         }
     } else {
         v.row("controls",layout) { mut v =>
-            for i in 0..b.items.len() { paint_cell(mut v,b,i,faces) }
+            if b.projection.is_empty() { for i in 0..b.items.len() { paint_cell(mut v,b,i,faces) } }
+            else { for i in b.projection { paint_cell(mut v,b,i,faces) } }
         }
     }
 }

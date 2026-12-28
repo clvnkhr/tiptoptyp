@@ -19,6 +19,17 @@ def height(s):
     return s.controls()["panel.body"]["height"] + s.controls()["panel.header"]["height"]
 
 
+def partial(s, controls, pitch, inset=0):
+    body = s.controls()["panel.body"]
+    edge = body["y"] + body["height"]/2
+    rows = [h for h in s.post("controls")["controls"] if h["name"].split(".", 1)[0] in controls]
+    assert rows
+    bottom = max(rows, key=lambda h: h["y"])
+    assert bottom["y"] + bottom["height"]/2 == edge
+    assert bottom["height"] == (body["height"]-inset) % pitch > 0, bottom
+    assert panel(s)["visible"] == (body["height"]-inset)//pitch
+
+
 def assert_search(s, text):
     s.key("cmd+f")
     s.key("cmd+a")
@@ -108,6 +119,7 @@ def problems(opts):
         before = panel(s)
         assert not before["grouped"] and before["found"] >= 49, before["sources"]
         assert sum(e["source"] == "Harper" for e in before["rows"]) == 48
+        partial(s, {"event", "problem"}, 20)
         if opts.capture:
             s.snapshot("Problems compact")
         scroll(s)
@@ -187,6 +199,7 @@ def activity(opts):
         split = s.controls()["split.panel"]
         s.post("drag", split["x"], split["y"], split["x"], split["y"] + 101)
         assert height(s) == h - 101
+        partial(s, {"filter", "service"}, 23, 2)
         h = height(s)
         scroll(s)
         choose(s, "source", "Git")

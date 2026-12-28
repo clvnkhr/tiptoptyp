@@ -27,11 +27,14 @@ fn Workspace.user_interface(mut w: Workspace, e: Event) needs { Native } {
     Native.strip(target,move model)
 }
 
+fn reordered_index(from:u64,target:u64,after:bool) -> u64 {
+    let insert=target+if after { 1u64 } else { 0u64 }
+    if insert>from { insert-1 } else { insert }
+}
 fn Workspace.reorder(mut w: Workspace, owner: u64, target: u64,after:bool=false) -> bool {
     let .Some(a) = w.index(owner) else { return false }
     let .Some(at) = w.index(target) else { return false }
-    let insert=at+if after { 1u64 } else { 0u64 }
-    let b=if insert>a { insert-1 } else { insert }
+    let b=reordered_index(a,at,after)
     if a == b { return false }
     let active = w.tabs[w.active].owner
     let i = a

@@ -28,9 +28,10 @@ fn Screen.sidebar(mut s:Screen) {
     let sheet=Sheet { bounds:b }
     let k=s.scale
     let title=if s.chrome.linked && !s.chrome.project.is_empty() { s.chrome.project.clone() } else if s.chrome.root.is_empty() { "Open workspace…" } else { basename(s.chrome.root) }
-    let pitch=22.0*k
     let top=std.f32.round(34.0*k)
-    sheet.fill(rect(0.0,0.0,b.w,b.h),p.surface.with_alpha(0.10))
+    let base=Sheet {bounds:b}
+    base.fill(rect(0.0,0.0,b.w,b.h),p.surface.with_alpha(0.10))
+    s.stage.frame.sheets.push(move base)
     if s.chrome.linked {
         let room=ui.nonneg_f32(b.w-60.0*k)
         let name=title.clone()
@@ -101,75 +102,85 @@ fn Screen.sidebar(mut s:Screen) {
         y+=head
         if !expanded { continue }
         let bottom=std.num.min(b.h,y+s.rail_layout.heights[i])
-        if name=="Draw symbol" {
-            s.ink_sidebar(mut sheet,y,bottom,p)
-            y=bottom
-            s.rail_handle(mut sheet,i,y,p)
-            continue
-        }
-        if name=="Undo History" {
-            s.undo_graph(mut sheet,y,bottom,p,i)
-            y=bottom
-            s.rail_handle(mut sheet,i,y,p)
-            continue
-        }
-        s.stage.frame.hit(rect(b.x,b.y+y,b.w,bottom-y),"rail.body","",name,i)
-        y=s.rail_field(mut sheet,i,name,y,bottom,p)
-        if name=="Files" && s.rail[0].searching() {
-            let message=s.inventory_message()
-            if !message.is_empty() && y+pitch<=bottom {
-                sheet.text(rect(13.0,y,b.w-22.0,pitch),message,p.muted,11.5*k)
-                y+=pitch
-            }
-        }
-        s.rail[i].page=std.num.max(1u64,(ui.nonneg_f32(bottom+1.0-y)/pitch).to_u64())
-        if s.tex.data.ticket!=0 && (name=="Labels" || name=="References") {
-            s.tex_rows(mut sheet,y,bottom,pitch,i,name,p)
-            y=bottom
-            s.rail_handle(mut sheet,i,y,p)
-            continue
-        }
-        let at=y
-        let headings=name=="Contents" && s.tex.data.ticket!=0
-        let size=s.rail[i].visible().len()
-        let skip=std.num.min(s.shelf_scroll.get(name) ?? 0u64,size-std.num.min(size,s.rail[i].page))
-        if skip!=(s.shelf_scroll.get(name) ?? 0u64) { s.shelf_scroll.insert(name.clone(),skip) }
-        if size==0 && s.rail[i].searching() && y+pitch<=bottom && (i!=0 || s.inventory_message().is_empty()) {
-            sheet.text(rect(13.0,y,b.w-22.0,pitch),"No matches",p.muted,11.5*k)
-        }
-        for j in skip..size {
-            if y+pitch>bottom+1.0 { break }
-            let row=s.rail[i].visible()[j].clone()
-            s.rail_selection(mut sheet,i,j,y,pitch,p)
-            if name=="Files" && (row.value.starts_with("dir:") || row.value.starts_with("open:")) {
-                let active=if !s.tree_choice.is_empty() { row.value=="open:${s.tree_choice}" || row.value=="dir:${s.tree_choice}" }
-                    else { s.chrome.active<s.chrome.tabs.len() && row.value=="open:${s.chrome.tabs[s.chrome.active].path}" }
-                sheet.tree_entry(row,y,pitch,k,p,active)
-                s.stage.frame.hit(rect(b.x+7.0,b.y+y,b.w-14.0,pitch),"explore",row.value,row.label,i)
-                y+=pitch
-                continue
-            }
-            if name=="Git" {
-                sheet.git_row(row,y,pitch,k,s.theme)
-                s.stage.frame.hit(rect(b.x+7.0,b.y+y,b.w-14.0,pitch),"explore",row.value,row.label,i)
-                y+=pitch
-                continue
-            }
-            let detail=if name=="Contents" || name=="Undo History" { row.detail.clone() } else { "" }
-            let w=if detail.is_empty() { b.w-19.0 } else { b.w-49.0 }
-            let ink=if row.value.starts_with("dir:") { p.accent } else if row.value.starts_with("peer:") { site_color(integer(row.detail,0)) } else { p.ink }
-            let inset=if name=="Contents" { sheet.heading_guides(row.group,y,pitch,k,p.line) } else { 12.0f32 }
-            sheet.text(rect(inset,y,ui.nonneg_f32(w-inset+12.0),pitch),row.label,ink,12.0*k)
-            sheet.text(rect(b.w-39.0,y,29.0,pitch),detail,p.muted,11.0*k,ui.FACE_REGULAR,.Right)
-            s.stage.frame.hit(rect(b.x+inset-5.0,b.y+y,ui.nonneg_f32(b.w-inset-2.0),pitch),if headings { "tex.heading.${row.value}" } else { "explore" },row.value,row.label,i)
-            y+=pitch
-        }
-        if name=="Git" && size==0 { sheet.text(rect(12.0,at,b.w-26.0,pitch),"Set up Git…",p.muted,12.0*k,ui.FACE_REGULAR,.Right) }
+        let gap=s.rail_layout.gap(i)
+        let body=Sheet { bounds:rect(b.x,b.y+y,b.w,bottom-y-gap) }
+        let first=s.stage.frame.hits.len()
+        s.rail_body(mut body,i,name,p)
+        s.stage.frame.clip_hits(first,body.bounds)
+        s.stage.frame.sheets.push(move body)
         y=bottom
-        s.rail_handle(mut sheet,i,y,p)
+        if gap>0.0 { s.rail_handle(mut sheet,i,y,gap,p) }
     }
     s.rail_feedback(mut sheet,p)
     s.stage.frame.sheets.push(move sheet)
+}
+
+// Keep row metrics fixed even for the part at the foot of the pane. The
+// sheet clips all marks and icons, and only full rows count for paging.
+fn Screen.rail_body(mut s:Screen,mut sheet:Sheet,i:u64,name:str,p:Swatches) {
+    let k=s.scale
+    let b=sheet.bounds
+    let pitch=22.0*k
+    let bottom=b.h
+    let y=0.0f32
+    if name=="Draw symbol" {
+        s.ink_sidebar(mut sheet,y,bottom,p)
+        return
+    }
+    if name=="Undo History" {
+        s.undo_graph(mut sheet,y,bottom,p,i)
+        return
+    }
+    s.stage.frame.hit(rect(b.x,b.y+y,b.w,bottom-y),"rail.body","",name,i)
+    y=s.rail_field(mut sheet,i,name,y,bottom,p)
+    if name=="Files" && s.rail[0].searching() {
+        let message=s.inventory_message()
+        if !message.is_empty() && y<bottom {
+            sheet.text(rect(13.0,y,b.w-22.0,pitch),message,p.muted,11.5*k)
+            y+=pitch
+        }
+    }
+    s.rail[i].page=std.num.max(1u64,(ui.nonneg_f32(bottom-y)/pitch).to_u64())
+    if s.tex.data.ticket!=0 && (name=="Labels" || name=="References") {
+        s.tex_rows(mut sheet,y,bottom,pitch,i,name,p)
+        return
+    }
+    let at=y
+    let headings=name=="Contents" && s.tex.data.ticket!=0
+    let size=s.rail[i].visible().len()
+    let skip=std.num.min(s.shelf_scroll.get(name) ?? 0u64,size-std.num.min(size,s.rail[i].page))
+    if skip!=(s.shelf_scroll.get(name) ?? 0u64) { s.shelf_scroll.insert(name.clone(),skip) }
+    if size==0 && s.rail[i].searching() && y<bottom && (i!=0 || s.inventory_message().is_empty()) {
+        sheet.text(rect(13.0,y,b.w-22.0,pitch),"No matches",p.muted,11.5*k)
+    }
+    for j in skip..size {
+        if y>=bottom { break }
+        let row=s.rail[i].visible()[j].clone()
+        s.rail_selection(mut sheet,i,j,y,pitch,p)
+        if name=="Files" && (row.value.starts_with("dir:") || row.value.starts_with("open:")) {
+            let active=if !s.tree_choice.is_empty() { row.value=="open:${s.tree_choice}" || row.value=="dir:${s.tree_choice}" }
+                else { s.chrome.active<s.chrome.tabs.len() && row.value=="open:${s.chrome.tabs[s.chrome.active].path}" }
+            sheet.tree_entry(row,y,pitch,k,p,active)
+            s.stage.frame.hit(rect(b.x+7.0,b.y+y,b.w-14.0,pitch),"explore",row.value,row.label,i)
+            y+=pitch
+            continue
+        }
+        if name=="Git" {
+            sheet.git_row(row,y,pitch,k,s.theme)
+            s.stage.frame.hit(rect(b.x+7.0,b.y+y,b.w-14.0,pitch),"explore",row.value,row.label,i)
+            y+=pitch
+            continue
+        }
+        let detail=if name=="Contents" || name=="Undo History" { row.detail.clone() } else { "" }
+        let w=if detail.is_empty() { b.w-19.0 } else { b.w-49.0 }
+        let ink=if row.value.starts_with("dir:") { p.accent } else if row.value.starts_with("peer:") { site_color(integer(row.detail,0)) } else { p.ink }
+        let inset=if name=="Contents" { sheet.heading_guides(row.group,y,pitch,k,p.line) } else { 12.0f32 }
+        sheet.text(rect(inset,y,ui.nonneg_f32(w-inset+12.0),pitch),row.label,ink,12.0*k)
+        sheet.text(rect(b.w-39.0,y,29.0,pitch),detail,p.muted,11.0*k,ui.FACE_REGULAR,.Right)
+        s.stage.frame.hit(rect(b.x+inset-5.0,b.y+y,ui.nonneg_f32(b.w-inset-2.0),pitch),if headings { "tex.heading.${row.value}" } else { "explore" },row.value,row.label,i)
+        y+=pitch
+    }
+    if name=="Git" && size==0 { sheet.text(rect(12.0,at,b.w-26.0,pitch),"Set up Git…",p.muted,12.0*k,ui.FACE_REGULAR,.Right) }
 }
 
 fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
@@ -201,22 +212,20 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
     sheet.text(rect(w-346.0,foot.y,338.0,foot.h),s.chrome.info,p.muted,11.5*k,ui.FACE_REGULAR,.Right)
     if place.sidebar.w>0.0 {
         let rail=place.sidebar
-        sheet.fill(rect(rail.w+2.0,rail.y,1.0,rail.h),line)
-        sheet.fill(rect(rail.w,rail.y+rail.h*0.5-9.0,5.0,18.0),line)
-        s.stage.frame.hit(rect(rail.w,rail.y,5.0,rail.h),"split.sidebar")
+        s.split_handle(mut sheet,rect(rail.w,rail.y,5.0,rail.h),"split.sidebar",p)
     }
     if place.code.w>0.0 && place.asset.w>0.0 || (place.code.w>0.0 || place.asset.w>0.0) && place.paper.w>0.0 {
-        let b=if place.asset.w>0.0 && place.paper.w>0.0 { place.asset } else { place.code }
-        sheet.fill(rect(b.right()+2.0,b.y,1.0,b.h),line)
-        sheet.fill(rect(b.right(),b.y+b.h*0.5-9.0,5.0,18.0),line)
-        s.stage.frame.hit(rect(b.right(),b.y,5.0,b.h),"split.preview")
+        let b=if place.paper.w>0.0 { place.paper } else { place.asset }
+        s.split_handle(mut sheet,rect(b.x-5.0,b.y,5.0,b.h),"split.preview",p)
     }
     if place.panel.w>0.0 {
         let b=place.panel
-        sheet.fill(rect(b.x,b.y-2.0,b.w,1.0),line)
+        if !s.chrome.maximized { s.split_handle(mut sheet,rect(b.x,b.y-5.0,b.w,5.0),"split.panel",p) }
         sheet.fill(rect(b.x,b.y,b.w,b.h+place.bottom.h),p.surface.with_alpha(0.10))
-        s.stage.frame.hit(rect(b.x,b.y-5.0,b.w,5.0),"split.panel")
         s.stage.frame.hit(b,"panel.header")
+    }
+    if place.before.w>0.0 {
+        s.split_handle(mut sheet,rect(place.before.right(),place.before.y,5.0,place.before.h),"split.compare",p)
     }
     s.stage.frame.sheets.push(move sheet)
     if s.focus=="undo" && (place.sidebar.w==0.0 || !s.expanded.contains("Undo History")) { s.focus="source" }
@@ -241,7 +250,6 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
             s.before.refresh_styles(lang,place.before.h,s.prefs,s.theme.dark)
             s.before.shape_visible(s.stage.host.host_handle(),pt,place.before)
             s.before.paint(mut s.stage.frame,place.before,s.theme,pt,s.focus=="comparison",true,[],[],true,false)
-            s.stage.frame.hit(rect(place.before.right(),place.before.y,5.0,place.before.h),"split.compare")
         }
         let layer=s.stage.frame.sheets.len()
         if s.diff.mode is .Disk { s.code.paint(mut s.stage.frame,place.code,s.theme,pt,s.focus=="source",false,[],s.matches,true,s.chrome.vim=="NORMAL") }
@@ -268,7 +276,9 @@ fn Screen.draw_panes(mut s:Screen) needs { Platform,ui.WindowHost } {
             }
         } else {
             let i=s.panel_index()
+            let first=s.stage.frame.hits.len()
             s.lists[i].draw(mut panel,mut s.stage.frame,s.theme,p,s.focus,k)
+            s.stage.frame.clip_hits(first,panel.bounds)
         }
         s.stage.frame.sheets.push(move panel)
     }
@@ -292,7 +302,7 @@ fn Screen.draw(mut s:Screen) needs { Platform,ui.WindowHost } {
         s.paper.geom.zoom=.Settling(s.zoom_serial)
         s.emit("pdf.zoom","",0,0,s.zoom_serial)
     }
-    s.draw_tab_drag(p)
+    s.draw_tab_drag()
     s.file_feedback(p)
     s.float_status(p)
     s.paint_tip(p)

@@ -7,9 +7,9 @@ struct TabViewport { full:bool=false,anchor:u64=0 }
 @derive(Copy,Eq)
 struct TabSlot { owner:u64,x:f32,end:f32 }
 @derive(Copy)
-struct TabInsertion { owner:u64,after:bool,x:f32 }
+struct TabInsertion { owner:u64,after:bool }
 @derive(Copy)
-struct TabHold { owner:u64,x:f32,y:f32,grab:f32,width:f32,middle:bool,anchor:u64 }
+struct TabHold { owner:u64,x:f32,y:f32,middle:bool,anchor:u64 }
 @derive(Copy)
 struct TabSlide { ticket:u64,right:bool }
 @derive(Copy)
@@ -22,13 +22,20 @@ struct TabStrip {
     serial:u64=0
     distance:f32=0.0
 }
-fn TabStrip.insertion(t:TabStrip,x:f32,y:f32,b:ui.Rect) -> Option<TabInsertion> {
-    if t.slots.is_empty() || y<b.y || y>=b.bottom() || x<t.slots[0].x-8.0 || x>t.slots[t.slots.len()-1].end+12.0 { return .None }
-    for slot in t.slots {
-        if x<(slot.x+slot.end)*0.5 { return .Some(TabInsertion {owner:slot.owner,after:false,x:slot.x-2.0}) }
+// Decide against the original slots. The display can swap two unequal
+// widths under the pointer without changing the meaning of a stationary drop.
+fn TabStrip.insertion(t:TabStrip,x:f32,y:f32,b:ui.Rect,owner:u64) -> Option<TabInsertion> {
+    if t.slots.is_empty() || y<b.y-18.0 || y>=b.bottom()+24.0 || x<t.slots[0].x-12.0 || x>t.slots[t.slots.len()-1].end+18.0 { return .None }
+    let source=t.slots.find_index { item=>item.owner==owner }
+    for i in 0..t.slots.len() {
+        let slot=t.slots[i]
+        // The filename precedes pin and close. Dropping on that label
+        // should cross the neighbor in either direction, even on short tabs.
+        let pivot=if source is .Some(from) && from<i { 0.22f32 }
+            else if source is .Some(from) && from>i { 0.78f32 } else { 0.5f32 }
+        if x<slot.x+(slot.end-slot.x)*pivot { return .Some(TabInsertion {owner:slot.owner,after:false}) }
     }
-    let last=t.slots[t.slots.len()-1]
-    .Some(TabInsertion {owner:last.owner,after:true,x:last.end+1.0})
+    .Some(TabInsertion {owner:t.slots[t.slots.len()-1].owner,after:true})
 }
 fn Screen.tab_viewport(s:Screen) -> str {
     std.json.encode(TabViewport {full:s.stage.fullscreen,anchor:s.strip.anchor})
@@ -69,6 +76,7 @@ fn Screen.validate_strip(mut s:Screen,c:Chrome) {
     }
 }
 fn Screen.collect_tabs(mut s:Screen) {
+    if s.stage.frame.bars.any({ b=>b.target==2 && !b.model.projection.is_empty() }) { return }
     let slots:Vec<TabSlot>=[]
     for hit in s.stage.frame.hits {
         if hit.target!=2 { continue }
@@ -115,7 +123,7 @@ fn Screen.wheel_tabs(mut s:Screen,x:f32,y:f32,dx:f32,dy:f32) -> bool {
 fn Screen.tab_direction(s:Screen,x:f32,y:f32) -> Option<bool> {
     let .Some(at)=s.strip.start(s.chrome) else { return .None }
     let count=s.strip.slots.len()
-    if s.strip.insertion(x,y,s.layout.title).is_none() { return .None }
+    if s.strip.insertion(x,y,s.layout.title,0).is_none() { return .None }
     if x<s.strip.slots[0].x+22.0 && at>0 { return .Some(false) }
     if x>s.strip.slots[count-1].end-22.0 && at+count<s.chrome.tabs.len() { return .Some(true) }
     .None
@@ -136,10 +144,9 @@ fn Screen.tab_edge(mut s:Screen,ticket:u64) {
 }
 fn Screen.start_tab(mut s:Screen,h:Hot,x:f32,y:f32,mods:u64) {
     let middle=ui.engine.button_from_mods(mods.to_u32())==.Middle
-    let .Some(at)=s.strip.slots.find_index({ slot=>slot.owner==h.owner }) else { return }
-    let slot=s.strip.slots[at]
+    if !s.strip.slots.any({ slot=>slot.owner==h.owner }) { return }
     s.stage.down=.None
-    s.strip.press=.Some(.Held(TabHold {owner:h.owner,x,y,grab:x-slot.x,width:slot.end-slot.x,middle,anchor:s.strip.anchor}))
+    s.strip.press=.Some(.Held(TabHold {owner:h.owner,x,y,middle,anchor:s.strip.anchor}))
     s.stage.dirty=true
 }
 fn Screen.tab_pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) -> bool needs { Platform,ui.WindowHost } {
@@ -162,7 +169,7 @@ fn Screen.tab_pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:s
     s.strip.clicks=JumpGesture {}
     let slide:Option<TabSlide>=match p { .Held(_)=>.None,.Dragging {slide,..}=>slide }
     if kind=="up" {
-        if s.strip.insertion(x,y,s.layout.title) is .Some(dest) {
+        if s.strip.insertion(x,y,s.layout.title,start.owner) is .Some(dest) {
             s.strip.press=.None
             if slide.is_some() { s.emit("ui.tab.arm") }
             s.emit("ui.reorder",if dest.after { "after" } else { "before" },start.owner,dest.owner)
@@ -178,21 +185,59 @@ fn Screen.tab_pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:s
     s.stage.dirty=true
     true
 }
-fn Screen.draw_tab_drag(mut s:Screen,p:Swatches) {
+// Reuse the title bar's real controls so text, file icons, pin and close
+// travel together. No second label covers the first line of the editor.
+fn Controls.project_tabs(mut b:Controls,t:TabStrip,x:f32,y:f32,title:ui.Rect) {
+    b.projection.clear()
+    b.drag_owner=0
+    let .Some(.Dragging {start,..})=t.press else { return }
+    let .Some(dest)=t.insertion(x,y,title,start.owner) else { return }
+    let groups:Vec<u64>=[]
+    for i in 0..b.items.len() {
+        if b.items[i].action!="tabs.select" { continue }
+        if groups.len()>=t.slots.len() || t.slots[groups.len()].owner!=b.items[i].owner { return }
+        groups.push(i)
+    }
+    if groups.len()!=t.slots.len() { return }
+    let .Some(from)=t.slots.find_index({ slot=>slot.owner==start.owner }) else { return }
+    let .Some(to)=t.slots.find_index({ slot=>slot.owner==dest.owner }) else { return }
+    let end=reordered_index(from,to,dest.after)
+    let at=from
+    while at!=end {
+        let next=if at<end { at+1 } else { at-1 }
+        groups.swap(at,next)
+        at=next
+    }
+    let group=0u64
+    for i in 0..b.items.len() {
+        let c:view Control=b.items[i]
+        if c.action=="tabs.select" {
+            let head=groups[group]
+            let j=head
+            while j<b.items.len() && b.items[j].owner==b.items[head].owner {
+                b.projection.push(j)
+                j+=1
+            }
+            group+=1
+        } else if c.action!="tabs.pin" && c.action!="tabs.close" { b.projection.push(i) }
+    }
+    b.drag_owner=start.owner
+}
+fn Screen.draw_tab_drag(mut s:Screen) {
+    let .Some(i)=s.stage.frame.bars.find_index({ b=>b.target==2 }) else { return }
+    let b=s.layout.title
+    s.stage.frame.bars[i].model.project_tabs(s.strip,s.stage.x,s.stage.y,b)
+    // When auto-scroll carries the origin out of the viewport there
+    // are no controls to lift. Mark the actual gap until it comes back.
+    if !s.stage.frame.bars[i].model.projection.is_empty() { return }
     let .Some(.Dragging {start,..})=s.strip.press else { return }
-    let .Some(i)=s.chrome.tabs.find_index({ tab=>tab.owner==start.owner }) else { return }
-    let .Some(dest)=s.strip.insertion(s.stage.x,s.stage.y,s.layout.title) else { return }
-    let k=std.num.clamp(s.scale,0.875f32,1.25f32)
-    let width=std.num.min(start.width,204.0*k)
-    let text=tab_display(s.chrome.tabs[i].name,width/k-45.0,s.chrome.tabs[i].dirty)
-    let x=std.num.clamp(s.stage.x-start.grab,8.0,s.stage.width.to_f32()-width-8.0)
-    let y=s.layout.title.bottom()
-    let overlay=Sheet {bounds:rect(0.0,0.0,s.stage.width.to_f32(),y+42.0*k),overlay:true}
-    overlay.fill(rect(dest.x-1.5,3.0,3.0,y-6.0),p.accent,1.5)
-    overlay.fill(rect(x+1.0,y+4.0,width,30.0*k),p.ink.with_alpha(0.13),9.0)
-    overlay.fill(rect(x,y+1.0,width,30.0*k),p.surface,9.0)
-    overlay.stroke(rect(x,y+1.0,width,30.0*k),p.accent.with_alpha(0.9),9.0)
-    overlay.symbol(rect(x+7.0*k,y+1.0,20.0*k,30.0*k),"doc",p.accent,14.0*k)
-    overlay.text(line_box(rect(x+32.0*k,y+1.0,width-39.0*k,30.0*k),12.5*k),text,p.ink,12.5*k,ui.FACE_MEDIUM)
-    s.stage.frame.sheets.push(move overlay)
+    let .Some(dest)=s.strip.insertion(s.stage.x,s.stage.y,b,start.owner) else { return }
+    let .Some(j)=s.strip.slots.find_index({ item=>item.owner==dest.owner }) else { return }
+    let slot=s.strip.slots[j]
+    let x=if dest.after { slot.end+1.5 } else { slot.x-2.5 }
+    let bar=Sheet {bounds:b,overlay:true}
+    let accent=s.stage.frame.bars[i].model.colors.accent
+    bar.fill(rect(x-1.25,4.0,2.5,b.h-8.0),accent,1.25)
+    bar.fill(rect(x-3.0,1.5,6.0,6.0),accent,3.0)
+    s.stage.frame.sheets.push(move bar)
 }

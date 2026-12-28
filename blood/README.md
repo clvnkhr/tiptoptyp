@@ -655,7 +655,8 @@ Drag any section header to reorder Explorer. To do this by keyboard,
 search Settings for **Explorer order**, choose a section and use its
 position menu. Choose **Reset section order** to restore the default.
 Section order is shared across windows. Expansion stays with the section.
-Drag the short line between sections to redistribute their height.
+Drag anywhere along the dotted divider between sections to redistribute
+their height. Scroll to bring a partially visible row fully into view.
 
 Press Command-Option-E for Files, or use Command-F in a focused section.
 Files, Contents, Subfiles, Symbols, Packages, Labels and References each
@@ -1049,9 +1050,10 @@ document** in Commands to change the preview as you change tabs. Closing the
 preview source chooses the first remaining file that can be built.
 
 Use two-finger scrolling over the tab strip or open **All tabs** to reach
-hidden documents. Drag a title and pause near either edge to scroll. The
-insertion bar shows the drop position. Release outside the strip or press
-Escape to cancel. Middle-click a title to close it. Double-click a title
+hidden documents. Drag a title over a neighboring filename to swap positions.
+The strip previews the new order until you release. Pause near either edge
+to scroll. Drag well away from the strip or press Escape to cancel.
+Middle-click a title to close it. Double-click a title
 to rename its file or choose where to save an untitled document.
 
 The File, Edit, View, Help, Build, Layout, tabs and theme menus open

@@ -13,6 +13,48 @@ def items(s, prefix="explore"):
     return [c["hint"] for c in s.post("controls")["controls"] if c["name"].startswith(prefix)]
 
 
+def clipping(opts):
+    files = {f"file{n}.tex": str(n) for n in range(12)}
+    with workspace("Draft.typ", OUTLINE, opts, files, FILES_PROFILE, extra=("--ui-theme", "forest-dark")) as s:
+        s.renderer("Tinymist" if opts.interactive else "PDFium")
+        s.post("resize", 1200, 770)
+        head = s.controls()["shelf.0"]
+        grip = s.controls()["rail.resize.0"]
+        start = head["y"] + head["height"]/2
+        assert grip["height"] >= 8 and grip["width"] > 180
+        # Resize away from the center. Six full rows and part of the next.
+        left = dict(grip, x=grip["x"] - 76)
+        bottom = start + 6*22 + 13
+        drag(s, left, dict(left, y=bottom + grip["height"]/2))
+        def entries():
+            return [c for c in s.post("controls")["controls"]
+                    if c["name"] == "explore" and start <= c["y"] < bottom]
+        rows = entries()
+        assert len(rows) == 7 and [r["height"] for r in rows] == [22]*6 + [13], rows
+        last = rows[-1]
+        assert last["y"] + last["height"]/2 == bottom
+        assert s.controls()["rail.resize.0"]["y"] == bottom + grip["height"]/2
+        if opts.capture:
+            s.snapshot("partial-row")
+        bar = s.controls()["split.sidebar"]
+        s.post("window", "move", "editor", bar["x"], bar["y"])
+        if opts.capture:
+            s.snapshot("divider-hover")
+        s.post("window", "down", "editor", bar["x"], bar["y"])
+        s.post("window", "move", "editor", bar["x"]+43, bar["y"])
+        if opts.capture:
+            s.snapshot("divider-held")
+        s.post("window", "up", "editor", bar["x"]+43, bar["y"])
+        assert s.controls()["split.sidebar"]["x"] == bar["x"]+43
+        s.post("wheel", 0, 5000, last["x"], last["y"])
+        assert entries()[-1]["height"] == 22
+        s.post("wheel", 0, -5000, last["x"], last["y"])
+        assert entries()[-1]["hint"] == last["hint"]
+        s.post("window", "click", "editor", last["x"], bottom-1)
+        wait_for("open the partial row", lambda: s.focused(last["hint"]))
+        print("PASS partial rows keep their visible hit area, scrolling to the final full row and dragging from either axis", flush=True)
+
+
 def cold(opts):
     files = {"drafts/May/Norway.typ": "= River", "drafts/May/Peak.typ": "= Peak", "drafts/June/Notes.txt": "Notes",
              "loose.txt": "Ready", ".tiptoptyp/private.txt": "Private", "notes/Σ.txt": "Greek"}
@@ -162,6 +204,7 @@ def tex(opts):
 
 if __name__ == "__main__":
     opts = configure(argparse.ArgumentParser())
+    clipping(opts)
     cold(opts)
     scroll(opts)
     sections(opts)

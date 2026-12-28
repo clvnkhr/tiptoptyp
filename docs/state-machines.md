@@ -2256,7 +2256,10 @@ Scrolling skips rows up to the last full page. The filter stays above the
 moving list. A divider press records the measured sections and their
 weights. Motion transfers space between its adjacent open identities.
 Cancellation restores the weights from the press. Maximizing and
-reordering leave the per-section weights alone.
+reordering leave the per-section weights alone. A shared divider strip
+sits outside the clipped section body. A row intersecting the bottom edge
+keeps its regular baseline and only its visible part accepts clicks. Paging
+still counts whole rows so the last row can scroll fully into view.
 
 ### Preview-only reading in Blood
 
@@ -2373,7 +2376,7 @@ Reconnecting starts a fresh scan. Remote deletions retained for recovery,
 ignored paths, symlinks, generated output and private metadata stay local.
 ### Blood tab strip and preview ownership
 
-The title bar keeps a document ID as its scroll anchor. A click starts a held tab. Motion beyond the drag threshold starts a reorder, with slots measured through each close button. The visible insertion mark and the final drop use the same midpoint rule. The edge timer belongs to the drag and carries a new ticket after every direction change or advance. Moving out, resizing, Escape, losing focus, opening another surface or changing the tab set invalidates the pending advance. A cancelled drag restores the previous anchor. The workspace accepts a reorder only while both owners exist in this window and keeps the active source by identity.
+The title bar keeps a document ID as its scroll anchor. A click starts a held tab. Motion beyond the drag threshold starts a reorder, with slots measured through each close button. The press keeps the original slot geometry while the title bar projects complete groups of filename, pin and close controls in the proposed order. A drop on the next or previous filename crosses that neighbor. Both preview and release use the same directional threshold, including a small vertical tolerance below the bar. Projected positions never feed back into the decision. A drop well outside the bar cancels and releases the projection. The edge timer belongs to the drag and carries a new ticket after every direction change or advance. Moving out, resizing, Escape, losing focus, opening another surface or changing the tab set invalidates the pending advance. A cancelled drag restores the previous anchor. The workspace accepts a reorder only while both owners exist in this window and keeps the active source by identity.
 
 The preview waits for the first buildable document, then retains that owner across tab visits. Pinning selects a specific source. Follow active document switches to explicit following and can show a tab without a preview. Closing or changing the type of a retained source selects the next buildable document, or waits if none remain. A pin and a tab position are independent. The tab list can reveal the current document again after manual scrolling.
 ### Blood external document requests

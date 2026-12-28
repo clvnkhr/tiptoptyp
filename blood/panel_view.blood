@@ -51,7 +51,7 @@ fn PanelList.draw(mut l:PanelList,mut sh:Sheet,mut frame:Frame,theme:Theme,p:Swa
     }
     l.visible=(available/step).to_u64()
     l.limit()
-    let end=std.num.min(l.lines.len(),l.start+l.visible)
+    let end=std.num.min(l.lines.len(),l.start+std.f32.ceil(available/step).to_u64())
     let y=top
     if l.lines.is_empty() {
         let message=if l.filtered() { "No matches" } else if l.activity { "No services" } else { "No problems" }

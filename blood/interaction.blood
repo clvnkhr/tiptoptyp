@@ -191,6 +191,7 @@ fn Screen.pointer(mut s:Screen,kind:str,x:f32,y:f32,mods:u64,mut clipboard:str) 
     }
     let slot=s.stage.frame.at(x,y)
     let hit:Option<Hot>=if slot is .Some(i) { .Some(s.stage.frame.hits[i].clone()) } else { .None }
+    s.grip_hover(kind,hit)
     if s.chunk.is_some() && s.chunk_pointer(kind,hit) { return }
     if s.context_menu.is_some() && s.context_pointer(kind,hit,context,stage_x,mut clipboard) { return }
     if s.hover_card(kind,x,y,s.context_menu.is_none() && s.suggestions.is_none() && hit is .Some(c) && (c.name=="source" || c.name.starts_with("editor.tex_"))) { return }

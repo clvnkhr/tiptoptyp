@@ -65,18 +65,18 @@ fn Screen.tex_rows(mut s:Screen,mut sheet:Sheet,top:f32,bottom:f32,pitch:f32,she
     let extra=if !labels && !s.tex.query.is_empty() { pitch } else { 0.0f32 }
     let max_rows=(ui.nonneg_f32(bottom-top-extra)/pitch).to_u64()
     s.rail[shelf].page=std.num.max(1u64,max_rows)
-    let skip=std.num.min(s.shelf_scroll.get(name) ?? 0u64,n-std.num.min(n,max_rows))
-    if n==0 && s.rail[shelf].searching() && y+pitch<=bottom && s.tex.query.is_empty() {
+    let skip=std.num.min(s.shelf_scroll.get(name) ?? 0u64,n-std.num.min(n,s.rail[shelf].page))
+    if n==0 && s.rail[shelf].searching() && y<bottom && s.tex.query.is_empty() {
         sheet.text(rect(13.0,y,b.w-22.0,pitch),"No matches",p.muted,11.5*k)
     }
-    if !labels && !s.tex.query.is_empty() && y+pitch<=bottom {
+    if !labels && !s.tex.query.is_empty() && y<bottom {
         sheet.text(rect(14.0,y,b.w-24.0,pitch),s.tex.query,p.accent,12.0*k,ui.FACE_MONO)
         s.stage.frame.hit(rect(b.x+10.0,b.y+y,b.w-18.0,pitch),"tex.reference.clear","","Clear exact reference filter",shelf)
         sheet.text(rect(b.w-28.0,y,18.0,pitch),"×",p.ink,13.0*k)
         y+=pitch
     }
     for i in skip..n {
-        if y+pitch>bottom+1.0 { break }
+        if y>=bottom { break }
         s.rail_selection(mut sheet,shelf,i,y,pitch,p)
         let row=if labels { s.tex.labels[i] } else { s.tex.references[i] }
         let label:view TexLabel=s.tex.data.labels[row.target]

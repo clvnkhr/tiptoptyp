@@ -39,6 +39,7 @@ struct Screen {
     owner:u64 = 0
     focus:str = "source"
     tree_choice:str=""
+    resize_hover:str=""
     hover_status:bool=false
     hover_control:str=""
     hint:str=""
