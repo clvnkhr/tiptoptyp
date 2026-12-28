@@ -66,7 +66,8 @@ fn Screen.sidebar(mut s:Screen) {
     let units=s.expanded.len()-if git { 1u64 } else { 0u64 }
     let git_height=if units==0 { room } else { std.num.min(room/3.0,49.0*k) }
     let extent=(room-if git { git_height } else { 0.0 })/std.num.max(units,1u64).to_f32()
-    for i in 0..sections.len() {
+    for pos in 0..s.shelf_order.len() {
+        let i=s.shelf_order[pos]
         let name=sections[i].clone()
         if maximized && !s.expanded.contains(name) { continue }
         if y+head>b.h+1.0 { break }
@@ -143,8 +144,9 @@ fn Screen.sidebar(mut s:Screen) {
         }
         if name=="Git" && rows.is_empty() { sheet.text(rect(12.0,at,b.w-26.0,pitch),"Set up Git…",p.muted,12.0*k,ui.FACE_REGULAR,.Right) }
         y=bottom
-        if !maximized && i+1<sections.len() { sheet.fill(rect(b.w/2.0-9.0,y-1.0,18.0,2.0),p.muted.with_alpha(0.31),1.0) }
+        if !maximized && pos+1<sections.len() { sheet.fill(rect(b.w/2.0-9.0,y-1.0,18.0,2.0),p.muted.with_alpha(0.31),1.0) }
     }
+    s.rail_feedback(mut sheet,p)
     s.stage.frame.sheets.push(move sheet)
 }
 

@@ -209,6 +209,7 @@ fn Setting.error(f: Setting, v: std.json.Value) -> str {
     ""
 }
 fn Preferences.validate(p: Preferences) -> str {
+    if p.values.contains("explorer_order") && explorer_order(p.get("explorer_order")).is_none() { return "Explorer order must contain each section exactly once" }
     let effects=p.effect_error()
     if !effects.is_empty() { return effects }
     let build_error=p.tex_build_error()

@@ -105,6 +105,7 @@ fn Desktop.event(mut app: Desktop, mut sessions: Sessions, move e: Event) -> boo
     match e.action {
         "quit" => return !app.quit(),
         "file.new_window" => app.open("", .None),
+        "tree.window" => if !app.windows[i].leaf.active() && app.windows[i].tree_member(e.value) { app.open(e.value,.None) },
         "file.open_in_new_window" => {
             let p = send("open", "")
             if !p.is_empty() { app.open(p, .None) }

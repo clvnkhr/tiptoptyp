@@ -6,7 +6,7 @@ Reference build [Rust c33d36b](https://github.com/clvnkhr/tiptoptyp/commit/c33d3
 
 Each row groups related behavior. A port means an implementation exists and has a test path. It does not certify that every detail matches. Partial rows name gaps or unresolved differences. Native rows need checks beyond hidden windows, fixtures or local devices. The counts have different scopes and should not be read as a completion percentage.
 
-**Port** 50 · **Partial** 14 · **Gap** 5 · **Native** 7 · **Deferred** 1
+**Port** 52 · **Partial** 13 · **Gap** 4 · **Native** 7 · **Deferred** 1
 
 [Full inventory](blood-parity-inventory.md) covers shortcuts, palette destinations, settings, nested records, desktop journeys, tool references, named scenes and launch flags. The tables below include workflows outside those registries.
 
@@ -16,7 +16,6 @@ The first priorities are controls that appear functional but do nothing, editing
 
 **Gap**
 
-- Explorer section ordering
 - Configurable dialog and TeX quick-fix keys
 - Embedded TeX language services
 - Preview-only reading mode
@@ -25,7 +24,6 @@ The first priorities are controls that appear functional but do nothing, editing
 **Partial**
 
 - Tabs, drag, reopen and preview pin
-- File and folder operations
 - Explorer panes, search, drag and file tree
 - External edits, moves, disk conflicts and save performance
 - Non UTF-8 import
@@ -57,9 +55,9 @@ The first priorities are controls that appear functional but do nothing, editing
 | [New windows, close, restore and window manager shortcuts](../src/app/lifecycle.rs) | Native | [main](../blood/main.blood), [window](../blood/window.blood), [window_driver](../blood/window_driver.blood) | [window_themes](../blood/tests/window_themes.py), [window_input](../blood/tests/window_input.py), [resize](../blood/tests/resize.py) | Hidden windows exercise multiple owners. Finder launches, Rectangle hotkeys, OS focus and quit with unsaved windows need a foreground check. |
 | [New documents, templates, snippets and demo files](../src/app/templates.rs) | Port | [templates](../blood/templates.blood), [library](../blood/library.blood), [snippets](../blood/snippets.blood), [snippet_fields](../blood/snippet_fields.blood) | [desktop](../blood/tests/desktop.py), [completions](../blood/tests/completions.py) | Typst and TeX templates, scoped expansions, custom delimiters, linked placeholders, preset and personal libraries. |
 | [Tabs, drag, reopen and preview pin](../src/app/tabs.rs) | Partial | [surfaces](../blood/surfaces.blood), [controls](../blood/controls.blood), [interaction](../blood/interaction.blood) | [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py) | Reordering and pinning exist. Check overflow dragging, autoscroll and dropping on another window separately. |
-| [File and folder operations](../src/app/workspace_actions.rs) | Partial | [projects](../blood/projects.blood), [files](../blood/files.blood), [editor_menu](../blood/editor_menu.blood) | [explorer](../blood/tests/explorer.py) | Open, preview pin, new, rename, duplicate, move, copy path, reveal and Trash checks. Copy name, copy relative path and open row in another window are missing. |
+| [File and folder operations](../src/app/workspace_actions.rs) | Port | [projects](../blood/projects.blood), [files](../blood/files.blood), [editor_menu](../blood/editor_menu.blood), [rail_drag](../blood/rail_drag.blood) | [explorer](../blood/tests/explorer.py), [shelves](../blood/tests/shelves.py) | Open here or in a new local window, preview pin, create, rename, duplicate, move, copy name and both paths, reveal and Trash confirmation. Finder and actual Trash operations require a native check. |
 | [Explorer panes, search, drag and file tree](../src/explorer.rs) | Partial | [explorer](../blood/explorer.blood), [projects](../blood/projects.blood), [panes](../blood/panes.blood) | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py) | Sections, a move command and search exist. Check ancestor retention, drops between folders, nested scrolling and selection context. |
-| [Explorer section ordering](../src/explorer.rs) | Gap | — | — | The persisted order and a reorder control are missing. |
+| [Explorer section ordering](../src/explorer.rs) | Port | [shelf_order](../blood/shelf_order.blood), [rail_drag](../blood/rail_drag.blood), [window_style](../blood/window_style.blood) | [shelves](../blood/tests/shelves.py) | Drag sections, change position by keyboard, cancel or reset. Read nine- and ten-section profiles. Retain expansion by identity. |
 | [Project contents and cross references](../src/project_index.rs) | Port | [explorer](../blood/explorer.blood), [tex_directory](../blood/tex_directory.blood), [reference_view](../blood/reference_view.blood) | [references](../blood/tests/references.py), [tex_hints](../blood/tests/tex_hints.py), [labels](../blood/tests/labels.py) | Headings, symbols, imports, packages, labels, references, LaTeX number and location lookup. |
 | [External edits, moves, disk conflicts and save performance](../src/app/saves.rs) | Partial | [files](../blood/files.blood), [observations](../blood/observations.blood) | [reload](../blood/tests/reload.py), [undo](../blood/tests/undo.py) | Reload and protect dirty text, compare, overwrite and save a copy. The save path uses synchronous file writes. Check moved folders and external changes to unopened project inputs. |
 | [Undo, redo branches and history recovery](../src/editor_history.rs) | Port | [undo](../blood/undo.blood), [undo_graph](../blood/undo_graph.blood), [history_archive](../blood/history_archive.blood), [history_worker](../blood/history_worker.blood) | [undo](../blood/tests/undo.py), [history_archive](../blood/tests/history_archive.py) | Grouped edits, alternate branches, history persistence, recovery and refusal of mismatched or malformed archives. |

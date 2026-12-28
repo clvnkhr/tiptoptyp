@@ -127,6 +127,7 @@ fn Workspace.settings_form(w: Workspace, group: str) needs { Native } {
         if row.group == "Appearance" { appearance.push(move row) }
         else { rows.push(move row) }
     }
+    w.prefs.order_rows(mut rows)
     rows.append_move(w.prefs.grammar_controls())
     w.prefs.ltex_fix_rules(mut rows)
     w.prefs.fix_rows(mut rows)
@@ -159,6 +160,7 @@ fn Preferences.window_effect(mut p:Preferences,value:str) -> bool {
 }
 fn Workspace.settings_patch(mut w: Workspace, key: str, value: str) needs { Native } {
     if (try key.strip_prefix("shortcut.")) is .Ok(id) { w.shortcuts(id,value);return }
+    if key.starts_with("explorer_order.") { w.move_shelf(value);return }
     if key.starts_with("settings.profile.") { w.choose_profile(key,value);return }
     let new = w.prefs.clone()
     if (try key.strip_prefix("effects.")) is .Ok(id) {

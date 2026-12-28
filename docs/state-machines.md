@@ -2038,3 +2038,14 @@ A narrow frame clamps the visible edge, preserving the requested position
 for wider frames. Linked mode drops the edge and resumes from the last
 visible fraction. Toolbar grouping and label fallback use the width of
 each requested strip and never write preferences.
+
+### Blood Explorer presses
+
+A header press retains the displayed identity order. An entry press owns
+the project and path. Moving five points promotes a press to a drag.
+Release consumes the press once. Escape, focus loss, resize, a changed
+project or an invalid destination cancel it without activating the row.
+A reorder may change only the exact order from which it began. Settings
+uses the same check. File drops validate both paths in the current local
+workspace and use the existing move path, including destination conflicts
+and open document rebinding. Linked projects keep their explicit move flow.

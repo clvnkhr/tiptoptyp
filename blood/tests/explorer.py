@@ -59,11 +59,20 @@ def local(opts):
         menu(s, "chapter.txt", "move")
         name_item(s, "Choose folder", files / "drafts")
         wait_for("moved chapter", lambda: (files / "drafts/chapter.txt").exists())
+        for command, expected in [("copy_name", "chapter.txt"), ("copy_relative", "drafts/chapter.txt")]:
+            menu(s, "chapter.txt", command)
+            assert s.post("clipboard")["clipboard"] == expected
         menu(s, "chapter.txt", "trash")
         wait_for("trash confirmation", lambda: s.focused("to Trash"))
         s.button("Cancel")
         assert (files / "drafts/chapter.txt").read_text() == (files / "readme.txt").read_text()
-        print("PASS local context menus, preview pin, private copy path, duplicate, rename, new folder, nested file, move and trash cancellation", flush=True)
+        menu(s, "chapter.txt", "window")
+        wait_for("new window", lambda: s.focused("chapter.txt") and s.focused("notes.txt", visible_only=True))
+        assert s.source() == "unchanged\n"
+        assert len(s.post("windows")["windows"]) == 2
+        s.key("cmd+shift+w")
+        wait_for("original window", lambda: s.focused("notes.txt"))
+        print("PASS local context menus, preview pin, private copy name and paths, duplicate, rename, new folder, nested file, move, trash cancellation and open in a new window", flush=True)
 
 
 if __name__ == "__main__":

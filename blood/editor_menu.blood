@@ -385,11 +385,14 @@ fn explorer_menu(path:str,root:str,directory:bool,linked:bool=false) -> Vec<Choi
         rows.push(item("Open","tree.open"))
         if language(path).compiles() { rows.push(item("Use for Preview","tree.pin")) }
     }
+    if !linked { rows.push(item("Open in New Window","tree.window")) }
     rows.push(item("New Document…","tree.new"))
     rows.push(item("New Folder…","tree.folder"))
     if linked { rows.push(item("Upload File to Overleaf…","tree.upload")) }
     rows.push(item("Reveal in Finder","tree.reveal"))
+    rows.push(item("Copy Name","tree.copy_name"))
     rows.push(item("Copy Path","tree.copy_path"))
+    rows.push(item("Copy Relative Path","tree.copy_relative"))
     if path!=root {
         rows.push(item("Rename…","tree.rename"))
         rows.push(item("Duplicate","tree.duplicate"))

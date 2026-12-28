@@ -66,7 +66,7 @@ fn Sheet.setting_control(mut sh:Sheet,mut frame:Frame,f:PrefRow,index:u64,y:f32,
     let select=f.kind=="choice" || f.kind=="font"
     let syntax=f.name=="typst_overrides"
     let selected=if f.choices.find_index({ x=>x==f.value }) is .Some(i) { f.labels.get(i) ?? f.value.clone() } else { f.value.clone() }
-    let value=if syntax { "Customize" } else { selected.clone() }
+    let value=if syntax { "Customize" } else if f.name.starts_with("explorer_order.") { selected.split("  ·  ").get(0) ?? selected.clone() } else { selected.clone() }
     let fixed=if syntax { 116.0f32 } else { std.num.max(86.0,value.char_count().to_f32()*7.1+36.0) }
     let width=if scheme || number { right } else { std.num.min(right,fixed) }
     let box=rect(row.right()-width,y+4.0,width,25.0)

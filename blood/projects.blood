@@ -153,8 +153,11 @@ fn Workspace.trash(mut w: Workspace, path: str) needs { Native } {
     if inside(w.directory, path) { w.directory = dirname(path) }
     w.show(false)
 }
+fn Workspace.tree_member(w:Workspace,path:str) -> bool needs { Native } {
+    inside(path,w.root) && send("path",path)==path && send("kind",path)!="missing"
+}
 fn Workspace.tree_action(mut w: Workspace, action: str, path: str) needs { Native } {
-    if !inside(path, w.root) || send("path", path) != path || send("kind", path) == "missing" { return }
+    if !w.tree_member(path) { return }
     let directory = send("kind", path) == "directory"
     let folder = if directory { path.clone() } else { dirname(path) }
     match action {
@@ -165,7 +168,9 @@ fn Workspace.tree_action(mut w: Workspace, action: str, path: str) needs { Nativ
             if w.for_path(path) is .Some(i) { w.pinned = .Some(w.tabs[i].owner); w.sync_preview() }
         },
         "tree.reveal" => tell("reveal", path),
+        "tree.copy_name" => tell("copy", basename(path)),
         "tree.copy_path" => tell("copy", path),
+        "tree.copy_relative" => tell("copy", if path==w.root { "." } else { std.path.relative(w.root,path) }),
         "tree.upload" if w.leaf.active()=>{
             let source=send("open","file")
             if !source.is_empty() {

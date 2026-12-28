@@ -55,6 +55,8 @@ struct Screen {
     find:FindPanel = FindPanel {}
     matches:Vec<Span> = []
     shelves:Map<str,Vec<Choice>> = Map.new<str,Vec<Choice>>()
+    shelf_order:Vec<u64>=default_shelves()
+    rail_press:Option<RailPress>=.None
     expanded:Vec<str> = ["Files","Git","Contents"]
     shelf_scroll:Map<str,u64> = Map.new<str,u64>()
     lists:Vec<PanelList> = [PanelList {},PanelList { activity:true,grouped:true }]
@@ -187,6 +189,7 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
                     let lower=c.status.ascii_lower_str()
                     s.notices.record(c.status,c.failed || lower.contains("fail") || lower.contains("error"),Platform.nanos()/1000000,platform("statusTime","",""))
                 }
+                if c.root!=s.chrome.root || c.linked!=s.chrome.linked || c.sidebar!=s.chrome.sidebar { s.cancel_rail() }
                 s.chrome=move c
                 if rail_changed && s.drawing.points>0 { s.ink_refresh(true) }
                 s.reflow()
@@ -226,6 +229,8 @@ fn Screen.dispatch(mut s:Screen,op:str,json:str,body:str) -> str needs { Platfor
             let pen=s.prefs.get("handwriting")
             let old_mode=s.prefs.text("document_theme","FollowInterface")
             s.prefs=preferences(json) ?? Preferences {}
+            s.cancel_rail()
+            s.shelf_order=s.prefs.shelf_order()
             s.prefs.bindings=std.json.decode<ProjectBindings>(body) ?? ProjectBindings {}
             if std.mem.replace(mut s.settings,.None) is .Some(p) {
                 p.json.refresh(s.prefs)

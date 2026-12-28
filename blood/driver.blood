@@ -178,6 +178,7 @@ fn Screen.driver(mut s:Screen,cmd:str,args:Vec<str>,mut clipboard:str) -> str ne
             let w=integer(value,0)
             let h=integer(third,0)
             if w<640 || w>4096 || h<400 || h>4096 { return rejected("Window dimensions out of range") }
+            s.cancel_rail()
             s.dismiss_context()
             s.stage.resize(w,h)
             s.reflow()

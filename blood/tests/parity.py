@@ -158,7 +158,7 @@ markdown|markdown_preamble
 language|tinymist
 protocol|tinymist_configuration
 latexdiff|latexdiff
-—|explorer_order
+shelf_order|explorer_order
 unicode|unicode_warnings
 Form only|preview_reading_mode
 Deferred|liquid_cache_directory liquid_threads liquid_input
@@ -263,7 +263,8 @@ unicode|unicode_warnings
 controls|toolbar_style title_bar_menus compact_layout_controls
 layout|independent_dividers
 Partial|downloads
-Missing|quick_fix_keys explorer_order embedded_tex_tools refresh_binary_status toolchain_status project_root ui_screenshots
+shelf_order|explorer_order
+Missing|quick_fix_keys embedded_tex_tools refresh_binary_status toolchain_status project_root ui_screenshots
 """
 
 WORKSPACE = """

@@ -1,0 +1,126 @@
+namespace tiptoptyp
+
+// Keep an unpromoted press clickable. Once the threshold is crossed an
+// invalid drop is a cancellation, including a trip back over the source.
+enum RailSource {
+    Header { section:u64, order:Vec<u64> },
+    Entry { path:str, directory:bool, root:str },
+}
+struct RailPress { source:RailSource, x:f32, y:f32, dragging:bool=false }
+
+@derive(std.Json)
+struct TreeDrop { root:str, from:str, directory:bool, folder:str }
+fn TreeDrop.valid(d:TreeDrop,root:str) -> bool {
+    d.root==root && d.from!=root && inside(d.from,root) && inside(d.folder,root) &&
+        std.path.normalize(d.from)==d.from && std.path.normalize(d.folder)==d.folder &&
+        dirname(d.from)!=d.folder && !inside(d.folder,d.from)
+}
+fn Workspace.tree_drop(mut w:Workspace,value:str) needs { Native } {
+    let .Ok(d)=try std.json.decode<TreeDrop>(value) else { return }
+    if w.leaf.active() || !d.valid(w.root) || !w.tree_member(d.from) || !w.tree_member(d.folder) ||
+        send("kind",d.folder)!="directory" || (send("kind",d.from)=="directory")!=d.directory { return }
+    let destination=std.path.join(d.folder,basename(d.from))
+    w.rename(d.from,destination,false)
+    if send("kind",d.from)=="missing" && send("kind",destination)!="missing" {
+        let _=w.expanded.insert(d.folder.clone())
+    }
+}
+fn Screen.begin_rail(mut s:Screen,h:Hot,x:f32,y:f32) {
+    if s.previous_shelves.is_none() && h.name=="shelf.${h.owner}" && s.shelf_order.contains(h.owner) {
+        s.rail_press=.Some(RailPress { x,y,source:.Header { section:h.owner,order:s.shelf_order.clone() } })
+    } else if h.name=="explore" && h.owner==0 && !s.chrome.linked {
+        let path=h.tree_target(s.chrome.root)
+        if !path.is_empty() && path!=s.chrome.root {
+            s.rail_press=.Some(RailPress { x,y,source:.Entry { path:move path,directory:h.value.starts_with("dir:"),root:s.chrome.root.clone() } })
+        }
+    }
+}
+fn Screen.cancel_rail(mut s:Screen) {
+    if s.rail_press.is_none() { return }
+    s.rail_press=.None
+    s.stage.down=.None
+    s.stage.input(.Cancel)
+    s.stage.dirty=true
+}
+fn Screen.rail_header(s:Screen,x:f32,y:f32) -> Option<Hot> {
+    if !covers(s.layout.sidebar,x,y) || s.previous_shelves.is_some() { return .None }
+    let target:Option<Hot>=.None
+    for h in s.stage.frame.hits {
+        if h.name.starts_with("shelf.") && h.name!="shelf.pop" && y>=h.box.y { target=.Some(h.clone()) }
+    }
+    target
+}
+fn Screen.drop_folder(s:Screen,x:f32,y:f32) -> Option<Hot> {
+    let .Some(h)=s.stage.under(x,y) else { return .None }
+    if h.name=="file.change_workspace_root" || h.name=="shelf.0" || h.name=="explore" && h.owner==0 && h.value.starts_with("dir:") {
+        return .Some(h)
+    }
+    .None
+}
+fn Screen.rail_feedback(s:Screen,mut sheet:Sheet,p:Swatches) {
+    let .Some(press)=s.rail_press else { return }
+    if !press.dragging { return }
+    let b=s.layout.sidebar
+    let x=s.stage.x
+    let y=s.stage.y
+    match press.source {
+        .Header { section,order }=>{
+            let .Some(target)=s.rail_header(x,y) else { return }
+            if target.owner==section || order!=s.shelf_order { return }
+            let from=order.find_index({ id=>id==section }) ?? 0
+            let to=order.find_index({ id=>id==target.owner }) ?? 0
+            let line=if from>to { target.box.y } else if to+1==order.len() { b.bottom() } else {
+                let next=order[to+1]
+                let at=s.stage.frame.hits.find_index({ h=>h.name=="shelf.$next" }) ?? 0
+                s.stage.frame.hits[at].box.y
+            }
+            sheet.fill(rect(7.0,line-b.y-2.0,b.w-14.0,2.5),p.accent,1.0)
+            sheet.fill(rect(5.0,line-b.y-4.5,7.5,7.5),p.accent,3.75)
+        },
+        .Entry { path,directory,root }=>{
+            let .Some(target)=s.drop_folder(x,y) else { return }
+            let d=TreeDrop { root:root.clone(),from:path.clone(),directory,folder:target.tree_target(root) }
+            if !d.valid(s.chrome.root) { return }
+            let row=rect(5.0,target.box.y-b.y,b.w-10.0,target.box.h)
+            sheet.fill(row,p.accent.with_alpha(0.14),5.0)
+            sheet.stroke(row,p.accent,5.0)
+        },
+    }
+}
+fn Screen.rail_pointer(mut s:Screen,kind:str,x:f32,y:f32) -> bool {
+    let .Some(press)=std.mem.replace(mut s.rail_press,.None) else { return false }
+    if s.stage.down.is_none() || kind=="down" { return false }
+    if (x-press.x).abs()>=5.0 || (y-press.y).abs()>=5.0 { press.dragging=true }
+    if kind=="move" {
+        if press.dragging { s.stage.dirty=true }
+        s.rail_press=.Some(move press)
+        return true
+    }
+    if !press.dragging { return false }
+    s.stage.input(.Cancel)
+    s.stage.down=.None
+    s.stage.dirty=true
+    match press.source {
+        .Header { section,order }=>{
+            if order==s.shelf_order && s.rail_header(x,y) is .Some(h) && h.owner!=section &&
+                order.find_index({ id=>id==h.owner }) is .Some(position) {
+                s.emit("shelf.move",std.json.encode(ShelfMove { before:order.clone(),section,position }))
+            }
+        },
+        .Entry { path,directory,root }=>{
+            if !s.chrome.linked && s.drop_folder(x,y) is .Some(h) {
+                let d=TreeDrop { root:root.clone(),from:path.clone(),directory,folder:h.tree_target(root) }
+                if d.valid(s.chrome.root) { s.emit("tree.drop",std.json.encode(d)) }
+            }
+        },
+    }
+    true
+}
+test "Explorer drops reject stale projects, loops, escapes and no-ops" {
+    let d=TreeDrop { root:"/work",from:"/work/sub",directory:true,folder:"/work/other" }
+    assert d.valid("/work") && !d.valid("/else")
+    for folder in ["/work","/work/sub","/work/sub/deeper","/else","/work/../work/other"] {
+        d.folder=folder.clone()
+        assert !d.valid("/work")
+    }
+}

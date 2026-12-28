@@ -1,0 +1,97 @@
+namespace tiptoptyp
+
+fn shelf_ids() -> Vec<str> {
+    ["files","git","contents","subfiles","symbols","packages","tags","references","draw_symbol","undo_history"]
+}
+fn default_shelves() -> Vec<u64> { [0,1,2,3,4,5,6,7,8,9] }
+
+fn explorer_order(v:std.json.Value) -> Option<Vec<u64>> {
+    let ids=shelf_ids()
+    let .Ok(values)=try std.json.decode<Vec<str>>(v.encode()) else { return .None }
+    if values.len()+1==ids.len() { values.push("undo_history") }
+    if values.len()!=ids.len() { return .None }
+    let order:Vec<u64>=[]
+    for key in values {
+        let .Some(id)=ids.find_index({ v=>v==key }) else { return .None }
+        if order.contains(id) { return .None }
+        order.push(id)
+    }
+    .Some(move order)
+}
+fn Preferences.shelf_order(p:Preferences) -> Vec<u64> {
+    if !p.values.contains("explorer_order") { return default_shelves() }
+    explorer_order(p.get("explorer_order")) ?? default_shelves()
+}
+
+// Both the Settings picker and a pointer drop act on their original order.
+// A second window changing that order invalidates the entire request.
+@derive(std.Json)
+struct ShelfMove {
+    before:Vec<u64>
+    section:u64
+    position:u64
+    reset:bool=false
+}
+fn Preferences.reorder_shelves(mut p:Preferences,m:ShelfMove) -> bool {
+    let order=p.shelf_order()
+    if m.before!=order { return false }
+    if m.reset {
+        if order==default_shelves() { return false }
+        order=default_shelves()
+    } else {
+        let .Some(i)=order.find_index({ id=>id==m.section }) else { return false }
+        if m.position>=order.len() || i==m.position { return false }
+        while i!=m.position {
+            let next=if i<m.position { i+1 } else { i-1 }
+            order.swap(i,next)
+            i=next
+        }
+    }
+    let ids=shelf_ids()
+    let names:Vec<str>=[]
+    for id in order { names.push(ids[id].clone()) }
+    p.set("explorer_order",parse(std.json.encode(names)))
+    true
+}
+fn Preferences.order_rows(p:Preferences,mut rows:Vec<PrefRow>) {
+    let order=p.shelf_order()
+    let names=shelf_names()
+    let ids=shelf_ids()
+    for i in 0..order.len() {
+        let id=order[i]
+        let f=PrefRow { group:"Editor",name:"explorer_order.${ids[id]}",kind:"choice",label:"Explorer order  ·  ${names[id]}" }
+        for j in 0..order.len() {
+            f.choices.push(std.json.encode(ShelfMove { before:order.clone(),section:id,position:j }))
+            f.labels.push("${j+1}  ·  ${names[order[j]]}")
+        }
+        f.value=f.choices[i].clone()
+        f.labels.push("Reset section order")
+        f.choices.push(std.json.encode(ShelfMove { before:order.clone(),section:id,position:i,reset:true }))
+        rows.push(move f)
+    }
+}
+fn Workspace.move_shelf(mut w:Workspace,value:str) needs { Native } {
+    let new=w.prefs.clone()
+    if (try std.json.decode<ShelfMove>(value)) is .Ok(m) && new.reorder_shelves(m) && w.install_preferences(move new) { return }
+    if send("settingsVisible","")=="yes" { w.settings_form("") }
+}
+
+test "Explorer ordering admits one of each identity, including older nine-section profiles" {
+    let p=Preferences {}
+    let original=default_shelves()
+    assert p.shelf_order()==original
+    let m=ShelfMove { before:original.clone(),section:9,position:2 }
+    assert p.reorder_shelves(m)
+    assert p.shelf_order()==[0,1,9,2,3,4,5,6,7,8]
+    assert !p.reorder_shelves(m)
+    assert !p.reorder_shelves(ShelfMove { before:p.shelf_order(),section:3,position:10 })
+    assert p.reorder_shelves(ShelfMove { before:p.shelf_order(),section:9,position:9 })
+    assert p.shelf_order()==original
+    let ids=shelf_ids()
+    let _=ids.try_remove(9)
+    assert explorer_order(parse(std.json.encode(ids)))==.Some(original)
+    ids.push("files")
+    p.set("explorer_order",parse(std.json.encode(ids)))
+    assert !p.validate().is_empty()
+    assert explorer_order(parse("[\"files\"]")).is_none()
+}

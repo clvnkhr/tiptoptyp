@@ -24,6 +24,7 @@ fn SettingsPane.choose_setting(mut p:SettingsPane,f:PrefRow,index:u64,source:Opt
     }
     if source is .Some(target) { anchor=target }
     let title=if f.name.starts_with("shortcut.") { f.label.split("  ·  ").get(1) ?? f.label.clone() } else { f.label.clone() }
+    if f.name.starts_with("explorer_order.") { title="Position" }
     p.stage.show_menu(MenuRequest { action:f.name.clone(),title:move title,items:move rows,checked:f.value.clone(),project:project.clone() },index,anchor)
 }
 fn SettingsPane.menu_result(mut p:SettingsPane,move result:MenuInput) -> bool {

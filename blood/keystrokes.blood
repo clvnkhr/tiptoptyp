@@ -125,6 +125,7 @@ fn Screen.key(mut s:Screen,raw:i32,flags:u64,mut clipboard:str) -> bool needs { 
     let mods=flags&15u64
     let code=if raw>=65 && raw<=90 { raw+32 } else { raw }
     if code<=0 { return false }
+    if s.rail_press.is_some() { s.cancel_rail();if code==27 { return true } }
     if s.stage.menu.is_some() {
         let result=s.stage.menu_key(Chord { code,mods },mut clipboard)
         if s.menu_result(move result,mut clipboard) { return true }

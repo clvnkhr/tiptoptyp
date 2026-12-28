@@ -256,7 +256,8 @@ python3 tests/markdown.py
 python3 tests/pdf_output.py
 python3 tests/pdf_output.py --interactive
 python3 tests/projects.py
-python3 tests/explorer.py
+python3 tests/explorer.py --capture
+python3 tests/shelves.py --capture
 make services
 python3 tests/overleaf_bridge.py
 python3 tests/overleaf_sync.py
@@ -421,6 +422,14 @@ Cloud frontend need separate verification.
 ## Projects
 
 Control-click or right-click a file or folder in Explorer to open its file menu. Use the Files header for actions at the workspace root.
+Copy names or full and relative paths. Open local items in a new window.
+Drag a local item onto a folder or the Files header to move it. Escape
+cancels the drag. Linked projects use the explicit move command.
+
+Drag any section header to reorder Explorer. To do this by keyboard,
+search Settings for **Explorer order**, choose a section and use its
+position menu. Choose **Reset section order** to restore the default.
+Section order is shared across windows. Expansion stays with the section.
 
 Open files are watched for changes. A clean tab reloads in place after
 another program writes or replaces its file. Closing a tab releases its

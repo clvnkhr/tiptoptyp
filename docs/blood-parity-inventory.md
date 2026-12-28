@@ -32,7 +32,7 @@ All 97 individual [Rust journey names](../scripts/test-desktop-ui.py), excluding
 | `editor_preferences` | Syntax, guides, local uses, literal highlights and brackets | Port | [syntax](../blood/tests/syntax.py), [editor](../blood/tests/editor.py) |
 | `effects_pacing` | Action feedback and trails | Port | [effects](../blood/tests/effects.py), [effects_pacing](../blood/tests/effects_pacing.py) |
 | `empty` | Launch, recent workspaces, empty workspace and switching roots | Port | [desktop](../blood/tests/desktop.py), [projects](../blood/tests/projects.py), [reload](../blood/tests/reload.py) |
-| `explorer_files` | File and folder operations | Partial | [explorer](../blood/tests/explorer.py) |
+| `explorer_files` | File and folder operations | Port | [explorer](../blood/tests/explorer.py), [shelves](../blood/tests/shelves.py) |
 | `explorer_scroll` | Explorer panes, search, drag and file tree | Partial | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py) |
 | `explorer_toggle` | Explorer panes, search, drag and file tree | Partial | [explorer](../blood/tests/explorer.py), [desktop](../blood/tests/desktop.py) |
 | `file_versions` | macOS version history and restoration | Native | [versions](../blood/tests/versions.py) |
@@ -321,7 +321,7 @@ Other Blood command IDs include actions that Rust exposes outside its shortcut r
 | `park_inactive_windows` | [settings_form](../blood/settings_form.blood) |
 | `park_inactive_after_ms` | [settings_form](../blood/settings_form.blood) |
 | `keyboard_shortcuts` | [preferences_ui](../blood/preferences_ui.blood) |
-| `explorer_order` | Missing |
+| `explorer_order` | [shelf_order](../blood/shelf_order.blood) |
 | `interface_scale` | [settings_form](../blood/settings_form.blood) |
 | `title_bar_menus` | [controls](../blood/controls.blood) |
 | `toolbar_style` | [controls](../blood/controls.blood) |
@@ -483,7 +483,7 @@ Each reference is a place to inspect behavior. A form entry can be inert. Some c
 | `mitex_auto_enable` | Direct | [mitex_document](../blood/mitex_document.blood) |
 | `mitex_version` | Direct | [mitex_document](../blood/mitex_document.blood) |
 | `rainbow_brackets` | Direct | [structure_view](../blood/structure_view.blood) |
-| `explorer_order` | — | — |
+| `explorer_order` | — | [shelf_order](../blood/shelf_order.blood) |
 | `source_preview_trigger` | Direct | [interaction](../blood/interaction.blood) |
 | `preview_source_trigger` | Direct | [paper](../blood/paper.blood) |
 | `preview_reading_mode` | Direct | Form only |
